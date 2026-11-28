@@ -706,6 +706,7 @@ impl Screen for Settings {
         if self.music.is_open() {
             self.music.close(shell);
         }
+        shell.ui().global::<SettingsView>().set_group(0);
     }
 
     fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {

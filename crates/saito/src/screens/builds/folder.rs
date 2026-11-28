@@ -622,8 +622,11 @@ impl Folder {
 
     fn sort_by(&mut self, shell: &mut Shell, draft: &mut Draft, sort: usize) {
         self.sort = sort.min(SORTS.len() - 1);
+        self.row = 0;
         self.list(shell, draft);
         self.show_library(shell, draft);
+        let ui = shell.ui();
+        shell.nav.list_to_top(&ui, "lib.rows");
     }
 
     fn sort_folder(&mut self, shell: &mut Shell, draft: &mut Draft, choice: usize) {
@@ -799,8 +802,10 @@ impl Tab for Folder {
             }
             "lib.direction" => {
                 self.descending = !self.descending;
+                self.row = 0;
                 self.list(shell, draft);
                 self.show_library(shell, draft);
+                shell.nav.list_to_top(&ui, "lib.rows");
             }
             // A phone's sheet: what a slot's keys do, and shutting it.
             "lib.regular" => self.regular(shell, draft, self.slot),
