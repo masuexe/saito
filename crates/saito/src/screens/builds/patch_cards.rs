@@ -51,6 +51,7 @@ use saito_match::facts::Stated;
 use saito_ui::{BuildWords, CardCounts, CardDetail, CardLine, CardRow, EditorTab, PatchCardsView};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::collections::HashSet;
 
 /// The setup field of the cards installed.
 pub const FIELD: &str = "patch_cards";
@@ -113,6 +114,12 @@ pub struct PatchCards {
     notice: Option<String>,
     /// The bugs the panel said last: one that wasn't there pulses.
     bugs: Option<Vec<String>>,
+    /// Global toggle switch to show/hide per-card two-column details (`S-153`).
+    show_details: bool,
+    /// Individually expanded installed card indices (`S-153`).
+    expanded_installed: HashSet<usize>,
+    /// Currently expanded library/catalog row index (`S-153`).
+    library_expanded: Option<usize>,
 }
 
 /// The collection of the definitions field `name`'s list holds (directly, or a field of its records).
@@ -229,8 +236,31 @@ impl PatchCards {
         }
     }
 
-    /// A card as a row shows it (none: an empty row or slot).
-    fn row_of(&self, shell: &Shell, draft: &Draft, card: Option<&Card>, slot: Option<usize>, budget: Option<&Budget>) -> CardRow {
+    /// A card's lines split cleanly into `(parameters, abilities_and_bugs)` with EXE3/EXE4 bug behavior notes (`S-153`, `S-154`).
+    fn card_columns(words: &crate::builds::words::Words, card: &Card) -> (Vec<CardLine>, Vec<CardLine>) {
+        let named = cards::named_by(words.kit);
+        let lines = cards::lines(words.names, card.0, card.1.as_deref(), &named).unwrap_or_default();
+        let (params, abilities) = cards::split_groups(&lines);
+        let to_ui = |ls: Vec<&Line>| -> Vec<CardLine> {
+            ls.into_iter()
+                .map(|l| CardLine {
+                    text: cards::display_text(l, &words.kit.game, words.i18n.code).into(),
+                    bug: l.bug,
+                })
+                .collect()
+        };
+        (to_ui(params), to_ui(abilities))
+    }
+
+    /// The localized `(Parameter, Ability)` column titles for `words`'s game (`S-153`).
+    fn group_titles(view: &PatchCardsView, words: &crate::builds::words::Words) -> (String, String) {
+        let param = words.names.text(cards::GROUPS, cards::GROUP_PARAMETER).unwrap_or_else(|| view.get_parameter_title().into());
+        let abil = words.names.text(cards::GROUPS, cards::GROUP_ABILITY).unwrap_or_else(|| view.get_ability_title().into());
+        (param, abil)
+    }
+
+    /// A card as a row shows it (none: an empty row or slot). `with_columns` populates full per-card two-column details.
+    fn row_of(&self, shell: &Shell, draft: &Draft, card: Option<&Card>, slot: Option<usize>, budget: Option<&Budget>, with_columns: bool) -> CardRow {
         let content = draft.content();
         let slots = draft.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
         let slot_name = |n: usize| slots.and_then(|s| s.name(n)).unwrap_or_default().to_string();
@@ -240,6 +270,11 @@ impl PatchCards {
         let h = card.0;
         draft.with_words(shell, |words| {
             let own = slots.and_then(|s| s.own(content, h));
+            let (parameters, abilities) = if with_columns {
+                PatchCards::card_columns(words, card)
+            } else {
+                (Vec::new(), Vec::new())
+            };
             CardRow {
                 there: true,
                 number: self.number(draft, h).into(),
@@ -248,6 +283,8 @@ impl PatchCards {
                 version: words.kit.version_tag_of(words.names, Registry::Entry, &item(card)),
                 megabytes: budget.map(|b| say.invoke_megabytes(b.cost_of(content, h) as i32)).unwrap_or_default(),
                 slot: slot.or(own).map(slot_name).unwrap_or_default().into(),
+                parameters: ModelRc::new(VecModel::from(parameters)),
+                abilities: ModelRc::new(VecModel::from(abilities)),
                 ..Default::default()
             }
         })
@@ -277,12 +314,14 @@ impl PatchCards {
     fn show_installed(&mut self, shell: &Shell, draft: &mut Draft, budget: Option<&Budget>) {
         let installed = PatchCards::installed(draft);
         let slotted = PatchCards::slotted(draft);
+        self.expanded_installed.retain(|&i| installed.get(i).is_some_and(Option::is_some));
         let rows: Vec<CardRow> = installed
             .iter()
             .enumerate()
             .map(|(i, c)| {
-                let mut row = self.row_of(shell, draft, c.as_ref(), slotted.then_some(i), budget);
+                let mut row = self.row_of(shell, draft, c.as_ref(), slotted.then_some(i), budget, true);
                 row.bad |= !PatchCards::problems(draft, &installed, i).is_empty();
+                row.expanded = c.is_some() && self.expanded_installed.contains(&i);
                 row
             })
             .collect();
@@ -290,6 +329,7 @@ impl PatchCards {
         let view = ui.global::<PatchCardsView>();
         let cards = installed.iter().flatten().count() as i32;
         view.set_installed(ModelRc::new(VecModel::from(rows)));
+        view.set_show_details(self.show_details);
         view.set_slot(self.slot.min(installed.len().saturating_sub(1)) as i32);
         view.set_counts(CardCounts {
             cards,
@@ -324,7 +364,7 @@ impl PatchCards {
             .iter()
             .map(|card| {
                 let h = card.0;
-                let mut row = self.row_of(shell, draft, Some(card), None, budget);
+                let mut row = self.row_of(shell, draft, Some(card), None, budget, false);
                 let is_in = held.contains(&Some(card.clone()));
                 // (Its card in, of another variant: putting this one in chooses it, nothing refuses it.)
                 let other = !is_in && held.iter().flatten().any(|c| c.0 == h);
@@ -402,27 +442,13 @@ impl PatchCards {
             let problem = notice.or(problem).unwrap_or_default();
             let Some(card) = card else { return CardDetail { problem: problem.into(), fault: fault.into(), ..Default::default() } };
             let h = card.0;
-            let named = cards::named_by(words.kit);
-            let lines = cards::lines(words.names, h, card.1.as_deref(), &named).unwrap_or_default();
-            // The two groups: the card screen's, by the lines' groups in their order; a game whose cards have none,
-            // what it does and the bugs it adds to or clears.
-            let groups: Vec<Option<String>> = lines.iter().map(|l| l.group.clone()).fold(Vec::new(), |mut g, x| {
-                if !g.contains(&x) {
-                    g.push(x);
-                }
-                g
-            });
-            let (first, second, titles): (Vec<&Line>, Vec<&Line>, (String, String)) = if groups.iter().any(Option::is_some) {
-                let title = |g: Option<&Option<String>>| g.and_then(|g| g.as_deref()).map(|g| words.names.text(cards::GROUPS, g).unwrap_or_else(|| g.to_string())).unwrap_or_default();
-                let a = groups.first().cloned().flatten();
-                (lines.iter().filter(|l| l.group == a).collect(), lines.iter().filter(|l| l.group != a).collect(), (title(groups.first()), title(groups.get(1))))
-            } else {
-                (lines.iter().filter(|l| !l.bug).collect(), lines.iter().filter(|l| l.bug).collect(), (view.get_effects_title().into(), view.get_bugs_title().into()))
-            };
-            let fit = |ls: Vec<&Line>| -> Vec<CardLine> {
-                let mut out: Vec<CardLine> = ls.iter().take(if ls.len() > GROUP_LINES { GROUP_LINES - 1 } else { GROUP_LINES }).map(|l| CardLine { text: l.text.as_str().into(), bug: l.bug }).collect();
-                if ls.len() > GROUP_LINES {
-                    out.push(CardLine { text: say.invoke_more((ls.len() - (GROUP_LINES - 1)) as i32), bug: false });
+            let (params, abilities) = PatchCards::card_columns(words, &card);
+            let titles = PatchCards::group_titles(&view, words);
+            let fit = |ls: Vec<CardLine>| -> Vec<CardLine> {
+                let len = ls.len();
+                let mut out: Vec<CardLine> = ls.into_iter().take(if len > GROUP_LINES { GROUP_LINES - 1 } else { GROUP_LINES }).collect();
+                if len > GROUP_LINES {
+                    out.push(CardLine { text: say.invoke_more((len - (GROUP_LINES - 1)) as i32), bug: false });
                 }
                 out
             };
@@ -436,12 +462,48 @@ impl PatchCards {
                 problem: problem.into(),
                 fault: fault.into(),
                 first_title: titles.0.into(),
-                first: ModelRc::new(VecModel::from(fit(first))),
+                first: ModelRc::new(VecModel::from(fit(params))),
                 second_title: titles.1.into(),
-                second: ModelRc::new(VecModel::from(fit(second))),
+                second: ModelRc::new(VecModel::from(fit(abilities))),
             }
         });
         view.set_detail(detail);
+        self.show_library_detail(shell, draft, budget);
+    }
+
+    /// The expandable per-card detail drawer inside the library/catalog pane (`S-153`).
+    fn show_library_detail(&self, shell: &Shell, draft: &Draft, budget: Option<&Budget>) {
+        let ui = shell.ui();
+        let view = ui.global::<PatchCardsView>();
+        let expanded = self.library_expanded.filter(|&r| r < self.rows.len());
+        view.set_library_expanded(expanded.map_or(-1, |r| r as i32));
+        let Some(row) = expanded else {
+            view.set_library_detail(CardDetail::default());
+            return;
+        };
+        let card = &self.rows[row];
+        let h = card.0;
+        let content = draft.content();
+        let slots = draft.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
+        let say = ui.global::<BuildWords>();
+        let detail = draft.with_words(shell, |words| {
+            let (params, abilities) = PatchCards::card_columns(words, card);
+            let titles = PatchCards::group_titles(&view, words);
+            let own = slots.and_then(|s| s.own(content, h)).and_then(|n| slots?.name(n));
+            let facts: Vec<String> = [budget.map(|b| say.invoke_megabytes(b.cost_of(content, h) as i32).to_string()), own.map(|n| view.invoke_slot_word(n.into()).to_string())].into_iter().flatten().collect();
+            CardDetail {
+                there: true,
+                number: self.number(draft, h).into(),
+                name: PatchCards::name_of(shell, words, card),
+                facts: facts.join(" · ").into(),
+                first_title: titles.0.into(),
+                first: ModelRc::new(VecModel::from(params)),
+                second_title: titles.1.into(),
+                second: ModelRc::new(VecModel::from(abilities)),
+                ..Default::default()
+            }
+        });
+        view.set_library_detail(detail);
     }
 
     /// The list's budget, as the build stands.
@@ -649,7 +711,7 @@ impl PatchCards {
     fn drop_at(shell: &Shell, draft: &Draft, from: usize, at: i32) -> Option<usize> {
         let slotted = PatchCards::slotted(draft);
         let rows = if slotted { PatchCards::installed(draft).len() } else { PatchCards::installed(draft).iter().flatten().count() };
-        editor::list_row(shell, "card", editor::pointer_at(at), rows).map(|to| if slotted { from } else { to })
+        editor::nearest(shell, "card", 0..rows, editor::pointer_at(at), Some("card")).map(|to| if slotted { from } else { to })
     }
 
     /// Where library row `row`'s card dragged to `at` would go in: the place under the pointer (the empty row after
@@ -657,7 +719,7 @@ impl PatchCards {
     /// anywhere, its own slot), else those from there on shift on; none off the list.
     fn landing(&self, shell: &Shell, draft: &Draft, row: usize, at: i32) -> Option<(usize, bool)> {
         let installed = PatchCards::installed(draft);
-        let to = editor::list_row(shell, "card", editor::pointer_at(at), installed.len())?;
+        let to = editor::nearest(shell, "card", 0..installed.len(), editor::pointer_at(at), Some("card"))?;
         let slots = draft.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
         match slots {
             Some(s) => s.own(draft.content(), self.rows.get(row)?.0).map(|own| (own, true)),
@@ -679,6 +741,7 @@ impl PatchCards {
         let budget = PatchCards::budget(draft);
         if PatchCards::slotted(draft) && prev != i {
             self.row = 0;
+            self.library_expanded = None;
             self.list(shell, draft, budget.as_ref());
             self.show_library(shell, draft, budget.as_ref());
             shell.nav.list_to_top(&ui, "lib.rows");
@@ -693,6 +756,9 @@ impl PatchCards {
         if view.get_sheet() {
             view.set_sheet(false);
             shell.nav.close("lib.");
+            self.library_expanded = None;
+            view.set_library_expanded(-1);
+            view.set_library_detail(CardDetail::default());
         }
         self.in_library = false;
         self.described = Some(Described::Installed(self.slot));
@@ -769,6 +835,15 @@ impl Tab for PatchCards {
                 let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
                 let to = if self.rows.is_empty() { crate::nav::Key::new("lib.search", 0) } else { crate::nav::Key::new("lib.rows", row) };
                 if shell.scale.phone {
+                    if self.show_details
+                        && self.library_expanded.is_none()
+                        && let Some(Some(cur)) = PatchCards::installed(draft).get(self.slot).cloned()
+                        && let Some(pos) = self.rows.iter().position(|c| *c == cur)
+                    {
+                        self.library_expanded = Some(pos);
+                        let budget = PatchCards::budget(draft);
+                        self.show_library_detail(shell, draft, budget.as_ref());
+                    }
                     view.set_sheet(true);
                     shell.nav.open("lib.", to);
                 } else {
@@ -776,13 +851,57 @@ impl Tab for PatchCards {
                 }
             }
             "lib.rows" => self.put(shell, draft, index.max(0) as usize),
+            "details" => {
+                self.show_details = !self.show_details;
+                if !self.show_details {
+                    self.expanded_installed.clear();
+                }
+                shell.sound.play(Cue::Cursor);
+                let budget = PatchCards::budget(draft);
+                self.show_installed(shell, draft, budget.as_ref());
+            }
+            "card.detail" if index >= 0 => {
+                let i = index as usize;
+                let installed = PatchCards::installed(draft);
+                if self.show_details {
+                    // Turning off one card while global details are ON keeps the other cards expanded.
+                    self.show_details = false;
+                    self.expanded_installed = installed
+                        .iter()
+                        .enumerate()
+                        .filter(|(idx, c)| *idx != i && c.is_some())
+                        .map(|(idx, _)| idx)
+                        .collect();
+                } else if !self.expanded_installed.remove(&i) && installed.get(i).is_some_and(Option::is_some) {
+                    self.expanded_installed.insert(i);
+                }
+                shell.sound.play(Cue::Cursor);
+                let budget = PatchCards::budget(draft);
+                self.show_installed(shell, draft, budget.as_ref());
+            }
+            "lib.detail" if index >= 0 => {
+                let r = index as usize;
+                self.library_expanded = if self.library_expanded == Some(r) { None } else { Some(r) };
+                shell.sound.play(Cue::Cursor);
+                let budget = PatchCards::budget(draft);
+                self.show_library_detail(shell, draft, budget.as_ref());
+            }
+            "lib.detail-close" => {
+                self.library_expanded = None;
+                shell.sound.play(Cue::Back);
+                let budget = PatchCards::budget(draft);
+                self.show_library_detail(shell, draft, budget.as_ref());
+            }
             "lib.sort" => {
                 let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);
             }
             "lib.direction" => {
                 self.descending = !self.descending;
+                self.row = 0;
+                self.library_expanded = None;
                 self.changed(shell, draft);
+                shell.nav.list_to_top(&ui, "lib.rows");
             }
             "lib.remove" => {
                 self.remove(shell, draft, self.slot);
@@ -802,7 +921,11 @@ impl Tab for PatchCards {
     fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, by: i32) {
         if id == "lib.sort" {
             self.sort = (self.sort as i32 + by).rem_euclid(SORTS.len() as i32) as usize;
+            self.row = 0;
+            self.library_expanded = None;
             self.changed(shell, draft);
+            let ui = shell.ui();
+            shell.nav.list_to_top(&ui, "lib.rows");
         }
     }
 
@@ -810,7 +933,11 @@ impl Tab for PatchCards {
         match id {
             "lib.sort" => {
                 self.sort = (choice.max(0) as usize).min(SORTS.len() - 1);
+                self.row = 0;
+                self.library_expanded = None;
                 self.changed(shell, draft);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, "lib.rows");
             }
             // A card dragged: where it would land; let go there, it moves (over the library, it is taken out;
             // elsewhere off the list, it goes back).
@@ -852,6 +979,7 @@ impl Tab for PatchCards {
             return;
         }
         self.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
+        self.library_expanded = None;
         self.changed(shell, draft);
         // (What the search finds is shown from its top.)
         let ui = shell.ui();

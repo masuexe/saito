@@ -386,6 +386,15 @@ msgstr "已插入"
 msgid "Needs {} MB"
 msgstr "需要 {} MB"
 
+msgid "Parameter"
+msgstr "参数"
+
+msgid "Ability"
+msgstr "能力"
+
+msgid "Details"
+msgstr "详情"
+
 # ---- The Auto battle tab.
 
 msgid "{} of {} places"
