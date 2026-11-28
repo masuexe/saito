@@ -811,6 +811,9 @@ impl WatchSession {
 
     fn ensure_game(&mut self, shell: &mut Shell, game: &str) -> bool {
         if shell.games.ready(game).is_some() {
+            if shell.game() != Some(game) {
+                shell.select_game(game);
+            }
             return true;
         }
         if shell.games.playable().iter().any(|g| g == game) {

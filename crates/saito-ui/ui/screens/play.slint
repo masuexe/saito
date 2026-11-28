@@ -1929,34 +1929,44 @@ export component PlayScreen inherits Page {
 
         // Waiting in lobby / between sets
         if !PlayView.watch-in-battle: Rectangle {
+            property <length> pad: Theme.phone ? 16px : 24px;
+            property <length> inner-w: max(0px, self.width - 2 * self.pad);
+            property <length> gap: Theme.phone ? 8px : 12px;
+            property <bool> show-save: PlayView.watch-save-state > 0;
+            property <length> natural-row-w: (self.show-save ? save-wait.natural-width + self.gap : 0px) + settings-wait.natural-width + self.gap + leave-wait.natural-width;
+            property <bool> stack-actions: self.show-save && self.natural-row-w > self.inner-w;
+            property <length> half-w: max(0px, (self.inner-w - self.gap) / 2);
+            property <length> settings-w: self.stack-actions ? self.half-w : self.show-save ? settings-wait.natural-width : min(settings-wait.natural-width, self.half-w);
+            property <length> leave-w: self.stack-actions ? self.half-w : self.show-save ? leave-wait.natural-width : min(leave-wait.natural-width, self.half-w);
+            property <length> wait-row-w: (self.show-save && !self.stack-actions ? save-wait.natural-width + self.gap : 0px) + self.settings-w + self.gap + self.leave-w;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             width: min(parent.width, 520px);
-            height: 260px;
+            height: self.stack-actions ? 284px : 260px;
 
             PanelBack { }
 
             Label {
-                x: 24px;
+                x: parent.pad;
                 y: 22px;
-                width: parent.width - 48px;
+                width: parent.inner-w;
                 height: 16px;
                 text: PlayView.watch-game != "" ? "\{PlayView.watch-game} · \{PlayView.watch-code}" : PlayView.watch-code;
             }
 
             Value {
-                x: 24px;
+                x: parent.pad;
                 y: 54px;
-                width: parent.width - 48px;
+                width: parent.inner-w;
                 height: 28px;
                 text: PlayView.watch-players != "" ? PlayView.watch-players : @tr("Connecting…");
                 font-size: 20px;
             }
 
             Note {
-                x: 24px;
+                x: parent.pad;
                 y: 94px;
-                width: parent.width - 48px;
+                width: parent.inner-w;
                 height: 24px;
                 text: PlayView.watch-problem != "" ? PlayView.watch-problem : PlayView.watch-stage;
                 color: PlayView.watch-problem != "" ? Theme.bad : Theme.muted;
@@ -1964,36 +1974,37 @@ export component PlayScreen inherits Page {
             }
 
             Note {
-                x: 24px;
+                x: parent.pad;
                 y: 132px;
-                width: parent.width - 48px;
+                width: parent.inner-w;
                 height: 20px;
                 text: PlayView.watch-delay > 0 ? @tr("Anti-ghosting delay: {}s", PlayView.watch-delay) : @tr("Live (no delay)");
                 color: Theme.dim;
             }
 
-            property <length> wait-row-w: (save-wait.visible ? save-wait.width + 12px : 0px) + settings-wait.width + 12px + leave-wait.width;
-
             save-wait := Button {
-                x: (parent.width - parent.wait-row-w) / 2;
-                y: parent.height - self.height - 24px;
-                visible: PlayView.watch-save-state > 0;
+                x: parent.stack-actions ? parent.pad : (parent.width - parent.wait-row-w) / 2;
+                y: parent.stack-actions ? parent.height - 2 * self.height - 34px : parent.height - self.height - 24px;
+                width: parent.stack-actions ? parent.inner-w : self.natural-width;
+                visible: parent.show-save;
                 enabled: PlayView.watch-save-state == 1;
-                nav: "watch.save";
+                nav: parent.show-save ? "watch.save" : "";
                 kind: PlayView.watch-save-state == 1 ? ButtonKind.main : ButtonKind.ghost;
                 text: PlayView.watch-save-state == 3 ? I18n.upper(@tr("Saved")) : PlayView.watch-save-state == 2 ? @tr("Saving…") : I18n.upper(@tr("Save replay"));
             }
 
             settings-wait := Button {
-                x: save-wait.visible ? save-wait.x + save-wait.width + 12px : (parent.width - parent.wait-row-w) / 2;
+                x: parent.stack-actions ? parent.pad : parent.show-save ? save-wait.x + save-wait.width + parent.gap : (parent.width - parent.wait-row-w) / 2;
                 y: parent.height - self.height - 24px;
+                width: parent.settings-w;
                 nav: "watch.settings";
                 text: I18n.upper(@tr("Settings"));
             }
 
             leave-wait := Button {
-                x: settings-wait.x + settings-wait.width + 12px;
+                x: settings-wait.x + settings-wait.width + parent.gap;
                 y: settings-wait.y;
+                width: parent.leave-w;
                 nav: "watch.leave";
                 text: I18n.upper(@tr("Leave"));
                 kind: ButtonKind.ghost;
