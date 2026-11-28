@@ -386,6 +386,15 @@ msgstr "장착됨"
 msgid "Needs {} MB"
 msgstr "{} MB 필요"
 
+msgid "Parameter"
+msgstr "파라미터"
+
+msgid "Ability"
+msgstr "어빌리티"
+
+msgid "Details"
+msgstr "상세"
+
 # ---- The Auto battle tab.
 
 msgid "{} of {} places"

@@ -51,13 +51,76 @@ pub fn held(builds: &Builds, content: &Content, side: &Side, field: &str) -> Vec
     }
 }
 
+/// Group name for stat/parameter card effects (matches EXE5/EXE6 `patch_card_groups` key).
+pub const GROUP_PARAMETER: &str = "parameter";
+/// Group name for ability & bug card effects (matches EXE5/EXE6 `patch_card_groups` key).
+pub const GROUP_ABILITY: &str = "ability";
+
+/// Whether a patch card effect `kind` belongs to the Parameter column (`参数`), matching the original
+/// GBA Mod Card screen split (`0x08141384` in EXE6, `0x081374A8` in EXE5) and extending cleanly to EXE4 (`S-153`).
+pub fn is_parameter_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "hp" | "hp_add"
+            | "hp_sub"
+            | "hp_percent_add"
+            | "hp_percent_sub"
+            | "body"
+            | "buster_attack"
+            | "attack_add"
+            | "attack_sub"
+            | "attack_times"
+            | "rapid_add"
+            | "rapid_sub"
+            | "charge_add"
+            | "charge_sub"
+            | "custom"
+            | "custom_add"
+            | "custom_sub"
+            | "custom_down"
+            | "mega_folder"
+            | "mega_add"
+            | "mega_sub"
+            | "giga_folder"
+            | "giga_add"
+            | "giga_sub"
+            | "soul_time_add"
+            | "soul_time_sub"
+    )
+}
+
 /// One effect as a line: its text, whether the card shows it as a bug,
-/// and the group the card screen lists it in.
+/// the group the card screen lists it in, and optional `(bug_key, level)` for EXE3/EXE4 bug annotations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     pub text: String,
     pub bug: bool,
     pub group: Option<String>,
+    pub bug_info: Option<(String, u32)>,
+}
+
+/// Split a card's lines into two columns matching original Mod Cards:
+/// `(parameters, abilities_and_bugs)` (`S-153`).
+pub fn split_groups(lines: &[Line]) -> (Vec<&Line>, Vec<&Line>) {
+    let mut params = Vec::new();
+    let mut abilities = Vec::new();
+    for l in lines {
+        if l.group.as_deref() == Some(GROUP_PARAMETER) {
+            params.push(l);
+        } else {
+            abilities.push(l);
+        }
+    }
+    (params, abilities)
+}
+
+/// Format a card line for display, appending parenthetical concrete bug behavior for EXE3/EXE4 bug effects (`S-154`).
+pub fn display_text(line: &Line, game: &str, lang: &str) -> String {
+    if let Some((key, level)) = &line.bug_info {
+        let note = crate::lang::bug_description(game, key, *level, lang);
+        return crate::lang::format_bug_with_note(&line.text, note, lang);
+    }
+    line.text.clone()
 }
 
 /// What puts a value a line names into it as the screen shows it, by the
@@ -155,11 +218,23 @@ pub fn key(r: &Data) -> Option<String> {
 /// without one (an effect the card screen doesn't show).
 pub fn line(r: &Data, text: impl Fn(&str) -> Option<String>, named: Named) -> Option<Line> {
     let template = text(&key(r)?)?;
-    let group = match r.field("group") {
-        Data::Str(g) => Some(g.clone()),
+    let kind = match r.field("kind") {
+        Data::Str(k) => Some(k.as_str()),
         _ => None,
     };
-    Some(Line { text: fill(&template, r, named), bug: matches!(r.field("bug"), Data::Bool(true)), group })
+    let group = match r.field("group") {
+        Data::Str(g) => Some(g.clone()),
+        _ => kind.map(|k| if is_parameter_kind(k) { GROUP_PARAMETER } else { GROUP_ABILITY }.to_string()),
+    };
+    let bug_info = if kind == Some("bug") {
+        match (r.field("what"), r.field("amount")) {
+            (Data::Str(what), Data::Int(amount)) if *amount > 0 => Some((what.clone(), (*amount).min(3) as u32)),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    Some(Line { text: fill(&template, r, named), bug: matches!(r.field("bug"), Data::Bool(true)), group, bug_info })
 }
 
 /// `template` with each `{name}` what `named` makes of the record's value
@@ -213,11 +288,11 @@ mod tests {
         };
         let none: Named = &|_, _| None;
         let hp = record(&[("kind", Data::Str("hp_add".into())), ("amount", Data::Int(150)), ("group", Data::Str("parameter".into()))]);
-        assert_eq!(line(&hp, table, none), Some(Line { text: "HP+150".into(), bug: false, group: Some("parameter".into()) }));
+        assert_eq!(line(&hp, table, none), Some(Line { text: "HP+150".into(), bug: false, group: Some("parameter".into()), bug_info: None }));
         let body = record(&[("kind", Data::Str("body".into())), ("element", Data::Str("fire".into()))]);
         assert_eq!(key(&body).as_deref(), Some("body.fire"));
         let off = record(&[("kind", Data::Str("air_shoes".into())), ("on", Data::Bool(false)), ("bug", Data::Bool(true))]);
-        assert_eq!(line(&off, table, none), Some(Line { text: "AirShoe".into(), bug: true, group: None }));
+        assert_eq!(line(&off, table, none), Some(Line { text: "AirShoe".into(), bug: true, group: Some("ability".into()), bug_info: None }));
         let hub = record(&[("kind", Data::Str("hub_style".into())), ("amount", Data::Int(1))]);
         assert_eq!(line(&hub, table, none), None);
         assert_eq!(fill("{x} and {amount}%", &hp, none), "{x} and 150%");
@@ -261,5 +336,40 @@ mod tests {
         assert_eq!(got.len(), slots.names.len());
         assert_eq!(got.iter().flatten().map(|c| c.0).collect::<Vec<_>>(), [earlier, later]);
         assert_eq!(got[slots.own(&content, later).unwrap()], Some((later, None)));
+    }
+
+    /// EXE4/EXE5/EXE6 patch cards split cleanly into Parameter vs Ability columns, and EXE4 card bugs carry
+    /// concrete level descriptions (`S-153`, `S-154`).
+    #[test]
+    fn cards_split_into_parameters_and_abilities_with_bug_notes() {
+        let none: Named = &|_, _| None;
+        let exe4 = saito_match::testing::exe4_content();
+        let names4 = Names { content: &exe4, strings: None };
+        let blind = saito_match::ids::entry(&exe4, "exe4", "patch_cards", "012-buster-patch").unwrap();
+        let blind_lines = lines(&names4, blind, None, none).unwrap();
+        let (params, abilities) = split_groups(&blind_lines);
+        assert!(params.is_empty());
+        assert_eq!(abilities.len(), 2);
+        assert_eq!(abilities[1].bug, true);
+        assert_eq!(abilities[1].bug_info, Some(("move".into(), 2)));
+        assert!(display_text(abilities[1], "exe4", "zh-Hans").contains("战斗中强制前进"));
+        assert!(display_text(abilities[1], "exe4", "en").contains("Auto-step forward"));
+
+        let hp450 = saito_match::ids::entry(&exe4, "exe4", "patch_cards", "035-max-hp-up").unwrap();
+        let hp450_lines = lines(&names4, hp450, None, none).unwrap();
+        let (params, abilities) = split_groups(&hp450_lines);
+        assert_eq!(params.len(), 1);
+        assert!(params[0].text.contains("HP+450"));
+        assert!(!abilities.is_empty());
+        assert!(abilities.iter().any(|l| l.bug));
+
+        let exe6 = saito_match::testing::exe6_content();
+        let names6 = Names { content: &exe6, strings: None };
+        let airman = saito_match::ids::entry(&exe6, "exe6", "patch_cards", "airman").unwrap();
+        let airman_lines = lines(&names6, airman, None, none).unwrap();
+        let (params, abilities) = split_groups(&airman_lines);
+        assert_eq!(params.len(), 1);
+        assert!(params[0].text.contains("HP+150"));
+        assert!(abilities.len() >= 2);
     }
 }
