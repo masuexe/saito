@@ -32,9 +32,18 @@ struct Reel {
     pressed: bool,
 }
 
+/// A reel whose cross-game background assets are still extracting asynchronously (`S-148`).
+/// Held off-screen until its backgrounds are ready so the demo never starts on a fallback
+/// background and abruptly switches mid-playback.
+struct PreparingReel {
+    reel: Reel,
+    needed_backgrounds: Vec<saito_battle::content::BackgroundId>,
+}
+
 #[derive(Default)]
 pub struct Menu {
     reel: Option<Reel>,
+    preparing: Option<PreparingReel>,
     /// Where the reel's replays come from: the game they are of, and its latest.
     source: Option<(String, crate::replays::Reel)>,
     /// The reel's battles, counted for the UI.
@@ -61,6 +70,9 @@ impl Screen for Menu {
         if self.reel.as_ref().is_some_and(|r| Some(r.game.as_str()) != shell.game()) {
             self.reel = None;
         }
+        if self.preparing.as_ref().is_some_and(|p| Some(p.reel.game.as_str()) != shell.game()) {
+            self.preparing = None;
+        }
         if self.shown_game.is_some() && self.shown_game.as_deref() != shell.game() {
             let sweep = shell.ui().global::<saito_ui::Theme>().get_settle();
             self.hold = (sweep > 0).then(|| Instant::now() + std::time::Duration::from_millis(sweep as u64) + HOLD_PAST_SWEEP);
@@ -79,6 +91,7 @@ impl Screen for Menu {
 
     fn hide(&mut self, _shell: &mut Shell) {
         self.reel = None;
+        self.preparing = None;
         // (Shown again, it makes its reel as it arrives, whatever game was chosen meanwhile.)
         self.shown_game = None;
         self.hold = None;
@@ -109,13 +122,37 @@ impl Screen for Menu {
             return;
         }
         self.hold = None;
-        // The next battle, when there is none or the last one is over: it fades in.
+        // Wait for any preparing reel's cross-game backgrounds to finish extracting before showing it (`S-148`).
+        if let Some(mut prep) = self.preparing.take() {
+            if prep.reel.stage.player.renderer().graphics().backgrounds_ready(ready.content(), prep.needed_backgrounds.iter().copied()) {
+                self.reel = Some(prep.reel);
+                self.reels += 1;
+                shell.ui().global::<MenuView>().set_playing(true);
+                shell.ui().global::<MenuView>().set_reel_seq(self.reels);
+            } else {
+                self.preparing = Some(prep);
+                return;
+            }
+        }
+        // The next battle, when there is none or the last one is over: it fades in once its backgrounds are ready.
         if self.reel.as_ref().is_none_or(|r| r.stage.player.stopped().is_some())
-            && let Some(next) = self.next_reel(shell, &game, &ready)
+            && let Some(mut prep) = self.next_reel(shell, &game, &ready)
         {
-            self.reel = Some(next);
-            self.reels += 1;
-            shell.ui().global::<MenuView>().set_reel_seq(self.reels);
+            if shell.still {
+                #[cfg(not(target_arch = "wasm32"))]
+                prep.reel.stage.player.renderer().graphics().wait_backgrounds(ready.content(), prep.needed_backgrounds.iter().copied());
+            }
+            if prep.reel.stage.player.renderer().graphics().backgrounds_ready(ready.content(), prep.needed_backgrounds.iter().copied()) {
+                self.reel = Some(prep.reel);
+                self.reels += 1;
+                shell.ui().global::<MenuView>().set_playing(true);
+                shell.ui().global::<MenuView>().set_reel_seq(self.reels);
+            } else {
+                self.reel = None;
+                shell.ui().global::<MenuView>().set_playing(false);
+                self.preparing = Some(prep);
+                return;
+            }
         }
         let Some(reel) = &mut self.reel else { return };
         if shell.still {
@@ -151,7 +188,7 @@ impl Screen for Menu {
 impl Menu {
     /// The reel's next battle: the next of the game's latest replays that plays on this content, else a set
     /// made for it. None while the replays are still being found.
-    fn next_reel(&mut self, shell: &mut Shell, game: &str, ready: &Rc<Ready>) -> Option<Reel> {
+    fn next_reel(&mut self, shell: &mut Shell, game: &str, ready: &Rc<Ready>) -> Option<PreparingReel> {
         use crate::replays::Next;
         if self.source.as_ref().is_none_or(|(of, _)| of != game) {
             // (The screenshot pass plays no replay: its pictures don't depend on what the player has recorded.)
@@ -172,24 +209,51 @@ impl Menu {
                 continue;
             };
             // (The console shown has its side at the left.)
-            shell.ui().global::<MenuView>().set_playing(true);
             let mut p = player(shell, ready, Box::new(driver));
-            if let Some(pres) = crate::screens::play::stage::replay_presentation(&shell.games, ready, &replay) {
-                p.renderer().graphics().want_backgrounds(content, pres.extra_backgrounds.iter().copied());
+            let pres = crate::screens::play::stage::replay_presentation(&shell.games, ready, &replay);
+            let needed = reel_needed_backgrounds(&p, pres.as_ref());
+            p.renderer().graphics().want_backgrounds(content, needed.iter().copied());
+            if let Some(pres) = pres {
                 p.renderer().set_background_override(pres.first_background);
                 p.set_round_presentation(Some(pres.resolver));
             }
-            return Some(Reel { stage: Stage::new(p), game: game.to_string(), ticks: 0, pressed: false });
+            return Some(PreparingReel {
+                reel: Reel { stage: Stage::new(p), game: game.to_string(), ticks: 0, pressed: false },
+                needed_backgrounds: needed,
+            });
         }
         // No replay: a new build of each of the game's first two versions, on a picked match's arenas.
         let seed = if shell.still { 7 } else { clock_seed() };
         let m = starter_match(content, game, seed).map_err(|why| crate::errors::log("making the reel's match", &why)).ok()?;
-        shell.ui().global::<MenuView>().set_playing(true);
         let set = saito_match::Set::of(content, &m, seed);
         let opponent = Opponent { in_fight: InFight::AttacksAtRandom, on_custom_screen: OnCustomScreen::PicksFirst };
         let driver = LivePlayer::against(set, opponent, seed as u64);
-        Some(Reel { stage: Stage::new(player(shell, ready, Box::new(driver))), game: game.to_string(), ticks: 0, pressed: true })
+        let mut p = player(shell, ready, Box::new(driver));
+        let needed = reel_needed_backgrounds(&p, None);
+        p.renderer().graphics().want_backgrounds(content, needed.iter().copied());
+        Some(PreparingReel {
+            reel: Reel { stage: Stage::new(p), game: game.to_string(), ticks: 0, pressed: true },
+            needed_backgrounds: needed,
+        })
     }
+}
+
+/// Every background ID a demo reel may render across its rounds (both the match's native `SMTC`
+/// backgrounds and any recorded `SINF` presentation overrides), deduplicated (`S-148`).
+fn reel_needed_backgrounds(
+    player: &Player,
+    pres: Option<&crate::battle::BattlePresentation>,
+) -> Vec<saito_battle::content::BackgroundId> {
+    let mut ids = saito_render::graphics::set_backgrounds(&player.battle().setup);
+    if let Some(pres) = pres {
+        if let Some(bg) = pres.first_background {
+            ids.push(bg);
+        }
+        ids.extend(pres.extra_backgrounds.iter().copied());
+    }
+    ids.sort_unstable_by_key(|id| id.0);
+    ids.dedup();
+    ids
 }
 
 /// A match between new builds of `game`'s first two versions (of its one version twice, where it has one), its
@@ -236,4 +300,62 @@ fn demo_input(b: &saito_battle::Battle, tick: u32) -> saito_battle::PlayerTick {
         k |= if (tick / 90) % 4 < 2 { keys::UP } else { keys::DOWN };
     }
     saito_battle::PlayerTick::buttons(k)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saito_frontend::game::Enhancements;
+    use saito_render::graphics::{OtherBackgrounds, OtherGame};
+    use std::collections::BTreeMap;
+    use std::sync::{Arc, Barrier};
+
+    /// Demo reel preparation collects both native match backgrounds and recorded presentation
+    /// overrides and gates readiness until cross-game backgrounds finish extracting (`S-148`).
+    #[test]
+    fn demo_reel_waits_for_cross_game_presentation_backgrounds() {
+        let content = saito_match::testing::exe6_content();
+        let m = starter_match(&content, "exe6", 7).expect("starter match");
+        let set = saito_match::Set::of(&content, &m, 7);
+        let driver = LivePlayer::against(set, Opponent::default(), 7);
+
+        let barrier = Arc::new(Barrier::new(2));
+        let b2 = barrier.clone();
+        let mut others = OtherBackgrounds::default();
+        others.insert(
+            "exe5",
+            OtherGame::new(Box::new(move || {
+                b2.wait();
+                Ok(BTreeMap::new())
+            })),
+        );
+        let base = saito_frontend::testing::graphics(&content, 0x7FFF);
+        let graphics = saito_frontend::game::Graphics { others: Arc::new(others), ..base };
+        let renderer = graphics.renderer(Enhancements::NONE, None);
+        let mut p = Player::with(renderer, None, None, Box::new(driver));
+
+        let nebula = content.background_handle("exe5", "nebula-area").expect("exe5:nebula-area in exe6 pool");
+        let pres = crate::battle::BattlePresentation {
+            extra_backgrounds: vec![nebula],
+            first_background: Some(nebula),
+            resolver: Box::new(move |_| saito_frontend::player::RoundLook { background: Some(nebula), sound: None }),
+        };
+        let needed = reel_needed_backgrounds(&p, Some(&pres));
+        assert!(needed.contains(&nebula), "presentation background must be included in needed list");
+        assert!(needed.contains(&p.battle().setup.settings.background), "native background included");
+
+        p.renderer().graphics().want_backgrounds(&content, needed.iter().copied());
+        assert!(
+            !p.renderer().graphics().backgrounds_ready(&content, needed.iter().copied()),
+            "cross-game presentation background is not ready while extraction is in flight"
+        );
+
+        // Release the extraction worker and wait for completion.
+        barrier.wait();
+        p.renderer().graphics().wait_backgrounds(&content, needed.iter().copied());
+        assert!(
+            p.renderer().graphics().backgrounds_ready(&content, needed.iter().copied()),
+            "demo reel becomes ready once cross-game background extraction finishes"
+        );
+    }
 }
