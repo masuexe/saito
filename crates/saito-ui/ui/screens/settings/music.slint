@@ -7,7 +7,7 @@
 import { Theme, I18n } from "../../theme.slint";
 import { Nav, Focusable } from "../../nav.slint";
 import { Shell, Page, PadButton } from "../../shell.slint";
-import { Label, Note, Value, Mono, Heading, Button, ButtonKind, Seg, Stepper, Tab, TabBar, ListView, ScrollPage, RowBack, RowTouch, PanelBack, Rule } from "../../widgets.slint";
+import { Label, Note, Value, Mono, Heading, Button, ButtonKind, Seg, Select, Stepper, Tab, TabBar, ListView, ScrollPage, RowBack, RowTouch, PanelBack, Rule } from "../../widgets.slint";
 import { Arrive } from "../../motion.slint";
 
 // One BGM row in the filtered list.
@@ -43,6 +43,7 @@ export global MusicView {
     in property <bool> selected-favorite: false;
     in property <bool> selected-menu-bgm: false;
     in property <bool> selected-playing: false;
+    in property <string> selected-bound-bg;
     // Active preview status.
     in property <bool> is-playing: false;
     in property <string> playing-label;
@@ -51,6 +52,7 @@ export global MusicView {
     out property <string> tab-all: @tr("All");
     out property <string> tab-favorites: @tr("Favorites");
     out property <string> menu-default: @tr("Default (Game title)");
+    out property <string> bound-bg-none: @tr("None (Unbound)");
 }
 
 // One track row in the list: play indicator / track number, game badge, title, status tag, and favorite star.
@@ -384,6 +386,22 @@ export component MusicPage inherits Page {
                             text: MusicView.menu-target-game != ""
                                 ? (MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear {} menu BGM", MusicView.menu-target-game)) : I18n.upper(@tr("Set {} menu BGM", MusicView.menu-target-game)))
                                 : (MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear menu BGM")) : I18n.upper(@tr("Set menu BGM")));
+                        }
+                    }
+
+                    // Per-track bound battle background (looping tracks only, S-146).
+                    if MusicView.has-selected && MusicView.selected-looping: VerticalLayout {
+                        spacing: 4px;
+                        Label {
+                            text: I18n.upper(@tr("Bound background"));
+                            font-size: 11px;
+                        }
+
+                        Select {
+                            width: panel-scroll.view-width;
+                            height: Theme.phone ? 36px : 34px;
+                            nav: "music.panel.bound-bg";
+                            value: MusicView.selected-bound-bg == "" ? MusicView.bound-bg-none : MusicView.selected-bound-bg;
                         }
                     }
 

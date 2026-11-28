@@ -212,8 +212,9 @@ export global PlayView {
     in property <string> note-error;
     // Another build is being chosen.
     in property <bool> changing;
-    // Client-local Stage & BGM mode (0 = Default, 1 = Full random, 2 = Escalating, 3 = Custom) and dialog state.
+    // Client-local Stage & BGM mode (0 = Default, 1 = Full random, 2 = Escalating, 3 = Custom, 4 = Favorites) and dialog state.
     in property <int> stage-mode: 0;
+    in property <int> stage-favorite-count: 0;
     in property <bool> stage-dialog;
     in property <[StageRoundEntry]> stage-rounds;
     // Official EXE6 Random Battle mode (0 = Off, 1 = Rank 1, 2 = Rank 2, 3 = Rank 3).
@@ -368,6 +369,7 @@ export global PlayView {
     }
     out property <string> stop-practice: I18n.upper(@tr("Stop practice"));
     out property <string> stage-random: @tr("Random");
+    out property <string> stage-fav-random: @tr("Random favorite combo");
     out property <string> enter-room-code: @tr("Enter a room code.");
     out property <string> watch-disabled: @tr("Host disabled spectating.");
     out property <string> watch-room-closed: @tr("Host closed the room.");
@@ -1465,7 +1467,7 @@ component LobbyBody inherits Rectangle {
                 compact: true;
                 nav: "lobby.stage";
                 kind: ButtonKind.ghost;
-                text: @tr("Stage & BGM: {}", PlayView.stage-mode == 1 ? @tr("stage mode" => "Full random") : PlayView.stage-mode == 2 ? @tr("stage mode" => "Escalating") : PlayView.stage-mode == 3 ? @tr("stage mode" => "Custom") : @tr("stage mode" => "Default"));
+                text: @tr("Stage & BGM: {}", PlayView.stage-mode == 1 ? @tr("stage mode" => "Full random") : PlayView.stage-mode == 2 ? @tr("stage mode" => "Escalating") : PlayView.stage-mode == 3 ? @tr("stage mode" => "Custom") : PlayView.stage-mode == 4 ? @tr("stage mode" => "Favorites") : @tr("stage mode" => "Default"));
             }
 
             random-btn := Button {
@@ -3352,12 +3354,14 @@ export component PlayOverlay inherits Rectangle {
         property <length> mode-y: Theme.sideways ? 18px : 22px;
         property <length> mode-row-h: Theme.sideways ? 34px : 38px;
         property <length> mode-h: Theme.phone ? 2 * self.mode-row-h + 8px : self.mode-row-h;
-        property <length> mode-btn-w: Theme.phone ? (self.inner-width - 8px) / 2 : (self.inner-width - 24px) / 4;
+        property <length> mode-btn-w: (self.inner-width - 32px) / 5;
+        property <length> mode-phone-w1: (self.inner-width - 16px) / 3;
+        property <length> mode-phone-w2: (self.inner-width - 8px) / 2;
         property <length> desc-y: self.mode-y + self.mode-h + (Theme.sideways ? 6px : 10px);
         property <length> desc-h: Theme.sideways ? (self.custom ? 20px : 36px) : self.custom ? (Theme.phone ? 34px : 22px) : (Theme.phone ? 54px : 40px);
         property <length> list-y: Theme.sideways ? 96px : Theme.phone ? 182px : 142px;
         property <length> list-height: self.custom ? (Theme.sideways ? 122px : Theme.phone ? 216px : 240px) : 0px;
-        property <length> row-height: Theme.phone ? 104px : 44px;
+        property <length> row-height: Theme.phone ? 108px : 44px;
         property <length> row-pitch: self.row-height + 6px;
         property <length> footer-y: self.custom ? self.list-y + self.list-height + 12px : self.desc-y + self.desc-h + 14px;
         title: @tr("Stage & BGM");
@@ -3376,42 +3380,59 @@ export component PlayOverlay inherits Rectangle {
         Button {
             x: 0;
             y: stage.mode-y;
-            width: stage.mode-btn-w;
+            width: Theme.phone ? stage.mode-phone-w1 : stage.mode-btn-w;
             height: stage.mode-row-h;
             compact: true;
+            tight: true;
             nav: "stage.mode-0";
             kind: PlayView.stage-mode == 0 ? ButtonKind.main : ButtonKind.ghost;
             text: @tr("stage mode" => "Default");
         }
 
         Button {
-            x: stage.mode-btn-w + 8px;
+            x: Theme.phone ? stage.mode-phone-w1 + 8px : stage.mode-btn-w + 8px;
             y: stage.mode-y;
-            width: stage.mode-btn-w;
+            width: Theme.phone ? stage.mode-phone-w1 : stage.mode-btn-w;
             height: stage.mode-row-h;
             compact: true;
+            tight: true;
             nav: "stage.mode-1";
             kind: PlayView.stage-mode == 1 ? ButtonKind.main : ButtonKind.ghost;
             text: @tr("stage mode" => "Full random");
         }
 
         Button {
-            x: Theme.phone ? 0px : 2 * (stage.mode-btn-w + 8px);
-            y: Theme.phone ? stage.mode-y + stage.mode-row-h + 8px : stage.mode-y;
-            width: stage.mode-btn-w;
+            x: Theme.phone ? 2 * (stage.mode-phone-w1 + 8px) : 2 * (stage.mode-btn-w + 8px);
+            y: stage.mode-y;
+            width: Theme.phone ? stage.mode-phone-w1 : stage.mode-btn-w;
             height: stage.mode-row-h;
             compact: true;
+            tight: true;
             nav: "stage.mode-2";
             kind: PlayView.stage-mode == 2 ? ButtonKind.main : ButtonKind.ghost;
             text: @tr("stage mode" => "Escalating");
         }
 
         Button {
-            x: Theme.phone ? stage.mode-btn-w + 8px : 3 * (stage.mode-btn-w + 8px);
+            x: Theme.phone ? 0px : 3 * (stage.mode-btn-w + 8px);
             y: Theme.phone ? stage.mode-y + stage.mode-row-h + 8px : stage.mode-y;
-            width: stage.mode-btn-w;
+            width: Theme.phone ? stage.mode-phone-w2 : stage.mode-btn-w;
             height: stage.mode-row-h;
             compact: true;
+            tight: true;
+            enabled: PlayView.stage-favorite-count > 0 || PlayView.stage-mode == 4;
+            nav: "stage.mode-4";
+            kind: PlayView.stage-mode == 4 ? ButtonKind.main : ButtonKind.ghost;
+            text: @tr("stage mode" => "Favorites");
+        }
+
+        Button {
+            x: Theme.phone ? stage.mode-phone-w2 + 8px : 4 * (stage.mode-btn-w + 8px);
+            y: Theme.phone ? stage.mode-y + stage.mode-row-h + 8px : stage.mode-y;
+            width: Theme.phone ? stage.mode-phone-w2 : stage.mode-btn-w;
+            height: stage.mode-row-h;
+            compact: true;
+            tight: true;
             nav: "stage.mode-3";
             kind: PlayView.stage-mode == 3 ? ButtonKind.main : ButtonKind.ghost;
             text: @tr("stage mode" => "Custom");
@@ -3425,6 +3446,7 @@ export component PlayOverlay inherits Rectangle {
             text: PlayView.stage-mode == 1 ? @tr("Every round picks a random background from the full pool and a random battle BGM.")
                 : PlayView.stage-mode == 2 ? @tr("Virus battle on normal rounds, Boss battle on single match point, Final Boss on double match point (or 1st-to-1).")
                 : PlayView.stage-mode == 3 ? @tr("Configure each round's background and BGM ({} rounds max, First to {}).", PlayView.stage-rounds.length, PlayView.first-to)
+                : PlayView.stage-mode == 4 ? @tr("Every round picks a favorited track with its bound background (random background if unbound).")
                 : @tr("Matches GBA link battle rules (random link battle stage background and default link battle BGM).");
             color: Theme.muted;
             wrap: word-wrap;
@@ -3443,7 +3465,7 @@ export component PlayOverlay inherits Rectangle {
             y: stage.list-y - 20px;
             width: stage.inner-width;
             height: 16px;
-            property <length> col-w: (stage.inner-width - 104px) / 2;
+            property <length> col-w: (stage.inner-width - 148px) / 2;
 
             Label {
                 x: 4px;
@@ -3475,7 +3497,7 @@ export component PlayOverlay inherits Rectangle {
             nav: "stage.list.";
             content-height: max(0px, PlayView.stage-rounds.length * stage.row-pitch - 6px);
             for entry[i] in PlayView.stage-rounds: Rectangle {
-                property <length> col-w: (stage-scroll.view-width - 96px) / 2;
+                property <length> col-w: (stage-scroll.view-width - 140px) / 2;
                 x: 0;
                 y: i * stage.row-pitch;
                 width: stage-scroll.view-width;
@@ -3491,8 +3513,8 @@ export component PlayOverlay inherits Rectangle {
                 Value {
                     x: Theme.phone ? 10px : 4px;
                     y: Theme.phone ? 6px : 4px;
-                    width: Theme.phone ? stage-scroll.view-width - 20px : 80px;
-                    height: Theme.phone ? 16px : 36px;
+                    width: Theme.phone ? stage-scroll.view-width - 124px : 80px;
+                    height: Theme.phone ? 20px : 36px;
                     font-size: Theme.phone ? 12px : 13px;
                     color: Theme.muted;
                     text: @tr("Round {}", i + 1);
@@ -3500,7 +3522,7 @@ export component PlayOverlay inherits Rectangle {
 
                 bg-sel := Select {
                     x: Theme.phone ? 10px : 88px;
-                    y: Theme.phone ? 24px : 4px;
+                    y: Theme.phone ? 30px : 4px;
                     width: Theme.phone ? stage-scroll.view-width - 20px : parent.col-w;
                     height: Theme.phone ? 34px : 36px;
                     nav: "stage.list.bg";
@@ -3510,12 +3532,26 @@ export component PlayOverlay inherits Rectangle {
 
                 Select {
                     x: Theme.phone ? 10px : bg-sel.x + bg-sel.width + 8px;
-                    y: Theme.phone ? 62px : 4px;
-                    width: Theme.phone ? stage-scroll.view-width - 20px : stage-scroll.view-width - self.x;
+                    y: Theme.phone ? 68px : 4px;
+                    width: Theme.phone ? stage-scroll.view-width - 20px : parent.col-w;
                     height: Theme.phone ? 34px : 36px;
                     nav: "stage.list.bgm";
                     nav-index: i;
                     value: entry.bgm;
+                }
+
+                Button {
+                    x: Theme.phone ? stage-scroll.view-width - self.width - 10px : stage-scroll.view-width - 36px;
+                    y: 4px;
+                    width: Theme.phone ? self.preferred-width : 36px;
+                    height: Theme.phone ? 24px : 36px;
+                    nav: "stage.list.fav";
+                    nav-index: i;
+                    compact: true;
+                    tight: true;
+                    enabled: PlayView.stage-favorite-count > 0;
+                    kind: ButtonKind.ghost;
+                    text: Theme.phone ? @tr("★ Combo") : "★";
                 }
             }
         }

@@ -177,3 +177,19 @@ msgstr "バトルルール"
 
 msgid "Shout volume"
 msgstr "マイク音量モード"
+
+msgctxt "practice music"
+msgid "Favorites"
+msgstr "お気に入り曲"
+
+msgid "Favorite combo"
+msgstr "お気に入り組合せ"
+
+msgid "Select combo…"
+msgstr "組合せを選択…"
+
+msgid "No favorites"
+msgstr "お気に入りなし"
+
+msgid "Random favorite combo"
+msgstr "ランダムお気に入り組合せ"
