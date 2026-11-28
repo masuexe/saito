@@ -2945,10 +2945,14 @@ impl Screen for Play {
             "rooms.filter" => {
                 self.room_filter_current = !self.room_filter_current;
                 self.show_room_browser(shell);
+                let ui = shell.ui();
+                shell.nav.page_to_top(&ui, "rooms.list.");
             }
             "rooms.refresh" => {
                 self.spectate_dir.refresh();
                 self.show_room_browser(shell);
+                let ui = shell.ui();
+                shell.nav.page_to_top(&ui, "rooms.list.");
             }
             "rooms.list.join" => {
                 let picked = visible_rooms(self.spectate_dir.rooms(), shell.game(), self.room_filter_current)
@@ -4141,7 +4145,7 @@ impl Play {
                 shell.stay_awake = true;
                 shell.set_spectating(true);
                 if let Some(game) = known_game.filter(|g| !g.is_empty())
-                    && shell.games.ready(game).is_none()
+                    && shell.game() != Some(game)
                     && shell.games.playable().iter().any(|g| g == game)
                 {
                     shell.select_game(game);
