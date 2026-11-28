@@ -1385,4 +1385,411 @@ mod tests {
             assert_eq!(ball.panel.y, p0.panel.y);
         }
     }
+
+    #[test]
+    fn exe3_batch1_obstacles_traps_and_anti_counters() {
+        use saito_battle::field::PanelType;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags as obj_flags;
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip_id = |name: &str| {
+            content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let panel_of = |name: &str| {
+            let idx = content
+                .rules()
+                .panels
+                .names
+                .iter()
+                .position(|n| n == name)
+                .unwrap_or_else(|| panic!("missing panel {name}"));
+            PanelType(idx as u8)
+        };
+        let new_fight = || -> (Battle, saito_battle::custom::Lockstep) {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+        let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = chip_id(name);
+                ids[i] = Some(cid);
+                dmg[i] = content.defs.chip(cid).record.damage;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].cursor = 0;
+        };
+        let step = |b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0: u16, p1: u16| {
+            let raw = [
+                PlayerTick { held: p0, ..Default::default() },
+                PlayerTick { held: p1, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        };
+        let find_obj = |b: &Battle, local_kind: &str| -> Option<saito_battle::object::ObjectRef> {
+            b.objects
+                .in_order()
+                .into_iter()
+                .find(|&r| saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == local_kind)
+        };
+
+        // 1. AntiNavi: steals and REVERSES ProtoMan back against the original caster!
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["protoman"]);
+            load_hand(&mut b, 1, &["antinavi"]);
+            for t in 0..140 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
+            }
+            assert!(!b.is_dimmed(), "antinavi arm must finish dimming");
+            for t in 0..320 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed(), "reversed protoman must finish dimming");
+            let p0 = b.objects.get(b.player(0).unwrap());
+            let p1 = b.objects.get(b.player(1).unwrap());
+            assert!(p0.hp < 1000, "AntiNavi must reverse ProtoMan onto caster P0 (hp={})", p0.hp);
+            assert_eq!(p1.hp, 1000, "AntiNavi defender P1 must take 0 dmg (hp={})", p1.hp);
+        }
+
+        // 2. AntiRecv: hooks Recov200 and deals 2x heal amount (400 dmg) directly to healer!
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["recov200"]);
+            load_hand(&mut b, 1, &["antirecv"]);
+            for t in 0..140 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
+            }
+            for t in 0..220 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed(), "antirecv counter must finish dimming");
+            let p0 = b.objects.get(b.player(0).unwrap());
+            assert_eq!(p0.hp, 600, "AntiRecv must deal 2x Recov200 = 400 dmg to P0 (hp={})", p0.hp);
+        }
+
+        // 3. AntiSwrd: swallows Sword hit and fires 3 sequential SonicBoom waves!
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["sword"]);
+            load_hand(&mut b, 1, &["antiswrd"]);
+            for t in 0..140 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
+            }
+            // Walk P0 forward to (3, 2) and P1 forward to (4, 2) so Sword reaches P1 cleanly.
+            for t in 0..24 {
+                step(
+                    &mut b,
+                    &mut layers,
+                    if t == 2 { keys::RIGHT } else { 0 },
+                    if t == 2 { keys::RIGHT } else { 0 },
+                );
+            }
+            let mut saw_sonic_boom = false;
+            for t in 0..140 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                if find_obj(&b, "sonic-boom").is_some() {
+                    saw_sonic_boom = true;
+                }
+            }
+            assert!(saw_sonic_boom, "AntiSwrd must fire SonicBoom waves");
+            let p0 = b.objects.get(b.player(0).unwrap());
+            let p1 = b.objects.get(b.player(1).unwrap());
+            assert_eq!(p1.hp, 1000, "AntiSwrd must swallow the Sword hit on P1");
+            assert!(p0.hp < 1000, "AntiSwrd SonicBoom waves must damage P0 (hp={})", p0.hp);
+        }
+
+        // 4. AntiDmg: swallows Cannon hit, throws shuriken, does NOT grant 90t flash!
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["cannon"]);
+            load_hand(&mut b, 1, &["antidmg"]);
+            for t in 0..140 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
+            }
+            let mut saw_shuriken = false;
+            for t in 0..120 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                if find_obj(&b, "shuriken").is_some() {
+                    saw_shuriken = true;
+                }
+            }
+            assert!(saw_shuriken, "AntiDmg must spawn diving shuriken");
+            let p0 = b.objects.get(b.player(0).unwrap());
+            let p1_ref = b.player(1).unwrap();
+            let p1 = b.objects.get(p1_ref);
+            assert_eq!(p1.hp, 1000, "AntiDmg must swallow Cannon hit");
+            assert_eq!(p0.hp, 900, "AntiDmg shuriken must deal 100 dmg to P0 (hp={})", p0.hp);
+            let flash = b.collision.get(p1.collision.unwrap()).status_timers[saito_battle::collision::timer::FLASH];
+            assert_eq!(flash, 0, "AntiDmg must NOT leave bogus post-counter flash timer");
+        }
+
+        // 5. TimeBomb (50 HP) & Mine (visible banner -> arms invisible).
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["timebomb"]);
+            for t in 0..120 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let tb = b.objects.get(find_obj(&b, "trap/timebomb").expect("timebomb obstacle must exist"));
+            assert_eq!(tb.max_hp, 50, "TimeBomb HP matches ROM (50)");
+            for _ in 0..240 {
+                step(&mut b, &mut layers, 0, 0);
+            }
+            let p1 = b.objects.get(b.player(1).unwrap());
+            assert_eq!(p1.hp, 850, "TimeBomb must explode across enemy area for 150 dmg (hp={})", p1.hp);
+        }
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["mine"]);
+            for t in 0..260 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed(), "mine must finish dimming");
+            let m = b.objects.get(find_obj(&b, "trap/mine").expect("mine must remain armed on field"));
+            assert_eq!(m.flags & obj_flags::VISIBLE, 0, "armed mine must be hidden after hopping");
+        }
+
+        // 6. BlkBomb1 (100 HP, NEVER auto-detonates on timer without Fire; detonates on Fire hit!).
+        {
+            let (mut b, mut layers) = new_fight();
+            // Step P1 up to (5, 1) so (5, 2) is open for BlkBomb1 to land, and P1 is inside its 3x3 blast!
+            for t in 0..24 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::UP } else { 0 });
+            }
+            load_hand(&mut b, 0, &["blkbomb1", "heatshot"]);
+            for t in 0..240 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let bb = b.objects.get(find_obj(&b, "trap/blkbomb").expect("BlkBomb1 must stay intact without Fire past 200t"));
+            assert_eq!(bb.max_hp, 100, "BlkBomb1 HP matches ROM (100)");
+            let p1 = b.objects.get(b.player(1).unwrap());
+            assert_eq!(p1.hp, 1000, "BlkBomb1 must NOT auto-detonate without Fire");
+            // Now hit BlkBomb1 with Fire (`heatshot`): must detonate 3x3 Fire blast hitting P1 at (5, 1)!
+            for t in 0..45 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(find_obj(&b, "trap/blkbomb").is_none(), "BlkBomb1 must detonate when hit by Fire");
+            let p1 = b.objects.get(b.player(1).unwrap());
+            assert_eq!(p1.hp, 880, "BlkBomb1 Fire blast must deal 120 dmg to P1 at (5,1) (hp={})", p1.hp);
+        }
+
+        // 7. Prism (0xFFFF HP, refracts owner's Cannon onto adjacent enemy!).
+        {
+            let (mut b, mut layers) = new_fight();
+            // P0 at (2, 2) throws Prism 3 panels ahead to (5, 2); walk P1 to (5, 1) adjacent!
+            for t in 0..24 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::UP } else { 0 });
+            }
+            load_hand(&mut b, 0, &["prism", "cannon"]);
+            for t in 0..45 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let pr = b.objects.get(find_obj(&b, "trap/prism").expect("Prism obstacle must land at (5,2)"));
+            assert_eq!(pr.max_hp, 0xFFFF, "Prism is indestructible (0xFFFF HP)");
+            for t in 0..45 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let p1 = b.objects.get(b.player(1).unwrap());
+            assert_eq!(p1.hp, 960, "Prism must refract 40-dmg Cannon onto adjacent P1 (hp={})", p1.hp);
+            assert!(find_obj(&b, "trap/prism").is_some(), "Prism must survive after refracting");
+        }
+
+        // 8. Pawn (10 HP, attacks ONLY on A-press) & Knight (300 HP obstacle).
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["pawn"]);
+            for t in 0..160 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let pawn = b.objects.get(find_obj(&b, "trap/pawn").expect("Pawn obstacle must exist"));
+            assert_eq!(pawn.max_hp, 10, "Pawn HP matches ROM (10)");
+            // Walk P1 forward to (4, 2) right in front of Pawn and wait 60t with NO A press: must NOT auto-slash!
+            for t in 0..24 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::RIGHT } else { 0 });
+            }
+            for _ in 0..60 {
+                step(&mut b, &mut layers, 0, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "Pawn must NOT auto-slash without A-press");
+            // Press A: Pawn slashes P1 for 90 dmg!
+            for t in 0..20 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 910, "Pawn must slash on owner A-press for 90 dmg");
+        }
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["knight"]);
+            for t in 0..120 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let kn = b.objects.get(find_obj(&b, "trap/knight").expect("Knight 300-HP obstacle must spawn"));
+            assert_eq!(kn.max_hp, 300, "Knight HP matches ROM (300)");
+        }
+
+        // 9. Snake (0 holes = 0 damage!) & Hole (1 HP DarkHole obstacle) & Repair (resets Lava + Broken).
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["snake"]);
+            for t in 0..160 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "Snake with 0 holes must deal 0 damage");
+        }
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["hole"]);
+            for t in 0..120 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let dh = b.objects.get(find_obj(&b, "trap/dark-hole").expect("Hole must spawn 1-HP DarkHole obstacle"));
+            assert_eq!(dh.max_hp, 1, "DarkHole HP matches ROM (1)");
+        }
+        {
+            let (mut b, mut layers) = new_fight();
+            let lava = panel_of("lava");
+            let broken = panel_of("broken");
+            let normal = panel_of("normal");
+            b.set_panel_type(1, 1, lava);
+            b.set_panel_type(1, 3, broken);
+            load_hand(&mut b, 0, &["repair"]);
+            for t in 0..200 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.field.panel(1, 1).unwrap().kind, normal, "Repair must reset own Lava panels to Normal");
+            assert_eq!(b.field.panel(1, 3).unwrap().kind, normal, "Repair must reset own Broken panels to Normal");
+        }
+
+        // 10. Sensor1..3 (40/60/80 HP), Anubis (300 HP + drain), Wind (80 HP + barrier strip).
+        for (name, hp) in [("sensor1", 40u16), ("sensor2", 60), ("sensor3", 80)] {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &[name]);
+            for t in 0..120 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let sen = b.objects.get(find_obj(&b, "elec/sensor-turret").unwrap_or_else(|| panic!("{name} obstacle must spawn")));
+            assert_eq!(sen.max_hp, hp, "{name} HP matches ROM ({hp})");
+        }
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["anubis"]);
+            for t in 0..180 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let anu = b.objects.get(find_obj(&b, "poison/anubis-statue").expect("Anubis statue must land"));
+            assert_eq!(anu.max_hp, 300, "Anubis HP matches ROM (300)");
+            assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "Anubis must drain opponent HP");
+        }
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["wind"]);
+            load_hand(&mut b, 1, &["barrier"]);
+            for t in 0..20 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
+            }
+            for t in 0..160 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let w = b.objects.get(find_obj(&b, "wind/fan-object").expect("Wind 80-HP obstacle must spawn"));
+            assert_eq!(w.max_hp, 80, "Wind HP matches ROM (80)");
+            let p1 = b.objects.get(b.player(1).unwrap());
+            assert_eq!(b.collision.get(p1.collision.unwrap()).barrier, 0, "Wind must strip opponent's Barrier");
+        }
+
+        // 11. Instruments (40 HP), Meteor Rocks (40/60/80 HP, HoleMetr NEVER breaks panels!),
+        //     Totem1 (50 HP, 120 HP heal), Needler1..3 (10/50/100 HP), Team1/Team2 (40 HP, Team2 500 HP heal).
+        for inst in ["fanfare", "discord", "timpani"] {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &[inst]);
+            for t in 0..120 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let o = b.objects.get(find_obj(&b, "utility/instrument-obstacle").unwrap_or_else(|| panic!("{inst} obstacle must spawn")));
+            assert_eq!(o.max_hp, 40, "{inst} HP matches ROM (40)");
+        }
+        {
+            let (mut b, mut layers) = new_fight();
+            let broken = panel_of("broken");
+            let missing = panel_of("missing");
+            load_hand(&mut b, 0, &["holemetr"]);
+            for t in 0..220 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let rock = b.objects.get(find_obj(&b, "utility/meteor-rock").expect("HoleMetr 60-HP rock must spawn"));
+            assert_eq!(rock.max_hp, 60, "HoleMetr rock HP matches ROM (60)");
+            for y in 1..=3 {
+                for x in 1..=6 {
+                    let k: PanelType = b.field.panel(x, y).unwrap().kind;
+                    assert!(k != broken && k != missing, "HoleMetr must NEVER break panels ({x},{y})");
+                }
+            }
+        }
+        {
+            let (mut b, mut layers) = new_fight();
+            b.objects.get_mut(b.player(0).unwrap()).hp = 500;
+            load_hand(&mut b, 0, &["totem1"]);
+            for t in 0..100 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let tot = b.objects.get(find_obj(&b, "utility/totem").expect("Totem1 50-HP obstacle must spawn"));
+            assert_eq!(tot.max_hp, 50, "Totem1 HP matches ROM (50)");
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 620, "Totem1 must heal 120 HP (ROM 0x78)");
+        }
+        for (name, hp) in [("needler1", 10u16), ("needler2", 50), ("needler3", 100)] {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &[name]);
+            for t in 0..120 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let nd = b.objects.get(find_obj(&b, "utility/needler-turret").unwrap_or_else(|| panic!("{name} turret must spawn")));
+            assert_eq!(nd.max_hp, hp, "{name} HP matches ROM ({hp})");
+        }
+        {
+            let (mut b, mut layers) = new_fight();
+            b.objects.get_mut(b.player(0).unwrap()).hp = 200; // <= 25% of 1000 max HP
+            load_hand(&mut b, 0, &["team2"]);
+            for t in 0..140 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let ally = b.objects.get(find_obj(&b, "utility/team-ally").expect("Team2 40-HP ally must spawn"));
+            assert_eq!(ally.max_hp, 40, "Team2 HP matches ROM (40)");
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 700, "Team2 must heal 500 HP when owner <= 25% max HP");
+        }
+    }
 }

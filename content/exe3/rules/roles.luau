@@ -2,6 +2,7 @@
 -- EXE3's engine roles: chips, statuses, sparks, collision types, regions, actions, kinds, sounds, effects, sprites,
 -- music, and banners.
 
+local anti_counters = require("../chips/anti/counters")
 local barriers = require("../lib/barriers")
 local charge_glow = require("./charge_glow")
 local collision = require("./collision")
@@ -55,9 +56,12 @@ local roles: RolesSpec = {
     actions = {
         deletion = deletion.action,
         forced_charged_shot = machine_gun.action,
+        anti_damage_counter = anti_counters.anti_damage,
+        anti_sword_counter = anti_counters.anti_sword,
     },
     kinds = {
         charge_glow = charge_glow.kind,
+        anti_recovery = anti_counters.anti_recovery,
     },
     sounds = {
         appear = asset.sound("appear"),

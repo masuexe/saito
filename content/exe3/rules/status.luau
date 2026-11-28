@@ -37,6 +37,12 @@ local status = {
         duration = 480,
         timer = "blind",
     },
+    immobilize = new.status {
+        id = "immobilize",
+        requests = 0x00000040,
+        duration = 120,
+        timer = "immobilize",
+    },
     rules = {
         hp_drain = { periods = "stat", stops_while_paused = false },
         custom_drain = { periods = "stat", status = 0x1 },

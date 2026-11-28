@@ -9,6 +9,7 @@ local barriers = require("../lib/barriers")
 local collision = require("../rules/collision")
 local common_visual = require("@exelib/barriers/visual")
 local dimming_chips = require("@exelib/dimming")
+local navi_helpers = require("./navis/helpers")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 
@@ -69,7 +70,7 @@ local function end_giga_navi(me: Object)
     if user then
         dimming.show_user(user)
     end
-    dimming_chips.done(me)
+    navi_helpers.done_navi(me)
 end
 
 -- =============================================================================
@@ -105,7 +106,7 @@ local BASS_KIND = new.kind {
     id = "giga/bass-controller",
     pool = "effect",
     state = { shots = "u8" },
-    update = dimming_chips.phases {
+    update = navi_helpers.navi_phases {
         name = "Bass",
         effect = function(me: Object)
             local s = me.state :: VolleyState
@@ -159,7 +160,7 @@ local SERENADE_KIND = new.kind {
     id = "giga/serenade-controller",
     pool = "effect",
     state = { shots = "u8" },
-    update = dimming_chips.phases {
+    update = navi_helpers.navi_phases {
         name = "Serenade",
         effect = function(me: Object)
             local s = me.state :: VolleyState
@@ -314,7 +315,7 @@ local DELTARAY_KIND = new.kind {
     id = "giga/deltaray-controller",
     pool = "effect",
     state = { shots = "u8" },
-    update = dimming_chips.phases {
+    update = navi_helpers.navi_phases {
         name = "DeltaRay",
         effect = function(me: Object)
             local s = me.state :: VolleyState
@@ -414,7 +415,7 @@ local ALPHARMOM_KIND = new.kind {
 local BASS_PLUS_KIND = new.kind {
     id = "giga/bass-plus-controller",
     pool = "effect",
-    update = dimming_chips.phases {
+    update = navi_helpers.navi_phases {
         name = "Bass+",
         effect = function(me: Object)
             if me.phase_init == 0 then

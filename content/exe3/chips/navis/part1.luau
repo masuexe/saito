@@ -17,7 +17,7 @@ local statuses = require("../../rules/status")
 local FLASHMAN_KIND = new.kind {
     id = "navis/flashman-controller",
     pool = "effect",
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "FlashMan",
         effect = function(me: Object)
             if me.phase_init == 0 then
@@ -68,7 +68,7 @@ local PLANTMAN_KIND = new.kind {
     id = "navis/plantman-controller",
     pool = "effect",
     state = { hits = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "PlantMan",
         effect = function(me: Object)
             local s = me.state :: CountState
@@ -119,7 +119,7 @@ local PLANTMAN_KIND = new.kind {
 local PROTOMAN_KIND = new.kind {
     id = "navis/protoman-controller",
     pool = "effect",
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "ProtoMan",
         effect = function(me: Object)
             if me.phase_init == 0 then
@@ -174,7 +174,7 @@ local BOWLMAN_KIND = new.kind {
     id = "navis/bowlman-controller",
     pool = "effect",
     state = { col_step = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "BowlMan",
         effect = function(me: Object)
             local s = me.state :: BowlState
@@ -224,7 +224,7 @@ local MISTMAN_KIND = new.kind {
     id = "navis/mistman-controller",
     pool = "effect",
     state = { hits = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "MistMan",
         effect = function(me: Object)
             local s = me.state :: CountState
@@ -276,7 +276,7 @@ local ROLL_KIND = new.kind {
     id = "navis/roll-controller",
     pool = "effect",
     state = { hits = "u8", heal_hp = "u16", healed = "bool" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "Roll",
         effect = function(me: Object)
             local s = me.state :: RollState
@@ -350,7 +350,7 @@ end
 local GUTSMAN_KIND = new.kind {
     id = "navis/gutsman-controller",
     pool = "effect",
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "GutsMan",
         effect = function(me: Object)
             if me.phase_init == 0 then
@@ -407,7 +407,7 @@ local BEASTMAN_KIND = new.kind {
     id = "navis/beastman-controller",
     pool = "effect",
     state = { hits = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "BeastMan",
         effect = function(me: Object)
             local s = me.state :: CountState
@@ -473,7 +473,7 @@ local BUBBLMAN_KIND = new.kind {
     id = "navis/bubblman-controller",
     pool = "effect",
     state = { shots = "u8", total = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "BubblMan",
         effect = function(me: Object)
             local s = me.state :: BubbleState

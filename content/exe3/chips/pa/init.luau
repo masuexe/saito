@@ -17,8 +17,10 @@ local dimming_chips = require("@exelib/dimming")
 local magnums = require("./magnum")
 local mega = require("./mega")
 local metagels = require("./metagel")
+local navi_helpers = require("./navis/helpers")
 local navis = require("./navis")
 local poisons = require("./poison")
+local poison_statue = require("./poison/statue")
 local projectile = require("../objects/projectile")
 local punches = require("./punch")
 local recovs = require("./recov")
@@ -1293,63 +1295,8 @@ local gelrain: Chip = {
 }
 
 -- =============================================================================
--- 18. PoisPhar (0x157): PoisMask + PoisFace + Anubis (Pharaoh rapid poison drain!)
+-- 18. PoisPhar (0x157): PoisMask + PoisFace + Anubis (Pharaoh 300-HP statue!)
 -- =============================================================================
-type PharState = { life: number, tick: number }
-
-local PHAR_STATUE = new.kind {
-    id = "pa/poisphar-statue",
-    pool = "attack",
-    state = { life = "u16", tick = "u16" },
-    update = function(me: Object)
-        local l = me.lifecycle
-        if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
-                me:free()
-                return
-            end
-            me.visible = true
-            local sprite = me.sprite
-            sprite:load(asset.sprite("anubis"))
-            sprite.shadow = "with_sprite"
-            me.anim, me.anim_loaded = 0, 0xFF
-            me:set_coordinates_from_panel()
-            local s = me.state :: PharState
-            s.life = 540
-            s.tick = 0
-            battle.play_sound(APPEAR_SOUND)
-            battle.effect(me.pos, PUFF_FX)
-            me:set_lifecycle("update")
-        elseif l == "update" then
-            if battle.over() then
-                me:set_lifecycle("destroy")
-                return
-            end
-            local s = me.state :: PharState
-            s.life -= 1
-            if s.life <= 0 then
-                battle.effect(me.pos, PUFF_FX)
-                me:set_lifecycle("destroy")
-                return
-            end
-            if s.tick % 2 == 0 then
-                local opp = battle.player(bit32.bxor(me.alliance, 1))
-                if opp and not opp:status("dead") and opp.hp > 0 then
-                    opp.hp = math.max(0, opp.hp - 2)
-                    if s.tick % 20 == 0 then
-                        battle.effect(opp.pos, POISON_FX)
-                        battle.play_sound(POISON_SOUND)
-                    end
-                end
-            end
-            s.tick += 1
-            me:update_sprite()
-        else
-            me:destroy()
-        end
-    end,
-}
-
 local POISPHAR_CTRL = new.kind {
     id = "pa/poisphar-controller",
     pool = "effect",
@@ -1362,18 +1309,15 @@ local POISPHAR_CTRL = new.kind {
                     local tx = user.panel_x + user.facing
                     local ty = user.panel_y
                     if field.valid(tx, ty) then
-                        local o = battle.spawn(PHAR_STATUE)
-                        if o then
-                            o.panel_x, o.panel_y = tx, ty
-                            o.alliance, o.flip = user.alliance, user.flip
-                        end
+                        -- ROM 0x080DF74C row 0: 300 HP destructible Pharaoh statue (0c-29 anim 1 pal 0).
+                        poison_statue.spawn(user, tx, ty, 300, 1, 0)
                     end
                 end
-                me.timer = 20
+                me.timer = 24
                 me.phase_init = 4
             end
             local t = me.timer - 1
-            me.timer = t
+            me.timer = int.u16(t)
             if t < 0 then
                 dimming_chips.done(me)
             end
@@ -1877,7 +1821,7 @@ local mstrstyl: Chip = {
 local BASSGS_KIND = new.kind {
     id = "pa/bassgs-controller",
     pool = "effect",
-    update = dimming_chips.phases {
+    update = navi_helpers.navi_phases {
         name = "BassGS",
         effect = function(me: Object)
             if me.phase_init == 0 then
@@ -1909,7 +1853,7 @@ local BASSGS_KIND = new.kind {
             end
             me.timer += 1
             if me.timer >= 46 then
-                dimming_chips.done(me)
+                navi_helpers.done_navi(me)
             end
         end,
     },
