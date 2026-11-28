@@ -829,8 +829,8 @@ impl Play {
     /// place in the lobby, the screen's `Picture`. On a phone a battle has its pad only where it fills the window, so
     /// there it does, and a row of the menu stops it for the invite again.
     fn train(&mut self, shell: &mut Shell) {
-        let abd_mode = self.waiting.as_ref().map_or(saito_match::AbdMode::Original, |s| s.abd_mode);
         let Some((game, ready)) = shell.ready() else { return };
+        let abd_mode = self.waiting.as_ref().map_or_else(|| saito_match::AbdMode::default_for(&game), |s| s.abd_mode);
         let Ok(base_side) = self.side(shell, false) else { return };
         let stored = self.build().and_then(|b| b.build.clone());
         let side = stored.as_ref().map_or(base_side, |b| b.side_for(ready.content(), abd_mode));
@@ -893,7 +893,7 @@ impl Play {
                 .and_then(|r| r.parse::<u8>().ok())
                 .and_then(saito_match::AbdMode::from_u8)
                 .filter(|m| m.allowed_for(game))
-                .unwrap_or(saito_match::AbdMode::LegacyCollection);
+                .unwrap_or_else(|| saito_match::AbdMode::default_for(game));
             let cap_key = remembered_abd_cap(game);
             settings.abd_chip_cap = remembered(&cap_key)
                 .and_then(|r| r.parse::<u8>().ok())
@@ -4389,6 +4389,33 @@ mod tests {
 
         let exe6_codes: Vec<&str> = visible_rooms(&rooms, Some("exe6"), true).into_iter().map(|r| r.code.as_str()).collect();
         assert_eq!(exe6_codes, ["WAIT06", "PLAY02", "LOAD01", "FULL01"]);
+    }
+
+    #[test]
+    fn room_settings_default_to_lc_and_cycle_lc_gba_nds() {
+        use saito_match::AbdMode;
+
+        let exe4 = saito_match::testing::rulesets("exe4").first().clone();
+        let exe5 = saito_match::testing::rulesets("exe5").first().clone();
+        let exe6 = saito_match::testing::rulesets("exe6").first().clone();
+
+        let s4 = settings("exe4", saito_match::TRIPLE_BATTLE, exe4);
+        let s5 = settings("exe5", saito_match::TRIPLE_BATTLE, exe5);
+        let s6 = settings("exe6", saito_match::TRIPLE_BATTLE, exe6);
+
+        assert_eq!(s4.abd_mode, AbdMode::LegacyCollection);
+        assert_eq!(s5.abd_mode, AbdMode::LegacyCollection);
+        assert_eq!(s6.abd_mode, AbdMode::Original);
+
+        // Battle room cycle order: LC -> GBA -> NDS (EXE5) / LC -> GBA (EXE4).
+        let m5_1 = s5.abd_mode.next_for("exe5");
+        let m5_2 = m5_1.next_for("exe5");
+        let m5_3 = m5_2.next_for("exe5");
+        assert_eq!([m5_1, m5_2, m5_3], [AbdMode::Original, AbdMode::DoubleTeamDs, AbdMode::LegacyCollection]);
+
+        let m4_1 = s4.abd_mode.next_for("exe4");
+        let m4_2 = m4_1.next_for("exe4");
+        assert_eq!([m4_1, m4_2], [AbdMode::Original, AbdMode::LegacyCollection]);
     }
 }
 
