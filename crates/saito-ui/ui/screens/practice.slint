@@ -206,7 +206,8 @@ export global PracticeView {
             return value == 0 ? @tr("Stands still")
                 : value == 1 ? @tr("Moves around")
                 : value == 2 ? (PracticeView.fights ? @tr("Fights") : @tr("A second pad"))
-                : value == 3 ? (PracticeView.fights ? @tr("A second pad") : @tr("DarkInvs (Thnd/PA)"))
+                : value == 3 ? (PracticeView.fights ? @tr("A second pad") : @tr("ABD Inspect"))
+                : value == 4 ? (PracticeView.fights ? @tr("ABD Inspect") : @tr("DarkInvs (Thnd/PA)"))
                 : @tr("DarkInvs (Thnd/PA)");
         }
         if option == PracticeOption.level {
