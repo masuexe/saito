@@ -2088,3 +2088,64 @@ fn exe5_ds_solo_team_navi_dark_chip_restriction_isolated_from_gba() {
     assert!(spawns_anubis(false), "GBA solo Team Navi may use dark-only chips (Anubis)");
     assert!(!spawns_anubis(true), "5DS solo Team Navi is blocked from dark-only chips");
 }
+
+/// S-141: EXE5's RedFrut1-3 fruit (`content/exe5/chips/redfrut/fruit.luau`) draws
+/// countdown digits on its sprite. Like LifeAura, `look.hflip` must equal each
+/// console's `view.mirror` (`false` for viewer 0, `true` for viewer 1) so
+/// `look.hflip ^ view.mirror == false` on both screens regardless of which side
+/// cast the chip or which side the simulation ran as `round.local_side`.
+#[test]
+fn exe5_redfrut_digits_stay_unflipped_on_both_consoles() {
+    use saito_battle::input::{PlayerTick, keys};
+
+    let content = exe5_content();
+    for chip_key in ["redfrut1", "redfrut2", "redfrut3"] {
+        let chip = crate::ids::chip(&content, "exe5", chip_key).unwrap();
+        for caster in [0usize, 1usize] {
+            for local_side in [0u8, 1u8] {
+                let m = parse(&content, &exe5(&TANGO_EXE5, ""), &exe5(&TANGO_EXE5, "")).unwrap();
+                let mut setup = m.round(&content, 0x5EED);
+                setup.local_side = local_side;
+                setup.custom_screen_limit = Some(1);
+                let mut b = saito_battle::Battle::new(setup, content.clone());
+                fight(&mut b);
+
+                b.hands[caster].ids = [Some(chip), None, None, None, None, None];
+                b.hands[caster].cursor = 0;
+
+                let mut press = [PlayerTick::default(); 2];
+                press[caster] = PlayerTick::buttons(keys::A);
+                b.tick(&press, Default::default());
+
+                let mut checked = false;
+                for _ in 0..80 {
+                    b.tick(&Default::default(), Default::default());
+                    if let Some(r) = b
+                        .objects
+                        .in_order()
+                        .find(|&r| b.local_kind_key(r) == "redfrut/fruit" && b.objects.sprite(r).id.is_some())
+                    {
+                        for viewer in [0u8, 1u8] {
+                            let view_mirror = viewer == 1;
+                            let look = b.look_for(r, viewer);
+                            let rendered_hflip = look.hflip ^ view_mirror;
+                            assert!(
+                                !rendered_hflip,
+                                "{chip_key} caster={caster} local_side={local_side} viewer={viewer}: \
+                                 expected unflipped digits (look.hflip={}, view.mirror={view_mirror})",
+                                look.hflip
+                            );
+                            assert!(
+                                !look.vflip,
+                                "{chip_key} caster={caster} local_side={local_side} viewer={viewer}: vflip must be false"
+                            );
+                        }
+                        checked = true;
+                        break;
+                    }
+                }
+                assert!(checked, "{chip_key} caster={caster} local_side={local_side}: fruit never spawned");
+            }
+        }
+    }
+}
