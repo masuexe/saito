@@ -77,8 +77,9 @@ export global SettingsView {
     in property <string> music-favorites-note;
     // 0 = Off, 1 = Random, 2 = In order.
     in property <int> favorite-battle-bgm: 0;
-    // Localized name of custom main-menu BGM, or empty for Default (selected game's title theme).
+    // Localized name of custom main-menu BGM for the current game, or empty for Default (selected game's title theme).
     in property <string> menu-bgm;
+    in property <string> menu-bgm-game;
     out property <string> menu-bgm-default: @tr("Default (Game title)");
     out property <string> music-favorites-empty: @tr("Browse all BGM tracks and star your favorites.");
     pure public function music-favorites-count(count: int) -> string {
@@ -856,8 +857,8 @@ component SettingsPage inherits Page {
                 Rectangle {
                     height: menu-bgm-row.height;
                     menu-bgm-row := SettingLabel {
-                        label: @tr("Main menu BGM");
-                        note: @tr("Music played on menu screens. Default uses the selected game's title theme.");
+                        label: SettingsView.menu-bgm-game != "" ? @tr("Main menu BGM ({})", SettingsView.menu-bgm-game) : @tr("Main menu BGM");
+                        note: @tr("Music played on menu screens (configured per game). Default uses that game's title theme.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }

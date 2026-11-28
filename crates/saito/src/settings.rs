@@ -299,9 +299,12 @@ pub struct Settings {
     /// Auto-play favorite tracks in battle, switching each round (`S-135`).
     #[serde(skip_serializing_if = "FavoriteBgmMode::is_off")]
     pub favorite_battle_bgm: FavoriteBgmMode,
-    /// Optional custom main-menu BGM (`"<game>/<song>"`, looping only; `None` = selected game's title theme, `S-135`).
+    /// Legacy global custom main-menu BGM (`"<game>/<song>"`, `S-135`); migrated into `menu_bgms` on load (`S-144`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub menu_bgm: Option<String>,
+    /// Per-game custom main-menu BGM (`<game_id>` -> `"<track_game>/<song>"`, looping only; absent = game's title theme, `S-144`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub menu_bgms: BTreeMap<String, String>,
     /// Netplay's input delay, in frames: the value the lobby starts with (the library's
     /// `NetOptions::input_delay`).
     pub input_delay: u32,
@@ -366,6 +369,7 @@ impl Default for Settings {
             favorite_music: Vec::new(),
             favorite_battle_bgm: FavoriteBgmMode::Off,
             menu_bgm: None,
+            menu_bgms: BTreeMap::new(),
             input_delay: saito_frontend::netplay::DEFAULT_INPUT_DELAY,
             auto_input_delay: false,
             signaling_server: String::new(),
@@ -446,12 +450,52 @@ impl Settings {
         }
     }
 
-    /// Sanitize music favorites and menu BGM (deduplicate, drop malformed or known non-looping keys).
+    /// Custom main-menu BGM configured for `game` (falling back to legacy global `menu_bgm` if not yet migrated).
+    pub fn menu_bgm_for(&self, game: &str) -> Option<&str> {
+        self.menu_bgms.get(game).map(String::as_str).or(self.menu_bgm.as_deref())
+    }
+
+    /// Set or clear the custom main-menu BGM for a specific `game` (`S-144`).
+    pub fn set_menu_bgm_for(&mut self, game: &str, key: Option<String>) {
+        if let Some(legacy) = self.menu_bgm.take()
+            && crate::music::is_eligible_loop_key(&legacy)
+        {
+            for g in ["exe3", "exe4", "exe5", "exe6"] {
+                self.menu_bgms.entry(g.to_string()).or_insert_with(|| legacy.clone());
+            }
+            if let Some(active) = self.game.as_deref().filter(|g| !g.is_empty()) {
+                self.menu_bgms.entry(active.to_string()).or_insert_with(|| legacy.clone());
+            }
+        }
+        if game.is_empty() {
+            return;
+        }
+        match key {
+            Some(k) if crate::music::is_eligible_loop_key(&k) => {
+                self.menu_bgms.insert(game.to_string(), k);
+            }
+            _ => {
+                self.menu_bgms.remove(game);
+            }
+        }
+    }
+
+    /// Sanitize music favorites and per-game menu BGM (deduplicate, drop malformed or known
+    /// non-looping keys, and migrate any legacy global `menu_bgm` into `menu_bgms`).
     pub fn sanitize_music(&mut self) {
         let mut seen = std::collections::HashSet::new();
         self.favorite_music.retain(|k| crate::music::is_eligible_loop_key(k) && seen.insert(k.clone()));
         if self.menu_bgm.as_deref().is_some_and(|k| !crate::music::is_eligible_loop_key(k)) {
             self.menu_bgm = None;
+        }
+        self.menu_bgms.retain(|game, k| !game.is_empty() && crate::music::is_eligible_loop_key(k));
+        if let Some(legacy) = self.menu_bgm.take() {
+            for g in ["exe3", "exe4", "exe5", "exe6"] {
+                self.menu_bgms.entry(g.to_string()).or_insert_with(|| legacy.clone());
+            }
+            if let Some(active) = self.game.as_deref().filter(|g| !g.is_empty()) {
+                self.menu_bgms.entry(active.to_string()).or_insert_with(|| legacy.clone());
+            }
         }
     }
 }
@@ -784,5 +828,33 @@ mod tests {
         dirty.sanitize_music();
         assert_eq!(dirty.favorite_music, vec!["exe6/acdc-town"]);
         assert_eq!(dirty.menu_bgm, None);
+        assert!(dirty.menu_bgms.is_empty());
+    }
+
+    #[test]
+    fn per_game_menu_bgm_migrates_legacy_and_roundtrips() {
+        // Legacy global menu_bgm migrates cleanly into per-game slots on sanitize_music().
+        let mut legacy: Settings = toml::from_str("menu_bgm = \"exe6/acdc-town\"\n").unwrap();
+        assert_eq!(legacy.menu_bgm_for("exe6"), Some("exe6/acdc-town"));
+        legacy.sanitize_music();
+        assert_eq!(legacy.menu_bgm, None, "legacy global key cleared after migration");
+        for game in ["exe3", "exe4", "exe5", "exe6"] {
+            assert_eq!(legacy.menu_bgm_for(game), Some("exe6/acdc-town"), "{game} inherited legacy BGM");
+        }
+
+        // Changing or clearing one game's menu BGM leaves other games untouched.
+        legacy.set_menu_bgm_for("exe6", None);
+        legacy.set_menu_bgm_for("exe5", Some("exe5/ds-liberate".into()));
+        // Non-looping jingle is rejected.
+        legacy.set_menu_bgm_for("exe4", Some("exe4/game-over".into()));
+        assert_eq!(legacy.menu_bgm_for("exe6"), None);
+        assert_eq!(legacy.menu_bgm_for("exe5"), Some("exe5/ds-liberate"));
+        assert_eq!(legacy.menu_bgm_for("exe4"), None);
+        assert_eq!(legacy.menu_bgm_for("exe3"), Some("exe6/acdc-town"));
+
+        let encoded = toml::to_string(&legacy).unwrap();
+        let mut decoded: Settings = toml::from_str(&encoded).unwrap();
+        decoded.sanitize_music();
+        assert_eq!(decoded.menu_bgms, legacy.menu_bgms);
     }
 }
