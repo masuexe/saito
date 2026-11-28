@@ -198,6 +198,28 @@ pub fn status_cry_voice(speaker_offset: u16, variant: u32) -> u16 {
     0x277 + (variant % 6) as u16 + speaker_offset
 }
 
+/// Round Win (`0x02070FC4` / `0x02109800`) or Lose (`0x02074A3E`) result voice
+/// for the observed side:
+/// - Win: 3 HP/rank tiers (`0x268..=0x269` >=75% HP, `0x26A..=0x26B` >=25% HP,
+///   `0x26C..=0x26D` <25% HP) + speaker offset.
+/// - Lose: post-defeat line (`0x266..=0x267`) + speaker offset.
+pub fn result_voice(won: bool, hp: u16, max_hp: u16, speaker_offset: u16, variant: u32) -> u16 {
+    if won {
+        let max_hp = max_hp.max(1) as u32;
+        let hp = hp as u32;
+        let base = if hp * 4 >= max_hp * 3 {
+            0x268 // Rank >= 9 tier
+        } else if hp * 4 >= max_hp {
+            0x26A // Rank 5..=8 tier
+        } else {
+            0x26C // Rank <= 4 tier
+        };
+        base + (variant & 1) as u16 + speaker_offset
+    } else {
+        0x266 + (variant & 1) as u16 + speaker_offset
+    }
+}
+
 /// Presentation-only state tracker that observes one console side of an EXE5
 /// battle and fires EXE5DS voice clips on [`BattleAudio`].
 #[derive(Clone, Debug, Default)]
@@ -233,6 +255,12 @@ impl DsVoiceObserver {
     /// Observe `battle` from `side`'s console and fire any triggered EXE5DS
     /// battle voices into `audio`.
     pub fn observe(&mut self, battle: &Battle, side: u8, audio: &mut BattleAudio) {
+        self.observe_with(battle, side, |clip, ch| audio.play_voice(clip, ch));
+    }
+
+    /// Observe `battle` from `side`'s console and pass each triggered
+    /// `(ssar_clip_id, channel)` to `emit`.
+    pub(crate) fn observe_with(&mut self, battle: &Battle, side: u8, mut emit: impl FnMut(u16, usize)) {
         if !enabled() || battle.content.game() != "exe5" {
             return;
         }
@@ -305,7 +333,7 @@ impl DsVoiceObserver {
             self.started_round = true;
             let h = voice_hash(ticks, side, 0x11);
             if let Some(clip) = battle_start_voice(navi_key, h) {
-                audio.play_voice(clip, CH_NAVI);
+                emit(clip, CH_NAVI);
             }
         }
 
@@ -317,7 +345,7 @@ impl DsVoiceObserver {
         {
             let chip_data = battle.content.chip(pa_chip);
             if let Some(pa_clip) = pa_voice(keys::local(&chip_def.key), chip_data.class) {
-                audio.play_voice(pa_clip, CH_LAN);
+                emit(pa_clip, CH_LAN);
             }
         }
 
@@ -333,7 +361,7 @@ impl DsVoiceObserver {
                     let h = voice_hash(ticks, side, 0x51);
                     if (h & 1) == 0 { nc_id } else { pls_id }
                 };
-                audio.play_voice(clip, CH_LAN);
+                emit(clip, CH_LAN);
             }
             // Avoid mistaking the incoming navi's different HP / damage / status for damage or stun.
             self.prev_hp = cur_hp;
@@ -351,7 +379,7 @@ impl DsVoiceObserver {
                 && let Some(clip) = soul_voice(keys::local(&form_def.key), req.alternate)
             {
                 self.announced_form = Some(form);
-                audio.play_voice(clip, CH_LAN);
+                emit(clip, CH_LAN);
             }
         } else if self.prev_form.is_some_and(|prev| prev != cur_form) {
             if self.announced_form == Some(cur_form) {
@@ -359,7 +387,7 @@ impl DsVoiceObserver {
             } else if let Some(form_def) = battle.content.defs.forms.get(cur_form.0 as usize)
                 && let Some(clip) = soul_voice(keys::local(&form_def.key), battle.turn_transforms[s].alternate)
             {
-                audio.play_voice(clip, CH_LAN);
+                emit(clip, CH_LAN);
             }
         }
 
@@ -392,7 +420,7 @@ impl DsVoiceObserver {
             if has_damage {
                 let dmg = if shown_dmg > 0 { shown_dmg } else { chip_data.damage };
                 let h = voice_hash(ticks, side, chip.0 as u32 ^ 0xA3);
-                audio.play_voice(chip_cry_voice(dmg, offset, h), CH_NAVI);
+                emit(chip_cry_voice(dmg, offset, h), CH_NAVI);
             }
         }
 
@@ -412,7 +440,7 @@ impl DsVoiceObserver {
                 0
             };
             if let Some(clip) = danger_shout_voice(navi_key, strength) {
-                audio.play_voice(clip, CH_NAVI);
+                emit(clip, CH_NAVI);
             }
         }
 
@@ -423,7 +451,7 @@ impl DsVoiceObserver {
             && let Some(offset) = speaker_offset
         {
             let h = voice_hash(ticks, side, 0x77);
-            audio.play_voice(status_cry_voice(offset, h), CH_NAVI);
+            emit(status_cry_voice(offset, h), CH_NAVI);
         }
 
         // 8. Hurt cry (`0x02098B04`, direct hits only — excludes poison/HP-bug drain)
@@ -436,7 +464,7 @@ impl DsVoiceObserver {
             if cur == 0 && !self.deleted_played {
                 self.deleted_played = true;
                 deleted_this_tick = true;
-                audio.play_voice(0x265 + offset, CH_NAVI);
+                emit(0x265 + offset, CH_NAVI);
             } else if cur > 0
                 && let (Some(prev_dmg), Some(cur_dmg)) = (self.prev_total_damage, cur_total_damage)
                 && cur_dmg > prev_dmg
@@ -445,39 +473,40 @@ impl DsVoiceObserver {
                 // ARM9 `0x02098B04`: 2/8 (25%) chance on direct hit, using pure presentation hash.
                 let h = voice_hash(ticks, side, ((cur as u32) << 16) | hit_dmg as u32);
                 if (h & 7) >= 6 {
-                    audio.play_voice(hurt_cry_voice(hit_dmg, offset, h >> 3), CH_NAVI);
+                    emit(hurt_cry_voice(hit_dmg, offset, h >> 3), CH_NAVI);
                 }
             }
         }
 
-        // 9. Round Win (`0x02070FC4` / `0x02109800`) & Lose (`0x02074A3E`) Result voices
-        if !self.result_played && let Some(offset) = speaker_offset {
+        // 9. Round Win (`0x02070FC4` / `0x02109800`) & Lose (`0x02074A3E`) Result voices.
+        //    `battle.fight.state` (`fight::WIN` / `fight::LOSE`) is relative to
+        //    `battle.round.local_side`, so invert it when observing the opposite side
+        //    (e.g. side 1 in netplay or replay playback).
+        let side_won = if battle.round.mode == mode::FIGHTING {
             match battle.fight.state {
-                fight::WIN => {
-                    self.result_played = true;
-                    let h = voice_hash(ticks, side, 0x91);
-                    let max_hp = battle.stats[s].max_hp.max(1) as u32;
-                    let hp = cur_hp.unwrap_or(0) as u32;
-                    let base = if hp * 4 >= max_hp * 3 {
-                        0x268 // Rank >= 9 tier
-                    } else if hp * 4 >= max_hp {
-                        0x26A // Rank 5..=8 tier
-                    } else {
-                        0x26C // Rank <= 4 tier
-                    };
-                    audio.play_voice(base + (h & 1) as u16 + offset, CH_NAVI);
-                }
-                fight::LOSE => {
-                    self.result_played = true;
-                    // Deletion cry (`0x265`) plays ~90 frames earlier when HP hits 0;
-                    // when `fight::LOSE` begins, play the post-defeat line (`0x266..=0x267`)
-                    // unless deletion happened on this exact tick.
-                    if !deleted_this_tick {
-                        let h = voice_hash(ticks, side, 0x92);
-                        audio.play_voice(0x266 + (h & 1) as u16 + offset, CH_NAVI);
-                    }
-                }
-                _ => {}
+                fight::WIN => Some((side & 1) == (battle.round.local_side & 1)),
+                fight::LOSE => Some((side & 1) != (battle.round.local_side & 1)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if !self.result_played
+            && let Some(won) = side_won
+            && let Some(offset) = speaker_offset
+        {
+            self.result_played = true;
+            if won {
+                let h = voice_hash(ticks, side, 0x91);
+                let clip = result_voice(true, cur_hp.unwrap_or(0), battle.stats[s].max_hp, offset, h);
+                emit(clip, CH_NAVI);
+            } else if !deleted_this_tick {
+                // Deletion cry (`0x265`) plays ~90 frames earlier when HP hits 0;
+                // when defeat begins, play the post-defeat line (`0x266..=0x267`)
+                // unless deletion happened on this exact tick.
+                let h = voice_hash(ticks, side, 0x92);
+                let clip = result_voice(false, cur_hp.unwrap_or(0), battle.stats[s].max_hp, offset, h);
+                emit(clip, CH_NAVI);
             }
         }
 
@@ -711,5 +740,121 @@ mod tests {
         let peak_voiced = samples_voiced.iter().flat_map(|s| *s).map(f32::abs).fold(0.0_f32, f32::max);
         assert_eq!(peak_silent, 0.0, "silent M4A bank without voices stays silent");
         assert!(peak_voiced > 0.1, "EXE5 battle must trigger audible DS voices, peak={peak_voiced}");
+    }
+
+    #[test]
+    fn result_voice_tiers_and_defeat_match_arm9() {
+        // MegaMan (+0), ProtoMan (+0x64), Colonel (+0xC8)
+        for offset in [0u16, 0x64, 0xC8] {
+            // Win Rank >= 9 (>=75% HP): 0x268..=0x269 + offset
+            assert_eq!(result_voice(true, 1000, 1000, offset, 0), 0x268 + offset);
+            assert_eq!(result_voice(true, 750, 1000, offset, 1), 0x269 + offset);
+            // Win Rank 5..=8 (25%..75% HP): 0x26A..=0x26B + offset
+            assert_eq!(result_voice(true, 749, 1000, offset, 0), 0x26A + offset);
+            assert_eq!(result_voice(true, 250, 1000, offset, 1), 0x26B + offset);
+            // Win Rank <= 4 (<25% HP): 0x26C..=0x26D + offset
+            assert_eq!(result_voice(true, 249, 1000, offset, 0), 0x26C + offset);
+            assert_eq!(result_voice(true, 1, 1000, offset, 1), 0x26D + offset);
+            // Defeat: 0x266..=0x267 + offset
+            assert_eq!(result_voice(false, 0, 1000, offset, 0), 0x266 + offset);
+            assert_eq!(result_voice(false, 500, 1000, offset, 1), 0x267 + offset);
+        }
+    }
+
+    /// S-142: `battle.fight.state` (`fight::WIN` / `fight::LOSE`) is relative to
+    /// `battle.round.local_side`, not the observed viewer `side`. Verify that both
+    /// side 0 and side 1 play victory clips (`0x268..=0x26D`) when they win and
+    /// defeat clips (`0x266..=0x267`) when they lose, under both `round.local_side == 0`
+    /// and `round.local_side == 1`, and across consecutive rounds in a multi-round set.
+    #[test]
+    fn result_voices_follow_observed_side_not_round_local_side() {
+        use saito_battle::input::PlayerTick;
+        use saito_battle::ScreenChoice;
+
+        set_enabled(true);
+        let content = saito_match::testing::exe5_content();
+        let m = saito_match::pick::live(&content, "exe5", 11, None).expect("exe5 live match");
+
+        let run_round = |obs: &mut [DsVoiceObserver; 2], local_side: u8, winner_side: u8| {
+            let mut setup = m.round(&content, 0x5EED);
+            setup.local_side = local_side;
+            let mut b = Battle::new(setup, content.clone());
+            let mut fired: [Vec<u16>; 2] = [Vec::new(), Vec::new()];
+            let mut ko_triggered = false;
+
+            for t in 0..1200u32 {
+                let mut input = [PlayerTick::default(); 2];
+                for s in 0..2 {
+                    if b.presented(s as u8).is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing) && t % 2 == 0 {
+                        input[s] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                    }
+                }
+                b.tick(&input, Default::default());
+
+                if !ko_triggered && b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    let loser = winner_side ^ 1;
+                    if let Some(r) = b.player(loser) {
+                        b.objects.get_mut(r).hp = 0;
+                        ko_triggered = true;
+                    }
+                }
+
+                for side in 0..2u8 {
+                    obs[side as usize].observe_with(&b, side, |clip, _| fired[side as usize].push(clip));
+                }
+
+                if b.round_end().is_some() {
+                    break;
+                }
+            }
+            assert!(ko_triggered, "local_side={local_side} winner={winner_side}: fight never started");
+
+            let winner_clips = &fired[winner_side as usize];
+            let loser_clips = &fired[(winner_side ^ 1) as usize];
+
+            let win_voices: Vec<u16> = winner_clips.iter().copied().filter(|c| (0x268..=0x26D).contains(c)).collect();
+            let winner_defeat_voices: Vec<u16> = winner_clips.iter().copied().filter(|c| (0x266..=0x267).contains(c)).collect();
+            assert_eq!(
+                win_voices.len(),
+                1,
+                "local_side={local_side} winner={winner_side}: winner must play exactly one win voice, got {winner_clips:#x?}"
+            );
+            assert!(
+                winner_defeat_voices.is_empty(),
+                "local_side={local_side} winner={winner_side}: winner must never play a defeat voice, got {winner_clips:#x?}"
+            );
+
+            let loser_deletion: Vec<u16> = loser_clips.iter().copied().filter(|&c| c == 0x265).collect();
+            let loser_defeat_voices: Vec<u16> = loser_clips.iter().copied().filter(|c| (0x266..=0x267).contains(c)).collect();
+            let loser_win_voices: Vec<u16> = loser_clips.iter().copied().filter(|c| (0x268..=0x26D).contains(c)).collect();
+            assert_eq!(
+                loser_deletion.len(),
+                1,
+                "local_side={local_side} winner={winner_side}: loser must play deletion cry 0x265, got {loser_clips:#x?}"
+            );
+            assert_eq!(
+                loser_defeat_voices.len(),
+                1,
+                "local_side={local_side} winner={winner_side}: loser must play exactly one defeat voice, got {loser_clips:#x?}"
+            );
+            assert!(
+                loser_win_voices.is_empty(),
+                "local_side={local_side} winner={winner_side}: loser must never play a win voice, got {loser_clips:#x?}"
+            );
+        };
+
+        // Test all 4 (round.local_side, winner_side) combinations with fresh observers.
+        for local_side in [0u8, 1u8] {
+            for winner_side in [0u8, 1u8] {
+                let mut obs = [DsVoiceObserver::new(), DsVoiceObserver::new()];
+                run_round(&mut obs, local_side, winner_side);
+            }
+        }
+
+        // Test consecutive rounds reusing the same observers (without manual reset):
+        // ticks drop back to 1 on round 2, automatically resetting `result_played`.
+        let mut set_obs = [DsVoiceObserver::new(), DsVoiceObserver::new()];
+        run_round(&mut set_obs, 0, 1);
+        run_round(&mut set_obs, 0, 0);
     }
 }
