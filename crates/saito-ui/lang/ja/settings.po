@@ -427,9 +427,6 @@ msgstr "順番"
 msgid "Main menu BGM"
 msgstr "メインメニューBGM"
 
-msgid "Music played on menu screens. Default uses the selected game's title theme."
-msgstr "メニュー画面で流れるBGM。デフォルトでは選択中タイトルの曲を使用します。"
-
 msgid "Default (Game title)"
 msgstr "デフォルト（タイトル曲）"
 
@@ -521,3 +518,15 @@ msgstr "テーマを読み込む"
 
 msgid "Import a .saitotheme file."
 msgstr ".saitotheme ファイルを読み込みます。"
+
+msgid "Main menu BGM ({})"
+msgstr "メインメニューBGM（{}）"
+
+msgid "Music played on menu screens (configured per game). Default uses that game's title theme."
+msgstr "メニュー画面で流れるBGM（タイトルごとに個別設定）。デフォルトではそのタイトルの曲を使用します。"
+
+msgid "Set {} menu BGM"
+msgstr "{} のメニューBGMに設定"
+
+msgid "Clear {} menu BGM"
+msgstr "{} のメニューBGM解除"

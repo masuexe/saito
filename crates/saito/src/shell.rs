@@ -537,11 +537,17 @@ impl Shell {
         });
     }
 
+    /// Configured custom main-menu BGM key for the currently selected game, if any (`S-144`).
+    pub fn active_menu_bgm(&self) -> Option<&str> {
+        let game = self.game.as_deref()?;
+        self.settings.menu_bgm_for(game)
+    }
+
     /// Start loading the game that provides the active game's custom main-menu BGM in parallel
     /// with the active game so custom menu music starts promptly without falling back to the
     /// default title theme first (`S-147`).
     pub fn preload_menu_bgm_game(&mut self) {
-        let Some(key) = self.settings.menu_bgm.clone() else { return };
+        let Some(key) = self.active_menu_bgm().map(str::to_string) else { return };
         let Some((bgm_game, _)) = crate::music::parse_track_key(&key) else { return };
         if self.games.get(bgm_game).is_some_and(|e| matches!(e.state, State::NotLoaded)) {
             let bgm_game = bgm_game.to_string();
@@ -549,11 +555,11 @@ impl Shell {
         }
     }
 
-    /// Apply the user's configured custom main-menu BGM (`settings.menu_bgm`, `S-135`, `S-147`),
+    /// Apply the user's configured per-game custom main-menu BGM (`settings.menu_bgms`, `S-135`, `S-144`, `S-147`),
     /// holding default title music while the custom track's source game is actively loading, and
     /// falling back gracefully if unset or unavailable.
     pub fn sync_menu_bgm(&mut self) {
-        let Some(key) = self.settings.menu_bgm.clone() else {
+        let Some(key) = self.active_menu_bgm().map(str::to_string) else {
             self.sound.set_custom_menu_pending(false);
             self.sound.set_custom_menu_music(None, None);
             return;

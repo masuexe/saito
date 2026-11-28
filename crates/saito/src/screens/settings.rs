@@ -218,9 +218,10 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
         view.invoke_music_favorites_count(fav_count as i32)
     });
     view.set_favorite_battle_bgm(s.favorite_battle_bgm.as_index() as i32);
+    let active_game = shell.game().unwrap_or("exe6");
+    view.set_menu_bgm_game(Shell::game_name(active_game).into());
     view.set_menu_bgm(
-        s.menu_bgm
-            .as_deref()
+        s.menu_bgm_for(active_game)
             .and_then(crate::music::parse_track_key)
             .map(|(g, song)| crate::music::track_full_name(g, song))
             .unwrap_or_default()
@@ -630,14 +631,17 @@ impl Settings {
                 None => default_label.clone(),
             })
             .collect();
-        let chosen = options.iter().position(|o| *o == shell.settings.menu_bgm).unwrap_or(0);
+        let active_game = shell.game().unwrap_or("exe6");
+        let cur = shell.settings.menu_bgm_for(active_game);
+        let chosen = options.iter().position(|o| o.as_deref() == cur).unwrap_or(0);
         shell.pick(id, 0, labels, chosen);
     }
 
     fn set_menu_bgm_choice(&mut self, shell: &mut Shell, choice: i32) {
         let options = Self::menu_bgm_options(shell);
+        let active_game = shell.game().unwrap_or("exe6").to_string();
         if let Some(picked) = options.get(choice.max(0) as usize) {
-            shell.settings.menu_bgm = picked.clone();
+            shell.settings.set_menu_bgm_for(&active_game, picked.clone());
             shell.save_settings();
             shell.sync_menu_bgm();
             self.show(shell);
@@ -646,9 +650,11 @@ impl Settings {
 
     fn step_menu_bgm(&mut self, shell: &mut Shell, by: i32) {
         let options = Self::menu_bgm_options(shell);
-        let cur = options.iter().position(|o| *o == shell.settings.menu_bgm).unwrap_or(0);
+        let active_game = shell.game().unwrap_or("exe6").to_string();
+        let cur_key = shell.settings.menu_bgm_for(&active_game);
+        let cur = options.iter().position(|o| o.as_deref() == cur_key).unwrap_or(0);
         let next = (cur as i32 + by).rem_euclid(options.len() as i32) as usize;
-        shell.settings.menu_bgm = options[next].clone();
+        shell.settings.set_menu_bgm_for(&active_game, options[next].clone());
         shell.save_settings();
         shell.sync_menu_bgm();
         self.show(shell);
