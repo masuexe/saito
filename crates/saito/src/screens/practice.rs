@@ -239,7 +239,7 @@ struct MenuChoices {
     full_gauge: bool,
     folder_order: bool,
     random_battle: Option<saito_match::RandomRank>,
-    abd_mode: saito_match::AbdMode,
+    abd_mode: Option<saito_match::AbdMode>,
     abd_chip_cap: Option<u8>,
     cs_prob_fix: saito_match::CsProbFix,
     /// EXE5 indoor/shade mode (`false` = Outdoor/Sunny default, `true` = Indoor/Shade).
@@ -615,12 +615,12 @@ fn lay_out_rows(shell: &Shell, session: &mut Session) {
 }
 
 /// The dummy that does `in_fight`: its custom screen goes with it, the AI's for one that fights, PicksNothing
-/// for DarkInvs (which plays from auto-battle data directly), and the first chip it can for any other (a second
-/// pad's own on its screen).
+/// for AbdInspect and DarkInvs (which play from auto-battle data directly), and the first chip it can for any
+/// other (a second pad's own on its screen).
 fn dummy(in_fight: InFight) -> Opponent {
     let on_custom_screen = match in_fight {
         InFight::Ai => OnCustomScreen::Ai,
-        InFight::DarkInvs => OnCustomScreen::PicksNothing,
+        InFight::AbdInspect | InFight::DarkInvs => OnCustomScreen::PicksNothing,
         _ => OnCustomScreen::PicksFirst,
     };
     Opponent { in_fight, on_custom_screen }
@@ -642,18 +642,28 @@ pub(crate) fn dummys_build(shell: &Shell) -> Option<usize> {
 }
 
 /// The dummy's Actions, in the row's order (practice.slint words them by their place: `PracticeView.fights`
-/// says whether Fights is among them). EXE5 appends `InFight::DarkInvs` at the end.
+/// says whether Fights is among them). EXE4 and EXE5 append `InFight::AbdInspect`; EXE5 also appends `InFight::DarkInvs`.
 #[cfg(feature = "ai")]
 const ACTIONS: [InFight; 4] = [InFight::StandsStill, InFight::MovesAround, InFight::Ai, InFight::SecondPad];
 #[cfg(not(feature = "ai"))]
 const ACTIONS: [InFight; 3] = [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad];
 #[cfg(feature = "ai")]
-const EXE5_ACTIONS: [InFight; 5] = [InFight::StandsStill, InFight::MovesAround, InFight::Ai, InFight::SecondPad, InFight::DarkInvs];
+const ABD_ACTIONS: [InFight; 5] = [InFight::StandsStill, InFight::MovesAround, InFight::Ai, InFight::SecondPad, InFight::AbdInspect];
 #[cfg(not(feature = "ai"))]
-const EXE5_ACTIONS: [InFight; 4] = [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad, InFight::DarkInvs];
+const ABD_ACTIONS: [InFight; 4] = [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad, InFight::AbdInspect];
+#[cfg(feature = "ai")]
+const EXE5_ACTIONS: [InFight; 6] = [InFight::StandsStill, InFight::MovesAround, InFight::Ai, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
+#[cfg(not(feature = "ai"))]
+const EXE5_ACTIONS: [InFight; 5] = [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
 
 fn actions_for(game: &str) -> &'static [InFight] {
-    if saito_match::capabilities::for_game(game).practice_dark_invs { &EXE5_ACTIONS } else { &ACTIONS }
+    if saito_match::capabilities::for_game(game).practice_dark_invs {
+        &EXE5_ACTIONS
+    } else if saito_match::abd_mode::supported(game) {
+        &ABD_ACTIONS
+    } else {
+        &ACTIONS
+    }
 }
 
 /// The Level row's values (`ai::LEVELS`: Easy, Normal, Hard); Normal at first.
@@ -726,10 +736,15 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         UserError::Other
     })?;
     let abd_mode = if start.from.is_none() && saito_match::abd_mode::supported(&start.game) {
-        let mode = shell.practice.visit.menu.abd_mode;
-        if mode.allowed_for(&start.game) { mode } else { saito_match::AbdMode::Original }
+        shell
+            .practice
+            .visit
+            .menu
+            .abd_mode
+            .filter(|m| m.allowed_for(&start.game))
+            .unwrap_or_else(|| saito_match::AbdMode::default_for(&start.game))
     } else {
-        saito_match::AbdMode::Original
+        saito_match::AbdMode::default_for(&start.game)
     };
     let abd_chip_cap = if start.from.is_none() && saito_match::abd_mode::supported(&start.game) {
         shell.practice.visit.menu.abd_chip_cap.filter(|&c| saito_match::abd_mode::chip_cap_allowed(&start.game, Some(c)))
@@ -1669,12 +1684,15 @@ impl Practice {
                     restart_set(shell, &mut session);
                 }
                 PracticeOption::AbdMode => {
-                    let mode = saito_match::AbdMode::from_u8(next as u8)
-                        .filter(|m| m.allowed_for(&session.game))
-                        .unwrap_or(saito_match::AbdMode::Original);
+                    let mode = match change {
+                        Change::By(by) => session.abd_mode.step_for(&session.game, by),
+                        Change::To(at) => saito_match::AbdMode::from_u8(at as u8)
+                            .filter(|m| m.allowed_for(&session.game))
+                            .unwrap_or_else(|| saito_match::AbdMode::default_for(&session.game)),
+                    };
                     session.abd_mode = mode;
                     if keep {
-                        shell.practice.visit.menu.abd_mode = mode;
+                        shell.practice.visit.menu.abd_mode = Some(mode);
                     }
                     restart_set(shell, &mut session);
                 }
@@ -2125,10 +2143,16 @@ mod tests {
         assert_eq!(under(InFight::Ai), (one, Some(PracticeOption::Level)));
         assert_eq!(under(InFight::SecondPad), (none, Some(PracticeOption::Stage)));
         assert_eq!(dummy(InFight::Ai).on_custom_screen, OnCustomScreen::Ai);
+        assert_eq!(dummy(InFight::AbdInspect).on_custom_screen, OnCustomScreen::PicksNothing);
         assert_eq!(dummy(InFight::DarkInvs).on_custom_screen, OnCustomScreen::PicksNothing);
-        assert!(actions_for("exe5").contains(&InFight::DarkInvs), "EXE5 offers DarkInvs dummy");
+        assert!(actions_for("exe4").contains(&InFight::AbdInspect), "EXE4 offers ABD Inspect dummy");
         assert!(!actions_for("exe4").contains(&InFight::DarkInvs), "EXE4 hides DarkInvs dummy");
+        assert!(actions_for("exe5").contains(&InFight::AbdInspect), "EXE5 offers ABD Inspect dummy");
+        assert!(actions_for("exe5").contains(&InFight::DarkInvs), "EXE5 offers DarkInvs dummy");
+        assert!(!actions_for("exe6").contains(&InFight::AbdInspect), "EXE6 hides ABD Inspect dummy");
         assert!(!actions_for("exe6").contains(&InFight::DarkInvs), "EXE6 hides DarkInvs dummy");
+        assert!(!actions_for("exe3").contains(&InFight::AbdInspect), "EXE3 hides ABD Inspect dummy");
+        assert!(!actions_for("exe3").contains(&InFight::DarkInvs), "EXE3 hides DarkInvs dummy");
         for in_fight in [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad] {
             assert_eq!(dummy(in_fight).on_custom_screen, OnCustomScreen::PicksFirst, "{in_fight:?}");
         }
@@ -2265,7 +2289,7 @@ mod tests {
         visit.leave();
         assert!(visit.arrive(), "from elsewhere, a visit starts");
         assert_eq!(visit.build("exe6", 0), None, "Play's remembered build");
-        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: saito_match::AbdMode::LegacyCollection, abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, inputs: true };
+        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, inputs: true };
         visit.set_place("exe6", [3, 5]);
         visit.music = theme.clone();
         visit.menu = menu.clone();
