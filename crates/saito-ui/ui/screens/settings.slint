@@ -695,6 +695,7 @@ component SettingsPage inherits Page {
                     Button {
                         x: root.control-x;
                         y: 4px;
+                        width: min(self.natural-width, root.control-width);
                         nav: "set.hd-chip-art-import";
                         enabled: !SettingsView.importing-hd-art;
                         text: I18n.upper(SettingsView.importing-hd-art ? @tr("Importing…") : @tr("Choose file"));
@@ -702,11 +703,15 @@ component SettingsPage inherits Page {
                 }
 
                 Rectangle {
+                    property <length> browse-w: min(max(Theme.phone ? 84px : 0px, exe5ds-browse.natural-width), root.control-width);
+                    property <length> clear-w: min(max(Theme.phone ? 56px : 0px, exe5ds-clear.natural-width), root.control-width);
+                    property <bool> stack-exe5ds: SettingsView.exe5ds-rom-clearable && (self.browse-w + 8px + self.clear-w > root.control-width);
                     height: exe5ds-rom-row.height;
                     exe5ds-rom-row := SettingLabel {
                         label: @tr("EXE5DS ROM");
                         note: SettingsView.exe5ds-rom == "" ? @tr("Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)") : SettingsView.exe5ds-rom;
                         cut: SettingsView.exe5ds-rom != "";
+                        row-height: parent.stack-exe5ds ? 94px : 48px;
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -714,14 +719,20 @@ component SettingsPage inherits Page {
                     exe5ds-browse := Button {
                         x: root.control-x;
                         y: 4px;
+                        tight: Theme.phone;
+                        width: parent.browse-w;
                         nav: "set.exe5ds-rom";
                         text: I18n.upper(@tr("Choose file"));
                     }
 
-                    if SettingsView.exe5ds-rom-clearable: Button {
-                        x: exe5ds-browse.x + exe5ds-browse.width + 8px;
-                        y: 4px;
-                        nav: "set.exe5ds-rom-clear";
+                    exe5ds-clear := Button {
+                        visible: SettingsView.exe5ds-rom-clearable;
+                        enabled: SettingsView.exe5ds-rom-clearable;
+                        x: parent.stack-exe5ds ? root.control-x : exe5ds-browse.x + exe5ds-browse.width + 8px;
+                        y: parent.stack-exe5ds ? 48px : 4px;
+                        tight: Theme.phone;
+                        width: parent.clear-w;
+                        nav: SettingsView.exe5ds-rom-clearable ? "set.exe5ds-rom-clear" : "";
                         kind: ButtonKind.ghost;
                         text: I18n.upper(@tr("Clear"));
                     }
@@ -904,6 +915,8 @@ component SettingsPage inherits Page {
                 }
 
                 Rectangle {
+                    property <length> mic-btn-w: min(max(Theme.phone ? 84px : 0px, mic-test-btn.natural-width), root.control-width);
+                    property <bool> stack-mic: self.mic-btn-w + 10px + 72px > root.control-width;
                     height: mic-test-row.height;
                     mic-test-row := SettingLabel {
                         label: @tr("Mic test");
@@ -918,6 +931,7 @@ component SettingsPage inherits Page {
                                             ? @tr("Peak: Low")
                                             : @tr("Listening…"))
                                 : @tr("Test Low / Medium / High shout thresholds.");
+                        row-height: parent.stack-mic ? 84px : 48px;
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -925,6 +939,8 @@ component SettingsPage inherits Page {
                     mic-test-btn := Button {
                         x: root.control-x;
                         y: 4px;
+                        tight: Theme.phone;
+                        width: parent.mic-btn-w;
                         nav: "set.mic-test";
                         enabled: SettingsView.mic-supported;
                         kind: SettingsView.mic-testing ? ButtonKind.main : ButtonKind.normal;
@@ -933,9 +949,9 @@ component SettingsPage inherits Page {
 
                     // Live level meter with Low (0.12), Medium (0.28), High (0.52) threshold markers.
                     Rectangle {
-                        x: mic-test-btn.x + mic-test-btn.width + 10px;
-                        y: 12px;
-                        width: max(0px, root.control-width - mic-test-btn.width - 10px);
+                        x: parent.stack-mic ? root.control-x : mic-test-btn.x + mic-test-btn.width + 10px;
+                        y: parent.stack-mic ? 52px : 12px;
+                        width: parent.stack-mic ? root.control-width : max(0px, root.control-width - mic-test-btn.width - 10px);
                         height: 24px;
                         background: Theme.inset;
                         border-width: 1px;
@@ -1259,10 +1275,13 @@ component SettingsPage inherits Page {
                 }
 
                 if SettingsView.can-send-nearby: Rectangle {
+                    property <length> send-w: min(max(Theme.phone ? 64px : 0px, send-btn.natural-width), root.control-width);
+                    property <bool> stack-nearby: root.control-width - self.send-w - 8px < 120px;
                     height: row21.height;
                     row21 := SettingLabel {
                         label: @tr("Send to phone");
                         note: @tr("Enter the address shown on the phone to send the Legacy Collection over Wi-Fi.");
+                        row-height: parent.stack-nearby ? 94px : 48px;
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -1270,15 +1289,17 @@ component SettingsPage inherits Page {
                     Field {
                         x: root.control-x;
                         y: 4px;
-                        width: root.control-width - send-btn.width - 8px;
+                        width: parent.stack-nearby ? root.control-width : max(0px, root.control-width - send-btn.width - 8px);
                         nav: "set.nearby";
                         text: SettingsView.nearby-target;
                         placeholder: "192.168.1.25:54321";
                     }
 
                     send-btn := Button {
-                        x: root.control-x + root.control-width - self.width;
-                        y: 4px;
+                        x: parent.stack-nearby ? root.control-x : root.control-x + root.control-width - self.width;
+                        y: parent.stack-nearby ? 48px : 4px;
+                        tight: Theme.phone;
+                        width: parent.send-w;
                         nav: "set.nearby.send";
                         text: I18n.upper(NearbyWords.send);
                     }
