@@ -529,3 +529,9 @@ msgstr "设为 {} 主菜单 BGM"
 
 msgid "Clear {} menu BGM"
 msgstr "取消 {} 主菜单 BGM"
+
+msgid "Bound background"
+msgstr "捆绑背景"
+
+msgid "None (Unbound)"
+msgstr "无（未捆绑）"

@@ -48,7 +48,9 @@ pub enum Music {
     /// Each round's background's ([`round_music`]): what it plays without a pick.
     #[default]
     Background,
-    /// A battle theme: game `game`'s theme of song `song` (its asset name).
+    /// Auto-rotate through the player's favorited tracks each round (`S-145`, `S-146`).
+    Favorites,
+    /// A battle theme or looping catalog track: game `game`'s song `song` (its asset name).
     Theme { game: String, song: String },
 }
 
@@ -252,12 +254,52 @@ pub fn resolve_menu_bgm(games: &Games, key: &str) -> Option<saito_audio::Theme> 
     games.read(game)?.loaded.theme(song)
 }
 
+/// Available looping favorite tracks as `(game, song)` in the player's saved favorite order.
+pub fn available_favorites(games: &Games, favorites: &[String]) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for key in favorites {
+        let Some((game, song)) = parse_track_key(key) else { continue };
+        if games.read(game).and_then(|of| of.loaded.theme(song)).is_some() {
+            out.push((game.to_string(), song.to_string()));
+        }
+    }
+    out
+}
+
+/// Music options offered in Practice mode: `Background`, optional `Favorites` (when favorites are
+/// available), each read game's battle themes, plus any additional favorited looping tracks.
+pub fn offered_for_practice(games: &Games, favorites: &[String]) -> Vec<Music> {
+    let avail_favs = available_favorites(games, favorites);
+    let mut out = vec![Music::Background];
+    if !avail_favs.is_empty() {
+        out.push(Music::Favorites);
+    }
+    for m in offered(games).into_iter().skip(1) {
+        if !out.contains(&m) {
+            out.push(m);
+        }
+    }
+    for (game, song) in avail_favs {
+        let m = Music::Theme { game, song };
+        if !out.contains(&m) {
+            out.push(m);
+        }
+    }
+    out
+}
+
 /// A theme's name as a list shows it, in the language shown: its game's name, then the theme's ("BN4 Tournament
 /// Battle", "EXE4 トーナメントバトル"); a theme its locales don't name is its song's asset name. The backgrounds'
 /// is `own`, the UI's words for it.
 pub fn name(music: &Music, own: &str) -> String {
+    name_with_favorites(music, own, "Favorites")
+}
+
+/// Like [`name`], supplying the localized label for [`Music::Favorites`].
+pub fn name_with_favorites(music: &Music, own: &str, fav: &str) -> String {
     match music {
         Music::Background => own.to_string(),
+        Music::Favorites => fav.to_string(),
         Music::Theme { game, song } => {
             if let Some(ds_label) = NAMES_LANG.with(|l| ds_theme_name(song, &l.borrow())) {
                 return ds_label.to_string();
@@ -278,8 +320,15 @@ pub fn name(music: &Music, own: &str) -> String {
 
 /// What the select's list offers, and the place of the pick in it.
 fn list(shell: &Shell) -> (Vec<Music>, usize) {
-    let offered = offered(&shell.games);
-    let at = place(&offered, &shell.battle_music());
+    let mut offered = offered_for_practice(&shell.games, &shell.settings.favorite_music);
+    let current = shell.battle_music();
+    if let Music::Theme { game, song } = &current
+        && !offered.contains(&current)
+        && shell.games.read(game).and_then(|r| r.loaded.theme(song)).is_some()
+    {
+        offered.push(current.clone());
+    }
+    let at = place(&offered, &current);
     (offered, at)
 }
 
@@ -288,17 +337,23 @@ fn own_words(shell: &Shell) -> String {
     shell.ui().global::<saito_ui::Shell>().get_background_music().to_string()
 }
 
+/// The UI's words for the favorites rotation option in Practice.
+fn fav_words(shell: &Shell) -> String {
+    shell.ui().global::<saito_ui::PracticeView>().get_favorites_music().to_string()
+}
+
 /// The pick as a select shows it (one not offered now shows as the backgrounds', which it plays as).
 pub fn shown(shell: &Shell) -> String {
     let (offered, at) = list(shell);
-    name(&offered[at], &own_words(shell))
+    name_with_favorites(&offered[at], &own_words(shell), &fav_words(shell))
 }
 
 /// Open the select's list under its control `id`, `index` (the screen hears the choice as `choose`).
 pub fn open(shell: &mut Shell, id: &str, index: i32) {
     let (offered, at) = list(shell);
     let own = own_words(shell);
-    let names = offered.iter().map(|m| name(m, &own)).collect();
+    let fav = fav_words(shell);
+    let names = offered.iter().map(|m| name_with_favorites(m, &own, &fav)).collect();
     shell.pick(id, index, names, at);
 }
 
@@ -325,22 +380,29 @@ pub fn retheme(shell: &mut Shell) {
     let Some(game) = shell.battle.as_ref().map(|b| b.game.clone()) else { return };
     let Some(ready) = shell.games.read(&game) else { return };
     let music = shell.battle_music();
-    if music == Music::Background
-        && let Some(pres) = practice_favorites_presentation(
+    // Only explicit `Music::Favorites` rotates favorite tracks; `Music::Background` ("Follow background")
+    // always plays the selected background's own paired BGM (`S-145`).
+    if music == Music::Favorites {
+        let mode = match shell.settings.favorite_battle_bgm {
+            FavoriteBgmMode::Sequential => FavoriteBgmMode::Sequential,
+            _ => FavoriteBgmMode::Random,
+        };
+        if let Some(pres) = practice_favorites_presentation(
             &shell.games,
             &ready,
-            shell.settings.favorite_battle_bgm,
+            mode,
             &shell.settings.favorite_music,
             next_practice_fav_seed(),
-        )
-    {
-        if let Some(b) = &mut shell.battle {
-            b.stage.player.set_round_presentation(Some(pres.resolver));
+        ) {
+            if let Some(b) = &mut shell.battle {
+                b.stage.player.set_round_presentation(Some(pres.resolver));
+            }
+            return;
         }
-        return;
     }
-    let Some(parts) = sound(&shell.games, &ready, &music) else { return };
-    let rounds = round_music(&shell.games, &ready, &music);
+    let effective = if music == Music::Favorites { Music::Background } else { music };
+    let Some(parts) = sound(&shell.games, &ready, &effective) else { return };
+    let rounds = round_music(&shell.games, &ready, &effective);
     if let Some(b) = &mut shell.battle {
         b.stage.player.set_round_presentation(None);
         match rounds {
@@ -449,7 +511,7 @@ pub fn practice_favorites_presentation(
 pub fn sound(games: &Games, ready: &Ready, music: &Music) -> Option<SoundParts> {
     let sound = ready.loaded.sound.as_ref()?;
     let theme = match music {
-        Music::Background => prefer_ds_music()
+        Music::Background | Music::Favorites => prefer_ds_music()
             .then(|| ready.loaded.ds_counterpart("virus-battle"))
             .flatten()
             .and_then(|ds| ready.loaded.theme(ds)),
@@ -979,5 +1041,32 @@ mod tests {
             assert_ne!(Some(next), last, "round {r} must not repeat previous favorite");
             last = Some(next);
         }
+    }
+
+    /// `S-145` & `S-146`: Practice music list distinguishes `Music::Background` ("Follow background")
+    /// from explicit `Music::Favorites`, and `Music::Background` keeps per-background round music.
+    #[test]
+    fn practice_music_distinguishes_follow_background_from_favorites() {
+        let all = games(&["exe5", "exe6"]);
+        let six = all.read("exe6").unwrap();
+
+        // Without favorites, Practice does not offer Music::Favorites.
+        let without_favs = offered_for_practice(&all, &[]);
+        assert_eq!(without_favs.first(), Some(&Music::Background));
+        assert!(!without_favs.contains(&Music::Favorites));
+
+        // With looping favorites, Music::Favorites is offered right after Music::Background.
+        let favs = vec!["exe6/boss-battle".to_string(), "exe5/virus-battle".to_string()];
+        let with_favs = offered_for_practice(&all, &favs);
+        assert_eq!(with_favs.get(0), Some(&Music::Background));
+        assert_eq!(with_favs.get(1), Some(&Music::Favorites));
+        assert!(with_favs.contains(&Music::Theme { game: "exe6".into(), song: "boss-battle".into() }));
+        assert!(with_favs.contains(&Music::Theme { game: "exe5".into(), song: "virus-battle".into() }));
+
+        // Music::Background still returns per-background round_music (S-145), whereas
+        // Music::Favorites delegates to practice_favorites_presentation (round_music == None).
+        assert!(round_music(&all, &six, &Music::Background).is_some());
+        assert!(round_music(&all, &six, &Music::Favorites).is_none());
+        assert!(practice_favorites_presentation(&all, &six, FavoriteBgmMode::Random, &favs, 7).is_some());
     }
 }

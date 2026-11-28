@@ -174,3 +174,19 @@ msgstr "배틀 규칙"
 
 msgid "Shout volume"
 msgstr "외치기 음량 모드"
+
+msgctxt "practice music"
+msgid "Favorites"
+msgstr "즐겨찾기 곡"
+
+msgid "Favorite combo"
+msgstr "즐겨찾기 조합"
+
+msgid "Select combo…"
+msgstr "조합 선택…"
+
+msgid "No favorites"
+msgstr "즐겨찾기 없음"
+
+msgid "Random favorite combo"
+msgstr "랜덤 즐겨찾기 조합"

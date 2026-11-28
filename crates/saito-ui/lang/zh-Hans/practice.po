@@ -178,3 +178,19 @@ msgstr "战斗规则"
 
 msgid "Shout volume"
 msgstr "呐喊音量模式"
+
+msgctxt "practice music"
+msgid "Favorites"
+msgstr "收藏曲目"
+
+msgid "Favorite combo"
+msgstr "收藏组合"
+
+msgid "Select combo…"
+msgstr "选择收藏组合…"
+
+msgid "No favorites"
+msgstr "无收藏曲目"
+
+msgid "Random favorite combo"
+msgstr "随机收藏组合"

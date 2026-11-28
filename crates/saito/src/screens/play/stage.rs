@@ -16,11 +16,12 @@ use saito_frontend::preload::SoundParts;
 use saito_match::pick::Picks;
 use std::collections::BTreeMap;
 
-/// Global favorite battle BGM configuration applied in Mode A (`S-135`).
+/// Global favorite battle BGM and per-track bound background configuration (`S-135`, `S-146`).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FavoriteBgmConfig<'a> {
     pub mode: FavoriteBgmMode,
     pub favorites: &'a [String],
+    pub music_backgrounds: Option<&'a BTreeMap<String, String>>,
 }
 
 const REMEMBERED_STAGE_MODE: &str = "play.stage-mode";
@@ -49,6 +50,8 @@ pub(crate) enum StageMode {
     Random,
     Escalating,
     Custom,
+    /// Randomly (or sequentially) pick a favorited track + its bound background combo each round (`S-146`).
+    Favorites,
 }
 
 impl StageMode {
@@ -58,6 +61,7 @@ impl StageMode {
             Self::Random => 1,
             Self::Escalating => 2,
             Self::Custom => 3,
+            Self::Favorites => 4,
         }
     }
 
@@ -67,6 +71,7 @@ impl StageMode {
             Self::Random => "random",
             Self::Escalating => "escalating",
             Self::Custom => "custom",
+            Self::Favorites => "favorites",
         }
     }
 
@@ -75,6 +80,7 @@ impl StageMode {
             "random" => Self::Random,
             "escalating" => Self::Escalating,
             "custom" => Self::Custom,
+            "favorites" => Self::Favorites,
             _ => Self::Default,
         }
     }
@@ -204,6 +210,7 @@ impl StageConfig {
             StageMode::Default => String::new(),
             StageMode::Random => "v1|random".into(),
             StageMode::Escalating => "v1|escalating".into(),
+            StageMode::Favorites => "v1|favorites".into(),
             StageMode::Custom => {
                 let used_len = self.rounds.iter().rposition(|r| !r.is_default()).map_or(0, |last| last + 1);
                 if used_len == 0 {
@@ -224,6 +231,9 @@ impl StageConfig {
         }
         if rest == "escalating" {
             return Some(StageConfig { mode: StageMode::Escalating, rounds: Vec::new() });
+        }
+        if rest == "favorites" {
+            return Some(StageConfig { mode: StageMode::Favorites, rounds: Vec::new() });
         }
         if let Some(rounds_raw) = rest.strip_prefix("custom|") {
             let max_rounds = saito_match::rounds_for(saito_match::MAX_FIRST_TO);
@@ -265,8 +275,13 @@ impl StageConfig {
         first_to: u8,
         fav: FavoriteBgmConfig<'_>,
     ) -> (Option<BattlePresentation>, String) {
-        let fav_active = fav.mode != FavoriteBgmMode::Off && !music::resolve_favorites(games, ready, fav.favorites).is_empty();
+        let fav_available = !music::resolve_favorites(games, ready, fav.favorites).is_empty();
+        let fav_active = fav.mode != FavoriteBgmMode::Off && fav_available;
         if self.mode == StageMode::Default && !fav_active {
+            return (None, String::new());
+        }
+        if self.mode == StageMode::Favorites && !fav_available {
+            // Gracefully fall back to native default stage & BGM if favorites list is empty.
             return (None, String::new());
         }
         let (pres, recorded) = self.build_resolved(games, ready, seed, first_to, fav);
@@ -397,6 +412,69 @@ impl StageConfig {
                 let recorded = format!("v2|escalating|{}|{}|{}", songs[0], songs[1], songs[2]);
                 (pres, recorded)
             }
+            StageMode::Favorites => {
+                let pool_bgs = available_pool_backgrounds(&content, &ready.loaded.game.others);
+                let combo_pool = music::resolve_favorites(games, ready, fav.favorites);
+                if combo_pool.is_empty() {
+                    let round_music = music::round_music(games, ready, &Music::Background);
+                    let pre_sound = own_sound.clone();
+                    let resolver = Box::new(move |ctx: RoundContext| {
+                        let sound = round_music
+                            .as_ref()
+                            .map(|rm| rm.parts(ctx.default_background).clone())
+                            .or_else(|| pre_sound.clone());
+                        RoundLook { background: Some(ctx.default_background), sound }
+                    });
+                    return (BattlePresentation { extra_backgrounds: Vec::new(), first_background: None, resolver }, String::new());
+                }
+                let pick_mode = match fav.mode {
+                    FavoriteBgmMode::Sequential => FavoriteBgmMode::Sequential,
+                    _ => FavoriteBgmMode::Random,
+                };
+                let mut bg_picks = Picks::new(seed ^ 0x4641_5642);
+                let mut pre: Vec<RoundLook> = Vec::with_capacity(max_rounds);
+                let mut recorded_rounds: Vec<RoundCustom> = Vec::with_capacity(max_rounds);
+                let mut last_fav = None;
+                for r in 0..max_rounds {
+                    let idx = music::pick_favorite_index(pick_mode, combo_pool.len(), seed, r as u32, last_fav);
+                    last_fav = Some(idx);
+                    let (g, s, parts) = &combo_pool[idx];
+                    let track_key = music::track_key(g, s);
+                    let bound_bg = fav
+                        .music_backgrounds
+                        .and_then(|map| map.get(&track_key))
+                        .and_then(|canonical| resolve_background(&content, &ready.loaded.game.others, canonical));
+                    let bg = bound_bg.or_else(|| (!pool_bgs.is_empty()).then(|| pool_bgs[bg_picks.below(pool_bgs.len())]));
+                    pre.push(RoundLook { background: bg, sound: Some(parts.clone()) });
+                    recorded_rounds.push(RoundCustom {
+                        bg: bg
+                            .and_then(|id| content.background_of(id))
+                            .map_or(RoundBg::Default, |(bg_g, bg_n)| RoundBg::Named(pool_key(bg_g, bg_n))),
+                        bgm: RoundBgm::Theme { game: g.clone(), song: s.clone() },
+                    });
+                }
+                let recorded = encode_resolved_custom(&recorded_rounds);
+                let first_background = pre.first().and_then(|l| l.background);
+                let extra_backgrounds: Vec<BackgroundId> = pre.iter().filter_map(|l| l.background).collect();
+                let resolver = Box::new(move |ctx: RoundContext| {
+                    if let Some(mut look) = pre.get(ctx.round as usize).cloned() {
+                        if look.background.is_none() {
+                            look.background = Some(ctx.default_background);
+                        }
+                        return look;
+                    }
+                    let idx = music::pick_favorite_index(pick_mode, combo_pool.len(), seed, ctx.round as u32, None);
+                    let bg = (!pool_bgs.is_empty()).then(|| {
+                        let mut p = Picks::new(seed ^ 0x4641_5642 ^ ((ctx.round as u32) << 16));
+                        pool_bgs[p.below(pool_bgs.len())]
+                    });
+                    RoundLook {
+                        background: bg.or(Some(ctx.default_background)),
+                        sound: Some(combo_pool[idx].2.clone()),
+                    }
+                });
+                (BattlePresentation { extra_backgrounds, first_background, resolver }, recorded)
+            }
             StageMode::Custom => {
                 let pool_bgs = available_pool_backgrounds(&content, &ready.loaded.game.others);
                 let themes = available_themes_named(games, ready);
@@ -417,22 +495,23 @@ impl StageConfig {
                         RoundBg::Random => rand_bg,
                         RoundBg::Named(canonical) => resolve_background(&content, &ready.loaded.game.others, canonical).or(rand_bg),
                     };
+                    // `RoundBgm::ByBackground` always plays the background's own paired BGM (`S-145`).
                     let (sound, recorded_bgm) = match &cfg.bgm {
                         RoundBgm::Theme { game, song } => (
                             resolve_theme(games, ready, game, song).or_else(|| own_sound.clone()),
                             RoundBgm::Theme { game: game.clone(), song: song.clone() },
                         ),
-                        RoundBgm::ByBackground | RoundBgm::Random if !fav_pool.is_empty() => {
-                            let idx = music::pick_favorite_index(fav.mode, fav_pool.len(), seed, r as u32, last_fav);
-                            last_fav = Some(idx);
-                            let (g, s, parts) = &fav_pool[idx];
-                            (Some(parts.clone()), RoundBgm::Theme { game: g.clone(), song: s.clone() })
-                        }
                         RoundBgm::ByBackground => (
                             bg.and_then(|id| round_music.as_ref().map(|rm| rm.parts(id).clone()))
                                 .or_else(|| own_sound.clone()),
                             RoundBgm::ByBackground,
                         ),
+                        RoundBgm::Random if !fav_pool.is_empty() => {
+                            let idx = music::pick_favorite_index(fav.mode, fav_pool.len(), seed, r as u32, last_fav);
+                            last_fav = Some(idx);
+                            let (g, s, parts) = &fav_pool[idx];
+                            (Some(parts.clone()), RoundBgm::Theme { game: g.clone(), song: s.clone() })
+                        }
                         RoundBgm::Random => (
                             rand_theme.map(|(_, _, parts)| parts.clone()).or_else(|| own_sound.clone()),
                             rand_theme.map_or(RoundBgm::ByBackground, |(g, s, _)| RoundBgm::Theme {
@@ -673,7 +752,7 @@ pub(crate) fn replay_first_background(ready: &Ready, presentation: &str, match_b
     }
     let cfg = StageConfig::decode_presentation(presentation)?;
     match cfg.mode {
-        StageMode::Default => None,
+        StageMode::Default | StageMode::Favorites => None,
         StageMode::Random => {
             let pool_bgs = available_pool_backgrounds(content, &ready.loaded.game.others);
             let mut bg_picks = Picks::new(seed ^ 0x5241_4E44);
@@ -735,12 +814,21 @@ pub(crate) fn round_bg_label(bg: &RoundBg, random_label: &str) -> String {
     }
 }
 
-/// Offered BGM choices for [`StageMode::Custom`]: `[ByBackground, Random, ...themes]`.
-pub(crate) fn bgm_choices(games: &Games) -> Vec<RoundBgm> {
+/// Offered BGM choices for [`StageMode::Custom`]: `[ByBackground, Random, ...battle_themes, ...favorited_tracks]`.
+pub(crate) fn bgm_choices_with_favorites(games: &Games, favorites: &[String]) -> Vec<RoundBgm> {
     let mut out = vec![RoundBgm::ByBackground, RoundBgm::Random];
     for m in music::offered(games) {
         if let Music::Theme { game, song } = m {
-            out.push(RoundBgm::Theme { game, song });
+            let item = RoundBgm::Theme { game, song };
+            if !out.contains(&item) {
+                out.push(item);
+            }
+        }
+    }
+    for (game, song) in music::available_favorites(games, favorites) {
+        let item = RoundBgm::Theme { game, song };
+        if !out.contains(&item) {
+            out.push(item);
         }
     }
     out
@@ -1326,7 +1414,7 @@ mod tests {
             &ready,
             55,
             2,
-            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs },
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None },
         );
         let mut pres = pres.expect("favorites override default presentation");
         assert!(recorded.starts_with("v1|custom|default|exe4/tournament-battle;default|exe5/final-battle;default|exe6/crossover-battle"), "recorded: {recorded}");
@@ -1340,7 +1428,7 @@ mod tests {
         assert_eq!(resolved_song(&r2.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "crossover-battle")));
         assert_eq!(replay_first_background(&ready, &recorded, &match_bytes), None, "RoundBg::Default preserves native background");
 
-        // 2. Custom stage + Favorites (Mode A): explicit round theme is respected; unspecified rounds use favorites.
+        // 2. Custom stage + Favorites (`S-145`): explicit round theme AND explicit ByBackground are respected; Random uses favorites.
         music::reset_favorite_cursor();
         let custom_cfg = StageConfig {
             mode: StageMode::Custom,
@@ -1349,7 +1437,8 @@ mod tests {
                     bg: RoundBg::Named("exe6:graveyard".into()),
                     bgm: RoundBgm::Theme { game: "exe6".into(), song: "boss-battle".into() },
                 },
-                RoundCustom { bg: RoundBg::Random, bgm: RoundBgm::ByBackground },
+                RoundCustom { bg: RoundBg::Named("exe6:graveyard".into()), bgm: RoundBgm::ByBackground },
+                RoundCustom { bg: RoundBg::Random, bgm: RoundBgm::Random },
             ],
         };
         let (c_pres, _) = custom_cfg.resolve_presentation_with_favorites(
@@ -1357,13 +1446,15 @@ mod tests {
             &ready,
             55,
             2,
-            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs },
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None },
         );
         let mut c_pres = c_pres.expect("custom presentation");
         let cr0 = (c_pres.resolver)(RoundContext { round: 0, wins: 0, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
         let cr1 = (c_pres.resolver)(RoundContext { round: 1, wins: 1, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
+        let cr2 = (c_pres.resolver)(RoundContext { round: 2, wins: 1, losses: 1, max_rounds: 3, first_to: 2, default_background: default_bg });
         assert_eq!(resolved_song(&cr0.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "boss-battle")), "explicit round theme wins");
-        assert_eq!(resolved_song(&cr1.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe4", "tournament-battle")), "unspecified round uses favorite");
+        assert_eq!(resolved_song(&cr1.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "crossover-battle")), "ByBackground plays background's own BGM even when favorites mode is on");
+        assert_eq!(resolved_song(&cr2.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe4", "tournament-battle")), "Random round uses favorite");
 
         // 3. Escalating stage + Favorites: escalating backgrounds + per-round favorite BGM, encoded as v3|escalating-fav|.
         music::reset_favorite_cursor();
@@ -1373,7 +1464,7 @@ mod tests {
             &ready,
             55,
             2,
-            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs },
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None },
         );
         let mut e_pres = e_pres.expect("escalating presentation");
         assert!(e_rec.starts_with("v3|escalating-fav|exe4/tournament-battle;exe5/final-battle;exe6/crossover-battle"), "esc recorded: {e_rec}");
@@ -1382,5 +1473,41 @@ mod tests {
         assert_eq!(resolved_song(&er0.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe4", "tournament-battle")));
         assert_eq!(resolved_song(&er1.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe5", "final-battle")));
         assert_eq!(replay_first_background(&ready, &e_rec, &match_bytes), e_pres.first_background);
+
+        // 4. Favorites stage mode (`S-146`): picks favorited track + its bound background combo (or random bg when unbound).
+        music::reset_favorite_cursor();
+        let mut bound = BTreeMap::new();
+        bound.insert("exe4/tournament-battle".to_string(), "exe6:graveyard".to_string());
+        bound.insert("exe5/final-battle".to_string(), "exe6:comp".to_string());
+        let fav_stage = StageConfig { mode: StageMode::Favorites, rounds: vec![] };
+        let (f_pres, f_rec) = fav_stage.resolve_presentation_with_favorites(
+            &games,
+            &ready,
+            55,
+            2,
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: Some(&bound) },
+        );
+        let mut f_pres = f_pres.expect("favorites stage mode");
+        assert!(f_rec.starts_with("v1|custom|exe6:graveyard|exe4/tournament-battle;exe6:comp|exe5/final-battle;"), "fav stage recorded: {f_rec}");
+        let fr0 = (f_pres.resolver)(RoundContext { round: 0, wins: 0, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
+        let fr1 = (f_pres.resolver)(RoundContext { round: 1, wins: 1, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
+        let fr2 = (f_pres.resolver)(RoundContext { round: 2, wins: 1, losses: 1, max_rounds: 3, first_to: 2, default_background: default_bg });
+        assert_eq!(content.background_of(fr0.background.unwrap()), Some(("exe6", "graveyard")));
+        assert_eq!(resolved_song(&fr0.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe4", "tournament-battle")));
+        assert_eq!(content.background_of(fr1.background.unwrap()), Some(("exe6", "comp")));
+        assert_eq!(resolved_song(&fr1.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe5", "final-battle")));
+        assert!(fr2.background.is_some(), "unbound favorite track falls back to random background");
+        assert_eq!(resolved_song(&fr2.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "crossover-battle")));
+
+        // Empty favorites gracefully falls back to None (native default).
+        let (empty_pres, empty_rec) = fav_stage.resolve_presentation_with_favorites(
+            &games,
+            &ready,
+            55,
+            2,
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Off, favorites: &[], music_backgrounds: Some(&bound) },
+        );
+        assert!(empty_pres.is_none());
+        assert!(empty_rec.is_empty());
     }
 }

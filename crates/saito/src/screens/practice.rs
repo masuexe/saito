@@ -337,6 +337,8 @@ struct Session {
     place: [usize; 2],
     /// The battle's music, as its row says it (`crate::music::shown`: the player's one pick).
     music: String,
+    /// Display label for the Practice Favorites combo selector row (`S-146`).
+    favorite_combo: String,
     /// Its picture fills the window.
     full: bool,
     /// The rows its starter added: the menu's first; and the menu's own shown under them ([`shown_rows`]).
@@ -374,7 +376,7 @@ struct Session {
 /// does in [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while
 /// that is Fights alone, and its build and EDIT in a session of Practice's own ([`shown_rows`]). A row of two
 /// columns ([`paired`]) is under the Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 24] = [
+pub(crate) const ROWS: [PracticeOption; 25] = [
     PracticeOption::Dummy,
     // (Who the dummy is, then what it does: the user, "add Dummy's build to its DUMMY group".)
     PracticeOption::DummysBuild,
@@ -388,6 +390,7 @@ pub(crate) const ROWS: [PracticeOption; 24] = [
     PracticeOption::Arena,
     PracticeOption::Background,
     PracticeOption::Music,
+    PracticeOption::FavoriteCombo,
     PracticeOption::Options,
     // (Each side's on one row, the player's and the dummy's side by side: the user, "settings that are
     // player/dummy are in a 2 column view rather than sequentially".)
@@ -460,7 +463,7 @@ fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: u
         PracticeOption::AbdMode => abd_modes,
         PracticeOption::AbdCap => 10,
         PracticeOption::InputDelay => MAX_INPUT_DELAY as usize + 1,
-        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix => 0,
+        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo => 0,
     }
 }
 
@@ -502,7 +505,7 @@ fn value(
         PracticeOption::InputDisplay => inputs as usize,
         // (The setting's, not the session's: `row`.)
         PracticeOption::InputDelay => 0,
-        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix => 0,
+        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo => 0,
     };
     [one, 0]
 }
@@ -535,7 +538,13 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
         _ => None,
     };
     let text = part.and_then(|part| session.place[part].checked_sub(1).and_then(|at| session.place_labels[part].get(at))).map(|name| name.as_str().into()).unwrap_or_default();
-    let text = if option == PracticeOption::Music { session.music.as_str().into() } else { text };
+    let text = if option == PracticeOption::Music {
+        session.music.as_str().into()
+    } else if option == PracticeOption::FavoriteCombo {
+        session.favorite_combo.as_str().into()
+    } else {
+        text
+    };
     // (Emotion's Normal is practice.slint's word; the game's emotions, the content's.)
     let words = |value: usize| -> slint::SharedString { value.checked_sub(1).and_then(|at| session.emotions.get(at)).map(|(_, w)| w.as_str().into()).unwrap_or_default() };
     let (text, dummys_text) = match option {
@@ -838,6 +847,11 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         place_labels,
         place,
         music: crate::music::shown(shell),
+        favorite_combo: if crate::music::available_favorites(&shell.games, &shell.settings.favorite_music).is_empty() {
+            view.get_favorite_combo_empty().to_string()
+        } else {
+            view.get_favorite_combo_apply().to_string()
+        },
         full: start.full,
         added: start.rows.len(),
         rows: shown_rows(
@@ -891,12 +905,18 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     #[cfg(feature = "ai")]
     ai::replug(&mut driver, &mut session, &mut shell.practice.weights);
     view.set_getting_ready(GettingReady::default());
-    let presentation = if shell.battle_music() == crate::music::Music::Background {
+    // Only explicit `Music::Favorites` activates favorites rotation; `Music::Background` ("Follow background")
+    // always plays the selected background's own paired BGM (`S-145`).
+    let presentation = if shell.battle_music() == crate::music::Music::Favorites {
+        let mode = match shell.settings.favorite_battle_bgm {
+            crate::settings::FavoriteBgmMode::Sequential => crate::settings::FavoriteBgmMode::Sequential,
+            _ => crate::settings::FavoriteBgmMode::Random,
+        };
         shell.games.read(&start.game).and_then(|ready| {
             crate::music::practice_favorites_presentation(
                 &shell.games,
                 &ready,
-                shell.settings.favorite_battle_bgm,
+                mode,
                 &shell.settings.favorite_music,
                 start.seed ^ crate::music::next_practice_fav_seed(),
             )
@@ -1169,9 +1189,17 @@ pub(crate) fn poll_background_thumbs(shell: &mut Shell) {
 
 /// Open the background thumbnail grid picker for any screen control (`id`, `index`).
 pub(crate) fn open_background_grid(shell: &mut Shell, id: &str, index: i32, game: &str, at: usize) {
+    let first = shell.ui().global::<PracticeView>().get_random().to_string();
+    open_background_grid_with_first(shell, id, index, game, at, first);
+}
+
+/// Open the background thumbnail grid picker with a custom label at index 0 (e.g. "None (Unbound)").
+pub(crate) fn open_background_grid_with_first(shell: &mut Shell, id: &str, index: i32, game: &str, at: usize, first_label: String) {
     let Some(ready) = shell.games.ready(game) else { return };
     let labels = Places::of(ready.content(), game).labels(ready.content())[BACKGROUND].clone();
-    open_places(shell, id, index, game, BACKGROUND, &labels, at);
+    let names: Vec<String> = std::iter::once(first_label).chain(labels).collect();
+    let pictures = shell.practice.thumbs.open(game, BACKGROUND, names.len());
+    shell.pick_grid(id, index, names, at, ModelRc::from(pictures));
 }
 
 /// A build's card before the battle, `role` (YOU, DUMMY) over `name`: the build's name and its navi's name in the
@@ -1535,6 +1563,25 @@ impl Practice {
                 open_places(shell, "menu.rows.option", index, &game, part, &labels, at);
             }
             Some(PracticeOption::Music) => crate::music::open(shell, "menu.rows.option", index),
+            Some(PracticeOption::FavoriteCombo) => {
+                let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
+                if favs.is_empty() {
+                    shell.sound.play(Cue::Refused);
+                    return;
+                }
+                let random_label = shell.ui().global::<PracticeView>().get_favorite_combo_random().to_string();
+                let mut labels = vec![random_label];
+                for (g, s) in &favs {
+                    let track = crate::music::track_full_name(g, s);
+                    let key = crate::music::track_key(g, s);
+                    let label = match shell.settings.bound_background(&key).and_then(|c| c.split_once(':')) {
+                        Some((bg_g, bg_n)) => format!("{track} · {}", crate::backgrounds::name(bg_g, bg_n)),
+                        None => track,
+                    };
+                    labels.push(label);
+                }
+                shell.pick("menu.rows.option", index, labels, 0);
+            }
             Some(PracticeOption::CsProbFix) => open_cs_prob_dialog(shell),
             _ => self.change_option(shell, index, side, Change::By(1)),
         }
@@ -1547,6 +1594,54 @@ impl Practice {
         let Some(mut session) = shell.practice.session.take() else { return };
         // (The dummy's column is a row of two columns' alone.)
         let option = (index as usize).checked_sub(session.added).and_then(|at| session.rows.get(at)).copied().filter(|o| side == 0 || paired(*o));
+        // Favorite combo (`S-146`): apply a favorited track + its bound background combo directly.
+        if option == Some(PracticeOption::FavoriteCombo) {
+            let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
+            if !favs.is_empty() {
+                let picked = match change {
+                    Change::To(0) | Change::By(_) => {
+                        let seed = clock_seed() ^ crate::music::next_practice_fav_seed();
+                        let idx = crate::music::pick_favorite_index(crate::settings::FavoriteBgmMode::Random, favs.len(), seed, 0, None);
+                        Some((true, favs[idx].clone()))
+                    }
+                    Change::To(at) => favs.get(at - 1).cloned().map(|item| (false, item)),
+                };
+                if let Some((is_random, (g, s))) = picked {
+                    let key = crate::music::track_key(&g, &s);
+                    let bound = shell.settings.bound_background(&key).map(str::to_string);
+                    if let Some(ready) = shell.games.ready(&session.game) {
+                        let target_bg = match bound.as_deref() {
+                            Some(canonical) => crate::screens::play::stage::list_index_for_round_bg(
+                                ready.content(),
+                                &session.game,
+                                &session.places.backgrounds,
+                                &crate::screens::play::stage::RoundBg::Named(canonical.to_string()),
+                            ),
+                            None if is_random => 0,
+                            None => session.place[BACKGROUND],
+                        };
+                        if target_bg != session.place[BACKGROUND] {
+                            session.place[BACKGROUND] = target_bg;
+                            if session.from.is_none() {
+                                shell.practice.visit.set_place(&session.game, session.place);
+                            }
+                            redraw_on_background(shell, &mut session);
+                        }
+                    }
+                    shell.set_battle_music(&crate::music::Music::Theme { game: g.clone(), song: s.clone() });
+                    crate::music::retheme(shell);
+                    session.music = crate::music::shown(shell);
+                    let track = crate::music::track_full_name(&g, &s);
+                    session.favorite_combo = match bound.as_deref().and_then(|c| c.split_once(':')) {
+                        Some((bg_g, bg_n)) => format!("{track} · {}", crate::backgrounds::name(bg_g, bg_n)),
+                        None => track,
+                    };
+                    tell_rows(shell, &session, &[PracticeOption::Background, PracticeOption::Music, PracticeOption::FavoriteCombo]);
+                }
+            }
+            shell.practice.session = Some(session);
+            return;
+        }
         // Music: the player's one pick, and the battle's music switched to it at once (the user: "also you should
         // be able to change the bgm in the practice menu").
         if option == Some(PracticeOption::Music) {
@@ -1742,7 +1837,7 @@ impl Practice {
                 }
                 // (Above.)
                 PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::InputDelay => {}
-                PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix => {}
+                PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo => {}
             }
             // (At once, on the battle as it stands behind the menu, the dummy's AI with it.)
             if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) {

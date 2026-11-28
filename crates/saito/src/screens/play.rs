@@ -1020,6 +1020,7 @@ impl Play {
             stage::FavoriteBgmConfig {
                 mode: shell.settings.favorite_battle_bgm,
                 favorites: &shell.settings.favorite_music,
+                music_backgrounds: Some(&shell.settings.music_backgrounds),
             },
         );
         let (me, other) = (agreed.side, 1 - agreed.side);
@@ -1912,6 +1913,8 @@ impl Play {
         let view = ui.global::<PlayView>();
         view.set_stage_mode(self.stage_config.mode.to_int());
         view.set_stage_dialog(self.stage_dialog);
+        let fav_count = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music).len();
+        view.set_stage_favorite_count(fav_count as i32);
         let first_to = self.lobby_first_to().clamp(1, saito_match::MAX_FIRST_TO);
         let max_rounds = saito_match::rounds_for(first_to);
         let random_label = view.get_stage_random().to_string();
@@ -2007,7 +2010,7 @@ impl Play {
         if row >= max_rounds {
             return;
         }
-        let choices = stage::bgm_choices(&shell.games);
+        let choices = stage::bgm_choices_with_favorites(&shell.games, &shell.settings.favorite_music);
         let at = stage::bgm_choice_index(&choices, self.stage_config.round_bgm(row));
         let ui = shell.ui();
         let random_label = ui.global::<PlayView>().get_stage_random().to_string();
@@ -2022,7 +2025,7 @@ impl Play {
         if row >= max_rounds || choice < 0 {
             return;
         }
-        let choices = stage::bgm_choices(&shell.games);
+        let choices = stage::bgm_choices_with_favorites(&shell.games, &shell.settings.favorite_music);
         if let Some(bgm) = choices.get(choice as usize).cloned() {
             self.stage_config.set_round_bgm(row, bgm);
             self.save_stage_config(shell);
@@ -2036,7 +2039,7 @@ impl Play {
         if row >= max_rounds {
             return;
         }
-        let choices = stage::bgm_choices(&shell.games);
+        let choices = stage::bgm_choices_with_favorites(&shell.games, &shell.settings.favorite_music);
         if choices.is_empty() {
             return;
         }
@@ -2044,6 +2047,62 @@ impl Play {
         let next = (now as i32 + by).rem_euclid(choices.len() as i32) as usize;
         self.stage_config.set_round_bgm(row, choices[next].clone());
         self.save_stage_config(shell);
+        self.show_stage(shell);
+    }
+
+    fn open_stage_fav_picker(&mut self, shell: &mut Shell, row: i32) {
+        let row = row.max(0) as usize;
+        let max_rounds = saito_match::rounds_for(self.lobby_first_to().clamp(1, saito_match::MAX_FIRST_TO));
+        if row >= max_rounds {
+            return;
+        }
+        let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
+        if favs.is_empty() {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        let random_label = shell.ui().global::<PlayView>().get_stage_fav_random().to_string();
+        let mut labels = vec![random_label];
+        for (g, s) in &favs {
+            let track = crate::music::track_full_name(g, s);
+            let key = crate::music::track_key(g, s);
+            let label = match shell.settings.bound_background(&key).and_then(|c| c.split_once(':')) {
+                Some((bg_g, bg_n)) => format!("{track} · {}", crate::backgrounds::name(bg_g, bg_n)),
+                None => track,
+            };
+            labels.push(label);
+        }
+        shell.pick("stage.list.fav", row as i32, labels, 0);
+    }
+
+    fn choose_stage_fav(&mut self, shell: &mut Shell, row: i32, choice: i32) {
+        let row = row.max(0) as usize;
+        let max_rounds = saito_match::rounds_for(self.lobby_first_to().clamp(1, saito_match::MAX_FIRST_TO));
+        if row >= max_rounds || choice < 0 {
+            return;
+        }
+        let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
+        if favs.is_empty() {
+            return;
+        }
+        let picked = if choice == 0 {
+            let seed = crate::screens::menu::clock_seed() ^ crate::music::next_practice_fav_seed();
+            let idx = crate::music::pick_favorite_index(crate::settings::FavoriteBgmMode::Random, favs.len(), seed, row as u32, None);
+            &favs[idx]
+        } else {
+            let Some(item) = favs.get((choice - 1) as usize) else { return };
+            item
+        };
+        let (g, s) = picked;
+        let key = crate::music::track_key(g, s);
+        let bg = match shell.settings.bound_background(&key) {
+            Some(canonical) => stage::RoundBg::Named(canonical.to_string()),
+            None => stage::RoundBg::Random,
+        };
+        self.stage_config.set_round_bg(row, bg);
+        self.stage_config.set_round_bgm(row, stage::RoundBgm::Theme { game: g.clone(), song: s.clone() });
+        self.save_stage_config(shell);
+        shell.sound.play(Cue::Pick);
         self.show_stage(shell);
     }
 
@@ -3090,8 +3149,16 @@ impl Screen for Play {
             "stage.mode-1" => self.set_stage_mode(shell, stage::StageMode::Random),
             "stage.mode-2" => self.set_stage_mode(shell, stage::StageMode::Escalating),
             "stage.mode-3" => self.set_stage_mode(shell, stage::StageMode::Custom),
+            "stage.mode-4" => {
+                if crate::music::available_favorites(&shell.games, &shell.settings.favorite_music).is_empty() {
+                    shell.sound.play(Cue::Refused);
+                } else {
+                    self.set_stage_mode(shell, stage::StageMode::Favorites);
+                }
+            }
             "stage.list.bg" => self.open_stage_bg_picker(shell, index),
             "stage.list.bgm" => self.open_stage_bgm_picker(shell, index),
+            "stage.list.fav" => self.open_stage_fav_picker(shell, index),
             "stage.reset" => {
                 self.stage_config.reset_custom();
                 self.save_stage_config(shell);
@@ -3285,6 +3352,7 @@ impl Screen for Play {
             "lobby.ruleset-mixed" => self.set_ruleset_mixed(shell, choice == 1),
             "stage.list.bg" => self.choose_stage_bg(shell, index, choice),
             "stage.list.bgm" => self.choose_stage_bgm(shell, index, choice),
+            "stage.list.fav" => self.choose_stage_fav(shell, index, choice),
             "menu.set.music" => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
             "menu.set.effects" => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
             "menu.set.language" => settings::choose_language(shell, choice),
