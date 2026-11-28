@@ -5,27 +5,19 @@
 local add = require("@self/add")
 local api = require("@self/api")
 local bug_style = require("@self/styles/bug_style")
-local collision = require("@self/collision")
 local folder = require("@self/folder")
 local fresh_stats = require("@self/fresh_stats")
 local guards = require("./navis/megaman/weapons/guards")
 local legality = require("@self/legality")
 local legality_check = require("@exelib/legality")
 local navicust = require("@self/navicust")
-local regions = require("@exelib/regions")
 local save = require("@self/save")
-local shuriken = require("./objects/shuriken")
-local sparks = require("./lib/sparks")
 local styles = require("@self/styles")
 local supports = require("@self/navicust/supports")
 
 require("@self/builds")
 require("@self/rulesets")
 
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
-local SWORD_FX = new.effect { sprite = asset.sprite("sword-slash"), anim = 0, palette = 0, steps = 12 }
-local INVIS_SOUND = asset.sound("invisible")
-local SWORD_SOUND = asset.sound("sword-swing")
 local SLASH_BIT = 0x00002000
 
 local state: StateSchema = {
@@ -58,6 +50,7 @@ local state: StateSchema = {
     trap_kind = { "none", "anti_damage", "anti_sword", "anti_navi", "anti_recovery" },
     trap_damage = "u16",
     shadow_ticks = "u16",
+    dark_hole_ticks = "u16",
     last_navi_chip = "chip",
 }
 
@@ -135,6 +128,9 @@ local rules: Rules = {
             if s.shadow_ticks > 0 then
                 s.shadow_ticks -= 1
             end
+            if s.dark_hole_ticks > 0 then
+                s.dark_hole_ticks -= 1
+            end
             supports.fight_tick(side)
             -- ShdwShoe: never cracks or breaks panels beneath MegaMan.
             local stats = battle.navi(side)
@@ -149,40 +145,7 @@ local rules: Rules = {
             end
         end,
         opponent_chip = function(side: number, opp_navi: Object): boolean
-            if supports.opponent_chip(side, opp_navi) then
-                return true
-            end
-            -- AntiNavi / AntiRecv trap checks!
-            local s = api.state(side)
-            local chip = opp_navi.attack_chip
-            if chip ~= nil and s.trap_kind ~= "none" then
-                if s.trap_kind == "anti_navi" and has_flag(chip, "navi") then
-                    api.clear_trap(side)
-                    battle.play_sound(asset.sound("trap-mark"))
-                    battle.effect(opp_navi.pos, PUFF_FX)
-                    return true
-                elseif s.trap_kind == "anti_recovery" and chip.family == "recovery" then
-                    api.clear_trap(side)
-                    battle.play_sound(asset.sound("hit-bomb"))
-                    local owner = battle.player(side)
-                    if owner then
-                        battle.hitbox(owner, {
-                            panel_x = opp_navi.panel_x,
-                            panel_y = opp_navi.panel_y,
-                            element = 0,
-                            z = 0x10_0000,
-                            region = regions.single,
-                            hit_effect = sparks.blast,
-                            target = collision.hits_navis,
-                            self_type = collision.piercing,
-                            damage = 150,
-                            hit_mod = 3,
-                        })
-                    end
-                    return true
-                end
-            end
-            return false
+            return supports.opponent_chip(side, opp_navi)
         end,
         low_hp = function(side: number, navi: Object): boolean
             return supports.low_hp(side, navi)
@@ -203,48 +166,9 @@ local rules: Rules = {
                 end
             end
 
-            -- 2. AntiDmg B+Left stance (Shadow Style / AntiDmg NCP): swallow hit, turn invisible, throw shuriken!
+            -- 2. AntiDmg B+Left stance (Shadow Style / AntiDmg NCP): swallow hit and throw shuriken!
             if s.anti_dmg_stance > 0 then
                 guards.trigger_anti_dmg_counter(navi, 100)
-                return true
-            end
-
-            -- 3. Armed AntiDmg / AntiSwrd defensive trap chip (from EXE3 rules state).
-            if s.trap_kind == "anti_damage" then
-                local counter_dmg = math.max(100, s.trap_damage)
-                api.clear_trap(side)
-                navi:set_status_timer("flash", 90)
-                navi:set_status("invisible", true)
-                battle.effect(navi.pos, PUFF_FX)
-                battle.play_sound(INVIS_SOUND)
-                local tx, ty = shuriken.target_enemy(navi)
-                if tx and ty then
-                    shuriken.spawn(navi, tx, ty, 0, 3, counter_dmg)
-                end
-                return true
-            elseif s.trap_kind == "anti_sword" and (bit32.btest(c.hit_flags, SLASH_BIT) or bit32.btest(c.damage_elements, 0x80)) then
-                local counter_dmg = math.max(100, s.trap_damage)
-                api.clear_trap(side)
-                battle.play_sound(SWORD_SOUND)
-                for i = 0, 2 do
-                    local tx, ty = shuriken.target_enemy(navi)
-                    if tx and ty then
-                        battle.hitbox(navi, {
-                            panel_x = tx,
-                            panel_y = ty,
-                            element = 0,
-                            z = 0x10_0000,
-                            region = regions.wide,
-                            hit_effect = sparks.heavy,
-                            target = collision.hits_navis,
-                            self_type = collision.slash,
-                            damage = counter_dmg,
-                            hit_mod = if i == 2 then 3 else 1,
-                        })
-                        local cx, cy = field.center(tx, ty)
-                        battle.effect(Vec3.new(cx, cy, 0x10_0000), SWORD_FX, navi.alliance)
-                    end
-                end
                 return true
             end
 

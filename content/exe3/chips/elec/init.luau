@@ -10,27 +10,50 @@ local statuses = require("../rules/status")
 
 local HIT_SPARKS = asset.sprite("hit-sparks")
 local SENSOR_SPRITE = asset.sprite("sensor")
+local SENSOR_BEAM_SPRITE = asset.sprite("sensor-beam")
 local PLASMA_SPRITE = asset.sprite("plasma")
 local PLASMA_SPARK_SPRITE = asset.sprite("plasma-spark")
 local ELEC_FX = new.effect { sprite = HIT_SPARKS, anim = 4, palette = 0, steps = 14 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
 local APPEAR_SOUND = asset.sound("appear")
+local SENSOR_BEAM_SOUND = asset.sound("sensor-beam")
 local PLASMA_SPARK_SOUND = asset.sound("plasma-spark")
 local BLAST_SOUND = asset.sound("hit-bomb")
 
 local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x0F880080
 
 -- =============================================================================
--- Sensor1 / Sensor2 / Sensor3:
--- Places an electric turret ahead that scans forward; when an opponent enters
--- the beam's line of sight (rows based on tier), fires a paralyzing electric beam!
+-- Sensor1 / Sensor2 / Sensor3 (A6BE Dim 62 0x080FCF60 -> AtkObj 0x83 0x080E7664):
+--   - Destructible obstacle (HP 40 / 60 / 80, lifetime 600t, `04-16` pal 0/3/6, class 1).
+--   - Placement requires solid unoccupied panel ahead (fails with puff otherwise).
+--   - Sensor1 scans straight (`dy = 0`); Sensor2 & Sensor3 scan DIAGONALLY
+--     (`y=1 -> dy=+1`, `y=2 -> dy=0`, `y=3 -> dy=-1`, ROM 0x080E76A6..BC).
+--   - Propagating 64t electric beam (`10-46`, SFX `0x8D`, `hit_mod = 0`, Paralyze).
+--   - Sensor3 re-arms after firing (64t beam + 60t cooldown) instead of despawning!
 -- =============================================================================
-type SensorState = { tier: number, life: number, cooldown: number }
+local SENSOR_HP: { number } = { 40, 60, 80 }
 
-local SENSOR_KIND = new.kind {
-    id = "elec/sensor-turret",
+local function sensor_dy(tier: number, py: number): number
+    if tier < 2 then
+        return 0
+    end
+    if py == 1 then
+        return 1
+    elseif py == 3 then
+        return -1
+    end
+    return 0
+end
+
+type SensorBeamState = {
+    dy: number,
+    ticks: number,
+}
+
+local SENSOR_BEAM_KIND = new.kind {
+    id = "elec/sensor-beam",
     pool = "attack",
-    state = { tier = "u8", life = "u16", cooldown = "u8" },
+    state = { dy = "i8", ticks = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -40,70 +63,214 @@ local SENSOR_KIND = new.kind {
             end
             me.visible = true
             local sprite = me.sprite
+            sprite:load(SENSOR_BEAM_SPRITE)
+            sprite.shadow = "hidden"
+            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            ;(me.state :: SensorBeamState).ticks = 64
+            battle.play_sound(SENSOR_BEAM_SOUND)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            if battle.over() then
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: SensorBeamState
+            local elapsed = 64 - s.ticks
+            if elapsed % 16 == 0 and elapsed > 0 then
+                battle.play_sound(SENSOR_BEAM_SOUND)
+            end
+            -- Emit beam hitboxes along the scanned ray every 4 ticks with hit_mod=0 + Paralyze.
+            if elapsed % 4 == 0 then
+                local px, py = me.panel_x, me.panel_y
+                local max_steps = math.min(6, (elapsed // 4) + 1)
+                for _ = 1, max_steps do
+                    if not field.valid(px, py) then
+                        break
+                    end
+                    battle.hitbox(me, {
+                        panel_x = px,
+                        panel_y = py,
+                        element = 3,
+                        z = 0x10_0000,
+                        region = regions.single,
+                        hit_effect = sparks.elec,
+                        target = collision.hits_navis,
+                        self_type = collision.piercing,
+                        damage = me.damage,
+                        stamina = me.stamina,
+                        hit_mod = 0,
+                        status = statuses.paralyze,
+                    })
+                    if elapsed % 12 == 0 then
+                        local cx, cy = field.center(px, py)
+                        battle.effect(Vec3.new(cx, cy, 0x10_0000), ELEC_FX)
+                    end
+                    px += me.facing
+                    py += s.dy
+                end
+            end
+            s.ticks -= 1
+            if s.ticks <= 0 then
+                me:set_lifecycle("destroy")
+                return
+            end
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type SensorState = { tier: number, cooldown: number, firing: number }
+
+local function sensor_destroy(me: Object)
+    if me.has_collision then
+        me.collision:set_region(nil)
+    end
+    me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    obstacle.release_tracking(me)
+    obstacle.unregister(me)
+    battle.effect(me.pos, PUFF_FX)
+    if me.hp == 0 then
+        battle.play_sound(BLAST_SOUND)
+    end
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
+
+local SENSOR_ACTIONS: { [number]: (Object) -> () } = {
+    [0] = function(me: Object)
+        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            me:set_action(2)
+            return
+        end
+        me.collision:set_region(regions.single)
+        me:set_action(obstacle.action_byte(me, 8))
+    end,
+    [1] = obstacle.return_to_idle,
+    [2] = sensor_destroy,
+    [3] = obstacle.flinch,
+    [4] = obstacle.paralyzed,
+    [5] = obstacle.slide,
+    [6] = obstacle.frozen,
+    [7] = obstacle.bubbled,
+    [8] = function(me: Object)
+        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            me:set_action(2)
+            return
+        end
+        local s = me.state :: SensorState
+        if s.firing > 0 then
+            s.firing -= 1
+            if s.firing == 0 then
+                if s.tier < 3 then
+                    me:set_action(2)
+                    return
+                end
+                -- Sensor3 re-arms after 60t cooldown!
+                s.cooldown = 60
+            end
+            return
+        end
+        if s.cooldown > 0 then
+            s.cooldown -= 1
+            return
+        end
+        local dy = sensor_dy(s.tier, me.panel_y)
+        local opp_side = bit32.bxor(me.alliance, 1)
+        local triggered = false
+        local sx, sy = me.panel_x + me.facing, me.panel_y + dy
+        while field.valid(sx, sy) do
+            for _, opp in battle.alive_actors(opp_side) do
+                if opp.panel_x == sx and opp.panel_y == sy then
+                    triggered = true
+                    break
+                end
+            end
+            if triggered then
+                break
+            end
+            sx += me.facing
+            sy += dy
+        end
+        if triggered then
+            local bx, by = me.panel_x + me.facing, me.panel_y + dy
+            if field.valid(bx, by) then
+                local beam = battle.spawn(SENSOR_BEAM_KIND)
+                if beam then
+                    beam.panel_x, beam.panel_y = bx, by
+                    beam.alliance, beam.flip = me.alliance, me.flip
+                    beam.element = 3
+                    beam:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                    ;(beam.state :: SensorBeamState).dy = dy
+                end
+            end
+            s.firing = 64
+        end
+    end,
+}
+
+local SENSOR_KIND = new.kind {
+    id = "elec/sensor-turret",
+    pool = "attack",
+    state = { tier = "u8", cooldown = "u8", firing = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
             local s = me.state :: SensorState
+            local hp = SENSOR_HP[s.tier] or 40
+            me.visible = true
+            local sprite = me.sprite
             sprite:load(SENSOR_SPRITE)
             sprite.shadow = "hidden"
             sprite.palette = math.max(0, s.tier - 1) * 3
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            local p = me.pos
-            me.pos = Vec3.new(p.x, p.y, 0)
-            s.life = 480
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+            me.hp, me.max_hp = hp, hp
+            me.timer = 600
             s.cooldown = 0
+            s.firing = 0
+            if not me:create_collision() then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision:set_region(nil)
+            me.collision:present()
             battle.play_sound(APPEAR_SOUND)
             battle.effect(me.pos, PUFF_FX)
             me:set_lifecycle("update")
+            me:update_sprite()
         elseif l == "update" then
-            if battle.over() then
-                me:set_lifecycle("destroy")
-                return
-            end
-            local s = me.state :: SensorState
-            s.life -= 1
-            if s.life <= 0 then
-                battle.effect(me.pos, PUFF_FX)
-                me:set_lifecycle("destroy")
-                return
-            end
-            if s.cooldown > 0 then
-                s.cooldown -= 1
-            else
-                -- Scan opponent actors in sensor's trigger rows.
-                local opp_side = bit32.bxor(me.alliance, 1)
-                local triggered = false
-                for _, opp in battle.alive_actors(opp_side) do
-                    local dx = (opp.panel_x - me.panel_x) * me.facing
-                    local dy = math.abs(opp.panel_y - me.panel_y)
-                    if dx > 0 and (dy == 0 or (s.tier >= 2 and dy <= 1)) then
-                        triggered = true
-                        break
-                    end
-                end
-                if triggered then
-                    local bx = me.panel_x + me.facing
-                    if field.valid(bx, me.panel_y) then
-                        local region = if s.tier >= 3 then regions.deep_fan else regions.line
-                        battle.hitbox(me, {
-                            panel_x = bx,
-                            panel_y = me.panel_y,
-                            element = 3,
-                            z = 0x10_0000,
-                            region = region,
-                            hit_effect = sparks.elec,
-                            target = collision.hits_navis,
-                            self_type = collision.piercing,
-                            damage = me.damage,
-                            hit_mod = 3,
-                            status = statuses.paralyze,
-                        })
-                        battle.region_effects(bx, me.panel_y, region, me.alliance, ELEC_FX, 0x10_0000)
-                        battle.play_sound(BLAST_SOUND)
-                    end
-                    s.life = 1
+            me.visible = true
+            me.sprite.white = false
+            obstacle.take_hits(me)
+            me:hit_spark()
+            obstacle.tick_lifetime(me)
+            local a = obstacle.react(me, "destroys")
+            if a then
+                local fn = SENSOR_ACTIONS[a]
+                if fn then
+                    fn(me)
                 end
             end
             me:update_sprite()
+            if me.has_collision then
+                me.collision:present()
+            end
         else
             me:destroy()
         end
@@ -125,22 +292,26 @@ local SENSOR_CTRL = new.kind {
                 if user then
                     local tx = user.panel_x + user.facing
                     local ty = user.panel_y
-                    if field.valid(tx, ty) then
+                    if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
                         local o = battle.spawn(SENSOR_KIND)
                         if o then
                             o.panel_x, o.panel_y = tx, ty
                             o.alliance, o.flip = user.alliance, user.flip
                             o.element = 3
-                            o:set_damage_word(me.damage)
+                            o.run_while_dimmed = true
+                            o:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                             ;(o.state :: SensorState).tier = s.tier
+                            obstacle.register(o, user.alliance, 1)
                         end
+                    else
+                        battle.effect(user.pos, PUFF_FX)
                     end
                 end
                 me.timer = 18
                 me.phase_init = 4
             end
             local t = me.timer - 1
-            me.timer = t
+            me.timer = int.u16(t)
             if t < 0 then
                 dimming_chips.done(me)
             end

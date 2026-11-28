@@ -19,7 +19,7 @@ local DESRTMAN_KIND = new.kind {
     id = "navis/desrtman-controller",
     pool = "effect",
     state = { step = "u8", count = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "DesrtMan",
         effect = function(me: Object)
             local s = me.state :: StepState
@@ -73,7 +73,7 @@ local FLAMMAN_KIND = new.kind {
     id = "navis/flamman-controller",
     pool = "effect",
     state = { step = "u8", count = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "FlamMan",
         effect = function(me: Object)
             local s = me.state :: StepState
@@ -122,7 +122,7 @@ local DRILLMAN_KIND = new.kind {
     id = "navis/drillman-controller",
     pool = "effect",
     state = { step = "u8", count = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "DrillMan",
         effect = function(me: Object)
             local s = me.state :: StepState
@@ -171,7 +171,7 @@ local DRILLMAN_KIND = new.kind {
 local METALMAN_KIND = new.kind {
     id = "navis/metalman-controller",
     pool = "effect",
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "MetalMan",
         effect = function(me: Object)
             if me.phase_init == 0 then
@@ -224,7 +224,7 @@ local METALMAN_KIND = new.kind {
 local KINGMAN_KIND = new.kind {
     id = "navis/kingman-controller",
     pool = "effect",
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "KingMan",
         effect = function(me: Object)
             if me.phase_init == 0 then
@@ -273,7 +273,7 @@ local DARKMAN_KIND = new.kind {
     id = "navis/darkman-controller",
     pool = "effect",
     state = { step = "u8", count = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "DarkMan",
         effect = function(me: Object)
             local s = me.state :: StepState
@@ -335,7 +335,7 @@ local JAPANMAN_KIND = new.kind {
     id = "navis/japanman-controller",
     pool = "effect",
     state = { step = "u8", count = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "JapanMan",
         effect = function(me: Object)
             local s = me.state :: StepState
@@ -400,7 +400,7 @@ local PUNK_KIND = new.kind {
     id = "navis/punk-controller",
     pool = "effect",
     state = { step = "u8", count = "u8" },
-    update = dimming_chips.phases {
+    update = h.navi_phases {
         name = "Punk",
         effect = function(me: Object)
             local s = me.state :: StepState

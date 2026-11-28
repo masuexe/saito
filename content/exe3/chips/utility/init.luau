@@ -38,11 +38,18 @@ local CONFUSE_FX = new.effect { sprite = asset.sprite("confusion"), anim = 0, pa
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
 
 local APPEAR_SOUND = asset.sound("appear")
+local ARRIVE_SOUND = asset.sound("arrive")
 local BLAST_SOUND = asset.sound("hit-bomb")
 local CANNON_SOUND = asset.sound("cannon")
 local CRACK_SOUND = asset.sound("panel-crack")
 local SHOT_SOUND = asset.sound("buster-shot")
-local WIND_SOUND = asset.sound("spreader")
+local SPREADER_SOUND = asset.sound("spreader")
+local FLAMETHROWER_SOUND = asset.sound("flamethrower")
+local WIND_SOUND = asset.sound("nrthwind")
+local FANFARE_SOUND = asset.sound("fanfare")
+local DISCORD_SOUND = asset.sound("discord")
+local TIMPANI_SOUND = asset.sound("timpani")
+local METEOR_FALL_SOUND = asset.sound("meteor-fall")
 local SWING_SOUND = asset.sound("sword-swing")
 local THROW_SOUND = asset.sound("minibomb-throw")
 local FREEZE_SOUND = asset.sound("freeze")
@@ -51,6 +58,17 @@ local CONFUSE_SOUND = asset.sound("confusion")
 local SHIELD_SOUND = asset.sound("shield")
 local GUARD_SOUND = asset.sound("guard")
 local BONUS_SOUND = asset.sound("damage-bonus")
+
+local INSTRUMENT_SPRITE = asset.sprite("instrument")
+local METEOR_ROCK_SPRITE = asset.sprite("meteor-rock")
+local METEOR_SPRITE = asset.sprite("meteor")
+local TOTEM_SPRITE = asset.sprite("totem-obj")
+local FLAME_SPRITE = asset.sprite("flame")
+local NEEDLER_SPRITE = asset.sprite("needler")
+local TEAM_SPRITE = asset.sprite("team-ally")
+local TEAM_SHOT_SPRITE = asset.sprite("team-shot")
+
+local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x0F880080
 
 local WIND_ELEM = element.byte("null", { "wind" })
 local BREAK_ELEM = element.byte("null", { "break" })
@@ -129,7 +147,9 @@ local GRAB_REVENGE_CTRL = new.kind {
 }
 
 -- =============================================================================
--- 2. NrthWind: Strips ALL barriers & auras from both sides!
+-- 2. NrthWind (0x0B1): Dimming 15 (0x080F974C) -> AtkObj 0x2C (0x080DB404).
+--    Strips ALL barriers & auras from both sides via field-wide Wind hitbox (`collision.wind_strip`)
+--    with ROM SFX `nrthwind` (0xEF) and wind gust particles!
 -- =============================================================================
 local NRTHWIND_CTRL = new.kind {
     id = "utility/nrthwind-controller",
@@ -138,6 +158,18 @@ local NRTHWIND_CTRL = new.kind {
         name = "NrthWind",
         effect = function(me: Object)
             if me.phase_init == 0 then
+                dim_hitbox(me, {
+                    panel_x = 3,
+                    panel_y = 2,
+                    element = WIND_ELEM,
+                    z = 0x10_0000,
+                    region = regions.field,
+                    hit_effect = nil,
+                    target = collision.hits_both_sides,
+                    self_type = collision.wind_strip,
+                    damage = 0,
+                    hit_mod = 0,
+                })
                 for side = 0, 1 do
                     for _, actor in battle.alive_actors(side) do
                         if actor.has_collision and actor.collision.barrier == "up" then
@@ -149,8 +181,11 @@ local NRTHWIND_CTRL = new.kind {
                 end
                 battle.region_effects(3, 2, regions.field, me.alliance, WIND_FX, 0x10_0000)
                 battle.play_sound(WIND_SOUND)
-                me.timer = 22
+                me.timer = 48
                 me.phase_init = 4
+            end
+            if me.timer > 0 and me.timer % 8 == 0 then
+                battle.region_effects(3, 2, regions.field, me.alliance, WIND_FX, 0x10_0000)
             end
             local t = me.timer - 1
             me.timer = int.u16(t)
@@ -162,9 +197,165 @@ local NRTHWIND_CTRL = new.kind {
 }
 
 -- =============================================================================
--- 3. Instruments: Fanfare (invuln), Discord (confuse), Timpani (immobilize/paralyze)
+-- 3. Instruments: Fanfare (0x0AA), Discord (0x0AB), Timpani (0x0AC).
+--    ROM Dimming 0x26 (0x080FB168) -> AtkObj 0x58 (0x080E0F5C):
+--    40 HP destructible obstacle (`04-1f` pal 0/1/2, 6000t life, class 1).
+--    Periodically every 80/120/120t: Fanfare invulns user (0xF6),
+--    Discord confuses enemies (0xF7), Timpani immobilizes enemies + shakes (0xF8).
 -- =============================================================================
 -- mode: 1 = fanfare, 2 = discord, 3 = timpani
+type InstObjState = { mode: number, cd: number }
+
+local INST_CD: { number } = { 80, 120, 120 }
+
+local function inst_destroy(me: Object)
+    if me.has_collision then
+        me.collision:set_region(nil)
+    end
+    me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    obstacle.release_tracking(me)
+    obstacle.unregister(me)
+    battle.effect(me.pos, PUFF_FX)
+    if me.hp == 0 then
+        battle.play_sound(BLAST_SOUND)
+    end
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
+
+local INSTRUMENT_ACTIONS: { [number]: (Object) -> () } = {
+    [0] = function(me: Object)
+        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            me:set_action(2)
+            return
+        end
+        me.collision:set_region(regions.single)
+        me:set_action(obstacle.action_byte(me, 8))
+    end,
+    [1] = obstacle.return_to_idle,
+    [2] = inst_destroy,
+    [3] = obstacle.flinch,
+    [4] = obstacle.paralyzed,
+    [5] = obstacle.slide,
+    [6] = obstacle.frozen,
+    [7] = obstacle.bubbled,
+    [8] = function(me: Object)
+        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            me:set_action(2)
+            return
+        end
+        local s = me.state :: InstObjState
+        if s.cd > 1 then
+            s.cd -= 1
+            return
+        end
+        s.cd = INST_CD[s.mode] or 120
+        if s.mode == 1 then
+            local user = battle.player(me.alliance)
+            if user and not user:status("dead") then
+                user:set_status("invulnerable", true)
+                user:set_status_timer("invulnerable", 80)
+                battle.effect(user.pos, HEAL_FX)
+            end
+            battle.play_sound(FANFARE_SOUND)
+        elseif s.mode == 2 then
+            battle.hitbox(me, {
+                panel_x = me.panel_x,
+                panel_y = me.panel_y,
+                element = 0,
+                z = 0x10_0000,
+                region = regions.other_area[me.alliance],
+                hit_effect = nil,
+                target = collision.hits_navis,
+                self_type = collision.piercing,
+                damage = 0,
+                hit_mod = 0,
+                status = statuses.confuse,
+            })
+            battle.region_effects(me.panel_x, me.panel_y, regions.other_area[me.alliance], me.alliance, CONFUSE_FX, 0x10_0000)
+            battle.play_sound(DISCORD_SOUND)
+        else
+            battle.hitbox(me, {
+                panel_x = me.panel_x,
+                panel_y = me.panel_y,
+                element = 0,
+                z = 0x10_0000,
+                region = regions.other_area[me.alliance],
+                hit_effect = nil,
+                target = collision.hits_navis,
+                self_type = collision.piercing,
+                damage = 0,
+                hit_mod = 0,
+                status = statuses.immobilize,
+            })
+            battle.region_effects(me.panel_x, me.panel_y, regions.other_area[me.alliance], me.alliance, ELEC_FX, 0x10_0000)
+            battle.shake_camera(2, 30)
+            battle.play_sound(TIMPANI_SOUND)
+        end
+    end,
+}
+
+local INSTRUMENT_KIND = new.kind {
+    id = "utility/instrument-obstacle",
+    pool = "attack",
+    state = { mode = "u8", cd = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            local s = me.state :: InstObjState
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(INSTRUMENT_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite.palette = math.max(0, s.mode - 1)
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+            me.hp, me.max_hp = 40, 40
+            me.timer = 6000
+            s.cd = 1
+            if not me:create_collision() then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision:set_region(nil)
+            me.collision:present()
+            battle.play_sound(APPEAR_SOUND)
+            battle.effect(me.pos, PUFF_FX)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            me.visible = true
+            me.sprite.white = false
+            obstacle.take_hits(me)
+            me:hit_spark()
+            obstacle.tick_lifetime(me)
+            local a = obstacle.react(me, "destroys")
+            if a then
+                local fn = INSTRUMENT_ACTIONS[a]
+                if fn then
+                    fn(me)
+                end
+            end
+            me:update_sprite()
+            if me.has_collision then
+                me.collision:present()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
 type InstState = { mode: number }
 
 local INSTRUMENT_CTRL = new.kind {
@@ -176,29 +367,23 @@ local INSTRUMENT_CTRL = new.kind {
         effect = function(me: Object)
             local s = me.state :: InstState
             if me.phase_init == 0 then
-                if s.mode == 1 then
-                    local user = me.related1
-                    if user then
-                        user:set_status("invulnerable", true)
-                        user:set_status_timer("invulnerable", 300)
-                        battle.effect(user.pos, HEAL_FX)
-                    end
-                    battle.play_sound(BONUS_SOUND)
-                else
-                    local opp = battle.player(bit32.bxor(me.alliance, 1))
-                    if opp and not opp:status("dead") then
-                        if s.mode == 2 then
-                            opp:take_status(statuses.confuse)
-                            battle.effect(opp.pos, CONFUSE_FX)
-                            battle.play_sound(CONFUSE_SOUND)
-                        else
-                            opp:take_status(statuses.paralyze)
-                            battle.effect(opp.pos, ELEC_FX)
-                            battle.play_sound(APPEAR_SOUND)
+                local user = me.related1
+                if user then
+                    local tx = user.panel_x + user.facing
+                    local ty = user.panel_y
+                    if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                        local o = battle.spawn(INSTRUMENT_KIND)
+                        if o then
+                            o.panel_x, o.panel_y = tx, ty
+                            o.alliance, o.flip = user.alliance, user.flip
+                            ;(o.state :: InstObjState).mode = s.mode
+                            obstacle.register(o, user.alliance, 1)
                         end
+                    else
+                        battle.effect(user.pos, PUFF_FX)
                     end
                 end
-                me.timer = 22
+                me.timer = 18
                 me.phase_init = 4
             end
             local t = me.timer - 1
@@ -263,63 +448,295 @@ local PANIC_ACTION = new.action {
 }
 
 -- =============================================================================
--- 5. Meteor Barrages: RndmMetr (random), HoleMetr (breaks panels), ShotMetr (aimed)
+-- 5. Meteor Rocks: RndmMetr (0x057), HoleMetr (0x058), ShotMetr (0x059).
+--    ROM Dimming 0x2D (0x080FB844) -> AtkObj 0x30 (0x080DB9FE, `0c-0f`, HP 40/60/80, class 1):
+--    Places destructible Meteor Rock in front; in live battle drops falling Fire meteors
+--    (`10-0a`, SFX `0xE1`/`0x76`, NO panel breaking on any of the 3 including HoleMetr!):
+--      - RndmMetr: 12 meteors every 30t on random enemy panels (weighted toward enemy).
+--      - HoleMetr: 15 meteors every 20t sweeping enemy panels column-by-column.
+--      - ShotMetr:  9 meteors every 20t at mirrored column (cycling rows 1..3).
 -- =============================================================================
--- mode: 1 = random, 2 = hole (cracks/breaks), 3 = shot (targets opponent)
-type MeteorState = { mode: number, drops: number, tick: number }
+type MeteorFallState = { ticks: number }
 
-local METEOR_CTRL = new.kind {
-    id = "utility/meteor-controller",
-    pool = "effect",
-    state = { mode = "u8", drops = "u8", tick = "u8" },
-    update = dimming_chips.phases {
-        name = "Meteor",
-        effect = function(me: Object)
-            local s = me.state :: MeteorState
-            if me.phase_init == 0 then
-                s.drops = 0
-                s.tick = 0
-                battle.play_sound(APPEAR_SOUND)
-                me.phase_init = 4
+local METEOR_FALL_KIND = new.kind {
+    id = "utility/meteor-fall",
+    pool = "attack",
+    state = { ticks = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
             end
-            if s.tick % 8 == 0 and s.drops < 6 then
-                s.drops += 1
-                local tx, ty: number, number
-                if s.mode == 3 then
-                    tx, ty = enemy_pos(me.alliance)
-                else
-                    local area = regions.other_area[me.alliance]
-                    local rx, ry = regions.random_panel(me.panel_x, me.panel_y, area, me.facing, 0, 0x8000)
-                    if rx and ry then
-                        tx, ty = rx, ry
-                    else
-                        tx, ty = enemy_pos(me.alliance)
-                    end
-                end
-                dim_hitbox(me, {
-                    panel_x = tx,
-                    panel_y = ty,
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(METEOR_SPRITE)
+            sprite.shadow = "ground"
+            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            me.anim, me.anim_loaded = 0, 0xFF
+            local cx, cy = field.center(me.panel_x, me.panel_y)
+            me.pos = Vec3.new(cx, cy, 0xA0_0000)
+            ;(me.state :: MeteorFallState).ticks = 16
+            battle.play_sound(METEOR_FALL_SOUND)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            if battle.over() then
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: MeteorFallState
+            field.highlight(me.panel_x, me.panel_y)
+            local p = me.pos
+            me.pos = Vec3.new(p.x, p.y, math.max(0, int.i32(p.z - 0x0A_0000)))
+            s.ticks -= 1
+            if s.ticks <= 0 then
+                -- ROM 0x080D6D98: r7[5] == 0 -> NEVER cracks or breaks panels!
+                battle.hitbox(me, {
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
                     element = 1, -- fire
                     z = 0x10_0000,
                     region = regions.single,
                     hit_effect = sparks.blast,
                     target = collision.hits_navis,
-                    self_type = collision.piercing,
+                    self_type = collision.thrown,
                     damage = me.damage,
                     stamina = me.stamina,
-                    hit_mod = if s.drops == 6 then 3 else 1,
+                    hit_mod = 3,
                 })
-                local cx, cy = field.center(tx, ty)
-                if s.mode == 2 then
-                    field.break_panel(tx, ty)
-                    battle.effect(Vec3.new(cx, cy, 0x08_0000), GROUND_CRACK_FX)
-                end
+                local cx, cy = field.center(me.panel_x, me.panel_y)
                 battle.effect(Vec3.new(cx, cy, 0x10_0000), METEOR_FX)
                 battle.play_sound(BLAST_SOUND)
                 battle.shake_camera(1, 6)
+                me:set_lifecycle("destroy")
+                return
             end
-            s.tick += 1
-            if s.drops >= 6 and s.tick >= 54 then
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+local METEOR_ROCK_HP: { number } = { 40, 60, 80 }
+local METEOR_COUNT: { number } = { 12, 15, 9 }
+local METEOR_INTERVAL: { number } = { 30, 20, 20 }
+
+type MeteorRockState = {
+    mode: number,
+    remaining: number,
+    cd: number,
+    step: number,
+}
+
+local function meteor_rock_destroy(me: Object)
+    if me.has_collision then
+        me.collision:set_region(nil)
+    end
+    me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    obstacle.release_tracking(me)
+    obstacle.unregister(me)
+    battle.effect(me.pos, PUFF_FX)
+    if me.hp == 0 then
+        battle.play_sound(BLAST_SOUND)
+    end
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
+
+local function pick_meteor_target(me: Object, s: MeteorRockState): (number, number)
+    local opp_side = bit32.bxor(me.alliance, 1)
+    if s.mode == 1 then
+        -- RndmMetr: weighted toward enemy panel when rng % 16 < 10.
+        if battle.rng_positive() % 16 < 10 then
+            return enemy_pos(me.alliance)
+        end
+        local candidates: { number } = {}
+        for y = 1, 3 do
+            for x = 1, 6 do
+                local p = field.panel(x, y)
+                if p and p.alliance == opp_side and p.kind ~= "missing" then
+                    table.insert(candidates, bit32.bor(x, bit32.lshift(y, 4)))
+                end
+            end
+        end
+        if #candidates > 0 then
+            local pick = candidates[battle.rng_positive() % #candidates + 1]
+            return bit32.band(pick, 7), bit32.rshift(pick, 4)
+        end
+        return enemy_pos(me.alliance)
+    elseif s.mode == 2 then
+        -- HoleMetr: sequential column-by-column sweep across enemy alliance panels.
+        local list: { number } = {}
+        local start_x, end_x, step_x = if me.alliance == 0 then 1 else 6, if me.alliance == 0 then 6 else 1, if me.alliance == 0 then 1 else -1
+        for x = start_x, end_x, step_x do
+            for y = 1, 3 do
+                local p = field.panel(x, y)
+                if p and p.alliance == opp_side and p.kind ~= "missing" then
+                    table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
+                end
+            end
+        end
+        if #list > 0 then
+            local packed = list[(s.step % #list) + 1]
+            return bit32.band(packed, 0x0F), bit32.rshift(packed, 4)
+        end
+        return enemy_pos(me.alliance)
+    else
+        -- ShotMetr: mirrored column relative to user (cycling y = 1, 2, 3).
+        local user = battle.player(me.alliance)
+        local ux = if user then user.panel_x else (me.panel_x - me.facing)
+        local tx = math.clamp(2 * me.panel_x - ux, 1, 6)
+        local ty = (s.step % 3) + 1
+        return tx, ty
+    end
+end
+
+local METEOR_ROCK_ACTIONS: { [number]: (Object) -> () } = {
+    [0] = function(me: Object)
+        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            me:set_action(2)
+            return
+        end
+        me.collision:set_region(regions.single)
+        me:set_action(obstacle.action_byte(me, 8))
+    end,
+    [1] = obstacle.return_to_idle,
+    [2] = meteor_rock_destroy,
+    [3] = obstacle.flinch,
+    [4] = obstacle.paralyzed,
+    [5] = obstacle.slide,
+    [6] = obstacle.frozen,
+    [7] = obstacle.bubbled,
+    [8] = function(me: Object)
+        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            me:set_action(2)
+            return
+        end
+        local s = me.state :: MeteorRockState
+        if s.cd > 1 then
+            s.cd -= 1
+            return
+        end
+        if s.remaining == 0 then
+            me:set_action(2)
+            return
+        end
+        local tx, ty = pick_meteor_target(me, s)
+        local m = battle.spawn(METEOR_FALL_KIND)
+        if m then
+            m.panel_x, m.panel_y = tx, ty
+            m.alliance, m.flip = me.alliance, me.flip
+            m.element = 1
+            m:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+        end
+        s.step += 1
+        s.remaining -= 1
+        s.cd = METEOR_INTERVAL[s.mode] or 20
+    end,
+}
+
+local METEOR_ROCK_KIND = new.kind {
+    id = "utility/meteor-rock",
+    pool = "attack",
+    state = { mode = "u8", remaining = "u8", cd = "u8", step = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            local s = me.state :: MeteorRockState
+            local hp = METEOR_ROCK_HP[s.mode] or 40
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(METEOR_ROCK_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite.palette = math.max(0, s.mode - 1)
+            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+            me.hp, me.max_hp = hp, hp
+            me.timer = 6000
+            s.remaining = METEOR_COUNT[s.mode] or 12
+            s.cd = 15
+            s.step = 0
+            if not me:create_collision() then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision:set_region(nil)
+            me.collision:present()
+            battle.play_sound(APPEAR_SOUND)
+            battle.effect(me.pos, PUFF_FX)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            me.visible = true
+            me.sprite.white = false
+            obstacle.take_hits(me)
+            me:hit_spark()
+            obstacle.tick_lifetime(me)
+            local a = obstacle.react(me, "destroys")
+            if a then
+                local fn = METEOR_ROCK_ACTIONS[a]
+                if fn then
+                    fn(me)
+                end
+            end
+            me:update_sprite()
+            if me.has_collision then
+                me.collision:present()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type MeteorState = { mode: number }
+
+local METEOR_CTRL = new.kind {
+    id = "utility/meteor-controller",
+    pool = "effect",
+    state = { mode = "u8" },
+    update = dimming_chips.phases {
+        name = "Meteor",
+        effect = function(me: Object)
+            local s = me.state :: MeteorState
+            if me.phase_init == 0 then
+                local user = me.related1
+                if user then
+                    local tx = user.panel_x + user.facing
+                    local ty = user.panel_y
+                    if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                        local o = battle.spawn(METEOR_ROCK_KIND)
+                        if o then
+                            o.panel_x, o.panel_y = tx, ty
+                            o.alliance, o.flip = user.alliance, user.flip
+                            o.element = 1
+                            o:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                            ;(o.state :: MeteorRockState).mode = s.mode
+                            obstacle.register(o, user.alliance, 1)
+                        end
+                    else
+                        battle.effect(user.pos, PUFF_FX)
+                    end
+                end
+                me.timer = 18
+                me.phase_init = 4
+            end
+            local t = me.timer - 1
+            me.timer = int.u16(t)
+            if t < 0 then
                 dimming_chips.done(me)
             end
         end,
@@ -540,14 +957,17 @@ local function make_airstrm_action(id: string): Action
 end
 
 -- =============================================================================
--- 8. Totem1-3: Fire pillar that heals user and fires flames at opponent!
+-- 8. Totem1-3 (0x037..0x039): Family 0x39 (0x080B42B0) -> AtkObj 0x8C (0x080E8B5C).
+--    Destructible 50-HP obstacle (`04-25` pal 0/1/2, class 1) on solid unoccupied panel ahead.
+--    Cycles `tier` times (1 / 2 / 3): waits 30t -> fires row flame wave (`0c-10`, SFX 0x82) ->
+--    waits 10t -> heals owner 120 HP (ROM 0x78) -> waits 100t -> next cycle or vanish.
 -- =============================================================================
-type TotemState = { life: number, tick: number, heal_amt: number }
+type TotemFlameState = { tick: number }
 
-local TOTEM_KIND = new.kind {
-    id = "utility/totem",
+local TOTEM_FLAME_KIND = new.kind {
+    id = "utility/totem-flame",
     pool = "attack",
-    state = { life = "u16", tick = "u16", heal_amt = "u16" },
+    state = { tick = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -557,36 +977,25 @@ local TOTEM_KIND = new.kind {
             end
             me.visible = true
             local sprite = me.sprite
-            sprite:load(asset.sprite("totem"))
-            sprite.shadow = "with_sprite"
+            sprite:load(FLAME_SPRITE)
+            sprite.shadow = "hidden"
+            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            local s = me.state :: TotemState
-            s.life = 360
-            s.tick = 0
-            battle.play_sound(APPEAR_SOUND)
+            ;(me.state :: TotemFlameState).tick = 0
+            battle.play_sound(FLAMETHROWER_SOUND)
             me:set_lifecycle("update")
+            me:update_sprite()
         elseif l == "update" then
             if battle.over() then
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: TotemState
-            s.life -= 1
-            if s.life <= 0 then
-                battle.effect(me.pos, PUFF_FX)
-                me:set_lifecycle("destroy")
-                return
-            end
-            if s.tick == 20 or s.tick == 90 or s.tick == 160 then
-                local owner = battle.player(me.alliance)
-                if owner and not owner:status("dead") then
-                    owner:heal(s.heal_amt, true)
-                end
-                local tx, ty = enemy_pos(me.alliance)
+            local s = me.state :: TotemFlameState
+            if s.tick == 0 then
                 battle.hitbox(me, {
-                    panel_x = tx,
-                    panel_y = ty,
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
                     element = 1, -- fire
                     z = 0x10_0000,
                     region = regions.single,
@@ -597,13 +1006,18 @@ local TOTEM_KIND = new.kind {
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
-                local cx, cy = field.center(tx, ty)
-                battle.effect(Vec3.new(cx, cy, 0x10_0000), FLAME_FX)
-                battle.play_sound(BLAST_SOUND)
+                battle.effect(me.pos, FLAME_FX)
             end
             s.tick += 1
-            if s.tick >= 180 then
-                s.life = 1
+            if s.tick >= 6 then
+                s.tick = 0
+                local nx = me.panel_x + me.facing
+                if not field.valid(nx, me.panel_y) then
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                me.panel_x = nx
+                me:set_coordinates_from_panel()
             end
             me:update_sprite()
         else
@@ -612,7 +1026,146 @@ local TOTEM_KIND = new.kind {
     end,
 }
 
-local function make_totem_action(id: string, heal_amt: number): Action
+type TotemState = { tier: number, cycles_left: number, step: number, wait: number }
+
+local function totem_destroy(me: Object)
+    if me.has_collision then
+        me.collision:set_region(nil)
+    end
+    me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    obstacle.release_tracking(me)
+    obstacle.unregister(me)
+    battle.effect(me.pos, PUFF_FX)
+    if me.hp == 0 then
+        battle.play_sound(BLAST_SOUND)
+    end
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
+
+local TOTEM_ACTIONS: { [number]: (Object) -> () } = {
+    [0] = function(me: Object)
+        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            me:set_action(2)
+            return
+        end
+        me.collision:set_region(regions.single)
+        me:set_action(obstacle.action_byte(me, 8))
+    end,
+    [1] = obstacle.return_to_idle,
+    [2] = totem_destroy,
+    [3] = obstacle.flinch,
+    [4] = obstacle.paralyzed,
+    [5] = obstacle.slide,
+    [6] = obstacle.frozen,
+    [7] = obstacle.bubbled,
+    [8] = function(me: Object)
+        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            me:set_action(2)
+            return
+        end
+        local s = me.state :: TotemState
+        if s.wait > 1 then
+            s.wait -= 1
+            return
+        end
+        if s.step == 0 then
+            -- Fire flame wave down the row!
+            local fx = me.panel_x + me.facing
+            if field.valid(fx, me.panel_y) then
+                local f = battle.spawn(TOTEM_FLAME_KIND)
+                if f then
+                    f.panel_x, f.panel_y = fx, me.panel_y
+                    f.alliance, f.flip = me.alliance, me.flip
+                    f.element = 1
+                    f:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                end
+            end
+            s.step = 1
+            s.wait = 40
+        elseif s.step == 1 then
+            -- Heal owner 120 HP (ROM 0x78 at 0x080E8D52; hooks AntiRecv!).
+            local owner = battle.player(me.alliance)
+            if owner and not owner:status("dead") then
+                owner:heal(120, true)
+            end
+            s.cycles_left -= 1
+            if s.cycles_left == 0 then
+                s.step = 2
+                s.wait = 30
+            else
+                s.step = 0
+                s.wait = 100
+            end
+        else
+            me:set_action(2)
+        end
+    end,
+}
+
+local TOTEM_KIND = new.kind {
+    id = "utility/totem",
+    pool = "attack",
+    state = { tier = "u8", cycles_left = "u8", step = "u8", wait = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            local s = me.state :: TotemState
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(TOTEM_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite.palette = math.max(0, s.tier - 1)
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+            me.hp, me.max_hp = 50, 50
+            me.timer = 6000
+            s.cycles_left = s.tier
+            s.step = 0
+            s.wait = 30
+            if not me:create_collision() then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision:set_region(nil)
+            me.collision:present()
+            battle.play_sound(APPEAR_SOUND)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            me.visible = true
+            me.sprite.white = false
+            obstacle.take_hits(me)
+            me:hit_spark()
+            obstacle.tick_lifetime(me)
+            local a = obstacle.react(me, "destroys")
+            if a then
+                local fn = TOTEM_ACTIONS[a]
+                if fn then
+                    fn(me)
+                end
+            end
+            me:update_sprite()
+            if me.has_collision then
+                me.collision:present()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+local function make_totem_action(id: string, tier: number): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
@@ -626,16 +1179,20 @@ local function make_totem_action(id: string, heal_amt: number): Action
             end
             if s.timer == 6 then
                 local tx = me.panel_x + me.facing
-                if field.valid(tx, me.panel_y) then
+                local ty = me.panel_y
+                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
                     local o = battle.spawn(TOTEM_KIND)
                     if o then
-                        o.panel_x, o.panel_y = tx, me.panel_y
+                        o.panel_x, o.panel_y = tx, ty
                         o.alliance, o.flip = me.alliance, me.flip
                         o.element = 1
                         local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                         o:set_damage_word(damage)
-                        ;(o.state :: TotemState).heal_amt = heal_amt
+                        ;(o.state :: TotemState).tier = tier
+                        obstacle.register(o, me.alliance, 1)
                     end
+                else
+                    battle.effect(me.pos, PUFF_FX)
                 end
             end
             s.timer += 1
@@ -1035,55 +1592,419 @@ local function make_rockarm_action(id: string): Action
 end
 
 -- =============================================================================
--- 12. Needler1-3 & Team1 / Team2
+-- 12. Needler1-3 (0x09A..0x09C) & Team1 (0x084) / Team2 (0x0A9)
+--     - Needler1-3: Dimming 0x28 -> AtkObj 0x5C (`04-1e` pal 0/1/2, destructible turret,
+--       6000t life, class 1) patrolling vertically and firing 3-needle volleys (SFX 0x7D).
+--     - Team1 / Team2: Dimming 0x3F -> AtkObj 0x8D (`04-26` pal 0/4, 40 HP, 300t/600t life, class 1).
+--       Team1 speeds up (`60->35->30->25->20f`) as owner takes hits & fires `10-28` (SFX 0xB6).
+--       Team2 heals owner 500 HP (`owner:heal(500, true)`) whenever owner HP <= 25% max HP!
 -- =============================================================================
-type NeedlerState = { bursts: number, tick: number }
+local NEEDLER_HP: { number } = { 10, 50, 100 }
 
-local NEEDLER_CTRL = new.kind {
-    id = "utility/needler-controller",
-    pool = "effect",
-    state = { bursts = "u8", tick = "u8" },
-    update = dimming_chips.phases {
-        name = "Needler",
-        effect = function(me: Object)
-            local s = me.state :: NeedlerState
-            if me.phase_init == 0 then
-                s.bursts = 0
-                s.tick = 0
-                battle.play_sound(APPEAR_SOUND)
-                me.phase_init = 4
-            end
-            if s.tick % 5 == 0 and s.bursts < 5 then
-                s.bursts += 1
-                local tx, ty = enemy_pos(me.alliance)
-                dim_hitbox(me, {
-                    panel_x = tx,
-                    panel_y = ty,
+type NeedlerObjState = {
+    tier: number,
+    cd: number,
+    volley: number,
+    dir: number,
+}
+
+local function needler_destroy(me: Object)
+    if me.has_collision then
+        me.collision:set_region(nil)
+    end
+    me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    obstacle.release_tracking(me)
+    obstacle.unregister(me)
+    battle.effect(me.pos, PUFF_FX)
+    if me.hp == 0 then
+        battle.play_sound(BLAST_SOUND)
+    end
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
+
+local NEEDLER_ACTIONS: { [number]: (Object) -> () } = {
+    [0] = function(me: Object)
+        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            me:set_action(2)
+            return
+        end
+        me.collision:set_region(regions.single)
+        me:set_action(obstacle.action_byte(me, 8))
+    end,
+    [1] = obstacle.return_to_idle,
+    [2] = needler_destroy,
+    [3] = obstacle.flinch,
+    [4] = obstacle.paralyzed,
+    [5] = obstacle.slide,
+    [6] = obstacle.frozen,
+    [7] = obstacle.bubbled,
+    [8] = function(me: Object)
+        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            me:set_action(2)
+            return
+        end
+        local s = me.state :: NeedlerObjState
+        if s.cd > 1 then
+            s.cd -= 1
+            return
+        end
+        if s.volley > 0 then
+            -- Fire 3-needle volley straight down the row!
+            local sx = me.panel_x + me.facing
+            if field.valid(sx, me.panel_y) then
+                battle.hitbox(me, {
+                    panel_x = sx,
+                    panel_y = me.panel_y,
                     element = 0,
                     z = 0x10_0000,
-                    region = regions.single,
+                    region = regions.row,
                     hit_effect = sparks.plain,
                     target = collision.hits_navis,
                     self_type = collision.attack,
                     damage = me.damage,
                     stamina = me.stamina,
-                    hit_mod = if s.bursts == 5 then 3 else 1,
+                    hit_mod = if s.volley == 1 then 3 else 1,
                 })
-                local cx, cy = field.center(tx, ty)
-                battle.effect(Vec3.new(cx, cy, 0x10_0000), FLASH_FX)
-                battle.play_sound(SHOT_SOUND)
+                battle.region_effects(sx, me.panel_y, regions.row, me.alliance, FLASH_FX, 0x10_0000)
+                battle.play_sound(SPREADER_SOUND)
             end
-            s.tick += 1
-            if s.bursts >= 5 and s.tick >= 30 then
+            s.volley -= 1
+            s.cd = if s.volley > 0 then 6 else 45
+            return
+        end
+        -- Patrol up/down in column, then fire next 3-needle volley.
+        local ny = me.panel_y + s.dir
+        if ny < 1 or ny > 3 then
+            s.dir = -s.dir
+            ny = me.panel_y + s.dir
+        end
+        if field.valid(me.panel_x, ny) and field.check(me.panel_x, ny, SOLID_PANEL, OCCUPIED_PANEL) then
+            me.panel_y = ny
+            me.future_panel_y = ny
+            me:set_coordinates_from_panel()
+            me:update_collision_panels()
+        end
+        s.volley = 3
+        s.cd = 15
+    end,
+}
+
+local NEEDLER_KIND = new.kind {
+    id = "utility/needler-turret",
+    pool = "attack",
+    state = { tier = "u8", cd = "u8", volley = "u8", dir = "i8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            local s = me.state :: NeedlerObjState
+            local hp = NEEDLER_HP[s.tier] or 40
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(NEEDLER_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite.palette = math.max(0, s.tier - 1)
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+            me.hp, me.max_hp = hp, hp
+            me.timer = 6000
+            s.cd = 20
+            s.volley = 3
+            s.dir = 1
+            if not me:create_collision() then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision:set_region(nil)
+            me.collision:present()
+            battle.play_sound(APPEAR_SOUND)
+            battle.effect(me.pos, PUFF_FX)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            me.visible = true
+            me.sprite.white = false
+            obstacle.take_hits(me)
+            me:hit_spark()
+            obstacle.tick_lifetime(me)
+            local a = obstacle.react(me, "destroys")
+            if a then
+                local fn = NEEDLER_ACTIONS[a]
+                if fn then
+                    fn(me)
+                end
+            end
+            me:update_sprite()
+            if me.has_collision then
+                me.collision:present()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type NeedlerCtrlState = { tier: number }
+
+local NEEDLER_CTRL = new.kind {
+    id = "utility/needler-controller",
+    pool = "effect",
+    state = { tier = "u8" },
+    update = dimming_chips.phases {
+        name = "Needler",
+        effect = function(me: Object)
+            local s = me.state :: NeedlerCtrlState
+            if me.phase_init == 0 then
+                local user = me.related1
+                if user then
+                    local tx = user.panel_x + user.facing
+                    local ty = user.panel_y
+                    if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                        local o = battle.spawn(NEEDLER_KIND)
+                        if o then
+                            o.panel_x, o.panel_y = tx, ty
+                            o.alliance, o.flip = user.alliance, user.flip
+                            o:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                            ;(o.state :: NeedlerObjState).tier = s.tier
+                            obstacle.register(o, user.alliance, 1)
+                        end
+                    else
+                        battle.effect(user.pos, PUFF_FX)
+                    end
+                end
+                me.timer = 18
+                me.phase_init = 4
+            end
+            local t = me.timer - 1
+            me.timer = int.u16(t)
+            if t < 0 then
                 dimming_chips.done(me)
             end
         end,
     },
 }
 
-local function needler_hook(user: Object, spec: DimmingChipSpec): Object?
-    return dimming_chips.spawn(NEEDLER_CTRL, user, spec)
+local function needler_hook(tier: number): (user: Object, spec: DimmingChipSpec) -> Object?
+    return function(user: Object, spec: DimmingChipSpec): Object?
+        local o = dimming_chips.spawn(NEEDLER_CTRL, user, spec)
+        if o then
+            (o.state :: NeedlerCtrlState).tier = tier
+        end
+        return o
+    end
 end
+
+-- Team1 projectile (`10-28`, SFX 0xB6, 10 dmg)
+type TeamShotState = { ticks: number }
+
+local TEAM_SHOT_KIND = new.kind {
+    id = "utility/team-shot",
+    pool = "attack",
+    state = { ticks = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(TEAM_SHOT_SPRITE)
+            sprite.shadow = "hidden"
+            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            ;(me.state :: TeamShotState).ticks = 10
+            battle.play_sound(ARRIVE_SOUND)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            if battle.over() then
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: TeamShotState
+            s.ticks -= 1
+            if s.ticks <= 0 then
+                battle.hitbox(me, {
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
+                    element = 0,
+                    z = 0x10_0000,
+                    region = regions.single,
+                    hit_effect = sparks.plain,
+                    target = collision.hits_navis,
+                    self_type = collision.attack,
+                    damage = math.max(10, me.damage),
+                    stamina = me.stamina,
+                    hit_mod = 1,
+                })
+                battle.effect(me.pos, IMPACT_FX)
+                me:set_lifecycle("destroy")
+                return
+            end
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+local TEAM1_CDS: { number } = { 60, 35, 30, 25, 20 }
+
+type TeamObjState = {
+    mode: number,
+    cd: number,
+    speed_lvl: number,
+    last_owner_hp: number,
+}
+
+local function team_destroy(me: Object)
+    if me.has_collision then
+        me.collision:set_region(nil)
+    end
+    me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    obstacle.release_tracking(me)
+    obstacle.unregister(me)
+    battle.effect(me.pos, PUFF_FX)
+    if me.hp == 0 then
+        battle.play_sound(BLAST_SOUND)
+    end
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
+
+local TEAM_ACTIONS: { [number]: (Object) -> () } = {
+    [0] = function(me: Object)
+        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            me:set_action(2)
+            return
+        end
+        me.collision:set_region(regions.single)
+        me:set_action(obstacle.action_byte(me, 8))
+    end,
+    [1] = obstacle.return_to_idle,
+    [2] = team_destroy,
+    [3] = obstacle.flinch,
+    [4] = obstacle.paralyzed,
+    [5] = obstacle.slide,
+    [6] = obstacle.frozen,
+    [7] = obstacle.bubbled,
+    [8] = function(me: Object)
+        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            me:set_action(2)
+            return
+        end
+        local s = me.state :: TeamObjState
+        local owner = battle.player(me.alliance)
+        if owner and not owner:status("dead") then
+            if owner.hp < s.last_owner_hp then
+                if s.speed_lvl < 4 then
+                    s.speed_lvl += 1
+                end
+            end
+            s.last_owner_hp = owner.hp
+        end
+        if s.cd > 1 then
+            s.cd -= 1
+            return
+        end
+        if s.mode == 1 then
+            local tx, ty = enemy_pos(me.alliance)
+            local shot = battle.spawn(TEAM_SHOT_KIND)
+            if shot then
+                shot.panel_x, shot.panel_y = tx, ty
+                shot.alliance, shot.flip = me.alliance, me.flip
+                shot:set_damage_word(int.u32(bit32.bor(math.max(10, me.damage), bit32.lshift(me.stamina, 16))))
+            end
+            s.cd = TEAM1_CDS[s.speed_lvl + 1] or 20
+        else
+            -- Team2: heal owner 500 HP whenever owner HP <= 25% max HP (ROM 0x080E8FDE, 60t CD).
+            if owner and not owner:status("dead") and owner.hp > 0 and owner.hp <= math.floor(owner.max_hp / 4) then
+                owner:heal(500, true)
+                s.cd = 60
+            else
+                s.cd = 1
+            end
+        end
+    end,
+}
+
+local TEAM_KIND = new.kind {
+    id = "utility/team-ally",
+    pool = "attack",
+    state = { mode = "u8", cd = "u8", speed_lvl = "u8", last_owner_hp = "u16" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            local s = me.state :: TeamObjState
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(TEAM_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite.palette = if s.mode == 2 then 4 else 0
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+            me.hp, me.max_hp = 40, 40
+            me.timer = if s.mode == 2 then 600 else 300
+            s.cd = if s.mode == 2 then 1 else 20
+            s.speed_lvl = 0
+            local owner = battle.player(me.alliance)
+            s.last_owner_hp = if owner then owner.hp else 0
+            if not me:create_collision() then
+                obstacle.unregister(me)
+                me:free()
+                return
+            end
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision:set_region(nil)
+            me.collision:present()
+            battle.play_sound(APPEAR_SOUND)
+            battle.effect(me.pos, PUFF_FX)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            me.visible = true
+            me.sprite.white = false
+            obstacle.take_hits(me)
+            me:hit_spark()
+            obstacle.tick_lifetime(me)
+            local a = obstacle.react(me, "destroys")
+            if a then
+                local fn = TEAM_ACTIONS[a]
+                if fn then
+                    fn(me)
+                end
+            end
+            me:update_sprite()
+            if me.has_collision then
+                me.collision:present()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
 
 type TeamState = { mode: number }
 
@@ -1097,36 +2018,23 @@ local TEAM_CTRL = new.kind {
             local s = me.state :: TeamState
             if me.phase_init == 0 then
                 local user = me.related1
-                if s.mode == 1 then
-                    -- Team1: allied Mettaur Guard sends a quick shockwave & shields user!
-                    local tx, ty = enemy_pos(me.alliance)
-                    dim_hitbox(me, {
-                        panel_x = tx,
-                        panel_y = ty,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = regions.single,
-                        hit_effect = sparks.plain,
-                        target = collision.hits_navis,
-                        self_type = collision.piercing,
-                        damage = math.max(10, me.damage),
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    local cx, cy = field.center(tx, ty)
-                    battle.effect(Vec3.new(cx, cy, 0x10_0000), IMPACT_FX)
-                    battle.play_sound(CRACK_SOUND)
-                else
-                    -- Team2: allied support restores HP & grants brief invulnerability!
-                    if user then
-                        user:heal(50, true)
-                        user:set_status("invulnerable", true)
-                        user:set_status_timer("invulnerable", 120)
-                        battle.effect(user.pos, HEAL_FX)
+                if user then
+                    local tx = user.panel_x + user.facing
+                    local ty = user.panel_y
+                    if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                        local o = battle.spawn(TEAM_KIND)
+                        if o then
+                            o.panel_x, o.panel_y = tx, ty
+                            o.alliance, o.flip = user.alliance, user.flip
+                            o:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                            ;(o.state :: TeamObjState).mode = s.mode
+                            obstacle.register(o, user.alliance, 1)
+                        end
+                    else
+                        battle.effect(user.pos, PUFF_FX)
                     end
-                    battle.play_sound(RECOVER_SOUND)
                 end
-                me.timer = 20
+                me.timer = 18
                 me.phase_init = 4
             end
             local t = me.timer - 1
@@ -1510,7 +2418,7 @@ local airstrm3: Chip = {
 }
 
 local totem1: Chip = {
-    action = make_totem_action("totem1/action", 40),
+    action = make_totem_action("totem1/action", 1),
     codes = { "G", "H", "M", "O", "V" },
     element = "fire",
     family = "fire",
@@ -1524,7 +2432,7 @@ local totem1: Chip = {
 }
 
 local totem2: Chip = {
-    action = make_totem_action("totem2/action", 60),
+    action = make_totem_action("totem2/action", 2),
     codes = { "A", "C", "E", "T", "Z" },
     element = "fire",
     family = "fire",
@@ -1538,7 +2446,7 @@ local totem2: Chip = {
 }
 
 local totem3: Chip = {
-    action = make_totem_action("totem3/action", 80),
+    action = make_totem_action("totem3/action", 3),
     codes = { "D", "I", "K", "N", "Q" },
     element = "fire",
     family = "fire",
@@ -1786,7 +2694,7 @@ local needler1: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
-    dimming = needler_hook,
+    dimming = needler_hook(1),
 }
 
 local needler2: Chip = {
@@ -1800,7 +2708,7 @@ local needler2: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
-    dimming = needler_hook,
+    dimming = needler_hook(2),
 }
 
 local needler3: Chip = {
@@ -1814,7 +2722,7 @@ local needler3: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
-    dimming = needler_hook,
+    dimming = needler_hook(3),
 }
 
 local team1: Chip = {

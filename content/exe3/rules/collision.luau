@@ -16,5 +16,13 @@ collision.floating_navi = new.collision { side0 = 0x08510000, side1 = 0x04310000
 collision.thrown_break = new.collision { side0 = 0x8000000a, side1 = 0x4000000a, row_offset = 0xa8 }
 collision.piercing_break = new.collision { side0 = 0x80000006, side1 = 0x40000006, row_offset = 0xb0 }
 collision.thrown_slash = new.collision { side0 = 0x80002008, side1 = 0x40002008, row_offset = 0xe0 }
+collision.own_object = new.collision { side0 = 0x20010000, side1 = 0x10010000, row_offset = 0x60 }
+collision.neutral_object = new.collision { side0 = 0x0081000a, side1 = 0x0081000a, row_offset = 0x278 }
+collision.everything = new.collision { side0 = 0xff800002, side1 = 0xff800002, row_offset = 0x78 }
+collision.hit_by_other_side = new.collision { side0 = 0x55800000, side1 = 0xaa800000, row_offset = 0xa0 }
+collision.mine = new.collision { side0 = 0xc004000e, side1 = 0xc004000e, row_offset = 0x198 }
+collision.hits_both_sides = new.collision { side0 = 0x3d800000, side1 = 0x3e800000, row_offset = 0x150 }
+collision.drain = new.collision { side0 = 0x8000400c, side1 = 0x4000400c, row_offset = 0x160 }
+collision.wind_strip = new.collision { side0 = 0x80004020, side1 = 0x40004020, row_offset = 0xd8 }
 
 return collision

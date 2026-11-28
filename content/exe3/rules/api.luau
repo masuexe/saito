@@ -29,6 +29,7 @@ export type RulesState = {
     trap_kind: TrapKind,
     trap_damage: number,
     shadow_ticks: number,
+    dark_hole_ticks: number,
     last_navi_chip: Chip?,
 }
 
@@ -61,6 +62,15 @@ end
 function api.set_shadow_ticks(side: number, ticks: number)
     local s = api.state(side)
     s.shadow_ticks = ticks
+end
+
+function api.set_dark_hole(side: number, ticks: number)
+    local s = api.state(side)
+    s.dark_hole_ticks = math.clamp(ticks, 0, 0xFFFF)
+end
+
+function api.has_dark_hole(side: number): boolean
+    return api.state(side).dark_hole_ticks > 0
 end
 
 function api.last_navi_chip(side: number): Chip?

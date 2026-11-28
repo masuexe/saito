@@ -2,8 +2,42 @@
 -- Shared helpers, effects, sounds, and chip constructor for EXE3 Navi chips (V1-V5).
 
 local dimming_chips = require("@exelib/dimming")
+local navi_ctrl = require("@exelib/navi_chips/controller")
 
 local helpers = {}
+
+local DIM, ANTI_NAVI, NAME, EFFECT, UNDIM = 0x0, 0x4, 0x8, 0xC, 0x10
+
+-- Dimming phases with native AntiNavi trap check (reverses Navi chip back against caster).
+function helpers.navi_phases(spec: { name: string, effect: (me: Object) -> () }): (me: Object) -> ()
+    return function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            dimming.begin(me)
+        elseif l == "update" then
+            local a = me.action
+            if a == DIM then
+                dimming.dim_screen(me)
+            elseif a == ANTI_NAVI then
+                navi_ctrl.anti_navi(me, true)
+            elseif a == NAME then
+                navi_ctrl.name(me, nil, true)
+            elseif a == EFFECT then
+                spec.effect(me)
+            elseif a == UNDIM then
+                dimming.undim_screen(me)
+            else
+                error(string.format("%s's controller: action %#x reads past its table", spec.name, a))
+            end
+        else
+            dimming.finish(me)
+        end
+    end
+end
+
+function helpers.done_navi(me: Object)
+    me:set_action(UNDIM)
+end
 
 local HIT_SPARKS = asset.sprite("hit-sparks")
 
@@ -112,7 +146,7 @@ function helpers.end_navi(me: Object)
     if user then
         dimming.show_user(user)
     end
-    dimming_chips.done(me)
+    helpers.done_navi(me)
 end
 
 function helpers.enemy_target(side: number): (number, number)
