@@ -496,7 +496,7 @@ impl Settings {
             open_setups: false,
             custom_screen_time: Some(saito_match::DEFAULT_CUSTOM_SCREEN_TIME),
             random_battle: None,
-            abd_mode: saito_match::AbdMode::Original,
+            abd_mode: saito_match::AbdMode::default_for(game),
             abd_chip_cap: None,
             cs_prob_fix: saito_match::CsProbFix::NONE,
             all_guard_disabled: false,
@@ -3759,29 +3759,38 @@ mod tests {
         let rules5 = Rulesets::of(&exe5, "exe5").unwrap();
         let rules6 = Rulesets::of(&exe6, "exe6").unwrap();
 
-        // EXE5 supports Original, LegacyCollection, DoubleTeamDs.
+        // EXE4 and EXE5 battle rooms default to Legacy Collection; EXE6 defaults to Original.
         let base5 = Settings::new("exe5", TRIPLE_BATTLE, rules5.presets[0].clone());
+        assert_eq!(base5.abd_mode, AbdMode::LegacyCollection);
         let base5_bytes = base5.to_bytes(&exe5);
         assert_eq!(Settings::from_bytes(&exe5, &rules5, &base5_bytes).unwrap(), base5);
+
+        let mut orig5 = base5.clone();
+        orig5.abd_mode = AbdMode::Original;
+        let orig5_bytes = orig5.to_bytes(&exe5);
+        assert_eq!(Settings::from_bytes(&exe5, &rules5, &orig5_bytes).unwrap(), orig5);
         for mode in [AbdMode::LegacyCollection, AbdMode::DoubleTeamDs] {
-            let mut s = base5.clone();
+            let mut s = orig5.clone();
             s.abd_mode = mode;
             let bytes = s.to_bytes(&exe5);
-            assert_eq!(bytes.len(), base5_bytes.len() + 1, "one-byte trailer for {mode:?}");
+            assert_eq!(bytes.len(), orig5_bytes.len() + 1, "one-byte trailer for {mode:?}");
             assert_eq!(Settings::from_bytes(&exe5, &rules5, &bytes).unwrap(), s);
         }
 
-        // EXE4 allows LegacyCollection, rejects DoubleTeamDs.
+        // EXE4 defaults to LegacyCollection, allows Original, rejects DoubleTeamDs.
         let base4 = Settings::new("exe4", TRIPLE_BATTLE, rules4.presets[0].clone());
+        assert_eq!(base4.abd_mode, AbdMode::LegacyCollection);
+        assert_eq!(Settings::from_bytes(&exe4, &rules4, &base4.to_bytes(&exe4)).unwrap(), base4);
         let mut s4 = base4.clone();
-        s4.abd_mode = AbdMode::LegacyCollection;
+        s4.abd_mode = AbdMode::Original;
         assert_eq!(Settings::from_bytes(&exe4, &rules4, &s4.to_bytes(&exe4)).unwrap(), s4);
         let mut bad4 = base4.clone();
         bad4.abd_mode = AbdMode::DoubleTeamDs;
         assert!(Settings::from_bytes(&exe4, &rules4, &bad4.to_bytes(&exe4)).is_err());
 
-        // EXE6 rejects any non-Original ABD mode.
+        // EXE6 defaults to Original and rejects any non-Original ABD mode.
         let mut bad6 = Settings::new("exe6", TRIPLE_BATTLE, rules6.presets[0].clone());
+        assert_eq!(bad6.abd_mode, AbdMode::Original);
         bad6.abd_mode = AbdMode::LegacyCollection;
         assert!(Settings::from_bytes(&exe6, &rules6, &bad6.to_bytes(&exe6)).is_err());
 

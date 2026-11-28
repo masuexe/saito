@@ -43,21 +43,41 @@ pub enum AbdMode {
 }
 
 impl AbdMode {
+    /// Modes indexed by wire discriminant (`as_u8()`), used for per-profile build tabs.
     pub const EXE4: [AbdMode; 2] = [AbdMode::Original, AbdMode::LegacyCollection];
     pub const EXE5: [AbdMode; 3] = [AbdMode::Original, AbdMode::LegacyCollection, AbdMode::DoubleTeamDs];
+
+    /// Room / practice UI cycling order: Legacy Collection -> GBA (Original) -> NDS (5DS).
+    pub const CYCLE_EXE4: [AbdMode; 2] = [AbdMode::LegacyCollection, AbdMode::Original];
+    pub const CYCLE_EXE5: [AbdMode; 3] = [AbdMode::LegacyCollection, AbdMode::Original, AbdMode::DoubleTeamDs];
 
     /// Whether `game` exposes the Dark Soul ABD mode option (EXE4 and EXE5).
     pub fn supported(game: &str) -> bool {
         matches!(game, "exe4" | "exe5")
     }
 
-    /// Modes available for `game` (empty for games without ABD).
+    /// Modes available for `game` in discriminant order (empty for games without ABD).
     pub fn available(game: &str) -> &'static [AbdMode] {
         match game {
             "exe4" => &Self::EXE4,
             "exe5" => &Self::EXE5,
             _ => &[],
         }
+    }
+
+    /// UI switching order for `game`: Legacy Collection -> Original (GBA) -> DoubleTeamDs (NDS).
+    pub fn cycle_order(game: &str) -> &'static [AbdMode] {
+        match Self::available(game).len() {
+            2 => &Self::CYCLE_EXE4,
+            3 => &Self::CYCLE_EXE5,
+            _ => &[],
+        }
+    }
+
+    /// Recommended default ABD mode for `game` in battle rooms and practice
+    /// (`LegacyCollection` for EXE4/EXE5, `Original` for other games).
+    pub fn default_for(game: &str) -> AbdMode {
+        Self::cycle_order(game).first().copied().unwrap_or(AbdMode::Original)
     }
 
     /// Whether `self` is legal for `game` (`Original` is always legal).
@@ -97,14 +117,19 @@ impl AbdMode {
         }
     }
 
-    /// Cycle to the next available mode for `game`.
-    pub fn next_for(self, game: &str) -> AbdMode {
-        let modes = Self::available(game);
+    /// Step by `by` positions in `cycle_order(game)` (wrapping around).
+    pub fn step_for(self, game: &str, by: i32) -> AbdMode {
+        let modes = Self::cycle_order(game);
         if modes.is_empty() {
             return AbdMode::Original;
         }
-        let pos = modes.iter().position(|&m| m == self).unwrap_or(0);
-        modes[(pos + 1) % modes.len()]
+        let pos = modes.iter().position(|&m| m == self).unwrap_or(0) as i32;
+        modes[(pos + by).rem_euclid(modes.len() as i32) as usize]
+    }
+
+    /// Cycle to the next available mode for `game` (`LC -> GBA -> NDS` for EXE5, `LC -> GBA` for EXE4).
+    pub fn next_for(self, game: &str) -> AbdMode {
+        self.step_for(game, 1)
     }
 }
 
@@ -113,9 +138,19 @@ pub fn supported(game: &str) -> bool {
     AbdMode::supported(game)
 }
 
-/// Modes available for `game` (empty for games without ABD).
+/// Modes available for `game` in discriminant order (empty for games without ABD).
 pub fn available(game: &str) -> &'static [AbdMode] {
     AbdMode::available(game)
+}
+
+/// UI switching order for `game` (`LC -> GBA -> NDS` for EXE5, `LC -> GBA` for EXE4).
+pub fn cycle_order(game: &str) -> &'static [AbdMode] {
+    AbdMode::cycle_order(game)
+}
+
+/// Recommended default ABD mode for `game` in battle rooms and practice.
+pub fn default_for(game: &str) -> AbdMode {
+    AbdMode::default_for(game)
 }
 
 /// Default per-round hard cap on repeated uses of the same Mega/Giga/Dark/PA chip by ABD when enabled.
@@ -670,5 +705,40 @@ mod tests {
         let capped_uses = run_with_cap(Some(2));
         assert!(unlimited_uses > 2, "unlimited DarkInvs should use DarkThnd more than twice (got {unlimited_uses})");
         assert_eq!(capped_uses, 2, "hard cap = 2 must stop DarkThnd at exactly 2 uses");
+    }
+
+    #[test]
+    fn default_and_cycle_order_match_lc_gba_nds_and_preserve_wire_ids() {
+        // Wire discriminants and keys stay unchanged for backward compatibility.
+        assert_eq!(AbdMode::Original.as_u8(), 0);
+        assert_eq!(AbdMode::LegacyCollection.as_u8(), 1);
+        assert_eq!(AbdMode::DoubleTeamDs.as_u8(), 2);
+        assert_eq!(AbdMode::from_u8(0), Some(AbdMode::Original));
+        assert_eq!(AbdMode::from_u8(1), Some(AbdMode::LegacyCollection));
+        assert_eq!(AbdMode::from_u8(2), Some(AbdMode::DoubleTeamDs));
+        assert_eq!(AbdMode::Original.key(), "gba");
+        assert_eq!(AbdMode::LegacyCollection.key(), "lc");
+        assert_eq!(AbdMode::DoubleTeamDs.key(), "ds");
+        assert_eq!(AbdMode::default(), AbdMode::Original);
+
+        // Recommended room/practice defaults: Legacy Collection for EXE4 & EXE5, Original elsewhere.
+        assert_eq!(default_for("exe4"), AbdMode::LegacyCollection);
+        assert_eq!(default_for("exe5"), AbdMode::LegacyCollection);
+        assert_eq!(default_for("exe6"), AbdMode::Original);
+        assert_eq!(default_for("exe3"), AbdMode::Original);
+
+        // Cycle order: EXE5 LC -> GBA -> NDS -> LC; EXE4 LC -> GBA -> LC.
+        assert_eq!(cycle_order("exe5"), &[AbdMode::LegacyCollection, AbdMode::Original, AbdMode::DoubleTeamDs]);
+        assert_eq!(AbdMode::LegacyCollection.next_for("exe5"), AbdMode::Original);
+        assert_eq!(AbdMode::Original.next_for("exe5"), AbdMode::DoubleTeamDs);
+        assert_eq!(AbdMode::DoubleTeamDs.next_for("exe5"), AbdMode::LegacyCollection);
+        assert_eq!(AbdMode::LegacyCollection.step_for("exe5", -1), AbdMode::DoubleTeamDs);
+        assert_eq!(AbdMode::DoubleTeamDs.step_for("exe5", -1), AbdMode::Original);
+        assert_eq!(AbdMode::Original.step_for("exe5", -1), AbdMode::LegacyCollection);
+
+        assert_eq!(cycle_order("exe4"), &[AbdMode::LegacyCollection, AbdMode::Original]);
+        assert_eq!(AbdMode::LegacyCollection.next_for("exe4"), AbdMode::Original);
+        assert_eq!(AbdMode::Original.next_for("exe4"), AbdMode::LegacyCollection);
+        assert_eq!(AbdMode::Original.next_for("exe6"), AbdMode::Original);
     }
 }
