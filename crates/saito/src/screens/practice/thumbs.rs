@@ -77,24 +77,43 @@ pub struct Thumbs {
 }
 
 impl Thumbs {
-    /// Make `game`'s pictures, if they aren't made or being made: on a thread of their own (`now`: here, at
-    /// once, the screenshot pass's).
-    pub fn want(&mut self, game: &str, content: &Arc<Content>, graphics: &Graphics, now: bool) {
-        if self.making.contains_key(game) || self.arenas.get(game).is_some_and(|a| a.iter().all(Option::is_some)) {
+    /// Make `game`'s pictures, if they aren't made or being made (or if newly available ROMs such as Vol. 1
+    /// expanded the available background list): on a thread of their own (`now`: here, at once, the screenshot
+    /// pass's).
+    pub fn want(
+        &mut self,
+        game: &str,
+        content: &Arc<Content>,
+        graphics: &Graphics,
+        others: &saito_render::graphics::OtherBackgrounds,
+        now: bool,
+    ) {
+        if self.making.contains_key(game) {
             return;
         }
-        let places = Places::of(content, game);
+        let places = Places::available(content, game, others);
         let keys: Vec<BackgroundKey> = places.backgrounds.iter().map(|b| background_key(content, game, b)).collect();
         let wanted: Vec<(usize, BackgroundKey)> = keys.iter().cloned().enumerate().filter(|(_, k)| !self.backgrounds.contains_key(k)).collect();
+        let arenas_done = self.arenas.get(game).is_some_and(|a| a.len() == places.arenas.len() && a.iter().all(Option::is_some));
+        let keys_unchanged = self.keys.get(game).is_some_and(|prev| prev == &keys);
         self.keys.insert(game.to_string(), keys);
-        self.arenas.entry(game.to_string()).or_insert_with(|| vec![None; places.arenas.len()]);
+        if arenas_done && wanted.is_empty() && keys_unchanged {
+            return;
+        }
+        if !arenas_done {
+            self.arenas.insert(game.to_string(), vec![None; places.arenas.len()]);
+        }
+        if arenas_done && wanted.is_empty() {
+            return;
+        }
         let (send, receive) = std::sync::mpsc::channel();
         let (content, graphics, owned) = (content.clone(), graphics.clone(), game.to_string());
+        let make_arenas = !arenas_done;
         if now {
-            make(&content, &graphics, &owned, &places, &wanted, &send);
+            make(&content, &graphics, &owned, &places, &wanted, make_arenas, &send);
         } else {
             let spawned = saito_threads::spawn(&format!("{game} places"), move || {
-                make(&content, &graphics, &owned, &places, &wanted, &send);
+                make(&content, &graphics, &owned, &places, &wanted, make_arenas, &send);
             });
             if let Err(why) = spawned {
                 return crate::errors::log("drawing the places' pictures", &why);
@@ -180,8 +199,16 @@ fn background_key(content: &Content, game: &str, written: &str) -> BackgroundKey
 }
 
 /// Make `game`'s pictures, sending each as it is made: the backgrounds `wanted` (by their places in its list:
-/// they need no runtime), then its arenas, each a round of its own.
-fn make(content: &Arc<Content>, graphics: &Graphics, game: &str, places: &Places, wanted: &[(usize, BackgroundKey)], send: &Sender<Made>) {
+/// they need no runtime), then optionally its arenas (`make_arenas`), each a round of its own.
+fn make(
+    content: &Arc<Content>,
+    graphics: &Graphics,
+    game: &str,
+    places: &Places,
+    wanted: &[(usize, BackgroundKey)],
+    make_arenas: bool,
+    send: &Sender<Made>,
+) {
     let held = graphics.game_graphics();
     let ids: Vec<_> = wanted.iter().map(|(at, _)| saito_match::ids::background(content, game, &places.backgrounds[*at])).collect();
     // (Another game's backgrounds extracted now, here and not on the window's thread: each game's once a run.)
@@ -192,6 +219,10 @@ fn make(content: &Arc<Content>, graphics: &Graphics, game: &str, places: &Places
         if send.send(Made::Background(key.clone(), crop(&argb, TOP))).is_err() {
             return;
         }
+    }
+    if !make_arenas {
+        let _ = send.send(Made::Done);
+        return;
     }
     // (The rounds need the content's runtime on this thread: about a second, here and not the window's.)
     if let Err(why) = saito_frontend::preload::runtime(content) {

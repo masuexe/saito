@@ -210,6 +210,22 @@ pub fn others_extra(game: &str, roms: &RomSource) -> Arc<OtherGame> {
         .clone()
 }
 
+/// Fast check whether `roms` contains the ROM(s) needed to extract another pool game's backgrounds.
+/// Unknown/future game IDs default to `true` so custom content packs are never hidden.
+fn pool_game_roms_available(roms: &RomSource, game: &str) -> bool {
+    if !saito_extract::extra_backgrounds(game).is_empty() {
+        return saito_extract::has_extra_bg_rom(roms, game);
+    }
+    let codes: &[&str] = match game {
+        "exe4" => &["B4WE", "B4BE", "B4WJ", "B4BJ"],
+        "exe5" => &["BRBE", "BRKE", "BRBJ", "BRKJ"],
+        "exe6" => &["BR6E", "BR5E", "BR6J", "BR5J"],
+        _ => return true,
+    };
+    let wanted: Vec<String> = codes.iter().map(|c| (*c).to_string()).collect();
+    roms.find(&wanted).is_ok()
+}
+
 /// Every background extracted, by its name in the assets' index.
 fn backgrounds_of(e: &Extraction) -> BTreeMap<String, Background> {
     e.index.backgrounds.iter().filter_map(|(name, &n)| Some((name.clone(), e.graphics.background(n)?.clone()))).collect()
@@ -266,17 +282,21 @@ impl ContentLoaded {
             }
         };
         // The background pool's: the game's own, extracted now (and kept for the run: another game's pool has them
-        // too), and each other game's, when first wanted.
+        // too), and each other game's, when first wanted — only registered when `roms` actually provides that
+        // game's ROM(s) so UI selectors and random pools never offer unavailable backgrounds.
         let mut others = OtherBackgrounds::default();
         let own_backgrounds = self::others(&name, &dir, roms);
         own_backgrounds.provide(backgrounds_of(&own));
         others.insert(&name, own_backgrounds);
         for (game, from) in &pool {
-            if *game != name && content.background_pool.iter().any(|(g, _)| g == game) {
+            if *game != name
+                && content.background_pool.iter().any(|(g, _)| g == game)
+                && pool_game_roms_available(roms, game)
+            {
                 others.insert(game, self::others(game, from, roms));
             }
         }
-        // Optional non-playable Legacy Collection Vol. 1 titles (e.g. `exe1`, `exe2`):
+        // Optional non-playable Legacy Collection Vol. 1 titles (e.g. `exe1`, `exe2`, `exe3`):
         // registered only if no playable content pack already owns that game and `roms` has its ROM.
         for &(extra_game, _) in saito_extract::EXTRA_BG_GAMES {
             if extra_game != name

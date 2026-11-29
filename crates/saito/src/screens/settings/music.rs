@@ -393,7 +393,7 @@ impl MusicLibrary {
             return;
         };
         crate::screens::practice::want_background_thumbs(shell, &game);
-        let list = crate::screens::practice::background_list(ready.content(), &game);
+        let list = crate::screens::practice::background_list(&ready, &game);
         let at = shell
             .settings
             .bound_background(&entry.key)
@@ -416,7 +416,7 @@ impl MusicLibrary {
             return;
         }
         let Some((game, ready)) = Self::bg_picker_game(shell) else { return };
-        let list = crate::screens::practice::background_list(ready.content(), &game);
+        let list = crate::screens::practice::background_list(&ready, &game);
         let bg = match crate::screens::play::stage::round_bg_from_list_index(ready.content(), &game, &list, choice) {
             crate::screens::play::stage::RoundBg::Named(canonical) => Some(canonical),
             _ => None,
@@ -433,7 +433,7 @@ impl MusicLibrary {
             return;
         }
         let Some((game, ready)) = Self::bg_picker_game(shell) else { return };
-        let list = crate::screens::practice::background_list(ready.content(), &game);
+        let list = crate::screens::practice::background_list(&ready, &game);
         let count = 1 + list.len();
         let now = shell
             .settings

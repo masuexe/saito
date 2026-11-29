@@ -1984,7 +1984,7 @@ impl Play {
         if row >= max_rounds {
             return;
         }
-        let list = practice::background_list(ready.content(), &game);
+        let list = practice::background_list(&ready, &game);
         let at = stage::list_index_for_round_bg(ready.content(), &game, &list, self.stage_config.round_bg(row));
         practice::open_background_grid(shell, "stage.list.bg", row as i32, &game, at);
     }
@@ -1996,7 +1996,7 @@ impl Play {
         if row >= max_rounds || choice < 0 {
             return;
         }
-        let list = practice::background_list(ready.content(), &game);
+        let list = practice::background_list(&ready, &game);
         let bg = stage::round_bg_from_list_index(ready.content(), &game, &list, choice as usize);
         self.stage_config.set_round_bg(row, bg);
         self.save_stage_config(shell);
@@ -2010,7 +2010,7 @@ impl Play {
         if row >= max_rounds {
             return;
         }
-        let list = practice::background_list(ready.content(), &game);
+        let list = practice::background_list(&ready, &game);
         let count = 1 + list.len();
         let now = stage::list_index_for_round_bg(ready.content(), &game, &list, self.stage_config.round_bg(row));
         let next = (now as i32 + by).rem_euclid(count as i32) as usize;

@@ -799,13 +799,13 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     // (Single battles, one after another: the user, "training mode should just be repeated single battles". A
     // match of one round is the single battle's type, with no BATTLE 1 START! banner: `saito_match::match_effects`.)
     m.rounds.truncate(1);
-    let places = Places::of(content, &start.game);
+    let places = Places::available(content, &start.game, &ready.loaded.game.others);
     let place = match &kept {
         Some(k) => [ARENA, BACKGROUND].map(|part| if k.place[part] < places.len(part) { k.place[part] } else { 0 }),
         None => places.chosen(content, &start.round),
     };
     want_pictures(shell, &start.game);
-    places.put(&mut m, place);
+    apply_place(&places, content, &mut m, place, start.seed);
     // (A set is made of a checked match: both folders whole.)
     if let Some(problem) = saito_match::check::problems(content, &m).first() {
         crate::errors::log("starting practice", &problem.said());
@@ -1110,7 +1110,7 @@ fn restart_set(shell: &mut Shell, session: &mut Session) {
     session.m.sun_enabled = session.sun_enabled;
     session.m.ds_shout_enabled = session.ds_shout_enabled;
     session.m.ds_shout_max_only = session.ds_shout_enabled && session.ds_shout_max_only;
-    session.places.put(&mut session.m, session.place);
+    apply_place(&session.places, ready.content(), &mut session.m, session.place, session.seed);
     let set = set_of(ready.content(), &session.m, session.seed);
     #[cfg(feature = "ai")]
     ai::want_chips(session, &set);
@@ -1134,7 +1134,7 @@ fn restart_set(shell: &mut Shell, session: &mut Session) {
 /// picks a round's arena whether the round names its background or not.
 fn redraw_on_background(shell: &mut Shell, session: &mut Session) {
     let Some(ready) = shell.games.ready(&session.game) else { return };
-    session.places.put(&mut session.m, session.place);
+    apply_place(&session.places, ready.content(), &mut session.m, session.place, session.seed);
     let set = set_of(ready.content(), &session.m, session.seed);
     if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) {
         b.stage.player.set_backgrounds(set);
@@ -1164,12 +1164,14 @@ fn open_places(shell: &mut Shell, id: &str, index: i32, game: &str, part: usize,
 fn want_pictures(shell: &mut Shell, game: &str) {
     let Some(ready) = shell.games.ready(game) else { return };
     let now = shell.still;
-    shell.practice.thumbs.want(game, ready.content(), &ready.loaded.graphics, now);
+    shell.practice.thumbs.want(game, ready.content(), &ready.loaded.graphics, &ready.loaded.game.others, now);
 }
 
-/// Ordered background keys for `game` (matching [`open_background_grid`] indices minus 1).
-pub(crate) fn background_list(content: &Content, game: &str) -> Vec<String> {
-    Places::of(content, game).backgrounds
+/// Ordered locally available background keys for `game` (matching [`open_background_grid`] indices minus 1).
+/// Filters out background pool titles whose ROMs are not installed locally (e.g. Vol. 1 `exe1`/`exe2`/`exe3`
+/// when only Vol. 2 is present).
+pub(crate) fn background_list(ready: &Ready, game: &str) -> Vec<String> {
+    Places::available(ready.content(), game, &ready.loaded.game.others).backgrounds
 }
 
 /// Game id and local background name resolved from a pool/written background name.
@@ -1196,7 +1198,7 @@ pub(crate) fn open_background_grid(shell: &mut Shell, id: &str, index: i32, game
 /// Open the background thumbnail grid picker with a custom label at index 0 (e.g. "None (Unbound)").
 pub(crate) fn open_background_grid_with_first(shell: &mut Shell, id: &str, index: i32, game: &str, at: usize, first_label: String) {
     let Some(ready) = shell.games.ready(game) else { return };
-    let labels = Places::of(ready.content(), game).labels(ready.content())[BACKGROUND].clone();
+    let labels = Places::available(ready.content(), game, &ready.loaded.game.others).labels(ready.content())[BACKGROUND].clone();
     let names: Vec<String> = std::iter::once(first_label).chain(labels).collect();
     let pictures = shell.practice.thumbs.open(game, BACKGROUND, names.len());
     shell.pick_grid(id, index, names, at, ModelRc::from(pictures));
@@ -1304,6 +1306,17 @@ impl Places {
         Places { arenas, backgrounds }
     }
 
+    /// Like [`Places::of`], keeping only backgrounds whose source game is either `game` itself or
+    /// registered in `others` (locally available from the player's installed ROMs). Online netplay
+    /// parity is unaffected because `content.background_pool` itself remains unchanged.
+    pub fn available(content: &Content, game: &str, others: &saito_render::graphics::OtherBackgrounds) -> Places {
+        let mut places = Places::of(content, game);
+        places.backgrounds.retain(|b| {
+            pool_background(content, game, b).is_some_and(|(of, _)| of == game || others.game(of).is_some())
+        });
+        places
+    }
+
     /// How many choices list `part` has, Random with them.
     fn len(&self, part: usize) -> usize {
         1 + if part == ARENA { self.arenas.len() } else { self.backgrounds.len() }
@@ -1357,6 +1370,20 @@ impl Places {
             None => b.clone(),
         };
         [(0..self.arenas.len()).map(|at| place(at, self.arenas.len())).collect(), self.backgrounds.iter().map(background).collect()]
+    }
+}
+
+/// Apply `chosen` (`[arena, background]`) to `m`. When Random background (`0`) is selected and some games in
+/// `content.background_pool` are unavailable locally (e.g. Vol. 1 ROMs missing), pick deterministically from
+/// `places.backgrounds` so Random never lands on an unavailable title and falls back to the default stage.
+fn apply_place(places: &Places, content: &Content, m: &mut Match, chosen: [usize; 2], seed: u32) {
+    places.put(m, chosen);
+    if chosen[BACKGROUND] == 0 && !places.backgrounds.is_empty() && places.backgrounds.len() < content.background_pool.len() {
+        let idx = (seed.wrapping_mul(0x9E37_79B1) as usize) % places.backgrounds.len();
+        let picked = places.backgrounds[idx].clone();
+        for round in &mut m.rounds {
+            round.background = Some(picked.clone());
+        }
     }
 }
 
@@ -1508,7 +1535,11 @@ impl Practice {
         let at = |name: &str| picks.iter().position(|p| p.build.name == name);
         let you = at(entry.name()).ok_or(UserError::Other)?;
         let dummys = shell.practice.visit.build(&game, 1).and_then(at).unwrap_or(you);
-        let places = Places::of(kit.content(), &game);
+        let places = shell
+            .games
+            .ready(&game)
+            .map(|r| Places::available(r.content(), &game, &r.loaded.game.others))
+            .unwrap_or_else(|| Places::of(kit.content(), &game));
         let round = places.round(shell.practice.visit.place(&game, &places));
         let (you_build, dummy_build) = (picks[you].build.clone(), picks[dummys].build.clone());
         let caps = saito_match::capabilities::for_game(&game);
@@ -2446,5 +2477,41 @@ mod tests {
         for gone in ["PracticeScreen", "START PRACTICE", "nav: \"start\"", "nav: \"dummys\""] {
             assert!(!slint.contains(gone), "{gone}");
         }
+    }
+
+    /// `Places::available` hides background-pool titles whose ROMs are not installed locally (e.g. Vol. 1
+    /// `exe1`/`exe2`/`exe3` when only Vol. 2 is loaded), reveals them once registered in `OtherBackgrounds`,
+    /// and `apply_place` keeps Random within the locally available list.
+    #[test]
+    fn available_places_filters_out_missing_volume_backgrounds() {
+        let content = saito_match::testing::exe6_content();
+        let full = Places::of(&content, "exe6");
+        assert!(full.backgrounds.iter().any(|b| b.starts_with("exe1:")));
+        assert!(full.backgrounds.iter().any(|b| b.starts_with("exe4:")));
+
+        // Only Vol. 2 games (`exe4`, `exe5`, plus own `exe6`) registered in `OtherBackgrounds`.
+        let mut vol2_only = saito_render::graphics::OtherBackgrounds::default();
+        for g in ["exe4", "exe5", "exe6"] {
+            vol2_only.insert(g, saito_render::graphics::OtherGame::new(Box::new(|| Ok(Default::default()))));
+        }
+        let filtered = Places::available(&content, "exe6", &vol2_only);
+        assert!(filtered.backgrounds.iter().all(|b| !b.starts_with("exe1:") && !b.starts_with("exe2:") && !b.starts_with("exe3:")));
+        assert!(filtered.backgrounds.iter().any(|b| b.starts_with("exe4:")));
+        assert!(filtered.backgrounds.iter().any(|b| b.starts_with("exe5:")));
+        assert!(filtered.backgrounds.iter().any(|b| !b.contains(':')), "exe6's own backgrounds stay included");
+
+        // Random background picks stay within the locally available subset.
+        let mut m = Match::empty(&content, "exe6").unwrap();
+        for seed in 0..16u32 {
+            apply_place(&filtered, &content, &mut m, [0, 0], seed);
+            let picked = m.rounds[0].background.as_deref().expect("filtered random picks an available background");
+            assert!(filtered.backgrounds.iter().any(|b| b == picked), "seed {seed}: {picked}");
+        }
+
+        // Once Vol. 1 (`exe1`) is registered, its backgrounds appear immediately.
+        vol2_only.insert("exe1", saito_render::graphics::OtherGame::new(Box::new(|| Ok(Default::default()))));
+        let with_exe1 = Places::available(&content, "exe6", &vol2_only);
+        assert!(with_exe1.backgrounds.iter().any(|b| b.starts_with("exe1:")));
+        assert!(with_exe1.backgrounds.iter().all(|b| !b.starts_with("exe2:")));
     }
 }
