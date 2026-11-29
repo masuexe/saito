@@ -1,54 +1,34 @@
 --!strict
--- Shared helpers, effects, sounds, and chip constructor for EXE3 Navi chips (V1-V5).
+-- Shared helpers, effects, sounds, and BN3 ROM-accurate summon lifecycle for EXE3 Navi chips (V1-V5, Giga & PA).
+--
+-- BN3 ROM Navi Summon Course (`0x0800904E` -> `0x08008F64` -> `0x080090D2` -> `0x080F90CC` -> `0x080091C2` -> `0x080090A8`):
+--   1. `DIM`       (20f): darken screen (`0x0800904E`)
+--   2. `ANTI_NAVI`      : opponent AntiNavi reversal check (`0x08008F64`, skipped for family-0x0C PAs & BigHeart)
+--   3. `NAME`      (60f): chip banner & cut-in window (`0x080090D2`)
+--   4. `PRE_WAIT`  (31f): `WarpOutPlayer` (`0x080FE284`, 4f MegaMan shrink-out, no SFX) + `0x1E` wait on empty panel
+--   5. `APPEAR`         : Pool-1 Navi Actor materialization (white+alpha / alpha / shader+alpha / beam / sky-drop / sand / bubble) + settle
+--   6. `EFFECT`         : Navi attack execution
+--   7. `LEAVE`          : Pool-1 Navi Actor departure animation (white+alpha / alpha / shader+alpha / beam / sky-leap / sink)
+--   8. `POST_WAIT` (31f): `0x1E` wait after Navi leaves + `WarpInPlayer` (`0x080FE2C2`, immediate `ShowPlayer`)
+--   9. `UNDIM`     (20f): brighten screen (`0x080090A8`)
 
 local dimming_chips = require("@exelib/dimming")
+local hitbox = require("../../lib/hitbox")
+local looks = require("@exelib/looks")
 local navi_ctrl = require("@exelib/navi_chips/controller")
 
 local helpers = {}
 
-local DIM, ANTI_NAVI, NAME, EFFECT, UNDIM = 0x0, 0x4, 0x8, 0xC, 0x10
+local DIM, ANTI_NAVI, NAME, PRE_WAIT, APPEAR, EFFECT, LEAVE, POST_WAIT, UNDIM =
+    0x0, 0x4, 0x8, 0xC, 0x10, 0x14, 0x18, 0x1C, 0x20
 
 helpers.SOLID_PANEL = 0x10
 helpers.OCCUPIED_PANEL = 0x0F880080
 
--- Dimming phases with native AntiNavi trap check (reverses Navi chip back against caster).
-function helpers.navi_phases(spec: { name: string, effect: (me: Object) -> () }): (me: Object) -> ()
-    return function(me: Object)
-        local l = me.lifecycle
-        if l == "init" then
-            dimming.begin(me)
-        elseif l == "update" then
-            local a = me.action
-            if a == DIM then
-                dimming.dim_screen(me)
-            elseif a == ANTI_NAVI then
-                navi_ctrl.anti_navi(me, true)
-            elseif a == NAME then
-                navi_ctrl.name(me, nil, true)
-            elseif a == EFFECT then
-                spec.effect(me)
-            elseif a == UNDIM then
-                dimming.undim_screen(me)
-            else
-                error(string.format("%s's controller: action %#x reads past its table", spec.name, a))
-            end
-        else
-            me.visible = false
-            local user = me.related1 or battle.player(me.alliance)
-            if user then
-                dimming.show_user(user)
-            end
-            dimming.finish(me)
-        end
-    end
-end
-
-function helpers.done_navi(me: Object)
-    me:set_action(UNDIM)
-end
-
+local MEGAMAN_SPRITE = asset.sprite("megaman")
 local HIT_SPARKS = asset.sprite("hit-sparks")
 
+helpers.MEGAMAN_SPRITE = MEGAMAN_SPRITE
 helpers.FLASHMAN_SPRITE = asset.sprite("flashman")
 helpers.BEASTMAN_SPRITE = asset.sprite("beastman")
 helpers.BUBBLMAN_SPRITE = asset.sprite("bubble-wrap")
@@ -101,12 +81,16 @@ helpers.BUBBLE_FX = new.effect { sprite = asset.sprite("bubble"), anim = 0, pale
 helpers.TARGET_FX = new.effect { sprite = HIT_SPARKS, anim = 0, palette = 0, steps = 14 }
 helpers.CONFUSE_FX = new.effect { sprite = asset.sprite("confusion"), anim = 0, palette = 0, steps = 16 }
 helpers.BLIND_FX = new.effect { sprite = asset.sprite("blindness"), anim = 0, palette = 0, steps = 16 }
-helpers.WARP_OUT_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 0, palette = 0, steps = 8 }
-helpers.WARP_IN_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 1, palette = 0, steps = 8 }
+helpers.WARP_OUT_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 0, palette = 0, steps = 4 }
+helpers.WARP_IN_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 1, palette = 0, steps = 4 }
+helpers.ROLL_SPARKLE_FX = new.effect { sprite = helpers.ROLL_SPARKLE_SPRITE, anim = 0, palette = 0, steps = 16 }
 helpers.ROLL_ATTACK_FX = new.effect { sprite = helpers.ROLL_ATTACK_SPRITE, anim = 0, palette = 0, steps = 12 }
 helpers.MIST_CLOUD_FX = new.effect { sprite = helpers.MIST_CLOUD_SPRITE, anim = 0, palette = 0, steps = 16 }
 helpers.FIRE_PILLAR_FX = new.effect { sprite = helpers.FIRE_PILLAR_SPRITE, anim = 0, palette = 0, steps = 20 }
 helpers.KINGMAN_WAVE_FX = new.effect { sprite = helpers.KINGMAN_WAVE_SPRITE, anim = 0, palette = 0, steps = 20 }
+helpers.BUBBL_RISE_1_FX = new.effect { sprite = helpers.BUBBLMAN_SPRITE, anim = 7, palette = 0, steps = 12 }
+helpers.BUBBL_RISE_2_FX = new.effect { sprite = helpers.BUBBLMAN_SPRITE, anim = 8, palette = 0, steps = 9 }
+helpers.BUBBL_RISE_3_FX = new.effect { sprite = helpers.BUBBLMAN_SPRITE, anim = 9, palette = 0, steps = 11 }
 
 helpers.APPEAR_SOUND = asset.sound("appear")
 helpers.FADE_SOUND = asset.sound("fade")
@@ -150,14 +134,283 @@ helpers.SPEAR_FLURRY_SOUND = asset.sound("spear-flurry")
 helpers.SPEAR_FINISH_SOUND = asset.sound("spear-finish")
 helpers.PUNK_ROLL_SOUND = asset.sound("punk-roll")
 
-function helpers.dim_hitbox(owner: Object, spec: HitboxSpec)
-    local box = battle.hitbox(owner, spec)
-    if box then
-        box.run_while_dimmed = true
+-- =============================================================================
+-- MegaMan Warp-Out / Warp-In Effect (`0x080FE284` / `0x080FE2C2`):
+--   - `WarpOutPlayer` (`0x080FE284` -> `Effect #0` row `0x1A` `0x080EDBF0`):
+--     Immediately hides MegaMan (`0x0800137E`) and plays `00-00` `anim 0x0A` for
+--     3 visible frames (`0x080EDD2C` + `0x080EDD56` step twice on init) in his
+--     active Style palette.
+--   - `WarpInPlayer` (`0x080FE2C2` -> `0x080013A8` + `Effect #0` row `0x1B` `0x080EDBF4`):
+--     Immediately restores MegaMan (`0x080013A8`); row `0x1B` (`00-00` `anim 0x09`,
+--     1-step reaction frame) steps twice on init and frees itself on the same tick.
+-- =============================================================================
+local WARP_OUT_STEPS = 2
+
+local function warp_out_tick(me: Object)
+    local navi = me.related1
+    if not navi then
+        me.visible = false
+        me:set_lifecycle("destroy")
+        return
+    end
+    local is_player = looks.actor_type(navi.identity) == "player"
+    if me.phase_init == 0 then
+        if is_player then
+            dimming.hide_user(navi)
+        else
+            dimming.hide_actor(navi)
+        end
+        me.phase_init = 4
+    end
+    if me.sprite.steps >= (if is_player then WARP_OUT_STEPS else 1) then
+        me.visible = false
+        me:set_lifecycle("destroy")
+        return
+    end
+    me:update_sprite_while_dimmed()
+end
+
+local NAVI_WARP_KIND = new.kind {
+    id = "navis/megaman-warp",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            local navi = me.related1
+            if navi and looks.actor_type(navi.identity) == "player" then
+                local sprite = me.sprite
+                looks.load_like(sprite, navi)
+                sprite.shadow = "with_sprite"
+                looks.copy(sprite, navi.sprite, "palette")
+                sprite:set_flip(bit32.bxor(navi.alliance, navi.flip))
+                me.pos = navi.pos
+                me.visible = true
+                me.anim = 0x0A
+                me.anim_loaded = 0xFF
+            end
+            me:set_lifecycle("update")
+            warp_out_tick(me)
+        elseif l == "update" then
+            warp_out_tick(me)
+        else
+            me:free()
+        end
+    end,
+}
+
+function helpers.warp_user(user: Object, out: boolean)
+    local is_player = looks.actor_type(user.identity) == "player"
+    if not out then
+        if is_player then
+            dimming.show_user(user)
+        else
+            dimming.show_actor(user)
+        end
+        return
+    end
+    local o = battle.spawn(NAVI_WARP_KIND, Vec3.zero)
+    if o then
+        o.alliance = user.alliance
+        o.flip = user.flip
+        o.related1 = user
+        o.run_while_dimmed = true
+    else
+        if is_player then
+            dimming.hide_user(user)
+        else
+            dimming.hide_actor(user)
+        end
     end
 end
 
--- Hide the user's MegaMan and materialize the summoned Navi sprite on their panel.
+function helpers.dim_effect(pos: Vec3, effect: Effect, flip: number?): Object?
+    local fx = battle.effect(pos, effect, flip)
+    if fx then
+        fx.run_while_dimmed = true
+    end
+    return fx
+end
+
+function helpers.dim_region_effects(x: number, y: number, region: Region, side: number, effect: Effect, z: number?)
+    battle.region_effects(x, y, region, side, effect, z)
+end
+
+function helpers.dim_hitbox(owner: Object, spec: HitboxSpec)
+    hitbox.dim(owner, spec)
+end
+
+-- =============================================================================
+-- BN3 Navi Dimming Controller Phases (`helpers.navi_phases`)
+-- =============================================================================
+export type NaviCourseSpec = {
+    name: string,
+    no_anti_navi: boolean?,
+    user_stays: boolean?,
+    user_returned: boolean?,
+    plain_show_user: boolean?,
+    pre_wait: number?,
+    post_wait: number?,
+    appear: ((me: Object) -> boolean)?,
+    effect: (me: Object) -> (),
+    leave: ((me: Object) -> boolean)?,
+}
+
+local function anti_navi_waits(side: number): boolean
+    local trap = battle.linked(bit32.bxor(side, 1)).chip
+    return trap ~= nil and trap.trap == "anti_navi"
+end
+
+local function show_navi_name(me: Object, in_block: boolean)
+    if not dimming.telop_running(me, nil) then
+        return
+    end
+    local user = dimming.user(me.alliance)
+    if user and user.hp == 0 then
+        me:set_action(UNDIM)
+        return
+    end
+    if in_block and anti_navi_waits(me.alliance) then
+        me:set_action(ANTI_NAVI)
+        return
+    end
+    me:set_action(PRE_WAIT)
+end
+
+function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
+    local in_block = not spec.no_anti_navi
+    local pre_wait = spec.pre_wait or 0x1E
+    local post_wait = spec.post_wait or 0x1E
+    return function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            dimming.begin(me)
+        elseif l == "update" then
+            local a = me.action
+            if a == DIM then
+                dimming.dim_screen(me)
+            elseif a == ANTI_NAVI then
+                if in_block then
+                    navi_ctrl.anti_navi(me, true)
+                else
+                    me:set_action(NAME)
+                end
+            elseif a == NAME then
+                show_navi_name(me, in_block)
+            elseif a == PRE_WAIT then
+                if me.phase_init == 0 then
+                    me.visible = false
+                    local user = me.related1 or battle.player(me.alliance)
+                    if user then
+                        me.panel_x, me.panel_y = user.panel_x, user.panel_y
+                        if not spec.user_stays then
+                            helpers.warp_user(user, true)
+                        end
+                    end
+                    me.timer = pre_wait
+                    me.phase_init = 4
+                    return
+                end
+                local t = me.timer - 1
+                me.timer = int.u16(t)
+                if t <= 0 then
+                    me:set_action(if spec.appear then APPEAR else EFFECT)
+                end
+            elseif a == APPEAR then
+                local appear_fn = spec.appear
+                if not appear_fn then
+                    me:set_action(EFFECT)
+                    return
+                end
+                local done = appear_fn(me)
+                if done and me.action == APPEAR then
+                    me:set_action(EFFECT)
+                end
+            elseif a == EFFECT then
+                spec.effect(me)
+            elseif a == LEAVE then
+                local leave_fn = spec.leave
+                if not leave_fn then
+                    me.visible = false
+                    me.sprite.white = false
+                    me.sprite.alpha = nil
+                    me.sprite.mosaic = nil
+                    me.sprite.color_shader = 0
+                    me:set_action(POST_WAIT)
+                    return
+                end
+                local done = leave_fn(me)
+                if done and me.action == LEAVE then
+                    me.visible = false
+                    me.sprite.white = false
+                    me.sprite.alpha = nil
+                    me.sprite.mosaic = nil
+                    me.sprite.color_shader = 0
+                    me:set_action(POST_WAIT)
+                end
+            elseif a == POST_WAIT then
+                if me.phase_init == 0 then
+                    me.visible = false
+                    me.sprite.white = false
+                    me.sprite.alpha = nil
+                    me.sprite.mosaic = nil
+                    me.sprite.color_shader = 0
+                    me.timer = post_wait
+                    me.phase_init = 4
+                    return
+                end
+                local t = me.timer - 1
+                me.timer = int.u16(t)
+                if t <= 0 then
+                    local user = me.related1 or battle.player(me.alliance)
+                    if user then
+                        if spec.user_returned or spec.plain_show_user then
+                            dimming.show_user(user)
+                        else
+                            helpers.warp_user(user, false)
+                        end
+                    end
+                    me:set_action(UNDIM)
+                end
+            elseif a == UNDIM then
+                dimming.undim_screen(me)
+            else
+                error(string.format("%s's controller: action %#x reads past its table", spec.name, a))
+            end
+        else
+            me.visible = false
+            me.sprite.white = false
+            me.sprite.alpha = nil
+            me.sprite.mosaic = nil
+            me.sprite.color_shader = 0
+            local user = me.related1 or battle.player(me.alliance)
+            if user then
+                dimming.show_user(user)
+            end
+            dimming.finish(me)
+        end
+    end
+end
+
+-- Advance directly to post-summon wait (used when Navi is already hidden or aborts in 0f).
+function helpers.done_navi(me: Object)
+    me.visible = false
+    me.sprite.white = false
+    me.sprite.alpha = nil
+    me.sprite.mosaic = nil
+    me.sprite.color_shader = 0
+    me:set_action(POST_WAIT)
+end
+
+function helpers.abort_navi(me: Object)
+    helpers.done_navi(me)
+end
+
+-- Transition from `EFFECT` (or `APPEAR`) into the Navi's `LEAVE` departure animation.
+function helpers.end_navi(me: Object)
+    me:set_action(LEAVE)
+end
+
+-- Materialize the summoned Navi sprite on the user's panel (without touching MegaMan if already warped out).
 function helpers.begin_navi(
     me: Object,
     sprite: SpriteAsset,
@@ -165,17 +418,24 @@ function helpers.begin_navi(
     face_right_in_rom: boolean?,
     shadow_on: boolean?,
     no_sound: boolean?,
-    start_z: number?
+    start_z: number?,
+    keep_user_shown: boolean?
 )
     local user = me.related1 or battle.player(me.alliance)
     if user then
-        dimming.hide_user(user)
+        if not keep_user_shown then
+            dimming.hide_user(user)
+        end
         me.panel_x, me.panel_y = user.panel_x, user.panel_y
     end
     local s = me.sprite
     s:load(sprite)
     s.shadow = if shadow_on then "ground" else "hidden"
     s.palette = 0
+    s.white = false
+    s.alpha = nil
+    s.mosaic = nil
+    s.color_shader = 0
     s:set_flip(if face_right_in_rom then me.alliance else bit32.bxor(me.alliance, 1))
     me:set_coordinates_from_panel()
     me.pos = Vec3.new(me.pos.x, me.pos.y, start_z or 0)
@@ -207,14 +467,571 @@ function helpers.set_navi_anim(me: Object, anim: number)
     me.anim_loaded = 0xFF
 end
 
--- Dismiss the summoned Navi, restore the user's MegaMan, and finish dimming.
-function helpers.end_navi(me: Object)
-    me.visible = false
-    local user = me.related1 or battle.player(me.alliance)
-    if user then
-        dimming.show_user(user)
+-- =============================================================================
+-- BN3 ROM-Verified Navi Appear (`State 0x00`) & Leave (`State 0x08`) Presets
+-- (`0x08002AF0` = `sprite_setAlpha`, `0x08002B30` = `sprite_clearAlpha`,
+--  `0x08002C00` = `sprite_forceWhitePalette`, `0x08002C28` = `sprite_clearWhitePalette`,
+--  `0x08002D18` = `sprite_setColorShader`)
+-- =============================================================================
+
+-- Standard 38-tick semi-transparent alpha fade-in + idle settle (`6t` alpha `0,3,6,9,12,15` -> `32t` opaque `anim 0`):
+-- MistMan (`0x080CC898`), BowlMan (`0x080CDE70`), DarkMan (`0x080D1DF4`), JapanMan (`0x080D39E4`), Punk (`0x080C9CA0`), PrixPowr (`0x080D4BB4`).
+function helpers.appear_alpha(
+    sprite: SpriteAsset,
+    face_right_in_rom: boolean?,
+    on_tick: ((me: Object, t: number) -> ())?
+): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            helpers.begin_navi(me, sprite, 0, face_right_in_rom, true)
+            me.sprite.alpha = 0
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t < 6 then
+            me.sprite.alpha = t * 3
+        elseif t == 6 then
+            me.sprite.alpha = nil
+        end
+        if on_tick then
+            on_tick(me, t)
+        end
+        me:update_sprite_while_dimmed()
+        me.timer = t + 1
+        if me.timer >= 38 then
+            me.sprite.alpha = nil
+            return true
+        end
+        return false
     end
-    helpers.done_navi(me)
+end
+
+-- FlashMan (`0x080B6790`):
+--   - Checks solid panel at T=0 (0f abort if hole!).
+--   - `t = 0..3`: pure white silhouette (`0x08002C00`) + alpha `0, 4, 8, 12` (`0x08002AF0`).
+--   - `t = 4..7`: opaque pure white silhouette (`0x08002B30`, 4 frames).
+--   - `t = 8..39`: full-color `anim 0` (`0x08002C28`) with `4, 2, 3` neon bulb palette cycle (`0x080B61A0`) = 40t.
+function helpers.appear_flashman(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            local user = me.related1 or battle.player(me.alliance)
+            if user then
+                me.panel_x, me.panel_y = user.panel_x, user.panel_y
+            end
+            if not helpers.user_panel_solid(me) then
+                helpers.abort_navi(me)
+                return false
+            end
+            helpers.begin_navi(me, helpers.FLASHMAN_SPRITE, 0, false, true)
+            me.sprite.white = true
+            me.sprite.alpha = 0
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t < 4 then
+            me.sprite.white = true
+            me.sprite.alpha = t * 4
+        elseif t == 4 then
+            me.sprite.white = true
+            me.sprite.alpha = nil
+        elseif t == 8 then
+            me.sprite.white = false
+            me.sprite.palette = 0
+        elseif t >= 9 then
+            local dt = (t - 9) % 9
+            me.sprite.palette = if dt < 4 then 0 elseif dt < 6 then 1 else 2
+        end
+        me:update_sprite_while_dimmed()
+        me.timer = t + 1
+        if me.timer >= 40 then
+            me.sprite.white = false
+            me.sprite.alpha = nil
+            me.sprite.palette = 0
+            return true
+        end
+        return false
+    end
+end
+
+-- FlashMan departure (`0x080B69D0..0x080B6A48`):
+--   - `t = 0..3`: 4t opaque pure white (`0x08002C00`)
+--   - `t = 4..9`: 6t pure white + alpha `16, 13, 10, 7, 4, 1` (`0x08002AF0`)
+--   - `t = 10..21`: hide (`0x08002B30`) + 11t post-hide wait = 22t.
+function helpers.leave_flashman(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            me.sprite.white = true
+            me.sprite.alpha = nil
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t >= 4 and t < 10 then
+            me.sprite.white = true
+            me.sprite.alpha = 16 - (t - 4) * 3
+        elseif t == 10 then
+            me.visible = false
+            me.sprite.white = false
+            me.sprite.alpha = nil
+            me.sprite.palette = 0
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer = t + 1
+        return me.timer >= 22
+    end
+end
+
+-- Color-shader + semi-transparent alpha fade-in:
+--   FlamMan (`0x080C6114`: `shift = 5`, `6t` alpha + `0t` hold + `32t` shader = `38t`)
+--   Bass / Bass+ / BassGS / Serenade (`0x080D25F8`: `shift = 10`, `6t` alpha + `11t` hold + `32t` shader = `49t`)
+function helpers.appear_shader(
+    sprite: SpriteAsset,
+    shift: number,
+    alpha_ticks: number,
+    hold_ticks: number,
+    fade_ticks: number,
+    on_tick: ((me: Object, t: number) -> ())?,
+    shadow_on: boolean?
+): (me: Object) -> boolean
+    local total = alpha_ticks + hold_ticks + fade_ticks
+    local fade_start = alpha_ticks + hold_ticks
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            helpers.begin_navi(me, sprite, 0, false, if shadow_on == nil then true else shadow_on)
+            me.sprite.alpha = 0
+            me.sprite.color_shader = bit32.lshift(0x1F, shift)
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t < alpha_ticks then
+            me.sprite.alpha = math.min(15, t * 3)
+        elseif t == alpha_ticks then
+            me.sprite.alpha = nil
+        end
+        if t >= fade_start then
+            local lvl = math.clamp(0x1F - (t - fade_start), 0, 0x1F)
+            me.sprite.color_shader = bit32.lshift(lvl, shift)
+        end
+        if on_tick then
+            on_tick(me, t)
+        end
+        me:update_sprite_while_dimmed()
+        me.timer = t + 1
+        if me.timer >= total then
+            me.sprite.alpha = nil
+            me.sprite.color_shader = 0
+            return true
+        end
+        return false
+    end
+end
+
+-- PlantMan (`0x080C2388`): 25t vine sprout -> solid check -> 32t green shader fade-in = 57t.
+function helpers.appear_plantman(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            local user = me.related1 or battle.player(me.alliance)
+            if user then
+                me.panel_x, me.panel_y = user.panel_x, user.panel_y
+            end
+            me.visible = false
+            local cx, cy = field.center(me.panel_x, me.panel_y)
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.WOOD_VINES_FX)
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t == 25 then
+            if not helpers.user_panel_solid(me) then
+                helpers.abort_navi(me)
+                return false
+            end
+            helpers.begin_navi(me, helpers.PLANTMAN_SPRITE, 0, false, true)
+            me.sprite.color_shader = bit32.lshift(0x1F, 5)
+        elseif t > 25 then
+            local lvl = math.clamp(0x1F - (t - 25), 0, 0x1F)
+            me.sprite.color_shader = bit32.lshift(lvl, 5)
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer = t + 1
+        if me.timer >= 57 then
+            me.sprite.color_shader = 0
+            return true
+        end
+        return false
+    end
+end
+
+-- Beam materialization (`14-09` anim 1 + `0x92` + settle): ProtoMan (`32t`), DeltaRay (`62t`).
+function helpers.appear_beam(sprite: SpriteAsset, settle_ticks: number, init_anim: number?): (me: Object) -> boolean
+    local total = 2 + settle_ticks
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            helpers.begin_navi(me, sprite, init_anim or 4, false, true)
+            helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), helpers.WARP_IN_FX)
+            me.timer = 0
+            me.phase_init = 4
+        elseif me.timer == 2 then
+            helpers.set_navi_anim(me, 0)
+        end
+        me:update_sprite_while_dimmed()
+        me.timer += 1
+        return me.timer >= total
+    end
+end
+
+-- BeastMan (`0x080BADBC`): solid check at T=0 -> 3t invisible beam + 21t visible anim 0 = 24t.
+function helpers.appear_beastman(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            local user = me.related1 or battle.player(me.alliance)
+            if user then
+                me.panel_x, me.panel_y = user.panel_x, user.panel_y
+            end
+            if not helpers.user_panel_solid(me) then
+                helpers.abort_navi(me)
+                return false
+            end
+            me.visible = false
+            local cx, cy = field.center(me.panel_x, me.panel_y)
+            helpers.dim_effect(Vec3.new(cx, cy, 0x14_0000), helpers.WARP_IN_FX)
+            me.timer = 0
+            me.phase_init = 4
+        elseif me.timer == 3 then
+            helpers.begin_navi(me, helpers.BEASTMAN_SPRITE, 0, false, true)
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer += 1
+        return me.timer >= 24
+    end
+end
+
+-- MetalMan (`0x080BE2C0`): 3t invisible teleport beam on user's panel before 31t aiming window.
+function helpers.appear_metalman(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            local user = me.related1 or battle.player(me.alliance)
+            if user then
+                me.panel_x, me.panel_y = user.panel_x, user.panel_y
+            end
+            me.visible = false
+            local cx, cy = field.center(me.panel_x, me.panel_y)
+            helpers.dim_effect(Vec3.new(cx, cy, 0x20_0000), helpers.WARP_IN_FX)
+            me.timer = 0
+            me.phase_init = 4
+        end
+        me.timer += 1
+        return me.timer >= 3
+    end
+end
+
+-- Roll & BigHeart (`0x080B6A74`): sparkle + `0x92` + 17t odd-tick flicker & gray shader fade + 16t settle = 33t.
+function helpers.appear_roll(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            helpers.begin_navi(me, helpers.ROLL_SPRITE, 0, true, true)
+            helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), helpers.ROLL_SPARKLE_FX)
+            me.sprite.color_shader = 0x7FFF
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t < 17 then
+            me.visible = (t % 2 == 0)
+            local lvl = math.clamp(0x1F - t * 2, 0, 0x1F)
+            me.sprite.color_shader = lvl * 0x421
+        elseif t == 17 then
+            me.visible = true
+            me.sprite.color_shader = 0
+        end
+        me:update_sprite_while_dimmed()
+        me.timer = t + 1
+        if me.timer >= 33 then
+            me.visible = true
+            me.sprite.color_shader = 0
+            return true
+        end
+        return false
+    end
+end
+
+-- BubblMan (`0x080BC240`): 12t + 9t bubble-rise (`0xAB`) -> 22t `anim 5` (`0xAD`) -> 21t `anim 0` = 64t.
+function helpers.appear_bubblman(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            local user = me.related1 or battle.player(me.alliance)
+            if user then
+                me.panel_x, me.panel_y = user.panel_x, user.panel_y
+            end
+            me.visible = false
+            local cx, cy = field.center(me.panel_x, me.panel_y)
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_1_FX, bit32.bxor(me.alliance, 1))
+            battle.play_sound(helpers.BUBBLE_SOUND)
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        local cx, cy = field.center(me.panel_x, me.panel_y)
+        if t == 12 then
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_2_FX, bit32.bxor(me.alliance, 1))
+        elseif t == 21 then
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_3_FX, bit32.bxor(me.alliance, 1))
+            helpers.begin_navi(me, helpers.BUBBLMAN_SPRITE, 5, false, true, true)
+            battle.play_sound(helpers.BUBBLE_EMERGE_SOUND)
+        elseif t == 43 then
+            helpers.set_navi_anim(me, 0)
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer = t + 1
+        if me.timer >= 64 then
+            if not helpers.user_panel_solid(me) then
+                helpers.end_navi(me)
+                return false
+            end
+            return true
+        end
+        return false
+    end
+end
+
+-- DesrtMan (`0x080C0E60`): 18t `anim 3` sand rise (`0x11B`) -> solid check -> 41t `anim 0` settle = 59t.
+function helpers.appear_desrtman(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            helpers.begin_navi(me, helpers.DESRTMAN_SPRITE, 3, false, true, true)
+            battle.play_sound(helpers.SAND_EMERGE_SOUND)
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t == 18 then
+            if not helpers.user_panel_solid(me) then
+                helpers.end_navi(me)
+                return false
+            end
+            helpers.set_navi_anim(me, 0)
+        end
+        me:update_sprite_while_dimmed()
+        me.timer = t + 1
+        return me.timer >= 59
+    end
+end
+
+-- Semi-transparent alpha fade-out departure (`settle_ticks` in `anim 0` + `7t` alpha `16,13,10,7,4,1 -> hide` + `post_hide_ticks`):
+-- MistMan (`0x080CC9BC`), BowlMan (`0x080CDFC8`), DarkMan (`0x080D1F14`), JapanMan (`0x080D3C0C`), KingMan (`0x080C85D2`), Punk (`0x080CA2D0`), PrixPowr (`0x080D4D60`).
+function helpers.leave_alpha(
+    settle_ticks: number?,
+    post_hide_ticks: number?,
+    on_fade_start: ((me: Object) -> ())?
+): (me: Object) -> boolean
+    local settle = settle_ticks or 31
+    local post = post_hide_ticks or 0
+    local hide_at = settle + 6
+    local total = hide_at + 1 + post
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            if me.visible then
+                helpers.set_navi_anim(me, 0)
+            end
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t == settle and on_fade_start then
+            on_fade_start(me)
+        end
+        if t >= settle and t < hide_at then
+            me.sprite.alpha = 16 - (t - settle) * 3
+        elseif t == hide_at then
+            me.visible = false
+            me.sprite.alpha = nil
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer = t + 1
+        return me.timer >= total
+    end
+end
+
+-- Color-shader + semi-transparent alpha fade-out departure:
+--   PlantMan (`0x080C2580`, `shift = 5`), FlamMan (`0x080C62B8`, `shift = 5`),
+--   Bass / Bass+ / BassGS / Serenade / AlphArm (`0x080D27D0` / `0x080D4A38`, `shift = 10`).
+function helpers.leave_shader_alpha(
+    shift: number,
+    hold_ticks: number?,
+    post_hide_ticks: number?,
+    idle_anim: number?
+): (me: Object) -> boolean
+    local hold = hold_ticks or 0
+    local post = post_hide_ticks or 0
+    local fade_start = 31 + hold
+    local hide_at = fade_start + 6
+    local total = hide_at + 1 + post
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            if me.visible then
+                helpers.set_navi_anim(me, idle_anim or 0)
+            end
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t < 31 then
+            me.sprite.color_shader = bit32.lshift(t, shift)
+        elseif t < fade_start then
+            me.sprite.color_shader = bit32.lshift(0x1F, shift)
+        elseif t >= fade_start and t < hide_at then
+            me.sprite.color_shader = bit32.lshift(0x1F, shift)
+            me.sprite.alpha = 16 - (t - fade_start) * 3
+        elseif t == hide_at then
+            me.visible = false
+            me.sprite.alpha = nil
+            me.sprite.color_shader = 0
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer = t + 1
+        return me.timer >= total
+    end
+end
+
+-- Beam departure (`14-09` anim 0 + hide + `post_hide_ticks`): ProtoMan, DeltaRay, MetalMan, Punk.
+function helpers.leave_beam(anim: number?, post_hide_ticks: number?): (me: Object) -> boolean
+    local post = post_hide_ticks or 15
+    local hide_at = if anim ~= nil then 2 else 0
+    local total = hide_at + post
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            if anim ~= nil and me.visible then
+                helpers.set_navi_anim(me, anim)
+            end
+            helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), helpers.WARP_OUT_FX)
+            if hide_at == 0 then
+                me.visible = false
+            end
+            me.timer = 0
+            me.phase_init = 4
+        elseif me.timer == hide_at then
+            me.visible = false
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer += 1
+        return me.timer >= total
+    end
+end
+
+-- GutsMan departure (`0x080B90xx`): `anim 3` (5t) -> hide + puff + 11t = 16t.
+function helpers.leave_sky_puff(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            if me.visible then
+                helpers.set_navi_anim(me, 3)
+            end
+            me.timer = 0
+            me.phase_init = 4
+        elseif me.timer == 5 then
+            me.visible = false
+            helpers.dim_effect(me.pos, helpers.PUFF_FX)
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer += 1
+        return me.timer >= 16
+    end
+end
+
+-- DesrtMan departure (`0x080C0Fxx`): `anim 1` sand sink (18t) -> hide.
+function helpers.leave_desrtman(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            helpers.set_navi_anim(me, 1)
+            me.timer = 0
+            me.phase_init = 4
+        end
+        me:update_sprite_while_dimmed()
+        me.timer += 1
+        if me.timer >= 18 then
+            me.visible = false
+            return true
+        end
+        return false
+    end
+end
+
+-- BubblMan departure (`0x080BC4xx`): `anim 5` (21t) -> bubble pop (`0xAD`) + hide + 12t.
+function helpers.leave_bubblman(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            helpers.set_navi_anim(me, 5)
+            me.timer = 0
+            me.phase_init = 4
+        elseif me.timer == 21 then
+            battle.play_sound(helpers.BUBBLE_POP_SOUND)
+            helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), helpers.BUBBLE_FX)
+            me.visible = false
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer += 1
+        return me.timer >= 33
+    end
+end
+
+-- Roll & BigHeart sky-leap + early `WarpInPlayer` (`0x080B6ECC`) + heart heal (`0x080D829A`):
+--   1. `anim 6` + `0x10C` (6t) -> fly up `+15z/t` to `z >= 160` (`11t`) + sparkle & hide
+--   2. `11t` wait -> `WarpInPlayer` (4f MegaMan arrive)
+--   3. Heal user (`user:heal(amt, true)`, hooking AntiRecv on visible MegaMan!) + wait `45t`.
+function helpers.roll_sky_heal_leave(get_heal_hp: (me: Object) -> number): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            helpers.set_navi_anim(me, 6)
+            battle.play_sound(helpers.ROLL_FLY_SOUND)
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t >= 6 and t < 17 then
+            local nz = int.i32(me.pos.z + 0x0F_0000)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
+        elseif t == 17 then
+            helpers.dim_effect(me.pos, helpers.ROLL_SPARKLE_FX)
+            me.visible = false
+        elseif t == 28 then
+            local user = me.related1 or battle.player(me.alliance)
+            if user then
+                helpers.warp_user(user, false)
+            end
+        elseif t == 32 then
+            local user = me.related1 or battle.player(me.alliance)
+            local amt = get_heal_hp(me)
+            if user and not user:status("dead") and amt > 0 then
+                helpers.dim_effect(user.pos, helpers.HEAL_FX)
+                user:heal(amt, true)
+            end
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer = t + 1
+        return me.timer >= 77
+    end
 end
 
 function helpers.enemy_target(side: number): (number, number)

@@ -1374,7 +1374,7 @@ mod tests {
             "desrtman", "flamman", "drillman", "metalman", "kingman", "darkman", "japanman", "punk",
             "bass", "serenade", "deltaray", "bass-137",
         ] {
-            let (b, saw_dim, saw_navi, saw_hidden) = run_chip(navi, 380);
+            let (b, saw_dim, saw_navi, saw_hidden) = run_chip(navi, 540);
             assert!(saw_dim, "{navi} must dim");
             assert!(saw_navi, "{navi} must render visible Navi sprite during dimming");
             assert!(saw_hidden, "{navi} must hide user while summoned");
@@ -1495,7 +1495,7 @@ mod tests {
                 step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
             }
             assert!(!b.is_dimmed(), "antinavi arm must finish dimming");
-            for t in 0..320 {
+            for t in 0..420 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert!(!b.is_dimmed(), "reversed protoman must finish dimming");
@@ -1913,7 +1913,7 @@ mod tests {
             load_hand(&mut b, 0, &["flashman"]);
             let mut max_flash = 0u16;
             let mut max_para = 0u16;
-            for t in 0..150 {
+            for t in 0..280 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 max_flash = max_flash.max(status_timer(&b, 1, saito_battle::collision::timer::FLASH));
                 max_para = max_para.max(status_timer(&b, 1, saito_battle::collision::timer::PARALYZE));
@@ -1925,7 +1925,7 @@ mod tests {
             let (mut b3, mut l3) = new_fight();
             load_hand(&mut b3, 0, &["flashmnv3"]);
             let mut max_para3 = 0u16;
-            for t in 0..150 {
+            for t in 0..280 {
                 step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
                 max_para3 = max_para3.max(status_timer(&b3, 1, saito_battle::collision::timer::PARALYZE));
             }
@@ -1936,7 +1936,7 @@ mod tests {
             let (mut b2, mut layers2) = new_fight();
             make_hole(&mut b2, 2, 2);
             load_hand(&mut b2, 0, &["flashmnv3"]);
-            for t in 0..120 {
+            for t in 0..220 {
                 step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "FlashMan must abort on user hole");
@@ -1948,7 +1948,7 @@ mod tests {
             load_hand(&mut b, 0, &["plantman"]);
             let mut max_flash = 0u16;
             let mut max_para = 0u16;
-            for t in 0..180 {
+            for t in 0..320 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 max_flash = max_flash.max(status_timer(&b, 1, saito_battle::collision::timer::FLASH));
                 max_para = max_para.max(status_timer(&b, 1, saito_battle::collision::timer::PARALYZE));
@@ -1962,7 +1962,7 @@ mod tests {
         {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["protoman"]);
-            for t in 0..140 {
+            for t in 0..260 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 840, "ProtoMan V1 deals 160 piercing slash dmg");
@@ -1970,7 +1970,7 @@ mod tests {
             let (mut b2, mut layers2) = new_fight();
             make_hole(&mut b2, 4, 2);
             load_hand(&mut b2, 0, &["protoman"]);
-            for t in 0..140 {
+            for t in 0..260 {
                 step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "ProtoMan must abort if landing panel is hole");
@@ -1981,7 +1981,7 @@ mod tests {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["bowlman"]);
             let (mut saw_pin, mut saw_ball, mut saw_fly) = (false, false, false);
-            for t in 0..200 {
+            for t in 0..340 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_pin |= count_kind(&b, "navis/bowlman-pin") > 0;
                 saw_ball |= count_kind(&b, "navis/bowlman-ball") > 0;
@@ -1997,7 +1997,7 @@ mod tests {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["mistman"]);
             let mut saw_ghost = false;
-            for t in 0..200 {
+            for t in 0..320 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_ghost |= count_kind(&b, "navis/mistman-ghost") > 0;
             }
@@ -2008,7 +2008,7 @@ mod tests {
             make_hole(&mut b2, 4, 2);
             make_hole(&mut b2, 6, 2);
             load_hand(&mut b2, 0, &["mistman"]);
-            for t in 0..160 {
+            for t in 0..280 {
                 step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "MistMan deals 0 dmg when front & back are holes");
@@ -2019,7 +2019,7 @@ mod tests {
             let (mut b, mut layers) = new_fight();
             b.objects.get_mut(b.player(0).unwrap()).hp = 500;
             load_hand(&mut b, 0, &["roll"]);
-            for t in 0..180 {
+            for t in 0..320 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 940, "Roll V1 deals 3x20=60 dmg");
@@ -2033,7 +2033,7 @@ mod tests {
             for t in 0..140 {
                 step(&mut b2, &mut layers2, 0, if t == 2 { keys::A } else { 0 });
             }
-            for t in 0..240 {
+            for t in 0..360 {
                 step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert!(!b2.is_dimmed(), "Roll + AntiRecv must finish dimming cleanly without softlock");
@@ -2051,7 +2051,7 @@ mod tests {
             make_hole(&mut b, 4, 2);
             load_hand(&mut b, 0, &["gutsman"]);
             let mut saw_wave = false;
-            for t in 0..220 {
+            for t in 0..300 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_wave |= count_kind(&b, "navis/gutsman-wave") > 0;
             }
@@ -2069,7 +2069,7 @@ mod tests {
                 step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
             }
             let mut saw_claw = false;
-            for t in 0..220 {
+            for t in 0..280 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_claw |= count_kind(&b, "navis/beastman-claw") > 0;
             }
@@ -2084,7 +2084,7 @@ mod tests {
             b.objects.get_mut(b.player(0).unwrap()).hp = 100; // 10% HP: must STILL fire exactly 6 shots!
             load_hand(&mut b, 0, &["bubblman"]);
             let mut saw_shot = false;
-            for t in 0..220 {
+            for t in 0..320 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_shot |= count_kind(&b, "navis/bubblman-shot") > 0;
             }
@@ -2097,7 +2097,7 @@ mod tests {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["desrtman"]);
             let mut saw_fist = false;
-            for t in 0..200 {
+            for t in 0..300 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_fist |= count_kind(&b, "navis/desrtman-fist") > 0;
             }
@@ -2112,7 +2112,7 @@ mod tests {
             make_hole(&mut b, 4, 2);
             load_hand(&mut b, 0, &["flamman"]);
             let mut saw_pillar = false;
-            for t in 0..200 {
+            for t in 0..340 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_pillar |= count_kind(&b, "navis/flamman-pillar") > 0;
             }
@@ -2125,7 +2125,7 @@ mod tests {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["drillman"]);
             let (mut saw_h, mut saw_v, mut saw_b) = (false, false, false);
-            for t in 0..240 {
+            for t in 0..320 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_h |= count_kind(&b, "navis/drillman-horiz") > 0;
                 saw_v |= count_kind(&b, "navis/drillman-vert") > 0;
@@ -2140,7 +2140,7 @@ mod tests {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["metalman"]);
             let mut aim_ticks = 0u32;
-            for t in 0..200 {
+            for t in 0..280 {
                 let metal_visible = b.objects.in_order().into_iter().any(|r| {
                     let o = b.objects.get(r);
                     saito_match::ids::local(&content.defs.kind(o.kind).key) == "navis/metalman-controller"
@@ -2167,14 +2167,14 @@ mod tests {
         {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["kingman"]);
-            for t in 0..160 {
+            for t in 0..300 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "KingMan must fizzle when (5,2) is occupied");
 
             let (mut b2, mut layers2) = new_fight();
             load_hand(&mut b2, 0, &["kingman"]);
-            for t in 0..180 {
+            for t in 0..340 {
                 // P1 steps UP from (5,2) to (5,1) first, then P0 casts KingMan onto open (5,2)!
                 step(&mut b2, &mut layers2, if t == 24 { keys::A } else { 0 }, if (2..10).contains(&t) { keys::UP } else { 0 });
             }
@@ -2186,7 +2186,7 @@ mod tests {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["darkman"]);
             let (mut saw_swarm, mut saw_bat, mut saw_hole) = (false, false, false);
-            for t in 0..240 {
+            for t in 0..360 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_swarm |= count_kind(&b, "navis/darkman-swarm") > 0;
                 saw_bat |= count_kind(&b, "navis/darkman-bat") > 0;
@@ -2212,7 +2212,7 @@ mod tests {
             for t in 0..140 {
                 step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
             }
-            for t in 0..220 {
+            for t in 0..360 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 960, "JapanMan V1 finisher deals 40 dmg at (5,2)");
@@ -2224,7 +2224,7 @@ mod tests {
             // Default Perimeter Loop Roll -> 180 dmg
             let (mut b1, mut l1) = new_fight();
             load_hand(&mut b1, 0, &["punk"]);
-            for t in 0..200 {
+            for t in 0..300 {
                 step(&mut b1, &mut l1, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b1.objects.get(b1.player(1).unwrap()).hp, 820, "Punk default Perimeter Roll deals 180 dmg");
@@ -2233,7 +2233,7 @@ mod tests {
             let (mut b2, mut l2) = new_fight();
             b2.objects.get_mut(b2.player(0).unwrap()).hp = 200;
             load_hand(&mut b2, 0, &["punk"]);
-            for t in 0..200 {
+            for t in 0..300 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 640, "Punk low-HP Sine-Wave Roll deals 360 dmg");
@@ -2242,7 +2242,7 @@ mod tests {
             let (mut b3, mut l3) = new_fight();
             load_hand(&mut b3, 0, &["punk"]);
             let mut saw_ball = false;
-            for t in 0..200 {
+            for t in 0..300 {
                 let punk_visible = b3.objects.in_order().into_iter().any(|r| {
                     let o = b3.objects.get(r);
                     saito_match::ids::local(&content.defs.kind(o.kind).key) == "navis/punk-controller"
@@ -2929,7 +2929,7 @@ mod tests {
             let (mut b2, mut l2) = new_fight();
             load_hand(&mut b2, 0, &["bassgs"]);
             let mut saw_hidden = false;
-            for t in 0..160 {
+            for t in 0..340 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
                 if b2.objects.get(b2.player(0).unwrap()).flags & obj_flags::VISIBLE == 0 {
                     saw_hidden = true;
@@ -2957,8 +2957,8 @@ mod tests {
             let (mut b2, mut l2) = new_fight();
             load_hand(&mut b2, 1, &["protoman"]);
             load_hand(&mut b2, 0, &["navrcycl"]);
-            for t in 0..460 {
-                step(&mut b2, &mut l2, if t == 220 { keys::A } else { 0 }, if t == 2 { keys::A } else { 0 });
+            for t in 0..620 {
+                step(&mut b2, &mut l2, if t == 300 { keys::A } else { 0 }, if t == 2 { keys::A } else { 0 });
             }
             assert!(!b2.is_dimmed());
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 840, "Global NavRcycl must replay opponent's ProtoMan (160 dmg)");
@@ -2968,7 +2968,7 @@ mod tests {
         {
             let (mut b, mut l) = new_fight();
             load_hand(&mut b, 0, &["deltaray"]);
-            for t in 0..200 {
+            for t in 0..340 {
                 step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert!(!b.is_dimmed());
@@ -2976,7 +2976,7 @@ mod tests {
 
             let (mut b2, mut l2) = new_fight();
             load_hand(&mut b2, 0, &["deltaray"]);
-            for t in 0..240 {
+            for t in 0..380 {
                 // Tap A every 6 ticks during dimming to hit both Slash 2 and Slash 3 timing windows!
                 let p0 = if t == 2 || (t > 20 && t % 6 == 0) { keys::A } else { 0 };
                 step(&mut b2, &mut l2, p0, 0);
@@ -3001,7 +3001,7 @@ mod tests {
                 let (mut bg, mut lg) = new_fight();
                 load_hand(&mut bg, 0, &[giga]);
                 let mut saw_arm = false;
-                for t in 0..280 {
+                for t in 0..520 {
                     step(&mut bg, &mut lg, if t == 2 { keys::A } else { 0 }, 0);
                     if bg.objects.in_order().into_iter().any(|r| {
                         let o = bg.objects.get(r);
@@ -3081,7 +3081,7 @@ mod tests {
             let (mut b2, mut l2) = new_fight();
             b2.objects.get_mut(b2.player(0).unwrap()).hp = 200;
             load_hand(&mut b2, 0, &["bigheart"]);
-            for t in 0..220 {
+            for t in 0..380 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 550, "BigHeart deals 9x50 = 450 breaking dmg");
@@ -3091,7 +3091,7 @@ mod tests {
             for (pa, expected_hp) in [("deuxhero", 510u16), ("2xhero", 300), ("mstrstyl", 100)] {
                 let (mut bp, mut lp) = new_fight();
                 load_hand(&mut bp, 0, &[pa]);
-                for t in 0..240 {
+                for t in 0..420 {
                     step(&mut bp, &mut lp, if t == 2 { keys::A } else { 0 }, 0);
                 }
                 assert!(!bp.is_dimmed(), "{pa} must finish dimming");
@@ -3137,6 +3137,372 @@ mod tests {
             assert!(!b.is_dimmed(), "{virus} must finish dimming cleanly");
             assert!(b.objects.get(b.player(0).unwrap()).flags & obj_flags::VISIBLE != 0, "{virus} restores MegaMan");
             assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "{virus} must damage opponent");
+        }
+    }
+
+    #[test]
+    fn exe3_navi_summon_timing_and_instrument_blowing_rom_behavior() {
+        use saito_battle::input::keys;
+        use saito_battle::object::flags as obj_flags;
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip_id = |name: &str| {
+            content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let new_fight = || -> (Battle, saito_battle::custom::Lockstep) {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+        let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = chip_id(name);
+                ids[i] = Some(cid);
+                dmg[i] = content.defs.chip(cid).record.damage;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].cursor = 0;
+        };
+        let step = |b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0: u16, p1: u16| {
+            let raw = [
+                PlayerTick { held: p0, ..Default::default() },
+                PlayerTick { held: p1, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        };
+        let find_obj = |b: &Battle, local_kind: &str| -> Option<saito_battle::object::ObjectRef> {
+            b.objects
+                .in_order()
+                .into_iter()
+                .find(|&r| saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == local_kind)
+        };
+
+        // 1. Navi Summon Timing (BN3 ROM: WarpOut + 30f empty-panel wait -> Navi Appear/Settle -> Attack -> Leave -> 30f wait + WarpIn).
+        for (navi, ctrl_kind, min_settle_before_hit) in [
+            ("flashman", "navis/flashman-controller", 55u32),
+            ("protoman", "navis/protoman-controller", 44),
+            ("bowlman", "navis/bowlman-controller", 95),
+            ("plantman", "navis/plantman-controller", 50),
+        ] {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &[navi]);
+            let mut first_user_hidden: Option<u32> = None;
+            let mut first_navi_visible: Option<u32> = None;
+            let mut last_navi_visible: Option<u32> = None;
+            let mut first_damage_tick: Option<u32> = None;
+            let mut user_reappeared: Option<u32> = None;
+            let mut warp_out_frames = 0u32;
+            let mut saw_white_alpha_in = false;
+            let mut saw_solid_white_in = false;
+            let mut saw_bulb_palette = false;
+            let mut saw_white_alpha_out = false;
+            let mut saw_plain_alpha = false;
+            let mut saw_shader_alpha_out = false;
+            let mut saw_hit_spark_on_enemy = false;
+
+            for t in 0..420u32 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                let p1_pos = b.objects.get(b.player(1).unwrap()).pos;
+                for r in b.objects.in_order() {
+                    let obj = b.objects.get(r);
+                    if matches!(obj.vars, saito_battle::kinds::Vars::Spark(_)) {
+                        saw_hit_spark_on_enemy = true;
+                        // `spark::jitter(0xF)` offsets x by -7..+8 px from panel center, while flinching
+                        // shakes `p1_pos.x` by ±2 px (so |spark.x - p1.x| <= 10 px on the 40px-wide enemy panel,
+                        // vs ~120 px away on side 0's panel if anchored on the caster!).
+                        assert!(
+                            obj.pos.x > 0 && (obj.pos.x - p1_pos.x).abs() <= (12 << 16) && obj.pos.y == p1_pos.y,
+                            "{navi} at tick {t} spawned hit spark at ({:#x}, {:#x}) instead of enemy panel ({:#x}, {:#x})",
+                            obj.pos.x,
+                            obj.pos.y,
+                            p1_pos.x,
+                            p1_pos.y
+                        );
+                    }
+                }
+                let p0_vis = b.objects.get(b.player(0).unwrap()).flags & obj_flags::VISIBLE != 0;
+                if !p0_vis && first_user_hidden.is_none() {
+                    first_user_hidden = Some(t);
+                }
+                if p0_vis && first_user_hidden.is_some() && user_reappeared.is_none() {
+                    user_reappeared = Some(t);
+                }
+                if let Some(wr) = find_obj(&b, "navis/megaman-warp") {
+                    let wo = b.objects.get(wr);
+                    if wo.flags & obj_flags::VISIBLE != 0 && wo.anim == 0x0A {
+                        warp_out_frames += 1;
+                    }
+                }
+                if let Some(nr) = find_obj(&b, ctrl_kind) {
+                    let look = &b.objects.sprite(nr).look;
+                    assert!(
+                        look.mosaic.is_none(),
+                        "{navi} at tick {t} must NOT apply OAM mosaic (got {:?})",
+                        look.mosaic
+                    );
+                    if b.objects.get(nr).flags & obj_flags::VISIBLE != 0 {
+                        if first_navi_visible.is_none() {
+                            first_navi_visible = Some(t);
+                        }
+                        last_navi_visible = Some(t);
+                        if first_damage_tick.is_none() {
+                            if look.white && look.alpha.is_some() {
+                                saw_white_alpha_in = true;
+                            } else if look.white && look.alpha.is_none() {
+                                saw_solid_white_in = true;
+                            }
+                            if !look.white && look.palette != 0 {
+                                saw_bulb_palette = true;
+                            }
+                        } else if look.white && look.alpha.is_some() {
+                            saw_white_alpha_out = true;
+                        }
+                        if !look.white && look.color_shader == 0 && look.alpha.is_some() {
+                            saw_plain_alpha = true;
+                        }
+                        if look.color_shader != 0 && look.alpha.is_some() {
+                            saw_shader_alpha_out = true;
+                        }
+                    }
+                }
+                if b.objects.get(b.player(1).unwrap()).hp < 1000 && first_damage_tick.is_none() {
+                    first_damage_tick = Some(t);
+                }
+            }
+
+            let t_hide = first_user_hidden.unwrap_or_else(|| panic!("{navi}: user never warped out"));
+            let t_vis = first_navi_visible.unwrap_or_else(|| panic!("{navi}: Navi never materialized"));
+            let t_last_vis = last_navi_visible.unwrap();
+            let t_hit = first_damage_tick.unwrap_or_else(|| panic!("{navi}: never damaged opponent"));
+            let t_reappear = user_reappeared.unwrap_or_else(|| panic!("{navi}: user never warped back in"));
+
+            assert_eq!(
+                warp_out_frames, 3,
+                "{navi} must play 3 visible frames of MegaMan warp-out (Effect #0 row 0x1A anim 0x0A)"
+            );
+            assert!(
+                saw_hit_spark_on_enemy,
+                "{navi} must spawn its hit spark on the struck enemy"
+            );
+            if navi == "flashman" {
+                assert!(saw_white_alpha_in, "FlashMan must fade in as translucent white silhouette");
+                assert!(saw_solid_white_in, "FlashMan must hold solid white silhouette before full color");
+                assert!(saw_bulb_palette, "FlashMan must cycle neon bulb palettes while standing");
+                assert!(saw_white_alpha_out, "FlashMan must fade out as translucent white silhouette");
+            } else if navi == "bowlman" {
+                assert!(saw_plain_alpha, "BowlMan must fade in/out via semi-transparent alpha");
+            } else if navi == "plantman" {
+                assert!(saw_shader_alpha_out, "PlantMan must fade out via green shader + semi-transparent alpha");
+            }
+            assert!(
+                t_vis >= t_hide + 30,
+                "{navi} must NOT pop out instantaneously! Expected >=30f pre-summon wait (hide={t_hide}, vis={t_vis})"
+            );
+            assert!(
+                t_hit >= t_vis + min_settle_before_hit,
+                "{navi} must complete materialization & settle before striking (vis={t_vis}, hit={t_hit})"
+            );
+            assert!(
+                t_reappear >= t_last_vis + 28,
+                "{navi} must wait ~30f after Navi leaves before MegaMan warps back in (leave_end={t_last_vis}, reappear={t_reappear})"
+            );
+            assert!(!b.is_dimmed(), "{navi} must finish dimming cleanly");
+        }
+
+        // 2. Fanfare (`04-1f` pal 0): materializes while dimmed (`anim 0`), cycles `anim 3` (30t rest) ->
+        //    `anim 4` (170t blowing loop) -> `anim 0` (80t pause) -> `anim 3`; blocks player from stepping onto
+        //    own Fanfare (`own_body`); grants invulnerability ONLY while blowing (`anim == 4`), NOT during rest/pause,
+        //    and drops invulnerability within 2t if destroyed mid-song!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["fanfare"]);
+            load_hand(&mut b, 1, &["cannon", "cannon", "cannon"]);
+
+            let mut saw_visible_while_dimmed = false;
+            let mut undim_tick: Option<u32> = None;
+            let mut saw_anim3_rest = false;
+            let mut saw_anim4_play = false;
+            let mut saw_anim0_pause = false;
+            let mut saw_second_rest = false;
+
+            for t in 0..560u32 {
+                let mut p0 = 0u16;
+                let mut p1 = 0u16;
+                if t == 2 {
+                    p0 = keys::A; // Cast Fanfare -> spawns on (3, 2)
+                }
+                if let Some(ut) = undim_tick {
+                    let dt = t - ut;
+                    // Try walking RIGHT onto (3, 2): `own_body` must block MegaMan from crushing his own Fanfare!
+                    if (4..12).contains(&dt) {
+                        p0 = keys::RIGHT;
+                    } else if (14..22).contains(&dt) {
+                        // Both players step UP to row 1 (`(2,1)` and `(5,1)`) for clear line of sight past `(3,2)`.
+                        p0 = keys::UP;
+                        p1 = keys::UP;
+                    } else if dt == 55 {
+                        // 1st Cannon during Fanfare's `Play` (`anim 4`): P0 at (2,1) must be invulnerable (0 dmg)!
+                        p1 = keys::A;
+                    } else if dt == 220 {
+                        // 2nd Cannon during Fanfare's silent `Pause` (`anim 0`): P0 at (2,1) must take 40 dmg!
+                        p1 = keys::A;
+                    } else if (320..328).contains(&dt) {
+                        // Step P1 back DOWN to row 2 (`(5,2)`) to shoot Fanfare on `(3,2)` mid-song!
+                        p1 = keys::DOWN;
+                    } else if dt == 340 {
+                        // 3rd Cannon destroys 40-HP Fanfare on `(3,2)` during its 2nd Play cycle!
+                        p1 = keys::A;
+                    }
+                }
+
+                step(&mut b, &mut l, p0, p1);
+
+                if b.is_dimmed() {
+                    if let Some(ir) = find_obj(&b, "utility/instrument-obstacle") {
+                        let io = b.objects.get(ir);
+                        if io.flags & obj_flags::VISIBLE != 0 {
+                            saw_visible_while_dimmed = true;
+                            assert_eq!(io.anim, 0, "Fanfare must stand in anim 0 while dimmed");
+                        }
+                    }
+                } else if undim_tick.is_none() && t > 20 {
+                    undim_tick = Some(t);
+                }
+
+                if let Some(ut) = undim_tick {
+                    let dt = t - ut;
+                    let p0_invuln = b.collision.get(b.objects.get(b.player(0).unwrap()).collision.unwrap()).status_timers
+                        [saito_battle::collision::timer::INVULNERABLE];
+
+                    if dt == 12 {
+                        let io = b.objects.get(find_obj(&b, "utility/instrument-obstacle").expect("Fanfare must stay alive"));
+                        assert_eq!(io.hp, 40, "MegaMan stepping RIGHT must NOT crush his own 40-HP Fanfare");
+                        assert_eq!(b.objects.get(b.player(0).unwrap()).panel.x, 2, "MegaMan must be blocked from stepping onto (3,2)");
+                    }
+
+                    if dt < 330 {
+                        let io = b.objects.get(find_obj(&b, "utility/instrument-obstacle").expect("Fanfare must stay alive before 3rd Cannon"));
+                        if (2..28).contains(&dt) {
+                            if io.anim == 3 {
+                                saw_anim3_rest = true;
+                            }
+                            assert_eq!(p0_invuln, 0, "Fanfare must NOT grant invulnerability during 30t Rest (dt={dt})");
+                        } else if (35..195).contains(&dt) {
+                            if io.anim == 4 {
+                                saw_anim4_play = true;
+                            }
+                            assert!(p0_invuln > 0, "Fanfare MUST grant invulnerability while blowing in anim 4 (dt={dt})");
+                            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 1000, "Cannon during Fanfare Play must deal 0 dmg");
+                        } else if (210..275).contains(&dt) {
+                            if io.anim == 0 {
+                                saw_anim0_pause = true;
+                            }
+                            assert_eq!(p0_invuln, 0, "Fanfare invulnerability must turn OFF during 80t silent Pause (dt={dt})");
+                        } else if (285..310).contains(&dt) && io.anim == 3 {
+                            saw_second_rest = true;
+                        }
+                    } else if dt == 375 {
+                        assert!(find_obj(&b, "utility/instrument-obstacle").is_none(), "3rd Cannon (40 dmg) must destroy 40-HP Fanfare");
+                        assert_eq!(p0_invuln, 0, "Invulnerability must end immediately once Fanfare is destroyed mid-song");
+                    }
+                }
+            }
+
+            assert!(saw_visible_while_dimmed, "Fanfare must materialize while dimmed (`run_while_dimmed = true`)");
+            assert!(saw_anim3_rest, "Fanfare must play anim 3 bounce during 30t Rest");
+            assert!(saw_anim4_play, "Fanfare must play anim 4 blowing loop during 170t Play");
+            assert!(saw_anim0_pause, "Fanfare must return to anim 0 standing during 80t Pause");
+            assert!(saw_second_rest, "Fanfare must loop back to anim 3 Rest after 80t Pause");
+            assert_eq!(
+                b.objects.get(b.player(0).unwrap()).hp,
+                960,
+                "1st Cannon blocked during Play (0 dmg), 2nd Cannon hits during silent Pause (40 dmg)"
+            );
+        }
+
+        // 3. Discord & Timpani: blow in `anim 4`, apply 4t Confuse / 60t Immobilize while playing, and stop during Pause!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["discord"]);
+            let mut undim_tick: Option<u32> = None;
+            let mut saw_confuse_while_playing = false;
+            for t in 0..340u32 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if !b.is_dimmed() && t > 20 && undim_tick.is_none() {
+                    undim_tick = Some(t);
+                }
+                if let Some(ut) = undim_tick {
+                    let dt = t - ut;
+                    let conf = b.collision.get(b.objects.get(b.player(1).unwrap()).collision.unwrap()).status_timers
+                        [saito_battle::collision::timer::CONFUSE];
+                    if (40..195).contains(&dt) && conf > 0 {
+                        assert!(conf <= 4, "Discord must apply 4-tick Confuse (not 480t!), got {conf}");
+                        saw_confuse_while_playing = true;
+                    }
+                    if dt == 215 {
+                        assert_eq!(conf, 0, "Discord Confuse must expire within 4t once blowing stops");
+                    }
+                }
+            }
+            assert!(saw_confuse_while_playing, "Discord must confuse opponent while blowing in anim 4");
+
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["timpani"]);
+            let mut undim2: Option<u32> = None;
+            let mut saw_immob_while_playing = false;
+            for t in 0..380u32 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                if !b2.is_dimmed() && t > 20 && undim2.is_none() {
+                    undim2 = Some(t);
+                }
+                if let Some(ut) = undim2 {
+                    let dt = t - ut;
+                    let immob = b2.collision.get(b2.objects.get(b2.player(1).unwrap()).collision.unwrap()).status_timers
+                        [saito_battle::collision::timer::IMMOBILIZE];
+                    if (35..195).contains(&dt) && immob > 0 {
+                        assert!(immob <= 60, "Timpani must apply 60-tick Immobilize (not 120t!), got {immob}");
+                        saw_immob_while_playing = true;
+                    }
+                    if dt == 250 {
+                        assert_eq!(immob, 0, "Timpani Immobilize must expire during 120t Pause");
+                    }
+                }
+            }
+            assert!(saw_immob_while_playing, "Timpani must immobilize opponent while playing in anim 4");
         }
     }
 }

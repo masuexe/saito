@@ -19,6 +19,7 @@ local anims = require("../lib/anims")
 local collision = require("../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local element = require("@exelib/element")
+local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
@@ -48,10 +49,7 @@ local OCCUPIED_PANEL = 0x0F880080
 local CURSOR_FIRE = element.byte("fire", { "cursor", "break" })
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
-    local box = battle.hitbox(owner, spec)
-    if box then
-        box.run_while_dimmed = true
-    end
+    hitbox.dim(owner, spec)
 end
 
 -- =============================================================================

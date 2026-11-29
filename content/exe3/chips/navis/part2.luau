@@ -130,59 +130,44 @@ local DESRT_FIST_KIND = new.kind {
     end,
 }
 
-type DesrtState = { aborted: boolean, spawned: boolean }
+type DesrtState = { spawned: boolean }
 
 local DESRTMAN_KIND = new.kind {
     id = "navis/desrtman-controller",
     pool = "effect",
-    state = { aborted = "bool", spawned = "bool" },
+    state = { spawned = "bool" },
     update = h.navi_phases {
         name = "DesrtMan",
+        appear = h.appear_desrtman(),
         effect = function(me: Object)
             local s = me.state :: DesrtState
             if me.phase_init == 0 then
-                h.begin_navi(me, h.DESRTMAN_SPRITE, 3, false, true, true)
-                battle.play_sound(h.SAND_EMERGE_SOUND)
+                h.set_navi_anim(me, 2)
                 me.timer = 0
-                s.aborted = not h.user_panel_solid(me)
-                s.spawned = false
-                me.phase_init = 4
-            end
-            if s.aborted then
-                if me.timer >= 17 then
-                    h.end_navi(me)
-                    return
-                end
-            else
-                if me.timer == 12 then
-                    h.set_navi_anim(me, 0)
-                elseif me.timer == 20 and not s.spawned then
-                    s.spawned = true
-                    h.set_navi_anim(me, 2)
-                    local fx = me.panel_x + me.facing
-                    for _, info in { { dy = -1, upper = true }, { dy = 1, upper = false } } do
-                        local fy = me.panel_y + info.dy
-                        if field.valid(fx, fy) and field.solid(fx, fy) then
-                            local fist = battle.spawn(DESRT_FIST_KIND)
-                            if fist then
-                                fist.panel_x, fist.panel_y = fx, fy
-                                fist.alliance, fist.flip = me.alliance, me.flip
-                                fist.run_while_dimmed = true
-                                fist:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                                ;(fist.state :: DesrtFistState).upper = info.upper
-                            end
+                s.spawned = true
+                local fx = me.panel_x + me.facing
+                for _, info in { { dy = -1, upper = true }, { dy = 1, upper = false } } do
+                    local fy = me.panel_y + info.dy
+                    if field.valid(fx, fy) and field.solid(fx, fy) then
+                        local fist = battle.spawn(DESRT_FIST_KIND)
+                        if fist then
+                            fist.panel_x, fist.panel_y = fx, fy
+                            fist.alliance, fist.flip = me.alliance, me.flip
+                            fist.run_while_dimmed = true
+                            fist:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                            ;(fist.state :: DesrtFistState).upper = info.upper
                         end
                     end
-                elseif me.timer == 72 then
-                    h.set_navi_anim(me, 1)
                 end
+                me.phase_init = 4
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 86 then
+            if me.timer >= 56 then
                 h.end_navi(me)
             end
         end,
+        leave = h.leave_desrtman(),
     },
 }
 
@@ -283,75 +268,79 @@ local FLAMMAN_KIND = new.kind {
     state = { aborted = "bool", cmd_mode = "bool", stopped = "bool", cur_x = "i8", cur_y = "i8", wave = "u8" },
     update = h.navi_phases {
         name = "FlamMan",
+        appear = h.appear_shader(h.FLAMMAN_SPRITE, 5, 6, 0, 32, function(me: Object, t: number)
+            if t == 0 then
+                (me.state :: FlamState).cmd_mode = false
+            end
+            local owner = battle.player(me.alliance)
+            if owner and owner:dimmed_held("b") then
+                (me.state :: FlamState).cmd_mode = true
+            end
+        end),
         effect = function(me: Object)
             local s = me.state :: FlamState
             if me.phase_init == 0 then
-                h.begin_navi(me, h.FLAMMAN_SPRITE, 0, false, true)
                 me.timer = 0
                 s.aborted = not h.user_panel_solid(me)
-                s.cmd_mode = false
+                if s.aborted then
+                    h.end_navi(me)
+                    return
+                end
+                h.set_navi_anim(me, 3)
                 s.stopped = false
                 s.cur_x = me.panel_x + me.facing
                 s.cur_y = me.panel_y
                 s.wave = 0
                 me.phase_init = 4
             end
-            if s.aborted then
-                if me.timer >= 14 then
-                    h.end_navi(me)
-                    return
+            local owner = battle.player(me.alliance)
+            if me.timer < 21 and owner and owner:dimmed_held("b") then
+                s.cmd_mode = true
+            end
+            if me.timer == 21 then
+                h.set_navi_anim(me, 4)
+            elseif me.timer == 37 then
+                h.set_navi_anim(me, 6)
+                if not spawn_flam_pillar(me, s.cur_x, s.cur_y) then
+                    s.stopped = true
                 end
-            else
-                local owner = battle.player(me.alliance)
-                if me.timer < 22 and owner and owner:dimmed_held("b") then
-                    s.cmd_mode = true
-                end
-                if me.timer == 8 then
-                    h.set_navi_anim(me, 3)
-                elseif me.timer == 16 then
-                    h.set_navi_anim(me, 4)
-                elseif me.timer == 22 then
-                    h.set_navi_anim(me, 6)
-                    if not spawn_flam_pillar(me, s.cur_x, s.cur_y) then
+            elseif me.timer == 47 then
+                h.set_navi_anim(me, 5)
+            end
+            if not s.stopped and me.timer > 37 and (me.timer - 37) % 18 == 0 then
+                s.wave += 1
+                if s.cmd_mode then
+                    if s.wave == 1 then
+                        for dy = -1, 1 do
+                            spawn_flam_pillar(me, s.cur_x + me.facing, s.cur_y + dy)
+                        end
+                    elseif s.wave == 2 then
+                        for dy = -2, 2 do
+                            spawn_flam_pillar(me, s.cur_x + me.facing * 2, s.cur_y + dy)
+                        end
                         s.stopped = true
                     end
-                elseif me.timer == 32 then
-                    h.set_navi_anim(me, 5)
-                end
-                if not s.stopped and me.timer > 22 and (me.timer - 22) % 18 == 0 then
-                    s.wave += 1
-                    if s.cmd_mode then
-                        if s.wave == 1 then
-                            for dy = -1, 1 do
-                                spawn_flam_pillar(me, s.cur_x + me.facing, s.cur_y + dy)
-                            end
-                        elseif s.wave == 2 then
-                            for dy = -2, 2 do
-                                spawn_flam_pillar(me, s.cur_x + me.facing * 2, s.cur_y + dy)
-                            end
-                            s.stopped = true
+                else
+                    s.cur_x += me.facing
+                    if owner then
+                        if owner:dimmed_held("up") and s.cur_y > 1 then
+                            s.cur_y -= 1
+                        elseif owner:dimmed_held("down") and s.cur_y < 3 then
+                            s.cur_y += 1
                         end
-                    else
-                        s.cur_x += me.facing
-                        if owner then
-                            if owner:dimmed_held("up") and s.cur_y > 1 then
-                                s.cur_y -= 1
-                            elseif owner:dimmed_held("down") and s.cur_y < 3 then
-                                s.cur_y += 1
-                            end
-                        end
-                        if not spawn_flam_pillar(me, s.cur_x, s.cur_y) then
-                            s.stopped = true
-                        end
+                    end
+                    if not spawn_flam_pillar(me, s.cur_x, s.cur_y) then
+                        s.stopped = true
                     end
                 end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 104 then
+            if me.timer >= 122 then
                 h.end_navi(me)
             end
         end,
+        leave = h.leave_shader_alpha(5, 0),
     },
 }
 
@@ -562,11 +551,28 @@ local DRILLMAN_KIND = new.kind {
     state = { rows = "u8[3]", horiz_idx = "u8", phase2 = "bool", phase3 = "bool" },
     update = h.navi_phases {
         name = "DrillMan",
+        appear = function(me: Object): boolean
+            if me.phase_init == 0 then
+                me.visible = false
+                battle.shake_camera(1, 20)
+                local back_x = if me.alliance == 0 then 1 else 6
+                for row = 1, 3 do
+                    local cx, cy = field.center(back_x, row)
+                    h.dim_effect(Vec3.new(cx, cy, 0), h.DUST_FX)
+                end
+                me.timer = 0
+                me.phase_init = 4
+            end
+            me.timer += 1
+            return me.timer >= 24
+        end,
         effect = function(me: Object)
             local s = me.state :: DrillState
             if me.phase_init == 0 then
-                -- Hide user, materialize DrillMan briefly on back row as first drill starts.
+                -- Materialize DrillMan (`08-06` anim 5) on back column as Phase 1 drills erupt (`Actor 0x37`).
+                local back_x = if me.alliance == 0 then 1 else 6
                 h.begin_navi(me, h.DRILLMAN_SPRITE, 5, false, true, true)
+                h.move_navi(me, back_x, me.panel_y, 0)
                 me.timer = 0
                 s.horiz_idx = 0
                 s.phase2 = false
@@ -580,8 +586,8 @@ local DRILLMAN_KIND = new.kind {
                 s.rows[1], s.rows[2], s.rows[3] = r[1], r[2], r[3]
                 me.phase_init = 4
             end
-            -- Phase 1: 3 staggered horizontal drills from back column every 16f.
-            if me.timer >= 6 and (me.timer - 6) % 16 == 0 and s.horiz_idx < 3 then
+            -- Phase 1: 3 staggered horizontal drills from back column every 18f.
+            if me.timer % 18 == 0 and s.horiz_idx < 3 then
                 s.horiz_idx += 1
                 local back_x = if me.alliance == 0 then 1 else 6
                 local row = s.rows[s.horiz_idx]
@@ -597,8 +603,11 @@ local DRILLMAN_KIND = new.kind {
                     me.visible = false
                 end
             end
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
             -- Phase 2: 3 warning-flashed vertical drills cracking random enemy panels!
-            if me.timer == 56 and not s.phase2 then
+            if me.timer == 58 and not s.phase2 then
                 s.phase2 = true
                 for i = 1, 3 do
                     local tx, ty = h.random_enemy_panel(me.alliance, false)
@@ -617,7 +626,7 @@ local DRILLMAN_KIND = new.kind {
                 end
             end
             -- Phase 3: 3 falling boulders on random solid enemy panels!
-            if me.timer == 92 and not s.phase3 then
+            if me.timer == 96 and not s.phase3 then
                 s.phase3 = true
                 battle.shake_camera(2, 10)
                 for _ = 1, 3 do
@@ -633,10 +642,9 @@ local DRILLMAN_KIND = new.kind {
                     end
                 end
             end
-            me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 118 then
-                h.end_navi(me)
+            if me.timer >= 122 then
+                h.abort_navi(me)
             end
         end,
     },
@@ -644,24 +652,26 @@ local DRILLMAN_KIND = new.kind {
 
 -- =============================================================================
 -- 13. MetalMan (V1-V5, 0x10B..0x10F): A6BE Actor 0x1C (0x080BE2C0).
---     30f interactive A+D-pad aiming across full 6x3 field -> teleports to
---     aimed panel `(tx, ty)` -> windup (anim 3, SFX 0xB4) -> smashes 1 panel
+--     3t beam -> 31f interactive A+D-pad aiming across full 6x3 field -> teleports
+--     to aimed panel `(tx, ty)` -> windup (anim 3, SFX 0xB4) -> smashes 1 panel
 --     ahead `(tx + dir, ty)` with `collision.piercing_break`, `hit_mod = 3`,
 --     breaking panel + SFX 0x7E + camera shake!
 -- =============================================================================
-type MetalState = { tx: number, ty: number, move_cd: number, smashed: boolean }
+type MetalState = { tx: number, ty: number, home_x: number, home_y: number, move_cd: number, smashed: boolean }
 
 local METALMAN_KIND = new.kind {
     id = "navis/metalman-controller",
     pool = "effect",
-    state = { tx = "u8", ty = "u8", move_cd = "u8", smashed = "bool" },
+    state = { tx = "u8", ty = "u8", home_x = "u8", home_y = "u8", move_cd = "u8", smashed = "bool" },
     update = h.navi_phases {
         name = "MetalMan",
+        appear = h.appear_metalman(),
         effect = function(me: Object)
             local s = me.state :: MetalState
             if me.phase_init == 0 then
                 h.begin_navi(me, h.METALMAN_SPRITE, 0, false, false)
                 me.timer = 0
+                s.home_x, s.home_y = me.panel_x, me.panel_y
                 -- Default aim stands 1 panel ahead of user (smashing x+2*dir), clamped on field.
                 s.tx = math.clamp(me.panel_x + me.facing, 1, 6)
                 s.ty = me.panel_y
@@ -669,8 +679,8 @@ local METALMAN_KIND = new.kind {
                 s.smashed = false
                 me.phase_init = 4
             end
-            if me.timer < 30 then
-                -- 30f interactive A+D-pad aiming window!
+            if me.timer < 31 then
+                -- 31f interactive A+D-pad aiming window (`0x1E` countdown)!
                 local smash_x = s.tx + me.facing
                 if field.valid(smash_x, s.ty) then
                     field.highlight(smash_x, s.ty)
@@ -703,13 +713,13 @@ local METALMAN_KIND = new.kind {
                         end
                     end
                 end
-            elseif me.timer == 30 then
-                battle.effect(me.pos, h.WARP_OUT_FX)
+            elseif me.timer == 31 then
+                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_OUT_FX)
                 h.move_navi(me, s.tx, s.ty)
-                battle.effect(me.pos, h.WARP_IN_FX)
+                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_IN_FX)
                 h.set_navi_anim(me, 3)
                 battle.play_sound(h.DASH_SOUND)
-            elseif me.timer == 46 and not s.smashed then
+            elseif me.timer == 45 and not s.smashed then
                 s.smashed = true
                 h.set_navi_anim(me, 4)
                 local sx = s.tx + me.facing
@@ -731,25 +741,31 @@ local METALMAN_KIND = new.kind {
                     if field.solid(sx, sy) then
                         field.break_panel(sx, sy)
                         local cx, cy = field.center(sx, sy)
-                        battle.effect(Vec3.new(cx, cy, 0x10_0000), h.IMPACT_FX)
+                        h.dim_effect(Vec3.new(cx, cy, 0x10_0000), h.IMPACT_FX)
                         battle.play_sound(h.CRACK_SHOT_SOUND)
                         battle.shake_camera(2, 30)
                     end
                 end
+            elseif me.timer == 72 then
+                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_OUT_FX)
+                h.move_navi(me, s.home_x, s.home_y)
+                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_IN_FX)
+                h.set_navi_anim(me, 0)
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 72 then
+            if me.timer >= 76 then
                 h.end_navi(me)
             end
         end,
+        leave = h.leave_beam(nil, 4),
     },
 }
 
 -- =============================================================================
 -- 14. KingMan (V1-V5, 0x115..0x119): A6BE Actor 0x41 (0x080C8304) -> Atk 0x70.
---     Drops from z=140 (aborts on hole!), leaps fixed 3 panels ahead `(x+3*dir, y)`.
---     FIZZLES in puff if landing panel is OOB, hole, or occupied!
+--     Drops from z=140 (aborts on hole!), poses 31t, leaps fixed 3 panels ahead
+--     `(x+3*dir, y)` over 38t. FIZZLES in puff if landing panel is OOB, hole, or occupied!
 --     On valid landing: SFX 0x7E + center piercing_break hitbox + 4 solid-only
 --     CheckMate waves (`10-3e`, SFX 0xB2, `collision.piercing`) at N/S/E/W!
 -- =============================================================================
@@ -790,33 +806,35 @@ local KINGMAN_KIND = new.kind {
                 me.phase_init = 4
             end
             if s.phase == 0 then
-                local nz = math.max(0, int.i32(me.pos.z - 0x0E_0000))
-                me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
-                if nz == 0 then
-                    if s.aborted then
-                        battle.effect(me.pos, h.PUFF_FX)
-                        h.end_navi(me)
-                        return
+                if me.timer >= 5 then
+                    local nz = math.max(0, int.i32(me.pos.z - 0x18_0000))
+                    me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
+                    if nz == 0 then
+                        if s.aborted then
+                            h.dim_effect(me.pos, h.PUFF_FX)
+                            h.abort_navi(me)
+                            return
+                        end
+                        s.phase = 1
+                        s.elapsed = 0
+                        h.set_navi_anim(me, 3)
+                        battle.play_sound(h.CRACK_SHOT_SOUND)
+                        battle.shake_camera(1, 10)
                     end
-                    s.phase = 1
-                    s.elapsed = 0
-                    h.set_navi_anim(me, 3)
-                    battle.play_sound(h.CRACK_SHOT_SOUND)
-                    battle.shake_camera(1, 10)
                 end
             elseif s.phase == 1 then
                 if field.valid(s.dest_px, s.dest_py) then
                     field.highlight(s.dest_px, s.dest_py)
                 end
                 s.elapsed += 1
-                if s.elapsed >= 20 then
+                if s.elapsed >= 36 then
                     local cx, cy = field.center(me.panel_x, me.panel_y)
                     s.start_x, s.start_y = cx, cy
                     s.phase = 2
                     s.elapsed = 0
                 end
             elseif s.phase == 2 then
-                local dur = 20
+                local dur = 38
                 s.elapsed += 1
                 local dx, dy = s.dest_px, s.dest_py
                 if field.valid(dx, dy) then
@@ -866,31 +884,32 @@ local KINGMAN_KIND = new.kind {
                                     hit_mod = 3,
                                 })
                                 local cx, cy = field.center(wx, wy)
-                                battle.effect(Vec3.new(cx, cy, 0x08_0000), h.KINGMAN_WAVE_FX)
+                                h.dim_effect(Vec3.new(cx, cy, 0x08_0000), h.KINGMAN_WAVE_FX)
                             end
                         end
                         s.phase = 3
                         s.elapsed = 0
                     else
                         -- Fizzles in puff!
-                        battle.effect(Vec3.new(px, py, 0x10_0000), h.PUFF_FX)
-                        h.end_navi(me)
+                        h.dim_effect(Vec3.new(px, py, 0x10_0000), h.PUFF_FX)
+                        h.abort_navi(me)
                         return
                     end
                 end
             else
                 s.elapsed += 1
-                if s.elapsed >= 18 then
+                if s.elapsed >= 31 then
                     h.end_navi(me)
                     return
                 end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 100 then
+            if me.timer >= 140 then
                 h.end_navi(me)
             end
         end,
+        leave = h.leave_alpha(32, 0),
     },
 }
 
@@ -1137,49 +1156,50 @@ local DARKMAN_KIND = new.kind {
     state = { count = "u8", aborted = "bool", spawned = "bool" },
     update = h.navi_phases {
         name = "DarkMan",
+        appear = h.appear_alpha(h.DARKMAN_SPRITE, false),
         effect = function(me: Object)
             local s = me.state :: DarkCtrlState
             if me.phase_init == 0 then
-                h.begin_navi(me, h.DARKMAN_SPRITE, 0, false, true)
                 me.timer = 0
                 s.aborted = not h.user_panel_solid(me)
                 s.spawned = false
-                me.phase_init = 4
-            end
-            if s.aborted then
-                if me.timer >= 14 then
+                if s.aborted then
                     h.end_navi(me)
                     return
                 end
-            else
-                if me.timer == 14 then
-                    h.set_navi_anim(me, 3)
-                elseif me.timer == 26 and not s.spawned then
-                    s.spawned = true
-                    local sw = battle.spawn(DARK_SWARM_KIND)
-                    if sw then
-                        sw.panel_x, sw.panel_y = me.panel_x, me.panel_y
-                        sw.alliance, sw.flip = me.alliance, me.flip
-                        sw:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                        ;(sw.state :: DarkSwarmState).remaining = s.count
-                    end
-                    local hx = me.panel_x + me.facing
-                    if field.valid(hx, me.panel_y) and field.check(hx, me.panel_y, h.SOLID_PANEL, h.OCCUPIED_PANEL) then
-                        local dh = battle.spawn(NAVI_DARKHOLE_KIND)
-                        if dh then
-                            dh.panel_x, dh.panel_y = hx, me.panel_y
-                            dh.alliance, dh.flip = me.alliance, me.flip
-                            obstacle.register(dh, me.alliance, 1)
-                        end
-                    end
+                me.phase_init = 4
+            end
+            if me.timer == 20 then
+                h.set_navi_anim(me, 3)
+            elseif me.timer == 61 and not s.spawned then
+                s.spawned = true
+                local sw = battle.spawn(DARK_SWARM_KIND)
+                if sw then
+                    sw.panel_x, sw.panel_y = me.panel_x, me.panel_y
+                    sw.alliance, sw.flip = me.alliance, me.flip
+                    sw:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                    ;(sw.state :: DarkSwarmState).remaining = s.count
                 end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 46 then
+            if me.timer >= 82 then
                 h.end_navi(me)
             end
         end,
+        -- ROM 0x080E39AE: DarkHole spawns 1 panel ahead on alpha fade-out even if DarkMan aborted on a hole!
+        leave = h.leave_alpha(31, 0, function(me: Object)
+            local hx = me.panel_x + me.facing
+            if field.valid(hx, me.panel_y) and field.check(hx, me.panel_y, h.SOLID_PANEL, h.OCCUPIED_PANEL) then
+                local dh = battle.spawn(NAVI_DARKHOLE_KIND)
+                if dh then
+                    dh.panel_x, dh.panel_y = hx, me.panel_y
+                    dh.alliance, dh.flip = me.alliance, me.flip
+                    dh.run_while_dimmed = true
+                    obstacle.register(dh, me.alliance, 1)
+                end
+            end
+        end),
     },
 }
 
@@ -1224,12 +1244,16 @@ local JAPANMAN_KIND = new.kind {
     },
     update = h.navi_phases {
         name = "JapanMan",
+        appear = h.appear_alpha(h.JAPANMAN_SPRITE, false),
         effect = function(me: Object)
             local s = me.state :: JapanState
             if me.phase_init == 0 then
-                h.begin_navi(me, h.JAPANMAN_SPRITE, 0, false, true)
                 me.timer = 0
                 s.aborted = not h.user_panel_solid(me)
+                if s.aborted then
+                    h.end_navi(me)
+                    return
+                end
                 s.stage = 0
                 s.ticks = 0
                 s.flurry_left = 3
@@ -1238,14 +1262,9 @@ local JAPANMAN_KIND = new.kind {
                 s.fin_step = 0
                 me.phase_init = 4
             end
-            if s.aborted then
-                if me.timer >= 14 then
-                    h.end_navi(me)
-                    return
-                end
-            elseif s.stage == 0 then
+            if s.stage == 0 then
                 s.ticks += 1
-                if s.ticks >= 16 then
+                if s.ticks >= 31 then
                     s.stage = 1
                     s.ticks = 0
                     h.set_navi_anim(me, 6)
@@ -1299,7 +1318,7 @@ local JAPANMAN_KIND = new.kind {
                 end
             elseif s.stage == 2 then
                 s.ticks += 1
-                if s.ticks >= 14 then
+                if s.ticks >= 20 then
                     s.stage = 3
                     s.ticks = 0
                     s.fin_step = 0
@@ -1325,21 +1344,22 @@ local JAPANMAN_KIND = new.kind {
                             hit_mod = 3,
                         })
                         local cx, cy = field.center(fx, me.panel_y)
-                        battle.effect(Vec3.new(cx, cy, 0x10_0000), h.IMPACT_FX)
+                        h.dim_effect(Vec3.new(cx, cy, 0x10_0000), h.IMPACT_FX)
                     end
                 end
                 s.ticks += 1
-                if s.ticks >= 22 then
+                if s.ticks >= 30 then
                     h.end_navi(me)
                     return
                 end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 160 then
+            if me.timer >= 190 then
                 h.end_navi(me)
             end
         end,
+        leave = h.leave_alpha(31, 0),
     },
 }
 
@@ -1425,40 +1445,52 @@ type PunkState = {
     target_col: number,
 }
 
+local function poll_punk_cmd(me: Object, t: number)
+    local s = me.state :: PunkState
+    if t == 0 then
+        s.move_id = 0
+    end
+    local owner = battle.player(me.alliance)
+    if owner and s.move_id == 0 then
+        local back_key: Key = if me.alliance == 0 then "left" else "right"
+        local fwd_key: Key = if me.alliance == 0 then "right" else "left"
+        if owner:dimmed_held("b") and owner:dimmed_held(back_key) then
+            s.move_id = 3 -- Giant Ball (400 + bonus)
+        elseif owner:dimmed_held("down") and owner:dimmed_held(fwd_key) then
+            s.move_id = 4 -- Dual Rollers + 2x Wide Slash
+        end
+    end
+end
+
+local punk_leave_alpha = h.leave_alpha(20, 0)
+local punk_leave_beam = h.leave_beam(7, 10)
+
 local PUNK_KIND = new.kind {
     id = "navis/punk-controller",
     pool = "effect",
     state = { aborted = "bool", move_id = "u8", bonus = "u16", step = "u8", target_col = "u8" },
     update = h.navi_phases {
         name = "Punk",
+        appear = h.appear_alpha(h.PUNK_SPRITE, false, poll_punk_cmd),
         effect = function(me: Object)
             local s = me.state :: PunkState
             if me.phase_init == 0 then
-                h.begin_navi(me, h.PUNK_SPRITE, 0, false, true)
                 me.timer = 0
                 s.aborted = not h.user_panel_solid(me)
-                s.bonus = if me.damage >= 180 then (me.damage - 180) else 0
-                s.move_id = 0
-                s.step = 0
-                s.target_col = h.enemy_front_col(me.alliance)
-                me.phase_init = 4
-            end
-            if s.aborted then
-                if me.timer >= 14 then
+                if s.aborted then
                     h.end_navi(me)
                     return
                 end
-            elseif me.timer < 20 then
-                -- Poll command inputs during windup.
-                local owner = battle.player(me.alliance)
-                if owner and s.move_id == 0 then
-                    if owner:dimmed_held("b") and owner:dimmed_held("left") then
-                        s.move_id = 3 -- Giant Ball (400 + bonus)
-                    elseif owner:dimmed_held("down") and owner:dimmed_held("right") then
-                        s.move_id = 4 -- Dual Rollers + 2x Wide Slash
-                    end
-                end
-            elseif me.timer == 20 then
+                s.bonus = if me.damage >= 180 then (me.damage - 180) else 0
+                s.step = 0
+                s.target_col = h.enemy_front_col(me.alliance)
+                h.set_navi_anim(me, 6)
+                me.phase_init = 4
+            end
+            if me.timer < 10 then
+                -- Continue polling command inputs during 10t windup (`0x080CA4A0`).
+                poll_punk_cmd(me, 1)
+            elseif me.timer == 10 then
                 if s.move_id == 0 then
                     local owner = battle.player(me.alliance)
                     if owner and owner.max_hp > 0 and owner.hp <= math.floor(owner.max_hp / 4) then
@@ -1506,12 +1538,12 @@ local PUNK_KIND = new.kind {
                 end
             else
                 if s.move_id == 3 then
-                    if me.timer >= 54 then
+                    if me.timer >= 44 then
                         h.end_navi(me)
                         return
                     end
                 elseif s.move_id == 4 then
-                    if me.timer == 26 or me.timer == 34 then
+                    if me.timer == 16 or me.timer == 24 then
                         h.set_navi_anim(me, 5)
                         h.dim_hitbox(me, {
                             panel_x = s.target_col,
@@ -1528,16 +1560,16 @@ local PUNK_KIND = new.kind {
                         })
                         battle.region_effects(s.target_col, 2, regions.wide, me.alliance, h.SLASH_FX, 0x10_0000)
                         battle.play_sound(h.MIST_STRIKE_SOUND)
-                    elseif me.timer >= 48 then
+                    elseif me.timer >= 38 then
                         h.end_navi(me)
                         return
                     end
                 else
                     -- Move 1 (Perimeter Loop, 180+b) or Move 2 (Sine-Wave Roll, 360+b)
-                    if me.timer == 26 then
+                    if me.timer == 16 then
                         h.set_navi_anim(me, 7)
                     end
-                    if me.timer >= 26 and (me.timer - 26) % 4 == 0 then
+                    if me.timer >= 16 and (me.timer - 16) % 4 == 0 then
                         local dmg = if s.move_id == 2 then (360 + s.bonus) else (180 + s.bonus)
                         local nx: number, ny: number
                         if s.move_id == 2 then
@@ -1569,7 +1601,7 @@ local PUNK_KIND = new.kind {
                             nx, ny = path_x[s.step], path_y[s.step]
                         end
                         if not field.valid(nx, ny) or not field.solid(nx, ny) then
-                            battle.effect(me.pos, h.PUFF_FX)
+                            h.dim_effect(me.pos, h.PUFF_FX)
                             h.end_navi(me)
                             return
                         end
@@ -1587,15 +1619,22 @@ local PUNK_KIND = new.kind {
                             stamina = me.stamina,
                             hit_mod = 3,
                         })
-                        battle.effect(me.pos, h.BURST_FX)
+                        h.dim_effect(me.pos, h.BURST_FX)
                     end
                 end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 80 then
+            if me.timer >= 70 then
                 h.end_navi(me)
             end
+        end,
+        leave = function(me: Object): boolean
+            local s = me.state :: PunkState
+            if s.aborted or s.move_id == 3 then
+                return punk_leave_alpha(me)
+            end
+            return punk_leave_beam(me)
         end,
     },
 }

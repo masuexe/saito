@@ -11,6 +11,7 @@ local attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local element = require("@exelib/element")
+local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
@@ -108,10 +109,7 @@ local WIND_ELEM = element.byte("null", { "wind" })
 local BREAK_ELEM = element.byte("null", { "break" })
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
-    local box = battle.hitbox(owner, spec)
-    if box then
-        box.run_while_dimmed = true
-    end
+    hitbox.dim(owner, spec)
 end
 
 local function enemy_pos(side: number): (number, number)
@@ -308,38 +306,104 @@ local NRTHWIND_CTRL = new.kind {
 
 -- =============================================================================
 -- 3. Instruments: Fanfare (0x0AA), Discord (0x0AB), Timpani (0x0AC).
---    ROM Dimming 0x26 (0x080FB168) -> AtkObj 0x58 (0x080E0F5C):
---    40 HP destructible obstacle (`04-1f` pal 0/1/2, 6000t life, class 1).
---    Periodically every 80/120/120t: Fanfare invulns user (0xF6),
---    Discord confuses enemies (0xF7), Timpani immobilizes enemies + shakes (0xF8).
+--    ROM Dimming 0x26 (`0x080FB168`) -> AtkObj 0x58 (`0x080E0F5C`), table `0x080AE900`:
+--      - Dimming: `14-09` anim 1 + SFX `0x92` (`appear`) at `(x+dir, y)`, 2t wait,
+--        spawns 40-HP `04-1f` obstacle (`run_while_dimmed`, class 1, `own_body`, 6000t life)
+--        or `14-09` anim 0 if invalid/hole/occupied, then 30t wait before undim.
+--      - Obstacle cycle (paused while dimmed):
+--        `Rest` (30t, `anim 3` bounce) -> `Play` (170t, `anim 4` blowing loop, tune every 64t,
+--        effect every `1`/`3`/`35`t) -> `Pause` (`80`/`120`/`120`t, `anim 0`) -> `Rest`.
+--      - Effects (`0x080C1830`, zero field/heal particle spam):
+--        1. Fanfare (`0x080C1876`): every 1t sets 2t `invulnerable` on all same-side actors (green glow shader).
+--        2. Discord (`0x080C1882`): every 3t hits `regions.field` (`elem=5`, `guard_breaking`, `confuse_4`).
+--        3. Timpani (`0x080C18A0`): every 35t hits `regions.solid` (`elem=5`, `guard_breaking`, `immobilize_60`) + `shake(2, 30)`.
 -- =============================================================================
 -- mode: 1 = fanfare, 2 = discord, 3 = timpani
-type InstObjState = { mode: number, cd: number }
+type InstObjState = { mode: number, effect_in: number, tune_in: number }
 
-local INST_CD: { number } = { 80, 120, 120 }
+local INST_ANIM_STAND, INST_ANIM_REST, INST_ANIM_PLAY = 0, 3, 4
+local INST_REST_TICKS = 30
+local INST_PLAY_TICKS = 170 -- 0x55 * 2 (+ 1 init tick = 171 = 3 * 57t exact Anim 4 loops!)
+local INST_TUNE_PERIOD = 64
+local INST_EFFECT_PERIOD: { number } = { 1, 3, 35 }
+local INST_PAUSE_TICKS: { number } = { 80, 120, 120 }
+local INST_TUNES: { Sound } = { FANFARE_SOUND, DISCORD_SOUND, TIMPANI_SOUND }
+
+local INST_WARP_IN_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 1, palette = 0, steps = 4 }
+local INST_WARP_OUT_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 0, palette = 0, steps = 4 }
+local INST_EXPLOSION_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 27 }
+
+local function inst_dim_effect(pos: Vec3, fx_spec: Effect)
+    local fx = battle.effect(pos, fx_spec)
+    if fx then
+        fx.run_while_dimmed = true
+    end
+end
+
+local function inst_run_effect(me: Object, mode: number)
+    if mode == 1 then
+        -- ROM 0x080C1876: 2-tick invulnerability window on every same-side combatant (green pulsing shader, no HEAL_FX).
+        for _, actor in battle.alive_actors(me.alliance) do
+            if not actor:status("dead") then
+                actor:set_status_timer("invulnerable", 2)
+                actor:set_status("invulnerable", true)
+            end
+        end
+    elseif mode == 2 then
+        -- ROM 0x080C1882: whole-field (`0x80`), element 5, guard_breaking, 4-tick Confuse (`0x23`), no spark/FX.
+        battle.hitbox(me, {
+            panel_x = me.panel_x,
+            panel_y = me.panel_y,
+            element = 5,
+            z = 0,
+            region = regions.field,
+            hit_effect = nil,
+            target = collision.hits_navis,
+            self_type = collision.guard_breaking,
+            damage = 0,
+            stamina = 0,
+            hit_mod = 0,
+            status = statuses.confuse_4,
+        })
+    else
+        -- ROM 0x080C18A0: all solid panels (`0x83`), element 5, guard_breaking, 60-tick Immobilize (`0x41`) + shake(2, 30).
+        battle.hitbox(me, {
+            panel_x = me.panel_x,
+            panel_y = me.panel_y,
+            element = 5,
+            z = 0,
+            region = regions.solid,
+            hit_effect = nil,
+            target = collision.hits_navis,
+            self_type = collision.guard_breaking,
+            damage = 0,
+            stamina = 0,
+            hit_mod = 0,
+            status = statuses.immobilize_60,
+        })
+        battle.shake_camera(2, 30)
+    end
+end
 
 local function inst_destroy(me: Object)
+    obstacle.release_tracking(me)
+    obstacle.unregister(me)
     if me.has_collision then
         me.collision:set_region(nil)
     end
     me:unreserve_panel(me.future_panel_x, me.future_panel_y)
-    obstacle.release_tracking(me)
-    obstacle.unregister(me)
-    battle.effect(me.pos, PUFF_FX)
-    if me.hp == 0 then
-        battle.play_sound(BLAST_SOUND)
-    end
+    -- ROM 0x080E1194: always explodes with `0x76` (`hit-bomb`) + `14-00` explosion (27t) at `me.pos`.
+    battle.play_sound(BLAST_SOUND)
+    battle.effect(me.pos, INST_EXPLOSION_FX)
     me.visible = false
     me:set_lifecycle("destroy")
 end
 
 local INSTRUMENT_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
-            me:set_action(2)
-            return
-        end
-        me.collision:set_region(regions.single)
+        -- ROM 0x080E1058 (`Appear`): stand in anim 0, immediately transition to `Rest` (held while dimmed).
+        me.anim = INST_ANIM_STAND
+        me.timer2 = 10
         me:set_action(obstacle.action_byte(me, 8))
     end,
     [1] = obstacle.return_to_idle,
@@ -350,65 +414,103 @@ local INSTRUMENT_ACTIONS: { [number]: (Object) -> () } = {
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
-        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
-            me:set_action(2)
+        -- ROM 0x080E1070 (`Rest`): 30 ticks in `anim 3` bounce; paused while dimmed.
+        if battle.dimmed() then
+            return
+        end
+        if me.phase == 0 then
+            me.anim = INST_ANIM_REST
+            me.timer2 = INST_REST_TICKS
+            me.phase, me.phase_init = 4, 0
+            return
+        end
+        local t = me.timer2 - 1
+        me.timer2 = t
+        if t <= 0 then
+            me:set_action(obstacle.action_byte(me, 9))
+        end
+    end,
+    [9] = function(me: Object)
+        -- ROM 0x080E10B8 (`Play`): 170t in `anim 4` blowing loop -> loop-end sync -> 80/120/120t `anim 0` pause -> `Rest`.
+        if battle.dimmed() then
             return
         end
         local s = me.state :: InstObjState
-        if s.cd > 1 then
-            s.cd -= 1
-            return
-        end
-        s.cd = INST_CD[s.mode] or 120
-        if s.mode == 1 then
-            local user = battle.player(me.alliance)
-            if user and not user:status("dead") then
-                user:set_status("invulnerable", true)
-                user:set_status_timer("invulnerable", 80)
-                battle.effect(user.pos, HEAL_FX)
+        local p = me.phase
+        if p == 0 then
+            me.anim = INST_ANIM_PLAY
+            me.timer2 = INST_PLAY_TICKS
+            s.effect_in = 1
+            s.tune_in = 1
+            me.phase, me.phase_init = 4, 0
+        elseif p == 4 then
+            if battle.over() then
+                me.phase, me.phase_init = 8, 0
+                return
             end
-            battle.play_sound(FANFARE_SOUND)
-        elseif s.mode == 2 then
-            battle.hitbox(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = 0,
-                z = 0x10_0000,
-                region = regions.other_area[me.alliance],
-                hit_effect = nil,
-                target = collision.hits_navis,
-                self_type = collision.piercing,
-                damage = 0,
-                hit_mod = 0,
-                status = statuses.confuse,
-            })
-            battle.region_effects(me.panel_x, me.panel_y, regions.other_area[me.alliance], me.alliance, CONFUSE_FX, 0x10_0000)
-            battle.play_sound(DISCORD_SOUND)
+            s.tune_in -= 1
+            if s.tune_in <= 0 then
+                s.tune_in = INST_TUNE_PERIOD
+                battle.play_sound(INST_TUNES[s.mode] or FANFARE_SOUND)
+            end
+            s.effect_in -= 1
+            if s.effect_in <= 0 then
+                s.effect_in = INST_EFFECT_PERIOD[s.mode] or 3
+                inst_run_effect(me, s.mode)
+            end
+            local t = me.timer2 - 1
+            me.timer2 = t
+            if t <= 0 then
+                me.phase, me.phase_init = 8, 0
+            end
+        elseif p == 8 then
+            -- ROM 0x080E1150: if `battle.over()` cut playing short (`timer2 > 0`), finish the current 57t `Anim 4` loop.
+            if me.timer2 > 0 and (me.timer2 % 57) ~= 0 then
+                me.timer2 -= 1
+                return
+            end
+            me.anim = INST_ANIM_STAND
+            me.timer2 = INST_PAUSE_TICKS[s.mode] or 120
+            me.phase, me.phase_init = 0xC, 0
         else
-            battle.hitbox(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = 0,
-                z = 0x10_0000,
-                region = regions.other_area[me.alliance],
-                hit_effect = nil,
-                target = collision.hits_navis,
-                self_type = collision.piercing,
-                damage = 0,
-                hit_mod = 0,
-                status = statuses.immobilize,
-            })
-            battle.region_effects(me.panel_x, me.panel_y, regions.other_area[me.alliance], me.alliance, ELEC_FX, 0x10_0000)
-            battle.shake_camera(2, 30)
-            battle.play_sound(TIMPANI_SOUND)
+            if battle.over() then
+                return
+            end
+            local t = me.timer2 - 1
+            me.timer2 = t
+            if t <= 0 then
+                me:set_action(obstacle.action_byte(me, 8))
+            end
         end
     end,
 }
 
+local function inst_tick(me: Object)
+    me.visible = true
+    me.sprite.white = false
+    obstacle.take_hits(me, "keeps_damage")
+    me:hit_spark()
+    if not field.solid(me.panel_x, me.panel_y) then
+        me.hp = 0
+    end
+    obstacle.tick_lifetime(me)
+    local a = obstacle.react(me, "destroys")
+    if a then
+        local fn = INSTRUMENT_ACTIONS[a]
+        if fn then
+            fn(me)
+        end
+    end
+    me:update_sprite()
+    if me.has_collision then
+        me.collision:present()
+    end
+end
+
 local INSTRUMENT_KIND = new.kind {
     id = "utility/instrument-obstacle",
     pool = "attack",
-    state = { mode = "u8", cd = "u8" },
+    state = { mode = "u8", effect_in = "u8", tune_in = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -421,84 +523,90 @@ local INSTRUMENT_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(INSTRUMENT_SPRITE)
-            sprite.shadow = "with_sprite"
+            sprite.shadow = "ground"
             sprite.palette = math.max(0, s.mode - 1)
             sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = 0, 0
+            sprite:set_animation(0)
+            sprite:step()
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
             me.hp, me.max_hp = 40, 40
             me.timer = 6000
-            s.cd = 1
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
                 return
             end
-            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
-            me.collision:set_region(nil)
+            me:setup_collision(collision.own_body, collision.hit_by_other_side, 3)
+            me.collision:set_region(regions.single)
             me.collision:present()
-            battle.play_sound(APPEAR_SOUND)
-            battle.effect(me.pos, PUFF_FX)
-            me:set_lifecycle("update")
-            me:update_sprite()
+            me.lifecycle = "update"
+            inst_tick(me)
         elseif l == "update" then
-            me.visible = true
-            me.sprite.white = false
-            obstacle.take_hits(me)
-            me:hit_spark()
-            obstacle.tick_lifetime(me)
-            local a = obstacle.react(me, "destroys")
-            if a then
-                local fn = INSTRUMENT_ACTIONS[a]
-                if fn then
-                    fn(me)
-                end
-            end
-            me:update_sprite()
-            if me.has_collision then
-                me.collision:present()
-            end
+            inst_tick(me)
         else
             me:destroy()
         end
     end,
 }
 
-type InstState = { mode: number }
+type InstState = { mode: number, tx: number, ty: number }
 
 local INSTRUMENT_CTRL = new.kind {
     id = "utility/instrument-controller",
     pool = "effect",
-    state = { mode = "u8" },
+    state = { mode = "u8", tx = "i8", ty = "i8" },
     update = dimming_chips.phases {
         name = "Music",
         effect = function(me: Object)
             local s = me.state :: InstState
-            if me.phase_init == 0 then
-                local user = me.related1
-                if user then
-                    local tx = user.panel_x + user.facing
-                    local ty = user.panel_y
-                    if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
-                        local o = battle.spawn(INSTRUMENT_KIND)
-                        if o then
-                            o.panel_x, o.panel_y = tx, ty
-                            o.alliance, o.flip = user.alliance, user.flip
-                            ;(o.state :: InstObjState).mode = s.mode
-                            obstacle.register(o, user.alliance, 1)
-                        end
-                    else
-                        battle.effect(user.pos, PUFF_FX)
-                    end
+            if me.phase == 0 then
+                -- ROM 0x080FB1D0: warp-in ring (`14-09` anim 1) + SFX `0x92` (`appear`) at `(x + dir, y)`, wait 2t.
+                local user = me.related1 or battle.player(me.alliance)
+                local dir = if me.alliance == 0 then 1 else -1
+                local ux = if user then user.panel_x else me.panel_x
+                local uy = if user then user.panel_y else me.panel_y
+                local tx, ty = ux + dir, uy
+                s.tx, s.ty = tx, ty
+                local cx = (40 * tx - 140) * 0x10000
+                local cy = (24 * ty - 20) * 0x10000
+                inst_dim_effect(Vec3.new(cx, cy, 0x10_0000), INST_WARP_IN_FX)
+                battle.play_sound(APPEAR_SOUND)
+                me.timer = 2
+                me.phase = 4
+                return
+            elseif me.phase == 4 then
+                local t = me.timer - 1
+                me.timer = int.u16(t)
+                if t > 0 then
+                    return
                 end
-                me.timer = 18
-                me.phase_init = 4
+                -- ROM 0x080FB212: check panel valid, solid & unoccupied; spawn obstacle (`run_while_dimmed`) or warp-out ring!
+                local tx, ty = s.tx, s.ty
+                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                    local o = battle.spawn(INSTRUMENT_KIND)
+                    if o then
+                        o.panel_x, o.panel_y = tx, ty
+                        o.alliance, o.flip = me.alliance, 0
+                        o:set_damage_word(dimming_chips.damage_plus(me, 0))
+                        o.run_while_dimmed = true
+                        ;(o.state :: InstObjState).mode = s.mode
+                        obstacle.register(o, me.alliance, 1)
+                    end
+                else
+                    local cx = (40 * tx - 140) * 0x10000
+                    local cy = (24 * ty - 20) * 0x10000
+                    inst_dim_effect(Vec3.new(cx, cy, 0x10_0000), INST_WARP_OUT_FX)
+                end
+                me.timer = 30
+                me.phase = 8
+                return
             end
             local t = me.timer - 1
             me.timer = int.u16(t)
-            if t < 0 then
+            if t <= 0 then
                 dimming_chips.done(me)
             end
         end,
@@ -507,7 +615,7 @@ local INSTRUMENT_CTRL = new.kind {
 
 local function inst_hook(mode: number): (user: Object, spec: DimmingChipSpec) -> Object?
     return function(user: Object, spec: DimmingChipSpec): Object?
-        local o = dimming_chips.spawn(INSTRUMENT_CTRL, user, spec)
+        local o = dimming_chips.spawn(INSTRUMENT_CTRL, user, spec, true)
         if o then
             local st = o.state :: InstState
             st.mode = mode
@@ -537,7 +645,7 @@ local PANIC_ACTION = new.action {
             battle.palette_flash(1, 16, true, true)
             battle.play_sound(FLASHMAN_SOUND)
             if me:status("confused") then
-                battle.hitbox(me, {
+                hitbox.spawn(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 0,
@@ -1860,7 +1968,7 @@ local GEYSER_KIND = new.kind {
                         me.anim, me.anim_loaded = 0, 0xFF
                         battle.play_sound(GEYSER_ERUPT_SOUND)
                         battle.shake_camera(2, 18)
-                        battle.hitbox(me, {
+                        hitbox.spawn(me, {
                             panel_x = lx,
                             panel_y = ly,
                             element = 2, -- aqua
@@ -1882,7 +1990,7 @@ local GEYSER_KIND = new.kind {
                 end
             else
                 if s.tick == 15 then
-                    battle.hitbox(me, {
+                    hitbox.spawn(me, {
                         panel_x = me.panel_x,
                         panel_y = me.panel_y,
                         element = 2, -- aqua
@@ -1977,7 +2085,7 @@ local SHAKE_MOLE_KIND = new.kind {
                 if s.pops_left > 0 then
                     s.pops_left -= 1
                     me.anim, me.anim_loaded = 1, 0xFF
-                    battle.hitbox(me, {
+                    hitbox.spawn(me, {
                         panel_x = me.panel_x,
                         panel_y = me.panel_y,
                         element = 0,
@@ -2752,7 +2860,7 @@ local NEEDLER_ACTIONS: { [number]: (Object) -> () } = {
             -- Fire 3-needle volley straight down the row!
             local sx = me.panel_x + me.facing
             if field.valid(sx, me.panel_y) then
-                battle.hitbox(me, {
+                hitbox.spawn(me, {
                     panel_x = sx,
                     panel_y = me.panel_y,
                     element = 0,

@@ -14,6 +14,7 @@ local collision = require("../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local guardian_controller = require("@exelib/guardian/controller")
 local guardian_statue = require("@exelib/guardian/statue")
+local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local rising_bubble = require("../objects/rising_bubble")
 local sparks = require("../lib/sparks")
@@ -70,10 +71,7 @@ local SFX = {
 }
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
-    local box = battle.hitbox(owner, spec)
-    if box then
-        box.run_while_dimmed = true
-    end
+    hitbox.dim(owner, spec)
 end
 
 local function is_empty_hole(px: number, py: number): boolean
@@ -225,7 +223,7 @@ local ZEUSHAMR_ACTION = new.action {
             local dmg = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
             if solid_ahead then
                 field.highlight(fx, fy)
-                battle.hitbox(me, {
+                hitbox.spawn(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 0,
@@ -1255,7 +1253,7 @@ local function make_elec_bolt_action(id: string): Action
                 for _, obj in field.all_objects() do
                     if obj.active and not obj:status("dead") and obj.action ~= 2 and obj.panel_x == col then
                         struck = true
-                        battle.hitbox(me, {
+                        hitbox.spawn(me, {
                             panel_x = obj.panel_x,
                             panel_y = obj.panel_y,
                             element = 3, -- elec
@@ -1348,7 +1346,7 @@ local function make_gaia_action(id: string, region: Region, slash_fx: Effect): A
             if s.timer == 6 then
                 local tx = me.panel_x + me.facing
                 if field.valid(tx, me.panel_y) then
-                    battle.hitbox(me, {
+                    hitbox.spawn(me, {
                         panel_x = tx,
                         panel_y = me.panel_y,
                         element = 4, -- wood

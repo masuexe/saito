@@ -61,6 +61,12 @@ local status = {
         duration = 480,
         timer = "confuse",
     },
+    confuse_4 = new.status {
+        id = "confuse-4",
+        requests = 0x00000080,
+        duration = 4,
+        timer = "confuse",
+    },
     blind = new.status {
         id = "blind",
         requests = 0x00000020,
@@ -71,6 +77,12 @@ local status = {
         id = "immobilize",
         requests = 0x00000040,
         duration = 120,
+        timer = "immobilize",
+    },
+    immobilize_60 = new.status {
+        id = "immobilize-60",
+        requests = 0x00000040,
+        duration = 60,
         timer = "immobilize",
     },
     rules = {

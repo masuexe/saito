@@ -11,6 +11,7 @@ local common_debris = require("@exelib/rock/debris")
 local dimming_chips = require("@exelib/dimming")
 local element = require("@exelib/element")
 local guard = require("../lib/guard")
+local hitbox = require("../lib/hitbox")
 local land_mine = require("@exelib/mine/land_mine")
 local mine_ctrl = require("@exelib/mine/controller")
 local panel_changer = require("@exelib/panel_changer")
@@ -114,7 +115,7 @@ local TIMEBOMB_ACTIONS: { [number]: (Object) -> () } = {
             battle.play_sound(TIMEBOMB_LAST_SOUND)
         elseif s.ticks <= 0 then
             local area = regions.other_area[me.alliance]
-            battle.hitbox(me, {
+            hitbox.spawn(me, {
                 panel_x = me.panel_x,
                 panel_y = me.panel_y,
                 element = 0,
@@ -348,7 +349,7 @@ local BLKBOMB_KIND = new.kind {
             end
             local fire_hit = me.has_collision and me.collision:element_damage(1) > 0
             if fire_hit then
-                battle.hitbox(me, {
+                hitbox.spawn(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 1, -- fire
@@ -582,7 +583,7 @@ local PRISM_KIND = new.kind {
                 if total > 0 then
                     me.sprite.white = true
                     local splash_dmg = math.min(0xFFFF, total)
-                    battle.hitbox(me, {
+                    hitbox.spawn(me, {
                         panel_x = me.panel_x,
                         panel_y = me.panel_y,
                         element = 0,
@@ -902,7 +903,7 @@ local PAWN_ACTIONS: { [number]: (Object) -> () } = {
             me.anim, me.anim_loaded = 2, 0xFF
             local sx = me.panel_x + me.facing
             if field.valid(sx, me.panel_y) then
-                battle.hitbox(me, {
+                hitbox.spawn(me, {
                     panel_x = sx,
                     panel_y = me.panel_y,
                     element = 0,

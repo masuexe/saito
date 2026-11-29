@@ -12,6 +12,7 @@
 
 local collision = require("../../rules/collision")
 local dimming_chips = require("@exelib/dimming")
+local hitbox = require("../../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../../lib/sparks")
 local statuses = require("../../rules/status")
@@ -63,10 +64,7 @@ local SFX = {
 }
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
-    local box = battle.hitbox(owner, spec)
-    if box then
-        box.run_while_dimmed = true
-    end
+    hitbox.dim(owner, spec)
 end
 
 local function enemy_pos(side: number): (number, number)

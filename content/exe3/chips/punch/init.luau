@@ -18,6 +18,7 @@ local anims = require("../lib/anims")
 local attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
 local element = require("@exelib/element")
+local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 
@@ -160,7 +161,7 @@ local AIRSWRD_ACTION = new.action {
             local tx = me.panel_x + me.facing
             if field.valid(tx, me.panel_y) then
                 -- ROM 0x080D65CC[8]: Null+Sword wide slash, hit_mod = 0, SFX 0x75 only!
-                battle.hitbox(me, {
+                hitbox.spawn(me, {
                     panel_x = tx,
                     panel_y = me.panel_y,
                     element = 0,
