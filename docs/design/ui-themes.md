@@ -24,19 +24,19 @@ This document specifies saito's built-in **HD Vector PET (`pet-hd`)** theme, the
 
 ### `pet-hd` Per-Game Palettes
 
-| Role | EXE4 (Violet PET) | EXE5 (Emerald PET) | EXE6 (Cyber-Blue PET) |
+| Role | EXE4 (Violet PET) | EXE5 (Colonel Olive PET) | EXE6 (Cyber-Blue PET) |
 | :--- | :--- | :--- | :--- |
-| `ground_top` / `ground_bottom` | `#321D78` / `#120933` | `#0B4A5E` / `#06212C` | `#0B3C91` / `#061B47` |
-| `frame_cyan` (primary cursor/frame) | `#C49BFF` | `#59F7D6` | `#5AF4FF` |
-| `frame_stroke` (outer outline) | `#4B249E` | `#0A6368` | `#0A44B8` |
-| `panel` / `inset` | `#1C1144` / `#10092C` | `#0A2C38` / `#061A23` | `#09244A` / `#051630` |
-| `raised` (button normal fill) | `#221459` | `#0B3A4A` | `#092E59` |
-| `btn_shadow` (hard drop shadow) | `#0E072B` | `#041C24` | `#051B38` |
-| `slot_bg` / `slot_border` (checkboxes & chip slots) | `#3B2280` / `#D2B4FF` | `#125C63` / `#7EFCE2` | `#15458A` / `#7AE9FF` |
-| `bar_start` / `bar_end` (progress & slider fill) | `#8F5CFF` / `#D4B8FF` | `#12B89A` / `#6AFCE0` | `#1A9BFF` / `#5AF4FF` |
+| `ground_top` / `ground_bottom` | `#321D78` / `#120933` | `#3E4036` / `#21231D` | `#0B3C91` / `#061B47` |
+| `frame_cyan` (primary cursor/frame) | `#C49BFF` | `#92D628` | `#5AF4FF` |
+| `frame_stroke` (outer outline) | `#4B249E` | `#4A6E14` | `#0A44B8` |
+| `panel` / `inset` | `#1C1144` / `#10092C` | `#34362D` / `#20221C` | `#09244A` / `#051630` |
+| `raised` (button normal fill) | `#221459` | `#4C5E34` | `#092E59` |
+| `btn_shadow` (hard drop shadow) | `#0E072B` | `#181C12` | `#051B38` |
+| `slot_bg` / `slot_border` (checkboxes & chip slots) | `#3B2280` / `#D2B4FF` | `#536639` / `#AEE848` | `#15458A` / `#7AE9FF` |
+| `bar_start` / `bar_end` (progress & slider fill) | `#8F5CFF` / `#D4B8FF` | `#78BF24` / `#B8F255` | `#1A9BFF` / `#5AF4FF` |
 | `active_top` / `active_bot` (selected highlight) | `#FFA408` / `#FF7800` | `#FFA408` / `#FF7800` | `#FFA408` / `#FF7800` |
 | `active_border` / `active_shadow` | `#FFF4D6` / `#D98200` | `#FFF4D6` / `#D98200` | `#FFF4D6` / `#D98200` |
-| `text` / `muted` / `dim` | `#F2F9FF` / `#C4B5EA` / `#7B69AB` | `#F2F9FF` / `#9ADBD0` / `#558C85` | `#F2F9FF` / `#9BC4EE` / `#5C83B0` |
+| `text` / `muted` / `dim` | `#F2F9FF` / `#C4B5EA` / `#7B69AB` | `#F6F7F0` / `#CCCDBB` / `#858775` | `#F2F9FF` / `#9BC4EE` / `#5C83B0` |
 | `pattern.kind` | `pet_grid` | `pet_grid` | `pet_grid` |
 
 ---
