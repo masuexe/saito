@@ -116,6 +116,12 @@ export global PlayView {
     in property <BuildEntry> build;
     in property <BuildSheet> sheet;
     in property <bool> readable;
+    // Mounted external saves folder (S-161): leaf display name (empty when none), full path, and loaded count.
+    in property <string> saves-folder;
+    in property <string> saves-folder-path;
+    in property <int> saves-folder-count;
+    // Whether the currently chosen build comes from the mounted external folder (read-only).
+    in property <bool> chosen-external;
     // How far the overview's column is scrolled (0 or less), how far it can be, and how tall its frame is: the wheel
     // and a drag over it scroll it, and the app by the right stick and Shift's scrolls (`Play::scroll_view`).
     in-out property <length> sheet-y;
@@ -354,6 +360,8 @@ export global PlayView {
     out property <string> show-builds-word: @tr("Show builds");
     out property <string> menu-word: @tr("Menu");
     out property <string> new-name: @tr("New build");
+    out property <string> copy-edit-word: I18n.upper(@tr("Copy & Edit"));
+    out property <string> locate-word: I18n.upper(@tr("Show file"));
     out property <string> delete-word: I18n.upper(@tr("Delete"));
     // The build's menu (⋯, or a right click on its row), DELETE apart after them.
     out property <string> practice-word: I18n.upper(@tr("Practice"));
@@ -1693,17 +1701,29 @@ export component PlayScreen inherits Page {
             Button {
                 x: Theme.sideways ? 12px : 0px;
                 y: Theme.sideways ? 12px : 0px;
-                width: Theme.phone ? root.body-width : self.natural-width;
+                width: Theme.phone ? (root.body-width - 8px) / 2 : self.natural-width;
                 nav: "new";
                 text: I18n.upper(@tr("+ New build"));
                 kind: root.none ? ButtonKind.main : ButtonKind.normal;
+            }
+
+            // On upright phones, place Import folder… beside + New build so vertical phone offsets stay intact.
+            Button {
+                x: (root.body-width + 8px) / 2;
+                y: 0px;
+                width: (root.body-width - 8px) / 2;
+                visible: Theme.phone;
+                enabled: Theme.phone;
+                nav: "folder.pick";
+                text: I18n.upper(@tr("Import folder…"));
+                kind: ButtonKind.normal;
             }
 
             list := ListView {
                 x: Theme.sideways ? 4px : 0px;
                 y: Theme.sideways ? 64px : 52px;
                 width: root.list-width - (Theme.sideways ? 8px : 0px);
-                height: Theme.sideways ? root.body-height - self.y - 4px : root.sheet-height - self.y;
+                height: Theme.sideways ? root.body-height - self.y - 48px : root.sheet-height - self.y;
                 visible: !Theme.phone;
                 nav: "builds";
                 count: Theme.phone ? 0 : PlayView.builds.length;
@@ -1720,6 +1740,65 @@ export component PlayScreen inherits Page {
                     nav-index: self.at;
                     menu: true;
                 }
+            }
+
+            // Plan C bottom external saves folder dock (S-161): occupies the 400×40 slot below the build list,
+            // horizontally aligned with HOST / ROOM LIST on desktop, with zero compression of list height.
+            property <length> dock-x: Theme.sideways ? 12px : 0px;
+            property <length> dock-y: Theme.sideways ? root.body-height - 40px : root.row-y;
+            property <length> dock-w: Theme.sideways ? root.list-width - 24px : root.list-width;
+            property <bool> has-folder: PlayView.saves-folder != "";
+
+            folder-clear := Button {
+                x: parent.dock-x + parent.dock-w - self.width;
+                y: parent.dock-y + (Theme.sideways ? 0px : 4px);
+                compact: true;
+                tight: true;
+                danger: true;
+                kind: ButtonKind.ghost;
+                visible: !Theme.phone && parent.has-folder;
+                enabled: !Theme.phone && parent.has-folder;
+                nav: "folder.clear";
+                text: "×";
+            }
+
+            folder-refresh := Button {
+                x: folder-clear.x - 6px - self.width;
+                y: parent.dock-y + (Theme.sideways ? 0px : 4px);
+                compact: true;
+                tight: true;
+                kind: ButtonKind.ghost;
+                visible: !Theme.phone && parent.has-folder;
+                enabled: !Theme.phone && parent.has-folder;
+                nav: "folder.refresh";
+                text: I18n.upper(@tr("Refresh"));
+            }
+
+            folder-pick := Button {
+                x: parent.dock-x;
+                y: parent.dock-y;
+                width: parent.has-folder ? max(80px, folder-refresh.x - parent.dock-x - 8px) : parent.dock-w;
+                compact: Theme.sideways;
+                tight: Theme.sideways;
+                visible: !Theme.phone;
+                enabled: !Theme.phone;
+                nav: "folder.pick";
+                kind: ButtonKind.normal;
+                text: parent.has-folder ? @tr("{} ({})", PlayView.saves-folder, PlayView.saves-folder-count) : I18n.upper(@tr("Import folder…"));
+            }
+
+            Text {
+                x: 0px;
+                y: root.message-y;
+                width: root.list-width;
+                height: 18px;
+                visible: !Theme.phone && !Theme.sideways && parent.has-folder;
+                text: PlayView.saves-folder-path;
+                color: Theme.dim;
+                font-family: Theme.mono;
+                font-size: 11px;
+                vertical-alignment: center;
+                overflow: elide;
             }
 
             BuildBox {
@@ -1794,7 +1873,7 @@ export component PlayScreen inherits Page {
                 tight: Theme.phone;
                 visible: !root.none;
                 nav: "edit";
-                text: I18n.upper(@tr("Edit"));
+                text: PlayView.chosen-external ? PlayView.copy-edit-word : I18n.upper(@tr("Edit"));
                 enabled: root.usable;
             }
 
@@ -1828,11 +1907,11 @@ export component PlayScreen inherits Page {
                 width: Theme.phone ? parent.phone-action-w : self.natural-width;
                 compact: true;
                 tight: Theme.phone;
-                danger: true;
+                danger: !PlayView.chosen-external;
                 visible: !root.none;
                 nav: "delete";
-                text: PlayView.delete-word;
-                enabled: !root.none && PlayView.chosen >= 0;
+                text: PlayView.chosen-external ? PlayView.locate-word : PlayView.delete-word;
+                enabled: !root.none && PlayView.chosen >= 0 && (!PlayView.chosen-external || !Theme.web);
             }
         }
 

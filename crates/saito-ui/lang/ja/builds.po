@@ -811,3 +811,6 @@ msgstr "実戦プレビュー（閲覧専用）・アドコレ仕様の降格・
 
 msgid "Battle Preview (Read-only) · Sorted by 5DS internal chip ID"
 msgstr "実戦プレビュー（閲覧専用）・5DS内部チップID昇順で並び替え"
+
+msgid "Ext"
+msgstr "外部"

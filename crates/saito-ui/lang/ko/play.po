@@ -589,3 +589,9 @@ msgstr "랜덤 즐겨찾기 조합"
 
 msgid "★ Combo"
 msgstr "★ 조합"
+
+msgid "Copy & Edit"
+msgstr "복사 및 편집"
+
+msgid "Import folder…"
+msgstr "폴더 가져오기…"

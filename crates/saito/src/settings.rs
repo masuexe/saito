@@ -430,6 +430,9 @@ pub struct Settings {
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
     /// §17); none: Steam's alone.
     pub legacy_collection: Option<std::path::PathBuf>,
+    /// Optional external folder scanned recursively for GBA saves and `.saitotactic` builds (S-161).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saves_folder: Option<std::path::PathBuf>,
     /// Optional path to an EXE5DS (`.nds`) ROM for DS-authentic SolCross, Danger HUD artwork & battle music.
     pub exe5ds_rom: Option<std::path::PathBuf>,
     /// Whether EXE5 default / background / escalating battles use arranged EXE5DS battle music when a DS ROM is loaded.
@@ -490,6 +493,7 @@ impl Default for Settings {
             auto_upload_replays: false,
             keys: BTreeMap::new(),
             legacy_collection: None,
+            saves_folder: None,
             exe5ds_rom: None,
             exe5ds_music: true,
             exe5ds_voices: true,

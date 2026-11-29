@@ -1,11 +1,21 @@
 //! Which files of a folder the player chose or dropped are wanted: the paths [`crate::open_folder`] takes, matched
 //! the same on a phone (`phone`) and in a browser (`web`).
 
+/// Maximum directory depth walked for recursive `**/` wanted patterns.
+const RECURSIVE_DEPTH: usize = 8;
+
 /// Whether `path` (in a folder chosen: its parts by `/`) is at one of `wanted` (folders by name, any case; the
-/// file's name with `*` for any letters and `?` for one, any case), as the browser finds them.
+/// file's name with `*` for any letters and `?` for one, any case; or `**/<pattern>` to match any depth), as the
+/// browser finds them.
 pub(crate) fn is_wanted(path: &str, wanted: &[String]) -> bool {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.is_empty() {
+        return false;
+    }
     wanted.iter().any(|w| {
+        if let Some(pat) = w.strip_prefix("**/") {
+            return parts.len() <= RECURSIVE_DEPTH && parts.last().is_some_and(|name| glob(pat, name));
+        }
         let want: Vec<&str> = w.split('/').filter(|p| !p.is_empty()).collect();
         want.len() == parts.len()
             && want.iter().zip(&parts).enumerate().all(|(at, (w, p))| if at + 1 == want.len() { glob(w, p) } else { w.eq_ignore_ascii_case(p) })
@@ -18,6 +28,9 @@ pub(crate) fn is_wanted(path: &str, wanted: &[String]) -> bool {
 pub(crate) fn leads_to(dir: &str, wanted: &[String]) -> bool {
     let parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
     wanted.iter().any(|w| {
+        if w.starts_with("**/") {
+            return parts.len() < RECURSIVE_DEPTH;
+        }
         let want: Vec<&str> = w.split('/').filter(|p| !p.is_empty()).collect();
         want.len() > parts.len() && want.iter().zip(&parts).all(|(w, p)| w.eq_ignore_ascii_case(p))
     })
@@ -26,7 +39,11 @@ pub(crate) fn leads_to(dir: &str, wanted: &[String]) -> bool {
 /// How deep in a folder chosen a wanted file may be (`exe/data/exe4.dat`): how deep a phone lists one.
 #[cfg_attr(web, allow(dead_code))]
 pub(crate) fn depth(wanted: &[String]) -> usize {
-    wanted.iter().map(|w| w.split('/').filter(|p| !p.is_empty()).count()).max().unwrap_or(0)
+    wanted
+        .iter()
+        .map(|w| if w.starts_with("**/") { RECURSIVE_DEPTH } else { w.split('/').filter(|p| !p.is_empty()).count() })
+        .max()
+        .unwrap_or(0)
 }
 
 /// `name` matched against `pattern`: `*` any letters, `?` one, the rest any case.
@@ -97,6 +114,29 @@ mod tests {
         let mut found = wanted_in(&root, &wanted);
         found.sort();
         assert_eq!(found, ["exe/data/EXE6.DAT", "exe/data/exe4.dat"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn recursive_wanted_patterns_match_at_any_depth() {
+        let wanted: Vec<String> = ["**/*.sav", "**/*.saitotactic"].map(String::from).to_vec();
+        assert!(is_wanted("root.sav", &wanted));
+        assert!(is_wanted("sub/CUP.SAV", &wanted));
+        assert!(is_wanted("a/b/c/build.saitotactic", &wanted));
+        assert!(!is_wanted("a/b/readme.txt", &wanted));
+        assert!(leads_to("a/b/c", &wanted));
+        assert_eq!(depth(&wanted), RECURSIVE_DEPTH);
+
+        let root = std::env::temp_dir().join(format!("saito-dialogs-wanted-rec-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for file in ["top.sav", "nested/deep/cup.SAV", "nested/tactic.saitotactic", "nested/ignore.txt"] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        let mut found = wanted_in(&root, &wanted);
+        found.sort();
+        assert_eq!(found, ["nested/deep/cup.SAV", "nested/tactic.saitotactic", "top.sav"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

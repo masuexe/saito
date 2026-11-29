@@ -809,3 +809,6 @@ msgstr "实战预览（只读）· 已按合集规则降权并标注补位/未�
 
 msgid "Battle Preview (Read-only) · Sorted by 5DS internal chip ID"
 msgstr "实战预览（只读）· 已按 5DS 内部芯片 ID 升序重排"
+
+msgid "Ext"
+msgstr "外部"

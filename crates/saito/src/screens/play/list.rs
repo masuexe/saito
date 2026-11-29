@@ -9,6 +9,7 @@
 //! and, apart, DELETE (which asks once, Cancel focused). A build is renamed in the editor, its header's name a field (docs/design/app-ui.md §2.74).
 
 use super::{Play, remembered_build};
+use crate::builds::external::{self, Source};
 use crate::builds::store::{self, Build};
 use crate::builds::{self, Kit, import};
 use crate::errors::UserError;
@@ -21,11 +22,14 @@ use saito_ui::{BuildDialog, ButtonKind, DialogButton, PlayView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::path::{Path, PathBuf};
 
-/// The save files a build is made of: what the emulators and reference name them.
-const SAVES: [&str; 4] = ["sav", "sa1", "srm", "raw"];
+/// The save and tactic files a build is made of: what the emulators, reference, and saito name them.
+const SAVES: [&str; 5] = ["sav", "sa1", "srm", "raw", store::EXTENSION];
 
 /// What saves chosen in the system's dialog are for, as Play hears them (`Screen::chosen`).
 pub(super) const SAVE_FILES: &str = "saves";
+
+/// What an external saves folder chosen in the system's dialog is for (`Screen::chosen`).
+pub(super) const SAVE_FOLDER: &str = "saves-folder";
 
 /// The tag of the question DELETE asks (`Screen::answered`: 1 is DELETE).
 pub(super) const DELETE: &str = "play.delete";
@@ -44,6 +48,7 @@ fn keep(kit: &Kit, build: &Build) -> Result<(), UserError> {
 enum MenuAction {
     Practice,
     Duplicate,
+    ShowFile,
     Delete,
 }
 
@@ -66,13 +71,15 @@ impl Play {
         Some((entry.listed.path.as_path(), entry.build.as_ref()?))
     }
 
-    /// What the build's menu offers: for a build that reads, DUPLICATE and DELETE; for one whose file doesn't,
-    /// DELETE alone; with none, nothing.
+    /// What the build's menu offers: for a local build that reads, PRACTICE, DUPLICATE and DELETE; for a local one
+    /// whose file doesn't read, DELETE alone; for an external read-only build, PRACTICE, DUPLICATE and SHOW FILE;
+    /// with none, nothing.
     fn menu_actions(&self) -> &'static [MenuAction] {
         match (self.build(), self.chosen_build()) {
+            (Some(entry), Some(_)) if entry.is_external() => &[MenuAction::Practice, MenuAction::Duplicate, MenuAction::ShowFile],
             (_, Some(_)) => &[MenuAction::Practice, MenuAction::Duplicate, MenuAction::Delete],
-            (Some(_), None) => &[MenuAction::Delete],
-            (None, None) => &[],
+            (Some(entry), None) if !entry.is_external() => &[MenuAction::Delete],
+            _ => &[],
         }
     }
 
@@ -90,6 +97,7 @@ impl Play {
             .map(|a| match a {
                 MenuAction::Practice => view.get_practice_word(),
                 MenuAction::Duplicate => view.get_duplicate_word(),
+                MenuAction::ShowFile => view.get_locate_word(),
                 MenuAction::Delete => view.get_delete_word(),
             })
             .map(|w| w.to_string())
@@ -103,9 +111,15 @@ impl Play {
         match usize::try_from(choice).ok().and_then(|at| self.menu_actions().get(at)) {
             Some(MenuAction::Practice) => self.practice(shell),
             Some(MenuAction::Duplicate) => self.duplicate(shell),
+            Some(MenuAction::ShowFile) => self.locate_chosen(shell),
             Some(MenuAction::Delete) => self.ask_delete(shell),
             None => {}
         }
+    }
+
+    /// The names the game's local builds have (external builds live in their own read-only folder).
+    fn local_taken(&self) -> Vec<String> {
+        self.builds.iter().filter(|b| !b.is_external()).map(|b| b.listed.name.clone()).collect()
     }
 
     /// The names the game's builds have.
@@ -247,22 +261,100 @@ impl Play {
         }
     }
 
-    /// The NEW BUILD dialog's FROM A SAVE FILE…: save files chosen in the system's dialog, one or more, a build
-    /// of each.
+    /// The NEW BUILD dialog's FROM A SAVE FILE…: save or tactic files chosen in the system's dialog, one or more,
+    /// a build of each.
     pub(super) fn import_chosen_files(&mut self, shell: &mut Shell) {
         let kind = shell.ui().global::<PlayView>().get_save_files().to_string();
         // (Heard as `Screen::chosen`.)
         shell.choose_files(&kind, &SAVES, SAVE_FILES);
     }
 
-    /// A build of each save at `paths`, named for its file; the last one made is chosen. A save that makes none
-    /// (another game's, or one that doesn't read) doesn't stop the others: the first such is said once they are made.
+    /// Open the system folder picker to mount (desktop) or recursively import (phone/web) an external saves folder.
+    pub(super) fn pick_saves_folder(&mut self, shell: &mut Shell) {
+        shell.choose_folder(&external::FOLDER_WANTED, SAVE_FOLDER);
+    }
+
+    /// Handle a folder chosen via the system folder picker or dropped onto Play (`S-161`).
+    /// On desktop, remembers the path and live-scans it recursively; on sandboxed phone/web platforms,
+    /// recursively imports all matching saves and `.saitotactic` builds for the active game into local storage.
+    pub(super) fn saves_folder_chosen(&mut self, shell: &mut Shell, folder: PathBuf) {
+        if saito_dialogs::FOLDERS_READ_AGAIN {
+            shell.settings.saves_folder = Some(folder);
+            shell.save_settings();
+            external::clear_cache();
+            self.notice.clear();
+            self.problem = None;
+            self.sheet_of = None;
+            self.reload(shell, None);
+            return;
+        }
+        let Some(kit) = builds::kit(shell) else { return };
+        let candidates = external::collect_candidates(&folder);
+        let mut taken = self.local_taken();
+        let mut made = None;
+        for candidate in &candidates {
+            if let Ok((build, notice)) = self.build_of_file(shell, &kit, &candidate.path, &taken, true)
+                && keep(&kit, &build).is_ok()
+            {
+                taken.push(build.name.clone());
+                self.notice = notice;
+                made = Some(build.name);
+            }
+        }
+        if made.is_some() {
+            self.reload(shell, made);
+        } else {
+            shell.fail(UserError::WrongGameSave { game: Shell::game_name(&kit.game) });
+        }
+    }
+
+    /// Force a fresh recursive scan of the mounted external saves folder.
+    pub(super) fn refresh_saves_folder(&mut self, shell: &mut Shell) {
+        external::clear_cache();
+        self.sheet_of = None;
+        self.show(shell);
+        shell.sound.play(Cue::Pick);
+    }
+
+    /// Unmount the external saves folder (never deletes any files on disk).
+    pub(super) fn clear_saves_folder(&mut self, shell: &mut Shell) {
+        if shell.settings.saves_folder.take().is_some() {
+            shell.save_settings();
+            external::clear_cache();
+            self.notice.clear();
+            self.sheet_of = None;
+            self.reload(shell, None);
+        }
+    }
+
+    /// Sync the mounted external folder bar and external-build selection state to `PlayView`.
+    pub(super) fn show_saves_folder(&self, shell: &Shell) {
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        if saito_dialogs::FOLDERS_READ_AGAIN
+            && let Some(dir) = shell.settings.saves_folder.as_deref()
+        {
+            view.set_saves_folder(external::folder_display_name(dir).into());
+            view.set_saves_folder_path(dir.display().to_string().into());
+            let ext_count = self.builds.iter().filter(|b| b.is_external()).count() as i32;
+            view.set_saves_folder_count(ext_count);
+        } else {
+            view.set_saves_folder(Default::default());
+            view.set_saves_folder_path(Default::default());
+            view.set_saves_folder_count(0);
+        }
+        view.set_chosen_external(self.build().is_some_and(|b| b.is_external()));
+    }
+
+    /// A build of each save or tactic at `paths`, named for its file; the last one made is chosen. A file that makes
+    /// none (another game's, or one that doesn't read) doesn't stop the others: the first such is said once they are
+    /// made.
     pub(super) fn import(&mut self, shell: &mut Shell, paths: &[PathBuf]) {
         let Some(kit) = builds::kit(shell) else { return };
-        let mut taken = self.taken();
+        let mut taken = self.local_taken();
         let (mut made, mut refused) = (None, None);
         for path in paths {
-            match self.build_of_save(shell, &kit, path, &taken).and_then(|(build, notice)| keep(&kit, &build).map(|()| (build, notice))) {
+            match self.build_of_file(shell, &kit, path, &taken, false).and_then(|(build, notice)| keep(&kit, &build).map(|()| (build, notice))) {
                 Ok((build, notice)) => {
                     taken.push(build.name.clone());
                     // (What the chosen build's save was put on: the last made's.)
@@ -282,15 +374,39 @@ impl Play {
         }
     }
 
-    /// A build of the save at `path`, named for the file (none of `taken`), and what the save was put on where that
-    /// changed what it held ("Imported as Dark MegaMan"; empty where nothing did).
-    fn build_of_save(&self, shell: &Shell, kit: &Kit, path: &Path, taken: &[String]) -> Result<(Build, String), UserError> {
+    /// A build of the save or `.saitotactic` at `path`, named for the file/title (none of `taken`), and what the save
+    /// was put on where that changed what it held ("Imported as Dark MegaMan"; empty where nothing did).
+    fn build_of_file(&self, shell: &Shell, kit: &Kit, path: &Path, taken: &[String], quiet: bool) -> Result<(Build, String), UserError> {
+        if external::classify_path(path) == Some(Source::ExternalTactic) {
+            let text = saito_files::read_to_string(path).map_err(|why| {
+                if !quiet {
+                    crate::errors::log(&format!("reading the tactic {}", path.display()), &why);
+                }
+                UserError::Other
+            })?;
+            let mut build = store::read(kit.content(), &kit.game, &text).map_err(|why| {
+                if !quiet {
+                    crate::errors::log(&format!("importing the tactic {}", path.display()), &why);
+                }
+                UserError::WrongGameSave { game: Shell::game_name(&kit.game) }
+            })?;
+            let name = store::new_name(store::clean_name(&build.name).trim_end(), taken);
+            build.name = name;
+            build.settle(kit.content(), &kit.builds, &crate::screens::builds::editor::navi_only_fields(kit.content()));
+            return Ok((build, String::new()));
+        }
         let file = saito_files::read(path).map_err(|why| {
-            crate::errors::log(&format!("reading the save {}", path.display()), &why);
+            if !quiet {
+                crate::errors::log(&format!("reading the save {}", path.display()), &why);
+            }
             UserError::Other
         })?;
         let Some(compat) = kit.compat() else { return Err(UserError::Other) };
-        let imported = match import::side_of_save(compat, kit.content(), &kit.builds, &file) {
+        let imported = match if quiet {
+            import::side_of_save_quiet(compat, kit.content(), &kit.builds, &file)
+        } else {
+            import::side_of_save(compat, kit.content(), &kit.builds, &file)
+        } {
             Ok(imported) => imported,
             Err(import::Refused::NotThisGames) => return Err(UserError::WrongGameSave { game: Shell::game_name(&kit.game) }),
             Err(import::Refused::Failed) => return Err(UserError::Other),
@@ -310,14 +426,40 @@ impl Play {
         Ok((build, notice))
     }
 
-    /// EDIT: the chosen build in Builds' editor (by its place in the list, `store::list`'s order), whose Back
-    /// comes back here.
+    /// EDIT: open a local build in Builds' editor; for a read-only external build, copy it into local `.saitotactic`
+    /// storage first (Copy-on-Edit) so the original external save is never modified.
     pub(super) fn edit_chosen(&mut self, shell: &mut Shell) {
-        if self.chosen_build().is_none() {
+        let Some((path, _)) = self.chosen_build() else {
             return shell.sound.play(Cue::Refused);
+        };
+        if self.build().is_some_and(|b| b.is_external()) {
+            return self.duplicate(shell);
         }
+        let path = path.to_path_buf();
+        let local_at = self
+            .builds_of
+            .as_deref()
+            .and_then(|game| store::list(game).iter().position(|l| l.path == path))
+            .unwrap_or(self.chosen);
         self.notice.clear();
-        crate::screens::builds::open(shell, ScreenId::Play, self.chosen);
+        crate::screens::builds::open(shell, ScreenId::Play, local_at);
+    }
+
+    /// Reveal the chosen external file in the OS file manager.
+    pub(super) fn locate_chosen(&mut self, shell: &mut Shell) {
+        let Some(entry) = self.build().filter(|b| b.is_external()) else {
+            return shell.sound.play(Cue::Refused);
+        };
+        saito_dialogs::show_file(&entry.listed.path);
+    }
+
+    /// Action for the 4th overview button: DELETE for local builds, SHOW FILE for external read-only builds.
+    pub(super) fn delete_or_locate(&mut self, shell: &mut Shell) {
+        if self.build().is_some_and(|b| b.is_external()) {
+            self.locate_chosen(shell);
+        } else {
+            self.ask_delete(shell);
+        }
     }
 
     /// The menu's PRACTICE (the user: "also put practice in the dropdown menu"; the editor has it too): straight into
@@ -342,16 +484,19 @@ impl Play {
     /// with the copy chosen.
     pub(super) fn duplicate(&mut self, shell: &mut Shell) {
         let (Some(kit), Some((_, build))) = (builds::kit(shell), self.chosen_build()) else { return };
-        let copy = build.named(&store::new_name(&build.name, &self.taken()));
+        let copy = build.named(&store::new_name(&build.name, &self.local_taken()));
         self.notice.clear();
         if self.add(shell, &kit, &copy) {
             self.edit_chosen(shell);
         }
     }
 
-    /// DELETE: asked once whether the chosen build goes, Cancel focused.
+    /// DELETE: asked once whether the chosen local build goes, Cancel focused. External files are never deleted.
     pub(super) fn ask_delete(&mut self, shell: &mut Shell) {
         let Some(entry) = self.build() else { return };
+        if entry.is_external() {
+            return shell.sound.play(Cue::Refused);
+        }
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         let button = |text: slint::SharedString, danger: bool| DialogButton { text, kind: ButtonKind::Ghost, danger };
