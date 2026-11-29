@@ -370,6 +370,7 @@ local HBURST_SHOT_KIND = new.kind {
             if s.stage == 0 then
                 if c.hit_flags ~= 0 then
                     c:set_region(nil)
+                    c:present()
                     s.stage = 1
                     s.blasts = 0
                     s.tick = 1
@@ -1070,66 +1071,12 @@ local BODYGRD_CTRL = new.kind {
 }
 
 -- =============================================================================
--- 21. BigHeart (0x15A): AntiNavi-checkable! Summons Roll (`10-14`), performs
---     9x50 = 450 breaking hits (`hit_mod=3`), THEN heals user 300 HP AFTER attacking!
+-- 21. BigHeart (0x15A): DimDispatch[0x07] Param1=5 (skips AntiNavi at 0x08008F86)!
+--     Summons Roll (`10-14`), sky-teleports in front of nearest enemy ahead, performs
+--     3 rounds of 3 whip hits (`9x50 = 450`, `collision.attack`, `hit_mod = 3`),
+--     sky-leaps out, recalls MegaMan, and drops giant `10-17` heart healing 300 HP!
 -- =============================================================================
-type BigHeartState = { hits: number }
-
-local BIGHEART_KIND = new.kind {
-    id = "pa/bigheart-controller",
-    pool = "effect",
-    state = { hits = "u8" },
-    update = navi_helpers.navi_phases {
-        name = "BigHeart",
-        no_anti_navi = true,
-        user_returned = true,
-        appear = navi_helpers.appear_roll(),
-        effect = function(me: Object)
-            local s = me.state :: BigHeartState
-            if me.phase_init == 0 then
-                local tx, ty = enemy_target(me.alliance)
-                local stand_x = tx - me.facing
-                if field.valid(stand_x, ty) then
-                    navi_helpers.move_navi(me, stand_x, ty, 0)
-                end
-                navi_helpers.set_navi_anim(me, 4)
-                me.timer = 0
-                s.hits = 0
-                me.phase_init = 4
-            end
-            if me.timer >= 6 and (me.timer - 6) % 10 == 0 and s.hits < 9 then
-                s.hits += 1
-                navi_helpers.set_navi_anim(me, 4)
-                local tx, ty = enemy_target(me.alliance)
-                dim_hitbox(me, {
-                    panel_x = tx,
-                    panel_y = ty,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.breaking,
-                    target = collision.hits_navis,
-                    self_type = collision.breaking,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                local cx, cy = field.center(tx, ty)
-                navi_helpers.dim_effect(Vec3.new(cx, cy, 0x10_0000), FX.flash)
-                battle.play_sound(SFX.spreader)
-            end
-            me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 96 then
-                navi_helpers.end_navi(me)
-            end
-        end,
-        -- ROM 0x080B6ECC -> 0x080D8252: leaps to sky, warps MegaMan back in, heals 300 HP (hooks AntiRecv!).
-        leave = navi_helpers.roll_sky_heal_leave(function(_me: Object): number
-            return 300
-        end),
-    },
-}
+local BIGHEART_KIND = navi_helpers.make_roll_controller("pa/bigheart-controller", "BigHeart", true, 3, 300)
 
 -- =============================================================================
 -- 22. GtsShoot (0x15B): Family 0x0C (`eff 0x33`, NO AntiNavi)!
@@ -1524,7 +1471,7 @@ local MSTRSTYL_KIND = new.kind {
                 if user then
                     dimming.hide_user(user)
                 end
-                navi_helpers.begin_navi(me, SPR.megaman, 0, true)
+                navi_helpers.begin_navi(me, SPR.megaman, 0, true, true)
                 battle.play_sound(SFX.antiswrd)
                 battle.palette_flash(1, 14, true, true)
                 me.timer = 0

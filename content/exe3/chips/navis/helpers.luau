@@ -12,10 +12,14 @@
 --   8. `POST_WAIT` (31f): `0x1E` wait after Navi leaves + `WarpInPlayer` (`0x080FE2C2`, immediate `ShowPlayer`)
 --   9. `UNDIM`     (20f): brighten screen (`0x080090A8`)
 
+local collision = require("../../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local hitbox = require("../../lib/hitbox")
 local looks = require("@exelib/looks")
 local navi_ctrl = require("@exelib/navi_chips/controller")
+local panels = require("@exelib/panels")
+local regions = require("@exelib/regions")
+local sparks = require("../../lib/sparks")
 
 local helpers = {}
 
@@ -52,6 +56,7 @@ helpers.ROLL_SPRITE = asset.sprite("roll")
 helpers.ROLL_SPARKLE_SPRITE = asset.sprite("roll-sparkle")
 helpers.ROLL_ATTACK_SPRITE = asset.sprite("roll-attack")
 helpers.ROLL_HEART_SPRITE = asset.sprite("roll-heart")
+helpers.ROLL_BIGHEART_SPRITE = asset.sprite("roll-bigheart")
 helpers.SHOCKWAVE_SPRITE = asset.sprite("shockwave")
 helpers.BUBBLMAN_DROP_SPRITE = asset.sprite("bubblman-drop")
 helpers.FIRE_PILLAR_SPRITE = asset.sprite("fire-pillar")
@@ -87,7 +92,9 @@ helpers.GUTS_WARP_FX = new.effect { sprite = asset.sprite("immobilized"), anim =
 helpers.CLAW_OUT_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 4, palette = 0, steps = 4 }
 helpers.CLAW_IN_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 5, palette = 0, steps = 4 }
 helpers.ROLL_SPARKLE_FX = new.effect { sprite = helpers.ROLL_SPARKLE_SPRITE, anim = 0, palette = 0, steps = 16 }
-helpers.ROLL_ATTACK_FX = new.effect { sprite = helpers.ROLL_ATTACK_SPRITE, anim = 0, palette = 0, steps = 12 }
+helpers.ROLL_ATTACK_FX = new.effect { sprite = helpers.ROLL_ATTACK_SPRITE, anim = 0, palette = 0, steps = 15 }
+helpers.ROLL_LASH_1_FX = new.effect { sprite = helpers.ROLL_ATTACK_SPRITE, anim = 1, palette = 0, steps = 30 }
+helpers.ROLL_LASH_3_FX = new.effect { sprite = helpers.ROLL_ATTACK_SPRITE, anim = 1, palette = 0, steps = 90 }
 helpers.MIST_CLOUD_FX = new.effect { sprite = helpers.MIST_CLOUD_SPRITE, anim = 0, palette = 0, steps = 16 }
 helpers.FIRE_PILLAR_FX = new.effect { sprite = helpers.FIRE_PILLAR_SPRITE, anim = 0, palette = 0, steps = 20 }
 helpers.KINGMAN_WAVE_FX = new.effect { sprite = helpers.KINGMAN_WAVE_SPRITE, anim = 0, palette = 0, steps = 20 }
@@ -433,7 +440,7 @@ function helpers.begin_navi(
     end
     local s = me.sprite
     s:load(sprite)
-    s.shadow = if shadow_on then "ground" else "hidden"
+    s.shadow = if shadow_on then "ground" else "with_sprite"
     s.palette = 0
     s.white = false
     s.alpha = nil
@@ -737,11 +744,198 @@ function helpers.appear_metalman(): (me: Object) -> boolean
     end
 end
 
--- Roll & BigHeart (`0x080B6A74`): sparkle + `0x92` + 17t odd-tick flicker & gray shader fade + 16t settle = 33t.
+-- =============================================================================
+-- Roll V1-V3 (`0x0DB..0x0DD`) & BigHeart (`0x15A`) Shared Actor `#0x04` (`0x080B6A74`)
+-- & `RollHeart` Attack `#0x16` (`0x080D8180`):
+--   - Appear (`33t`, `0x080B6B0C`): `10-14` `anim 0` (`shadow = "ground"`, `flip = alliance`),
+--     `10-13` sparkle + `0x92`, `17t` even-tick flicker & gray shader fade + `16t` settle.
+--   - Target Search (`1t`, `0x080B6F22`): nearest enemy body strictly ahead whose landing
+--     panel `(ex - facing, ey)` is free of enemy bodies/objects (allows user panel & holes).
+--   - Sky Teleport (`36t`, `0x080B6BF2..CE8`): `6t` `anim 6` + `0x10C` -> `12t` invisible rise
+--     (`+15 px/t` to `z = 165`, jittered `10-13` sparkles at `z = 45, 120`) -> `12t` invisible
+--     descent above `(stand_x, target_y)` (`-15 px/t`, jittered `10-13` sparkles at `z = 165, 120, 75, 30`)
+--     -> `6t` visible `anim 6` + overhead `10-13` sparkle.
+--   - Whip Flurry (`52t` / `112t`, `0x080B6CEA..DFE`): `10t` `anim 3` + `10-15` `anim 0` (`15t`) on Roll
+--     -> `31t` (`91t` BigHeart) `anim 4` (24f uninterrupted per 3-hit round) + `10-15` `anim 1` (`30t`/`90t`)
+--     on Roll, hitting `(panel_x + facing, panel_y)` every `10t` (`collision.attack`, `hit_mod = 3`,
+--     `z = 0x14_0000`, `sparks.roll`, NO swing SFX) -> `11t` `anim 5` retract.
+--   - Sky-Leap + `RollHeart` (`120t`, `0x080B6E00..F1A` + `0x080D8180..2BC`): `6t` `anim 6` + `0x10C`
+--     -> hide & `12t` invisible rise with jittered sparkles -> `11t` wait -> `WarpInPlayer` ->
+--     spawn `10-16` (`<300`) / `10-17` (`>=300`) heart at `z = 160` sinking `-3 px/t` for `54t`
+--     (jittered sparkles every `10t`), healing raw `player.hp` (`0x080ADA0C`, NO `AntiRecv` hook!)
+--     with `0x72` + `0c-06` `heal` while controller waits `91t`.
+-- =============================================================================
+export type RollCourseState = {
+    heal_hp: number,
+    home_x: number,
+    home_y: number,
+    stand_x: number,
+    target_y: number,
+    sub: number,
+    hits_left: number,
+    rounds_left: number,
+}
+
+local ROLL_STATE_SCHEMA = {
+    heal_hp = "u16",
+    home_x = "u8",
+    home_y = "u8",
+    stand_x = "u8",
+    target_y = "u8",
+    sub = "u8",
+    hits_left = "u8",
+    rounds_left = "u8",
+}
+
+local ROLL_ENEMY_NAVI: { [number]: number } = { [0] = 0x0400_0000, [1] = 0x0800_0000 }
+local ROLL_OCCUPIED: { [number]: number } = { [0] = 0x0780_0000, [1] = 0x0B80_0000 }
+
+local function roll_heart_tick(me: Object)
+    if me.action == 0 then
+        local t = me.timer + 1
+        me.timer = t
+        if t % 10 == 0 then
+            helpers.dim_effect(battle.jitter(0x10, me.pos), helpers.ROLL_SPARKLE_FX)
+        end
+        local p = me.pos
+        local z_px = (p.z // 0x10000) - 3
+        if z_px >= 0 then
+            me.pos = Vec3.new(p.x, p.y, int.i32(z_px * 0x10000))
+        else
+            me.visible = false
+            me:set_action(4)
+            me.phase = 0
+        end
+    else
+        if me.phase == 0 then
+            local player = battle.player(me.alliance) or me.related1
+            if player and not player:status("dead") then
+                local amt = if me.damage == 0 then player.max_hp else me.damage
+                player.hp = math.min(player.hp + amt, player.max_hp)
+                battle.play_sound(helpers.RECOVER_SOUND)
+                helpers.dim_effect(player.pos, helpers.HEAL_FX)
+            end
+            me.timer = 60
+            me.phase = 4
+        else
+            local left = me.timer - 1
+            me.timer = int.u16(left)
+            if left <= 0 then
+                me:set_lifecycle("destroy")
+                return
+            end
+        end
+    end
+    if me.visible then
+        me:update_sprite_while_dimmed()
+    end
+end
+
+local ROLL_HEART_KIND = new.kind {
+    id = "navis/roll-heart",
+    pool = "attack",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(if me.damage >= 300 then helpers.ROLL_BIGHEART_SPRITE else helpers.ROLL_HEART_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite.palette = 0
+            sprite:set_flip(0)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
+            me.timer = 0
+            me:set_action(0)
+            me.phase = 0
+            me:set_lifecycle("update")
+            roll_heart_tick(me)
+        elseif l == "update" then
+            roll_heart_tick(me)
+        else
+            me:free()
+        end
+    end,
+}
+
+local function spawn_roll_heart(owner: Object, hx: number, hy: number, heal_hp: number)
+    local o = battle.spawn(ROLL_HEART_KIND, Vec3.zero)
+    if o then
+        o.panel_x, o.panel_y = hx, hy
+        o:set_damage_word(heal_hp)
+        o.alliance = owner.alliance
+        o.related1 = owner.related1 or battle.player(owner.alliance)
+        o.run_while_dimmed = true
+    end
+end
+
+local function roll_find_target(me: Object): (number, number)
+    local found: { number } = panels.filtered_except(me, ROLL_ENEMY_NAVI[me.alliance], 0)
+    if #found == 0 then
+        return 0, 0
+    end
+    local occupied = ROLL_OCCUPIED[me.alliance]
+    local right = bit32.bxor(me.alliance, me.flip) == 0
+    local user = me.related1 or battle.player(me.alliance)
+    local candidates: { { number } } = {}
+    for _, packed in found do
+        local ex: number, ey: number = panels.x(packed), panels.y(packed)
+        local ahead = if right then ex > me.panel_x else me.panel_x > ex
+        if ahead then
+            local lx = ex - me.facing
+            if (user ~= nil and lx == user.panel_x and ey == user.panel_y) or field.check(lx, ey, 0, occupied) then
+                table.insert(candidates, { lx, ey })
+            end
+        end
+    end
+    local bx, by, bdx, bdy = 0, 0, 0xFF, 0xFF
+    for _, c in candidates do
+        local cx: number, cy: number = c[1], c[2]
+        local dx, dy = math.abs(cx - me.panel_x), math.abs(cy - me.panel_y)
+        local take = false
+        if dx < bdx then
+            take = true
+        elseif dx == bdx then
+            if cy < bdy then
+                take = true
+            elseif cy == bdy then
+                take = cy < by
+            end
+        end
+        if take then
+            bx, by, bdx, bdy = cx, cy, dx, dy
+        end
+    end
+    return bx, by
+end
+
+local function roll_whip_hit(me: Object)
+    local hx = me.panel_x + me.facing
+    local hy = me.panel_y
+    if field.valid(hx, hy) then
+        helpers.dim_hitbox(me, {
+            panel_x = hx,
+            panel_y = hy,
+            element = 0,
+            z = 0x14_0000,
+            region = regions.single,
+            hit_effect = sparks.roll,
+            target = collision.hits_navis,
+            self_type = collision.attack,
+            damage = me.damage,
+            stamina = me.stamina,
+            hit_mod = 3,
+        })
+    end
+end
+
 function helpers.appear_roll(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
             helpers.begin_navi(me, helpers.ROLL_SPRITE, 0, true, true)
+            local s = me.state :: RollCourseState
+            s.home_x, s.home_y = me.panel_x, me.panel_y
             helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), helpers.ROLL_SPARKLE_FX)
             me.sprite.color_shader = 0x7FFF
             me.timer = 0
@@ -765,6 +959,218 @@ function helpers.appear_roll(): (me: Object) -> boolean
         end
         return false
     end
+end
+
+function helpers.make_roll_controller(
+    id: string,
+    name: string,
+    no_anti_navi: boolean,
+    rounds: number,
+    default_heal_hp: number
+): Kind
+    return new.kind {
+        id = id,
+        pool = "effect",
+        state = ROLL_STATE_SCHEMA,
+        update = helpers.navi_phases {
+            name = name,
+            no_anti_navi = no_anti_navi,
+            user_returned = true,
+            appear = helpers.appear_roll(),
+            effect = function(me: Object)
+                local s = me.state :: RollCourseState
+                if me.phase_init == 0 then
+                    me.phase_init = 4
+                    local lx, ly = roll_find_target(me)
+                    if lx == 0 then
+                        helpers.end_navi(me)
+                        me:update_sprite_while_dimmed()
+                        return
+                    end
+                    s.stand_x, s.target_y = lx, ly
+                    s.sub = 1
+                    me.timer = 0
+                    me:update_sprite_while_dimmed()
+                    return
+                end
+                if s.sub == 1 then
+                    if me.timer == 0 then
+                        helpers.set_navi_anim(me, 6)
+                        battle.play_sound(helpers.ROLL_FLY_SOUND)
+                    end
+                    if me.timer < 5 then
+                        me.timer += 1
+                        me:update_sprite_while_dimmed()
+                    else
+                        me.visible = false
+                        s.sub = 2
+                        me.timer = 0
+                    end
+                elseif s.sub == 2 then
+                    if me.timer > 0 then
+                        local p = me.pos
+                        me.pos = Vec3.new(p.x, p.y, int.i32(p.z + 0x0F_0000))
+                        if me.timer == 3 or me.timer == 8 then
+                            helpers.dim_effect(battle.jitter(0x10, me.pos), helpers.ROLL_SPARKLE_FX)
+                        end
+                    end
+                    if me.timer >= 11 then
+                        s.sub = 3
+                        me.timer = 0
+                    else
+                        me.timer += 1
+                    end
+                elseif s.sub == 3 then
+                    if me.timer == 0 then
+                        helpers.move_navi(me, s.stand_x, s.target_y, me.pos.z)
+                        helpers.dim_effect(battle.jitter(0x10, me.pos), helpers.ROLL_SPARKLE_FX)
+                    else
+                        local p = me.pos
+                        local nz = math.max(0, int.i32(p.z - 0x0F_0000))
+                        me.pos = Vec3.new(p.x, p.y, nz)
+                        if nz > 0 and me.timer % 3 == 0 then
+                            helpers.dim_effect(battle.jitter(0x10, me.pos), helpers.ROLL_SPARKLE_FX)
+                        end
+                    end
+                    if me.timer >= 11 then
+                        s.sub = 4
+                        me.timer = 0
+                    else
+                        me.timer += 1
+                    end
+                elseif s.sub == 4 then
+                    if me.timer == 0 then
+                        helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), helpers.ROLL_SPARKLE_FX)
+                        me.visible = true
+                    end
+                    me:update_sprite_while_dimmed()
+                    if me.timer >= 5 then
+                        s.sub = 5
+                        me.timer = 0
+                    else
+                        me.timer += 1
+                    end
+                elseif s.sub == 5 then
+                    if me.timer == 0 then
+                        helpers.dim_effect(me.pos, helpers.ROLL_ATTACK_FX, me.alliance)
+                        helpers.set_navi_anim(me, 3)
+                    end
+                    me:update_sprite_while_dimmed()
+                    if me.timer >= 9 then
+                        s.sub = 6
+                        me.timer = 0
+                    else
+                        me.timer += 1
+                    end
+                elseif s.sub == 6 then
+                    if me.timer == 0 then
+                        helpers.dim_effect(
+                            me.pos,
+                            if rounds > 1 then helpers.ROLL_LASH_3_FX else helpers.ROLL_LASH_1_FX,
+                            me.alliance
+                        )
+                        s.hits_left = 3
+                        s.rounds_left = rounds
+                        helpers.set_navi_anim(me, 4)
+                        roll_whip_hit(me)
+                        me.timer = 10
+                    else
+                        me.timer -= 1
+                        if me.timer == 0 then
+                            me.timer = 10
+                            s.hits_left -= 1
+                            if s.hits_left > 0 then
+                                roll_whip_hit(me)
+                            else
+                                s.rounds_left -= 1
+                                if s.rounds_left > 0 then
+                                    s.hits_left = 3
+                                    me.anim_loaded = 0xFF
+                                    roll_whip_hit(me)
+                                else
+                                    s.sub = 7
+                                    me.timer = 0
+                                    me:update_sprite_while_dimmed()
+                                    return
+                                end
+                            end
+                        end
+                    end
+                    me:update_sprite_while_dimmed()
+                else
+                    if me.timer == 0 then
+                        helpers.set_navi_anim(me, 5)
+                    end
+                    me:update_sprite_while_dimmed()
+                    if me.timer >= 10 then
+                        helpers.end_navi(me)
+                    else
+                        me.timer += 1
+                    end
+                end
+            end,
+            leave = function(me: Object): boolean
+                local s = me.state :: RollCourseState
+                if me.phase_init == 0 then
+                    s.sub = 0
+                    me.timer = 0
+                    me.phase_init = 4
+                end
+                if s.sub == 0 then
+                    if me.timer == 0 then
+                        helpers.set_navi_anim(me, 6)
+                        battle.play_sound(helpers.ROLL_FLY_SOUND)
+                    end
+                    if me.timer < 5 then
+                        me.timer += 1
+                        me:update_sprite_while_dimmed()
+                    else
+                        me.visible = false
+                        s.sub = 1
+                        me.timer = 0
+                    end
+                    return false
+                elseif s.sub == 1 then
+                    if me.timer > 0 then
+                        local p = me.pos
+                        me.pos = Vec3.new(p.x, p.y, int.i32(p.z + 0x0F_0000))
+                        if me.timer == 3 or me.timer == 8 then
+                            helpers.dim_effect(battle.jitter(0x10, me.pos), helpers.ROLL_SPARKLE_FX)
+                        end
+                    end
+                    if me.timer >= 11 then
+                        s.sub = 2
+                        me.timer = 0
+                    else
+                        me.timer += 1
+                    end
+                    return false
+                elseif s.sub == 2 then
+                    if me.timer < 10 then
+                        me.timer += 1
+                    else
+                        local user = me.related1 or battle.player(me.alliance)
+                        if user then
+                            helpers.warp_user(user, false)
+                        end
+                        s.sub = 3
+                        me.timer = 0
+                    end
+                    return false
+                else
+                    if me.timer == 0 then
+                        local amt = if s.heal_hp > 0 then s.heal_hp else default_heal_hp
+                        spawn_roll_heart(me, s.home_x, s.home_y, amt)
+                    end
+                    if me.timer >= 90 then
+                        return true
+                    end
+                    me.timer += 1
+                    return false
+                end
+            end,
+        },
+    }
 end
 
 -- BubblMan (`0x080BC240`): 12t + 9t bubble-rise (`0xAB`) -> 22t `anim 5` (`0xAD`) -> 21t `anim 0` = 64t.
@@ -994,46 +1400,6 @@ function helpers.leave_bubblman(): (me: Object) -> boolean
         end
         me.timer += 1
         return me.timer >= 33
-    end
-end
-
--- Roll & BigHeart sky-leap + early `WarpInPlayer` (`0x080B6ECC`) + heart heal (`0x080D829A`):
---   1. `anim 6` + `0x10C` (6t) -> fly up `+15z/t` to `z >= 160` (`11t`) + sparkle & hide
---   2. `11t` wait -> `WarpInPlayer` (4f MegaMan arrive)
---   3. Heal user (`user:heal(amt, true)`, hooking AntiRecv on visible MegaMan!) + wait `45t`.
-function helpers.roll_sky_heal_leave(get_heal_hp: (me: Object) -> number): (me: Object) -> boolean
-    return function(me: Object): boolean
-        if me.phase_init == 0 then
-            helpers.set_navi_anim(me, 6)
-            battle.play_sound(helpers.ROLL_FLY_SOUND)
-            me.timer = 0
-            me.phase_init = 4
-        end
-        local t = me.timer
-        if t >= 6 and t < 17 then
-            local nz = int.i32(me.pos.z + 0x0F_0000)
-            me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
-        elseif t == 17 then
-            helpers.dim_effect(me.pos, helpers.ROLL_SPARKLE_FX)
-            me.visible = false
-        elseif t == 28 then
-            local user = me.related1 or battle.player(me.alliance)
-            if user then
-                helpers.warp_user(user, false)
-            end
-        elseif t == 32 then
-            local user = me.related1 or battle.player(me.alliance)
-            local amt = get_heal_hp(me)
-            if user and not user:status("dead") and amt > 0 then
-                helpers.dim_effect(user.pos, helpers.HEAL_FX)
-                user:heal(amt, true)
-            end
-        end
-        if me.visible then
-            me:update_sprite_while_dimmed()
-        end
-        me.timer = t + 1
-        return me.timer >= 77
     end
 end
 

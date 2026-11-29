@@ -82,7 +82,7 @@ local function appear_alpharm(me: Object): boolean
     if t == 20 then
         local sp = me.sprite
         sp:load(SPR.alpha_arm)
-        sp.shadow = "hidden"
+        sp.shadow = "with_sprite"
         sp.palette = 0
         sp:set_flip(bit32.bxor(me.alliance, 1))
         me:set_coordinates_from_panel()
@@ -161,7 +161,7 @@ local BASS_BURST_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.bass_burst)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -281,7 +281,7 @@ local SERENADE_SHOCK_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.bass_burst)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp.palette = 1
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
@@ -459,7 +459,7 @@ local ALPHA_SHOT_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.alpha_shot)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -943,7 +943,7 @@ local BASS_BREAKER_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.bass_breaker)
-            sp.shadow = "hidden"
+            sp.shadow = "ground"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()

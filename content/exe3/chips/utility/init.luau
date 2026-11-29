@@ -1253,7 +1253,7 @@ local AIRSTRM_GUST_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(AIR_GUST_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -1463,7 +1463,7 @@ local TOTEM_FLAME_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(FLAME_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -1813,7 +1813,7 @@ local CRSSHLD_PROJ_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(SHIELD_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite.palette = s.pal
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 9, 0xFF
@@ -1964,7 +1964,7 @@ local GEYSER_KIND = new.kind {
                         me.pos = Vec3.new(end_x, end_y, 0)
                         local sprite = me.sprite
                         sprite:load(GEYSER_SPRITE)
-                        sprite.shadow = "hidden"
+                        sprite.shadow = "with_sprite"
                         me.anim, me.anim_loaded = 0, 0xFF
                         battle.play_sound(GEYSER_ERUPT_SOUND)
                         battle.shake_camera(2, 18)
@@ -2354,7 +2354,7 @@ local BURN_PILLAR_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(FIRE_PILLAR_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -2392,9 +2392,7 @@ local BURN_PILLAR_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            if not s.hit_done then
-                c:present()
-            end
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -2620,7 +2618,7 @@ local ROCKARM_WAVE_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(SHOCKWAVE_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
@@ -2670,9 +2668,7 @@ local ROCKARM_WAVE_KIND = new.kind {
                 c:set_region(regions.single)
                 battle.play_sound(SHOCKWAVE_SOUND)
             end
-            if not s.hit_done then
-                c:present()
-            end
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -3028,7 +3024,7 @@ local TEAM_SHOT_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(TEAM_SHOT_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()

@@ -15,6 +15,9 @@ local PLASMA_SPRITE = asset.sprite("plasma")
 local PLASMA_SPARK_SPRITE = asset.sprite("plasma-spark")
 local ELEC_FX = new.effect { sprite = HIT_SPARKS, anim = 4, palette = 0, steps = 14 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
+local PLASMA_OUT_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 4, palette = 0, steps = 4 }
+local PLASMA_IN_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 5, palette = 0, steps = 4 }
+local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 27 }
 local APPEAR_SOUND = asset.sound("appear")
 local SENSOR_BEAM_SOUND = asset.sound("sensor-beam")
 local PLASMA_SPARK_SOUND = asset.sound("plasma-spark")
@@ -64,7 +67,7 @@ local SENSOR_BEAM_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(SENSOR_BEAM_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -231,7 +234,7 @@ local SENSOR_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(SENSOR_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             sprite.palette = math.max(0, s.tier - 1) * 3
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
@@ -331,10 +334,13 @@ local function sensor_hook(tier: number): (user: Object, spec: DimmingChipSpec) 
 end
 
 -- =============================================================================
--- Plasma1 / Plasma2 / Plasma3 (A6BE 0x080B2AD4, 0x080D938F, 0x080D92A8):
--- Places an EleBall (04-23, palette 0/1/2, HP 10/30/50) 1 panel ahead.
--- After 40 ticks, fires rotating opposite pairs of electric sparks (10-07 anim 1)
--- on the 8 surrounding panels (12x/15t, 15x/12t, 22x/8t).
+-- Plasma1 / Plasma2 / Plasma3 (A6BE 0x080B2AD4, 0x080D938E, 0x080D9288):
+-- Places a Class-1 EleBall obstacle (`04-23`, palette 0/1/2, HP 10/30/50, Null body,
+-- `shadow = "ground"`, immediate `anim 1`) 1 panel ahead.
+-- After 40 ticks, fires rotating opposite pairs of electric sparks (`10-07` `anim 1`,
+-- `shadow = "with_sprite"`, `pos.z = 0`, 15t persistent single-hit collision + panel
+-- highlight, including visual off-grid border sparks) on the 8 surrounding panels
+-- (`12x/15t`, `15x/12t`, `22x/8t`).
 -- =============================================================================
 local PLASMA_OFFSETS = {
     { 0, -1 },
@@ -352,46 +358,58 @@ local PLASMA_SPARK_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if battle.over() then
                 me:free()
                 return
             end
             me.visible = true
             local sprite = me.sprite
             sprite:load(PLASMA_SPARK_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             local p = me.pos
-            me.pos = Vec3.new(p.x, p.y, 0x10_0000)
-            ;(me.state :: PlasmaSparkState).life = 15
-            battle.hitbox(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = 3,
-                z = 0x10_0000,
-                region = regions.single,
-                hit_effect = sparks.elec,
-                target = collision.hits_navis,
-                self_type = collision.attack,
-                damage = me.damage,
-                stamina = me.stamina,
-                hit_mod = 1,
-            })
+            me.pos = Vec3.new(p.x, p.y, 0)
+            ;(me.state :: PlasmaSparkState).life = 14
+            if field.valid(me.panel_x, me.panel_y) and me:create_collision() then
+                me:setup_collision(collision.attack, collision.hits_navis, 1)
+                me.collision:set_region(regions.single)
+                me.collision:present()
+                field.highlight(me.panel_x, me.panel_y)
+            end
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
+            if me.has_collision then
+                local c = me.collision
+                c:remove()
+                if c.hit_flags ~= 0 then
+                    c:set_region(nil)
+                end
+            end
             if battle.over() then
+                if me.has_collision then
+                    me.collision:set_region(nil)
+                end
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: PlasmaSparkState
-            if s.life <= 1 then
+            if s.life <= 0 then
+                if me.has_collision then
+                    me.collision:set_region(nil)
+                end
                 me:set_lifecycle("destroy")
                 return
             end
             s.life -= 1
+            if me.has_collision then
+                if me.collision.region ~= nil then
+                    field.highlight(me.panel_x, me.panel_y)
+                end
+                me.collision:present()
+            end
             me:update_sprite()
         else
             me:destroy()
@@ -402,7 +420,7 @@ local PLASMA_SPARK_KIND = new.kind {
 type PlasmaState = { tier: number, hp: number, timer: number, interval: number, remaining: number, step: number }
 
 local function spawn_plasma_spark(owner: Object, px: number, py: number)
-    if not field.valid(px, py) then
+    if px < 0 or px > 7 or py < 0 or py > 4 then
         return
     end
     local o = battle.spawn(PLASMA_SPARK_KIND)
@@ -414,6 +432,67 @@ local function spawn_plasma_spark(owner: Object, px: number, py: number)
     end
 end
 
+local function plasma_destroy(me: Object)
+    if me.has_collision then
+        me.collision:set_region(nil)
+    end
+    me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    obstacle.release_tracking(me)
+    obstacle.unregister(me)
+    if me.hp == 0 then
+        battle.play_sound(BLAST_SOUND)
+        battle.effect(Vec3.new(me.pos.x, me.pos.y, 0), BLAST_FX)
+    else
+        battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x1E_0000), PLASMA_OUT_FX)
+    end
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
+
+local PLASMA_ACTIONS: { [number]: (Object) -> () } = {
+    [0] = function(me: Object)
+        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            me:set_action(2)
+            return
+        end
+        me.collision:set_region(regions.single)
+        me.anim, me.anim_loaded = 1, 0xFF
+        me:set_action(obstacle.action_byte(me, 8))
+    end,
+    [1] = obstacle.return_to_idle,
+    [2] = plasma_destroy,
+    [3] = obstacle.flinch,
+    [4] = obstacle.paralyzed,
+    [5] = obstacle.slide,
+    [6] = obstacle.frozen,
+    [7] = obstacle.bubbled,
+    [8] = function(me: Object)
+        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            me:set_action(2)
+            return
+        end
+        local s = me.state :: PlasmaState
+        if s.timer > 0 then
+            s.timer -= 1
+        end
+        if s.timer == 0 then
+            local pair = PLASMA_OFFSETS[(s.step % 4) + 1]
+            local dx = pair[1] * me.facing
+            local dy = pair[2]
+            spawn_plasma_spark(me, me.panel_x + dx, me.panel_y + dy)
+            spawn_plasma_spark(me, me.panel_x - dx, me.panel_y - dy)
+            battle.play_sound(PLASMA_SPARK_SOUND)
+            s.remaining -= 1
+            if s.remaining == 0 then
+                me:set_action(2)
+                return
+            end
+            s.step = (s.step + 1) % 4
+            s.timer = s.interval
+        end
+    end,
+}
+
 local PLASMA_KIND = new.kind {
     id = "elec/plasma-ball",
     pool = "attack",
@@ -422,12 +501,14 @@ local PLASMA_KIND = new.kind {
         local l = me.lifecycle
         if l == "init" then
             if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                obstacle.unregister(me)
                 me:free()
                 return
             end
             if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
                 me:set_coordinates_from_panel()
-                battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), PUFF_FX)
+                battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x1E_0000), PLASMA_OUT_FX)
+                obstacle.unregister(me)
                 me:free()
                 return
             end
@@ -435,65 +516,46 @@ local PLASMA_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(PLASMA_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             sprite.palette = s.tier
             sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+            me.element = 0
             me.hp = s.hp
             me.max_hp = s.hp
-            if me:create_collision() then
-                me:setup_collision(collision.navi, collision.navi_target, 3)
-                me.collision:set_region(regions.single)
+            if not me:create_collision() then
+                obstacle.unregister(me)
+                me:free()
+                return
             end
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision:set_region(regions.single)
+            me.collision:present()
             s.timer = 40
             s.step = 0
-            battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x1E_0000), PUFF_FX)
+            me:set_action(obstacle.action_byte(me, 8))
+            battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x1E_0000), PLASMA_IN_FX)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
-            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
-                battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x1E_0000), PUFF_FX)
-                me:set_lifecycle("destroy")
-                return
-            end
-            if me.has_collision then
-                me.collision:remove()
-                if me:take_damage(0) < 0 or me.hp == 0 then
-                    battle.play_sound(BLAST_SOUND)
-                    battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x1E_0000), PUFF_FX)
-                    me:set_lifecycle("destroy")
-                    return
+            me.visible = true
+            me.sprite.white = false
+            obstacle.take_hits(me)
+            me:hit_spark()
+            local a = obstacle.react(me, "destroys")
+            if a then
+                local fn = PLASMA_ACTIONS[a]
+                if fn then
+                    fn(me)
                 end
             end
-            local s = me.state :: PlasmaState
-            if s.timer > 0 then
-                s.timer -= 1
-            end
-            if s.timer == 0 then
-                if me.anim == 0 then
-                    me.anim, me.anim_loaded = 1, 0xFF
-                end
-                local pair = PLASMA_OFFSETS[(s.step % 4) + 1]
-                local dx = pair[1] * me.facing
-                local dy = pair[2]
-                spawn_plasma_spark(me, me.panel_x + dx, me.panel_y + dy)
-                spawn_plasma_spark(me, me.panel_x - dx, me.panel_y - dy)
-                battle.play_sound(PLASMA_SPARK_SOUND)
-                s.remaining -= 1
-                if s.remaining == 0 then
-                    battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x1E_0000), PUFF_FX)
-                    me:set_lifecycle("destroy")
-                    return
-                end
-                s.step = (s.step + 1) % 4
-                s.timer = s.interval
-            end
+            me:update_sprite()
             if me.has_collision then
                 me.collision:present()
             end
-            me:update_sprite()
         else
             me:destroy()
         end
@@ -512,8 +574,7 @@ local function make_plasma_action(id: string, tier: number, hp: number, pulses: 
                 me:set_status("using_action", true)
                 s.timer = 0
                 me.step_init = 4
-            end
-            if s.timer == 2 then
+            elseif s.timer == 1 then
                 local tx = me.panel_x + me.facing
                 local ty = me.panel_y
                 if field.valid(tx, ty) then
@@ -521,7 +582,7 @@ local function make_plasma_action(id: string, tier: number, hp: number, pulses: 
                     if o then
                         o.panel_x, o.panel_y = tx, ty
                         o.alliance, o.flip = me.alliance, me.flip
-                        o.element = 3
+                        o.element = 0
                         local dmg = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                         o:set_damage_word(dmg)
                         local ps = o.state :: PlasmaState
@@ -529,12 +590,13 @@ local function make_plasma_action(id: string, tier: number, hp: number, pulses: 
                         ps.hp = hp
                         ps.remaining = pulses
                         ps.interval = interval
+                        obstacle.register(o, me.alliance, 1)
                     end
                     battle.play_sound(APPEAR_SOUND)
                 end
             end
             s.timer += 1
-            if s.timer >= 18 then
+            if s.timer >= 16 then
                 me:exit_attack()
             end
         end,

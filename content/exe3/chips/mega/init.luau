@@ -464,7 +464,7 @@ local OLDWOOD_SPIKE_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.oldwood_spike)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -972,7 +972,7 @@ local STANDOUT_FLAME_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.fireball)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -1115,7 +1115,7 @@ local WATRLINE_WAVE_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.bubble_splash)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()

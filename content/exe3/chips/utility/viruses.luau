@@ -109,7 +109,7 @@ local VIRUS_PROJ_KIND = new.kind {
             else
                 sp:load(PROJ_SPR.bubble)
             end
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()

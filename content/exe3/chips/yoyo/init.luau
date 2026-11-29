@@ -288,9 +288,7 @@ local BOOMER_KIND = new.kind {
                     battle.play_sound(BOOMER_SOUND)
                 end
             end
-            if not s.hit_this_panel then
-                c:present()
-            end
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -349,7 +347,7 @@ local LANCE_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(LANCE_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             local cx, cy = field.center(me.panel_x, me.panel_y)
@@ -407,9 +405,8 @@ local LANCE_KIND = new.kind {
                             end
                         end
                     end
-                elseif not s.hit_done then
-                    c:present()
                 end
+                c:present()
                 if s.tick >= 28 then
                     c:set_region(nil)
                     me:set_lifecycle("destroy")

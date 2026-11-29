@@ -45,7 +45,7 @@ local POISMASK_OBJ = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(POISMASK_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite.palette = if s.wide then 1 else 0
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF

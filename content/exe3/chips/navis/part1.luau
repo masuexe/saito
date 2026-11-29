@@ -710,109 +710,19 @@ local MISTMAN_KIND = new.kind {
 }
 
 -- =============================================================================
--- 6. Roll (V1-V3, 0x0DB..0x0DD): A6BE Actor 0x04 (0x080B6A75) -> RollHeal 0x16.
---    Locks enemy strictly ahead with unoccupied front panel (skips straight to
---    sky-leap + heal if none!), flies in vertical arc (SFX 0x10C, 10-15 FX), strikes 3x
---    every 10f (`collision.piercing`), leaps into sky, warps MegaMan back in,
---    and heals owner 30/50/80 HP via `user:heal(amt, true)` (hooking AntiRecv!).
+-- 6. Roll (V1-V3, 0x0DB..0x0DD): A6BE Actor #0x04 (`0x080B6A74`) -> RollHeart `#0x16` (`0x080D8180`).
+--    Sky-teleports in front of nearest enemy ahead (`37t` invisible sparkle arc),
+--    whips 3 times (`anim 3` wind-up + `anim 4` 24f uninterrupted + `anim 5` retract,
+--    `collision.attack`, `hit_mod = 3`, `sparks.roll`), sky-leaps out, recalls MegaMan,
+--    and drops `10-16` heart from `z = 160` healing fixed 30 / 50 / 80 HP (`0x080ADA0C`).
 -- =============================================================================
-type RollState = {
-    hits: number,
-    heal_hp: number,
-    has_target: boolean,
-    target_x: number,
-    target_y: number,
-    stand_x: number,
-}
-
-local ROLL_KIND = new.kind {
-    id = "navis/roll-controller",
-    pool = "effect",
-    state = {
-        hits = "u8",
-        heal_hp = "u16",
-        has_target = "bool",
-        target_x = "u8",
-        target_y = "u8",
-        stand_x = "u8",
-    },
-    update = h.navi_phases {
-        name = "Roll",
-        user_returned = true,
-        appear = h.appear_roll(),
-        effect = function(me: Object)
-            local s = me.state :: RollState
-            if me.phase_init == 0 then
-                me.timer = 0
-                s.hits = 0
-                s.has_target = false
-                local opp_side = bit32.bxor(me.alliance, 1)
-                for _, opp in battle.alive_actors(opp_side) do
-                    local dx = (opp.panel_x - me.panel_x) * me.facing
-                    local stand_x = opp.panel_x - me.facing
-                    if dx > 0 and field.valid(stand_x, opp.panel_y) then
-                        local user = me.related1 or battle.player(me.alliance)
-                        local is_user_panel = user ~= nil and user.panel_x == stand_x and user.panel_y == opp.panel_y
-                        if is_user_panel or field.check(stand_x, opp.panel_y, 0, h.OCCUPIED_PANEL) then
-                            s.has_target = true
-                            s.target_x, s.target_y, s.stand_x = opp.panel_x, opp.panel_y, stand_x
-                            break
-                        end
-                    end
-                end
-                if not s.has_target then
-                    h.end_navi(me)
-                    return
-                end
-                h.set_navi_anim(me, 6)
-                battle.play_sound(h.ROLL_FLY_SOUND)
-                me.phase_init = 4
-            end
-            if me.timer < 14 then
-                local frac = (me.timer + 1) / 14
-                local arc_z = int.i32(math.floor(4 * frac * (1 - frac) * 0x38_0000))
-                me.pos = Vec3.new(me.pos.x, me.pos.y, arc_z)
-            elseif me.timer == 14 then
-                h.move_navi(me, s.stand_x, s.target_y, 0)
-                h.set_navi_anim(me, 4)
-            end
-            if me.timer >= 16 and (me.timer - 16) % 10 == 0 and s.hits < 3 then
-                s.hits += 1
-                h.set_navi_anim(me, 4)
-                local cx, cy = field.center(s.target_x, s.target_y)
-                h.dim_hitbox(me, {
-                    panel_x = s.target_x,
-                    panel_y = s.target_y,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.charged,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = if s.hits == 3 then 3 else 1,
-                })
-                h.dim_effect(Vec3.new(cx, cy, 0x10_0000), h.ROLL_ATTACK_FX)
-                battle.play_sound(h.ROLL_FLY_SOUND)
-            end
-            me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 48 then
-                h.end_navi(me)
-            end
-        end,
-        leave = h.roll_sky_heal_leave(function(me: Object): number
-            return (me.state :: RollState).heal_hp
-        end),
-    },
-}
+local ROLL_KIND = h.make_roll_controller("navis/roll-controller", "Roll", false, 1, 30)
 
 local function roll_hook(heal_hp: number): (user: Object, spec: DimmingChipSpec) -> Object?
     return function(user: Object, spec: DimmingChipSpec): Object?
         local o = dimming_chips.spawn(ROLL_KIND, user, spec, true)
         if o then
-            (o.state :: RollState).heal_hp = heal_hp
+            (o.state :: { heal_hp: number }).heal_hp = heal_hp
         end
         return o
     end
@@ -1309,7 +1219,7 @@ local BUBBL_SHOT_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(h.BUBBLMAN_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 22, 0xFF
             me:set_coordinates_from_panel()

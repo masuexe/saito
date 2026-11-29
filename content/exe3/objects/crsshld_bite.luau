@@ -29,7 +29,7 @@ local KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(SHIELD_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite.palette = s.pal
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 9, 0xFF
