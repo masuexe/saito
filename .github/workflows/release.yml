@@ -11,7 +11,7 @@
 # packages alone, as the run's artifacts. It runs on main, not on a tag, so that its Rust caches are main's, which
 # every later run can restore: a cache saved on a tag is that tag's alone, and each release started cold (the user:
 # "it looks like rust cache doesn't actually ever work"). Each package bundles the ffmpeg
-# packaging/ffmpeg.sha256 pins (nettaisen/ffmpeg-build's release, built by that repository's own workflow),
+# packaging/ffmpeg.sha256 pins (masuexe/ffmpeg-build's release, hosted by that repository),
 # which the packaging scripts download and check. No package holds the games' content: the app downloads it from
 # the games' sites (docs/design/content-deployment.md §5), and builds without the content submodules, so the jobs
 # check none out.

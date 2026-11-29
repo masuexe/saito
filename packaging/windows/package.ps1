@@ -85,7 +85,7 @@ foreach ($line in $messages) {
 if (-not $program) { throw "the build named no program" }
 if (-not $notices) { throw "the build named no licenses.txt (crates/saito/build.rs)" }
 
-# A file of the ffmpeg release packaging\ffmpeg.sha256 pins (nettaisen/ffmpeg-build's, a minimal static
+# A file of the ffmpeg release packaging\ffmpeg.sha256 pins (masuexe/ffmpeg-build's, a minimal static
 # build of what the replay export runs), downloaded once into target\package\ffmpeg\<tag>\ and checked: its path.
 function Get-FfmpegFile([string]$file) {
     $pins = Get-Content "$root\packaging\ffmpeg.sha256"
@@ -96,7 +96,7 @@ function Get-FfmpegFile([string]$file) {
     New-Item -ItemType Directory -Force $dir | Out-Null
     $path = "$dir\$file"
     if (-not (Test-Path $path) -or (Get-FileHash -Algorithm SHA256 $path).Hash.ToLower() -ne $sum) {
-        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/nettaisen/ffmpeg-build/releases/download/$release/$file" -OutFile $path
+        Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/masuexe/ffmpeg-build/releases/download/$release/$file" -OutFile $path
         if ((Get-FileHash -Algorithm SHA256 $path).Hash.ToLower() -ne $sum) {
             Remove-Item $path
             throw "$file of $release isn't the one pinned"
