@@ -172,6 +172,7 @@ local rules: Rules = {
             save.round_setup(side)
             styles.round_setup(side)
             navicust.run(side)
+            styles.select_charge_shot(side)
         end,
         round_start = function(side: number)
             navicust.round_start(side)

@@ -2893,6 +2893,148 @@ mod tests {
         }
         assert!(saw_shield_up, "Shield NCP B+Left should raise guard-shield with 0c-03 anim 2");
         assert!(saw_shield_fade, "Shield NCP guard-shield should fade with 0c-03 anim 3");
+
+        // 5. Shadow Style (A6BE 0x080473B0 / 0x080B5544 / 0x080B5570 / 0x080B1FB6):
+        // - Overrides elemental charge shots (Heat/Aqua/Elec/Wood) with Shadow Invis while keeping body element.
+        // - Fixed 101-tick charge time (0x02D8) unaffected by Charge+ / BustrMAX.
+        // - Grants 80t INVISIBLE (blinks 1t off/on without white flash, evades non-piercing attacks), then expires.
+        // - Installing WeapLV+1 restores the elemental charge shot starting at Lv 1 damage (50 for Heat).
+        for (elem, expected_elem) in [("heat", 1u8), ("aqua", 2), ("elec", 3), ("wood", 4)] {
+            let shadow = make_side("shadow", Some(elem));
+            let b = start_fight(&shadow, &normal);
+            let p0 = b.player(0).unwrap();
+            assert_eq!(b.objects.get(p0).element, expected_elem, "shadow/{elem} keeps body element");
+            let ai_id = b.objects.get(p0).actor.unwrap();
+            let cs_handle = b.actors.get(ai_id).charge_shot.expect("shadow charge_shot");
+            assert_eq!(
+                content.defs.weapon(cs_handle).key,
+                "megaman/charged-shot/shadow",
+                "shadow/{elem} must override elemental charge shot with shadow invis"
+            );
+        }
+
+        // Fixed charge time (ignores BustrMAX Charge 5) + 80t Invis behavior + evasion.
+        let mut shadow_heat = make_side("shadow", Some("heat"));
+        let bustrmax_prog = ids::entry(&content, "exe3", "navicust_programs", "bustrmax").unwrap();
+        let pink = program_colors(&content, bustrmax_prog).iter().position(|c| *c == "pink").unwrap() as u8;
+        set_navicust(
+            &content,
+            &mut shadow_heat,
+            &[PlacedProgram { program: bustrmax_prog, color: pink, x: 2, y: 2, rotation: 0, compressed: false }],
+            0,
+        );
+        let mut b = start_fight(&shadow_heat, &normal);
+        let p0 = b.player(0).unwrap();
+        let c0 = b.objects.get(p0).collision.unwrap();
+        let ai0 = b.objects.get(p0).actor.unwrap();
+        assert_eq!(b.stats[0].charge, 4, "BustrMAX sets Charge Lv 5 (index 4)");
+        let hold_b = [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()];
+        // At tick 100 (just before 101), Shadow Invis must NOT be full charge yet even with Charge Lv 5.
+        for _ in 0..100 {
+            b.tick(&hold_b, TickEvents::default());
+        }
+        assert_eq!(b.actors.get(ai0).charge_level, 1, "Shadow Invis ignores Charge+1 (not full at tick 100)");
+        b.tick(&hold_b, TickEvents::default());
+        assert_eq!(b.actors.get(ai0).charge_level, 2, "Shadow Invis reaches full charge at tick 101");
+
+        // Release B -> triggers shadow-action -> 80t INVISIBLE.
+        b.tick(&release, TickEvents::default());
+        let mut saw_shadow_action = false;
+        let mut saw_invis_fx = false;
+        let mut invis_ticks = 0u32;
+        let mut saw_white_during_invis = false;
+        let mut saw_hidden_during_invis = false;
+        let hp0_before = b.objects.get(p0).hp;
+        for t in 0..95 {
+            // Opponent fires buster shots while P0 is invisible (at t=15) and after invis ends (at t=88).
+            let p1_in = if t == 15 || t == 88 {
+                PlayerTick { held: keys::B, ..Default::default() }
+            } else {
+                PlayerTick::default()
+            };
+            b.tick(&[PlayerTick::default(), p1_in], TickEvents::default());
+            if let Some(act) = running_content_action(&b, p0)
+                && content.defs.action(act).key == "megaman/charged-shot/shadow-action"
+            {
+                saw_shadow_action = true;
+            }
+            for slot in 0..b.objects.capacity(saito_battle::object::Pool::Effect) {
+                let r = saito_battle::object::ObjectRef { pool: saito_battle::object::Pool::Effect, slot };
+                if b.objects.is_allocated(r)
+                    && let Some(sh) = b.objects.sprite(r).id
+                    && content.assets.name(saito_content_api::AssetKind::Sprite, sh.0) == Some("heal")
+                {
+                    saw_invis_fx = true;
+                }
+            }
+            let c = b.collision.get(c0);
+            if c.f1 & saito_battle::collision::f1::INVISIBLE != 0 {
+                invis_ticks += 1;
+                if b.objects.sprite(p0).look.white {
+                    saw_white_during_invis = true;
+                }
+                if b.objects.get(p0).flags & saito_battle::object::flags::VISIBLE == 0 {
+                    saw_hidden_during_invis = true;
+                }
+            }
+            if t == 30 {
+                assert_eq!(b.objects.get(p0).hp, hp0_before, "Shadow Invis must evade non-piercing buster hit");
+            }
+        }
+        assert!(saw_shadow_action, "releasing charged B in Shadow Style must run shadow-action");
+        assert!(saw_invis_fx, "Shadow Invis must spawn 0c-06 (`heal`) effect 0x13, not smoke puff");
+        assert!(
+            (79..=81).contains(&invis_ticks),
+            "Shadow Invis must last ~80 ticks (ROM 0x50), observed {invis_ticks}"
+        );
+        assert!(!saw_white_during_invis, "Shadow Invis must blink without mercy white flash");
+        assert!(saw_hidden_during_invis, "Shadow Invis must blink invisible frames");
+        assert_eq!(
+            b.collision.get(c0).f1 & saito_battle::collision::f1::INVISIBLE,
+            0,
+            "Shadow Invis must expire after 80 ticks"
+        );
+        assert!(b.objects.get(p0).hp < hp0_before, "after Shadow Invis expires, buster shots deal damage again");
+
+        // Installing WeapLV+1 on HeatShadow restores Heat Flamethrower at Level 1 (50 dmg).
+        let mut shadow_heat_wlv = make_side("shadow", Some("heat"));
+        let weaplv_prog = ids::entry(&content, "exe3", "navicust_programs", "weaplv-1").unwrap();
+        let white = program_colors(&content, weaplv_prog).iter().position(|c| *c == "white").unwrap() as u8;
+        set_navicust(
+            &content,
+            &mut shadow_heat_wlv,
+            &[PlacedProgram { program: weaplv_prog, color: white, x: 2, y: 2, rotation: 0, compressed: false }],
+            0,
+        );
+        assert_eq!(Checked::of(&content, "exe3", &shadow_heat_wlv).problems, Vec::new());
+        let mut b_wlv = start_fight(&shadow_heat_wlv, &normal);
+        let p0_wlv = b_wlv.player(0).unwrap();
+        let ai_wlv = b_wlv.objects.get(p0_wlv).actor.unwrap();
+        let cs_wlv = b_wlv.actors.get(ai_wlv).charge_shot.expect("charge_shot with WeapLV+1");
+        assert_eq!(
+            content.defs.weapon(cs_wlv).key,
+            "megaman/charged-shot/heat",
+            "WeapLV+1 on HeatShadow must restore Heat elemental charge shot"
+        );
+        for _ in 0..135 {
+            b_wlv.tick(&hold_b, TickEvents::default());
+        }
+        b_wlv.tick(&release, TickEvents::default());
+        let mut saw_heat_dmg = None;
+        for _ in 0..30 {
+            b_wlv.tick(&release, TickEvents::default());
+            for slot in 0..b_wlv.objects.capacity(saito_battle::object::Pool::Attack) {
+                let r = saito_battle::object::ObjectRef { pool: saito_battle::object::Pool::Attack, slot };
+                if b_wlv.objects.is_allocated(r) && b_wlv.local_kind_key(r) == "megaman/charged-shot/flamethrower" {
+                    saw_heat_dmg = Some(b_wlv.objects.get(r).damage);
+                    break;
+                }
+            }
+            if saw_heat_dmg.is_some() {
+                break;
+            }
+        }
+        assert_eq!(saw_heat_dmg, Some(50), "HeatShadow + 1x WeapLV+1 must fire Lv 1 Heat Flamethrower (50 dmg)");
     }
 }
 

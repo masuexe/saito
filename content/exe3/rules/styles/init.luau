@@ -69,13 +69,9 @@ function styles.round_setup(side: number)
     stats.starting_form = form
     stats.element = ELEMENT_ID[el] or 0
     stats.buster_mult = 1
-
-    local elem_charge = ELEMENT_CHARGE[el]
-    if elem_charge ~= nil then
-        stats.charge_shot_weapon = elem_charge
-    elseif st == "ground" then
-        stats.charge_shot_weapon = charged_shot.ground
-    end
+    -- A6BE NaviStatsInit 0x080473B0: ability 0x0D (WeaponLV) starts at 0 for Shadow Style and 1 for all others.
+    -- Final charge shot selection runs after NaviCust compilation in `styles.select_charge_shot`.
+    stats.weapon_level = if st == "shadow" then 0 else 1
 
     -- Authentic EXE3 Style passives (A6BE NaviStatsInit 0x0804735E & battle init 0x080B04A2):
     -- Unlike EXE2, Guts does NOT grant innate SuperArmor (requires SprArmor NCP), and Shield/Shadow do NOT grant
@@ -91,6 +87,32 @@ function styles.round_setup(side: number)
         stats.first_barrier = barriers.barrier_10
     elseif st == "bug" then
         stats.bug_style = true
+    end
+end
+
+-- A6BE 0x080B5544: select MegaMan's charged shot after NaviCust compilation (`WeapLV+1` modifies `weapon_level`).
+-- WeaponLV == 0 (Shadow Style without WeapLV+1) overrides the Style's elemental charge shot with Shadow Invis;
+-- installing WeapLV+1 raises WeaponLV to 1..3 and restores the Style's elemental (or Normal) charge shot.
+function styles.select_charge_shot(side: number)
+    local stats = battle.navi(side)
+    if stats.navi.forms == nil then
+        return
+    end
+    local setup = rules.setup()
+    local st: string = setup.style_type or "normal"
+    local el: string = if st == "normal" then "null" else (setup.style_element or "null")
+    local wlv: number = stats.weapon_level or 0
+    if wlv == 0 then
+        stats.charge_shot_weapon = charged_shot.shadow
+    else
+        local elem_charge = ELEMENT_CHARGE[el]
+        if elem_charge ~= nil then
+            stats.charge_shot_weapon = elem_charge
+        elseif st == "ground" then
+            stats.charge_shot_weapon = charged_shot.ground
+        else
+            stats.charge_shot_weapon = charged_shot.weapon
+        end
     end
 end
 

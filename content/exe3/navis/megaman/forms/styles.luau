@@ -70,6 +70,7 @@ return {
     shadow = style_form {
         palette = 15,
         idle_anim = 6,
+        charge_shot = charged_shot.shadow,
     },
     bug = style_form {
         palette = 21,

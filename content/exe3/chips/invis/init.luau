@@ -5,7 +5,8 @@
 local anims = require("../lib/anims")
 
 local INVIS_SOUND = asset.sound("invisible")
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
+-- A6BE 0x080B1FF4 -> Effect 0x00 table 0x080EDB88[0x13] = 0c-06 (`heal`), anim 0, pal 0 (8 frames x 2t = 16t).
+local INVIS_FX = new.effect { sprite = asset.sprite("heal"), anim = 0, palette = 0, steps = 16 }
 
 type InvisState = { timer: number }
 
@@ -17,7 +18,7 @@ local INVIS_ACTION = new.action {
             me:set_animation(anims.idle(me))
             me:set_status_timer("flash", 360)
             me:set_status("invisible", true)
-            battle.effect(me.pos, PUFF_FX)
+            battle.effect(me.pos, INVIS_FX)
             battle.play_sound(INVIS_SOUND)
             s.timer = 10
             me.step = 4
