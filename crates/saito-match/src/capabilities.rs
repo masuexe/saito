@@ -112,6 +112,8 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     // Danger/Shout gating, and EXE6 Random Battle replay validation (S-118, S-120).
     // 0.8 -> 0.9 refined EXE5 5DS battle rules (TomahawkMan StatusGuard scoping, 5DS ABD cooldown,
     // solo Team Navi dark chip restriction) and added EXE5DS SDAT music/voices & mic permissions (S-121..S-137).
+    // 0.9 -> 0.10 added HD vector PET UI theme, Vol. 1 / EXE1-3 optional BGM & backgrounds, external saves folder,
+    // ABD Battle Preview & Inspect dummy, Music Library bound backgrounds, and UI/rendering fixes (S-140..S-168).
     saito_replay::SimEpoch { line: "0.1", game: Some("exe5"), version: 1 },
     saito_replay::SimEpoch { line: "0.2", game: Some("exe5"), version: 2 },
     saito_replay::SimEpoch { line: "0.3", game: Some("exe5"), version: 3 },
@@ -126,6 +128,7 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     saito_replay::SimEpoch { line: "0.7", game: None, version: 7 },
     saito_replay::SimEpoch { line: "0.8", game: None, version: 8 },
     saito_replay::SimEpoch { line: "0.9", game: None, version: 9 },
+    saito_replay::SimEpoch { line: "0.10", game: None, version: 10 },
 ];
 
 /// Whether two engine versions share identical simulation behavior for `game`.
@@ -217,5 +220,9 @@ mod tests {
         assert!(!same_sim("0.8.0", "0.9.0", "exe5"));
         assert!(!same_sim("0.8.0", "0.9.0", "exe6"));
         assert!(same_sim("0.9.0", "0.9.1", "exe5"));
+        assert!(!same_sim("0.9.0", "0.10.0", "exe4"));
+        assert!(!same_sim("0.9.0", "0.10.0", "exe5"));
+        assert!(!same_sim("0.9.0", "0.10.0", "exe6"));
+        assert!(same_sim("0.10.0", "0.10.1", "exe5"));
     }
 }
