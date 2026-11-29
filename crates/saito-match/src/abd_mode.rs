@@ -981,4 +981,97 @@ mod tests {
         assert_eq!(AbdMode::Original.next_for("exe4"), AbdMode::LegacyCollection);
         assert_eq!(AbdMode::Original.next_for("exe6"), AbdMode::Original);
     }
+
+    /// Regression test for `S-160`: when Chaos Unison fails and spawns Dark MegaMan
+    /// (`actor_type = "navi"`, `body.sprite = megaman_sprite`), executing HolyDrem from
+    /// ABD must resolve Dark MegaMan's body sprite via `looks.load_like` instead of
+    /// aborting the battle.
+    #[test]
+    fn exe5_chaos_dark_megaman_holydrem_completes_without_aborting() {
+        use saito_battle::Battle;
+        use saito_battle::custom::layer::{Gesture, Target};
+        use saito_battle::custom::{FolderChip, Layer, SavedFolder};
+        use saito_battle::input::{PlayerTick, ScreenChoice, keys};
+
+        let content = exe5_content();
+        let megaman = ids::navi(&content, "exe5", "megaman").unwrap();
+        let protosoul = ids::form(&content, "exe5", "protosoul").unwrap();
+        let drksword = ids::chip(&content, "exe5", "drksword").unwrap();
+        let holydrem = ids::chip(&content, "exe5", "holydrem").unwrap();
+        let code_of = |c: ChipHandle| content.defs.chip(c).record.codes[0];
+
+        let mut m = (0..50)
+            .find_map(|s| {
+                let cand = crate::pick::live(&content, "exe5", s, None).unwrap();
+                (cand.sides[0].navi(&content) == megaman).then_some(cand)
+            })
+            .expect("live EXE5 match with MegaMan on side 0");
+        let chips = [FolderChip::new(drksword, code_of(drksword)); 30];
+        let folder = SavedFolder { chips, regular: None, tags: None };
+        m.sides[0].set_folder(&content, &folder.into()).unwrap();
+        m.sides[0].set_fact(&content, "karma", &[Fact::Value(Value::Int(500))]).unwrap();
+        m.sides[0].set_fact(&content, "chaos_unison", &[Fact::Value(Value::Bool(true))]).unwrap();
+        m.sides[0].set_fact(&content, "souls", &[Fact::Value(Value::Def(Registry::Form, protosoul.0))]).unwrap();
+        let mut places = [Place::Empty; PLACES];
+        for slot in 0..33 {
+            places[slot] = Place::Chip(holydrem);
+        }
+        write_places(&content, &mut m.sides[0], &places);
+        m.abd_mode = AbdMode::Original;
+
+        let mut b = Battle::new(m.round(&content, 0x1234), content.clone());
+        let mut layers = [Layer::new(0, &b), Layer::new(1, &b)];
+        for _ in 0..400 {
+            let inp = [0, 1].map(|s| layers[s].input(PlayerTick::default(), &b));
+            b.tick(&inp, Default::default());
+            for s in 0..2 {
+                layers[s].follow(&b);
+            }
+            if b.presented(0).is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing) {
+                break;
+            }
+        }
+        layers[0].point(Gesture::QuickUnite(Some(Target::Slot(0))));
+        for _ in 0..10 {
+            let inp = [0, 1].map(|s| layers[s].input(PlayerTick::default(), &b));
+            b.tick(&inp, Default::default());
+            for s in 0..2 {
+                layers[s].follow(&b);
+            }
+        }
+        assert_eq!(b.offer(0).map(|o| (o.form, o.alternate)), Some((Some(protosoul), true)));
+
+        let mut last1 = None;
+        let ok = Some(ScreenChoice::Ok);
+        for _ in 0..1000 {
+            if b.round.mode == saito_battle::battle::mode::FIGHTING && b.fight.state == saito_battle::battle::fight::FIGHTING {
+                break;
+            }
+            last1 = saito_battle::scenario::custom_choice(&b, 1, last1);
+            b.tick(&[PlayerTick::buttons(0).with_choice(ok), PlayerTick::buttons(0).with_choice(last1)], Default::default());
+        }
+        assert_eq!(b.stats[0].form, protosoul);
+
+        // Hold B for 120 ticks then release outside purple window -> spawns Dark MegaMan!
+        for _ in 0..120 {
+            b.tick(&[PlayerTick::buttons(keys::B), PlayerTick::buttons(0)], Default::default());
+        }
+        let mut saw_dark_megaman = false;
+        let mut saw_holydrem_actor = false;
+        for _ in 0..600 {
+            b.tick(&[PlayerTick::buttons(0), PlayerTick::buttons(0)], Default::default());
+            assert!(!b.is_stopped(), "Dark MegaMan using HolyDrem must not abort the battle");
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                if o.identity.is_some_and(|id| content.defs.identities[id.index()].key.contains("dark_megaman")) {
+                    saw_dark_megaman = true;
+                }
+                if content.defs.kind(o.kind).key.contains("holydrem/actor") {
+                    saw_holydrem_actor = true;
+                }
+            }
+        }
+        assert!(saw_dark_megaman, "failed Chaos Unison should spawn Dark MegaMan");
+        assert!(saw_holydrem_actor, "Dark MegaMan ABD should spawn and run HolyDrem stand-in");
+    }
 }

@@ -107,9 +107,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
     if !guard::enforce() {
         return Ok(());
     }
-    // (An engine stop is the session's to report, as a value: kept off stderr.)
-    saito_frontend::session::quiet_engine_panics();
+    // (An engine stop is the session's to report, as a value: kept off stderr;
+    // unexpected app panics are logged to saito.log so Windows GUI crashes leave a trace.)
     errors::catch_library_logs();
+    errors::install_panic_hook();
     mic_permission::init();
     let tour = std::env::var_os("SAITO_TOUR").map(std::path::PathBuf::from);
     if cfg!(not(feature = "tour")) && tour.is_some() {

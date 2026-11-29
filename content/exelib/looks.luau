@@ -47,8 +47,9 @@ function looks.navi_sprite(navi: NaviDef, form: FormDef): SpriteAsset
     return if navi.forms ~= nil then form.sprite else navi.sprite
 end
 
--- `sub_800F26C`: the sprite object `o`'s identity gives: a field object's look's (nil: none), a navi's or a form's own
--- sprite (its side's navi's, or the form it is in). An error for an identity the content has no look for (a virus's).
+-- `sub_800F26C`: the sprite object `o`'s identity gives: a field object's look's (nil: none), a non-player navi's
+-- body sprite (e.g. EXE5 Dark MegaMan), or a player navi's / form's own sprite (its side's navi's, or the form it is
+-- in). An error for an identity the content has no look for (a virus's).
 function looks.name_sprite(o: Object): SpriteAsset?
     local identity = o.identity
     if identity ~= nil and identity.class == "field_object" then
@@ -57,6 +58,9 @@ function looks.name_sprite(o: Object): SpriteAsset?
             error(`identity {identity.id} has no look in the content (sub_800F26C)`)
         end
         return look.sprite
+    end
+    if identity ~= nil and identity.body ~= nil then
+        return identity.body.sprite
     end
     local stats = battle.navi(o.alliance)
     if identity ~= nil and identity == stats.form.identity then
@@ -68,8 +72,8 @@ function looks.name_sprite(o: Object): SpriteAsset?
 end
 
 -- `sub_800F29C` with `sub_800FC9E` or `sub_800F26C`, then `sprite:load`: the sprite `like` is drawn with, a stand-in
--- for a chip's user: a player's navi's by its side's navi and form; a field object's by its identity's look. (Other
--- identities' sprites, viruses' and bosses', aren't in the content: no netbattle object stands in for one.)
+-- for a chip's user: a player's navi's by its side's navi and form; a field object's by its identity's look; or a
+-- non-player navi's (e.g. EXE5 Dark MegaMan) by its identity's body sprite.
 function looks.load_like(sprite: Sprite, like: Object)
     local identity = like.identity
     if looks.actor_type(identity) == "player" then
@@ -78,7 +82,8 @@ function looks.load_like(sprite: Sprite, like: Object)
         return
     end
     local look = if identity ~= nil then identity.look else nil
-    local id = if look ~= nil then look.sprite else nil
+    local body = if identity ~= nil then identity.body else nil
+    local id = if look ~= nil and look.sprite ~= nil then look.sprite elseif body ~= nil then body.sprite else nil
     if id == nil then
         local key = identity and identity.id
         error(`sub_800F26C: identity {key} has no sprite in the content (a stand-in copies a player)`)
