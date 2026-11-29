@@ -1248,7 +1248,22 @@ local GTSSHOOT_KIND = new.kind {
                 navi_helpers.end_navi(me)
             end
         end,
-        leave = navi_helpers.leave_sky_puff(),
+        leave = function(me: Object): boolean
+            if me.phase_init == 0 then
+                if me.visible then
+                    navi_helpers.set_navi_anim(me, 3)
+                end
+                me.timer = 0
+                me.phase_init = 4
+            elseif me.timer == 5 then
+                me.visible = false
+            end
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+            me.timer += 1
+            return me.timer >= 20
+        end,
     },
 }
 

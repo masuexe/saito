@@ -5,6 +5,7 @@
 -- Note: DarkHole / DarkLicense requirement (ROM 0x080B595C) for darkaura, bass, serenade, bass-137
 -- and single-global NavRcycl recording/substitution are enforced in `rules/init.luau`.
 
+local anims = require("../lib/anims")
 local api = require("../rules/api")
 local barriers = require("../lib/barriers")
 local collision = require("../rules/collision")
@@ -543,32 +544,83 @@ local ALPHARMSG_KIND = new.kind {
 }
 
 -- =============================================================================
--- BLUE GIGA 1: FoldrBak (0x12F) - restores ALL 30 chips & fills Custom Gauge (NO HP heal)!
--- Verified against A3XE 0x080FC50C: SFX 0x120, shake (3, 70), flash, 70t wait.
+-- BLUE GIGA 1: FoldrBak (0x12F) - Non-dimming white-flash folder restore + immediate Custom open!
+-- Verified against A3XE `0x08013AF0` (`+0x0B = 0x02`, NOT dimming!) & `SpellController[0x34]` (`0x080FC50C`):
+--   - NO screen darkening (`dim_screen`) and NO dimming telop (`show_telop`).
+--   - Freezes battle action (`set_dimmed(true)`), plays SFX `0x120`, shakes `(3, 70)`, and flashes
+--     screen white (`palette_flash(0, 70, true, false)`) for `1 + 70` ticks.
+--   - Fills Custom Gauge, restores & reshuffles all 30 folder chips (including FoldrBak itself),
+--     waits `1 + 20` ticks, then sets `request_custom_screen()` (`BattleState[+0x36] = 1`) and
+--     unfreezes so the Custom Screen opens immediately on the very next tick!
 -- =============================================================================
+type FoldrBakState = { stage: number, ticks: number }
+
 local FOLDRBAK_KIND = new.kind {
     id = "giga/foldrbak-controller",
     pool = "effect",
-    update = dimming_chips.phases {
-        name = "FoldrBak",
-        effect = function(me: Object)
-            if me.phase_init == 0 then
+    state = { stage = "u8", ticks = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: FoldrBakState
+        if l == "init" then
+            me.run_while_dimmed = true
+            battle.set_hud("gauge", false)
+            battle.set_hud("chip_icons", false, 0)
+            battle.set_hud("chip_icons", false, 1)
+            s.stage = 0
+            s.ticks = 0
+            me:set_lifecycle("update")
+        elseif l == "update" then
+            if s.stage == 0 then
                 battle.play_sound(SFX.foldrbak)
                 battle.shake_camera(3, 70)
-                battle.palette_flash(1, 20, true, true)
-                me.timer = 70
-                me.phase_init = 4
-            end
-            local t = me.timer - 1
-            me.timer = int.u16(t)
-            if t <= 0 then
-                local side = me.alliance
-                api.restore_folder(side)
+                battle.palette_flash(0, 70, true, false)
+                s.ticks = 70
+                s.stage = 1
+            elseif s.stage == 1 then
+                s.ticks -= 1
+                if s.ticks == 0 then
+                    s.stage = 2
+                end
+            elseif s.stage == 2 then
                 battle.fill_custom_gauge()
-                dimming_chips.done(me)
+                api.restore_folder(me.alliance)
+                s.ticks = 20
+                s.stage = 3
+            else
+                s.ticks -= 1
+                if s.ticks == 0 then
+                    battle.set_hud("gauge", true)
+                    battle.set_hud("chip_icons", true, 0)
+                    battle.set_hud("chip_icons", true, 1)
+                    battle.request_custom_screen()
+                    battle.set_dimmed(false)
+                    me:free()
+                end
             end
-        end,
-    },
+        else
+            battle.set_hud("gauge", true)
+            battle.set_hud("chip_icons", true, 0)
+            battle.set_hud("chip_icons", true, 1)
+            battle.set_dimmed(false)
+            me:free()
+        end
+    end,
+}
+
+local FOLDRBAK_ACTION = new.action {
+    id = "giga/foldrbak-action",
+    update = function(me: Object)
+        me:set_animation(anims.idle(me))
+        local o = battle.spawn(FOLDRBAK_KIND, Vec3.zero)
+        if o then
+            o.alliance = me.alliance
+            o.run_while_dimmed = true
+            battle.set_dimmed(true)
+        end
+        me.attack_lockout = math.max(me.attack_lockout, 2)
+        me:exit_attack()
+    end,
 }
 
 -- =============================================================================
@@ -1073,6 +1125,7 @@ local chips: { [string]: Chip } = {
     -- Blue Version Giga Chips
     foldrbak = {
         version = "blue",
+        action = FOLDRBAK_ACTION,
         codes = { "*" },
         element = "null",
         family = "null",
@@ -1082,8 +1135,7 @@ local chips: { [string]: Chip } = {
         damage = 0,
         hit_param = 0,
         lockout = 0,
-        flags = { "dimming", "library" },
-        dimming = dim_hook(FOLDRBAK_KIND),
+        flags = { "library" },
     },
     deltaray = {
         version = "blue",

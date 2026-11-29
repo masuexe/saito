@@ -41,6 +41,7 @@ export type RulesState = {
     zeta_extra: number,
     evercrse_ticks: number,
     evercrse_damage: number,
+    initial_folder: { FolderEntry },
 }
 
 function api.state(side: number): RulesState
@@ -130,13 +131,91 @@ function api.style_element(side: number): string
     return (setup.style_element :: string?) or "null"
 end
 
--- Restores every chip from side's setup folder back into the battle folder (FoldrBak Giga chip).
-function api.restore_folder(side: number)
+-- Snapshot the starting 30-chip folder at `round_setup` as a fallback when `setup.folder`
+-- was omitted (e.g. synthetic unit-test `RoundSetup`s that populate `PlayerSetup.folder` directly).
+function api.snapshot_folder(side: number)
     local setup = rules.setup_of(side)
-    local folder = setup.folder :: { FolderEntry }
-    local count = math.min(#folder, 30)
+    local setup_folder = setup.folder :: { FolderEntry }?
+    if setup_folder and #setup_folder > 0 then
+        return
+    end
+    local s = api.state(side)
+    if #s.initial_folder > 0 then
+        return
+    end
+    for _, entry in custom.folder(side) do
+        if entry ~= false and entry.chip then
+            s.initial_folder[#s.initial_folder + 1] = {
+                chip = entry.chip,
+                code = entry.code or "*",
+            }
+        end
+    end
+end
+
+-- Restores every chip from `side`'s equipped folder (including FoldrBak itself) back into
+-- the battle folder and reshuffles it per A3XE `0x08011454` (`0x080FC5B2`):
+--   - Resets per-round Mega/Giga class counters (`custom.reset_class_uses`).
+--   - Pins `regular_chip` at slot 1 (`order[1]`) if configured.
+--   - Runs 30 swap rounds (`60` `console_rng_positive` draws) on `order[start..count]`,
+--     rerolling once if a Giga chip lands within `order[1..hand_size]`.
+function api.restore_folder(side: number)
+    custom.reset_class_uses(side)
+    local setup = rules.setup_of(side)
+    local setup_folder = setup.folder :: { FolderEntry }?
+    local has_setup_folder = setup_folder ~= nil and #(setup_folder :: { FolderEntry }) > 0
+    local s = api.state(side)
+    local source: { FolderEntry } = if has_setup_folder then (setup_folder :: { FolderEntry }) else s.initial_folder
+    local count = math.min(#source, 30)
+    if count == 0 then
+        return
+    end
+
+    local stats = battle.navi(side)
+    local base_hand = math.min(stats.custom_level, 8)
+    local hand_size = math.clamp(base_hand + custom.add_bonus(side) + s.bug_hand_delta, 3, 10)
+    local reg_zero = if has_setup_folder then (setup.regular_chip :: number?) else nil
+
+    local order: { number } = {}
+    for attempt = 1, 2 do
+        table.clear(order)
+        for i = 1, count do
+            order[i] = i
+        end
+        local start = 1
+        if reg_zero ~= nil then
+            local reg = reg_zero + 1
+            if reg >= 1 and reg <= count then
+                order[1], order[reg] = order[reg], order[1]
+                start = 2
+            end
+        end
+        local span = count - start + 1
+        if span > 1 then
+            for _ = 1, 30 do
+                local i = start + (battle.console_rng_positive(side) % span)
+                local j = start + (battle.console_rng_positive(side) % span)
+                order[i], order[j] = order[j], order[i]
+            end
+        end
+        if attempt == 2 then
+            break
+        end
+        local has_giga = false
+        for k = 1, math.min(hand_size, count) do
+            local entry = source[order[k]]
+            if entry and entry.chip and entry.chip.class == "giga" then
+                has_giga = true
+                break
+            end
+        end
+        if not has_giga then
+            break
+        end
+    end
+
     for i = 1, count do
-        local entry = folder[i]
+        local entry = source[order[i]]
         if entry and entry.chip then
             custom.set_folder(side, i, entry.chip, entry.code)
         end

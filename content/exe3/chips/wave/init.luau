@@ -57,7 +57,7 @@ SHOCK_CELL_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(SHOCKWAVE_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = s.anim_id, 0xFF
             me:set_coordinates_from_panel()

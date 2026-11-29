@@ -1631,6 +1631,8 @@ pub trait CoreApi {
     fn custom_add_bonus(&self, side: u8) -> ApiResult<u8>;
     /// Set `side`'s persistent ADD capacity bonus for the current round (clamped to 10).
     fn custom_set_add_bonus(&mut self, side: u8, bonus: u8) -> ApiResult<()>;
+    /// Reset `side`'s per-round Mega/Giga class usage counters (EXE3 FoldrBak).
+    fn custom_reset_class_uses(&mut self, side: u8);
     fn custom_last_pick_is_chip(&self, side: u8) -> ApiResult<bool>;
     fn custom_cursor_state(&self, side: u8) -> ApiResult<&'static str>;
     /// More of the side's custom screen, for the rules' buttons and windows
@@ -1788,6 +1790,9 @@ pub trait CoreApi {
     fn show_used_chip(&mut self, side: u8, chip: crate::ChipHandle, damage: u16, bonus: u16);
     /// FullCust: the custom gauge is full.
     fn fill_custom_gauge(&mut self);
+    /// FoldrBak (`0x080FC5CE`): request opening the custom screen on the next
+    /// non-dimmed fight tick without pressing L or R.
+    fn request_custom_screen(&mut self);
     /// `sub_801DFD0` (EXE5's CusVolt): the custom gauge drops by `n`, to 0
     /// at least.
     fn drain_custom_gauge(&mut self, n: u16);

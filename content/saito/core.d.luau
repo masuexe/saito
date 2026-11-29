@@ -1367,6 +1367,7 @@ declare battle: {
     -- sound (the role `sounds.cut_in`): its height.
     trap_mark: (o: Object) -> number,
     fill_custom_gauge: () -> (),
+    request_custom_screen: () -> (),
     -- `sub_801DFD0` (EXE5's CusVolt): the custom gauge drops by `n`, to 0 at least.
     drain_custom_gauge: (n: number) -> (),
     -- `sub_801DF8C`: the custom gauge fills `rate` a tick (full at 0x4000).
@@ -3360,6 +3361,7 @@ declare custom: {
     is_adding: (side: number) -> boolean,
     add_bonus: (side: number) -> number,
     set_add_bonus: (side: number, bonus: number) -> (),
+    reset_class_uses: (side: number) -> (),
     last_pick_is_chip: (side: number) -> boolean,
     cursor_state: (side: number) -> "selectable" | "unavailable" | "selected",
     -- For the rules' buttons and windows: the button pressed picked (in its

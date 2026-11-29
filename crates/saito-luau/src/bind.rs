@@ -2030,6 +2030,13 @@ fn custom_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         let bonus = u8_arg(bonus, "bonus")?;
         with(|api, _| api.custom_set_add_bonus(side, bonus).map_err(api_error))
     });
+    lib_fn!(lua, t, "reset_class_uses", |_, side: LuaValue| {
+        let side = u8_arg(side, "side")? & 1;
+        with(|api, _| {
+            api.custom_reset_class_uses(side);
+            Ok(())
+        })
+    });
     lib_fn!(lua, t, "last_pick_is_chip", |_, side: LuaValue| {
         let side = u8_arg(side, "side")? & 1;
         with(|api, _| api.custom_last_pick_is_chip(side).map_err(api_error))
@@ -2646,6 +2653,7 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
     });
     lib_fn!(lua, t, "trap_mark", |_, o: mlua::UserDataRef<Object>| with(|api, _| Ok(api.trap_mark(o.0))));
     lib_fn!(lua, t, "fill_custom_gauge", |_, ()| with(|api, _| Ok(api.fill_custom_gauge())));
+    lib_fn!(lua, t, "request_custom_screen", |_, ()| with(|api, _| Ok(api.request_custom_screen())));
     lib_fn!(lua, t, "drain_custom_gauge", |_, n: LuaValue| {
         let n = u16_arg(n, "gauge")?;
         with(|api, _| Ok(api.drain_custom_gauge(n)))
