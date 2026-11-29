@@ -7,14 +7,14 @@ local panel_chips = require("@exelib/panel_chips/controller")
 local CHANGER = panel_changer.make_kind("stage/panel-changer")
 local CONTROLLER = panel_chips.make { id = "stage/controller", changer = CHANGER, side_only = true }
 
-local SOUND = asset.sound("appear")
-local TICK_SOUND = asset.sound("panel-crack")
+local SOUND = asset.sound("panel-poison") -- A6BE 0x10F finish
+local TICK_SOUND = asset.sound("crack-start") -- A6BE 0x10E tick
 
 local function stage_change(panel: PanelType, sides: { [number]: PanelCondition }, scope: "all" | "front"): PanelChange
     return panel_changer.change {
         panels = scope,
         panel = panel,
-        ticks = 30,
+        ticks = 64, -- A6BE EffectObj 0x07 = 64t flicker
         flicker = true,
         sides = sides,
         tick_sound = TICK_SOUND,

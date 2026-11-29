@@ -1,7 +1,19 @@
 --!strict
--- EXE3 Magnum, Ratton, NoBeam, IceWave & Arrow chips:
--- Magnum1-3 (0x051..0x053), Ratton1-3 (0x03A..0x03C), NoBeam1-3 (0x094..0x096),
--- IceWave1-3 (0x05A..0x05C), Arrow1-3 (0x060..0x062).
+-- EXE3 Magnum, Ratton, NoBeam, IceWave & Arrow chips (ROM-verified against A6BE `bn3.gba`):
+--   - Magnum1-3 (0x051..0x053): Dim 49 (`0x080FC138`) -> NO aimbot!
+--                               Magnum1 sweeps vertical col L->R (7t/col, `wide`);
+--                               Magnum2 sweeps horizontal enemy row B->T (7t/row, `region_1d`);
+--                               Magnum3 sweeps vertical col R->L (5t/col, `wide` — NOT Plus!).
+--                               Press A (`dimmed_pressed("a")`) or 180t auto-fire; breaks UNOCCUPIED panels only!
+--   - Ratton1-3 (0x03A..0x03C): Fam 29 (`0x080B2BE4`) -> Atk #0x23 (`10-0b` pal 0/1/2, HP=1 destructible,
+--                               dies on holes, smooth 2.5/3.2/4.0 px/t, backward-col turn scan, SFX `0xB0`/`0x76`).
+--   - NoBeam1-3 (0x094..0x096): Fam 58 (`0x080B4324`) -> checks ONLY `(x - dir, y)` for occupant/obstacle;
+--                               **DUDS COMPLETELY (0 dmg, no beam) if empty!**
+--                               Traveling `0c-36` beam, non-piercing, **`hit_mod = 0`**, **Paralyze**, SFX `0x97`!
+--   - IceWave1-3 (0x05A..0x05C): Fam 38 (`0x080B3510`) -> **1 SINGLE sine-wave projectile** (`10-25`, 20/15/10t)
+--                                oscillating across 2 adjacent rows, **NEVER freezes panels**, destructible 1 HP, SFX `0x10C`!
+--   - Arrow1-3 (0x060..0x062):  Fam 55 (`0x080B41D8`) -> **1 SINGLE diagonal-turning arrow** (`04-1d` pal 0/2/4)
+--                               from `(x+dir, y)`: straight across own area -> 15t pause -> diagonal flight, SFX `0x7D`!
 
 local anims = require("../lib/anims")
 local collision = require("../rules/collision")
@@ -9,20 +21,30 @@ local dimming_chips = require("@exelib/dimming")
 local element = require("@exelib/element")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
+local statuses = require("../rules/status")
 
-local HIT_SPARKS = asset.sprite("hit-sparks")
-local TARGET_SPRITE = HIT_SPARKS
-local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 18 }
-local NOBEAM_FX = new.effect { sprite = asset.sprite("nobeam"), anim = 0, palette = 0, steps = 10 }
-local AQUA_FX = new.effect { sprite = HIT_SPARKS, anim = 3, palette = 0, steps = 12 }
-local ELEC_FX = new.effect { sprite = HIT_SPARKS, anim = 4, palette = 0, steps = 12 }
-local CANNON_SOUND = asset.sound("cannon")
-local BLAST_SOUND = asset.sound("hit-bomb")
-local CRACK_SOUND = asset.sound("panel-crack")
-local CURSOR_SOUND = asset.sound("sfx-cursor")
-local SHOT_SOUND = asset.sound("buster-shot")
-local FREEZE_SOUND = asset.sound("freeze")
+local MAGNUM_TARGET_SPRITE = asset.sprite("magnum-target") -- A6BE `10-41` anim 1
+local RATTON_SPRITE = asset.sprite("ratton-obj") -- A6BE `10-0b` anim 0 pal 0/1/2
+local NOBEAM_SPRITE = asset.sprite("nobeam-beam") -- A6BE `0c-36` anim 0/1
+local ICEWAVE_SPRITE = asset.sprite("icewave-obj") -- A6BE `10-25` anim 0
+local ARROW_SPRITE = asset.sprite("arrow-obj") -- A6BE `04-1d` anim 0/1/3 pal 0/2/4
 
+local BLAST_FX = new.effect { sprite = asset.sprite("ground-crack"), anim = 0, palette = 0, steps = 18 }
+local EXPLOSION_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 18 }
+local NOBEAM_TRAIL_FX = new.effect { sprite = NOBEAM_SPRITE, anim = 1, palette = 0, steps = 8 }
+local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
+
+local MAGNUM_TICK_SOUND = asset.sound("magnum-tick") -- A6BE 0xEC
+local MAGNUM_FIRE_SOUND = asset.sound("cannon") -- A6BE 0x74
+local CRACK_SOUND = asset.sound("panel-crack") -- A6BE 0x7B
+local RATTON_SOUND = asset.sound("zapring") -- A6BE 0xB0
+local BLAST_SOUND = asset.sound("hit-bomb") -- A6BE 0x76
+local NOBEAM_SOUND = asset.sound("nobeam") -- A6BE 0x97
+local ICEWAVE_SOUND = asset.sound("roll-fly") -- A6BE 0x10C
+local ARROW_SOUND = asset.sound("spreader") -- A6BE 0x7D
+
+local SOLID_PANEL = 0x10
+local OCCUPIED_PANEL = 0x0F880080
 local CURSOR_FIRE = element.byte("fire", { "cursor", "break" })
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
@@ -33,69 +55,61 @@ local function dim_hitbox(owner: Object, spec: HitboxSpec)
 end
 
 -- =============================================================================
--- Magnum1 / Magnum2 / Magnum3:
--- Dimming cursor sweeps enemy panels; pressing A (or auto-lock) blasts & breaks
--- a vertical column (Magnum1), horizontal row (Magnum2), or cross (Magnum3)!
+-- 1. Magnum1 / Magnum2 / Magnum3 (Dim 49 `0x080FC138`, ActorObj `0x40`)
 -- =============================================================================
-type MagnumState = { mode: number, cx: number, cy: number, sweeps: number, fired: boolean }
+type MagnumState = { mode: number, pos_idx: number, step_cd: number, fired: boolean }
 
 local MAGNUM_CTRL = new.kind {
     id = "magnum/controller",
     pool = "effect",
-    state = { mode = "u8", cx = "u8", cy = "u8", sweeps = "u8", fired = "bool" },
+    state = { mode = "u8", pos_idx = "u8", step_cd = "u8", fired = "bool" },
     update = dimming_chips.phases {
         name = "Magnum",
         effect = function(me: Object)
             local s = me.state :: MagnumState
-            local user = me.related1
+            local user = me.related1 or battle.player(me.alliance)
+            local enemy_cols = if me.alliance == 0 then { 4, 5, 6 } else { 3, 2, 1 }
+            local enemy_mid_x = if me.alliance == 0 then 5 else 2
             if me.phase_init == 0 then
                 me.visible = true
                 local sprite = me.sprite
-                sprite:load(TARGET_SPRITE)
+                sprite:load(MAGNUM_TARGET_SPRITE)
                 sprite.shadow = "hidden"
-                me.anim, me.anim_loaded = 0, 0xFF
-                s.cx = if me.alliance == 0 then 4 else 3
-                s.cy = 1
-                s.sweeps = 0
+                me.anim, me.anim_loaded = 1, 0xFF
+                -- Magnum1: col 1..3 (L->R, 7t); Magnum2: row 3->2->1 (7t); Magnum3: col 3->2->1 (R->L, 5t).
+                s.pos_idx = if s.mode == 1 then 1 else 3
+                s.step_cd = if s.mode == 3 then 5 else 7
                 s.fired = false
                 me.timer = 0
-                me.panel_x, me.panel_y = s.cx, s.cy
-                me:set_coordinates_from_panel()
+                if user then
+                    user:set_animation(anims.MAGNUM_AIM)
+                end
                 me.phase_init = 4
             end
+            local cx = if s.mode == 2 then enemy_mid_x else enemy_cols[s.pos_idx]
+            local cy = if s.mode == 2 then s.pos_idx else 2
+            local region = if s.mode == 2 then regions.region_1d else regions.wide
+
             if not s.fired then
-                local pressed = user ~= nil and (user:dimmed_pressed("a") or user:pressed("a"))
-                -- Sweep cursor across opponent's panels every 7 ticks.
-                if me.timer > 0 and me.timer % 7 == 0 and not pressed then
-                    s.cy += 1
-                    if s.cy > 3 then
-                        s.cy = 1
-                        s.cx += me.facing
-                        local min_x = if me.alliance == 0 then 4 else 1
-                        local max_x = if me.alliance == 0 then 6 else 3
-                        if s.cx < min_x or s.cx > max_x then
-                            s.cx = if me.alliance == 0 then 4 else 3
-                            s.sweeps += 1
-                        end
+                me.panel_x, me.panel_y = cx, cy
+                me:set_coordinates_from_panel()
+                -- Highlight all 3 target panels under the reticle.
+                for _, offset in region.panels or {} do
+                    local hx = cx + offset[1] * me.facing
+                    local hy = cy + offset[2]
+                    if field.valid(hx, hy) then
+                        field.highlight(hx, hy)
                     end
-                    me.panel_x, me.panel_y = s.cx, s.cy
-                    me:set_coordinates_from_panel()
-                    battle.play_sound(CURSOR_SOUND)
                 end
-                -- Auto-lock on opponent if player doesn't press A within 2 sweeps.
-                local opp = battle.player(bit32.bxor(me.alliance, 1))
-                local auto_hit = s.sweeps >= 1 and opp ~= nil and opp.panel_x == s.cx and opp.panel_y == s.cy
-                if pressed or auto_hit or s.sweeps >= 2 then
+                local pressed = user ~= nil and user:dimmed_pressed("a")
+                if pressed or me.timer >= 180 then
                     s.fired = true
                     me.timer = 0
                     me.visible = false
-                    local region = if s.mode == 1
-                        then regions.wide
-                        elseif s.mode == 2 then regions.region_1d
-                        else regions.plus
+                    battle.play_sound(MAGNUM_FIRE_SOUND)
                     dim_hitbox(me, {
-                        panel_x = s.cx,
-                        panel_y = s.cy,
+                        panel_x = cx,
+                        panel_y = cy,
                         element = CURSOR_FIRE,
                         z = 0x10_0000,
                         region = region,
@@ -106,22 +120,34 @@ local MAGNUM_CTRL = new.kind {
                         stamina = me.stamina,
                         hit_mod = 3,
                     })
-                    battle.region_effects(s.cx, s.cy, region, me.alliance, BLAST_FX, 0x10_0000)
+                    battle.region_effects(cx, cy, region, me.alliance, BLAST_FX, 0x10_0000)
+                    -- ROM 0x0800B610: breaks ONLY unoccupied solid panels (occupied panels are NOT broken)!
+                    local broke_any = false
                     for _, offset in region.panels or {} do
-                        local px = s.cx + offset[1] * me.facing
-                        local py = s.cy + offset[2]
-                        if field.valid(px, py) then
-                            field.break_panel(px, py)
+                        local px = cx + offset[1] * me.facing
+                        local py = cy + offset[2]
+                        if field.valid(px, py) and field.check(px, py, SOLID_PANEL, OCCUPIED_PANEL) then
+                            if field.break_panel(px, py, nil) then
+                                broke_any = true
+                            end
                         end
                     end
-                    battle.play_sound(BLAST_SOUND)
-                    battle.play_sound(CRACK_SOUND)
-                    battle.shake_camera(2, 14)
+                    if broke_any then
+                        battle.play_sound(CRACK_SOUND)
+                    end
+                    battle.shake_camera(2, 30)
                 else
-                    field.highlight(s.cx, s.cy)
+                    if me.timer > 0 and me.timer % s.step_cd == 0 then
+                        if s.mode == 1 then
+                            s.pos_idx = (s.pos_idx % 3) + 1
+                        else
+                            s.pos_idx = if s.pos_idx <= 1 then 3 else (s.pos_idx - 1)
+                        end
+                        battle.play_sound(MAGNUM_TICK_SOUND)
+                    end
+                    me.timer += 1
+                    me:update_sprite_while_dimmed()
                 end
-                me.timer += 1
-                me:update_sprite_while_dimmed()
             else
                 me.timer += 1
                 if me.timer >= 20 then
@@ -136,99 +162,95 @@ local function magnum_hook(mode: number): (user: Object, spec: DimmingChipSpec) 
     return function(user: Object, spec: DimmingChipSpec): Object?
         local o = dimming_chips.spawn(MAGNUM_CTRL, user, spec)
         if o then
-            local st = o.state :: MagnumState
-            st.mode = mode
+            (o.state :: MagnumState).mode = mode
         end
         return o
     end
 end
 
 -- =============================================================================
--- Ratton1 / Ratton2 / Ratton3:
--- Homing rat missile that travels forward and turns once toward opponent's row!
+-- 2. Ratton1 / Ratton2 / Ratton3 (Atk #0x23: HP=1, dies on holes, 2.5/3.2/4.0 px/t)
 -- =============================================================================
-type RattonState = { tick: number, step_ticks: number, turned: boolean, dir_x: number, dir_y: number }
+type RattonState = { speed_fp: number, pal: number, turned: boolean, dir_x: number, dir_y: number, last_x: number }
 
 local RATTON_KIND = new.kind {
     id = "magnum/ratton",
     pool = "attack",
-    state = { tick = "u8", step_ticks = "u8", turned = "bool", dir_x = "i8", dir_y = "i8" },
+    state = { speed_fp = "i32", pal = "u8", turned = "bool", dir_x = "i8", dir_y = "i8", last_x = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
+            local s = me.state :: RattonState
             me.visible = true
             local sprite = me.sprite
-            sprite:load(asset.sprite("ratton"))
+            sprite:load(RATTON_SPRITE)
             sprite.shadow = "with_sprite"
-            me.anim, me.anim_loaded = 1, 0xFF
+            sprite.palette = s.pal
+            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            local s = me.state :: RattonState
-            s.tick = 0
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.hp, me.max_hp = 1, 1
             s.turned = false
             s.dir_x = me.facing
             s.dir_y = 0
-            battle.play_sound(SHOT_SOUND)
+            s.last_x = me.panel_x
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, 3)
+            me.collision:set_hit_effect(sparks.blast)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            battle.play_sound(RATTON_SOUND)
             me:set_lifecycle("update")
+            me:update_sprite()
         elseif l == "update" then
-            if battle.over() then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() or me.hp == 0 or c.hit_flags ~= 0 then
+                if c.hit_flags ~= 0 then
+                    battle.effect(me.pos, EXPLOSION_FX)
+                    battle.play_sound(BLAST_SOUND)
+                end
+                c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: RattonState
-            if s.tick == 0 then
-                local hit = false
+            -- ROM 0x080D9E98: scan from current column backward across all rows to turn once!
+            if not s.turned then
                 local opp_side = bit32.bxor(me.alliance, 1)
                 for _, opp in battle.alive_actors(opp_side) do
-                    if opp.panel_x == me.panel_x and opp.panel_y == me.panel_y and not opp:status("dead") then
-                        hit = true
-                        break
-                    end
-                end
-                battle.hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0x0C_0000,
-                    region = regions.single,
-                    hit_effect = sparks.blast,
-                    target = collision.hits_navis,
-                    self_type = collision.attack,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                if hit then
-                    battle.effect(me.pos, BLAST_FX)
-                    battle.play_sound(BLAST_SOUND)
-                    me:set_lifecycle("destroy")
-                    return
-                end
-                -- Turn once when aligned with opponent's column!
-                if not s.turned then
-                    local opp = battle.player(opp_side)
-                    if opp and not opp:status("dead") and opp.panel_x == me.panel_x and opp.panel_y ~= me.panel_y then
-                        s.turned = true
-                        s.dir_x = 0
-                        s.dir_y = if opp.panel_y > me.panel_y then 1 else -1
+                    if not opp:status("dead") and opp.panel_y ~= me.panel_y then
+                        local behind_or_same = (opp.panel_x - me.panel_x) * me.facing <= 0
+                        if behind_or_same then
+                            s.turned = true
+                            s.dir_x = 0
+                            s.dir_y = if opp.panel_y > me.panel_y then 1 else -1
+                            break
+                        end
                     end
                 end
             end
-            s.tick += 1
-            if s.tick >= s.step_ticks then
-                s.tick = 0
-                local nx = me.panel_x + s.dir_x
-                local ny = me.panel_y + s.dir_y
-                if not field.valid(nx, ny) then
-                    me:set_lifecycle("destroy")
-                    return
-                end
-                me.panel_x, me.panel_y = nx, ny
-                me:set_coordinates_from_panel()
+            local p = me.pos
+            me.pos = Vec3.new(int.i32(p.x + s.dir_x * s.speed_fp), int.i32(p.y + s.dir_y * s.speed_fp), p.z)
+            me:set_panel_from_coordinates()
+            -- ROM 0x080D9C7C: vanishes immediately upon entering a non-solid hole or OOB!
+            if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                battle.effect(me.pos, PUFF_FX)
+                c:set_region(nil)
+                me:set_lifecycle("destroy")
+                return
             end
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -238,7 +260,7 @@ local RATTON_KIND = new.kind {
 
 type ActTimer = { timer: number }
 
-local function make_ratton_action(id: string, step_ticks: number): Action
+local function make_ratton_action(id: string, speed_fp: number, pal: number): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
@@ -249,23 +271,24 @@ local function make_ratton_action(id: string, step_ticks: number): Action
                 me:set_status("using_action", true)
                 s.timer = 0
                 me.step_init = 4
+                return
             end
+            s.timer += 1
             if s.timer == 5 then
                 local sx = me.panel_x + me.facing
-                if field.valid(sx, me.panel_y) then
+                if field.valid(sx, me.panel_y) and field.solid(sx, me.panel_y) then
                     local o = battle.spawn(RATTON_KIND)
                     if o then
                         o.panel_x, o.panel_y = sx, me.panel_y
                         o.alliance, o.flip = me.alliance, me.flip
                         o.element = 0
-                        local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                        o:set_damage_word(damage)
-                        ;(o.state :: RattonState).step_ticks = step_ticks
+                        o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                        local rs = o.state :: RattonState
+                        rs.speed_fp = speed_fp
+                        rs.pal = pal
                     end
                 end
-            end
-            s.timer += 1
-            if s.timer >= 18 then
+            elseif s.timer >= 20 then
                 me:exit_attack()
             end
         end,
@@ -273,61 +296,132 @@ local function make_ratton_action(id: string, step_ticks: number): Action
 end
 
 -- =============================================================================
--- NoBeam1 / NoBeam2 / NoBeam3:
--- High-power piercing beam! Fires at full power when an obstacle/object is
--- behind the user (or fires straight piercing row beam!).
+-- 3. NoBeam1 / NoBeam2 / NoBeam3 (Fam 58 `0x080B4324`, Atk #0x81 `0x080E7254`):
+--    Checks ONLY `(x - dir, y)` for occupant/obstacle — DUDS COMPLETELY if empty!
+--    Fires traveling `0c-36` beam, non-piercing, **`hit_mod = 0`**, **Paralyze**!
 -- =============================================================================
+type NoBeamState = { tick: number, last_x: number, hit_this_panel: boolean }
+
+local NOBEAM_KIND = new.kind {
+    id = "magnum/nobeam",
+    pool = "attack",
+    state = { tick = "u8", last_x = "u8", hit_this_panel = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            local s = me.state :: NoBeamState
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(NOBEAM_SPRITE)
+            sprite.shadow = "hidden"
+            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            s.tick = 0
+            s.last_x = me.panel_x
+            s.hit_this_panel = false
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, 0)
+            me.collision:set_hit_effect(sparks.elec)
+            me.collision.status_base = statuses.paralyze_90
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() then
+                c:set_region(nil)
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: NoBeamState
+            if c.hit_flags ~= 0 then
+                s.hit_this_panel = true
+                c:set_region(nil)
+            end
+            s.tick += 1
+            if s.tick % 4 == 0 then
+                battle.effect(me.pos, NOBEAM_TRAIL_FX, me.alliance)
+                local p = me.pos
+                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x10_0000), p.y, p.z)
+                me:set_panel_from_coordinates()
+                if not field.valid(me.panel_x, me.panel_y) then
+                    c:set_region(nil)
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                if me.panel_x ~= s.last_x then
+                    s.last_x = me.panel_x
+                    s.hit_this_panel = false
+                    c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                    c:set_region(regions.single)
+                end
+            end
+            if not s.hit_this_panel then
+                c:present()
+            end
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
 local function make_nobeam_action(id: string): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
         update = function(me: Object, s: ActTimer)
             if me.step_init == 0 then
-                me:set_animation(anims.buster_shoot(me))
+                me:set_animation(anims.NOBEAM)
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 s.timer = 0
                 me.step_init = 4
+                return
             end
-            if s.timer == 6 then
-                local sx = me.panel_x + me.facing
-                if field.valid(sx, me.panel_y) then
-                    local has_behind = false
-                    local bx = me.panel_x - me.facing
-                    while field.valid(bx, me.panel_y) do
+            s.timer += 1
+            if s.timer == 5 then
+                -- ROM 0x080B436E: ONLY checks `(panel_x - facing, panel_y)` for any occupant/obstacle (`0x0E000000`)!
+                local bx = me.panel_x - me.facing
+                local has_behind = false
+                if field.valid(bx, me.panel_y) then
+                    if not field.check(bx, me.panel_y, 0, OCCUPIED_PANEL) then
+                        has_behind = true
+                    else
                         for _, obj in field.all_objects() do
-                            if obj.active and obj.panel_x == bx and obj.panel_y == me.panel_y then
+                            if obj.active and obj.panel_x == bx and obj.panel_y == me.panel_y and obstacle.present(obj) then
                                 has_behind = true
                                 break
                             end
                         end
-                        if has_behind then
-                            break
-                        end
-                        bx -= me.facing
                     end
-                    local base = me.attack_damage + me.extra
-                    local final_dmg = if has_behind then base else math.max(10, base // 2)
-                    local damage = int.u32(final_dmg + me.hit_param * 0x10000)
-                    battle.hitbox(me, {
-                        panel_x = sx,
-                        panel_y = me.panel_y,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = regions.row,
-                        hit_effect = sparks.charged,
-                        target = collision.hits_navis,
-                        self_type = collision.piercing,
-                        damage = damage,
-                        hit_mod = 3,
-                    })
-                    battle.region_effects(sx, me.panel_y, regions.row, me.alliance, NOBEAM_FX, 0x10_0000)
-                    battle.play_sound(CANNON_SOUND)
-                    battle.shake_camera(2, 10)
                 end
-            end
-            s.timer += 1
-            if s.timer >= 20 then
+                if has_behind then
+                    local sx = me.panel_x + me.facing
+                    if field.valid(sx, me.panel_y) then
+                        battle.play_sound(NOBEAM_SOUND)
+                        local b = battle.spawn(NOBEAM_KIND)
+                        if b then
+                            b.panel_x, b.panel_y = sx, me.panel_y
+                            b.alliance, b.flip = me.alliance, me.flip
+                            b.element = 0
+                            b:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                        end
+                    end
+                end
+            elseif s.timer >= 20 then
                 me:exit_attack()
             end
         end,
@@ -335,15 +429,16 @@ local function make_nobeam_action(id: string): Action
 end
 
 -- =============================================================================
--- IceWave1 / IceWave2 / IceWave3:
--- Aqua sliding ice wave sweeping across the row & freezing panels to ice!
+-- 4. IceWave1 / IceWave2 / IceWave3 (Fam 38 `0x080B3510`, Atk #0x40 `0x080DDC58`):
+--    1 SINGLE sine-wave projectile oscillating across 2 adjacent rows (`20/15/10t`),
+--    NEVER changes panels to Ice, destructible 1 HP, sprite `10-25`, SFX `0x10C`!
 -- =============================================================================
-type IceWaveState = { tick: number, step_ticks: number, freeze_panels: boolean }
+type IceWaveState = { step_ticks: number, tick: number, step_idx: number, base_y: number, alt_y: number }
 
 local ICEWAVE_KIND = new.kind {
     id = "magnum/icewave",
     pool = "attack",
-    state = { tick = "u8", step_ticks = "u8", freeze_panels = "bool" },
+    state = { step_ticks = "u8", tick = "u8", step_idx = "u8", base_y = "u8", alt_y = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -351,51 +446,57 @@ local ICEWAVE_KIND = new.kind {
                 me:free()
                 return
             end
+            local s = me.state :: IceWaveState
             me.visible = true
             local sprite = me.sprite
-            sprite:load(asset.sprite("ice"))
+            sprite:load(ICEWAVE_SPRITE)
             sprite.shadow = "with_sprite"
+            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            ;(me.state :: IceWaveState).tick = 0
-            battle.play_sound(FREEZE_SOUND)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.hp, me.max_hp = 1, 1
+            s.tick = 0
+            s.step_idx = 0
+            s.base_y = me.panel_y
+            s.alt_y = if me.panel_y == 1 then 2 elseif me.panel_y == 3 then 2 else 1
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, 3)
+            me.collision:set_hit_effect(sparks.aqua)
+            me.collision:set_region(regions.single)
+            me.collision:present()
             me:set_lifecycle("update")
+            me:update_sprite()
         elseif l == "update" then
-            if battle.over() then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() or me.hp == 0 or c.hit_flags ~= 0 then
+                c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: IceWaveState
-            if s.tick == 0 then
-                battle.hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 2, -- aqua
-                    z = 0x0C_0000,
-                    region = regions.single,
-                    hit_effect = sparks.aqua,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.effect(me.pos, AQUA_FX)
-                if s.freeze_panels and field.solid(me.panel_x, me.panel_y) then
-                    field.set_type(me.panel_x, me.panel_y, "ice")
-                end
-            end
             s.tick += 1
             if s.tick >= s.step_ticks then
                 s.tick = 0
+                s.step_idx += 1
                 local nx = me.panel_x + me.facing
-                if not field.valid(nx, me.panel_y) then
+                local ny = if s.step_idx % 2 == 1 then s.alt_y else s.base_y
+                if not field.valid(nx, ny) then
+                    c:set_region(nil)
                     me:set_lifecycle("destroy")
                     return
                 end
-                me.panel_x = nx
+                me.panel_x, me.panel_y = nx, ny
                 me:set_coordinates_from_panel()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                c.panel_x, c.panel_y = nx, ny
             end
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -403,40 +504,34 @@ local ICEWAVE_KIND = new.kind {
     end,
 }
 
-local function make_icewave_action(id: string, step_ticks: number, rows: number): Action
+local function make_icewave_action(id: string, step_ticks: number): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
         update = function(me: Object, s: ActTimer)
             if me.step_init == 0 then
-                me:set_animation(anims.THROW_LOW)
+                me:set_animation(anims.FLAMETHROWER)
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 s.timer = 0
                 me.step_init = 4
-            end
-            if s.timer == 5 then
-                local sx = me.panel_x + me.facing
-                local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                for row = 1, 3 do
-                    if rows >= 3 or row == me.panel_y or (rows == 2 and math.abs(row - me.panel_y) <= 1) then
-                        if field.valid(sx, row) then
-                            local o = battle.spawn(ICEWAVE_KIND)
-                            if o then
-                                o.panel_x, o.panel_y = sx, row
-                                o.alliance, o.flip = me.alliance, me.flip
-                                o.element = 2
-                                o:set_damage_word(damage)
-                                local is = o.state :: IceWaveState
-                                is.step_ticks = step_ticks
-                                is.freeze_panels = true
-                            end
-                        end
-                    end
-                end
+                return
             end
             s.timer += 1
-            if s.timer >= 18 then
+            if s.timer == 6 then
+                battle.play_sound(ICEWAVE_SOUND)
+                local sx = me.panel_x + me.facing
+                if field.valid(sx, me.panel_y) then
+                    local o = battle.spawn(ICEWAVE_KIND)
+                    if o then
+                        o.panel_x, o.panel_y = sx, me.panel_y
+                        o.alliance, o.flip = me.alliance, me.flip
+                        o.element = 2 -- aqua
+                        o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                        ;(o.state :: IceWaveState).step_ticks = step_ticks
+                    end
+                end
+            elseif s.timer >= 24 then
                 me:exit_attack()
             end
         end,
@@ -444,15 +539,16 @@ local function make_icewave_action(id: string, step_ticks: number, rows: number)
 end
 
 -- =============================================================================
--- Arrow1 / Arrow2 / Arrow3:
--- Elec piercing multi-row lightning arrows sweeping across enemy rows!
+-- 5. Arrow1 / Arrow2 / Arrow3 (Fam 55 `0x080B41D8`, Atk #0x88 `0x080E80B4`):
+--    1 SINGLE diagonal-turning arrow (`04-1d` pal 0/2/4, anim 0/1/3, SFX `0x7D`):
+--    flies straight across own area -> pauses 15t on enemy area -> flies diagonally!
 -- =============================================================================
-type ArrowState = { tick: number, step_ticks: number }
+type ArrowState = { pal: number, stage: number, pause_ticks: number, vy_fp: number }
 
 local ARROW_KIND = new.kind {
     id = "magnum/arrow",
     pool = "attack",
-    state = { tick = "u8", step_ticks = "u8" },
+    state = { pal = "u8", stage = "u8", pause_ticks = "u8", vy_fp = "i32" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -460,52 +556,80 @@ local ARROW_KIND = new.kind {
                 me:free()
                 return
             end
+            local s = me.state :: ArrowState
             me.visible = true
             local sprite = me.sprite
-            sprite:load(HIT_SPARKS)
+            sprite:load(ARROW_SPRITE)
             sprite.shadow = "hidden"
-            me.anim, me.anim_loaded = 4, 0xFF
+            sprite.palette = s.pal
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            local p = me.pos
-            me.pos = Vec3.new(p.x, p.y, 0x10_0000)
-            ;(me.state :: ArrowState).tick = 0
-            battle.play_sound(SHOT_SOUND)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            s.stage = 0 -- 0=straight across own area, 1=15t pause, 2=diagonal flight
+            s.pause_ticks = 0
+            s.vy_fp = 0
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, 3)
+            me.collision:set_hit_effect(sparks.elec)
+            me.collision:set_region(regions.single)
+            me.collision:present()
             me:set_lifecycle("update")
+            me:update_sprite()
         elseif l == "update" then
-            if battle.over() then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() or c.hit_flags ~= 0 then
+                c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: ArrowState
-            if s.tick == 0 then
-                battle.hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 3, -- elec
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.elec,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.effect(me.pos, ELEC_FX)
-            end
-            s.tick += 1
-            if s.tick >= s.step_ticks then
-                s.tick = 0
-                local nx = me.panel_x + me.facing
-                if not field.valid(nx, me.panel_y) then
-                    me:set_lifecycle("destroy")
-                    return
+            if s.stage == 0 then
+                local cur_p = field.panel(me.panel_x, me.panel_y)
+                if cur_p and cur_p.alliance ~= me.alliance then
+                    -- Entered enemy territory -> pause 15 ticks and lock diagonal direction!
+                    s.stage = 1
+                    s.pause_ticks = 15
+                    local dy = -1
+                    if me.panel_y == 1 then
+                        dy = 1
+                    elseif me.panel_y == 3 then
+                        dy = -1
+                    else
+                        local opp = battle.player(bit32.bxor(me.alliance, 1))
+                        if opp and opp.panel_y > 2 then
+                            dy = 1
+                        end
+                    end
+                    s.vy_fp = dy * 0x04_CCCC -- ±4.8 px/t
+                    me.anim, me.anim_loaded = if dy > 0 then 1 else 3, 0xFF
+                else
+                    local p = me.pos
+                    me.pos = Vec3.new(int.i32(p.x + me.facing * 0x08_0000), p.y, p.z)
+                    me:set_panel_from_coordinates()
                 end
-                me.panel_x = nx
-                me:set_coordinates_from_panel()
+            elseif s.stage == 1 then
+                s.pause_ticks -= 1
+                if s.pause_ticks == 0 then
+                    s.stage = 2
+                end
+            else
                 local p = me.pos
-                me.pos = Vec3.new(p.x, p.y, 0x10_0000)
+                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x08_0000), int.i32(p.y + s.vy_fp), p.z)
+                me:set_panel_from_coordinates()
             end
+            if not field.valid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
+                me:set_lifecycle("destroy")
+                return
+            end
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -513,7 +637,7 @@ local ARROW_KIND = new.kind {
     end,
 }
 
-local function make_arrow_action(id: string, tier: number): Action
+local function make_arrow_action(id: string, pal: number): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
@@ -524,25 +648,23 @@ local function make_arrow_action(id: string, tier: number): Action
                 me:set_status("using_action", true)
                 s.timer = 0
                 me.step_init = 4
-            end
-            if s.timer == 5 then
-                local sx = if me.alliance == 0 then 1 else 6
-                local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                for row = 1, 3 do
-                    if tier >= 3 or row == me.panel_y or (tier == 2 and row ~= 2) or (tier == 1 and row == me.panel_y) then
-                        local o = battle.spawn(ARROW_KIND)
-                        if o then
-                            o.panel_x, o.panel_y = sx, row
-                            o.alliance, o.flip = me.alliance, me.flip
-                            o.element = 3
-                            o:set_damage_word(damage)
-                            ;(o.state :: ArrowState).step_ticks = math.max(3, 6 - tier)
-                        end
-                    end
-                end
+                return
             end
             s.timer += 1
-            if s.timer >= 18 then
+            if s.timer == 5 then
+                battle.play_sound(ARROW_SOUND)
+                local sx = me.panel_x + me.facing
+                if field.valid(sx, me.panel_y) then
+                    local o = battle.spawn(ARROW_KIND)
+                    if o then
+                        o.panel_x, o.panel_y = sx, me.panel_y
+                        o.alliance, o.flip = me.alliance, me.flip
+                        o.element = 3 -- elec
+                        o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                        ;(o.state :: ArrowState).pal = pal
+                    end
+                end
+            elseif s.timer >= 18 then
                 me:exit_attack()
             end
         end,
@@ -592,7 +714,7 @@ local magnum3: Chip = {
 }
 
 local ratton1: Chip = {
-    action = make_ratton_action("ratton1/action", 7),
+    action = make_ratton_action("ratton1/action", 0x02_8000, 0),
     codes = { "A", "C", "F", "H", "J" },
     element = "null",
     family = "null",
@@ -606,7 +728,7 @@ local ratton1: Chip = {
 }
 
 local ratton2: Chip = {
-    action = make_ratton_action("ratton2/action", 5),
+    action = make_ratton_action("ratton2/action", 0x03_3333, 1),
     codes = { "A", "C", "F", "N", "O" },
     element = "null",
     family = "null",
@@ -620,7 +742,7 @@ local ratton2: Chip = {
 }
 
 local ratton3: Chip = {
-    action = make_ratton_action("ratton3/action", 4),
+    action = make_ratton_action("ratton3/action", 0x04_0000, 2),
     codes = { "A", "C", "F", "R", "S" },
     element = "null",
     family = "null",
@@ -676,7 +798,7 @@ local nobeam3: Chip = {
 }
 
 local icewave1: Chip = {
-    action = make_icewave_action("icewave1/action", 6, 1),
+    action = make_icewave_action("icewave1/action", 20),
     codes = { "A", "K", "M", "Q", "W", "*" },
     element = "aqua",
     family = "aqua",
@@ -690,7 +812,7 @@ local icewave1: Chip = {
 }
 
 local icewave2: Chip = {
-    action = make_icewave_action("icewave2/action", 5, 2),
+    action = make_icewave_action("icewave2/action", 15),
     codes = { "D", "H", "L", "P", "R", "*" },
     element = "aqua",
     family = "aqua",
@@ -704,7 +826,7 @@ local icewave2: Chip = {
 }
 
 local icewave3: Chip = {
-    action = make_icewave_action("icewave3/action", 4, 3),
+    action = make_icewave_action("icewave3/action", 10),
     codes = { "C", "D", "J", "R", "V" },
     element = "aqua",
     family = "aqua",
@@ -718,7 +840,7 @@ local icewave3: Chip = {
 }
 
 local arrow1: Chip = {
-    action = make_arrow_action("arrow1/action", 1),
+    action = make_arrow_action("arrow1/action", 0),
     codes = { "B", "E", "M", "Q", "T" },
     element = "elec",
     family = "elec",
@@ -746,7 +868,7 @@ local arrow2: Chip = {
 }
 
 local arrow3: Chip = {
-    action = make_arrow_action("arrow3/action", 3),
+    action = make_arrow_action("arrow3/action", 4),
     codes = { "A", "H", "J", "N", "P" },
     element = "elec",
     family = "elec",
