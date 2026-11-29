@@ -329,28 +329,28 @@ msgid "{}'s data couldn't be loaded"
 msgstr "{}의 데이터를 불러오지 못했습니다"
 
 # The Legacy Collection not found
-msgid "saito needs Battle Network Legacy Collection Vol. 2. Install it from Steam, then right-click it in your library, choose Manage > Browse local files, and drag the exe folder onto this window."
-msgstr "saito 실행에는 록맨 에그제 어드밴스드 컬렉션 Vol. 2가 필요합니다. Steam에서 설치한 뒤 라이브러리에서 우클릭 → 관리 → 로컬 파일 탐색을 선택하고 exe 폴더를 이 창으로 드래그하세요."
+msgid "saito needs Battle Network Legacy Collection (Vol. 1 / Vol. 2). Install it from Steam, or drag the install folder — or a folder holding exe*.dat and vol1.dat / vol2.dat — onto this window."
+msgstr "saito 실행에는 록맨 에그제 어드밴스드 컬렉션(Vol. 1 / Vol. 2)이 필요합니다. Steam에서 설치하거나 설치 폴더(또는 exe*.dat와 vol1.dat / vol2.dat를 담은 폴더)를 이 창으로 드래그하세요."
 
-msgid "saito needs Battle Network Legacy Collection Vol. 2"
-msgstr "saito에는 에그제 어드밴스드 컬렉션 Vol. 2가 필요합니다"
+msgid "saito needs Battle Network Legacy Collection"
+msgstr "saito에는 에그제 어드밴스드 컬렉션이 필요합니다"
 
-msgid "Install it from Steam, then right-click it in your library, choose Manage > Browse local files, and drag the exe folder onto this window."
-msgstr "Steam에서 설치한 뒤 라이브러리에서 우클릭 → 관리 → 로컬 파일 탐색을 선택하고 exe 폴더를 이 창으로 드래그하세요."
+msgid "Install it from Steam, or drag the install folder — or a folder holding exe*.dat and vol1.dat / vol2.dat — onto this window."
+msgstr "Steam에서 설치하거나 설치 폴더(또는 exe*.dat와 vol1.dat / vol2.dat를 담은 폴더)를 이 창으로 드래그하세요."
 
 # The same in a browser (the web build)
-msgid "saito needs Battle Network Legacy Collection Vol. 2. In Steam, right-click it in your library, choose Manage > Browse local files, and drag the exe folder onto this page."
-msgstr "saito 실행에는 록맨 에그제 어드밴스드 컬렉션 Vol. 2가 필요합니다. Steam 라이브러리에서 우클릭 → 관리 → 로컬 파일 탐색을 선택하고 exe 폴더를 이 페이지로 드래그하세요."
+msgid "saito needs Battle Network Legacy Collection (Vol. 1 / Vol. 2). Drag the Vol. 1 / Vol. 2 install folder — or a folder holding exe*.dat and vol1.dat / vol2.dat — onto this page."
+msgstr "saito 실행에는 록맨 에그제 어드밴스드 컬렉션(Vol. 1 / Vol. 2)이 필요합니다. Vol. 1 / Vol. 2 설치 폴더나 exe*.dat와 vol1.dat / vol2.dat를 담은 폴더를 이 페이지로 드래그하세요."
 
-msgid "In Steam, right-click it in your library, choose Manage > Browse local files, and drag the exe folder onto this page."
-msgstr "Steam 라이브러리에서 우클릭 → 관리 → 로컬 파일 탐색을 선택하고 exe 폴더를 이 페이지로 드래그하세요."
+msgid "Drag the Vol. 1 / Vol. 2 install folder — or a folder holding exe*.dat and vol1.dat / vol2.dat — onto this page."
+msgstr "Vol. 1 / Vol. 2 설치 폴더나 exe*.dat와 vol1.dat / vol2.dat를 담은 폴더를 이 페이지로 드래그하세요."
 
 # The same on a phone (iOS, Android)
-msgid "saito needs Battle Network Legacy Collection Vol. 2. On a computer, right-click it in your Steam library, choose Manage > Browse local files, and copy the exe folder to this device. Then choose that folder here."
-msgstr "saito 실행에는 록맨 에그제 어드밴스드 컬렉션 Vol. 2가 필요합니다. PC의 Steam 라이브러리에서 우클릭 → 관리 → 로컬 파일 탐색을 선택하여 exe 폴더를 이 기기에 복사한 뒤 여기서 선택하세요."
+msgid "saito needs Battle Network Legacy Collection (Vol. 1 / Vol. 2). Copy exe*.dat (from exe/data) and vol1.dat / vol2.dat (from launcher/data) into one folder on this device, then choose that folder here."
+msgstr "saito 실행에는 록맨 에그제 어드밴스드 컬렉션(Vol. 1 / Vol. 2)이 필요합니다. exe/data의 exe*.dat와 launcher/data의 vol1.dat / vol2.dat를 이 기기의 한 폴더에 복사한 뒤 여기서 선택하세요."
 
-msgid "On a computer, right-click it in your Steam library, choose Manage > Browse local files, and copy the exe folder to this device. Then choose that folder here."
-msgstr "PC의 Steam 라이브러리에서 우클릭 → 관리 → 로컬 파일 탐색을 선택하여 exe 폴더를 이 기기에 복사한 뒤 여기서 선택하세요."
+msgid "Copy exe*.dat (from exe/data) and vol1.dat / vol2.dat (from launcher/data) into one folder on this device, then choose that folder here."
+msgstr "exe/data의 exe*.dat와 launcher/data의 vol1.dat / vol2.dat를 이 기기의 한 폴더에 복사한 뒤 여기서 선택하세요."
 
 msgid "Choose folder"
 msgstr "폴더 선택"
@@ -366,17 +366,17 @@ msgid "Some of {}'s files are missing. Have Steam verify the collection's files,
 msgstr "{}의 파일 일부가 누락되었습니다. Steam에서 게임 파일 무결성 검사를 실행한 뒤 폴더를 다시 선택하세요."
 
 # The Legacy Collection from a computer nearby (src/nearby.rs)
-msgid "saito needs Battle Network Legacy Collection Vol. 2. Open saito on a computer that has it, on the same Wi-Fi, to send it here. Looking…"
-msgstr "saito에는 록맨 에그제 어드밴스드 컬렉션 Vol. 2가 필요합니다. 같은 Wi-Fi에 연결된 PC에서 saito를 열면 이 기기로 전송할 수 있습니다. 찾는 중…"
+msgid "saito needs Battle Network Legacy Collection (Vol. 1 / Vol. 2). Open saito on a computer that has it, on the same Wi-Fi, to send ROMs and HD art here. Looking…"
+msgstr "saito에는 록맨 에그제 어드밴스드 컬렉션(Vol. 1 / Vol. 2)이 필요합니다. 같은 Wi-Fi에 연결된 PC에서 saito를 열면 ROM과 HD 일러스트를 이 기기로 전송할 수 있습니다. 찾는 중…"
 
-msgid "No computer found. Open saito on a computer that has the Legacy Collection, on the same Wi-Fi. Still nothing? Check that its firewall allows saito and that no VPN is on. Or copy its exe folder here and choose it."
-msgstr "컴퓨터를 찾지 못했습니다. 어드밴스드 컬렉션이 있는 PC를 같은 Wi-Fi에 연결하고 saito를 실행하세요. 계속 나타나지 않으면 방화벽이 saito를 허용하는지, VPN이 꺼져 있는지 확인하거나 exe 폴더를 직접 복사해 선택하세요."
+msgid "No computer found. Open saito on a computer that has the Legacy Collection, on the same Wi-Fi. Still nothing? Check that its firewall allows saito and that no VPN is on. Or put the .dat files (exe*.dat, vol1.dat, vol2.dat) in one folder here and choose it."
+msgstr "컴퓨터를 찾지 못했습니다. 어드밴스드 컬렉션이 있는 PC를 같은 Wi-Fi에 연결하고 saito를 실행하세요. 계속 나타나지 않으면 방화벽과 VPN을 확인하거나 .dat 파일(exe*.dat, vol1.dat, vol2.dat)을 한 폴더에 복사해 선택하세요."
 
 msgid "Found {}. Choose Send there to send the Legacy Collection here."
 msgstr "{}을(를) 찾았습니다. 해당 기기에서 '전송'을 누르면 어드밴스드 컬렉션이 여기로 전송됩니다."
 
-msgid "{} didn't send the Legacy Collection. Open saito on another computer that has it, or copy its exe folder here and choose it."
-msgstr "{}에서 어드밴스드 컬렉션을 전송하지 않았습니다. 컬렉션이 있는 다른 PC에서 saito를 열거나 exe 폴더를 이 기기에 복사해 선택하세요."
+msgid "{} didn't send the Legacy Collection. Open saito on another computer that has it, or put the .dat files (exe*.dat, vol1.dat, vol2.dat) in one folder here and choose it."
+msgstr "{}에서 어드밴스드 컬렉션을 전송하지 않았습니다. 컬렉션이 있는 다른 PC에서 saito를 열거나 .dat 파일(exe*.dat, vol1.dat, vol2.dat)을 한 폴더에 복사해 선택하세요."
 
 msgid "{} has a different version of saito. You both need the latest."
 msgstr "{}의 saito 버전이 다릅니다. 두 기기 모두 최신 버전이 필요합니다."
@@ -390,8 +390,8 @@ msgstr "{}이(가) 다른 기기로 전송 중입니다. 잠시 후 다시 시�
 msgid "What {} sent can't be played. Details are in the log file."
 msgstr "{}에서 전송된 데이터로 실행할 수 없습니다. 자세한 내용은 로그 파일을 확인하세요."
 
-msgid "saito isn't allowed to look for computers on this network. Allow it in Settings > Privacy & Security > Local Network, or copy the exe folder here and choose it."
-msgstr "saito가 이 네트워크에서 컴퓨터를 찾을 권한이 없습니다. 설정 > 개인정보 보호 및 보안 > 로컬 네트워크에서 허용하거나 exe 폴더를 직접 복사해 선택하세요."
+msgid "saito isn't allowed to look for computers on this network. Allow it in Settings > Privacy & Security > Local Network, or put the .dat files (exe*.dat, vol1.dat, vol2.dat) in one folder here and choose it."
+msgstr "saito가 이 네트워크에서 컴퓨터를 찾을 권한이 없습니다. 설정 > 개인정보 보호 및 보안 > 로컬 네트워크에서 허용하거나 .dat 파일(exe*.dat, vol1.dat, vol2.dat)을 한 폴더에 복사해 선택하세요."
 
 msgid "Receiving from {}"
 msgstr "{}에서 수신 중"

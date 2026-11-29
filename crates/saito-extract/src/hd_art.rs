@@ -9,7 +9,6 @@
 
 use saito_assets::{HdChipArtIndex, HdCrossArt, HdCrossSheet};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::fs::File;
 use std::io::{BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -101,26 +100,37 @@ pub fn stow_cross_archive(archive_path: &Path, dst_dir: &Path) -> std::io::Resul
 }
 
 /// Stow compacted single-entry zips of EXE6's `cross_*.pak` sheets alongside ROM copies on mobile/web
-/// (~150 KB each, <1 MB total) using raw zip entry copy with no recompression.
-pub(crate) fn stow_cross_sheets(data_dir: &Path, dst_dir: &Path) {
-    for (_, archive_name, _) in CROSS_VERSIONS {
-        let _ = stow_cross_archive(&data_dir.join(archive_name), dst_dir);
+/// (~150 KB each, <1 MB total) using raw zip entry copy with no recompression. Searches every volume
+/// data directory represented in `install` (so Vol. 1 ordered before Vol. 2 still finds `exe6*.dat`).
+pub(crate) fn stow_cross_sheets(install: &crate::Install, dst_dir: &Path) {
+    for data_dir in install.data_dirs() {
+        for (_, archive_name, _) in CROSS_VERSIONS {
+            let _ = stow_cross_archive(&data_dir.join(archive_name), dst_dir);
+        }
     }
 }
 
 /// Compacted single-entry `cross_*.zip` copies available from `roms`, for Nearby Transfer (`saito-nearby`).
 pub fn cross_copies(roms: &crate::RomSource) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
+    let mut seen = HashSet::new();
     match roms {
         crate::RomSource::Collection(install) => {
-            for (version, archive_name, prefix) in CROSS_VERSIONS {
-                let archive_path = install.data.join(archive_name);
-                let Ok(file) = saito_files::File::open(&archive_path) else { continue };
-                let Ok(mut zip) = zip::ZipArchive::new(file) else { continue };
-                for (lang, pak_lang) in CROSS_LANGS {
-                    let entry_name = format!("{prefix}/data/ui/cross_{pak_lang}.pak");
-                    if let Some(bytes) = pack_cross_entry_raw(&mut zip, &entry_name) {
-                        out.push((cross_copy_name(version, lang), bytes));
+            for data_dir in install.data_dirs() {
+                for (version, archive_name, prefix) in CROSS_VERSIONS {
+                    let archive_path = data_dir.join(archive_name);
+                    let Ok(file) = saito_files::File::open(&archive_path) else { continue };
+                    let Ok(mut zip) = zip::ZipArchive::new(file) else { continue };
+                    for (lang, pak_lang) in CROSS_LANGS {
+                        let name = cross_copy_name(version, lang);
+                        if seen.contains(&name) {
+                            continue;
+                        }
+                        let entry_name = format!("{prefix}/data/ui/cross_{pak_lang}.pak");
+                        if let Some(bytes) = pack_cross_entry_raw(&mut zip, &entry_name) {
+                            seen.insert(name.clone());
+                            out.push((name, bytes));
+                        }
                     }
                 }
             }
@@ -130,7 +140,7 @@ pub fn cross_copies(roms: &crate::RomSource) -> Vec<(String, Vec<u8>)> {
                 for (lang, _) in CROSS_LANGS {
                     let name = cross_copy_name(version, lang);
                     let path = dir.join(&name);
-                    if !saito_files::is_file(&path) {
+                    if !saito_files::is_file(&path) && !saito_files::stowed(dir).contains(&path) {
                         continue;
                     }
                     if saito_files::fetch(std::slice::from_ref(&path)).is_err() {
@@ -168,7 +178,11 @@ pub fn is_valid_cross_copy(name: &str, bytes: &[u8]) -> bool {
 }
 
 fn dir_has_cross_version(dir: &Path, version: &str) -> bool {
-    CROSS_LANGS.iter().any(|(lang, _)| saito_files::is_file(&dir.join(cross_copy_name(version, lang))))
+    let stowed = saito_files::stowed(dir);
+    CROSS_LANGS.iter().any(|(lang, _)| {
+        let p = dir.join(cross_copy_name(version, lang));
+        saito_files::is_file(&p) || stowed.contains(&p)
+    })
 }
 
 /// Whether EXE6 HD Cross-selection sheets for both Gregar and Falzar are available (either from
@@ -176,7 +190,7 @@ fn dir_has_cross_version(dir: &Path, version: &str) -> bool {
 pub fn has_cross_sheets(roms: Option<&crate::RomSource>, copies_dir: &Path) -> bool {
     CROSS_VERSIONS.iter().all(|(version, archive_name, _)| {
         let in_source = match roms {
-            Some(crate::RomSource::Collection(install)) => saito_files::is_file(&install.data.join(archive_name)),
+            Some(crate::RomSource::Collection(install)) => install.data_dirs().iter().any(|d| saito_files::is_file(&d.join(archive_name))),
             Some(crate::RomSource::Copies(dir)) => dir_has_cross_version(dir, version),
             Some(crate::RomSource::Files(_)) | None => false,
         };
@@ -185,6 +199,7 @@ pub fn has_cross_sheets(roms: Option<&crate::RomSource>, copies_dir: &Path) -> b
 }
 
 fn load_cross_sheets_from_dir(dir: &Path, sheets: &mut BTreeMap<(String, String), HdCrossSheet>) {
+    let stowed = saito_files::stowed(dir);
     for (version, _, _) in CROSS_VERSIONS {
         for (lang, _) in CROSS_LANGS {
             let key = (version.to_string(), lang.to_string());
@@ -192,7 +207,7 @@ fn load_cross_sheets_from_dir(dir: &Path, sheets: &mut BTreeMap<(String, String)
                 continue;
             }
             let path = dir.join(cross_copy_name(version, lang));
-            if !saito_files::is_file(&path) {
+            if !saito_files::is_file(&path) && !stowed.contains(&path) {
                 continue;
             }
             if saito_files::fetch(std::slice::from_ref(&path)).is_err() {
@@ -223,18 +238,24 @@ pub fn extract_cross_art_with_fallback(roms: &crate::RomSource, fallback_dir: Op
     let mut sheets = BTreeMap::new();
     match roms {
         crate::RomSource::Collection(install) => {
-            for (version, archive_name, prefix) in CROSS_VERSIONS {
-                let archive_path = install.data.join(archive_name);
-                let Ok(file) = saito_files::File::open(&archive_path) else { continue };
-                let Ok(mut zip) = zip::ZipArchive::new(file) else { continue };
-                for (lang, pak_lang) in CROSS_LANGS {
-                    let entry_name = format!("{prefix}/data/ui/cross_{pak_lang}.pak");
-                    let Ok(mut entry) = zip.by_name(&entry_name) else { continue };
-                    let mut buf = Vec::with_capacity(entry.size() as usize);
-                    if entry.read_to_end(&mut buf).is_ok()
-                        && let Some(sheet) = parse_cross_pak(&buf)
-                    {
-                        sheets.insert((version.to_string(), lang.to_string()), sheet);
+            for data_dir in install.data_dirs() {
+                for (version, archive_name, prefix) in CROSS_VERSIONS {
+                    let archive_path = data_dir.join(archive_name);
+                    let Ok(file) = saito_files::File::open(&archive_path) else { continue };
+                    let Ok(mut zip) = zip::ZipArchive::new(file) else { continue };
+                    for (lang, pak_lang) in CROSS_LANGS {
+                        let key = (version.to_string(), lang.to_string());
+                        if sheets.contains_key(&key) {
+                            continue;
+                        }
+                        let entry_name = format!("{prefix}/data/ui/cross_{pak_lang}.pak");
+                        let Ok(mut entry) = zip.by_name(&entry_name) else { continue };
+                        let mut buf = Vec::with_capacity(entry.size() as usize);
+                        if entry.read_to_end(&mut buf).is_ok()
+                            && let Some(sheet) = parse_cross_pak(&buf)
+                        {
+                            sheets.insert(key, sheet);
+                        }
                     }
                 }
             }
@@ -313,9 +334,38 @@ pub fn is_valid_vol2(path: &Path) -> bool {
     is_valid_vol(path, &VOL2_GAMES)
 }
 
+/// Check whether `bytes` is a complete, valid `vol1.dat` archive (e.g. received over Nearby Transfer).
+pub fn is_valid_vol1_bytes(bytes: &[u8]) -> bool {
+    is_valid_vol_bytes(bytes, &VOL1_GAMES)
+}
+
+/// Check whether `bytes` is a complete, valid `vol2.dat` archive (e.g. received over Nearby Transfer).
+pub fn is_valid_vol2_bytes(bytes: &[u8]) -> bool {
+    is_valid_vol_bytes(bytes, &VOL2_GAMES)
+}
+
+/// Validate a `vol1.dat` or `vol2.dat` file received over Nearby Transfer by filename and payload.
+pub fn is_valid_vol_copy(name: &str, bytes: &[u8]) -> bool {
+    match name {
+        VOL1_FILE => is_valid_vol1_bytes(bytes),
+        VOL2_FILE => is_valid_vol2_bytes(bytes),
+        _ => false,
+    }
+}
+
 fn is_valid_vol(path: &Path, games: &[&str]) -> bool {
-    let Ok(file) = File::open(path) else { return false };
+    let Ok(file) = saito_files::File::open(path) else { return false };
     let Ok(table) = read_table(file) else { return false };
+    let wanted = chip_hashes_for(games);
+    table.keys().any(|h| wanted.contains(h))
+}
+
+fn is_valid_vol_bytes(bytes: &[u8], games: &[&str]) -> bool {
+    let Ok(table) = read_table(std::io::Cursor::new(bytes)) else { return false };
+    let len = bytes.len() as u64;
+    if table.values().any(|&(off, sz)| off.checked_add(u64::from(sz)).is_none_or(|end| end > len)) {
+        return false;
+    }
     let wanted = chip_hashes_for(games);
     table.keys().any(|h| wanted.contains(h))
 }
@@ -323,7 +373,7 @@ fn is_valid_vol(path: &Path, games: &[&str]) -> bool {
 /// Compact a full Legacy Collection `vol1.dat` into a chip-art-only `vol1.dat` at `dst`,
 /// preserving the exact archive binary format so [`index_from_vol_dat`] reads both identically.
 pub fn compact_vol1(src: &Path, dst: &Path) -> std::io::Result<usize> {
-    compact_vol(src, dst, &VOL1_GAMES, "vol1.dat", "Vol. 1")
+    compact_vol(src, dst, &VOL1_GAMES, VOL1_FILE, "Vol. 1")
 }
 
 /// Compact a full Legacy Collection `vol2.dat` (~1.2 GB) into a chip-art-only `vol2.dat` (~163 MB)
@@ -331,12 +381,18 @@ pub fn compact_vol1(src: &Path, dst: &Path) -> std::io::Result<usize> {
 /// identically. Streams entry payloads without loading the archive into RAM.
 /// Returns the number of chip entries written.
 pub fn compact_vol2(src: &Path, dst: &Path) -> std::io::Result<usize> {
-    compact_vol(src, dst, &VOL2_GAMES, "vol2.dat", "Vol. 2")
+    compact_vol(src, dst, &VOL2_GAMES, VOL2_FILE, "Vol. 2")
 }
 
-fn compact_vol(src: &Path, dst: &Path, games: &[&str], file_label: &str, vol_label: &str) -> std::io::Result<usize> {
-    let mut reader = File::open(src)?;
-    let table = read_table(&mut reader)?;
+/// Compact a `vol1.dat` or `vol2.dat` archive into an in-memory buffer for Nearby Transfer or Web stowing.
+fn compact_vol_to_writer<W: Write>(
+    reader: &mut (impl Read + Seek),
+    mut writer: W,
+    games: &[&str],
+    file_label: &str,
+    vol_label: &str,
+) -> std::io::Result<usize> {
+    let table = read_table(&mut *reader)?;
     let wanted = chip_hashes_for(games);
     let mut keep: Vec<(u32, u64, u32)> = table
         .into_iter()
@@ -351,43 +407,106 @@ fn compact_vol(src: &Path, dst: &Path, games: &[&str], file_label: &str, vol_lab
             format!("{file_label} contains no {vol_label} chip artwork entries"),
         ));
     }
-    if let Some(parent) = dst.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let tmp = dst.with_extension("dat.tmp");
     let header_len = 4u64 + (keep.len() as u64) * 12;
-    let write_res = (|| -> std::io::Result<()> {
-        let mut writer = BufWriter::new(File::create(&tmp)?);
-        writer.write_all(&(keep.len() as u32).to_le_bytes())?;
-        let mut cur_off = header_len;
-        for &(hash, _, sz) in &keep {
-            let off32 = u32::try_from(cur_off)
-                .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "compacted vol2.dat exceeds 4 GiB"))?;
-            writer.write_all(&hash.to_le_bytes())?;
-            writer.write_all(&off32.to_le_bytes())?;
-            writer.write_all(&sz.to_le_bytes())?;
-            cur_off += u64::from(sz);
+    writer.write_all(&(keep.len() as u32).to_le_bytes())?;
+    let mut cur_off = header_len;
+    for &(hash, _, sz) in &keep {
+        let off32 = u32::try_from(cur_off)
+            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("compacted {file_label} exceeds 4 GiB")))?;
+        writer.write_all(&hash.to_le_bytes())?;
+        writer.write_all(&off32.to_le_bytes())?;
+        writer.write_all(&sz.to_le_bytes())?;
+        cur_off += u64::from(sz);
+    }
+    let mut buf = vec![0u8; 64 * 1024];
+    for &(_, off, sz) in &keep {
+        reader.seek(SeekFrom::Start(off))?;
+        let mut left = sz as usize;
+        while left > 0 {
+            let n = left.min(buf.len());
+            reader.read_exact(&mut buf[..n])?;
+            writer.write_all(&buf[..n])?;
+            left -= n;
         }
-        let mut buf = vec![0u8; 64 * 1024];
-        for &(_, off, sz) in &keep {
-            reader.seek(SeekFrom::Start(off))?;
-            let mut left = sz as usize;
-            while left > 0 {
-                let n = left.min(buf.len());
-                reader.read_exact(&mut buf[..n])?;
-                writer.write_all(&buf[..n])?;
-                left -= n;
+    }
+    writer.flush()?;
+    Ok(keep.len())
+}
+
+fn compact_vol(src: &Path, dst: &Path, games: &[&str], file_label: &str, vol_label: &str) -> std::io::Result<usize> {
+    let _ = saito_files::fetch(std::slice::from_ref(&src.to_path_buf()));
+    let mut reader = saito_files::File::open(src)?;
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut out = Vec::new();
+        let count = compact_vol_to_writer(&mut reader, &mut out, games, file_label, vol_label)?;
+        saito_files::stow(dst, out)?;
+        return Ok(count);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(parent) = dst.parent() {
+            saito_files::create_dir_all(parent)?;
+        }
+        let tmp = dst.with_extension("dat.tmp");
+        let write_res = (|| -> std::io::Result<usize> {
+            let writer = BufWriter::new(saito_files::File::create(&tmp)?);
+            compact_vol_to_writer(&mut reader, writer, games, file_label, vol_label)
+        })();
+        match write_res {
+            Ok(count) => {
+                saito_files::rename(&tmp, dst)?;
+                Ok(count)
+            }
+            Err(e) => {
+                let _ = saito_files::remove_file(&tmp);
+                Err(e)
             }
         }
-        writer.flush()?;
-        Ok(())
-    })();
-    if let Err(e) = write_res {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
     }
-    std::fs::rename(&tmp, dst)?;
-    Ok(keep.len())
+}
+
+/// Compacted chip-art-only `vol1.dat` and/or `vol2.dat` copies available from `roms`, for Nearby Transfer
+/// (`saito-nearby`). Stowed copies are read directly; full installs are compacted in memory so only chip
+/// artwork entries are sent over Wi-Fi.
+pub fn vol_art_copies(roms: &crate::RomSource) -> Vec<(String, Vec<u8>)> {
+    let mut out = Vec::new();
+    let specs: [(&str, Option<std::path::PathBuf>, &[&str], &str); 2] = [
+        (VOL1_FILE, roms.vol1_dat(), &VOL1_GAMES, "Vol. 1"),
+        (VOL2_FILE, roms.vol2_dat(), &VOL2_GAMES, "Vol. 2"),
+    ];
+    for (name, path, games, label) in specs {
+        let Some(path) = path else { continue };
+        let bytes = match roms {
+            crate::RomSource::Copies(_) => {
+                if saito_files::fetch(std::slice::from_ref(&path)).is_err() {
+                    continue;
+                }
+                match saito_files::read(&path) {
+                    Ok(b) if is_valid_vol_bytes(&b, games) => b,
+                    Ok(_) => continue,
+                    Err(e) => {
+                        log::warn!("reading stowed {name} for nearby transfer: {e}");
+                        continue;
+                    }
+                }
+            }
+            crate::RomSource::Collection(_) => {
+                let Ok(mut reader) = saito_files::File::open(&path) else { continue };
+                let mut buf = Vec::new();
+                match compact_vol_to_writer(&mut reader, &mut buf, games, name, label) {
+                    Ok(_) => buf,
+                    Err(e) => {
+                        log::warn!("compacting {name} for nearby transfer: {e}");
+                        continue;
+                    }
+                }
+            }
+            crate::RomSource::Files(_) => continue,
+        };
+        out.push((name.to_string(), bytes));
+    }
+    out
 }
 
 /// Standard IEEE 802.3 CRC32 (matches `zlib.crc32`).
@@ -437,7 +556,8 @@ fn read_table(mut reader: impl Read) -> std::io::Result<HashMap<u32, (u64, u32)>
 /// has no mapping, the archive cannot be read, or no chip entries match.
 pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, String>) -> Option<HdChipArtIndex> {
     base_hash(game)?;
-    let file = File::open(vol_dat).ok()?;
+    let _ = saito_files::fetch(std::slice::from_ref(&vol_dat.to_path_buf()));
+    let file = saito_files::File::open(vol_dat).ok()?;
     let table = read_table(file).ok()?;
     let mut entries = BTreeMap::new();
     for (&rom_id, key) in chips {
@@ -612,7 +732,7 @@ mod tests {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).unwrap();
         }
-        let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
+        let mut zip = zip::ZipWriter::new(saito_files::File::create(path).unwrap());
         let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         for (name, data) in entries {
             zip.start_file(*name, opts).unwrap();
@@ -683,5 +803,60 @@ mod tests {
         // Re-sending from RomSource::Copies preserves the stowed cross sheets.
         let from_copies = cross_copies(&crate::RomSource::Copies(kept_dir));
         assert_eq!(from_copies.len(), 3);
+    }
+
+    #[test]
+    fn merged_install_with_vol1_first_finds_vol2_cross_art_and_vol_art_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1_root = dir.path().join("vol1");
+        let v2_root = dir.path().join("vol2");
+        let v1_data = v1_root.join("exe").join("data");
+        let v2_data = v2_root.join("exe").join("data");
+        let mut pak = vec![0u8; CROSS_PAK_MIN_LEN];
+        pak[CROSS_PAK_HEADER_LEN..CROSS_PAK_HEADER_LEN + 4].copy_from_slice(&[5, 6, 7, 255]);
+        write_test_zip(&v1_data.join("exe3.dat"), &[("exe3/rom_e.srl", &crate::source::testing::fake_rom("A6BE", 0x200))]);
+        write_test_zip(&v2_data.join("exe6.dat"), &[("exe6/data/ui/cross_en.pak", &pak)]);
+        write_test_zip(&v2_data.join("exe6f.dat"), &[("exe6f/data/ui/cross_en.pak", &pak)]);
+
+        // Write valid vol1.dat and vol2.dat archives (with a wallpaper entry to verify compaction).
+        let write_vol = |path: &Path, h: u32, payload: &[u8]| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let header = 4 + 2 * 12;
+            let wall = b"big-wallpaper";
+            let mut buf = Vec::new();
+            buf.extend_from_slice(&2u32.to_le_bytes());
+            buf.extend_from_slice(&0xDEAD_BEEFu32.to_le_bytes());
+            buf.extend_from_slice(&(header as u32).to_le_bytes());
+            buf.extend_from_slice(&(wall.len() as u32).to_le_bytes());
+            buf.extend_from_slice(&h.to_le_bytes());
+            buf.extend_from_slice(&((header + wall.len()) as u32).to_le_bytes());
+            buf.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+            buf.extend_from_slice(wall);
+            buf.extend_from_slice(payload);
+            std::fs::write(path, buf).unwrap();
+        };
+        write_vol(&v1_root.join("launcher").join("data").join("vol1.dat"), chip_hash("exe3", 1).unwrap(), b"v1-chip");
+        write_vol(&v2_root.join("launcher").join("data").join("vol2.dat"), chip_hash("exe6", 1).unwrap(), b"v2-chip");
+
+        // Primary `data` points to Vol. 1, with Vol. 2 archives merged after it.
+        let merged = crate::RomSource::Collection(crate::Install {
+            data: v1_data.clone(),
+            archives: vec![v1_data.join("exe3.dat"), v2_data.join("exe6.dat"), v2_data.join("exe6f.dat")],
+        });
+        let empty_copies = dir.path().join("empty_copies");
+        assert!(has_cross_sheets(Some(&merged), &empty_copies));
+        assert!(extract_cross_art(&merged).is_some());
+        assert_eq!(cross_copies(&merged).len(), 2);
+
+        // Nearby `vol_art_copies` compacts both vol1.dat and vol2.dat and validates them.
+        let art_copies = vol_art_copies(&merged);
+        assert_eq!(art_copies.len(), 2);
+        for (name, bytes) in &art_copies {
+            assert!(is_valid_vol_copy(name, bytes), "{name} should validate");
+            // Truncated payload must be rejected.
+            assert!(!is_valid_vol_copy(name, &bytes[..bytes.len() - 1]));
+        }
+        assert!(!is_valid_vol_copy("vol2.dat", &art_copies[0].1));
+        assert!(!is_valid_vol_copy("other.dat", &art_copies[0].1));
     }
 }

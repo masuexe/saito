@@ -152,6 +152,12 @@ msgstr "选择文件"
 msgid "Importing…"
 msgstr "导入中…"
 
+msgid "Collection folder"
+msgstr "合集文件夹"
+
+msgid "Choose a Vol. 1 / Vol. 2 install folder, or one folder holding exe*.dat and vol1.dat / vol2.dat (ROMs & HD art together)."
+msgstr "选择 Vol.1 / Vol.2 安装目录，或存放 exe*.dat 与 vol1.dat / vol2.dat 的合并文件夹（一次导入 ROM 与高清素材）。"
+
 msgid "Music"
 msgstr "音乐"
 

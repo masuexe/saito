@@ -1432,7 +1432,7 @@ impl App {
         sound.set_levels(settings.music, settings.effects);
         let bindings = settings.bindings();
         // (The screenshot pass leaves the player's data folder as it is.)
-        let games = Games::find(settings.legacy_collection.as_deref(), !still);
+        let games = Games::find(&settings.legacy_collection_paths(), !still);
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
         let looks = crate::look::Looks::new(ui, games.list.iter().map(|g| g.id.as_str()), initial_theme);
@@ -1689,7 +1689,7 @@ impl App {
                     "pad.menu" => self.shell.open_menu(),
                     "pad.rotate" => self.shell.toggle_battle_orientation(),
                     "pad.toggle" => self.shell.set_landscape_touch_pad(!self.shell.settings.landscape_touch_pad),
-                    CHOOSE_SOURCE => self.choose_source(),
+                    CHOOSE_SOURCE | "set.collection" => self.choose_source(),
                     "game" | "" => {}
                     id => {
                         let hearer = self.hearer_of(id);
@@ -1746,28 +1746,35 @@ impl App {
         });
     }
 
-    /// The Legacy Collection's folder chosen: kept and played from if it holds every ROM of a game whose ROMs
-    /// aren't found, else said (a collection that lacks some is told as the games' notice: `Notice::Incomplete`).
+    /// The Legacy Collection's folder chosen: merged and played from if it holds any game's ROMs or HD art,
+    /// else said (a collection that lacks some is told as the games' notice: `Notice::Incomplete`).
     fn source_chosen(&mut self, folder: std::path::PathBuf) {
-        let playable = match saito_extract::Install::at(&folder) {
-            Some(install) => self.shell.games.found(saito_extract::RomSource::Collection(install)),
-            None => 0,
+        let keep_copies = !saito_dialogs::FOLDERS_READ_AGAIN;
+        let accepted = match saito_extract::Install::at(&folder) {
+            Some(install) => self.shell.games.import_collection(install, &folder, keep_copies),
+            None => {
+                if keep_copies {
+                    let _ = saito_files::remove_dir_all(&folder);
+                }
+                false
+            }
         };
-        if playable == 0 {
+        if !accepted {
             crate::errors::log("choosing the Legacy Collection's folder", &format_args!("{} holds no game wanted whole", folder.display()));
             if self.shell.games.incomplete().is_none() {
                 self.shell.ask_for_source(UserError::NoLegacyCollection);
             }
             return;
         }
-        // (A browser and a phone keep copies of its ROMs, as its folder can't be read again without asking; the
-        // desktop keeps the folder.)
-        if !saito_dialogs::FOLDERS_READ_AGAIN {
-            self.shell.games.keep_copies(&folder);
-            return;
+        if !keep_copies {
+            self.shell.settings.add_legacy_collection(folder);
+            self.shell.save_settings();
         }
-        self.shell.settings.legacy_collection = Some(folder);
-        self.shell.save_settings();
+        let shown = self.shell.screen;
+        if shown == ScreenId::Settings {
+            self.call(shown, |s, shell| s.show(shell));
+        }
+        self.settle();
     }
 
     /// A choice of a select's list (none: the list closed without one).
@@ -2961,7 +2968,9 @@ impl App {
             return;
         }
         let asking = self.shell.dialog.as_ref().is_some_and(|d| d.tag == SOURCE);
-        if (asking || self.shell.dialog.is_none()) && self.shell.games.wants_source() && saito_files::is_dir(path) {
+        let wants_collection = self.shell.games.wants_source()
+            || (!self.shell.games.has_all_hd_art() && saito_files::is_dir(path) && saito_extract::Install::at(path).is_some());
+        if (asking || self.shell.dialog.is_none()) && wants_collection && saito_files::is_dir(path) {
             if asking {
                 self.shell.close_dialog();
             }

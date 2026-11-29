@@ -39,17 +39,32 @@ pub const ROMS: &str = "SAITO_ROMS";
 
 /// The per-game archives and optional HD chip art archives (`vol1.dat` / `vol2.dat`) of a folder chosen as
 /// the install: the phone and browser pickers read only these from the folder chosen (`saito_dialogs::open_folder`).
+/// Supports a single volume root, its `exe` / `data` folder, a flat folder containing both volumes' `.dat` files,
+/// or a parent folder holding arbitrarily named Vol. 1 / Vol. 2 subfolders.
 /// (`exe?*`: not the shared `exe.dat`, which holds no ROM and is large.)
-pub const ARCHIVES: [&str; 9] = [
+pub const ARCHIVES: [&str; 22] = [
     "exe/data/exe?*.dat",
     "data/exe?*.dat",
     "exe?*.dat",
     "launcher/data/vol1.dat",
+    "exe/data/vol1.dat",
     "data/vol1.dat",
     "vol1.dat",
     "launcher/data/vol2.dat",
+    "exe/data/vol2.dat",
     "data/vol2.dat",
     "vol2.dat",
+    "*/exe/data/exe?*.dat",
+    "*/data/exe?*.dat",
+    "*/exe?*.dat",
+    "*/launcher/data/vol1.dat",
+    "*/exe/data/vol1.dat",
+    "*/data/vol1.dat",
+    "*/vol1.dat",
+    "*/launcher/data/vol2.dat",
+    "*/exe/data/vol2.dat",
+    "*/data/vol2.dat",
+    "*/vol2.dat",
 ];
 
 /// Vol. 1 and Vol. 2 Steam app IDs (`1798010` = BN1–3, `1798020` = BN4–6).
@@ -88,9 +103,17 @@ impl Install {
     /// Legacy Collection Vol. 2 and/or Vol. 1 installed. When multiple Steam volumes are installed,
     /// their archives are merged into one [`Install`] so games from both volumes are available together.
     pub fn find(chosen: Option<&Path>) -> Option<Install> {
+        let slice: Vec<PathBuf> = chosen.map(Path::to_path_buf).into_iter().collect();
+        Install::find_all(&slice)
+    }
+
+    /// Like [`Install::find`], merging any number of user-chosen folders together with Steam's installs.
+    pub fn find_all(chosen: &[PathBuf]) -> Option<Install> {
         let mut installs: Vec<Install> = Vec::new();
-        if let Some(chosen) = chosen.and_then(Install::at) {
-            installs.push(chosen);
+        for dir in chosen {
+            if let Some(inst) = Install::at(dir) {
+                installs.push(inst);
+            }
         }
         for dir in steam_all() {
             if let Some(inst) = Install::at_single(&dir) {
@@ -134,40 +157,73 @@ impl Install {
     }
 
     /// The install in `folder`: the collection's own folder (the one with `exe/` in it), its `exe` or
-    /// `exe/data` folder, or a Steam `common/` folder containing `Vol2` and/or `Vol1`. When a Steam
-    /// `Vol1` or `Vol2` folder is given and its sibling volume sits beside it, both are merged automatically.
+    /// `exe/data` folder, a flat folder containing both volumes' `.dat` files, or a parent folder
+    /// (such as `.../steamapps/common` or a custom folder holding arbitrarily named Vol. 1 / Vol. 2
+    /// subfolders). When a Steam `Vol1` or `Vol2` folder is given and its sibling volume sits beside it,
+    /// both are merged automatically.
     pub fn at(folder: &Path) -> Option<Install> {
         if let Some(primary) = Install::at_single(folder) {
             let sibling = Install::sibling_root(&primary.data).and_then(|s| Install::at_single(&s));
             return Install::merge(std::iter::once(primary).chain(sibling));
         }
-        // Parent folder (e.g. `.../steamapps/common`) holding Vol. 2 and/or Vol. 1.
-        let installs: Vec<Install> = [VOL2_DIR_NAME, VOL1_DIR_NAME]
+        // Parent folder holding canonical Steam Vol. 2 / Vol. 1 directories and/or arbitrarily named volume subfolders.
+        let mut installs: Vec<Install> = [VOL2_DIR_NAME, VOL1_DIR_NAME]
             .into_iter()
             .filter_map(|name| Install::at_single(&folder.join(name)))
             .collect();
+        if let Ok(read) = saito_files::read_dir(folder) {
+            let mut subdirs: Vec<PathBuf> = read
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| {
+                    let is_canonical = p
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| n.eq_ignore_ascii_case(VOL2_DIR_NAME) || n.eq_ignore_ascii_case(VOL1_DIR_NAME));
+                    !is_canonical && saito_files::is_dir(p)
+                })
+                .collect();
+            subdirs.sort();
+            for sub in subdirs {
+                if let Some(inst) = Install::at_single(&sub) {
+                    installs.push(inst);
+                }
+            }
+        }
         Install::merge(installs)
+    }
+
+    /// All distinct `exe/data` (or flat archive) directories represented in this install: `self.data`
+    /// plus the parent directory of every merged archive.
+    pub(crate) fn data_dirs(&self) -> Vec<&Path> {
+        let mut dirs: Vec<&Path> = vec![self.data.as_path()];
+        for archive in &self.archives {
+            if let Some(parent) = archive.parent()
+                && !dirs.contains(&parent)
+            {
+                dirs.push(parent);
+            }
+        }
+        dirs
     }
 
     /// Locate a launcher art archive (`vol1.dat` or `vol2.dat`) beside any volume directory represented
     /// in this install (`self.data` plus any merged volume's archive parent directories).
     fn vol_dat_file(&self, file_name: &str) -> Option<PathBuf> {
-        let mut data_dirs: Vec<&Path> = vec![self.data.as_path()];
-        for archive in &self.archives {
-            if let Some(parent) = archive.parent()
-                && !data_dirs.contains(&parent)
-            {
-                data_dirs.push(parent);
-            }
-        }
-        for data in data_dirs {
-            let mut candidates = Vec::with_capacity(3);
+        for data in self.data_dirs() {
+            let mut candidates = Vec::with_capacity(5);
             if let Some(root) = data.parent().and_then(Path::parent) {
                 candidates.push(root.join("launcher").join("data").join(file_name));
             }
             candidates.push(data.join(file_name));
             if let Some(parent) = data.parent() {
                 candidates.push(parent.join(file_name));
+            }
+            if let Some(root) = data.parent().and_then(Path::parent) {
+                candidates.push(root.join(file_name));
+                if let Some(grandparent) = root.parent() {
+                    candidates.push(grandparent.join(file_name));
+                }
             }
             if let Some(found) = candidates.into_iter().find(|p| saito_files::is_file(p)) {
                 return Some(found);
@@ -374,16 +430,14 @@ impl RomSource {
             saito_files::stow(&dir.join(format!("{}.zip", rom.code)), copy).map_err(|e| Error(format!("keeping {}: {e}", rom.at)))?;
         }
         if let RomSource::Collection(install) = self {
-            crate::hd_art::stow_cross_sheets(&install.data, dir);
+            crate::hd_art::stow_cross_sheets(install, dir);
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(vol1) = self.vol1_dat() {
             let dst = dir.join(crate::hd_art::VOL1_FILE);
             if let Err(e) = crate::hd_art::compact_vol1(&vol1, &dst) {
                 log::warn!("compacting {} for HD chip art: {e}", vol1.display());
             }
         }
-        #[cfg(not(target_arch = "wasm32"))]
         if let Some(vol2) = self.vol2_dat() {
             let dst = dir.join(crate::hd_art::VOL2_FILE);
             if let Err(e) = crate::hd_art::compact_vol2(&vol2, &dst) {
@@ -394,12 +448,16 @@ impl RomSource {
     }
 
     /// Copies of the ROMs of the game codes `codes` this source has (those it hasn't are passed over), as
-    /// [`RomSource::Copies`] keeps them: each its file's name there (`BR6E.zip`) and its bytes ([`copy_of`]). What a
-    /// device that has the collection sends one that hasn't (saito-nearby), which checks each ([`check_copy`]).
+    /// [`RomSource::Copies`] keeps them: each its file's name there (`BR6E.zip`) and its bytes ([`copy_of`]),
+    /// plus EXE6 HD cross-selection sheets (`cross_*.zip`) and compacted HD chip art archives
+    /// (`vol1.dat` / `vol2.dat`) when available. What a device that has the collection sends one that hasn't
+    /// (saito-nearby), which checks each ([`check_copy`], [`crate::hd_art::is_valid_cross_copy`],
+    /// [`crate::hd_art::is_valid_vol_copy`]).
     pub fn copies(&self, codes: &[String]) -> Result<Vec<(String, Vec<u8>)>, Error> {
         let roms = self.find(codes).unwrap_or_else(|(_, found)| found);
         let mut copies: Vec<(String, Vec<u8>)> = roms.iter().map(|rom| Ok((format!("{}.zip", rom.code), copy_of(rom)?))).collect::<Result<_, Error>>()?;
         copies.extend(crate::hd_art::cross_copies(self));
+        copies.extend(crate::hd_art::vol_art_copies(self));
         Ok(copies)
     }
 
@@ -410,7 +468,7 @@ impl RomSource {
             RomSource::Collection(install) => install.vol1_dat(),
             RomSource::Copies(dir) => {
                 let candidate = dir.join(crate::hd_art::VOL1_FILE);
-                saito_files::is_file(&candidate).then_some(candidate)
+                (saito_files::is_file(&candidate) || saito_files::stowed(dir).contains(&candidate)).then_some(candidate)
             }
             RomSource::Files(_) => None,
         }
@@ -423,7 +481,7 @@ impl RomSource {
             RomSource::Collection(install) => install.vol2_dat(),
             RomSource::Copies(dir) => {
                 let candidate = dir.join(crate::hd_art::VOL2_FILE);
-                saito_files::is_file(&candidate).then_some(candidate)
+                (saito_files::is_file(&candidate) || saito_files::stowed(dir).contains(&candidate)).then_some(candidate)
             }
             RomSource::Files(_) => None,
         }
@@ -826,6 +884,34 @@ mod tests {
         archive(&b.join("exe").join("data").join("exe3.dat"), &[("exe3/rom_e.srl", &exe3_w)]);
         let merged = RomSource::from_paths(&[a, b]).unwrap();
         assert_eq!(merged.find(&codes(&["A6BE", "BR6E"])).unwrap().len(), 2);
+
+        // Passing a custom parent folder containing arbitrarily named Vol. 1 / Vol. 2 subfolders merges both.
+        let custom_parent = tempfile::tempdir().unwrap();
+        let sub1 = custom_parent.path().join("bnlc_part1");
+        let sub2 = custom_parent.path().join("bnlc_part2");
+        archive(&sub1.join("exe").join("data").join("exe3.dat"), &[("exe3/rom_e.srl", &exe3_w)]);
+        archive(&sub2.join("exe").join("data").join("exe6f.dat"), &[("exe6f/rom_e.srl", &exe6_f)]);
+        let v1_art = sub1.join("launcher").join("data").join("vol1.dat");
+        let v2_art = sub2.join("launcher").join("data").join("vol2.dat");
+        saito_files::create_dir_all(v1_art.parent().unwrap()).unwrap();
+        saito_files::create_dir_all(v2_art.parent().unwrap()).unwrap();
+        saito_files::write(&v1_art, b"v1").unwrap();
+        saito_files::write(&v2_art, b"v2").unwrap();
+        let from_custom_parent = RomSource::at(custom_parent.path()).unwrap();
+        assert_eq!(from_custom_parent.find(&codes(&["A6BE", "BR6E"])).unwrap().len(), 2);
+        assert_eq!(from_custom_parent.vol1_dat(), Some(v1_art));
+        assert_eq!(from_custom_parent.vol2_dat(), Some(v2_art));
+
+        // Passing a single flat folder containing both volumes' `.dat` archives + `vol1.dat` / `vol2.dat`.
+        let flat = tempfile::tempdir().unwrap();
+        archive(&flat.path().join("exe3.dat"), &[("exe3/rom_e.srl", &exe3_w)]);
+        archive(&flat.path().join("exe6f.dat"), &[("exe6f/rom_e.srl", &exe6_f)]);
+        saito_files::write(flat.path().join("vol1.dat"), b"v1").unwrap();
+        saito_files::write(flat.path().join("vol2.dat"), b"v2").unwrap();
+        let from_flat = RomSource::at(flat.path()).unwrap();
+        assert_eq!(from_flat.find(&codes(&["A6BE", "BR6E"])).unwrap().len(), 2);
+        assert_eq!(from_flat.vol1_dat(), Some(flat.path().join("vol1.dat")));
+        assert_eq!(from_flat.vol2_dat(), Some(flat.path().join("vol2.dat")));
     }
 
     /// Smoke test against a real Legacy Collection Vol. 1 install pointed to by `$SAITO_ROMS`:

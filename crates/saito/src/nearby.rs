@@ -82,8 +82,8 @@ struct Seeking {
     name: String,
     address: String,
     progress: f32,
-    /// The copies received being checked and kept, on a thread: how many were.
-    keeping: Option<Receiver<Result<usize, String>>>,
+    /// The copies received being checked and kept, on a thread: `(roms_kept, gained_hd_art)`.
+    keeping: Option<Receiver<Result<(usize, bool), String>>>,
 }
 
 impl Default for Nearby {
@@ -353,19 +353,27 @@ impl Seeking {
     }
 }
 
-/// Check and keep the copies received, on a thread: how many were kept.
-fn keep(files: Vec<File>, codes: Vec<String>) -> Receiver<Result<usize, String>> {
+/// Check and keep the copies received, on a thread: `(roms_kept, gained_hd_art)`.
+fn keep(files: Vec<File>, codes: Vec<String>) -> Receiver<Result<(usize, bool), String>> {
     let (tell, told) = mpsc::channel();
     // (A thread that can't start drops its sender: heard as the check's failure.)
     let _ = saito_threads::spawn("keeping the Legacy Collection's ROMs", move || {
         let dir = crate::games::copies();
         let mut kept = 0;
         let mut kept_cross = 0;
+        let mut kept_vol_art = 0;
         for file in files {
             if saito_extract::hd_art::is_valid_cross_copy(&file.name, &file.bytes) {
                 match saito_files::stow(&dir.join(&file.name), file.bytes) {
                     Ok(()) => kept_cross += 1,
                     Err(why) => crate::errors::log("keeping an HD cross sheet received", &format_args!("{}: {why}", file.name)),
+                }
+                continue;
+            }
+            if saito_extract::hd_art::is_valid_vol_copy(&file.name, &file.bytes) {
+                match saito_files::stow(&dir.join(&file.name), file.bytes) {
+                    Ok(()) => kept_vol_art += 1,
+                    Err(why) => crate::errors::log("keeping an HD chip art archive received", &format_args!("{}: {why}", file.name)),
                 }
                 continue;
             }
@@ -378,7 +386,15 @@ fn keep(files: Vec<File>, codes: Vec<String>) -> Receiver<Result<usize, String>>
         if kept_cross > 0 {
             crate::errors::log("keeping the Legacy Collection's HD cross sheets", &format_args!("{kept_cross} kept"));
         }
-        let _ = tell.send(if kept > 0 { Ok(kept) } else { Err("none of the files received is a ROM a game wants".into()) });
+        if kept_vol_art > 0 {
+            crate::errors::log("keeping the Legacy Collection's HD chip art", &format_args!("{kept_vol_art} archive(s) kept"));
+        }
+        let gained_art = kept_cross > 0 || kept_vol_art > 0;
+        let _ = tell.send(if kept > 0 || gained_art {
+            Ok((kept, gained_art))
+        } else {
+            Err("none of the files received is a ROM or HD art archive a game wants".into())
+        });
     });
     told
 }
@@ -394,17 +410,21 @@ fn keep_received(shell: &mut Shell) {
     seeking.keeping = None;
     let peer = seeking.asking.take();
     seeking.connected = false;
-    let playable = match kept {
-        Ok(kept) => {
+    let (playable, gained_art) = match kept {
+        Ok((kept, gained_art)) => {
             crate::errors::log("receiving the Legacy Collection", &format_args!("{kept} ROMs kept from {}", seeking.name));
-            shell.games.found(RomSource::Copies(crate::games::copies()))
+            let playable = shell.games.found(RomSource::Copies(crate::games::copies()));
+            if gained_art {
+                shell.games.reload_all();
+            }
+            (playable, gained_art)
         }
         Err(why) => {
             crate::errors::log("receiving the Legacy Collection", &why);
-            0
+            (0, false)
         }
     };
-    if playable > 0 {
+    if playable > 0 || gained_art {
         // (Done: no other is asked, this frame or the next.)
         shell.nearby.link.seek(false);
         shell.nearby.seeking = None;

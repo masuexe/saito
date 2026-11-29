@@ -4,9 +4,8 @@
 /// Maximum directory depth walked for recursive `**/` wanted patterns.
 const RECURSIVE_DEPTH: usize = 8;
 
-/// Whether `path` (in a folder chosen: its parts by `/`) is at one of `wanted` (folders by name, any case; the
-/// file's name with `*` for any letters and `?` for one, any case; or `**/<pattern>` to match any depth), as the
-/// browser finds them.
+/// Whether `path` (in a folder chosen: its parts by `/`) is at one of `wanted` (each path segment matched with `*`
+/// for any letters and `?` for one, any case; or `**/<pattern>` to match any depth), as the browser finds them.
 pub(crate) fn is_wanted(path: &str, wanted: &[String]) -> bool {
     let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
     if parts.is_empty() {
@@ -17,12 +16,11 @@ pub(crate) fn is_wanted(path: &str, wanted: &[String]) -> bool {
             return parts.len() <= RECURSIVE_DEPTH && parts.last().is_some_and(|name| glob(pat, name));
         }
         let want: Vec<&str> = w.split('/').filter(|p| !p.is_empty()).collect();
-        want.len() == parts.len()
-            && want.iter().zip(&parts).enumerate().all(|(at, (w, p))| if at + 1 == want.len() { glob(w, p) } else { w.eq_ignore_ascii_case(p) })
+        want.len() == parts.len() && want.iter().zip(&parts).all(|(w, p)| glob(w, p))
     })
 }
 
-/// Whether some of `wanted` is within the folder at `dir` (in a folder chosen: its parts by `/`, by name, any case):
+/// Whether some of `wanted` is within the folder at `dir` (in a folder chosen: its parts by `/`, any case):
 /// a folder to look in.
 #[cfg_attr(not(web), allow(dead_code))]
 pub(crate) fn leads_to(dir: &str, wanted: &[String]) -> bool {
@@ -32,7 +30,7 @@ pub(crate) fn leads_to(dir: &str, wanted: &[String]) -> bool {
             return parts.len() < RECURSIVE_DEPTH;
         }
         let want: Vec<&str> = w.split('/').filter(|p| !p.is_empty()).collect();
-        want.len() > parts.len() && want.iter().zip(&parts).all(|(w, p)| w.eq_ignore_ascii_case(p))
+        want.len() > parts.len() && want.iter().zip(&parts).all(|(w, p)| glob(w, p))
     })
 }
 
@@ -137,6 +135,47 @@ mod tests {
         let mut found = wanted_in(&root, &wanted);
         found.sort();
         assert_eq!(found, ["nested/deep/cup.SAV", "nested/tactic.saitotactic", "top.sav"]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn wildcard_directory_segments_match_one_level_subfolders() {
+        let wanted: Vec<String> = [
+            "exe/data/exe?*.dat",
+            "*/exe/data/exe?*.dat",
+            "*/launcher/data/vol1.dat",
+            "*/vol2.dat",
+        ]
+        .map(String::from)
+        .to_vec();
+        assert!(is_wanted("Vol1/exe/data/exe3.dat", &wanted));
+        assert!(is_wanted("MegaMan_BattleNetwork_LegacyCollection_Vol1/launcher/data/vol1.dat", &wanted));
+        assert!(is_wanted("Vol2/vol2.dat", &wanted));
+        assert!(!is_wanted("Vol1/exe/data/exe.dat", &wanted));
+        assert!(!is_wanted("a/b/exe/data/exe3.dat", &wanted));
+        assert_eq!(depth(&wanted), 4);
+        assert!(leads_to("Vol1", &wanted));
+        assert!(leads_to("Vol1/exe", &wanted));
+        assert!(leads_to("Vol1/exe/data", &wanted));
+        assert!(leads_to("Vol1/launcher/data", &wanted));
+        assert!(!leads_to("Vol1/other/data", &wanted));
+
+        let root = std::env::temp_dir().join(format!("saito-dialogs-wanted-wild-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for file in [
+            "Vol1/exe/data/exe3.dat",
+            "Vol1/exe/data/exe.dat",
+            "Vol1/launcher/data/vol1.dat",
+            "Vol2/vol2.dat",
+            "a/b/exe/data/exe6.dat",
+        ] {
+            let path = root.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"x").unwrap();
+        }
+        let mut found = wanted_in(&root, &wanted);
+        found.sort();
+        assert_eq!(found, ["Vol1/exe/data/exe3.dat", "Vol1/launcher/data/vol1.dat", "Vol2/vol2.dat"]);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

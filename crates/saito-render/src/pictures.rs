@@ -76,7 +76,7 @@ fn read_vol2_entry(archive: &std::path::Path, offset: u64, size: u32) -> Option<
     if size == 0 || size > 16 * 1024 * 1024 {
         return None;
     }
-    let mut file = std::fs::File::open(archive).ok()?;
+    let mut file = saito_files::File::open(archive).ok()?;
     file.seek(SeekFrom::Start(offset)).ok()?;
     let mut raw = vec![0u8; size as usize];
     file.read_exact(&mut raw).ok()?;

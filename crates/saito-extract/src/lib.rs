@@ -147,14 +147,17 @@ impl Extraction {
     /// Like [`Extraction::attach_hd_chip_art`], falling back to `fallback` (or a sibling `vol1.dat`
     /// in the same directory for Vol. 1 games) if `roms` does not provide the volume's art archive.
     pub fn attach_hd_chip_art_with_fallback(&mut self, roms: &RomSource, fallback: Option<&std::path::Path>) {
+        let exists_or_stowed = |p: &std::path::Path| {
+            saito_files::is_file(p) || p.parent().is_some_and(|dir| saito_files::stowed(dir).contains(&p.to_path_buf()))
+        };
         let vol_dat = roms.vol_dat_for_game(&self.game).or_else(|| {
             let wanted = hd_art::vol_file_for_game(&self.game)?;
             let fb = fallback?;
-            if fb.file_name().and_then(|n| n.to_str()) == Some(wanted) && saito_files::is_file(fb) {
+            if fb.file_name().and_then(|n| n.to_str()) == Some(wanted) && exists_or_stowed(fb) {
                 return Some(fb.to_path_buf());
             }
             let sibling = fb.parent()?.join(wanted);
-            saito_files::is_file(&sibling).then_some(sibling)
+            exists_or_stowed(&sibling).then_some(sibling)
         });
         if let Some(vol_dat) = vol_dat {
             self.graphics.custom.hd_chip_art = hd_art::index_from_vol_dat(&vol_dat, &self.game, &self.names.chips);
