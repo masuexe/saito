@@ -53,10 +53,7 @@ local SFX = {
 }
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
-    local box = battle.hitbox(owner, spec)
-    if box then
-        box.run_while_dimmed = true
-    end
+    navi_helpers.dim_hitbox(owner, spec)
 end
 
 local function enemy_target(side: number): (number, number)
@@ -71,32 +68,51 @@ local function enemy_target(side: number): (number, number)
     return if side == 0 then 5 else 2, 2
 end
 
-local function begin_giga_navi(me: Object, sprite: SpriteAsset, anim: number?, sound: Sound?)
-    local user = me.related1 or battle.player(me.alliance)
-    if user then
-        dimming.hide_user(user)
-        me.panel_x, me.panel_y = user.panel_x, user.panel_y
+local function appear_alpharm(me: Object): boolean
+    if me.phase_init == 0 then
+        me.visible = false
+        me.panel_x = if me.alliance == 0 then 2 else 5
+        me.panel_y = 2
+        battle.shake_camera(1, 20)
+        me.timer = 0
+        me.phase_init = 4
     end
-    local s = me.sprite
-    s:load(sprite)
-    s.shadow = "hidden"
-    s.palette = 0
-    s:set_flip(bit32.bxor(me.alliance, 1))
-    me:set_coordinates_from_panel()
-    me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-    me.visible = true
-    me.anim = anim or 0
-    me.anim_loaded = 0xFF
-    battle.play_sound(sound or SFX.appear)
+    local t = me.timer
+    if t == 20 then
+        local sp = me.sprite
+        sp:load(SPR.alpha_arm)
+        sp.shadow = "hidden"
+        sp.palette = 0
+        sp:set_flip(bit32.bxor(me.alliance, 1))
+        me:set_coordinates_from_panel()
+        me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+        me.visible = true
+        me.anim, me.anim_loaded = 7, 0xFF
+        sp.alpha = 0
+        sp.color_shader = bit32.lshift(0x1F, 10)
+        battle.play_sound(SFX.appear)
+    elseif t > 20 and t < 26 then
+        me.sprite.alpha = (t - 20) * 3
+    elseif t == 26 then
+        me.sprite.alpha = nil
+    elseif t > 26 then
+        local lvl = math.clamp(0x1F - (t - 26), 0, 0x1F)
+        me.sprite.color_shader = bit32.lshift(lvl, 10)
+    end
+    if me.visible then
+        me:update_sprite_while_dimmed()
+    end
+    me.timer = t + 1
+    if me.timer >= 58 then
+        me.sprite.alpha = nil
+        me.sprite.color_shader = 0
+        return true
+    end
+    return false
 end
 
 local function end_giga_navi(me: Object)
-    me.visible = false
-    local user = me.related1 or battle.player(me.alliance)
-    if user then
-        dimming.show_user(user)
-    end
-    navi_helpers.done_navi(me)
+    navi_helpers.end_navi(me)
 end
 
 -- =============================================================================
@@ -203,16 +219,18 @@ local BASS_KIND = new.kind {
     state = { shots = "u8", next_tick = "u16" },
     update = navi_helpers.navi_phases {
         name = "Bass",
+        appear = navi_helpers.appear_shader(SPR.bass, 10, 6, 11, 32, nil, false),
         effect = function(me: Object)
             local s = me.state :: VolleyState
             if me.phase_init == 0 then
-                begin_giga_navi(me, SPR.bass, 6, SFX.dark_hole)
+                me.anim, me.anim_loaded = 6, 0xFF
+                battle.play_sound(SFX.dark_hole)
                 me.timer = 0
                 s.shots = 0
-                s.next_tick = 18
+                s.next_tick = 61
                 me.phase_init = 4
             end
-            if me.timer == 14 then
+            if me.timer == 56 then
                 me.anim, me.anim_loaded = 8, 0xFF
             end
             if s.shots < 15 and me.timer == s.next_tick then
@@ -237,6 +255,7 @@ local BASS_KIND = new.kind {
                 end_giga_navi(me)
             end
         end,
+        leave = navi_helpers.leave_shader_alpha(10, 11),
     },
 }
 
@@ -311,20 +330,22 @@ local SERENADE_KIND = new.kind {
     state = { shots = "u8", next_tick = "u16" },
     update = navi_helpers.navi_phases {
         name = "Serenade",
+        appear = navi_helpers.appear_shader(SPR.serenade, 10, 6, 11, 32, nil, false),
         effect = function(me: Object)
             local s = me.state :: VolleyState
             if me.phase_init == 0 then
-                begin_giga_navi(me, SPR.serenade, 3)
                 me.timer = 0
                 s.shots = 0
-                s.next_tick = 14
-                me.phase_init = 4
                 if not field.solid(me.panel_x, me.panel_y) then
-                    s.shots = 16
-                    s.next_tick = 10
+                    end_giga_navi(me)
+                    return
                 end
+                s.next_tick = 42
+                me.phase_init = 4
             end
-            if me.timer == 10 and s.shots == 0 then
+            if me.timer == 31 then
+                me.anim, me.anim_loaded = 3, 0xFF
+            elseif me.timer == 42 and s.shots == 0 then
                 me.anim, me.anim_loaded = 4, 0xFF
                 battle.palette_flash(1, 14, true, true)
                 battle.play_sound(SFX.drill_erupt)
@@ -366,6 +387,7 @@ local SERENADE_KIND = new.kind {
                 end_giga_navi(me)
             end
         end,
+        leave = navi_helpers.leave_shader_alpha(10, 11),
     },
 }
 
@@ -482,31 +504,21 @@ local ALPHARMSG_KIND = new.kind {
     id = "giga/alpharmsg-controller",
     pool = "effect",
     state = { shots = "u8", next_tick = "u16" },
-    update = dimming_chips.phases {
+    update = navi_helpers.navi_phases {
         name = "AlphArmΣ",
+        no_anti_navi = true,
+        appear = appear_alpharm,
         effect = function(me: Object)
             local s = me.state :: VolleyState
             if me.phase_init == 0 then
-                local user = me.related1 or battle.player(me.alliance)
-                if user then
-                    dimming.hide_user(user)
-                end
-                me.panel_x = if me.alliance == 0 then 2 else 5
-                me.panel_y = 2
-                local sp = me.sprite
-                sp:load(SPR.alpha_arm)
-                sp.shadow = "hidden"
-                sp.palette = 0
-                sp:set_flip(bit32.bxor(me.alliance, 1))
-                me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                me.visible = true
-                me.anim, me.anim_loaded = 0x0C, 0xFF
-                battle.play_sound(SFX.fade)
                 me.timer = 0
                 s.shots = 0
-                s.next_tick = 12
+                s.next_tick = 32
                 me.phase_init = 4
+            end
+            if me.timer == 21 then
+                me.anim, me.anim_loaded = 0x0C, 0xFF
+                battle.play_sound(SFX.fade)
             end
             if s.shots < 16 and me.timer == s.next_tick then
                 s.shots += 1
@@ -523,14 +535,10 @@ local ALPHARMSG_KIND = new.kind {
             me:update_sprite_while_dimmed()
             me.timer += 1
             if s.shots >= 16 and me.timer >= s.next_tick + 14 then
-                me.visible = false
-                local user = me.related1 or battle.player(me.alliance)
-                if user then
-                    dimming.show_user(user)
-                end
-                dimming_chips.done(me)
+                end_giga_navi(me)
             end
         end,
+        leave = navi_helpers.leave_shader_alpha(10, 0, 15, 7),
     },
 }
 
@@ -585,18 +593,31 @@ end
 local DELTARAY_KIND = new.kind {
     id = "giga/deltaray-controller",
     pool = "effect",
-    state = { stage = "u8", tx = "u8", ty = "u8", vx = "u8", vy = "u8", pressed_a = "bool", sub_tick = "u8" },
+    state = {
+        stage = "u8",
+        tx = "u8",
+        ty = "u8",
+        vx = "u8",
+        vy = "u8",
+        home_x = "u8",
+        home_y = "u8",
+        pressed_a = "bool",
+        sub_tick = "u8",
+    },
     update = navi_helpers.navi_phases {
         name = "DeltaRay",
+        appear = navi_helpers.appear_beam(SPR.protoman, 60, 4),
         effect = function(me: Object)
-            local s = me.state :: DeltaState
+            local s = me.state :: DeltaState & { home_x: number, home_y: number }
             local user = me.related1 or battle.player(me.alliance)
             local dir = me.facing
 
             local function do_slash(vx: number, vy: number, flipped: boolean, is_third: boolean)
+                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_OUT_FX)
                 me.panel_x, me.panel_y = vx, vy
                 me:set_coordinates_from_panel()
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
                 me.sprite:set_flip(if flipped then me.alliance else bit32.bxor(me.alliance, 1))
                 me.anim, me.anim_loaded = 5, 0xFF
                 local slash_x = vx + (if flipped then -dir else dir)
@@ -626,7 +647,7 @@ local DELTARAY_KIND = new.kind {
             end
 
             if me.phase_init == 0 then
-                begin_giga_navi(me, SPR.protoman, 0)
+                s.home_x, s.home_y = me.panel_x, me.panel_y
                 s.tx, s.ty = enemy_target(me.alliance)
                 s.stage = 0
                 s.pressed_a = false
@@ -636,7 +657,10 @@ local DELTARAY_KIND = new.kind {
 
             s.sub_tick += 1
             if s.stage == 0 then
-                if s.sub_tick == 8 then
+                if field.valid(s.tx, s.ty) then
+                    field.highlight(s.tx, s.ty)
+                end
+                if s.sub_tick == 31 then
                     local v1x = s.tx - dir
                     local v1y = if s.ty > 1 then (s.ty - 1) else s.ty
                     if not delta_can_stand(v1x, v1y) and v1y ~= s.ty then
@@ -695,13 +719,20 @@ local DELTARAY_KIND = new.kind {
                     end
                 end
             else
-                if s.sub_tick >= 16 then
+                if s.sub_tick == 20 and (me.panel_x ~= s.home_x or me.panel_y ~= s.home_y) then
+                    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_OUT_FX)
+                    navi_helpers.move_navi(me, s.home_x, s.home_y)
+                    me.sprite:set_flip(bit32.bxor(me.alliance, 1))
+                    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
+                    me.anim, me.anim_loaded = 0, 0xFF
+                elseif s.sub_tick >= 26 then
                     end_giga_navi(me)
                     return
                 end
             end
             me:update_sprite_while_dimmed()
         end,
+        leave = navi_helpers.leave_beam(3, 15),
     },
 }
 
@@ -804,30 +835,19 @@ local ALPHA_FIST_KIND = new.kind {
 local ALPHARMOM_KIND = new.kind {
     id = "giga/alpharmom-controller",
     pool = "effect",
-    update = dimming_chips.phases {
+    update = navi_helpers.navi_phases {
         name = "AlphArmΩ",
+        no_anti_navi = true,
+        appear = appear_alpharm,
         effect = function(me: Object)
             if me.phase_init == 0 then
-                local user = me.related1 or battle.player(me.alliance)
-                if user then
-                    dimming.hide_user(user)
-                end
-                me.panel_x = if me.alliance == 0 then 2 else 5
-                me.panel_y = 2
-                local sp = me.sprite
-                sp:load(SPR.alpha_arm)
-                sp.shadow = "hidden"
-                sp.palette = 0
-                sp:set_flip(bit32.bxor(me.alliance, 1))
-                me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                me.visible = true
-                me.anim, me.anim_loaded = 0x0E, 0xFF
-                battle.play_sound(SFX.fade)
                 me.timer = 0
                 me.phase_init = 4
             end
-            if me.timer == 20 then
+            if me.timer == 21 then
+                me.anim, me.anim_loaded = 0x0E, 0xFF
+                battle.play_sound(SFX.fade)
+            elseif me.timer == 42 then
                 local _, ty = enemy_target(me.alliance)
                 local sx = me.panel_x + me.facing
                 if field.valid(sx, ty) then
@@ -842,15 +862,11 @@ local ALPHARMOM_KIND = new.kind {
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 88 then
-                me.visible = false
-                local user = me.related1 or battle.player(me.alliance)
-                if user then
-                    dimming.show_user(user)
-                end
-                dimming_chips.done(me)
+            if me.timer >= 115 then
+                end_giga_navi(me)
             end
         end,
+        leave = navi_helpers.leave_shader_alpha(10, 0, 15, 7),
     },
 }
 
@@ -911,57 +927,68 @@ local BASS_BREAKER_KIND = new.kind {
     end,
 }
 
-type BassPlusState = { target_col: number, ok: boolean }
+type BassPlusState = { target_col: number, home_x: number, home_y: number, ok: boolean }
 
 local BASS_PLUS_KIND = new.kind {
     id = "giga/bass-plus-controller",
     pool = "effect",
-    state = { target_col = "u8", ok = "bool" },
+    state = { target_col = "u8", home_x = "u8", home_y = "u8", ok = "bool" },
     update = navi_helpers.navi_phases {
         name = "Bass+",
+        appear = navi_helpers.appear_shader(SPR.bass, 10, 6, 11, 32, nil, false),
         effect = function(me: Object)
             local s = me.state :: BassPlusState
             if me.phase_init == 0 then
-                begin_giga_navi(me, SPR.bass, 0)
+                s.home_x, s.home_y = me.panel_x, me.panel_y
                 local ex, _ = enemy_target(me.alliance)
                 local stand_x = ex - me.facing
                 s.target_col = ex
                 s.ok = field.valid(stand_x, 2) and field.solid(stand_x, 2)
-                if s.ok then
-                    me.panel_x, me.panel_y = stand_x, 2
-                    me:set_coordinates_from_panel()
-                    me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                if not s.ok then
+                    end_giga_navi(me)
+                    return
                 end
+                me.anim, me.anim_loaded = 3, 0xFF
                 me.timer = 0
                 me.phase_init = 4
             end
-            if s.ok then
-                if me.timer == 10 then
-                    me.anim, me.anim_loaded = 0x0B, 0xFF
-                elseif me.timer == 20 then
-                    local col = me.panel_x + me.facing
-                    if field.valid(col, 2) then
-                        local dmg_word = int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16)))
-                        for py = 1, 3 do
-                            local b = battle.spawn(BASS_BREAKER_KIND)
-                            if b then
-                                b.panel_x, b.panel_y = col, py
-                                b.alliance, b.flip = me.alliance, me.flip
-                                b.run_while_dimmed = true
-                                b:set_damage_word(dmg_word)
-                            end
+            if me.timer == 4 then
+                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_OUT_FX)
+                navi_helpers.move_navi(me, s.target_col - me.facing, 2)
+                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
+                me.anim, me.anim_loaded = 0x0A, 0xFF
+                battle.play_sound(SFX.warp)
+            elseif me.timer == 29 then
+                me.anim, me.anim_loaded = 0x0B, 0xFF
+            elseif me.timer == 36 then
+                local col = me.panel_x + me.facing
+                if field.valid(col, 2) then
+                    local dmg_word = int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16)))
+                    for py = 1, 3 do
+                        local b = battle.spawn(BASS_BREAKER_KIND)
+                        if b then
+                            b.panel_x, b.panel_y = col, py
+                            b.alliance, b.flip = me.alliance, me.flip
+                            b.run_while_dimmed = true
+                            b:set_damage_word(dmg_word)
                         end
-                        battle.play_sound(SFX.checkmate)
-                        battle.shake_camera(2, 60)
                     end
+                    battle.play_sound(SFX.checkmate)
+                    battle.shake_camera(2, 60)
                 end
+            elseif me.timer == 72 then
+                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_OUT_FX)
+                navi_helpers.move_navi(me, s.home_x, s.home_y)
+                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
+                me.anim, me.anim_loaded = 0, 0xFF
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= (if s.ok then 52 else 20) then
+            if me.timer >= 76 then
                 end_giga_navi(me)
             end
         end,
+        leave = navi_helpers.leave_shader_alpha(10, 11),
     },
 }
 

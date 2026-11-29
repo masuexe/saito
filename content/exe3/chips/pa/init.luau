@@ -14,6 +14,7 @@ local cannons = require("./cannon")
 local collision = require("../rules/collision")
 local crsshld_bite = require("../objects/crsshld_bite")
 local dimming_chips = require("@exelib/dimming")
+local hitbox = require("../lib/hitbox")
 local magnums = require("./magnum")
 local mega = require("./mega")
 local metagels = require("./metagel")
@@ -115,10 +116,7 @@ local VANISHING_WORLD_REGION = new.region {
 }
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
-    local box = battle.hitbox(owner, spec)
-    if box then
-        box.run_while_dimmed = true
-    end
+    hitbox.dim(owner, spec)
 end
 
 local function enemy_target(side: number): (number, number)
@@ -216,7 +214,7 @@ local TIMEBOM_PLUS_ACTIONS: { [number]: (Object) -> () } = {
             battle.play_sound(SFX.timebomb_last)
         elseif s.ticks <= 0 then
             local area = regions.other_area[me.alliance]
-            battle.hitbox(me, {
+            hitbox.spawn(me, {
                 panel_x = me.panel_x,
                 panel_y = me.panel_y,
                 element = 0,
@@ -393,7 +391,7 @@ local HBURST_SHOT_KIND = new.kind {
                 if s.tick == 0 then
                     s.blasts += 1
                     local reg = if s.blasts % 2 == 1 then regions.x else regions.plus
-                    battle.hitbox(me, {
+                    hitbox.spawn(me, {
                         panel_x = me.panel_x,
                         panel_y = me.panel_y,
                         element = 0,
@@ -515,7 +513,7 @@ local ELEMSWRD_ACTION = new.action {
             local tx = me.panel_x + me.facing
             if field.valid(tx, me.panel_y) then
                 local dmg = bit32.band(int.u32(me.attack_damage + me.extra), 0xFFFF)
-                battle.hitbox(me, {
+                hitbox.spawn(me, {
                     panel_x = tx,
                     panel_y = me.panel_y,
                     element = ELEM_IDS[idx],
@@ -577,7 +575,7 @@ local EVILCUT_ACTION = new.action {
                     local reg = if slash_idx == 1 then regions.wide elseif slash_idx == 2 then regions.x else regions.wide_long
                     local fx = if slash_idx == 1 then FX.wide_slash elseif slash_idx == 2 then FX.hero_slash else FX.cross_slash
                     local dmg = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                    battle.hitbox(me, {
+                    hitbox.spawn(me, {
                         panel_x = tx,
                         panel_y = me.panel_y,
                         element = 0,
@@ -610,8 +608,8 @@ local EVILCUT_ACTION = new.action {
 }
 
 -- =============================================================================
--- 13 & 14. 2xHero (0x153, 10x70=700) & DeuxHero (0x15C, 7x70=490):
---   AntiNavi-checkable (`navi_helpers.navi_phases`), spawns ProtoMan (`08-09`) + MegaMan,
+-- 13 & 14. 2xHero (0x153, 10x70=700, 10f interval) & DeuxHero (0x15C, 7x70=490, 20f interval):
+--   Family 0x0C (`eff 0x41`, NO AntiNavi): MegaMan stays visible alongside ProtoMan (`08-09`),
 --   hits ENTIRE ENEMY AREA (`regions.other_area`) with `piercing_slash_break`, `hit_mod=3`!
 -- =============================================================================
 type HeroState = { hits: number, max_hits: number }
@@ -622,15 +620,36 @@ local HERO_COMBO_KIND = new.kind {
     state = { hits = "u8", max_hits = "u8" },
     update = navi_helpers.navi_phases {
         name = "2xHero",
+        no_anti_navi = true,
+        user_stays = true,
+        plain_show_user = true,
+        post_wait = 15,
+        appear = function(me: Object): boolean
+            if me.phase_init == 0 then
+                navi_helpers.begin_navi(me, SPR.protoman, 4, false, true, false, 0, true)
+                me.pos = Vec3.new(int.i32(me.pos.x - me.facing * 0x0A_0000), int.i32(me.pos.y - 0x08_0000), 0)
+                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
+                me.timer = 0
+                me.phase_init = 4
+            elseif me.timer == 2 then
+                navi_helpers.set_navi_anim(me, 0)
+            elseif me.timer == 41 then
+                battle.play_sound(SFX.charge)
+                battle.palette_flash(1, 14, true, true)
+            end
+            me:update_sprite_while_dimmed()
+            me.timer += 1
+            return me.timer >= 65
+        end,
         effect = function(me: Object)
             local s = me.state :: HeroState
             if me.phase_init == 0 then
-                navi_helpers.begin_navi(me, SPR.protoman, 0)
                 me.timer = 0
                 s.hits = 0
                 me.phase_init = 4
             end
-            if me.timer >= 8 and (me.timer - 8) % 6 == 0 and s.hits < s.max_hits then
+            local interval = if s.max_hits >= 10 then 10 else 20
+            if me.timer % interval == 0 and s.hits < s.max_hits then
                 s.hits += 1
                 local region = regions.other_area[me.alliance]
                 me.anim, me.anim_loaded = if s.hits % 2 == 1 then 5 else 4, 0xFF
@@ -649,15 +668,16 @@ local HERO_COMBO_KIND = new.kind {
                 })
                 local tx, ty = enemy_target(me.alliance)
                 local cx, cy = field.center(tx, ty)
-                battle.effect(Vec3.new(cx, cy, 0x10_0000), FX.big_slash, me.alliance)
+                navi_helpers.dim_effect(Vec3.new(cx, cy, 0x10_0000), FX.big_slash, me.alliance)
                 battle.play_sound(if s.hits % 2 == 1 then SFX.sword else SFX.buster)
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if s.hits >= s.max_hits and me.timer >= 8 + s.max_hits * 6 + 10 then
+            if s.hits >= s.max_hits and me.timer >= (s.max_hits - 1) * interval + 24 then
                 navi_helpers.end_navi(me)
             end
         end,
+        leave = navi_helpers.leave_beam(3, 15),
     },
 }
 
@@ -1053,25 +1073,33 @@ local BODYGRD_CTRL = new.kind {
 -- 21. BigHeart (0x15A): AntiNavi-checkable! Summons Roll (`10-14`), performs
 --     9x50 = 450 breaking hits (`hit_mod=3`), THEN heals user 300 HP AFTER attacking!
 -- =============================================================================
-type BigHeartState = { hits: number, healed: boolean }
+type BigHeartState = { hits: number }
 
 local BIGHEART_KIND = new.kind {
     id = "pa/bigheart-controller",
     pool = "effect",
-    state = { hits = "u8", healed = "bool" },
+    state = { hits = "u8" },
     update = navi_helpers.navi_phases {
         name = "BigHeart",
+        no_anti_navi = true,
+        user_returned = true,
+        appear = navi_helpers.appear_roll(),
         effect = function(me: Object)
             local s = me.state :: BigHeartState
             if me.phase_init == 0 then
-                navi_helpers.begin_navi(me, SPR.roll, 0)
+                local tx, ty = enemy_target(me.alliance)
+                local stand_x = tx - me.facing
+                if field.valid(stand_x, ty) then
+                    navi_helpers.move_navi(me, stand_x, ty, 0)
+                end
+                navi_helpers.set_navi_anim(me, 4)
                 me.timer = 0
                 s.hits = 0
-                s.healed = false
                 me.phase_init = 4
             end
-            if me.timer >= 10 and (me.timer - 10) % 10 == 0 and s.hits < 9 then
+            if me.timer >= 6 and (me.timer - 6) % 10 == 0 and s.hits < 9 then
                 s.hits += 1
+                navi_helpers.set_navi_anim(me, 4)
                 local tx, ty = enemy_target(me.alliance)
                 dim_hitbox(me, {
                     panel_x = tx,
@@ -1087,30 +1115,26 @@ local BIGHEART_KIND = new.kind {
                     hit_mod = 3,
                 })
                 local cx, cy = field.center(tx, ty)
-                battle.effect(Vec3.new(cx, cy, 0x10_0000), FX.flash)
+                navi_helpers.dim_effect(Vec3.new(cx, cy, 0x10_0000), FX.flash)
                 battle.play_sound(SFX.spreader)
-            end
-            if s.hits >= 9 and not s.healed and me.timer >= 102 then
-                s.healed = true
-                local user = me.related1 or battle.player(me.alliance)
-                if user and not user:status("dead") then
-                    -- ROM 0x080D8252 -> 0x080ADA0C: heals 300 HP AFTER attacking (hooks AntiRecv!).
-                    user:heal(300, true)
-                end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 122 then
+            if me.timer >= 96 then
                 navi_helpers.end_navi(me)
             end
         end,
+        -- ROM 0x080B6ECC -> 0x080D8252: leaps to sky, warps MegaMan back in, heals 300 HP (hooks AntiRecv!).
+        leave = navi_helpers.roll_sky_heal_leave(function(_me: Object): number
+            return 300
+        end),
     },
 }
 
 -- =============================================================================
--- 22. GtsShoot (0x15B): AntiNavi-checkable! Summons GutsMan (`08-08`), throws MegaMan
---     (`00-00` 10 px/t) forward from user's panel, 300 breaking (`hit_mod=3`), STOPS ON
---     FIRST HIT (no panel break, SFX 0x94 throw / 0x76 boom)!
+-- 22. GtsShoot (0x15B): Family 0x0C (`eff 0x33`, NO AntiNavi)!
+--     MegaMan stays visible while GutsMan (`08-08`) materializes for 37t behind him,
+--     then GutsMan hides real MegaMan and throws `00-00` (10 px/t) for 300 breaking!
 -- =============================================================================
 type GtsProjState = { done: boolean }
 
@@ -1181,13 +1205,30 @@ local GTSSHOOT_KIND = new.kind {
     pool = "effect",
     update = navi_helpers.navi_phases {
         name = "GtsShoot",
-        effect = function(me: Object)
+        no_anti_navi = true,
+        user_stays = true,
+        plain_show_user = true,
+        post_wait = 15,
+        appear = function(me: Object): boolean
             if me.phase_init == 0 then
-                navi_helpers.begin_navi(me, SPR.gutsman, 0)
+                navi_helpers.begin_navi(me, SPR.gutsman, 4, false, true, false, 0, true)
+                me.pos = Vec3.new(int.i32(me.pos.x - me.facing * 0x08_0000), int.i32(me.pos.y - 0x02_0000), 0)
                 me.timer = 0
                 me.phase_init = 4
+            elseif me.timer == 7 then
+                navi_helpers.set_navi_anim(me, 0)
             end
-            if me.timer == 10 then
+            me:update_sprite_while_dimmed()
+            me.timer += 1
+            return me.timer >= 37
+        end,
+        effect = function(me: Object)
+            if me.phase_init == 0 then
+                local user = me.related1 or battle.player(me.alliance)
+                if user then
+                    dimming.hide_user(user)
+                end
+                navi_helpers.set_navi_anim(me, 7)
                 local sx = me.panel_x + me.facing
                 if field.valid(sx, me.panel_y) then
                     local proj = battle.spawn(GTSSHOOT_PROJ_KIND)
@@ -1198,13 +1239,16 @@ local GTSSHOOT_KIND = new.kind {
                         proj:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                     end
                 end
+                me.timer = 0
+                me.phase_init = 4
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 42 then
+            if me.timer >= 45 then
                 navi_helpers.end_navi(me)
             end
         end,
+        leave = navi_helpers.leave_sky_puff(),
     },
 }
 
@@ -1409,15 +1453,19 @@ local PRIXPOWR_KIND = new.kind {
     state = { hits = "u8" },
     update = navi_helpers.navi_phases {
         name = "PrixPowr",
+        appear = navi_helpers.appear_alpha(SPR.bowlman, false),
         effect = function(me: Object)
             local s = me.state :: CountState
             if me.phase_init == 0 then
-                navi_helpers.begin_navi(me, SPR.bowlman, 0)
+                navi_helpers.set_navi_anim(me, 3)
                 me.timer = 0
                 s.hits = 0
                 me.phase_init = 4
             end
-            if me.timer >= 10 and (me.timer - 10) % 14 == 0 and s.hits < 6 then
+            if me.timer == 24 then
+                navi_helpers.set_navi_anim(me, 5)
+            end
+            if me.timer >= 30 and (me.timer - 30) % 14 == 0 and s.hits < 6 then
                 s.hits += 1
                 local row = PRIX_ROWS[s.hits]
                 local sx = me.panel_x + me.facing
@@ -1433,16 +1481,18 @@ local PRIXPOWR_KIND = new.kind {
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if s.hits >= 6 and me.timer >= 10 + 6 * 14 + 34 then
+            if s.hits >= 6 and me.timer >= 30 + 6 * 14 + 34 then
                 navi_helpers.end_navi(me)
             end
         end,
+        leave = navi_helpers.leave_alpha(24, 0),
     },
 }
 
 -- =============================================================================
--- 25. MstrStyl (0x15F): AntiNavi-checkable! 8 Style-clone strikes (ALL Null element 0,
---     100 dmg each, hit_mod=3) + 9th full-field piercing+breaking blast (SFX 0xE6) = 900 Null!
+-- 25. MstrStyl (0x15F): Family 0x0C (`eff 0x53`, NO AntiNavi)! 8 Style-clone strikes
+--     (ALL Null element 0, 100 dmg each, hit_mod=3) + 9th full-field piercing+breaking
+--     blast (SFX 0xE6) = 900 Null!
 -- =============================================================================
 local MSTRSTYL_KIND = new.kind {
     id = "pa/mstrstyl-controller",
@@ -1450,17 +1500,34 @@ local MSTRSTYL_KIND = new.kind {
     state = { hits = "u8" },
     update = navi_helpers.navi_phases {
         name = "MstrStyl",
-        effect = function(me: Object)
-            local s = me.state :: CountState
+        no_anti_navi = true,
+        user_stays = true,
+        post_wait = 15,
+        appear = function(me: Object): boolean
             if me.phase_init == 0 then
+                local user = me.related1 or battle.player(me.alliance)
+                if user then
+                    dimming.hide_user(user)
+                end
                 navi_helpers.begin_navi(me, SPR.megaman, 0, true)
                 battle.play_sound(SFX.antiswrd)
                 battle.palette_flash(1, 14, true, true)
                 me.timer = 0
+                me.phase_init = 4
+            end
+            me.sprite.palette = ((me.timer // 4) * 3) % 30
+            me:update_sprite_while_dimmed()
+            me.timer += 1
+            return me.timer >= 40
+        end,
+        effect = function(me: Object)
+            local s = me.state :: CountState
+            if me.phase_init == 0 then
+                me.timer = 0
                 s.hits = 0
                 me.phase_init = 4
             end
-            if me.timer >= 12 and (me.timer - 12) % 10 == 0 and s.hits < 8 then
+            if me.timer % 12 == 0 and s.hits < 8 then
                 s.hits += 1
                 local tx, ty = enemy_target(me.alliance)
                 local is_sword = (s.hits % 3) == 2
@@ -1481,10 +1548,10 @@ local MSTRSTYL_KIND = new.kind {
                 })
                 battle.region_effects(tx, ty, reg, me.alliance, if is_sword then FX.wide_slash else FX.impact, 0x10_0000)
                 battle.play_sound(if is_sword then SFX.sword else SFX.flash)
-            elseif me.timer == 98 then
+            elseif me.timer == 96 then
                 battle.play_sound(SFX.charge)
                 battle.palette_flash(1, 16, true, true)
-            elseif me.timer == 118 then
+            elseif me.timer == 124 then
                 -- 9th hit: full-field Null piercing+breaking blast (SFX 0xE6)!
                 local region = regions.other_area[me.alliance]
                 dim_hitbox(me, {
@@ -1506,8 +1573,8 @@ local MSTRSTYL_KIND = new.kind {
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 140 then
-                navi_helpers.end_navi(me)
+            if me.timer >= 154 then
+                navi_helpers.abort_navi(me)
             end
         end,
     },
@@ -1515,49 +1582,54 @@ local MSTRSTYL_KIND = new.kind {
 
 -- =============================================================================
 -- 26. BassGS (0x138): Vanishing World (NO DarkHole/DarkLicense check!)
---     Hides MegaMan, summons Bass (`08-12`, anim 0x0D), fires `10-54` (`bass-vanish`,
---     SFX 0x93 -> 0xD3) hitting the 8-panel diamond Vanishing World region (700 Null)!
+--     Warps MegaMan out, summons Bass (`08-12`, 49t blue shader + alpha fade-in),
+--     fires `10-54` (`bass-vanish`, SFX 0x93 -> 0xD3) hitting the 8-panel diamond
+--     Vanishing World region (700 Null)!
 -- =============================================================================
 local BASSGS_KIND = new.kind {
     id = "pa/bassgs-controller",
     pool = "effect",
     update = navi_helpers.navi_phases {
         name = "BassGS",
+        appear = navi_helpers.appear_shader(SPR.bass, 10, 6, 11, 32, nil, false),
         effect = function(me: Object)
             if me.phase_init == 0 then
-                navi_helpers.begin_navi(me, SPR.bass, 0x0D)
+                if not field.solid(me.panel_x, me.panel_y) then
+                    navi_helpers.end_navi(me)
+                    return
+                end
+                navi_helpers.set_navi_anim(me, 0x0D)
                 battle.play_sound(SFX.fade)
                 battle.palette_flash(0, 14, true, true)
                 me.timer = 0
                 me.phase_init = 4
             end
             if me.timer == 16 then
-                if field.solid(me.panel_x, me.panel_y) then
-                    dim_hitbox(me, {
-                        panel_x = me.panel_x,
-                        panel_y = me.panel_y,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = VANISHING_WORLD_REGION,
-                        hit_effect = sparks.blast,
-                        target = collision.hits_navis,
-                        self_type = collision.piercing_break,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    battle.region_effects(me.panel_x, me.panel_y, VANISHING_WORLD_REGION, me.alliance, FX.vanish, 0x10_0000)
-                    battle.play_sound(SFX.vanish)
-                    battle.shake_camera(3, 24)
-                    battle.palette_flash(1, 12, true, true)
-                end
+                dim_hitbox(me, {
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
+                    element = 0,
+                    z = 0x10_0000,
+                    region = VANISHING_WORLD_REGION,
+                    hit_effect = sparks.blast,
+                    target = collision.hits_navis,
+                    self_type = collision.piercing_break,
+                    damage = me.damage,
+                    stamina = me.stamina,
+                    hit_mod = 3,
+                })
+                battle.region_effects(me.panel_x, me.panel_y, VANISHING_WORLD_REGION, me.alliance, FX.vanish, 0x10_0000)
+                battle.play_sound(SFX.vanish)
+                battle.shake_camera(3, 24)
+                battle.palette_flash(1, 12, true, true)
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 48 then
+            if me.timer >= 44 then
                 navi_helpers.end_navi(me)
             end
         end,
+        leave = navi_helpers.leave_shader_alpha(10, 11),
     },
 }
 
