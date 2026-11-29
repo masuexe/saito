@@ -2093,6 +2093,17 @@ pub struct Rules {
     /// blink, two ticks out of phase. Presentation: visibility is no part
     /// of the simulation.
     pub flash_hides_on_clear: bool,
+    /// Leading ticks of mercy invulnerability (`FLASHING` without `INVISIBLE`)
+    /// that render as a 2-tick white palette flash instead of hiding, followed
+    /// by a 1-tick visibility blink (`0x080B5270` in EXE3: 60 white-flash ticks
+    /// then 60 1-tick blink ticks). `0` uses the plain `flash_hides_on_clear`
+    /// 2-tick blink throughout (EXE4–6).
+    pub mercy_white_flash_ticks: u16,
+    /// Whether a flinching hit received while already in `NaviAction::Flinch`
+    /// restarts the flinch animation and 23-tick timer (`true` in EXE4–6;
+    /// `false` in EXE3 `0x080B0B08..0x080B0B36`, which writes `anim = 8` without
+    /// resetting `anim_loaded` and exits when the animation finishes).
+    pub flinch_restarts: bool,
     /// What a navi's status word reads as while it has no collision data
     /// (rule section `status`): see [`MissingCollisionStatus`].
     pub missing_collision_status: MissingCollisionStatus,

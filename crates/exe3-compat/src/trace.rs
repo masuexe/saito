@@ -3859,4 +3859,274 @@ mod tests {
             assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 500, "BigHeart still heals 300 HP even if hits miss Invis");
         }
     }
+
+    #[test]
+    fn exe3_guts_machine_gun_rom_fidelity() {
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::input::{ScreenChoice, keys};
+        use saito_battle::kinds::player::running_content_action;
+        use saito_battle::object::{ObjectRef, flags as obj_flags};
+
+        let content = saito_match::testing::exe3_content();
+        let builds = saito_match::build::Builds::of(&content, "exe3").unwrap();
+        let start_guts_fight = |p0_sa: bool, p1_sa: bool, atk: u8| -> Battle {
+            let make = || {
+                let mut side = builds.new_build(&content, "white").unwrap();
+                builds.take_preset(&content, &mut side, "style_type", "guts").unwrap();
+                builds.take_preset(&content, &mut side, "style_element", "wood").unwrap();
+                side
+            };
+            let m = saito_match::Match { sides: [make(), make()], ..saito_match::Match::empty(&content, "exe3").unwrap() };
+            let mut b = Battle::new(m.round(&content, 1), content.clone());
+            b.stats[0].super_armor = p0_sa;
+            b.stats[1].super_armor = p1_sa;
+            b.stats[0].attack = atk;
+            b.stats[1].attack = atk;
+            let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+            let idle = PlayerTick::default();
+            for _ in 0..400 {
+                b.tick(&[ok.clone(), ok.clone()], TickEvents::default());
+                if !b.paused && b.round.battle_time > 15 {
+                    b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                    break;
+                }
+            }
+            for (side, sa) in [(0usize, p0_sa), (1usize, p1_sa)] {
+                let r = b.player(side as u8).unwrap();
+                b.objects.get_mut(r).hp = 480;
+                if let Some(cid) = b.objects.get(r).collision {
+                    if sa {
+                        b.collision.get_mut(cid).f1 |= f1::SUPERARMOR;
+                    } else {
+                        b.collision.get_mut(cid).f1 &= !f1::SUPERARMOR;
+                    }
+                }
+            }
+            b
+        };
+
+        let press_b = [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()];
+        let release = [PlayerTick::default(), PlayerTick::default()];
+
+        // 1. WoodGuts (Attack Lv 2 -> 4 dmg/shot) vs SuperArmor target:
+        //    - 5 B presses spaced 10 ticks apart trigger Guts Machine Gun (A6BE 0x080B55FA window=10).
+        //    - Immediately enters anim 0x0D on first action tick (no wasted START idle tick).
+        //    - Fires 6 shots at exact 5-tick intervals (shots 1..5 hit_mod=1, shot 6 hit_mod=3).
+        //    - Target takes all 6 hits without flinching, then enters 120t mercy invulnerability:
+        //      first 60t stays visible with 2t white flash (`battle_time & 2`), last 60t blinks 1t off / 1t on.
+        {
+            let mut b = start_guts_fight(true, true, 1);
+            let p0 = b.player(0).unwrap();
+            let p1 = b.player(1).unwrap();
+            let mut mg_start: Option<u32> = None;
+            let mut mg_first_anim: Option<u8> = None;
+            let mut shot_ticks: Vec<(u32, u8, u16)> = Vec::new();
+            let mut prev_projs: Vec<ObjectRef> = Vec::new();
+            let mut white_phase_ticks = 0u32;
+            let mut white_phase_white = 0u32;
+            let mut white_phase_hidden = 0u32;
+            let mut blink_phase_ticks = 0u32;
+            let mut blink_phase_hidden = 0u32;
+            let mut blink_phase_white = 0u32;
+            let mut p1_hp_at_mg_start = 480u16;
+
+            for t in 0..240u32 {
+                // 5 presses spaced 10 ticks apart (t=0, 10, 20, 30, 40) to verify full 10-tick ROM window.
+                let press = t <= 40 && (t % 10 == 0);
+                let inp = if press { &press_b } else { &release };
+                b.tick(inp, TickEvents::default());
+
+                let in_mg = running_content_action(&b, p0)
+                    .is_some_and(|h| content.defs.action(h).key == "guts/machine-gun");
+                if in_mg && mg_start.is_none() {
+                    mg_start = Some(t);
+                    p1_hp_at_mg_start = b.objects.get(p1).hp;
+                    // On the first tick `guts/machine-gun` actually executes (next tick after set_attack),
+                    // or same tick if already executing: capture after first execution tick below.
+                }
+                if let Some(st) = mg_start && t == st + 1 {
+                    mg_first_anim = Some(b.objects.get(p0).anim);
+                }
+
+                // Track newly spawned projectiles during Guts Machine Gun.
+                let mut cur_projs = Vec::new();
+                for r in b.objects.in_order() {
+                    let o = b.objects.get(r);
+                    if saito_match::ids::local(&content.defs.kind(o.kind).key) == "projectile" {
+                        cur_projs.push(r);
+                        if in_mg && !prev_projs.contains(&r) {
+                            let hm = o.collision.map(|cid| b.collision.get(cid).hit_mod_base).unwrap_or(0);
+                            shot_ticks.push((t, hm, o.damage));
+                        }
+                    }
+                }
+                prev_projs = cur_projs;
+
+                let o1 = b.objects.get(p1);
+                let c1 = b.collision.get(o1.collision.unwrap());
+                let rem = c1.status_timers[timer::FLASH];
+                if rem > 0 {
+                    let vis = (o1.flags & obj_flags::VISIBLE) != 0;
+                    let w = b.objects.sprite(p1).look.white;
+                    if rem > 60 {
+                        white_phase_ticks += 1;
+                        if w {
+                            white_phase_white += 1;
+                        }
+                        if !vis {
+                            white_phase_hidden += 1;
+                        }
+                    } else {
+                        blink_phase_ticks += 1;
+                        if !vis {
+                            blink_phase_hidden += 1;
+                        }
+                        if w {
+                            blink_phase_white += 1;
+                        }
+                    }
+                }
+            }
+
+            assert!(mg_start.is_some(), "5 B presses spaced 10t apart must trigger Guts Machine Gun");
+            assert_eq!(mg_first_anim, Some(0x0D), "Guts Machine Gun START must immediately load anim 0x0D without idle frame");
+            assert_eq!(shot_ticks.len(), 6, "Guts Machine Gun must fire exactly 6 shots: {shot_ticks:?}");
+            for i in 0..5 {
+                assert_eq!(shot_ticks[i + 1].0 - shot_ticks[i].0, 5, "shots must fire every 5 ticks: {shot_ticks:?}");
+                assert_eq!(shot_ticks[i].1, 1, "shots 1..5 must use hit_mod=1");
+                assert_eq!(shot_ticks[i].2, 4, "each shot at Attack Lv2 WoodGuts must deal 4 dmg");
+            }
+            assert_eq!(shot_ticks[5].1, 3, "shot 6 must use hit_mod=3");
+            assert_eq!(shot_ticks[5].2, 4, "shot 6 must deal 4 dmg");
+            assert_eq!(p1_hp_at_mg_start - b.objects.get(p1).hp, 24, "all 6 MG shots must hit SuperArmor target for 24 total dmg");
+            assert_eq!(white_phase_ticks, 59, "first 60t mercy phase (rem 119..61) should run 59 ticks");
+            assert_eq!(white_phase_hidden, 0, "first 60t mercy phase must stay visible (white flash, not hidden)");
+            assert!(white_phase_white >= 28 && white_phase_white <= 32, "white phase must toggle white 2t on/2t off (got {white_phase_white})");
+            assert_eq!(blink_phase_ticks, 60, "second 60t mercy phase (rem 60..1) should run 60 ticks");
+            assert_eq!(blink_phase_hidden, 30, "second 60t mercy phase must hide 1t off / 1t on (30 hidden ticks)");
+            assert_eq!(blink_phase_white, 0, "second 60t mercy phase must not force white palette");
+        }
+
+        // 2. Non-SuperArmor target:
+        //    - All 6 shots connect (shots 1..5 hit_mod=1, shot 6 hit_mod=3).
+        //    - A6BE 0x080B0B08..0x080B0B36 (`flinch_restarts = false`): shots 2..5 arriving while already flinching
+        //      must NOT reset anim 0x08 or extend the 23t flinch; flinch #1 completes cleanly at +23t (returning to
+        //      idle for 2 ticks at +23t..+24t), and shot 6 at +25t starts flinch #2 + 120t mercy flash.
+        {
+            let mut b = start_guts_fight(false, false, 1);
+            let p0 = b.player(0).unwrap();
+            let p1 = b.player(1).unwrap();
+            let mut hp_at_mg_start = 480u16;
+            let mut saw_mg = false;
+            let mut flinch1_start: Option<u32> = None;
+            let mut flinch1_steps: Vec<u32> = Vec::new();
+            let mut idle_between_flinches = 0u32;
+            let mut flinch2_start: Option<u32> = None;
+            let mut saw_flash = false;
+            for t in 0..100u32 {
+                let inp = if t < 20 && (t % 4) < 2 { &press_b } else { &release };
+                b.tick(inp, TickEvents::default());
+                let in_mg = running_content_action(&b, p0)
+                    .is_some_and(|h| content.defs.action(h).key == "guts/machine-gun");
+                if in_mg && !saw_mg {
+                    saw_mg = true;
+                    hp_at_mg_start = b.objects.get(p1).hp;
+                }
+                let o1 = b.objects.get(p1);
+                let c1 = b.collision.get(o1.collision.unwrap());
+                let flinching = (c1.f1 & f1::FLINCHING) != 0;
+                let sp1 = b.objects.sprite(p1);
+                if saw_mg {
+                    if flinching && flinch1_start.is_none() {
+                        flinch1_start = Some(t);
+                    }
+                    if let Some(f1s) = flinch1_start {
+                        if flinch2_start.is_none() {
+                            if flinching && idle_between_flinches == 0 {
+                                flinch1_steps.push(sp1.steps);
+                            } else if !flinching {
+                                idle_between_flinches += 1;
+                            } else {
+                                flinch2_start = Some(t);
+                                assert_eq!(t - f1s, 25, "shot 6 must start flinch #2 at +25t after shot 1");
+                                assert_eq!(sp1.steps, 1, "flinch #2 must start cleanly at anim 0x08 step 1");
+                            }
+                        }
+                    }
+                }
+                if c1.status_timers[timer::FLASH] > 0 {
+                    saw_flash = true;
+                }
+            }
+            assert!(saw_mg, "Guts Machine Gun must start");
+            assert!(flinch1_start.is_some(), "non-SuperArmor target must flinch on shot 1");
+            assert_eq!(
+                flinch1_steps,
+                (1..=23).collect::<Vec<u32>>(),
+                "flinch #1 anim 0x08 must play 23 continuous steps without resetting on shots 2..5"
+            );
+            assert_eq!(idle_between_flinches, 2, "target must briefly return to idle for 2 ticks between flinch #1 (23t) and shot 6 (+25t)");
+            assert!(flinch2_start.is_some(), "shot 6 must start flinch #2 after flinch #1 ended");
+            assert!(saw_flash, "shot 6 must inflict mercy flash");
+            assert_eq!(hp_at_mg_start - b.objects.get(p1).hp, 24, "all 6 shots must connect on non-SuperArmor target");
+        }
+
+        // 3. Temporary action SuperArmor (A6BE 0x080B1EDE `0x80`): shooter WITHOUT SprArmor NCP cannot be
+        //    flinched during Guts Machine Gun, and loses temporary SuperArmor cleanly after exiting.
+        {
+            let mut b = start_guts_fight(false, true, 1);
+            let p0 = b.player(0).unwrap();
+            let p1 = b.player(1).unwrap();
+            // Give p1 a Cannon in hand to shoot p0 mid-Machine Gun.
+            let cannon = saito_match::ids::chip(&content, "exe3", "cannon").unwrap();
+            b.hands[1].ids[0] = Some(cannon);
+            b.hands[1].damage[0] = content.defs.chip(cannon).record.damage;
+            b.hands[1].cursor = 0;
+            b.objects.get_mut(p1).chips_held = 1;
+
+            let mut mg_started = false;
+            let mut p0_saw_sa_during_mg = false;
+            let mut p0_hp_dropped_during_mg = false;
+            let mut p0_flinched_during_mg = false;
+            let mut p1_fired = false;
+            let p0_hp_init = b.objects.get(p0).hp;
+
+            for t in 0..100u32 {
+                let mut p0_in = PlayerTick::default();
+                let mut p1_in = PlayerTick::default();
+                if t < 20 && (t % 4) < 2 {
+                    p0_in.held = keys::B;
+                }
+                let in_mg_before = running_content_action(&b, p0)
+                    .is_some_and(|h| content.defs.action(h).key == "guts/machine-gun");
+                if in_mg_before && !p1_fired {
+                    p1_in.held = keys::A;
+                    p1_fired = true;
+                }
+                b.tick(&[p0_in, p1_in], TickEvents::default());
+
+                let in_mg = running_content_action(&b, p0)
+                    .is_some_and(|h| content.defs.action(h).key == "guts/machine-gun");
+                let c0 = b.collision.get(b.objects.get(p0).collision.unwrap());
+                if in_mg {
+                    mg_started = true;
+                    if c0.f1 & f1::SUPERARMOR != 0 {
+                        p0_saw_sa_during_mg = true;
+                    }
+                    if b.objects.get(p0).hp < p0_hp_init {
+                        p0_hp_dropped_during_mg = true;
+                    }
+                    if c0.f1 & f1::FLINCHING != 0 {
+                        p0_flinched_during_mg = true;
+                    }
+                }
+            }
+            let c0_end = b.collision.get(b.objects.get(p0).collision.unwrap());
+            assert!(mg_started, "Guts Machine Gun must start");
+            assert!(p0_saw_sa_during_mg, "Guts Machine Gun must grant temporary SuperArmor while firing");
+            assert!(p0_hp_dropped_during_mg, "p1 Cannon must hit p0 during Guts Machine Gun");
+            assert!(!p0_flinched_during_mg, "shooter must NOT flinch while firing Guts Machine Gun");
+            assert_eq!(c0_end.f1 & f1::SUPERARMOR, 0, "temporary SuperArmor must be cleared after Guts Machine Gun ends");
+        }
+    }
 }

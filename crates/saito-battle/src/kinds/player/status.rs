@@ -169,7 +169,9 @@ fn flash_timer_first_reactions(b: &mut Battle, r: ObjectRef) -> Flow {
             clear_paralysis(b, r);
         }
         clear_flag2(b, r, 0x4000);
-        set_attack(b, r, NaviAction::Flinch, 0);
+        if b.game_rules().flinch_restarts || navi_action(b, r) != NaviAction::Flinch {
+            set_attack(b, r, NaviAction::Flinch, 0);
+        }
     }
     tick_statuses(b, r);
     tick_submerged(b, r);
@@ -843,7 +845,7 @@ fn flinch_request(b: &mut Battle, r: ObjectRef) {
         }
     }
     let both = a | c;
-    if both == 0 || both & 2 != 0 {
+    if (both == 0 || both & 2 != 0) && (b.game_rules().flinch_restarts || action != NaviAction::Flinch) {
         set_attack(b, r, NaviAction::Flinch, 0);
     }
     clear_flag2(b, r, 0x4000);
@@ -1320,9 +1322,25 @@ fn update_visibility(b: &mut Battle, r: ObjectRef) {
     if f & f1::DEAD != 0 {
         return;
     }
-    let bit = coll(b, r).status_timers[timer::FLASH] & 2 != 0;
-    if f & (f1::FLASHING | f1::INVISIBLE) != 0 && bit != b.game_rules().flash_hides_on_clear {
-        b.objects.get_mut(r).set_visible(false);
+    let rem = coll(b, r).status_timers[timer::FLASH];
+    let white_ticks = b.game_rules().mercy_white_flash_ticks;
+    if white_ticks > 0 {
+        if f & f1::FLASHING != 0 && f & f1::INVISIBLE == 0 && rem > 120u16.saturating_sub(white_ticks) {
+            // Gen-1 mercy invulnerability phase 1 (A6BE 0x080B5284..0x080B52A4):
+            // stays visible and forces white palette while `battle_time & 2 != 0`.
+            if b.round.battle_time & 2 != 0 {
+                b.objects.sprite_mut(r).look.white = true;
+            }
+        } else if f & (f1::FLASHING | f1::INVISIBLE) != 0 && rem & 1 != 0 {
+            // Gen-1 mercy invulnerability phase 2 / Invis (A6BE 0x080B52B6..0x080B52CA):
+            // 1-tick off / 1-tick on blink.
+            b.objects.get_mut(r).set_visible(false);
+        }
+    } else {
+        let bit = rem & 2 != 0;
+        if f & (f1::FLASHING | f1::INVISIBLE) != 0 && bit != b.game_rules().flash_hides_on_clear {
+            b.objects.get_mut(r).set_visible(false);
+        }
     }
     // On its own side's console: the HUD's HP numbers, which it shows and
     // ends while blind (the frontend's, `saito_render::hud`), and markers.
