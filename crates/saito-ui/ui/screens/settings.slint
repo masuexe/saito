@@ -5,7 +5,7 @@
 
 import { Theme, Audit, I18n } from "../theme.slint";
 import { Nav, NavKind, Focusable } from "../nav.slint";
-import { Shell, Page, PadButton, FaceButton, NearbyWords } from "../shell.slint";
+import { Shell, Page, PadButton, FaceButton, NearbyWords, Errors } from "../shell.slint";
 import { Label, Note, Mono, Button, ButtonKind, Field, Select, Seg, Slider, Stepper, Row, Marker, GroupTitle, ScrollPage, Reach } from "../widgets.slint";
 import { Arrive } from "../motion.slint";
 import { AboutPage, AboutOverlay } from "settings/about.slint";
@@ -746,6 +746,24 @@ component SettingsPage inherits Page {
                         nav: "set.hd-chip-art-import";
                         enabled: !SettingsView.importing-hd-art;
                         text: I18n.upper(SettingsView.importing-hd-art ? @tr("Importing…") : @tr("Choose file"));
+                    }
+                }
+
+                Rectangle {
+                    height: collection-row.height;
+                    collection-row := SettingLabel {
+                        label: @tr("Collection folder");
+                        note: @tr("Choose a Vol. 1 / Vol. 2 install folder, or one folder holding exe*.dat and vol1.dat / vol2.dat (ROMs & HD art together).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Button {
+                        x: root.control-x;
+                        y: 4px;
+                        width: min(self.natural-width, root.control-width);
+                        nav: "set.collection";
+                        text: Errors.choose-folder();
                     }
                 }
 

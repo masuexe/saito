@@ -152,6 +152,12 @@ msgstr "파일 선택"
 msgid "Importing…"
 msgstr "가져오는 중…"
 
+msgid "Collection folder"
+msgstr "컬렉션 폴더"
+
+msgid "Choose a Vol. 1 / Vol. 2 install folder, or one folder holding exe*.dat and vol1.dat / vol2.dat (ROMs & HD art together)."
+msgstr "Vol. 1 / Vol. 2 설치 폴더나 exe*.dat 및 vol1.dat / vol2.dat가 함께 들어 있는 폴더를 선택하세요(ROM 및 HD 일러스트 일괄 불러오기)."
+
 msgid "Music"
 msgstr "배경음"
 

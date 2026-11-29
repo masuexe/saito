@@ -430,6 +430,10 @@ pub struct Settings {
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
     /// §17); none: Steam's alone.
     pub legacy_collection: Option<std::path::PathBuf>,
+    /// Additional Legacy Collection folders chosen by the player (e.g. Vol. 1 and Vol. 2 kept in separate folders
+    /// outside Steam), merged together with [`Settings::legacy_collection`] and Steam's installs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub legacy_collections: Vec<std::path::PathBuf>,
     /// Optional external folder scanned recursively for GBA saves and `.saitotactic` builds (S-161).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saves_folder: Option<std::path::PathBuf>,
@@ -493,6 +497,7 @@ impl Default for Settings {
             auto_upload_replays: true,
             keys: BTreeMap::new(),
             legacy_collection: None,
+            legacy_collections: Vec::new(),
             saves_folder: None,
             exe5ds_rom: None,
             exe5ds_music: true,
@@ -508,6 +513,33 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// All deduplicated Legacy Collection folders configured by the player (`legacy_collection` plus any
+    /// additional folders in `legacy_collections`).
+    pub fn legacy_collection_paths(&self) -> Vec<std::path::PathBuf> {
+        let mut paths = Vec::new();
+        if let Some(primary) = &self.legacy_collection {
+            paths.push(primary.clone());
+        }
+        for extra in &self.legacy_collections {
+            if !paths.contains(extra) {
+                paths.push(extra.clone());
+            }
+        }
+        paths
+    }
+
+    /// Record a Legacy Collection folder chosen by the player without discarding previously configured volumes.
+    pub fn add_legacy_collection(&mut self, folder: std::path::PathBuf) {
+        if self.legacy_collection.is_none() && self.legacy_collections.is_empty() {
+            self.legacy_collection = Some(folder);
+            return;
+        }
+        if self.legacy_collection.as_ref() == Some(&folder) || self.legacy_collections.contains(&folder) {
+            return;
+        }
+        self.legacy_collections.push(folder);
+    }
+
     /// The graphics enhancements battles are drawn with.
     pub fn enhancements(&self) -> saito_frontend::game::Enhancements {
         saito_frontend::game::Enhancements {
@@ -811,6 +843,18 @@ mod tests {
         assert_eq!(Settings::default().input_delay, 4, "the input delay is 4 until the player sets another");
         assert_eq!(clean_signaling_server("  ws://127.0.0.1:8787\n "), "ws://127.0.0.1:8787");
         assert_eq!(clean_signaling_server("   "), "");
+
+        // Adding multiple Legacy Collection folders preserves both volumes and deduplicates.
+        let mut multi = Settings::default();
+        multi.add_legacy_collection("Vol2".into());
+        multi.add_legacy_collection("Vol1".into());
+        multi.add_legacy_collection("Vol2".into());
+        multi.add_legacy_collection("Vol1".into());
+        assert_eq!(multi.legacy_collection, Some("Vol2".into()));
+        assert_eq!(multi.legacy_collections, vec![std::path::PathBuf::from("Vol1")]);
+        assert_eq!(multi.legacy_collection_paths(), vec![std::path::PathBuf::from("Vol2"), std::path::PathBuf::from("Vol1")]);
+        let multi_toml = toml::to_string(&multi).unwrap();
+        assert_eq!(toml::from_str::<Settings>(&multi_toml).unwrap(), multi);
     }
 
     /// The bindings kept are those that differ from the defaults, and read back.

@@ -461,16 +461,16 @@ export global NearbyWords {
     // The loading screen's note: `name` is the computer's, as it calls itself.
     public pure function line(state: NearbyState, name: string) -> string {
         if state == NearbyState.looking {
-            return @tr("saito needs Battle Network Legacy Collection Vol. 2. Open saito on a computer that has it, on the same Wi-Fi, to send it here. Looking…");
+            return @tr("saito needs Battle Network Legacy Collection (Vol. 1 / Vol. 2). Open saito on a computer that has it, on the same Wi-Fi, to send ROMs and HD art here. Looking…");
         }
         if state == NearbyState.not-found {
-            return @tr("No computer found. Open saito on a computer that has the Legacy Collection, on the same Wi-Fi. Still nothing? Check that its firewall allows saito and that no VPN is on. Or copy its exe folder here and choose it.");
+            return @tr("No computer found. Open saito on a computer that has the Legacy Collection, on the same Wi-Fi. Still nothing? Check that its firewall allows saito and that no VPN is on. Or put the .dat files (exe*.dat, vol1.dat, vol2.dat) in one folder here and choose it.");
         }
         if state == NearbyState.asking {
             return @tr("Found {}. Choose Send there to send the Legacy Collection here.", name);
         }
         if state == NearbyState.declined {
-            return @tr("{} didn't send the Legacy Collection. Open saito on another computer that has it, or copy its exe folder here and choose it.", name);
+            return @tr("{} didn't send the Legacy Collection. Open saito on another computer that has it, or put the .dat files (exe*.dat, vol1.dat, vol2.dat) in one folder here and choose it.", name);
         }
         if state == NearbyState.other-version {
             return @tr("{} has a different version of saito. You both need the latest.", name);
@@ -485,7 +485,7 @@ export global NearbyWords {
             return @tr("What {} sent can't be played. Details are in the log file.", name);
         }
         if state == NearbyState.not-allowed {
-            return @tr("saito isn't allowed to look for computers on this network. Allow it in Settings > Privacy & Security > Local Network, or copy the exe folder here and choose it.");
+            return @tr("saito isn't allowed to look for computers on this network. Allow it in Settings > Privacy & Security > Local Network, or put the .dat files (exe*.dat, vol1.dat, vol2.dat) in one folder here and choose it.");
         }
         return "";
     }
@@ -616,17 +616,15 @@ export global Errors {
             return @tr("{}'s data couldn't be loaded. Details are in the log file.", detail);
         }
         if kind == ErrorKind.no-legacy-collection {
-            // (How to drag its folder in from Steam, which shows where it is installed: the install's `exe` folder,
-            // the first thing in it. A browser has no Steam to install from, and is a page. A phone has no Steam and
-            // nothing is dragged onto it: the folder is copied to it from a computer and chosen. The button chooses
-            // the folder too.)
+            // (How to provide the Legacy Collection without Vol. 1 / Vol. 2 `exe` folder name collisions,
+            // bringing both ROMs and HD chip art in one step.)
             if Theme.phone-app {
-                return @tr("saito needs Battle Network Legacy Collection Vol. 2. On a computer, right-click it in your Steam library, choose Manage > Browse local files, and copy the exe folder to this device. Then choose that folder here.");
+                return @tr("saito needs Battle Network Legacy Collection (Vol. 1 / Vol. 2). Copy exe*.dat (from exe/data) and vol1.dat / vol2.dat (from launcher/data) into one folder on this device, then choose that folder here.");
             }
             if Theme.web {
-                return @tr("saito needs Battle Network Legacy Collection Vol. 2. In Steam, right-click it in your library, choose Manage > Browse local files, and drag the exe folder onto this page.");
+                return @tr("saito needs Battle Network Legacy Collection (Vol. 1 / Vol. 2). Drag the Vol. 1 / Vol. 2 install folder — or a folder holding exe*.dat and vol1.dat / vol2.dat — onto this page.");
             }
-            return @tr("saito needs Battle Network Legacy Collection Vol. 2. Install it from Steam, then right-click it in your library, choose Manage > Browse local files, and drag the exe folder onto this window.");
+            return @tr("saito needs Battle Network Legacy Collection (Vol. 1 / Vol. 2). Install it from Steam, or drag the install folder — or a folder holding exe*.dat and vol1.dat / vol2.dat — onto this window.");
         }
         if kind == ErrorKind.incomplete-legacy-collection {
             return @tr("The Legacy Collection's files are incomplete: some of {}'s are missing. Have Steam verify the collection's files, then choose its folder again.", detail);
@@ -735,7 +733,7 @@ export global Errors {
             return @tr("{}'s data couldn't be loaded", detail);
         }
         if kind == ErrorKind.no-legacy-collection {
-            return @tr("saito needs Battle Network Legacy Collection Vol. 2");
+            return @tr("saito needs Battle Network Legacy Collection");
         }
         if kind == ErrorKind.incomplete-legacy-collection {
             return @tr("The Legacy Collection's files are incomplete");
@@ -835,12 +833,12 @@ export global Errors {
         }
         if kind == ErrorKind.no-legacy-collection {
             if Theme.phone-app {
-                return @tr("On a computer, right-click it in your Steam library, choose Manage > Browse local files, and copy the exe folder to this device. Then choose that folder here.");
+                return @tr("Copy exe*.dat (from exe/data) and vol1.dat / vol2.dat (from launcher/data) into one folder on this device, then choose that folder here.");
             }
             if Theme.web {
-                return @tr("In Steam, right-click it in your library, choose Manage > Browse local files, and drag the exe folder onto this page.");
+                return @tr("Drag the Vol. 1 / Vol. 2 install folder — or a folder holding exe*.dat and vol1.dat / vol2.dat — onto this page.");
             }
-            return @tr("Install it from Steam, then right-click it in your library, choose Manage > Browse local files, and drag the exe folder onto this window.");
+            return @tr("Install it from Steam, or drag the install folder — or a folder holding exe*.dat and vol1.dat / vol2.dat — onto this window.");
         }
         if kind == ErrorKind.incomplete-legacy-collection {
             return @tr("Some of {}'s files are missing. Have Steam verify the collection's files, then choose its folder again.", detail);

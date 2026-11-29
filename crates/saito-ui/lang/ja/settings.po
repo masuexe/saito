@@ -151,6 +151,12 @@ msgstr "ファイルを選択"
 msgid "Importing…"
 msgstr "インポート中…"
 
+msgid "Collection folder"
+msgstr "コレクションフォルダ"
+
+msgid "Choose a Vol. 1 / Vol. 2 install folder, or one folder holding exe*.dat and vol1.dat / vol2.dat (ROMs & HD art together)."
+msgstr "Vol.1 / Vol.2 のインストールフォルダ、または exe*.dat と vol1.dat / vol2.dat をまとめたフォルダを選びます（ROM と高解像度イラストをまとめて読み込み）。"
+
 msgid "Music"
 msgstr "BGM"
 
