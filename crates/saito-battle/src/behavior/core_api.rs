@@ -993,6 +993,10 @@ impl CoreApi for Battle {
         Ok(())
     }
 
+    fn custom_reset_class_uses(&mut self, side: u8) {
+        self.custom.sides[side as usize & 1].class_uses = Default::default();
+    }
+
     fn custom_last_pick_is_chip(&self, side: u8) -> ApiResult<bool> {
         Ok(self.custom_screen(side)?.last_pick_is_chip())
     }
@@ -1412,6 +1416,10 @@ impl CoreApi for Battle {
 
     fn fill_custom_gauge(&mut self) {
         self.gauge.value = crate::hud::CustomGauge::FULL;
+    }
+
+    fn request_custom_screen(&mut self) {
+        self.set_flags(crate::battle::battle_flags::CUSTOM_REQUESTED);
     }
 
     fn drain_custom_gauge(&mut self, n: u16) {

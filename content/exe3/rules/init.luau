@@ -82,6 +82,7 @@ local state: StateSchema = {
     zeta_extra = "u16",
     evercrse_ticks = "u16",
     evercrse_damage = "u16",
+    initial_folder = schema.list({ chip = "chip", code = "code" }, 30),
 }
 
 local function has_flag(chip: Chip, flag: string): boolean
@@ -166,6 +167,7 @@ local rules: Rules = {
     },
     hooks = {
         round_setup = function(side: number)
+            api.snapshot_folder(side)
             save.round_setup(side)
             styles.round_setup(side)
             navicust.run(side)
@@ -175,6 +177,8 @@ local rules: Rules = {
             bug_style.roll_turn(side)
         end,
         custom_result = function(side: number)
+            -- BN3 never enforces a per-round Mega/Giga send counter on the Custom Screen.
+            custom.reset_class_uses(side)
             bug_style.roll_turn(side)
         end,
         fight_tick = function(side: number)

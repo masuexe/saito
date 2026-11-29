@@ -1356,15 +1356,20 @@ mod tests {
             assert!(!b.is_dimmed(), "{non_dim} must leave battle unpaused");
         }
 
-        // 2c. FoldrBak restores folder & fills custom gauge without healing HP.
+        // 2c. FoldrBak: non-dimming white flash, restores all 30 chips, fills gauge, and immediately opens Custom Screen!
         {
             let (b, saw_dim, _, _) = run_chip("foldrbak", 220);
-            assert!(saw_dim, "foldrbak must dim");
-            assert!(!b.is_dimmed(), "foldrbak must finish dimming");
+            assert!(saw_dim, "foldrbak must freeze battle action during white flash");
+            assert!(!b.is_dimmed(), "foldrbak must finish time-freeze");
             assert_eq!(
-                b.gauge.value,
-                saito_battle::hud::CustomGauge::FULL,
-                "foldrbak must fill custom gauge (A3XE 0x08010B20)"
+                b.round.mode,
+                saito_battle::battle::mode::CUSTOM,
+                "foldrbak must immediately open the Custom Screen without pressing L or R (A3XE 0x080FC5CE)"
+            );
+            assert_eq!(
+                b.custom.sides[0].folder.chips.iter().filter(|c| c.is_some()).count(),
+                30,
+                "foldrbak must restore all 30 chips back into the folder"
             );
         }
 
@@ -2051,16 +2056,37 @@ mod tests {
             make_hole(&mut b, 4, 2);
             load_hand(&mut b, 0, &["gutsman"]);
             let mut saw_wave = false;
-            for t in 0..300 {
+            let mut max_simultaneous_waves = 0usize;
+            for t in 0..450 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
-                saw_wave |= count_kind(&b, "navis/gutsman-wave") > 0;
+                let n = count_kind(&b, "navis/gutsman-wave");
+                saw_wave |= n > 0;
+                max_simultaneous_waves = max_simultaneous_waves.max(n);
+                for r in b.objects.in_order() {
+                    if saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == "navis/gutsman-wave" {
+                        let spr = b.objects.sprite(r);
+                        assert_eq!(
+                            spr.look.shadow,
+                            saito_battle::object::sprite::Shadow::WithSprite,
+                            "GutsWave must use Shadow::WithSprite so 32x32 wave body is not stripped"
+                        );
+                        assert!(spr.look.hflip, "Side-0 GutsWave must hflip `10-00` to face right");
+                        assert_eq!(b.objects.get(r).anim, 0, "GutsWave must play 28f `10-00` anim 0");
+                    }
+                }
             }
             assert!(saw_wave, "GutsMan must spawn gutsman-wave shockwaves");
+            assert!(
+                max_simultaneous_waves >= 4,
+                "GutsWave must form overlapping multi-panel wave trains (max={max_simultaneous_waves})"
+            );
+            assert!(!b.is_dimmed(), "GutsMan must exit dimming cleanly");
             assert_eq!(b.field.panel(3, 2).unwrap().kind, cracked, "GutsWave must crack panels before hole");
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "Center GutsWave must stop on broken hole (4,2)");
         }
 
-        // 8. BeastMan V1: 3 claw sweeps converge on fixed focal (x+3, y) = (5, 2) -> 3x40=120; NOT sword (no AntiSwrd)!
+        // 8. BeastMan V1: 3 continuous claw/head sweeps converge on fixed focal (x+3, y) = (5, 2) -> 3x40=120;
+        //    claws keep 32x32 body (`WithSprite`), Claw 2 vflips, Head uses `Ground` shadow, A/B mash deals bonus hits!
         {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 1, &["antiswrd"]);
@@ -2069,13 +2095,59 @@ mod tests {
                 step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
             }
             let mut saw_claw = false;
-            for t in 0..280 {
+            let mut saw_vflip_claw = false;
+            let mut saw_head = false;
+            let mut saw_afterimage = false;
+            for t in 0..340 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_claw |= count_kind(&b, "navis/beastman-claw") > 0;
+                for r in b.objects.in_order() {
+                    let o = b.objects.get(r);
+                    if matches!(o.vars, saito_battle::kinds::Vars::Afterimage(_)) {
+                        saw_afterimage = true;
+                    }
+                    if saito_match::ids::local(&content.defs.kind(o.kind).key) == "navis/beastman-claw" {
+                        let look = &b.objects.sprite(r).look;
+                        if o.anim == 9 {
+                            assert_eq!(
+                                look.shadow,
+                                saito_battle::object::sprite::Shadow::WithSprite,
+                                "BeastClaw anim 9 must use Shadow::WithSprite so 32x32 claw is visible"
+                            );
+                            if look.vflip {
+                                saw_vflip_claw = true;
+                            }
+                        } else if o.anim == 8 {
+                            assert_eq!(
+                                look.shadow,
+                                saito_battle::object::sprite::Shadow::Ground,
+                                "BeastClaw flying head anim 8 must use Shadow::Ground"
+                            );
+                            saw_head = true;
+                        }
+                    }
+                }
             }
             assert!(saw_claw, "BeastMan must spawn beastman-claw sweeps");
+            assert!(saw_vflip_claw, "BeastMan Strike 2 must vertically flip `08-01` anim 9");
+            assert!(saw_head, "BeastMan Strike 3 must launch flying head `08-01` anim 8");
+            assert!(saw_afterimage, "BeastMan strikes must leave blinking 0x814A afterimages");
+            assert!(!b.is_dimmed(), "BeastMan must exit dimming cleanly");
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 880, "BeastMan V1 deals 3x40=120 at focal (5,2)");
             assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 1000, "BeastMan is non-sword and must NOT trigger AntiSwrd");
+
+            // Mashing A while dimmed grants extra BeastMan hits (`0x080D984E..0x080D9860`)!
+            let (mut bm, mut lm) = new_fight();
+            load_hand(&mut bm, 0, &["beastman"]);
+            for t in 0..340 {
+                let p0 = if t == 2 || (t >= 150 && t % 2 == 0) { keys::A } else { 0 };
+                step(&mut bm, &mut lm, p0, 0);
+            }
+            assert!(
+                bm.objects.get(bm.player(1).unwrap()).hp < 880,
+                "BeastMan A-mashing must land extra hits beyond 3x40=120 (got hp={})",
+                bm.objects.get(bm.player(1).unwrap()).hp
+            );
         }
 
         // 9. BubblMan V1: fires fixed 6 shots (NO low-HP scaling!) down MegaMan's row.

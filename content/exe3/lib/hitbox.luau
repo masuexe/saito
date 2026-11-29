@@ -98,9 +98,10 @@ function hitbox.spawn(owner: Object, spec: HitboxSpec, while_dimmed: boolean?): 
         end
     else
         local dir = if bit32.bxor(owner.alliance, owner.flip) == 0 then 1 else -1
-        for _, off in region.panels or {} do
-            local px = spec.panel_x + off[1] * dir
-            local py = spec.panel_y + off[2]
+        local panels: { { number } } = region.panels or {}
+        for _, off in panels do
+            local px: number = spec.panel_x + off[1] * dir
+            local py: number = spec.panel_y + off[2]
             if px >= 1 and px <= 6 and py >= 1 and py <= 3 and has_occupant(owner, px, py) then
                 local bit = bit32.lshift(1, py * 8 + px)
                 if not bit32.btest(seen, bit) then

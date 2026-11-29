@@ -2234,7 +2234,8 @@ impl Battle {
             return false;
         }
         self.round.flags & battle_flags::GAUGE_FULL != 0
-            && (self.inputs[0].pressed | self.inputs[1].pressed) & (keys::L | keys::R) != 0
+            && (self.round.flags & battle_flags::CUSTOM_REQUESTED != 0
+                || (self.inputs[0].pressed | self.inputs[1].pressed) & (keys::L | keys::R) != 0)
     }
 
     /// `sub_800A1D0`.

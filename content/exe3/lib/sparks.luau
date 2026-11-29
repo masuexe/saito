@@ -28,6 +28,7 @@ sparks.impact = new.spark { sprite = impact_sprite, anim = 0, palette = 0, steps
 sparks.guard = new.spark { sprite = hit_sprite, anim = 0, palette = 0, steps = 10 }
 sparks.chip_destruction = new.spark { sprite = chip_destruction_spark_sprite, anim = 0, palette = 0, steps = 15 }
 sparks.breaking = new.spark { sprite = HIT_SPARKS, anim = 1, palette = 0, steps = 10 }
+sparks.shock = new.spark { sprite = HIT_SPARKS, anim = 12, palette = 0, steps = 3 }
 sparks.blast = new.spark { sprite = explosion_sprite, anim = 0, palette = 0, steps = 27 }
 
 function sparks.of_element(element: number): Spark

@@ -819,74 +819,123 @@ local function roll_hook(heal_hp: number): (user: Object, spec: DimmingChipSpec)
 end
 
 -- =============================================================================
--- 7. GutsMan (V1-V5, 0x0DE..0x0E2): A6BE Actor 0x0A (0x080B8EA5) -> GutsWave 0x1B.
---    Drops from z=140 (aborts on hole!), slams ground (SFX 0x7E); if panel
---    directly ahead is solid, spawns 3 traveling GutsWave shockwaves (`10-00`,
---    SFX 0x7A, random interval [10,12,14,16]f/panel) on rows 1..3 cracking
---    every panel crossed and stopping on holes!
+-- 7. GutsMan (V1-V5, 0x0DE..0x0E2): A6BE Actor 0x0A (0x080B8EA5) -> GutsWave 0x1B (0x080D8AFD).
+--    Drops from z=140 (`vz -= 0xAAAB`, aborts with `14-09` `anim 2` on hole!),
+--    lands (`anim 4`, SFX `0x7E`, shake `(1,10)`), idles `16t`, winds up `anim 5` (`25t`),
+--    slams ground: if `(panel_x + facing, panel_y)` is solid, shakes `(1,30)`, plays `0x7E`,
+--    and spawns 3 overlapping `28t` `10-00` `anim 0` `GutsWave` chains on rows `1..3`
+--    (`step_ticks` in `[10,12,14,16]`, silently cracking/breaking panels via `0x0800B568`,
+--    `collision.thrown_piercing`, `sparks.shock`), holds fist-on-ground `54t`, stands up
+--    (`anim 6`), waits for all 3 row chains to finish + `30t`, and warps out (`14-09` `anim 2`)!
 -- =============================================================================
 local GUTS_INTERVALS: { number } = { 10, 12, 14, 16 }
 
-type GutsWaveState = { tick: number, step_ticks: number }
+type GutsState = { vz: number, sub: number, waves_done: number }
+type GutsWaveState = { tick: number, step_ticks: number, spawned_next: boolean }
 
-local GUTS_WAVE_KIND = new.kind {
+local function silent_crack_panel(px: number, py: number)
+    local p = field.panel(px, py)
+    if not p or p.kind == "metal" then
+        return
+    end
+    local f = field.flags(px, py)
+    if not bit32.btest(f, h.SOLID_PANEL) then
+        return
+    end
+    if not bit32.btest(f, 0x40) then
+        field.overwrite(px, py, "cracked", nil)
+    elseif not bit32.btest(f, h.OCCUPIED_PANEL) then
+        field.overwrite(px, py, "broken", nil)
+    end
+end
+
+local function notify_guts_wave_done(me: Object)
+    local ctrl = me.related1
+    if ctrl and ctrl.active then
+        local cs = ctrl.state :: GutsState
+        cs.waves_done = math.min(3, cs.waves_done + 1)
+    end
+end
+
+local GUTS_WAVE_KIND: Kind
+GUTS_WAVE_KIND = new.kind {
     id = "navis/gutsman-wave",
     pool = "attack",
-    state = { tick = "u8", step_ticks = "u8" },
+    state = { tick = "u8", step_ticks = "u8", spawned_next = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
             if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                notify_guts_wave_done(me)
                 me:free()
                 return
             end
+            local s = me.state :: GutsWaveState
             me.visible = true
             local sprite = me.sprite
             sprite:load(h.SHOCKWAVE_SPRITE)
-            sprite.shadow = "hidden"
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
-            me.anim, me.anim_loaded = 2, 0xFF
+            sprite.shadow = "with_sprite"
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            ;(me.state :: GutsWaveState).tick = 0
+            s.tick = 0
+            s.spawned_next = false
             battle.play_sound(h.SHOCKWAVE_SOUND)
+            silent_crack_panel(me.panel_x, me.panel_y)
+            if not me:create_collision() then
+                notify_guts_wave_done(me)
+                me:free()
+                return
+            end
+            me:setup_collision(collision.thrown_piercing, collision.hits_navis, 3)
+            me.collision.hits_while_dimmed = true
+            me.collision:set_hit_effect(sparks.shock)
+            me.collision:set_region(regions.single)
+            me.collision:present()
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
-            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            local s = me.state :: GutsWaveState
+            if battle.over() then
+                c:set_region(nil)
+                if not s.spawned_next then
+                    notify_guts_wave_done(me)
+                end
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: GutsWaveState
-            if s.tick == 0 then
-                h.dim_hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.breaking,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing_break,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                field.crack(me.panel_x, me.panel_y)
-                battle.effect(me.pos, h.IMPACT_FX)
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
             end
             s.tick += 1
-            if s.tick >= s.step_ticks then
-                s.tick = 0
+            if not s.spawned_next and s.tick == s.step_ticks then
                 local nx = me.panel_x + me.facing
-                if not field.valid(nx, me.panel_y) or not field.solid(nx, me.panel_y) then
-                    me:set_lifecycle("destroy")
-                    return
+                if field.valid(nx, me.panel_y) and field.solid(nx, me.panel_y) then
+                    local nw = battle.spawn(GUTS_WAVE_KIND)
+                    if nw then
+                        nw.panel_x, nw.panel_y = nx, me.panel_y
+                        nw.alliance, nw.flip = me.alliance, me.flip
+                        nw.run_while_dimmed = true
+                        nw.related1 = me.related1
+                        nw:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                        ;(nw.state :: GutsWaveState).step_ticks = s.step_ticks
+                        s.spawned_next = true
+                    end
                 end
-                me.panel_x = nx
-                me:set_coordinates_from_panel()
-                battle.play_sound(h.SHOCKWAVE_SOUND)
             end
+            if s.tick >= 28 then
+                c:set_region(nil)
+                if not s.spawned_next then
+                    notify_guts_wave_done(me)
+                end
+                me:set_lifecycle("destroy")
+                return
+            end
+            c:present()
             me:update_sprite_while_dimmed()
         else
             me:destroy()
@@ -894,167 +943,292 @@ local GUTS_WAVE_KIND = new.kind {
     end,
 }
 
-type GutsState = { aborted: boolean, landed: boolean, fired: boolean }
-
 local GUTSMAN_KIND = new.kind {
     id = "navis/gutsman-controller",
     pool = "effect",
-    state = { aborted = "bool", landed = "bool", fired = "bool" },
+    state = { vz = "i32", sub = "u8", waves_done = "u8" },
     update = h.navi_phases {
         name = "GutsMan",
         effect = function(me: Object)
             local s = me.state :: GutsState
             if me.phase_init == 0 then
-                -- Drop from sky z=140 (`0x8C_0000`), shadow ON, no appear SFX.
+                -- Drop from sky z=140 (`0x8C_0000`), ground shadow ON, no appear SFX.
                 h.begin_navi(me, h.GUTSMAN_SPRITE, 3, false, true, true, 0x8C_0000)
-                me.timer = 0
-                s.aborted = not h.user_panel_solid(me)
-                s.landed = false
-                s.fired = false
+                me.timer = 4
+                s.vz = 0
+                s.sub = 0
+                s.waves_done = 3
                 me.phase_init = 4
-            end
-            if not s.landed then
-                if me.timer >= 5 then
-                    local nz = math.max(0, int.i32(me.pos.z - 0x18_0000))
-                    me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
-                    if nz == 0 then
-                        s.landed = true
-                        if s.aborted then
-                            h.dim_effect(me.pos, h.PUFF_FX)
-                            h.abort_navi(me)
-                            return
-                        end
-                        h.set_navi_anim(me, 4)
-                        battle.play_sound(h.CRACK_SHOT_SOUND)
-                        battle.shake_camera(1, 10)
-                    end
+            elseif s.sub == 0 then
+                if me.timer > 0 then
+                    me.timer -= 1
+                else
+                    s.sub = 1
                 end
-            else
-                if me.timer == 16 then
-                    h.set_navi_anim(me, 0)
-                elseif me.timer == 32 then
-                    h.set_navi_anim(me, 5)
-                elseif me.timer == 58 and not s.fired then
-                    s.fired = true
-                    h.set_navi_anim(me, 6)
+            elseif s.sub == 1 then
+                s.vz = int.i32(s.vz - 0xAAAB)
+                local nz = int.i32(me.pos.z + s.vz)
+                if nz <= 0 then
+                    if not h.user_panel_solid(me) then
+                        me.visible = false
+                        h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.GUTS_WARP_FX)
+                        h.abort_navi(me)
+                        return
+                    end
+                    me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                    h.set_navi_anim(me, 4)
                     battle.play_sound(h.CRACK_SHOT_SOUND)
-                    battle.shake_camera(3, 18)
-                    -- ROM 0x080B9148: front panel (x+dir, y) must be solid for waves to spawn!
+                    battle.shake_camera(1, 10)
+                    me.timer = 3
+                    s.sub = 2
+                else
+                    me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
+                end
+            elseif s.sub == 2 then
+                if me.timer > 0 then
+                    me.timer -= 1
+                else
+                    h.set_navi_anim(me, 0)
+                    me.timer = 15
+                    s.sub = 3
+                end
+            elseif s.sub == 3 then
+                if me.timer > 0 then
+                    me.timer -= 1
+                else
+                    h.set_navi_anim(me, 5)
+                    me.timer = 25
+                    s.sub = 4
+                end
+            elseif s.sub == 4 then
+                if me.timer > 0 then
+                    me.timer -= 1
+                else
+                    -- ROM 0x080B9060..0x080B9148: front panel `(x + facing, y)` must be solid!
                     local start_x = me.panel_x + me.facing
                     if field.valid(start_x, me.panel_y) and field.solid(start_x, me.panel_y) then
+                        s.waves_done = 0
+                        battle.shake_camera(1, 30)
+                        battle.play_sound(h.CRACK_SHOT_SOUND)
                         for row = 1, 3 do
+                            local step_t = GUTS_INTERVALS[(battle.rng_positive() % 4) + 1]
                             if field.solid(start_x, row) then
                                 local w = battle.spawn(GUTS_WAVE_KIND)
                                 if w then
                                     w.panel_x, w.panel_y = start_x, row
                                     w.alliance, w.flip = me.alliance, me.flip
                                     w.run_while_dimmed = true
+                                    w.related1 = me
                                     w:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                                    ;(w.state :: GutsWaveState).step_ticks = GUTS_INTERVALS[(battle.rng_positive() % 4) + 1]
+                                    ;(w.state :: GutsWaveState).step_ticks = step_t
+                                else
+                                    s.waves_done += 1
                                 end
+                            else
+                                s.waves_done += 1
                             end
                         end
                     end
+                    -- Keep `anim 5` playing through its 24f fist-on-ground frames + 30f ground hold (`54t` total)!
+                    me.timer = 53
+                    s.sub = 5
+                end
+            elseif s.sub == 5 then
+                if me.timer > 0 then
+                    me.timer -= 1
+                else
+                    h.set_navi_anim(me, 6)
+                    s.sub = 6
+                end
+            elseif s.sub == 6 then
+                if s.waves_done >= 3 then
+                    me.timer = 30
+                    s.sub = 7
+                end
+            else
+                if me.timer > 0 then
+                    me.timer -= 1
+                else
+                    h.end_navi(me)
+                    return
                 end
             end
             me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 120 then
-                h.end_navi(me)
-            end
         end,
         leave = h.leave_sky_puff(),
     },
 }
 
 -- =============================================================================
--- 8. BeastMan (V1-V5, 0x0ED..0x0F1): A6BE Actor 0x10 (0x080BADBD) -> BeastClaw 0x21.
---    Stays on MegaMan's panel (aborts if hole!), then launches 3 BeastClaw
---    sweeps (10f apart) intersecting at FIXED focal panel `(user_x + 3*dir, user_y)`:
---      Claw 1: diagonal-down (SFX 0xBD), Claw 2: diagonal-up (SFX 0xBD),
---      Claw 3: horizontal straight (SFX 0x94).
---    Uses non-sword `collision.piercing` (NOT `collision.slash`)!
+-- 8. BeastMan (V1-V5, 0x0ED..0x0F1): A6BE Actor 0x10 (0x080BADBC) -> BeastClaw 0x21 (0x080D9624).
+--    Appears on MegaMan's panel (aborts immediately on hole!), crouches (`anim 3` 26f -> `anim 6` 8f),
+--    warps out (`14-09` `anim 0`), and launches 3 continuous flying `08-01` strikes 11f apart
+--    intersecting at `(user_x + 3*dir, user_y)`:
+--      1. `mode = 1`: Diagonal-Down Claw (`08-01` `anim 9`, `with_sprite`, `hflip`, SFX `0xBD`),
+--      2. `mode = 2`: Diagonal-Up Claw   (`08-01` `anim 9`, `with_sprite`, `hflip+vflip`, SFX `0xBD`),
+--      3. `mode = 0`: Flying Head        (`08-01` `anim 8`, `ground` shadow, `hflip`, SFX `0x94`).
+--    Each strike spawns with `14-09` `anim 5` portal, leaves `0x814A` blinking afterimages every 5f,
+--    highlights crossed panels, stops on field obstacles (`0x30800000`) with `14-09` `anim 4`,
+--    and deals extra hits when mashing A or B during panel transit!
 -- =============================================================================
+local BEAST_OBSTACLE_MASK = 0x30800000
+
+type BeastState = { claws: number, claws_done: number }
+
 type BeastClawState = {
-    mode: number, -- 1=diag-down, 2=diag-up, 3=horiz
-    step: number,
-    tick: number,
-    focal_x: number,
-    focal_y: number,
+    mode: number, -- 1=diag-down claw, 2=diag-up claw, 0=horiz flying head
+    sub: number,
+    trail_cd: number,
+    last_px: number,
+    last_py: number,
+    vx: number,
+    vy: number,
 }
 
-local function claw_panel(s: BeastClawState, dir: number): (number, number)
-    local k = s.step -- 0, 1, 2 (or 0..3 for horiz)
-    if s.mode == 1 then
-        return s.focal_x + (k - 1) * dir, s.focal_y + (k - 1)
-    elseif s.mode == 2 then
-        return s.focal_x + (k - 1) * dir, s.focal_y - (k - 1)
-    else
-        return s.focal_x + (k - 2) * dir, s.focal_y
+local function notify_beast_claw_done(me: Object)
+    local ctrl = me.related1
+    if ctrl and ctrl.active then
+        local bs = ctrl.state :: BeastState
+        bs.claws_done = math.min(3, bs.claws_done + 1)
     end
 end
 
 local BEAST_CLAW_KIND = new.kind {
     id = "navis/beastman-claw",
     pool = "attack",
-    state = { mode = "u8", step = "u8", tick = "u8", focal_x = "i8", focal_y = "i8" },
+    state = {
+        mode = "u8",
+        sub = "u8",
+        trail_cd = "u8",
+        last_px = "u8",
+        last_py = "u8",
+        vx = "i32",
+        vy = "i32",
+    },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
             if battle.over() then
+                notify_beast_claw_done(me)
                 me:free()
                 return
             end
             local s = me.state :: BeastClawState
-            me.visible = true
+            local dir = if me.alliance == 0 then 1 else -1
+            local cx, cy = field.center(me.panel_x, me.panel_y)
             local sprite = me.sprite
             sprite:load(h.BEASTMAN_SPRITE)
-            sprite.shadow = "hidden"
-            sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = if s.mode == 3 then 8 else 9, 0xFF
-            s.step = 0
-            s.tick = 0
-            battle.play_sound(if s.mode == 3 then h.BURST_SOUND else h.CLAW_SOUND)
+            if s.mode == 0 then
+                sprite.shadow = "ground"
+                sprite:set_flip(bit32.bxor(me.alliance, 1))
+                me.anim, me.anim_loaded = 8, 0xFF
+                me.pos = Vec3.new(-140 * 0x10000 * dir, cy, 0)
+                s.vx = 0x000A0000 * dir
+                s.vy = 0
+            elseif s.mode == 1 then
+                sprite.shadow = "with_sprite"
+                sprite:set_flip(bit32.bxor(me.alliance, 1))
+                me.anim, me.anim_loaded = 9, 0xFF
+                me.pos = Vec3.new(cx, int.i32(cy - 72 * 0x10000), 0)
+                s.vx = 0x0008932E * dir
+                s.vy = 0x0005251B
+            else
+                sprite.shadow = "with_sprite"
+                sprite:set_flip(bit32.bxor(me.alliance, 3))
+                me.anim, me.anim_loaded = 9, 0xFF
+                me.pos = Vec3.new(cx, int.i32(cy + 72 * 0x10000), 0)
+                s.vx = 0x0008932E * dir
+                s.vy = -0x0005251B
+            end
+            me.visible = true
+            h.dim_effect(me.pos, h.CLAW_IN_FX)
+            s.sub = 0
+            s.trail_cd = 0
+            s.last_px, s.last_py = 0, 0
+            battle.play_sound(if s.mode == 0 then h.BURST_SOUND else h.CLAW_SOUND)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
             if battle.over() then
+                notify_beast_claw_done(me)
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: BeastClawState
-            local max_steps = if s.mode == 3 then 4 else 3
-            if s.tick == 0 then
-                local px, py = claw_panel(s, me.facing)
-                if field.valid(px, py) then
+            if s.sub == 0 then
+                -- 2-tick portal intro before moving (`0x080D97A8`).
+                local px, py = field.panel_at(me.pos.x, me.pos.y, me.alliance)
+                if px >= 1 and px <= 6 and py >= 1 and py <= 3 then
+                    field.highlight(px, py)
+                end
+                s.sub = 1
+                me:update_sprite_while_dimmed()
+                return
+            end
+
+            local dir = if me.alliance == 0 then 1 else -1
+            local nx = int.i32(me.pos.x + s.vx)
+            local ny = int.i32(me.pos.y + s.vy)
+            me.pos = Vec3.new(nx, ny, 0)
+
+            local px, py = field.panel_at(nx, ny, me.alliance)
+            local in_bounds = px >= 1 and px <= 6 and py >= 1 and py <= 3
+            local out_x = dir * nx >= 140 * 0x10000
+            local out_y = (s.mode == 1 and ny >= 72 * 0x10000) or (s.mode == 2 and ny <= -24 * 0x10000)
+            local blocked = in_bounds and bit32.btest(field.flags(px, py), BEAST_OBSTACLE_MASK)
+
+            if out_x or out_y or blocked then
+                h.dim_effect(me.pos, h.CLAW_OUT_FX)
+                notify_beast_claw_done(me)
+                me:free()
+                return
+            end
+
+            s.trail_cd += 1
+            if s.trail_cd >= 5 then
+                s.trail_cd = 0
+                local flip = if s.mode == 2 then bit32.bxor(me.alliance, 3) else bit32.bxor(me.alliance, 1)
+                battle.afterimage(me, me.pos, {
+                    sprite = h.BEASTMAN_SPRITE,
+                    anim = me.anim,
+                    flip = flip,
+                    color_shader = 0x814A,
+                    lifetime = 10,
+                    shadow = if s.mode == 0 then "hidden" else "with_sprite",
+                })
+            end
+
+            if in_bounds then
+                field.highlight(px, py)
+                local entered = (px ~= s.last_px or py ~= s.last_py)
+                local mashed = false
+                if not entered then
+                    local user = me.related2
+                    if user and (user:dimmed_pressed("a") or user:dimmed_pressed("b")) then
+                        mashed = true
+                    end
+                end
+                if entered or mashed then
+                    s.last_px, s.last_py = px, py
                     me.panel_x, me.panel_y = px, py
-                    me:set_coordinates_from_panel()
-                    me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
                     h.dim_hitbox(me, {
                         panel_x = px,
                         panel_y = py,
                         element = 0,
-                        z = 0x10_0000,
+                        z = 0,
                         region = regions.single,
                         hit_effect = sparks.heavy,
                         target = collision.hits_navis,
                         self_type = collision.piercing,
                         damage = me.damage,
                         stamina = me.stamina,
-                        hit_mod = if s.mode == 3 then 3 else 1,
+                        hit_mod = 3,
                     })
-                    battle.effect(me.pos, h.BEAST_CLAW_FX, bit32.bxor(me.alliance, 1))
                 end
+            else
+                s.last_px, s.last_py = 0, 0
             end
-            s.tick += 1
-            if s.tick >= 4 then
-                s.tick = 0
-                s.step += 1
-                if s.step >= max_steps then
-                    me:set_lifecycle("destroy")
-                    return
-                end
-            end
+
             me:update_sprite_while_dimmed()
         else
             me:destroy()
@@ -1062,12 +1236,12 @@ local BEAST_CLAW_KIND = new.kind {
     end,
 }
 
-type BeastState = { claws: number, focal_x: number, focal_y: number }
+local BEAST_MODES: { number } = { 1, 2, 0 }
 
 local BEASTMAN_KIND = new.kind {
     id = "navis/beastman-controller",
     pool = "effect",
-    state = { claws = "u8", focal_x = "i8", focal_y = "i8" },
+    state = { claws = "u8", claws_done = "u8" },
     update = h.navi_phases {
         name = "BeastMan",
         appear = h.appear_beastman(),
@@ -1077,36 +1251,37 @@ local BEASTMAN_KIND = new.kind {
                 h.set_navi_anim(me, 3)
                 me.timer = 0
                 s.claws = 0
-                s.focal_x = me.panel_x + me.facing * 3
-                s.focal_y = me.panel_y
+                s.claws_done = 0
                 me.phase_init = 4
             end
-            if me.timer == 26 then
+            local t = me.timer
+            if t == 26 then
                 h.set_navi_anim(me, 6)
-            elseif me.timer == 34 then
+            elseif t == 34 then
                 h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), h.WARP_OUT_FX)
                 me.visible = false
             end
-            if me.timer >= 38 and (me.timer - 38) % 10 == 0 and s.claws < 3 then
+            if (t == 38 or t == 49 or t == 60) and s.claws < 3 then
                 s.claws += 1
                 local c = battle.spawn(BEAST_CLAW_KIND)
                 if c then
                     c.panel_x, c.panel_y = me.panel_x, me.panel_y
                     c.alliance, c.flip = me.alliance, me.flip
                     c.run_while_dimmed = true
+                    c.related1 = me
+                    c.related2 = me.related1 or battle.player(me.alliance)
                     c:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                    local cs = c.state :: BeastClawState
-                    cs.mode = s.claws
-                    cs.focal_x = s.focal_x
-                    cs.focal_y = s.focal_y
+                    ;(c.state :: BeastClawState).mode = BEAST_MODES[s.claws]
+                else
+                    s.claws_done += 1
                 end
             end
             if me.visible then
                 me:update_sprite_while_dimmed()
             end
-            me.timer += 1
-            if me.timer >= 78 then
-                h.abort_navi(me)
+            me.timer = t + 1
+            if (s.claws >= 3 and s.claws_done >= 3) or me.timer >= 140 then
+                h.done_navi(me)
             end
         end,
     },

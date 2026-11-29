@@ -83,6 +83,9 @@ helpers.CONFUSE_FX = new.effect { sprite = asset.sprite("confusion"), anim = 0, 
 helpers.BLIND_FX = new.effect { sprite = asset.sprite("blindness"), anim = 0, palette = 0, steps = 16 }
 helpers.WARP_OUT_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 0, palette = 0, steps = 4 }
 helpers.WARP_IN_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 1, palette = 0, steps = 4 }
+helpers.GUTS_WARP_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 2, palette = 0, steps = 4 }
+helpers.CLAW_OUT_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 4, palette = 0, steps = 4 }
+helpers.CLAW_IN_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 5, palette = 0, steps = 4 }
 helpers.ROLL_SPARKLE_FX = new.effect { sprite = helpers.ROLL_SPARKLE_SPRITE, anim = 0, palette = 0, steps = 16 }
 helpers.ROLL_ATTACK_FX = new.effect { sprite = helpers.ROLL_ATTACK_SPRITE, anim = 0, palette = 0, steps = 12 }
 helpers.MIST_CLOUD_FX = new.effect { sprite = helpers.MIST_CLOUD_SPRITE, anim = 0, palette = 0, steps = 16 }
@@ -687,7 +690,7 @@ function helpers.appear_beam(sprite: SpriteAsset, settle_ticks: number, init_ani
     end
 end
 
--- BeastMan (`0x080BADBC`): solid check at T=0 -> 3t invisible beam + 21t visible anim 0 = 24t.
+-- BeastMan (`0x080BADBC`): solid check at T=0 -> 2t invisible beam (`t=0,1`) + 22t visible `anim 0` (`t=2..23`) = 24t.
 function helpers.appear_beastman(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
@@ -704,7 +707,7 @@ function helpers.appear_beastman(): (me: Object) -> boolean
             helpers.dim_effect(Vec3.new(cx, cy, 0x14_0000), helpers.WARP_IN_FX)
             me.timer = 0
             me.phase_init = 4
-        elseif me.timer == 3 then
+        elseif me.timer == 2 then
             helpers.begin_navi(me, helpers.BEASTMAN_SPRITE, 0, false, true)
         end
         if me.visible then
@@ -935,7 +938,7 @@ function helpers.leave_beam(anim: number?, post_hide_ticks: number?): (me: Objec
     end
 end
 
--- GutsMan departure (`0x080B90xx`): `anim 3` (5t) -> hide + puff + 11t = 16t.
+-- GutsMan departure (`0x080B90D6..0x080B9146`): `anim 3` (5t) -> hide + `14-09` `anim 2` at `z=32px` + 10t = 15t.
 function helpers.leave_sky_puff(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
@@ -946,13 +949,13 @@ function helpers.leave_sky_puff(): (me: Object) -> boolean
             me.phase_init = 4
         elseif me.timer == 5 then
             me.visible = false
-            helpers.dim_effect(me.pos, helpers.PUFF_FX)
+            helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), helpers.GUTS_WARP_FX)
         end
         if me.visible then
             me:update_sprite_while_dimmed()
         end
         me.timer += 1
-        return me.timer >= 16
+        return me.timer >= 15
     end
 end
 
