@@ -44,9 +44,11 @@ return {
     guts = style_form {
         palette = 6,
         idle_anim = 1,
-        -- A6BE 0x080B55FA: 5 rapid B presses within 10 ticks trigger Guts Machine Gun (`actions.forced_charged_shot`).
+        -- A6BE 0x080B55FA: 5 rapid B presses each within 10 ticks trigger Guts Machine Gun (`actions.forced_charged_shot`).
+        -- ROM decrements `rapid_window = 10` on the press tick and resets on `< 0` (10-tick max gap); engine `input.rs`
+        -- resets when `rapid_window` reaches `0`, so `window = 11` matches ROM's exact 10-tick inter-press gap.
         -- No innate SuperArmor in EXE3 (A6BE 0x0804735E): SuperArmor comes from the SprArmor NCP.
-        rapid_presses = { presses = 5, window = 10 },
+        rapid_presses = { presses = 5, window = 11 },
     },
     custom = style_form {
         palette = 9,

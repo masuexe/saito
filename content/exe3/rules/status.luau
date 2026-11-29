@@ -91,6 +91,12 @@ local status = {
         form_tick = false,
         form_keeps_back_special = true,
         flash_hides_on_clear = true,
+        -- A6BE 0x080B4D48 + 0x080B5270: mercy invulnerability flashes white (2t on / 2t off) for the first 60t,
+        -- then blinks visibility (1t off / 1t on) for the remaining 60t.
+        mercy_white_flash_ticks = 60,
+        -- A6BE 0x080B0B08..0x080B0B36: flinch writes anim 0x08 without resetting `anim_loaded` and ends when
+        -- anim 0x08 finishes (23t), so subsequent flinching hits while already flinching do not restart it.
+        flinch_restarts = false,
         missing_collision_status = 0xE3A02004,
         reactions = "flash_timer_first",
         reaction_actions = "plain",

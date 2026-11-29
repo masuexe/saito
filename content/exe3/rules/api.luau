@@ -41,6 +41,7 @@ export type RulesState = {
     zeta_extra: number,
     evercrse_ticks: number,
     evercrse_damage: number,
+    guts_mg_armor: number,
     initial_folder: { FolderEntry },
 }
 
@@ -119,6 +120,16 @@ function api.arm_evercrse(side: number, ticks: number, damage: number)
     local s = api.state(side)
     s.evercrse_ticks = math.clamp(ticks, 0, 0xFFFF)
     s.evercrse_damage = math.clamp(damage, 0, 0xFFFF)
+end
+
+-- Track temporary action SuperArmor during Guts Machine Gun (A6BE 0x080B1EDE `0x80` flag)
+-- so paralysis/freeze/bubble interruption cannot leak permanent SuperArmor.
+function api.hold_guts_mg_armor(side: number)
+    api.state(side).guts_mg_armor = 2
+end
+
+function api.clear_guts_mg_armor(side: number)
+    api.state(side).guts_mg_armor = 0
 end
 
 function api.style_type(side: number): string

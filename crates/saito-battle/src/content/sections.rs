@@ -345,6 +345,10 @@ struct StatusSection {
     form_tick: bool,
     form_keeps_back_special: bool,
     flash_hides_on_clear: bool,
+    #[serde(default)]
+    mercy_white_flash_ticks: u16,
+    #[serde(default = "default_true")]
+    flinch_restarts: bool,
     /// The status word a navi without collision data reads as.
     missing_collision_status: u32,
     reactions: super::rules::Reactions,
@@ -477,6 +481,8 @@ impl Stated {
                 form_tick: r.form_tick,
                 form_keeps_back_special: r.form_keeps_back_special,
                 flash_hides_on_clear: r.flash_hides_on_clear,
+                mercy_white_flash_ticks: r.mercy_white_flash_ticks,
+                flinch_restarts: r.flinch_restarts,
                 missing_collision_status: r.missing_collision_status.0,
                 reactions: r.reactions,
                 reaction_actions: r.reaction_actions,
@@ -541,6 +547,8 @@ impl Stated {
             form_tick: status.form_tick,
             form_keeps_back_special: status.form_keeps_back_special,
             flash_hides_on_clear: status.flash_hides_on_clear,
+            mercy_white_flash_ticks: status.mercy_white_flash_ticks,
+            flinch_restarts: status.flinch_restarts,
             missing_collision_status: super::rules::MissingCollisionStatus(status.missing_collision_status),
             reactions: status.reactions,
             reaction_actions: status.reaction_actions,

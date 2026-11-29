@@ -82,6 +82,7 @@ local state: StateSchema = {
     zeta_extra = "u16",
     evercrse_ticks = "u16",
     evercrse_damage = "u16",
+    guts_mg_armor = "u8",
     initial_folder = schema.list({ chip = "chip", code = "code" }, 30),
 }
 
@@ -198,6 +199,15 @@ local rules: Rules = {
                 end
                 if s.evercrse_ticks > 0 then
                     s.evercrse_ticks -= 1
+                end
+                if s.guts_mg_armor > 0 then
+                    s.guts_mg_armor -= 1
+                    if s.guts_mg_armor == 0 then
+                        local navi = battle.player(side)
+                        if navi then
+                            navi:set_status("super_armor", battle.navi(side).super_armor)
+                        end
+                    end
                 end
             end
             supports.fight_tick(side)
