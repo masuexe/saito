@@ -42,12 +42,16 @@ export enum Crossing {
 
 // A cell of the grid as drawn: what the board has there, and the piece placed over it (its color, whether it is a
 // plus part, and which of its sides are the piece's edge); and the gaps' crossing at each of its corners: none, one
-// within the piece (its four cells all of it) or one on a piece's edge (`Crossing`).
+// within the piece (its four cells all of it) or one on a piece's edge (`Crossing`). `flagged`: a build/ruleset
+// problem applies to the placed piece here; `flagged-badge`: the anchor cell (top-left-most) that carries the `!`
+// warning badge for that piece (S-167).
 export struct GridCell {
     kind: CellKind,
     filled: bool,
     tone: color,
     plus: bool,
+    flagged: bool,
+    flagged-badge: bool,
     top: bool,
     right: bool,
     bottom: bool,
@@ -380,7 +384,8 @@ component CellView inherits Rectangle {
     property <bool> empty: !root.cell.filled;
     in property <length> gap;
     property <color> edge: Theme.piece-edge;
-    property <length> rim: Theme.handheld ? 1.5px : 2px;
+    property <color> rim-color: root.cell.flagged ? #e52535 : root.edge;
+    property <length> rim: root.cell.flagged ? (Theme.handheld ? 2px : 2.5px) : (Theme.handheld ? 1.5px : 2px);
     Rectangle {
         visible: root.cell.kind == CellKind.board && root.empty;
         background: root.command ? Theme.command-line : (Theme.pet ? Theme.slot-bg.darker(0.35) : Theme.inset);
@@ -430,15 +435,21 @@ component CellView inherits Rectangle {
         edge: transparent;
     }
 
-    // Inner dark rim along each outer edge of the piece (plus concave corners), so adjacent pieces — especially
-    // same-color ones — separate cleanly from intra-piece cell seams.
+    // Subtle dark-crimson wash over flagged (illegal/disallowed) placed pieces (S-167).
+    Rectangle {
+        visible: root.cell.filled && root.cell.flagged;
+        background: #1f040844;
+    }
+
+    // Inner rim along each outer edge of the piece (plus concave corners), so adjacent pieces — especially
+    // same-color ones — separate cleanly from intra-piece cell seams. Flagged pieces use a crimson warning rim.
     Rectangle {
         x: 0;
         y: 0;
         width: parent.width;
         height: root.rim;
         visible: root.cell.filled && root.cell.top;
-        background: root.edge;
+        background: root.rim-color;
     }
 
     Rectangle {
@@ -447,7 +458,7 @@ component CellView inherits Rectangle {
         width: parent.width;
         height: root.rim;
         visible: root.cell.filled && root.cell.bottom;
-        background: root.edge;
+        background: root.rim-color;
     }
 
     Rectangle {
@@ -456,7 +467,7 @@ component CellView inherits Rectangle {
         width: root.rim;
         height: parent.height;
         visible: root.cell.filled && root.cell.left;
-        background: root.edge;
+        background: root.rim-color;
     }
 
     Rectangle {
@@ -465,7 +476,7 @@ component CellView inherits Rectangle {
         width: root.rim;
         height: parent.height;
         visible: root.cell.filled && root.cell.right;
-        background: root.edge;
+        background: root.rim-color;
     }
 
     for corner[i] in [root.cell.top-left, root.cell.top-right, root.cell.bottom-left, root.cell.bottom-right]: Rectangle {
@@ -474,7 +485,33 @@ component CellView inherits Rectangle {
         width: root.rim;
         height: root.rim;
         visible: root.cell.filled && corner == Crossing.edge;
-        background: root.edge;
+        background: root.rim-color;
+    }
+
+    // High-contrast `!` warning badge on the top-left-most cell of each flagged piece so illegal blocks stand
+    // out immediately on every block color including red/pink (S-167).
+    Rectangle {
+        property <length> badge: clamp(min(parent.width, parent.height) * 0.44, 14px, 20px);
+        x: root.rim + 2px;
+        y: root.rim + 2px;
+        width: self.badge;
+        height: self.badge;
+        visible: root.cell.filled && root.cell.flagged-badge;
+        background: #c81e2b;
+        border-width: 1.5px;
+        border-color: #ffffff;
+        border-radius: 3px;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: "!";
+            color: #ffffff;
+            font-family: Theme.display;
+            font-size: parent.badge * 0.72;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
 
     // The gaps round a placed cell: within its piece the piece's color under the plus part's mark, dark along the

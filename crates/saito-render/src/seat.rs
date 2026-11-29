@@ -149,7 +149,22 @@ impl Seat {
     pub fn clip(self, b: &Battle, layers: crate::custom::Layers, seats: &[Seat], size: Size) -> Option<[i16; 2]> {
         let (middle, width) = (size.middle() as i16, size.width as i16);
         match self.shows {
-            Shows::Half => Some(if self.mirrored() { [middle, width] } else { [0, middle] }),
+            Shows::Half => {
+                // On frames wider than 240px but narrower than 336px (e.g. portrait mobile
+                // with Fill Screen), `middle` falls between the 120px custom window and the
+                // outer edge of the shifted 48px HP box / emotion window (`120..168`), which
+                // slices both players' headers in half and makes them collide in the gap (S-165).
+                // Clip each seat to its 120px custom window while its HUD is shifted, matching
+                // the original 240px C1 layout where the headers are covered.
+                const HEADER_WIDTH: i32 = 48;
+                let window = (WIDTH / 2) as i16;
+                let header_shifted = crate::custom::hud_shift(b, layers[self.side as usize & 1], self.side) > 0;
+                if header_shifted && size.middle() < WIDTH as i32 / 2 + HEADER_WIDTH {
+                    Some(if self.mirrored() { [width - window, width] } else { [0, window] })
+                } else {
+                    Some(if self.mirrored() { [middle, width] } else { [0, middle] })
+                }
+            }
             Shows::Screen => {
                 let other = seats.iter().find(|s| s.side != self.side && s.shows == Shows::Window)?;
                 let (_, screen) = crate::custom::screen_of(b, other.side)?;
@@ -613,5 +628,44 @@ mod tests {
         assert!(!to.pixels.contains(&3));
         let item = TextItem::new("A", crate::vfont::Role::Cell, Rect::new(8, 0, 8, 16), 0, None);
         assert_eq!(m.item(item)[0].rect.x, 213);
+    }
+
+    #[test]
+    fn narrow_wide_both_custom_screens_clip_shifted_headers() {
+        use saito_battle::battle::mode;
+        use saito_battle::content::testing;
+        let mut b = Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(100)), testing::content());
+        let no_buttons = [saito_battle::input::PlayerTick::default(); 2];
+        for _ in 0..600 {
+            if b.round.mode == mode::CUSTOM && b.round.init != 0 && crate::custom::hud_shift(&b, None, 0) > 0 {
+                break;
+            }
+            b.tick(&no_buttons, Default::default());
+        }
+        assert!(crate::custom::hud_shift(&b, None, 0) > 0);
+        let seats = Seat::of(Consoles::Both, &b);
+        assert_eq!(seats.len(), 2);
+        assert!(seats.iter().all(|s| s.shows == Shows::Half));
+        let layers = [None, None];
+
+        // Standard 240px: each seat keeps its 120px half.
+        assert_eq!(seats[0].clip(&b, layers, &seats, Size::ORIGINAL), Some([0, 120]));
+        assert_eq!(seats[1].clip(&b, layers, &seats, Size::ORIGINAL), Some([120, 240]));
+
+        // Portrait mobile with Fill Screen (288px, middle = 144 < 168): clip to each 120px
+        // custom window so the shifted 48px HP/emotion headers don't slice and collide (S-165).
+        let phone = Size::new(288, 480);
+        assert_eq!(seats[0].clip(&b, layers, &seats, phone), Some([0, 120]));
+        assert_eq!(seats[1].clip(&b, layers, &seats, phone), Some([168, 288]));
+
+        // Just under threshold (335px, middle = 167 < 168): still clipped to custom windows.
+        let narrow = Size::new(335, 160);
+        assert_eq!(seats[0].clip(&b, layers, &seats, narrow), Some([0, 120]));
+        assert_eq!(seats[1].clip(&b, layers, &seats, narrow), Some([215, 335]));
+
+        // Wide desktop (>= 336px, middle >= 168): both 48px headers fit cleanly side-by-side.
+        let wide = Size::new(336, 160);
+        assert_eq!(seats[0].clip(&b, layers, &seats, wide), Some([0, 168]));
+        assert_eq!(seats[1].clip(&b, layers, &seats, wide), Some([168, 336]));
     }
 }

@@ -165,6 +165,19 @@ impl CustomScreen {
         self.languages.push((from.to_string(), l));
         true
     }
+
+    /// Swap one named button's chip-window picture to the version in `lang`'s lettering
+    /// (e.g. EXE6's Japanese `DUST SHOOT` scrap art under Chinese locales, S-163).
+    fn use_button_picture_from(&mut self, lang: &str, name: &str) {
+        let Some((_, l)) = self.languages.iter_mut().find(|(l, _)| l == lang) else { return };
+        let Some((_, own)) = l.buttons.iter_mut().find(|(n, _)| n == name) else { return };
+        let Some(picture) = &mut own.picture else { return };
+        let Some((_, b)) = self.buttons.iter_mut().find(|(n, _)| n == name) else { return };
+        std::mem::swap(&mut b.picture, picture);
+        if let Some(first) = b.palettes.first_mut() {
+            *first = b.picture.palette;
+        }
+    }
 }
 
 impl Bundle {
@@ -194,7 +207,14 @@ impl Bundle {
         if let Some(hd) = &mut self.custom.hd_cross_art {
             hd.lang = lang.to_string();
         }
-        if self.hud.has_language(lang) { self.in_language(lang).expect("a language the HUD has") } else { self }
+        if self.hud.has_language(lang) {
+            self.in_language(lang).expect("a language the HUD has")
+        } else {
+            if lang.starts_with("zh") {
+                self.custom.use_button_picture_from("ja", "scrap");
+            }
+            self
+        }
     }
 
     /// The bundle without `lang`'s lettering beside its own (a game's graphics made
@@ -315,5 +335,54 @@ mod tests {
         let en_only = en.without_language("ja");
         assert_eq!(en_only.hud.languages(), ["en"]);
         assert_eq!(en_only.clone().for_language("ja"), en_only);
+    }
+
+    #[test]
+    fn chinese_uses_japanese_scrap_picture() {
+        let hud = Hud {
+            font: tiles(1, 2),
+            languages: vec![("ja".into(), HudLettering { font: tiles(2, 2), ..Default::default() })],
+            ..Hud::default()
+        };
+        let custom = CustomScreen {
+            window_tiles: tiles(1, 1),
+            pictures: SlotPictures { ok: Picture { tiles: tiles(1, 42), palette: [0; 16] }, ..Default::default() },
+            languages: vec![(
+                "ja".into(),
+                CustomLettering {
+                    pictures: SlotPictures { ok: Picture { tiles: tiles(2, 42), palette: [0; 16] }, ..Default::default() },
+                    buttons: vec![
+                        ("redeal".into(), ButtonLettering { tiles: None, picture: Some(Picture { tiles: tiles(4, 42), palette: [4; 16] }) }),
+                        ("scrap".into(), ButtonLettering { tiles: None, picture: Some(Picture { tiles: tiles(8, 42), palette: [8; 16] }) }),
+                    ],
+                    ..Default::default()
+                },
+            )],
+            buttons: vec![
+                (
+                    "redeal".into(),
+                    ButtonPictures { picture: Picture { tiles: tiles(3, 42), palette: [3; 16] }, palettes: vec![[3; 16]], ..Default::default() },
+                ),
+                (
+                    "scrap".into(),
+                    ButtonPictures { picture: Picture { tiles: tiles(7, 42), palette: [7; 16] }, palettes: vec![[7; 16], [9; 16]], ..Default::default() },
+                ),
+            ],
+            ..Default::default()
+        };
+        let en = Bundle { hud, custom, ..Bundle::default() };
+
+        let zh = en.clone().for_language("zh-Hans");
+        assert_eq!(zh.hud.language(), "en");
+        assert_eq!(zh.custom.pictures.ok.tiles, tiles(1, 42), "non-scrap base pictures stay English");
+        assert_eq!(zh.custom.button("redeal").unwrap().picture.tiles, tiles(3, 42), "redeal stays English");
+        let scrap = zh.custom.button("scrap").unwrap();
+        assert_eq!(scrap.picture, Picture { tiles: tiles(8, 42), palette: [8; 16] }, "scrap uses Japanese DUST SHOOT art");
+        assert_eq!(scrap.palettes, [[8; 16], [9; 16]], "scrap's first palette syncs with the swapped picture");
+
+        // English keeps US TRASH CHUTE; English-only packs gracefully keep their base scrap picture under zh-Hans.
+        assert_eq!(en.clone().for_language("en").custom.button("scrap").unwrap().picture.tiles, tiles(7, 42));
+        let en_only = en.without_language("ja");
+        assert_eq!(en_only.for_language("zh-Hans").custom.button("scrap").unwrap().picture.tiles, tiles(7, 42));
     }
 }

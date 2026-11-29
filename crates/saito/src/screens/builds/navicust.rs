@@ -409,6 +409,8 @@ impl Navicust {
         let Some(board) = Navicust::board(d, draft) else { return view.set_board(false) };
         let parts = grid::placed(draft.content(), draft.side());
         let taken = d.occupied(&parts);
+        let flagged_parts: Vec<bool> = (0..parts.len()).map(|i| Navicust::placed_flagged(draft, &parts, i)).collect();
+        let mut badged = vec![false; parts.len()];
         let (first, n) = (self.first, self.columns);
         let mut cells = Vec::with_capacity((n * n).max(0) as usize);
         for y in first..first + n {
@@ -420,6 +422,13 @@ impl Navicust {
                 };
                 let here = taken.get(&(x, y));
                 let on = here.and_then(|&i| parts.get(i));
+                let flagged = here.is_some_and(|&i| flagged_parts.get(i).copied().unwrap_or(false));
+                let flagged_badge = flagged
+                    && here.is_some_and(|&i| {
+                        let first_cell = !badged[i];
+                        badged[i] = true;
+                        first_cell
+                    });
                 // A side is the piece's edge where the cell past it isn't of the same piece; a corner's crossing is
                 // within the piece where its four cells are all of it, else on its edge.
                 let edge = |dx: i32, dy: i32| taken.get(&(x + dx, y + dy)) != here;
@@ -433,6 +442,8 @@ impl Navicust {
                     filled: on.is_some(),
                     tone: on.map_or_else(Default::default, |p| tone(p.color.as_deref())),
                     plus: on.is_some_and(|p| d.plus.contains(&p.piece)),
+                    flagged,
+                    flagged_badge,
                     top: edge(0, -1),
                     right: edge(1, 0),
                     bottom: edge(0, 1),
@@ -497,6 +508,14 @@ impl Navicust {
         view.set_turn_way(self.turn_way);
         view.set_refused_seq(self.refused);
         view.set_notice(self.notice.clone().unwrap_or_default().into());
+    }
+
+    /// Whether placed NaviCust piece `entry` (its index in `parts`) has any build/ruleset problem attached to it
+    /// (e.g. unobtainable color/program, DS-only under GBA rules, disallowed, overlap, or version mixing, S-167).
+    fn placed_flagged(draft: &Draft, parts: &[grid::Placed], entry: usize) -> bool {
+        let own = piece_entry_flagged(&draft.checked.problems, entry);
+        let mixed = parts.get(entry).and_then(|p| draft.mixing(Registry::Entry, &Item::of(p.piece))).is_some();
+        own || mixed
     }
 
     /// The build's problems about a placed copy of program `piece` (its place in the list, from 0), the ruleset's among
@@ -1248,6 +1267,14 @@ impl Tab for Navicust {
     }
 }
 
+/// Whether `problems` contains a NaviCust-piece problem targeting placed entry `entry` (S-167).
+fn piece_entry_flagged(problems: &[saito_match::check::Problem], entry: usize) -> bool {
+    problems.iter().any(|p| {
+        p.field.as_deref() == Some(grid::PIECES_FIELD)
+            && (p.at(entry) || matches!(p.what, saito_match::Wrong::Overlap { other } if other == entry))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1304,5 +1331,54 @@ mod tests {
         side.set_fact(&content, "patch_cards", &patch_cards(&content, "exe6", "kettle")).unwrap();
         assert_eq!(bugs(Checked::of(&content, "exe6", &side).overview(&content, &side)), ["step_bug", "custom_damage"], "the whole build's");
         assert_eq!(own(&side), ["step_bug"], "Kettle's isn't the NaviCust's");
+    }
+
+    /// Only the offending placed NaviCust block(s) are flagged on the grid, leaving legal blocks unmarked (S-167).
+    #[test]
+    fn illegal_placed_pieces_are_flagged_individually() {
+        use saito_match::ruleset::Rulesets;
+        use saito_match::testing::{PlacedProgram, program_colors, set_navicust};
+        let content = saito_match::testing::exe5_content();
+        let rulesets = Rulesets::of(&content, "exe5").unwrap();
+        let builds = saito_match::build::Builds::of(&content, "exe5").unwrap();
+        let undersht = saito_match::ids::entry(&content, "exe5", "navicust_programs", "undersht").unwrap();
+        let white = program_colors(&content, undersht).iter().position(|c| *c == "white").unwrap() as u8;
+        let hubbatc = saito_match::ids::entry(&content, "exe5", "navicust_programs", "hubbatc").unwrap();
+        let hp500 = saito_match::ids::entry(&content, "exe5", "navicust_programs", "hp-500").unwrap();
+        let yellow = program_colors(&content, hp500).iter().position(|c| *c == "yellow").unwrap() as u8;
+
+        // Legal 1x1 compressed UnderSht at (1, 1) beside unobtainable HubBatc diamond at (3, 3).
+        let mut unobtainable_side = builds.new_build(&content, "protoman").unwrap();
+        set_navicust(
+            &content,
+            &mut unobtainable_side,
+            &[
+                PlacedProgram { program: undersht, color: white, x: 1, y: 1, rotation: 0, compressed: true },
+                PlacedProgram { program: hubbatc, color: 0, x: 3, y: 3, rotation: 0, compressed: false },
+            ],
+            2,
+        );
+        let checked = Checked::under(&content, "exe5", &unobtainable_side, &rulesets, rulesets.preset("masters_5ds").unwrap());
+        assert!(!piece_entry_flagged(&checked.problems, 0), "legal UnderSht is not flagged: {:?}", checked.problems);
+        assert!(piece_entry_flagged(&checked.problems, 1), "unobtainable HubBatc is flagged: {:?}", checked.problems);
+
+        // Legal UnderSht at (1, 1) beside DS-only HP+500 yellow (5x2 bar centered at (3, 4) -> rows 3..=4).
+        let mut ds_side = builds.new_build(&content, "protoman").unwrap();
+        set_navicust(
+            &content,
+            &mut ds_side,
+            &[
+                PlacedProgram { program: undersht, color: white, x: 1, y: 1, rotation: 0, compressed: true },
+                PlacedProgram { program: hp500, color: yellow, x: 3, y: 4, rotation: 0, compressed: false },
+            ],
+            2,
+        );
+        let under_gba = Checked::under(&content, "exe5", &ds_side, &rulesets, rulesets.preset("masters").unwrap());
+        assert!(!piece_entry_flagged(&under_gba.problems, 0), "legal UnderSht is not flagged: {:?}", under_gba.problems);
+        assert!(piece_entry_flagged(&under_gba.problems, 1), "DS-only HP+500 yellow is flagged under GBA rules: {:?}", under_gba.problems);
+
+        let under_5ds = Checked::under(&content, "exe5", &ds_side, &rulesets, rulesets.preset("masters_5ds").unwrap());
+        assert!(!piece_entry_flagged(&under_5ds.problems, 0));
+        assert!(!piece_entry_flagged(&under_5ds.problems, 1), "DS-only HP+500 yellow is legal under 5DS: {:?}", under_5ds.problems);
     }
 }
