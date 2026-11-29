@@ -194,6 +194,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_reduce_flashes(s.reduce_flashes);
     view.set_hide_aura_number(s.hide_aura_number);
     view.set_sync_dark_buster_arm(s.sync_dark_buster_arm);
+    view.set_show_exe3_settings(crate::contents::exe3_enabled());
     view.set_exe3_hud_style(s.exe3_hud_style.as_index() as i32);
     view.set_opponent_hp_position(s.opponent_hp_position.as_index() as i32);
     view.set_check_updates(s.check_updates);

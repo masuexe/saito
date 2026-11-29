@@ -39,10 +39,11 @@ pub struct ExtraBackgroundSpec {
 }
 
 /// Optional non-playable titles whose battle backgrounds can be extracted
-/// directly from `RomSource` (e.g. Legacy Collection Vol. 1 `exe1.dat` / `exe2j.dat`).
+/// directly from `RomSource` (e.g. Legacy Collection Vol. 1 `exe1.dat` / `exe2j.dat` / `exe3.dat`).
 pub const EXTRA_BG_GAMES: &[(&str, &[ExtraBackgroundSpec])] = &[
     ("exe1", EXE1_BACKGROUNDS),
     ("exe2", EXE2_BACKGROUNDS),
+    ("exe3", EXE3_BACKGROUNDS),
 ];
 
 /// Complete EXE1 (BN1) battle background catalog (17 entries, Area `0xF0` IDs `0..=16`).
@@ -103,6 +104,40 @@ pub const EXE2_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
     ExtraBackgroundSpec { id: 32, key: "gospel-core", music: "final-battle" },
 ];
 
+/// Complete EXE3 (BN3) battle background catalog (30 entries, Area `0xF0` IDs `0..=29`).
+pub const EXE3_BACKGROUNDS: &[ExtraBackgroundSpec] = &[
+    ExtraBackgroundSpec { id: 0, key: "acdc-net", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 1, key: "acdc-net-dark", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 2, key: "lan-hp", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 3, key: "school-comp", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 4, key: "sci-lab-net", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 5, key: "yoka-net", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 6, key: "beach-net", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 7, key: "zoo-comp", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 8, key: "inn-comp", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 9, key: "yoka-net-alt", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 10, key: "hospital-comp", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 11, key: "n1-grand-prix", music: "netbattle-3" },
+    ExtraBackgroundSpec { id: 12, key: "n1-grand-prix-alt", music: "netbattle-3" },
+    ExtraBackgroundSpec { id: 13, key: "hadess-isle", music: "netbattle-2" },
+    ExtraBackgroundSpec { id: 14, key: "hadess-isle-alt", music: "netbattle-2" },
+    ExtraBackgroundSpec { id: 15, key: "www-comp", music: "netbattle-2" },
+    ExtraBackgroundSpec { id: 16, key: "undernet", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 17, key: "undernet-1", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 18, key: "undernet-2", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 19, key: "undernet-3", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 20, key: "undernet-4", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 21, key: "alpha-core", music: "final-battle" },
+    ExtraBackgroundSpec { id: 22, key: "alpha-final", music: "final-battle" },
+    ExtraBackgroundSpec { id: 23, key: "secret-area", music: "netbattle-2" },
+    ExtraBackgroundSpec { id: 24, key: "generic-comp", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 25, key: "serenade-area", music: "netbattle-2" },
+    ExtraBackgroundSpec { id: 26, key: "yoka-net-2", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 27, key: "yoka-net-3", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 28, key: "yoka-net-4", music: "netbattle-1" },
+    ExtraBackgroundSpec { id: 29, key: "alpha-core-fast", music: "final-battle" },
+];
+
 /// Built-in optional background catalog for `game` (`"exe1"` / `"exe2"`).
 pub fn extra_backgrounds(game: &str) -> &'static [ExtraBackgroundSpec] {
     EXTRA_BG_GAMES
@@ -126,10 +161,10 @@ pub fn has_extra_bg_rom(source: &RomSource, game: &str) -> bool {
     };
     let wanted: Vec<String> = codes.iter().map(|c| (*c).to_string()).collect();
     let found = source.find(&wanted).unwrap_or_else(|(_, found)| found);
-    found.iter().any(|r| rom_layout(game, &r.code).is_some())
+    found.iter().any(|r| supports_rom_code(game, &r.code))
 }
 
-/// Extract all battle backgrounds for optional title `game` (`"exe1"` or `"exe2"`)
+/// Extract all battle backgrounds for optional title `game` (`"exe1"`, `"exe2"`, or `"exe3"`)
 /// from `source`. Returns an error if no matching ROM is found or extraction fails.
 pub fn extract_extra_backgrounds(source: &RomSource, game: &str) -> Result<BTreeMap<String, Background>, String> {
     let specs = extra_backgrounds(game);
@@ -146,10 +181,10 @@ pub fn extract_extra_backgrounds(source: &RomSource, game: &str) -> Result<BTree
     }
     let mut last_err = format!("no supported {game} ROM found in {source}");
     for found in roms {
-        let Some(layout) = rom_layout(game, &found.code) else {
+        if !supports_rom_code(game, &found.code) {
             last_err = format!("unsupported {game} ROM code {}", found.code);
             continue;
-        };
+        }
         let bytes = match found.read() {
             Ok(b) => b,
             Err(e) => {
@@ -158,6 +193,10 @@ pub fn extract_extra_backgrounds(source: &RomSource, game: &str) -> Result<BTree
             }
         };
         let rom = Rom(bytes);
+        let Some(layout) = resolve_rom_layout(&rom, game, &found.code) else {
+            last_err = format!("invalid {game} ROM table pointers in {}", found.code);
+            continue;
+        };
         return extract_from_rom(&rom, layout, specs);
     }
     Err(last_err)
@@ -190,7 +229,31 @@ const EXE2_SCROLLER_STEPS: &[(u32, (i32, i32))] = &[
     (0x48, (0, 0)),
 ];
 
-fn rom_layout(game: &str, code: &str) -> Option<RomLayout> {
+const EXE3_SCROLLER_STEPS: &[(u32, (i32, i32))] = &[
+    (0x00, (0, 0)),
+    (0x04, (-8, -4)),
+    (0x20, (0, -4)),
+    (0x34, (0, 4)),
+    (0x48, (8, 0)),
+    (0x5C, (-8, 0)),
+    (0x70, (-80, 0)),
+    (0x88, (0, 0)),
+];
+
+fn supports_rom_code(game: &str, code: &str) -> bool {
+    matches!(
+        (game, code),
+        ("exe1", "AREE" | "AREJ")
+            | ("exe2", "AE2E" | "AE2J")
+            | ("exe3", "A6BE" | "A3XE" | "A6BJ" | "A3XJ")
+    )
+}
+
+fn read_ptr(rom: &Rom, addr: u32) -> Option<u32> {
+    rom.has(addr, 4).then(|| rom.u32(addr)).filter(|&p| rom.contains(p))
+}
+
+fn resolve_rom_layout(rom: &Rom, game: &str, code: &str) -> Option<RomLayout> {
     match (game, code) {
         ("exe1", "AREE") => Some(RomLayout {
             area_f0_table: 0x0801_323C,
@@ -228,6 +291,27 @@ fn rom_layout(game: &str, code: &str) -> Option<RomLayout> {
             palette_buffer: 0x0200_9090,
             scroller_steps: EXE2_SCROLLER_STEPS,
         }),
+        ("exe3", "A6BE" | "A3XE" | "A6BJ" | "A3XJ") => {
+            let (area_f0_lit, anim_tbl_lit, anim_fn, scroll_fn, scrollers_base) = match code {
+                "A6BE" => (0x0802_2FA8, 0x0800_6070, 0x0800_1FA0, 0x0800_1E5C, 0x0800_1E9C),
+                "A3XE" => (0x0802_2F90, 0x0800_6070, 0x0800_1FA0, 0x0800_1E5C, 0x0800_1E9C),
+                "A6BJ" => (0x0802_3108, 0x0800_6004, 0x0800_1F68, 0x0800_1E24, 0x0800_1E64),
+                "A3XJ" => (0x0802_30F0, 0x0800_6004, 0x0800_1F68, 0x0800_1E24, 0x0800_1E64),
+                _ => return None,
+            };
+            let area_f0_ptr = read_ptr(rom, area_f0_lit)?;
+            let area_f0_table = read_ptr(rom, area_f0_ptr)?;
+            let anim_jump_table = read_ptr(rom, anim_tbl_lit)?;
+            Some(RomLayout {
+                area_f0_table,
+                anim_jump_table,
+                anim_fn,
+                scroll_fn,
+                scrollers_base,
+                palette_buffer: 0x0200_9810,
+                scroller_steps: EXE3_SCROLLER_STEPS,
+            })
+        }
         _ => None,
     }
 }
@@ -443,6 +527,7 @@ mod tests {
         }
         assert_eq!(EXE1_BACKGROUNDS.len(), 17);
         assert_eq!(EXE2_BACKGROUNDS.len(), 33);
+        assert_eq!(EXE3_BACKGROUNDS.len(), 30);
     }
 
     #[test]
@@ -451,9 +536,11 @@ mod tests {
         let src = RomSource::Copies(dir.path().to_path_buf());
         assert!(!has_extra_bg_rom(&src, "exe1"));
         assert!(!has_extra_bg_rom(&src, "exe2"));
+        assert!(!has_extra_bg_rom(&src, "exe3"));
         assert!(!has_extra_bg_rom(&src, "exe9"));
         assert!(extract_extra_backgrounds(&src, "exe1").is_err());
         assert!(extract_extra_backgrounds(&src, "exe2").is_err());
+        assert!(extract_extra_backgrounds(&src, "exe3").is_err());
     }
 
     #[test]
