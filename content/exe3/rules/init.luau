@@ -1,13 +1,16 @@
 --!strict
 -- EXE3's rules definition: Style Change setup, 5x5 NaviCust, 30-chip folder, Custom Screen ADD mode,
--- Bug Style per-turn rolls, Rush/Beat/Tango active supports, AntiDmg/Shadow guards, NavRcycl, and all Gen-1 sections.
+-- Bug Style per-turn rolls, Rush/Beat/Tango active supports, AntiDmg/Shadow/EverCrse guards,
+-- DarkHole/DarkLicense & Style-element chip checks, single-global NavRcycl, and 300-tick Zeta PAs.
 
 local add = require("@self/add")
 local api = require("@self/api")
 local bug_style = require("@self/styles/bug_style")
+local crsshld_bite = require("./objects/crsshld_bite")
 local folder = require("@self/folder")
 local fresh_stats = require("@self/fresh_stats")
 local guards = require("./navis/megaman/weapons/guards")
+local invalid = require("./chips/invalid").invalid
 local legality = require("@self/legality")
 local legality_check = require("@exelib/legality")
 local navicust = require("@self/navicust")
@@ -19,6 +22,24 @@ require("@self/builds")
 require("@self/rulesets")
 
 local SLASH_BIT = 0x00002000
+
+local DARK_CHIPS: { [string]: boolean } = {
+    darkaura = true,
+    bass = true,
+    serenade = true,
+    ["bass-137"] = true,
+}
+
+local STYLE_ELEMENT_CHIPS: { [string]: string } = {
+    standout = "heat",
+    salamndr = "heat",
+    watrline = "aqua",
+    fountain = "aqua",
+    ligtning = "elec",
+    bolt = "elec",
+    gaiaswrd = "wood",
+    gaiablad = "wood",
+}
 
 local state: StateSchema = {
     bug_counts = {
@@ -52,11 +73,46 @@ local state: StateSchema = {
     shadow_ticks = "u16",
     dark_hole_ticks = "u16",
     last_navi_chip = "chip",
+    last_navi_bonus = "u16",
+    navrcycl_active = "bool",
+    navrcycl_bonus = "u16",
+    zeta_ticks = "u16",
+    zeta_chip = "chip",
+    zeta_canon_tier = "u8",
+    zeta_extra = "u16",
+    evercrse_ticks = "u16",
+    evercrse_damage = "u16",
 }
 
 local function has_flag(chip: Chip, flag: string): boolean
     local flags = chip.flags
     return flags ~= nil and table.find(flags, flag) ~= nil
+end
+
+local function chip_allowed(side: number, chip: Chip?): boolean
+    if chip == nil then
+        return true
+    end
+    local cid = chip.id or ""
+    if cid == "" then
+        return true
+    end
+    local s = api.state(side)
+    if s.navrcycl_active then
+        return true
+    end
+    if cid == "navrcycl" then
+        local last, _ = api.last_navi_chip()
+        return last ~= nil
+    end
+    if DARK_CHIPS[cid] then
+        return api.has_dark_access(side)
+    end
+    local req_elem = STYLE_ELEMENT_CHIPS[cid]
+    if req_elem ~= nil then
+        return api.style_element(side) == req_elem
+    end
+    return true
 end
 
 local rules: Rules = {
@@ -67,6 +123,7 @@ local rules: Rules = {
         brake_charge = "bool",
         brake_buster = "bool",
         shadow_shoes = "bool",
+        dark_license = "bool",
         weapon_level = "u8",
         stage_panel = "u8",
     },
@@ -131,6 +188,14 @@ local rules: Rules = {
             if s.dark_hole_ticks > 0 then
                 s.dark_hole_ticks -= 1
             end
+            if not battle.dimmed() then
+                if s.zeta_ticks > 0 then
+                    s.zeta_ticks -= 1
+                end
+                if s.evercrse_ticks > 0 then
+                    s.evercrse_ticks -= 1
+                end
+            end
             supports.fight_tick(side)
             -- ShdwShoe: never cracks or breaks panels beneath MegaMan.
             local stats = battle.navi(side)
@@ -166,7 +231,17 @@ local rules: Rules = {
                 end
             end
 
-            -- 2. AntiDmg B+Left stance (Shadow Style / AntiDmg NCP): swallow hit and throw shuriken!
+            -- 2. EverCrse persistent 600-tick counter aura (ROM AttackObj[0x71] 0x080E4D68):
+            --    blocks non-breaking hits and launches a 100-dmg CrsShld bite (0c-03 anim 9 pal 2, SFX 0x111)!
+            if s.evercrse_ticks > 0 then
+                local is_breaking = bit32.btest(c.hit_flags, 0x02)
+                if not is_breaking then
+                    crsshld_bite.spawn(navi, math.max(100, s.evercrse_damage), 2)
+                    return true
+                end
+            end
+
+            -- 3. AntiDmg B+Left stance (Shadow Style / AntiDmg NCP): swallow hit and throw shuriken!
             if s.anti_dmg_stance > 0 then
                 guards.trigger_anti_dmg_counter(navi, 100)
                 return true
@@ -177,17 +252,43 @@ local rules: Rules = {
         navi_palette = styles.navi_palette,
         chip_substitute = function(side: number, _navi: Object, chip: Chip): Chip?
             if chip.id == "navrcycl" then
-                local last = api.last_navi_chip(side)
+                local last, bonus = api.last_navi_chip()
                 if last ~= nil then
+                    local s = api.state(side)
+                    s.navrcycl_active = true
+                    s.navrcycl_bonus = bonus
                     return last
                 end
             end
             return nil
         end,
-        chip_used = function(side: number, _navi: Object, chip: Chip, _weapon: Weapon?)
+        chip_prepared = function(side: number, navi: Object, _chip: Chip)
+            local s = api.state(side)
+            if s.navrcycl_active and s.navrcycl_bonus > 0 then
+                navi.extra = math.clamp(navi.extra + s.navrcycl_bonus, 0, 0xFFFF)
+                s.navrcycl_bonus = 0
+            end
+        end,
+        chip_check = function(side: number, _navi: Object, chip: Chip?): Chip?
+            local s = api.state(side)
+            if s.navrcycl_active then
+                s.navrcycl_active = false
+                return nil
+            end
+            if not chip_allowed(side, chip) then
+                return invalid
+            end
+            return nil
+        end,
+        cut_in_barred = function(side: number, _navi: Object, chip: Chip?): boolean
+            return not chip_allowed(side, chip)
+        end,
+        chip_used = function(_side: number, navi: Object, chip: Chip, _weapon: Weapon?)
             local cid = chip.id or ""
-            if cid ~= "" and cid ~= "navrcycl" and (chip.class == "mega" or has_flag(chip, "navi")) then
-                api.set_last_navi_chip(side, chip)
+            -- ROM 0x08007938: NavRcycl records ONLY Navi chips (`flags` has `"navi"`) in a single
+            -- global slot across both sides, preserving Atk+/Navi+ boosted bonus!
+            if cid ~= "" and cid ~= "navrcycl" and has_flag(chip, "navi") then
+                api.set_last_navi_chip(chip, navi.extra)
             end
         end,
         validate = function(side: number): { SetupProblem }

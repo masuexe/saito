@@ -14,6 +14,7 @@ local element = require("@exelib/element")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
+local viruses = require("@self/viruses")
 
 local HIT_SPARKS = asset.sprite("hit-sparks")
 local FIRE_FX = new.effect { sprite = HIT_SPARKS, anim = 2, palette = 0, steps = 16 }
@@ -3156,89 +3157,10 @@ local function team_hook(mode: number): (user: Object, spec: DimmingChipSpec) ->
 end
 
 -- =============================================================================
--- 13. Virus-Breeder Standard Chips (9 chips -> completes 200/200 Standard Library!):
+-- 13. Virus-Breeder Standard Chips (9 chips -> real dimmed virus summons in `viruses.luau`!):
 -- Mettaur, Bunny, Spikey, Swordy, Jelly, Mushy, Momogra, KillrEye, Scuttlst.
 -- =============================================================================
--- kind: 1=Mettaur, 2=Bunny, 3=Spikey, 4=Swordy, 5=Jelly, 6=Mushy, 7=Momogra, 8=KillrEye, 9=Scuttlst
-type VirusState = { vkind: number }
-
-local VIRUS_CTRL = new.kind {
-    id = "utility/virus-controller",
-    pool = "effect",
-    state = { vkind = "u8" },
-    update = dimming_chips.phases {
-        name = "Virus",
-        effect = function(me: Object)
-            local s = me.state :: VirusState
-            if me.phase_init == 0 then
-                battle.play_sound(APPEAR_SOUND)
-                me.timer = 0
-                me.phase_init = 4
-            end
-            if me.timer == 8 then
-                local tx, ty = enemy_pos(me.alliance)
-                local vk = s.vkind
-                local elem = if vk == 2 or vk == 8
-                    then 3
-                    elseif vk == 3 then 1
-                    elseif vk == 6 then 4
-                    else 0
-                local region = if vk == 4
-                    then regions.wide
-                    elseif vk == 3 or vk == 8 then regions.row
-                    elseif vk == 9 then regions.plus
-                    else regions.single
-                local spark = if elem == 3
-                    then sparks.elec
-                    elseif elem == 1 then sparks.fire
-                    elseif elem == 4 then sparks.wood
-                    else sparks.plain
-                local fx = if elem == 3
-                    then ELEC_FX
-                    elseif elem == 1 then FIRE_FX
-                    elseif elem == 4 then WOOD_FX
-                    elseif vk == 4 then SLASH_FX
-                    else IMPACT_FX
-                local status: Status? = if vk == 2
-                    then statuses.paralyze
-                    elseif vk == 6 then statuses.confuse
-                    else nil
-                dim_hitbox(me, {
-                    panel_x = tx,
-                    panel_y = ty,
-                    element = elem,
-                    z = 0x10_0000,
-                    region = region,
-                    hit_effect = spark,
-                    target = collision.hits_navis,
-                    self_type = if vk == 4 then collision.slash else collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                    status = status,
-                })
-                battle.region_effects(tx, ty, region, me.alliance, fx, 0x10_0000)
-                battle.play_sound(if vk == 4 then SWING_SOUND else BLAST_SOUND)
-                battle.shake_camera(1, 8)
-            end
-            me.timer += 1
-            if me.timer >= 24 then
-                dimming_chips.done(me)
-            end
-        end,
-    },
-}
-
-local function virus_hook(vkind: number): (user: Object, spec: DimmingChipSpec) -> Object?
-    return function(user: Object, spec: DimmingChipSpec): Object?
-        local o = dimming_chips.spawn(VIRUS_CTRL, user, spec)
-        if o then
-            local st = o.state :: VirusState
-            st.vkind = vkind
-        end
-        return o
-    end
-end
+local virus_hook = viruses.hook
 
 -- =============================================================================
 -- Chip Definitions (52 chips, exact metadata from compat/chips.toml)
