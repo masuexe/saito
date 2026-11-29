@@ -116,9 +116,7 @@ SHOCK_CELL_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            if c.hit_flags == 0 then
-                c:present()
-            end
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -159,7 +157,7 @@ ELEM_WAVE_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(ELEM_WAVE_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite.palette = s.pal
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
@@ -220,9 +218,7 @@ ELEM_WAVE_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            if not s.hit_stopped then
-                c:present()
-            end
+            c:present()
             me:update_sprite()
         else
             me:destroy()

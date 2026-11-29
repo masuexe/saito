@@ -93,7 +93,7 @@ local AIR_GUST_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(AIR_GUST_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -224,11 +224,11 @@ local GUTS_FIST_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(GUTS_PUNCH_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             s.last_x = me.panel_x
             if not me:create_collision() then
                 me:free()

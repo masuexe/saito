@@ -118,9 +118,7 @@ local DESRT_FIST_KIND = new.kind {
                 end
                 if me.has_collision then
                     me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
-                    if not s.hit_done then
-                        me.collision:present()
-                    end
+                    me.collision:present()
                 end
             end
             me:update_sprite_while_dimmed()
@@ -193,7 +191,7 @@ local FLAM_PILLAR_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(h.FIRE_PILLAR_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -669,7 +667,7 @@ local METALMAN_KIND = new.kind {
         effect = function(me: Object)
             local s = me.state :: MetalState
             if me.phase_init == 0 then
-                h.begin_navi(me, h.METALMAN_SPRITE, 0, false, false)
+                h.begin_navi(me, h.METALMAN_SPRITE, 0, false, true)
                 me.timer = 0
                 s.home_x, s.home_y = me.panel_x, me.panel_y
                 -- Default aim stands 1 panel ahead of user (smashing x+2*dir), clamped on field.
@@ -1103,7 +1101,8 @@ local NAVI_DARKHOLE_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(h.DARKHOLE_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
+            sprite.under_objects = true
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()

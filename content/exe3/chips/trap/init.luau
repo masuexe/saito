@@ -773,7 +773,7 @@ local ROOK_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(CHESS_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             me.anim = 4
             me.anim_loaded = 4
             sprite:set_animation(4)
@@ -938,7 +938,7 @@ local PAWN_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(CHESS_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -1256,7 +1256,7 @@ local GUARD_WAVE = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(SHOCKWAVE_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 2, 0xFF
             me:set_coordinates_from_panel()
@@ -1543,7 +1543,8 @@ local DARKHOLE_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(DARKHOLE_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
+            sprite.under_objects = true
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()

@@ -72,7 +72,7 @@ local MAGNUM_CTRL = new.kind {
                 me.visible = true
                 local sprite = me.sprite
                 sprite:load(MAGNUM_TARGET_SPRITE)
-                sprite.shadow = "hidden"
+                sprite.shadow = "with_sprite"
                 me.anim, me.anim_loaded = 1, 0xFF
                 -- Magnum1: col 1..3 (L->R, 7t); Magnum2: row 3->2->1 (7t); Magnum3: col 3->2->1 (R->L, 5t).
                 s.pos_idx = if s.mode == 1 then 1 else 3
@@ -315,7 +315,7 @@ local NOBEAM_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(NOBEAM_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -366,9 +366,7 @@ local NOBEAM_KIND = new.kind {
                     c:set_region(regions.single)
                 end
             end
-            if not s.hit_this_panel then
-                c:present()
-            end
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -558,12 +556,12 @@ local ARROW_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(ARROW_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite.palette = s.pal
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             s.stage = 0 -- 0=straight across own area, 1=15t pause, 2=diagonal flight
             s.pause_ticks = 0
             s.vy_fp = 0

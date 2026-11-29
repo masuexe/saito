@@ -53,7 +53,7 @@ local RING_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(ZAPRING_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -166,7 +166,7 @@ local ROPE_VINE_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(ROPE_VINE_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -209,9 +209,7 @@ local ROPE_VINE_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            if not s.hit_done then
-                c:present()
-            end
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -400,7 +398,7 @@ local BURNER_FLAME_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(FIRE_PILLAR_SPRITE)
-            sprite.shadow = "hidden"
+            sprite.shadow = "ground"
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -442,9 +440,7 @@ local BURNER_FLAME_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            if not s.hit_done then
-                c:present()
-            end
+            c:present()
             me:update_sprite()
         else
             me:destroy()

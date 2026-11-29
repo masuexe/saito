@@ -69,6 +69,7 @@ local Z_CANON_SHOT_KIND = new.kind {
             if s.stage == 0 then
                 if c.hit_flags ~= 0 then
                     c:set_region(nil)
+                    c:present()
                     battle.effect(me.pos, BLAST_FX)
                     s.stage = 1
                     s.tick = 8

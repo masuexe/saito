@@ -2019,35 +2019,43 @@ mod tests {
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "MistMan deals 0 dmg when front & back are holes");
         }
 
-        // 6. Roll V1 & Roll V3 vs AntiRecv: attacks 3x FIRST, then heals 30/50/80 (hooking AntiRecv!).
+        // 6. Roll V1 & Roll V3 vs AntiRecv: sky-teleports, whips 3x FIRST, then drops RollHeart
+        //    healing fixed 30/50/80 HP via raw `object_addHP` (`0x080ADA0C`, bypassing AntiRecv!).
         {
             let (mut b, mut layers) = new_fight();
             b.objects.get_mut(b.player(0).unwrap()).hp = 500;
             load_hand(&mut b, 0, &["roll"]);
-            for t in 0..320 {
+            for t in 0..450 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
+            assert!(!b.is_dimmed(), "Roll V1 must finish dimming cleanly");
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 940, "Roll V1 deals 3x20=60 dmg");
             assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 530, "Roll V1 heals 30 HP after attacking");
 
-            // Roll V3 vs opponent's AntiRecv: P1 arms AntiRecv first, then Roll V3 hits 3x40=120 and heals 80 -> AntiRecv deals 160!
+            // Roll V3 vs opponent's AntiRecv: in BN3 (`0x080D825C -> 0x080ADA0C`), RollHeart calls
+            // raw `object_addHP` so Roll heals 500 -> 580 and leaves opponent's AntiRecv armed!
             let (mut b2, mut layers2) = new_fight();
             b2.objects.get_mut(b2.player(0).unwrap()).hp = 500;
             load_hand(&mut b2, 1, &["antirecv"]);
-            load_hand(&mut b2, 0, &["rollv3"]);
+            load_hand(&mut b2, 0, &["rollv3", "recov80"]);
             for t in 0..140 {
                 step(&mut b2, &mut layers2, 0, if t == 2 { keys::A } else { 0 });
             }
-            for t in 0..360 {
+            for t in 0..450 {
                 step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
             }
-            assert!(!b2.is_dimmed(), "Roll + AntiRecv must finish dimming cleanly without softlock");
-            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 880, "Roll V3 still hits 3x40=120 before heal");
-            assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 340, "AntiRecv must punish Roll V3's 80 heal for 160 dmg");
+            assert!(!b2.is_dimmed(), "Roll V3 + AntiRecv must finish dimming cleanly");
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 880, "Roll V3 hits 3x40=120");
+            assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 580, "Roll V3 raw-heals 80 HP bypassing AntiRecv");
             assert!(
                 b2.objects.get(b2.player(0).unwrap()).flags & obj_flags::VISIBLE != 0,
-                "Roll + AntiRecv must restore MegaMan visibility"
+                "Roll V3 must restore MegaMan visibility"
             );
+            // Opponent's AntiRecv remained armed and punishes a subsequent Recov80 chip!
+            for t in 0..180 {
+                step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 420, "Armed AntiRecv punishes Recov80 for 160 dmg");
         }
 
         // 7. GutsMan V1: spawns 3 GutsWave shockwaves cracking panels and stopping at holes.
@@ -3149,14 +3157,15 @@ mod tests {
                 .expect("TimeBom+ 200-HP obstacle must spawn");
             assert_eq!(bomb.max_hp, 200, "TimeBom+ obstacle has 200 HP");
 
-            // BigHeart: deals 9x50=450 and heals 300 HP AFTER attacking (not full max_hp!).
+            // BigHeart: deals 9x50=450 (`collision.attack`) and drops `10-17` heart healing 300 HP AFTER attacking!
             let (mut b2, mut l2) = new_fight();
             b2.objects.get_mut(b2.player(0).unwrap()).hp = 200;
             load_hand(&mut b2, 0, &["bigheart"]);
-            for t in 0..380 {
+            for t in 0..500 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
             }
-            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 550, "BigHeart deals 9x50 = 450 breaking dmg");
+            assert!(!b2.is_dimmed(), "BigHeart must finish dimming cleanly");
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 550, "BigHeart deals 9x50 = 450 dmg");
             assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 500, "BigHeart heals 300 HP (200 -> 500), NOT full max_hp");
 
             // DeuxHero (490) vs 2xHero (700) vs MstrStyl (900 Null — NOT doubled vs AquaCustom P1!).
@@ -3575,6 +3584,279 @@ mod tests {
                 }
             }
             assert!(saw_immob_while_playing, "Timpani must immobilize opponent while playing in anim 4");
+        }
+    }
+
+    #[test]
+    fn exe3_plasma_shadow_modes_and_roll_rom_fidelity() {
+        use saito_battle::input::keys;
+        use saito_battle::object::flags as obj_flags;
+        use saito_battle::object::sprite::Shadow;
+        use saito_content_api::AssetKind;
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip_id = |name: &str| {
+            content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let new_fight = || -> (Battle, saito_battle::custom::Lockstep) {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+        let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = chip_id(name);
+                ids[i] = Some(cid);
+                dmg[i] = content.defs.chip(cid).record.damage;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].cursor = 0;
+        };
+        let step = |b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0: u16, p1: u16| {
+            let raw = [
+                PlayerTick { held: p0, ..Default::default() },
+                PlayerTick { held: p1, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        };
+        let sprite_local = |b: &Battle, r: saito_battle::object::ObjectRef| -> Option<&str> {
+            let h = b.objects.sprite(r).id?;
+            let full = content.assets.name(AssetKind::Sprite, h.0)?;
+            Some(saito_match::ids::local(full))
+        };
+
+        // 1. Plasma3 (`04-23` + `10-07`):
+        //    - EleBall uses `Shadow::Ground`, immediate `anim == 1`, `element == 0` (Null body),
+        //      and Class-1 obstacle eviction.
+        //    - Electric sparks (`10-07`) use `Shadow::WithSprite` (full 32x32 sphere, NOT cut in half!),
+        //      `pos.z == 0`, highlight in-bounds panels, and spawn visual off-grid border sparks on row 0!
+        {
+            let (mut b, mut l) = new_fight();
+            for _ in 0..12 {
+                step(&mut b, &mut l, keys::UP, 0);
+            }
+            assert_eq!(b.objects.get(b.player(0).unwrap()).panel.y, 1);
+            load_hand(&mut b, 0, &["plasma3", "plasma1"]);
+
+            let mut saw_ball_immediate_anim1 = false;
+            let mut saw_spark_with_sprite_z0 = false;
+            let mut saw_offgrid_border_spark = false;
+            let mut saw_panel_highlight = false;
+
+            for t in 0..95 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                for r in b.objects.in_order() {
+                    let o = b.objects.get(r);
+                    let k = saito_match::ids::local(&content.defs.kind(o.kind).key);
+                    if k == "elec/plasma-ball" {
+                        assert_eq!(b.objects.sprite(r).look.shadow, Shadow::Ground, "Plasma EleBall must use Shadow::Ground");
+                        assert_eq!(o.element, 0, "Plasma EleBall body must be Null element (0)");
+                        if t <= 10 && o.anim == 1 {
+                            saw_ball_immediate_anim1 = true;
+                        }
+                    } else if k == "elec/plasma-spark" && (o.flags & obj_flags::VISIBLE != 0) {
+                        assert_eq!(
+                            b.objects.sprite(r).look.shadow,
+                            Shadow::WithSprite,
+                            "Plasma spark (`10-07`) MUST use Shadow::WithSprite so Part 0 left half is drawn"
+                        );
+                        assert_eq!(o.pos.z, 0, "Plasma spark (`10-07`) MUST sit at pos.z == 0");
+                        saw_spark_with_sprite_z0 = true;
+                        if o.panel.y == 0 {
+                            saw_offgrid_border_spark = true;
+                        } else if let Some(p) = b.field.panel(o.panel.x, o.panel.y)
+                            && p.highlight != 0
+                        {
+                            saw_panel_highlight = true;
+                        }
+                    }
+                }
+            }
+            assert!(saw_ball_immediate_anim1, "Plasma EleBall must switch to anim 1 immediately on placement");
+            assert!(saw_spark_with_sprite_z0, "Plasma must spawn visible `10-07` sparks with Shadow::WithSprite at z=0");
+            assert!(saw_offgrid_border_spark, "Plasma on row 1 must also render off-grid border spark at y=0");
+            assert!(saw_panel_highlight, "Plasma sparks must highlight their in-bounds panels");
+
+            // Using a second Class-1 obstacle (`plasma1`) on another row evicts the old `plasma3`!
+            for _ in 0..12 {
+                step(&mut b, &mut l, keys::DOWN, 0);
+            }
+            for t in 0..25 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let balls: Vec<_> = b
+                .objects
+                .in_order()
+                .into_iter()
+                .map(|r| b.objects.get(r))
+                .filter(|o| saito_match::ids::local(&content.defs.kind(o.kind).key) == "elec/plasma-ball")
+                .collect();
+            assert_eq!(balls.len(), 1, "Second Plasma must evict prior Class-1 obstacle");
+            assert_eq!(balls[0].max_hp, 10, "Remaining EleBall must be the newly placed Plasma1");
+
+            // Verify Plasma spark hitting an adjacent opponent deals damage ONCE and NEVER spams `Vars::Spark`!
+            let (mut bp, mut lp) = new_fight();
+            // Move P0 to (3, 2) and P1 to (5, 2) -> Plasma3 spawns at (4, 2), right next to P1 at (5, 2)!
+            for _ in 0..12 {
+                step(&mut bp, &mut lp, keys::RIGHT, 0);
+            }
+            load_hand(&mut bp, 0, &["plasma3"]);
+            let mut total_hit_sparks = 0u32;
+            for t in 0..110 {
+                step(&mut bp, &mut lp, if t == 2 { keys::A } else { 0 }, 0);
+                for r in bp.objects.in_order() {
+                    let o = bp.objects.get(r);
+                    if matches!(o.vars, saito_battle::kinds::Vars::Spark(_)) {
+                        total_hit_sparks += 1;
+                    }
+                }
+            }
+            assert!(bp.objects.get(bp.player(1).unwrap()).hp < 1000, "Plasma3 adjacent to opponent must deal Elec damage");
+            assert_eq!(total_hit_sparks, 0, "Plasma3 (`0x080D9324`) must NOT spawn `Vars::Spark` hit sparks on hit");
+
+            // Also verify lingering single-hit collision objects (`shockwav`) spawn at most 1 hit spark (never 10+ spam!).
+            let (mut bs, mut ls) = new_fight();
+            load_hand(&mut bs, 0, &["shockwav"]);
+            let mut max_simultaneous_sparks = 0usize;
+            let mut saw_shock_spark = false;
+            for t in 0..90 {
+                step(&mut bs, &mut ls, if t == 2 { keys::A } else { 0 }, 0);
+                let active_sparks = bs
+                    .objects
+                    .in_order()
+                    .into_iter()
+                    .filter(|&r| matches!(bs.objects.get(r).vars, saito_battle::kinds::Vars::Spark(_)))
+                    .count();
+                if active_sparks > 0 {
+                    saw_shock_spark = true;
+                }
+                max_simultaneous_sparks = max_simultaneous_sparks.max(active_sparks);
+            }
+            assert_eq!(bs.objects.get(bs.player(1).unwrap()).hp, 940);
+            assert!(saw_shock_spark, "ShockWav must spawn its hit spark on hit");
+            assert_eq!(max_simultaneous_sparks, 1, "ShockWav must spawn 1 hit spark on hit, NOT spam multiple sparks");
+        }
+
+        // 2. Roll V1 & BigHeart ROM choreography:
+        //    - Sky-teleports invisible above `z >= 160`, lands at `(4, 2)`, plays `anim 3`, plays all 24 steps
+        //      of `anim 4` uninterrupted (`steps >= 20`), plays `anim 5` retract, spawns `10-15` (`roll-attack`)
+        //      at Roll's own `pos.x` (NOT enemy's!), drops visible `navis/roll-heart` (`Shadow::WithSprite`)
+        //      from `z == 160`, and uses `collision.attack` (blocked by `Invis`!).
+        {
+            let (mut b, mut l) = new_fight();
+            b.objects.get_mut(b.player(0).unwrap()).hp = 400;
+            load_hand(&mut b, 0, &["roll"]);
+
+            let mut saw_invisible_sky_warp = false;
+            let mut saw_anim3 = false;
+            let mut max_anim4_step = 0u32;
+            let mut saw_anim5 = false;
+            let mut saw_ribbon_on_roll = false;
+            let mut saw_falling_heart = false;
+
+            for t in 0..450 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                let mut roll_x: Option<i32> = None;
+                let p1_x = b.objects.get(b.player(1).unwrap()).pos.x;
+                for r in b.objects.in_order() {
+                    let o = b.objects.get(r);
+                    let k = saito_match::ids::local(&content.defs.kind(o.kind).key);
+                    if k == "navis/roll-controller" {
+                        roll_x = Some(o.pos.x);
+                        if (o.flags & obj_flags::VISIBLE == 0) && o.pos.z >= 0xA0_0000 {
+                            saw_invisible_sky_warp = true;
+                        }
+                        if o.flags & obj_flags::VISIBLE != 0 {
+                            if o.anim == 3 {
+                                saw_anim3 = true;
+                            } else if o.anim == 4 {
+                                max_anim4_step = max_anim4_step.max(b.objects.sprite(r).steps);
+                            } else if o.anim == 5 {
+                                saw_anim5 = true;
+                            }
+                        }
+                    } else if k == "navis/roll-heart" && (o.flags & obj_flags::VISIBLE != 0) {
+                        assert_eq!(b.objects.sprite(r).look.shadow, Shadow::WithSprite);
+                        if o.pos.z >= 0x90_0000 {
+                            saw_falling_heart = true;
+                        }
+                    }
+                }
+                if let Some(rx) = roll_x {
+                    for r in b.objects.in_order() {
+                        if sprite_local(&b, r) == Some("roll-attack") {
+                            let fx_x = b.objects.get(r).pos.x;
+                            assert_eq!(fx_x, rx, "`10-15` roll-attack must spawn on Roll's pos, NOT enemy's");
+                            assert_ne!(fx_x, p1_x, "`10-15` roll-attack must NOT spawn on enemy's pos");
+                            saw_ribbon_on_roll = true;
+                        }
+                    }
+                }
+            }
+            assert!(saw_invisible_sky_warp, "Roll must sky-teleport invisibly up to z >= 160");
+            assert!(saw_anim3, "Roll must play anim 3 wind-up before whipping");
+            assert!(max_anim4_step >= 20, "Roll anim 4 (24f) must play uninterrupted without resetting at t=10/20 (got {max_anim4_step})");
+            assert!(saw_anim5, "Roll must play anim 5 whip-retract after whipping");
+            assert!(saw_ribbon_on_roll, "Roll must spawn `10-15` antenna/ribbon glow on Roll's own pos");
+            assert!(saw_falling_heart, "Roll must drop visible `navis/roll-heart` from z=160");
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 430);
+
+            // BigHeart spawns `10-17` (`roll-bigheart`) AND uses `collision.attack` (blocked by opponent's `Invis`!).
+            let (mut b2, mut l2) = new_fight();
+            b2.objects.get_mut(b2.player(0).unwrap()).hp = 200;
+            load_hand(&mut b2, 1, &["invis"]);
+            load_hand(&mut b2, 0, &["bigheart"]);
+            for t in 0..30 {
+                step(&mut b2, &mut l2, 0, if t == 2 { keys::A } else { 0 });
+            }
+            let mut saw_giant_bigheart_sprite = false;
+            for t in 0..500 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                for r in b2.objects.in_order() {
+                    if saito_match::ids::local(&content.defs.kind(b2.objects.get(r).kind).key) == "navis/roll-heart"
+                        && sprite_local(&b2, r) == Some("roll-bigheart")
+                    {
+                        saw_giant_bigheart_sprite = true;
+                    }
+                }
+            }
+            assert!(saw_giant_bigheart_sprite, "BigHeart must drop giant `10-17` (`roll-bigheart`) sprite");
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "BigHeart uses collision.attack so Invis blocks it");
+            assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 500, "BigHeart still heals 300 HP even if hits miss Invis");
         }
     }
 }
