@@ -4470,7 +4470,7 @@ and appimagetool.
 **The bundled ffmpeg.** The user: "i think you also need like the equivalent of
 https://github.com/upstream ffmpeg-build for encoding and bundle ffmpeg with it. it should support whatever
 saito needs and nothing more so the build is minimal", then "make sure to bundle it with the binary", then "i want
-you to build it with a separate workflow in https://github.com/nettaisen/ffmpeg-build so you don't have to
+you to build it with a separate workflow in https://github.com/masuexe/ffmpeg-build so you don't have to
 build ffmpeg everty time". That repository's workflow, run by hand, builds a static `ffmpeg` per platform from
 `--disable-everything` with only what the export's commands run (the raw video and float PCM demuxers and
 decoders, the pipe protocol, swresample's `aresample` with `aformat`, `null` and `anull`, libx264 and the native

@@ -3328,7 +3328,7 @@ in an absolute folder of the path or where a package manager puts it
 of the path (`.`, or an empty entry) is never looked in, so an `ffmpeg` in
 the working directory isn't run; found nowhere, it is the bundled one's
 place, which fails to start (`NoFfmpeg`). The bundled ffmpeg is a minimal
-static build of these commands and nothing more (nettaisen/ffmpeg-build:
+static build of these commands and nothing more (masuexe/ffmpeg-build:
 the raw video and float PCM demuxers, libx264 and aac, pipes alone). Its
 muxers are to be the h264 and adts ones (`--enable-muxer=h264,adts`): the
 build at ffmpeg-9.0.2-2 has mp4's alone, from when ffmpeg wrote MP4s.

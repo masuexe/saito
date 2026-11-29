@@ -41,7 +41,7 @@
 //!   children failed (with what it said; one that said the disk is full is the disk's error).
 //! - **Which ffmpeg**: [`find_ffmpeg`]'s, the one saito's packages bundle, else one installed (`$SAITO_FFMPEG`
 //!   says another). The bundled one is a minimal build with what these commands need and nothing more
-//!   (nettaisen/ffmpeg-build: the rawvideo and pcm_f32le demuxers, libx264 and aac, and the h264 and adts muxers,
+//!   (masuexe/ffmpeg-build: the rawvideo and pcm_f32le demuxers, libx264 and aac, and the h264 and adts muxers,
 //!   which its build at ffmpeg-9.0.2-2 hasn't: it has the mp4 muxer these commands used before; docs/app.md §19).
 
 use crate::Error;
