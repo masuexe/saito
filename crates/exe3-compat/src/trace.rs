@@ -1268,6 +1268,24 @@ mod tests {
                 }
             }
             assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING, "{chip_name}: never became active");
+            // Dark Giga chips (`bass`, `serenade`, `bass-137`) require DarkHole or DarkLicense (ROM 0x080B595C).
+            // Open a real DarkHole first so their summon animation & teardown are exercised end-to-end.
+            if matches!(chip_name, "bass" | "serenade" | "bass-137") {
+                let hole_id = chip_id("hole");
+                b.hands[0].ids = [Some(hole_id), None, None, None, None, None];
+                b.hands[0].damage = [0; 6];
+                b.hands[0].cursor = 0;
+                for t in 0..430 {
+                    let mut raw = [PlayerTick::default(); 2];
+                    if t == 2 {
+                        raw[0].held = keys::A;
+                    }
+                    let input = layers.input(&b, &raw);
+                    b.tick(&input, TickEvents::default());
+                    layers.follow(&b);
+                }
+            }
+
             // Directly load the chip into P0's hand and press A.
             let cid = chip_id(chip_name);
             let dmg = content.defs.chip(cid).record.damage;
@@ -1340,7 +1358,7 @@ mod tests {
 
         // 2c. FoldrBak restores folder & fills custom gauge without healing HP.
         {
-            let (b, saw_dim, _, _) = run_chip("foldrbak", 140);
+            let (b, saw_dim, _, _) = run_chip("foldrbak", 220);
             assert!(saw_dim, "foldrbak must dim");
             assert!(!b.is_dimmed(), "foldrbak must finish dimming");
             assert_eq!(
@@ -1356,7 +1374,7 @@ mod tests {
             "desrtman", "flamman", "drillman", "metalman", "kingman", "darkman", "japanman", "punk",
             "bass", "serenade", "deltaray", "bass-137",
         ] {
-            let (b, saw_dim, saw_navi, saw_hidden) = run_chip(navi, 260);
+            let (b, saw_dim, saw_navi, saw_hidden) = run_chip(navi, 380);
             assert!(saw_dim, "{navi} must dim");
             assert!(saw_navi, "{navi} must render visible Navi sprite during dimming");
             assert!(saw_hidden, "{navi} must hide user while summoned");
@@ -2687,6 +2705,438 @@ mod tests {
             }
             assert_eq!(b8.field.panel(3, 2).unwrap().kind, broken, "RockArm1 breaks panel (3,2)");
             assert_eq!(b8.objects.get(b8.player(1).unwrap()).hp, 900, "RockArm1 shockwave hits P1 for 100 dmg");
+        }
+    }
+
+    #[test]
+    fn exe3_batch4_mega_giga_pa_and_virus_rom_mechanics() {
+        use saito_battle::field::PanelType;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags as obj_flags;
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip_id = |name: &str| {
+            content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let panel_of = |name: &str| {
+            let idx = content
+                .rules()
+                .panels
+                .names
+                .iter()
+                .position(|n| n == name)
+                .unwrap_or_else(|| panic!("missing panel {name}"));
+            PanelType(idx as u8)
+        };
+        let missing = panel_of("missing");
+        let cracked = panel_of("cracked");
+        let broken = panel_of("broken");
+
+        let new_fight = || -> (Battle, saito_battle::custom::Lockstep) {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+
+        let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = chip_id(name);
+                ids[i] = Some(cid);
+                dmg[i] = content.defs.chip(cid).record.damage;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].attack_bonus = [0; 6];
+            b.hands[side].charge_bonus = [0; 6];
+            b.hands[side].cursor = 0;
+        };
+
+        let step = |b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0_keys: u16, p1_keys: u16| {
+            let raw = [
+                PlayerTick { held: p0_keys, ..Default::default() },
+                PlayerTick { held: p1_keys, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        };
+
+        let make_hole = |b: &mut Battle, x: usize, y: usize| {
+            if let Some(p) = b.field.panel_mut(x as u8, y as u8) {
+                p.kind = missing;
+                p.display_kind = missing;
+                p.flags &= !0x10;
+            }
+        };
+
+        // 1. Guardian: retaliation deals Elec element (2x vs P1 AquaCustom = 400 dmg)!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["guardian"]);
+            load_hand(&mut b, 1, &["cannon"]);
+            for t in 0..380 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, if t == 140 { keys::A } else { 0 });
+            }
+            assert!(!b.is_dimmed());
+            assert_eq!(
+                b.objects.get(b.player(1).unwrap()).hp,
+                600,
+                "Guardian retaliation must be Elec element (200 * 2x vs AquaCustom = 400 dmg)"
+            );
+        }
+
+        // 2. ZeusHamr: solid ahead hits BOTH sides via normal collision (Barr200 absorbs P0 self-hit!);
+        //    hole ahead -> NO earthquake (P0 takes 0 dmg)!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["barr200", "zeushamr"]);
+            for t in 0..80 {
+                step(&mut b, &mut l, if t == 2 || t == 25 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 1000, "Barr200 must absorb ZeusHamr self-hit via normal collision");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 750, "ZeusHamr deals 250 breaking to grounded opponent");
+
+            let (mut b2, mut l2) = new_fight();
+            make_hole(&mut b2, 3, 2);
+            load_hand(&mut b2, 0, &["zeushamr"]);
+            for t in 0..60 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 1000, "ZeusHamr over hole must NOT earthquake self");
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "ZeusHamr over hole must NOT earthquake distant opponent");
+        }
+
+        // 3. GodStone & OldWood: strict unoccupied hole at (x+facing, y); fizzle on solid, summon on hole!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["godstone"]);
+            for t in 0..160 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let has_gs = b.objects.in_order().into_iter().any(|r| {
+                saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == "mega/godstone-statue"
+            });
+            assert!(!has_gs, "GodStone must fizzle when (x+facing,y) is solid");
+
+            let (mut b2, mut l2) = new_fight();
+            make_hole(&mut b2, 3, 2);
+            load_hand(&mut b2, 0, &["oldwood"]);
+            let mut saw_ow = false;
+            for t in 0..240 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                if b2.objects.in_order().into_iter().any(|r| {
+                    saito_match::ids::local(&content.defs.kind(b2.objects.get(r).kind).key) == "mega/oldwood-statue"
+                }) {
+                    saw_ow = true;
+                }
+            }
+            assert!(saw_ow, "OldWood must summon on empty front hole (3,2)");
+            assert!(b2.objects.get(b2.player(1).unwrap()).hp < 1000, "OldWood spikes must hit opponent");
+        }
+
+        // 4. Poltrgst (throws enemy-side RockCube for 150!) & Jealousy (destroys opponent hand!).
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 1, &["rockcube"]);
+            load_hand(&mut b, 0, &["poltrgst"]);
+            for t in 0..380 {
+                step(&mut b, &mut l, if t == 180 { keys::A } else { 0 }, if t == 2 { keys::A } else { 0 });
+            }
+            assert!(!b.is_dimmed());
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 850, "Poltrgst must throw opponent's RockCube for 150 dmg");
+
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["jealousy"]);
+            load_hand(&mut b2, 1, &["cannon", "sword", "recov10"]);
+            for t in 0..220 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b2.is_dimmed());
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 700, "Jealousy deals 3x100 = 300 dmg for 3 chips");
+            assert!(b2.hands[1].ids[..5].iter().all(|c| c.is_none()), "Jealousy must DESTROY opponent's hand chips!");
+        }
+
+        // 5. Elemental Style-gating + WatrLine (AquaCustom P1) front-hole check & panel cracking!
+        {
+            // P0 is HeatGuts: WatrLine must fizzle!
+            let (mut b, mut l) = new_fight();
+            make_hole(&mut b, 3, 2);
+            load_hand(&mut b, 0, &["watrline"]);
+            for t in 0..80 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "WatrLine must fizzle for HeatGuts P0");
+
+            // P1 is AquaCustom: WatrLine with empty hole ahead at (4,2) sends wave cracking solid panels & deals 2x vs HeatGuts (360)!
+            let (mut b2, mut l2) = new_fight();
+            make_hole(&mut b2, 4, 2);
+            load_hand(&mut b2, 1, &["watrline"]);
+            for t in 0..80 {
+                step(&mut b2, &mut l2, 0, if t == 2 { keys::A } else { 0 });
+            }
+            assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 640, "AquaCustom WatrLine deals 180*2x = 360 to HeatGuts P0");
+            assert_eq!(b2.field.panel(3, 2).unwrap().kind, cracked, "WatrLine cracks solid panels along its path");
+        }
+
+        // 6. Dark Giga requirement (DarkAura / Bass fizzle without DarkHole; BassGS works without DarkHole!).
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["darkaura", "bass"]);
+            let mut saw_dim = false;
+            for t in 0..80 {
+                step(&mut b, &mut l, if t == 2 || t == 30 { keys::A } else { 0 }, 0);
+                if b.is_dimmed() {
+                    saw_dim = true;
+                }
+            }
+            assert!(!saw_dim, "Bass must fizzle non-dimmed without DarkHole/DarkLicense");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "Bass must deal 0 dmg without DarkHole/DarkLicense");
+            let p0_coll = b.collision.get(b.objects.get(b.player(0).unwrap()).collision.unwrap());
+            assert_eq!(p0_coll.barrier, 0, "DarkAura must fizzle without DarkHole/DarkLicense");
+
+            // BassGS: works WITHOUT DarkHole, hides MegaMan, deals 700 in 8-panel diamond (P0 at (2,2), P1 at (5,2) -> dx=+3, dy=0)!
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["bassgs"]);
+            let mut saw_hidden = false;
+            for t in 0..160 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                if b2.objects.get(b2.player(0).unwrap()).flags & obj_flags::VISIBLE == 0 {
+                    saw_hidden = true;
+                }
+            }
+            assert!(saw_hidden, "BassGS must hide MegaMan while Bass is summoned");
+            assert!(!b2.is_dimmed());
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 300, "BassGS deals 700 Null without DarkHole");
+        }
+
+        // 7. NavRcycl: fizzles non-dimmed when empty; ignores non-Navi Mega; replays opponent P1's Navi globally!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["navrcycl"]);
+            let mut saw_dim = false;
+            for t in 0..60 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if b.is_dimmed() {
+                    saw_dim = true;
+                }
+            }
+            assert!(!saw_dim, "NavRcycl must fizzle non-dimmed when no Navi chip has been used");
+
+            // P1 uses ProtoMan -> P0 uses NavRcycl -> replays ProtoMan back against P1!
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 1, &["protoman"]);
+            load_hand(&mut b2, 0, &["navrcycl"]);
+            for t in 0..460 {
+                step(&mut b2, &mut l2, if t == 220 { keys::A } else { 0 }, if t == 2 { keys::A } else { 0 });
+            }
+            assert!(!b2.is_dimmed());
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 840, "Global NavRcycl must replay opponent's ProtoMan (160 dmg)");
+        }
+
+        // 8. DeltaRay: 1 slash (220) without A-press; 3 slashes (660) with timed A-presses during dimming!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["deltaray"]);
+            for t in 0..200 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed());
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 780, "DeltaRay without A-press executes 1 slash (220 dmg)");
+
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["deltaray"]);
+            for t in 0..240 {
+                // Tap A every 6 ticks during dimming to hit both Slash 2 and Slash 3 timing windows!
+                let p0 = if t == 2 || (t > 20 && t % 6 == 0) { keys::A } else { 0 };
+                step(&mut b2, &mut l2, p0, 0);
+            }
+            assert!(!b2.is_dimmed());
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 340, "DeltaRay with A-presses chains all 3 slashes (660 dmg)");
+        }
+
+        // 9. Balance (ceiling half on odd HP) + AlphArmΣ & AlphArmΩ (render Alpha Arm + damage)!
+        {
+            let (mut b, mut l) = new_fight();
+            b.objects.get_mut(b.player(0).unwrap()).hp = 101;
+            b.objects.get_mut(b.player(1).unwrap()).hp = 3;
+            load_hand(&mut b, 0, &["balance"]);
+            for t in 0..180 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 51, "Balance ceiling-halves 101 -> 51");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 2, "Balance ceiling-halves 3 -> 2");
+
+            for giga in ["alpharmsg", "alpharmom"] {
+                let (mut bg, mut lg) = new_fight();
+                load_hand(&mut bg, 0, &[giga]);
+                let mut saw_arm = false;
+                for t in 0..280 {
+                    step(&mut bg, &mut lg, if t == 2 { keys::A } else { 0 }, 0);
+                    if bg.objects.in_order().into_iter().any(|r| {
+                        let o = bg.objects.get(r);
+                        content.defs.kind(o.kind).key.contains(giga) && (o.flags & obj_flags::VISIBLE != 0)
+                    }) {
+                        saw_arm = true;
+                    }
+                }
+                assert!(saw_arm, "{giga} must display visible Alpha Arm sprite");
+                assert!(!bg.is_dimmed(), "{giga} must finish dimming cleanly");
+                assert!(bg.objects.get(bg.player(1).unwrap()).hp < 1000, "{giga} must damage opponent");
+                assert!(bg.objects.get(bg.player(0).unwrap()).flags & obj_flags::VISIBLE != 0, "{giga} restores MegaMan");
+            }
+        }
+
+        // 10. Zeta PA (`Z-Canon1`): 300t Invis, MegaMan FREE TO MOVE, 3-hit (120 dmg) per trigger,
+        //     and pressing A again re-fires WITHOUT consuming next chip in hand!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["z-canon1", "recov10"]);
+            let mut moved_to_row1 = false;
+            for t in 0..210 {
+                let mut p0 = 0u16;
+                if t == 2 {
+                    p0 = keys::A; // Activate Z-Canon1 (fires 1st 3-hit 40x3 = 120 dmg; hit 3 flashes P1 for 120t)
+                } else if (28..36).contains(&t) {
+                    p0 = keys::UP; // Move freely while in Zeta state!
+                } else if (44..52).contains(&t) {
+                    p0 = keys::DOWN; // Move back to row 2
+                } else if t == 165 {
+                    p0 = keys::A; // Re-fire Z-Canon1 after P1's flash ends, WITHOUT consuming recov10!
+                }
+                step(&mut b, &mut l, p0, 0);
+                if b.objects.get(b.player(0).unwrap()).panel.y == 1 {
+                    moved_to_row1 = true;
+                }
+            }
+            assert!(moved_to_row1, "MegaMan must be FREE TO MOVE during Zeta PA state!");
+            assert_eq!(b.hands[0].cursor, 1, "Z-Canon1 re-fire must NOT consume next chip (recov10) in hand");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 760, "2 triggers of Z-Canon1 (40x3 each) = 240 dmg");
+            let flash = b.collision.get(b.objects.get(b.player(0).unwrap()).collision.unwrap()).status_timers
+                [saito_battle::collision::timer::FLASH];
+            assert!(flash > 50, "Zeta PA must grant 300-tick true Invis (remaining={flash})");
+        }
+
+        // 11. PA Recipes (ROM verification): BubSprd code-run, GelRain no sequence, PrixPowr V5-only!
+        {
+            let bub_pa = &content.defs.chip(chip_id("bubsprd")).record.program_advances;
+            assert_eq!(bub_pa.len(), 4, "BubSprd must have 1 sequence + 3 code-run recipes");
+            let heat_pa = &content.defs.chip(chip_id("heatsprd")).record.program_advances;
+            assert_eq!(heat_pa.len(), 4, "HeatSprd must have 1 sequence + 3 code-run recipes");
+            let gel_pa = &content.defs.chip(chip_id("gelrain")).record.program_advances;
+            assert_eq!(gel_pa.len(), 3, "GelRain must have ONLY 3 code-run recipes (no MetaGel1+2+3 sequence)");
+            let prix_pa = &content.defs.chip(chip_id("prixpowr")).record.program_advances;
+            assert_eq!(prix_pa.len(), 3, "PrixPowr must have ONLY 3 V5 recipes (KingManV5/MistManV5/BowlManV5)");
+        }
+
+        // 12. Key PAs: TimeBom+ (200-HP obstacle), BigHeart (450 dmg + 300 heal AFTER + AntiNavi),
+        //     DeuxHero (7x70=490) vs 2xHero (10x70=700), MstrStyl (9x100=900 ALL Null), MomQuake (no cracks)!
+        {
+            // TimeBom+: spawns 200-HP destructible obstacle!
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["timebom"]);
+            for t in 0..120 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let bomb = b
+                .objects
+                .in_order()
+                .into_iter()
+                .map(|r| b.objects.get(r))
+                .find(|o| saito_match::ids::local(&content.defs.kind(o.kind).key) == "pa/timebom-plus-bomb")
+                .expect("TimeBom+ 200-HP obstacle must spawn");
+            assert_eq!(bomb.max_hp, 200, "TimeBom+ obstacle has 200 HP");
+
+            // BigHeart: deals 9x50=450 and heals 300 HP AFTER attacking (not full max_hp!).
+            let (mut b2, mut l2) = new_fight();
+            b2.objects.get_mut(b2.player(0).unwrap()).hp = 200;
+            load_hand(&mut b2, 0, &["bigheart"]);
+            for t in 0..220 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 550, "BigHeart deals 9x50 = 450 breaking dmg");
+            assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 500, "BigHeart heals 300 HP (200 -> 500), NOT full max_hp");
+
+            // DeuxHero (490) vs 2xHero (700) vs MstrStyl (900 Null — NOT doubled vs AquaCustom P1!).
+            for (pa, expected_hp) in [("deuxhero", 510u16), ("2xhero", 300), ("mstrstyl", 100)] {
+                let (mut bp, mut lp) = new_fight();
+                load_hand(&mut bp, 0, &[pa]);
+                for t in 0..240 {
+                    step(&mut bp, &mut lp, if t == 2 { keys::A } else { 0 }, 0);
+                }
+                assert!(!bp.is_dimmed(), "{pa} must finish dimming");
+                assert_eq!(bp.objects.get(bp.player(1).unwrap()).hp, expected_hp, "{pa} ROM exact damage");
+            }
+
+            // MomQuake: undims cleanly, spawns boulder spawner, NEVER cracks panels!
+            let (mut bq, mut lq) = new_fight();
+            load_hand(&mut bq, 0, &["momquake"]);
+            for t in 0..160 {
+                step(&mut bq, &mut lq, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!bq.is_dimmed(), "MomQuake must undim after 30t");
+            for x in 4..=6 {
+                for y in 1..=3 {
+                    let k = bq.field.panel(x, y).unwrap().kind;
+                    assert!(k != cracked && k != broken, "MomQuake boulders must NOT crack panels");
+                }
+            }
+        }
+
+        // 13. All 9 Virus Chips: render visible virus sprite, hide & restore MegaMan, exit dimming, deal damage!
+        for virus in ["mettaur", "bunny", "spikey", "swordy", "jelly", "mushy", "momogra", "killreye", "scuttlst"] {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &[virus]);
+            let mut saw_virus = false;
+            let mut saw_hidden = false;
+            for t in 0..160 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if b.objects.get(b.player(0).unwrap()).flags & obj_flags::VISIBLE == 0 {
+                    saw_hidden = true;
+                }
+                if b.objects.in_order().into_iter().any(|r| {
+                    let o = b.objects.get(r);
+                    saito_match::ids::local(&content.defs.kind(o.kind).key) == "utility/virus-controller"
+                        && (o.flags & obj_flags::VISIBLE != 0)
+                }) {
+                    saw_virus = true;
+                }
+            }
+            assert!(saw_virus, "{virus} must summon visible virus sprite");
+            assert!(saw_hidden, "{virus} must hide MegaMan while summoned");
+            assert!(!b.is_dimmed(), "{virus} must finish dimming cleanly");
+            assert!(b.objects.get(b.player(0).unwrap()).flags & obj_flags::VISIBLE != 0, "{virus} restores MegaMan");
+            assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "{virus} must damage opponent");
         }
     }
 }

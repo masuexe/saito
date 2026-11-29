@@ -614,7 +614,7 @@ local darklcns: NaviCustProgram = {
         ".......",
     },
     bug = "hp",
-    effects = { programs.outside("dark-license") },
+    effects = { programs.dark_license() },
 }
 
 local alpha: NaviCustProgram = {

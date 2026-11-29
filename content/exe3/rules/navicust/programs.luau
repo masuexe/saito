@@ -57,6 +57,10 @@ function programs.shadow_shoes(): Effect
     return { kind = "shadow_shoes" }
 end
 
+function programs.dark_license(): Effect
+    return { kind = "dark_license" }
+end
+
 programs.BUGS = {
     "move",
     "hp",

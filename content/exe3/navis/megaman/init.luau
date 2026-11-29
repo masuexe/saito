@@ -4,6 +4,7 @@
 local buster = require("@self/weapons/buster")
 local charged_shot = require("@self/weapons/charged_shot")
 local styles = require("@self/forms/styles")
+local zeta = require("../lib/zeta")
 local megaman_portrait_sprite = asset.sprite("portrait-megaman")
 local megaman_sprite = asset.sprite("megaman")
 
@@ -12,6 +13,7 @@ local navi: NaviDef = {
     element = "null",
     buster_bonus = 0,
     move_lag = { 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4 },
+    idle = zeta.idle,
     banners = { win = asset.banner("megaman-deleted"), lose = asset.banner("megaman-deleted") },
     run_message = {
         portrait = megaman_portrait_sprite,

@@ -9,8 +9,8 @@ local shuriken = {}
 
 local SPRITE = asset.sprite("shuriken")
 local PUFF = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
-local LAND_SOUND = asset.sound("panel-crack")
-local THROW_SOUND = asset.sound("sword-swing")
+local LAND_SOUND = asset.sound("panel-crack") -- ROM 0x7B
+local THROW_SOUND = asset.sound("obstacle-lift") -- ROM 0xB7
 
 local START_OFFSET = 0x90_0000
 local STEP = 0x0C_0000
@@ -28,7 +28,7 @@ local function init(me: Object)
     local sprite = me.sprite
     sprite:load(SPRITE)
     sprite.shadow = "ground"
-    me.anim, me.anim_loaded = 1, 0xFF
+    me.anim, me.anim_loaded = 0, 0xFF
     local cx, cy = field.center(me.panel_x, me.panel_y)
     me.pos = Vec3.new(int.i32(cx - START_OFFSET * me.facing), cy, START_OFFSET)
     sprite:set_flip(bit32.bxor(me.alliance, me.flip))

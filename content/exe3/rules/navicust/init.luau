@@ -127,6 +127,8 @@ local function apply(stats: Navi, e: NaviCustEffect, work: Work)
         stats.weapon_level = math.min(cur + n, 5)
     elseif k == "shadow_shoes" then
         stats.shadow_shoes = true
+    elseif k == "dark_license" then
+        stats.dark_license = true
     elseif k == "outside" then
         -- Non-battle effect
     else

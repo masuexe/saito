@@ -1,6 +1,7 @@
 --!strict
 -- EXE3 rules internal API: exposes controlled access to per-side rules state and setup
--- for chips and weapons (AntiDmg stance, traps, supports, Shadow immunity, FoldrBak, NavRcycl).
+-- for chips and weapons (AntiDmg stance, traps, supports, Shadow immunity, DarkHole/DarkLicense,
+-- FoldrBak, single-global NavRcycl, and 300-tick free-move Zeta PA state).
 
 local api = {}
 
@@ -31,6 +32,15 @@ export type RulesState = {
     shadow_ticks: number,
     dark_hole_ticks: number,
     last_navi_chip: Chip?,
+    last_navi_bonus: number,
+    navrcycl_active: boolean,
+    navrcycl_bonus: number,
+    zeta_ticks: number,
+    zeta_chip: Chip?,
+    zeta_canon_tier: number,
+    zeta_extra: number,
+    evercrse_ticks: number,
+    evercrse_damage: number,
 }
 
 function api.state(side: number): RulesState
@@ -73,17 +83,51 @@ function api.has_dark_hole(side: number): boolean
     return api.state(side).dark_hole_ticks > 0
 end
 
-function api.last_navi_chip(side: number): Chip?
-    return api.state(side).last_navi_chip
+-- ROM 0x080B595C: DarkAura, Bass, Bass+, Serenade require either DarkLicense NCP or active DarkHole!
+function api.has_dark_access(side: number): boolean
+    if api.state(side).dark_hole_ticks > 0 then
+        return true
+    end
+    local stats = battle.navi(side)
+    return stats.dark_license == true
 end
 
-function api.set_last_navi_chip(side: number, chip: Chip)
-    api.state(side).last_navi_chip = chip
+-- Single global NavRcycl slot across both sides (ROM 0x020380C0 stored on side 0 state).
+function api.last_navi_chip(): (Chip?, number)
+    local g = api.state(0)
+    return g.last_navi_chip, g.last_navi_bonus
+end
+
+function api.set_last_navi_chip(chip: Chip, bonus: number)
+    local g = api.state(0)
+    g.last_navi_chip = chip
+    g.last_navi_bonus = math.clamp(bonus, 0, 0xFFFF)
+end
+
+-- Arm 300-tick free-move Zeta PA state (ROM 0x080B23FC).
+function api.arm_zeta(side: number, ticks: number, chip: Chip?, canon_tier: number, extra: number)
+    local s = api.state(side)
+    s.zeta_ticks = math.clamp(ticks, 0, 0xFFFF)
+    s.zeta_chip = chip
+    s.zeta_canon_tier = canon_tier
+    s.zeta_extra = math.clamp(extra, 0, 0xFFFF)
+end
+
+-- Arm 600-tick EverCrse persistent counter aura (ROM AttackObj[0x71] 0x080E4D68).
+function api.arm_evercrse(side: number, ticks: number, damage: number)
+    local s = api.state(side)
+    s.evercrse_ticks = math.clamp(ticks, 0, 0xFFFF)
+    s.evercrse_damage = math.clamp(damage, 0, 0xFFFF)
 end
 
 function api.style_type(side: number): string
     local setup = rules.setup_of(side)
     return (setup.style_type :: string?) or "normal"
+end
+
+function api.style_element(side: number): string
+    local setup = rules.setup_of(side)
+    return (setup.style_element :: string?) or "null"
 end
 
 -- Restores every chip from side's setup folder back into the battle folder (FoldrBak Giga chip).
