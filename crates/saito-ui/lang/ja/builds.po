@@ -388,6 +388,15 @@ msgstr "入れています"
 msgid "Needs {} MB"
 msgstr "{} MB必要"
 
+msgid "Parameter"
+msgstr "パラメータ"
+
+msgid "Ability"
+msgstr "アビリティ"
+
+msgid "Details"
+msgstr "詳細"
+
 # ---- The Auto battle tab.
 
 msgid "{} of {} places"

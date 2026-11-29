@@ -7,7 +7,7 @@
 import { Theme, I18n } from "../../theme.slint";
 import { Nav, Focusable } from "../../nav.slint";
 import { Shell, Page, PadButton } from "../../shell.slint";
-import { Label, Note, Value, Mono, Heading, Button, ButtonKind, Seg, Tab, TabBar, ListView, RowBack, RowTouch, PanelBack, Rule } from "../../widgets.slint";
+import { Label, Note, Value, Mono, Heading, Button, ButtonKind, Seg, Select, Stepper, Tab, TabBar, ListView, ScrollPage, RowBack, RowTouch, PanelBack, Rule } from "../../widgets.slint";
 import { Arrive } from "../../motion.slint";
 
 // One BGM row in the filtered list.
@@ -31,6 +31,8 @@ export global MusicView {
     in property <int> total-count: 0;
     // 0 = Off, 1 = Random, 2 = In order.
     in property <int> favorite-battle-bgm: 0;
+    in property <string> menu-target-game;
+    in property <bool> menu-target-multi: false;
     in property <string> menu-bgm-label;
     in property <bool> has-custom-menu-bgm: false;
     // Selected track inspector.
@@ -41,6 +43,7 @@ export global MusicView {
     in property <bool> selected-favorite: false;
     in property <bool> selected-menu-bgm: false;
     in property <bool> selected-playing: false;
+    in property <string> selected-bound-bg;
     // Active preview status.
     in property <bool> is-playing: false;
     in property <string> playing-label;
@@ -49,6 +52,7 @@ export global MusicView {
     out property <string> tab-all: @tr("All");
     out property <string> tab-favorites: @tr("Favorites");
     out property <string> menu-default: @tr("Default (Game title)");
+    out property <string> bound-bg-none: @tr("None (Unbound)");
 }
 
 // One track row in the list: play indicator / track number, game badge, title, status tag, and favorite star.
@@ -196,7 +200,7 @@ export component MusicPage inherits Page {
     property <length> tab-h: 40px;
     property <length> panel-w: Theme.sideways ? 290px : 356px;
     property <length> list-w: root.compact ? self.body-width : max(240px, self.body-width - root.panel-w - 16px);
-    property <length> bottom-h: 236px;
+    property <length> bottom-h: clamp(self.body-height * 0.44, 248px, 320px);
     property <length> list-y: root.tab-h + 8px;
     property <length> list-h: root.compact ? max(140px, self.body-height - root.list-y - root.bottom-h - 8px) : max(140px, self.body-height - root.list-y);
     property <length> panel-x: root.compact ? 0px : root.list-w + 16px;
@@ -280,17 +284,18 @@ export component MusicPage inherits Page {
                 accent: MusicView.is-playing;
             }
 
-            Flickable {
-                x: 14px;
-                y: 12px;
-                width: parent.width - 28px;
-                height: parent.height - 24px;
-                content-width: self.width;
-                content-height: max(self.height, controls.preferred-height);
+            panel-scroll := ScrollPage {
+                x: 12px;
+                y: 10px;
+                width: parent.width - 14px;
+                height: parent.height - 20px;
+                nav: "music.panel.";
+                content-height: controls.preferred-height + 8px;
 
                 controls := VerticalLayout {
-                    width: parent.width;
-                    spacing: 10px;
+                    property <length> btn-h: Theme.phone ? 36px : 32px;
+                    width: panel-scroll.view-width;
+                    spacing: Theme.phone ? 8px : 10px;
                     alignment: start;
 
                     // Selected track summary.
@@ -306,7 +311,7 @@ export component MusicPage inherits Page {
 
                         Heading {
                             text: MusicView.has-selected ? MusicView.selected-title : @tr("No track selected");
-                            font-size: 18px;
+                            font-size: Theme.phone ? 16px : 18px;
                             overflow: elide;
                         }
 
@@ -319,49 +324,84 @@ export component MusicPage inherits Page {
                         }
                     }
 
-                    // Transport controls: Prev / Play-Stop / Next.
+                    // Transport controls: Prev / Play-Stop / Next (responsive equal-width fit on portrait & desktop).
                     HorizontalLayout {
+                        width: panel-scroll.view-width;
                         spacing: 6px;
                         Button {
-                            nav: "music.prev";
+                            width: (panel-scroll.view-width - 12px) / 3;
+                            height: controls.btn-h;
+                            nav: "music.panel.prev";
                             compact: true;
+                            tight: Theme.phone;
                             enabled: MusicView.rows.length > 1;
                             text: I18n.upper(@tr("Prev"));
                         }
 
                         Button {
-                            nav: "music.play";
+                            width: (panel-scroll.view-width - 12px) / 3;
+                            height: controls.btn-h;
+                            nav: "music.panel.play";
                             compact: true;
+                            tight: Theme.phone;
                             kind: ButtonKind.main;
                             enabled: MusicView.has-selected;
                             text: I18n.upper(MusicView.selected-playing ? @tr("Stop") : @tr("Preview"));
                         }
 
                         Button {
-                            nav: "music.next";
+                            width: (panel-scroll.view-width - 12px) / 3;
+                            height: controls.btn-h;
+                            nav: "music.panel.next";
                             compact: true;
+                            tight: Theme.phone;
                             enabled: MusicView.rows.length > 1;
                             text: I18n.upper(@tr("music" => "Next"));
                         }
                     }
 
-                    // Per-track actions: Favorite + Set as Main Menu BGM.
+                    // Per-track actions: Favorite + Set as per-game Main Menu BGM.
                     HorizontalLayout {
+                        width: panel-scroll.view-width;
                         spacing: 6px;
                         Button {
-                            nav: "music.fav";
+                            width: (panel-scroll.view-width - 6px) * 0.4;
+                            height: controls.btn-h;
+                            nav: "music.panel.fav";
                             compact: true;
+                            tight: Theme.phone;
                             kind: MusicView.selected-favorite ? ButtonKind.main : ButtonKind.normal;
                             enabled: MusicView.has-selected && MusicView.selected-looping;
                             text: MusicView.selected-favorite ? I18n.upper(@tr("★ Favorited")) : I18n.upper(@tr("☆ Favorite"));
                         }
 
                         Button {
-                            nav: "music.menu-bgm";
+                            width: (panel-scroll.view-width - 6px) * 0.6;
+                            height: controls.btn-h;
+                            nav: "music.panel.menu-bgm";
                             compact: true;
+                            tight: Theme.phone;
                             kind: MusicView.selected-menu-bgm ? ButtonKind.main : ButtonKind.normal;
                             enabled: MusicView.has-selected && (MusicView.selected-looping || MusicView.selected-menu-bgm);
-                            text: MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear menu BGM")) : I18n.upper(@tr("Set menu BGM"));
+                            text: MusicView.menu-target-game != ""
+                                ? (MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear {} menu BGM", MusicView.menu-target-game)) : I18n.upper(@tr("Set {} menu BGM", MusicView.menu-target-game)))
+                                : (MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear menu BGM")) : I18n.upper(@tr("Set menu BGM")));
+                        }
+                    }
+
+                    // Per-track bound battle background (looping tracks only, S-146).
+                    if MusicView.has-selected && MusicView.selected-looping: VerticalLayout {
+                        spacing: 4px;
+                        Label {
+                            text: I18n.upper(@tr("Bound background"));
+                            font-size: 11px;
+                        }
+
+                        Select {
+                            width: panel-scroll.view-width;
+                            height: Theme.phone ? 36px : 34px;
+                            nav: "music.panel.bound-bg";
+                            value: MusicView.selected-bound-bg == "" ? MusicView.bound-bg-none : MusicView.selected-bound-bg;
                         }
                     }
 
@@ -378,7 +418,7 @@ export component MusicPage inherits Page {
                         }
 
                         Seg {
-                            nav: "music.battle-mode";
+                            nav: "music.panel.battle-mode";
                             first: I18n.upper(@tr("Off"));
                             second: I18n.upper(@tr("Random"));
                             third: I18n.upper(@tr("In order"));
@@ -390,15 +430,31 @@ export component MusicPage inherits Page {
                         }
                     }
 
-                    // Current Menu BGM summary + reset button.
+                    // Per-game Menu BGM summary + target game switcher + reset button.
                     VerticalLayout {
-                        spacing: 4px;
-                        Label {
-                            text: I18n.upper(@tr("Main menu BGM"));
-                            font-size: 11px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            width: panel-scroll.view-width;
+                            spacing: 6px;
+                            alignment: space-between;
+                            Label {
+                                text: MusicView.menu-target-game != ""
+                                    ? I18n.upper(@tr("Main menu BGM ({})", MusicView.menu-target-game))
+                                    : I18n.upper(@tr("Main menu BGM"));
+                                font-size: 11px;
+                                horizontal-stretch: 1;
+                            }
+
+                            if MusicView.menu-target-multi: Stepper {
+                                nav: "music.panel.menu-game";
+                                value: MusicView.menu-target-game;
+                                value-width: 60px;
+                                height: 28px;
+                            }
                         }
 
                         HorizontalLayout {
+                            width: panel-scroll.view-width;
                             spacing: 8px;
                             alignment: start;
                             Value {
@@ -408,8 +464,10 @@ export component MusicPage inherits Page {
                             }
 
                             if MusicView.has-custom-menu-bgm: Button {
-                                nav: "music.reset-menu";
+                                nav: "music.panel.reset-menu";
                                 compact: true;
+                                tight: true;
+                                height: 30px;
                                 kind: ButtonKind.ghost;
                                 text: I18n.upper(@tr("Default"));
                             }
@@ -418,18 +476,25 @@ export component MusicPage inherits Page {
 
                     // Bulk favorite helpers.
                     HorizontalLayout {
+                        width: panel-scroll.view-width;
                         spacing: 6px;
                         Button {
-                            nav: "music.fav-battles";
+                            width: (panel-scroll.view-width - 6px) * 0.66;
+                            height: controls.btn-h;
+                            nav: "music.panel.fav-battles";
                             compact: true;
+                            tight: Theme.phone;
                             kind: ButtonKind.ghost;
                             enabled: MusicView.total-count > 0;
                             text: I18n.upper(@tr("Favorite battle themes"));
                         }
 
                         Button {
-                            nav: "music.clear-favs";
+                            width: (panel-scroll.view-width - 6px) * 0.34;
+                            height: controls.btn-h;
+                            nav: "music.panel.clear-favs";
                             compact: true;
+                            tight: Theme.phone;
                             kind: ButtonKind.ghost;
                             enabled: MusicView.favorite-count > 0;
                             text: I18n.upper(@tr("Clear"));

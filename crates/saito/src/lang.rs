@@ -139,6 +139,134 @@ pub fn step(code: &str, by: i32) -> &'static str {
     list[(at + by).rem_euclid(list.len() as i32) as usize].0
 }
 
+/// Concrete in-battle behavior description for EXE3 and EXE4 bugs by `(game, bug_key, level, lang)` (`S-154`).
+/// Every level mapping matches `content/exe3/rules/navicust/init.luau`, `content/exe4/rules/navicust/init.luau`,
+/// `content/exe4/rules/navicust/programs.luau`, `content/exe3/rules/effects.luau`, `content/exe4/rules/effects.luau`,
+/// and `crates/saito-battle/src/kinds/player/{idle.rs, actions/movement.rs}` verbatim.
+pub fn bug_description(game: &str, key: &str, level: u32, lang: &str) -> Option<&'static str> {
+    if !matches!(game, "exe3" | "exe4") {
+        return None;
+    }
+    let lv = level.clamp(1, 3);
+    let zh = match (key, lv) {
+        ("move", 1) => "开局混乱",
+        ("move", 2) => "战斗中强制前进",
+        ("move", 3) => "战斗中强制后退",
+        ("hp", 1) => "战斗中HP缓慢减少",
+        ("hp", 2) => "战斗中HP中速减少",
+        ("hp", 3) => "战斗中HP高速减少",
+        ("custom", 1) => "改装画面HP缓慢减少",
+        ("custom", 2) => "改装画面HP中速减少",
+        ("custom", 3) => "改装画面HP高速减少",
+        ("panel", 1) => "移动后地面变为裂缝",
+        ("panel", 2) => "移动后地面变为空洞",
+        ("panel", 3) => "移动后地面变为毒沼",
+        ("buster", 1) => "洛克炮25%概率空枪",
+        ("buster", 2) => "洛克炮50%概率空枪",
+        ("buster", 3) => "洛克炮62.5%概率空枪",
+        ("support", _) => "支援程序失效",
+        ("weapon", 1) if game == "exe4" => "集气射击变为岩石方块",
+        ("weapon", 2) if game == "exe4" => "集气射击变为泡沫",
+        ("weapon", 3) if game == "exe4" => "集气射击变为挑衅",
+        ("hub", _) => "基础最大HP减半",
+        ("encounter", _) if game == "exe4" => "对战中无效果",
+        ("result", _) if game == "exe4" => "对战中无效果",
+        _ => return None,
+    };
+    let ja = match (key, lv) {
+        ("move", 1) => "開始時こんらん",
+        ("move", 2) => "戦闘中自動で前進",
+        ("move", 3) => "戦闘中自動で後退",
+        ("hp", 1) => "バトル中HP減少・小",
+        ("hp", 2) => "バトル中HP減少・中",
+        ("hp", 3) => "バトル中HP減少・大",
+        ("custom", 1) => "カスタム中HP減少・小",
+        ("custom", 2) => "カスタム中HP減少・中",
+        ("custom", 3) => "カスタム中HP減少・大",
+        ("panel", 1) => "移動後パネルがヒビに",
+        ("panel", 2) => "移動後パネルが穴に",
+        ("panel", 3) => "移動後パネルが毒沼に",
+        ("buster", 1) => "バスター25%で空撃ち",
+        ("buster", 2) => "バスター50%で空撃ち",
+        ("buster", 3) => "バスター62.5%で空撃ち",
+        ("support", _) => "サポート無効化",
+        ("weapon", 1) if game == "exe4" => "チャージが岩に変化",
+        ("weapon", 2) if game == "exe4" => "チャージが泡に変化",
+        ("weapon", 3) if game == "exe4" => "チャージが挑発に変化",
+        ("hub", _) => "基本最大HPが半減",
+        ("encounter", _) if game == "exe4" => "対戦中は効果なし",
+        ("result", _) if game == "exe4" => "対戦中は効果なし",
+        _ => return None,
+    };
+    let ko = match (key, lv) {
+        ("move", 1) => "시작 시 혼란",
+        ("move", 2) => "전투 중 자동 전진",
+        ("move", 3) => "전투 중 자동 후퇴",
+        ("hp", 1) => "전투 중 HP 감소(느림)",
+        ("hp", 2) => "전투 중 HP 감소(보통)",
+        ("hp", 3) => "전투 중 HP 감소(빠름)",
+        ("custom", 1) => "커스텀 중 HP 감소(느림)",
+        ("custom", 2) => "커스텀 중 HP 감소(보통)",
+        ("custom", 3) => "커스텀 중 HP 감소(빠름)",
+        ("panel", 1) => "이동 후 패널에 금",
+        ("panel", 2) => "이동 후 패널 파괴",
+        ("panel", 3) => "이동 후 패널이 독늪",
+        ("buster", 1) => "버스터 25% 공탄",
+        ("buster", 2) => "버스터 50% 공탄",
+        ("buster", 3) => "버스터 62.5% 공탄",
+        ("support", _) => "서포트 무효화",
+        ("weapon", 1) if game == "exe4" => "차지가 바위로 변화",
+        ("weapon", 2) if game == "exe4" => "차지가 거품으로 변화",
+        ("weapon", 3) if game == "exe4" => "차지가 도발로 변화",
+        ("hub", _) => "기본 최대 HP 절반",
+        ("encounter", _) if game == "exe4" => "대전 중 효과 없음",
+        ("result", _) if game == "exe4" => "대전 중 효과 없음",
+        _ => return None,
+    };
+    let en = match (key, lv) {
+        ("move", 1) => "Start confused",
+        ("move", 2) => "Auto-step forward",
+        ("move", 3) => "Auto-step back",
+        ("hp", 1) => "Battle HP drain (slow)",
+        ("hp", 2) => "Battle HP drain (med)",
+        ("hp", 3) => "Battle HP drain (fast)",
+        ("custom", 1) => "Custom HP drain (slow)",
+        ("custom", 2) => "Custom HP drain (med)",
+        ("custom", 3) => "Custom HP drain (fast)",
+        ("panel", 1) => "Panels crack on step",
+        ("panel", 2) => "Panels break on step",
+        ("panel", 3) => "Panels turn poison on step",
+        ("buster", 1) => "25% buster misfire",
+        ("buster", 2) => "50% buster misfire",
+        ("buster", 3) => "62.5% buster misfire",
+        ("support", _) => "Support programs disabled",
+        ("weapon", 1) if game == "exe4" => "Charge shot becomes RockCube",
+        ("weapon", 2) if game == "exe4" => "Charge shot becomes Bubble",
+        ("weapon", 3) if game == "exe4" => "Charge shot becomes Taunt",
+        ("hub", _) => "Base max HP halved",
+        ("encounter", _) if game == "exe4" => "No battle effect",
+        ("result", _) if game == "exe4" => "No battle effect",
+        _ => return None,
+    };
+    Some(match lang {
+        "zh-Hans" => zh,
+        "ja" => ja,
+        "ko" => ko,
+        _ => en,
+    })
+}
+
+/// Append a parenthetical note to a bug label using locale-appropriate parentheses (`S-154`).
+pub fn format_bug_with_note(base: &str, note: Option<&str>, lang: &str) -> String {
+    match note {
+        Some(n) if !n.is_empty() => match lang {
+            "zh-Hans" | "ja" => format!("{base}（{n}）"),
+            _ => format!("{base} ({n})"),
+        },
+        _ => base.to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +318,34 @@ mod tests {
         assert_eq!(step("zh-Hans", 1), "ja");
         assert_eq!(step("ja", 1), "ko");
         assert_eq!(step("ko", 1), "zh-Hans");
+    }
+
+    /// Every EXE3 and EXE4 bug key & level has concrete localized behavior descriptions (`S-154`).
+    #[test]
+    fn exe3_and_exe4_bug_descriptions_cover_all_levels() {
+        let exe3_bugs = ["move", "hp", "custom", "panel", "buster", "support", "hub"];
+        let exe4_bugs = ["move", "hp", "custom", "panel", "buster", "support", "weapon", "hub", "encounter", "result"];
+        for lang in ["zh-Hans", "ja", "ko", "en"] {
+            for key in exe3_bugs {
+                for lv in 1..=3 {
+                    assert!(bug_description("exe3", key, lv, lang).is_some(), "missing exe3 {key} lv{lv} in {lang}");
+                }
+            }
+            for key in exe4_bugs {
+                for lv in 1..=3 {
+                    assert!(bug_description("exe4", key, lv, lang).is_some(), "missing exe4 {key} lv{lv} in {lang}");
+                }
+            }
+            assert!(bug_description("exe5", "move", 1, lang).is_none());
+            assert!(bug_description("exe6", "move", 1, lang).is_none());
+        }
+        assert_eq!(bug_description("exe4", "move", 1, "zh-Hans"), Some("开局混乱"));
+        assert_eq!(bug_description("exe4", "move", 2, "zh-Hans"), Some("战斗中强制前进"));
+        assert_eq!(bug_description("exe4", "move", 3, "zh-Hans"), Some("战斗中强制后退"));
+        assert_eq!(bug_description("exe4", "panel", 1, "zh-Hans"), Some("移动后地面变为裂缝"));
+        assert_eq!(bug_description("exe4", "panel", 2, "zh-Hans"), Some("移动后地面变为空洞"));
+        assert_eq!(bug_description("exe4", "panel", 3, "zh-Hans"), Some("移动后地面变为毒沼"));
+        assert_eq!(format_bug_with_note("边界移动BUG Lv 2", bug_description("exe4", "move", 2, "zh-Hans"), "zh-Hans"), "边界移动BUG Lv 2（战斗中强制前进）");
+        assert_eq!(format_bug_with_note("Movement bug Lv 2", bug_description("exe4", "move", 2, "en"), "en"), "Movement bug Lv 2 (Auto-step forward)");
     }
 }

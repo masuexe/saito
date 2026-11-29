@@ -557,7 +557,7 @@ impl AutoBattle {
 
     /// The cursor is on place `i`: it is the one being filled. A place of a list that holds other chips than the last
     /// one's has its library of them, from its first row.
-    fn on_place(&mut self, shell: &Shell, draft: &mut Draft, i: usize) {
+    fn on_place(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
         self.place = i.min(auto::PLACES - 1);
         self.in_library = false;
         self.described = Some(Described::Place(self.place));
@@ -568,10 +568,15 @@ impl AutoBattle {
         view.set_in_library(false);
         // (Confirm on a place goes to the library, whatever it holds.)
         view.set_on_placed(false);
-        if self.chips_for != Some(self.holds(draft)) {
+        let switched_list = self.chips_for != Some(self.holds(draft));
+        if switched_list {
+            self.row = 0;
             self.list(shell, draft);
         }
         self.show_library(shell, draft);
+        if switched_list {
+            shell.nav.list_to_top(&ui, "lib.rows");
+        }
         self.show_detail(shell, draft);
     }
 
@@ -926,7 +931,9 @@ impl Tab for AutoBattle {
             }
             "lib.direction" if !self.preview => {
                 self.descending = !self.descending;
+                self.row = 0;
                 self.changed(shell, draft);
+                shell.nav.list_to_top(&ui, "lib.rows");
             }
             "lib.remove" if !self.preview => {
                 self.remove(shell, draft, self.place);
@@ -990,7 +997,10 @@ impl Tab for AutoBattle {
     fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, by: i32) {
         if id == "lib.sort" {
             self.sort = (self.sort as i32 + by).rem_euclid(SORTS.len() as i32) as usize;
+            self.row = 0;
             self.changed(shell, draft);
+            let ui = shell.ui();
+            shell.nav.list_to_top(&ui, "lib.rows");
         }
     }
 
@@ -1001,7 +1011,10 @@ impl Tab for AutoBattle {
         match id {
             "lib.sort" => {
                 self.sort = (choice.max(0) as usize).min(SORTS.len() - 1);
+                self.row = 0;
                 self.changed(shell, draft);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, "lib.rows");
             }
             // A place's chip dragged: where it would land; let go there, it moves (over the library, the place is
             // emptied; elsewhere off the places, it goes back).

@@ -496,6 +496,169 @@ pub fn release_dark_invs(b: &mut Battle, side: u8) {
     clear_flag1(b, r, f1::UNTOUCHABLE);
 }
 
+/// Force `side` to Evil/Dark alignment in games whose rules setup carries a
+/// `karma` field (EXE4 and EXE5): sets `karma = 0`, clears anger, sets live
+/// mood to `0` (Evil), refreshes holy-panel listening and clears any cached
+/// rules palette. Returns `false` on games without `karma`. For practice mode
+/// alone (`InFight::AbdInspect`).
+pub fn force_evil_alignment(b: &mut Battle, side: u8) -> bool {
+    let side_idx = side as usize & 1;
+    let Some(rules_def) = b.content.defs.rules() else { return false };
+    let setup_schema = b.content.defs.schema(rules_def.setup);
+    let Some(karma_idx) = setup_schema.index_of("karma") else { return false };
+    if let Some(setup_block) = b.setup.players[side_idx].rules.as_mut() {
+        let _ = setup_block.set_at(setup_schema.place(karma_idx), saito_content_api::Value::Int(0));
+    }
+    if let Some(holy) = b.game_rules().panels.names.iter().position(|n| n == "holy") {
+        b.rules[side_idx].panels = 1u128 << holy;
+    }
+    b.rules[side_idx].palette = None;
+    if let Some(r) = b.player(side) {
+        if ai(b, r).anger != 0 || flag1(b, r) & f1::ANGER != 0 {
+            status::end_anger(b, r);
+        }
+    }
+    b.stats[side_idx].mood = 0;
+    true
+}
+
+/// Drive one tick of practice "ABD Inspect" mode on `side` (EXE4 and EXE5):
+/// 1. Forces `side` to Evil alignment so dark chips / DarkInvs / Dark Soul
+///    always work regardless of the build's saved alignment.
+/// 2. When the fight is actively running (not dimmed, not already in DarkInvs
+///    / Dark Soul or its ending/reversion):
+///    - On games with `no_charge_drive` and a `"darkinvs"` chip (EXE5), places
+///      `darkinvs` at the top of `side`'s hand and returns `true` so the driver
+///      presses `A` to cast DarkInvs authentically (600 ticks on the build's own
+///      ABD -> `darkinvs/drive-end` -> immediately re-cast).
+///    - On games with a `"darksoul"` form and `dark_soul_asked` state (EXE4),
+///      clears `dark_soul_spent` and requests a Dark Soul form change
+///      authentically (960 ticks on the build's own ABD -> `souls/revert` ->
+///      immediately re-enter).
+/// Returns `true` when the driver should pulse `keys::A` on this side.
+pub fn prepare_abd_inspect(b: &mut Battle, side: u8) -> bool {
+    if !force_evil_alignment(b, side) {
+        return false;
+    }
+    if b.round.mode != crate::battle::mode::FIGHTING
+        || b.fight.state != crate::battle::fight::FIGHTING
+        || b.is_battle_over()
+        || b.is_dimmed()
+    {
+        return false;
+    }
+    let Some(r) = b.player(side) else { return false };
+    if b.objects.get(r).hp == 0 || flag1(b, r) & f1::DEAD != 0 {
+        return false;
+    }
+    let side_idx = side as usize & 1;
+    // DarkInvs / Dark Soul only apply to MegaMan (the form-changing navi).
+    if b.content.navi(b.stats[side_idx].navi).forms.is_none() {
+        return false;
+    }
+    if b.game_rules().intake.no_charge_drive {
+        let Some(darkinvs) = b.content.defs.chip_by_key("darkinvs") else { return false };
+        if b.dimming[0].state != crate::dimming::DimmingState::Idle
+            || b.dimming[1].state != crate::dimming::DimmingState::Idle
+        {
+            return false;
+        }
+        let a = ai(b, r);
+        let in_drive = a.status & crate::actor::status::NO_CHARGE != 0;
+        let stun_strike_action = b.roles().try_action(crate::content::ActionRole::StunStrike);
+        let ending_drive = a.requests & request::STUN_STRIKE != 0
+            || stun_strike_action.is_some_and(|h| navi_action(b, r) == NaviAction::Content(h));
+        if in_drive || ending_drive || changing_form(b, r) || reverting_form(b, r) || switching_navi(b, r) {
+            return false;
+        }
+        if b.hands[side_idx].next_chip() != Some(darkinvs) {
+            let code = b
+                .content
+                .defs
+                .chip(darkinvs)
+                .record
+                .codes
+                .first()
+                .copied()
+                .unwrap_or(crate::content::ChipCode::ASTERISK);
+            let mut hand = crate::hand::ChipHand::empty(&b.content);
+            hand.ids[0] = Some(darkinvs);
+            hand.damage[0] = b.content.chip(darkinvs).damage;
+            hand.selection[0] = Some(crate::custom::FolderChip::new(darkinvs, code));
+            b.hands[side_idx] = hand;
+        }
+        return true;
+    }
+    let Some(darksoul) = b.content.defs.form_by_key("darksoul") else { return false };
+    if b.stats[side_idx].form == darksoul
+        || changing_form(b, r)
+        || reverting_form(b, r)
+        || ai(b, r).requests & request::FORM_CHANGE != 0
+    {
+        return false;
+    }
+    if let Some(rules_def) = b.content.defs.rules()
+        && let Some(state_block) = b.rules[side_idx].state.as_mut()
+    {
+        let schema = b.content.defs.schema(rules_def.state);
+        if let Some(asked_idx) = schema.index_of("dark_soul_asked") {
+            if state_block.get_at(schema.place(asked_idx)) == saito_content_api::FieldValue::Bool(true) {
+                return false;
+            }
+            let _ = state_block.set_at(schema.place(asked_idx), saito_content_api::Value::Bool(true));
+        }
+        if let Some(spent_idx) = schema.index_of("dark_soul_spent") {
+            let _ = state_block.set_at(schema.place(spent_idx), saito_content_api::Value::Bool(false));
+        }
+    }
+    b.turn_transforms[side_idx].form = Some(darksoul);
+    ai_mut(b, r).requests |= request::FORM_CHANGE;
+    b.rules[side_idx].muted &= !saito_content_api::RulesHook::NaviIntake.bit();
+    false
+}
+
+/// Release practice "ABD Inspect" mode on `side`, stopping any active DarkInvs
+/// drive or requesting a clean Dark Soul revert when leaving the mode.
+/// Returns `true` once fully released, or `false` if a Dark Soul transformation
+/// cut-in is currently in flight (caller should retry on subsequent ticks).
+pub fn release_abd_inspect(b: &mut Battle, side: u8) -> bool {
+    let Some(r) = b.player(side) else { return true };
+    let side_idx = side as usize & 1;
+    if b.game_rules().intake.no_charge_drive {
+        if b.content.defs.chip_by_key("darkinvs").is_some_and(|c| b.hands[side_idx].next_chip() == Some(c)) {
+            b.hands[side_idx] = crate::hand::ChipHand::empty(&b.content);
+        }
+        if ai(b, r).status & crate::actor::status::NO_CHARGE != 0 {
+            release_dark_invs(b, side);
+        }
+        return true;
+    }
+    if let Some(darksoul) = b.content.defs.form_by_key("darksoul") {
+        if changing_form(b, r) {
+            return false;
+        }
+        if let Some(rules_def) = b.content.defs.rules()
+            && let Some(state_block) = b.rules[side_idx].state.as_mut()
+        {
+            let schema = b.content.defs.schema(rules_def.state);
+            if let Some(asked_idx) = schema.index_of("dark_soul_asked") {
+                let _ = state_block.set_at(schema.place(asked_idx), saito_content_api::Value::Bool(false));
+            }
+            if let Some(ticks_idx) = schema.index_of("dark_soul_ticks") {
+                let _ = state_block.set_at(schema.place(ticks_idx), saito_content_api::Value::Int(0));
+            }
+        }
+        if b.stats[side_idx].form == darksoul {
+            ai_mut(b, r).requests |= request::REVERT_FORM;
+            b.rules[side_idx].muted &= !saito_content_api::RulesHook::NaviIntake.bit();
+        } else if b.turn_transforms[side_idx].form == Some(darksoul) {
+            ai_mut(b, r).requests &= !request::FORM_CHANGE;
+            b.turn_transforms[side_idx].form = None;
+        }
+    }
+    true
+}
+
 /// A loss of HP brought `r` to 0 (EXE5's `object_subtractHP` calls
 /// 0x0802C16C): its side's rules are asked (`hp_emptied`: EXE5's last
 /// stand, which may hold it at 1 HP), an object with actor data's; whether

@@ -604,15 +604,17 @@ export component LibraryRowLook inherits Rectangle {
     in property <string> end;
     in property <length> end-width: 52px;
     in property <int> end-weight: 500;
+    in property <bool> show-end-on-handheld: false;
+    in property <length> right-reserve: 0px;
     in property <length> dx;
     in property <string> nav;
     in property <int> nav-index;
     in property <string> drag;
     in property <bool> removable;
     in property <bool> inert;
-    property <length> end-room: Theme.handheld ? 0px : root.end-width;
-    property <length> end-x: self.width - 8px - root.end-room;
-    property <length> note-width: Theme.handheld ? 96px : 104px;
+    property <length> end-room: (Theme.handheld && !root.show-end-on-handheld) ? 0px : root.end-width;
+    property <length> end-x: self.width - 8px - root.right-reserve - root.end-room;
+    property <length> note-width: Theme.handheld ? (root.show-end-on-handheld ? 72px : 96px) : 104px;
     property <length> note-x: root.end-x - (root.end-room > 0px ? 8px : 0px) - root.note-width;
     property <length> name-x: 8px + root.lead-width + 8px;
     // (The name's room, up to the note's used width — or to the end column where there is no note; the version's mark
@@ -666,7 +668,7 @@ export component LibraryRowLook inherits Rectangle {
     Text {
         x: root.end-x;
         width: root.end-width;
-        visible: !Theme.handheld;
+        visible: !Theme.handheld || root.show-end-on-handheld;
         text: root.end;
         color: Theme.muted;
         font-family: Theme.mono;
@@ -677,6 +679,8 @@ export component LibraryRowLook inherits Rectangle {
     }
 
     touch := RowTouch {
+        x: 0;
+        width: max(0px, parent.width - root.right-reserve);
         enabled: !root.inert;
         nav: root.nav;
         nav-index: root.nav-index;

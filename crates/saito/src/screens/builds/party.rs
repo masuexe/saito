@@ -1241,7 +1241,12 @@ impl Tab for Party {
             // (Enter on a slot: the library of what it takes; a phone's sheet.)
             SLOTS => {
                 if index != self.slot {
+                    let was = self.navis_shown();
                     self.select(shell, draft, index);
+                    if was != self.navis_shown() {
+                        let ui = shell.ui();
+                        shell.nav.list_to_top(&ui, ROWS);
+                    }
                 }
                 self.open_library(shell);
             }
@@ -1263,6 +1268,8 @@ impl Tab for Party {
                 let listing = self.listing();
                 listing.descending = !listing.descending;
                 self.changed(shell, draft);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, ROWS);
             }
             "clear" => {
                 let question = shell.ui().global::<PartyView>().get_clear_question();
@@ -1290,6 +1297,8 @@ impl Tab for Party {
                 let sorts = if self.navis_shown() { NAVI_SORTS.len() } else { PROGRAM_SORTS.len() };
                 self.listing().sort = (choice.max(0) as usize).min(sorts - 1);
                 self.changed(shell, draft);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, ROWS);
             }
             // A slot dragged: a program among the programs (a gap where it would go; into another owner's, why it
             // can't, where it can't), a partner head onto another (outlined: they would trade places); onto the
@@ -1396,6 +1405,8 @@ impl Tab for Party {
             let listing = self.listing();
             listing.sort = (listing.sort as i32 + by).rem_euclid(sorts) as usize;
             self.changed(shell, draft);
+            let ui = shell.ui();
+            shell.nav.list_to_top(&ui, ROWS);
         }
     }
 
@@ -1429,7 +1440,14 @@ impl Tab for Party {
             self.described = Some(what);
         }
         match id {
-            SLOTS if index.max(0) as usize != self.slot => self.select(shell, draft, index.max(0) as usize),
+            SLOTS if index.max(0) as usize != self.slot => {
+                let was = self.navis_shown();
+                self.select(shell, draft, index.max(0) as usize);
+                if was != self.navis_shown() {
+                    let ui = shell.ui();
+                    shell.nav.list_to_top(&ui, ROWS);
+                }
+            }
             _ => self.show_detail(shell, draft),
         }
     }

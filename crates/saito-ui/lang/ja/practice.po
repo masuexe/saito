@@ -60,6 +60,10 @@ msgstr "戦う"
 msgid "A second pad"
 msgstr "2つ目のパッド"
 
+# EXE4/EXE5 dummy action: forces dummy to Evil and continuously uses Dark Soul / DarkInvs to inspect its ABD.
+msgid "ABD Inspect"
+msgstr "ABD確認"
+
 # EXE5-only dummy action: permanent DarkInvs running 4x DarkThnd + 1x BigNoise.
 msgid "DarkInvs (Thnd/PA)"
 msgstr "ダークインビジ (電球/PA)"
@@ -173,3 +177,19 @@ msgstr "バトルルール"
 
 msgid "Shout volume"
 msgstr "マイク音量モード"
+
+msgctxt "practice music"
+msgid "Favorites"
+msgstr "お気に入り曲"
+
+msgid "Favorite combo"
+msgstr "お気に入り組合せ"
+
+msgid "Select combo…"
+msgstr "組合せを選択…"
+
+msgid "No favorites"
+msgstr "お気に入りなし"
+
+msgid "Random favorite combo"
+msgstr "ランダムお気に入り組合せ"

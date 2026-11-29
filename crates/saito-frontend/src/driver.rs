@@ -475,6 +475,10 @@ pub enum InFight {
     /// The host's AI plays it ([`Ai::fight`], [`LivePlayer::set_ai`]).
     /// With none, it stands still.
     Ai,
+    /// EXE4 / EXE5: forces the dummy to Evil alignment and continuously
+    /// activates Dark Soul (EXE4) / DarkInvs (EXE5) so its own ABD behavior
+    /// can be inspected across cycles.
+    AbdInspect,
     /// EXE5-only: keeps the dummy permanently in DarkInvs (`no_charge` +
     /// untouchable) while running the GBA auto-battle AI on a fixed
     /// 4× DarkThnd + 1× BigNoise pool.
@@ -483,7 +487,7 @@ pub enum InFight {
 
 impl InFight {
     /// Every choice, in the order a host offers them.
-    pub const ALL: [InFight; 6] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad, InFight::DarkInvs];
+    pub const ALL: [InFight; 7] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
 }
 
 /// What an opponent does on its custom screen.
@@ -588,6 +592,10 @@ pub struct LivePlayer {
     arranged: [ChipDraw; 2],
     /// Whether the practice DarkInvs drive is currently held on the opponent.
     dark_invs_active: bool,
+    /// Whether practice ABD Inspect mode is active on the opponent, and whether
+    /// it wants `keys::A` pulsed to cast DarkInvs (EXE5).
+    abd_inspect_active: bool,
+    abd_inspect_press_a: bool,
     /// What the host's second pad holds this tick, while it has one.
     second_pad: Option<u16>,
     /// The host's AI, for an opponent whose choices are its.
@@ -657,6 +665,8 @@ impl LivePlayer {
             refill: Default::default(),
             arranged: [ChipDraw::Shuffled; 2],
             dark_invs_active: false,
+            abd_inspect_active: false,
+            abd_inspect_press_a: false,
             second_pad: None,
             ai: None,
             delay: 0,
@@ -762,6 +772,15 @@ impl LivePlayer {
             saito_battle::kinds::player::release_dark_invs(b, other);
             self.dark_invs_active = false;
         }
+        if self.opponent.in_fight == InFight::AbdInspect {
+            self.abd_inspect_active = true;
+            self.abd_inspect_press_a = saito_battle::kinds::player::prepare_abd_inspect(b, other);
+        } else if self.abd_inspect_active {
+            self.abd_inspect_press_a = false;
+            if saito_battle::kinds::player::release_abd_inspect(b, other) {
+                self.abd_inspect_active = false;
+            }
+        }
     }
 
     /// What the opponent does.
@@ -810,6 +829,13 @@ impl LivePlayer {
             InFight::AttacksAtRandom => mashed,
             InFight::SecondPad => 0,
             InFight::Ai => self.ai.as_mut().map_or(0, |ai| ai.fight(b, side as u8, keys)),
+            InFight::AbdInspect => {
+                if self.abd_inspect_press_a && (self.ticks & 1) == 1 {
+                    keys::A
+                } else {
+                    0
+                }
+            }
             InFight::DarkInvs => 0,
         }
     }
@@ -874,6 +900,8 @@ impl Driver for LivePlayer {
         self.refill = Default::default();
         self.arranged = [ChipDraw::Shuffled; 2];
         self.dark_invs_active = false;
+        self.abd_inspect_active = false;
+        self.abd_inspect_press_a = false;
         self.delayed.clear();
         self.layers = None;
         self.set.start()
@@ -885,8 +913,9 @@ impl Driver for LivePlayer {
     fn prepare(&mut self, b: &mut Battle) {
         if self.training == Training::default()
             && self.arranged == [ChipDraw::Shuffled; 2]
-            && self.opponent.in_fight != InFight::DarkInvs
+            && !matches!(self.opponent.in_fight, InFight::DarkInvs | InFight::AbdInspect)
             && !self.dark_invs_active
+            && !self.abd_inspect_active
         {
             return;
         }
@@ -948,6 +977,8 @@ impl Driver for LivePlayer {
             // (The next round's folders are shuffled as its start, and its navis are new; so are its layers.)
             self.arranged = [ChipDraw::Shuffled; 2];
             self.dark_invs_active = false;
+            self.abd_inspect_active = false;
+            self.abd_inspect_press_a = false;
             self.refill = Default::default();
             self.layers = None;
         }
@@ -1310,7 +1341,7 @@ mod tests {
                         assert_eq!(pressed, mashed & 0x3FF, "tick {tick}");
                         attacked += (pressed & !MOVES != 0) as u32;
                     }
-                    InFight::SecondPad | InFight::Ai | InFight::DarkInvs => unreachable!("not chosen here"),
+                    InFight::SecondPad | InFight::Ai | InFight::AbdInspect | InFight::DarkInvs => unreachable!("not chosen here"),
                 }
             }
             let turn = b.round.turn;
@@ -1356,7 +1387,7 @@ mod tests {
                 // (No second pad: it stands still.)
                 InFight::SecondPad => 0,
                 // (No AI given: it stands still.)
-                InFight::Ai | InFight::DarkInvs => 0,
+                InFight::Ai | InFight::AbdInspect | InFight::DarkInvs => 0,
             }
         }
     }
@@ -1419,6 +1450,9 @@ mod tests {
             }
             let mut folds = Vec::new();
             for opponent in every_opponent() {
+                if matches!(opponent.in_fight, InFight::AbdInspect | InFight::DarkInvs) {
+                    continue;
+                }
                 folds.push(same_as_before(&content, &long, 5, opponent, 1500).0);
             }
             let short = short_set::duel(&content, game, 7, saito_match::TRIPLE_BATTLE);
@@ -2374,5 +2408,208 @@ mod tests {
         let (ds_thnd, _ds_noise, ds_cd) = run(AbdMode::DoubleTeamDs);
         assert!(ds_thnd, "5DS mode still uses DarkThnd");
         assert!(ds_cd, "5DS mode respects 8-buster cooldown");
+    }
+
+    /// EXE5 `InFight::AbdInspect` (S-151): forces a Light dummy build (without
+    /// DarkInvs in its folder) to Evil alignment, casts DarkInvs authentically
+    /// to run the build's own ABD (both offensive dark chips and passive chips),
+    /// waits for DarkInvs to end (`drive-end`), and immediately re-casts
+    /// DarkInvs for subsequent cycles.
+    #[test]
+    fn exe5_abd_inspect_forces_evil_uses_builds_abd_and_reenters_dark_invs() {
+        use saito_battle::actor::status as actor_status;
+        use saito_battle::collision::f1;
+        use saito_battle::rules::Fact;
+        use saito_content_api::{ChipHandle, FieldValue, Registry, Value};
+
+        let content = saito_match::testing::exe5_content();
+        let darkthnd = content.defs.chip_by_key("darkthnd").unwrap();
+        let barrier = content.defs.chip_by_key("barrier").unwrap();
+        let cannon = content.defs.chip_by_key("cannon").unwrap();
+
+        // Start from a Light MegaMan build (karma = 1000) with NO darkinvs in its folder.
+        let mut m = saito_match::pick::live(&content, "exe5", 7, None).unwrap();
+        m.abd_mode = saito_match::AbdMode::Original;
+        let code_of = |c: ChipHandle| content.defs.chip(c).record.codes[0];
+        let folder = SavedFolder { chips: [FolderChip::new(cannon, code_of(cannon)); 30], regular: None, tags: None };
+        m.sides[1].set_folder(&content, &folder.into()).unwrap();
+        m.sides[1].set_fact(&content, "karma", &[Fact::Value(Value::Int(1000))]).unwrap();
+        m.sides[1].set_fact(&content, "hp", &[Fact::Value(Value::Int(1000))]).unwrap();
+        // Configure the dummy's own ABD with both offensive dark chip (DarkThnd) and passive chip (Barrier).
+        let chip_rec = |c: ChipHandle| Fact::Record(vec![("chip", Fact::Value(Value::Def(Registry::Chip, c.0)))]);
+        let mut places = vec![Fact::Record(Vec::new()); 11];
+        for slot in 3..7 {
+            places[slot] = chip_rec(darkthnd);
+        }
+        for slot in 7..11 {
+            places[slot] = chip_rec(barrier);
+        }
+        m.sides[1].set_fact(&content, "auto_battle_places", &places).unwrap();
+
+        let opponent = Opponent { in_fight: InFight::AbdInspect, on_custom_screen: OnCustomScreen::PicksNothing };
+        let mut live = LivePlayer::against(Set::of(&content, &m, 7), opponent, 7)
+            .with_training(Training { refills: [true, true], ..Training::default() });
+        let mut b = live.start();
+
+        // Advance past the first custom screen into fighting.
+        for tick in 0..3000u32 {
+            live.prepare(&mut b);
+            if b.round.mode == mode::FIGHTING && b.fight.state == saito_battle::battle::fight::FIGHTING {
+                break;
+            }
+            let input = if b.round.mode == mode::CUSTOM { ok_tick(&b, 0, tick) } else { PlayerTick::default() };
+            let step = live.next(&b, input).unwrap();
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+        }
+        assert_eq!(b.round.mode, mode::FIGHTING);
+
+        // Dummy must already be forced to Evil alignment (karma = 0, mood = 0).
+        let (setup_schema, setup_block) = b.rules_setup(1).unwrap();
+        assert_eq!(setup_block.get_at(setup_schema.place(setup_schema.index_of("karma").unwrap())), FieldValue::U16(0));
+        assert_eq!(saito_battle::kinds::player::emotion_name(&b, 1), "evil");
+
+        // Run long enough for at least 2 full DarkInvs cycles (600 ticks each + cut-in/drive-end).
+        let (mut entries, mut exits, mut was_in_drive) = (0u32, 0u32, false);
+        let (mut saw_darkthnd, mut saw_barrier, mut saw_countdown) = (false, false, false);
+        for _ in 0..1700u32 {
+            live.prepare(&mut b);
+            let step = live.next(&b, PlayerTick::default()).unwrap();
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+            assert!(!b.is_stopped(), "must not stop in EXE5 ABD Inspect");
+
+            let r = b.player(1).unwrap();
+            let actor = b.actors.get(b.objects.get(r).actor.unwrap());
+            let in_drive = actor.status & actor_status::NO_CHARGE != 0;
+            if in_drive && !was_in_drive {
+                entries += 1;
+            } else if !in_drive && was_in_drive {
+                exits += 1;
+            }
+            was_in_drive = in_drive;
+            if in_drive {
+                assert!(actor.no_charge_timer <= 600, "authentic countdown timer, not u16::MAX (got {})", actor.no_charge_timer);
+                if actor.no_charge_timer < 550 {
+                    saw_countdown = true;
+                }
+            }
+            if actor.attack.chip == Some(darkthnd) {
+                saw_darkthnd = true;
+            }
+            if actor.attack.chip == Some(barrier) {
+                saw_barrier = true;
+            }
+        }
+        assert!(entries >= 2, "must enter DarkInvs and re-enter after it ends (entries={entries}, exits={exits})");
+        assert!(exits >= 1, "first DarkInvs cycle must finish naturally (exits={exits})");
+        assert!(saw_countdown, "DarkInvs timer must count down naturally");
+        assert!(saw_darkthnd || saw_barrier, "must play chips from dummy's own ABD (darkthnd={saw_darkthnd}, barrier={saw_barrier})");
+        assert!(saw_darkthnd, "forced Evil alignment must allow dark chips in ABD without fizzling");
+
+        // Switching off ABD Inspect cleanly releases DarkInvs.
+        live.set_opponent(Opponent::default());
+        live.set_training(live.training(), &mut b);
+        let r = b.player(1).unwrap();
+        let actor = b.actors.get(b.objects.get(r).actor.unwrap());
+        assert_eq!(actor.status & actor_status::NO_CHARGE, 0);
+        let coll_f1 = b.collision.get(b.objects.get(r).collision.unwrap()).f1;
+        assert_eq!(coll_f1 & f1::UNTOUCHABLE, 0);
+    }
+
+    /// EXE4 `InFight::AbdInspect` (S-151): forces a Light dummy build to Evil
+    /// alignment, activates Dark Soul authentically to run the build's own ABD,
+    /// waits for the 960-tick Dark Soul to revert, and immediately re-enters
+    /// Dark Soul for subsequent cycles.
+    #[test]
+    fn exe4_abd_inspect_forces_evil_uses_builds_abd_and_reenters_dark_soul() {
+        use saito_battle::rules::Fact;
+        use saito_content_api::{ChipHandle, FieldValue, Registry, Value};
+
+        let content = saito_match::testing::exe4_content();
+        let darksoul = content.defs.form_by_key("darksoul").unwrap();
+        let drksword = content.defs.chip_by_key("drksword").unwrap();
+        let barrier = content.defs.chip_by_key("barrier").unwrap();
+
+        let mut m = saito_match::pick::live(&content, "exe4", 7, None).unwrap();
+        m.abd_mode = saito_match::AbdMode::Original;
+        // Start from a Light MegaMan build (karma = 1000).
+        m.sides[1].set_fact(&content, "karma", &[Fact::Value(Value::Int(1000))]).unwrap();
+        m.sides[1].set_fact(&content, "hp", &[Fact::Value(Value::Int(1000))]).unwrap();
+        // Configure the dummy's own ABD with both offensive dark chip (DrkSword) and passive chip (Barrier).
+        let chip_rec = |c: ChipHandle| Fact::Record(vec![("chip", Fact::Value(Value::Def(Registry::Chip, c.0)))]);
+        let mut places = vec![Fact::Record(Vec::new()); 11];
+        for slot in 3..7 {
+            places[slot] = chip_rec(drksword);
+        }
+        for slot in 7..11 {
+            places[slot] = chip_rec(barrier);
+        }
+        m.sides[1].set_fact(&content, "auto_battle_places", &places).unwrap();
+
+        let opponent = Opponent { in_fight: InFight::AbdInspect, on_custom_screen: OnCustomScreen::PicksNothing };
+        let mut live = LivePlayer::against(Set::of(&content, &m, 7), opponent, 7)
+            .with_training(Training { refills: [true, true], ..Training::default() });
+        let mut b = live.start();
+
+        // Advance past the first custom screen into fighting.
+        for tick in 0..3000u32 {
+            live.prepare(&mut b);
+            if b.round.mode == mode::FIGHTING && b.fight.state == saito_battle::battle::fight::FIGHTING {
+                break;
+            }
+            let input = if b.round.mode == mode::CUSTOM { ok_tick(&b, 0, tick) } else { PlayerTick::default() };
+            let step = live.next(&b, input).unwrap();
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+        }
+        assert_eq!(b.round.mode, mode::FIGHTING);
+
+        // Dummy must be forced to Evil alignment (karma = 0, mood = 0).
+        let (setup_schema, setup_block) = b.rules_setup(1).unwrap();
+        assert_eq!(setup_block.get_at(setup_schema.place(setup_schema.index_of("karma").unwrap())), FieldValue::U16(0));
+        assert_eq!(b.stats[1].mood, 0);
+
+        // Run long enough for at least 2 full Dark Soul cycles (960 ticks each + transformation cut-ins).
+        let (mut entries, mut exits, mut was_dark_soul) = (0u32, 0u32, false);
+        let (mut saw_drksword, mut saw_barrier) = (false, false);
+        for _ in 0..2400u32 {
+            live.prepare(&mut b);
+            let step = live.next(&b, PlayerTick::default()).unwrap();
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+            assert!(!b.is_stopped(), "must not stop in EXE4 ABD Inspect");
+
+            let in_dark_soul = b.stats[1].form == darksoul;
+            if in_dark_soul && !was_dark_soul {
+                entries += 1;
+            } else if !in_dark_soul && was_dark_soul {
+                exits += 1;
+            }
+            was_dark_soul = in_dark_soul;
+            let r = b.player(1).unwrap();
+            let actor = b.actors.get(b.objects.get(r).actor.unwrap());
+            if actor.attack.chip == Some(drksword) {
+                saw_drksword = true;
+            }
+            if actor.attack.chip == Some(barrier) {
+                saw_barrier = true;
+            }
+        }
+        assert!(entries >= 2, "must enter Dark Soul and re-enter after revert (entries={entries}, exits={exits})");
+        assert!(exits >= 1, "first Dark Soul cycle must revert naturally (exits={exits})");
+        assert!(saw_drksword || saw_barrier, "must play chips from dummy's own ABD (drksword={saw_drksword}, barrier={saw_barrier})");
+
+        // Switching off ABD Inspect cleanly reverts out of Dark Soul (even if mid-transformation).
+        live.set_opponent(Opponent::default());
+        live.set_training(live.training(), &mut b);
+        for _ in 0..240u32 {
+            live.prepare(&mut b);
+            let step = live.next(&b, PlayerTick::default()).unwrap();
+            b.tick(&step.input, step.events);
+            live.follow(&b);
+            assert!(!b.is_stopped(), "leaving ABD Inspect must not stop");
+        }
+        assert_ne!(b.stats[1].form, darksoul, "leaving ABD Inspect must revert Dark Soul");
     }
 }

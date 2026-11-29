@@ -469,6 +469,7 @@ impl Shell {
         self.save_settings();
         self.games.prefer(id);
         self.load(id);
+        self.preload_menu_bgm_game();
         let ui = self.ui();
         ui.global::<saito_ui::Shell>().set_game(Shell::game_name(id).into());
         self.looks.show(&ui, Some(id), from);
@@ -547,17 +548,52 @@ impl Shell {
         });
     }
 
-    /// Apply the user's configured custom main-menu BGM (`settings.menu_bgm`, `S-135`),
-    /// falling back to the selected game's default title screen music when unset or not yet loaded.
+    /// Configured custom main-menu BGM key for the currently selected game, if any (`S-144`).
+    pub fn active_menu_bgm(&self) -> Option<&str> {
+        let game = self.game.as_deref()?;
+        self.settings.menu_bgm_for(game)
+    }
+
+    /// Start loading the game that provides the active game's custom main-menu BGM in parallel
+    /// with the active game so custom menu music starts promptly without falling back to the
+    /// default title theme first (`S-147`).
+    pub fn preload_menu_bgm_game(&mut self) {
+        let Some(key) = self.active_menu_bgm().map(str::to_string) else { return };
+        let Some((bgm_game, _)) = crate::music::parse_track_key(&key) else { return };
+        if self.games.get(bgm_game).is_some_and(|e| matches!(e.state, State::NotLoaded)) {
+            let bgm_game = bgm_game.to_string();
+            self.load(&bgm_game);
+        }
+    }
+
+    /// Apply the user's configured per-game custom main-menu BGM (`settings.menu_bgms`, `S-135`, `S-144`, `S-147`),
+    /// holding default title music while the custom track's source game is actively loading, and
+    /// falling back gracefully if unset or unavailable.
     pub fn sync_menu_bgm(&mut self) {
-        let Some(key) = self.settings.menu_bgm.clone() else {
+        let Some(key) = self.active_menu_bgm().map(str::to_string) else {
+            self.sound.set_custom_menu_pending(false);
             self.sound.set_custom_menu_music(None, None);
             return;
         };
         if let Some(theme) = crate::music::resolve_menu_bgm(&self.games, &key) {
+            self.sound.set_custom_menu_pending(false);
             self.sound.set_custom_menu_music(Some(&key), Some(theme));
+            return;
+        }
+        let still_loading = crate::music::parse_track_key(&key)
+            .and_then(|(bgm_game, _)| self.games.get(bgm_game))
+            .is_some_and(|e| {
+                matches!(
+                    e.state,
+                    State::Downloading(_) | State::Reading | State::AwaitingRoms | State::NotLoaded | State::Loading(_)
+                )
+            });
+        if still_loading {
+            self.preload_menu_bgm_game();
+            self.sound.set_custom_menu_pending(true);
+            self.sound.set_custom_menu_music(None, None);
         } else {
-            // Game pack for the custom track is not ready yet (or was removed): fall back gracefully.
+            self.sound.set_custom_menu_pending(false);
             self.sound.set_custom_menu_music(None, None);
         }
     }
@@ -1511,6 +1547,7 @@ impl App {
                 self.shell.game = Some(id.clone());
                 self.shell.games.prefer(&id);
                 self.shell.load(&id);
+                self.shell.preload_menu_bgm_game();
                 shell.set_game(Shell::game_name(&id).into());
                 // (In its look from the first frame.)
                 self.shell.looks.show(&ui, Some(&id), 0);
@@ -2814,6 +2851,8 @@ impl App {
             }
             return;
         };
+        // Start loading any cross-game custom main-menu BGM pack in parallel as soon as its ROMs are ready.
+        self.shell.preload_menu_bgm_game();
         shell.set_downloading(matches!(self.shell.games.get(&id).map(|e| &e.state), Some(State::Downloading(_))));
         match self.shell.games.get(&id).map(|e| &e.state) {
             Some(State::Downloading(_)) => {

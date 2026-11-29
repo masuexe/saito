@@ -829,8 +829,8 @@ impl Play {
     /// place in the lobby, the screen's `Picture`. On a phone a battle has its pad only where it fills the window, so
     /// there it does, and a row of the menu stops it for the invite again.
     fn train(&mut self, shell: &mut Shell) {
-        let abd_mode = self.waiting.as_ref().map_or(saito_match::AbdMode::Original, |s| s.abd_mode);
         let Some((game, ready)) = shell.ready() else { return };
+        let abd_mode = self.waiting.as_ref().map_or_else(|| saito_match::AbdMode::default_for(&game), |s| s.abd_mode);
         let Ok(base_side) = self.side(shell, false) else { return };
         let stored = self.build().and_then(|b| b.build.clone());
         let side = stored.as_ref().map_or(base_side, |b| b.side_for(ready.content(), abd_mode));
@@ -893,7 +893,7 @@ impl Play {
                 .and_then(|r| r.parse::<u8>().ok())
                 .and_then(saito_match::AbdMode::from_u8)
                 .filter(|m| m.allowed_for(game))
-                .unwrap_or(saito_match::AbdMode::LegacyCollection);
+                .unwrap_or_else(|| saito_match::AbdMode::default_for(game));
             let cap_key = remembered_abd_cap(game);
             settings.abd_chip_cap = remembered(&cap_key)
                 .and_then(|r| r.parse::<u8>().ok())
@@ -1020,6 +1020,7 @@ impl Play {
             stage::FavoriteBgmConfig {
                 mode: shell.settings.favorite_battle_bgm,
                 favorites: &shell.settings.favorite_music,
+                music_backgrounds: Some(&shell.settings.music_backgrounds),
             },
         );
         let (me, other) = (agreed.side, 1 - agreed.side);
@@ -1922,6 +1923,8 @@ impl Play {
         let view = ui.global::<PlayView>();
         view.set_stage_mode(self.stage_config.mode.to_int());
         view.set_stage_dialog(self.stage_dialog);
+        let fav_count = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music).len();
+        view.set_stage_favorite_count(fav_count as i32);
         let first_to = self.lobby_first_to().clamp(1, saito_match::MAX_FIRST_TO);
         let max_rounds = saito_match::rounds_for(first_to);
         let random_label = view.get_stage_random().to_string();
@@ -2017,7 +2020,7 @@ impl Play {
         if row >= max_rounds {
             return;
         }
-        let choices = stage::bgm_choices(&shell.games);
+        let choices = stage::bgm_choices_with_favorites(&shell.games, &shell.settings.favorite_music);
         let at = stage::bgm_choice_index(&choices, self.stage_config.round_bgm(row));
         let ui = shell.ui();
         let random_label = ui.global::<PlayView>().get_stage_random().to_string();
@@ -2032,7 +2035,7 @@ impl Play {
         if row >= max_rounds || choice < 0 {
             return;
         }
-        let choices = stage::bgm_choices(&shell.games);
+        let choices = stage::bgm_choices_with_favorites(&shell.games, &shell.settings.favorite_music);
         if let Some(bgm) = choices.get(choice as usize).cloned() {
             self.stage_config.set_round_bgm(row, bgm);
             self.save_stage_config(shell);
@@ -2046,7 +2049,7 @@ impl Play {
         if row >= max_rounds {
             return;
         }
-        let choices = stage::bgm_choices(&shell.games);
+        let choices = stage::bgm_choices_with_favorites(&shell.games, &shell.settings.favorite_music);
         if choices.is_empty() {
             return;
         }
@@ -2054,6 +2057,62 @@ impl Play {
         let next = (now as i32 + by).rem_euclid(choices.len() as i32) as usize;
         self.stage_config.set_round_bgm(row, choices[next].clone());
         self.save_stage_config(shell);
+        self.show_stage(shell);
+    }
+
+    fn open_stage_fav_picker(&mut self, shell: &mut Shell, row: i32) {
+        let row = row.max(0) as usize;
+        let max_rounds = saito_match::rounds_for(self.lobby_first_to().clamp(1, saito_match::MAX_FIRST_TO));
+        if row >= max_rounds {
+            return;
+        }
+        let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
+        if favs.is_empty() {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        let random_label = shell.ui().global::<PlayView>().get_stage_fav_random().to_string();
+        let mut labels = vec![random_label];
+        for (g, s) in &favs {
+            let track = crate::music::track_full_name(g, s);
+            let key = crate::music::track_key(g, s);
+            let label = match shell.settings.bound_background(&key).and_then(|c| c.split_once(':')) {
+                Some((bg_g, bg_n)) => format!("{track} · {}", crate::backgrounds::name(bg_g, bg_n)),
+                None => track,
+            };
+            labels.push(label);
+        }
+        shell.pick("stage.list.fav", row as i32, labels, 0);
+    }
+
+    fn choose_stage_fav(&mut self, shell: &mut Shell, row: i32, choice: i32) {
+        let row = row.max(0) as usize;
+        let max_rounds = saito_match::rounds_for(self.lobby_first_to().clamp(1, saito_match::MAX_FIRST_TO));
+        if row >= max_rounds || choice < 0 {
+            return;
+        }
+        let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
+        if favs.is_empty() {
+            return;
+        }
+        let picked = if choice == 0 {
+            let seed = crate::screens::menu::clock_seed() ^ crate::music::next_practice_fav_seed();
+            let idx = crate::music::pick_favorite_index(crate::settings::FavoriteBgmMode::Random, favs.len(), seed, row as u32, None);
+            &favs[idx]
+        } else {
+            let Some(item) = favs.get((choice - 1) as usize) else { return };
+            item
+        };
+        let (g, s) = picked;
+        let key = crate::music::track_key(g, s);
+        let bg = match shell.settings.bound_background(&key) {
+            Some(canonical) => stage::RoundBg::Named(canonical.to_string()),
+            None => stage::RoundBg::Random,
+        };
+        self.stage_config.set_round_bg(row, bg);
+        self.stage_config.set_round_bgm(row, stage::RoundBgm::Theme { game: g.clone(), song: s.clone() });
+        self.save_stage_config(shell);
+        shell.sound.play(Cue::Pick);
         self.show_stage(shell);
     }
 
@@ -2955,10 +3014,14 @@ impl Screen for Play {
             "rooms.filter" => {
                 self.room_filter_current = !self.room_filter_current;
                 self.show_room_browser(shell);
+                let ui = shell.ui();
+                shell.nav.page_to_top(&ui, "rooms.list.");
             }
             "rooms.refresh" => {
                 self.spectate_dir.refresh();
                 self.show_room_browser(shell);
+                let ui = shell.ui();
+                shell.nav.page_to_top(&ui, "rooms.list.");
             }
             "rooms.list.join" => {
                 let picked = visible_rooms(self.spectate_dir.rooms(), shell.game(), self.room_filter_current)
@@ -3096,8 +3159,16 @@ impl Screen for Play {
             "stage.mode-1" => self.set_stage_mode(shell, stage::StageMode::Random),
             "stage.mode-2" => self.set_stage_mode(shell, stage::StageMode::Escalating),
             "stage.mode-3" => self.set_stage_mode(shell, stage::StageMode::Custom),
+            "stage.mode-4" => {
+                if crate::music::available_favorites(&shell.games, &shell.settings.favorite_music).is_empty() {
+                    shell.sound.play(Cue::Refused);
+                } else {
+                    self.set_stage_mode(shell, stage::StageMode::Favorites);
+                }
+            }
             "stage.list.bg" => self.open_stage_bg_picker(shell, index),
             "stage.list.bgm" => self.open_stage_bgm_picker(shell, index),
+            "stage.list.fav" => self.open_stage_fav_picker(shell, index),
             "stage.reset" => {
                 self.stage_config.reset_custom();
                 self.save_stage_config(shell);
@@ -3307,6 +3378,7 @@ impl Screen for Play {
             "lobby.ruleset-mixed" => self.set_ruleset_mixed(shell, choice == 1),
             "stage.list.bg" => self.choose_stage_bg(shell, index, choice),
             "stage.list.bgm" => self.choose_stage_bgm(shell, index, choice),
+            "stage.list.fav" => self.choose_stage_fav(shell, index, choice),
             "menu.set.music" => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
             "menu.set.effects" => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
             "menu.set.language" => settings::choose_language(shell, choice),
@@ -4173,7 +4245,7 @@ impl Play {
                 shell.stay_awake = true;
                 shell.set_spectating(true);
                 if let Some(game) = known_game.filter(|g| !g.is_empty())
-                    && shell.games.ready(game).is_none()
+                    && shell.game() != Some(game)
                     && shell.games.playable().iter().any(|g| g == game)
                 {
                     shell.select_game(game);
@@ -4421,6 +4493,33 @@ mod tests {
 
         let exe6_codes: Vec<&str> = visible_rooms(&rooms, Some("exe6"), true).into_iter().map(|r| r.code.as_str()).collect();
         assert_eq!(exe6_codes, ["WAIT06", "PLAY02", "LOAD01", "FULL01"]);
+    }
+
+    #[test]
+    fn room_settings_default_to_lc_and_cycle_lc_gba_nds() {
+        use saito_match::AbdMode;
+
+        let exe4 = saito_match::testing::rulesets("exe4").first().clone();
+        let exe5 = saito_match::testing::rulesets("exe5").first().clone();
+        let exe6 = saito_match::testing::rulesets("exe6").first().clone();
+
+        let s4 = settings("exe4", saito_match::TRIPLE_BATTLE, exe4);
+        let s5 = settings("exe5", saito_match::TRIPLE_BATTLE, exe5);
+        let s6 = settings("exe6", saito_match::TRIPLE_BATTLE, exe6);
+
+        assert_eq!(s4.abd_mode, AbdMode::LegacyCollection);
+        assert_eq!(s5.abd_mode, AbdMode::LegacyCollection);
+        assert_eq!(s6.abd_mode, AbdMode::Original);
+
+        // Battle room cycle order: LC -> GBA -> NDS (EXE5) / LC -> GBA (EXE4).
+        let m5_1 = s5.abd_mode.next_for("exe5");
+        let m5_2 = m5_1.next_for("exe5");
+        let m5_3 = m5_2.next_for("exe5");
+        assert_eq!([m5_1, m5_2, m5_3], [AbdMode::Original, AbdMode::DoubleTeamDs, AbdMode::LegacyCollection]);
+
+        let m4_1 = s4.abd_mode.next_for("exe4");
+        let m4_2 = m4_1.next_for("exe4");
+        assert_eq!([m4_1, m4_2], [AbdMode::Original, AbdMode::LegacyCollection]);
     }
 }
 

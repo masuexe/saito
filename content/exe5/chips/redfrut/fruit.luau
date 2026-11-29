@@ -10,6 +10,7 @@
 -- of 0x080D810C, and its palette; +0x11: its hops).
 
 local collision = require("../../rules/collision")
+local looks = require("@exelib/looks")
 local panels = require("@exelib/panels")
 
 local fruit = {}
@@ -299,7 +300,8 @@ local function init(me: Object)
     me.hp, me.max_hp = HP, HP
     sprite.palette = s.palette
     sprite:set_flip(0)
-    -- (sub_8002EAC: a drawing flag of the sprite's.)
+    -- Keep the fruit's countdown digits unflipped on both consoles (`view.mirror XOR look.hflip = false`).
+    looks.by_console(sprite, "hflip", false, true)
     me.collision:present()
     s.breaker = NONE
     me:set_lifecycle("update")

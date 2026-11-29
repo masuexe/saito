@@ -18,7 +18,7 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
+import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, ScrollPage, RowTouch, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
 import { Tween, Flash, Shake, Count } from "../../motion.slint";
 import { LibraryHead, LibraryRowLook, DropGap, RemoveTarget } from "folder.slint";
 import { VersionTag, VersionMark } from "../../build.slint";
@@ -45,6 +45,10 @@ export struct CardRow {
     bad: bool,
     // The version its variant is (Bass-Cross MegaMan's), or the card is one's own, marked after its name.
     version: VersionTag,
+    // Per-card two-column detail (left: parameters, right: abilities & bugs; `S-153`).
+    parameters: [CardLine],
+    abilities: [CardLine],
+    expanded: bool,
 }
 
 // The card under the cursor, for the strip: its number, name and facts (its MB, its slot), why it can't go in
@@ -134,10 +138,16 @@ export global PatchCardsView {
     in property <bool> on-installed;
     // On a phone: the library's sheet is open.
     in property <bool> sheet;
-    // ---- Words the app asks for: the strip's two groups where a game's cards have none of the card screen's,
-    // and a card's own slot.
+    // Global toggle switch: expand per-card two-column details on all cards (`S-153`).
+    in property <bool> show-details;
+    // Currently expanded card detail in the catalog/library pane (`there` off: closed).
+    in property <CardDetail> library-detail;
+    in property <int> library-expanded: -1;
+    // ---- Words the app asks for: the two-column card detail titles (Parameter | Ability), and a card's own slot.
     out property <string> effects-title: I18n.upper(@tr("Effects"));
     out property <string> bugs-title: I18n.upper(@tr("Bugs"));
+    out property <string> parameter-title: @tr("Parameter");
+    out property <string> ability-title: @tr("Ability");
     // CLEAR's question (docs/design/app-ui.md §2.71).
     out property <string> clear-question: @tr("Clear the patch cards?");
     public pure function slot-word(name: string) -> string {
@@ -175,6 +185,132 @@ global CardDrag {
     }
 }
 
+// Two-column Mod Card detail drawer (`S-153`): left = Parameter (参数), right = Ability & Bugs (能力).
+component CardDetailDrawer inherits Rectangle {
+    in property <[CardLine]> parameters;
+    in property <[CardLine]> abilities;
+    in property <bool> bad;
+    property <length> col-w: max(40px, (self.width - 25px) / 2);
+    height: max(param-col.preferred-height, abil-col.preferred-height) + 14px;
+    background: Theme.inset;
+    border-width: 1px;
+    border-color: root.bad ? Theme.bad.with-alpha(0.5) : Theme.line;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 2px;
+        height: parent.height;
+        background: root.bad ? Theme.bad : Theme.cursor;
+    }
+
+    param-col := VerticalLayout {
+        x: 8px;
+        y: 7px;
+        width: root.col-w;
+        spacing: 2px;
+        alignment: start;
+
+        Text {
+            width: root.col-w;
+            text: I18n.upper(PatchCardsView.parameter-title);
+            color: Theme.muted;
+            font-family: Theme.display;
+            font-size: 10px;
+            font-weight: Theme.display-bold;
+            letter-spacing: 0.6px;
+        }
+
+        if root.parameters.length == 0: Text {
+            width: root.col-w;
+            text: "—";
+            color: Theme.dim;
+            font-family: Theme.body;
+            font-size: 12px;
+        }
+
+        for line in root.parameters: Text {
+            width: root.col-w;
+            text: line.text;
+            color: line.bug ? Theme.bug : Theme.text;
+            font-family: Theme.body;
+            font-size: 12px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+    }
+
+    Rectangle {
+        x: 8px + root.col-w + 4px;
+        y: 7px;
+        width: 1px;
+        height: max(0px, parent.height - 14px);
+        background: Theme.line;
+    }
+
+    abil-col := VerticalLayout {
+        x: 8px + root.col-w + 9px;
+        y: 7px;
+        width: root.col-w;
+        spacing: 2px;
+        alignment: start;
+
+        Text {
+            width: root.col-w;
+            text: I18n.upper(PatchCardsView.ability-title);
+            color: Theme.muted;
+            font-family: Theme.display;
+            font-size: 10px;
+            font-weight: Theme.display-bold;
+            letter-spacing: 0.6px;
+        }
+
+        if root.abilities.length == 0: Text {
+            width: root.col-w;
+            text: "—";
+            color: Theme.dim;
+            font-family: Theme.body;
+            font-size: 12px;
+        }
+
+        for line in root.abilities: Text {
+            width: root.col-w;
+            text: line.text;
+            color: line.bug ? Theme.bug : Theme.text;
+            font-family: Theme.body;
+            font-size: 12px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// Compact expand/collapse chevron button for per-card detail dropdowns (`S-153`).
+component ExpandButton inherits Rectangle {
+    in property <string> nav;
+    in property <int> nav-index;
+    in property <bool> expanded;
+    width: 28px;
+    background: hit.has-hover ? Theme.tint-hover : transparent;
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.expanded ? "▾" : "▸";
+        color: root.expanded || hit.has-hover ? Theme.cursor : Theme.muted;
+        font-family: Theme.body;
+        font-size: 13px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    hit := Focusable {
+        nav: root.nav;
+        nav-index: root.nav-index;
+    }
+}
+
 // One of the build's cards (or slots), a row as the folder's entries are: its slot's name, its number, its name with
 // its version's mark, and its MB; Empty where it holds none. The pointer over it shows it in the strip. A drag takes its card to another place in the list, or onto the library (in a game with slots, the
 // library alone: a card's slot is its own) (`dy`: where it is shifted to while another is dragged; the one dragged
@@ -189,10 +325,14 @@ component InstalledRowView inherits Rectangle {
     in property <bool> lifted;
     // (Lifted over the library: let go, it is taken out. Its line is in the error color.)
     in property <bool> removing;
+    in property <bool> expanded;
+    property <bool> show-toggle: root.nav-index >= 0 && root.card.there;
+    property <length> toggle-w: root.show-toggle ? 28px : 0px;
+    property <length> mb-w: root.card.megabytes == "" ? 0px : 52px;
     property <length> lead: root.slotted ? 8px + 34px + 8px : 8px;
-    // (The name's room, its MB after it. The version's mark follows the name: a square of its color where the two
+    // (The name's room, its MB and optional expand toggle after it. The version's mark follows the name: a square of its color where the two
     // don't fit.)
-    property <length> name-room: max(0px, root.width - root.lead - 30px - 8px - 8px - 56px - 8px);
+    property <length> name-room: max(0px, root.width - root.lead - 30px - 8px - 8px - root.mb-w - root.toggle-w - 8px);
     // (Lifted: raised, a little larger, with a shadow and a line in the cursor's color.)
     Rectangle {
         visible: root.lifted;
@@ -268,8 +408,9 @@ component InstalledRowView inherits Rectangle {
         }
 
         Text {
-            x: parent.width - 8px - 56px;
-            width: 56px;
+            x: parent.width - 8px - root.toggle-w - root.mb-w;
+            width: root.mb-w;
+            visible: root.mb-w > 0px;
             text: root.card.megabytes;
             color: Theme.muted;
             font-family: Theme.mono;
@@ -281,21 +422,33 @@ component InstalledRowView inherits Rectangle {
     }
 
     touch := RowTouch {
+        x: 0;
+        width: max(0px, parent.width - root.toggle-w);
         nav: "card";
         nav-index: root.nav-index;
         drag: !root.card.there || root.nav-index < 0 ? "" : "card";
         removable: root.nav-index >= 0;
         describes: root.nav-index >= 0;
     }
+
+    if root.show-toggle: ExpandButton {
+        x: parent.width - self.width;
+        y: 0;
+        height: parent.height;
+        nav: "card.detail";
+        nav-index: root.nav-index;
+        expanded: root.expanded;
+    }
 }
 
 // A card of the library: its number, its name with its version's mark, a note (it is in; or why it can't go in, in the
-// error red, the row greyed), its MB or the slot it belongs in, as a library's row looks (`LibraryRowLook`, the Party
-// tab's programs' too). `dx` shakes it. The pointer over it shows it in the strip.
+// error red, the row greyed), its MB or the slot it belongs in (shown on mobile too, `S-153`), and a per-card detail
+// expand toggle. `dx` shakes it. The pointer over it shows it in the strip.
 component CardLibraryRowView inherits Rectangle {
     in property <CardRow> card;
     in property <int> nav-index;
     in property <length> dx;
+    in property <bool> expanded;
     LibraryRowLook {
         lead-width: 30px;
         name: root.card.name;
@@ -304,8 +457,10 @@ component CardLibraryRowView inherits Rectangle {
         note: root.card.note;
         bad: root.card.bad;
         end: PatchCardsView.counts.slotted ? root.card.slot : root.card.megabytes;
-        end-width: Theme.handheld ? 0px : (PatchCardsView.counts.slotted ? 40px : 52px);
+        end-width: PatchCardsView.counts.slotted ? 32px : (Theme.handheld ? 46px : 52px);
         end-weight: PatchCardsView.counts.slotted ? 700 : 500;
+        show-end-on-handheld: true;
+        right-reserve: 28px;
         dx: root.dx;
         nav: "lib.rows";
         nav-index: root.nav-index;
@@ -323,14 +478,24 @@ component CardLibraryRowView inherits Rectangle {
             vertical-alignment: center;
         }
     }
+
+    ExpandButton {
+        x: parent.width - self.width;
+        y: 0;
+        height: parent.height;
+        nav: "lib.detail";
+        nav-index: root.nav-index;
+        expanded: root.expanded;
+    }
 }
 
-// The library: its title, the search field, the sort and its direction, and under them its rows. (A phone's sheet
-// has no room for the two titles.)
+// The library: its title, the search field, the sort and its direction, an optional expandable per-card detail drawer,
+// and under them its rows. (A phone's sheet has no room for the two titles.)
 component CardsLibraryPane inherits Rectangle {
     // In a column of three (a desktop's): its title over it, lit while the focus is in it, and its head bare.
     in property <bool> titled;
     property <length> head-y: root.titled ? 28px : 0px;
+    property <length> drawer-h: PatchCardsView.library-detail.there ? lib-detail-box.height + 8px : 0px;
     shake := Shake {
         seq: PatchCardsView.refused-seq;
     }
@@ -357,11 +522,85 @@ component CardsLibraryPane inherits Rectangle {
         descending: PatchCardsView.descending;
     }
 
+    lib-detail-box := Rectangle {
+        x: 0;
+        y: root.head-y + 48px;
+        width: parent.width;
+        height: PatchCardsView.library-detail.there ? lib-detail-head.height + lib-detail-drawer.height + 4px : 0px;
+        visible: PatchCardsView.library-detail.there;
+        clip: true;
+
+        lib-detail-head := Rectangle {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: 24px;
+            background: Theme.raised;
+            border-width: 1px;
+            border-color: Theme.line;
+
+            Text {
+                x: 8px;
+                width: 30px;
+                height: parent.height;
+                text: PatchCardsView.library-detail.number;
+                color: Theme.dim;
+                font-family: Theme.mono;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+
+            Text {
+                x: 42px;
+                width: max(0px, parent.width - 42px - lib-facts.width - 34px);
+                height: parent.height;
+                text: PatchCardsView.library-detail.name;
+                color: Theme.text;
+                font-family: Theme.body;
+                font-size: 12px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            lib-facts := Text {
+                x: parent.width - 28px - self.width - 4px;
+                width: min(self.preferred-width, 96px);
+                height: parent.height;
+                text: PatchCardsView.library-detail.facts;
+                color: Theme.muted;
+                font-family: Theme.mono;
+                font-size: 11px;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            ExpandButton {
+                x: parent.width - self.width;
+                y: 0;
+                height: parent.height;
+                nav: PatchCardsView.library-detail.there ? "lib.detail-close" : "";
+                nav-index: 0;
+                expanded: true;
+            }
+        }
+
+        lib-detail-drawer := CardDetailDrawer {
+            x: 0;
+            y: lib-detail-head.height - 1px;
+            width: parent.width;
+            parameters: PatchCardsView.library-detail.first;
+            abilities: PatchCardsView.library-detail.second;
+            bad: PatchCardsView.library-detail.problem != "" || PatchCardsView.library-detail.fault != "";
+        }
+    }
+
     list := ListView {
         x: Theme.phone ? 0px : 4px;
-        y: root.head-y + 52px;
+        y: root.head-y + 52px + root.drawer-h;
         width: parent.width - self.x;
-        height: parent.height - self.y;
+        height: max(0px, parent.height - self.y);
         nav: "lib.rows";
         count: PatchCardsView.rows.length;
         row-height: Theme.list-row;
@@ -375,6 +614,7 @@ component CardsLibraryPane inherits Rectangle {
             height: list.row-height;
             card: PatchCardsView.rows[self.at];
             nav-index: self.at;
+            expanded: self.at == PatchCardsView.library-expanded;
             dx: self.at == PatchCardsView.refused ? shake.dx : 0px;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
@@ -590,18 +830,47 @@ export component PatchCardsTab inherits Rectangle {
         enabled: PatchCardsView.counts.slotted ? PatchCardsView.counts.filled > 0 : PatchCardsView.counts.cards > 0;
     }
 
-    // (What is wrong with the cards: on a phone's header, after the counts, before CLEAR; sideways after the title,
+    // Per-card details toggle switch (`S-153`): expands/collapses two-column Parameter | Ability drawers for installed cards.
+    details-toggle := Rectangle {
+        property <string> word: @tr("Details");
+        x: clear.x + clear.pad - 10px - self.width;
+        y: counts.y - 3px;
+        width: details-lbl.preferred-width + 14px;
+        height: 22px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: PatchCardsView.show-details ? Theme.cursor : Theme.line;
+        background: PatchCardsView.show-details ? Theme.tint : (details-hit.has-hover ? Theme.tint-hover : transparent);
+
+        details-lbl := Text {
+            x: 7px;
+            width: self.preferred-width;
+            height: parent.height;
+            text: PatchCardsView.show-details ? "\{parent.word} ▾" : "\{parent.word} ▸";
+            color: PatchCardsView.show-details || details-hit.has-hover ? Theme.cursor : Theme.muted;
+            font-family: Theme.display;
+            font-size: 11px;
+            font-weight: Theme.display-bold;
+            vertical-alignment: center;
+        }
+
+        details-hit := Focusable {
+            nav: "details";
+        }
+    }
+
+    // (What is wrong with the cards: on a phone's header, after the counts, before DETAILS; sideways after the title,
     // before the counts, as there is no strip.)
     ProblemNote {
-        x: Theme.sideways ? cards-title.x + cards-title.preferred-width + 12px : counts.x + counts.width + 16px;
+        x: Theme.sideways ? cards-title.x + cards-title.preferred-width + 12px : counts.x + counts.width + 12px;
         y: counts.y;
-        width: max(0px, (Theme.sideways ? counts.x : clear.x + clear.pad) - 12px - self.x);
+        width: max(0px, (Theme.sideways ? counts.x : details-toggle.x) - 10px - self.x);
         visible: Theme.handheld;
         text: PatchCardsView.problems;
     }
 
     counts := HorizontalLayout {
-        x: Theme.phone ? 12px : clear.x + clear.pad - 12px - self.width;
+        x: Theme.phone ? 12px : details-toggle.x - 12px - self.width;
         y: Theme.phone ? 14px : root.pane-y + 14px;
         width: self.preferred-width;
         height: 16px;
@@ -631,53 +900,67 @@ export component PatchCardsTab inherits Rectangle {
         }
     }
 
-    cards := ListView {
+    cards := ScrollPage {
         x: Theme.phone ? 0px : 4px;
         y: Theme.phone ? root.counts-height + 12px : root.pane-y + 44px;
         width: (Theme.phone ? parent.width : root.pane-width - 4px) - (Theme.phone ? 0px : 4px);
         height: Theme.phone ? parent.height - self.y - root.lines-height : root.pane-height - 44px - root.lines-height;
         nav: "card";
-        count: PatchCardsView.installed.length;
-        row-height: Theme.list-row;
+        content-height: cards-col.preferred-height;
         // (A mouse's drag on a card moves it: the wheel scrolls.)
-        mouse-pan: false;
-        for at in cards.shown: InstalledRowView {
-            property <int> index: cards.first + at;
-            y: self.index * cards.pitch;
-            width: cards.row-width;
-            height: cards.row-height;
-            card: PatchCardsView.installed[self.index];
-            nav-index: self.index;
-            slotted: PatchCardsView.counts.slotted;
-            chosen: self.index == PatchCardsView.marked;
-            dy: (CardDrag.shown(self.index) - self.index) * cards.pitch;
-            gone: CardDrag.on && self.index == Drag.from;
-        }
-    }
+        mouse-pan: Theme.phone;
 
-    // (The row a card went into, and where a card dragged would land, over the list where it is scrolled to.)
-    Rectangle {
-        x: cards.x;
-        y: cards.y;
-        width: cards.row-width;
-        height: cards.height;
-        clip: true;
-        DropGap {
-            x: 0;
-            y: max(0, CardDrag.to) * cards.pitch - cards.scroll;
-            width: parent.width;
-            height: cards.row-height;
-            visible: CardDrag.to >= 0;
+        cards-col := VerticalLayout {
+            width: cards.view-width;
+            spacing: 2px;
+            alignment: start;
 
-            Rectangle { }  // (Copied in: docs/app.md §14.)
-        }
+            for card[index] in PatchCardsView.installed: Rectangle {
+                property <bool> open: card.there && (PatchCardsView.show-details || card.expanded);
+                width: cards.view-width;
+                height: Theme.list-row + (self.open ? drawer.height + 4px : 0px);
 
-        Flash {
-            y: PatchCardsView.landed * cards.pitch - cards.scroll;
-            height: cards.row-height;
-            seq: PatchCardsView.landed-seq;
+                InstalledRowView {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: Theme.list-row;
+                    card: card;
+                    nav-index: index;
+                    slotted: PatchCardsView.counts.slotted;
+                    chosen: index == PatchCardsView.marked;
+                    expanded: parent.open;
+                    gone: CardDrag.on && index == Drag.from;
+                }
 
-            Rectangle { }  // (Copied in: docs/app.md §14.)
+                DropGap {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: Theme.list-row;
+                    visible: CardDrag.to == index;
+
+                    Rectangle { }  // (Copied in: docs/app.md §14.)
+                }
+
+                Flash {
+                    y: 0;
+                    height: Theme.list-row;
+                    seq: PatchCardsView.landed == index ? PatchCardsView.landed-seq : 0;
+
+                    Rectangle { }  // (Copied in: docs/app.md §14.)
+                }
+
+                drawer := CardDetailDrawer {
+                    x: 6px;
+                    y: Theme.list-row + 2px;
+                    width: max(0px, parent.width - 12px);
+                    visible: parent.open;
+                    parameters: card.parameters;
+                    abilities: card.abilities;
+                    bad: card.bad;
+                }
+            }
         }
     }
 
@@ -791,6 +1074,9 @@ export component PatchCardsTab inherits Rectangle {
         content-width: self.width;
         content-height: max(self.height, root.summary-content-h + 4px);
         interactive: root.summary-content-h + 4px > self.height;
+        changed content-height => {
+            self.content-y = clamp(self.content-y, min(0px, self.height - self.content-height), 0px);
+        }
 
         Text {
             x: 0px;
@@ -875,8 +1161,8 @@ export component PatchCardsTab inherits Rectangle {
     InstalledRowView {
         x: Drag.x - root.absolute-position.x - (CardDrag.filling ? min(Drag.grab-x, self.width / 2) : Drag.grab-x);
         y: Drag.y - root.absolute-position.y - Drag.grab-y;
-        width: cards.row-width;
-        height: cards.row-height;
+        width: cards.view-width;
+        height: Theme.list-row;
         visible: CardDrag.on || CardDrag.filling;
         card: CardDrag.filling ? PatchCardsView.rows[max(0, Drag.from)] : PatchCardsView.installed[max(0, Drag.from)];
         nav-index: -1;
