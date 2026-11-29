@@ -11,6 +11,36 @@ local status = {
         duration = 120,
         timer = "paralyze",
     },
+    paralyze_90 = new.status {
+        id = "paralyze-90",
+        requests = 0x00000008,
+        duration = 90,
+        timer = "paralyze",
+    },
+    paralyze_140 = new.status {
+        id = "paralyze-140",
+        requests = 0x00000008,
+        duration = 140,
+        timer = "paralyze",
+    },
+    paralyze_180 = new.status {
+        id = "paralyze-180",
+        requests = 0x00000008,
+        duration = 180,
+        timer = "paralyze",
+    },
+    paralyze_190 = new.status {
+        id = "paralyze-190",
+        requests = 0x00000008,
+        duration = 190,
+        timer = "paralyze",
+    },
+    paralyze_240 = new.status {
+        id = "paralyze-240",
+        requests = 0x00000008,
+        duration = 240,
+        timer = "paralyze",
+    },
     freeze = new.status {
         id = "freeze",
         requests = 0x00000010,

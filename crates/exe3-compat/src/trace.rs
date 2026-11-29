@@ -1792,4 +1792,456 @@ mod tests {
             assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 700, "Team2 must heal 500 HP when owner <= 25% max HP");
         }
     }
+
+    #[test]
+    fn exe3_batch2_navi_chips_rom_mechanics() {
+        use saito_battle::field::PanelType;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags as obj_flags;
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip_id = |name: &str| {
+            content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let panel_of = |name: &str| {
+            let idx = content
+                .rules()
+                .panels
+                .names
+                .iter()
+                .position(|n| n == name)
+                .unwrap_or_else(|| panic!("missing panel {name}"));
+            PanelType(idx as u8)
+        };
+        let new_fight = || -> (Battle, saito_battle::custom::Lockstep) {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+        let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = chip_id(name);
+                ids[i] = Some(cid);
+                dmg[i] = content.defs.chip(cid).record.damage;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].cursor = 0;
+        };
+        let step = |b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0: u16, p1: u16| {
+            let raw = [
+                PlayerTick { held: p0, ..Default::default() },
+                PlayerTick { held: p1, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        };
+        let status_timer = |b: &Battle, side: u8, idx: usize| -> u16 {
+            let o = b.objects.get(b.player(side).unwrap());
+            o.collision.map(|c| b.collision.get(c).status_timers[idx]).unwrap_or(0)
+        };
+        let count_kind = |b: &Battle, suffix: &str| -> usize {
+            b.objects
+                .in_order()
+                .into_iter()
+                .filter(|&r| saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == suffix)
+                .count()
+        };
+        let missing = panel_of("missing");
+        let cracked = panel_of("cracked");
+        let sand = panel_of("sand");
+        let make_hole = |b: &mut Battle, x: u8, y: u8| {
+            let p = b.field.panel_mut(x, y).unwrap();
+            p.kind = missing;
+            p.display_kind = missing;
+            p.flags &= !0x10;
+        };
+
+        // 1. FlashMan V1/V3: hit_mod=0 (NO mercy flash), scaled Paralyze (90 vs 190), aborts on user hole.
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["flashman"]);
+            let mut max_flash = 0u16;
+            let mut max_para = 0u16;
+            for t in 0..150 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                max_flash = max_flash.max(status_timer(&b, 1, saito_battle::collision::timer::FLASH));
+                max_para = max_para.max(status_timer(&b, 1, saito_battle::collision::timer::PARALYZE));
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 900, "FlashMan V1 deals 50x2=100 (Elec vs Aqua)");
+            assert_eq!(max_flash, 0, "FlashMan hit_mod=0 must NOT grant mercy flash i-frames");
+            assert!(max_para >= 80 && max_para <= 90, "FlashMan V1 Paralyze timer ~90f (got {max_para})");
+
+            let (mut b3, mut l3) = new_fight();
+            load_hand(&mut b3, 0, &["flashmnv3"]);
+            let mut max_para3 = 0u16;
+            for t in 0..150 {
+                step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
+                max_para3 = max_para3.max(status_timer(&b3, 1, saito_battle::collision::timer::PARALYZE));
+            }
+            assert_eq!(b3.objects.get(b3.player(1).unwrap()).hp, 820, "FlashMan V3 deals 90x2=180 (Elec vs Aqua)");
+            assert!(max_para3 >= 180 && max_para3 <= 190, "FlashMan V3 Paralyze timer ~190f (got {max_para3})");
+
+            // User standing on missing hole -> aborts with 0 damage.
+            let (mut b2, mut layers2) = new_fight();
+            make_hole(&mut b2, 2, 2);
+            load_hand(&mut b2, 0, &["flashmnv3"]);
+            for t in 0..120 {
+                step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "FlashMan must abort on user hole");
+        }
+
+        // 2. PlantMan V1: hits solid enemy panels 4x with hit_mod=0 (4x20 = 80 dmg, NO mercy flash).
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["plantman"]);
+            let mut max_flash = 0u16;
+            let mut max_para = 0u16;
+            for t in 0..180 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                max_flash = max_flash.max(status_timer(&b, 1, saito_battle::collision::timer::FLASH));
+                max_para = max_para.max(status_timer(&b, 1, saito_battle::collision::timer::PARALYZE));
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 920, "PlantMan V1 must land all 4x20=80 dmg");
+            assert_eq!(max_flash, 0, "PlantMan hit_mod=0 must NOT grant mercy flash i-frames");
+            assert!(max_para >= 110 && max_para <= 120, "PlantMan V1 Bind/Paralyze timer ~120f (got {max_para})");
+        }
+
+        // 3. ProtoMan V1: warps & slashes when (tx-1, ty) open, aborts with 0 dmg when (tx-1, ty) is a hole.
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["protoman"]);
+            for t in 0..140 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 840, "ProtoMan V1 deals 160 piercing slash dmg");
+
+            let (mut b2, mut layers2) = new_fight();
+            make_hole(&mut b2, 4, 2);
+            load_hand(&mut b2, 0, &["protoman"]);
+            for t in 0..140 {
+                step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "ProtoMan must abort if landing panel is hole");
+        }
+
+        // 4. BowlMan V1: spawns pins, ball, and flying pins; damages P1; leaves 0 lingering pins.
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["bowlman"]);
+            let (mut saw_pin, mut saw_ball, mut saw_fly) = (false, false, false);
+            for t in 0..200 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_pin |= count_kind(&b, "navis/bowlman-pin") > 0;
+                saw_ball |= count_kind(&b, "navis/bowlman-ball") > 0;
+                saw_fly |= count_kind(&b, "navis/bowlman-fly-pin") > 0;
+            }
+            assert!(saw_pin && saw_ball && saw_fly, "BowlMan must spawn pin, ball, and flying pin entities");
+            assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "BowlMan must damage opponent");
+            assert_eq!(count_kind(&b, "navis/bowlman-pin"), 0, "BowlMan must leave 0 lingering pins after dimming");
+        }
+
+        // 5. MistMan V1: spawns MistMan Ghosts on valid solid front+back enemy panels (2x90=180; 0 if boxed).
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["mistman"]);
+            let mut saw_ghost = false;
+            for t in 0..200 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_ghost |= count_kind(&b, "navis/mistman-ghost") > 0;
+            }
+            assert!(saw_ghost, "MistMan must spawn mistman-ghost entities");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 820, "MistMan V1 deals 2x90=180 dmg when front & back open");
+
+            let (mut b2, mut layers2) = new_fight();
+            make_hole(&mut b2, 4, 2);
+            make_hole(&mut b2, 6, 2);
+            load_hand(&mut b2, 0, &["mistman"]);
+            for t in 0..160 {
+                step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "MistMan deals 0 dmg when front & back are holes");
+        }
+
+        // 6. Roll V1 & Roll V3 vs AntiRecv: attacks 3x FIRST, then heals 30/50/80 (hooking AntiRecv!).
+        {
+            let (mut b, mut layers) = new_fight();
+            b.objects.get_mut(b.player(0).unwrap()).hp = 500;
+            load_hand(&mut b, 0, &["roll"]);
+            for t in 0..180 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 940, "Roll V1 deals 3x20=60 dmg");
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 530, "Roll V1 heals 30 HP after attacking");
+
+            // Roll V3 vs opponent's AntiRecv: P1 arms AntiRecv first, then Roll V3 hits 3x40=120 and heals 80 -> AntiRecv deals 160!
+            let (mut b2, mut layers2) = new_fight();
+            b2.objects.get_mut(b2.player(0).unwrap()).hp = 500;
+            load_hand(&mut b2, 1, &["antirecv"]);
+            load_hand(&mut b2, 0, &["rollv3"]);
+            for t in 0..140 {
+                step(&mut b2, &mut layers2, 0, if t == 2 { keys::A } else { 0 });
+            }
+            for t in 0..240 {
+                step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b2.is_dimmed(), "Roll + AntiRecv must finish dimming cleanly without softlock");
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 880, "Roll V3 still hits 3x40=120 before heal");
+            assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 340, "AntiRecv must punish Roll V3's 80 heal for 160 dmg");
+            assert!(
+                b2.objects.get(b2.player(0).unwrap()).flags & obj_flags::VISIBLE != 0,
+                "Roll + AntiRecv must restore MegaMan visibility"
+            );
+        }
+
+        // 7. GutsMan V1: spawns 3 GutsWave shockwaves cracking panels and stopping at holes.
+        {
+            let (mut b, mut layers) = new_fight();
+            make_hole(&mut b, 4, 2);
+            load_hand(&mut b, 0, &["gutsman"]);
+            let mut saw_wave = false;
+            for t in 0..220 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_wave |= count_kind(&b, "navis/gutsman-wave") > 0;
+            }
+            assert!(saw_wave, "GutsMan must spawn gutsman-wave shockwaves");
+            assert_eq!(b.field.panel(3, 2).unwrap().kind, cracked, "GutsWave must crack panels before hole");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "Center GutsWave must stop on broken hole (4,2)");
+        }
+
+        // 8. BeastMan V1: 3 claw sweeps converge on fixed focal (x+3, y) = (5, 2) -> 3x40=120; NOT sword (no AntiSwrd)!
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 1, &["antiswrd"]);
+            load_hand(&mut b, 0, &["beastman"]);
+            for t in 0..140 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
+            }
+            let mut saw_claw = false;
+            for t in 0..220 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_claw |= count_kind(&b, "navis/beastman-claw") > 0;
+            }
+            assert!(saw_claw, "BeastMan must spawn beastman-claw sweeps");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 880, "BeastMan V1 deals 3x40=120 at focal (5,2)");
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 1000, "BeastMan is non-sword and must NOT trigger AntiSwrd");
+        }
+
+        // 9. BubblMan V1: fires fixed 6 shots (NO low-HP scaling!) down MegaMan's row.
+        {
+            let (mut b, mut layers) = new_fight();
+            b.objects.get_mut(b.player(0).unwrap()).hp = 100; // 10% HP: must STILL fire exactly 6 shots!
+            load_hand(&mut b, 0, &["bubblman"]);
+            let mut saw_shot = false;
+            for t in 0..220 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_shot |= count_kind(&b, "navis/bubblman-shot") > 0;
+            }
+            assert!(saw_shot, "BubblMan must fire bubblman-shot projectiles");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 880, "BubblMan V1 deals fixed 6x20=120 dmg even at 10% HP");
+        }
+
+        // 10. DesrtMan V1: spawns 2 desert fists converting traversed solid panels to sand.
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["desrtman"]);
+            let mut saw_fist = false;
+            for t in 0..200 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_fist |= count_kind(&b, "navis/desrtman-fist") > 0;
+            }
+            assert!(saw_fist, "DesrtMan must spawn desrtman-fist entities");
+            assert_eq!(b.field.panel(4, 1).unwrap().kind, sand, "DesrtMan top fist must convert (4,1) to sand");
+            assert_eq!(b.field.panel(4, 3).unwrap().kind, sand, "DesrtMan bottom fist must convert (4,3) to sand");
+        }
+
+        // 11. FlamMan V1: spawns fire pillars advancing along row and stopping at holes.
+        {
+            let (mut b, mut layers) = new_fight();
+            make_hole(&mut b, 4, 2);
+            load_hand(&mut b, 0, &["flamman"]);
+            let mut saw_pillar = false;
+            for t in 0..200 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_pillar |= count_kind(&b, "navis/flamman-pillar") > 0;
+            }
+            assert!(saw_pillar, "FlamMan must spawn flamman-pillar");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "FlamMan trail must stop at hole (4,2)");
+        }
+
+        // 12. DrillMan V1: runs all 3 phases (horizontal drills, vertical cracking drills, falling boulders).
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["drillman"]);
+            let (mut saw_h, mut saw_v, mut saw_b) = (false, false, false);
+            for t in 0..240 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_h |= count_kind(&b, "navis/drillman-horiz") > 0;
+                saw_v |= count_kind(&b, "navis/drillman-vert") > 0;
+                saw_b |= count_kind(&b, "navis/drillman-boulder") > 0;
+            }
+            assert!(saw_h && saw_v && saw_b, "DrillMan must execute all 3 phases (horiz, vert, boulder)");
+            assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "DrillMan must damage opponent");
+        }
+
+        // 13. MetalMan V1: interactive A+Right aim shifts smash onto P1 (5,2), cracking occupied panel + dealing 100 dmg!
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["metalman"]);
+            let mut aim_ticks = 0u32;
+            for t in 0..200 {
+                let metal_visible = b.objects.in_order().into_iter().any(|r| {
+                    let o = b.objects.get(r);
+                    saito_match::ids::local(&content.defs.kind(o.kind).key) == "navis/metalman-controller"
+                        && (o.flags & obj_flags::VISIBLE != 0)
+                });
+                if metal_visible {
+                    aim_ticks += 1;
+                }
+                // Press A on t=2 to cast; tap A+RIGHT once MetalMan materializes to shift tx 3->4 -> smash (5,2)!
+                let p0 = if t == 2 {
+                    keys::A
+                } else if (2..=4).contains(&aim_ticks) {
+                    keys::A | keys::RIGHT
+                } else {
+                    0
+                };
+                step(&mut b, &mut layers, p0, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 900, "MetalMan V1 aimed smash deals 100 dmg to P1");
+            assert_eq!(b.field.panel(5, 2).unwrap().kind, cracked, "MetalMan smash cracks occupied panel (5,2)");
+        }
+
+        // 14. KingMan V1: fizzles with 0 dmg when (5,2) is occupied by P1; hits via CheckMate when P1 moves to (5,1)!
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["kingman"]);
+            for t in 0..160 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "KingMan must fizzle when (5,2) is occupied");
+
+            let (mut b2, mut layers2) = new_fight();
+            load_hand(&mut b2, 0, &["kingman"]);
+            for t in 0..180 {
+                // P1 steps UP from (5,2) to (5,1) first, then P0 casts KingMan onto open (5,2)!
+                step(&mut b2, &mut layers2, if t == 24 { keys::A } else { 0 }, if (2..10).contains(&t) { keys::UP } else { 0 });
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 860, "KingMan V1 CheckMate wave deals 140 dmg to adjacent P1");
+        }
+
+        // 15. DarkMan V1: spawns live-battle bat swarm (16 bats) + 1-HP DarkHole obstacle on (3,2).
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["darkman"]);
+            let (mut saw_swarm, mut saw_bat, mut saw_hole) = (false, false, false);
+            for t in 0..240 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_swarm |= count_kind(&b, "navis/darkman-swarm") > 0;
+                saw_bat |= count_kind(&b, "navis/darkman-bat") > 0;
+                if !b.is_dimmed() {
+                    if let Some(hr) = b.objects.in_order().into_iter().find(|&r| {
+                        saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == "navis/darkman-hole"
+                    }) {
+                        if b.objects.get(hr).max_hp > 0 {
+                            assert_eq!(b.objects.get(hr).max_hp, 1, "DarkMan's DarkHole has 1 HP");
+                            saw_hole = true;
+                        }
+                    }
+                }
+            }
+            assert!(saw_swarm && saw_bat && saw_hole, "DarkMan must spawn bat swarm, bats, and 1-HP DarkHole");
+        }
+
+        // 16. JapanMan V1: stays on user panel, hits P1 at (5,2) via 3-tile forward finisher; NOT sword (no AntiSwrd)!
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 1, &["antiswrd"]);
+            load_hand(&mut b, 0, &["japanman"]);
+            for t in 0..140 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
+            }
+            for t in 0..220 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 960, "JapanMan V1 finisher deals 40 dmg at (5,2)");
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 1000, "JapanMan uses thrown_piercing and must NOT trigger AntiSwrd");
+        }
+
+        // 17. Punk: default Perimeter Roll (180), low-HP Sine-Wave Roll (360), and B+Left Giant Ball (400)!
+        {
+            // Default Perimeter Loop Roll -> 180 dmg
+            let (mut b1, mut l1) = new_fight();
+            load_hand(&mut b1, 0, &["punk"]);
+            for t in 0..200 {
+                step(&mut b1, &mut l1, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b1.objects.get(b1.player(1).unwrap()).hp, 820, "Punk default Perimeter Roll deals 180 dmg");
+
+            // Low-HP (<= 25%) Sine-Wave Roll -> 360 dmg
+            let (mut b2, mut l2) = new_fight();
+            b2.objects.get_mut(b2.player(0).unwrap()).hp = 200;
+            load_hand(&mut b2, 0, &["punk"]);
+            for t in 0..200 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 640, "Punk low-HP Sine-Wave Roll deals 360 dmg");
+
+            // Command input B+Left -> Giant Ball (400 dmg)
+            let (mut b3, mut l3) = new_fight();
+            load_hand(&mut b3, 0, &["punk"]);
+            let mut saw_ball = false;
+            for t in 0..200 {
+                let punk_visible = b3.objects.in_order().into_iter().any(|r| {
+                    let o = b3.objects.get(r);
+                    saito_match::ids::local(&content.defs.kind(o.kind).key) == "navis/punk-controller"
+                        && (o.flags & obj_flags::VISIBLE != 0)
+                });
+                let p0 = if t == 2 {
+                    keys::A
+                } else if punk_visible {
+                    keys::B | keys::LEFT
+                } else {
+                    0
+                };
+                step(&mut b3, &mut l3, p0, 0);
+                saw_ball |= count_kind(&b3, "navis/punk-ball") > 0;
+            }
+            assert!(saw_ball, "Punk B+Left command must spawn punk-ball");
+            assert_eq!(b3.objects.get(b3.player(1).unwrap()).hp, 600, "Punk Giant Ball deals 400 dmg");
+        }
+    }
 }
