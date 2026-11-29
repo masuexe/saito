@@ -100,22 +100,38 @@ pub fn dir(game: &str) -> Option<PathBuf> {
     }
 }
 
+/// Whether EXE3 is exposed as a playable game (temporarily gated off by default while EXE3
+/// finishes polishing; set `SAITO_ENABLE_EXE3=1` at build or runtime to re-enable).
+/// Note: EXE3 BGM and battle backgrounds remain available via `saito_extract::EXTRA_BGM_GAMES`
+/// and `EXTRA_BG_GAMES` even when the playable entry is hidden.
+pub fn exe3_enabled() -> bool {
+    option_env!("SAITO_ENABLE_EXE3").is_some() || std::env::var_os("SAITO_ENABLE_EXE3").is_some()
+}
+
+fn is_playable_game(game: &str) -> bool {
+    game != "exe3" || exe3_enabled()
+}
+
 /// The games, by id: development's content's, else the catalog's as last read: each one's content is in the store,
 /// or is to be downloaded.
 pub fn games() -> Result<Vec<String>, String> {
-    match &contents().development {
-        Some(dir) => saito_content::index::games(dir).map_err(|e| format!("{}: {e}", dir.display())),
-        None => Ok(contents().catalog_games()),
-    }
+    let mut ids = match &contents().development {
+        Some(dir) => saito_content::index::games(dir).map_err(|e| format!("{}: {e}", dir.display()))?,
+        None => contents().catalog_games(),
+    };
+    ids.retain(|g| is_playable_game(g));
+    Ok(ids)
 }
 
 /// Each game with its content directory: what the background pool is read from (every game's backgrounds,
 /// `saito_content::locale::background_pool_of`). Development's games, else each game's newest bundle in the store.
 pub fn pool() -> Vec<(String, PathBuf)> {
-    match &contents().development {
+    let mut entries = match &contents().development {
         Some(dir) => saito_content::index::games(dir).unwrap_or_default().into_iter().map(|game| (game, dir.clone())).collect(),
         None => contents().stored_pool(),
-    }
+    };
+    entries.retain(|(g, _)| is_playable_game(g));
+    entries
 }
 
 /// The stored bundle content directory `dir` is, if it is one.
@@ -293,20 +309,23 @@ impl Contents {
 
     /// The games of the catalog as last read, or of this line's offline store when no catalog is set.
     fn catalog_games(&self) -> Vec<String> {
-        if let Ok(read) = saito_threads::lock(&self.read)
+        let mut games: Vec<String> = if let Ok(read) = saito_threads::lock(&self.read)
             && let Some(c) = &read.catalog
         {
-            return c.games.keys().cloned().collect();
-        }
-        let mut games: Vec<String> = self
-            .store
-            .list()
-            .into_iter()
-            .filter(|s| s.record.line == line())
-            .map(|s| s.record.game)
-            .collect();
-        games.sort();
-        games.dedup();
+            c.games.keys().cloned().collect()
+        } else {
+            let mut list: Vec<String> = self
+                .store
+                .list()
+                .into_iter()
+                .filter(|s| s.record.line == line())
+                .map(|s| s.record.game)
+                .collect();
+            list.sort();
+            list.dedup();
+            list
+        };
+        games.retain(|g| is_playable_game(g));
         games
     }
 
@@ -908,5 +927,19 @@ mod tests {
         assert_eq!(contents.stored_pool().len(), 1);
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         assert!(runtime.block_on(contents.fetch_catalog()).is_err());
+    }
+
+    #[test]
+    fn exe3_playable_entry_is_gated_by_default_while_extra_assets_stay_in_pool() {
+        if exe3_enabled() {
+            return;
+        }
+        let games = crate::contents::games().expect("dev content lists games");
+        assert!(!games.iter().any(|g| g == "exe3"), "exe3 playable entry should be hidden by default: {games:?}");
+        let pool = crate::contents::pool();
+        assert!(!pool.iter().any(|(g, _)| g == "exe3"), "exe3 content pack should not be in playable pool");
+        let bg_pool = saito_content::locale::background_pool_of(&pool);
+        assert!(bg_pool.keys().any(|k| k == "exe3:acdc-net"), "EXE3 backgrounds stay available via EXTRA_BG_GAMES");
+        assert!(bg_pool.keys().any(|k| k == "exe3:alpha-final"), "EXE3 final background stays available");
     }
 }

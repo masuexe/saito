@@ -109,6 +109,39 @@ fn extra_background_name(game: &str, key: &str, lang: &str) -> Option<&'static s
             "gospel-core" => pick(lang, "Gospel Core", "ゴスペル最深部", "戈斯巴鲁最深部", "고스펠 최심부"),
             _ => return None,
         }),
+        "exe3" => Some(match key {
+            "acdc-net" => pick(lang, "ACDC Area", "秋原エリア", "秋原区域", "아키하라 에어리어"),
+            "acdc-net-dark" => pick(lang, "ACDC Area (Dark)", "秋原エリア(暗)", "秋原区域（暗）", "아키하라 에어리어(암)"),
+            "lan-hp" => pick(lang, "Lan's HP", "熱斗のHP", "热斗的首页", "열투의 HP"),
+            "school-comp" => pick(lang, "School Comp", "学校の電脳", "学校的电脑", "학교의 전뇌"),
+            "sci-lab-net" => pick(lang, "SciLab Area", "科学省エリア", "科学省区域", "과학성 에어리어"),
+            "yoka-net" => pick(lang, "Yoka Area", "よかよかエリア", "余余区域", "요카요카 에어리어"),
+            "beach-net" => pick(lang, "Beach Area", "ビーチエリア", "海滨区域", "비치 에어리어"),
+            "zoo-comp" => pick(lang, "Zoo Comp", "どうぶつえんの電脳", "动物园的电脑", "동물원의 전뇌"),
+            "inn-comp" => pick(lang, "Inn Comp", "りょかんの電脳", "旅馆的电脑", "여관의 전뇌"),
+            "yoka-net-alt" => pick(lang, "Yoka Area (Alt)", "よかよかエリア(別)", "余余区域（异色）", "요카요카 에어리어(별)"),
+            "hospital-comp" => pick(lang, "Hospital Comp", "びょういんの電脳", "医院的电脑", "병원의 전뇌"),
+            "n1-grand-prix" => pick(lang, "N1 Grand Prix", "N1グランプリ", "N1大赛", "N1 그랑프리"),
+            "n1-grand-prix-alt" => pick(lang, "N1 Grand Prix Finals", "N1グランプリ(決勝)", "N1大赛（决赛）", "N1 그랑프리 결승"),
+            "hadess-isle" => pick(lang, "Hades Isle", "じごくじま", "地狱岛", "지옥섬"),
+            "hadess-isle-alt" => pick(lang, "Hades Isle Deep", "じごくじま(深部)", "地狱岛（深部）", "지옥섬 심부"),
+            "www-comp" => pick(lang, "WWW Comp", "WWWの電脳", "WWW的电脑", "WWW의 전뇌"),
+            "undernet" => pick(lang, "Undernet", "ウラインターネット", "里网络", "우라 인터넷"),
+            "undernet-1" => pick(lang, "Undernet 1", "ウラインターネット1", "里网络1", "우라 인터넷 1"),
+            "undernet-2" => pick(lang, "Undernet 2", "ウラインターネット2", "里网络2", "우라 인터넷 2"),
+            "undernet-3" => pick(lang, "Undernet 3", "ウラインターネット3", "里网络3", "우라 인터넷 3"),
+            "undernet-4" => pick(lang, "Undernet 4", "ウラインターネット4", "里网络4", "우라 인터넷 4"),
+            "alpha-core" => pick(lang, "Alpha Core", "プロトの電脳", "原型的电脑", "프로토의 전뇌"),
+            "alpha-final" => pick(lang, "Alpha Final", "プロト最深部", "原型最深部", "프로토 최심부"),
+            "secret-area" => pick(lang, "Secret Area", "シークレットエリア", "秘密区域", "시크릿 에어리어"),
+            "generic-comp" => pick(lang, "Cyberworld", "電脳空間", "电脑空间", "전뇌 공간"),
+            "serenade-area" => pick(lang, "Serenade's Domain", "セレナードの領域", "赛雷纳德的领域", "세레나데의 영역"),
+            "yoka-net-2" => pick(lang, "Yoka Area 2", "よかよかエリア2", "余余区域2", "요카요카 에어리어 2"),
+            "yoka-net-3" => pick(lang, "Yoka Area 3", "よかよかエリア3", "余余区域3", "요카요카 에어리어 3"),
+            "yoka-net-4" => pick(lang, "Yoka Area 4", "よかよかエリア4", "余余区域4", "요카요카 에어리어 4"),
+            "alpha-core-fast" => pick(lang, "Alpha Core (Fast)", "プロトの電脳(高速)", "原型的电脑（高速）", "프로토의 전뇌(고속)"),
+            _ => return None,
+        }),
         _ => None,
     }
 }
@@ -151,7 +184,7 @@ mod tests {
         assert!(pools[0].contains(&"exe1:school-comp".to_string()));
         assert!(pools[0].contains(&"exe2:gospel-core".to_string()));
         let extra_count: usize = saito_extract::EXTRA_BG_GAMES.iter().map(|&(_, s)| s.len()).sum();
-        assert_eq!(pools[0].len(), extra_count + 30 + 27 + 22 + 21, "every game's");
+        assert_eq!(pools[0].len(), extra_count + 27 + 22 + 21, "every game's");
     }
 
     #[test]

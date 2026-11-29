@@ -23,6 +23,7 @@ pub struct GbaBgmTrack {
 pub const EXTRA_BGM_GAMES: &[(&str, &[&str])] = &[
     ("exe1", &["AREE", "AREJ", "AREP"]),
     ("exe2", &["AE2E", "AE2J", "AE2P"]),
+    ("exe3", &["A6BE", "A3XE", "A6BJ", "A3XJ", "A6BP", "A3XP"]),
 ];
 
 /// Complete EXE1 (BN1) GBA BGM catalog (`0x000..=0x015`), ordered per Legacy Collection Vol. 1.

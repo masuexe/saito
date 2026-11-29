@@ -276,6 +276,7 @@ pub fn game_badge(game: &str, is_ds: bool) -> String {
     match game {
         "exe1" => return if cjk { "EXE1" } else { "BN1" }.to_string(),
         "exe2" => return if cjk { "EXE2" } else { "BN2" }.to_string(),
+        "exe3" => return if cjk { "EXE3" } else { "BN3" }.to_string(),
         _ => {}
     }
     Shell::game_name(game)
@@ -321,7 +322,12 @@ pub fn available_favorites(games: &Games, favorites: &[String]) -> Vec<(String, 
     let mut out = Vec::new();
     for key in favorites {
         let Some((game, song)) = parse_track_key(key) else { continue };
-        if games.read(game).and_then(|of| of.loaded.theme(song)).is_some() {
+        let available = games
+            .read(game)
+            .and_then(|of| of.loaded.theme(song))
+            .or_else(|| resolve_extra_theme(games, game, song))
+            .is_some();
+        if available {
             out.push((game.to_string(), song.to_string()));
         }
     }
@@ -386,7 +392,12 @@ fn list(shell: &Shell) -> (Vec<Music>, usize) {
     let current = shell.battle_music();
     if let Music::Theme { game, song } = &current
         && !offered.contains(&current)
-        && shell.games.read(game).and_then(|r| r.loaded.theme(song)).is_some()
+        && shell
+            .games
+            .read(game)
+            .and_then(|r| r.loaded.theme(song))
+            .or_else(|| resolve_extra_theme(&shell.games, game, song))
+            .is_some()
     {
         offered.push(current.clone());
     }
