@@ -365,32 +365,32 @@ pub fn pet_hd_look(game: Option<&str>) -> Look {
             bar_end: ThemeRgb::from_u32(0xD4B8FF).color(),
         },
         Some("exe5") => Look {
-            ground_top: ThemeRgb::from_u32(0x0B4A5E).color(),
-            ground_bottom: ThemeRgb::from_u32(0x06212C).color(),
-            ground_glow: ThemeRgb::from_u32(0x59F7D6).with_alpha(0.18),
-            panel: ThemeRgb::from_u32(0x0A2C38).color(),
-            raised: ThemeRgb::from_u32(0x0B3A4A).color(),
-            line: ThemeRgb::from_u32(0x59F7D6).color(),
-            inset: ThemeRgb::from_u32(0x061A23).color(),
-            text: ThemeRgb::from_u32(0xF2F9FF).color(),
-            muted: ThemeRgb::from_u32(0x9ADBD0).color(),
-            dim: ThemeRgb::from_u32(0x558C85).color(),
-            cursor: ThemeRgb::from_u32(0x59F7D6).color(),
+            ground_top: ThemeRgb::from_u32(0x3E4036).color(),
+            ground_bottom: ThemeRgb::from_u32(0x21231D).color(),
+            ground_glow: ThemeRgb::from_u32(0x92D628).with_alpha(0.15),
+            panel: ThemeRgb::from_u32(0x34362D).color(),
+            raised: ThemeRgb::from_u32(0x4C5E34).color(),
+            line: ThemeRgb::from_u32(0x92D628).color(),
+            inset: ThemeRgb::from_u32(0x20221C).color(),
+            text: ThemeRgb::from_u32(0xF6F7F0).color(),
+            muted: ThemeRgb::from_u32(0xCCCDBB).color(),
+            dim: ThemeRgb::from_u32(0x858775).color(),
+            cursor: ThemeRgb::from_u32(0x92D628).color(),
             action: ThemeRgb::from_u32(0xFF9400).color(),
             action_ink: ThemeRgb::from_u32(0xFFFFFF).color(),
             pattern: PatternKind::PetGrid,
-            pattern_color: ThemeRgb::from_u32(0x59F7D6).color(),
-            pattern_strength: 0.11,
-            frame_stroke: ThemeRgb::from_u32(0x0A6368).color(),
-            btn_shadow: ThemeRgb::from_u32(0x041C24).color(),
+            pattern_color: ThemeRgb::from_u32(0x92D628).color(),
+            pattern_strength: 0.10,
+            frame_stroke: ThemeRgb::from_u32(0x4A6E14).color(),
+            btn_shadow: ThemeRgb::from_u32(0x181C12).color(),
             active_top: ThemeRgb::from_u32(0xFFA408).color(),
             active_bot: ThemeRgb::from_u32(0xFF7800).color(),
             active_border: ThemeRgb::from_u32(0xFFF4D6).color(),
             active_shadow: ThemeRgb::from_u32(0xD98200).color(),
-            slot_bg: ThemeRgb::from_u32(0x125C63).color(),
-            slot_border: ThemeRgb::from_u32(0x7EFCE2).color(),
-            bar_start: ThemeRgb::from_u32(0x12B89A).color(),
-            bar_end: ThemeRgb::from_u32(0x6AFCE0).color(),
+            slot_bg: ThemeRgb::from_u32(0x536639).color(),
+            slot_border: ThemeRgb::from_u32(0xAEE848).color(),
+            bar_start: ThemeRgb::from_u32(0x78BF24).color(),
+            bar_end: ThemeRgb::from_u32(0xB8F255).color(),
         },
         _ => Look {
             ground_top: ThemeRgb::from_u32(0x0B3C91).color(),
@@ -856,8 +856,8 @@ ground_top = "#441166"
         assert!(resolved.pet);
         assert_eq!(resolved.default_look.line, Color::from_rgb_u8(0xFF, 0x44, 0x66));
         assert_eq!(resolved.games["exe4"].ground_top, Color::from_rgb_u8(0x44, 0x11, 0x66));
-        // Inherited exe5 ground_top stays PET-HD emerald, while top-level line override applies.
-        assert_eq!(resolved.games["exe5"].ground_top, Color::from_rgb_u8(0x0B, 0x4A, 0x5E));
+        // Inherited exe5 ground_top stays PET-HD Colonel olive, while top-level line override applies.
+        assert_eq!(resolved.games["exe5"].ground_top, Color::from_rgb_u8(0x3E, 0x40, 0x36));
         assert_eq!(resolved.games["exe5"].line, Color::from_rgb_u8(0xFF, 0x44, 0x66));
     }
 
