@@ -7,7 +7,7 @@ local common_debris = require("@exelib/rock/debris")
 local common_rock = require("@exelib/rock")
 local sparks = require("../lib/sparks")
 
-local CUBE_SPRITE = asset.sprite("rockcube")
+local CUBE_SPRITE = asset.sprite("rockcube-obj") -- A6BE 10-08 anim 2, SFX 0x93 / 0x76
 local DEBRIS_SPRITE = asset.sprite("dust")
 local SMALL_PUFF_SPRITE = asset.sprite("small-puff")
 local PUFF_FX = new.effect { sprite = SMALL_PUFF_SPRITE, anim = 1, palette = 0, steps = 16 }
@@ -29,18 +29,18 @@ local ROCK = common_rock.make {
 }
 
 local CUBE_VARIANT = common_rock.variant {
-    anim = 9,
+    anim = 2,
     hp = 200,
     element = "null",
     debris_palette = 0,
-    break_sound = asset.sound("panel-crack"),
+    break_sound = asset.sound("hit-bomb"),
     identity = nil,
 }
 
 local CONTROLLER = common_cube.make {
     id = "rockcube/controller",
     spawn_rock = ROCK.spawn,
-    place_sound = asset.sound("grab-shot-land"),
+    place_sound = asset.sound("fade"),
     side_only = true,
 }
 

@@ -11,6 +11,7 @@ local anims = require("./anims")
 local attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
+local sparks = require("./sparks")
 
 local panlout_tool = attachment.look { sprite = asset.sprite("panlout-tool"), palette = 0 }
 local BREAK_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
@@ -58,26 +59,29 @@ function crack.action(spec: CrackSpec): Action
                     local damage = bit32.band(word, 0xFFFF)
                     local stamina = bit32.rshift(word, 16)
                     local broke_any = false
-                    for _, p in panels do
-                        local px, py = base_x + dir * p[1], base_y + p[2]
-                        if field.valid(px, py) then
-                            battle.hitbox(me, {
-                                panel_x = px,
-                                panel_y = py,
-                                element = me.attack_element,
-                                z = 0,
-                                region = regions.single,
-                                hit_effect = nil,
-                                target = collision.hits_navis,
-                                self_type = collision.thrown,
-                                damage = damage,
-                                stamina = stamina,
-                                hit_mod = 0,
-                            })
-                            if field.break_panel(px, py, nil) then
-                                local cx, cy = field.center(px, py)
-                                battle.effect(Vec3.new(cx, cy, 0), BREAK_FX, me.alliance)
-                                broke_any = true
+                    -- ROM 0x080B2344..0x080B234E: PanlOut3 checks center panel `(x+dir, y)` solid BEFORE breaking any of the 3!
+                    if field.valid(base_x, base_y) and field.solid(base_x, base_y) then
+                        for _, p in panels do
+                            local px, py = base_x + dir * p[1], base_y + p[2]
+                            if field.valid(px, py) then
+                                battle.hitbox(me, {
+                                    panel_x = px,
+                                    panel_y = py,
+                                    element = me.attack_element,
+                                    z = 0,
+                                    region = regions.single,
+                                    hit_effect = sparks.heavy,
+                                    target = collision.hits_navis,
+                                    self_type = collision.thrown,
+                                    damage = damage,
+                                    stamina = stamina,
+                                    hit_mod = 1,
+                                })
+                                if field.break_panel(px, py, nil) then
+                                    local cx, cy = field.center(px, py)
+                                    battle.effect(Vec3.new(cx, cy, 0), BREAK_FX, me.alliance)
+                                    broke_any = true
+                                end
                             end
                         end
                     end

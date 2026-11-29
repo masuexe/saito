@@ -12,23 +12,18 @@ local varswrd_lib = require("@self/varswrd")
 local HIT = { hits = collision.hits_navis, is = collision.slash }
 local SLASH = asset.sprite("sword-slash")
 local BIG_SLASH_SPRITE = asset.sprite("big-slash")
+local CROSS_SLASH_SPRITE = asset.sprite("nobeam") -- A6BE `0c-35` (StepCros X-slash)
 
 -- EXE3 `0c-0c` (`sword-slash`) animations & palettes verified against A6BE (`bn3.gba` `0x080D65CC`):
---   anim 0 = WideSwrd (1x3, 40x76), anim 1 = LongSwrd (2x1, 72x42),
---   anim 2 = Sword (1x1, 40x24),    anim 3 = FighterSwd/Muramasa (3x1, 120x50),
---   anim 4 = HeroSwrd (3x1, 121x56).
---   pal 0 = white-blue, pal 2 = gold (HeroSwrd), pal 3 = pink-purple (Muramasa),
---   pal 5 = fire orange, pal 6 = aqua ice-blue, pal 7 = elec yellow, pal 8 = wood green.
+--   anim 0 = WideSwrd (1x3), anim 1 = LongSwrd (2x1), anim 2 = Sword (1x1),
+--   anim 3 = FighterSwd/Muramasa, anim 4 = HeroSwrd.
+--   ROM rows 3..6 (`fireswrd`/`aquaswrd`/`elecswrd`/`bambswrd`) all use pal `0`!
 local SWORD_SLASH = new.effect { sprite = SLASH, anim = 2, palette = 0, steps = 12 }
 local WIDE_SLASH = new.effect { sprite = SLASH, anim = 0, palette = 0, steps = 15 }
 local LONG_SLASH = new.effect { sprite = SLASH, anim = 1, palette = 0, steps = 15 }
 local HERO_SLASH = new.effect { sprite = SLASH, anim = 4, palette = 2, steps = 15 }
 local MURAMASA_SLASH = new.effect { sprite = SLASH, anim = 3, palette = 3, steps = 15 }
-local FIRE_SLASH = new.effect { sprite = SLASH, anim = 0, palette = 5, steps = 15 }
-local AQUA_SLASH = new.effect { sprite = SLASH, anim = 0, palette = 6, steps = 15 }
-local ELEC_SLASH = new.effect { sprite = SLASH, anim = 0, palette = 7, steps = 15 }
-local WOOD_SLASH = new.effect { sprite = SLASH, anim = 0, palette = 8, steps = 15 }
-local BIG_SLASH = new.effect { sprite = BIG_SLASH_SPRITE, anim = 0, palette = 0, steps = 15 }
+local STEP_CROSS_SLASH = new.effect { sprite = CROSS_SLASH_SPRITE, anim = 0, palette = 0, steps = 15 }
 local CUST_SLASH = new.effect { sprite = BIG_SLASH_SPRITE, anim = 0, palette = 1, steps = 15 }
 
 local function slash(id: string, region: Region, effect: Effect, sound: Sound?, blade: AttachmentLook?, hit_mod: number?): Action
@@ -84,7 +79,7 @@ local longswrd: Chip = {
 }
 
 local fireswrd: Chip = {
-    action = slash("fireswrd/action", regions.wide, FIRE_SLASH, nil, swords.fire_blade),
+    action = slash("fireswrd/action", regions.wide, WIDE_SLASH, nil, swords.fire_blade),
     codes = { "F", "N", "P", "R", "U" },
     element = "fire",
     family = "sword",
@@ -98,7 +93,7 @@ local fireswrd: Chip = {
 }
 
 local aquaswrd: Chip = {
-    action = slash("aquaswrd/action", regions.wide, AQUA_SLASH, nil, swords.aqua_blade),
+    action = slash("aquaswrd/action", regions.wide, WIDE_SLASH, nil, swords.aqua_blade),
     codes = { "A", "H", "N", "P", "T" },
     element = "aqua",
     family = "sword",
@@ -112,7 +107,7 @@ local aquaswrd: Chip = {
 }
 
 local elecswrd: Chip = {
-    action = slash("elecswrd/action", regions.wide, ELEC_SLASH, nil, swords.elec_blade),
+    action = slash("elecswrd/action", regions.wide, WIDE_SLASH, nil, swords.elec_blade),
     codes = { "E", "K", "N", "P", "V" },
     element = "elec",
     family = "sword",
@@ -126,7 +121,7 @@ local elecswrd: Chip = {
 }
 
 local bambswrd: Chip = {
-    action = slash("bambswrd/action", regions.wide, WOOD_SLASH, nil, swords.wood_blade, 1),
+    action = slash("bambswrd/action", regions.wide, WIDE_SLASH, nil, swords.wood_blade, 1),
     codes = { "B", "L", "N", "P", "W" },
     element = "wood",
     family = "sword",
@@ -139,10 +134,10 @@ local bambswrd: Chip = {
     flags = { "has_damage", "standard_library", "library" },
 }
 
--- CustSwrd (0x025): 3x2 blade whose damage scales with the Custom Gauge!
+-- CustSwrd (0x025): 3x2 blade whose damage scales with the Custom Gauge! (ROM SFX 0x75)
 local custswrd: Chip = {
     damage = { formula = "gauge", full = 0 },
-    action = slash("custswrd/action", regions.wide_long, CUST_SLASH, swords.big_swing),
+    action = slash("custswrd/action", regions.wide_long, CUST_SLASH, swords.swing),
     codes = { "B", "F", "R", "V", "Z" },
     element = "null",
     family = "sword",
@@ -189,14 +184,14 @@ local stepswrd: Chip = {
     flags = { "has_damage", "standard_library", "library" },
 }
 
--- StepCros (0x028): Steps 2 panels forward and slashes an X pattern!
+-- StepCros (0x028): Steps 2 panels forward and slashes an X pattern (`0c-35` anim 0 pal 0, SFX `0x75`)!
 local stepcros: Chip = {
     action = swords.step_slash {
         id = "stepcros/action",
         blade = swords.blade,
         hit = { region = regions.x, collision = HIT, hit_mod = 3 },
-        effect = BIG_SLASH,
-        sound = swords.big_swing,
+        effect = STEP_CROSS_SLASH,
+        sound = swords.swing,
     },
     codes = { "P", "Q", "R", "S", "T" },
     element = "null",
@@ -239,12 +234,17 @@ local SLASHER_ACTION = new.action {
         local step = me.step
         if step == SLASHER_START then
             me:set_animation(anims.idle(me))
-            local x = find_intruder_col(me)
-            if x ~= 0 then
-                s.target_x = x
-                me.step, me.step_init = SLASHER_HIT, 0
+            -- ROM 0x080B36A6: check A held before triggering!
+            if me:held("a") then
+                local x = find_intruder_col(me)
+                if x ~= 0 then
+                    s.target_x = x
+                    me.step, me.step_init = SLASHER_HIT, 0
+                else
+                    me.step, me.step_init = SLASHER_WAIT, 0
+                end
             else
-                me.step, me.step_init = SLASHER_WAIT, 0
+                me:exit_attack()
             end
         elseif step == SLASHER_WAIT then
             if me:held("a") then
@@ -258,9 +258,9 @@ local SLASHER_ACTION = new.action {
             end
         elseif step == SLASHER_HIT then
             if me.step_init == 0 then
-                me.anim = anims.SWORD_SWING
-                battle.play_sound(swords.big_swing)
-                attachment.attach(me, swords.blade, "related", 0)
+                me.anim = anims.SWORD_HOLD
+                battle.play_sound(swords.swing)
+                attachment.attach(me, swords.blade, "related", 1)
                 me:set_status("using_action", true)
                 s.timer = 21
                 local chip = me.attack_chip
@@ -324,10 +324,10 @@ local slasher: Chip = {
     traits = { "not_named_on_use" },
 }
 
--- Muramasa (0x0CA): Mega sword dealing damage equal to user's missing HP (cap 999), 2x1 LongSwrd (A6BE 0x080D65CC row 9)!
+-- Muramasa (0x0CA): Mega sword dealing damage equal to user's missing HP (cap 999), 2x1 LongSwrd, SFX `0x75`!
 local muramasa: Chip = {
     damage = { formula = "hp_lost", cap = 999 },
-    action = slash("muramasa/action", regions.long, MURAMASA_SLASH, swords.big_swing),
+    action = slash("muramasa/action", regions.long, MURAMASA_SLASH, swords.swing),
     codes = { "M" },
     element = "null",
     family = "sword",
@@ -339,9 +339,9 @@ local muramasa: Chip = {
     flags = { "has_damage", "damage_shown_variable", "library", "variable_damage" },
 }
 
--- HeroSwrd (0x0CF): Mega sword cutting 3 panels ahead for 180!
+-- HeroSwrd (0x0CF): Mega sword cutting 3 panels ahead for 180, SFX `0x75`!
 local heroswrd: Chip = {
-    action = slash("heroswrd/action", regions.line, HERO_SLASH, swords.big_swing),
+    action = slash("heroswrd/action", regions.line, HERO_SLASH, swords.swing),
     codes = { "P" },
     element = "null",
     family = "sword",

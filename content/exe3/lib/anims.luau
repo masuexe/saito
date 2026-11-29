@@ -37,6 +37,8 @@ anims.REACTION = 0x09
 anims.MOVE_ARRIVE = 0x0A
 anims.MOVE_DEPART = 0x0B
 anims.SWORD_SWING = 0x1D
+anims.SWORD_HOLD = 0x1E
+anims.SWORD_RECOVER = 0x1F
 anims.CANNON_RAISE = 0x20
 anims.CANNON_LOWER = 0x21
 anims.BOMB_THROW = 0x22
@@ -44,15 +46,25 @@ anims.THROW_LOW = 0x23
 anims.PANLOUT = 0x24
 anims.PANLOUT_END = 0x25
 anims.HAMMER = 0x24
+anims.DASH_WINDUP = 0x28
+anims.DASH_LAUNCH = 0x29
+anims.DASH_FLY = 0x2A
+anims.GUTPUNCH_BASE = 0x2B
 anims.PUNCH = 0x2C
 anims.TWISTER_WINDUP = 0x2D
 anims.TWISTER_OPEN = 0x2E
 anims.TWISTER_HOLD = 0x2F
 anims.TWISTER_CLOSE = 0x30
+anims.MAGNUM_AIM = 0x35
 anims.FLAMETHROWER = 0x36
 anims.FLAMETHROWER_HOLD = 0x37
 anims.AIRSHOT = 0x38
 anims.DASH = 0x39
+anims.ROPE_WINDUP = 0x3A
+anims.ROPE_HOLD = 0x3B
+anims.ROPE_END = 0x3C
+anims.LAVACAN_FIRE = 0x3D
+anims.NOBEAM = 0x3E
 
 function anims.style_index(me: Object): number
     return anims.STYLE_INDEX[api.style_type(me.alliance)] or 0

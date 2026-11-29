@@ -2244,4 +2244,449 @@ mod tests {
             assert_eq!(b3.objects.get(b3.player(1).unwrap()).hp, 600, "Punk Giant Ball deals 400 dmg");
         }
     }
+
+    #[test]
+    fn exe3_batch3_standard_attack_chips_rom_mechanics() {
+        use saito_battle::field::PanelType;
+        use saito_battle::input::keys;
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip_id = |name: &str| {
+            content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let panel_of = |name: &str| {
+            let idx = content
+                .rules()
+                .panels
+                .names
+                .iter()
+                .position(|n| n == name)
+                .unwrap_or_else(|| panic!("missing panel {name}"));
+            PanelType(idx as u8)
+        };
+        let new_fight = || -> (Battle, saito_battle::custom::Lockstep) {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+        let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = chip_id(name);
+                ids[i] = Some(cid);
+                dmg[i] = content.defs.chip(cid).record.damage;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].cursor = 0;
+        };
+        let step = |b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0: u16, p1: u16| {
+            let raw = [
+                PlayerTick { held: p0, ..Default::default() },
+                PlayerTick { held: p1, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        };
+        let status_timer = |b: &Battle, side: u8, idx: usize| -> u16 {
+            let o = b.objects.get(b.player(side).unwrap());
+            o.collision.map(|c| b.collision.get(c).status_timers[idx]).unwrap_or(0)
+        };
+        let count_kind = |b: &Battle, suffix: &str| -> usize {
+            b.objects
+                .in_order()
+                .into_iter()
+                .filter(|&r| saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == suffix)
+                .count()
+        };
+
+        let normal = panel_of("normal");
+        let cracked = panel_of("cracked");
+        let broken = panel_of("broken");
+        let missing = panel_of("missing");
+        let lava = panel_of("lava");
+        let ice = panel_of("ice");
+        let sand = panel_of("sand");
+
+        let make_hole = |b: &mut Battle, x: u8, y: u8| {
+            let p = b.field.panel_mut(x, y).unwrap();
+            p.kind = missing;
+            p.display_kind = missing;
+            p.flags &= !0x10;
+        };
+        let set_panel = |b: &mut Battle, x: u8, y: u8, k: PanelType| {
+            let p = b.field.panel_mut(x, y).unwrap();
+            p.kind = k;
+            p.display_kind = k;
+        };
+
+        // 1. AirShot1: traveling Null projectile, hit_mod=4 (NO flash), pushes P1 (5,2)->(6,2).
+        {
+            let (mut b, mut layers) = new_fight();
+            load_hand(&mut b, 0, &["airshot1"]);
+            let mut max_flash = 0u16;
+            for t in 0..40 {
+                step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                max_flash = max_flash.max(status_timer(&b, 1, saito_battle::collision::timer::FLASH));
+            }
+            let p1 = b.objects.get(b.player(1).unwrap());
+            assert_eq!(p1.hp, 980, "AirShot1 deals 20 dmg");
+            assert_eq!(p1.panel.x, 6, "AirShot1 pushes P1 back from col 5 to col 6");
+            assert_eq!(max_flash, 0, "AirShot1 hit_mod=4 must NOT grant mercy flash");
+        }
+
+        // 2. DublBomb (2x50=100), TrplBomb (3x50=150), CannBall (160 + breaks/cracks panel).
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["dublbomb"]);
+            for t in 0..100 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 900, "DublBomb throws 2 wide bombs (2x50=100)");
+
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["trplbomb"]);
+            for t in 0..130 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 850, "TrplBomb throws 3 wide bombs (3x50=150)");
+
+            let (mut b3, mut l3) = new_fight();
+            load_hand(&mut b3, 0, &["cannball"]);
+            for t in 0..80 {
+                step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b3.objects.get(b3.player(1).unwrap()).hp, 840, "CannBall deals 160 breaking dmg");
+            assert_eq!(b3.field.panel(5, 2).unwrap().kind, cracked, "CannBall cracks occupied panel (5,2)");
+        }
+
+        // 3. AirSwrd: 3 traveling wind gusts push P1 (5,2)->(6,2) and clear Sand on (4,2)!
+        {
+            let (mut b, mut l) = new_fight();
+            set_panel(&mut b, 4, 2, sand);
+            load_hand(&mut b, 0, &["airswrd"]);
+            let mut saw_gust = false;
+            for t in 0..60 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_gust |= count_kind(&b, "punch/air-gust") > 0;
+            }
+            assert!(saw_gust, "AirSwrd must spawn traveling punch/air-gust projectiles");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).panel.x, 6, "AirSwrd gust pushes P1 to back col 6");
+            assert_eq!(b.field.panel(4, 2).unwrap().kind, normal, "AirSwrd gust clears Sand panel back to Normal");
+        }
+
+        // 4. GutPunch Hold-A Rocket Fist command + DashAtk intangible dash + Hammer no panel crack.
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["gutpunch"]);
+            let mut saw_fist = false;
+            for t in 0..80 {
+                let p0 = if (2..=4).contains(&t) {
+                    keys::A | keys::DOWN
+                } else if (5..=8).contains(&t) {
+                    keys::A | keys::RIGHT
+                } else {
+                    0
+                };
+                step(&mut b, &mut l, p0, 0);
+                saw_fist |= count_kind(&b, "punch/guts-fist") > 0;
+            }
+            assert!(saw_fist, "GutPunch Hold-A Down->Fwd command must fire punch/guts-fist");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 920, "GutPunch rocket fist reaches P1 for 80 dmg");
+
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["dashatk"]);
+            for t in 0..90 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 910, "DashAtk deals 90 dmg across row");
+            assert_eq!(b2.objects.get(b2.player(0).unwrap()).panel.x, 2, "DashAtk returns P0 to origin col 2");
+
+            let (mut b3, mut l3) = new_fight();
+            load_hand(&mut b3, 0, &["hammer"]);
+            for t in 0..60 {
+                step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b3.field.panel(3, 2).unwrap().kind, normal, "Hammer must NOT crack panel (3,2)");
+        }
+
+        // 5. BigWave (1 single row cracking panels!), RedWave (NO lava!), MudWave (NO break, hit_mod=1!).
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["bigwave"]);
+            for t in 0..80 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 810, "BigWave deals 190 dmg on row 2");
+            assert_eq!(b.field.panel(3, 2).unwrap().kind, cracked, "BigWave cracks row 2 panel (3,2)");
+            assert_eq!(b.field.panel(3, 1).unwrap().kind, normal, "BigWave is 1-row ONLY (row 1 untouched)");
+            assert_eq!(b.field.panel(3, 3).unwrap().kind, normal, "BigWave is 1-row ONLY (row 3 untouched)");
+
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["redwave"]);
+            for t in 0..100 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 910, "RedWave deals 90 Fire dmg");
+            for y in 1..=3 {
+                for x in 1..=6 {
+                    assert_ne!(b2.field.panel(x, y).unwrap().kind, lava, "RedWave must NEVER create Lava panels");
+                }
+            }
+
+            let (mut b3, mut l3) = new_fight();
+            load_hand(&mut b3, 0, &["mudwave"]);
+            let mut max_flash = 0u16;
+            for t in 0..100 {
+                step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
+                max_flash = max_flash.max(status_timer(&b3, 1, saito_battle::collision::timer::FLASH));
+            }
+            assert_eq!(b3.objects.get(b3.player(1).unwrap()).hp, 900, "MudWave deals 100 Wood dmg");
+            assert_eq!(max_flash, 0, "MudWave hit_mod=1 must NOT grant mercy flash");
+            assert_eq!(b3.field.panel(3, 2).unwrap().kind, normal, "MudWave must NEVER break panels");
+        }
+
+        // 6. PanlOut3: aborts ALL 3 panels if center panel `(3, 2)` is a missing hole!
+        {
+            let (mut b, mut l) = new_fight();
+            make_hole(&mut b, 3, 2);
+            load_hand(&mut b, 0, &["panlout3"]);
+            for t in 0..60 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.field.panel(3, 1).unwrap().kind, normal, "PanlOut3 must abort (3,1) if center (3,2) is hole");
+            assert_eq!(b.field.panel(3, 3).unwrap().kind, normal, "PanlOut3 must abort (3,3) if center (3,2) is hole");
+        }
+
+        // 7. VarSwrd: 6th sequence ElemSonic (A+B, A, A+B, Left, Down, Up) lands all 4 waves (800 dmg vs Aqua P1)!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["varswrd"]);
+            let seq = [
+                keys::A | keys::B,
+                keys::A,
+                keys::A | keys::B,
+                keys::A | keys::LEFT,
+                keys::A | keys::DOWN,
+                keys::A | keys::UP,
+                keys::A,
+            ];
+            for t in 0..110 {
+                let p0 = if t == 2 {
+                    keys::A
+                } else if t >= 3 && (t - 3) < seq.len() {
+                    seq[t - 3]
+                } else {
+                    0
+                };
+                step(&mut b, &mut l, p0, 0);
+            }
+            // Fire(160) + Aqua(160) + Elec(160*2=320 vs Aqua) + Wood(160) = 800 dmg -> 200 HP!
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 200, "VarSwrd 6th cmd ElemSonic lands 4 waves (800 dmg vs Aqua)");
+        }
+
+        // 8. ZapRing1 (hit_mod=0 + Paralyze) + Tornado Sand Combo (16x20=320 Plus, NO flash!).
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["zapring1"]);
+            let (mut max_flash, mut max_para) = (0u16, 0u16);
+            for t in 0..60 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                max_flash = max_flash.max(status_timer(&b, 1, saito_battle::collision::timer::FLASH));
+                max_para = max_para.max(status_timer(&b, 1, saito_battle::collision::timer::PARALYZE));
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 960, "ZapRing1 deals 20x2=40 (Elec vs Aqua)");
+            assert_eq!(max_flash, 0, "ZapRing1 hit_mod=0 must NOT grant mercy flash");
+            assert!(max_para > 0, "ZapRing1 must paralyze opponent");
+
+            let (mut b2, mut l2) = new_fight();
+            set_panel(&mut b2, 4, 2, sand);
+            load_hand(&mut b2, 0, &["tornado"]);
+            let mut max_flash2 = 0u16;
+            for t in 0..80 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                max_flash2 = max_flash2.max(status_timer(&b2, 1, saito_battle::collision::timer::FLASH));
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 680, "Tornado on Sand expands to Plus & deals 16x20=320");
+            assert_eq!(max_flash2, 0, "Tornado hit_mod=1 on ALL hits must NOT grant mercy flash");
+        }
+
+        // 9. Yo-Yo1 (3 tip hits = 120 dmg, NO mercy flash!) + NoBeam1 strict behind check (0 dmg dud when empty!).
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["yo-yo1"]);
+            let mut max_flash = 0u16;
+            for t in 0..90 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                max_flash = max_flash.max(status_timer(&b, 1, saito_battle::collision::timer::FLASH));
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 880, "Yo-Yo1 deals exactly 3x40=120 dmg at tip (5,2)");
+            assert_eq!(max_flash, 0, "Yo-Yo1 hit_mod=1 on ALL hits must NOT grant mercy flash");
+
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["nobeam1"]);
+            for t in 0..60 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "NoBeam1 must DUD (0 dmg) when panel behind is empty");
+        }
+
+        // 10. IceWave3 (single oscillating wave, NEVER freezes panels!) + Arrow1 (single diagonal arrow).
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["icewave3"]);
+            let mut max_count = 0usize;
+            for t in 0..80 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                max_count = max_count.max(count_kind(&b, "magnum/icewave"));
+            }
+            assert_eq!(max_count, 1, "IceWave3 spawns 1 SINGLE oscillating wave (NOT 3!)");
+            for y in 1..=3 {
+                for x in 1..=6 {
+                    assert_ne!(b.field.panel(x, y).unwrap().kind, ice, "IceWave3 must NEVER create Ice panels");
+                }
+            }
+
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["arrow3"]);
+            let mut max_arrows = 0usize;
+            for t in 0..80 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                max_arrows = max_arrows.max(count_kind(&b2, "magnum/arrow"));
+            }
+            assert_eq!(max_arrows, 1, "Arrow3 spawns 1 SINGLE diagonal-turning arrow (NOT 3!)");
+        }
+
+        // 11. Magnum3 (vertical col R->L, exits dimming cleanly, breaks unoccupied panels only).
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["magnum3"]);
+            for t in 0..300 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed(), "Magnum3 must finish dimming cleanly");
+            // Occupied panel (5,2) must NEVER be broken by Magnum!
+            assert_ne!(b.field.panel(5, 2).unwrap().kind, broken, "Magnum3 must NOT break occupied panel (5,2)");
+        }
+
+        // 12. GrabBack (NO panel reclaim!), Panic (whiffs when not confused), LavaCan1 (absorbs own Lava),
+        //     IceBall (sets ice, NO freeze status!), Geyser (hole precondition!), FireRatn (200 HP), RockArm1 (wave)!
+        {
+            // GrabBack: 2 stolen home panels -> 2x40=80 dmg AND panels stay enemy alliance!
+            let (mut b, mut l) = new_fight();
+            b.field.panel_mut(3, 1).unwrap().alliance = 1;
+            b.field.panel_mut(3, 2).unwrap().alliance = 1;
+            load_hand(&mut b, 0, &["grabback"]);
+            for t in 0..180 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 920, "GrabBack deals 2x40=80 for 2 stolen panels");
+            assert_eq!(b.field.panel(3, 1).unwrap().alliance, 1, "GrabBack must NOT reclaim stolen panels");
+
+            // Panic: whiffs when user is NOT confused!
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["panic"]);
+            let mut max_conf = 0u16;
+            for t in 0..40 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                max_conf = max_conf.max(status_timer(&b2, 1, saito_battle::collision::timer::CONFUSE));
+            }
+            assert_eq!(max_conf, 0, "Panic must whiff when user is not Confused");
+
+            // LavaCan1: consumes 2 own-side Lava panels (+20 dmg -> 110 dmg), reverts them to Normal!
+            let (mut b3, mut l3) = new_fight();
+            set_panel(&mut b3, 1, 1, lava);
+            set_panel(&mut b3, 1, 3, lava);
+            load_hand(&mut b3, 0, &["lavacan1"]);
+            for t in 0..60 {
+                step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b3.objects.get(b3.player(1).unwrap()).hp, 890, "LavaCan1 + 2 Lava panels = 110 dmg");
+            assert_eq!(b3.field.panel(1, 1).unwrap().kind, normal, "LavaCan1 consumes own Lava (1,1)");
+            assert_eq!(b3.field.panel(5, 2).unwrap().kind, normal, "LavaCan1 must NOT create Lava on enemy");
+
+            // IceBall: converts (5,2) to ice, deals 120 Aqua, does NOT directly inflict Freeze!
+            let (mut b4, mut l4) = new_fight();
+            load_hand(&mut b4, 0, &["iceball"]);
+            let mut max_frz = 0u16;
+            for t in 0..60 {
+                step(&mut b4, &mut l4, if t == 2 { keys::A } else { 0 }, 0);
+                max_frz = max_frz.max(status_timer(&b4, 1, saito_battle::collision::timer::FREEZE));
+            }
+            assert_eq!(b4.objects.get(b4.player(1).unwrap()).hp, 880, "IceBall deals 120 Aqua dmg");
+            assert_eq!(b4.field.panel(5, 2).unwrap().kind, ice, "IceBall converts (5,2) to Ice");
+            assert_eq!(max_frz, 0, "IceBall must NOT directly inflict Freeze status");
+
+            // Geyser: fizzles on solid (5,2); erupts for 200 Aqua when (5,2) is a missing hole!
+            let (mut b5, mut l5) = new_fight();
+            load_hand(&mut b5, 0, &["geyser"]);
+            for t in 0..60 {
+                step(&mut b5, &mut l5, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b5.objects.get(b5.player(1).unwrap()).hp, 1000, "Geyser must FIZZLE when landing panel is solid");
+
+            let (mut b6, mut l6) = new_fight();
+            make_hole(&mut b6, 5, 2);
+            load_hand(&mut b6, 0, &["geyser"]);
+            for t in 0..90 {
+                // Move P1 to adjacent (5,1) first, then P0 throws Geyser into hole (5,2)!
+                step(&mut b6, &mut l6, if t == 20 { keys::A } else { 0 }, if (2..10).contains(&t) { keys::UP } else { 0 });
+            }
+            assert_eq!(b6.objects.get(b6.player(1).unwrap()).hp, 800, "Geyser landing in Hole (5,2) erupts for 200 Aqua");
+
+            // FireRatn (200 HP stationary obstacle) + RockArm1 (breaks (3,2) + shockwave hits P1 for 100!).
+            let (mut b7, mut l7) = new_fight();
+            load_hand(&mut b7, 0, &["fireratn"]);
+            for t in 0..30 {
+                step(&mut b7, &mut l7, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let rat = b7
+                .objects
+                .in_order()
+                .into_iter()
+                .map(|r| b7.objects.get(r))
+                .find(|o| saito_match::ids::local(&content.defs.kind(o.kind).key) == "utility/fireratn-obstacle")
+                .expect("FireRatn 200-HP obstacle must spawn");
+            assert_eq!(rat.max_hp, 200, "FireRatn obstacle has 200 HP");
+
+            let (mut b8, mut l8) = new_fight();
+            load_hand(&mut b8, 0, &["rockarm1"]);
+            for t in 0..80 {
+                step(&mut b8, &mut l8, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b8.field.panel(3, 2).unwrap().kind, broken, "RockArm1 breaks panel (3,2)");
+            assert_eq!(b8.objects.get(b8.player(1).unwrap()).hp, 900, "RockArm1 shockwave hits P1 for 100 dmg");
+        }
+    }
 }

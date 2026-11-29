@@ -8,8 +8,8 @@ local plus = require("../lib/plus")
 local spawners = require("../lib/spawners")
 
 local GAUGE_FULL_SOUND = asset.sound("gauge-full")
-local BONUS_SOUND = asset.sound("damage-bonus")
-local HEAL_FX = new.effect { sprite = asset.sprite("heal"), anim = 0, palette = 0, steps = 16 }
+local INVIS_SOUND = asset.sound("invisible") -- A6BE 0x080F95BC AirShoes SFX 0x91
+local AIRSHOES_FX = new.effect { sprite = asset.sprite("shadow-clone"), anim = 0, palette = 0, steps = 16 } -- A6BE 0c-14
 
 -- A6BE Family 45 (0x080B3A10, b11=0x02): FullCust is an instant non-dimming action.
 local FULLCUST_ACTION = new.action {
@@ -32,10 +32,10 @@ local AIRSHOES_KIND = new.kind {
                 if user then
                     user:set_status("air_shoe", true)
                     battle.navi(user.alliance).air_shoes = true
-                    battle.effect(user.pos, HEAL_FX)
+                    battle.effect(user.pos, AIRSHOES_FX)
                 end
-                battle.play_sound(BONUS_SOUND)
-                me.timer = 20
+                battle.play_sound(INVIS_SOUND)
+                me.timer = 40
                 me.phase_init = 4
             end
             local t = me.timer - 1

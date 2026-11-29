@@ -7,7 +7,7 @@ local common_controller = require("@exelib/metagel/controller")
 local common_gel = require("@exelib/metagel/gel")
 local sparks = require("../lib/sparks")
 
-local GEL_SPRITE = asset.sprite("bubble")
+local GEL_SPRITE = asset.sprite("metagel-obj") -- A6BE 04-1c
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
 
 -- Cannot steal the opponent's back column (col 6 for side 0, col 1 for side 1).
@@ -18,8 +18,8 @@ end
 local GEL = common_gel.make {
     id = "metagel/gel",
     sprite = GEL_SPRITE,
-    drop = asset.sound("grab-shot-fall"),
-    land = asset.sound("grab-shot-land"),
+    drop = asset.sound("metagel-fall"), -- A6BE 0xDA
+    land = asset.sound("bubble"), -- A6BE 0xAC
     spark = sparks.aqua,
     is = collision.thrown,
     hits = collision.hits_navis,
