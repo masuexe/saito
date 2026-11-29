@@ -792,3 +792,6 @@ msgstr "실전 미리보기(읽기 전용) · 컬렉션 다크 하향/보정/해
 
 msgid "Battle Preview (Read-only) · Sorted by 5DS internal chip ID"
 msgstr "실전 미리보기(읽기 전용) · 5DS 내부 칩 ID 오름차순 정렬"
+
+msgid "Ext"
+msgstr "외부"

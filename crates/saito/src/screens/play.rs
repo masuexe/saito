@@ -535,9 +535,11 @@ impl Play {
 
     // ---- The builds --------------------------------------------------------------------------------------
 
-    /// Read the selected game's builds ([`shelved`]): the one chosen before chosen again, else the one remembered
-    /// (the one chosen before, renamed in the editor: [`follow_rename`]).
+    /// Read the selected game's builds ([`shelved`]): the one chosen before chosen again (preferring its exact file
+    /// path so duplicate names across subfolders stay distinct), else the one remembered (the one chosen before,
+    /// renamed in the editor: [`follow_rename`]).
     fn read_builds(&mut self, shell: &Shell, game: &str) {
+        let before_path = self.build().map(|b| b.listed.path.clone()).filter(|p| !p.as_os_str().is_empty());
         let before = self.build().map(|b| b.name().to_string());
         let Some(kit) = builds::kit(shell) else {
             self.builds = Vec::new();
@@ -545,7 +547,10 @@ impl Play {
         };
         self.builds = shelved(shell, &kit);
         self.builds_of = Some(game.to_string());
-        self.chosen = [before, remembered(shell, game)].into_iter().flatten().find_map(|name| self.builds.iter().position(|b| b.name() == name)).unwrap_or(0);
+        self.chosen = before_path
+            .and_then(|path| self.builds.iter().position(|b| b.listed.path == path))
+            .or_else(|| [before, remembered(shell, game)].into_iter().flatten().find_map(|name| self.builds.iter().position(|b| b.name() == name)))
+            .unwrap_or(0);
     }
 
     /// The builds checked again under `under` (a lobby's ruleset: the host's) and `abd_mode`, and the rows shown
@@ -634,6 +639,7 @@ impl Play {
         let view = ui.global::<PlayView>();
         view.set_chosen(index as i32);
         view.set_build(self.builds[index].row.clone());
+        view.set_chosen_external(self.builds[index].is_external());
         self.show_sheet(shell);
         // (What was wrong with the build before is no more.)
         if matches!(self.problem, Some(UserError::BuildUnusable { .. })) {
@@ -2875,6 +2881,7 @@ impl Screen for Play {
         view.set_builds(ModelRc::new(VecModel::from(self.builds.iter().map(|b| b.row.clone()).collect::<Vec<_>>())));
         view.set_chosen(self.chosen as i32);
         view.set_build(self.build().map(|b| b.row.clone()).unwrap_or_default());
+        self.show_saves_folder(shell);
         self.show_sheet(shell);
         if let Some(kit) = builds::kit(shell) {
             self.show_versions(shell, &kit);
@@ -2952,7 +2959,7 @@ impl Screen for Play {
         // (A control of a part that isn't shown any more does nothing: a press may come as the part changes.)
         let part = self.part();
         let of_its_part = match id {
-            "builds" | "build" | "new" | "edit" | "practice" | "duplicate" | "delete" | "more" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
+            "builds" | "build" | "new" | "edit" | "practice" | "duplicate" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
             "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
             "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.sun" | "lobby.shout-mode" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
@@ -2987,8 +2994,11 @@ impl Screen for Play {
             "edit" => self.edit_chosen(shell),
             "practice" => self.practice(shell),
             "duplicate" => self.duplicate(shell),
-            "delete" => self.ask_delete(shell),
+            "delete" => self.delete_or_locate(shell),
             "more" => self.open_menu(shell, &Key::new("more", 0)),
+            "folder.pick" => self.pick_saves_folder(shell),
+            "folder.refresh" => self.refresh_saves_folder(shell),
+            "folder.clear" => self.clear_saves_folder(shell),
             "name.confirm" => self.confirm(shell),
             "name.cancel" => self.close_dialog(shell),
             // (New builds of saves: the system's file dialog, as the dialog closes.)
@@ -3497,7 +3507,7 @@ impl Screen for Play {
         match action {
             Action::Right if shell.nav.focused().is_some_and(|k| k.id == "builds") => shell.nav.focus_first(&ui, &["edit", "practice", "duplicate", "delete"]),
             Action::NextFocus | Action::PreviousFocus => {
-                shell.nav.tab_in(&ui, action == Action::PreviousFocus, &["new", "builds", "edit", "practice", "duplicate", "delete", "invite", "rooms", "direct"]);
+                shell.nav.tab_in(&ui, action == Action::PreviousFocus, &["new", "builds", "folder.pick", "folder.refresh", "folder.clear", "edit", "practice", "duplicate", "delete", "invite", "rooms", "direct"]);
                 true
             }
             _ => false,
@@ -3674,17 +3684,26 @@ impl Screen for Play {
         }
     }
 
-    /// A save dropped on the builds is made a build.
+    /// A save, tactic, or folder dropped on the builds is imported or mounted as the external saves folder.
     fn dropped(&mut self, shell: &mut Shell, path: &std::path::Path) {
         if self.part() == PlayPart::Builds && self.naming.is_none() && self.direct.is_none() && self.boxes.is_none() && !self.spectate_dir.is_open() {
-            self.import(shell, &[path.to_path_buf()]);
+            if saito_files::is_dir(path) {
+                self.saves_folder_chosen(shell, path.to_path_buf());
+            } else {
+                self.import(shell, &[path.to_path_buf()]);
+            }
         }
     }
 
-    /// Saves or rulesets chosen in the system's dialog, which FROM A SAVE FILE… or IMPORT opened.
+    /// Saves, folder, or rulesets chosen in the system's dialog.
     fn chosen(&mut self, shell: &mut Shell, purpose: &str, paths: &[std::path::PathBuf]) {
         match purpose {
             list::SAVE_FILES => self.import(shell, paths),
+            list::SAVE_FOLDER => {
+                if let Some(folder) = paths.first() {
+                    self.saves_folder_chosen(shell, folder.clone());
+                }
+            }
             rules_page::RULESET_FILES => {
                 if let Some(page) = self.rules.as_mut() {
                     let outcome = page.import_paths(shell, paths);

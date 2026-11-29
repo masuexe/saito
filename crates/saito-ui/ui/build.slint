@@ -179,13 +179,18 @@ export enum BuildPart {
 }
 
 // A build in a list: its name, its navi and whether it is ready ("MegaMan · ready", or what is wrong, in the
-// error red), and the ruleset it is made for by its name (`ruleset-missing`: one no longer there, which says so).
+// error red), the ruleset it is made for by its name (`ruleset-missing`: one no longer there, which says so),
+// and optional external folder source metadata (S-161).
 export struct BuildEntry {
     name: string,
     status: string,
     bad: bool,
     ruleset: string,
     ruleset-missing: bool,
+    // 0 = local tactic, 1 = external GBA save (.sav/.sa1/.srm/.raw), 2 = external .saitotactic
+    source-kind: int,
+    // Relative subfolder path inside the mounted external folder (empty if local or directly in root).
+    source-subpath: string,
 }
 
 // The ruleset a build is made for, as its row and its box name it at its status line's right end, muted: its name,
@@ -658,7 +663,7 @@ export component BuildRow inherits Rectangle {
     Text {
         x: 12px;
         y: 8px;
-        width: parent.width - 24px;
+        width: max(0px, parent.width - 24px - (source-badge.width > 0 ? source-badge.width + 8px : 0px));
         height: 20px;
         text: root.build.name;
         color: Theme.text;
@@ -669,6 +674,30 @@ export component BuildRow inherits Rectangle {
         overflow: elide;
     }
 
+    source-badge := Rectangle {
+        property <color> tone: root.build.source-kind == 1 ? Theme.good : Theme.cursor;
+        x: parent.width - 12px - self.width;
+        y: 10px;
+        width: root.build.source-kind != 0 ? badge-label.preferred-width + 10px : 0px;
+        height: 16px;
+        visible: root.build.source-kind != 0;
+        border-radius: 2px;
+        background: self.tone.with-alpha(0.14);
+        border-width: 1px;
+        border-color: self.tone.with-alpha(0.6);
+        badge-label := Text {
+            x: 5px;
+            width: max(0px, parent.width - 10px);
+            text: root.build.source-kind == 1 ? "SAV" : I18n.upper(@tr("Ext"));
+            color: parent.tone;
+            font-family: Theme.mono;
+            font-size: 9px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
     // (A build with problems: their mark before the words, as the editor's header has it.)
     ProblemMark {
         x: 12px;
@@ -676,10 +705,11 @@ export component BuildRow inherits Rectangle {
         visible: root.build.bad;
     }
 
+    property <length> meta-w: root.build.source-subpath != "" ? subpath-note.width : made-for.width;
     Text {
         x: root.build.bad ? 21px : 12px;
         y: 28px;
-        width: parent.width - 24px - (root.build.bad ? 9px : 0px) - (made-for.width > 0 ? made-for.width + 12px : 0px);
+        width: max(0px, parent.width - 24px - (root.build.bad ? 9px : 0px) - (root.meta-w > 0 ? root.meta-w + 12px : 0px));
         height: 16px;
         text: root.build.status;
         color: root.build.bad ? Theme.bad : Theme.muted;
@@ -692,8 +722,24 @@ export component BuildRow inherits Rectangle {
     made-for := RulesetNote {
         x: parent.width - 12px - self.width;
         y: 28px;
+        visible: root.build.source-subpath == "";
         build: root.build;
         room: parent.width - 24px;
+    }
+
+    subpath-note := Text {
+        x: parent.width - 12px - self.width;
+        y: 28px;
+        width: root.build.source-subpath == "" ? 0px : min(self.preferred-width, (parent.width - 24px) / 2);
+        height: 16px;
+        visible: root.build.source-subpath != "";
+        text: root.build.source-subpath;
+        color: Theme.dim;
+        font-family: Theme.mono;
+        font-size: 11px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        overflow: elide;
     }
 
     touch := RowTouch {

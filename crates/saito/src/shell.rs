@@ -1212,6 +1212,17 @@ impl Shell {
         });
     }
 
+    /// Ask the player for a folder in the system's dialog (`wanted` filters files copied in sandboxed phone/web
+    /// environments; ignored on desktop where the chosen directory path is returned directly). The screen shown
+    /// hears the chosen folder path with `purpose` (`Screen::chosen`).
+    pub fn choose_folder(&self, wanted: &[&str], purpose: &'static str) {
+        saito_dialogs::open_folder(wanted, move |folder| {
+            if let Some(folder) = folder {
+                let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| app.chosen(purpose, &[folder])));
+            }
+        });
+    }
+
     /// Ask the player where to save a file named `name`; once it is written there, [`Shell::saved`]. (In the
     /// browser it is a path in the app's files, and `saved` downloads it.)
     pub fn choose_save(&self, kind: &str, extensions: &[&str], name: &str) -> Option<std::path::PathBuf> {

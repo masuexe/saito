@@ -1468,8 +1468,8 @@ fn picks(listed: &[builds::shelf::Shelved]) -> Vec<Pick> {
         .enumerate()
         .filter_map(|(at, b)| {
             let side = b.side().filter(|_| b.usable())?.clone();
-            // (The screenshot pass's own have no file.)
-            let file = (!b.listed.path.as_os_str().is_empty()).then_some(at);
+            // (The screenshot pass's own have no file; mounted external saves are read-only.)
+            let file = (!b.is_external() && !b.listed.path.as_os_str().is_empty()).then_some(at);
             Some(Pick { build: Build { name: b.name().to_string(), side, stored: b.build.clone() }, file })
         })
         .collect()

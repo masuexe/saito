@@ -589,3 +589,9 @@ msgstr "ランダムお気に入り組合せ"
 
 msgid "★ Combo"
 msgstr "★ 組合せ"
+
+msgid "Copy & Edit"
+msgstr "複製して編集"
+
+msgid "Import folder…"
+msgstr "フォルダをインポート…"

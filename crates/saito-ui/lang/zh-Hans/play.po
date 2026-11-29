@@ -589,3 +589,9 @@ msgstr "随机收藏组合"
 
 msgid "★ Combo"
 msgstr "★ 收藏组合"
+
+msgid "Copy & Edit"
+msgstr "复制并编辑"
+
+msgid "Import folder…"
+msgstr "导入文件夹…"

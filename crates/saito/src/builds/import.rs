@@ -60,6 +60,16 @@ pub enum Refused {
 /// A side of game `game` from the save in `file` (a .sav's bytes, or a raw save image as reference netplay
 /// templates hold), as a build of the game is, by `compat`, the compat tables of the game's content.
 pub fn side_of_save(compat: &Compat, content: &Content, builds: &Builds, file: &[u8]) -> Result<Imported, Refused> {
+    side_of_save_inner(compat, content, builds, file, true)
+}
+
+/// Like [`side_of_save`], but does not log `Refused::NotThisGames` rejections (used when recursively scanning a
+/// shared multi-game external save folder so other games' saves are skipped silently).
+pub fn side_of_save_quiet(compat: &Compat, content: &Content, builds: &Builds, file: &[u8]) -> Result<Imported, Refused> {
+    side_of_save_inner(compat, content, builds, file, false)
+}
+
+fn side_of_save_inner(compat: &Compat, content: &Content, builds: &Builds, file: &[u8], log_wrong_game: bool) -> Result<Imported, Refused> {
     let game = builds.game();
     let failed = |why: String| {
         crate::errors::log(&format!("importing a save of {game}"), &why);
@@ -70,19 +80,19 @@ pub fn side_of_save(compat: &Compat, content: &Content, builds: &Builds, file: &
     // owns, EXE6's Cybeast, a Bass-Cross MegaMan card's variant), which its compat crate states.
     let notes = match compat {
         Compat::Exe6(compat) if game == exe6_compat::ROOT => {
-            let save = read(game, file, exe6_compat::import::read)?;
+            let save = read(game, file, exe6_compat::import::read, log_wrong_game)?;
             exe6_compat::import::import(compat, content, &mut side, &save).map_err(failed)?
         }
         Compat::Exe5(compat) if game == exe5_compat::ROOT => {
-            let save = read(game, file, exe5_compat::import::read)?;
+            let save = read(game, file, exe5_compat::import::read, log_wrong_game)?;
             exe5_compat::import::import(compat, content, game, &mut side, &save)
         }
         Compat::Exe4(compat) if game == exe4_compat::ROOT => {
-            let save = read(game, file, exe4_compat::import::read)?;
+            let save = read(game, file, exe4_compat::import::read, log_wrong_game)?;
             exe4_compat::import::import(compat, content, game, &mut side, &save)
         }
         Compat::Exe3(compat) if game == exe3_compat::ROOT => {
-            let save = read(game, file, exe3_compat::import::read)?;
+            let save = read(game, file, exe3_compat::import::read, log_wrong_game)?;
             exe3_compat::import::import(compat, content, game, &mut side, &save)
         }
         _ => return Err(failed(format!("{game} has no save import"))),
@@ -133,9 +143,11 @@ pub fn card_number(compat: &Compat, id: &str) -> Option<u8> {
     }
 }
 
-fn read<S>(game: &str, file: &[u8], reader: fn(&[u8]) -> Result<S, String>) -> Result<S, Refused> {
+fn read<S>(game: &str, file: &[u8], reader: fn(&[u8]) -> Result<S, String>, log_err: bool) -> Result<S, Refused> {
     reader(file).map_err(|why| {
-        crate::errors::log(&format!("reading a save of {game}"), &why);
+        if log_err {
+            crate::errors::log(&format!("reading a save of {game}"), &why);
+        }
         Refused::NotThisGames
     })
 }
