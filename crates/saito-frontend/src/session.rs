@@ -326,12 +326,17 @@ pub fn in_engine<R>(f: impl FnOnce() -> R) -> std::thread::Result<R> {
     result
 }
 
+/// Whether the current thread is executing inside [`in_engine`].
+pub fn is_in_engine() -> bool {
+    IN_ENGINE.with(|flag| flag.get())
+}
+
 /// Keep engine panics off stderr (the session reports them); other panics
 /// print as usual.
 pub fn quiet_engine_panics() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        if !IN_ENGINE.with(|f| f.get()) {
+        if !is_in_engine() {
             default(info);
         }
     }));

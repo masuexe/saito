@@ -391,22 +391,8 @@ impl StageConfig {
                 (BattlePresentation { extra_backgrounds, first_background, resolver }, recorded)
             }
             StageMode::Escalating => {
-                if !fav_pool.is_empty() {
-                    let mut per_round: Vec<(String, String, SoundParts)> = Vec::with_capacity(max_rounds);
-                    let mut last_fav = None;
-                    for r in 0..max_rounds {
-                        let idx = music::pick_favorite_index(fav.mode, fav_pool.len(), seed, r as u32, last_fav);
-                        last_fav = Some(idx);
-                        per_round.push(fav_pool[idx].clone());
-                    }
-                    let recorded_tracks: Vec<String> = per_round
-                        .iter()
-                        .map(|(g, s, _)| format!("{}/{}", g.replace(['/', '|', ';'], ""), s.replace(['/', '|', ';'], "")))
-                        .collect();
-                    let recorded = format!("v3|escalating-fav|{}", recorded_tracks.join(";"));
-                    let pres = build_escalating_favorites_presentation(games, ready, seed, first_to, per_round);
-                    return (pres, recorded);
-                }
+                // Escalating mode always plays the match-point progression themes (Virus -> Boss -> Final Boss),
+                // even when global Favorite Battle BGM is enabled (`S-156`).
                 let songs = escalating_song_names(ready, None);
                 let pres = build_escalating_presentation(games, ready, seed, first_to, &songs);
                 let recorded = format!("v2|escalating|{}|{}|{}", songs[0], songs[1], songs[2]);
@@ -1456,7 +1442,8 @@ mod tests {
         assert_eq!(resolved_song(&cr1.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "crossover-battle")), "ByBackground plays background's own BGM even when favorites mode is on");
         assert_eq!(resolved_song(&cr2.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe4", "tournament-battle")), "Random round uses favorite");
 
-        // 3. Escalating stage + Favorites: escalating backgrounds + per-round favorite BGM, encoded as v3|escalating-fav|.
+        // 3. Escalating stage + Favorites (`S-156`): Escalating mode ALWAYS plays Virus -> Boss -> Final Boss
+        //    themes according to match-point tier, never hijacked by FavoriteBgmMode.
         music::reset_favorite_cursor();
         let esc_cfg = StageConfig { mode: StageMode::Escalating, rounds: vec![] };
         let (e_pres, e_rec) = esc_cfg.resolve_presentation_with_favorites(
@@ -1467,12 +1454,16 @@ mod tests {
             FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None },
         );
         let mut e_pres = e_pres.expect("escalating presentation");
-        assert!(e_rec.starts_with("v3|escalating-fav|exe4/tournament-battle;exe5/final-battle;exe6/crossover-battle"), "esc recorded: {e_rec}");
+        assert!(e_rec.starts_with("v2|escalating|"), "esc recorded must stay v2|escalating: {e_rec}");
         let er0 = (e_pres.resolver)(RoundContext { round: 0, wins: 0, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
         let er1 = (e_pres.resolver)(RoundContext { round: 1, wins: 1, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
-        assert_eq!(resolved_song(&er0.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe4", "tournament-battle")));
-        assert_eq!(resolved_song(&er1.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe5", "final-battle")));
+        let er2 = (e_pres.resolver)(RoundContext { round: 2, wins: 1, losses: 1, max_rounds: 3, first_to: 2, default_background: default_bg });
+        assert_eq!(resolved_song(&er0.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "virus-battle")));
+        assert_eq!(resolved_song(&er1.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "boss-battle")));
+        assert_eq!(resolved_song(&er2.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "final-battle")));
         assert_eq!(replay_first_background(&ready, &e_rec, &match_bytes), e_pres.first_background);
+        // Legacy v3|escalating-fav| replays still decode for backwards compatibility.
+        assert!(decode_v3_escalating_fav("v3|escalating-fav|exe4/tournament-battle;exe5/final-battle").is_some());
 
         // 4. Favorites stage mode (`S-146`): picks favorited track + its bound background combo (or random bg when unbound).
         music::reset_favorite_cursor();

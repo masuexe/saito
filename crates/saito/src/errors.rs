@@ -280,7 +280,36 @@ pub fn log(doing: &str, said: &dyn std::fmt::Display) {
     }
     if let Some(f) = file.as_mut() {
         let _ = f.write_all(line.as_bytes());
+        let _ = f.flush();
     }
+}
+
+/// Record non-engine panics (thread, payload, location, backtrace) into `saito.log` so desktop
+/// GUI builds (where `stderr` is detached on Windows) retain crash diagnostics (`S-159`), while
+/// still keeping engine panics inside `saito_frontend::session::in_engine` silent.
+pub fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if saito_frontend::session::is_in_engine() {
+            return;
+        }
+        let thread = std::thread::current().name().unwrap_or("unnamed").to_string();
+        let msg = info
+            .payload()
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| info.payload().downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("unknown panic");
+        let loc = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_else(|| "unknown location".to_string());
+        let bt = std::backtrace::Backtrace::force_capture();
+        let _ = std::panic::catch_unwind(|| {
+            log("panic", &format_args!("thread '{thread}' panicked at {loc}: {msg}\n{bt}"));
+        });
+        default(info);
+    }));
 }
 
 /// What the libraries say through the `log` crate (saito-gamepad's warnings), into the same file.

@@ -288,9 +288,16 @@ impl DsVoiceObserver {
         let cur_total_damage = player_ref
             .and_then(|r| battle.objects.get(r).actor)
             .map(|a| battle.actors.get(a).total_damage_taken);
+        // Note: in EXE5 (`hit_test.bubbled_as_submerged == true`), `f1::BUBBLED` is reused for
+        // Sea-panel submersion/diving (`status.rs::tick_dive`), NOT a stun status (`S-157`).
+        let stun_mask = if battle.game_rules().hit_test.bubbled_as_submerged {
+            f1::PARALYZED | f1::FROZEN | f1::IMMOBILIZED
+        } else {
+            f1::PARALYZED | f1::FROZEN | f1::BUBBLED | f1::IMMOBILIZED
+        };
         let cur_stunned = player_ref.is_some_and(|r| {
             battle.objects.get(r).collision.is_some_and(|c| {
-                battle.collision.get(c).f1 & (f1::PARALYZED | f1::FROZEN | f1::BUBBLED | f1::IMMOBILIZED) != 0
+                battle.collision.get(c).f1 & stun_mask != 0
             })
         });
         let cur_party_active = battle.party[s].active;
@@ -856,5 +863,53 @@ mod tests {
         let mut set_obs = [DsVoiceObserver::new(), DsVoiceObserver::new()];
         run_round(&mut set_obs, 0, 1);
         run_round(&mut set_obs, 0, 0);
+    }
+
+    #[test]
+    fn exe5_sea_submersion_bubbled_flag_does_not_trigger_status_cry() {
+        use saito_battle::Battle;
+        use saito_battle::input::{PlayerTick, ScreenChoice};
+
+        set_enabled(true);
+        let content = saito_match::testing::exe5_content();
+        let m = saito_match::pick::live(&content, "exe5", 11, None).expect("exe5 live match");
+        let mut b = Battle::new(m.round(&content, 0x5EED), content.clone());
+        let mut obs = DsVoiceObserver::new();
+        for t in 0..800u32 {
+            let mut input = [PlayerTick::default(); 2];
+            for s in 0..2 {
+                if b.presented(s as u8).is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing) && t % 2 == 0 {
+                    input[s] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                }
+            }
+            b.tick(&input, Default::default());
+            obs.observe_with(&b, 0, |_, _| {});
+            if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                break;
+            }
+        }
+        let p0 = b.player(0).expect("side 0 player");
+        let c0 = b.objects.get(p0).collision.expect("player collision");
+        assert!(b.game_rules().hit_test.bubbled_as_submerged, "EXE5 reuses f1::BUBBLED for Sea submersion");
+
+        let is_status_cry = |c: u16| (0..=2).any(|v| status_cry_voice(0, v) == c);
+
+        // Submerging on a Sea panel sets f1::BUBBLED — must NOT emit status cry.
+        b.collision.get_mut(c0).f1 |= f1::BUBBLED;
+        let mut sea_clips = Vec::new();
+        obs.observe_with(&b, 0, |clip, _| sea_clips.push(clip));
+        assert!(
+            !sea_clips.iter().copied().any(is_status_cry),
+            "Sea submersion must not play status cry: {sea_clips:#x?}"
+        );
+
+        // Actual paralysis MUST still emit status cry.
+        b.collision.get_mut(c0).f1 |= f1::PARALYZED;
+        let mut stun_clips = Vec::new();
+        obs.observe_with(&b, 0, |clip, _| stun_clips.push(clip));
+        assert!(
+            stun_clips.iter().copied().any(is_status_cry),
+            "Paralyzed must still play status cry: {stun_clips:#x?}"
+        );
     }
 }
