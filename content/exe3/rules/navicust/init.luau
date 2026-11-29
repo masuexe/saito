@@ -123,8 +123,9 @@ local function apply(stats: Navi, e: NaviCustEffect, work: Work)
     elseif k == "brake_charge" then
         stats.brake_charge = true
     elseif k == "weapon_level" then
+        -- A6BE 0x0803CB5A: WeapLV+1 increments ability 0x0D and clamps to max 3.
         local cur: number = stats.weapon_level or 0
-        stats.weapon_level = math.min(cur + n, 5)
+        stats.weapon_level = math.min(cur + n, 3)
     elseif k == "shadow_shoes" then
         stats.shadow_shoes = true
     elseif k == "dark_license" then

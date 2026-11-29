@@ -5,8 +5,10 @@
 --   - Aqua   (0x080B14D2 / 0x080D5FEA): Bubbler (`0c-1c` flash + `0c-16` bubble splash at z=0, SFX 0x7D / 0xAE, 40/60/80)
 --   - Elec   (0x080B1CB8 / 0x080D71A8): ZapRing (`0c-1b` arm + `10-03` spinning ring at z=24, SFX 0xB0, paralyze, 20/30/40)
 --   - Wood   (0x080B1D6E / 0x080D72E4): Twister (`0c-19` arm + `0c-1a` pal 3 green tornado at z=0, SFX 0xC9, 8x 10/15/20)
+--   - Shadow (0x080B1FB6, [r5+0x61]=1): Invis (`0x50`=80t, effect 0x13 puff, SFX 0x91, 10t action wait, fixed 0x02D8 charge)
 --   - Ground (fallback when un-elemented): CrackShot cracking panels ahead
--- Charge times from A6BE `0x080B5980` (`0x8000 / rate`); honors BrakChrg (`stats.brake_charge`) and WeapLV+1 (`stats.weapon_level`).
+-- Charge times from A6BE `0x080B5980` (`0x8000 / rate`) and `0x080B55B0[0]` (`0x02D8` -> 10+91=101t fixed for Shadow);
+-- honors BrakChrg (`stats.brake_charge`) and WeapLV+1 (`stats.weapon_level`).
 
 local anims = require("../../../lib/anims")
 local api = require("../../../rules/api")
@@ -31,6 +33,9 @@ local CHARGED_SHOT_Z = 0x08_0000
 local NORMAL_CHARGE_TICKS: { number } = { 100, 85, 70, 55, 40, 40 }
 local HEAT_WOOD_CHARGE_TICKS: { number } = { 130, 110, 90, 70, 50, 50 }
 local ELEC_CHARGE_TICKS: { number } = { 150, 125, 105, 85, 65, 65 }
+-- A6BE 0x080B5570 / 0x080B55B0[0] = 0x02D8 (728/tick to 0xFFFF = 91t + 10t hold delay = 101t):
+-- fixed charge time independent of Charge+1 NCPs, matching ROM so 80t Invis cannot be infinitely looped.
+local SHADOW_CHARGE_TICKS: { number } = { 101, 101, 101, 101, 101, 101 }
 
 -- Authentic Style WeaponLv 1..3 damage tables (A6BE 0x080B1BF4, 0x080B1540, 0x080B1CFC, 0x080B1DDC).
 local HEAT_DAMAGE: { number } = { 50, 80, 100 }
@@ -44,6 +49,7 @@ local BUBBLER_SPLASH_SOUND = asset.sound("freeze") -- A6BE 0x080D5FAF[1] = 0xAE
 local FLAME_SOUND = asset.sound("flamethrower") -- A6BE 0x080B1C76 = 0x82
 local ZAPRING_SOUND = asset.sound("zapring") -- A6BE 0x080B1D4E = 0xB0
 local TWISTER_SOUND = asset.sound("twister") -- A6BE 0x080B1E82 / 0x080D737A = 0xC9
+local INVIS_SOUND = asset.sound("invisible") -- A6BE 0x080B2004 = 0x91
 local CRACK_SOUND = asset.sound("panel-crack")
 
 local FLAME_SPRITE = asset.sprite("flame") -- 0c-10
@@ -57,6 +63,8 @@ local SMALL_PUFF_SPRITE = asset.sprite("small-puff")
 local MUZZLE_FLASH = new.effect { sprite = asset.sprite("spreader-flash"), anim = 0, palette = 0, steps = 7 }
 local AQUA_FX = new.effect { sprite = asset.sprite("bubble-splash"), anim = 0, palette = 0, steps = 26 }
 local CRACK_FX = new.effect { sprite = SMALL_PUFF_SPRITE, anim = 1, palette = 0, steps = 12 }
+-- A6BE 0x080B1FF4 -> Effect 0x00 table 0x080EDB88[0x13] = 0c-06 (`heal`), anim 0, pal 0 (8 frames x 2t = 16t).
+local INVIS_FX = new.effect { sprite = asset.sprite("heal"), anim = 0, palette = 0, steps = 16 }
 
 local NULL_SHOT = shot.variant {
     id = "megaman/charged-shot/null",
@@ -92,9 +100,11 @@ local function hit_spark_at_torso(me: Object)
     me.pos = saved
 end
 
+-- A6BE 0x080B1BDA: Style WeaponLV is 1-based for elemental charge shots (1..3); Shadow starts at 0
+-- and only reaches elemental charge shots once WeapLV+1 raises WeaponLV to 1..3.
 local function style_level_damage(table_dmg: { number }, stats: Navi): number
-    local wlv: number = stats.weapon_level or 0
-    local idx = math.clamp(1 + wlv, 1, #table_dmg)
+    local wlv: number = stats.weapon_level or 1
+    local idx = math.clamp(wlv, 1, #table_dmg)
     return table_dmg[idx]
 end
 
@@ -814,6 +824,29 @@ local WOOD_ACTION = new.action {
     end,
 }
 
+-- Shadow Style: Invis charge shot (A6BE 0x080B1FB6, sub [r5+0x61]=1: 0x080B2020[1] = 0x50 = 80t Invis,
+-- effect 0x13 = 0c-06 `heal` anim 0 pal 0, SFX 0x91, 10t action wait).
+local SHADOW_ACTION = new.action {
+    id = "megaman/charged-shot/shadow-action",
+    state = { timer = "i16" },
+    update = function(me: Object, s: TimerState)
+        if me.step == 0 then
+            me:set_animation(anims.idle(me))
+            me:set_status_timer("flash", 80)
+            me:set_status("invisible", true)
+            battle.effect(me.pos, INVIS_FX)
+            battle.play_sound(INVIS_SOUND)
+            s.timer = 10
+            me.step = 4
+            return
+        end
+        s.timer -= 1
+        if s.timer <= 0 then
+            me:exit_attack()
+        end
+    end,
+}
+
 local function make_weapon(
     id: string,
     action: Action,
@@ -853,8 +886,11 @@ charged_shot.wood = make_weapon("megaman/charged-shot/wood", WOOD_ACTION, HEAT_W
     return style_level_damage(WOOD_DAMAGE, stats)
 end)
 charged_shot.ground = make_weapon("megaman/charged-shot/ground", GROUND_ACTION, NORMAL_CHARGE_TICKS, 0, function(stats)
-    local wlv: number = stats.weapon_level or 0
+    local wlv: number = math.max((stats.weapon_level or 1) - 1, 0)
     return 30 + stats.attack * 10 + wlv * 10
+end)
+charged_shot.shadow = make_weapon("megaman/charged-shot/shadow", SHADOW_ACTION, SHADOW_CHARGE_TICKS, 0, function(_stats)
+    return 0
 end)
 
 return charged_shot
