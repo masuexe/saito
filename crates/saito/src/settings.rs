@@ -425,7 +425,7 @@ pub struct Settings {
     /// Custom signaling server URL (`ws://...` or `wss://...`); empty uses `DEFAULT_SIGNAL_SERVER`.
     pub signaling_server: String,
     /// Automatically upload completed online match replays to the signaling server's recent-replays feed.
-    /// Off by default (opt-in).
+    /// On by default (S-168).
     pub auto_upload_replays: bool,
     /// The folder the player chose the Legacy Collection's install in, where Steam doesn't list it (docs/app.md
     /// §17); none: Steam's alone.
@@ -490,7 +490,7 @@ impl Default for Settings {
             input_delay: saito_frontend::netplay::DEFAULT_INPUT_DELAY,
             auto_input_delay: false,
             signaling_server: String::new(),
-            auto_upload_replays: false,
+            auto_upload_replays: true,
             keys: BTreeMap::new(),
             legacy_collection: None,
             saves_folder: None,
@@ -1047,5 +1047,14 @@ mod tests {
         assert_eq!(dirty.bound_background("exe6/acdc-town"), Some("exe6:acdc-area"));
         assert_eq!(dirty.bound_background("exe6/game-over"), None);
         assert_eq!(dirty.bound_background("exe5/virus-battle"), None);
+    }
+
+    #[test]
+    fn auto_upload_replays_defaults_to_on_and_respects_explicit_off() {
+        assert!(Settings::default().auto_upload_replays);
+        let missing: Settings = toml::from_str("").unwrap();
+        assert!(missing.auto_upload_replays);
+        let explicit_off: Settings = toml::from_str("auto_upload_replays = false\n").unwrap();
+        assert!(!explicit_off.auto_upload_replays);
     }
 }

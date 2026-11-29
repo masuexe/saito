@@ -2593,7 +2593,7 @@ fn recorder(content: &std::sync::Arc<saito_battle::Content>, agreed: &Agreement,
 }
 
 impl Play {
-    /// Upload the just-finished online replay in the background when opt-in auto-upload is enabled.
+    /// Upload the just-finished online replay in the background when auto-upload is enabled.
     /// Must be called after `shell.end_battle()` so the recording file has been flushed and closed.
     fn maybe_upload_replay(&mut self, shell: &Shell) {
         let Some((path, Some(outcome))) = self.recorded_replay.take() else { return };
@@ -4003,12 +4003,16 @@ fn match_keys(shell: &Shell, view: &PlayView) -> Vec<Hint> {
 impl Play {
     // ---- Spectator mode (host publisher, public directory, live watcher) ---------------------------------
 
-    fn remembered_spectate_visibility(shell: &Shell) -> Visibility {
-        match shell.settings.remembered.get(REMEMBERED_SPECTATE_VISIBILITY).map(String::as_str) {
+    fn parse_spectate_visibility(value: Option<&str>) -> Visibility {
+        match value {
             Some("off") => Visibility::Off,
-            Some("public") => Visibility::Public,
-            _ => Visibility::CodeOnly,
+            Some("code-only") => Visibility::CodeOnly,
+            _ => Visibility::Public,
         }
+    }
+
+    fn remembered_spectate_visibility(shell: &Shell) -> Visibility {
+        Self::parse_spectate_visibility(shell.settings.remembered.get(REMEMBERED_SPECTATE_VISIBILITY).map(String::as_str))
     }
 
     fn remembered_spectate_delay(shell: &Shell) -> u16 {
@@ -4539,6 +4543,14 @@ mod tests {
         let m4_1 = s4.abd_mode.next_for("exe4");
         let m4_2 = m4_1.next_for("exe4");
         assert_eq!([m4_1, m4_2], [AbdMode::Original, AbdMode::LegacyCollection]);
+    }
+
+    #[test]
+    fn host_room_visibility_defaults_to_public_and_preserves_saved_modes() {
+        assert_eq!(Play::parse_spectate_visibility(None), Visibility::Public);
+        assert_eq!(Play::parse_spectate_visibility(Some("public")), Visibility::Public);
+        assert_eq!(Play::parse_spectate_visibility(Some("code-only")), Visibility::CodeOnly);
+        assert_eq!(Play::parse_spectate_visibility(Some("off")), Visibility::Off);
     }
 }
 

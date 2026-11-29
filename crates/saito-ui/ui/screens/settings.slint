@@ -108,7 +108,7 @@ export global SettingsView {
     in property <bool> auto-input-delay;
     in property <string> signaling-server;
     in property <string> default-signaling-server;
-    in property <bool> auto-upload-replays;
+    in property <bool> auto-upload-replays: true;
     // Each action's key and pad button, by their names, in the actions' order.
     in property <[string]> keys;
     in property <[PadBinding]> buttons;
@@ -1110,7 +1110,7 @@ component SettingsPage inherits Page {
                     height: row-auto-upload.height;
                     row-auto-upload := SettingLabel {
                         label: @tr("Auto-upload replays");
-                        note: @tr("Automatically upload finished online replays to the server's Recent Replays feed. Off by default.");
+                        note: @tr("Automatically upload finished online replays to the server's Recent Replays feed. On by default.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
