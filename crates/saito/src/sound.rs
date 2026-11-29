@@ -84,6 +84,9 @@ pub struct Sound {
     menu: Option<Menu>,
     /// Optional custom main-menu BGM overriding `menu.music` across menu screens.
     custom_menu: Option<CustomMenuMusic>,
+    /// True while a configured custom main-menu BGM's source game is still loading, suppressing
+    /// the default title theme so it doesn't play briefly and get cut off (`S-147`).
+    custom_menu_pending: bool,
     /// Optional single-track preview player (suppresses menu music while active).
     preview: Option<Preview>,
     /// Which game's sounds the menus have.
@@ -172,6 +175,7 @@ impl Sound {
             reopen_after: None,
             menu: None,
             custom_menu: None,
+            custom_menu_pending: false,
             preview: None,
             game: None,
             music: 0.8,
@@ -245,6 +249,7 @@ impl Sound {
     pub fn set_custom_menu_music(&mut self, key: Option<&str>, theme: Option<Theme>) {
         match (key, theme) {
             (Some(k), Some(theme)) => {
+                self.custom_menu_pending = false;
                 if self.custom_menu.as_ref().is_some_and(|c| c.key == k) {
                     return;
                 }
@@ -270,6 +275,12 @@ impl Sound {
                 }
             }
         }
+    }
+
+    /// Suppress the default title-screen BGM while a configured custom main-menu BGM's source game
+    /// is still loading (`S-147`).
+    pub fn set_custom_menu_pending(&mut self, pending: bool) {
+        self.custom_menu_pending = pending;
     }
 
     /// Key of the currently installed custom menu BGM, if any.
@@ -383,16 +394,17 @@ impl Sound {
                 custom.audio.tick(&mut self.tune);
             }
         } else if let Some(m) = &mut self.menu {
-            // The title music: started (from nothing, fading in) when it is wanted, faded out and then stopped
-            // when it isn't.
+            // The title music: started (from nothing, fading in) when it is wanted (and no custom
+            // main-menu BGM is still loading), faded out and then stopped when it isn't.
+            let title_wanted = menu_wanted && !self.custom_menu_pending;
             let (music, cue, playing) = (&mut m.music, m.title, &mut m.playing);
-            if menu_wanted && !*playing {
+            if title_wanted && !*playing {
                 if let Some(cue) = cue {
                     music.handle(&[cue]);
                     *playing = true;
                 }
             }
-            if menu_wanted {
+            if title_wanted {
                 self.fade = (self.fade + elapsed.as_secs_f32() / FADE_IN).min(1.0);
             } else if *playing {
                 self.fade = (self.fade - elapsed.as_secs_f32() / FADE).max(0.0);
@@ -585,5 +597,49 @@ mod tests {
 
         s.set_custom_menu_music(None, None);
         assert_eq!(s.custom_menu_music_key(), None);
+    }
+
+    #[test]
+    fn pending_custom_menu_bgm_suppresses_default_title_until_loaded() {
+        let mut s = dummy_sound();
+        let mut t = Instant::now();
+        let mut battle = Vec::new();
+        let bank = Arc::new(SoundBank {
+            mixer: MixerConfig { mix_rate: 13379, ds_channels: 8, master_volume: 15, reverb: 0, dac_resolution: 2 },
+            players: Vec::new(),
+            songs: Vec::new(),
+            voicegroups: Vec::new(),
+            key_maps: Vec::new(),
+            samples: Vec::new(),
+            waves: Vec::new(),
+        });
+
+        s.want_music(true);
+        s.set_custom_menu_pending(true);
+        for _ in 0..30 {
+            t += Duration::from_millis(16);
+            s.frame(t, None, &mut battle);
+        }
+        assert!(!s.menu.as_ref().unwrap().playing, "default title BGM must not play while custom BGM is loading");
+        assert_eq!(s.fade, 0.0);
+
+        // Once custom menu BGM resolves, it starts immediately and clears pending.
+        s.set_custom_menu_music(Some("exe5/ds-acdc-town"), Some(Theme::m4a(bank, 0)));
+        assert!(!s.custom_menu_pending);
+        for _ in 0..30 {
+            t += Duration::from_millis(16);
+            s.frame(t, None, &mut battle);
+        }
+        assert!(s.fade > 0.9);
+        assert!(!s.menu.as_ref().unwrap().playing);
+        assert!(s.custom_menu.as_ref().unwrap().playing);
+
+        // Clearing custom BGM without pending allows default title BGM to play.
+        s.set_custom_menu_music(None, None);
+        for _ in 0..30 {
+            t += Duration::from_millis(16);
+            s.frame(t, None, &mut battle);
+        }
+        assert!(s.menu.as_ref().unwrap().playing);
     }
 }

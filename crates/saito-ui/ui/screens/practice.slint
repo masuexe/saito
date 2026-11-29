@@ -40,6 +40,8 @@ export enum PracticeOption {
     background,
     // The battle's music (the player's one pick for the visit): the row's text is its name.
     music,
+    // Directly apply a favorited track + its bound background combo (S-146).
+    favorite-combo,
     // The headings of the rows of two columns under them: YOU and DUMMY, over the player's column and the dummy's.
     columns,
     // Rows of two columns, the player's value and the dummy's side by side (the user: "settings that are
@@ -126,6 +128,10 @@ export global PracticeView {
     // The first of the Arena and Background rows' values: each round's place picked from the seed, as a match's
     // is.
     out property <string> random: @tr("Random");
+    out property <string> favorites-music: @tr("practice music" => "Favorites");
+    out property <string> favorite-combo-apply: @tr("Select combo…");
+    out property <string> favorite-combo-empty: @tr("No favorites");
+    out property <string> favorite-combo-random: @tr("Random favorite combo");
     // The line beside MENU on a phone.
     pure public function round-note(round: int) -> string {
         return @tr("Practice · Round {}", round);
@@ -159,6 +165,9 @@ export global PracticeView {
         }
         if option == PracticeOption.music {
             return @tr("Music");
+        }
+        if option == PracticeOption.favorite-combo {
+            return @tr("Favorite combo");
         }
         if option == PracticeOption.hp {
             return @tr("HP");
@@ -206,7 +215,8 @@ export global PracticeView {
             return value == 0 ? @tr("Stands still")
                 : value == 1 ? @tr("Moves around")
                 : value == 2 ? (PracticeView.fights ? @tr("Fights") : @tr("A second pad"))
-                : value == 3 ? (PracticeView.fights ? @tr("A second pad") : @tr("DarkInvs (Thnd/PA)"))
+                : value == 3 ? (PracticeView.fights ? @tr("A second pad") : @tr("ABD Inspect"))
+                : value == 4 ? (PracticeView.fights ? @tr("ABD Inspect") : @tr("DarkInvs (Thnd/PA)"))
                 : @tr("DarkInvs (Thnd/PA)");
         }
         if option == PracticeOption.level {
@@ -283,7 +293,7 @@ component MenuRow inherits Rectangle {
     property <bool> option: !root.added && !root.title && !root.columns && !root.edit;
     property <bool> paired: root.entry.option == PracticeOption.hp || root.entry.option == PracticeOption.emotion;
     property <bool> pictured: root.entry.option == PracticeOption.arena || root.entry.option == PracticeOption.background;
-    property <bool> select: root.pictured || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.dummys-build || root.entry.option == PracticeOption.cs-prob-fix;
+    property <bool> select: root.pictured || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.favorite-combo || root.entry.option == PracticeOption.dummys-build || root.entry.option == PracticeOption.cs-prob-fix;
     property <string> label: PracticeView.label(root.entry.option);
     property <string> value: root.entry.option == PracticeOption.cs-prob-fix
         ? (root.entry.value == 0 ? @tr("Original") : root.entry.value == -1 ? @tr("Battle Default") : root.entry.value >= root.entry.dummys-value ? @tr("All Fixed") : @tr("Custom ({}/{})", root.entry.value, root.entry.dummys-value))

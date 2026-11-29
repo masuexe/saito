@@ -71,6 +71,8 @@ pub struct MusicLibrary {
     open: bool,
     filter: Filter,
     chosen: usize,
+    /// Which game's main-menu BGM slot is currently being viewed/edited (`S-144`).
+    menu_target_game: String,
     /// Filtered entries currently displayed in `MusicView.rows`.
     entries: Vec<CatalogEntry>,
     /// Last preview key seen on screen, so UI refreshes automatically when a short jingle finishes.
@@ -84,16 +86,54 @@ impl MusicLibrary {
         self.open
     }
 
+    fn menu_target_games(shell: &Shell) -> Vec<String> {
+        let mut games = shell.games.playable();
+        if games.is_empty()
+            && let Some(cur) = shell.game()
+        {
+            games.push(cur.to_string());
+        }
+        games
+    }
+
+    fn resolved_menu_target(&mut self, shell: &Shell) -> String {
+        let games = Self::menu_target_games(shell);
+        if self.menu_target_game.is_empty() || !games.contains(&self.menu_target_game) {
+            self.menu_target_game = shell
+                .game()
+                .map(str::to_string)
+                .or_else(|| games.first().cloned())
+                .unwrap_or_else(|| "exe6".to_string());
+        }
+        self.menu_target_game.clone()
+    }
+
     pub fn open(&mut self, shell: &mut Shell) {
         self.open = true;
+        self.menu_target_game = shell.game().unwrap_or("exe6").to_string();
+        if let Some((game, _)) = Self::bg_picker_game(shell) {
+            crate::screens::practice::want_background_thumbs(shell, &game);
+        }
         shell.ui().global::<SettingsView>().set_music_library(true);
         shell.nav.enter(VIEW, "music.list");
         self.show(shell);
+        let ui = shell.ui();
+        shell.nav.list_to_top(&ui, "music.list");
         if !self.entries.is_empty() {
             shell.nav.focus("music.list", self.chosen as i32);
         } else {
             shell.nav.focus("music.tab", self.filter.as_index() as i32);
         }
+    }
+
+    fn bg_picker_game(shell: &Shell) -> Option<(String, std::rc::Rc<crate::games::Ready>)> {
+        shell.ready().or_else(|| {
+            shell
+                .games
+                .list
+                .iter()
+                .find_map(|e| shell.games.ready(&e.id).map(|r| (e.id.clone(), r)))
+        })
     }
 
     pub fn close(&mut self, shell: &mut Shell) {
@@ -149,7 +189,9 @@ impl MusicLibrary {
         let preview_key = shell.sound.preview_key().map(str::to_string);
         self.last_preview = preview_key.clone();
         self.last_extra_sound = shell.games.extra_sound_count();
-        let menu_key = shell.settings.menu_bgm.as_deref();
+        let target_games = Self::menu_target_games(shell);
+        let target_game = self.resolved_menu_target(shell);
+        let menu_key = shell.settings.menu_bgm_for(&target_game);
 
         let rows: Vec<MusicTrackRow> = self
             .entries
@@ -173,6 +215,8 @@ impl MusicLibrary {
         view.set_total_count(all.len() as i32);
         view.set_favorite_count(fav_count as i32);
         view.set_favorite_battle_bgm(shell.settings.favorite_battle_bgm.as_index() as i32);
+        view.set_menu_target_game(Shell::game_name(&target_game).into());
+        view.set_menu_target_multi(target_games.len() > 1);
         view.set_has_custom_menu_bgm(menu_key.is_some());
         view.set_menu_bgm_label(
             menu_key
@@ -200,6 +244,17 @@ impl MusicLibrary {
             view.set_selected_favorite(shell.settings.is_favorite_music(&sel.key));
             view.set_selected_menu_bgm(menu_key == Some(sel.key.as_str()));
             view.set_selected_playing(preview_key.as_deref() == Some(sel.key.as_str()));
+            let bound_label = if sel.looping {
+                shell
+                    .settings
+                    .bound_background(&sel.key)
+                    .and_then(|canonical| canonical.split_once(':'))
+                    .map(|(g, n)| crate::backgrounds::name(g, n))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            view.set_selected_bound_bg(bound_label.into());
         } else {
             view.set_has_selected(false);
             view.set_selected_game(Default::default());
@@ -208,6 +263,7 @@ impl MusicLibrary {
             view.set_selected_favorite(false);
             view.set_selected_menu_bgm(false);
             view.set_selected_playing(false);
+            view.set_selected_bound_bg(Default::default());
         }
     }
 
@@ -250,8 +306,9 @@ impl MusicLibrary {
 
     fn toggle_menu_bgm_selected(&mut self, shell: &mut Shell) {
         let Some(entry) = self.entries.get(self.chosen).cloned() else { return };
-        if shell.settings.menu_bgm.as_deref() == Some(entry.key.as_str()) {
-            shell.settings.menu_bgm = None;
+        let target_game = self.resolved_menu_target(shell);
+        if shell.settings.menu_bgm_for(&target_game) == Some(entry.key.as_str()) {
+            shell.settings.set_menu_bgm_for(&target_game, None);
             shell.save_settings();
             shell.sync_menu_bgm();
             shell.sound.play(Cue::Pick);
@@ -262,10 +319,22 @@ impl MusicLibrary {
             shell.sound.play(Cue::Refused);
             return;
         }
-        shell.settings.menu_bgm = Some(entry.key);
+        shell.settings.set_menu_bgm_for(&target_game, Some(entry.key));
         shell.save_settings();
         shell.sync_menu_bgm();
         shell.sound.play(Cue::Pick);
+        self.show(shell);
+    }
+
+    fn step_menu_target_game(&mut self, shell: &mut Shell, by: i32) {
+        let games = Self::menu_target_games(shell);
+        if games.len() <= 1 {
+            return;
+        }
+        let cur = self.resolved_menu_target(shell);
+        let at = games.iter().position(|g| g == &cur).unwrap_or(0) as i32;
+        let next = (at + by).rem_euclid(games.len() as i32) as usize;
+        self.menu_target_game = games[next].clone();
         self.show(shell);
     }
 
@@ -280,6 +349,8 @@ impl MusicLibrary {
         self.filter = filter;
         self.chosen = 0;
         self.show(shell);
+        let ui = shell.ui();
+        shell.nav.list_to_top(&ui, "music.list");
     }
 
     fn step_filter(&mut self, shell: &mut Shell, by: i32) {
@@ -294,6 +365,8 @@ impl MusicLibrary {
                 self.chosen = 0;
                 shell.sound.play(Cue::Cursor);
                 self.show(shell);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, "music.list");
                 if !self.entries.is_empty() {
                     shell.nav.focus("music.list", 0);
                 }
@@ -307,6 +380,75 @@ impl MusicLibrary {
         shell.save_settings();
         shell.sound.play(Cue::Pick);
         self.show(shell);
+    }
+
+    fn open_bound_bg_picker(&mut self, shell: &mut Shell) {
+        let Some(entry) = self.entries.get(self.chosen).cloned() else { return };
+        if !entry.looping {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        let Some((game, ready)) = Self::bg_picker_game(shell) else {
+            shell.sound.play(Cue::Refused);
+            return;
+        };
+        crate::screens::practice::want_background_thumbs(shell, &game);
+        let list = crate::screens::practice::background_list(ready.content(), &game);
+        let at = shell
+            .settings
+            .bound_background(&entry.key)
+            .map(|canonical| {
+                crate::screens::play::stage::list_index_for_round_bg(
+                    ready.content(),
+                    &game,
+                    &list,
+                    &crate::screens::play::stage::RoundBg::Named(canonical.to_string()),
+                )
+            })
+            .unwrap_or(0);
+        let none_label = shell.ui().global::<MusicView>().get_bound_bg_none().to_string();
+        crate::screens::practice::open_background_grid_with_first(shell, "music.panel.bound-bg", 0, &game, at, none_label);
+    }
+
+    fn set_bound_bg_choice(&mut self, shell: &mut Shell, choice: usize) {
+        let Some(entry) = self.entries.get(self.chosen).cloned() else { return };
+        if !entry.looping {
+            return;
+        }
+        let Some((game, ready)) = Self::bg_picker_game(shell) else { return };
+        let list = crate::screens::practice::background_list(ready.content(), &game);
+        let bg = match crate::screens::play::stage::round_bg_from_list_index(ready.content(), &game, &list, choice) {
+            crate::screens::play::stage::RoundBg::Named(canonical) => Some(canonical),
+            _ => None,
+        };
+        shell.settings.set_bound_background(&entry.key, bg);
+        shell.save_settings();
+        shell.sound.play(Cue::Pick);
+        self.show(shell);
+    }
+
+    fn step_bound_bg(&mut self, shell: &mut Shell, by: i32) {
+        let Some(entry) = self.entries.get(self.chosen).cloned() else { return };
+        if !entry.looping {
+            return;
+        }
+        let Some((game, ready)) = Self::bg_picker_game(shell) else { return };
+        let list = crate::screens::practice::background_list(ready.content(), &game);
+        let count = 1 + list.len();
+        let now = shell
+            .settings
+            .bound_background(&entry.key)
+            .map(|canonical| {
+                crate::screens::play::stage::list_index_for_round_bg(
+                    ready.content(),
+                    &game,
+                    &list,
+                    &crate::screens::play::stage::RoundBg::Named(canonical.to_string()),
+                )
+            })
+            .unwrap_or(0);
+        let next = (now as i32 + by).rem_euclid(count as i32) as usize;
+        self.set_bound_bg_choice(shell, next);
     }
 
     pub fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
@@ -325,43 +467,46 @@ impl MusicLibrary {
                     self.toggle_favorite_at(shell, idx);
                 }
             }
-            "music.play" => {
+            "music.panel.play" => {
                 if !self.entries.is_empty() {
                     self.toggle_play_at(shell, self.chosen);
                 }
             }
-            "music.prev" => {
+            "music.panel.prev" => {
                 if !self.entries.is_empty() {
                     let prev = (self.chosen + self.entries.len() - 1) % self.entries.len();
                     self.play_at(shell, prev);
                     shell.nav.focus("music.list", prev as i32);
                 }
             }
-            "music.next" => {
+            "music.panel.next" => {
                 if !self.entries.is_empty() {
                     let next = (self.chosen + 1) % self.entries.len();
                     self.play_at(shell, next);
                     shell.nav.focus("music.list", next as i32);
                 }
             }
-            "music.fav" => {
+            "music.panel.fav" => {
                 if !self.entries.is_empty() {
                     self.toggle_favorite_at(shell, self.chosen);
                 }
             }
-            "music.menu-bgm" => self.toggle_menu_bgm_selected(shell),
-            "music.reset-menu" => {
-                shell.settings.menu_bgm = None;
+            "music.panel.menu-bgm" => self.toggle_menu_bgm_selected(shell),
+            "music.panel.bound-bg" => self.open_bound_bg_picker(shell),
+            "music.panel.menu-game" => self.step_menu_target_game(shell, 1),
+            "music.panel.reset-menu" => {
+                let target_game = self.resolved_menu_target(shell);
+                shell.settings.set_menu_bgm_for(&target_game, None);
                 shell.save_settings();
                 shell.sync_menu_bgm();
                 shell.sound.play(Cue::Pick);
                 self.show(shell);
             }
-            "music.battle-mode" => {
+            "music.panel.battle-mode" => {
                 let next = FavoriteBgmMode::from_index(shell.settings.favorite_battle_bgm.as_index() as i32 + 1);
                 self.set_battle_mode(shell, next);
             }
-            "music.fav-battles" => {
+            "music.panel.fav-battles" => {
                 let all = music::catalog(&shell.games);
                 let mut added = false;
                 for entry in all {
@@ -378,7 +523,7 @@ impl MusicLibrary {
                 }
                 self.show(shell);
             }
-            "music.clear-favs" => {
+            "music.panel.clear-favs" => {
                 if !shell.settings.favorite_music.is_empty() {
                     shell.settings.favorite_music.clear();
                     shell.save_settings();
@@ -391,15 +536,22 @@ impl MusicLibrary {
     }
 
     pub fn step(&mut self, shell: &mut Shell, id: &str, _index: i32, by: i32) {
-        if id == "music.battle-mode" {
-            let next = FavoriteBgmMode::from_index(shell.settings.favorite_battle_bgm.as_index() as i32 + by);
-            self.set_battle_mode(shell, next);
+        match id {
+            "music.panel.battle-mode" => {
+                let next = FavoriteBgmMode::from_index(shell.settings.favorite_battle_bgm.as_index() as i32 + by);
+                self.set_battle_mode(shell, next);
+            }
+            "music.panel.menu-game" => self.step_menu_target_game(shell, by),
+            "music.panel.bound-bg" => self.step_bound_bg(shell, by),
+            _ => {}
         }
     }
 
     pub fn choose(&mut self, shell: &mut Shell, id: &str, _index: i32, choice: i32) {
-        if id == "music.battle-mode" {
-            self.set_battle_mode(shell, FavoriteBgmMode::from_index(choice));
+        match id {
+            "music.panel.battle-mode" => self.set_battle_mode(shell, FavoriteBgmMode::from_index(choice)),
+            "music.panel.bound-bg" if choice >= 0 => self.set_bound_bg_choice(shell, choice as usize),
+            _ => {}
         }
     }
 
@@ -449,6 +601,7 @@ impl MusicLibrary {
         if !self.open {
             return;
         }
+        crate::screens::practice::poll_background_thumbs(shell);
         if self.last_preview.as_deref() != shell.sound.preview_key()
             || self.last_extra_sound != shell.games.extra_sound_count()
         {

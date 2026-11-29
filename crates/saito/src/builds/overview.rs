@@ -103,6 +103,23 @@ pub fn bug(words: &Words, bug: &Bug) -> (String, String) {
     }
 }
 
+/// Optional concrete behavior note for a bug in EXE3/EXE4 (`S-154`).
+pub fn bug_note(words: &Words, bug: &Bug) -> Option<&'static str> {
+    match bug {
+        Bug::Named { key, extent: saito_match::build::Extent::Level(level) } => {
+            crate::lang::bug_description(&words.kit.game, key, *level as u32, words.i18n.code)
+        }
+        _ => None,
+    }
+}
+
+/// A bug formatted as one readable line, appending concrete EXE3/EXE4 behavior in parentheses (`S-154`).
+pub fn bug_line(words: &Words, b: &Bug) -> String {
+    let (name, extent) = bug(words, b);
+    let base = if extent.is_empty() { name } else { format!("{name} {extent}") };
+    crate::lang::format_bug_with_note(&base, bug_note(words, b), words.i18n.code)
+}
+
 /// The overview of `side`, a build named `name` (a player's name, in a match, under `label`: YOU, OPPONENT),
 /// in the language shown.
 pub fn sheet(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side) -> BuildSheet {
@@ -196,7 +213,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         None => vec![StatLine::default(); 8],
     };
     let abilities: Vec<String> = overview.iter().flat_map(|o| o.abilities.iter()).map(|&s| source(words, s)).collect();
-    let bugs: Vec<(String, String)> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug(words, b)).collect();
+    let bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();
     // The build's forms (the user: "is there a way to fit selected crosses and souls and beast form into the stats
     // view for a build?"): each fact of forms it chooses, in the setup's order (the side's version's form first), in
     // its own order (the battle's: the Cross window's, the soul button's), each with its version's mark; none for a
@@ -264,7 +281,6 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
     };
     let face = checked.face().map(|f| kit.pictures.shown(&f)).unwrap_or_else(|| kit.pictures.navi(navi));
     let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &folder, i, false, hd)).collect();
-    let one_line = |(name, extent): &(String, String)| if extent.is_empty() { name.clone() } else { format!("{name} {extent}") };
     BuildSheet {
         label: label.into(),
         name: name.into(),
@@ -275,7 +291,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         party: ModelRc::new(VecModel::from(party)),
         stats: ModelRc::new(VecModel::from(stats)),
         abilities: items(abilities),
-        bugs: items(bugs.iter().map(one_line)),
+        bugs: items(bugs),
         navicust,
         programs: ModelRc::new(VecModel::from(programs)),
         patch_cards,

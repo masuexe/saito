@@ -164,6 +164,13 @@ impl Drop for Token {
     }
 }
 
+/// Clamp a scroll offset to valid `[0, max_scroll]` bounds for a viewport of height `view_height`
+/// displaying `content_height` of content (`S-150`).
+pub(crate) fn clamp_scroll(scroll: f32, view_height: f32, content_height: f32) -> f32 {
+    let max_scroll = (content_height - view_height).max(0.0);
+    scroll.clamp(0.0, max_scroll)
+}
+
 impl Registry {
     /// A control (or a page, or a list) exists: the token to keep while it does.
     pub fn register(registry: &Rc<RefCell<Registry>>, id: &str, index: i32, kind: NavKind) -> ModelRc<i32> {
@@ -201,6 +208,7 @@ impl Registry {
 
     /// Where a page's (or a list's) view is, how tall what it holds is, and how far it is scrolled.
     pub fn page(&mut self, id: &str, view: Rect, content: f32, scroll: f32) {
+        let scroll = clamp_scroll(scroll, view.h, content);
         if let Some(p) = self.pages.get_mut(id) {
             (p.view, p.content, p.scroll) = (view, content, scroll);
         }
@@ -859,15 +867,27 @@ impl Nav {
         true
     }
 
-    /// The list `id` back at its top, as its rows changed under it (a search typed): scrolled to its first row,
-    /// slid there as a reveal is, and entered at it next. The focus doesn't move.
+    /// The list `id` back at its top, as its rows changed under it (a search typed, a sort or category switched):
+    /// snapped to its first row, and entered at it next. The focus doesn't move.
     pub fn list_to_top(&mut self, ui: &AppWindow, id: &str) {
         self.rows.insert(id.to_string(), 0);
-        let scroll = self.registry.borrow().lists.get(id).map_or(0.0, |l| l.scroll);
+        let scroll = {
+            let registry = self.registry.borrow();
+            registry.lists.get(id).map(|l| l.scroll).or_else(|| registry.pages.get(id).map(|p| p.scroll)).unwrap_or(0.0)
+        };
         if scroll <= 0.0 {
             return;
         }
-        self.ask_scroll(ui, id, -scroll, true, false);
+        self.ask_scroll(ui, id, -scroll, false, false);
+    }
+
+    /// The scrolling page `id` back at its top (e.g. switching categories or filters on a `ScrollPage`).
+    pub fn page_to_top(&mut self, ui: &AppWindow, id: &str) {
+        let scroll = self.registry.borrow().pages.get(id).map_or(0.0, |p| p.scroll);
+        if scroll <= 0.0 {
+            return;
+        }
+        self.ask_scroll(ui, id, -scroll, false, false);
     }
 
     /// Scroll the list `id`'s row `index` into view, slid there as a reveal is, and enter the list at it next,
@@ -1308,5 +1328,29 @@ mod tests {
         assert_eq!(target("tab", ""), Some(("library".into(), 0.0, 600.0)));
         assert_eq!(target("tab", "dialog."), Some(("dialog.list".into(), 0.0, 60.0)), "only under the scope open");
         assert_eq!(target("tab", "menu."), None);
+    }
+
+    /// Scroll offsets are clamped to `[0, max_scroll]` when content shrinks below the previous scroll position (`S-150`).
+    #[test]
+    fn scroll_offset_clamps_when_content_shrinks() {
+        assert_eq!(clamp_scroll(-20.0, 400.0, 1000.0), 0.0);
+        assert_eq!(clamp_scroll(250.0, 400.0, 1000.0), 250.0);
+        assert_eq!(clamp_scroll(800.0, 400.0, 1000.0), 600.0);
+        assert_eq!(clamp_scroll(500.0, 400.0, 200.0), 0.0);
+
+        let registry = Rc::new(RefCell::new(Registry::default()));
+        let _list = Registry::register(&registry, "lib.rows", 0, NavKind::List);
+        let _page = Registry::register(&registry, "rules.items", 0, NavKind::Page);
+        {
+            let mut r = registry.borrow_mut();
+            r.page("lib.rows", rect(0.0, 0.0, 300.0, 400.0), 2000.0, 1200.0);
+            assert_eq!(r.lists["lib.rows"].scroll, 1200.0);
+            // Switching to a shorter category shrinks content height to 300px: scroll must clamp to 0.
+            r.page("lib.rows", rect(0.0, 0.0, 300.0, 400.0), 300.0, 1200.0);
+            assert_eq!(r.lists["lib.rows"].scroll, 0.0);
+            // Shrinking to 550px clamps scroll to 150px (550 - 400).
+            r.page("rules.items", rect(0.0, 0.0, 300.0, 400.0), 550.0, 900.0);
+            assert_eq!(r.pages["rules.items"].scroll, 150.0);
+        }
     }
 }

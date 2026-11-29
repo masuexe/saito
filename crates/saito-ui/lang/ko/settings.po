@@ -454,9 +454,6 @@ msgstr "순서대로"
 msgid "Main menu BGM"
 msgstr "메인 메뉴 BGM"
 
-msgid "Music played on menu screens. Default uses the selected game's title theme."
-msgstr "메뉴 화면에서 재생되는 BGM입니다. 기본값은 선택한 게임의 타이틀 곡입니다."
-
 msgid "Default (Game title)"
 msgstr "기본값 (타이틀 곡)"
 
@@ -548,3 +545,21 @@ msgstr "테마 가져오기"
 
 msgid "Import a .saitotheme file."
 msgstr ".saitotheme 파일을 가져옵니다."
+
+msgid "Main menu BGM ({})"
+msgstr "메인 메뉴 BGM ({})"
+
+msgid "Music played on menu screens (configured per game). Default uses that game's title theme."
+msgstr "메뉴 화면에서 재생되는 BGM입니다 (게임별 개별 설정). 기본값은 해당 게임의 타이틀 곡입니다."
+
+msgid "Set {} menu BGM"
+msgstr "{} 메뉴 BGM으로 설정"
+
+msgid "Clear {} menu BGM"
+msgstr "{} 메뉴 BGM 해제"
+
+msgid "Bound background"
+msgstr "연결 배경"
+
+msgid "None (Unbound)"
+msgstr "없음 (미설정)"

@@ -1951,6 +1951,8 @@ impl Screen for Replays {
             "kind" => {
                 self.online_only = !self.online_only;
                 self.fill(shell);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, "list");
             }
             "list" => {
                 self.selected = self.rows.get(index.max(0) as usize).map(|&i| self.library.entries[i].path.clone());
@@ -2022,6 +2024,8 @@ impl Screen for Replays {
             (None, "kind") => {
                 self.online_only = by > 0;
                 self.fill(shell);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, "list");
             }
             _ => {}
         }
@@ -2087,6 +2091,8 @@ impl Screen for Replays {
             (None, "kind") => {
                 self.online_only = choice == 1;
                 self.fill(shell);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, "list");
             }
             // WATCH's arrow's menu (`index` 1: a phone's sheet's): ADD TO QUEUE, PLAY NEXT. (A name flies
             // from the arrow.)

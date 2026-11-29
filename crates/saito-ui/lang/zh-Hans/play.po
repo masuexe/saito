@@ -576,3 +576,16 @@ msgstr "保存"
 
 msgid "Saving…"
 msgstr "保存中…"
+
+msgctxt "stage mode"
+msgid "Favorites"
+msgstr "收藏"
+
+msgid "Every round picks a favorited track with its bound background (random background if unbound)."
+msgstr "每局从收藏曲目中抽取 BGM 并自动搭配其捆绑背景（未捆绑背景的曲目将随机背景）。"
+
+msgid "Random favorite combo"
+msgstr "随机收藏组合"
+
+msgid "★ Combo"
+msgstr "★ 收藏组合"

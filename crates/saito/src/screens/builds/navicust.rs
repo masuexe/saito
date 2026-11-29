@@ -219,22 +219,31 @@ pub(super) fn effect_panels(shell: &Shell, draft: &Draft, alone: Option<&Overvie
             .collect();
         effects.extend(alone.iter().flat_map(|o| o.stats.iter()).filter(|s| s.stat.added() != 0).map(|s| format!("{} {:+}", overview::stat_name(words, s), s.stat.added())));
         effects.extend(alone.iter().flat_map(|o| o.abilities.iter()).map(|&s| overview::source(words, s)));
-        let bugs: Vec<(String, String)> = alone.iter().flat_map(|o| o.bugs.iter()).map(|b| overview::bug(words, b)).collect();
+        let bugs: Vec<(String, String, String)> = alone
+            .iter()
+            .flat_map(|o| o.bugs.iter())
+            .map(|b| {
+                let (name, extent) = overview::bug(words, b);
+                let note = overview::bug_note(words, b);
+                let row_text = crate::lang::format_bug_with_note(&name, note, words.i18n.code);
+                let full_line = overview::bug_line(words, b);
+                (row_text, extent, full_line)
+            })
+            .collect();
         (effects, bugs)
     });
-    let said = |(n, e): &(String, String)| if e.is_empty() { n.clone() } else { format!("{n} {e}") };
-    let before = was.replace(bugs.iter().map(said).collect());
+    let before = was.replace(bugs.iter().map(|b| b.2.clone()).collect());
     let effect_lines: Vec<EffectLine> = effects.iter().map(|e| EffectLine { kind: EffectKind::Effect, text: e.into(), ..Default::default() }).collect();
     let bug_lines: Vec<EffectLine> = bugs
         .iter()
-        .map(|b| EffectLine { kind: EffectKind::Bug, text: b.0.as_str().into(), extent: b.1.as_str().into(), fresh: before.as_ref().is_some_and(|was| !was.contains(&said(b))) })
+        .map(|b| EffectLine { kind: EffectKind::Bug, text: b.0.as_str().into(), extent: b.1.as_str().into(), fresh: before.as_ref().is_some_and(|was| !was.contains(&b.2)) })
         .collect();
     let more = |n: i32| say.invoke_more(n);
     Panels {
         effects: fitted(EffectKind::Effects, effect_lines, more),
         bugs: fitted(EffectKind::Bugs, bug_lines, more),
         effect_items: overview::items(effects),
-        bug_items: overview::items(bugs.iter().map(said)),
+        bug_items: overview::items(bugs.into_iter().map(|b| b.2)),
     }
 }
 

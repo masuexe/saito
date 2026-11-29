@@ -1568,9 +1568,21 @@ export component TabBar inherits Rectangle {
     // How wide the tabs are, side by side (what is right of them is free: the build editor's says the ruleset's
     // problems there).
     out property <length> tabs-width: row.preferred-width;
-    // How far the tabs are moved to the left.
-    property <length> shift: clamp(root.under-x + root.under-width / 2 - self.width / 2, 0px, max(0px, row.preferred-width - self.width));
+    // Maximum horizontal scroll distance when tabs overflow the bar width.
+    property <length> max-scroll: max(0px, row.preferred-width - self.width);
+    function center-chosen() {
+        flick.content-x = -clamp(root.under-x + root.under-width / 2 - root.width / 2, 0px, root.max-scroll);
+    }
     height: 40px;
+    changed width => {
+        flick.content-x = clamp(flick.content-x, -root.max-scroll, 0px);
+    }
+    changed under-x => {
+        center-chosen();
+    }
+    changed under-width => {
+        center-chosen();
+    }
     Rectangle {
         y: parent.height - (Theme.pet ? 2px : 1px);
         height: Theme.pet ? 2px : 1px;
@@ -1580,13 +1592,15 @@ export component TabBar inherits Rectangle {
 
     Rectangle {
         clip: true;
-        Rectangle {
-            x: -root.shift;
-            width: max(root.width, row.preferred-width);
-            animate x {
-                duration: Theme.brisk;
-                easing: ease-out;
-            }
+        flick := Flickable {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            content-width: max(self.width, row.preferred-width);
+            content-height: self.height;
+            interactive: row.preferred-width > self.width;
+            mouse-drag-pan-enabled: true;
             row := HorizontalLayout {
                 alignment: start;
                 spacing: Theme.handheld ? 0px : 4px;
@@ -1641,7 +1655,7 @@ export component TabBar inherits Rectangle {
             width: 36px;
             height: parent.height - 1px;
             y: 0px;
-            visible: root.shift > 0px;
+            visible: flick.content-x < -1px;
             background: @linear-gradient(90deg, root.fade 0%, root.fade.with-alpha(0) 100%);
         }
 
@@ -1650,7 +1664,7 @@ export component TabBar inherits Rectangle {
             width: 36px;
             height: parent.height - 1px;
             y: 0px;
-            visible: root.shift < row.preferred-width - root.width;
+            visible: -flick.content-x < root.max-scroll - 1px;
             background: @linear-gradient(90deg, root.fade.with-alpha(0) 0%, root.fade 100%);
         }
     }
@@ -1922,6 +1936,17 @@ component Scroller inherits Rectangle {
     // little past it: it scrolls that way, and where the row would land is asked again. -1 up, 1 down, 0 neither.
     property <length> edge: Theme.handheld ? 48px : 32px;
     property <int> edging: !Drag.on || Drag.into != root.nav || Drag.x < root.ax || Drag.x > root.ax + self.width ? 0 : (Drag.y < root.ay + root.edge && Drag.y > root.ay - 3 * root.edge) ? -1 : (Drag.y > root.ay + self.height - root.edge && Drag.y < root.ay + self.height + 3 * root.edge) ? 1 : 0;
+    function clamp-scroll() {
+        if root.content-y < min(0px, self.height - root.content-height) {
+            root.slid = 0px;
+            root.focus-y = 1px;
+            root.content-y = min(0px, self.height - root.content-height);
+        } else if root.content-y > 0px {
+            root.slid = 0px;
+            root.focus-y = 1px;
+            root.content-y = 0px;
+        }
+    }
     function place() {
         if root.list {
             Nav.page(root.nav, root.ax, root.ay, root.view-width, self.height, root.content-height, root.scroll);
@@ -2000,14 +2025,17 @@ component Scroller inherits Rectangle {
         place();
     }
     changed height => {
+        clamp-scroll();
         place();
     }
     changed count => {
         if root.list {
+            clamp-scroll();
             place();
         }
     }
     changed content => {
+        clamp-scroll();
         place();
     }
     changed scroll => {

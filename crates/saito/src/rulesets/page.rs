@@ -617,7 +617,7 @@ impl Page {
     }
 
     /// Paired: show key row `index`'s items (the row of every key's, or a navi's).
-    fn choose_key(&mut self, shell: &Shell, index: i32) {
+    fn choose_key(&mut self, shell: &mut Shell, index: i32) {
         let Some(&key) = self.keys.get(index.max(0) as usize) else { return };
         if key == self.key {
             return;
@@ -627,6 +627,8 @@ impl Page {
         let kit = self.kit.clone();
         let names = Names::of(kit.content(), &graphics);
         self.show_items(shell, &names);
+        let ui = shell.ui();
+        shell.nav.page_to_top(&ui, "rules.pair");
     }
 
     /// Refused: the ruleset can't be changed here, which the reserved line says, in the error red.
@@ -932,8 +934,10 @@ impl Page {
                 view.set_search(text.into());
                 let graphics = self.kit.ready.graphics(shell.i18n.code);
                 let kit = self.kit.clone();
-        let names = Names::of(kit.content(), &graphics);
+                let names = Names::of(kit.content(), &graphics);
                 self.show_items(shell, &names);
+                shell.nav.page_to_top(&ui, "rules.items");
+                shell.nav.page_to_top(&ui, "rules.pair");
                 Outcome::Nothing
             }
             "rules.name" if self.editable() => {
@@ -990,6 +994,9 @@ impl Page {
         let kit = self.kit.clone();
         let names = Names::of(kit.content(), &graphics);
         self.show_items(shell, &names);
+        shell.nav.page_to_top(&ui, "rules.items");
+        shell.nav.page_to_top(&ui, "rules.pair");
+        shell.nav.page_to_top(&ui, "rules.limits");
     }
 
     /// The page's question was answered: DELETE's (1 deletes the ruleset's file, and the page closes).

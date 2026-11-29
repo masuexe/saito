@@ -576,3 +576,16 @@ msgstr "저장"
 
 msgid "Saving…"
 msgstr "저장 중…"
+
+msgctxt "stage mode"
+msgid "Favorites"
+msgstr "즐겨찾기"
+
+msgid "Every round picks a favorited track with its bound background (random background if unbound)."
+msgstr "매 라운드 즐겨찾기 곡과 연결된 배경 조합을 사용합니다 (미설정 시 랜덤 배경)."
+
+msgid "Random favorite combo"
+msgstr "랜덤 즐겨찾기 조합"
+
+msgid "★ Combo"
+msgstr "★ 조합"
