@@ -75,10 +75,11 @@ const FOLDER_SORTS: [FolderSort; 7] = [
 /// The most letters a search has.
 const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 
-#[derive(Default)]
 pub struct Folder {
-    /// The entry being filled: the one the cursor was last on.
-    slot: usize,
+    /// The entry being filled: the one the cursor was last on, or `None` once the folder is completely full (`S-169`).
+    slot: Option<usize>,
+    /// Ignore the next automatic `"slot"` focus restoration caused by closing a mobile sheet on a full folder.
+    suppress_slot_focus: bool,
     /// The cursor is in the library, and the row it was last on there.
     in_library: bool,
     row: usize,
@@ -106,6 +107,41 @@ pub struct Folder {
     refused: i32,
     /// The library's chip being dragged into the folder, as its ghost shows it.
     ghost: Option<FolderChip>,
+}
+
+impl Default for Folder {
+    fn default() -> Self {
+        Self {
+            slot: Some(0),
+            suppress_slot_focus: false,
+            in_library: false,
+            row: 0,
+            search: String::new(),
+            sort: 0,
+            folder_sort: 0,
+            folder_descending: false,
+            descending: false,
+            chips: Vec::new(),
+            rows: Vec::new(),
+            held: None,
+            offered: None,
+            tagging: None,
+            notice: None,
+            described: None,
+            hovered: None,
+            landed: 0,
+            refused: 0,
+            ghost: None,
+        }
+    }
+}
+
+/// After filling `current`, pick the next empty slot: scan forward (`current + 1..`), then backward (`..current`),
+/// or `None` when every slot is filled (`S-169`).
+fn next_empty_slot<T>(slots: &[Option<T>], current: usize) -> Option<usize> {
+    (current.saturating_add(1)..slots.len())
+        .find(|&i| slots[i].is_none())
+        .or_else(|| (0..current.min(slots.len())).rev().find(|&i| slots[i].is_none()))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -160,7 +196,9 @@ impl Folder {
         let folder = draft.side().folder(&content);
         self.held = draft.checked.folder_view(&content, &folder);
         let mut without = folder;
-        if let Some(entry) = without.chips.get_mut(self.slot) {
+        if let Some(slot) = self.slot
+            && let Some(entry) = without.chips.get_mut(slot)
+        {
             *entry = None;
         }
         self.offered = draft.checked.folder_view(&content, &without);
@@ -233,7 +271,7 @@ impl Folder {
         });
         view.set_slots(ModelRc::new(VecModel::from(cells)));
         view.set_problems(draft.pane_line(shell, &fields, false).into());
-        view.set_slot(self.slot as i32);
+        view.set_slot(self.slot.map_or(-1, |s| s as i32));
         let modes = saito_match::abd_mode::available(&draft.kit.game);
         let custom: Vec<bool> = modes.iter().map(|&m| draft.build.has_custom_folder(m)).collect();
         view.set_abd_mode(draft.abd_mode.as_u8() as i32);
@@ -388,8 +426,9 @@ impl Folder {
 
     /// The cursor is on entry `i`: it is the one being filled.
     fn on_slot(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
-        let moved = self.slot != i;
-        self.slot = i;
+        let moved = self.slot != Some(i);
+        self.slot = Some(i);
+        self.suppress_slot_focus = false;
         self.in_library = false;
         self.described = Some(Described::Slot(i));
         self.notice = None;
@@ -408,16 +447,37 @@ impl Folder {
         self.show_detail(shell, draft);
     }
 
-    /// Put row `row`'s chip in the entry being filled, and go on to the next entry. A chip the rules keep out
-    /// isn't put: its row shakes.
+    /// Put row `row`'s chip in the entry being filled, and jump to the next empty entry:
+    /// forward first, then backward; if every entry is filled, clear the selection (`S-169`).
+    /// A chip the rules keep out isn't put: its row shakes.
     fn put(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize) {
+        let Some(filled) = self.slot else {
+            let ui = shell.ui();
+            let view = ui.global::<FolderView>();
+            shell.sound.play(Cue::Refused);
+            self.refused += 1;
+            view.set_refused(row as i32);
+            view.set_refused_seq(self.refused);
+            return;
+        };
         if !self.put_in(shell, draft, row) {
             return;
         }
-        let next = (self.slot + 1).min(saito_battle::custom::folder::FOLDER_SIZE - 1);
+        let folder = draft.side().folder(draft.content());
+        let next = next_empty_slot(&folder.chips, filled);
         self.slot = next;
-        self.changed(shell, draft);
-        self.leave_library(shell, next);
+        match next {
+            Some(to) => {
+                self.changed(shell, draft);
+                self.leave_library(shell, to);
+            }
+            None => {
+                self.in_library = false;
+                self.described = Some(Described::Slot(filled));
+                self.changed(shell, draft);
+                self.leave_library_full(shell);
+            }
+        }
     }
 
     /// Row `row`'s chip dragged onto entry `to`: put in it, in place of what it held, as a click puts one in the
@@ -426,7 +486,7 @@ impl Folder {
     fn fill(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize, to: usize) {
         let was = self.slot;
         // (A row's reason is asked of the folder without the entry it would go in.)
-        self.slot = to;
+        self.slot = Some(to);
         self.ask(draft);
         if !self.put_in(shell, draft, row) {
             self.slot = was;
@@ -441,6 +501,7 @@ impl Folder {
     /// ruleset, isn't put: its row shakes, and the strip says why.
     fn put_in(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize) -> bool {
         let Some(&chip) = self.rows.get(row) else { return false };
+        let Some(slot) = self.slot else { return false };
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         let fact = draft.content().defs.fact_name(PlayerFact::Folder).unwrap_or_default();
@@ -458,7 +519,6 @@ impl Folder {
             self.show_detail(shell, draft);
             return false;
         }
-        let slot = self.slot;
         let content = draft.content().clone();
         let before = draft.side().folder(&content);
         // (The entry's own chip in its own code put again changes nothing, and still goes on.)
@@ -522,6 +582,21 @@ impl Folder {
         shell.nav.focus("slot", to as i32);
     }
 
+    /// Leave the library after filling the final empty slot: close the phone sheet if open and leave
+    /// no folder slot marked (`S-169`).
+    fn leave_library_full(&mut self, shell: &mut Shell) {
+        let ui = shell.ui();
+        let view = ui.global::<FolderView>();
+        if view.get_sheet() {
+            view.set_sheet(false);
+            self.suppress_slot_focus = true;
+            shell.nav.close("lib.");
+        }
+        self.in_library = false;
+        view.set_in_library(false);
+        view.set_slot(-1);
+    }
+
     /// Make entry `i` the Regular chip, or no longer. The rules may refuse it (its MB against the Regular
     /// memory): the strip says why.
     fn regular(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
@@ -583,6 +658,9 @@ impl Folder {
             self.tagging = None;
         }
         if draft.edit(|content, side| edit::folder(content, side, FolderEdit::Clear(i))) {
+            if self.slot.is_none() {
+                self.slot = Some(i);
+            }
             shell.sound.play(Cue::Back);
             self.changed(shell, draft);
         }
@@ -593,11 +671,13 @@ impl Folder {
     fn clear(&mut self, shell: &mut Shell, draft: &mut Draft) {
         self.tagging = None;
         self.notice = None;
+        let target = self.slot.unwrap_or(0);
+        self.slot = Some(target);
         if draft.edit(|content, side| side.folder(content) != Chips::EMPTY && side.set_folder(content, &Chips::EMPTY).is_ok()) {
             shell.sound.play(Cue::Back);
         }
         self.changed(shell, draft);
-        shell.nav.focus("slot", self.slot as i32);
+        shell.nav.focus("slot", target as i32);
     }
 
     /// Where entry `from` dragged to `at` (the window's point) would land: the entry under the pointer; none off the
@@ -622,7 +702,7 @@ impl Folder {
         let view = ui.global::<FolderView>();
         view.set_landed(to as i32);
         view.set_landed_seq(self.landed);
-        self.slot = to;
+        self.slot = Some(to);
         self.described = Some(Described::Slot(to));
         self.notice = None;
         self.changed(shell, draft);
@@ -697,7 +777,7 @@ impl Folder {
                 }
                 self.tagging = self.tagging.map(|t| new_pos[t]);
                 shell.sound.play(Cue::Pick);
-                self.slot = 0;
+                self.slot = Some(0);
                 self.described = Some(Described::Slot(0));
                 self.notice = None;
                 self.changed(shell, draft);
@@ -707,7 +787,9 @@ impl Folder {
             }
             None => {
                 shell.sound.play(Cue::Pick);
-                shell.nav.focus("slot", self.slot as i32);
+                if let Some(slot) = self.slot {
+                    shell.nav.focus("slot", slot as i32);
+                }
             }
         }
     }
@@ -728,7 +810,7 @@ impl Tab for Folder {
     }
 
     fn cursor(&self) -> Option<usize> {
-        Some(self.slot)
+        self.slot
     }
 
     fn restore_cursor(&mut self, draft: &Draft, other_side: &saito_match::Side, cursor: Option<usize>, _is_undo: bool) {
@@ -756,20 +838,26 @@ impl Tab for Folder {
         }
         .or(cursor);
         if let Some(slot) = target {
-            self.slot = slot.min(saito_battle::custom::folder::FOLDER_SIZE - 1);
-            self.described = Some(Described::Slot(self.slot));
+            let clamped = slot.min(saito_battle::custom::folder::FOLDER_SIZE - 1);
+            self.slot = Some(clamped);
+            self.described = Some(Described::Slot(clamped));
             self.in_library = false;
         }
     }
 
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
-        self.slot = self.slot.min(saito_battle::custom::folder::FOLDER_SIZE - 1);
+        self.slot = self.slot.map(|s| s.min(saito_battle::custom::folder::FOLDER_SIZE - 1));
         // (A phone turned sideways has the library beside the folder: its sheet shuts.)
         if !shell.scale.phone && shell.ui().global::<FolderView>().get_sheet() {
-            self.leave_library(shell, self.slot);
+            match self.slot {
+                Some(slot) => self.leave_library(shell, slot),
+                None => self.leave_library_full(shell),
+            }
         }
-        if self.described.is_none() {
-            self.described = Some(Described::Slot(self.slot));
+        if self.described.is_none()
+            && let Some(slot) = self.slot
+        {
+            self.described = Some(Described::Slot(slot));
         }
         self.ask(draft);
         self.list(shell, draft);
@@ -822,13 +910,26 @@ impl Tab for Folder {
                 shell.nav.list_to_top(&ui, "lib.rows");
             }
             // A phone's sheet: what a slot's keys do, and shutting it.
-            "lib.regular" => self.regular(shell, draft, self.slot),
-            "lib.tag" => self.tag(shell, draft, self.slot),
-            "lib.remove" => {
-                self.remove(shell, draft, self.slot);
-                self.leave_library(shell, self.slot);
+            "lib.regular" => {
+                if let Some(slot) = self.slot {
+                    self.regular(shell, draft, slot);
+                }
             }
-            "lib.close" => self.leave_library(shell, self.slot),
+            "lib.tag" => {
+                if let Some(slot) = self.slot {
+                    self.tag(shell, draft, slot);
+                }
+            }
+            "lib.remove" => {
+                if let Some(slot) = self.slot {
+                    self.remove(shell, draft, slot);
+                    self.leave_library(shell, slot);
+                }
+            }
+            "lib.close" => match self.slot {
+                Some(slot) => self.leave_library(shell, slot),
+                None => self.leave_library_full(shell),
+            },
             "folder.sort" => {
                 if draft.side().folder(draft.content()).chips().count() <= 1 {
                     return shell.sound.play(Cue::Refused);
@@ -937,7 +1038,13 @@ impl Tab for Folder {
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         match id {
-            "slot" => self.on_slot(shell, draft, index.max(0) as usize),
+            "slot" => {
+                if self.suppress_slot_focus {
+                    self.suppress_slot_focus = false;
+                } else {
+                    self.on_slot(shell, draft, index.max(0) as usize);
+                }
+            }
             "lib.rows" => {
                 self.in_library = true;
                 self.row = index.max(0) as usize;
@@ -998,7 +1105,13 @@ impl Tab for Folder {
     /// Esc in the library goes back to the entry being filled.
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
         if shell.nav.focused().is_some_and(|k| k.id.starts_with("lib.")) || shell.ui().global::<FolderView>().get_sheet() {
-            self.leave_library(shell, self.slot);
+            match self.slot {
+                Some(slot) => self.leave_library(shell, slot),
+                None => {
+                    self.slot = Some(0);
+                    self.leave_library(shell, 0);
+                }
+            }
             return true;
         }
         false
@@ -1008,5 +1121,37 @@ impl Tab for Folder {
         if editor::cleared(tag, choice) {
             self.clear(shell, draft);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_empty_slot;
+
+    #[test]
+    fn next_empty_slot_prefers_forward_then_backward_then_none() {
+        // S-169 scenario: slots 0..14 and 17..30 filled, slots 14, 15 empty after filling 16.
+        let mut slots = [Some(1u8); 30];
+        slots[14] = None;
+        slots[15] = None;
+        // Forward from 16 has no empty slots; scan backward finds 15 first.
+        assert_eq!(next_empty_slot(&slots, 16), Some(15));
+        slots[15] = Some(1);
+        assert_eq!(next_empty_slot(&slots, 15), Some(14));
+        slots[14] = Some(1);
+        // Completely full: cursor disappears.
+        assert_eq!(next_empty_slot(&slots, 14), None);
+
+        // Forward empty slot takes priority over an earlier empty slot.
+        slots[3] = None;
+        slots[22] = None;
+        assert_eq!(next_empty_slot(&slots, 10), Some(22));
+        // After filling 22, forward has none so backward finds 3.
+        slots[22] = Some(1);
+        assert_eq!(next_empty_slot(&slots, 22), Some(3));
+        // Filling the last slot at index 0 scans forward cleanly.
+        slots[3] = Some(1);
+        slots[29] = None;
+        assert_eq!(next_empty_slot(&slots, 0), Some(29));
     }
 }
