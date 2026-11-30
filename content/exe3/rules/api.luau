@@ -10,16 +10,8 @@ export type TrapKind = "none" | "anti_damage" | "anti_sword" | "anti_navi" | "an
 
 export type RulesState = {
     bug_counts: { [string]: number },
-    bug_stopped: boolean,
-    bug_base_atk: number,
-    bug_base_rapid: number,
-    bug_base_charge: number,
-    bug_base_blanks: number,
-    bug_base_move: number,
-    bug_base_hp_drain: number,
-    bug_base_custom_drain: number,
-    bug_base_panel_trail: number,
-    bug_hand_delta: number,
+    bug_custom_10: boolean,
+    bug_invuln_pending: boolean,
     rush_armed: boolean,
     beat_armed: boolean,
     tango_armed: boolean,
@@ -184,7 +176,7 @@ function api.restore_folder(side: number)
 
     local stats = battle.navi(side)
     local base_hand = math.min(stats.custom_level, 8)
-    local hand_size = math.clamp(base_hand + custom.add_bonus(side) + s.bug_hand_delta, 3, 10)
+    local hand_size = if s.bug_custom_10 then 10 else math.clamp(base_hand + custom.add_bonus(side), 3, 10)
     local reg_zero = if has_setup_folder then (setup.regular_chip :: number?) else nil
 
     local order: { number } = {}

@@ -3036,5 +3036,309 @@ mod tests {
         }
         assert_eq!(saw_heat_dmg, Some(50), "HeatShadow + 1x WeapLV+1 must fire Lv 1 Heat Flamethrower (50 dmg)");
     }
+
+    #[test]
+    fn exe3_bug_style_matches_original_mechanics() {
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::input::{ScreenChoice, keys};
+        use saito_battle::{Battle, PlayerTick, TickEvents};
+
+        let content = crate::testing::exe3_content();
+        let builds = Builds::of(&content, "exe3").unwrap();
+        let make_side = |style: &str, elem: Option<&str>| {
+            let mut side = builds.new_build(&content, "white").unwrap();
+            builds.take_preset(&content, &mut side, "style_type", style).unwrap();
+            if let Some(el) = elem {
+                builds.take_preset(&content, &mut side, "style_element", el).unwrap();
+            }
+            side
+        };
+
+        let normal = make_side("normal", None);
+        let bug_side = make_side("bug", Some("elec"));
+
+        // Static build preview (`round_stats` / `round_setup`) must stay clean and deterministic
+        // before battle start.
+        let preview_match = Match {
+            sides: [bug_side.clone(), normal.clone()],
+            ..Match::empty(&content, "exe3").unwrap()
+        };
+        let preview_stats = crate::check::round_stats(&content, &preview_match).unwrap();
+        assert_eq!(
+            (
+                preview_stats[0].attack,
+                preview_stats[0].rapid,
+                preview_stats[0].charge,
+                preview_stats[0].first_barrier,
+                preview_stats[0].bugs.buster_blanks,
+                preview_stats[0].bugs.hp_drain,
+                preview_stats[0].bugs.custom_drain,
+            ),
+            (0, 0, 0, None, 0, 0, 0),
+            "Bug Style must roll at battle start (round_start), not during static round_setup"
+        );
+
+        let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+        let idle = PlayerTick::default();
+        let run_to_fight = |p0: &Side, p1: &Side, seed: u32| -> (Battle, u8) {
+            let m = Match {
+                sides: [p0.clone(), p1.clone()],
+                ..Match::empty(&content, "exe3").unwrap()
+            };
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            let mut first_hand_size = 0u8;
+            for _ in 0..400 {
+                if let Some(screen) = b.custom.sides[0].screen.as_ref() {
+                    first_hand_size = screen.hand_size;
+                }
+                b.tick(&[ok.clone(), ok.clone()], TickEvents::default());
+                if !b.paused && b.round.battle_time >= 2 {
+                    break;
+                }
+            }
+            assert!(!b.paused, "fight must start for seed {seed}");
+            (b, first_hand_size)
+        };
+
+        let read_move_bug = |b: &Battle| -> u8 {
+            match b.stats[0].game_stat(&content, "move_bug") {
+                Some(saito_content_api::FieldValue::U8(v)) => v,
+                other => panic!("unexpected move_bug stat: {other:?}"),
+            }
+        };
+
+        let mut saw_barrier = false;
+        let mut saw_invuln = false;
+        let mut saw_buster_max = false;
+        let mut saw_custom10 = false;
+        let mut saw_move_up = false;
+        let mut saw_move_down = false;
+        let mut saw_blanks = false;
+        let mut saw_custom_drain = false;
+        let mut saw_hp_drain = false;
+        let mut custom10_seed = None;
+        let mut invuln_seed = None;
+
+        for i in 1..=100u32 {
+            let seed = 0xA338_244Fu32.wrapping_add(i.wrapping_mul(0x9E37_79B9));
+            let (b, hand_size) = run_to_fight(&bug_side, &normal, seed);
+            assert_eq!(
+                b.gauge.rate, 0x20,
+                "Bug Style must never modify custom gauge rate (seed {seed}, rate {:#x})",
+                b.gauge.rate
+            );
+
+            let p0 = b.player(0).unwrap();
+            let c0 = b.objects.get(p0).collision.unwrap();
+            let col = b.collision.get(c0);
+
+            let has_barrier = b.stats[0].first_barrier.is_some();
+            let has_invuln = col.f1 & f1::INVULNERABLE != 0 && col.status_timers[timer::INVULNERABLE] >= 590;
+            let has_buster_max = (b.stats[0].attack, b.stats[0].rapid, b.stats[0].charge) == (4, 4, 4);
+            let has_custom10 = hand_size == 10;
+
+            assert_eq!(
+                col.f1 & f1::INVISIBLE,
+                0,
+                "Bug Style opening invincibility must use invulnerable (green glow), not invisible (seed {seed})"
+            );
+
+            let pos_count = [has_barrier, has_invuln, has_buster_max, has_custom10]
+                .into_iter()
+                .filter(|&x| x)
+                .count();
+            assert_eq!(
+                pos_count, 2,
+                "Bug Style must grant exactly 2 distinct positive bugs (seed {seed}: barrier={has_barrier}, invuln={has_invuln}, buster={has_buster_max}, custom10={has_custom10})"
+            );
+
+            let mb = read_move_bug(&b);
+            let has_move = mb == 0x40 || mb == 0x80;
+            let has_blanks = b.stats[0].bugs.buster_blanks == 6;
+            let has_cdrain = b.stats[0].bugs.custom_drain == 32;
+            let has_hdrain = b.stats[0].bugs.hp_drain == 32;
+            assert!(
+                mb == 0 || mb == 0x40 || mb == 0x80,
+                "Bug Style forced movement must be UP (0x40) or DOWN (0x80), got {mb:#x} (seed {seed})"
+            );
+            let neg_count = [has_move, has_blanks, has_cdrain, has_hdrain]
+                .into_iter()
+                .filter(|&x| x)
+                .count();
+            assert_eq!(
+                neg_count, 1,
+                "Bug Style must inflict exactly 1 negative bug (seed {seed}: move={mb:#x}, blanks={}, cdrain={}, hdrain={})",
+                b.stats[0].bugs.buster_blanks, b.stats[0].bugs.custom_drain, b.stats[0].bugs.hp_drain
+            );
+
+            saw_barrier |= has_barrier;
+            saw_invuln |= has_invuln;
+            saw_buster_max |= has_buster_max;
+            saw_custom10 |= has_custom10;
+            saw_move_up |= mb == 0x40;
+            saw_move_down |= mb == 0x80;
+            saw_blanks |= has_blanks;
+            saw_custom_drain |= has_cdrain;
+            saw_hp_drain |= has_hdrain;
+            if has_custom10 && custom10_seed.is_none() {
+                custom10_seed = Some(seed);
+            }
+            if has_invuln && invuln_seed.is_none() {
+                invuln_seed = Some(seed);
+            }
+        }
+
+        assert!(saw_barrier, "Barrier 100 positive bug should appear across 100 seeds");
+        assert!(saw_invuln, "10-second Invincible positive bug should appear across 100 seeds");
+        assert!(saw_buster_max, "Buster MAX positive bug should appear across 100 seeds");
+        assert!(saw_custom10, "Custom 10 positive bug should appear across 100 seeds");
+        assert!(saw_move_up && saw_move_down, "Forced Up and Down movement bugs should both appear");
+        assert!(saw_blanks, "Buster Blank (3/8) negative bug should appear across 100 seeds");
+        assert!(saw_custom_drain, "Custom HP Drain negative bug should appear across 100 seeds");
+        assert!(saw_hp_drain, "Battle HP Drain negative bug should appear across 100 seeds");
+
+        // Verify Custom 10 + stats persist unchanged into Turn 2 (no per-turn re-roll) and
+        // Custom Gauge stays at normal rate (0x20) across turn transitions.
+        let seed_turn2 = custom10_seed.expect("found a Custom 10 seed");
+        let (mut b2, _) = run_to_fight(&bug_side, &normal, seed_turn2);
+        let turn1_snapshot = (
+            b2.stats[0].attack,
+            b2.stats[0].rapid,
+            b2.stats[0].charge,
+            b2.stats[0].bugs.buster_blanks,
+            b2.stats[0].bugs.hp_drain,
+            b2.stats[0].bugs.custom_drain,
+            read_move_bug(&b2),
+        );
+        // Wait for the custom gauge to fill naturally (512 ticks at 0x20).
+        for _ in 0..560 {
+            b2.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b2.gauge.value >= saito_battle::hud::CustomGauge::FULL {
+                break;
+            }
+        }
+        assert_eq!(b2.gauge.rate, 0x20, "gauge rate must remain normal 0x20 during turn 1");
+        let open_custom = [PlayerTick { held: keys::L, ..Default::default() }, idle.clone()];
+        let mut turn2_hand_size = None;
+        for _ in 0..400 {
+            if let Some(screen) = b2.custom.sides[0].screen.as_ref() {
+                turn2_hand_size = Some(screen.hand_size);
+                b2.tick(&[ok.clone(), ok.clone()], TickEvents::default());
+            } else if turn2_hand_size.is_none() {
+                b2.tick(&open_custom, TickEvents::default());
+            } else {
+                b2.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                if !b2.paused {
+                    break;
+                }
+            }
+        }
+        assert_eq!(turn2_hand_size, Some(10), "Custom 10 perk must persist into turn 2");
+        assert_eq!(b2.gauge.rate, 0x20, "gauge rate must stay 0x20 after returning from Custom Screen");
+        let turn2_snapshot = (
+            b2.stats[0].attack,
+            b2.stats[0].rapid,
+            b2.stats[0].charge,
+            b2.stats[0].bugs.buster_blanks,
+            b2.stats[0].bugs.hp_drain,
+            b2.stats[0].bugs.custom_drain,
+            read_move_bug(&b2),
+        );
+        assert_eq!(turn2_snapshot, turn1_snapshot, "Bug Style must not re-roll stats on turn 2");
+
+        // Verify 10-second invincibility lasts ~600 ticks of combat and expires cleanly.
+        let seed_inv = invuln_seed.expect("found an Invincible seed");
+        let (mut b_inv, _) = run_to_fight(&bug_side, &normal, seed_inv);
+        let p0_inv = b_inv.player(0).unwrap();
+        let c0_inv = b_inv.objects.get(p0_inv).collision.unwrap();
+        assert!(b_inv.collision.get(c0_inv).f1 & f1::INVULNERABLE != 0);
+        for _ in 0..550 {
+            b_inv.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        assert!(
+            b_inv.collision.get(c0_inv).f1 & f1::INVULNERABLE != 0,
+            "10s invincibility must still be active around 550 ticks"
+        );
+        for _ in 0..60 {
+            b_inv.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        assert_eq!(
+            b_inv.collision.get(c0_inv).f1 & f1::INVULNERABLE,
+            0,
+            "10s invincibility must expire after 600 ticks"
+        );
+
+        // Verify BugStop does NOT suppress Bug Style's own negative bugs.
+        let mut bug_with_stop = bug_side.clone();
+        let bugstop_prog = ids::entry(&content, "exe3", "navicust_programs", "bugstop").unwrap();
+        let white = program_colors(&content, bugstop_prog).iter().position(|c| *c == "white").unwrap() as u8;
+        set_navicust(
+            &content,
+            &mut bug_with_stop,
+            &[PlacedProgram { program: bugstop_prog, color: white, x: 3, y: 3, rotation: 0, compressed: false }],
+            0,
+        );
+        assert_eq!(Checked::of(&content, "exe3", &bug_with_stop).problems, Vec::new());
+        for seed in 1..=20u32 {
+            let (b_stop, _) = run_to_fight(&bug_with_stop, &normal, seed);
+            let mb = read_move_bug(&b_stop);
+            let neg_count = [
+                mb == 0x40 || mb == 0x80,
+                b_stop.stats[0].bugs.buster_blanks == 6,
+                b_stop.stats[0].bugs.custom_drain == 32,
+                b_stop.stats[0].bugs.hp_drain == 32,
+            ]
+            .into_iter()
+            .filter(|&x| x)
+            .count();
+            assert_eq!(
+                neg_count, 1,
+                "BugStop must not suppress Bug Style's negative bug (seed {seed})"
+            );
+        }
+
+        // Verify Bug Style clears pre-existing NaviCust buster/move/hp/custom-drain bugs
+        // before applying its single rolled negative bug (A6BE 0x08007578..0x08007586), and
+        // verify EXE3 NaviCust Lv1 HP drain uses the authentic 32-tick period (mask 0x1F).
+        let mut bug_with_nc_hp_bug = bug_side.clone();
+        let hp100_prog = ids::entry(&content, "exe3", "navicust_programs", "hp-100").unwrap();
+        let hp_white = program_colors(&content, hp100_prog).iter().position(|c| *c == "white").unwrap() as u8;
+        set_navicust(
+            &content,
+            &mut bug_with_nc_hp_bug,
+            &[PlacedProgram { program: hp100_prog, color: hp_white, x: 3, y: 3, rotation: 0, compressed: false }],
+            0,
+        );
+        let nc_preview = crate::check::round_stats(
+            &content,
+            &Match {
+                sides: [bug_with_nc_hp_bug.clone(), normal.clone()],
+                ..Match::empty(&content, "exe3").unwrap()
+            },
+        )
+        .unwrap();
+        assert_eq!(nc_preview[0].bugs.hp_drain, 32, "EXE3 NaviCust Lv1 HP drain must be 32 ticks (ROM mask 0x1F)");
+        let mut saw_cleared_hp_drain = false;
+        for i in 1..=20u32 {
+            let seed = 0xA338_244Fu32.wrapping_add(i.wrapping_mul(0x9E37_79B9));
+            let (b_nc, _) = run_to_fight(&bug_with_nc_hp_bug, &normal, seed);
+            let mb = read_move_bug(&b_nc);
+            let neg_count = [
+                mb == 0x40 || mb == 0x80,
+                b_nc.stats[0].bugs.buster_blanks == 6,
+                b_nc.stats[0].bugs.custom_drain == 32,
+                b_nc.stats[0].bugs.hp_drain == 32,
+            ]
+            .into_iter()
+            .filter(|&x| x)
+            .count();
+            assert_eq!(
+                neg_count, 1,
+                "Bug Style must clear NaviCust hp_drain and leave only its 1 rolled negative bug (seed {seed})"
+            );
+            saw_cleared_hp_drain |= b_nc.stats[0].bugs.hp_drain == 0;
+        }
+        assert!(saw_cleared_hp_drain, "NaviCust hp_drain should be cleared when Bug Style rolls a different negative bug");
+    }
 }
 
