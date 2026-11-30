@@ -4397,5 +4397,90 @@ mod tests {
             assert!(find_obj(&b2, "yoyo/spinner").is_none(), "Yo-Yo3 must explode immediately when blocked by Guard");
             assert_eq!(b2.objects.get(p1_2).hp, 1000, "Guarded Yo-Yo3 must deal 0 HP damage");
         }
+
+        // 4. IceWave1..3: continuous sine-wave trajectory (`z = +24px`, `Shadow::Ground`, 2.0 px/t X step,
+        //    smooth <= 3px/t Y sine step — NEVER 24px/40px broken-line panel warps!), sweeps both rows per col,
+        //    and shatters on hit.
+        {
+            let (mut b, mut l) = new_fight();
+            // Place p0 at (2, 1) (row 1 -> deterministic downward sine wave across rows 1 & 2) and p1 out of the way at (6, 3).
+            warp_player(&mut b, 0, 2, 1);
+            warp_player(&mut b, 1, 6, 3);
+            load_hand(&mut b, 0, &["icewave1"]);
+            let mut action_start: Option<u32> = None;
+            let mut spawn_tick: Option<u32> = None;
+            let mut prev_pos: Option<(i32, i32)> = None;
+            let mut min_y = i32::MAX;
+            let mut max_y = i32::MIN;
+            let mut visited_3_2 = false;
+            let mut visited_4_2 = false;
+            let mut saw_highlight = false;
+
+            for t in 0..120u32 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                let p0 = b.player(0).unwrap();
+                if b.objects.get(p0).anim == 0x36 && action_start.is_none() {
+                    action_start = Some(t);
+                }
+                if let Some(ir) = find_obj(&b, "magnum/icewave") {
+                    let io = b.objects.get(ir);
+                    let isp = b.objects.sprite(ir);
+                    assert_eq!(io.pos.z, 0x18_0000, "IceWave must float at z = +24px");
+                    assert_eq!(isp.look.shadow, Shadow::Ground, "IceWave must project ground shadow");
+                    if spawn_tick.is_none() {
+                        spawn_tick = Some(t);
+                    }
+                    if let Some((px, py)) = prev_pos {
+                        assert_eq!(
+                            io.pos.x - px,
+                            0x02_0000,
+                            "IceWave1 must advance smoothly at +2.0 px/tick (no 40px teleports)"
+                        );
+                        let dy = (io.pos.y - py).abs();
+                        assert!(
+                            dy <= 0x03_0000,
+                            "IceWave1 Y must vary smoothly along sine wave (got jump of {:#x})",
+                            dy
+                        );
+                    }
+                    prev_pos = Some((io.pos.x, io.pos.y));
+                    min_y = min_y.min(io.pos.y);
+                    max_y = max_y.max(io.pos.y);
+                    if (io.panel.x, io.panel.y) == (3, 2) {
+                        visited_3_2 = true;
+                    }
+                    if (io.panel.x, io.panel.y) == (4, 2) {
+                        visited_4_2 = true;
+                    }
+                }
+                for y in 1..=2u8 {
+                    for x in 3..=6u8 {
+                        if b.field.panel(x, y).unwrap().highlight != 0 {
+                            saw_highlight = true;
+                        }
+                    }
+                }
+            }
+            assert_eq!(spawn_tick.unwrap() - action_start.unwrap(), 1, "IceWave spawns 1 tick after pose 0x36");
+            assert_eq!(min_y, 4 << 16, "Sine wave from row 1 starts at row 1 center (y = 4px)");
+            assert_eq!(
+                max_y,
+                (16 << 16) + 255 * 0x0C00,
+                "Sine wave from row 1 peaks at GBA fixed-point sin[63]=255 (27.953125px)"
+            );
+            assert!(visited_3_2 && visited_4_2, "Continuous sine wave from (2,1) sweeps through (3,2) and (4,2)");
+            assert!(saw_highlight, "IceWave highlights active panel");
+
+            // Verify hitting opponent at (4, 2) when fired from (2, 1) (previously skipped by diagonal teleport!)
+            let (mut b2, mut l2) = new_fight();
+            warp_player(&mut b2, 0, 2, 1);
+            warp_player(&mut b2, 1, 4, 2);
+            load_hand(&mut b2, 0, &["icewave2"]);
+            for t in 0..60 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 900, "IceWave2 from (2,1) must hit opponent at (4,2) for 100 dmg");
+            assert!(find_obj(&b2, "magnum/icewave").is_none(), "IceWave2 must shatter and destroy upon hitting Navi");
+        }
     }
 }

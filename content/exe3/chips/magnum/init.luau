@@ -20,6 +20,7 @@ local collision = require("../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local element = require("@exelib/element")
 local hitbox = require("../lib/hitbox")
+local math_tables = require("../rules/math")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
@@ -426,19 +427,38 @@ end
 
 -- =============================================================================
 -- 4. IceWave1 / IceWave2 / IceWave3 (Fam 38 `0x080B3510`, Atk #0x40 `0x080DDC58`):
---    1 SINGLE sine-wave projectile oscillating across 2 adjacent rows (`20/15/10t`),
---    NEVER changes panels to Ice, destructible 1 HP, sprite `10-25`, SFX `0x10C`!
+--    1 SINGLE continuous sine-wave projectile (`10-25` anim 0, `z = +24px`, ground shadow,
+--    `20/15/10` ticks/col, 256-entry sine table `0x0800560C` +/-12px around row midpoint),
+--    highlights active panel, shatters (`14-09` anim 4) on body/guard/break hit, SFX `0x10C`!
 -- =============================================================================
-type IceWaveState = { step_ticks: number, tick: number, step_idx: number, base_y: number, alt_y: number }
+local SINE_TABLE = math_tables.sine
+local ICEWAVE_SHATTER_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 4, palette = 0, steps = 4 }
+local ICEWAVE_HEIGHT = 0x18_0000
+local ICEWAVE_SHATTER_MASK = 0x0F800003 -- Enemy Navi/body/neutral obstacle (`0x0F800000`) or Guard/Break (`0x3`)
+local ICEWAVE_DISARM_MASK = 0x3F800003
+
+type IceWaveState = {
+    vel_mag: number,
+    phase_step: number,
+    phase_acc: number,
+    amp_sign: number,
+    mid_y: number,
+}
 
 local ICEWAVE_KIND = new.kind {
     id = "magnum/icewave",
     pool = "attack",
-    state = { step_ticks = "u8", tick = "u8", step_idx = "u8", base_y = "u8", alt_y = "u8" },
+    state = {
+        vel_mag = "i32",
+        phase_step = "i32",
+        phase_acc = "u32",
+        amp_sign = "i8",
+        mid_y = "i32",
+    },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if battle.over() then
                 me:free()
                 return
             end
@@ -446,54 +466,101 @@ local ICEWAVE_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(ICEWAVE_SPRITE)
-            sprite.shadow = "with_sprite"
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
-            me.anim, me.anim_loaded = 0, 0xFF
+            -- ROM 0x080DDCA4: ground shadow (`part 0` on floor while crystal floats at `z = +24px`)!
+            sprite.shadow = "ground"
+            me.anim, me.anim_loaded = 0, 0
+            sprite:set_animation(0)
+            sprite:step()
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            me.hp, me.max_hp = 1, 1
-            s.tick = 0
-            s.step_idx = 0
-            s.base_y = me.panel_y
-            s.alt_y = if me.panel_y == 1 then 2 elseif me.panel_y == 3 then 2 else 1
+            -- ROM 0x080DDCAC..0x080DDCD2: row 1 oscillates down (+1), row 3 up (-1), row 2 random (+/-1).
+            local dir_bit = bit32.rshift(battle.rng(), 31)
+            if me.panel_y == 3 then
+                dir_bit = 1
+            elseif me.panel_y == 1 then
+                dir_bit = 0
+            end
+            local amp_sign = if dir_bit == 0 then 1 else -1
+            s.amp_sign = amp_sign
+            s.mid_y = int.i32(me.pos.y + amp_sign * 0x0C_0000)
+            -- ROM 0x080DDCD4..0x080DDCEC: start on back edge of `(panel_x, panel_y)` (`pos.x - facing * 20px`)
+            -- with `phase_acc = 0x00C0_0000` (`sin[192] = -256` -> `pos.y = mid_y - 12px * amp_sign = spawn_y`).
+            local start_x = int.i32(me.pos.x - me.facing * 0x14_0000)
+            me.pos = Vec3.new(start_x, me.pos.y, me.pos.z)
+            s.phase_acc = 0x00C0_0000
+            me.vel = Vec3.new(me.facing * s.vel_mag, 0, 0)
+            me.element = 2 -- aqua
             if not me:create_collision() then
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack, collision.hits_navis, 3)
+            -- ROM 0x080DDD0A: ColRow 0x2F (`attack + own_object`) vs 0x36 (`hit_by_other_side`), `hit_mod = 3`.
+            me:setup_collision(collision.attack_object, collision.hit_by_other_side, 3)
             me.collision:set_hit_effect(sparks.aqua)
+            me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
             me.collision:set_region(regions.single)
             me.collision:present()
+            if me.collision.region ~= nil then
+                field.highlight(me.panel_x, me.panel_y)
+            end
             me:set_lifecycle("update")
-            me:update_sprite()
         elseif l == "update" then
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or me.hp == 0 or c.hit_flags ~= 0 then
+            -- ROM 0x080DDDEC & 0x080DDDC4: shatter (`14-09` anim 4) and destroy on Navi/body/guard/break hit!
+            if bit32.btest(c.hit_flags, ICEWAVE_SHATTER_MASK) then
+                battle.effect(me.pos, ICEWAVE_SHATTER_FX)
+                me.visible = false
                 c:set_region(nil)
+                c:present()
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: IceWaveState
-            s.tick += 1
-            if s.tick >= s.step_ticks then
-                s.tick = 0
-                s.step_idx += 1
-                local nx = me.panel_x + me.facing
-                local ny = if s.step_idx % 2 == 1 then s.alt_y else s.base_y
-                if not field.valid(nx, ny) then
+            if battle.over() then
+                me.visible = false
+                c:set_region(nil)
+                c:present()
+                me:set_lifecycle("destroy")
+                return
+            end
+            local dimmed = battle.dimmed()
+            if not dimmed then
+                if bit32.btest(c.hit_flags, ICEWAVE_DISARM_MASK) then
                     c:set_region(nil)
-                    me:set_lifecycle("destroy")
-                    return
                 end
-                me.panel_x, me.panel_y = nx, ny
-                me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                c.panel_x, c.panel_y = nx, ny
+                local s = me.state :: IceWaveState
+                local phase = bit32.band(s.phase_acc + s.phase_step, 0x00FF_FFFF)
+                s.phase_acc = phase
+                local sin_val = SINE_TABLE[bit32.rshift(phase, 16) + 1]
+                -- `(sin_val * 0x0C_0000) >> 8 == sin_val * 0x0C00` (exact integer, 12px amplitude at sin = +/-256).
+                local dy = sin_val * 0x0C00 * s.amp_sign
+                local new_y = int.i32(s.mid_y + dy)
+                local new_x = int.i32(me.pos.x + me.vel.x)
+                me.pos = Vec3.new(new_x, new_y, me.pos.z)
+                local px, py = field.panel_at(new_x, new_y, me.alliance)
+                local old_x, old_y = me.panel_x, me.panel_y
+                me.panel_x, me.panel_y = px, py
+                if px ~= old_x or py ~= old_y then
+                    c.panel_x, c.panel_y = px, py
+                    c:set_region(regions.single)
+                end
+            end
+            -- ROM 0x080DDDAA: destroy once wave exits the 6x3 field!
+            if not field.valid(me.panel_x, me.panel_y) then
+                me.visible = false
+                c:set_region(nil)
+                c:present()
+                me:set_lifecycle("destroy")
+                return
             end
             c:present()
-            me:update_sprite()
+            if not dimmed then
+                me:update_sprite()
+            end
+            -- ROM 0x080DDC6A: highlight current panel whenever collision region is armed.
+            if c.region ~= nil then
+                field.highlight(me.panel_x, me.panel_y)
+            end
         else
             me:destroy()
         end
@@ -501,34 +568,45 @@ local ICEWAVE_KIND = new.kind {
 }
 
 local function make_icewave_action(id: string, step_ticks: number): Action
+    local vel_mag = 0x0028_0000 // step_ticks
+    local phase_step = 0x0080_0000 // step_ticks
     return new.action {
         id = id,
         state = { timer = "u16" },
         update = function(me: Object, s: ActTimer)
-            if me.step_init == 0 then
-                me:set_animation(anims.FLAMETHROWER)
+            local step = me.step
+            if step == 0 then
+                -- ROM 0x080B3538: open counter window, hold pose `0x36`.
                 me:open_counter_window()
+                me:set_animation(anims.FLAMETHROWER)
                 me:set_status("using_action", true)
-                s.timer = 0
-                me.step_init = 4
-                return
-            end
-            s.timer += 1
-            if s.timer == 6 then
-                battle.play_sound(ICEWAVE_SOUND)
-                local sx = me.panel_x + me.facing
-                if field.valid(sx, me.panel_y) then
-                    local o = battle.spawn(ICEWAVE_KIND)
-                    if o then
-                        o.panel_x, o.panel_y = sx, me.panel_y
-                        o.alliance, o.flip = me.alliance, me.flip
-                        o.element = 2 -- aqua
-                        o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
-                        ;(o.state :: IceWaveState).step_ticks = step_ticks
-                    end
+                me.step, me.step_init = 4, 0
+            elseif step == 4 then
+                -- ROM 0x080B354A (tick 1): spawn IceWave at `(panel_x + facing, panel_y, z + 24px)` + SFX `0x10C`,
+                -- then hold pose `0x36` for 60 ticks (`0x080B3576`).
+                local sx = int.u8(me.panel_x + me.facing)
+                local z = int.i32(me.pos.z + ICEWAVE_HEIGHT)
+                local o = battle.spawn(ICEWAVE_KIND, Vec3.new(0, 0, z))
+                if o then
+                    o.panel_x, o.panel_y = sx, me.panel_y
+                    o.alliance, o.flip = me.alliance, me.flip
+                    o.element = 2 -- aqua
+                    o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                    o.run_while_dimmed = true
+                    local is = o.state :: IceWaveState
+                    is.vel_mag = vel_mag
+                    is.phase_step = phase_step
                 end
-            elseif s.timer >= 24 then
-                me:exit_attack()
+                battle.play_sound(ICEWAVE_SOUND)
+                s.timer = 60
+                me.step, me.step_init = 8, 0
+            else
+                -- ROM 0x080B3588: 60-tick recovery -> `chip_lockout = max(chip_lockout, 60)` -> exit attack.
+                local t = s.timer - 1
+                s.timer = t
+                if t == 0 then
+                    me:exit_attack()
+                end
             end
         end,
     }
@@ -803,7 +881,7 @@ local icewave1: Chip = {
     mb = 14,
     damage = 80,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -817,7 +895,7 @@ local icewave2: Chip = {
     mb = 22,
     damage = 100,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -831,7 +909,7 @@ local icewave3: Chip = {
     mb = 30,
     damage = 140,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 

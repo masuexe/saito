@@ -34,5 +34,6 @@ collision.slash_break = new.collision { side0 = 0x80002002, side1 = 0x40002002, 
 collision.piercing_slash_break = new.collision { side0 = 0x80002006, side1 = 0x40002006, row_offset = 0x1d8 }
 collision.poison_mask = new.collision { side0 = 0xa0000002, side1 = 0x50000002, row_offset = 0x280 }
 collision.thrown_object = new.collision { side0 = 0xa0000008, side1 = 0x50000008, row_offset = 0x288 }
+collision.attack_object = new.collision { side0 = 0xa0000000, side1 = 0x50000000, row_offset = 0x290 }
 
 return collision
