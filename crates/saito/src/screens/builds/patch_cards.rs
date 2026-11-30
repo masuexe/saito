@@ -39,6 +39,7 @@
 use crate::builds::cards::{self, Card, Line};
 use crate::builds::edit::{self, ListEdit};
 use crate::builds::grid;
+use crate::builds::search::{MAX_QUERY_LEN, Query, Tier};
 use crate::input::{Action, KeyPress};
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
@@ -57,7 +58,7 @@ use std::collections::HashSet;
 pub const FIELD: &str = "patch_cards";
 
 /// The most letters a search has.
-const SEARCH_LENGTH: usize = 24;
+const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 
 /// The lines each of the strip's groups has room for.
 const GROUP_LINES: usize = 4;
@@ -188,40 +189,83 @@ impl PatchCards {
     fn list(&mut self, shell: &Shell, draft: &Draft, budget: Option<&Budget>) {
         let content = draft.content();
         let slots = draft.kit.builds.slots.clone();
-        let wanted = self.search.to_lowercase();
+        let query = Query::new(&self.search);
         let slot_filter = slots.as_ref().filter(|s| s.field == FIELD).map(|s| (s, self.slot));
         let rows: Vec<Card> = draft.with_words(shell, |words| {
-            let mut found: Vec<(String, u32, Card)> = self
+            let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
+            let named = cards::named_by(words.kit);
+            let mut found: Vec<(Tier, String, u32, Card)> = self
                 .cards
                 .iter()
                 .filter(|&&h| draft.patch_card_allowed(h))
                 .filter(|&&h| slot_filter.is_none_or(|(s, slot)| s.own(content, h) == Some(slot)))
-                .filter_map(|&h| {
+                .flat_map(|&h| {
                     let name = words.names.entry(h);
-                    (wanted.is_empty() || name.to_lowercase().contains(&wanted)).then(|| {
-                        let cost = match (&slots, budget) {
-                            (Some(s), _) if s.field == FIELD => s.own(content, h).map_or(u32::MAX, |n| n as u32),
-                            (_, Some(b)) => b.cost_of(content, h),
-                            _ => 0,
-                        };
-                        // (Each of its variants, in their order; a card without, itself.)
-                        let variants = saito_match::ruleset::variants_of(content, Registry::Entry, h.0);
-                        let variants: Vec<Option<String>> = if variants.is_empty() { vec![None] } else { variants.into_iter().map(Some).collect() };
-                        variants.into_iter().map(move |v| (name.clone(), cost, (h, v))).collect::<Vec<_>>()
-                    })
+                    let cost = match (&slots, budget) {
+                        (Some(s), _) if s.field == FIELD => s.own(content, h).map_or(u32::MAX, |n| n as u32),
+                        (_, Some(b)) => b.cost_of(content, h),
+                        _ => 0,
+                    };
+                    // (Each of its variants, in their order; a card without, itself.)
+                    let variants = saito_match::ruleset::variants_of(content, Registry::Entry, h.0);
+                    let variants: Vec<Option<String>> = if variants.is_empty() { vec![None] } else { variants.into_iter().map(Some).collect() };
+                    variants
+                        .into_iter()
+                        .filter_map(|v| {
+                            let card = (h, v);
+                            let tier = if query.is_empty() {
+                                Some(Tier::DisplayName)
+                            } else {
+                                let display = PatchCards::name_of(shell, words, &card);
+                                let effects: String = cards::lines(words.names, card.0, card.1.as_deref(), &named)
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .map(|l| cards::display_text(l, &words.kit.game, words.i18n.code))
+                                    .collect::<Vec<_>>()
+                                    .join(" ");
+                                query
+                                    .match_entry(words.names, extra, card.0, Some(display.as_str()), (!effects.is_empty()).then_some(effects.as_str()))
+                                    .or_else(|| {
+                                        if !query.can_match_other_description() {
+                                            return None;
+                                        }
+                                        let active_lang = words.names.strings.map_or(saito_content::locale::OWN, |s| s.language.as_str());
+                                        let base_table = std::iter::once((saito_content::locale::OWN, None));
+                                        let extra_tables = extra.iter().map(|s| (s.language.as_str(), Some(s.as_ref())));
+                                        base_table
+                                            .chain(extra_tables)
+                                            .filter(|(lang, _)| *lang != active_lang)
+                                            .any(|(lang, strings)| {
+                                                let other_names = crate::games::Names { content, strings };
+                                                let text: String = cards::lines(&other_names, card.0, card.1.as_deref(), &named)
+                                                    .unwrap_or_default()
+                                                    .iter()
+                                                    .map(|l| cards::display_text(l, &words.kit.game, lang))
+                                                    .collect::<Vec<_>>()
+                                                    .join(" ");
+                                                query.matches_other_description(&text)
+                                            })
+                                            .then_some(Tier::OtherDescription)
+                                    })
+                            }?;
+                            Some((tier, name.clone(), cost, card))
+                        })
+                        .collect::<Vec<_>>()
                 })
-                .flatten()
                 .collect();
             // (The library's order is the cards' numbers': a sort by name or cost keeps it among equals.)
             match SORTS[self.sort.min(SORTS.len() - 1)] {
                 Sort::Number => {}
-                Sort::Name => found.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase())),
-                Sort::Cost => found.sort_by_key(|f| f.1),
+                Sort::Name => found.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase())),
+                Sort::Cost => found.sort_by_key(|f| f.2),
             }
             if self.descending {
                 found.reverse();
             }
-            found.into_iter().map(|f| f.2).collect()
+            if !query.is_empty() {
+                found.sort_by_key(|f| f.0);
+            }
+            found.into_iter().map(|f| f.3).collect()
         });
         self.rows = rows;
     }

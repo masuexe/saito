@@ -39,6 +39,7 @@ use crate::builds::overview::{stat_line, stat_name};
 use crate::builds::party::{
     FIELD, OWN_PROGRAMS_FIELD, Partner, Shape, has_own_party_cust, own_budget, own_programs, partners, program_tones, tone, write, write_own_programs,
 };
+use crate::builds::search::{MAX_QUERY_LEN, Query, Tier};
 use crate::input::Action;
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
@@ -239,7 +240,7 @@ impl NaviFacts {
 }
 
 /// The most letters a search has.
-const SEARCH_LENGTH: usize = 24;
+const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 
 /// The library's sorts, in the order its select lists them (`PartyView.sorts`): the game's order (the navis' by their
 /// versions), the name, the slots (the programs' alone).
@@ -531,31 +532,47 @@ impl Party {
         offered
     }
 
-    /// The library's rows, as searched (a name that holds what was typed) and sorted (the game's order kept among
-    /// equals), the navis' and the programs'.
+    /// The library's rows, as searched and sorted (the game's order kept among equals, match tier ranked first when
+    /// searching), the navis' and the programs'.
     fn list(&mut self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
         let costing = self.costing.clone();
         let (navi_listing, program_listing) = (self.navi_listing.clone(), self.program_listing.clone());
+        let navi_query = Query::new(&navi_listing.search);
+        let program_query = Query::new(&program_listing.search);
         let (navis, programs) = draft.with_words(shell, |words| {
-            fn sorted<T: Copy>(mut found: Vec<(String, u32, T)>, sort: Sort, descending: bool) -> Vec<T> {
+            let extra = if navi_query.is_empty() && program_query.is_empty() { &[] } else { words.kit.extra_locales() };
+            fn sorted<T: Copy>(mut found: Vec<(Tier, String, u32, T)>, sort: Sort, descending: bool, ranked: bool) -> Vec<T> {
                 match sort {
                     Sort::Library => {}
-                    Sort::Name => found.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase())),
-                    Sort::Blocks => found.sort_by_key(|f| f.1),
+                    Sort::Name => found.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase())),
+                    Sort::Blocks => found.sort_by_key(|f| f.2),
                 }
                 if descending {
                     found.reverse();
                 }
-                found.into_iter().map(|f| f.2).collect()
+                if ranked {
+                    found.sort_by_key(|f| f.0);
+                }
+                found.into_iter().map(|f| f.3).collect()
             }
-            let wanted = |listing: &Listing, name: &str| listing.search.is_empty() || name.to_lowercase().contains(&listing.search.to_lowercase());
-            let navis: Vec<(String, u32, NaviHandle)> = self.navis.iter().map(|&n| (words.names.navi_long(n), 0, n)).filter(|f| wanted(&navi_listing, &f.0)).collect();
-            let programs: Vec<(String, u32, EntryHandle)> =
-                self.library.iter().map(|&h| (words.names.entry(h), costing.as_ref().map_or(0, |b| b.cost_of(content, h)), h)).filter(|f| wanted(&program_listing, &f.0)).collect();
+            let navis: Vec<(Tier, String, u32, NaviHandle)> = self
+                .navis
+                .iter()
+                .filter_map(|&n| navi_query.match_navi(words.names, extra, n).map(|tier| (tier, words.names.navi_long(n), 0, n)))
+                .collect();
+            let programs: Vec<(Tier, String, u32, EntryHandle)> = self
+                .library
+                .iter()
+                .filter_map(|&h| {
+                    program_query
+                        .match_entry(words.names, extra, h, None, None)
+                        .map(|tier| (tier, words.names.entry(h), costing.as_ref().map_or(0, |b| b.cost_of(content, h)), h))
+                })
+                .collect();
             (
-                sorted(navis, NAVI_SORTS[navi_listing.sort.min(NAVI_SORTS.len() - 1)], navi_listing.descending),
-                sorted(programs, PROGRAM_SORTS[program_listing.sort.min(PROGRAM_SORTS.len() - 1)], program_listing.descending),
+                sorted(navis, NAVI_SORTS[navi_listing.sort.min(NAVI_SORTS.len() - 1)], navi_listing.descending, !navi_query.is_empty()),
+                sorted(programs, PROGRAM_SORTS[program_listing.sort.min(PROGRAM_SORTS.len() - 1)], program_listing.descending, !program_query.is_empty()),
             )
         });
         self.shown_navis = navis;

@@ -27,6 +27,7 @@
 //! empty, a valid block.
 
 use crate::builds::auto::{self, AutoBattle as Data, Edit, Entry, Holds};
+use crate::builds::search::{MAX_QUERY_LEN, Query, Tier};
 use crate::builds::words::kind;
 use crate::input::{Action, KeyPress};
 use crate::screens::builds::editor::{self, Draft, Tab};
@@ -39,12 +40,13 @@ use saito_match::build::{self, ChipInfo, Sort};
 use saito_match::ruleset::Item;
 use saito_ui::{AutoBattleView, BuildWords, ChipCell, ChipDetail, EditorTab, LibraryRow, PlaceLine};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::collections::HashMap;
 
 /// The sorts, in the order the library's select lists them (`AutoBattleView.sorts`).
 const SORTS: [Sort; 5] = [Sort::Library, Sort::Name, Sort::Mb, Sort::Element, Sort::Attack];
 
 /// The most letters a search has.
-const SEARCH_LENGTH: usize = 24;
+const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Described {
@@ -394,10 +396,29 @@ impl AutoBattle {
             self.chips_for = (!self.chips.is_empty()).then_some(holds);
             self.row = 0;
         }
-        let wanted = self.search.to_lowercase();
+        let query = Query::new(&self.search);
         self.rows = draft.with_words(shell, |words| {
-            let found: Vec<ChipInfo> = self.chips.iter().filter(|c| wanted.is_empty() || words.names.chip(c.chip).to_lowercase().contains(&wanted)).cloned().collect();
-            build::sorted(&content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip(chip)).into_iter().map(|c| c.id).collect()
+            let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
+            let mut tiers: HashMap<ChipHandle, Tier> = HashMap::new();
+            let found: Vec<ChipInfo> = self
+                .chips
+                .iter()
+                .filter(|c| {
+                    if let Some(tier) = query.match_chip(words.names, extra, c.chip) {
+                        tiers.insert(c.chip, tier);
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .cloned()
+                .collect();
+            let mut rows: Vec<ChipHandle> =
+                build::sorted(&content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip(chip)).into_iter().map(|c| c.id).collect();
+            if !query.is_empty() {
+                rows.sort_by_key(|id| tiers.get(id).copied().unwrap_or(Tier::OtherDescription));
+            }
+            rows
         });
     }
 
