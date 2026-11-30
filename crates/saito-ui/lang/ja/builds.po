@@ -817,3 +817,48 @@ msgstr "実戦プレビュー（閲覧専用）・5DS内部チップID昇順で�
 
 msgid "Ext"
 msgstr "外部"
+
+# Chip alignment / dark usage hints and library filters (EXE3–EXE5, S-178).
+msgctxt "align"
+msgid "Light"
+msgstr "善"
+
+msgctxt "align"
+msgid "Dark"
+msgstr "悪"
+
+msgctxt "align-dark-chip"
+msgid "Dark"
+msgstr "闇"
+
+msgid "Light MegaMan only"
+msgstr "善ロックマン専用"
+
+msgid "Dark MegaMan only"
+msgstr "悪ロックマン専用"
+
+msgid "Dark Chip · needs DarkHole / DarkLcns"
+msgstr "ダークチップ・ダークホール/ライセンス要"
+
+msgid "Dark Chip · Dark use / Light Chaos Unison"
+msgstr "ダークチップ・悪使用/善カオスユニゾン"
+
+msgctxt "filter"
+msgid "All"
+msgstr "すべて"
+
+msgctxt "filter"
+msgid "Light"
+msgstr "善のみ"
+
+msgctxt "filter"
+msgid "Dark"
+msgstr "悪のみ"
+
+msgctxt "filter"
+msgid "Neutral"
+msgstr "共通"
+
+msgctxt "filter"
+msgid "Dark Chips"
+msgstr "ダークチップ"

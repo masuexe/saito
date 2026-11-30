@@ -798,3 +798,48 @@ msgstr "실전 미리보기(읽기 전용) · 5DS 내부 칩 ID 오름차순 정
 
 msgid "Ext"
 msgstr "외부"
+
+# Chip alignment / dark usage hints and library filters (EXE3–EXE5, S-178).
+msgctxt "align"
+msgid "Light"
+msgstr "선"
+
+msgctxt "align"
+msgid "Dark"
+msgstr "악"
+
+msgctxt "align-dark-chip"
+msgid "Dark"
+msgstr "어둠"
+
+msgid "Light MegaMan only"
+msgstr "선 록맨 전용"
+
+msgid "Dark MegaMan only"
+msgstr "악 록맨 전용"
+
+msgid "Dark Chip · needs DarkHole / DarkLcns"
+msgstr "다크 칩 · 다크홀/다크라이선스 필요"
+
+msgid "Dark Chip · Dark use / Light Chaos Unison"
+msgstr "다크 칩 · 악 사용 / 선 카오스 유니존"
+
+msgctxt "filter"
+msgid "All"
+msgstr "전체"
+
+msgctxt "filter"
+msgid "Light"
+msgstr "선 전용"
+
+msgctxt "filter"
+msgid "Dark"
+msgstr "악 전용"
+
+msgctxt "filter"
+msgid "Neutral"
+msgstr "공용"
+
+msgctxt "filter"
+msgid "Dark Chips"
+msgstr "다크 칩"
