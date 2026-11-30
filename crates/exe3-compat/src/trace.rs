@@ -4129,4 +4129,273 @@ mod tests {
             assert_eq!(c0_end.f1 & f1::SUPERARMOR, 0, "temporary SuperArmor must be cleared after Guts Machine Gun ends");
         }
     }
+
+    #[test]
+    fn exe3_poison_mask_face_and_yoyo_rom_fidelity() {
+        use saito_battle::collision::f1;
+        use saito_battle::input::keys;
+        use saito_battle::object::sprite::Shadow;
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip_id = |name: &str| {
+            content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let new_fight = || -> (Battle, saito_battle::custom::Lockstep) {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+        let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            let mut count = 0u8;
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = chip_id(name);
+                ids[i] = Some(cid);
+                dmg[i] = content.defs.chip(cid).record.damage;
+                count += 1;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].cursor = 0;
+            if let Some(p) = b.player(side as u8) {
+                b.objects.get_mut(p).chips_held = count;
+            }
+        };
+        let step = |b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0: u16, p1: u16| {
+            let raw = [
+                PlayerTick { held: p0, ..Default::default() },
+                PlayerTick { held: p1, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        };
+        let find_obj = |b: &Battle, local_kind: &str| -> Option<saito_battle::object::ObjectRef> {
+            b.objects
+                .in_order()
+                .into_iter()
+                .find(|&r| saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == local_kind)
+        };
+        let warp_player = |b: &mut Battle, side: u8, x: u8, y: u8| {
+            let p = b.player(side).unwrap();
+            let (px, py) = saito_battle::kinds::player::panel_coordinates(x, y);
+            let o = b.objects.get_mut(p);
+            o.panel.x = x;
+            o.panel.y = y;
+            o.future_panel = o.panel;
+            o.pos.x = px;
+            o.pos.y = py;
+            b.update_collision_panels(p);
+        };
+
+        // 1. PoisFace visual & 2-stage intro + 2x3 (`wide_long`) range + purple rising bubble + 1-HP hurtbox.
+        {
+            let (mut b, mut l) = new_fight();
+            // Default p0 at (2, 2); place p1 at (5, 2) first: col 5 is OUTSIDE PoisFace's 2x3 ahead (cols 3..=4)!
+            load_hand(&mut b, 0, &["poisface"]);
+            load_hand(&mut b, 1, &["cannon"]);
+            let mut saw_stage0_on_owner = false;
+            let mut saw_stage1_ahead = false;
+            let mut saw_purple_rising_bubble = false;
+
+            for t in 0..95u32 {
+                step(&mut b, &mut l, if t >= 2 { keys::A } else { 0 }, 0);
+                let p0 = b.player(0).unwrap();
+                assert_ne!(
+                    b.objects.get(p0).anim,
+                    0x36,
+                    "PoisFace must keep MegaMan in Style idle pose, never buster pose 0x36"
+                );
+                if let Some(mr) = find_obj(&b, "poison/mask-visual") {
+                    let mo = b.objects.get(mr);
+                    let sp = b.objects.sprite(mr);
+                    assert_eq!(mo.pos.z, 0, "PoisFace mask must sit at z = 0");
+                    assert_eq!(sp.look.shadow, Shadow::WithSprite);
+                    assert_eq!(sp.look.palette, 1, "PoisFace uses palette 1");
+                    assert!(sp.look.hflip, "10-10 raw art faces left, so Side 0 mask must hflip right");
+                    if mo.anim == 1 {
+                        assert_eq!(mo.panel.x, 2, "Stage 0 anim 1 plays on owner's panel (2,2)");
+                        assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "Stage 0 must not drain HP yet");
+                        saw_stage0_on_owner = true;
+                    } else if mo.anim == 2 {
+                        assert_eq!(mo.panel.x, 3, "Stage 1 anim 2 steps 1 panel ahead to (3,2)");
+                        saw_stage1_ahead = true;
+                    }
+                }
+                for r in b.objects.in_order() {
+                    if saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == "rising-bubble" {
+                        let sp = b.objects.sprite(r);
+                        assert_eq!(sp.look.palette, 1, "PoisFace gas must use purple poison palette 1");
+                        if b.objects.get(r).pos.z > 0 {
+                            saw_purple_rising_bubble = true;
+                        }
+                    }
+                }
+            }
+            assert!(saw_stage0_on_owner, "PoisFace must play Stage 0 anim 1 on owner's panel");
+            assert!(saw_stage1_ahead, "PoisFace must step ahead into Stage 1 anim 2 after 53t");
+            assert!(saw_purple_rising_bubble, "PoisFace must spawn rising purple poison puffs");
+            assert_eq!(
+                b.objects.get(b.player(1).unwrap()).hp,
+                1000,
+                "PoisFace anchored at (3,2) covers 2x3 cols 3..=4 and must NOT drain col 5"
+            );
+
+            // Move p1 into (4, 1) (inside 2x3 cols 3..=4 x rows 1..=3): must drain HP!
+            warp_player(&mut b, 1, 4, 1);
+            for _ in 0..15 {
+                step(&mut b, &mut l, keys::A, 0);
+            }
+            let hp_after_drain = b.objects.get(b.player(1).unwrap()).hp;
+            assert!(hp_after_drain < 1000, "PoisFace must drain opponent inside 2x3 ahead at (4,1)");
+
+            // Move p1 to (5, 2) and fire Cannon at p0's 1-HP mask on (3, 2): mask breaks and ends p0's channel!
+            warp_player(&mut b, 1, 5, 2);
+            for t in 0..35 {
+                step(&mut b, &mut l, keys::A, if t == 0 { keys::A } else { 0 });
+            }
+            assert!(find_obj(&b, "poison/mask-visual").is_none(), "1-HP PoisFace mask must break when hit by enemy Cannon");
+            let p0_c = b.collision.get(b.objects.get(b.player(0).unwrap()).collision.unwrap());
+            assert_eq!(p0_c.f1 & f1::USING_ACTION, 0, "MegaMan must exit PoisFace channel immediately when mask breaks");
+        }
+
+        // 2. PoisMask (`regions.row` 1x6 ahead): drains same row `(5, 2)`, does NOT drain `(4, 1)`.
+        {
+            let (mut b, mut l) = new_fight();
+            warp_player(&mut b, 1, 4, 1);
+            load_hand(&mut b, 0, &["poismask"]);
+            for t in 0..80 {
+                step(&mut b, &mut l, if t >= 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "PoisMask row 2 must NOT drain row 1");
+            warp_player(&mut b, 1, 5, 2);
+            for _ in 0..15 {
+                step(&mut b, &mut l, keys::A, 0);
+            }
+            assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "PoisMask row 2 must drain opponent at (5,2)");
+        }
+
+        // 3. Yo-Yo1..3: spawns on tick 1 at `z = +8px`, `Shadow::Ground`, unflipped, highlights panel,
+        //    does NOT clamp off-grid tip to col 6, hits submerged targets, and explodes on RockCube!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["yo-yo1"]);
+            let mut action_start_tick: Option<u32> = None;
+            let mut spawn_tick: Option<u32> = None;
+            let mut saw_highlight = false;
+
+            for t in 0..80u32 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                let p0 = b.player(0).unwrap();
+                if b.objects.get(p0).anim == 0x36 && action_start_tick.is_none() {
+                    action_start_tick = Some(t);
+                }
+                if let Some(yr) = find_obj(&b, "yoyo/spinner") {
+                    if spawn_tick.is_none() {
+                        spawn_tick = Some(t);
+                        let yo = b.objects.get(yr);
+                        let ysp = b.objects.sprite(yr);
+                        assert_eq!(yo.pos.z, 0x08_0000, "Yo-Yo must spawn at z = +8px to align with 0x36 launcher barrel");
+                        assert_eq!(ysp.look.shadow, Shadow::Ground, "Yo-Yo must use ground shadow");
+                        assert!(!ysp.look.hflip, "Yo-Yo wheel must be unflipped on Side 0");
+                    }
+                }
+                for x in 1..=6u8 {
+                    if b.field.panel(x, 2).unwrap().highlight != 0 {
+                        saw_highlight = true;
+                    }
+                }
+            }
+            assert_eq!(
+                spawn_tick.unwrap() - action_start_tick.unwrap(),
+                1,
+                "Yo-Yo must spawn 1 tick after pose 0x36 starts (ROM 0x080B32D2, no 5-tick delay)"
+            );
+            assert!(saw_highlight, "Yo-Yo must highlight panels while its hitbox is armed");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 880, "Yo-Yo1 from (2,2) deals 3x40=120 at tip (5,2)");
+        }
+
+        // Off-grid trajectory check: thrown from (3, 2) with enemy at (5, 2) -> only 2 pass-through hits (80 dmg)!
+        // Thrown from (4, 2) with enemy at (6, 2) -> tip is off-grid col 7 (NO clamp to col 6!), so col 6 takes 2x40=80!
+        {
+            let (mut b, mut l) = new_fight();
+            warp_player(&mut b, 0, 3, 2);
+            warp_player(&mut b, 1, 5, 2);
+            load_hand(&mut b, 0, &["yo-yo1"]);
+            for t in 0..80 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 920, "Yo-Yo1 passing through (5,2) deals 2x40=80 (out + back)");
+
+            let (mut b2, mut l2) = new_fight();
+            warp_player(&mut b2, 0, 4, 2);
+            warp_player(&mut b2, 1, 6, 2);
+            load_hand(&mut b2, 0, &["yo-yo1"]);
+            for t in 0..80 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 920, "Yo-Yo1 from (4,2) spins at off-grid col 7, dealing 2x40=80 at (6,2)");
+        }
+
+        // Submerged check + Guard (`0x1`) / Break (`0x2`) clash explosion check.
+        {
+            let (mut b, mut l) = new_fight();
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            b.collision.get_mut(c1).f1 |= f1::SUBMERGED;
+            load_hand(&mut b, 0, &["yo-yo2"]);
+            for t in 0..80 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(p1).hp, 850, "Yo-Yo2 (`thrown` bit 0x8) must hit submerged target for 3x50=150");
+
+            // Guard clash: warp p1 to (3, 2) with f1::GUARD set -> Yo-Yo3 explodes immediately on (3, 2) instead of spinning 52t!
+            let (mut b2, mut l2) = new_fight();
+            warp_player(&mut b2, 1, 3, 2);
+            let p1_2 = b2.player(1).unwrap();
+            let c1_2 = b2.objects.get(p1_2).collision.unwrap();
+            b2.collision.get_mut(c1_2).f1 |= f1::GUARD;
+            load_hand(&mut b2, 0, &["yo-yo3"]);
+            let mut saw_yoyo_spawn = false;
+            for t in 0..15 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                if find_obj(&b2, "yoyo/spinner").is_some() {
+                    saw_yoyo_spawn = true;
+                }
+            }
+            assert!(saw_yoyo_spawn, "Yo-Yo3 must spawn onto (3,2)");
+            assert!(find_obj(&b2, "yoyo/spinner").is_none(), "Yo-Yo3 must explode immediately when blocked by Guard");
+            assert_eq!(b2.objects.get(p1_2).hp, 1000, "Guarded Yo-Yo3 must deal 0 HP damage");
+        }
+    }
 }

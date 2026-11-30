@@ -32,5 +32,7 @@ collision.both_sides_break = new.collision { side0 = 0xc0000002, side1 = 0xc0000
 collision.chip_destroy_break = new.collision { side0 = 0x8000001e, side1 = 0x4000001e, row_offset = 0xd0 }
 collision.slash_break = new.collision { side0 = 0x80002002, side1 = 0x40002002, row_offset = 0x1d0 }
 collision.piercing_slash_break = new.collision { side0 = 0x80002006, side1 = 0x40002006, row_offset = 0x1d8 }
+collision.poison_mask = new.collision { side0 = 0xa0000002, side1 = 0x50000002, row_offset = 0x280 }
+collision.thrown_object = new.collision { side0 = 0xa0000008, side1 = 0x50000008, row_offset = 0x288 }
 
 return collision
