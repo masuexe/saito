@@ -14,7 +14,21 @@ local navi_helpers = require("./navis/helpers")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x0F880080
+local SOLID_PANEL = 0x10
+local ENEMY_OCCUPANT: { [number]: number } = { [0] = 0x0020_0000, [1] = 0x0040_0000 }
+
+-- ROM `0x080EC2F4`: AlphaArmΣ wide 3-row fan beam (column ahead + top/bottom of next 2 columns).
+local ALPHA_FAN_REGION = new.region {
+    panels = {
+        { 0, 0 },
+        { 0, -1 },
+        { 0, 1 },
+        { 1, -1 },
+        { 1, 1 },
+        { 2, -1 },
+        { 2, 1 },
+    },
+}
 
 local SPR = {
     bass = asset.sprite("bass"), -- 08-12
@@ -25,15 +39,16 @@ local SPR = {
     bass_breaker = asset.sprite("bass-breaker"), -- 10-51
     alpha_shot = asset.sprite("alpha-shot"), -- 10-5c
     alpha_fist = asset.sprite("alpha-fist"), -- 10-5d
+    impact = asset.sprite("impact"), -- 14-01
 }
 
 local FX = {
     blast = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 20 },
-    slash = new.effect { sprite = asset.sprite("sword-slash"), anim = 0, palette = 0, steps = 12 },
+    slash = new.effect { sprite = asset.sprite("sword-slash"), anim = 0, palette = 0, steps = 15 },
+    delta_triangle = new.effect { sprite = SPR.protoman, anim = 7, palette = 0, steps = 6 },
     lightning = new.effect { sprite = asset.sprite("lightning"), anim = 0, palette = 0, steps = 14 },
-    flash = new.effect { sprite = asset.sprite("pink-flash"), anim = 1, palette = 0, steps = 10 },
     puff = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 },
-    crack = new.effect { sprite = asset.sprite("ground-crack"), anim = 0, palette = 0, steps = 20 },
+    blank_puff = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 0, steps = 10 },
 }
 
 local SFX = {
@@ -51,22 +66,20 @@ local SFX = {
     drill_erupt = asset.sound("drill-erupt"), -- 0xF3
     foldrbak = asset.sound("foldrbak"), -- 0x120
     delta_finish = asset.sound("program-advance"), -- 0xDF
+    omega_impact = asset.sound("damage-bonus"), -- 0xED (`bn3b` `0x080EC5E4` / `0x080EC6D2`)
+    arrive = asset.sound("arrive"), -- 0xB6
 }
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
     navi_helpers.dim_hitbox(owner, spec)
 end
 
-local function enemy_target(side: number): (number, number)
-    local opp = battle.player(bit32.bxor(side, 1))
-    if opp and not opp:status("dead") then
-        return opp.panel_x, opp.panel_y
-    end
-    local actors = battle.alive_actors(bit32.bxor(side, 1))
-    if #actors > 0 then
-        return actors[1].panel_x, actors[1].panel_y
-    end
-    return if side == 0 then 5 else 2, 2
+local function check_alpharm_spawn(me: Object): boolean
+    -- ROM `0x080D46F8` + `0x080D4AEA`: spawns at `(2, 2)` (Side 0) / `(5, 2)` (Side 1),
+    -- requiring solid panel free of opponent actors/obstacles!
+    local ax = if me.alliance == 0 then 2 else 5
+    me.panel_x, me.panel_y = ax, 2
+    return field.valid(ax, 2) and field.check(ax, 2, SOLID_PANEL, navi_helpers.ENEMY_OR_OBJECT_MASK[me.alliance])
 end
 
 local function appear_alpharm(me: Object): boolean
@@ -141,9 +154,11 @@ local NAVRCYCL_KIND = new.kind {
 }
 
 -- =============================================================================
--- WHITE GIGA 2: Bass (0x132) - DarkHole/DarkLicense checked in rules/init.luau!
--- Summons Bass (08-12, SFX 0x8F) and fires 15 advancing AirBurst projectiles
--- (`10-50`, SFX 0xE0, stepping every 7t flashing panels, piercing+breaking, hit_mod=3)!
+-- WHITE GIGA 2: Bass (0x132, `0x080D2590`, AttackObj[0x93] `0x080E9A04`)
+-- DarkHole/DarkLicense checked in rules/init.luau!
+-- Summons Bass (`08-12`), charges 60t (`SFX 0x8F` at 0t and 30t), then fires 15
+-- AirBurst projectiles (`10-50`, SFX `0xE0`, cadence `{8, 12, 16}` at `0x080D2770`,
+-- advancing every 7t, `collision.piercing`, `hit_mod=3`, NO panel highlight)!
 -- =============================================================================
 type BurstProjState = { tick: number }
 
@@ -165,46 +180,50 @@ local BASS_BURST_KIND = new.kind {
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            -- ROM `0x080E9A8A`: `col 0x12/0x13` = `collision.piercing` (NOT breaking!), `hit_mod = 3`.
+            me:setup_collision(collision.piercing, collision.hits_navis, 3)
+            me.collision.hits_while_dimmed = true
+            me.collision:set_hit_effect(sparks.blast)
+            me.collision:set_region(regions.single)
+            me.collision:present()
             ;(me.state :: BurstProjState).tick = 0
             battle.play_sound(SFX.bass_burst)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
+            local c = me.collision
+            c:remove()
             if battle.over() then
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: BurstProjState
-            if s.tick == 0 then
-                field.highlight(me.panel_x, me.panel_y)
-                dim_hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.blast,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing_break,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
             end
+            local s = me.state :: BurstProjState
             s.tick += 1
             if s.tick >= 7 then
                 s.tick = 0
                 local nx = me.panel_x + me.facing
                 if not field.valid(nx, me.panel_y) then
+                    c:set_region(nil)
+                    me.visible = false
                     me:set_lifecycle("destroy")
                     return
                 end
                 me.panel_x = nx
                 me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+                me:update_collision_panels()
             end
             me:update_sprite_while_dimmed()
+            c:present()
         else
             me:destroy()
         end
@@ -212,7 +231,7 @@ local BASS_BURST_KIND = new.kind {
 }
 
 type VolleyState = { shots: number, next_tick: number }
-local BASS_CADENCE: { number } = { 8, 10, 12 }
+local BASS_CADENCE: { number } = { 8, 12, 16 } -- ROM `0x080D2770`: `08, 0C, 10`
 
 local BASS_KIND = new.kind {
     id = "giga/bass-controller",
@@ -228,17 +247,20 @@ local BASS_KIND = new.kind {
                 battle.play_sound(SFX.dark_hole)
                 me.timer = 0
                 s.shots = 0
-                s.next_tick = 61
+                s.next_tick = 68 -- 60t charge + first 8t interval
                 me.phase_init = 4
             end
-            if me.timer == 56 then
+            if me.timer == 30 then
+                battle.play_sound(SFX.dark_hole) -- ROM `0x080D26C8`: plays every 30t during 60t charge
+            elseif me.timer == 60 then
                 me.anim, me.anim_loaded = 8, 0xFF
             end
             if s.shots < 15 and me.timer == s.next_tick then
+                local cadence = BASS_CADENCE[(s.shots % 3) + 1]
                 s.shots += 1
                 local sx = me.panel_x + me.facing
                 local dy = (battle.rng_positive() % 3) - 1
-                local sy = math.clamp(me.panel_y + dy, 1, 3)
+                local sy = me.panel_y + dy
                 if field.valid(sx, sy) then
                     local b = battle.spawn(BASS_BURST_KIND)
                     if b then
@@ -248,11 +270,11 @@ local BASS_KIND = new.kind {
                         b:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                     end
                 end
-                s.next_tick = me.timer + BASS_CADENCE[(s.shots % 3) + 1]
+                s.next_tick = if s.shots < 15 then (me.timer + cadence) else me.timer
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if s.shots >= 15 and me.timer >= s.next_tick + 32 then
+            if s.shots >= 15 and me.timer >= s.next_tick + 30 then
                 end_giga_navi(me)
             end
         end,
@@ -261,16 +283,20 @@ local BASS_KIND = new.kind {
 }
 
 -- =============================================================================
--- WHITE GIGA 3: Serenade (0x133) - DarkHole/DarkLicense checked in rules/init.luau!
--- Checks solid standing panel, summons Serenade (08-11, anim 3->4, SFX 0xF3),
--- fires 16 waves x up to 2 random enemy panels of HolyShock pillars (`10-50`, SFX 0xBB)!
+-- WHITE GIGA 3: Serenade (0x133, `0x080D5900`, AttackObj[0xB1] `0x080ED4E8`, AttackObj[0xA7] `0x080EC680`)
+-- DarkHole/DarkLicense checked in rules/init.luau!
+-- Checks solid standing panel (`0x080D5A3A`), waits 30t -> `anim 3` (10t) -> `anim 4`,
+-- spawns `08-11 anim 10` HolyShock orb 1 panel ahead (`SFX 0xF3`, 240t `shake(2, 2)`),
+-- firing 16 waves (every 15t) x up to 2 shuffled enemy panels ahead with `14-01` (`impact`):
+-- 10t pre-warning (5t highlight), then `SFX 0xBB`, `thrown_piercing` (`col 0x18/0x19`, `hit_mod=3`)
+-- on solid panels, plus 25% (`rng & 3 == 0`) panel crack chance (`0x080ED840` + `0x080EC7EC`)!
 -- =============================================================================
-type ShockState = { tick: number }
+type ShockStrikeState = { tick: number, cracks: boolean }
 
 local SERENADE_SHOCK_KIND = new.kind {
     id = "giga/serenade-holyshock",
     pool = "attack",
-    state = { tick = "u8" },
+    state = { tick = "u8", cracks = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -278,15 +304,88 @@ local SERENADE_SHOCK_KIND = new.kind {
                 me:free()
                 return
             end
-            me.visible = true
+            -- ROM `0x080EC680` rows 3/4: `14-01` (`SPR.impact`), hidden during 10t pre-warning!
+            me.visible = false
             local sp = me.sprite
-            sp:load(SPR.bass_burst)
+            sp:load(SPR.impact)
             sp.shadow = "with_sprite"
-            sp.palette = 1
-            sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            ;(me.state :: ShockState).tick = 0
+            ;(me.state :: ShockStrikeState).tick = 0
+            field.highlight(me.panel_x, me.panel_y)
+            me:set_lifecycle("update")
+        elseif l == "update" then
+            if battle.over() then
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: ShockStrikeState
+            s.tick += 1
+            if s.tick <= 10 then
+                if s.tick <= 5 then
+                    field.highlight(me.panel_x, me.panel_y)
+                end
+                if s.tick == 10 then
+                    me.visible = true
+                    me.anim_loaded = 0xFF
+                    battle.play_sound(SFX.lightning) -- SFX `0xBB`
+                    if field.solid(me.panel_x, me.panel_y) then
+                        dim_hitbox(me, {
+                            panel_x = me.panel_x,
+                            panel_y = me.panel_y,
+                            element = 0,
+                            z = 0,
+                            region = regions.single,
+                            hit_effect = sparks.heavy,
+                            target = collision.hits_navis,
+                            self_type = collision.thrown_piercing, -- ROM `col 0x18/0x19`
+                            damage = me.damage,
+                            stamina = me.stamina,
+                            hit_mod = 3,
+                        })
+                    end
+                    if s.cracks then
+                        field.crack(me.panel_x, me.panel_y)
+                    end
+                end
+            elseif s.tick >= 18 then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type HolyOrbState = { tick: number }
+
+local SERENADE_ORB_KIND = new.kind {
+    id = "giga/serenade-orb",
+    pool = "effect",
+    state = { tick = "u16" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.serenade)
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 10, 0xFF -- ROM `08-11 anim 10` HolyShock orb
+            local cx = (40 * me.panel_x - 140) * 0x10000
+            local cy = (24 * me.panel_y - 20) * 0x10000
+            me.pos = Vec3.new(cx, cy, 0)
+            ;(me.state :: HolyOrbState).tick = 0
+            battle.play_sound(SFX.drill_erupt) -- SFX `0xF3`
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
@@ -294,75 +393,20 @@ local SERENADE_SHOCK_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: ShockState
-            s.tick += 1
-            if s.tick <= 6 then
-                field.highlight(me.panel_x, me.panel_y)
-            elseif s.tick == 7 then
-                dim_hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.heavy,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.effect(me.pos, FX.lightning)
-                battle.play_sound(SFX.lightning)
-            elseif s.tick >= 16 then
-                me:set_lifecycle("destroy")
-                return
-            end
-            me:update_sprite_while_dimmed()
-        else
-            me:destroy()
-        end
-    end,
-}
-
-local SERENADE_KIND = new.kind {
-    id = "giga/serenade-controller",
-    pool = "effect",
-    state = { shots = "u8", next_tick = "u16" },
-    update = navi_helpers.navi_phases {
-        name = "Serenade",
-        appear = navi_helpers.appear_shader(SPR.serenade, 10, 6, 11, 32, nil, false),
-        effect = function(me: Object)
-            local s = me.state :: VolleyState
-            if me.phase_init == 0 then
-                me.timer = 0
-                s.shots = 0
-                if not field.solid(me.panel_x, me.panel_y) then
-                    end_giga_navi(me)
-                    return
-                end
-                s.next_tick = 42
-                me.phase_init = 4
-            end
-            if me.timer == 31 then
-                me.anim, me.anim_loaded = 3, 0xFF
-            elseif me.timer == 42 and s.shots == 0 then
-                me.anim, me.anim_loaded = 4, 0xFF
-                battle.palette_flash(1, 14, true, true)
-                battle.play_sound(SFX.drill_erupt)
-            end
-            if s.shots < 16 and me.timer == s.next_tick then
-                s.shots += 1
-                s.next_tick = me.timer + 12
+            local s = me.state :: HolyOrbState
+            if s.tick % 15 == 0 and s.tick < 240 then
                 local opp_side = bit32.bxor(me.alliance, 1)
+                local dir = if me.alliance == 0 then 1 else -1
                 local list: { number } = {}
-                for x = 1, 6 do
+                local x = me.panel_x + dir
+                while x >= 1 and x <= 6 do
                     for y = 1, 3 do
                         local p = field.panel(x, y)
                         if p and p.alliance == opp_side and p.kind ~= "missing" then
                             table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
                         end
                     end
+                    x += dir
                 end
                 for i = #list, 2, -1 do
                     local j = (battle.rng_positive() % i) + 1
@@ -373,19 +417,76 @@ local SERENADE_KIND = new.kind {
                 for i = 1, pick_n do
                     local packed = list[i]
                     local tx, ty = bit32.band(packed, 7), bit32.rshift(packed, 4)
+                    local cracks = bit32.band(battle.rng_positive(), 3) == 0 -- ROM `0x080ED840`: 1/4 chance
                     local sh = battle.spawn(SERENADE_SHOCK_KIND)
                     if sh then
                         sh.panel_x, sh.panel_y = tx, ty
                         sh.alliance, sh.flip = me.alliance, me.flip
                         sh.run_while_dimmed = true
                         sh:set_damage_word(dmg_word)
+                        ;(sh.state :: ShockStrikeState).cracks = cracks
                     end
+                end
+            end
+            battle.shake_camera(2, 2)
+            s.tick += 1
+            if s.tick >= 240 then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type SerenadeCtrlState = { orb: Object? }
+
+local SERENADE_KIND = new.kind {
+    id = "giga/serenade-controller",
+    pool = "effect",
+    state = { orb = "object" },
+    update = navi_helpers.navi_phases {
+        name = "Serenade",
+        appear = navi_helpers.appear_shader(SPR.serenade, 10, 6, 11, 32, nil, false),
+        effect = function(me: Object)
+            local s = me.state :: SerenadeCtrlState
+            if me.phase_init == 0 then
+                me.timer = 0
+                s.orb = nil
+                if not field.solid(me.panel_x, me.panel_y) then
+                    end_giga_navi(me)
+                    return
+                end
+                me.phase_init = 4
+            end
+            if me.timer == 30 then
+                me.anim, me.anim_loaded = 3, 0xFF
+            elseif me.timer == 40 then
+                me.anim, me.anim_loaded = 4, 0xFF
+                local orb = battle.spawn(SERENADE_ORB_KIND)
+                if orb then
+                    orb.panel_x = me.panel_x + me.facing
+                    orb.panel_y = me.panel_y
+                    orb.alliance, orb.flip = me.alliance, me.flip
+                    orb.run_while_dimmed = true
+                    orb:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                    s.orb = orb
                 end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if s.shots >= 16 and me.timer >= s.next_tick + 18 then
-                end_giga_navi(me)
+            if me.timer > 40 then
+                local orb = s.orb
+                if orb == nil or not orb.active then
+                    -- ROM `0x080D5AE4`: 30t settle after HolyShock orb finishes (`40 + 240 + 30 = 310t`)!
+                    if me.timer >= 310 then
+                        me.anim, me.anim_loaded = 0, 0xFF
+                        end_giga_navi(me)
+                    end
+                end
             end
         end,
         leave = navi_helpers.leave_shader_alpha(10, 11),
@@ -393,8 +494,10 @@ local SERENADE_KIND = new.kind {
 }
 
 -- =============================================================================
--- WHITE GIGA 4: Balance (0x134) - ceiling half `(hp + 1) // 2` across ALL alive actors!
--- ROM 0x080FDBBC: SFX 0xBB, lightning FX, 3x shake (3, 30).
+-- WHITE GIGA 4: Balance (0x134, `0x080FDAF4`, EffectObj[0x0E] `0x080EEDA8`)
+-- Ceiling half `(hp + 1) // 2` across ALL alive actors on BOTH sides!
+-- Exact ROM timing: flash+shake(3,60)+SFX `0xBB` -> 90t -> flash+shake(3,60)+SFX `0xBB` ->
+-- 20t -> halve HP + lightning FX -> 120t -> undim!
 -- =============================================================================
 local BALANCE_KIND = new.kind {
     id = "giga/balance-controller",
@@ -405,34 +508,35 @@ local BALANCE_KIND = new.kind {
             if me.phase_init == 0 then
                 battle.palette_flash(0, 16, true, true)
                 battle.play_sound(SFX.lightning)
-                battle.shake_camera(3, 30)
+                battle.shake_camera(3, 60)
                 me.timer = 0
                 me.phase_init = 4
             end
-            if me.timer == 20 or me.timer == 40 then
-                battle.shake_camera(3, 30)
+            if me.timer == 90 then
+                battle.palette_flash(0, 16, true, true)
                 battle.play_sound(SFX.lightning)
-            end
-            if me.timer == 44 then
+                battle.shake_camera(3, 60)
+            elseif me.timer == 110 then
+                battle.play_sound(SFX.lightning)
                 local seen: { [Object]: boolean } = {}
                 for side = 0, 1 do
                     for _, actor in battle.alive_actors(side) do
-                        if not seen[actor] and not actor:status("dead") and actor.hp > 1 then
+                        if not seen[actor] and not actor:status("dead") and actor.hp > 0 then
                             seen[actor] = true
-                            actor.hp = math.max(1, math.floor((actor.hp + 1) / 2))
+                            actor.hp = math.max(1, (actor.hp + 1) // 2)
                             battle.effect(actor.pos, FX.lightning)
                         end
                     end
                     local p = battle.player(side)
-                    if p and not seen[p] and not p:status("dead") and p.hp > 1 then
+                    if p and not seen[p] and not p:status("dead") and p.hp > 0 then
                         seen[p] = true
-                        p.hp = math.max(1, math.floor((p.hp + 1) / 2))
+                        p.hp = math.max(1, (p.hp + 1) // 2)
                         battle.effect(p.pos, FX.lightning)
                     end
                 end
             end
             me.timer += 1
-            if me.timer >= 76 then
+            if me.timer >= 230 then -- 90 + 20 + 120 (`0x78` at `0x080FDBE2`)
                 dimming_chips.done(me)
             end
         end,
@@ -440,15 +544,19 @@ local BALANCE_KIND = new.kind {
 }
 
 -- =============================================================================
--- WHITE GIGA 5: AlphArmΣ (`alpharmsg`, 0x131) - summons Alpha Arm (`08-07`) at (2,2)/(5,2)
--- firing 16 `10-5c` (`alpha-shot`) volleys every 10t across enemy area (`hit_mod=3`)!
+-- WHITE GIGA 5: AlphArmΣ (`alpharmsg`, 0x131, `0x080D46B0` `r4=0`, `0x080EC0B0..0x080EC31C`)
+-- Summons Alpha Arm (`08-07`) at `(2,2)`/`(5,2)` (requires solid & free of enemy/obstacle!),
+-- plays `anim 12` (45t, SFX `0x93`) -> `anim 13`, firing 16 alternating claw laser sweeps
+-- every 10t anchored at `(alpha.x + facing, 2)`:
+--   - Even sweeps (`10-5c anim 0`): 3-panel center line `regions.line`
+--   - Odd sweeps  (`10-5c anim 1`): 7-panel 3-row wide fan `ALPHA_FAN_REGION`!
 -- =============================================================================
-type AlphaShotState = { tick: number }
+type AlphaShotState = { tick: number, wide: boolean }
 
 local ALPHA_SHOT_KIND = new.kind {
     id = "giga/alpha-shot",
     pool = "attack",
-    state = { tick = "u8" },
+    state = { tick = "u8", wide = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -456,16 +564,29 @@ local ALPHA_SHOT_KIND = new.kind {
                 me:free()
                 return
             end
+            local s = me.state :: AlphaShotState
             me.visible = true
             local sp = me.sprite
-            sp:load(SPR.alpha_shot)
+            sp:load(SPR.alpha_shot) -- `10-5c` (`0x080EC148`)
             sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = if s.wide then 1 else 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
-            ;(me.state :: AlphaShotState).tick = 0
-            battle.play_sound(SFX.plasma)
+            s.tick = 0
+            dim_hitbox(me, {
+                panel_x = me.panel_x,
+                panel_y = me.panel_y,
+                element = 0,
+                z = 0,
+                region = if s.wide then ALPHA_FAN_REGION else regions.line,
+                hit_effect = sparks.blast,
+                target = collision.hits_navis,
+                self_type = collision.piercing, -- ROM `0x12130901` / `0x12130904`
+                damage = me.damage,
+                stamina = me.stamina,
+                hit_mod = 3,
+            })
+            battle.play_sound(SFX.plasma) -- SFX `0xBC`
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
@@ -475,22 +596,8 @@ local ALPHA_SHOT_KIND = new.kind {
             end
             local s = me.state :: AlphaShotState
             s.tick += 1
-            if s.tick == 2 then
-                dim_hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.other_area[me.alliance],
-                    hit_effect = sparks.blast,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.shake_camera(1, 4)
-            elseif s.tick >= 10 then
+            if s.tick >= 10 then
+                me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
@@ -508,34 +615,42 @@ local ALPHARMSG_KIND = new.kind {
     update = navi_helpers.navi_phases {
         name = "AlphArmΣ",
         no_anti_navi = true,
+        check_spawn = check_alpharm_spawn,
         appear = appear_alpharm,
         effect = function(me: Object)
             local s = me.state :: VolleyState
             if me.phase_init == 0 then
                 me.timer = 0
                 s.shots = 0
-                s.next_tick = 32
+                s.next_tick = 75 -- 20t wait + 45t `anim 12` + 10t `anim 13` windup
                 me.phase_init = 4
             end
-            if me.timer == 21 then
+            if me.timer == 20 then
                 me.anim, me.anim_loaded = 0x0C, 0xFF
                 battle.play_sound(SFX.fade)
+            elseif me.timer == 65 then
+                me.anim, me.anim_loaded = 0x0D, 0xFF
             end
             if s.shots < 16 and me.timer == s.next_tick then
+                local is_wide = (s.shots % 2) == 1
                 s.shots += 1
                 s.next_tick = me.timer + 10
-                local tx, ty = enemy_target(me.alliance)
-                local sh = battle.spawn(ALPHA_SHOT_KIND)
-                if sh then
-                    sh.panel_x, sh.panel_y = tx, ty
-                    sh.alliance, sh.flip = me.alliance, me.flip
-                    sh.run_while_dimmed = true
-                    sh:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                local bx = me.panel_x + (if me.alliance == 0 then 1 else -1)
+                if field.valid(bx, 2) then
+                    local sh = battle.spawn(ALPHA_SHOT_KIND)
+                    if sh then
+                        sh.panel_x, sh.panel_y = bx, 2
+                        sh.alliance = me.alliance
+                        sh.flip = 0
+                        sh.run_while_dimmed = true
+                        sh:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                        ;(sh.state :: AlphaShotState).wide = is_wide
+                    end
                 end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if s.shots >= 16 and me.timer >= s.next_tick + 14 then
+            if s.shots >= 16 and me.timer >= s.next_tick + 10 then
                 end_giga_navi(me)
             end
         end,
@@ -545,13 +660,7 @@ local ALPHARMSG_KIND = new.kind {
 
 -- =============================================================================
 -- BLUE GIGA 1: FoldrBak (0x12F) - Non-dimming white-flash folder restore + immediate Custom open!
--- Verified against A3XE `0x08013AF0` (`+0x0B = 0x02`, NOT dimming!) & `SpellController[0x34]` (`0x080FC50C`):
---   - NO screen darkening (`dim_screen`) and NO dimming telop (`show_telop`).
---   - Freezes battle action (`set_dimmed(true)`), plays SFX `0x120`, shakes `(3, 70)`, and flashes
---     screen white (`palette_flash(0, 70, true, false)`) for `1 + 70` ticks.
---   - Fills Custom Gauge, restores & reshuffles all 30 folder chips (including FoldrBak itself),
---     waits `1 + 20` ticks, then sets `request_custom_screen()` (`BattleState[+0x36] = 1`) and
---     unfreezes so the Custom Screen opens immediately on the very next tick!
+-- Verified against A3XE `0x08013AF0` (`+0x0B = 0x02`, NOT dimming!) & `SpellController[0x34]` (`0x080FC50C`).
 -- =============================================================================
 type FoldrBakState = { stage: number, ticks: number }
 
@@ -624,22 +733,53 @@ local FOLDRBAK_ACTION = new.action {
 }
 
 -- =============================================================================
--- BLUE GIGA 2: DeltaRay (0x12E) - ProtoMan (08-09) triangle warp + A-button timing prompt!
--- ROM 0x080D1F98: Warps to vertex 1 (tx-dir, ty-1) for Slash 1 (`hit_mod=3`, SFX 0x75);
--- polls `dimmed_pressed("a")` for Slash 2 (`+2*dir, +1`, flipped) and Slash 3 (`-2*dir, +1`, SFX 0xDF)!
+-- BLUE GIGA 2: DeltaRay (0x12E, `bn3b` `0x080D2088..0x080D2630`)
+-- ProtoMan (`08-09`, `shadow="ground"`) triangle warp + anti-mash A-button timing prompt:
+--   - Searches forward columns (`x = home_x + dir` stepping `+dir`, `y = 1..3`) for first enemy
+--     whose top-front vertex `v1 = (ex - dir, ey - 1)` is valid, solid, and free of enemy/obstacle!
+--   - If none valid (`0x080D241E`), plays fail puff + waits 60t and leaves!
+--   - Vertex 1 `(ex - dir, ey - 1)` (`slash_dir = +dir`) -> Vertex 2 `(v1x + 2*dir, v1y + 1)` (`slash_dir = -dir`) ->
+--     Vertex 3 `(v2x - 2*dir, v2y + 1)` (`slash_dir = +dir`, flash + `SFX 0xDF` at tick 16)!
+--   - Anti-mash (`0x080D2608`): pressing A BEFORE tick 12 of a slash sets `a_state = 2` (disqualified);
+--     pressing A on ticks `12..=22` sets `a_state = 1` to chain the next slash!
 -- =============================================================================
 type DeltaState = {
     stage: number,
-    tx: number,
-    ty: number,
+    slashes: number,
     vx: number,
     vy: number,
-    pressed_a: boolean,
+    slash_dir: number,
+    home_x: number,
+    home_y: number,
+    a_state: number,
+    window_open: boolean,
     sub_tick: number,
 }
 
-local function delta_can_stand(px: number, py: number): boolean
-    return field.valid(px, py) and field.solid(px, py) and field.check(px, py, SOLID_PANEL, OCCUPIED_PANEL)
+local function delta_can_stand(px: number, py: number, side: number): boolean
+    return field.valid(px, py) and field.check(px, py, SOLID_PANEL, navi_helpers.ENEMY_OR_OBJECT_MASK[side])
+end
+
+local function find_delta_v1(side: number, start_x: number): (number, number, boolean)
+    local dir = if side == 0 then 1 else -1
+    local occ_flag = ENEMY_OCCUPANT[side]
+    local fallback_x, fallback_y = 0, 0
+    local x = start_x + dir
+    while x >= 1 and x <= 6 do
+        for y = 1, 3 do
+            if field.check(x, y, occ_flag, 0) then
+                local v1x, v1y = x - dir, y - 1
+                if fallback_x == 0 then
+                    fallback_x, fallback_y = v1x, v1y
+                end
+                if delta_can_stand(v1x, v1y, side) then
+                    return v1x, v1y, true
+                end
+            end
+        end
+        x += dir
+    end
+    return fallback_x, fallback_y, false
 end
 
 local DELTARAY_KIND = new.kind {
@@ -647,137 +787,169 @@ local DELTARAY_KIND = new.kind {
     pool = "effect",
     state = {
         stage = "u8",
-        tx = "u8",
-        ty = "u8",
+        slashes = "u8",
         vx = "u8",
         vy = "u8",
+        slash_dir = "i8",
         home_x = "u8",
         home_y = "u8",
-        pressed_a = "bool",
+        a_state = "u8",
+        window_open = "bool",
         sub_tick = "u8",
     },
     update = navi_helpers.navi_phases {
         name = "DeltaRay",
         appear = navi_helpers.appear_beam(SPR.protoman, 60, 4),
         effect = function(me: Object)
-            local s = me.state :: DeltaState & { home_x: number, home_y: number }
+            local s = me.state :: DeltaState
             local user = me.related1 or battle.player(me.alliance)
-            local dir = me.facing
+            local dir = if me.alliance == 0 then 1 else -1
 
-            local function do_slash(vx: number, vy: number, flipped: boolean, is_third: boolean)
-                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_OUT_FX)
-                me.panel_x, me.panel_y = vx, vy
-                me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
-                me.sprite:set_flip(if flipped then me.alliance else bit32.bxor(me.alliance, 1))
-                me.anim, me.anim_loaded = 5, 0xFF
-                local slash_x = vx + (if flipped then -dir else dir)
-                if not field.valid(slash_x, vy) then
-                    slash_x = s.tx
+            local function poll_delta_a()
+                if s.a_state ~= 0 then
+                    return
                 end
-                dim_hitbox(me, {
-                    panel_x = slash_x,
-                    panel_y = vy,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.wide,
-                    hit_effect = sparks.heavy,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing_slash,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.region_effects(slash_x, vy, regions.wide, me.alliance, FX.slash, 0x10_0000)
-                battle.play_sound(SFX.sword)
-                if is_third then
-                    battle.palette_flash(1, 14, true, true)
-                    battle.play_sound(SFX.delta_finish)
-                    battle.shake_camera(2, 16)
+                if user and user:dimmed_pressed("a") then
+                    -- ROM `0x080D2608`: pressing A before `window_open` (tick 12) disqualifies (`2`)!
+                    s.a_state = if s.window_open then 1 else 2
                 end
             end
 
             if me.phase_init == 0 then
                 s.home_x, s.home_y = me.panel_x, me.panel_y
-                s.tx, s.ty = enemy_target(me.alliance)
-                s.stage = 0
-                s.pressed_a = false
+                local v1x, v1y, ok = find_delta_v1(me.alliance, me.panel_x)
+                s.vx, s.vy = v1x, v1y
+                s.slash_dir = dir
+                s.slashes = 0
+                s.a_state = 0
+                s.window_open = false
                 s.sub_tick = 0
+                if ok then
+                    s.stage = 0 -- 30t pre-warp wait (`0x080D2204`)
+                else
+                    s.stage = 5 -- fail (`0x080D241E`): puff + 60t wait
+                    local fx_x = math.clamp(if v1x ~= 0 then v1x else (me.panel_x + dir), 1, 6)
+                    local fx_y = math.clamp(if v1y ~= 0 then v1y else me.panel_y, 1, 3)
+                    local cx, cy = field.center(fx_x, fx_y)
+                    navi_helpers.dim_effect(Vec3.new(cx, cy, 0x20_0000), FX.puff)
+                    battle.play_sound(SFX.arrive)
+                end
                 me.phase_init = 4
             end
 
             s.sub_tick += 1
             if s.stage == 0 then
-                if field.valid(s.tx, s.ty) then
-                    field.highlight(s.tx, s.ty)
-                end
-                if s.sub_tick == 31 then
-                    local v1x = s.tx - dir
-                    local v1y = if s.ty > 1 then (s.ty - 1) else s.ty
-                    if not delta_can_stand(v1x, v1y) and v1y ~= s.ty then
-                        v1y = s.ty
-                    end
-                    if delta_can_stand(v1x, v1y) then
-                        s.vx, s.vy = v1x, v1y
-                        battle.play_sound(SFX.warp)
-                        do_slash(v1x, v1y, false, false)
-                        s.stage = 1
-                        s.sub_tick = 0
-                        s.pressed_a = false
-                    else
-                        -- Vertex 1 blocked/hole -> fail cleanly!
-                        s.stage = 4
-                        s.sub_tick = 0
-                    end
+                if s.sub_tick >= 30 then
+                    s.stage = 1
+                    s.sub_tick = 0
                 end
             elseif s.stage == 1 then
-                -- Timing window for Slash 2: poll `dimmed_pressed("a")`!
-                if user and user:dimmed_pressed("a") then
-                    s.pressed_a = true
+                -- Warp out (`2t`, `0x080D2226`), `window_open = false`!
+                if s.sub_tick == 1 then
+                    s.a_state = 0
+                    s.window_open = false
+                    me.anim, me.anim_loaded = 3, 0xFF
+                    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_OUT_FX)
+                    battle.play_sound(SFX.warp)
                 end
-                if s.sub_tick >= 16 then
-                    local v2x = s.vx + dir * 2
-                    local v2y = math.min(3, s.vy + 1)
-                    if s.pressed_a and delta_can_stand(v2x, v2y) then
-                        s.vx, s.vy = v2x, v2y
-                        battle.play_sound(SFX.warp)
-                        do_slash(v2x, v2y, true, false)
-                        s.stage = 2
-                        s.sub_tick = 0
-                        s.pressed_a = false
-                    else
-                        s.stage = 4
-                        s.sub_tick = 0
-                    end
+                poll_delta_a()
+                if s.sub_tick >= 2 then
+                    s.stage = 2
+                    s.sub_tick = 0
                 end
             elseif s.stage == 2 then
-                -- Timing window for Slash 3: poll `dimmed_pressed("a")`!
-                if user and user:dimmed_pressed("a") then
-                    s.pressed_a = true
+                -- Warp in at `(s.vx, s.vy)` (`2t`, `0x080D2268`)!
+                if s.sub_tick == 1 then
+                    navi_helpers.move_navi(me, s.vx, s.vy)
+                    me.sprite:set_flip(if s.slash_dir > 0 then 1 else 0)
+                    me.anim, me.anim_loaded = 4, 0xFF
+                    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
                 end
-                if s.sub_tick >= 16 then
-                    local v3x = s.vx - dir * 2
-                    local v3y = math.min(3, s.vy + 1)
-                    if s.pressed_a and delta_can_stand(v3x, v3y) then
-                        s.vx, s.vy = v3x, v3y
-                        battle.play_sound(SFX.warp)
-                        do_slash(v3x, v3y, false, true)
-                        s.stage = 3
-                        s.sub_tick = 0
+                poll_delta_a()
+                if s.sub_tick >= 2 then
+                    s.stage = 3
+                    s.sub_tick = 0
+                end
+            elseif s.stage == 3 then
+                -- Slash (`22t`, `0x080D22B6..0x080D23DE`): `anim 5` + `SFX 0x75` on tick 1;
+                -- hitbox + `window_open = true` on tick 12; `SFX 0xDF` on tick 16 (3rd slash); chain check on tick 22!
+                if s.sub_tick == 1 then
+                    me.anim, me.anim_loaded = 5, 0xFF
+                    battle.play_sound(SFX.sword)
+                elseif s.sub_tick == 12 then
+                    s.slashes += 1
+                    s.window_open = true
+                    local sx = s.vx + s.slash_dir
+                    if field.valid(sx, s.vy) then
+                        dim_hitbox(me, {
+                            panel_x = sx,
+                            panel_y = s.vy,
+                            element = 0,
+                            z = 0x20_0000,
+                            region = regions.wide,
+                            hit_effect = sparks.heavy,
+                            target = collision.hits_navis,
+                            self_type = collision.piercing_slash,
+                            damage = me.damage,
+                            stamina = me.stamina,
+                            hit_mod = 3,
+                        })
+                    end
+                    local slash_flip = if s.slash_dir > 0 then 0 else 1
+                    navi_helpers.dim_effect(
+                        Vec3.new(int.i32(me.pos.x + s.slash_dir * 0x2C_0000), me.pos.y, me.pos.z),
+                        FX.slash,
+                        slash_flip
+                    )
+                    if s.slashes >= 3 then
+                        -- ROM `bn3b` `0x080D2328..0x080D2344`: Effect `0x4C` (`08-09` `anim 7` DeltaRay triangle)
+                        navi_helpers.dim_effect(
+                            Vec3.new(int.i32(me.pos.x + s.slash_dir * 0x28_0000), int.i32(me.pos.y - 0x18_0000), 0),
+                            FX.delta_triangle,
+                            bit32.bxor(me.alliance, 1)
+                        )
+                        battle.palette_flash(0, 4, true, true)
+                    end
+                elseif s.sub_tick == 16 and s.slashes >= 3 then
+                    battle.play_sound(SFX.delta_finish) -- SFX `0xDF`
+                end
+                poll_delta_a()
+                if s.sub_tick >= 22 then
+                    if s.slashes < 3 and s.a_state == 1 then
+                        -- ROM `0x080D25FC`:
+                        --   Slash 2 (`slashes == 1`): `dx = +2*dir, dy = +1, slash_dir = -dir`
+                        --   Slash 3 (`slashes == 2`): `dx = -2*dir, dy = +1, slash_dir = +dir`
+                        local nx = if s.slashes == 1 then (s.vx + 2 * dir) else (s.vx - 2 * dir)
+                        local ny = s.vy + 1
+                        local ndir = if s.slashes == 1 then -dir else dir
+                        if delta_can_stand(nx, ny, me.alliance) then
+                            s.vx, s.vy = nx, ny
+                            s.slash_dir = ndir
+                            s.stage = 1
+                            s.sub_tick = 0
+                        else
+                            s.stage = 4
+                            s.sub_tick = 0
+                        end
                     else
                         s.stage = 4
                         s.sub_tick = 0
                     end
                 end
-            else
-                if s.sub_tick == 20 and (me.panel_x ~= s.home_x or me.panel_y ~= s.home_y) then
+            elseif s.stage == 4 then
+                -- Return to `(home_x, home_y)` and wait 60t (`0x080D23E4`)!
+                if s.sub_tick == 1 then
                     navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_OUT_FX)
                     navi_helpers.move_navi(me, s.home_x, s.home_y)
                     me.sprite:set_flip(bit32.bxor(me.alliance, 1))
-                    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
                     me.anim, me.anim_loaded = 0, 0xFF
-                elseif s.sub_tick >= 26 then
+                    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
+                elseif s.sub_tick >= 60 then
+                    end_giga_navi(me)
+                    return
+                end
+            else
+                if s.sub_tick >= 60 then
                     end_giga_navi(me)
                     return
                 end
@@ -789,21 +961,77 @@ local DELTARAY_KIND = new.kind {
 }
 
 -- =============================================================================
--- BLUE GIGA 3: DarkAura (0x135) - non-dimming 300-threshold / 3000-tick DarkAura (pal 2)!
--- DarkHole/DarkLicense requirement enforced in `rules/init.luau`.
+-- BLUE GIGA 3: DarkAura (0x135, `bn3b` `0x080EE074` row 8)
+-- Non-dimming 300-threshold / 3000-tick DarkAura (`0c-04` anim 0 pal 2)!
+-- DarkHole/DarkLicense requirement enforced in `rules/init.luau` + defensive check here.
 -- =============================================================================
-local DARKAURA_ACTION = barriers.action("darkaura/action", barriers.dark_aura)
+type DarkAuraState = { timer: number, misfire: boolean }
+
+local DARKAURA_ACTION = new.action {
+    id = "darkaura/action",
+    state = { timer = "u8", misfire = "bool" },
+    update = function(me: Object, s: DarkAuraState)
+        if me.step_init == 0 then
+            s.timer = 0
+            me.step_init = 4
+            if not api.has_dark_access(me.alliance) then
+                s.misfire = true
+                me:set_animation(anims.buster_blank(me))
+                me:set_status("using_action", true)
+                local cx, cy = field.center(me.panel_x, me.panel_y)
+                battle.effect(Vec3.new(int.i32(cx + me.facing * 0x04_0000), cy, 0x30_0000), FX.blank_puff)
+                battle.play_sound(SFX.arrive)
+                return
+            end
+            s.misfire = false
+            barriers.raise(me, barriers.dark_aura)
+            me:exit_attack()
+            return
+        end
+        s.timer += 1
+        if s.timer >= 10 then
+            me:exit_attack()
+        end
+    end,
+}
 
 -- =============================================================================
--- BLUE GIGA 4: AlphArmΩ (`alpharmom`, 0x136) - summons Alpha Arm (`08-07`, anim 0x0E)
--- firing rocket fist (`10-5d`, SFX 0x94, 4 px/t) exploding across `regions.square` (8-ring + impact)!
+-- BLUE GIGA 4: AlphArmΩ (`alpharmom`, 0x136, `bn3b` `0x080D47A0` `r4=1`, `0x080EC450..0x080EC758`)
+-- Summons Alpha Arm (`08-07`, `anim 0x0E`) at `(2,2)`/`(5,2)`, spawning Giant Rocket (`10-5d`) at `(3,2)`/`(4,2)`:
+--   - `anim 0` (9t) -> `anim 1` (10t) -> `anim 2` flying at `4 px/t` (`SFX 0x94`, `piercing_break`, 500 HP)!
+--   - Direct hit (`0x080EC6C8`): `shake(3, 45)`, `palette_flash(1, 20)`, `SFX 0xED`, `regions.ring` shockwave + 2x3 blasts!
+--   - Off-screen edge (`abs(pos.x) > 155 px`, `0x080EC5D4`): `shake(3, 45)`, `palette_flash(1, 20)`, `SFX 0xED`,
+--     strikes back enemy column (`6`/`1`) 2t later and middle enemy column (`5`/`2`) 5t later (`regions.wide`, `piercing`)!
 -- =============================================================================
-type FistState = { tick: number, exploded: boolean }
+type FistState = { mode: number, tick: number }
+
+local function strike_omega_col(me: Object, col: number)
+    if not field.valid(col, 2) then
+        return
+    end
+    dim_hitbox(me, {
+        panel_x = col,
+        panel_y = 2,
+        element = 0,
+        z = 0,
+        region = regions.wide,
+        hit_effect = sparks.blast,
+        target = collision.hits_navis,
+        self_type = collision.piercing, -- ROM `0x1213FE04`
+        damage = me.damage,
+        stamina = me.stamina,
+        hit_mod = 3,
+    })
+    for py = 1, 3 do
+        local cx, cy = field.center(col, py)
+        navi_helpers.dim_effect(Vec3.new(cx, cy, 0), FX.blast)
+    end
+end
 
 local ALPHA_FIST_KIND = new.kind {
     id = "giga/alpha-fist",
     pool = "attack",
-    state = { tick = "u8", exploded = "bool" },
+    state = { mode = "u8", tick = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -813,109 +1041,165 @@ local ALPHA_FIST_KIND = new.kind {
             end
             me.visible = true
             local sp = me.sprite
-            sp:load(SPR.alpha_fist)
-            sp.shadow = "ground"
+            sp:load(SPR.alpha_fist) -- `10-5d`
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            me.hp, me.max_hp = 500, 500
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            -- ROM `0x080EC486`: `col 0x1C, 0x13` = `collision.piercing_break`, `hit_mod = 3`!
+            me:setup_collision(collision.piercing_break, collision.hits_navis, 3)
+            me.collision.hits_while_dimmed = true
+            me.collision:set_hit_effect(sparks.breaking)
+            me.collision:set_region(regions.single)
+            me.collision:present()
             local s = me.state :: FistState
+            s.mode = 0
             s.tick = 0
-            s.exploded = false
-            battle.play_sound(SFX.burst)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
+            local c = me.collision
+            c:remove()
             if battle.over() then
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: FistState
-            s.tick += 1
-            if not s.exploded then
-                local p = me.pos
-                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, p.z) -- 4 px/t
-                me:set_panel_from_coordinates()
-                local opp_side = bit32.bxor(me.alliance, 1)
-                local hit_target = false
-                if field.valid(me.panel_x, me.panel_y) then
-                    for _, opp in battle.alive_actors(opp_side) do
-                        if not opp:status("dead") and opp.panel_x == me.panel_x and opp.panel_y == me.panel_y then
-                            hit_target = true
-                            break
+            if s.mode < 2 and c.hit_flags ~= 0 then
+                -- Direct hit (`0x080EC6C8`)!
+                c:set_region(nil)
+                me.visible = false
+                local hx = math.clamp(me.panel_x, 1, 6)
+                local hy = math.clamp(me.panel_y, 1, 3)
+                dim_hitbox(me, {
+                    panel_x = hx,
+                    panel_y = hy,
+                    element = 0,
+                    z = 0,
+                    region = regions.ring, -- `0x0A` + `0x0C` = 8 surrounding panels!
+                    hit_effect = sparks.blast,
+                    target = collision.hits_navis,
+                    self_type = collision.piercing,
+                    damage = me.damage,
+                    stamina = me.stamina,
+                    hit_mod = 3,
+                })
+                local dir = if me.alliance == 0 then 1 else -1
+                for _, dx in { -dir, 0 } do
+                    local ex = hx + dx
+                    for dy = -1, 1 do
+                        local ey = hy + dy
+                        if field.valid(ex, ey) then
+                            local cx, cy = field.center(ex, ey)
+                            navi_helpers.dim_effect(Vec3.new(cx, cy, 0), FX.blast)
                         end
                     end
                 end
-                local at_edge = not field.valid(me.panel_x + me.facing, me.panel_y)
-                if hit_target or at_edge or s.tick >= 60 then
-                    s.exploded = true
-                    local cx_p = math.clamp(me.panel_x, 1, 6)
-                    local cy_p = math.clamp(me.panel_y, 1, 3)
-                    dim_hitbox(me, {
-                        panel_x = cx_p,
-                        panel_y = cy_p,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = regions.square,
-                        hit_effect = sparks.blast,
-                        target = collision.hits_navis,
-                        self_type = collision.breaking,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    battle.region_effects(cx_p, cy_p, regions.square, me.alliance, FX.blast, 0x10_0000)
-                    battle.play_sound(SFX.blast)
-                    battle.shake_camera(3, 20)
-                    battle.palette_flash(0, 12, true, true)
-                    me.anim, me.anim_loaded = 2, 0xFF
+                battle.shake_camera(3, 45)
+                battle.palette_flash(1, 20, true, true)
+                battle.play_sound(SFX.omega_impact)
+                me:set_lifecycle("destroy")
+                return
+            end
+
+            s.tick += 1
+            if s.mode == 0 then
+                if s.tick == 9 then
+                    me:set_animation(1)
+                elseif s.tick == 19 then
+                    me:set_animation(2)
+                    battle.play_sound(SFX.burst) -- SFX `0x94`
+                    s.mode = 1
+                    s.tick = 0
+                end
+            elseif s.mode == 1 then
+                local dir = if me.alliance == 0 then 1 else -1
+                local p = me.pos
+                local nx_pos = int.i32(p.x + dir * 0x04_0000)
+                me.pos = Vec3.new(nx_pos, p.y, p.z)
+                local px, py = field.panel_at(nx_pos, p.y, me.alliance)
+                if field.valid(px, py) then
+                    me.panel_x, me.panel_y = px, py
+                    me:update_collision_panels()
+                else
+                    c:set_region(nil)
+                end
+                -- ROM `0x080EC5B6`: `x_px + 155 > 310` -> `abs(x_px) > 155`!
+                if math.abs(nx_pos // 0x10000) > 155 then
+                    c:set_region(nil)
+                    me.visible = false
+                    battle.shake_camera(3, 45)
+                    battle.palette_flash(1, 20, true, true)
+                    battle.play_sound(SFX.omega_impact)
+                    s.mode = 2
                     s.tick = 0
                 end
             else
-                if s.tick >= 16 then
+                -- Off-screen edge detonation (`0x080EC600..0x080EC628`): 30t sequence!
+                if s.tick == 2 then
+                    strike_omega_col(me, if me.alliance == 0 then 6 else 1)
+                elseif s.tick == 5 then
+                    strike_omega_col(me, if me.alliance == 0 then 5 else 2)
+                elseif s.tick >= 30 then
                     me:set_lifecycle("destroy")
                     return
                 end
             end
-            me:update_sprite_while_dimmed()
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+            c:present()
         else
             me:destroy()
         end
     end,
 }
 
+type AlphaOmState = { fist: Object? }
+
 local ALPHARMOM_KIND = new.kind {
     id = "giga/alpharmom-controller",
     pool = "effect",
+    state = { fist = "object" },
     update = navi_helpers.navi_phases {
         name = "AlphArmΩ",
         no_anti_navi = true,
+        check_spawn = check_alpharm_spawn,
         appear = appear_alpharm,
         effect = function(me: Object)
+            local s = me.state :: AlphaOmState
             if me.phase_init == 0 then
                 me.timer = 0
+                s.fist = nil
                 me.phase_init = 4
             end
-            if me.timer == 21 then
+            if me.timer == 20 then
                 me.anim, me.anim_loaded = 0x0E, 0xFF
                 battle.play_sound(SFX.fade)
-            elseif me.timer == 42 then
-                local _, ty = enemy_target(me.alliance)
-                local sx = me.panel_x + me.facing
-                if field.valid(sx, ty) then
+                local sx = me.panel_x + (if me.alliance == 0 then 1 else -1)
+                if field.valid(sx, 2) then
                     local f = battle.spawn(ALPHA_FIST_KIND)
                     if f then
-                        f.panel_x, f.panel_y = sx, ty
-                        f.alliance, f.flip = me.alliance, me.flip
+                        f.panel_x, f.panel_y = sx, 2
+                        f.alliance, f.flip = me.alliance, 0
                         f.run_while_dimmed = true
                         f:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                        s.fist = f
                     end
                 end
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 115 then
-                end_giga_navi(me)
+            if me.timer > 20 then
+                local f = s.fist
+                if (f == nil or not f.active) and me.timer >= 140 then
+                    end_giga_navi(me)
+                end
             end
         end,
         leave = navi_helpers.leave_shader_alpha(10, 0, 15, 7),
@@ -923,9 +1207,12 @@ local ALPHARMOM_KIND = new.kind {
 }
 
 -- =============================================================================
--- BLUE GIGA 5: Bass+ (`bass-137`, 0x137) - DarkHole/DarkLicense checked in rules/init.luau!
--- Summons Bass (08-12), teleports to `(enemy_col - dir, 2)`, plays anim `0x0B`,
--- spawns 3x `10-51` (`bass-breaker`, SFX 0xB2) breaking vertical column `(x+dir, y=1..3)`!
+-- BLUE GIGA 5: Bass+ (`bass-137`, 0x137, `bn3b` `0x080D2984` & `0x080E9C2C`)
+-- DarkHole/DarkLicense checked in rules/init.luau!
+-- Scans forward for first enemy column (`0x080D2CA0`), teleports to `(enemy_col - dir, 2)`
+-- (Bass floats — `require = 0`, does NOT require solid panel, only free of enemy/obstacle!),
+-- plays `anim 0x0B` and spawns 3x `10-51` (`bass-breaker`, `shadow="ground"`, NO hflip,
+-- `THROWN_PIERCING_BREAK`, `hit_mod=3`, `field.break_panel`, `SFX 0xB2`) on `(x+dir, 1..3)`!
 -- =============================================================================
 type BreakerState = { tick: number }
 
@@ -942,33 +1229,33 @@ local BASS_BREAKER_KIND = new.kind {
             end
             me.visible = true
             local sp = me.sprite
-            sp:load(SPR.bass_breaker)
+            sp:load(SPR.bass_breaker) -- `10-51` (`0x080E9C66`), ground shadow, NO flip
             sp.shadow = "ground"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             ;(me.state :: BreakerState).tick = 0
+            field.break_panel(me.panel_x, me.panel_y)
             dim_hitbox(me, {
                 panel_x = me.panel_x,
                 panel_y = me.panel_y,
                 element = 0,
-                z = 0x10_0000,
+                z = 0,
                 region = regions.single,
-                hit_effect = sparks.blast,
+                hit_effect = sparks.breaking,
                 target = collision.hits_navis,
-                self_type = collision.breaking,
+                self_type = navi_helpers.THROWN_PIERCING_BREAK, -- ROM `col 0x1A/0x19`
                 damage = me.damage,
                 stamina = me.stamina,
                 hit_mod = 3,
             })
-            field.break_panel(me.panel_x, me.panel_y)
-            battle.effect(me.pos, FX.crack)
+            battle.play_sound(SFX.checkmate) -- SFX `0xB2`
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
             local s = me.state :: BreakerState
             s.tick += 1
             if battle.over() or s.tick >= 20 then
+                me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
@@ -979,56 +1266,75 @@ local BASS_BREAKER_KIND = new.kind {
     end,
 }
 
-type BassPlusState = { target_col: number, home_x: number, home_y: number, ok: boolean }
+type BassPlusState = { stand_x: number, home_x: number, home_y: number }
+
+local function find_bass_plus_stand_x(side: number, start_x: number): number?
+    local dir = if side == 0 then 1 else -1
+    local occ_flag = ENEMY_OCCUPANT[side]
+    local x = start_x + dir
+    while x >= 1 and x <= 6 do
+        for y = 1, 3 do
+            if field.check(x, y, occ_flag, 0) then
+                local sx = x - dir
+                -- ROM `0x080D2CDA`: `require = 0` (Bass floats over holes!), `forbid = ENEMY_OR_OBJECT_MASK`.
+                local p = field.panel(sx, 2)
+                if field.valid(sx, 2) and p ~= nil and p.kind ~= "missing" and field.check(sx, 2, 0, navi_helpers.ENEMY_OR_OBJECT_MASK[side]) then
+                    return sx
+                end
+                return nil
+            end
+        end
+        x += dir
+    end
+    return nil
+end
 
 local BASS_PLUS_KIND = new.kind {
     id = "giga/bass-plus-controller",
     pool = "effect",
-    state = { target_col = "u8", home_x = "u8", home_y = "u8", ok = "bool" },
+    state = { stand_x = "u8", home_x = "u8", home_y = "u8" },
     update = navi_helpers.navi_phases {
         name = "Bass+",
         appear = navi_helpers.appear_shader(SPR.bass, 10, 6, 11, 32, nil, false),
         effect = function(me: Object)
             local s = me.state :: BassPlusState
+            local dir = if me.alliance == 0 then 1 else -1
             if me.phase_init == 0 then
                 s.home_x, s.home_y = me.panel_x, me.panel_y
-                local ex, _ = enemy_target(me.alliance)
-                local stand_x = ex - me.facing
-                s.target_col = ex
-                s.ok = field.valid(stand_x, 2) and field.solid(stand_x, 2)
-                if not s.ok then
+                local sx = find_bass_plus_stand_x(me.alliance, me.panel_x)
+                if sx == nil then
                     end_giga_navi(me)
                     return
                 end
+                s.stand_x = sx
                 me.anim, me.anim_loaded = 3, 0xFF
                 me.timer = 0
                 me.phase_init = 4
             end
-            if me.timer == 4 then
+            if me.timer == 3 then
                 navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_OUT_FX)
-                navi_helpers.move_navi(me, s.target_col - me.facing, 2)
+                navi_helpers.move_navi(me, s.stand_x, 2)
                 navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
                 me.anim, me.anim_loaded = 0x0A, 0xFF
                 battle.play_sound(SFX.warp)
-            elseif me.timer == 29 then
-                me.anim, me.anim_loaded = 0x0B, 0xFF
-            elseif me.timer == 36 then
-                local col = me.panel_x + me.facing
+            elseif me.timer == 27 then
+                me.anim, me.anim_loaded = 0x0B, 0xFF -- 90t smash anim (`90 - 83 = 7t` to impact!)
+            elseif me.timer == 34 then
+                local col = me.panel_x + dir
                 if field.valid(col, 2) then
                     local dmg_word = int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16)))
                     for py = 1, 3 do
                         local b = battle.spawn(BASS_BREAKER_KIND)
                         if b then
                             b.panel_x, b.panel_y = col, py
-                            b.alliance, b.flip = me.alliance, me.flip
+                            b.alliance, b.flip = me.alliance, 0
                             b.run_while_dimmed = true
                             b:set_damage_word(dmg_word)
                         end
                     end
-                    battle.play_sound(SFX.checkmate)
                     battle.shake_camera(2, 60)
                 end
-            elseif me.timer == 72 then
+            elseif me.timer == 117 then
                 navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_OUT_FX)
                 navi_helpers.move_navi(me, s.home_x, s.home_y)
                 navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), navi_helpers.WARP_IN_FX)
@@ -1036,7 +1342,7 @@ local BASS_PLUS_KIND = new.kind {
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 76 then
+            if me.timer >= 147 then -- 30t settle on home panel before leaving!
                 end_giga_navi(me)
             end
         end,
@@ -1045,9 +1351,7 @@ local BASS_PLUS_KIND = new.kind {
 }
 
 local function dim_hook(kind: Kind): (user: Object, spec: DimmingChipSpec) -> Object?
-    return function(user: Object, spec: DimmingChipSpec): Object?
-        return dimming_chips.spawn(kind, user, spec, true)
-    end
+    return navi_helpers.simple_hook(kind, true)
 end
 
 local chips: { [string]: Chip } = {
@@ -1119,7 +1423,7 @@ local chips: { [string]: Chip } = {
         damage = 50,
         hit_param = 0,
         lockout = 0,
-        flags = { "dimming", "has_damage", "library" },
+        flags = { "dimming", "has_damage", "navi", "library" },
         dimming = dim_hook(ALPHARMSG_KIND),
     },
     -- Blue Version Giga Chips
@@ -1176,7 +1480,7 @@ local chips: { [string]: Chip } = {
         damage = 500,
         hit_param = 0,
         lockout = 0,
-        flags = { "dimming", "has_damage", "library" },
+        flags = { "dimming", "has_damage", "navi", "library" },
         dimming = dim_hook(ALPHARMOM_KIND),
     },
     ["bass-137"] = {

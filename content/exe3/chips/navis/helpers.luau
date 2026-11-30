@@ -27,7 +27,16 @@ local DIM, ANTI_NAVI, NAME, PRE_WAIT, APPEAR, EFFECT, LEAVE, POST_WAIT, UNDIM =
     0x0, 0x4, 0x8, 0xC, 0x10, 0x14, 0x18, 0x1C, 0x20
 
 helpers.SOLID_PANEL = 0x10
-helpers.OCCUPIED_PANEL = 0x0F880080
+helpers.OCCUPIED_PANEL = 0x3F880080
+helpers.OPP_BODY_MASK = { [0] = 0x0400_0000, [1] = 0x0800_0000 }
+helpers.ENEMY_OR_OBJECT_MASK = { [0] = 0x3780_0000, [1] = 0x3B80_0000 }
+
+-- BN3 CollisionTable row 0x1A (`0x80000094` / `0x40000094`): thrown + piercing + breaking (`PlantMan`, `DrillMan`, `MetalMan`, `KingMan`).
+helpers.THROWN_PIERCING_BREAK = new.collision {
+    side0 = 0x8000000e,
+    side1 = 0x4000000e,
+    row_offset = 0xd0,
+}
 
 local MEGAMAN_SPRITE = asset.sprite("megaman")
 local HIT_SPARKS = asset.sprite("hit-sparks")
@@ -58,6 +67,7 @@ helpers.ROLL_ATTACK_SPRITE = asset.sprite("roll-attack")
 helpers.ROLL_HEART_SPRITE = asset.sprite("roll-heart")
 helpers.ROLL_BIGHEART_SPRITE = asset.sprite("roll-bigheart")
 helpers.SHOCKWAVE_SPRITE = asset.sprite("shockwave")
+helpers.ROPE_VINE_SPRITE = asset.sprite("rope-vine")
 helpers.BUBBLMAN_DROP_SPRITE = asset.sprite("bubblman-drop")
 helpers.FIRE_PILLAR_SPRITE = asset.sprite("fire-pillar")
 helpers.DRILL_BOULDER_SPRITE = asset.sprite("drill-boulder")
@@ -70,9 +80,10 @@ helpers.AQUA_FX = new.effect { sprite = HIT_SPARKS, anim = 3, palette = 0, steps
 helpers.ELEC_FX = new.effect { sprite = HIT_SPARKS, anim = 4, palette = 0, steps = 14 }
 helpers.WOOD_FX = new.effect { sprite = HIT_SPARKS, anim = 5, palette = 0, steps = 16 }
 helpers.WOOD_VINES_FX = new.effect { sprite = asset.sprite("wood-vines"), anim = 0, palette = 0, steps = 27 }
+helpers.PLANT_LEAF_FX = new.effect { sprite = helpers.PLANTMAN_SPRITE, anim = 6, palette = 0, steps = 25 }
 helpers.HEAVY_FX = new.effect { sprite = HIT_SPARKS, anim = 8, palette = 0, steps = 10 }
 helpers.BREAK_FX = new.effect { sprite = HIT_SPARKS, anim = 1, palette = 0, steps = 12 }
-helpers.SLASH_FX = new.effect { sprite = asset.sprite("sword-slash"), anim = 0, palette = 0, steps = 12 }
+helpers.SLASH_FX = new.effect { sprite = asset.sprite("sword-slash"), anim = 0, palette = 0, steps = 15 }
 helpers.BIG_SLASH_FX = new.effect { sprite = asset.sprite("big-slash"), anim = 0, palette = 0, steps = 15 }
 helpers.BEAST_CLAW_FX = new.effect { sprite = helpers.BEASTMAN_SPRITE, anim = 10, palette = 0, steps = 13 }
 helpers.BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 18 }
@@ -95,12 +106,16 @@ helpers.ROLL_SPARKLE_FX = new.effect { sprite = helpers.ROLL_SPARKLE_SPRITE, ani
 helpers.ROLL_ATTACK_FX = new.effect { sprite = helpers.ROLL_ATTACK_SPRITE, anim = 0, palette = 0, steps = 15 }
 helpers.ROLL_LASH_1_FX = new.effect { sprite = helpers.ROLL_ATTACK_SPRITE, anim = 1, palette = 0, steps = 30 }
 helpers.ROLL_LASH_3_FX = new.effect { sprite = helpers.ROLL_ATTACK_SPRITE, anim = 1, palette = 0, steps = 90 }
-helpers.MIST_CLOUD_FX = new.effect { sprite = helpers.MIST_CLOUD_SPRITE, anim = 0, palette = 0, steps = 16 }
+helpers.MIST_CLOUD_FX = new.effect { sprite = helpers.MIST_CLOUD_SPRITE, anim = 0, palette = 0, steps = 24 }
 helpers.FIRE_PILLAR_FX = new.effect { sprite = helpers.FIRE_PILLAR_SPRITE, anim = 0, palette = 0, steps = 20 }
 helpers.KINGMAN_WAVE_FX = new.effect { sprite = helpers.KINGMAN_WAVE_SPRITE, anim = 0, palette = 0, steps = 20 }
-helpers.BUBBL_RISE_1_FX = new.effect { sprite = helpers.BUBBLMAN_SPRITE, anim = 7, palette = 0, steps = 12 }
-helpers.BUBBL_RISE_2_FX = new.effect { sprite = helpers.BUBBLMAN_SPRITE, anim = 8, palette = 0, steps = 9 }
-helpers.BUBBL_RISE_3_FX = new.effect { sprite = helpers.BUBBLMAN_SPRITE, anim = 9, palette = 0, steps = 11 }
+helpers.BUBBL_RISE_1_FX = new.effect { sprite = helpers.BUBBLMAN_SPRITE, anim = 7, palette = 0, steps = 15 }
+helpers.BUBBL_RISE_2_FX = new.effect { sprite = helpers.BUBBLMAN_SPRITE, anim = 8, palette = 0, steps = 10 }
+helpers.BUBBL_RISE_3_FX = new.effect { sprite = helpers.BUBBLMAN_SPRITE, anim = 9, palette = 0, steps = 6 }
+helpers.BUBBL_DROP_FX = new.effect { sprite = helpers.BUBBLMAN_DROP_SPRITE, anim = 0, palette = 0, steps = 25 }
+helpers.GROUND_CRACK_FX = new.effect { sprite = asset.sprite("ground-crack"), anim = 0, palette = 0, steps = 22 }
+helpers.DRILL_DIRT_1_FX = new.effect { sprite = helpers.DRILLMAN_SPRITE, anim = 6, palette = 0, steps = 17 }
+helpers.DRILL_DIRT_2_FX = new.effect { sprite = helpers.DRILLMAN_SPRITE, anim = 7, palette = 0, steps = 6 }
 
 helpers.APPEAR_SOUND = asset.sound("appear")
 helpers.FADE_SOUND = asset.sound("fade")
@@ -256,6 +271,8 @@ export type NaviCourseSpec = {
     name: string,
     no_anti_navi: boolean?,
     user_stays: boolean?,
+    no_user_panel_abort: boolean?,
+    check_spawn: ((me: Object) -> boolean)?,
     user_returned: boolean?,
     plain_show_user: boolean?,
     pre_wait: number?,
@@ -264,6 +281,17 @@ export type NaviCourseSpec = {
     effect: (me: Object) -> (),
     leave: ((me: Object) -> boolean)?,
 }
+
+-- ROM `0x08008EF0(x, y, side)`: returns false when any live opponent actor occupies `(x, y)`.
+function helpers.panel_free_of_opp_actors(x: number, y: number, side: number): boolean
+    for _, opp in battle.alive_actors(bit32.bxor(side, 1)) do
+        local ox, oy = field.panel_at(opp.pos.x, opp.pos.y, opp.alliance)
+        if (ox == x and oy == y) or (opp.panel_x == x and opp.panel_y == y) then
+            return false
+        end
+    end
+    return true
+end
 
 local function anti_navi_waits(side: number): boolean
     local trap = battle.linked(bit32.bxor(side, 1)).chip
@@ -323,6 +351,18 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
                 local t = me.timer - 1
                 me.timer = int.u16(t)
                 if t <= 0 then
+                    -- ROM `0x08008EA0` / `0x08008EBC`: abort straight to POST_WAIT if blocked by an opponent actor!
+                    if spec.check_spawn then
+                        if not spec.check_spawn(me) then
+                            me:set_action(POST_WAIT)
+                            return
+                        end
+                    elseif not spec.user_stays and not spec.no_user_panel_abort then
+                        if not helpers.panel_free_of_opp_actors(me.panel_x, me.panel_y, me.alliance) then
+                            me:set_action(POST_WAIT)
+                            return
+                        end
+                    end
                     me:set_action(if spec.appear then APPEAR else EFFECT)
                 end
             elseif a == APPEAR then
@@ -489,11 +529,12 @@ end
 function helpers.appear_alpha(
     sprite: SpriteAsset,
     face_right_in_rom: boolean?,
-    on_tick: ((me: Object, t: number) -> ())?
+    on_tick: ((me: Object, t: number) -> ())?,
+    shadow_on: boolean?
 ): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
-            helpers.begin_navi(me, sprite, 0, face_right_in_rom, true)
+            helpers.begin_navi(me, sprite, 0, face_right_in_rom, if shadow_on then true else false)
             me.sprite.alpha = 0
             me.timer = 0
             me.phase_init = 4
@@ -641,7 +682,7 @@ function helpers.appear_shader(
     end
 end
 
--- PlantMan (`0x080C2388`): 25t vine sprout -> solid check -> 32t green shader fade-in = 57t.
+-- PlantMan (`0x080C2388`): 25t `08-04` `anim 6` leaf-whirl -> solid check -> 32t green shader fade-in (`with_sprite`) = 57t.
 function helpers.appear_plantman(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
@@ -651,7 +692,7 @@ function helpers.appear_plantman(): (me: Object) -> boolean
             end
             me.visible = false
             local cx, cy = field.center(me.panel_x, me.panel_y)
-            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.WOOD_VINES_FX)
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.PLANT_LEAF_FX, bit32.bxor(me.alliance, 1))
             me.timer = 0
             me.phase_init = 4
         end
@@ -661,7 +702,7 @@ function helpers.appear_plantman(): (me: Object) -> boolean
                 helpers.abort_navi(me)
                 return false
             end
-            helpers.begin_navi(me, helpers.PLANTMAN_SPRITE, 0, false, true)
+            helpers.begin_navi(me, helpers.PLANTMAN_SPRITE, 0, false, false)
             me.sprite.color_shader = bit32.lshift(0x1F, 5)
         elseif t > 25 then
             local lvl = math.clamp(0x1F - (t - 25), 0, 0x1F)
@@ -787,8 +828,8 @@ local ROLL_STATE_SCHEMA = {
     rounds_left = "u8",
 }
 
-local ROLL_ENEMY_NAVI: { [number]: number } = { [0] = 0x0400_0000, [1] = 0x0800_0000 }
-local ROLL_OCCUPIED: { [number]: number } = { [0] = 0x0780_0000, [1] = 0x0B80_0000 }
+local ROLL_ENEMY_NAVI: { [number]: number } = helpers.OPP_BODY_MASK
+local ROLL_OCCUPIED: { [number]: number } = helpers.ENEMY_OR_OBJECT_MASK
 
 local function roll_heart_tick(me: Object)
     if me.action == 0 then
@@ -1173,7 +1214,10 @@ function helpers.make_roll_controller(
     }
 end
 
--- BubblMan (`0x080BC240`): 12t + 9t bubble-rise (`0xAB`) -> 22t `anim 5` (`0xAD`) -> 21t `anim 0` = 64t.
+-- BubblMan (`0x080BC2EC..0x080BC39E`):
+--   - `t = 0`: `08-02` `anim 7` (`15t`) + SFX `0xAB` (`BUBBLE_EMERGE_SOUND`)
+--   - `t = 12`: `08-02` `anim 8` (`10t`)
+--   - `t = 21`: `08-02` `anim 9` (`6t`) + SFX `0xAD` (`BUBBLE_POP_SOUND`) + show BubblMan `anim 5` (`ground` shadow) for `11t` = `32t` (NO hole check!).
 function helpers.appear_bubblman(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
@@ -1184,7 +1228,7 @@ function helpers.appear_bubblman(): (me: Object) -> boolean
             me.visible = false
             local cx, cy = field.center(me.panel_x, me.panel_y)
             helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_1_FX, bit32.bxor(me.alliance, 1))
-            battle.play_sound(helpers.BUBBLE_SOUND)
+            battle.play_sound(helpers.BUBBLE_EMERGE_SOUND)
             me.timer = 0
             me.phase_init = 4
         end
@@ -1195,30 +1239,21 @@ function helpers.appear_bubblman(): (me: Object) -> boolean
         elseif t == 21 then
             helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_3_FX, bit32.bxor(me.alliance, 1))
             helpers.begin_navi(me, helpers.BUBBLMAN_SPRITE, 5, false, true, true)
-            battle.play_sound(helpers.BUBBLE_EMERGE_SOUND)
-        elseif t == 43 then
-            helpers.set_navi_anim(me, 0)
+            battle.play_sound(helpers.BUBBLE_POP_SOUND)
         end
         if me.visible then
             me:update_sprite_while_dimmed()
         end
         me.timer = t + 1
-        if me.timer >= 64 then
-            if not helpers.user_panel_solid(me) then
-                helpers.end_navi(me)
-                return false
-            end
-            return true
-        end
-        return false
+        return me.timer >= 32
     end
 end
 
--- DesrtMan (`0x080C0E60`): 18t `anim 3` sand rise (`0x11B`) -> solid check -> 41t `anim 0` settle = 59t.
+-- DesrtMan (`0x080C0E60`): 18t `anim 3` sand rise (`0x11B`, `with_sprite`) -> solid check -> 41t `anim 0` (`8f` pal cycle `0..2`) = 59t.
 function helpers.appear_desrtman(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
-            helpers.begin_navi(me, helpers.DESRTMAN_SPRITE, 3, false, true, true)
+            helpers.begin_navi(me, helpers.DESRTMAN_SPRITE, 3, false, false, true)
             battle.play_sound(helpers.SAND_EMERGE_SOUND)
             me.timer = 0
             me.phase_init = 4
@@ -1230,6 +1265,9 @@ function helpers.appear_desrtman(): (me: Object) -> boolean
                 return false
             end
             helpers.set_navi_anim(me, 0)
+            me.sprite.palette = 0
+        elseif t > 18 then
+            me.sprite.palette = ((t - 18) // 8) % 3
         end
         me:update_sprite_while_dimmed()
         me.timer = t + 1
@@ -1365,10 +1403,11 @@ function helpers.leave_sky_puff(): (me: Object) -> boolean
     end
 end
 
--- DesrtMan departure (`0x080C0Fxx`): `anim 1` sand sink (18t) -> hide.
+-- DesrtMan departure (`0x080C0FE0`): reset `palette = 0`, `anim 1` sand sink (18t) -> hide.
 function helpers.leave_desrtman(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
+            me.sprite.palette = 0
             helpers.set_navi_anim(me, 1)
             me.timer = 0
             me.phase_init = 4
@@ -1383,23 +1422,40 @@ function helpers.leave_desrtman(): (me: Object) -> boolean
     end
 end
 
--- BubblMan departure (`0x080BC4xx`): `anim 5` (21t) -> bubble pop (`0xAD`) + hide + 12t.
+-- BubblMan departure (`0x080BC476..0x080BC57E`):
+--   - `t = 0`: `08-02` `anim 7` (`15t`) + SFX `0xAB` (`BUBBLE_EMERGE_SOUND`)
+--   - `t = 12`: `08-02` `anim 8` (`10t`)
+--   - `t = 21`: `08-02` `anim 9` (`6t`) + SFX `0xAD` (`BUBBLE_POP_SOUND`) + hide BubblMan
+--   - `t = 23`: 3x `10-1e` (`BUBBL_DROP_FX`, `25t`) droplets (`z=36`, `(x-14*dir, z=32)`, `(x+14*dir, z=32)`), done at `t = 42`.
 function helpers.leave_bubblman(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
-            helpers.set_navi_anim(me, 5)
+            local cx, cy = field.center(me.panel_x, me.panel_y)
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_1_FX, bit32.bxor(me.alliance, 1))
+            battle.play_sound(helpers.BUBBLE_EMERGE_SOUND)
             me.timer = 0
             me.phase_init = 4
-        elseif me.timer == 21 then
+        end
+        local t = me.timer
+        local cx, cy = field.center(me.panel_x, me.panel_y)
+        local flip = bit32.bxor(me.alliance, 1)
+        if t == 12 then
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_2_FX, flip)
+        elseif t == 21 then
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_3_FX, flip)
             battle.play_sound(helpers.BUBBLE_POP_SOUND)
-            helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), helpers.BUBBLE_FX)
             me.visible = false
+        elseif t == 23 then
+            local dir = me.facing
+            helpers.dim_effect(Vec3.new(cx, cy, 0x24_0000), helpers.BUBBL_DROP_FX, flip)
+            helpers.dim_effect(Vec3.new(int.i32(cx - 0x0E_0000 * dir), cy, 0x20_0000), helpers.BUBBL_DROP_FX, flip)
+            helpers.dim_effect(Vec3.new(int.i32(cx + 0x0E_0000 * dir), cy, 0x20_0000), helpers.BUBBL_DROP_FX, flip)
         end
         if me.visible then
             me:update_sprite_while_dimmed()
         end
-        me.timer += 1
-        return me.timer >= 33
+        me.timer = t + 1
+        return me.timer >= 42
     end
 end
 
@@ -1486,9 +1542,19 @@ function helpers.navi_chip(
     }
 end
 
+-- Spawn a Navi dimming controller with `side_only = true` (`flip = 0`, matching `0x08047506`)
+-- and apply `spec.bonus` (`Navi+20`, `Navi+40`, `Atk+10`, `Atk+30`, elemental `+30`, `NavRcycl`).
+function helpers.spawn_controller(kind: Kind, user: Object, spec: DimmingChipSpec, side_only: boolean?): Object?
+    local o = dimming_chips.spawn(kind, user, spec, if side_only == nil then true else side_only)
+    if o then
+        o:set_damage_word(dimming_chips.damage_plus(o, spec.bonus))
+    end
+    return o
+end
+
 function helpers.simple_hook(kind: Kind, side_only: boolean?): (user: Object, spec: DimmingChipSpec) -> Object?
     return function(user: Object, spec: DimmingChipSpec): Object?
-        return dimming_chips.spawn(kind, user, spec, side_only)
+        return helpers.spawn_controller(kind, user, spec, side_only)
     end
 end
 

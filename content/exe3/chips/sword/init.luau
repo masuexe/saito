@@ -5,7 +5,9 @@
 local anims = require("../lib/anims")
 local attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
+local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
+local sparks = require("../lib/sparks")
 local swords = require("../lib/swords")
 local varswrd_lib = require("@self/varswrd")
 
@@ -23,7 +25,7 @@ local WIDE_SLASH = new.effect { sprite = SLASH, anim = 0, palette = 0, steps = 1
 local LONG_SLASH = new.effect { sprite = SLASH, anim = 1, palette = 0, steps = 15 }
 local HERO_SLASH = new.effect { sprite = SLASH, anim = 4, palette = 2, steps = 15 }
 local MURAMASA_SLASH = new.effect { sprite = SLASH, anim = 3, palette = 3, steps = 15 }
-local STEP_CROSS_SLASH = new.effect { sprite = CROSS_SLASH_SPRITE, anim = 0, palette = 0, steps = 15 }
+local STEP_CROSS_SLASH = new.effect { sprite = CROSS_SLASH_SPRITE, anim = 0, palette = 0, steps = 10 }
 local CUST_SLASH = new.effect { sprite = BIG_SLASH_SPRITE, anim = 0, palette = 1, steps = 15 }
 
 local function slash(id: string, region: Region, effect: Effect, sound: Sound?, blade: AttachmentLook?, hit_mod: number?): Action
@@ -258,26 +260,28 @@ local SLASHER_ACTION = new.action {
             end
         elseif step == SLASHER_HIT then
             if me.step_init == 0 then
-                me.anim = anims.SWORD_HOLD
+                me:set_animation(anims.SWORD_HOLD)
+                me:open_counter_window()
                 battle.play_sound(swords.swing)
                 attachment.attach(me, swords.blade, "related", 1)
                 me:set_status("using_action", true)
-                s.timer = 21
-                local chip = me.attack_chip
-                if chip ~= nil then
-                    battle.show_used_chip(me.alliance, chip, me.attack_damage, me.extra)
-                end
+                s.timer = 0
                 me.step_init = 4
+                return
             end
-            if s.timer == 12 then
+            s.timer += 1
+            if s.timer == 2 then
                 local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                battle.hitbox(me, {
+                local elem = bit32.band(me.attack_element, 0x07)
+                local spark = if elem == 0 then sparks.shock else sparks.of_element(elem)
+                local z = int.i32(me.pos.z + 0x08_0000)
+                hitbox.spawn(me, {
                     panel_x = s.target_x,
                     panel_y = 2,
                     element = me.attack_element,
-                    z = 0x10_0000,
+                    z = z,
                     region = regions.wide,
-                    hit_effect = nil,
+                    hit_effect = spark,
                     target = HIT.hits,
                     self_type = HIT.is,
                     damage = bit32.band(word, 0xFFFF),
@@ -285,22 +289,21 @@ local SLASHER_ACTION = new.action {
                     hit_mod = 3,
                 })
                 local cx, cy = field.center(s.target_x, 2)
-                battle.effect(Vec3.new(cx, cy, 0x10_0000), WIDE_SLASH, me.alliance)
-            end
-            local t = s.timer - 1
-            s.timer = int.u16(t)
-            if t < 0 then
+                battle.effect(Vec3.new(cx, cy, z), WIDE_SLASH, me.alliance, 0)
+            elseif s.timer >= 16 then
                 me.step, me.step_init = SLASHER_RECOVER, 0
             end
         elseif step == SLASHER_RECOVER then
             if me.step_init == 0 then
-                s.timer = 5
+                me:set_animation(anims.SWORD_RECOVER)
+                s.timer = 0
                 me.step_init = 4
+                return
             end
-            local t = s.timer - 1
-            s.timer = int.u16(t)
-            if t < 0 then
+            s.timer += 1
+            if s.timer >= 7 then
                 me.related1 = nil
+                me.overlay = nil
                 me:exit_attack()
             end
         else
@@ -321,10 +324,9 @@ local slasher: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "has_damage", "standard_library", "library" },
-    traits = { "not_named_on_use" },
 }
 
--- Muramasa (0x0CA): Mega sword dealing damage equal to user's missing HP (cap 999), 2x1 LongSwrd, SFX `0x75`!
+-- Muramasa (0x0CA): Mega sword dealing damage equal to user's missing HP (cap 999), 2x1 LongSwrd, SFX `0x75` (`0x080B17AC[9]`)!
 local muramasa: Chip = {
     damage = { formula = "hp_lost", cap = 999 },
     action = slash("muramasa/action", regions.long, MURAMASA_SLASH, swords.swing),

@@ -20,7 +20,10 @@ local BREAK = quake.change {
 }
 
 local POISON = quake.change {
-    apply = quake.poison,
+    -- A6BE 0x0800B73C: converts solid panel to poison silently; 0x080EF1A4 plays `0xB6` (`arrive`) in `bubbles`.
+    apply = function(x: number, y: number): boolean
+        return field.overwrite(x, y, "poison")
+    end,
     show = quake.bubbles,
 }
 

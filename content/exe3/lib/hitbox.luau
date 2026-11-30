@@ -56,15 +56,18 @@ end
 function hitbox.spawn(owner: Object, spec: HitboxSpec, while_dimmed: boolean?): Object?
     local region = spec.region
     if spec.hit_effect == nil or region == nil or is_single_anchor(region) then
+        if spec.panel_x < 1 or spec.panel_x > 6 or spec.panel_y < 1 or spec.panel_y > 3 then
+            return nil
+        end
         return spawn_one(owner, spec, while_dimmed)
     end
-    if spec.panel_x < 1 or spec.panel_x > 6 or spec.panel_y < 1 or spec.panel_y > 3 then
+    if spec.panel_y < 1 or spec.panel_y > 3 then
         return nil
     end
 
     -- Preserve Fire-on-Grass (`element == 1`) and Aqua-on-Lava (`element == 2`)
     -- panel conversion across empty panels in the region without touching actors.
-    if spec.element == 1 or spec.element == 2 then
+    if (spec.element == 1 or spec.element == 2) and spec.panel_x >= 1 and spec.panel_x <= 6 then
         spawn_one(owner, {
             panel_x = spec.panel_x,
             panel_y = spec.panel_y,

@@ -1,11 +1,11 @@
 --!strict
 -- EXE3's PanlOut1 and PanlOut3 (A6BE family 0x16, `0x080B22DC..0x080B23FC`):
 --   Phase 0 (`SWING`, ticks 0..16): MegaMan anim `0x24` + held `0c-07` anim 0 (both 32t);
---     at tick 16 (`0x24` frame 6, flag `0x01`), the pickaxe slams the ground -> hitbox + break panel(s)
---     + `small-puff` (`14-02` anim 1) + `panel-crack` SFX (`0x7B`).
+--     at tick 16 (`0x24` frame 6, flag `0x01`), the pickaxe slams the ground -> Breaking hitbox (`0x090A0901`)
+--     + `field.break_empty` (`0x0800B610`: leaves occupied panels uncracked!) + `small-puff` (`14-02` anim 1) + `0x7B`.
 --   Phase 4 (`HOLD`, ticks 16..32): hold slam pose until `0x24` / `0c-07` anim 0 completes (32t total),
 --     then switch to MegaMan anim `0x25` + `0c-07` anim 1 (both 5t).
---   Phase 8 (`RETRACT`, ticks 32..37): 5 ticks to pull back and dematerialize pickaxe, then exit.
+--   Phase 8 (`RETRACT`, ticks 32..37): 5 ticks to pull back, set `attack_lockout = 10` (`0x080B23F0`), and exit.
 
 local anims = require("./anims")
 local attachment = require("../objects/attachment")
@@ -72,12 +72,12 @@ function crack.action(spec: CrackSpec): Action
                                     region = regions.single,
                                     hit_effect = sparks.heavy,
                                     target = collision.hits_navis,
-                                    self_type = collision.thrown,
+                                    self_type = collision.breaking,
                                     damage = damage,
                                     stamina = stamina,
                                     hit_mod = 1,
                                 })
-                                if field.break_panel(px, py, nil) then
+                                if field.break_empty(px, py) then
                                     local cx, cy = field.center(px, py)
                                     battle.effect(Vec3.new(cx, cy, 0), BREAK_FX, me.alliance)
                                     broke_any = true
@@ -112,6 +112,7 @@ function crack.action(spec: CrackSpec): Action
                 s.timer += 1
                 if s.timer >= RETRACT_TICKS then
                     me.related1 = nil
+                    me.attack_lockout = 10
                     me:exit_attack()
                 end
             else

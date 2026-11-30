@@ -35,7 +35,8 @@ local LOOK: ThrowLook = {
     hold = function(me: Object, held: AttachmentLook, anim: number)
         attachment.attach(me, held, "related", anim)
     end,
-    releases_by_side = true,
+    -- A6BE `0x080D6100`: BN3 releases at `pos.x + me.facing * 4px` on both sides (`+4px` on Side 0, `-4px` on Side 1).
+    releases_by_side = false,
     anim = anims.BOMB_THROW,
 }
 

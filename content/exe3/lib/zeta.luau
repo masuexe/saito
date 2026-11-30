@@ -106,12 +106,14 @@ local Z_CANON_SHOT_KIND = new.kind {
                     battle.effect(me.pos, BLAST_FX)
                     battle.play_sound(CANNON_SOUND)
                     if is_final then
+                        c:set_region(nil)
                         me:set_lifecycle("destroy")
                         return
                     end
                     s.stage = 2
                     s.tick = 8
                 end
+                c:present()
             end
         else
             me:destroy()
@@ -142,7 +144,7 @@ zeta.canon_action = new.action {
             battle.play_sound(CANNON_SOUND)
             if field.valid(sx, me.panel_y) then
                 local cx, cy = field.center(sx, me.panel_y)
-                battle.effect(Vec3.new(cx, cy, 0x18_0000), MUZZLE_FX)
+                battle.effect(Vec3.new(cx, cy, 0x18_0000), MUZZLE_FX, bit32.bxor(me.alliance, me.flip))
                 local o = battle.spawn(Z_CANON_SHOT_KIND)
                 if o then
                     o.panel_x, o.panel_y = sx, me.panel_y
@@ -176,12 +178,18 @@ function zeta.fire_now(me: Object, chip: Chip?, canon_tier: number, extra: numbe
 end
 
 -- Activates 300-tick free-move Zeta state with true Invis (0x91) and immediately fires once.
+-- ROM 0x080B2420 -> 0x080B57DA -> 0x080B5832 clears Mole (submerged) and Shadow on activation;
+-- ROM 0x080B4750..0x080B476E applies hand Atk+ extra ONLY to the initial activation shot,
+-- reloading raw ChipData[+0x0C] (extra = 0) on all rapid-fire A-presses during the 300t window.
 function zeta.activate(me: Object, chip: Chip?, canon_tier: number)
     local extra = me.extra
+    me:set_status_timer("submerged", 0)
+    me:set_status("submerged", false)
+    api.set_shadow_ticks(me.alliance, 0)
     me:set_status_timer("flash", 300)
     me:set_status("invisible", true)
     battle.play_sound(INVIS_SOUND)
-    api.arm_zeta(me.alliance, 300, chip, canon_tier, extra)
+    api.arm_zeta(me.alliance, 300, chip, canon_tier, 0)
     zeta.fire_now(me, chip, canon_tier, extra)
 end
 
@@ -193,7 +201,7 @@ function zeta.idle(navi: Object)
         return
     end
     if navi:pressed("a") then
-        zeta.fire_now(navi, s.zeta_chip, s.zeta_canon_tier, s.zeta_extra)
+        zeta.fire_now(navi, s.zeta_chip, s.zeta_canon_tier, 0)
     end
 end
 

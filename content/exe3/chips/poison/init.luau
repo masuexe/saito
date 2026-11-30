@@ -235,6 +235,7 @@ end
 
 -- =============================================================================
 -- 2. Anubis (0x0CC): 300 HP destructible statue (0c-29 anim 1 pal 1, 6000t life)
+--    ROM Dimming 33 (A6BE 0x080FAB04): 2t delay (`0x080FAB98`) -> spawn AtkObj 0x4C -> 90t wait (`0x080FABEE`).
 -- =============================================================================
 local ANUBIS_CTRL = new.kind {
     id = "poison/anubis-controller",
@@ -243,6 +244,15 @@ local ANUBIS_CTRL = new.kind {
         name = "Anubis",
         effect = function(me: Object)
             if me.phase_init == 0 then
+                me.timer = 2
+                me.phase_init = 4
+                return
+            elseif me.phase_init == 4 then
+                local t = me.timer - 1
+                me.timer = int.u16(t)
+                if t > 0 then
+                    return
+                end
                 local user = me.related1
                 if user then
                     local tx = user.panel_x + user.facing
@@ -251,12 +261,13 @@ local ANUBIS_CTRL = new.kind {
                         statue.spawn(user, tx, ty, 300, 1, 1)
                     end
                 end
-                me.timer = 24
-                me.phase_init = 4
+                me.timer = 90
+                me.phase_init = 8
+                return
             end
             local t = me.timer - 1
             me.timer = int.u16(t)
-            if t < 0 then
+            if t <= 0 then
                 dimming_chips.done(me)
             end
         end,

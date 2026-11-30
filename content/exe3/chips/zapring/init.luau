@@ -1,20 +1,20 @@
 --!strict
 -- EXE3 ZapRing, Rope, Tornado & Burner chips (ROM-verified against A6BE `bn3.gba`):
 --   - ZapRing1-3 (0x042..0x044): Fam 14 (`0x080B1C90`) -> Atk #0x0D (`10-03`, arm `0c-1b`, pose `0x36`, SFX `0xB0`):
---                                smooth velocity `10/14/18 px/t`, `hit_mod = 0` (NO mercy flash!), escalating Paralyze,
---                                stops on ANY collision (obstacles/shields/actors).
---   - Rope1-3    (0x04E..0x050): Fam 50 (`0x080B3E10`) -> scans ALL 8 surrounding solid panels for enemy actors and
---                                spawns 60-tick destructible Wood vine pillars (`10-2e`, `hit_mod = 0`, Paralyze, SFX `0xFF`)!
---   - Tornado    (0x041):        Fam 15 (`0x080B1D6E`) -> Atk #0x0E (`0c-1a` pal 1, arm `0c-19`, SFX `0xC9`):
---                                8 hits ALL `hit_mod = 1` (NO mercy flash!), normal `collision.attack`;
---                                **Sand Panel combo (`0x080D7468`)**: 16 hits, Plus `+` region, pal 2, Null element!
---   - Burner     (0x036):        Fam 36 (`0x080B3316`) -> 2-stage 5-panel PLUS (`+`) flame (`10-22`, SFX `0x80` x2):
---                                checks user solid panel -> user's own panel `(x, y)` first (15t), then 10t later
---                                4 cardinal neighbors `(0,-1),(0,1),(1,0),(-1,0)` (NO diagonals!), non-piercing `hit_mod=3`!
+--                                fires on Tick 1 (`z + 24px`, 20t recovery -> Tick 21 exit), smooth `10/14/18 px/t`,
+--                                `hit_mod = 0`, Paralyze `90/140/190`t (`0x10..0x12`), stops on ANY collision.
+--   - Rope1-3    (0x04E..0x050): Fam 50 (`0x080B3E10`, `lockout = 54`) -> Atk #0x62 (`0x080E2334`):
+--                                scans ALL 8 surrounding solid panels on Tick 10 for enemy actors and spawns
+--                                destructible 1-HP Wood vine pillars (`10-2e`, `hit_mod = 0`, Immobilize `120/180/240`t)!
+--   - Tornado    (0x041):        Fam 15 (`0x080B1D6E`, `lockout = 8`) -> Atk #0x0E (`0c-1a` pal 1, arm `0c-19`, SFX `0xC9`):
+--                                8 hits (`hit_mod = 1`, `sparks.heavy`); Sand Panel combo -> 16 hits Plus `+`, pal 2!
+--   - Burner     (0x036):        Fam 36 (`0x080B3316`, `B/F/Q/S/W`, `15 MB`, `130 dmg`, `lockout = 48`) ->
+--                                2-stage 5-panel PLUS (`+`) flame (`10-22` `with_sprite`, `21t`, SFX `0x80` x2).
 
 local anims = require("../lib/anims")
 local attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
+local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
@@ -25,6 +25,7 @@ local ROPE_VINE_SPRITE = asset.sprite("rope-vine") -- A6BE `10-2e`
 local TORNADO_SPRITE = asset.sprite("tornado") -- A6BE `0c-1a`
 local TWISTER_ARM = attachment.look { sprite = asset.sprite("twister-arm"), palette = 0 } -- A6BE `0c-19`
 local FIRE_PILLAR_SPRITE = asset.sprite("fire-pillar") -- A6BE `10-22`
+local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
 
 local ZAPRING_SOUND = asset.sound("zapring") -- A6BE 0xB0
 local VINES_SOUND = asset.sound("vines") -- A6BE 0xFF
@@ -34,7 +35,8 @@ local FLAME_SOUND = asset.sound("damage") -- A6BE 0x80
 -- =============================================================================
 -- 1. ZapRing1 / ZapRing2 / ZapRing3 (Atk #0x0D: `10-03`, `hit_mod=0`, 10/14/18 px/t)
 -- =============================================================================
-local ZAPRING_PARA = { statuses.paralyze_90, statuses.paralyze, statuses.paralyze_140 }
+-- ROM `0x080D7190` (`0x10, 0x11, 0x12`) -> `0x080B5A0C`: Paralyze `90 / 140 / 190` ticks!
+local ZAPRING_PARA = { statuses.paralyze_90, statuses.paralyze_140, statuses.paralyze_190 }
 
 type RingState = { speed_px: number, tier: number }
 
@@ -50,21 +52,22 @@ local RING_KIND = new.kind {
                 return
             end
             local s = me.state :: RingState
+            local z = me.pos.z
             me.visible = true
             local sprite = me.sprite
             sprite:load(ZAPRING_SPRITE)
             sprite.shadow = "with_sprite"
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            sprite:set_flip(0) -- ROM 0x080D71D8: `10-03` ring sprite is unflipped
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, z)
             if not me:create_collision() then
                 me:free()
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 0)
             me.collision:set_hit_effect(sparks.elec)
-            me.collision.status_base = ZAPRING_PARA[s.tier] or statuses.paralyze
+            me.collision.status_base = ZAPRING_PARA[s.tier] or statuses.paralyze_90
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
@@ -113,11 +116,13 @@ local function make_zapring_action(id: string, speed_px: number, tier: number): 
                 return
             end
             s.timer += 1
-            if s.timer == 5 then
+            -- ROM 0x080B1CF6..0x080B1D6C: spawns ring on Tick 1 (`z = me.pos.z + 0x18_0000`), recovers 20t -> exits Tick 21!
+            if s.timer == 1 then
                 battle.play_sound(ZAPRING_SOUND)
                 local sx = me.panel_x + me.facing
                 if field.valid(sx, me.panel_y) then
-                    local o = battle.spawn(RING_KIND)
+                    local z = int.i32(me.pos.z + 0x18_0000)
+                    local o = battle.spawn(RING_KIND, Vec3.new(0, 0, z))
                     if o then
                         o.panel_x, o.panel_y = sx, me.panel_y
                         o.alliance, o.flip = me.alliance, me.flip
@@ -128,7 +133,7 @@ local function make_zapring_action(id: string, speed_px: number, tier: number): 
                         rs.tier = tier
                     end
                 end
-            elseif s.timer >= 18 then
+            elseif s.timer >= 21 then
                 me.related1 = nil
                 me:exit_attack()
             end
@@ -138,8 +143,8 @@ end
 
 -- =============================================================================
 -- 2. Rope1 / Rope2 / Rope3 (Fam 50 `0x080B3E10` -> Atk #0x62 `0x080E2334`):
---    Scans ALL 8 surrounding solid panels for enemy actors and spawns 60-tick
---    destructible Wood vine pillars (`10-2e`, `hit_mod = 0`, Bind/Paralyze)!
+--    Scans ALL 8 surrounding solid panels for enemy actors and spawns destructible
+--    1-HP Wood vine pillars (`10-2e`, `hit_mod = 0`, Immobilize `120 / 180 / 240`t)!
 -- =============================================================================
 local ROPE_OFFSETS: { { number } } = {
     { -1, -1 }, { 0, -1 }, { 1, -1 },
@@ -147,14 +152,27 @@ local ROPE_OFFSETS: { { number } } = {
     { -1, 1 },  { 0, 1 },  { 1, 1 },
 }
 
-local ROPE_PARA = { statuses.paralyze_90, statuses.paralyze, statuses.paralyze_140 }
+-- ROM `0x080E23BC` (`0x30, 0x31, 0x32`) -> `0x080B4EF8` + `0x080B5A1A`: Immobilize `120 / 180 / 240` ticks!
+local ROPE_IMMOB_180 = new.status {
+    id = "rope/immobilize-180",
+    requests = 0x00000040,
+    duration = 180,
+    timer = "immobilize",
+}
+local ROPE_IMMOB_240 = new.status {
+    id = "rope/immobilize-240",
+    requests = 0x00000040,
+    duration = 240,
+    timer = "immobilize",
+}
+local ROPE_STATUS = { statuses.immobilize, ROPE_IMMOB_180, ROPE_IMMOB_240 }
 
-type RopeVineState = { tick: number, tier: number, hit_done: boolean }
+type RopeVineState = { tick: number, tier: number, armed: boolean, hit_done: boolean }
 
 local ROPE_VINE_KIND = new.kind {
     id = "zapring/rope-vine",
     pool = "attack",
-    state = { tick = "u8", tier = "u8", hit_done = "bool" },
+    state = { tick = "u8", tier = "u8", armed = "bool", hit_done = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -164,23 +182,27 @@ local ROPE_VINE_KIND = new.kind {
             end
             local s = me.state :: RopeVineState
             me.visible = true
+            me.hp, me.max_hp = 1, 1
             local sprite = me.sprite
             sprite:load(ROPE_VINE_SPRITE)
             sprite.shadow = "with_sprite"
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             s.tick = 0
+            s.armed = false
             s.hit_done = false
             if not me:create_collision() then
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack, collision.hits_navis, 0)
+            -- ROM 0x080E23A6..0x080E23C0: `attack_object` vs `hit_by_other_side` (`hit_mod = 0`),
+            -- initialized with `c:set_region(nil)` until `anim 0` `[0x01]` at Tick 27!
+            me:setup_collision(collision.attack_object, collision.hit_by_other_side, 0)
             me.collision:set_hit_effect(sparks.wood)
-            me.collision.status_base = ROPE_PARA[s.tier] or statuses.paralyze
-            me.collision:set_region(regions.single)
+            me.collision.status_base = ROPE_STATUS[s.tier] or statuses.immobilize
+            me.collision:set_region(nil)
             me.collision:present()
             battle.play_sound(VINES_SOUND)
             me:set_lifecycle("update")
@@ -189,22 +211,40 @@ local ROPE_VINE_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            local dead = me:take_damage(0) < 0
+            local hit_body = bit32.btest(c.hit_flags, 0x3F800000)
+            -- ROM 0x080E250C..0x080E2548 + 0x080E242E: destroys immediately with puff on 1-HP break OR first body/obstacle hit!
+            if battle.over() or dead or hit_body or not field.solid(me.panel_x, me.panel_y) then
+                if dead or hit_body or not field.solid(me.panel_x, me.panel_y) then
+                    battle.effect(me.pos, PUFF_FX)
+                end
+                me.visible = false
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: RopeVineState
-            if c.hit_flags ~= 0 then
-                s.hit_done = true
-                c:set_region(nil)
+            if battle.dimmed() then
+                c:present()
+                return
             end
+            local s = me.state :: RopeVineState
             s.tick += 1
-            if s.tick == 8 then
+            if s.tick < 27 then
+                -- ROM 0x080E246C..0x080E2474: blinks panel highlight (`lsr #3` -> 4t on / 4t off) before erupting!
+                if bit32.band(s.tick, 4) == 0 then
+                    field.highlight(me.panel_x, me.panel_y)
+                end
+            elseif s.tick == 27 then
+                s.armed = true
+                c:set_region(regions.single)
+            elseif s.tick == 34 then
                 me.anim, me.anim_loaded = 1, 0xFF
-            elseif s.tick == 52 then
+            elseif s.tick == 94 then
+                s.armed = false
+                c:set_region(nil)
                 me.anim, me.anim_loaded = 2, 0xFF
-            elseif s.tick >= 60 then
+            elseif s.tick >= 116 then
+                me.visible = false
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
@@ -231,7 +271,8 @@ local function make_rope_action(id: string, tier: number): Action
                 return
             end
             s.timer += 1
-            if s.timer == 6 then
+            -- ROM 0x080B3E3E..0x080B3F0E: `0x3A` (10t) -> Tick 10 `0x3B` (60t) + spawn vines -> Tick 70 `0x3C` (10t) -> Tick 80 exit!
+            if s.timer == 10 then
                 me:set_animation(anims.ROPE_HOLD)
                 local opp_side = bit32.bxor(me.alliance, 1)
                 local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
@@ -257,9 +298,9 @@ local function make_rope_action(id: string, tier: number): Action
                         end
                     end
                 end
-            elseif s.timer == 56 then
+            elseif s.timer == 70 then
                 me:set_animation(anims.ROPE_END)
-            elseif s.timer >= 64 then
+            elseif s.timer >= 80 then
                 me:exit_attack()
             end
         end,
@@ -295,8 +336,10 @@ local TORNADO_KIND = new.kind {
             sprite.shadow = "with_sprite"
             -- ROM 0x080D7394[0]=1 (normal), 0x080D7468 -> pal 2 on Sand!
             sprite.palette = if s.sand_boost then 2 else 1
+            sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             battle.play_sound(TWISTER_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
@@ -308,14 +351,14 @@ local TORNADO_KIND = new.kind {
             local s = me.state :: TornadoState
             if s.tick % s.interval == 0 and s.hits < s.max_hits then
                 s.hits += 1
-                -- ROM 0x080D7450: hit_mod = 1 on ALL hits (never grants mercy flash!), normal collision.attack!
-                battle.hitbox(me, {
+                -- ROM 0x080D7368 / 0x080D7482: hit_mod = 1, sparks.heavy (`0x09`), normal collision.attack!
+                hitbox.spawn(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 0,
-                    z = 0x10_0000,
+                    z = 0,
                     region = if s.sand_boost then regions.plus else regions.single,
-                    hit_effect = sparks.plain,
+                    hit_effect = sparks.heavy,
                     target = collision.hits_navis,
                     self_type = collision.attack,
                     damage = me.damage,
@@ -327,7 +370,7 @@ local TORNADO_KIND = new.kind {
                 end
             end
             s.tick += 1
-            if s.hits >= s.max_hits and s.tick >= s.max_hits * s.interval + 4 then
+            if s.tick >= 32 then
                 me:set_lifecycle("destroy")
                 return
             end
@@ -352,11 +395,13 @@ local TORNADO_ACTION = new.action {
             return
         end
         s.timer += 1
-        if s.timer == 5 then
+        -- ROM 0x080B1D9A..0x080B1ED4: `0x2D`+a0 (11t) -> Tick 11 `0x2E`+a1 (1t) -> Tick 12 `0x2F`+a2 (32t) + spawn -> Tick 44 `0x30`+a3 (5t) -> Tick 49 exit!
+        if s.timer == 11 then
             me:set_animation(anims.TWISTER_OPEN)
-            if me.related1 then
-                me.related1.anim = 1
-            end
+            attachment.attach(me, TWISTER_ARM, "related", 1)
+        elseif s.timer == 12 then
+            me:set_animation(anims.TWISTER_HOLD)
+            attachment.attach(me, TWISTER_ARM, "related", 2)
             local tx = me.panel_x + me.facing * 2
             if field.valid(tx, me.panel_y) then
                 local o = battle.spawn(TORNADO_KIND)
@@ -367,12 +412,10 @@ local TORNADO_ACTION = new.action {
                     o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
                 end
             end
-        elseif s.timer == 14 then
+        elseif s.timer == 44 then
             me:set_animation(anims.TWISTER_CLOSE)
-            if me.related1 then
-                me.related1.anim = 3
-            end
-        elseif s.timer >= 24 then
+            attachment.attach(me, TWISTER_ARM, "related", 3)
+        elseif s.timer >= 49 then
             me.related1 = nil
             me:exit_attack()
         end
@@ -398,8 +441,9 @@ local BURNER_FLAME_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(FIRE_PILLAR_SPRITE)
-            sprite.shadow = "ground"
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            -- ROM 0x080DD328: `0x08002DB8` -> `with_sprite` (`part 0` is base of fire pillar, NOT floor shadow)!
+            sprite.shadow = "with_sprite"
+            sprite:set_flip(0)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -420,7 +464,7 @@ local BURNER_FLAME_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() then
+            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
@@ -431,16 +475,21 @@ local BURNER_FLAME_KIND = new.kind {
                 c:set_region(nil)
             end
             s.tick += 1
-            if s.tick == 5 then
+            -- ROM 0x080DD3D8..0x080DD420: anim 0 (`3t`) -> anim 1 (`15t`) -> anim 2 (`3t`) = 21t total!
+            if s.tick == 3 then
                 me.anim, me.anim_loaded = 1, 0xFF
-            elseif s.tick == 12 then
+            elseif s.tick == 18 then
+                c:set_region(nil)
                 me.anim, me.anim_loaded = 2, 0xFF
-            elseif s.tick >= 15 then
+            elseif s.tick >= 21 then
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
             c:present()
+            if c.region ~= nil then
+                field.highlight(me.panel_x, me.panel_y)
+            end
             me:update_sprite()
         else
             me:destroy()
@@ -461,34 +510,53 @@ local function spawn_burner_flame(me: Object, px: number, py: number, damage: nu
     end
 end
 
+type BurnerActState = { timer: number, ignited: boolean, orig_x: number, orig_y: number }
+
 local BURNER_ACTION = new.action {
     id = "burner/action",
-    state = { timer = "u16" },
-    update = function(me: Object, s: ActTimer)
+    state = { timer = "u16", ignited = "bool", orig_x = "u8", orig_y = "u8" },
+    update = function(me: Object, s: BurnerActState)
         if me.step_init == 0 then
             me:set_animation(anims.THROW_LOW)
             me:open_counter_window()
             me:set_status("using_action", true)
             s.timer = 0
+            s.ignited = false
+            s.orig_x, s.orig_y = me.panel_x, me.panel_y
             me.step_init = 4
             return
         end
         s.timer += 1
         local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-        if s.timer == 6 then
-            -- Stage 1: user's own panel (requires solid!).
+        -- ROM 0x080B3352..0x080B3460: anim `0x23` (`34t`, `[0x01]` at Tick 12) + `10t` hold = 44t total!
+        -- If user's panel is non-solid at Tick 12, BOTH Stage 1 and Stage 2 are skipped (`0x080B3368`)!
+        if s.timer == 12 then
             if field.solid(me.panel_x, me.panel_y) then
+                s.ignited = true
+                s.orig_x, s.orig_y = me.panel_x, me.panel_y
+                me:reserve_panel(s.orig_x, s.orig_y)
+                if me.has_collision then
+                    me.collision:set_region(nil)
+                end
                 spawn_burner_flame(me, me.panel_x, me.panel_y, damage)
                 battle.play_sound(FLAME_SOUND)
             end
-        elseif s.timer == 16 then
-            -- Stage 2 (10t later): 4 cardinal neighbors ONLY (NO diagonals!).
-            local cardinals = { { 0, -1 }, { 0, 1 }, { 1, 0 }, { -1, 0 } }
-            for _, off in cardinals do
-                spawn_burner_flame(me, me.panel_x + off[1], me.panel_y + off[2], damage)
+        elseif s.timer == 22 then
+            if s.ignited then
+                local cardinals = { { 0, -1 }, { 0, 1 }, { 1, 0 }, { -1, 0 } }
+                for _, off in cardinals do
+                    spawn_burner_flame(me, s.orig_x + off[1], s.orig_y + off[2], damage)
+                end
+                battle.play_sound(FLAME_SOUND)
             end
-            battle.play_sound(FLAME_SOUND)
-        elseif s.timer >= 28 then
+        elseif s.timer >= 44 then
+            if s.ignited then
+                me:unreserve_panel(s.orig_x, s.orig_y)
+                if me.has_collision then
+                    me.collision:set_region(regions.single)
+                    me:update_collision_panels()
+                end
+            end
             me:exit_attack()
         end
     end,
@@ -546,7 +614,7 @@ local rope1: Chip = {
     mb = 45,
     damage = 50,
     hit_param = 0,
-    lockout = 0,
+    lockout = 54,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -560,7 +628,7 @@ local rope2: Chip = {
     mb = 55,
     damage = 70,
     hit_param = 0,
-    lockout = 0,
+    lockout = 54,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -574,7 +642,7 @@ local rope3: Chip = {
     mb = 65,
     damage = 90,
     hit_param = 0,
-    lockout = 0,
+    lockout = 54,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -588,21 +656,21 @@ local tornado: Chip = {
     mb = 18,
     damage = 20,
     hit_param = 0,
-    lockout = 0,
+    lockout = 8,
     flags = { "has_damage", "standard_library", "library" },
 }
 
 local burner: Chip = {
     action = BURNER_ACTION,
-    codes = { "A", "B", "F", "Q", "S" },
+    codes = { "B", "F", "Q", "S", "W" },
     element = "fire",
     family = "fire",
     class = "standard",
     rarity = 2,
-    mb = 28,
-    damage = 150,
+    mb = 15,
+    damage = 130,
     hit_param = 0,
-    lockout = 0,
+    lockout = 48,
     flags = { "has_damage", "standard_library", "library" },
 }
 

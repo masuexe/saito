@@ -6,7 +6,8 @@ local common = require("@exelib/rflectr/shield")
 local shield = {}
 
 local SPRITE = asset.sprite("reflector-shield")
-local FADE_TICKS = 14
+-- A6BE 0c-03 anims 1, 3, 5 = 15t [END] fade.
+local FADE_TICKS = 15
 
 local made = common.make {
     id = "guard-shield",
