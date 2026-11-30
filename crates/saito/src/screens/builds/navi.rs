@@ -34,16 +34,19 @@
 //! (`navi-pick`): a navi chosen in it, a tap on the shade or Back shuts it, the focus back on the card. The selector's
 //! rows are one to a row there too, their names whole, scrolling in the room the panel has.
 
+use crate::builds::overview::{bug_line, items, source, stat_line, stat_name};
+use crate::builds::{cards, grid};
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
 use saito_battle::Content;
 use saito_battle::content::{Element, PlayerFact};
-use saito_content_api::{FormHandle, NaviHandle, Registry};
+use saito_content_api::{EntryHandle, FormHandle, NaviHandle, Registry};
 use saito_match::Wrong;
+use saito_match::build::{Overview, Stat};
 use saito_match::check::Problem;
+use saito_match::facts;
 use saito_match::ruleset::Item;
-use crate::builds::overview::{stat_line, stat_name};
-use saito_ui::{EditorTab, NaviCard, NaviChoice, NaviForm, NaviFormGroup, NaviView, StatLine};
+use saito_ui::{BuildWords, EditorTab, NaviCard, NaviChoice, NaviForm, NaviFormGroup, NaviPatchCard, NaviView, SheetProgram, StatLine};
 use slint::{ComponentHandle, ModelRc, VecModel};
 
 #[derive(Default)]
@@ -58,6 +61,8 @@ pub struct Navi {
     /// The form the pointer is on (its place in the focus order), whose problems the fault's line says in place of the
     /// focused one's (`editor::hover`).
     hovered: Option<usize>,
+    /// On sideways phone with multiple navis: 0 = Overview (default), 1 = Navi grid.
+    sideways_tab: i32,
 }
 
 /// The chip family whose icon the game shows for `element`: the family of the element's name, a navi of no
@@ -216,6 +221,61 @@ impl Tab for Navi {
             let own = saito_match::first_navi(&content, &kit.game);
             view.set_own(own.map(|n| names.navi(n)).unwrap_or_default().into());
             view.set_other_navi(own.is_some_and(|n| n != chosen));
+
+            // Combined build overview (NaviCust + Patch cards merged, S-175).
+            let say = ui.global::<BuildWords>();
+            let overview_stats: Vec<StatLine> = match &overview {
+                Some(o) => {
+                    let line = |stat: Stat, megabytes: bool| StatLine {
+                        value: if megabytes { say.invoke_megabytes(stat.value) } else { stat.value.to_string().into() },
+                        ..stat_line(String::new(), stat)
+                    };
+                    let Overview { hp, attack, rapid, charge, custom, mega, giga, regular_memory, .. } = *o;
+                    let named = o.stats.iter().map(|s| StatLine { label: stat_name(words, s).into(), ..line(s.stat, false) });
+                    [hp, attack, rapid, charge, custom, mega, giga].map(|s| line(s, false)).into_iter().chain([line(regular_memory, true)]).chain(named).collect()
+                }
+                None => vec![StatLine::default(); 8],
+            };
+            view.set_overview_stats(ModelRc::new(VecModel::from(overview_stats)));
+            let overview_abilities: Vec<String> = overview.iter().flat_map(|o| o.abilities.iter()).map(|&s| source(words, s)).collect();
+            view.set_overview_abilities(items(overview_abilities));
+            let overview_bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();
+            view.set_overview_bugs(items(overview_bugs));
+
+            let own_navi = content.navi(chosen).changes_form();
+            let has_navicust = own_navi && facts::takes(&content, grid::PIECES_FIELD);
+            let programs: Vec<SheetProgram> = if has_navicust {
+                grid::programs(&content, &side)
+                    .into_iter()
+                    .map(|(piece, color, copies)| SheetProgram { name: names.entry(EntryHandle(piece)).into(), tone: grid::tone(color.as_deref()), copies: copies as i32 })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            view.set_overview_has_navicust(has_navicust);
+            view.set_overview_programs(ModelRc::new(VecModel::from(programs)));
+
+            let has_patch_cards = own_navi && facts::takes(&content, facts::PATCH_CARDS);
+            let slots = kit.builds.slots.as_ref().filter(|s| s.field == facts::PATCH_CARDS);
+            let budget = overview.as_ref().and_then(|o| o.budget(facts::PATCH_CARDS));
+            let held = if has_patch_cards { cards::held(&kit.builds, &content, &side, facts::PATCH_CARDS) } else { Vec::new() };
+            let ordered_cards = build_ordered_patch_cards(
+                &content,
+                &held,
+                slots,
+                budget,
+                &draft.checked.problems,
+                |h, variant| match variant {
+                    Some(v) => say.invoke_card_variant(names.entry(h).into(), kit.version_name(names, v).into()),
+                    None => names.entry(h).into(),
+                },
+                |cost| say.invoke_megabytes(cost),
+            );
+            let (cards_budget, cards_over) = patch_cards_budget_summary(has_patch_cards, budget, slots.is_some(), ordered_cards.len(), held.len());
+            view.set_overview_has_patch_cards(has_patch_cards);
+            view.set_overview_cards_budget(cards_budget);
+            view.set_overview_cards_over(cards_over);
+            view.set_overview_cards(ModelRc::new(VecModel::from(ordered_cards)));
         });
         // The selector: each fact of forms the build chooses, named as the game's rulesets name it ("CROSSES"), with how
         // many it has of its room (none said of the one always chosen), in the error red where it has a problem; its
@@ -337,13 +397,33 @@ impl Tab for Navi {
             })
             .unwrap_or(content.navi(chosen).element);
         view.set_element(kit.pictures.element(family(&content, element), shell.settings.hd_chip_art));
-        // (The focus starts on the build's navi's card: in the grid, or on a phone the one that opens its sheet.)
-        let known = ["navi", "navi-pick", "form", "forms-all", "forms-none", "choice", "base-hp", "base-hp-step", "tab", "ruleset", "ruleset-edit", "practice"];
+        if self.navis.len() <= 1 {
+            self.sideways_tab = 0;
+        }
+        view.set_sideways_tab(self.sideways_tab);
+        // (The focus starts on the build's navi's card where the grid is shown, else on the phone card or first control.)
+        let known = ["navi", "navi-pick", "sideways-tab", "form", "forms-all", "forms-none", "choice", "base-hp", "base-hp-step", "tab", "ruleset", "ruleset-edit", "practice"];
         if shell.nav.focused().is_none_or(|k| (!known.contains(&k.id.as_str()) && !k.id.starts_with(SHEET)) || (!phone && k.id == "navi-pick")) {
             if phone {
                 shell.nav.focus("navi-pick", 0);
-            } else if let Some(at) = self.navis.iter().position(|&n| n == chosen) {
-                shell.nav.focus("navi", at as i32);
+            } else if shell.scale.sideways {
+                if self.navis.len() > 1 {
+                    shell.nav.focus("sideways-tab", 0);
+                } else if !self.forms.is_empty() {
+                    shell.nav.focus("form", 0);
+                } else {
+                    shell.nav.focus("tab", 0);
+                }
+            } else if self.navis.len() > 1 {
+                if let Some(at) = self.navis.iter().position(|&n| n == chosen) {
+                    shell.nav.focus("navi", at as i32);
+                }
+            } else if !offered.is_empty() {
+                shell.nav.focus("choice", 0);
+            } else if !self.forms.is_empty() {
+                shell.nav.focus("form", 0);
+            } else {
+                shell.nav.focus("tab", 0);
             }
         }
         self.show_fault(shell, draft);
@@ -389,6 +469,13 @@ impl Tab for Navi {
             // (A phone: the navi's card opens the grid's sheet; a tap on the shade shuts it.)
             "navi-pick" => self.open_sheet(shell, draft),
             "sheet.close" => self.close_sheet(shell),
+            "sideways-tab" => {
+                if self.navis.len() > 1 {
+                    self.sideways_tab = if self.sideways_tab == 0 { 1 } else { 0 };
+                    shell.sound.play(crate::sound::Cue::Pick);
+                    self.show(shell, draft);
+                }
+            }
             // (A form of the selector: chosen, or in a list taken out. One the ruleset doesn't allow is refused where it
             // would go in; one the build has can be taken out.)
             "form" => {
@@ -479,8 +566,17 @@ impl Tab for Navi {
         self.show(shell, draft);
     }
 
-    /// Left or Right on a choice: its preset that way, none past its ends (a segmented control's).
+    /// Left or Right on a choice or sideways pane switch: its preset that way, none past its ends.
     fn step(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, by: i32) {
+        if id == "sideways-tab" {
+            let to = (self.sideways_tab + by).clamp(0, 1);
+            if to != self.sideways_tab && self.navis.len() > 1 {
+                self.sideways_tab = to;
+                shell.sound.play(crate::sound::Cue::Pick);
+                self.show(shell, draft);
+            }
+            return;
+        }
         if id != "choice" {
             return;
         }
@@ -492,8 +588,17 @@ impl Tab for Navi {
         }
     }
 
-    /// A click or a tap on a choice's segment: its preset.
+    /// A click or a tap on a choice's segment (or sideways pane switch).
     fn choose(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32, choice: i32) {
+        if id == "sideways-tab" {
+            let to = choice.clamp(0, 1);
+            if to != self.sideways_tab && self.navis.len() > 1 {
+                self.sideways_tab = to;
+                shell.sound.play(crate::sound::Cue::Pick);
+                self.show(shell, draft);
+            }
+            return;
+        }
         if id == "choice" {
             take(self, shell, draft, index, choice);
         }
@@ -553,6 +658,62 @@ fn set_base_hp(draft: &mut Draft, hp: u16) -> bool {
     })
 }
 
+/// Build top-to-bottom ordered patch card rows for the Navi tab overview (`S-175`):
+/// `01`, `02`, ... in activation order for list-based games (EXE5/EXE6), or slot names (`0A`, `0B`, ...) for slotted games (EXE4).
+fn build_ordered_patch_cards(
+    content: &Content,
+    held: &[Option<cards::Card>],
+    slots: Option<&saito_match::build::Slots>,
+    budget: Option<&saito_match::build::Budget>,
+    problems: &[Problem],
+    mut format_name: impl FnMut(EntryHandle, Option<&str>) -> slint::SharedString,
+    mut format_mb: impl FnMut(i32) -> slint::SharedString,
+) -> Vec<NaviPatchCard> {
+    let mut ordered_cards = Vec::new();
+    let mut place = 0usize;
+    for (i, slot_card) in held.iter().enumerate() {
+        let Some((h, variant)) = slot_card else { continue };
+        let order = match slots {
+            Some(s) => s.name(i).map(str::to_string).unwrap_or_else(|| format!("{:02}", place + 1)),
+            None => format!("{:02}", place + 1),
+        };
+        let name = format_name(*h, variant.as_deref());
+        let megabytes = budget
+            .map(|b| {
+                let cost = b.cost_of(content, *h) as i32;
+                if cost > 0 { format_mb(cost) } else { slint::SharedString::from("—") }
+            })
+            .unwrap_or_default();
+        let card_item = Item { def: h.0, variant: variant.clone() };
+        let bad = problems.iter().any(|p| {
+            (p.field.as_deref() == Some(facts::PATCH_CARDS) && (p.at(place) || matches!(p.what, Wrong::Budget(_))))
+                || matches!(&p.what, Wrong::Mixed { items, .. } if items.contains(&(Registry::Entry, card_item.clone())))
+        });
+        ordered_cards.push(NaviPatchCard { order: order.into(), name, megabytes, bad });
+        place += 1;
+    }
+    ordered_cards
+}
+
+/// Format the patch card budget/slot header badge and whether it exceeds the limit (`S-175`).
+fn patch_cards_budget_summary(
+    has_patch_cards: bool,
+    budget: Option<&saito_match::build::Budget>,
+    slotted: bool,
+    filled: usize,
+    total_slots: usize,
+) -> (slint::SharedString, bool) {
+    if !has_patch_cards {
+        (slint::SharedString::default(), false)
+    } else if let Some(b) = budget {
+        (format!("{}/{} MB", b.count.used, b.count.limit).into(), b.count.used > b.count.limit)
+    } else if slotted {
+        (format!("{filled}/{total_slots}").into(), false)
+    } else {
+        (slint::SharedString::default(), false)
+    }
+}
+
 /// Adjust the build's base HP by `delta`, clamped to its legal range. Returns whether it changed.
 fn step_base_hp(draft: &mut Draft, delta: i32) -> bool {
     let kit = draft.kit.clone();
@@ -563,4 +724,77 @@ fn step_base_hp(draft: &mut Draft, delta: i32) -> bool {
         return false;
     }
     set_base_hp(draft, next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saito_match::build::{Builds, Checked};
+    use saito_match::testing::patch_cards;
+
+    #[test]
+    fn ordered_patch_cards_preserve_activation_order_and_budget_in_exe6() {
+        let content = saito_match::testing::exe6_content();
+        let builds = Builds::of(&content, "exe6").unwrap();
+        let mut side = builds.new_build(&content, "falzar").unwrap();
+        let stated = patch_cards(&content, "exe6", "kettle,skarab");
+        side.set_fact(&content, facts::PATCH_CARDS, &stated).unwrap();
+
+        let mut checked = Checked::of(&content, "exe6", &side);
+        let overview = checked.overview(&content, &side).unwrap();
+        let budget = overview.budget(facts::PATCH_CARDS);
+        let held = cards::held(&builds, &content, &side, facts::PATCH_CARDS);
+        let rows = build_ordered_patch_cards(
+            &content,
+            &held,
+            None,
+            budget,
+            &checked.problems,
+            |h, _| content.defs.entry(h).key.clone().into(),
+            |mb| format!("{mb} MB").into(),
+        );
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].order.as_str(), "01");
+        assert!(rows[0].name.as_str().contains("kettle"));
+        assert_eq!(rows[1].order.as_str(), "02");
+        assert!(rows[1].name.as_str().contains("skarab"));
+        assert!(!rows[0].megabytes.is_empty());
+
+        let (summary, over) = patch_cards_budget_summary(true, budget, false, rows.len(), held.len());
+        assert!(summary.as_str().ends_with("/80 MB"), "unexpected budget summary: {summary}");
+        assert!(!over);
+    }
+
+    #[test]
+    fn slotted_patch_cards_use_slot_names_in_exe4() {
+        let content = saito_match::testing::exe4_content();
+        let builds = Builds::of(&content, "exe4").unwrap();
+        let side = builds.new_build(&content, "redsun").unwrap();
+        let slots = builds.slots.as_ref().filter(|s| s.field == facts::PATCH_CARDS).expect("EXE4 has patch card slots");
+        let held = cards::held(&builds, &content, &side, facts::PATCH_CARDS);
+        assert!(!held.is_empty());
+        let first_card = EntryHandle(
+            crate::builds::edit::of_game(&content, "exe4", Registry::Entry, Some("patch_cards"))
+                .into_iter()
+                .next()
+                .expect("EXE4 has patch cards"),
+        );
+        let mut fake_held = vec![None; held.len()];
+        fake_held[0] = Some((first_card, None));
+        let rows = build_ordered_patch_cards(
+            &content,
+            &fake_held,
+            Some(slots),
+            None,
+            &[],
+            |h, _| content.defs.entry(h).key.clone().into(),
+            |mb| format!("{mb} MB").into(),
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].order.as_str(), slots.name(0).unwrap());
+        assert_eq!(rows[0].megabytes.as_str(), "");
+        let (summary, over) = patch_cards_budget_summary(true, None, true, rows.len(), fake_held.len());
+        assert_eq!(summary.as_str(), format!("1/{}", fake_held.len()));
+        assert!(!over);
+    }
 }

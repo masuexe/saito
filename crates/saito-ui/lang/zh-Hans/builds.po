@@ -28,6 +28,9 @@ msgstr "已导入为{}{}"
 
 # ---- The build overview.
 
+msgid "Overview"
+msgstr "总览"
+
 msgid "Stats"
 msgstr "数值"
 
