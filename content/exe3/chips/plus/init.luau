@@ -7,16 +7,14 @@ local dimming_chips = require("@exelib/dimming")
 local plus = require("../lib/plus")
 local spawners = require("../lib/spawners")
 
-local GAUGE_FULL_SOUND = asset.sound("gauge-full")
 local INVIS_SOUND = asset.sound("invisible") -- A6BE 0x080F95BC AirShoes SFX 0x91
-local AIRSHOES_FX = new.effect { sprite = asset.sprite("shadow-clone"), anim = 0, palette = 0, steps = 16 } -- A6BE 0c-14
+local AIRSHOES_FX = new.effect { sprite = asset.sprite("shadow-clone"), anim = 0, palette = 0, steps = 12 } -- A6BE 0c-14 anim 0 (12t)
 
--- A6BE Family 45 (0x080B3A10, b11=0x02): FullCust is an instant non-dimming action.
+-- A6BE Family 45 (0x080B3A10, b11=0x02): FullCust is an instant non-dimming action (`0x08010B20` + `0x080B4692`).
 local FULLCUST_ACTION = new.action {
     id = "plus/fullcust-action",
     update = function(me: Object)
         battle.fill_custom_gauge()
-        battle.play_sound(GAUGE_FULL_SOUND)
         me:exit_attack()
     end,
 }
@@ -30,17 +28,34 @@ local AIRSHOES_KIND = new.kind {
             if me.phase_init == 0 then
                 local user = me.related1
                 if user then
-                    user:set_status("air_shoe", true)
-                    battle.navi(user.alliance).air_shoes = true
-                    battle.effect(user.pos, AIRSHOES_FX)
+                    local p = user.pos
+                    local fx = battle.effect(Vec3.new(p.x, p.y, 0), AIRSHOES_FX)
+                    if fx then
+                        fx.sprite:set_flip(user.alliance)
+                    end
                 end
                 battle.play_sound(INVIS_SOUND)
-                me.timer = 40
+                me.timer = 10
                 me.phase_init = 4
+                return
+            elseif me.phase_init == 4 then
+                local t = me.timer - 1
+                me.timer = int.u16(t)
+                if t > 0 then
+                    return
+                end
+                local user = me.related1
+                if user then
+                    user:set_status("air_shoe", true)
+                    battle.navi(user.alliance).air_shoes = true
+                end
+                me.timer = 30
+                me.phase_init = 8
+                return
             end
             local t = me.timer - 1
-            me.timer = t
-            if t < 0 then
+            me.timer = int.u16(t)
+            if t <= 0 then
                 dimming_chips.done(me)
             end
         end,

@@ -137,7 +137,7 @@ local status = {
                 { id = 0x10, popped = true },
             },
         },
-        anti_traps = { damage_min = 1, armed_swallows_below = false, sword_spares = 0, drops_requests = 0 },
+        anti_traps = { damage_min = 1, armed_swallows_below = false, sword_spares = 0x10000, drops_requests = 0 },
         chip_destruction = "hand",
         -- Gen-1 (EXE1-3): no Emotion Window and no Counter Hits.
         emotion = { enabled = false },

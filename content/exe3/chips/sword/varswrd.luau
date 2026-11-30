@@ -7,14 +7,13 @@
 --     4. LifeSword:  Down, Back, Up, Fwd, Down (SFX 0xD6)
 --     5. SonicBoom:  Back, A+B, Fwd, A+B -> 3 Null waves (`hit_mod = 3` on EVERY wave, non-piercing!)
 --     6. ElemSonic:  A+B, A, A+B, Back, Down, Up -> 4 Elemental waves Fire->Aqua->Elec->Wood (`hit_mod = 1,1,1,3`,
---                    elemental palettes `[0, 5, 6, 7, 8]`, non-piercing!)
+--                    elemental palettes `[0, 5, 4, 2, 8]`, non-piercing!)
 --   - Success chime SFX: `0x117` (`cmd-chime`).
 
 local anims = require("../../lib/anims")
 local attachment = require("../../objects/attachment")
 local collision = require("../../rules/collision")
 local regions = require("@exelib/regions")
-local sonic_boom = require("@exelib/swords/sonic_boom")
 local sparks = require("../../lib/sparks")
 local swords = require("../../lib/swords")
 
@@ -28,51 +27,129 @@ local SWORD_HIT = { hits = collision.hits_navis, is = collision.slash }
 local BIG_SLASH = new.effect { sprite = BIG_SLASH_SPRITE, anim = 0, palette = 0, steps = 15 }
 local LINE_SLASH = new.effect { sprite = SLASH_SPRITE, anim = 3, palette = 0, steps = 15 }
 
--- ROM `0x080DBE58` elemental palettes for `0c-0c` (Null=0, Fire=5, Aqua=6, Elec=7, Wood=8);
--- AttackObj `0x31` (`0x080DBE7C`) destroys on first hit (`pierces = false`).
-local BOOM_KIND = sonic_boom.make_kind("varswrd/sonic-boom", {
-    sprite = SLASH_SPRITE,
-    z = 0x10_0000,
-    piercing_palette = 0,
-    element_mask = 0x7,
-    palettes = { [0] = 0, [1] = 5, [2] = 6, [3] = 7, [4] = 8 },
-    is = collision.slash,
-    hits = collision.hits_navis,
-})
+-- ROM `0x080DBE58` elemental palettes for `0c-0c` mapped to Saito element indices:
+--   BN3 `[0=0, 1(Elec)=2, 2(Heat)=5, 3(Aqua)=4, 4(Wood)=8]`
+--   -> Saito `[0(Null)=0, 1(Fire)=5, 2(Aqua)=4, 3(Elec)=2, 4(Wood)=8]`!
+local BOOM_PALETTES: { [number]: number } = { [0] = 0, [1] = 5, [2] = 4, [3] = 2, [4] = 8 }
 
-type BoomState = { timer: number, thrown: number }
+type BoomProjState = { hit_mod: number }
 
+local BOOM_KIND = new.kind {
+    id = "sword/varswrd-sonic-boom",
+    pool = "attack",
+    state = { hit_mod = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            local s = me.state :: BoomProjState
+            local elem = bit32.band(me.element, 0x07)
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(SLASH_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite.palette = BOOM_PALETTES[elem] or 0
+            sprite:set_flip(me.alliance)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            local spark = if elem == 0 then sparks.shock else sparks.of_element(elem)
+            me:setup_collision(collision.slash, collision.hits_navis, s.hit_mod)
+            me.collision:set_hit_effect(spark)
+            me.collision:set_region(regions.wide)
+            me.collision:present()
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() or c.hit_flags ~= 0 then
+                c:set_region(nil)
+                me:set_lifecycle("destroy")
+                return
+            end
+            local p = me.pos
+            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x08_0000), p.y, p.z)
+            me:set_panel_from_coordinates()
+            if not field.valid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
+                me:set_lifecycle("destroy")
+                return
+            end
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:present()
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type BoomState = { timer: number, thrown: number, stage: number }
+
+-- ROM `0x080B2E86..0x080B2F58`: each wave plays a full 22t `SWORD_SWING` (`0x1D`, firing on step 8),
+-- followed by 7t `SWORD_RECOVER` (`0x1F`) after the final swing!
 local function make_sonic_action(id: string, count: number, elements: { number }, all_flash: boolean): Action
     return new.action {
         id = id,
-        state = { timer = "u16", thrown = "u8" },
+        state = { timer = "u16", thrown = "u8", stage = "u8" },
         update = function(me: Object, s: BoomState)
             if me.step_init == 0 then
+                me:open_counter_window()
                 me:set_animation(anims.SWORD_SWING)
                 attachment.attach(me, swords.blade, "related", 0)
+                battle.play_sound(swords.swing)
                 me:set_status("using_action", true)
                 s.timer = 0
                 s.thrown = 0
+                s.stage = 0
                 me.step_init = 4
-            end
-            if s.timer % 12 == 4 and s.thrown < count then
-                s.thrown += 1
-                me:set_animation(anims.SWORD_SWING)
-                local elem = elements[s.thrown] or 0
-                local dmg = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                battle.play_sound(swords.swing)
-                local x = me.panel_x + me.facing
-                if field.valid(x, me.panel_y) then
-                    sonic_boom.throw(BOOM_KIND, me, x, me.panel_y, elem, dmg, {
-                        hit_mod = if all_flash or s.thrown == count then 3 else 1,
-                        pierces = false,
-                    })
-                end
+                return
             end
             s.timer += 1
-            if s.timer >= count * 12 + 12 then
-                me.related1 = nil
-                me:exit_attack()
+            if s.stage == 0 then
+                if s.timer == 8 then
+                    s.thrown += 1
+                    local elem = elements[s.thrown] or 0
+                    local dmg = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
+                    local x = me.panel_x + me.facing
+                    if field.valid(x, me.panel_y) then
+                        local o = battle.spawn(BOOM_KIND)
+                        if o then
+                            o.panel_x, o.panel_y = x, me.panel_y
+                            o.alliance, o.flip = me.alliance, me.flip
+                            o.element = elem
+                            o:set_damage_word(dmg)
+                            ;(o.state :: BoomProjState).hit_mod = if all_flash or s.thrown == count then 3 else 1
+                        end
+                    end
+                elseif s.timer >= 22 then
+                    if s.thrown < count then
+                        s.timer = 0
+                        me.related1 = nil
+                        me:set_animation(anims.SWORD_SWING)
+                        attachment.attach(me, swords.blade, "related", 0)
+                        battle.play_sound(swords.swing)
+                    else
+                        s.stage = 1
+                        s.timer = 0
+                        me:set_animation(anims.SWORD_RECOVER)
+                    end
+                end
+            else
+                if s.timer >= 7 then
+                    me.related1 = nil
+                    me.overlay = nil
+                    me:exit_attack()
+                end
             end
         end,
     }

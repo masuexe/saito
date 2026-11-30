@@ -1339,7 +1339,7 @@ mod tests {
 
         // 2. All dimming trap & utility chips exit dimming cleanly (no u16 timer softlock!).
         for dim_chip in ["mine", "timebomb", "pawn", "hole", "repair", "nrthwind", "fanfare", "team1", "sensor1"] {
-            let (b, saw_dim, _, _) = run_chip(dim_chip, 220);
+            let (b, saw_dim, _, _) = run_chip(dim_chip, 250);
             assert!(saw_dim, "{dim_chip} must dim");
             assert!(!b.is_dimmed(), "{dim_chip} must NOT softlock time-freeze");
         }
@@ -1379,7 +1379,7 @@ mod tests {
             "desrtman", "flamman", "drillman", "metalman", "kingman", "darkman", "japanman", "punk",
             "bass", "serenade", "deltaray", "bass-137",
         ] {
-            let (b, saw_dim, saw_navi, saw_hidden) = run_chip(navi, 540);
+            let (b, saw_dim, saw_navi, saw_hidden) = run_chip(navi, 580);
             assert!(saw_dim, "{navi} must dim");
             assert!(saw_navi, "{navi} must render visible Navi sprite during dimming");
             assert!(saw_hidden, "{navi} must hide user while summoned");
@@ -1640,7 +1640,7 @@ mod tests {
                 step(&mut b, &mut layers, 0, if t == 2 { keys::UP } else { 0 });
             }
             load_hand(&mut b, 0, &["prism", "cannon"]);
-            for t in 0..45 {
+            for t in 0..90 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             let pr = b.objects.get(find_obj(&b, "trap/prism").expect("Prism obstacle must land at (5,2)"));
@@ -1732,7 +1732,7 @@ mod tests {
         {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["anubis"]);
-            for t in 0..180 {
+            for t in 0..220 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             let anu = b.objects.get(find_obj(&b, "poison/anubis-statue").expect("Anubis statue must land"));
@@ -1804,15 +1804,22 @@ mod tests {
             assert_eq!(nd.max_hp, hp, "{name} HP matches ROM ({hp})");
         }
         {
+            // ROM 0x080E8FB0 + 0x080E9048: Team2 heals 500 HP when owner TAKES DAMAGE while Team2 is active
+            // and drops to <= 25% of max HP (never passively without taking damage).
             let (mut b, mut layers) = new_fight();
-            b.objects.get_mut(b.player(0).unwrap()).hp = 200; // <= 25% of 1000 max HP
+            b.objects.get_mut(b.player(0).unwrap()).hp = 260;
             load_hand(&mut b, 0, &["team2"]);
+            load_hand(&mut b, 1, &["minibomb"]); // arcs 3 panels from (5,2) over Team2 at (3,2) onto P0 at (2,2) for 50 dmg!
             for t in 0..140 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             let ally = b.objects.get(find_obj(&b, "utility/team-ally").expect("Team2 40-HP ally must spawn"));
             assert_eq!(ally.max_hp, 40, "Team2 HP matches ROM (40)");
-            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 700, "Team2 must heal 500 HP when owner <= 25% max HP");
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 260, "Team2 must wait until owner takes damage into <=25% HP");
+            for t in 0..70 {
+                step(&mut b, &mut layers, 0, if t == 2 { keys::A } else { 0 });
+            }
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 710, "Team2 must heal 500 HP (260 - 50 + 500 = 710) when owner drops <= 25% max HP");
         }
     }
 
@@ -1947,7 +1954,7 @@ mod tests {
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "FlashMan must abort on user hole");
         }
 
-        // 2. PlantMan V1: hits solid enemy panels 4x with hit_mod=0 (4x20 = 80 dmg, NO mercy flash).
+        // 2. PlantMan V1: hits solid enemy panels 3x with hit_mod=0 (3x20 = 60 dmg, NO mercy flash, final hit Paralyzes).
         {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["plantman"]);
@@ -1958,7 +1965,7 @@ mod tests {
                 max_flash = max_flash.max(status_timer(&b, 1, saito_battle::collision::timer::FLASH));
                 max_para = max_para.max(status_timer(&b, 1, saito_battle::collision::timer::PARALYZE));
             }
-            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 920, "PlantMan V1 must land all 4x20=80 dmg");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 940, "PlantMan V1 must land all 3x20=60 dmg");
             assert_eq!(max_flash, 0, "PlantMan hit_mod=0 must NOT grant mercy flash i-frames");
             assert!(max_para >= 110 && max_para <= 120, "PlantMan V1 Bind/Paralyze timer ~120f (got {max_para})");
         }
@@ -2220,7 +2227,7 @@ mod tests {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["metalman"]);
             let mut aim_ticks = 0u32;
-            for t in 0..280 {
+            for t in 0..340 {
                 let metal_visible = b.objects.in_order().into_iter().any(|r| {
                     let o = b.objects.get(r);
                     saito_match::ids::local(&content.defs.kind(o.kind).key) == "navis/metalman-controller"
@@ -2229,11 +2236,13 @@ mod tests {
                 if metal_visible {
                     aim_ticks += 1;
                 }
-                // Press A on t=2 to cast; tap A+RIGHT once MetalMan materializes to shift tx 3->4 -> smash (5,2)!
+                // ROM 0x080BE3E2 starts reticle at user's `(2, 2)`; two rising-edge taps of A+RIGHT shift `2 -> 3 -> 4` -> smash `(5, 2)`!
                 let p0 = if t == 2 {
                     keys::A
-                } else if (2..=4).contains(&aim_ticks) {
+                } else if aim_ticks == 2 || aim_ticks == 6 {
                     keys::A | keys::RIGHT
+                } else if (3..=5).contains(&aim_ticks) {
+                    keys::A
                 } else {
                     0
                 };
@@ -2261,12 +2270,12 @@ mod tests {
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 860, "KingMan V1 CheckMate wave deals 140 dmg to adjacent P1");
         }
 
-        // 15. DarkMan V1: spawns live-battle bat swarm (16 bats) + 1-HP DarkHole obstacle on (3,2).
+        // 15. DarkMan V1: spawns dimmed bat swarm (16 bats) + post-dim 1-HP DarkHole obstacle on (3,2).
         {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["darkman"]);
             let (mut saw_swarm, mut saw_bat, mut saw_hole) = (false, false, false);
-            for t in 0..360 {
+            for t in 0..540 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
                 saw_swarm |= count_kind(&b, "navis/darkman-swarm") > 0;
                 saw_bat |= count_kind(&b, "navis/darkman-bat") > 0;
@@ -2489,10 +2498,10 @@ mod tests {
             assert_eq!(b3.field.panel(5, 2).unwrap().kind, cracked, "CannBall cracks occupied panel (5,2)");
         }
 
-        // 3. AirSwrd: 3 traveling wind gusts push P1 (5,2)->(6,2) and clear Sand on (4,2)!
+        // 3. AirSwrd: 3 traveling wind gusts push P1 (5,2)->(6,2) and clear Sand on spawn col (3,1) (`0x080D911A`)!
         {
             let (mut b, mut l) = new_fight();
-            set_panel(&mut b, 4, 2, sand);
+            set_panel(&mut b, 3, 1, sand);
             load_hand(&mut b, 0, &["airswrd"]);
             let mut saw_gust = false;
             for t in 0..60 {
@@ -2501,7 +2510,7 @@ mod tests {
             }
             assert!(saw_gust, "AirSwrd must spawn traveling punch/air-gust projectiles");
             assert_eq!(b.objects.get(b.player(1).unwrap()).panel.x, 6, "AirSwrd gust pushes P1 to back col 6");
-            assert_eq!(b.field.panel(4, 2).unwrap().kind, normal, "AirSwrd gust clears Sand panel back to Normal");
+            assert_eq!(b.field.panel(3, 1).unwrap().kind, normal, "AirSwrd gust clears Sand panel on (3,1) back to Normal");
         }
 
         // 4. GutPunch Hold-A Rocket Fist command + DashAtk intangible dash + Hammer no panel crack.
@@ -2512,7 +2521,9 @@ mod tests {
             for t in 0..80 {
                 let p0 = if (2..=4).contains(&t) {
                     keys::A | keys::DOWN
-                } else if (5..=8).contains(&t) {
+                } else if (5..=7).contains(&t) {
+                    keys::A | keys::DOWN | keys::RIGHT
+                } else if (8..=11).contains(&t) {
                     keys::A | keys::RIGHT
                 } else {
                     0
@@ -2690,7 +2701,7 @@ mod tests {
         {
             let (mut b, mut l) = new_fight();
             load_hand(&mut b, 0, &["magnum3"]);
-            for t in 0..300 {
+            for t in 0..380 {
                 step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert!(!b.is_dimmed(), "Magnum3 must finish dimming cleanly");
@@ -2933,7 +2944,7 @@ mod tests {
             make_hole(&mut b2, 3, 2);
             load_hand(&mut b2, 0, &["oldwood"]);
             let mut saw_ow = false;
-            for t in 0..240 {
+            for t in 0..420 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
                 if b2.objects.in_order().into_iter().any(|r| {
                     saito_match::ids::local(&content.defs.kind(b2.objects.get(r).kind).key) == "mega/oldwood-statue"
@@ -3009,7 +3020,7 @@ mod tests {
             let (mut b2, mut l2) = new_fight();
             load_hand(&mut b2, 0, &["bassgs"]);
             let mut saw_hidden = false;
-            for t in 0..340 {
+            for t in 0..460 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
                 if b2.objects.get(b2.player(0).unwrap()).flags & obj_flags::VISIBLE == 0 {
                     saw_hidden = true;
@@ -3044,11 +3055,11 @@ mod tests {
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 840, "Global NavRcycl must replay opponent's ProtoMan (160 dmg)");
         }
 
-        // 8. DeltaRay: 1 slash (220) without A-press; 3 slashes (660) with timed A-presses during dimming!
+        // 8. DeltaRay: 1 slash (220) without A-press; 3 slashes (660) with timed A-presses during 10-tick windows!
         {
             let (mut b, mut l) = new_fight();
             load_hand(&mut b, 0, &["deltaray"]);
-            for t in 0..340 {
+            for t in 0..390 {
                 step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert!(!b.is_dimmed());
@@ -3056,13 +3067,18 @@ mod tests {
 
             let (mut b2, mut l2) = new_fight();
             load_hand(&mut b2, 0, &["deltaray"]);
-            for t in 0..380 {
-                // Tap A every 6 ticks during dimming to hit both Slash 2 and Slash 3 timing windows!
-                let p0 = if t == 2 || (t > 20 && t % 6 == 0) { keys::A } else { 0 };
+            let mut prev_hp = 1000u16;
+            let mut press_next = false;
+            for t in 0..460 {
+                // Press A right inside the 10-tick post-hit window (`sub_tick 12..21`) after Slash 1 and Slash 2 land!
+                let p0 = if t == 2 || press_next { keys::A } else { 0 };
                 step(&mut b2, &mut l2, p0, 0);
+                let cur_hp = b2.objects.get(b2.player(1).unwrap()).hp;
+                press_next = cur_hp < prev_hp && cur_hp > 400;
+                prev_hp = cur_hp;
             }
             assert!(!b2.is_dimmed());
-            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 340, "DeltaRay with A-presses chains all 3 slashes (660 dmg)");
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 340, "DeltaRay with timed A-presses chains all 3 slashes (660 dmg)");
         }
 
         // 9. Balance (ceiling half on odd HP) + AlphArmΣ & AlphArmΩ (render Alpha Arm + damage)!
@@ -3071,9 +3087,10 @@ mod tests {
             b.objects.get_mut(b.player(0).unwrap()).hp = 101;
             b.objects.get_mut(b.player(1).unwrap()).hp = 3;
             load_hand(&mut b, 0, &["balance"]);
-            for t in 0..180 {
+            for t in 0..340 {
                 step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
             }
+            assert!(!b.is_dimmed(), "Balance must finish dimming cleanly");
             assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 51, "Balance ceiling-halves 101 -> 51");
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 2, "Balance ceiling-halves 3 -> 2");
 
@@ -3172,7 +3189,7 @@ mod tests {
             for (pa, expected_hp) in [("deuxhero", 510u16), ("2xhero", 300), ("mstrstyl", 100)] {
                 let (mut bp, mut lp) = new_fight();
                 load_hand(&mut bp, 0, &[pa]);
-                for t in 0..420 {
+                for t in 0..640 {
                     step(&mut bp, &mut lp, if t == 2 { keys::A } else { 0 }, 0);
                 }
                 assert!(!bp.is_dimmed(), "{pa} must finish dimming");
@@ -3197,10 +3214,22 @@ mod tests {
         // 13. All 9 Virus Chips: render visible virus sprite, hide & restore MegaMan, exit dimming, deal damage!
         for virus in ["mettaur", "bunny", "spikey", "swordy", "jelly", "mushy", "momogra", "killreye", "scuttlst"] {
             let (mut b, mut l) = new_fight();
+            // In bn3.gba, all 9 viruses spawn 1 panel ahead `(ux + facing, uy)`, so place P1 at `(4, 2)` in melee range of `(3, 2)`!
+            {
+                let p1 = b.player(1).unwrap();
+                let (px, py) = saito_battle::kinds::player::panel_coordinates(4, 2);
+                let o = b.objects.get_mut(p1);
+                o.panel.x = 4;
+                o.panel.y = 2;
+                o.future_panel = o.panel;
+                o.pos.x = px;
+                o.pos.y = py;
+                b.update_collision_panels(p1);
+            }
             load_hand(&mut b, 0, &[virus]);
             let mut saw_virus = false;
             let mut saw_hidden = false;
-            for t in 0..160 {
+            for t in 0..320 {
                 step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
                 if b.objects.get(b.player(0).unwrap()).flags & obj_flags::VISIBLE == 0 {
                     saw_hidden = true;
@@ -3322,11 +3351,11 @@ mod tests {
                     let obj = b.objects.get(r);
                     if matches!(obj.vars, saito_battle::kinds::Vars::Spark(_)) {
                         saw_hit_spark_on_enemy = true;
-                        // `spark::jitter(0xF)` offsets x by -7..+8 px from panel center, while flinching
-                        // shakes `p1_pos.x` by ±2 px (so |spark.x - p1.x| <= 10 px on the 40px-wide enemy panel,
-                        // vs ~120 px away on side 0's panel if anchored on the caster!).
+                        // `spark::jitter(0xF)` offsets x by -7..+8 px, flinching shakes `p1_pos.x` by ±2 px, and
+                        // continuous projectiles like BowlMan's ball enter panel 5 (`+40..+80px`) ~17px before center
+                        // (so |spark.x - p1.x| <= 28 px on the 40px-wide enemy panel, vs ~120 px on the caster's panel!).
                         assert!(
-                            obj.pos.x > 0 && (obj.pos.x - p1_pos.x).abs() <= (12 << 16) && obj.pos.y == p1_pos.y,
+                            obj.pos.x > 0 && (obj.pos.x - p1_pos.x).abs() <= (28 << 16) && obj.pos.y == p1_pos.y,
                             "{navi} at tick {t} spawned hit spark at ({:#x}, {:#x}) instead of enemy panel ({:#x}, {:#x})",
                             obj.pos.x,
                             obj.pos.y,
@@ -3395,10 +3424,13 @@ mod tests {
                 warp_out_frames, 3,
                 "{navi} must play 3 visible frames of MegaMan warp-out (Effect #0 row 0x1A anim 0x0A)"
             );
-            assert!(
-                saw_hit_spark_on_enemy,
-                "{navi} must spawn its hit spark on the struck enemy"
-            );
+            // ROM 0x080D1B68 (`0x2B2CFE04`): ProtoMan uses spark byte `0xFE` (sparkless, showing `0c-0c` slash FX instead).
+            if navi != "protoman" {
+                assert!(
+                    saw_hit_spark_on_enemy,
+                    "{navi} must spawn its hit spark on the struck enemy"
+                );
+            }
             if navi == "flashman" {
                 assert!(saw_white_alpha_in, "FlashMan must fade in as translucent white silhouette");
                 assert!(saw_solid_white_in, "FlashMan must hold solid white silhouette before full color");
@@ -4481,6 +4513,768 @@ mod tests {
             }
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 900, "IceWave2 from (2,1) must hit opponent at (4,2) for 100 dmg");
             assert!(find_obj(&b2, "magnum/icewave").is_none(), "IceWave2 must shatter and destroy upon hitting Navi");
+        }
+    }
+
+    #[test]
+    fn exe3_priority1_sensor_bombs_totem_spice_rom_fidelity() {
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::field::PanelType;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags as obj_flags;
+        use saito_battle::object::sprite::Shadow;
+        use saito_content_api::AssetKind;
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip_id = |name: &str| {
+            content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let panel_of = |name: &str| {
+            let idx = content
+                .rules()
+                .panels
+                .names
+                .iter()
+                .position(|n| n == name)
+                .unwrap_or_else(|| panic!("missing panel {name}"));
+            PanelType(idx as u8)
+        };
+        let sprite_local = |b: &Battle, r: saito_battle::object::ObjectRef| -> Option<&str> {
+            let h = b.objects.sprite(r).id?;
+            let full = content.assets.name(AssetKind::Sprite, h.0)?;
+            Some(saito_match::ids::local(full))
+        };
+        let new_fight = || -> (Battle, saito_battle::custom::Lockstep) {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+        let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            let mut count = 0u8;
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = chip_id(name);
+                ids[i] = Some(cid);
+                dmg[i] = content.defs.chip(cid).record.damage;
+                count += 1;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].cursor = 0;
+            if let Some(p) = b.player(side as u8) {
+                b.objects.get_mut(p).chips_held = count;
+            }
+        };
+        let step = |b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0: u16, p1: u16| {
+            let raw = [
+                PlayerTick { held: p0, ..Default::default() },
+                PlayerTick { held: p1, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        };
+        let find_obj = |b: &Battle, local_kind: &str| -> Option<saito_battle::object::ObjectRef> {
+            b.objects
+                .in_order()
+                .into_iter()
+                .find(|&r| saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == local_kind)
+        };
+        let warp_player = |b: &mut Battle, side: u8, x: u8, y: u8| {
+            let p = b.player(side).unwrap();
+            let (px, py) = saito_battle::kinds::player::panel_coordinates(x, y);
+            let o = b.objects.get_mut(p);
+            o.panel.x = x;
+            o.panel.y = y;
+            o.future_panel = o.panel;
+            o.pos.x = px;
+            o.pos.y = py;
+            b.update_collision_panels(p);
+        };
+
+        // 1. Sensor1..3: single-hit per beam segment (NEVER multi-tick instant kill!), 14-09 warp-in ring,
+        //    piercing_break + 90t Paralyze, diagonal anims for Sensor2/3, and Sensor3 re-arm!
+        {
+            let (mut b, mut l) = new_fight();
+            // Put P1 on Guard + mercy flash at (5, 2) right in Sensor1's straight line: Sensor1 must pierce both and hit ONCE for 100!
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            b.collision.get_mut(c1).f1 |= f1::GUARD | f1::FLASHING;
+            b.collision.get_mut(c1).status_timers[timer::FLASH] = 120;
+            load_hand(&mut b, 0, &["sensor1"]);
+            let mut saw_warp_in_ring = false;
+            let mut max_paralyze = 0u16;
+            for t in 0..290u32 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                for r in b.objects.in_order() {
+                    if sprite_local(&b, r) == Some("immobilized") && b.objects.get(r).anim == 1 {
+                        saw_warp_in_ring = true;
+                    }
+                }
+                max_paralyze = max_paralyze.max(b.collision.get(c1).status_timers[timer::PARALYZE]);
+            }
+            assert!(saw_warp_in_ring, "Sensor dimming controller must spawn 14-09 anim 1 warp-in ring");
+            // Note: P1 in `build_setup_line` is Aqua Custom Style, so 100 Elec deals 200 once (never multi-tick instant kill!).
+            assert_eq!(
+                b.objects.get(p1).hp,
+                800,
+                "Sensor1 must deal 100x2=200 damage ONCE to Aqua P1 (not multi-hit instant kill!) and pierce Guard+Flash"
+            );
+            assert!(max_paralyze > 0 && max_paralyze <= 90, "Sensor1 must inflict 90-tick Paralyze (got {max_paralyze})");
+            assert!(find_obj(&b, "elec/sensor-turret").is_none(), "Sensor1 must despawn after 64t beam + 60t cooldown");
+
+            // Sensor2 on row 1 `(3, 1)` uses angled idle anim 5, fires anim 6 -> beam anim 2 diagonally onto `(5, 3)`.
+            let (mut b2, mut l2) = new_fight();
+            warp_player(&mut b2, 0, 2, 1);
+            warp_player(&mut b2, 1, 5, 1); // out of diagonal ray first
+            load_hand(&mut b2, 0, &["sensor2"]);
+            for t in 0..130 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let sr = find_obj(&b2, "elec/sensor-turret").expect("Sensor2 turret at (3,1)");
+            assert_eq!(b2.objects.get(sr).anim, 5, "Sensor2 on row 1 must use down-diagonal idle anim 5");
+            assert_eq!(b2.objects.sprite(sr).look.shadow, Shadow::Ground);
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "Sensor2 at (3,1) must NOT scan straight row 1");
+            // Move P1 onto diagonal `(5, 3)`: `(3,1) -> (4,2) -> (5,3)` triggers Sensor2 once for 130x2=260 dmg vs Aqua P1!
+            warp_player(&mut b2, 1, 5, 3);
+            for _ in 0..70 {
+                step(&mut b2, &mut l2, 0, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 740, "Sensor2 diagonal beam must hit (5,3) once for 130x2=260");
+
+            // Sensor3 re-arms after firing + cooldown and hits a second time!
+            let (mut b3, mut l3) = new_fight();
+            warp_player(&mut b3, 0, 2, 2);
+            warp_player(&mut b3, 1, 5, 2);
+            load_hand(&mut b3, 0, &["sensor3"]);
+            for t in 0..350 {
+                step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(find_obj(&b3, "elec/sensor-turret").is_some(), "Sensor3 must survive and re-arm");
+            assert_eq!(
+                b3.objects.get(b3.player(1).unwrap()).hp,
+                480,
+                "Sensor3 must hit once for 130x2=260, wait 64t beam + 60t cooldown, re-arm, and hit a second time for 2x260=520"
+            );
+        }
+
+        // 2. MiniBomb / TrplBomb / CannBall / BlkBomb1: exact X release (`pos.x + facing*4px`, `pos.z + 48px`)
+        //    and 100% 1P/2P horizontal mirror symmetry!
+        {
+            let record_minibomb_arc = |side: usize| -> Vec<(i32, i32)> {
+                let (mut b, mut l) = new_fight();
+                warp_player(&mut b, 0, 2, 2);
+                warp_player(&mut b, 1, 5, 2);
+                load_hand(&mut b, side, &["minibomb"]);
+                let mut pts = Vec::new();
+                for t in 0..65 {
+                    let p0_k = if side == 0 && t == 2 { keys::A } else { 0 };
+                    let p1_k = if side == 1 && t == 2 { keys::A } else { 0 };
+                    step(&mut b, &mut l, p0_k, p1_k);
+                    if let Some(br) = find_obj(&b, "bomb") {
+                        let bo = b.objects.get(br);
+                        if bo.flags & obj_flags::VISIBLE != 0 {
+                            pts.push((bo.pos.x, bo.pos.z));
+                        }
+                    }
+                }
+                let victim = b.player((side ^ 1) as u8).unwrap();
+                assert_eq!(b.objects.get(victim).hp, 950, "MiniBomb from side {side} must hit 3 panels ahead for 50");
+                pts
+            };
+            let arc0 = record_minibomb_arc(0);
+            let arc1 = record_minibomb_arc(1);
+            assert_eq!(arc0.len(), 39, "MiniBomb must be visible in flight for 39 frames before landing on tick 40");
+            assert_eq!(arc0.len(), arc1.len(), "1P and 2P MiniBomb flight frame counts must match");
+            assert_eq!(
+                arc0[0].0,
+                (-56 * 0x10000) + 0x2E666,
+                "Side 0 MiniBomb must release from +4px ahead of MegaMan (-56px + vel.x), never shifted left!"
+            );
+            for (i, ((x0, z0), (x1, z1))) in arc0.iter().zip(arc1.iter()).enumerate() {
+                assert_eq!(*x0, -*x1, "1P vs 2P MiniBomb X must be exact mirror at flight tick {i}");
+                assert_eq!(*z0, *z1, "1P vs 2P MiniBomb Z must be identical at flight tick {i}");
+            }
+
+            // TrplBomb: 3x50 = 150 (`hit_mod = 0` wide blast).
+            let (mut b, mut l) = new_fight();
+            warp_player(&mut b, 1, 5, 1);
+            load_hand(&mut b, 0, &["trplbomb"]);
+            for t in 0..120 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 850, "TrplBomb wide blast deals 3x50=150 to (5,1)");
+
+            // CannBall off-grid check: thrown from (4, 2) with enemy at (6, 2) -> flies to col 7 off-grid (NO clamp to col 6!).
+            let (mut b2, mut l2) = new_fight();
+            warp_player(&mut b2, 0, 4, 2);
+            warp_player(&mut b2, 1, 6, 2);
+            load_hand(&mut b2, 0, &["cannball"]);
+            for t in 0..70 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "CannBall from (4,2) must fly off-grid to col 7, not clamp to (6,2)");
+
+            // BlkBomb1 area-wide Fire detonation (`0x82` enemy area): BlkBomb at (4, 2) ignited by Fire hits P1 at (6, 3) outside 3x3!
+            let (mut b3, mut l3) = new_fight();
+            warp_player(&mut b3, 0, 1, 2);
+            warp_player(&mut b3, 1, 6, 3);
+            load_hand(&mut b3, 0, &["blkbomb1", "heatshot"]);
+            for t in 0..80 {
+                step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let bb = find_obj(&b3, "trap/blkbomb").expect("BlkBomb1 at (4,2)");
+            assert_eq!(b3.objects.get(bb).panel.x, 4);
+            assert_eq!(b3.objects.sprite(bb).look.shadow, Shadow::Ground);
+            for t in 0..45 {
+                step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(
+                b3.objects.get(b3.player(1).unwrap()).hp,
+                880,
+                "BlkBomb1 at (4,2) ignited by Fire must blast the entire enemy area (`0x82`), hitting P1 at (6,3) outside 3x3!"
+            );
+        }
+
+        // 3. Totem2: instant non-buster placement, `Shadow::Ground`, Wood body, `-16px`/`-20px` continuous flame stream,
+        //    and `anim 0 -> 1 -> 2 -> 3` rotation + 120 HP heal!
+        {
+            let (mut b, mut l) = new_fight();
+            let p0 = b.player(0).unwrap();
+            b.objects.get_mut(p0).hp = 500;
+            load_hand(&mut b, 0, &["totem2"]);
+            let mut saw_anim1_spin = false;
+            let mut saw_anim2_heal_face = false;
+            let mut saw_anim3_spin_back = false;
+            let mut saw_flame_offset = false;
+            let (p4_cx, _) = saito_battle::kinds::player::panel_coordinates(4, 2);
+
+            for t in 0..240u32 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                assert!(
+                    !(0x0C..=0x13).contains(&b.objects.get(p0).anim),
+                    "Totem placement must NEVER put MegaMan into buster_shoot pose"
+                );
+                if let Some(tr) = find_obj(&b, "utility/totem") {
+                    let to = b.objects.get(tr);
+                    assert_eq!(b.objects.sprite(tr).look.shadow, Shadow::Ground, "Totem must use ground shadow");
+                    assert_eq!(to.element, 4, "Totem body must be Wood element (4)");
+                    if to.anim == 1 {
+                        saw_anim1_spin = true;
+                    } else if to.anim == 2 {
+                        saw_anim2_heal_face = true;
+                    } else if to.anim == 3 {
+                        saw_anim3_spin_back = true;
+                    }
+                }
+                if let Some(fr) = find_obj(&b, "utility/totem-flame") {
+                    let fo = b.objects.get(fr);
+                    if fo.panel.x == 4 {
+                        assert_eq!(fo.pos.x, p4_cx - 0x10_0000, "Totem flame at (4,2) must shift 16px back toward Totem");
+                        assert_eq!(fo.pos.z, -0x14_0000, "Totem flame must spawn at z = -20px to align with Totem mouth");
+                        saw_flame_offset = true;
+                    }
+                }
+            }
+            assert!(saw_flame_offset, "Totem must spawn shifted mouth-height flame segments");
+            assert!(saw_anim1_spin && saw_anim2_heal_face && saw_anim3_spin_back, "Totem2 must play anim 1, 2, and 3 rotation sequence");
+            assert_eq!(b.objects.get(p0).hp, 620, "Totem2 first cycle must heal owner +120 HP (500 -> 620)");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 720, "Totem2 two fire cycles deal 2x140=280 to (5,2)");
+        }
+
+        // 4. Spice1: `10-11` (`spice-powder`) sprite, 0-tick skip over grassless columns 1..4, and 480t Confuse!
+        {
+            let (mut b, mut l) = new_fight();
+            let grass = panel_of("grass");
+            {
+                let p = b.field.panel_mut(5, 2).unwrap();
+                p.kind = grass;
+                p.display_kind = grass;
+            }
+            load_hand(&mut b, 0, &["spice1"]);
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            let mut hit_tick: Option<u32> = None;
+            let mut saw_10_11_fx = false;
+            let mut max_confuse = 0u16;
+            for t in 0..10u32 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                for r in b.objects.in_order() {
+                    if sprite_local(&b, r) == Some("spice-powder") {
+                        saw_10_11_fx = true;
+                    }
+                }
+                if b.objects.get(p1).hp < 1000 && hit_tick.is_none() {
+                    hit_tick = Some(t);
+                }
+                max_confuse = max_confuse.max(b.collision.get(c1).status_timers[timer::CONFUSE]);
+            }
+            assert!(saw_10_11_fx, "Spice1 must spawn sprite 10-11 (`spice-powder`)");
+            let ht = hit_tick.expect("Spice1 must hit col 5 within 2 ticks by skipping grassless cols 1..4 in 0 ticks");
+            assert!(ht <= 4, "Spice1 must skip grassless cols 1..4 in 0 ticks (hit at tick {ht})");
+            assert!(max_confuse > 400, "Spice1 must inflict 480-tick Confuse status (got {max_confuse})");
+        }
+    }
+
+    #[test]
+    fn exe3_full_audit_rom_fidelity_regressions() {
+        use saito_battle::battle::Battle;
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::field::PanelType;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags as obj_flags;
+        use saito_battle::object::sprite::Shadow;
+        use saito_battle::{PlayerTick, TickEvents};
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip_id = |name: &str| {
+            content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        };
+        let panel_of = |name: &str| {
+            let idx = content
+                .rules()
+                .panels
+                .names
+                .iter()
+                .position(|n| n == name)
+                .unwrap_or_else(|| panic!("missing panel {name}"));
+            PanelType(idx as u8)
+        };
+
+        let new_fight = || -> (Battle, saito_battle::custom::Lockstep) {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+        let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            let mut count = 0u8;
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = chip_id(name);
+                ids[i] = Some(cid);
+                dmg[i] = content.defs.chip(cid).record.damage;
+                count += 1;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].attack_bonus = [0; 6];
+            b.hands[side].cursor = 0;
+            if let Some(p) = b.player(side as u8) {
+                b.objects.get_mut(p).chips_held = count;
+            }
+        };
+        let step = |b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0: u16, p1: u16| {
+            let raw = [
+                PlayerTick { held: p0, ..Default::default() },
+                PlayerTick { held: p1, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        };
+        let find_obj = |b: &Battle, local_kind: &str| -> Option<saito_battle::object::ObjectRef> {
+            b.objects
+                .in_order()
+                .into_iter()
+                .find(|&r| saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == local_kind)
+        };
+        let warp_player = |b: &mut Battle, side: u8, x: u8, y: u8| {
+            let p = b.player(side).unwrap();
+            let (px, py) = saito_battle::kinds::player::panel_coordinates(x, y);
+            let o = b.objects.get_mut(p);
+            o.panel.x = x;
+            o.panel.y = y;
+            o.future_panel = o.panel;
+            o.pos.x = px;
+            o.pos.y = py;
+            b.update_collision_panels(p);
+        };
+
+        // 1. Spreader family (`0x080B2FC0`): uses CHIP's intrinsic `attack_element`, NOT MegaMan's Style `element`!
+        //    (`P0` = Heat Guts [Fire], `P1` = Aqua Custom [Aqua]):
+        //    - P0 firing `Bubbler` (Aqua, 60) vs Aqua P1 deals 60 (1x Aqua, NOT 30 half-Fire!).
+        //    - P1 firing `HeatShot` (Fire, 80) vs Fire P0 deals 80 (1x Fire, NOT 160 2x-Aqua!).
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["bubbler"]);
+            load_hand(&mut b, 1, &["heatshot"]);
+            for t in 0..40 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 940, "HeatGuts P0 Bubbler must carry Aqua element (60 vs Aqua P1)");
+            for t in 0..40 {
+                step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 960, "AquaCustom P1 HeatShot must carry Fire element (40 vs Fire P0, NOT 80 2x-Aqua)");
+        }
+
+        // 2. PanlOut3 (`0x080B2344`): front-solid precondition + `field.break_empty` spares occupied panels completely!
+        {
+            let broken = panel_of("broken");
+            let missing = panel_of("missing");
+            let normal = panel_of("normal");
+            let (mut b, mut l) = new_fight();
+            {
+                let p = b.field.panel_mut(3, 2).unwrap();
+                p.kind = missing;
+                p.display_kind = missing;
+                p.flags &= !0x10;
+            }
+            load_hand(&mut b, 0, &["panlout3"]);
+            for t in 0..30 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.field.panel(3, 1).unwrap().kind, normal, "PanlOut3 must dud when front panel (3,2) is broken");
+
+            let (mut b2, mut l2) = new_fight();
+            b2.field.panel_mut(3, 1).unwrap().alliance = 1;
+            warp_player(&mut b2, 1, 3, 1);
+            load_hand(&mut b2, 0, &["panlout3"]);
+            for t in 0..35 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.field.panel(3, 1).unwrap().kind, normal, "PanlOut3 must leave occupied (3,1) Normal (never cracked)");
+            assert_eq!(b2.field.panel(3, 2).unwrap().kind, broken, "PanlOut3 breaks unoccupied (3,2)");
+            assert_eq!(b2.field.panel(3, 3).unwrap().kind, broken, "PanlOut3 breaks unoccupied (3,3)");
+        }
+
+        // 3. GutImpct Hold-A 5-hit combo (`0x080B26CE`: `4 x 100 + 160 = 560` breaking + push!) & Rope1 `120t` Immobilize!
+        {
+            let (mut b, mut l) = new_fight();
+            warp_player(&mut b, 0, 3, 2);
+            warp_player(&mut b, 1, 4, 2);
+            load_hand(&mut b, 0, &["gutimpct"]);
+            for t in 0..100 {
+                let p0 = match t {
+                    2..=3 => keys::A | keys::LEFT,
+                    4..=5 => keys::A | keys::B,
+                    6..=7 => keys::A | keys::DOWN,
+                    8..=9 => keys::A | keys::B,
+                    10..=11 => keys::A | keys::DOWN,
+                    12..=14 => keys::A | keys::B,
+                    _ => 0,
+                };
+                step(&mut b, &mut l, p0, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 440, "GutImpct Hold-A combo deals 4x100 + 160 = 560 dmg");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).panel.x, 5, "GutImpct 5th finisher pushes P1 1 panel back to (5,2)");
+
+            let (mut b2, mut l2) = new_fight();
+            warp_player(&mut b2, 0, 3, 2);
+            warp_player(&mut b2, 1, 4, 2);
+            load_hand(&mut b2, 0, &["rope1"]);
+            let c1 = b2.objects.get(b2.player(1).unwrap()).collision.unwrap();
+            let mut max_immob = 0u16;
+            for t in 0..70 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                max_immob = max_immob.max(b2.collision.get(c1).status_timers[timer::IMMOBILIZE]);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 950, "Rope1 deals 50 Wood damage");
+            assert!(max_immob > 100 && max_immob <= 120, "Rope1 inflicts 120-tick Immobilize (got {max_immob})");
+        }
+
+        // 4. Boomer1 (`Shadow::Ground`, continuous perimeter sweep) & Lance (0t spawn + 64px slide-in)!
+        {
+            let (mut b, mut l) = new_fight();
+            warp_player(&mut b, 1, 5, 3);
+            load_hand(&mut b, 0, &["boomer1"]);
+            let mut saw_ground = false;
+            for t in 0..100 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if let Some(br) = find_obj(&b, "yoyo/boomerang") {
+                    assert_eq!(b.objects.sprite(br).look.shadow, Shadow::Ground);
+                    saw_ground = true;
+                }
+            }
+            assert!(saw_ground, "Boomer1 must spawn yoyo/boomer with ground shadow");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 940, "Boomer1 perimeter sweep hits P1 on bottom row (5,3) for 60");
+
+            let (mut b2, mut l2) = new_fight();
+            warp_player(&mut b2, 1, 6, 2);
+            load_hand(&mut b2, 0, &["lance"]);
+            for t in 0..35 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 870, "Lance hits back-col P1 at (6,2) for 130 Wood");
+        }
+
+        // 5. RockCube + AirShot1 = 200 slide collision damage (`0x080DD320`) on BOTH 1P & 2P,
+        //    Wind + Sand = 50-dmg sandstorm (`0x080D9206`), AntiRecv = 2x heal damage, FstGauge permanence!
+        {
+            for side in [0usize, 1usize] {
+                let (mut b, mut l) = new_fight();
+                load_hand(&mut b, side, &["rockcube", "airshot1"]);
+                for t in 0..220 {
+                    let k = if t == 2 || t == 160 { keys::A } else { 0 };
+                    step(&mut b, &mut l, if side == 0 { k } else { 0 }, if side == 1 { k } else { 0 });
+                }
+                let victim = b.player((side ^ 1) as u8).unwrap();
+                assert_eq!(
+                    b.objects.get(victim).hp,
+                    800,
+                    "Side {side}: AirShot1 forgets its 20 dmg on RockCube (`0x080AFC7E`) and slides RockCube into opponent for 200 (1000 -> 800)!"
+                );
+            }
+
+            // Wind + Sand panel -> 50 Null sandstorm damage (and does NOT Wind-push P1 to col 6)!
+            let sand = panel_of("sand");
+            let normal = panel_of("normal");
+            let (mut b, mut l) = new_fight();
+            b.field.panel_mut(4, 2).unwrap().kind = sand;
+            b.field.panel_mut(4, 2).unwrap().display_kind = sand;
+            load_hand(&mut b, 0, &["wind"]);
+            for t in 0..160 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.field.panel(4, 2).unwrap().kind, normal, "Wind converts Sand panel (4,2) back to Normal");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 950, "Sand-upgraded Wind gust deals 50 Null damage");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).panel.x, 5, "Sandstorm gust must NOT Wind-push P1");
+
+            // AntiRecv deals 2 * heal_amount (`Recov80` -> `160` dmg)!
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["antirecv"]);
+            load_hand(&mut b2, 1, &["recov80"]);
+            for t in 0..240 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, if t == 150 { keys::A } else { 0 });
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 840, "AntiRecv must punish Recov80 for 2x80 = 160 damage");
+
+            // FstGauge permanence (`0x080FC2BC`): gauge speed stays fast (`rate > 0x10`) past 650 ticks!
+            let (mut b3, mut l3) = new_fight();
+            let base_rate = b3.gauge.rate;
+            load_hand(&mut b3, 0, &["fstgauge"]);
+            for t in 0..700 {
+                step(&mut b3, &mut l3, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(
+                b3.gauge.rate > base_rate,
+                "FstGauge must stay permanent past 600 ticks (rate={}, base={})",
+                b3.gauge.rate,
+                base_rate
+            );
+        }
+
+        // 6. CrsShld1 counter-bite (`160` dmg) & Needler2 `hit_mod = 0` (`0` mercy flash)!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["crsshld1"]);
+            load_hand(&mut b, 1, &["cannon"]);
+            for t in 0..90 {
+                let p0 = if (2..=40).contains(&t) { keys::A } else { 0 };
+                let p1 = if t == 8 { keys::A } else { 0 };
+                step(&mut b, &mut l, p0, p1);
+            }
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 1000, "CrsShld1 guard blocks Cannon");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 840, "CrsShld1 counter-bite deals 160 to attacker");
+
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["needler2"]);
+            let c1 = b2.objects.get(b2.player(1).unwrap()).collision.unwrap();
+            let mut max_flash = 0u16;
+            for t in 0..190 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                max_flash = max_flash.max(b2.collision.get(c1).status_timers[timer::FLASH]);
+            }
+            assert!(b2.objects.get(b2.player(1).unwrap()).hp < 1000, "Needler2 darts must hit P1");
+            assert_eq!(max_flash, 0, "Needler2 (`0x080AE990` bit 0x80) uses hit_mod=0 with 0 mercy flash");
+        }
+
+        // 7. Dimmed Sword Navis (`ProtoMan`) pierce `Shadow` (`0x2B` `piercing_slash`) WITHOUT triggering `AntiSwrd` (`0x080B058C`),
+        //    plus `DesrtMan` diagonal `A+Right+Down` chord + Sand conversion & `FlamMan` `B+Up x2` command!
+        {
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 1, &["shadow", "antiswrd"]);
+            load_hand(&mut b, 0, &["protoman"]);
+            for t in 0..300 {
+                step(&mut b, &mut l, 0, if t == 2 || t == 150 { keys::A } else { 0 });
+            }
+            for t in 0..280 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 840, "ProtoMan piercing_slash must hit through Shadow for 160");
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 1000, "Dimmed ProtoMan slash must NOT trigger AntiSwrd (`sword_spares`)");
+
+            // DesrtMan: P1 at (5,3), P0 holds A+RIGHT+DOWN -> steers upper fist diagonally onto (5,3) & converts to Sand!
+            let sand = panel_of("sand");
+            let (mut b2, mut l2) = new_fight();
+            warp_player(&mut b2, 1, 5, 3);
+            load_hand(&mut b2, 0, &["desrtman"]);
+            for t in 0..380 {
+                let p0 = if t == 2 {
+                    keys::A
+                } else if (120..260).contains(&t) {
+                    keys::A | keys::RIGHT | keys::DOWN
+                } else {
+                    0
+                };
+                step(&mut b2, &mut l2, p0, 0);
+            }
+            assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 880, "DesrtMan diagonal chord hits P1 at (5,3) for 120");
+            assert_eq!(b2.field.panel(5, 3).unwrap().kind, sand, "DesrtMan sand fist converts solid panel (5,3) to Sand");
+
+            // FlamMan: P1 at (4,1), P0 inputs B+Up twice during appear -> spawns pillars at (3,1) & (4,1)!
+            let (mut b3, mut l3) = new_fight();
+            warp_player(&mut b3, 1, 4, 1);
+            load_hand(&mut b3, 0, &["flamman"]);
+            for t in 0..380 {
+                let vis = find_obj(&b3, "navis/flamman-controller")
+                    .map(|r| b3.objects.get(r).flags & obj_flags::VISIBLE != 0)
+                    .unwrap_or(false);
+                let p0 = if t == 2 {
+                    keys::A
+                } else if vis {
+                    match (t / 4) % 3 {
+                        0 | 2 => keys::B | keys::UP,
+                        _ => keys::B,
+                    }
+                } else {
+                    0
+                };
+                step(&mut b3, &mut l3, p0, 0);
+            }
+            assert!(b3.objects.get(b3.player(1).unwrap()).hp < 1000, "FlamMan B+Up x2 command hits P1 at (4,1)");
+        }
+
+        // 8. ZeusHamr both-sides quake (`0x080FDAC8`), AlphArmΣ `Navi+20` + `NavRcycl`,
+        //    Z-Canon1 + Atk+10 initial-shot-only bonus (`0x080B1250`), EvilCut, H-Burst (5x100), & EverCrse!
+        {
+            // ZeusHamr hits BOTH solid-panel user P0 (250) and Aqua P1 (250*2 = 500)!
+            let (mut b, mut l) = new_fight();
+            load_hand(&mut b, 0, &["zeushamr"]);
+            for t in 0..80 {
+                step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 750, "ZeusHamr damages own-side MegaMan on solid panel for 250 Null");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 750, "ZeusHamr damages Aqua P1 on solid panel for 250 Null (not Elec!)");
+
+            // AlphArmΣ carries `navi` flag -> boosted by `Navi+20` AND replayed by `NavRcycl`!
+            let (mut b2, mut l2) = new_fight();
+            load_hand(&mut b2, 0, &["alpharmsg", "navrcycl"]);
+            b2.hands[0].attack_bonus[0] = 20; // Navi+20 applied
+            for t in 0..520 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let hp_after_first = b2.objects.get(b2.player(1).unwrap()).hp;
+            let dealt_first = 1000 - hp_after_first;
+            assert!(dealt_first > 0 && dealt_first % 70 == 0, "AlphArmΣ +20 must hit in multiples of 70 (dealt={dealt_first})");
+            for t in 0..520 {
+                step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(
+                b2.objects.get(b2.player(1).unwrap()).hp < hp_after_first,
+                "NavRcycl must replay AlphArmΣ (`navi` flag)"
+            );
+
+            // Z-Canon1 +10 bonus applies ONLY to initial activation (50x3=150), NOT subsequent A-press re-fire (40x3=120)!
+            let (mut b3, mut l3) = new_fight();
+            load_hand(&mut b3, 0, &["z-canon1"]);
+            b3.hands[0].attack_bonus[0] = 10;
+            for t in 0..210 {
+                step(&mut b3, &mut l3, if t == 2 || t == 165 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(
+                b3.objects.get(b3.player(1).unwrap()).hp,
+                730,
+                "Z-Canon1 +10 must deal 50x3=150 on initial cast and 40x3=120 on A-press re-fire (150+120=270 -> 730 HP)"
+            );
+
+            // EvilCut: steps 2 panels forward `(2,2)->(4,2)` and lands `WideSwrd -> HeroSwrd -> StepCros` = 3x150 = 450 on `(5,2)`
+            // (and fizzles in place if `(4,2)` is occupied!).
+            let (mut b4, mut l4) = new_fight();
+            load_hand(&mut b4, 0, &["evilcut"]);
+            for t in 0..100 {
+                step(&mut b4, &mut l4, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b4.objects.get(b4.player(1).unwrap()).hp, 550, "EvilCut steps to (4,2) and lands 3x150 = 450 on (5,2)");
+            assert_eq!(b4.objects.get(b4.player(0).unwrap()).panel.x, 2, "EvilCut returns MegaMan to home panel (2,2)");
+
+            // H-Burst (`5 x 100 = 500` Fire X/Plus bursts, 0-dmg probe)!
+            let (mut b5, mut l5) = new_fight();
+            load_hand(&mut b5, 0, &["h-burst"]);
+            for t in 0..140 {
+                step(&mut b5, &mut l5, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(b5.objects.get(b5.player(1).unwrap()).hp, 500, "H-Burst lands 5x100 = 500 Fire damage");
+
+            // EverCrse (`26t` shield -> `100` initial bite + `600t` haunting curse)!
+            let (mut b6, mut l6) = new_fight();
+            load_hand(&mut b6, 0, &["evercrse"]);
+            load_hand(&mut b6, 1, &["cannon"]);
+            for t in 0..240 {
+                let p0 = if (2..=28).contains(&t) { keys::A } else { 0 };
+                let p1 = if t == 8 { keys::A } else { 0 };
+                step(&mut b6, &mut l6, p0, p1);
+            }
+            assert_eq!(b6.objects.get(b6.player(0).unwrap()).hp, 1000, "EverCrse shield blocks Cannon");
+            assert!(
+                b6.objects.get(b6.player(1).unwrap()).hp < 900,
+                "EverCrse must deal 100 initial bite PLUS periodic haunting curse ticks (hp={})",
+                b6.objects.get(b6.player(1).unwrap()).hp
+            );
+            assert!(
+                b6.collision.get(b6.objects.get(b6.player(1).unwrap()).collision.unwrap()).f1 & f1::FLASHING == 0
+                    || b6.objects.get(b6.player(1).unwrap()).hp <= 800
+            );
         }
     }
 }

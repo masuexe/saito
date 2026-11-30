@@ -7,7 +7,8 @@
 local dimming_chips = require("@exelib/dimming")
 
 local ARM_SOUND = asset.sound("invisible")
-local WAIT = 24
+-- A6BE 0x080FAAA6 (10t) + 0x080FAAC6 (30t) = 40 ticks post-arm hold before undimming.
+local WAIT = 40
 
 type TrapState = {
     chip: Chip?,

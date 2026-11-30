@@ -6,7 +6,8 @@ local api = require("../rules/api")
 local dimming_chips = require("@exelib/dimming")
 
 local INVIS_SOUND = asset.sound("invisible")
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
+-- A6BE 0x080F8DE6 & 0x080FA57C -> Effect 0x00 row 0x25 (`0c-14` `shadow-clone` anim 0, 12t), flipped by alliance.
+local CLONE_FX = new.effect { sprite = asset.sprite("shadow-clone"), anim = 0, palette = 0, steps = 12 }
 
 type StealthState = { ticks: number, mode: string }
 
@@ -17,29 +18,51 @@ local STEALTH_KIND = new.kind {
     update = dimming_chips.phases {
         name = "Stealth",
         effect = function(me: Object)
+            local s = me.state :: StealthState
             if me.phase_init == 0 then
-                local user = me.related1
-                local s = me.state :: StealthState
-                if user then
-                    if s.mode == "mole" then
-                        -- A6BE 0x080F8D80: Mole sets timed submerged status only (480/720/960t).
+                local user = me.related1 or battle.player(me.alliance)
+                if s.mode == "mole" then
+                    -- A6BE 0x080F8DD8..0x080F8E30: spawn `0c-14` + SFX `0x91`, clear Invis/Shadow (`0x080B5832`),
+                    -- apply `submerged` (480/720/960t), and wait 60 ticks (`0x3C`) before undimming.
+                    if user then
+                        user:set_status_timer("flash", 0)
+                        user:set_status("invisible", false)
+                        api.set_shadow_ticks(user.alliance, 0)
                         user:set_status_timer("submerged", s.ticks)
                         user:set_status("submerged", true)
-                    else
-                        -- A6BE 0x080FA4F8: Shadow blocks non-sword hits via rules hit_guard;
-                        -- do NOT set flash (which would block swords under flash_timer_first).
-                        api.set_shadow_ticks(user.alliance, s.ticks)
+                        battle.effect(user.pos, CLONE_FX, user.alliance)
                     end
-                    battle.effect(user.pos, PUFF_FX)
+                    battle.play_sound(INVIS_SOUND)
+                    me.timer = 60
+                    me.phase_init = 8
+                else
+                    -- A6BE 0x080FA560..0x080FA5F0: spawn `0c-14` + SFX `0x91`, wait 10t (`0x0A`),
+                    -- clear Invis/Mole (`0x080B5832`) + set `shadow` (360t), then wait 30t (`0x1E`).
+                    if user then
+                        battle.effect(user.pos, CLONE_FX, user.alliance)
+                    end
+                    battle.play_sound(INVIS_SOUND)
+                    me.timer = 10
+                    me.phase_init = 4
                 end
-                battle.play_sound(INVIS_SOUND)
-                me.timer = 24
-                me.phase_init = 4
             end
             local t = me.timer - 1
             me.timer = t
-            if t < 0 then
-                dimming_chips.done(me)
+            if t <= 0 then
+                if me.phase_init == 4 then
+                    local user = me.related1 or battle.player(me.alliance)
+                    if user then
+                        user:set_status_timer("flash", 0)
+                        user:set_status("invisible", false)
+                        user:set_status_timer("submerged", 0)
+                        user:set_status("submerged", false)
+                        api.set_shadow_ticks(user.alliance, s.ticks)
+                    end
+                    me.timer = 30
+                    me.phase_init = 8
+                else
+                    dimming_chips.done(me)
+                end
             end
         end,
     },

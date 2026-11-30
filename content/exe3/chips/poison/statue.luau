@@ -13,7 +13,7 @@ local ANUBIS_SPRITE = asset.sprite("guardian") -- 0c-29: anim 1 pal 1 = Anubis, 
 local SMALL_PUFF_SPRITE = asset.sprite("small-puff")
 
 local PUFF_FX = new.effect { sprite = SMALL_PUFF_SPRITE, anim = 1, palette = 0, steps = 12 }
-local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 18 }
+local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 27 }
 
 local LAND_SOUND = asset.sound("crack-shot")
 local BLAST_SOUND = asset.sound("hit-bomb")
@@ -54,13 +54,10 @@ local function anubis_destroy(me: Object)
     me:unreserve_panel(me.future_panel_x, me.future_panel_y)
     obstacle.release_tracking(me)
     obstacle.unregister(me)
+    -- ROM 0x080DF968: lifecycle destroy unconditionally plays `0x76` (`hit-bomb`) + `14-00` anim 0 (27t) at `z + 16px`.
     local p = me.pos
-    if me.hp == 0 then
-        battle.play_sound(BLAST_SOUND)
-        battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), BLAST_FX)
-    else
-        battle.effect(Vec3.new(p.x, p.y, p.z + 0xC_0000), PUFF_FX)
-    end
+    battle.play_sound(BLAST_SOUND)
+    battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), BLAST_FX)
     me.visible = false
     me:set_lifecycle("destroy")
 end
@@ -116,7 +113,7 @@ local ANUBIS_ACTIONS: { [number]: (Object) -> () } = {
             return
         end
         me.timer2 = s.period
-        battle.hitbox(me, {
+        local h = battle.hitbox(me, {
             panel_x = me.panel_x,
             panel_y = me.panel_y,
             element = DRAIN_ELEMENT,
@@ -129,6 +126,9 @@ local ANUBIS_ACTIONS: { [number]: (Object) -> () } = {
             stamina = DRAIN_COUNTER,
             hit_mod = 0,
         })
+        if h then
+            h.run_while_dimmed = true
+        end
     end,
 }
 
@@ -150,7 +150,8 @@ statue.kind = new.kind {
             sprite:load(ANUBIS_SPRITE)
             sprite.shadow = "ground"
             sprite.palette = s.palette
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            -- ROM 0x080DF7AE: `0c-29` raw art faces LEFT; `alliance ^ 1` flips Side 0 right and Side 1 left.
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 1, 1
             sprite:set_animation(1)
             me:set_coordinates_from_panel()

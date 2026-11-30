@@ -83,25 +83,25 @@ barriers.barrier_500 = barrier {
     sound = SOUND,
 }
 
--- ID 6: Aura (blocks < 100 damage for 1800 ticks; EXE3 0c-04 anim 0 has no numeric part).
+-- ID 6: Aura (blocks < 100 damage for 1800 ticks; A6BE 0x080EE054 row 6: 0c-04 anim 0 pal 0, z_ofs -4, hidden_parts 0x03B00000).
 barriers.aura = barrier {
     id = "barrier/aura",
     behavior = "plain",
     hp = 1,
     threshold = 100,
     timer = 1800,
-    look = { sprite = AURA, anim = 0, palette = 0, attach_point = 0, hidden_parts = 0, up_steps = 9, down_steps = 19 },
+    look = { sprite = AURA, anim = 0, palette = 0, attach_point = 0, hidden_parts = 0x03B00000, up_steps = 9, down_steps = 19 },
     sound = SOUND,
 }
 
--- ID 7: LifeAura (blocks < 200 damage for 1800 ticks; EXE3 0c-04 anim 0 pal 1).
+-- ID 7: LifeAura (blocks < 200 damage for 1800 ticks; A6BE 0x080EE064 row 7: 0c-04 anim 0 pal 1, z_ofs -4, hidden_parts 0x03D00000).
 barriers.life_aura = barrier {
     id = "barrier/life-aura",
     behavior = "plain",
     hp = 1,
     threshold = 200,
     timer = 1800,
-    look = { sprite = AURA, anim = 0, palette = 1, attach_point = 0, hidden_parts = 0, up_steps = 9, down_steps = 19 },
+    look = { sprite = AURA, anim = 0, palette = 1, attach_point = 0, hidden_parts = 0x03D00000, up_steps = 9, down_steps = 19 },
     sound = SOUND,
 }
 
@@ -116,7 +116,7 @@ barriers.first_barrier = barrier {
     sound = SOUND,
 }
 
--- ID 9: BubbleWrap (1 HP, regrows after 240 ticks, popped by elec; A6BE `0x080EE044`: `08-02` bubble anim 8/9).
+-- ID 9: BubbleWrap (1 HP, regrows after 240 ticks, popped by elec; A6BE `0x080EE044`: `08-02` anim 1/2, hidden_parts 0x03B00000).
 barriers.bubble_wrap = barrier {
     id = "barrier/bubble-wrap",
     behavior = "bubble",
@@ -129,14 +129,14 @@ barriers.bubble_wrap = barrier {
     down_sound = BUBBLE_POP_SOUND,
 }
 
--- ID 10: DarkAura (blocks < 300 damage for 3000 ticks; A6BE/A3XE 0x080EDFF4 row 8: 0c-04 anim 0 pal 2).
+-- ID 10: DarkAura (blocks < 300 damage for 3000 ticks; A6BE/A3XE 0x080EE074 row 8: 0c-04 anim 0 pal 2, z_ofs -4, hidden_parts 0x03E00000).
 barriers.dark_aura = barrier {
     id = "barrier/dark-aura",
     behavior = "plain",
     hp = 1,
     threshold = 300,
     timer = 3000,
-    look = { sprite = AURA, anim = 0, palette = 2, attach_point = 0, hidden_parts = 0, up_steps = 9, down_steps = 19 },
+    look = { sprite = AURA, anim = 0, palette = 2, attach_point = 0, hidden_parts = 0x03E00000, up_steps = 9, down_steps = 19 },
     sound = SOUND,
 }
 

@@ -1,8 +1,9 @@
 --!strict
 -- EXE3 Invis (compat/chips.toml ID 0x0A0): non-dimming action turning user invisible for 360 ticks
--- (A6BE Family 17, 0x080B1FB6: b11=0x02, flash=0x168=360t, SFX 0x91, 10t action wait).
+-- (A6BE Family 17, 0x080B1FB6: b11=0x02, flash=0x168=360t, SFX 0x91, 10t action wait; clears Mole/Shadow via 0x080B5832).
 
 local anims = require("../lib/anims")
+local api = require("../rules/api")
 
 local INVIS_SOUND = asset.sound("invisible")
 -- A6BE 0x080B1FF4 -> Effect 0x00 table 0x080EDB88[0x13] = 0c-06 (`heal`), anim 0, pal 0 (8 frames x 2t = 16t).
@@ -16,9 +17,13 @@ local INVIS_ACTION = new.action {
     update = function(me: Object, s: InvisState)
         if me.step == 0 then
             me:set_animation(anims.idle(me))
+            -- A6BE 0x080B5832: Invis, Mole, and Shadow are mutually exclusive.
+            me:set_status_timer("submerged", 0)
+            me:set_status("submerged", false)
+            api.set_shadow_ticks(me.alliance, 0)
             me:set_status_timer("flash", 360)
             me:set_status("invisible", true)
-            battle.effect(me.pos, INVIS_FX)
+            battle.effect(me.pos, INVIS_FX, me.alliance)
             battle.play_sound(INVIS_SOUND)
             s.timer = 10
             me.step = 4

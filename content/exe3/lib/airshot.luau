@@ -14,7 +14,7 @@ airshot.shooter = attachment.look { sprite = air_shooter_sprite, palette = 0 }
 local NAVI_NUMBER = 0
 
 local LOOK: AirShotLook = {
-    sound = asset.sound("spreader"),
+    sound = asset.sound("cannon"), -- A6BE 0x080B25B8 = 0x74
     hold = function(me: Object, look: AttachmentLook, which: Slot)
         attachment.attach(me, look, which, NAVI_NUMBER)
     end,

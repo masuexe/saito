@@ -20,12 +20,13 @@ local OCCUPIED_PANEL = 0x0F880080
 local function push_back_on_hit(proj: Object, tx: number, ty: number)
     local opp_side = bit32.bxor(proj.alliance, 1)
     for _, opp in battle.alive_actors(opp_side) do
-        if opp.panel_x == tx and opp.panel_y == ty and not opp:status("dead") and not opp:status("super_armor") then
+        if opp.panel_x == tx and opp.panel_y == ty and not opp:status("dead") then
             local nx = opp.panel_x + proj.facing
             if field.valid(nx, ty) then
                 local p = field.panel(nx, ty)
                 if p and p.alliance == opp.alliance and field.check(nx, ty, SOLID_PANEL, OCCUPIED_PANEL) and opp:can_move() then
                     opp.panel_x = nx
+                    opp.future_panel_x, opp.future_panel_y = nx, ty
                     opp:set_coordinates_from_panel()
                     opp:update_collision_panels()
                 end
@@ -51,7 +52,7 @@ local AIRSHOT_PROJ_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack, collision.hits_navis, 4)
+            me:setup_collision(collision.pushing, collision.hits_navis, 4)
             me.collision:set_hit_effect(sparks.impact)
             me.collision:set_region(regions.single)
             me.collision:present()

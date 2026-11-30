@@ -44,7 +44,7 @@ local shotgun: Chip = {
     mb = 8,
     damage = 30,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -58,7 +58,7 @@ local v_gun: Chip = {
     mb = 8,
     damage = 30,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -72,7 +72,7 @@ local sidegun: Chip = {
     mb = 8,
     damage = 30,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -86,7 +86,7 @@ local spreader_chip: Chip = {
     mb = 16,
     damage = 30,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -100,7 +100,7 @@ local bubbler: Chip = {
     mb = 14,
     damage = 60,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -114,7 +114,7 @@ local bub_v: Chip = {
     mb = 22,
     damage = 60,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -128,7 +128,7 @@ local bublside: Chip = {
     mb = 30,
     damage = 60,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -142,7 +142,7 @@ local heatshot: Chip = {
     mb = 16,
     damage = 40,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -156,7 +156,7 @@ local heat_v: Chip = {
     mb = 24,
     damage = 40,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -170,7 +170,7 @@ local heatside: Chip = {
     mb = 32,
     damage = 40,
     hit_param = 0,
-    lockout = 0,
+    lockout = 15,
     flags = { "has_damage", "standard_library", "library" },
 }
 

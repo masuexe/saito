@@ -5,35 +5,101 @@
 
 local api = require("../../rules/api")
 local collision = require("../../rules/collision")
-local dimming_chips = require("@exelib/dimming")
 local h = require("./helpers")
 local regions = require("@exelib/regions")
 local sparks = require("../../lib/sparks")
 local statuses = require("../../rules/status")
 
 -- =============================================================================
--- 10. DesrtMan (V1-V5, 0x0F7..0x0FB): A6BE Actor 0x28 (0x080C0E60) -> Atk 0x4B.
---     Emerges on user panel (SFX 0x11B, aborts on hole!), spawns 2 Sand Fist
---     projectiles at (x+dir, y-1) and (x+dir, y+1) if solid, supports Down/Up+A
---     diagonal aiming (SFX 0xC8), turns every crossed solid panel to SAND, and
---     deals piercing non-breaking damage (`collision.piercing`, hit_mod=3).
+-- 10. DesrtMan (V1-V5, 0x0F7..0x0FB): A6BE Actor 0x28 (`0x080C0E60`) -> Atk `0x4B` (`0x080DF428`).
+--     Emerges on user panel (`with_sprite`, SFX `0x11B`, aborts to `LEAVE` on hole!),
+--     spawns 2 Sand Fist projectiles at `(x+dir, y-1)` and `(x+dir, y+1)` if solid,
+--     polls 3-tick newly-pressed chord `A + Forward + Down` (upper) / `A + Forward + Up`
+--     (lower) during windup (`15t` emerge + `21t` hold + `12t` `anim 6/7` -> SFX `0xBD`,
+--     `vx = 0x05_0000` straight or `(0x04_4997, ±0x02_928D)` diagonal), overwrites every
+--     crossed solid panel to `"sand"`, re-arms `collision.piercing` (`sparks.heavy`, `hit_mod = 3`)
+--     on each new panel, and waits for both fists to exit before sinking!
 -- =============================================================================
+type DesrtState = { fists_done: number, pal_tick: number }
+
 type DesrtFistState = {
-    upper: boolean,
-    mode: number, -- 0=windup, 1=flying
+    lower: boolean,
+    sub: number, -- 0=emerge(15t), 1=poll(21t), 2=launch_anim(12t), 3=flying
     tick: number,
-    diag: number, -- 0=straight, +1=down, -1=up
-    hit_done: boolean,
+    pal_tick: number,
+    diag: number, -- 0=straight, 1=up-fwd, 2=down-fwd
+    chord_timer: number,
+    chord_mask: number,
+    vx: number,
+    vy: number,
+    last_px: number,
+    last_py: number,
 }
+
+local function notify_desrt_fist_done(me: Object)
+    local ctrl = me.related1
+    if ctrl and ctrl.active then
+        local ds = ctrl.state :: DesrtState
+        ds.fists_done = math.min(2, ds.fists_done + 1)
+    end
+end
+
+local function poll_desrt_fist_input(me: Object, s: DesrtFistState)
+    if s.diag ~= 0 then
+        return
+    end
+    local owner = battle.player(me.alliance)
+    if not owner then
+        return
+    end
+    local fwd_key: Key = if me.alliance == 0 then "right" else "left"
+    local v_key: Key = if s.lower then "up" else "down"
+    local pressed = 0
+    if owner:dimmed_pressed("a") then
+        pressed = bit32.bor(pressed, 1)
+    end
+    if owner:dimmed_pressed(fwd_key) then
+        pressed = bit32.bor(pressed, 2)
+    end
+    if owner:dimmed_pressed(v_key) then
+        pressed = bit32.bor(pressed, 4)
+    end
+    if s.chord_timer > 0 then
+        s.chord_timer -= 1
+        s.chord_mask = bit32.bor(s.chord_mask, pressed)
+    elseif pressed ~= 0 then
+        s.chord_mask = pressed
+        s.chord_timer = 2
+    else
+        s.chord_mask = 0
+    end
+    if s.chord_mask == 7 then
+        s.diag = if s.lower then 1 else 2
+        battle.play_sound(h.GAUGE_FULL_SOUND)
+    end
+end
 
 local DESRT_FIST_KIND = new.kind {
     id = "navis/desrtman-fist",
     pool = "attack",
-    state = { upper = "bool", mode = "u8", tick = "u8", diag = "i8", hit_done = "bool" },
+    state = {
+        lower = "bool",
+        sub = "u8",
+        tick = "u8",
+        pal_tick = "u8",
+        diag = "u8",
+        chord_timer = "u8",
+        chord_mask = "u8",
+        vx = "i32",
+        vy = "i32",
+        last_px = "u8",
+        last_py = "u8",
+    },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
             if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                notify_desrt_fist_done(me)
                 me:free()
                 return
             end
@@ -42,85 +108,115 @@ local DESRT_FIST_KIND = new.kind {
             local sprite = me.sprite
             sprite:load(h.DESRTMAN_SPRITE)
             sprite.shadow = "ground"
+            sprite.palette = 0
             sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = if s.upper then 9 else 10, 0xFF
+            me.anim, me.anim_loaded = if s.lower then 10 else 9, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            s.mode = 0
-            s.tick = 0
+            s.sub = 0
+            s.tick = 14
+            s.pal_tick = 0
             s.diag = 0
-            s.hit_done = false
-            field.set_type(me.panel_x, me.panel_y, "sand")
+            s.chord_timer = 0
+            s.chord_mask = 0
+            s.vx, s.vy = 0, 0
+            s.last_px, s.last_py = me.panel_x, me.panel_y
+            if not me:create_collision() then
+                notify_desrt_fist_done(me)
+                me:free()
+                return
+            end
+            -- ROM 0x080DF4A2: collision active from spawn (`row 0x12`, `sparks.heavy`, `z = 0x10`, `hit_mod = 3`)!
+            me:setup_collision(collision.piercing, collision.hits_navis, 3)
+            me.collision.hits_while_dimmed = true
+            me.collision:set_hit_effect(sparks.heavy)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            if field.solid(me.panel_x, me.panel_y) then
+                field.overwrite(me.panel_x, me.panel_y, "sand", nil)
+            end
             battle.play_sound(h.SAND_EMERGE_SOUND)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
             if battle.over() then
+                c:set_region(nil)
+                notify_desrt_fist_done(me)
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: DesrtFistState
-            if field.solid(me.panel_x, me.panel_y) then
-                field.set_type(me.panel_x, me.panel_y, "sand")
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
             end
-            if s.mode == 0 then
-                -- Poll diagonal aim command during 20f windup.
-                local owner = battle.player(me.alliance)
-                if owner and s.diag == 0 and owner:dimmed_held("a") then
-                    if s.upper and owner:dimmed_held("down") then
-                        s.diag = 1
-                        battle.play_sound(h.GAUGE_FULL_SOUND)
-                    elseif not s.upper and owner:dimmed_held("up") then
-                        s.diag = -1
-                        battle.play_sound(h.GAUGE_FULL_SOUND)
-                    end
+            local s = me.state :: DesrtFistState
+            if s.sub == 0 then
+                s.pal_tick += 1
+                me.sprite.palette = (s.pal_tick // 8) % 3
+                if s.tick > 0 then
+                    s.tick -= 1
+                else
+                    s.sub = 1
+                    s.tick = 20
                 end
-                s.tick += 1
-                if s.tick >= 20 then
-                    s.mode = 1
-                    s.tick = 0
-                    me.anim, me.anim_loaded = if s.upper then 6 else 7, 0xFF
-                    battle.play_sound(h.CLAW_SOUND)
-                    if not me:create_collision() then
-                        me:set_lifecycle("destroy")
-                        return
+            elseif s.sub == 1 then
+                s.pal_tick += 1
+                me.sprite.palette = (s.pal_tick // 8) % 3
+                poll_desrt_fist_input(me, s)
+                if s.tick > 0 then
+                    s.tick -= 1
+                else
+                    s.sub = 2
+                    s.tick = 11
+                    me.sprite.palette = 0
+                    me.anim, me.anim_loaded = if s.lower then 7 else 6, 0xFF
+                end
+            elseif s.sub == 2 then
+                poll_desrt_fist_input(me, s)
+                if s.tick > 0 then
+                    s.tick -= 1
+                else
+                    -- ROM 0x080DF5C8..0x080DF606: launch with exact `16.16` velocity + SFX `0xBD`!
+                    local dir = if me.alliance == 0 then 1 else -1
+                    if s.diag == 0 then
+                        s.vx = 0x00050000 * dir
+                        s.vy = 0
+                    elseif s.diag == 1 then
+                        s.vx = 0x00044997 * dir
+                        s.vy = -0x0002928D
+                    else
+                        s.vx = 0x00044997 * dir
+                        s.vy = 0x0002928D
                     end
-                    me:setup_collision(collision.piercing, collision.hits_navis, 3)
-                    me.collision.hits_while_dimmed = true
-                    me.collision:set_hit_effect(sparks.impact)
-                    me.collision:set_region(regions.single)
-                    me.collision:present()
+                    battle.play_sound(h.CLAW_SOUND)
+                    s.sub = 3
                 end
             else
-                if me.has_collision then
-                    local c = me.collision
-                    c:remove()
-                    me:hit_spark()
-                    if c.hit_flags ~= 0 then
-                        s.hit_done = true
-                        c:set_region(nil)
-                    end
-                end
-                local vx = if s.diag ~= 0 then 0x04_4999 else 0x05_0000
-                local vy = if s.diag ~= 0 then 0x02_9290 * s.diag else 0
                 local p = me.pos
-                me.pos = Vec3.new(int.i32(p.x + vx * me.facing), int.i32(p.y + vy), p.z)
-                me:set_panel_from_coordinates()
-                if not field.valid(me.panel_x, me.panel_y) then
-                    if me.has_collision then
-                        me.collision:set_region(nil)
-                    end
+                local nx = int.i32(p.x + s.vx)
+                local ny = int.i32(p.y + s.vy)
+                me.pos = Vec3.new(nx, ny, 0)
+                local px, py = field.panel_at(nx, ny, me.alliance)
+                if not field.valid(px, py) then
+                    c:set_region(nil)
+                    h.dim_effect( Vec3.new(nx, ny, 0x10_0000), h.PUFF_FX)
+                    notify_desrt_fist_done(me)
                     me:set_lifecycle("destroy")
                     return
                 end
-                if field.solid(me.panel_x, me.panel_y) then
-                    field.set_type(me.panel_x, me.panel_y, "sand")
-                end
-                if me.has_collision then
-                    me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
-                    me.collision:present()
+                me.panel_x, me.panel_y = px, py
+                c.panel_x, c.panel_y = px, py
+                if px ~= s.last_px or py ~= s.last_py then
+                    s.last_px, s.last_py = px, py
+                    c:set_region(regions.single)
                 end
             end
+            if field.solid(me.panel_x, me.panel_y) then
+                field.overwrite(me.panel_x, me.panel_y, "sand", nil)
+            end
+            c:present()
             me:update_sprite_while_dimmed()
         else
             me:destroy()
@@ -128,40 +224,46 @@ local DESRT_FIST_KIND = new.kind {
     end,
 }
 
-type DesrtState = { spawned: boolean }
-
 local DESRTMAN_KIND = new.kind {
     id = "navis/desrtman-controller",
     pool = "effect",
-    state = { spawned = "bool" },
+    state = { fists_done = "u8", pal_tick = "u8" },
     update = h.navi_phases {
         name = "DesrtMan",
         appear = h.appear_desrtman(),
         effect = function(me: Object)
             local s = me.state :: DesrtState
             if me.phase_init == 0 then
-                h.set_navi_anim(me, 2)
-                me.timer = 0
-                s.spawned = true
+                me.timer = 20
+                s.fists_done = 0
+                s.pal_tick = 41
                 local fx = me.panel_x + me.facing
-                for _, info in { { dy = -1, upper = true }, { dy = 1, upper = false } } do
+                for _, info in { { dy = -1, lower = false }, { dy = 1, lower = true } } do
                     local fy = me.panel_y + info.dy
                     if field.valid(fx, fy) and field.solid(fx, fy) then
                         local fist = battle.spawn(DESRT_FIST_KIND)
                         if fist then
                             fist.panel_x, fist.panel_y = fx, fy
                             fist.alliance, fist.flip = me.alliance, me.flip
+                            fist.related1 = me
                             fist.run_while_dimmed = true
                             fist:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                            ;(fist.state :: DesrtFistState).upper = info.upper
+                            ;(fist.state :: DesrtFistState).lower = info.lower
+                        else
+                            s.fists_done += 1
                         end
+                    else
+                        s.fists_done += 1
                     end
                 end
                 me.phase_init = 4
             end
+            s.pal_tick += 1
+            me.sprite.palette = (s.pal_tick // 8) % 3
             me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 56 then
+            if me.timer > 0 then
+                me.timer -= 1
+            elseif s.fists_done >= 2 then
                 h.end_navi(me)
             end
         end,
@@ -170,17 +272,21 @@ local DESRTMAN_KIND = new.kind {
 }
 
 -- =============================================================================
--- 11. FlamMan (V1-V5, 0x101..0x105): A6BE Actor 0x3B (0x080C6038) -> Atk 0x6A.
---     Checks user solid panel, spawns Up/Down-steerable 1-panel Fire Pillar trail
---     (`10-22`, SFX 0x80) starting at `(x+dir, y)` advancing every 18f (stops at
---     holes!), plus B-held command mode expanding into 3-panel & 5-panel waves!
+-- 11. FlamMan (V1-V5, 0x101..0x105): A6BE Actor 0x3B (`0x080C6038`) -> Atk `0x6A` (`0x080E344C`).
+--     Checks user solid panel at end of APPEAR (`38t`, `with_sprite`), spawns `42t`
+--     Fire Pillars (`10-22`, SFX `0x80`, `collision.piercing`, `element = 1` Fire, `hit_mod = 3`)
+--     starting at `(x+dir, y)` every `20f` (stops on holes!).
+--     Supports BOTH normal Up/Down steering AND `0x080C634A` `B + D-pad` command mode:
+--       - Holding `B + D-pad` during `APPEAR` / `anim 3` (`59f` window) records Up / Forward / Down
+--         direction counts (`1x` -> Wave 0 `(dx=+1, dy=-1/0/+1)`; `2x` -> Wave 1 `(dx=+2, dy=-2..-1 / 0 / +1..+2)`
+--         gated by solid Wave 0 parent tile)!
 -- =============================================================================
-type FlamPillarState = { ticks: number }
+type FlamPillarState = { sub: number, timer: number, hit_done: boolean }
 
 local FLAM_PILLAR_KIND = new.kind {
     id = "navis/flamman-pillar",
     pool = "attack",
-    state = { ticks = "u8" },
+    state = { sub = "u8", timer = "u8", hit_done = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -192,43 +298,67 @@ local FLAM_PILLAR_KIND = new.kind {
             local sprite = me.sprite
             sprite:load(h.FIRE_PILLAR_SPRITE)
             sprite.shadow = "ground"
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            ;(me.state :: FlamPillarState).ticks = 24
-            h.dim_hitbox(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = 1, -- fire
-                z = 0x10_0000,
-                region = regions.single,
-                hit_effect = sparks.fire,
-                target = collision.hits_navis,
-                self_type = collision.piercing,
-                damage = me.damage,
-                stamina = me.stamina,
-                hit_mod = 3,
-            })
+            local s = me.state :: FlamPillarState
+            s.sub = 0
+            s.timer = 2
+            s.hit_done = false
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.piercing, collision.hits_navis, 3)
+            me.collision.element = 1 -- fire
+            me.collision.hits_while_dimmed = true
+            me.collision:set_hit_effect(sparks.fire)
+            me.collision:set_region(regions.single)
+            me.collision:present()
             battle.play_sound(h.DAMAGE_SOUND)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
-            if battle.over() then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: FlamPillarState
-            if s.ticks == 16 then
-                me.anim, me.anim_loaded = 1, 0xFF
-            elseif s.ticks == 8 then
-                me.anim, me.anim_loaded = 2, 0xFF
+            if not s.hit_done and c.hit_flags ~= 0 then
+                s.hit_done = true
+                c:set_region(nil)
             end
-            s.ticks -= 1
-            if s.ticks <= 0 then
-                me:set_lifecycle("destroy")
-                return
+            if s.sub == 0 then
+                if s.timer > 0 then
+                    s.timer -= 1
+                else
+                    s.sub = 1
+                    s.timer = 36
+                    me.anim, me.anim_loaded = 1, 0xFF
+                end
+            elseif s.sub == 1 then
+                if s.timer > 0 then
+                    s.timer -= 1
+                else
+                    s.sub = 2
+                    s.timer = 2
+                    me.anim, me.anim_loaded = 2, 0xFF
+                end
+            else
+                if s.timer > 0 then
+                    s.timer -= 1
+                else
+                    c:set_region(nil)
+                    me:set_lifecycle("destroy")
+                    return
+                end
             end
+            c:present()
             me:update_sprite_while_dimmed()
         else
             me:destroy()
@@ -236,14 +366,85 @@ local FLAM_PILLAR_KIND = new.kind {
     end,
 }
 
+-- `08-05` `anim 13` mouth breath flame overlay (`Effect 0x1D`, `0x080EFEE4`, active during first 20t of `anim 6`).
+local FLAM_BREATH_FX = new.effect { sprite = h.FLAMMAN_SPRITE, anim = 13, palette = 0, steps = 20 }
+
 type FlamState = {
-    aborted: boolean,
     cmd_mode: boolean,
+    prev_dir: number,
+    up_cnt: number,
+    fwd_cnt: number,
+    down_cnt: number,
+    steer_dy: number,
     stopped: boolean,
+    step_cd: number,
     cur_x: number,
     cur_y: number,
     wave: number,
+    w0_up: boolean,
+    w0_fwd: boolean,
+    w0_down: boolean,
 }
+
+local function poll_flam_cmd(me: Object, reset: boolean)
+    local s = me.state :: FlamState
+    if reset then
+        s.cmd_mode = false
+        s.prev_dir = 0
+        s.up_cnt = 0
+        s.fwd_cnt = 0
+        s.down_cnt = 0
+    end
+    local owner = battle.player(me.alliance)
+    if not owner then
+        return
+    end
+    local fwd_key: Key = if me.alliance == 0 then "right" else "left"
+    local back_key: Key = if me.alliance == 0 then "left" else "right"
+    local up = owner:dimmed_held("up")
+    local down = owner:dimmed_held("down")
+    local fwd = owner:dimmed_held(fwd_key)
+    local back = owner:dimmed_held(back_key)
+    local any_dpad = up or down or fwd or back
+    if not s.cmd_mode then
+        if owner:dimmed_held("b") and any_dpad then
+            s.cmd_mode = true
+        else
+            return
+        end
+    end
+    -- ROM 0x080C64BA (`[0x080C64D4]`): 8-way compass code (`1=Up, 2=Up+Fwd, 3=Fwd, 4=Down+Fwd, 5=Down, 6=Down+Back, 7=Back, 8=Up+Back`).
+    local dir_code = 0
+    if not (fwd and back) and not (up and down) then
+        if up and fwd then
+            dir_code = 2
+        elseif up and back then
+            dir_code = 8
+        elseif up then
+            dir_code = 1
+        elseif down and fwd then
+            dir_code = 4
+        elseif down and back then
+            dir_code = 6
+        elseif down then
+            dir_code = 5
+        elseif fwd then
+            dir_code = 3
+        elseif back then
+            dir_code = 7
+        end
+    end
+    if dir_code ~= s.prev_dir then
+        s.prev_dir = dir_code
+        if dir_code == 1 and s.up_cnt < 2 then
+            s.up_cnt += 1
+        elseif dir_code == 3 and s.fwd_cnt < 2 then
+            s.fwd_cnt += 1
+        elseif dir_code == 5 and s.down_cnt < 2 then
+            s.down_cnt += 1
+        end
+    end
+end
 
 local function spawn_flam_pillar(owner: Object, px: number, py: number): boolean
     if not field.valid(px, py) or not field.solid(px, py) then
@@ -263,78 +464,124 @@ end
 local FLAMMAN_KIND = new.kind {
     id = "navis/flamman-controller",
     pool = "effect",
-    state = { aborted = "bool", cmd_mode = "bool", stopped = "bool", cur_x = "i8", cur_y = "i8", wave = "u8" },
+    state = {
+        cmd_mode = "bool",
+        prev_dir = "u8",
+        up_cnt = "u8",
+        fwd_cnt = "u8",
+        down_cnt = "u8",
+        steer_dy = "i8",
+        stopped = "bool",
+        step_cd = "u8",
+        cur_x = "i8",
+        cur_y = "i8",
+        wave = "u8",
+        w0_up = "bool",
+        w0_fwd = "bool",
+        w0_down = "bool",
+    },
     update = h.navi_phases {
         name = "FlamMan",
         appear = h.appear_shader(h.FLAMMAN_SPRITE, 5, 6, 0, 32, function(me: Object, t: number)
-            if t == 0 then
-                (me.state :: FlamState).cmd_mode = false
-            end
-            local owner = battle.player(me.alliance)
-            if owner and owner:dimmed_held("b") then
-                (me.state :: FlamState).cmd_mode = true
-            end
-        end),
+            poll_flam_cmd(me, t == 0)
+        end, false),
         effect = function(me: Object)
             local s = me.state :: FlamState
             if me.phase_init == 0 then
-                me.timer = 0
-                s.aborted = not h.user_panel_solid(me)
-                if s.aborted then
+                if not h.user_panel_solid(me) then
                     h.end_navi(me)
                     return
                 end
+                me.timer = 0
                 h.set_navi_anim(me, 3)
+                s.steer_dy = 0
                 s.stopped = false
+                s.step_cd = 20
                 s.cur_x = me.panel_x + me.facing
                 s.cur_y = me.panel_y
                 s.wave = 0
+                s.w0_up, s.w0_fwd, s.w0_down = false, false, false
                 me.phase_init = 4
             end
-            local owner = battle.player(me.alliance)
-            if me.timer < 21 and owner and owner:dimmed_held("b") then
-                s.cmd_mode = true
-            end
-            if me.timer == 21 then
+            local t = me.timer
+            if t < 21 then
+                poll_flam_cmd(me, false)
+            elseif t == 21 then
                 h.set_navi_anim(me, 4)
-            elseif me.timer == 37 then
+            elseif t == 37 then
+                -- ROM 0x080C6218: `anim = 6` (`91t`: `90..0`), `step_cd = 20`, mouth flame (`anim 13` 20t), 1st pillar!
                 h.set_navi_anim(me, 6)
+                s.step_cd = 20
+                h.dim_effect(me.pos, FLAM_BREATH_FX, bit32.bxor(me.alliance, 1))
                 if not spawn_flam_pillar(me, s.cur_x, s.cur_y) then
                     s.stopped = true
                 end
-            elseif me.timer == 47 then
-                h.set_navi_anim(me, 5)
-            end
-            if not s.stopped and me.timer > 37 and (me.timer - 37) % 18 == 0 then
-                s.wave += 1
-                if s.cmd_mode then
-                    if s.wave == 1 then
-                        for dy = -1, 1 do
-                            spawn_flam_pillar(me, s.cur_x + me.facing, s.cur_y + dy)
-                        end
-                    elseif s.wave == 2 then
-                        for dy = -2, 2 do
-                            spawn_flam_pillar(me, s.cur_x + me.facing * 2, s.cur_y + dy)
-                        end
-                        s.stopped = true
-                    end
-                else
-                    s.cur_x += me.facing
-                    if owner then
-                        if owner:dimmed_held("up") and s.cur_y > 1 then
-                            s.cur_y -= 1
-                        elseif owner:dimmed_held("down") and s.cur_y < 3 then
-                            s.cur_y += 1
+            elseif t > 37 then
+                if t == 57 then
+                    -- ROM 0x080C626E (`timer == 70`): switch to `anim 5` after 20t breath!
+                    h.set_navi_anim(me, 5)
+                end
+                -- ROM 0x080C6382: step flame trail / command waves every 20t!
+                if not s.stopped then
+                    if not s.cmd_mode and s.steer_dy == 0 then
+                        local owner = battle.player(me.alliance)
+                        if owner then
+                            if owner:dimmed_held("up") then
+                                s.steer_dy = -1
+                            elseif owner:dimmed_held("down") then
+                                s.steer_dy = 1
+                            end
                         end
                     end
-                    if not spawn_flam_pillar(me, s.cur_x, s.cur_y) then
-                        s.stopped = true
+                    s.step_cd -= 1
+                    if s.step_cd == 0 then
+                        s.step_cd = 20
+                        if s.cmd_mode then
+                            if s.wave == 0 then
+                                s.wave = 1
+                                local x1 = s.cur_x + me.facing
+                                if s.up_cnt >= 1 then
+                                    s.w0_up = spawn_flam_pillar(me, x1, s.cur_y - 1)
+                                end
+                                if s.fwd_cnt >= 1 then
+                                    s.w0_fwd = spawn_flam_pillar(me, x1, s.cur_y)
+                                end
+                                if s.down_cnt >= 1 then
+                                    s.w0_down = spawn_flam_pillar(me, x1, s.cur_y + 1)
+                                end
+                            else
+                                local x2 = s.cur_x + me.facing * 2
+                                if s.up_cnt >= 2 and s.w0_up then
+                                    spawn_flam_pillar(me, x2, s.cur_y - 2)
+                                    spawn_flam_pillar(me, x2, s.cur_y - 1)
+                                end
+                                if s.fwd_cnt >= 2 and s.w0_fwd then
+                                    spawn_flam_pillar(me, x2, s.cur_y)
+                                end
+                                if s.down_cnt >= 2 and s.w0_down then
+                                    spawn_flam_pillar(me, x2, s.cur_y + 1)
+                                    spawn_flam_pillar(me, x2, s.cur_y + 2)
+                                end
+                                s.stopped = true
+                            end
+                        else
+                            local ny = s.cur_y + s.steer_dy
+                            if ny >= 1 and ny <= 3 then
+                                s.cur_y = ny
+                            end
+                            s.steer_dy = 0
+                            s.cur_x += me.facing
+                            if not spawn_flam_pillar(me, s.cur_x, s.cur_y) then
+                                s.stopped = true
+                            end
+                        end
                     end
                 end
             end
             me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 122 then
+            me.timer = t + 1
+            -- ROM 0x080C6280..0x080C629C: wait at least `37 + 91 = 128t` AND until `stopped`!
+            if me.timer >= 128 and s.stopped then
                 h.end_navi(me)
             end
         end,
@@ -343,18 +590,87 @@ local FLAMMAN_KIND = new.kind {
 }
 
 -- =============================================================================
--- 12. DrillMan (V1-V5, 0x106..0x10A): A6BE Actor 0x37 (0x080C4F00).
---     3 distinct phases:
---       (1) 3 staggered horizontal drills (`08-06` anim 14/5, vx=8px/f, SFX 0x12C, piercing_break)
---       (2) 3 warning-flashed vertical drills on enemy panels cracking panels (SFX 0xF3 + 0x12C)
---       (3) 3 falling boulders (`10-35`, SFX 0x95/0x101) on solid enemy panels!
+-- 12. DrillMan (V1-V5, 0x106..0x10A): A6BE Actor 0x37 (`0x080C4F00`)
+--     + Fx `0x1B` (`0x080EFBA0`) + Atk `0x64` (`0x080E2700`) + Atk `0x65` (`0x080E293C`)
+--     + Atk `0x5F` (`0x080E1E78`).
+--     3 distinct ROM phases (`appear = nil`, DrillMan body uses `with_sprite`):
+--       (1) Shuffled back-column horizontal drills (`t = 20, 40, 60`, `18t` erupt at `1 px/f`
+--           with `08-06` `anim 6 -> 7` dirt + `0x12C`, then `8 px/f` across field; one random
+--           row carries `DrillMan` `anim 5` + nose-cone `anim 11 -> 13`, others `anim 14 -> 15`;
+--           `collision.thrown_piercing` `0x1C`, `sparks.shock` `0x02`, `hit_mod = 3`).
+--       (2) After `31t` pause, up to 3 distinct enemy-area vertical drills (`31t` `8f`-blink
+--           highlight -> `15t` `anim 10` eruption with `DrillMan` `anim 4` on slot 1, `0xF3 + 0x12C`,
+--           `field.break_panel` + `PUFF_FX`, `h.THROWN_PIERCING_BREAK` `0x1A`, `sparks.shock` ->
+--           `+10 px/f` sky ascent in `anim 12` to `z > 160px`).
+--       (3) After `11t` pause + `shake_camera(1, 10)`, up to 3 falling boulders (`10-35` `anim 0`,
+--           `z = 160px`, `gz = 0x1000`, `collision.piercing` `0x12`, `sparks.roll` `0x08` armed below
+--           `z < 30px`, shattering into 2 arcing `10-35` `anim 1` shards + `0x95` on hit/solid land)!
 -- =============================================================================
-type HorizDrillState = { is_navi: boolean, last_x: number }
+type DrillRubbleState = { vx: number, vz: number }
+
+local DRILL_RUBBLE_KIND = new.kind {
+    id = "navis/drillman-rubble",
+    pool = "effect",
+    state = { vx = "i32", vz = "i32" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(h.DRILL_BOULDER_SPRITE)
+            sprite.shadow = "ground"
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 1, 0xFF
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            if battle.over() then
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: DrillRubbleState
+            local nx = int.i32(me.pos.x + s.vx)
+            local nz = int.i32(me.pos.z + s.vz)
+            s.vz = int.i32(s.vz - 0x00_3000)
+            if nz <= 0 then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            me.pos = Vec3.new(nx, me.pos.y, nz)
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+local function spawn_boulder_rubble(boulder: Object)
+    battle.play_sound(h.BOULDER_LAND_SOUND)
+    local specs: { { number } } = { { 0x00_8000, 0x02_8000 }, { -0x00_8000, 0x03_0000 } }
+    for _, sp in specs do
+        local r = battle.spawn(DRILL_RUBBLE_KIND)
+        if r then
+            r.alliance = boulder.alliance
+            r.pos = Vec3.new(boulder.pos.x, boulder.pos.y, math.max(0x01_0000, boulder.pos.z))
+            r.run_while_dimmed = true
+            local rs = r.state :: DrillRubbleState
+            rs.vx = sp[1] * (if boulder.alliance == 0 then 1 else -1)
+            rs.vz = sp[2]
+        end
+    end
+end
+
+type HorizDrillState = { is_navi: boolean, ticks: number, last_x: number, dirt_x: number, dirt_y: number }
 
 local DRILL_HORIZ_KIND = new.kind {
     id = "navis/drillman-horiz",
     pool = "attack",
-    state = { is_navi = "bool", last_x = "u8" },
+    state = { is_navi = "bool", ticks = "u8", last_x = "u8", dirt_x = "i32", dirt_y = "i32" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -367,43 +683,90 @@ local DRILL_HORIZ_KIND = new.kind {
             local sprite = me.sprite
             sprite:load(h.DRILLMAN_SPRITE)
             sprite.shadow = "ground"
-            sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = if s.is_navi then 5 else 14, 0xFF
+            local flip = bit32.bxor(me.alliance, 1)
+            sprite:set_flip(flip)
+            me.anim, me.anim_loaded = if s.is_navi then 11 else 14, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            s.last_x = 0
+            s.ticks = 0
+            s.last_x = me.panel_x
+            s.dirt_x = me.pos.x
+            s.dirt_y = int.i32(me.pos.y - 0x01_0000)
+            if s.is_navi then
+                local ctrl = me.related1
+                if ctrl and ctrl.active then
+                    h.move_navi(ctrl, me.panel_x, me.panel_y, 0)
+                    h.set_navi_anim(ctrl, 5)
+                    ctrl.visible = true
+                end
+            end
+            if not me:create_collision() then
+                if s.is_navi then
+                    local ctrl = me.related1
+                    if ctrl and ctrl.active then
+                        ctrl.visible = false
+                    end
+                end
+                me:free()
+                return
+            end
             battle.play_sound(h.DRILL_SPIN_SOUND)
+            h.dim_effect(Vec3.new(s.dirt_x, s.dirt_y, -0x01_0000), h.DRILL_DIRT_1_FX, flip)
+            me:setup_collision(collision.thrown_piercing, collision.hits_navis, 3)
+            local c = me.collision
+            c.hits_while_dimmed = true
+            c.element = 0
+            c.hit_effect = sparks.shock
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:set_region(regions.single)
+            c:present()
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
             if battle.over() then
+                c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
+            end
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
             end
             local s = me.state :: HorizDrillState
-            if me.panel_x ~= s.last_x and field.valid(me.panel_x, me.panel_y) then
-                s.last_x = me.panel_x
-                h.dim_hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.breaking,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing_break,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
+            s.ticks += 1
+            if s.ticks == 17 then
+                h.dim_effect(Vec3.new(s.dirt_x, s.dirt_y, -0x01_0000), h.DRILL_DIRT_2_FX, bit32.bxor(me.alliance, 1))
             end
-            local p = me.pos
-            me.pos = Vec3.new(int.i32(p.x + 0x08_0000 * me.facing), p.y, p.z)
-            me:set_panel_from_coordinates()
-            if not field.valid(me.panel_x, me.panel_y) then
+            local dir = if me.alliance == 0 then 1 else -1
+            local step_x = if s.ticks <= 18 then (0x01_0000 * dir) else (0x08_0000 * dir)
+            if s.ticks == 18 then
+                me.anim, me.anim_loaded = if s.is_navi then 13 else 15, 0xFF
+            end
+            local nx = int.i32(me.pos.x + step_x)
+            me.pos = Vec3.new(nx, me.pos.y, 0)
+            local ctrl = me.related1
+            if s.is_navi and ctrl and ctrl.active then
+                ctrl.pos = me.pos
+            end
+            local px, py = field.panel_at(nx, me.pos.y, me.alliance)
+            if not field.valid(px, py) then
+                if s.is_navi and ctrl and ctrl.active then
+                    ctrl.visible = false
+                end
+                c:set_region(nil)
+                me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
+            me.panel_x, me.panel_y = px, py
+            c.panel_x, c.panel_y = px, py
+            if px ~= s.last_x then
+                s.last_x = px
+                c:set_region(regions.single)
+            end
+            c:present()
             me:update_sprite_while_dimmed()
         else
             me:destroy()
@@ -411,12 +774,12 @@ local DRILL_HORIZ_KIND = new.kind {
     end,
 }
 
-type VertDrillState = { ticks: number, erupted: boolean }
+type VertDrillState = { is_navi: boolean, sub: number, timer: number }
 
 local DRILL_VERT_KIND = new.kind {
     id = "navis/drillman-vert",
     pool = "attack",
-    state = { ticks = "u8", erupted = "bool" },
+    state = { is_navi = "bool", sub = "u8", timer = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -432,47 +795,86 @@ local DRILL_VERT_KIND = new.kind {
             me.anim, me.anim_loaded = 10, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(h.THROWN_PIERCING_BREAK, collision.hits_navis, 3)
+            local c = me.collision
+            c.hits_while_dimmed = true
+            c.element = 0
+            c.hit_effect = sparks.shock
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:set_region(nil)
+            c:present()
             local s = me.state :: VertDrillState
-            s.ticks = 0
-            s.erupted = false
+            s.sub = 0
+            s.timer = 31
             me:set_lifecycle("update")
         elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
             if battle.over() then
+                c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
+            end
             local s = me.state :: VertDrillState
-            s.ticks += 1
-            if not s.erupted then
-                field.highlight(me.panel_x, me.panel_y)
-                if s.ticks >= 22 then
-                    s.erupted = true
+            local ctrl = me.related1
+            if s.sub == 0 then
+                local elapsed = 31 - s.timer
+                if bit32.band(bit32.rshift(elapsed, 3), 1) == 0 then
+                    field.highlight(me.panel_x, me.panel_y)
+                end
+                s.timer -= 1
+                if s.timer == 0 then
                     me.visible = true
+                    if s.is_navi and ctrl and ctrl.active then
+                        h.move_navi(ctrl, me.panel_x, me.panel_y, 0)
+                        h.set_navi_anim(ctrl, 4)
+                        ctrl.visible = true
+                    end
                     battle.play_sound(h.DRILL_ERUPT_SOUND)
                     battle.play_sound(h.DRILL_SPIN_SOUND)
-                    h.dim_hitbox(me, {
-                        panel_x = me.panel_x,
-                        panel_y = me.panel_y,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = regions.single,
-                        hit_effect = sparks.breaking,
-                        target = collision.hits_navis,
-                        self_type = collision.piercing_break,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    field.crack(me.panel_x, me.panel_y)
-                    battle.effect(me.pos, h.BREAK_FX)
+                    c:set_region(regions.single)
+                    if field.solid(me.panel_x, me.panel_y) then
+                        field.break_panel(me.panel_x, me.panel_y)
+                        h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x01_0000), h.PUFF_FX)
+                    end
+                    s.sub = 1
+                    s.timer = 15
+                end
+            elseif s.sub == 1 then
+                s.timer -= 1
+                if s.timer == 0 then
+                    me.anim, me.anim_loaded = 12, 0xFF
+                    if s.is_navi then
+                        c:set_region(nil)
+                    end
+                    s.sub = 2
                 end
             else
-                local p = me.pos
-                me.pos = Vec3.new(p.x, p.y, int.i32(p.z + 0x0A_0000))
-                if me.pos.z >= 0xA0_0000 then
+                local nz = int.i32(me.pos.z + 0x0A_0000)
+                me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
+                if s.is_navi and ctrl and ctrl.active then
+                    ctrl.pos = me.pos
+                end
+                if nz > 0xA0_0000 then
+                    if s.is_navi and ctrl and ctrl.active then
+                        ctrl.visible = false
+                    end
+                    c:set_region(nil)
+                    me.visible = false
                     me:set_lifecycle("destroy")
                     return
                 end
+            end
+            c:present()
+            if me.visible then
                 me:update_sprite_while_dimmed()
             end
         else
@@ -481,12 +883,12 @@ local DRILL_VERT_KIND = new.kind {
     end,
 }
 
-type BoulderState = { ticks: number }
+type BoulderState = { vz: number }
 
 local DRILL_BOULDER_KIND = new.kind {
     id = "navis/drillman-boulder",
     pool = "attack",
-    state = { ticks = "u8" },
+    state = { vz = "i32" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -498,42 +900,61 @@ local DRILL_BOULDER_KIND = new.kind {
             local sprite = me.sprite
             sprite:load(h.DRILL_BOULDER_SPRITE)
             sprite.shadow = "ground"
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             local cx, cy = field.center(me.panel_x, me.panel_y)
             me.pos = Vec3.new(cx, cy, 0xA0_0000)
-            ;(me.state :: BoulderState).ticks = 16
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.piercing, collision.hits_navis, 3)
+            local c = me.collision
+            c.hits_while_dimmed = true
+            c.element = 0
+            c.hit_effect = sparks.roll
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:set_region(nil)
+            c:present()
+            ;(me.state :: BoulderState).vz = 0
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
             if battle.over() then
+                c:set_region(nil)
+                me:set_lifecycle("destroy")
+                return
+            end
+            if c.hit_flags ~= 0 then
+                spawn_boulder_rubble(me)
+                c:set_region(nil)
+                me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: BoulderState
-            field.highlight(me.panel_x, me.panel_y)
-            local p = me.pos
-            me.pos = Vec3.new(p.x, p.y, math.max(0, int.i32(p.z - 0x0A_0000)))
-            s.ticks -= 1
-            if s.ticks <= 0 then
-                h.dim_hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.heavy,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.effect(me.pos, h.IMPACT_FX)
-                battle.play_sound(h.BOULDER_LAND_SOUND)
+            s.vz = int.i32(s.vz + 0x00_1000)
+            local nz = int.i32(me.pos.z - s.vz)
+            if nz <= 0 then
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                if field.solid(me.panel_x, me.panel_y) then
+                    spawn_boulder_rubble(me)
+                else
+                    h.dim_effect(me.pos, h.PUFF_FX)
+                end
+                c:set_region(nil)
+                me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
+            me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
+            if nz < 0x1E_0000 then
+                c:set_region(regions.single)
+            end
+            c:present()
             me:update_sprite_while_dimmed()
         else
             me:destroy()
@@ -541,126 +962,248 @@ local DRILL_BOULDER_KIND = new.kind {
     end,
 }
 
-type DrillState = { rows: { number }, horiz_idx: number, phase2: boolean, phase3: boolean }
+type DrillState = {
+    rows: { number },
+    row_count: number,
+    navi_slot: number,
+    horiz_idx: number,
+    stage: number, -- 0=spawning horiz, 1=waiting horiz exit, 2=31t gap, 3=waiting vert exit, 4=11t gap, 5=150t post-boulder
+    wait: number,
+}
+
+local function pick_distinct_enemy_panels(side: number, solid_only: boolean, max_n: number): ({ number }, { number })
+    local opp_side = bit32.bxor(side, 1)
+    local pool_list: { number } = {}
+    for y = 1, 3 do
+        for x = 1, 6 do
+            local p = field.panel(x, y)
+            if p and p.alliance == opp_side and p.kind ~= "missing" then
+                if not solid_only or field.solid(x, y) then
+                    table.insert(pool_list, bit32.bor(x, bit32.lshift(y, 4)))
+                end
+            end
+        end
+    end
+    for i = #pool_list, 2, -1 do
+        local j = (battle.rng_positive() % i) + 1
+        pool_list[i], pool_list[j] = pool_list[j], pool_list[i]
+    end
+    local xs: { number } = {}
+    local ys: { number } = {}
+    local limit = math.min(max_n, #pool_list)
+    for i = 1, limit do
+        table.insert(xs, bit32.band(pool_list[i], 7))
+        table.insert(ys, bit32.rshift(pool_list[i], 4))
+    end
+    return xs, ys
+end
 
 local DRILLMAN_KIND = new.kind {
     id = "navis/drillman-controller",
     pool = "effect",
-    state = { rows = "u8[3]", horiz_idx = "u8", phase2 = "bool", phase3 = "bool" },
+    state = {
+        rows = "u8[3]",
+        row_count = "u8",
+        navi_slot = "u8",
+        horiz_idx = "u8",
+        stage = "u8",
+        wait = "u16",
+    },
     update = h.navi_phases {
         name = "DrillMan",
-        appear = function(me: Object): boolean
-            if me.phase_init == 0 then
-                me.visible = false
-                battle.shake_camera(1, 20)
-                local back_x = if me.alliance == 0 then 1 else 6
-                for row = 1, 3 do
-                    local cx, cy = field.center(back_x, row)
-                    h.dim_effect(Vec3.new(cx, cy, 0), h.DUST_FX)
-                end
-                me.timer = 0
-                me.phase_init = 4
-            end
-            me.timer += 1
-            return me.timer >= 24
-        end,
         effect = function(me: Object)
             local s = me.state :: DrillState
             if me.phase_init == 0 then
-                -- Materialize DrillMan (`08-06` anim 5) on back column as Phase 1 drills erupt (`Actor 0x37`).
+                -- Prepare DrillMan's `08-06` body (`with_sprite`, `0x080C4F36`), hidden until `navi_slot` erupts!
+                h.begin_navi(me, h.DRILLMAN_SPRITE, 5, false, false, true)
+                me.visible = false
                 local back_x = if me.alliance == 0 then 1 else 6
-                h.begin_navi(me, h.DRILLMAN_SPRITE, 5, false, true, true)
-                h.move_navi(me, back_x, me.panel_y, 0)
-                me.timer = 0
-                s.horiz_idx = 0
-                s.phase2 = false
-                s.phase3 = false
-                -- Shuffle rows {1, 2, 3}.
-                local r = { 1, 2, 3 }
-                for i = 3, 2, -1 do
-                    local j = (battle.rng_positive() % i) + 1
-                    r[i], r[j] = r[j], r[i]
+                local avail: { number } = {}
+                for row = 1, 3 do
+                    if field.check(back_x, row, 0, h.ENEMY_OR_OBJECT_MASK[me.alliance]) then
+                        table.insert(avail, row)
+                    end
                 end
-                s.rows[1], s.rows[2], s.rows[3] = r[1], r[2], r[3]
+                for i = #avail, 2, -1 do
+                    local j = (battle.rng_positive() % i) + 1
+                    avail[i], avail[j] = avail[j], avail[i]
+                end
+                s.row_count = #avail
+                for i = 1, 3 do
+                    s.rows[i] = avail[i] or 0
+                end
+                s.navi_slot = if s.row_count > 0 then ((battle.rng_positive() % s.row_count) + 1) else 0
+                s.horiz_idx = 0
+                if s.row_count > 0 then
+                    s.stage = 0
+                    s.wait = 20
+                else
+                    s.stage = 2
+                    s.wait = 31
+                end
                 me.phase_init = 4
             end
-            -- Phase 1: 3 staggered horizontal drills from back column every 18f.
-            if me.timer % 18 == 0 and s.horiz_idx < 3 then
-                s.horiz_idx += 1
-                local back_x = if me.alliance == 0 then 1 else 6
-                local row = s.rows[s.horiz_idx]
-                local d = battle.spawn(DRILL_HORIZ_KIND)
-                if d then
-                    d.panel_x, d.panel_y = back_x, row
-                    d.alliance, d.flip = me.alliance, me.flip
-                    d.run_while_dimmed = true
-                    d:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                    ;(d.state :: HorizDrillState).is_navi = s.horiz_idx == 2
-                end
-                if s.horiz_idx == 2 then
-                    me.visible = false
-                end
-            end
-            if me.visible then
-                me:update_sprite_while_dimmed()
-            end
-            -- Phase 2: 3 warning-flashed vertical drills cracking random enemy panels!
-            if me.timer == 58 and not s.phase2 then
-                s.phase2 = true
-                for i = 1, 3 do
-                    local tx, ty = h.random_enemy_panel(me.alliance, false)
-                    if i == 1 then
-                        tx, ty = h.enemy_target(me.alliance)
+
+            if s.stage == 0 then
+                s.wait -= 1
+                if s.wait == 0 then
+                    s.horiz_idx += 1
+                    local back_x = if me.alliance == 0 then 1 else 6
+                    local row = s.rows[s.horiz_idx]
+                    local d = battle.spawn(DRILL_HORIZ_KIND)
+                    if d then
+                        d.panel_x, d.panel_y = back_x, row
+                        d.alliance, d.flip = me.alliance, me.flip
+                        d.related1 = me
+                        d.run_while_dimmed = true
+                        d:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                        ;(d.state :: HorizDrillState).is_navi = (s.horiz_idx == s.navi_slot)
                     end
-                    if tx and ty then
+                    if s.horiz_idx >= s.row_count then
+                        s.stage = 1
+                    else
+                        s.wait = 20
+                    end
+                end
+            elseif s.stage == 1 then
+                local any_horiz = false
+                for _, obj in battle.objects_of(DRILL_HORIZ_KIND) do
+                    if obj.alliance == me.alliance then
+                        any_horiz = true
+                        break
+                    end
+                end
+                if not any_horiz then
+                    s.stage = 2
+                    s.wait = 31
+                end
+            elseif s.stage == 2 then
+                s.wait -= 1
+                if s.wait == 0 then
+                    local xs, ys = pick_distinct_enemy_panels(me.alliance, false, 3)
+                    if #xs == 0 then
+                        h.abort_navi(me)
+                        return
+                    end
+                    for i = 1, #xs do
                         local v = battle.spawn(DRILL_VERT_KIND)
                         if v then
-                            v.panel_x, v.panel_y = tx, ty
+                            v.panel_x, v.panel_y = xs[i], ys[i]
                             v.alliance, v.flip = me.alliance, me.flip
+                            v.related1 = me
                             v.run_while_dimmed = true
                             v:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                            ;(v.state :: VertDrillState).is_navi = (i == 1)
                         end
                     end
+                    s.stage = 3
                 end
-            end
-            -- Phase 3: 3 falling boulders on random solid enemy panels!
-            if me.timer == 96 and not s.phase3 then
-                s.phase3 = true
-                battle.shake_camera(2, 10)
-                for _ = 1, 3 do
-                    local tx, ty = h.random_enemy_panel(me.alliance, true)
-                    if tx and ty then
+            elseif s.stage == 3 then
+                local any_vert = false
+                for _, obj in battle.objects_of(DRILL_VERT_KIND) do
+                    if obj.alliance == me.alliance then
+                        any_vert = true
+                        break
+                    end
+                end
+                if not any_vert then
+                    s.stage = 4
+                    s.wait = 11
+                end
+            elseif s.stage == 4 then
+                s.wait -= 1
+                if s.wait == 0 then
+                    battle.shake_camera(1, 10)
+                    local xs, ys = pick_distinct_enemy_panels(me.alliance, true, 3)
+                    for i = 1, #xs do
                         local b = battle.spawn(DRILL_BOULDER_KIND)
                         if b then
-                            b.panel_x, b.panel_y = tx, ty
+                            b.panel_x, b.panel_y = xs[i], ys[i]
                             b.alliance, b.flip = me.alliance, me.flip
                             b.run_while_dimmed = true
                             b:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                         end
                     end
+                    s.stage = 5
+                    s.wait = 150
+                end
+            else
+                s.wait -= 1
+                if s.wait == 0 then
+                    h.abort_navi(me)
+                    return
                 end
             end
-            me.timer += 1
-            if me.timer >= 122 then
-                h.abort_navi(me)
+
+            if me.visible then
+                me:update_sprite_while_dimmed()
             end
         end,
     },
 }
 
 -- =============================================================================
--- 13. MetalMan (V1-V5, 0x10B..0x10F): A6BE Actor 0x1C (0x080BE2C0).
---     3t beam -> 31f interactive A+D-pad aiming across full 6x3 field -> teleports
---     to aimed panel `(tx, ty)` -> windup (anim 3, SFX 0xB4) -> smashes 1 panel
---     ahead `(tx + dir, ty)` with `collision.piercing_break`, `hit_mod = 3`,
---     breaking panel + SFX 0x7E + camera shake!
+-- 13. MetalMan (V1-V5, 0x10B..0x10F): A6BE Actor 0x1C (`0x080BE2C0`)
+--     + Spinning Back-Gear `Fx 0x11` (`0x080EEFDC`).
+--     3t beam -> 30t interactive `A` (held) + D-pad (newly pressed) aiming across
+--     full `1..6 x 1..3` grid starting at `(user.panel_x, user.panel_y)` (`0x080BE3E2`),
+--     highlighting `(tx, ty)` (`0x080BE3CC`) -> teleports to `(tx, ty)` (if blocked by
+--     enemy/obstacle `0x080BE77E`, warps there `10t` then warps back to home!) ->
+--     `40t` windup (`anim 3`, SFX `0xB4`) -> `6t` swing (`anim 4`) -> smashes `(x + dir, y)`
+--     with `h.THROWN_PIERCING_BREAK` (`0x1A190901`), `sparks.heavy` (`0x09`), `hit_mod = 3`,
+--     `field.break_panel` + `14-10` `GROUND_CRACK_FX` + `0x7E` + `shake_camera(1, 65)` ->
+--     `90t` hold -> `3t` `WARP_OUT_FX` departure!
 -- =============================================================================
-type MetalState = { tx: number, ty: number, home_x: number, home_y: number, move_cd: number, smashed: boolean }
+local METAL_GEAR_KIND = new.kind {
+    id = "navis/metalman-gear",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = false
+            local sprite = me.sprite
+            sprite:load(h.METALMAN_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 9, 0xFF
+            me:set_lifecycle("update")
+        elseif l == "update" then
+            local parent = me.related1
+            if battle.over() or not parent or not parent.active then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local show = parent.visible and parent.anim ~= 3 and parent.anim ~= 4
+            me.visible = show
+            if show then
+                local p = parent.pos
+                me.pos = Vec3.new(p.x, int.i32(p.y - 0x01_0000), int.i32(p.z - 0x01_0000))
+                me:update_sprite_while_dimmed()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type MetalState = {
+    tx: number,
+    ty: number,
+    home_x: number,
+    home_y: number,
+    stage: number, -- 0=aim(30t), 1=warp_valid(2t), 2=warp_blocked(2t), 3=blocked_wait(10t), 4=warp_back(2t), 5=windup(40t), 6=swing(6t), 7=hold(90t)
+    timer: number,
+}
 
 local METALMAN_KIND = new.kind {
     id = "navis/metalman-controller",
     pool = "effect",
-    state = { tx = "u8", ty = "u8", home_x = "u8", home_y = "u8", move_cd = "u8", smashed = "bool" },
+    state = { tx = "u8", ty = "u8", home_x = "u8", home_y = "u8", stage = "u8", timer = "u8" },
     update = h.navi_phases {
         name = "MetalMan",
         appear = h.appear_metalman(),
@@ -668,199 +1211,326 @@ local METALMAN_KIND = new.kind {
             local s = me.state :: MetalState
             if me.phase_init == 0 then
                 h.begin_navi(me, h.METALMAN_SPRITE, 0, false, true)
-                me.timer = 0
+                local gear = battle.spawn(METAL_GEAR_KIND)
+                if gear then
+                    gear.alliance = me.alliance
+                    gear.related1 = me
+                    gear.run_while_dimmed = true
+                end
                 s.home_x, s.home_y = me.panel_x, me.panel_y
-                -- Default aim stands 1 panel ahead of user (smashing x+2*dir), clamped on field.
-                s.tx = math.clamp(me.panel_x + me.facing, 1, 6)
-                s.ty = me.panel_y
-                s.move_cd = 0
-                s.smashed = false
+                s.tx, s.ty = me.panel_x, me.panel_y
+                s.stage = 0
+                s.timer = 30
                 me.phase_init = 4
             end
-            if me.timer < 31 then
-                -- 31f interactive A+D-pad aiming window (`0x1E` countdown)!
-                local smash_x = s.tx + me.facing
-                if field.valid(smash_x, s.ty) then
-                    field.highlight(smash_x, s.ty)
-                else
-                    field.highlight(s.tx, s.ty)
-                end
-                local owner = battle.player(me.alliance)
-                if owner and owner:dimmed_held("a") then
-                    if s.move_cd > 0 then
-                        s.move_cd -= 1
-                    else
-                        local moved = false
-                        local min_x = if me.facing > 0 then 1 else 2
-                        local max_x = if me.facing > 0 then 5 else 6
-                        if owner:dimmed_held("right") and s.tx < max_x then
-                            s.tx += 1
-                            moved = true
-                        elseif owner:dimmed_held("left") and s.tx > min_x then
-                            s.tx -= 1
-                            moved = true
-                        elseif owner:dimmed_held("up") and s.ty > 1 then
+
+            if s.stage == 0 then
+                field.highlight(s.tx, s.ty)
+                s.timer -= 1
+                if s.timer > 0 then
+                    local owner = battle.player(me.alliance)
+                    if owner and owner:dimmed_held("a") then
+                        if owner:dimmed_pressed("up") and s.ty > 1 then
                             s.ty -= 1
-                            moved = true
-                        elseif owner:dimmed_held("down") and s.ty < 3 then
+                        elseif owner:dimmed_pressed("down") and s.ty < 3 then
                             s.ty += 1
-                            moved = true
-                        end
-                        if moved then
-                            s.move_cd = 6
+                        elseif owner:dimmed_pressed("left") and s.tx > 1 then
+                            s.tx -= 1
+                        elseif owner:dimmed_pressed("right") and s.tx < 6 then
+                            s.tx += 1
                         end
                     end
-                end
-            elseif me.timer == 31 then
-                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_OUT_FX)
-                h.move_navi(me, s.tx, s.ty)
-                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_IN_FX)
-                h.set_navi_anim(me, 3)
-                battle.play_sound(h.DASH_SOUND)
-            elseif me.timer == 45 and not s.smashed then
-                s.smashed = true
-                h.set_navi_anim(me, 4)
-                local sx = s.tx + me.facing
-                local sy = s.ty
-                if field.valid(sx, sy) then
-                    h.dim_hitbox(me, {
-                        panel_x = sx,
-                        panel_y = sy,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = regions.single,
-                        hit_effect = sparks.breaking,
-                        target = collision.hits_navis,
-                        self_type = collision.piercing_break,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    if field.solid(sx, sy) then
-                        field.break_panel(sx, sy)
-                        local cx, cy = field.center(sx, sy)
-                        h.dim_effect(Vec3.new(cx, cy, 0x10_0000), h.IMPACT_FX)
-                        battle.play_sound(h.CRACK_SHOT_SOUND)
-                        battle.shake_camera(2, 30)
+                else
+                    local valid_dest = field.check(s.tx, s.ty, 0, h.ENEMY_OR_OBJECT_MASK[me.alliance])
+                    if valid_dest then
+                        if s.tx == s.home_x and s.ty == s.home_y then
+                            battle.play_sound(h.DASH_SOUND)
+                            h.set_navi_anim(me, 3)
+                            s.stage = 5
+                            s.timer = 40
+                        else
+                            local cx, cy = field.center(s.tx, s.ty)
+                            h.dim_effect(Vec3.new(cx, cy, 0x20_0000), h.WARP_IN_FX)
+                            s.stage = 1
+                            s.timer = 2
+                        end
+                    else
+                        local cx, cy = field.center(s.tx, s.ty)
+                        h.dim_effect(Vec3.new(cx, cy, 0x20_0000), h.WARP_IN_FX)
+                        s.stage = 2
+                        s.timer = 2
                     end
                 end
-            elseif me.timer == 72 then
-                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_OUT_FX)
-                h.move_navi(me, s.home_x, s.home_y)
-                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_IN_FX)
-                h.set_navi_anim(me, 0)
+            elseif s.stage == 1 then
+                s.timer -= 1
+                if s.timer == 0 then
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_OUT_FX)
+                    h.move_navi(me, s.tx, s.ty)
+                    battle.play_sound(h.DASH_SOUND)
+                    h.set_navi_anim(me, 3)
+                    s.stage = 5
+                    s.timer = 40
+                end
+            elseif s.stage == 2 then
+                s.timer -= 1
+                if s.timer == 0 then
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_OUT_FX)
+                    h.move_navi(me, s.tx, s.ty)
+                    s.stage = 3
+                    s.timer = 10
+                end
+            elseif s.stage == 3 then
+                s.timer -= 1
+                if s.timer == 0 then
+                    local cx, cy = field.center(s.home_x, s.home_y)
+                    h.dim_effect(Vec3.new(cx, cy, 0x20_0000), h.WARP_IN_FX)
+                    s.stage = 4
+                    s.timer = 2
+                end
+            elseif s.stage == 4 then
+                s.timer -= 1
+                if s.timer == 0 then
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.WARP_OUT_FX)
+                    h.move_navi(me, s.home_x, s.home_y)
+                    battle.play_sound(h.DASH_SOUND)
+                    h.set_navi_anim(me, 3)
+                    s.stage = 5
+                    s.timer = 40
+                end
+            elseif s.stage == 5 then
+                s.timer -= 1
+                if s.timer == 0 then
+                    h.set_navi_anim(me, 4)
+                    s.stage = 6
+                    s.timer = 6
+                end
+            elseif s.stage == 6 then
+                s.timer -= 1
+                if s.timer == 0 then
+                    local sx = me.panel_x + me.facing
+                    local sy = me.panel_y
+                    if field.valid(sx, sy) then
+                        -- ROM 0x080BE578: `0x1A190901` -> `h.THROWN_PIERCING_BREAK`, `sparks.heavy` (`0x09`), `hit_mod = 3`!
+                        h.dim_hitbox(me, {
+                            panel_x = sx,
+                            panel_y = sy,
+                            element = 0,
+                            z = 0,
+                            region = regions.single,
+                            hit_effect = sparks.heavy,
+                            target = collision.hits_navis,
+                            self_type = h.THROWN_PIERCING_BREAK,
+                            damage = me.damage,
+                            stamina = me.stamina,
+                            hit_mod = 3,
+                        })
+                        if field.solid(sx, sy) then
+                            field.break_panel(sx, sy)
+                            battle.shake_camera(1, 65)
+                            h.dim_effect(
+                                Vec3.new(int.i32(me.pos.x + 0x28_0000 * me.facing), me.pos.y, me.pos.z),
+                                h.GROUND_CRACK_FX
+                            )
+                            battle.play_sound(h.CRACK_SHOT_SOUND)
+                        end
+                    end
+                    s.stage = 7
+                    s.timer = 90
+                end
+            else
+                s.timer -= 1
+                if s.timer == 0 then
+                    h.end_navi(me)
+                    return
+                end
             end
+
             me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 76 then
-                h.end_navi(me)
-            end
         end,
-        leave = h.leave_beam(nil, 4),
+        leave = h.leave_beam(nil, 3),
     },
 }
 
 -- =============================================================================
--- 14. KingMan (V1-V5, 0x115..0x119): A6BE Actor 0x41 (0x080C8304) -> Atk 0x70.
---     Drops from z=140 (aborts on hole!), poses 31t, leaps fixed 3 panels ahead
---     `(x+3*dir, y)` over 38t. FIZZLES in puff if landing panel is OOB, hole, or occupied!
---     On valid landing: SFX 0x7E + center piercing_break hitbox + 4 solid-only
---     CheckMate waves (`10-3e`, SFX 0xB2, `collision.piercing`) at N/S/E/W!
+-- 14. KingMan (V1-V5, 0x115..0x119): A6BE Actor 0x41 (`0x080C8304`) -> Atk 0x70 (`0x080E4C20`).
+--     Sky-drops from `z = 140px` (`08-0c` `with_sprite`, `4t` hold + `-0xAAAA` gravity;
+--     aborts with `14-09` `anim 2` if user panel is hole!), settles `4t`, poses `30t` in
+--     `anim 3` (no highlight during windup), then leaps fixed 3 panels ahead `(x+3*dir, y)`
+--     over `37t` (`vz0 = +0x07_0000`, `gz = -0x00_6000`, `4f`-blink highlight during leap).
+--     FIZZLES in `14-09` `anim 4` if landing panel is OOB, hole, or occupied (`0x080C84E8`)!
+--     On valid landing: SFX `0x7E` + `shake_camera(1, 10)` + sparkless center hitbox
+--     (`h.THROWN_PIERCING_BREAK` `0x1A19FE01`, `hit_effect = nil`, `hit_mod = 3`) + 4 solid-only
+--     CheckMate waves (`10-3e` `with_sprite`, `20t`, SFX `0xB2`, `collision.piercing`, `sparks.aqua`)!
 -- =============================================================================
+type KingWaveState = { timer: number }
+
+local KINGMAN_WAVE_KIND = new.kind {
+    id = "navis/kingman-wave",
+    pool = "attack",
+    state = { timer = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(h.KINGMAN_WAVE_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            battle.play_sound(h.CHECKMATE_SOUND)
+            me:setup_collision(collision.piercing, collision.hits_navis, 3)
+            local c = me.collision
+            c.hits_while_dimmed = true
+            c.element = 0
+            c.hit_effect = sparks.aqua
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:set_region(regions.single)
+            c:present()
+            ;(me.state :: KingWaveState).timer = 20
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() then
+                c:set_region(nil)
+                me:set_lifecycle("destroy")
+                return
+            end
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
+            end
+            local s = me.state :: KingWaveState
+            s.timer -= 1
+            if s.timer == 0 then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            c:present()
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
 type KingState = {
-    aborted: boolean,
-    phase: number, -- 0=drop, 1=windup, 2=leap, 3=done
-    start_x: number,
-    start_y: number,
+    phase: number, -- 0=drop, 1=land_settle(4t), 2=windup(30t), 3=leap(37t), 4=post_hold(30t)
+    timer: number,
+    vx: number,
+    vz: number,
     dest_px: number,
     dest_py: number,
-    elapsed: number,
 }
 
 local KINGMAN_KIND = new.kind {
     id = "navis/kingman-controller",
     pool = "effect",
     state = {
-        aborted = "bool",
         phase = "u8",
-        start_x = "i32",
-        start_y = "i32",
+        timer = "u8",
+        vx = "i32",
+        vz = "i32",
         dest_px = "i8",
         dest_py = "i8",
-        elapsed = "u8",
     },
     update = h.navi_phases {
         name = "KingMan",
         effect = function(me: Object)
             local s = me.state :: KingState
             if me.phase_init == 0 then
-                h.begin_navi(me, h.KINGMAN_SPRITE, 0, false, true, true, 0x8C_0000)
-                me.timer = 0
-                s.aborted = not h.user_panel_solid(me)
+                -- ROM 0x080C833A: `with_sprite` (`shadow_on = false`), `z = 0x8C_0000` (`140px`)!
+                h.begin_navi(me, h.KINGMAN_SPRITE, 0, false, false, true, 0x8C_0000)
                 s.phase = 0
+                s.timer = 4
+                s.vx = 0
+                s.vz = 0
                 s.dest_px = me.panel_x + me.facing * 3
                 s.dest_py = me.panel_y
-                s.elapsed = 0
                 me.phase_init = 4
             end
+
             if s.phase == 0 then
-                if me.timer >= 5 then
-                    local nz = math.max(0, int.i32(me.pos.z - 0x18_0000))
-                    me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
-                    if nz == 0 then
-                        if s.aborted then
-                            h.dim_effect(me.pos, h.PUFF_FX)
+                if s.timer > 0 then
+                    s.timer -= 1
+                else
+                    s.vz = int.i32(s.vz - 0x00_AAAA)
+                    local nz = int.i32(me.pos.z + s.vz)
+                    if nz <= 0 then
+                        if not h.user_panel_solid(me) then
+                            me.visible = false
+                            h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), h.GUTS_WARP_FX)
                             h.abort_navi(me)
                             return
                         end
-                        s.phase = 1
-                        s.elapsed = 0
-                        h.set_navi_anim(me, 3)
+                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
                         battle.play_sound(h.CRACK_SHOT_SOUND)
                         battle.shake_camera(1, 10)
+                        s.phase = 1
+                        s.timer = 4
+                    else
+                        me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
                     end
                 end
             elseif s.phase == 1 then
-                if field.valid(s.dest_px, s.dest_py) then
-                    field.highlight(s.dest_px, s.dest_py)
-                end
-                s.elapsed += 1
-                if s.elapsed >= 36 then
-                    local cx, cy = field.center(me.panel_x, me.panel_y)
-                    s.start_x, s.start_y = cx, cy
+                s.timer -= 1
+                if s.timer == 0 then
+                    h.set_navi_anim(me, 3)
                     s.phase = 2
-                    s.elapsed = 0
+                    s.timer = 30
                 end
             elseif s.phase == 2 then
-                local dur = 38
-                s.elapsed += 1
+                s.timer -= 1
+                if s.timer == 0 then
+                    -- ROM 0x08001082: `vz0 = +0x07_0000`, `gz = -0x00_6000` -> `dur = 37` ticks!
+                    local c1x, _ = field.center(1, s.dest_py)
+                    local c2x, _ = field.center(2, s.dest_py)
+                    local step_x = c2x - c1x
+                    local end_x = int.i32(c1x + (s.dest_px - 1) * step_x)
+                    s.vx = int.i32((end_x - me.pos.x) // 37)
+                    s.vz = 0x07_0000
+                    s.phase = 3
+                    s.timer = 37
+                end
+            elseif s.phase == 3 then
+                local nx = int.i32(me.pos.x + s.vx)
+                local nz = math.max(0, int.i32(me.pos.z + s.vz))
+                s.vz = int.i32(s.vz - 0x00_6000)
+                me.pos = Vec3.new(nx, me.pos.y, nz)
                 local dx, dy = s.dest_px, s.dest_py
-                if field.valid(dx, dy) then
+                if field.valid(dx, dy) and bit32.band(bit32.rshift(s.timer, 2), 1) ~= 0 then
                     field.highlight(dx, dy)
                 end
-                local clamped_x = math.clamp(dx, 1, 6)
-                local end_x, end_y = field.center(clamped_x, dy)
-                local frac = math.min(1, s.elapsed / dur)
-                local px = int.i32(s.start_x + math.floor((end_x - s.start_x) * frac))
-                local py = int.i32(s.start_y + math.floor((end_y - s.start_y) * frac))
-                local arc_z = int.i32(math.floor(4 * frac * (1 - frac) * 0x58_0000))
-                me.pos = Vec3.new(px, py, arc_z)
-                if s.elapsed >= dur then
+                s.timer -= 1
+                if s.timer == 0 then
                     -- ROM 0x080C84E8: landing requires in-bounds, solid, AND unoccupied!
                     if field.valid(dx, dy) and field.check(dx, dy, h.SOLID_PANEL, h.OCCUPIED_PANEL) then
                         h.move_navi(me, dx, dy, 0)
                         battle.play_sound(h.CRACK_SHOT_SOUND)
-                        battle.play_sound(h.CHECKMATE_SOUND)
-                        battle.shake_camera(2, 12)
+                        battle.shake_camera(1, 10)
+                        -- ROM 0x080C865A: `0x1A19FE01` -> `h.THROWN_PIERCING_BREAK`, `hit_effect = nil` (`0xFE`), `hit_mod = 3`!
                         h.dim_hitbox(me, {
                             panel_x = dx,
                             panel_y = dy,
                             element = 0,
-                            z = 0x10_0000,
+                            z = 0,
                             region = regions.single,
-                            hit_effect = sparks.breaking,
+                            hit_effect = nil,
                             target = collision.hits_navis,
-                            self_type = collision.piercing_break,
+                            self_type = h.THROWN_PIERCING_BREAK,
                             damage = me.damage,
                             stamina = me.stamina,
                             hit_mod = 3,
@@ -868,61 +1538,58 @@ local KINGMAN_KIND = new.kind {
                         for _, off in { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } } do
                             local wx, wy = dx + off[1], dy + off[2]
                             if field.valid(wx, wy) and field.solid(wx, wy) then
-                                h.dim_hitbox(me, {
-                                    panel_x = wx,
-                                    panel_y = wy,
-                                    element = 0,
-                                    z = 0x10_0000,
-                                    region = regions.single,
-                                    hit_effect = sparks.heavy,
-                                    target = collision.hits_navis,
-                                    self_type = collision.piercing,
-                                    damage = me.damage,
-                                    stamina = me.stamina,
-                                    hit_mod = 3,
-                                })
-                                local cx, cy = field.center(wx, wy)
-                                h.dim_effect(Vec3.new(cx, cy, 0x08_0000), h.KINGMAN_WAVE_FX)
+                                local w = battle.spawn(KINGMAN_WAVE_KIND)
+                                if w then
+                                    w.panel_x, w.panel_y = wx, wy
+                                    w.alliance, w.flip = me.alliance, me.flip
+                                    w.run_while_dimmed = true
+                                    w:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                                end
                             end
                         end
-                        s.phase = 3
-                        s.elapsed = 0
+                        s.phase = 4
+                        s.timer = 30
                     else
-                        -- Fizzles in puff!
-                        h.dim_effect(Vec3.new(px, py, 0x10_0000), h.PUFF_FX)
+                        me.visible = false
+                        h.dim_effect(Vec3.new(nx, me.pos.y, int.i32(nz + 0x10_0000)), h.CLAW_OUT_FX)
                         h.abort_navi(me)
                         return
                     end
                 end
             else
-                s.elapsed += 1
-                if s.elapsed >= 31 then
+                s.timer -= 1
+                if s.timer == 0 then
                     h.end_navi(me)
                     return
                 end
             end
-            me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 140 then
-                h.end_navi(me)
+
+            if me.visible then
+                me:update_sprite_while_dimmed()
             end
         end,
-        leave = h.leave_alpha(32, 0),
+        leave = h.leave_alpha(31, 0),
     },
 }
 
 -- =============================================================================
--- 15. DarkMan (V1-V5, 0x124..0x128): A6BE Actor 0x5B (0x080D1D44).
---     Aborts on user hole; spawns live-battle bat swarm (`16/18/20/22/24`
---     destructible 1-HP downward-flying bats `08-0f` anim 6, every 12f, NO
---     status effects!) AND spawns a 1-HP DarkHole (`10-42`) at `(x+dir, y)`!
+-- 15. DarkMan (V1-V5, 0x124..0x128): A6BE Actor 0x5B (`0x080D1D44`)
+--     + Bat Swarm `0x99` (`0x080EA5B8`) + Bat `0x9A` (`0x080EA75C`)
+--     + DarkHole `0x6C` (`0x080E3800`).
+--     Aborts to `LEAVE` on user hole (`0x080D1E3E`). Waits `61t` in `anim 0`, then spawns
+--     a DIMMED bat swarm (`16/18/20/22/24` 1-HP downward-flying bats `08-0f` `anim 6`
+--     `with_sprite` from `row 0` across enemy-owned columns `4..6` / `1..3`, never repeating
+--     the same column consecutively when `>=2` cols exist, every `12f`, `vy = 0x01_9999`,
+--     `collision.piercing`, `hit_mod = 3`), waits until all bats have spawned, and on
+--     `LEAVE` fade-out replaces any allied obstacle (`obstacle.clear_side`) with a 1-HP
+--     `DarkHole` (`10-42`, `300t` closed -> `100t` open refreshing `api.set_dark_hole` live)!
 -- =============================================================================
-type DarkBatState = { y_px: number }
+type DarkBatState = { sfx_cd: number, max_y: number }
 
 local DARK_BAT_KIND = new.kind {
     id = "navis/darkman-bat",
     pool = "attack",
-    state = { y_px = "i32" },
+    state = { sfx_cd = "u8", max_y = "i32" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -933,101 +1600,158 @@ local DARK_BAT_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(h.DARKMAN_SPRITE)
-            sprite.shadow = "ground"
-            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            sprite.shadow = "with_sprite"
+            sprite.palette = 0
+            sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 6, 0xFF
-            me.panel_y = 1
-            me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            local cx, r1_y = field.center(me.panel_x, 1)
+            local _, r3_y = field.center(me.panel_x, 3)
+            -- ROM 0x080EA6B6: spawns at `(col, row 0)` (`24px` above row 1)!
+            me.pos = Vec3.new(cx, int.i32(r1_y - 0x18_0000), 0)
             me.hp, me.max_hp = 1, 1
+            local s = me.state :: DarkBatState
+            s.sfx_cd = 1
+            s.max_y = int.i32(r3_y + 0x18_0000)
             if not me:create_collision() then
                 me:free()
                 return
             end
+            -- ROM 0x080EA7D6: `row 0x31` (`piercing`, destructible 1-HP projectile), `hit_mod = 3`, no hit spark!
             me:setup_collision(collision.piercing, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.charged)
-            me.collision:set_region(regions.single)
+            me.collision.hits_while_dimmed = true
+            me.collision:set_hit_effect(nil)
+            me.collision:set_region(nil)
             me.collision:present()
             me:set_lifecycle("update")
-            me:update_sprite()
+            me:update_sprite_while_dimmed()
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
             if battle.over() or c.hit_flags ~= 0 then
+                if c.hit_flags ~= 0 then
+                    h.dim_effect(me.pos, h.PUFF_FX)
+                end
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
+            end
+            local s = me.state :: DarkBatState
+            s.sfx_cd -= 1
+            if s.sfx_cd == 0 then
+                s.sfx_cd = 32
+                battle.play_sound(h.DARK_BAT_SOUND)
             end
             local p = me.pos
-            -- Fly vertically downward across rows 1 -> 3 (vy = +1.6 px/f ≈ 0x01_9999).
-            me.pos = Vec3.new(p.x, int.i32(p.y + 0x01_9999), p.z)
-            me:set_panel_from_coordinates()
-            if not field.valid(me.panel_x, me.panel_y) then
+            local ny = int.i32(p.y + 0x01_9999)
+            me.pos = Vec3.new(p.x, ny, 0)
+            if ny >= s.max_y then
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
-            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            local px, py = field.panel_at(p.x, ny, me.alliance)
+            if field.valid(px, py) then
+                me.panel_x, me.panel_y = px, py
+                c.panel_x, c.panel_y = px, py
+                c:set_region(regions.single)
+            else
+                c:set_region(nil)
+            end
             c:present()
-            me:update_sprite()
+            me:update_sprite_while_dimmed()
         else
             me:destroy()
         end
     end,
 }
 
-type DarkSwarmState = { remaining: number, tick: number }
+type DarkCtrlState = { count: number, swarm_done: boolean }
+
+type DarkSwarmState = {
+    remaining: number,
+    cd: number,
+    num_cols: number,
+    last_idx: number,
+    cols: { number },
+}
 
 local DARK_SWARM_KIND = new.kind {
     id = "navis/darkman-swarm",
     pool = "attack",
-    state = { remaining = "u8", tick = "u16" },
+    state = {
+        remaining = "u8",
+        cd = "u8",
+        num_cols = "u8",
+        last_idx = "u8",
+        cols = "u8[3]",
+    },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
+            local ctrl = me.related1
             if battle.over() then
+                if ctrl and ctrl.active then
+                    (ctrl.state :: DarkCtrlState).swarm_done = true
+                end
                 me:free()
                 return
             end
-            ;(me.state :: DarkSwarmState).tick = 0
+            local s = me.state :: DarkSwarmState
+            -- ROM 0x080EA6CA: check opponent's 3 columns (`4..6` on Side 0, `1..3` on Side 1) at row 2!
+            local opp_side = bit32.bxor(me.alliance, 1)
+            local start_col = if me.alliance == 0 then 4 else 1
+            s.num_cols = 0
+            for dx = 0, 2 do
+                local col = start_col + dx
+                local p = field.panel(col, 2)
+                if p and p.alliance == opp_side then
+                    s.num_cols += 1
+                    s.cols[s.num_cols] = col
+                end
+            end
+            if s.num_cols == 0 then
+                if ctrl and ctrl.active then
+                    (ctrl.state :: DarkCtrlState).swarm_done = true
+                end
+                me:free()
+                return
+            end
+            s.last_idx = battle.rng_positive() % s.num_cols
+            s.cd = 12
             battle.play_sound(h.FADE_SOUND)
             me:set_lifecycle("update")
         elseif l == "update" then
+            local ctrl = me.related1
             if battle.over() then
+                if ctrl and ctrl.active then
+                    (ctrl.state :: DarkCtrlState).swarm_done = true
+                end
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: DarkSwarmState
-            if s.tick % 12 == 0 and s.remaining > 0 then
+            s.cd -= 1
+            if s.cd == 0 then
+                s.cd = 12
+                if s.remaining == 0 then
+                    if ctrl and ctrl.active then
+                        (ctrl.state :: DarkCtrlState).swarm_done = true
+                    end
+                    me:set_lifecycle("destroy")
+                    return
+                end
                 s.remaining -= 1
-                local opp_side = bit32.bxor(me.alliance, 1)
-                local cols: { number } = {}
-                for x = 1, 6 do
-                    for y = 1, 3 do
-                        local p = field.panel(x, y)
-                        if p and p.alliance == opp_side then
-                            table.insert(cols, x)
-                            break
-                        end
-                    end
+                -- ROM 0x080EA678: advance `last_idx` by `1..(num_cols - 1)` so consecutive bats never share a column!
+                local step = if s.num_cols > 1 then ((battle.rng_positive() % (s.num_cols - 1)) + 1) else 1
+                s.last_idx = (s.last_idx + step) % s.num_cols
+                local col = s.cols[s.last_idx + 1]
+                local bat = battle.spawn(DARK_BAT_KIND)
+                if bat then
+                    bat.panel_x, bat.panel_y = col, 1
+                    bat.alliance, bat.flip = me.alliance, me.flip
+                    bat.run_while_dimmed = true
+                    bat:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                 end
-                if #cols > 0 then
-                    local col = cols[(battle.rng_positive() % #cols) + 1]
-                    local bat = battle.spawn(DARK_BAT_KIND)
-                    if bat then
-                        bat.panel_x, bat.panel_y = col, 1
-                        bat.alliance, bat.flip = me.alliance, me.flip
-                        bat:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                    end
-                end
-                if s.tick % 36 == 0 then
-                    battle.play_sound(h.DARK_BAT_SOUND)
-                end
-            end
-            s.tick += 1
-            if s.remaining == 0 then
-                me:set_lifecycle("destroy")
             end
         else
             me:destroy()
@@ -1035,7 +1759,7 @@ local DARK_SWARM_KIND = new.kind {
     end,
 }
 
--- 1-HP DarkHole spawned by DarkMan on fade-out (`10-42`, opens after 300t for 100t -> `api.set_dark_hole`).
+-- 1-HP DarkHole spawned by DarkMan on fade-out (`10-42`, `300t` closed -> `100t` open refreshing `api.set_dark_hole`).
 type NaviDarkHoleState = { phase: number, ticks: number }
 
 local function navi_darkhole_destroy(me: Object)
@@ -1072,16 +1796,23 @@ local NAVI_DARKHOLE_ACTIONS: { [number]: (Object) -> () } = {
             return
         end
         local s = me.state :: NaviDarkHoleState
-        s.ticks -= 1
-        if s.phase == 0 and s.ticks <= 0 then
-            s.phase = 1
-            s.ticks = 100
-            me.anim, me.anim_loaded = 1, 0xFF
-            api.set_dark_hole(me.alliance, 100)
-            battle.play_sound(h.DARK_HOLE_SOUND)
-        elseif s.phase == 1 and s.ticks <= 0 then
-            me.anim, me.anim_loaded = 2, 0xFF
-            me:set_action(2)
+        if s.phase == 0 then
+            s.ticks -= 1
+            if s.ticks <= 0 then
+                s.phase = 1
+                s.ticks = 100
+                me.anim, me.anim_loaded = 1, 0xFF
+                api.set_dark_hole(me.alliance, 2)
+                battle.play_sound(h.DARK_HOLE_SOUND)
+            end
+        else
+            -- ROM 0x080E3918: refreshes DarkHole aura every tick while open; stops immediately if destroyed!
+            api.set_dark_hole(me.alliance, 2)
+            s.ticks -= 1
+            if s.ticks <= 0 then
+                me.anim, me.anim_loaded = 2, 0xFF
+                me:set_action(2)
+            end
         end
     end,
 }
@@ -1103,7 +1834,7 @@ local NAVI_DARKHOLE_KIND = new.kind {
             sprite:load(h.DARKHOLE_SPRITE)
             sprite.shadow = "ground"
             sprite.under_objects = true
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -1147,47 +1878,51 @@ local NAVI_DARKHOLE_KIND = new.kind {
     end,
 }
 
-type DarkCtrlState = { count: number, aborted: boolean, spawned: boolean }
-
 local DARKMAN_KIND = new.kind {
     id = "navis/darkman-controller",
     pool = "effect",
-    state = { count = "u8", aborted = "bool", spawned = "bool" },
+    state = { count = "u8", swarm_done = "bool" },
     update = h.navi_phases {
         name = "DarkMan",
         appear = h.appear_alpha(h.DARKMAN_SPRITE, false),
         effect = function(me: Object)
             local s = me.state :: DarkCtrlState
             if me.phase_init == 0 then
-                me.timer = 0
-                s.aborted = not h.user_panel_solid(me)
-                s.spawned = false
-                if s.aborted then
+                if not h.user_panel_solid(me) then
                     h.end_navi(me)
                     return
                 end
+                me.timer = 0
+                s.swarm_done = false
                 me.phase_init = 4
             end
-            if me.timer == 20 then
-                h.set_navi_anim(me, 3)
-            elseif me.timer == 61 and not s.spawned then
-                s.spawned = true
+            local t = me.timer
+            if t < 61 then
+                me.timer = t + 1
+            elseif t == 61 then
+                me.timer = 62
                 local sw = battle.spawn(DARK_SWARM_KIND)
                 if sw then
                     sw.panel_x, sw.panel_y = me.panel_x, me.panel_y
                     sw.alliance, sw.flip = me.alliance, me.flip
+                    sw.related1 = me
+                    sw.run_while_dimmed = true
                     sw:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                     ;(sw.state :: DarkSwarmState).remaining = s.count
+                else
+                    s.swarm_done = true
                 end
+            elseif s.swarm_done then
+                h.end_navi(me)
+                return
             end
             me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 82 then
-                h.end_navi(me)
-            end
         end,
-        -- ROM 0x080E39AE: DarkHole spawns 1 panel ahead on alpha fade-out even if DarkMan aborted on a hole!
+        -- ROM 0x080D1F18..0x080D1F44: clear existing owner obstacle (`0x080B5712`) & spawn DarkHole 1 panel ahead!
         leave = h.leave_alpha(31, 0, function(me: Object)
+            for _, o in field.objects(me.alliance) do
+                obstacle.remove(o)
+            end
             local hx = me.panel_x + me.facing
             if field.valid(hx, me.panel_y) and field.check(hx, me.panel_y, h.SOLID_PANEL, h.OCCUPIED_PANEL) then
                 local dh = battle.spawn(NAVI_DARKHOLE_KIND)
@@ -1204,7 +1939,7 @@ local DARKMAN_KIND = new.kind {
 
 local function darkman_hook(bats: number): (user: Object, spec: DimmingChipSpec) -> Object?
     return function(user: Object, spec: DimmingChipSpec): Object?
-        local o = dimming_chips.spawn(DARKMAN_KIND, user, spec, true)
+        local o = h.spawn_controller(DARKMAN_KIND, user, spec)
         if o then
             (o.state :: DarkCtrlState).count = bats
         end
@@ -1213,30 +1948,76 @@ local function darkman_hook(bats: number): (user: Object, spec: DimmingChipSpec)
 end
 
 -- =============================================================================
--- 16. JapanMan (V1-V5, 0x129..0x12D): A6BE Actor 0x61 (0x080D391C).
---     Stays on USER's panel (aborts if hole!), alternating A/B mashing extends
---     flurry from 3 to 6 hits (`regions.wide` at `(x+2*dir, y)`, `hit_mod=1`,
---     `collision.thrown_piercing` — NOT sword!, SFX 0x132) + 3-tile forward
---     finisher (`x+1..3*dir`, `hit_mod=3`, SFX 0x131)!
+-- 16. JapanMan (V1-V5, 0x129..0x12D): A6BE Actor 0x61 (`0x080D391C..0x080D3CE6`).
+--     Stays on USER's panel (`with_sprite`, aborts to `LEAVE` if hole!).
+--     3-thrust base flurry (`48t`, every `16t`, `regions.wide` at `(x+2*dir, y)`,
+--     `collision.piercing_slash` `0x2B`, `sparks.heavy` `0x09`, `hit_mod = 1`, SFX `0x132`);
+--     alternating `A`/`B` mashing (`0x080D3C4E`) extends flurry in 2 stages (`>=6` -> `+1`,
+--     `>=8` -> `+2`, then `>=3` during bonus -> `+1`, up to `6` flurry hits total!),
+--     followed by `20t` `anim 0` pause -> `12t` 3-tile forward finisher (`x+1..3*dir`
+--     every `4t`, `collision.piercing_slash`, `sparks.heavy` `0x09`, `hit_mod = 3`, SFX `0x131`)
+--     -> `30t` `anim 0` post-wait -> `LEAVE`!
 -- =============================================================================
 type JapanState = {
-    aborted: boolean,
-    stage: number, -- 0=wait, 1=flurry, 2=pause, 3=finisher, 4=done
-    ticks: number,
-    flurry_left: number,
+    stage: number, -- 0=wait(31t), 1=base(48t), 2=bonus1(16/32t), 3=bonus2(16t), 4=pause(20t), 5=finisher(12t), 6=post(30t)
+    timer: number,
+    step_cd: number,
     mash_count: number,
     expect_b: boolean,
     fin_step: number,
 }
 
+local function poll_japan_mash(me: Object, s: JapanState)
+    local owner = battle.player(me.alliance)
+    if not owner then
+        return
+    end
+    if not s.expect_b and owner:dimmed_held("a") then
+        s.expect_b = true
+        s.mash_count += 1
+    elseif s.expect_b and owner:dimmed_held("b") then
+        s.expect_b = false
+        s.mash_count += 1
+    end
+end
+
+local function tick_japan_flurry(me: Object, s: JapanState): boolean
+    s.timer -= 1
+    if s.timer == 0 then
+        return false
+    end
+    s.step_cd -= 1
+    if s.step_cd == 0 then
+        s.step_cd = 16
+        battle.play_sound(h.SPEAR_FLURRY_SOUND)
+        local fx = me.panel_x + me.facing * 2
+        if field.valid(fx, me.panel_y) then
+            -- ROM 0x080D3CA6: `0x2B2C0904` -> `regions.wide`, `sparks.heavy` (`0x09`), `collision.piercing_slash`, `hit_mod = 1`!
+            h.dim_hitbox(me, {
+                panel_x = fx,
+                panel_y = me.panel_y,
+                element = 0,
+                z = 0x16_0000,
+                region = regions.wide,
+                hit_effect = sparks.heavy,
+                target = collision.hits_navis,
+                self_type = collision.piercing_slash,
+                damage = me.damage,
+                stamina = me.stamina,
+                hit_mod = 1,
+            })
+        end
+    end
+    return true
+end
+
 local JAPANMAN_KIND = new.kind {
     id = "navis/japanman-controller",
     pool = "effect",
     state = {
-        aborted = "bool",
         stage = "u8",
-        ticks = "u8",
-        flurry_left = "u8",
+        timer = "u8",
+        step_cd = "u8",
         mash_count = "u8",
         expect_b = "bool",
         fin_step = "u8",
@@ -1247,188 +2028,371 @@ local JAPANMAN_KIND = new.kind {
         effect = function(me: Object)
             local s = me.state :: JapanState
             if me.phase_init == 0 then
-                me.timer = 0
-                s.aborted = not h.user_panel_solid(me)
-                if s.aborted then
+                if not h.user_panel_solid(me) then
                     h.end_navi(me)
                     return
                 end
                 s.stage = 0
-                s.ticks = 0
-                s.flurry_left = 3
+                s.timer = 30
+                s.step_cd = 1
                 s.mash_count = 0
                 s.expect_b = false
                 s.fin_step = 0
                 me.phase_init = 4
             end
             if s.stage == 0 then
-                s.ticks += 1
-                if s.ticks >= 31 then
-                    s.stage = 1
-                    s.ticks = 0
+                if s.timer > 0 then
+                    s.timer -= 1
+                else
                     h.set_navi_anim(me, 6)
+                    s.stage = 1
+                    s.timer = 48
+                    s.step_cd = 1
                 end
             elseif s.stage == 1 then
-                -- Poll alternating A / B mashing to earn up to +3 extra flurry thrusts (3 -> 6)!
-                local owner = battle.player(me.alliance)
-                if owner then
-                    if not s.expect_b and owner:dimmed_pressed("a") then
-                        s.expect_b = true
-                        s.mash_count += 1
-                    elseif s.expect_b and owner:dimmed_pressed("b") then
-                        s.expect_b = false
-                        s.mash_count += 1
+                poll_japan_mash(me, s)
+                if not tick_japan_flurry(me, s) then
+                    if s.mash_count >= 8 then
+                        s.timer = 32
+                        s.step_cd = 1
+                        s.mash_count = 0
+                        s.stage = 2
+                    elseif s.mash_count >= 6 then
+                        s.timer = 16
+                        s.step_cd = 1
+                        s.mash_count = 0
+                        s.stage = 2
+                    else
+                        h.set_navi_anim(me, 0)
+                        s.timer = 20
+                        s.stage = 4
                     end
                 end
-                if s.ticks % 12 == 0 and s.flurry_left > 0 then
-                    s.flurry_left -= 1
-                    local fx = me.panel_x + me.facing * 2
-                    if field.valid(fx, me.panel_y) then
-                        h.dim_hitbox(me, {
-                            panel_x = fx,
-                            panel_y = me.panel_y,
-                            element = 0,
-                            z = 0x16_0000,
-                            region = regions.wide,
-                            hit_effect = sparks.heavy,
-                            target = collision.hits_navis,
-                            self_type = collision.thrown_piercing,
-                            damage = me.damage,
-                            stamina = me.stamina,
-                            hit_mod = 1,
-                        })
-                        battle.region_effects(fx, me.panel_y, regions.wide, me.alliance, h.FLASH_FX, 0x10_0000)
-                        battle.play_sound(h.SPEAR_FLURRY_SOUND)
+            elseif s.stage == 2 then
+                poll_japan_mash(me, s)
+                if not tick_japan_flurry(me, s) then
+                    if s.mash_count >= 3 then
+                        s.timer = 16
+                        s.step_cd = 1
+                        s.mash_count = 0
+                        s.stage = 3
+                    else
+                        h.set_navi_anim(me, 0)
+                        s.timer = 20
+                        s.stage = 4
                     end
-                    if s.flurry_left == 0 then
-                        -- Award extra flurry thrusts from A/B mash count (6-7 -> +1, 8-10 -> +2, >=11 -> +3).
-                        local bonus = if s.mash_count >= 11 then 3 elseif s.mash_count >= 8 then 2 elseif s.mash_count >= 6 then 1 else 0
-                        if bonus > 0 and s.ticks < 72 then
-                            s.flurry_left = bonus
-                            s.mash_count = 0
+                end
+            elseif s.stage == 3 then
+                if not tick_japan_flurry(me, s) then
+                    h.set_navi_anim(me, 0)
+                    s.timer = 20
+                    s.stage = 4
+                end
+            elseif s.stage == 4 then
+                s.timer -= 1
+                if s.timer == 0 then
+                    h.set_navi_anim(me, 5)
+                    battle.play_sound(h.SPEAR_FINISH_SOUND)
+                    s.timer = 12
+                    s.step_cd = 1
+                    s.fin_step = 0
+                    s.stage = 5
+                end
+            elseif s.stage == 5 then
+                -- ROM 0x080D3B48..0x080D3B98: 3 sequential forward tiles every 4t (`0x2B2C0901`, `hit_mod = 3`)!
+                s.timer -= 1
+                if s.timer == 0 then
+                    h.set_navi_anim(me, 0)
+                    s.timer = 30
+                    s.stage = 6
+                else
+                    s.step_cd -= 1
+                    if s.step_cd == 0 then
+                        s.step_cd = 4
+                        s.fin_step += 1
+                        if s.fin_step <= 3 then
+                            local fx = me.panel_x + me.facing * s.fin_step
+                            if field.valid(fx, me.panel_y) then
+                                h.dim_hitbox(me, {
+                                    panel_x = fx,
+                                    panel_y = me.panel_y,
+                                    element = 0,
+                                    z = 0x16_0000,
+                                    region = regions.single,
+                                    hit_effect = sparks.heavy,
+                                    target = collision.hits_navis,
+                                    self_type = collision.piercing_slash,
+                                    damage = me.damage,
+                                    stamina = me.stamina,
+                                    hit_mod = 3,
+                                })
+                            end
                         end
                     end
                 end
-                s.ticks += 1
-                if s.flurry_left == 0 and s.ticks % 12 == 11 then
-                    s.stage = 2
-                    s.ticks = 0
-                    h.set_navi_anim(me, 0)
-                end
-            elseif s.stage == 2 then
-                s.ticks += 1
-                if s.ticks >= 20 then
-                    s.stage = 3
-                    s.ticks = 0
-                    s.fin_step = 0
-                    h.set_navi_anim(me, 5)
-                    battle.play_sound(h.SPEAR_FINISH_SOUND)
-                end
-            elseif s.stage == 3 then
-                if s.ticks % 4 == 0 and s.fin_step < 3 then
-                    s.fin_step += 1
-                    local fx = me.panel_x + me.facing * s.fin_step
-                    if field.valid(fx, me.panel_y) then
-                        h.dim_hitbox(me, {
-                            panel_x = fx,
-                            panel_y = me.panel_y,
-                            element = 0,
-                            z = 0x16_0000,
-                            region = regions.single,
-                            hit_effect = sparks.heavy,
-                            target = collision.hits_navis,
-                            self_type = collision.thrown_piercing,
-                            damage = me.damage,
-                            stamina = me.stamina,
-                            hit_mod = 3,
-                        })
-                        local cx, cy = field.center(fx, me.panel_y)
-                        h.dim_effect(Vec3.new(cx, cy, 0x10_0000), h.IMPACT_FX)
-                    end
-                end
-                s.ticks += 1
-                if s.ticks >= 30 then
+            else
+                s.timer -= 1
+                if s.timer == 0 then
                     h.end_navi(me)
                     return
                 end
             end
             me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 190 then
-                h.end_navi(me)
-            end
         end,
         leave = h.leave_alpha(31, 0),
     },
 }
 
 -- =============================================================================
--- 17. Punk (0x110): A6BE Actor 0x45 (0x080C9B78).
---     Aborts on hole! Polls command inputs during 24f windup (`bonus = dmg - 180`):
---       1. B + Back: Giant Ball (`10-40`, `400 + b`, hit_mod=0, confuse, SFX 0xBD)
---       2. Down + Forward: Dual Rollers (`10-43`, `100 + b` rows 1 & 3) + 2x Wide Slash (`200 + b`, SFX 0x7F)
---       3. HP <= 25% MaxHP: Sine-Wave Roll (`360 + b`, piercing_break, SFX 0x133, stops on hole)
---       4. Default: Perimeter Loop Roll (`180 + b`, piercing_break, SFX 0x133, stops on hole)
+-- 17. Punk (0x110): A3XE `bn3b` Actor 0x45 (`0x080C9C68`)
+--     + Atk `0x74` (`0x080E566C`, `10-40` Giant Ball) + Atk `0x77` (`0x080E5EE4`, `10-43` Rollers).
+--     Aborts to `LEAVE` (`leave_alpha(31, 0)`) on user hole! Polls command inputs across `38t`
+--     `appear_alpha` (`with_sprite`, `bonus = dmg - 180`):
+--       1. `B + Back` (`0x080CA590`): `24t` `anim 3` (`0xBD`) -> `10-40` Giant Ball (`with_sprite`,
+--          `400 + b`, `collision.piercing`, `sparks.heavy` `0x09`, `hit_mod = 0`, `statuses.confuse`)
+--       2. `Down -> Forward -> Down -> Forward` / `Down + Forward` (`0x080CA5C2`): Dual `10-43`
+--          Rollers (`ground` shadow, `100 + b` on rows 1 & 3, `0x133`) + warp & 2x `regions.wide`
+--          Slash (`200 + b`, `collision.piercing`, `sparks.heavy`, `0x7F` + `0c-0d` `BIG_SLASH_FX`)
+--       3. `HP <= MaxHP // 4` (`0x080C9DB4`): Continuous Sine-Wave Roll (`4 px/t`, `0x814A`
+--          afterimages, `360 + b`, `collision.thrown_piercing`, `sparks.heavy`, `0x133`, stops on hole)
+--       4. Default (`0x080C9DF4`): Continuous `8 px/t` Perimeter Loop Roll (`0x814A` afterimages,
+--          `180 + b`, `collision.thrown_piercing`, `sparks.heavy`, `0x133`, stops on hole)
 -- =============================================================================
-type PunkProjState = { giant: boolean, tick: number }
+local FIELD_OBSTACLE_MASK = 0x30000000
+
+-- Quarter-wave sine lookup (`0..64` -> `0..255`) matching `bn3b` `0x0800560C`.
+local PUNK_SINE_Q: { number } = {
+    0, 6, 12, 18, 25, 31, 37, 43, 49, 56, 62, 68, 74, 80, 86, 92,
+    97, 103, 109, 115, 120, 126, 131, 136, 142, 147, 152, 157, 162, 167, 171, 176,
+    180, 185, 189, 193, 197, 201, 205, 208, 212, 215, 219, 222, 225, 228, 231, 233,
+    236, 238, 240, 242, 244, 246, 247, 249, 250, 251, 252, 253, 254, 255, 255, 255,
+    255,
+}
+
+local function punk_sin256(idx256: number): number
+    local i = bit32.band(idx256, 0xFF)
+    if i < 64 then
+        return PUNK_SINE_Q[i + 1]
+    elseif i < 128 then
+        return PUNK_SINE_Q[129 - i]
+    elseif i < 192 then
+        return -PUNK_SINE_Q[i - 127]
+    else
+        return -PUNK_SINE_Q[257 - i]
+    end
+end
+
+type PunkBallState = { sub: number, timer: number, last_col: number }
 
 local PUNK_BALL_KIND = new.kind {
     id = "navis/punk-ball",
     pool = "attack",
-    state = { giant = "bool", tick = "u8" },
+    state = { sub = "u8", timer = "u8", last_col = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if battle.over() or me.panel_y < 1 or me.panel_y > 3 then
                 me:free()
                 return
             end
-            local s = me.state :: PunkProjState
+            local dir = if me.alliance == 0 then 1 else -1
+            me.panel_x = 5 - 3 * me.alliance
             me.visible = true
             local sprite = me.sprite
-            sprite:load(if s.giant then h.PUNK_BIG_BALL_SPRITE else h.PUNK_ROLLER_SPRITE)
+            sprite:load(h.PUNK_BIG_BALL_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(int.i32(me.pos.x + 0x08_0000 * dir), me.pos.y, 0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.piercing, collision.hits_navis, 0)
+            local c = me.collision
+            c.hits_while_dimmed = true
+            c.element = 0
+            c.hit_effect = sparks.heavy
+            c.status_base = statuses.confuse
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:set_region(nil)
+            c:present()
+            local s = me.state :: PunkBallState
+            s.sub = 0
+            s.timer = 0
+            s.last_col = 0xFF
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() then
+                c:set_region(nil)
+                me:set_lifecycle("destroy")
+                return
+            end
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
+            end
+            local s = me.state :: PunkBallState
+            local dir = if me.alliance == 0 then 1 else -1
+            if s.sub == 0 then
+                -- ROM 0x080E5888..0x080E58D0 (`[#0x4] = 2`: `{ 1, 7, 13, 255 }` over `30t`)!
+                local step = 0
+                if s.timer >= 13 then
+                    step = 3
+                elseif s.timer >= 7 then
+                    step = 2
+                elseif s.timer >= 1 then
+                    step = 1
+                end
+                local opp_edge = 7 * bit32.bxor(me.alliance, 1)
+                local col = opp_edge - step * dir
+                if col >= 1 and col <= 6 then
+                    field.highlight(col, me.panel_y)
+                    if col ~= s.last_col then
+                        s.last_col = col
+                        c.panel_x, c.panel_y = col, me.panel_y
+                        c:set_region(regions.single)
+                    end
+                else
+                    c:set_region(nil)
+                end
+                s.timer += 1
+                if s.timer >= 30 then
+                    c:set_region(nil)
+                    s.sub = 1
+                    s.timer = 4
+                end
+            else
+                me.pos = Vec3.new(int.i32(me.pos.x + 0x1E_0000 * dir), me.pos.y, 0)
+                s.timer -= 1
+                if s.timer == 0 then
+                    c:set_region(nil)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+            end
+            c:present()
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type PunkRollerState = { row_idx: number, leg: number, wait: number, last_px: number, last_py: number }
+
+local PUNK_ROLLER_KIND = new.kind {
+    id = "navis/punk-roller",
+    pool = "attack",
+    state = { row_idx = "u8", leg = "u8", wait = "u8", last_px = "u8", last_py = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            local s = me.state :: PunkRollerState
+            me.panel_x = if me.alliance == 0 then 1 else 6
+            me.panel_y = if s.row_idx == 0 then 1 else 3
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(h.PUNK_ROLLER_SPRITE)
             sprite.shadow = "ground"
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            s.tick = 0
-            battle.play_sound(if s.giant then h.CLAW_SOUND else h.PUNK_ROLL_SOUND)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), h.CLAW_IN_FX)
+            s.leg = 0
+            s.wait = if s.row_idx == 0 then 50 else 30
+            s.last_px, s.last_py = 0, 0
+            me:setup_collision(collision.piercing, collision.hits_navis, 3)
+            local c = me.collision
+            c.hits_while_dimmed = true
+            c.element = 0
+            c.hit_effect = sparks.heavy
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:set_region(nil)
+            c:present()
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
             if battle.over() then
+                c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: PunkProjState
-            if s.tick == 0 then
-                h.dim_hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.breaking,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = if s.giant then 0 else 3,
-                    status = if s.giant then statuses.confuse else nil,
-                })
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
             end
-            s.tick += 1
-            if s.tick >= 4 then
-                s.tick = 0
-                local nx = me.panel_x + me.facing
-                if not field.valid(nx, me.panel_y) then
+            local s = me.state :: PunkRollerState
+            if s.leg == 0 then
+                s.wait -= 1
+                if s.wait == 0 then
+                    s.leg = 1
+                end
+            else
+                local dir = if me.alliance == 0 then 1 else -1
+                local back_col = if me.alliance == 0 then 1 else 6
+                local far_col = if me.alliance == 0 then 6 else 1
+                local end_row = if s.row_idx == 0 then 3 else 1
+                local vy_sign = if s.row_idx == 0 then 1 else -1
+                local nx, ny = me.pos.x, me.pos.y
+                if s.leg == 1 then
+                    local tx, _ = field.center(far_col, me.panel_y)
+                    nx = int.i32(nx + 0x08_0000 * dir)
+                    if (dir > 0 and nx >= tx) or (dir < 0 and nx <= tx) then
+                        nx = tx
+                        s.leg = 2
+                    end
+                elseif s.leg == 2 then
+                    local _, ty = field.center(far_col, end_row)
+                    ny = int.i32(ny + 0x08_0000 * vy_sign)
+                    if (vy_sign > 0 and ny >= ty) or (vy_sign < 0 and ny <= ty) then
+                        ny = ty
+                        s.leg = 3
+                    end
+                else
+                    local tx, _ = field.center(back_col, end_row)
+                    nx = int.i32(nx - 0x08_0000 * dir)
+                    if (dir > 0 and nx <= tx) or (dir < 0 and nx >= tx) then
+                        h.dim_effect(Vec3.new(tx, ny, 0x10_0000), h.WARP_OUT_FX)
+                        c:set_region(nil)
+                        me.visible = false
+                        me:set_lifecycle("destroy")
+                        return
+                    end
+                end
+                me.pos = Vec3.new(nx, ny, 0)
+                local px, py = field.panel_at(nx, ny, me.alliance)
+                if not field.valid(px, py) or not field.solid(px, py) or bit32.btest(field.flags(px, py), FIELD_OBSTACLE_MASK) then
+                    h.dim_effect(Vec3.new(nx, ny, 0x10_0000), h.WARP_OUT_FX)
+                    c:set_region(nil)
+                    me.visible = false
                     me:set_lifecycle("destroy")
                     return
                 end
-                me.panel_x = nx
-                me:set_coordinates_from_panel()
+                me.panel_x, me.panel_y = px, py
+                c.panel_x, c.panel_y = px, py
+                if px ~= s.last_px or py ~= s.last_py then
+                    s.last_px, s.last_py = px, py
+                    c:set_region(regions.single)
+                end
             end
+            c:present()
             me:update_sprite_while_dimmed()
         else
             me:destroy()
@@ -1437,118 +2401,258 @@ local PUNK_BALL_KIND = new.kind {
 }
 
 type PunkState = {
-    aborted: boolean,
-    move_id: number, -- 1=perimeter(180), 2=sine(360), 3=giantball(400), 4=slash+rollers(200/100)
+    move_id: number, -- 1=perimeter(180), 2=sine(360), 3=giantball(400), 4=rollers+slash(100/200)
+    b_win: number,
+    df_win: number,
+    df_step: number,
     bonus: number,
-    step: number,
+    stage: number,
+    timer: number,
+    leg: number,
+    home_x: number,
+    home_y: number,
+    last_px: number,
+    last_py: number,
+    trail_cd: number,
+    phase: number,
     target_col: number,
+    target_row: number,
 }
 
 local function poll_punk_cmd(me: Object, t: number)
     local s = me.state :: PunkState
     if t == 0 then
         s.move_id = 0
+        s.b_win = 0
+        s.df_win = 0
+        s.df_step = 0
+    end
+    if s.move_id ~= 0 then
+        return
     end
     local owner = battle.player(me.alliance)
-    if owner and s.move_id == 0 then
-        local back_key: Key = if me.alliance == 0 then "left" else "right"
-        local fwd_key: Key = if me.alliance == 0 then "right" else "left"
-        if owner:dimmed_held("b") and owner:dimmed_held(back_key) then
-            s.move_id = 3 -- Giant Ball (400 + bonus)
-        elseif owner:dimmed_held("down") and owner:dimmed_held(fwd_key) then
-            s.move_id = 4 -- Dual Rollers + 2x Wide Slash
+    if not owner then
+        return
+    end
+    local back_key: Key = if me.alliance == 0 then "left" else "right"
+    local fwd_key: Key = if me.alliance == 0 then "right" else "left"
+
+    -- Command 1 (`0x080CA590`): `B` then `Back` within 48t (or simultaneous `B + Back` chord).
+    if owner:dimmed_held("b") and owner:dimmed_held(back_key) then
+        s.move_id = 3
+        return
+    end
+    if s.b_win > 0 then
+        s.b_win -= 1
+        if owner:dimmed_pressed(back_key) then
+            s.move_id = 3
+            return
+        end
+    elseif owner:dimmed_pressed("b") then
+        s.b_win = 48
+    end
+
+    -- Command 2 (`0x080CA5C2`): `Down -> Forward -> Down -> Forward` within 48t (or `Down + Forward` chord).
+    if not owner:dimmed_held("b") and owner:dimmed_held("down") and owner:dimmed_held(fwd_key) then
+        s.move_id = 4
+        return
+    end
+    if s.df_win > 0 then
+        s.df_win -= 1
+        if s.df_win == 0 then
+            s.df_step = 0
+        end
+    end
+    if (s.df_step == 0 or s.df_step == 2) and owner:dimmed_pressed("down") then
+        if s.df_step == 0 then
+            s.df_win = 48
+        end
+        s.df_step += 1
+    elseif (s.df_step == 1 or s.df_step == 3) and owner:dimmed_pressed(fwd_key) then
+        s.df_step += 1
+        if s.df_step >= 4 then
+            s.move_id = 4
         end
     end
 end
 
-local punk_leave_alpha = h.leave_alpha(20, 0)
-local punk_leave_beam = h.leave_beam(7, 10)
+local function punk_spawn_afterimage(me: Object)
+    battle.afterimage(me, me.pos, {
+        sprite = h.PUNK_SPRITE,
+        anim = me.anim,
+        flip = bit32.bxor(me.alliance, 1),
+        color_shader = 0x814A,
+        lifetime = 10,
+        shadow = "with_sprite",
+    })
+end
+
+local function punk_roll_step_hit(me: Object, s: PunkState, nx: number, ny: number, dmg: number): boolean
+    local px, py = field.panel_at(nx, ny, me.alliance)
+    if not field.valid(px, py) or not field.solid(px, py) or bit32.btest(field.flags(px, py), FIELD_OBSTACLE_MASK) then
+        me.visible = false
+        h.dim_effect(Vec3.new(nx, ny, 0x10_0000), h.PUFF_FX)
+        h.abort_navi(me)
+        return false
+    end
+    me.panel_x, me.panel_y = px, py
+    field.highlight(px, py)
+    if px ~= s.last_px or py ~= s.last_py then
+        s.last_px, s.last_py = px, py
+        h.dim_hitbox(me, {
+            panel_x = px,
+            panel_y = py,
+            element = 0,
+            z = 0,
+            region = regions.single,
+            hit_effect = sparks.heavy,
+            target = collision.hits_navis,
+            self_type = collision.thrown_piercing,
+            damage = dmg,
+            stamina = me.stamina,
+            hit_mod = 3,
+        })
+    end
+    return true
+end
 
 local PUNK_KIND = new.kind {
     id = "navis/punk-controller",
     pool = "effect",
-    state = { aborted = "bool", move_id = "u8", bonus = "u16", step = "u8", target_col = "u8" },
+    state = {
+        move_id = "u8",
+        b_win = "u8",
+        df_win = "u8",
+        df_step = "u8",
+        bonus = "u16",
+        stage = "u8",
+        timer = "u8",
+        leg = "u8",
+        home_x = "u8",
+        home_y = "u8",
+        last_px = "u8",
+        last_py = "u8",
+        trail_cd = "u8",
+        phase = "i32",
+        target_col = "u8",
+        target_row = "u8",
+    },
     update = h.navi_phases {
         name = "Punk",
         appear = h.appear_alpha(h.PUNK_SPRITE, false, poll_punk_cmd),
         effect = function(me: Object)
             local s = me.state :: PunkState
             if me.phase_init == 0 then
-                me.timer = 0
-                s.aborted = not h.user_panel_solid(me)
-                if s.aborted then
+                if not h.user_panel_solid(me) then
                     h.end_navi(me)
                     return
                 end
                 s.bonus = if me.damage >= 180 then (me.damage - 180) else 0
-                s.step = 0
-                s.target_col = h.enemy_front_col(me.alliance)
-                h.set_navi_anim(me, 6)
-                me.phase_init = 4
-            end
-            if me.timer < 10 then
-                -- Continue polling command inputs during 10t windup (`0x080CA4A0`).
-                poll_punk_cmd(me, 1)
-            elseif me.timer == 10 then
+                s.home_x, s.home_y = me.panel_x, me.panel_y
+                s.last_px, s.last_py = me.panel_x, me.panel_y
+                s.trail_cd = 0
                 if s.move_id == 0 then
                     local owner = battle.player(me.alliance)
-                    if owner and owner.max_hp > 0 and owner.hp <= math.floor(owner.max_hp / 4) then
-                        s.move_id = 2 -- Sine-Wave Roll (360 + bonus)
+                    if owner and owner.max_hp > 0 and owner.hp <= (owner.max_hp // 4) then
+                        s.move_id = 2 -- Sine-Wave Roll (`360 + bonus`)
                     else
-                        s.move_id = 1 -- Default Perimeter Loop Roll (180 + bonus)
+                        s.move_id = 1 -- Default Perimeter Roll (`180 + bonus`)
                     end
                 end
                 if s.move_id == 3 then
                     h.set_navi_anim(me, 3)
-                    local bx = me.panel_x + me.facing
-                    if field.valid(bx, me.panel_y) then
-                        local b = battle.spawn(PUNK_BALL_KIND)
-                        if b then
-                            b.panel_x, b.panel_y = bx, me.panel_y
-                            b.alliance, b.flip = me.alliance, me.flip
-                            b.run_while_dimmed = true
-                            b:set_damage_word(400 + s.bonus)
-                            ;(b.state :: PunkProjState).giant = true
-                        end
-                    end
+                    battle.play_sound(h.CLAW_SOUND)
+                    s.stage = 0
+                    s.timer = 24
                 elseif s.move_id == 4 then
-                    -- Spawn Dual Rollers on rows 1 & 3 + warp for 2x Wide Slash!
-                    local bx = me.panel_x + me.facing
-                    for _, r in { 1, 3 } do
-                        if field.valid(bx, r) then
-                            local b = battle.spawn(PUNK_BALL_KIND)
-                            if b then
-                                b.panel_x, b.panel_y = bx, r
-                                b.alliance, b.flip = me.alliance, me.flip
-                                b.run_while_dimmed = true
-                                b:set_damage_word(100 + s.bonus)
-                                ;(b.state :: PunkProjState).giant = false
-                            end
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), h.PUFF_FX)
+                    me.visible = false
+                    battle.play_sound(h.PUNK_ROLL_SOUND)
+                    for idx = 0, 1 do
+                        local r = battle.spawn(PUNK_ROLLER_KIND)
+                        if r then
+                            r.alliance, r.flip = me.alliance, me.flip
+                            r.run_while_dimmed = true
+                            r:set_damage_word(int.u32(bit32.bor(100 + s.bonus, bit32.lshift(me.stamina, 16))))
+                            ;(r.state :: PunkRollerState).row_idx = idx
                         end
                     end
-                    local stand_x = s.target_col - me.facing
-                    if field.valid(stand_x, 2) then
-                        h.move_navi(me, stand_x, 2)
-                    end
-                    h.set_navi_anim(me, 4)
+                    s.stage = 0
+                    s.timer = 80
                 else
                     h.set_navi_anim(me, 6)
-                    battle.play_sound(h.PUNK_ROLL_SOUND)
+                    s.stage = 0
+                    s.timer = 9
+                    s.leg = 0
+                    s.phase = if battle.rng_positive() % 2 == 0 then 0 else 0x80_0000
                 end
-            else
-                if s.move_id == 3 then
-                    if me.timer >= 44 then
+                me.phase_init = 4
+            end
+
+            local dir = if me.alliance == 0 then 1 else -1
+            if s.move_id == 3 then
+                if s.stage == 0 then
+                    s.timer -= 1
+                    if s.timer == 0 then
+                        local b = battle.spawn(PUNK_BALL_KIND)
+                        if b then
+                            b.panel_x, b.panel_y = me.panel_x, me.panel_y
+                            b.alliance, b.flip = me.alliance, me.flip
+                            b.run_while_dimmed = true
+                            b:set_damage_word(int.u32(bit32.bor(400 + s.bonus, bit32.lshift(me.stamina, 16))))
+                        end
+                        s.stage = 1
+                    end
+                elseif s.stage == 1 then
+                    local any_ball = false
+                    for _, obj in battle.objects_of(PUNK_BALL_KIND) do
+                        if obj.alliance == me.alliance then
+                            any_ball = true
+                            break
+                        end
+                    end
+                    if not any_ball then
+                        h.set_navi_anim(me, 0)
+                        s.stage = 2
+                        s.timer = 10
+                    end
+                else
+                    s.timer -= 1
+                    if s.timer == 0 then
                         h.end_navi(me)
                         return
                     end
-                elseif s.move_id == 4 then
-                    if me.timer == 16 or me.timer == 24 then
+                end
+            elseif s.move_id == 4 then
+                if s.stage == 0 then
+                    s.timer -= 1
+                    if s.timer == 0 then
+                        local ex, ey = h.enemy_target(me.alliance)
+                        local stand_x = math.clamp(ex - dir, 1, 6)
+                        s.target_col = math.clamp(stand_x + dir, 1, 6)
+                        s.target_row = ey
+                        h.move_navi(me, stand_x, ey, 0)
+                        h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), h.PUFF_FX)
+                        me.visible = true
+                        h.set_navi_anim(me, 4)
+                        s.stage = 1
+                        s.timer = 10
+                    end
+                elseif s.stage == 1 then
+                    s.timer -= 1
+                    if s.timer == 0 then
                         h.set_navi_anim(me, 5)
+                        s.stage = 2
+                        s.timer = 23
+                    end
+                else
+                    if s.timer == 23 or s.timer == 16 then
+                        battle.play_sound(h.MIST_STRIKE_SOUND)
                         h.dim_hitbox(me, {
                             panel_x = s.target_col,
-                            panel_y = 2,
+                            panel_y = s.target_row,
                             element = 0,
-                            z = 0x10_0000,
+                            z = 0,
                             region = regions.wide,
                             hit_effect = sparks.heavy,
                             target = collision.hits_navis,
@@ -1557,84 +2661,133 @@ local PUNK_KIND = new.kind {
                             stamina = me.stamina,
                             hit_mod = 3,
                         })
-                        battle.region_effects(s.target_col, 2, regions.wide, me.alliance, h.SLASH_FX, 0x10_0000)
-                        battle.play_sound(h.MIST_STRIKE_SOUND)
-                    elseif me.timer >= 38 then
+                    elseif s.timer == 13 then
+                        local cx, cy = field.center(s.target_col, s.target_row)
+                        h.dim_effect(Vec3.new(cx, cy, 0x10_0000), h.BIG_SLASH_FX, me.alliance)
+                    end
+                    s.timer -= 1
+                    if s.timer == 0 then
                         h.end_navi(me)
                         return
                     end
-                else
-                    -- Move 1 (Perimeter Loop, 180+b) or Move 2 (Sine-Wave Roll, 360+b)
-                    if me.timer == 16 then
+                end
+            elseif s.move_id == 2 then
+                -- Move 2: Sine-Wave Roll (`0x080C9F90..0x080CA07A`)
+                if s.stage == 0 then
+                    s.timer -= 1
+                    if s.timer == 0 then
+                        battle.play_sound(h.PUNK_ROLL_SOUND)
                         h.set_navi_anim(me, 7)
+                        s.stage = 1
                     end
-                    if me.timer >= 16 and (me.timer - 16) % 4 == 0 then
-                        local dmg = if s.move_id == 2 then (360 + s.bonus) else (180 + s.bonus)
-                        local nx: number, ny: number
-                        if s.move_id == 2 then
-                            -- Sine wave sweeping cols 1..6 oscillating y = 2, 1, 2, 3, 2, 1
-                            local sine_rows: { number } = { 2, 1, 2, 3, 2, 1 }
-                            s.step += 1
-                            if s.step > 6 then
-                                h.end_navi(me)
-                                return
-                            end
-                            nx = if me.alliance == 0 then s.step else (7 - s.step)
-                            ny = sine_rows[s.step]
-                        else
-                            -- Perimeter loop across front enemy col & opponent rows
-                            s.step += 1
-                            local path_x: { number } = {
-                                s.target_col,
-                                s.target_col,
-                                s.target_col,
-                                math.clamp(s.target_col + me.facing, 1, 6),
-                                math.clamp(s.target_col + me.facing, 1, 6),
-                                math.clamp(s.target_col + me.facing, 1, 6),
-                            }
-                            local path_y: { number } = { 1, 2, 3, 3, 2, 1 }
-                            if s.step > 6 then
-                                h.end_navi(me)
-                                return
-                            end
-                            nx, ny = path_x[s.step], path_y[s.step]
+                else
+                    s.trail_cd += 1
+                    if s.trail_cd >= 4 then
+                        s.trail_cd = 0
+                        punk_spawn_afterimage(me)
+                    end
+                    local nx = int.i32(me.pos.x + 0x04_0000 * dir)
+                    if math.abs(nx // 0x10000) > 155 then
+                        me.visible = false
+                        h.abort_navi(me)
+                        return
+                    end
+                    s.phase = bit32.band(s.phase + 0x0C_CCCC, 0xFF_FFFF)
+                    local _, row2_cy = field.center(s.home_x, 2)
+                    local sin_val = punk_sin256(bit32.rshift(s.phase, 16))
+                    local ny = int.i32(row2_cy + sin_val * 0x1800)
+                    me.pos = Vec3.new(nx, ny, 0)
+                    if not punk_roll_step_hit(me, s, nx, ny, 360 + s.bonus) then
+                        return
+                    end
+                end
+            else
+                -- Move 1: Default Perimeter Loop Roll (`0x080C9DF4..0x080C9F8E`)
+                if s.stage == 0 then
+                    s.timer -= 1
+                    if s.timer == 0 then
+                        battle.play_sound(h.PUNK_ROLL_SOUND)
+                        h.set_navi_anim(me, 7)
+                        s.stage = 1
+                        s.leg = if s.home_y < 3 then 0 else 1
+                    end
+                else
+                    s.trail_cd += 1
+                    if s.trail_cd >= 4 then
+                        s.trail_cd = 0
+                        punk_spawn_afterimage(me)
+                    end
+                    local nx, ny = me.pos.x, me.pos.y
+                    local opp_body = h.OPP_BODY_MASK[me.alliance]
+                    local far_col = if me.alliance == 0 then 6 else 1
+                    if s.leg == 0 then
+                        local _, row3_cy = field.center(s.home_x, 3)
+                        ny = int.i32(ny + 0x08_0000)
+                        if ny >= row3_cy then
+                            ny = row3_cy
+                            s.leg = 1
                         end
-                        if not field.valid(nx, ny) or not field.solid(nx, ny) then
-                            h.dim_effect(me.pos, h.PUFF_FX)
+                    elseif s.leg == 1 then
+                        nx = int.i32(nx + 0x08_0000 * dir)
+                        local px, _ = field.panel_at(nx, ny, me.alliance)
+                        if field.valid(px, 3) and px ~= s.home_x then
+                            local cx, _ = field.center(px, 3)
+                            if (dir > 0 and nx >= cx) or (dir < 0 and nx <= cx) then
+                                local turn = (px == far_col)
+                                if not turn then
+                                    for r = 1, 3 do
+                                        if bit32.btest(field.flags(px, r), opp_body) then
+                                            turn = true
+                                            break
+                                        end
+                                    end
+                                end
+                                if turn then
+                                    nx = cx
+                                    s.leg = 2
+                                end
+                            end
+                        end
+                    elseif s.leg == 2 then
+                        local _, row1_cy = field.center(me.panel_x, 1)
+                        ny = int.i32(ny - 0x08_0000)
+                        if ny <= row1_cy then
+                            ny = row1_cy
+                            s.leg = 3
+                        end
+                    elseif s.leg == 3 then
+                        local home_cx, _ = field.center(s.home_x, 1)
+                        nx = int.i32(nx - 0x08_0000 * dir)
+                        if (dir > 0 and nx <= home_cx) or (dir < 0 and nx >= home_cx) then
+                            nx = home_cx
+                            if s.home_y == 1 then
+                                h.move_navi(me, s.home_x, s.home_y, 0)
+                                h.end_navi(me)
+                                return
+                            end
+                            s.leg = 4
+                        end
+                    else
+                        local _, home_cy = field.center(s.home_x, s.home_y)
+                        ny = int.i32(ny + 0x08_0000)
+                        if ny >= home_cy then
+                            h.move_navi(me, s.home_x, s.home_y, 0)
                             h.end_navi(me)
                             return
                         end
-                        h.move_navi(me, nx, ny)
-                        h.dim_hitbox(me, {
-                            panel_x = nx,
-                            panel_y = ny,
-                            element = 0,
-                            z = 0x10_0000,
-                            region = regions.single,
-                            hit_effect = sparks.breaking,
-                            target = collision.hits_navis,
-                            self_type = collision.piercing_break,
-                            damage = dmg,
-                            stamina = me.stamina,
-                            hit_mod = 3,
-                        })
-                        h.dim_effect(me.pos, h.BURST_FX)
+                    end
+                    me.pos = Vec3.new(nx, ny, 0)
+                    if not punk_roll_step_hit(me, s, nx, ny, 180 + s.bonus) then
+                        return
                     end
                 end
             end
-            me:update_sprite_while_dimmed()
-            me.timer += 1
-            if me.timer >= 70 then
-                h.end_navi(me)
+
+            if me.visible then
+                me:update_sprite_while_dimmed()
             end
         end,
-        leave = function(me: Object): boolean
-            local s = me.state :: PunkState
-            if s.aborted or s.move_id == 3 then
-                return punk_leave_alpha(me)
-            end
-            return punk_leave_beam(me)
-        end,
+        leave = h.leave_alpha(31, 0),
     },
 }
 

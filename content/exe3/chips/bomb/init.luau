@@ -35,7 +35,10 @@ end
 local MINI = bomb_variant(regions.single)
 local WIDE = bomb_variant(regions.wide)
 
--- Multi-throw action matching A6BE `0x080B15C0` (throws 1 / 2 / 3 sequential bombs, 22t per throw, release at tick 7).
+-- Multi-throw action matching A6BE `0x080B15C0` + `0x080D60EC`:
+--   - `00-00` anim `0x22` (22t), counter window 7t, `0c-02` anim 0 held attachment (9t).
+--   - SFX `0x77` at tick 7 (`0x080B161C`); bomb releases when `0c-02` anim 0 ends at tick 9 (`0x080D60EE`)
+--     from `(pos.x + me.facing * 4px, pos.y, pos.z + 48px)` (`0x080D6100..0x080D6118`), flying 40t to `x + 3*facing`.
 type MultiBombState = { timer: number, thrown: number }
 
 local function multi_bomb_action(id: string, variant: BombVariant, count: number): Action
@@ -56,10 +59,11 @@ local function multi_bomb_action(id: string, variant: BombVariant, count: number
             end
             s.timer += 1
             if s.timer == 7 then
-                me.related1 = nil
                 battle.play_sound(THROW_SOUND)
+            elseif s.timer == 9 then
+                me.related1 = nil
                 local p = me.pos
-                local origin = Vec3.new(int.i32(p.x + field.side_sign(me.alliance) * 0x04_0000), p.y, int.i32(p.z + 0x20_0000))
+                local origin = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
                 local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 thrower.throw(me, origin, damage)
                 s.thrown += 1
@@ -79,27 +83,30 @@ end
 
 -- =============================================================================
 -- CannBall (0x018): A6BE AttackObj #5 (`0x080D6394`, sprite `10-2d` pal 0).
--- Ballistic arc to `(x + 3*dir, y)` breaking/cracking solid target panel on impact!
+-- Continuous 16.16 ballistic arc (`vel.x = facing * 0x2C000`, `vel.z = 0x272EF`, `grav = -0x2800`,
+-- 45 ticks from `pos.x - facing * 4px`, `pos.z + 48px` to un-clamped `(x + 3*facing, y)`),
+-- breaking unoccupied / cracking occupied solid target panel on impact!
 -- =============================================================================
+local BALL_SPEED_X = 0x02_C000
+local BALL_INIT_VZ = 0x02_72EF
+local BALL_GRAVITY = -0x2800
+local BALL_FLIGHT_TICKS = 45
+
 type CannBallState = {
-    start_x: number,
-    start_y: number,
     land_px: number,
     land_py: number,
-    elapsed: number,
-    duration: number,
+    ticks_left: number,
+    vz: number,
 }
 
 local CANNBALL_KIND = new.kind {
     id = "bomb/cannball",
     pool = "attack",
     state = {
-        start_x = "i32",
-        start_y = "i32",
-        land_px = "u8",
-        land_py = "u8",
-        elapsed = "u8",
-        duration = "u8",
+        land_px = "i8",
+        land_py = "i8",
+        ticks_left = "u8",
+        vz = "i32",
     },
     update = function(me: Object)
         local l = me.lifecycle
@@ -114,55 +121,58 @@ local CANNBALL_KIND = new.kind {
             sprite:load(CANNBALL_SPRITE)
             sprite.shadow = "ground"
             sprite.palette = 0
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me.anim, me.anim_loaded = 0, 0xFF
-            local sx, sy = field.center(me.panel_x, me.panel_y)
-            s.start_x, s.start_y = sx, sy
-            s.elapsed = 0
-            s.duration = 28
-            me.pos = Vec3.new(sx, sy, 0x30_0000)
+            s.ticks_left = BALL_FLIGHT_TICKS
+            s.vz = BALL_INIT_VZ
+            me.vel = Vec3.new(me.facing * BALL_SPEED_X, 0, BALL_INIT_VZ)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
-            if battle.over() then
-                me:set_lifecycle("destroy")
+            if battle.over() or battle.dimmed() then
+                if battle.over() then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                end
                 return
             end
             local s = me.state :: CannBallState
-            s.elapsed += 1
-            local lx, ly = s.land_px, s.land_py
-            local end_x, end_y = field.center(lx, ly)
-            local frac = math.min(1, s.elapsed / s.duration)
-            local px = int.i32(s.start_x + math.floor((end_x - s.start_x) * frac))
-            local py = int.i32(s.start_y + math.floor((end_y - s.start_y) * frac))
-            local arc_z = int.i32(math.floor((1 - frac) * 0x30_0000 + 4 * frac * (1 - frac) * 0x38_0000))
-            me.pos = Vec3.new(px, py, arc_z)
-            if s.elapsed >= s.duration then
-                if field.valid(lx, ly) and field.solid(lx, ly) then
-                    battle.hitbox(me, {
-                        panel_x = lx,
-                        panel_y = ly,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = regions.single,
-                        hit_effect = sparks.breaking,
-                        target = collision.hits_navis,
-                        self_type = collision.thrown_break,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    -- ROM 0x080D6550 -> 0x0800B64C: breaks unoccupied panel, cracks occupied panel!
-                    field.break_panel(lx, ly, nil)
-                    battle.effect(Vec3.new(end_x, end_y, 0), PUFF_FX)
-                    battle.play_sound(CRACK_SOUND)
-                elseif field.valid(lx, ly) then
-                    battle.effect(Vec3.new(end_x, end_y, 0), PUFF_FX)
+            s.ticks_left -= 1
+            if s.ticks_left > 0 then
+                local vz = int.i32(s.vz + BALL_GRAVITY)
+                s.vz = vz
+                local p = me.pos
+                local nz = int.i32(p.z + vz)
+                if nz > 0 then
+                    me.pos = Vec3.new(int.i32(p.x + me.vel.x), p.y, nz)
+                    me:update_sprite()
+                    return
                 end
-                me:set_lifecycle("destroy")
-                return
             end
-            me:update_sprite()
+            local lx, ly = s.land_px, s.land_py
+            local end_x = (40 * lx - 140) * 0x10000
+            local end_y = (24 * ly - 20) * 0x10000
+            me.pos = Vec3.new(end_x, end_y, 0)
+            if field.valid(lx, ly) and field.solid(lx, ly) then
+                battle.hitbox(me, {
+                    panel_x = lx,
+                    panel_y = ly,
+                    element = 0,
+                    z = 0,
+                    region = regions.single,
+                    hit_effect = sparks.breaking,
+                    target = collision.hits_navis,
+                    self_type = collision.thrown_break,
+                    damage = me.damage,
+                    stamina = me.stamina,
+                    hit_mod = 3,
+                })
+                -- ROM 0x080D6550 -> 0x0800B64C: breaks unoccupied panel, cracks occupied panel!
+                field.break_panel(lx, ly, nil)
+                battle.play_sound(CRACK_SOUND)
+            end
+            battle.effect(Vec3.new(end_x, end_y, 0), PUFF_FX)
+            me.visible = false
+            me:set_lifecycle("destroy")
         else
             me:destroy()
         end
@@ -186,16 +196,16 @@ local CANNBALL_ACTION = new.action {
         s.timer += 1
         if s.timer == 7 then
             battle.play_sound(THROW_SOUND)
-            local lx = me.panel_x + me.facing * 3
-            local ly = me.panel_y
-            local cb = battle.spawn(CANNBALL_KIND)
+            local p = me.pos
+            local origin = Vec3.new(int.i32(p.x - me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
+            local cb = battle.spawn(CANNBALL_KIND, origin)
             if cb then
                 cb.panel_x, cb.panel_y = me.panel_x, me.panel_y
                 cb.alliance, cb.flip = me.alliance, me.flip
                 cb:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
                 local cbs = cb.state :: CannBallState
-                cbs.land_px = math.clamp(lx, 1, 6)
-                cbs.land_py = ly
+                cbs.land_px = me.panel_x + me.facing * 3
+                cbs.land_py = me.panel_y
             end
         elseif s.timer >= 22 then
             me:exit_attack()
@@ -213,7 +223,7 @@ local minibomb: Chip = {
     mb = 6,
     damage = 50,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -227,7 +237,7 @@ local snglbomb: Chip = {
     mb = 12,
     damage = 50,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -241,7 +251,7 @@ local dublbomb: Chip = {
     mb = 24,
     damage = 50,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -255,7 +265,7 @@ local trplbomb: Chip = {
     mb = 36,
     damage = 50,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -269,7 +279,7 @@ local cannball: Chip = {
     mb = 33,
     damage = 160,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 

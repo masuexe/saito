@@ -71,11 +71,12 @@ SHOCK_CELL_KIND = new.kind {
                 me:free()
                 return
             end
-            local self_type = if s.cracks then collision.thrown else collision.attack
+            local self_type = if s.cracks then collision.slash else collision.attack
             me:setup_collision(self_type, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.plain)
+            me.collision:set_hit_effect(sparks.shock)
             me.collision:set_region(regions.single)
             me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
             battle.play_sound(SHOCKWAVE_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
@@ -83,7 +84,7 @@ SHOCK_CELL_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() then
+            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
@@ -117,6 +118,9 @@ SHOCK_CELL_KIND = new.kind {
                 return
             end
             c:present()
+            if c.region ~= nil then
+                field.highlight(me.panel_x, me.panel_y)
+            end
             me:update_sprite()
         else
             me:destroy()
@@ -159,7 +163,7 @@ ELEM_WAVE_KIND = new.kind {
             sprite:load(ELEM_WAVE_SPRITE)
             sprite.shadow = "with_sprite"
             sprite.palette = s.pal
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -174,10 +178,11 @@ ELEM_WAVE_KIND = new.kind {
                 then sparks.fire
                 elseif me.element == 2 then sparks.aqua
                 else sparks.wood
-            me:setup_collision(collision.attack, collision.hits_navis, s.hit_mod)
+            me:setup_collision(collision.attack, collision.hits_both_sides, s.hit_mod)
             me.collision:set_hit_effect(spark)
             me.collision:set_region(regions.single)
             me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
             battle.play_sound(WAVE_STEP_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
@@ -185,7 +190,7 @@ ELEM_WAVE_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() then
+            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
@@ -219,6 +224,9 @@ ELEM_WAVE_KIND = new.kind {
                 return
             end
             c:present()
+            if c.region ~= nil then
+                field.highlight(me.panel_x, me.panel_y)
+            end
             me:update_sprite()
         else
             me:destroy()
@@ -243,7 +251,7 @@ local function make_shockwave_action(id: string, step_ticks: number, life: numbe
                 return
             end
             s.timer += 1
-            if s.timer == 16 then
+            if s.timer == 17 then
                 local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 local sx = me.panel_x + me.facing
                 if field.valid(sx, me.panel_y) and field.solid(sx, me.panel_y) then
@@ -262,9 +270,7 @@ local function make_shockwave_action(id: string, step_ticks: number, life: numbe
                 end
             elseif s.timer == 32 then
                 me:set_animation(anims.PANLOUT_END)
-                if me.related1 then
-                    me.related1.anim = 1
-                end
+                attachment.attach(me, PANLOUT_TOOL, "related", 1)
             elseif s.timer >= 37 then
                 me.related1 = nil
                 me:exit_attack()
@@ -287,7 +293,7 @@ local function make_elem_wave_action(id: string, elem: number, pal: number, hit_
                 return
             end
             s.timer += 1
-            if s.timer == 11 then
+            if s.timer == 12 then
                 battle.play_sound(WAVE_CAST_SOUND)
                 local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 local sx = me.panel_x + me.facing
@@ -322,7 +328,7 @@ local shockwav: Chip = {
     mb = 10,
     damage = 60,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -336,7 +342,7 @@ local sonicwav: Chip = {
     mb = 26,
     damage = 80,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -350,7 +356,7 @@ local dynawave: Chip = {
     mb = 42,
     damage = 100,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -365,7 +371,7 @@ local bigwave: Chip = {
     mb = 82,
     damage = 190,
     hit_param = 0,
-    lockout = 0,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -380,7 +386,7 @@ local wave: Chip = {
     mb = 60,
     damage = 80,
     hit_param = 0,
-    lockout = 0,
+    lockout = 80,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -394,7 +400,7 @@ local redwave: Chip = {
     mb = 72,
     damage = 90,
     hit_param = 0,
-    lockout = 0,
+    lockout = 80,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -408,7 +414,7 @@ local mudwave: Chip = {
     mb = 84,
     damage = 100,
     hit_param = 0,
-    lockout = 0,
+    lockout = 80,
     flags = { "has_damage", "standard_library", "library" },
 }
 

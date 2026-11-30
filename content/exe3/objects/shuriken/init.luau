@@ -8,13 +8,20 @@ local sparks = require("../lib/sparks")
 local shuriken = {}
 
 local SPRITE = asset.sprite("shuriken")
-local PUFF = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
-local LAND_SOUND = asset.sound("panel-crack") -- ROM 0x7B
-local THROW_SOUND = asset.sound("obstacle-lift") -- ROM 0xB7
+local LAND_SOUND = asset.sound("panel-crack") -- ROM 0x7B (0x080D7E12)
+local THROW_SOUND = asset.sound("obstacle-lift") -- ROM 0xB7 (0x080B21C0)
 
-local START_OFFSET = 0x90_0000
-local STEP = 0x0C_0000
-local DIVE_TICKS = 12
+-- A6BE AtkObj 0x13 (0x080D7CFC..0x080D7E8A):
+--   - `0c-1d` anim 0 (12t) bakes the entire diagonal dive + ground shadow into OAM offsets around `(cx, cy, 0)`.
+--   - Action 0/4 (15t total): hidden for 8 ticks while highlighting `(panel_x, panel_y)`, then visible at `timer == 7`
+--     playing `0c-1d` anim 0; at `timer == 0`, enables `regions.single` collision, plays `0x7B`, enters Action 8 (30t).
+--   - Action 8 (30t): disarms collision after 2 ticks (`timer == 28`), holds stuck shuriken until `timer == 0`.
+--   - Action 12 (20t): blinks visibility (`bit32.btest(timer, 2) == false`) for 20 ticks, then frees.
+local FLIGHT_TICKS = 15
+local REVEAL_AT = 7
+local STUCK_TICKS = 30
+local DISARM_AT = 28
+local BLINK_TICKS = 20
 
 type State = {
     hit_mod: number,
@@ -27,23 +34,26 @@ local function init(me: Object)
     end
     local sprite = me.sprite
     sprite:load(SPRITE)
-    sprite.shadow = "ground"
-    me.anim, me.anim_loaded = 0, 0xFF
-    local cx, cy = field.center(me.panel_x, me.panel_y)
-    me.pos = Vec3.new(int.i32(cx - START_OFFSET * me.facing), cy, START_OFFSET)
-    sprite:set_flip(bit32.bxor(me.alliance, me.flip))
-    me.visible = true
+    sprite.shadow = "with_sprite"
+    me.anim, me.anim_loaded = 0, 0
+    sprite:set_animation(0)
+    sprite:step()
+    -- A6BE 0x080D7D46: `neg r0, alliance; add r0, #1` -> raw `0c-1d` dives from right-to-left (Side 1), so flip on Side 0!
+    sprite:set_flip(bit32.bxor(me.alliance, 1))
+    me:set_coordinates_from_panel()
+    me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+    me.visible = false
     if not me:create_collision() then
         me:free()
         return
     end
     local s = me.state :: State
     me:setup_collision(collision.thrown_slash, collision.hits_navis, s.hit_mod)
-    me.collision:set_hit_effect(sparks.heavy)
+    me.collision:set_hit_effect(sparks.plain)
     me.collision:set_region(nil)
     me.collision:present()
     battle.play_sound(THROW_SOUND)
-    me.timer = DIVE_TICKS
+    me.timer = FLIGHT_TICKS
     me.action = 0
     me:set_lifecycle("update")
 end
@@ -51,48 +61,54 @@ end
 local function tick(me: Object)
     local c = me.collision
     c:remove()
-    me:hit_spark()
     if c.hit_flags ~= 0 then
+        me:hit_spark()
         c:set_region(nil)
     end
     if battle.over() then
         c:set_region(nil)
+        me.visible = false
         me:set_lifecycle("destroy")
         return
     end
     if me.action == 0 then
         field.highlight(me.panel_x, me.panel_y)
-        if me.timer == 6 then
-            battle.effect(me.pos, PUFF)
+        if me.timer == REVEAL_AT then
+            me.anim, me.anim_loaded = 0, 0xFF
+            me.visible = true
         end
         local t = me.timer - 1
         me.timer = t
-        if t >= 0 then
-            local p = me.pos
-            me.pos = Vec3.new(int.i32(p.x + STEP * me.facing), p.y, math.max(0, int.i32(p.z - STEP)))
-        else
-            local cx, cy = field.center(me.panel_x, me.panel_y)
-            me.pos = Vec3.new(cx, cy, 0)
+        if t == 0 then
             c:set_region(regions.single)
             battle.play_sound(LAND_SOUND)
-            battle.effect(Vec3.new(cx, cy, 0x10_0000), PUFF)
-            me.action = 4
-            me.timer = 6
+            me.action = 8
+            me.timer = STUCK_TICKS
         end
-    else
-        if me.timer == 4 then
+    elseif me.action == 8 then
+        if me.timer == DISARM_AT then
             c:set_region(nil)
         end
+        local t = me.timer - 1
+        me.timer = t
+        if t == 0 then
+            me.action = 12
+            me.timer = BLINK_TICKS
+        end
+    else
         local t = me.timer - 1
         me.timer = t
         if t <= 0 then
             c:set_region(nil)
+            me.visible = false
             me:set_lifecycle("destroy")
             return
         end
-        me.visible = bit32.btest(t, 1)
+        me.visible = not bit32.btest(t, 2)
     end
-    me:update_sprite()
+    if me.visible then
+        me:update_sprite()
+    end
     c:present()
 end
 
