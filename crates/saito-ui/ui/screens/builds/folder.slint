@@ -1133,8 +1133,8 @@ export component FolderOverlay inherits Rectangle {
             y: 8px;
             width: parent.width - 16px;
             big: true;
-            chip: FolderView.slots[FolderView.slot];
-            number: FolderView.slot + 1;
+            chip: FolderView.slot >= 0 ? FolderView.slots[FolderView.slot] : { };
+            number: max(0, FolderView.slot + 1);
         }
 
         Button {

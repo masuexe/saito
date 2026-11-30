@@ -54,10 +54,11 @@ enum Described {
     Row(usize),
 }
 
-#[derive(Default)]
 pub struct AutoBattle {
-    /// The place being filled (from 0), and where each place is in the panel (its column and row).
-    place: usize,
+    /// The place being filled (from 0), or `None` once every editable place is filled (`S-169`).
+    place: Option<usize>,
+    /// Ignore the next automatic `"places.place"` focus restoration caused by closing a mobile sheet when full.
+    suppress_place_focus: bool,
     at: Vec<(i32, i32)>,
     /// The places shown, in their order (a pattern's aren't).
     editable: Vec<usize>,
@@ -87,10 +88,51 @@ pub struct AutoBattle {
     preview_chips: std::collections::HashMap<usize, ChipHandle>,
 }
 
+impl Default for AutoBattle {
+    fn default() -> Self {
+        Self {
+            place: Some(0),
+            suppress_place_focus: false,
+            at: Vec::new(),
+            editable: Vec::new(),
+            in_library: false,
+            row: 0,
+            search: String::new(),
+            sort: 0,
+            descending: false,
+            chips: Vec::new(),
+            chips_for: None,
+            rows: Vec::new(),
+            described: None,
+            hovered: None,
+            landed: 0,
+            refused: 0,
+            notice: None,
+            ghost: None,
+            preview: false,
+            preview_chips: HashMap::new(),
+        }
+    }
+}
+
+/// After filling `current` in `editable`, pick the next empty place: scan forward (`at + 1..`), then
+/// backward (`..at`), or `None` when every editable place is filled (`S-169`).
+fn next_empty_place(editable: &[usize], current: usize, is_empty: impl Fn(usize) -> bool) -> Option<usize> {
+    let at = editable.iter().position(|&p| p == current)?;
+    editable[at + 1..]
+        .iter()
+        .copied()
+        .find(|&p| is_empty(p))
+        .or_else(|| editable[..at].iter().rev().copied().find(|&p| is_empty(p)))
+}
+
 impl AutoBattle {
     /// What the place being filled holds: its list's (any chip where the game lays out no lists).
     fn holds(&self, draft: &Draft) -> Holds {
-        draft.kit.auto_layout().and_then(|l| l.list_of(self.place)).map_or(Holds::Any, |l| l.holds)
+        match self.place {
+            Some(place) => draft.kit.auto_layout().and_then(|l| l.list_of(place)).map_or(Holds::Any, |l| l.holds),
+            None => self.chips_for.unwrap_or(Holds::Any),
+        }
     }
 
     /// A chip as a row of the folder shows it, without a code (a place holds a chip in none); `flagged`: the rules
@@ -315,17 +357,17 @@ impl AutoBattle {
             }
             lines
         });
-        if !self.editable.contains(&self.place)
+        if self.place.is_some_and(|p| !self.editable.contains(&p))
             && let Some(&first) = self.editable.first()
         {
-            self.place = first;
+            self.place = Some(first);
             if matches!(self.described, Some(Described::Place(_)) | None) {
-                self.described = Some(Described::Place(self.place));
+                self.described = Some(Described::Place(first));
             }
         }
         view.set_lines(ModelRc::new(VecModel::from(lines)));
         view.set_rows(row);
-        view.set_place(self.place as i32);
+        view.set_place(self.place.map_or(-1, |p| p as i32));
         view.set_filled(filled);
         view.set_places(self.editable.len() as i32);
         view.set_problems(draft.pane_line(shell, &[auto::PLACES_FIELD.to_string()], false).into());
@@ -424,9 +466,10 @@ impl AutoBattle {
 
     /// The library's row under the cursor is the chip the place being filled holds (Confirm takes it out again).
     fn on_placed(&self, shell: &Shell, draft: &Draft) -> bool {
+        let Some(place) = self.place else { return false };
         let Some(row) = shell.nav.focused().filter(|k| k.id == "lib.rows").map(|k| k.index.max(0) as usize) else { return false };
         let data = Data::of_side(draft.content(), draft.side());
-        let entry = AutoBattle::slot_entry(draft, &data, self.place);
+        let entry = AutoBattle::slot_entry(draft, &data, place);
         self.rows.get(row).is_some_and(|&chip| entry == Entry::Chip(chip))
     }
 
@@ -434,7 +477,7 @@ impl AutoBattle {
         let content = draft.content();
         let data = Data::of_side(content, draft.side());
         let layout = draft.kit.auto_layout();
-        let active_slot = layout.and_then(|l| l.slot_of(self.place));
+        let active_slot = self.place.and_then(|p| layout.and_then(|l| l.slot_of(p)));
         let active_entries: Vec<Entry> = active_slot.map(|(list, _, _)| list.logical_entries(&data)).unwrap_or_default();
         let visible_entries: Vec<Entry> = layout
             .map(|l| {
@@ -579,13 +622,15 @@ impl AutoBattle {
     /// The cursor is on place `i`: it is the one being filled. A place of a list that holds other chips than the last
     /// one's has its library of them, from its first row.
     fn on_place(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
-        self.place = i.min(auto::PLACES - 1);
+        let clamped = i.min(auto::PLACES - 1);
+        self.place = Some(clamped);
+        self.suppress_place_focus = false;
         self.in_library = false;
-        self.described = Some(Described::Place(self.place));
+        self.described = Some(Described::Place(clamped));
         self.notice = None;
         let ui = shell.ui();
         let view = ui.global::<AutoBattleView>();
-        view.set_place(self.place as i32);
+        view.set_place(clamped as i32);
         view.set_in_library(false);
         // (Confirm on a place goes to the library, whatever it holds.)
         view.set_on_placed(false);
@@ -601,11 +646,21 @@ impl AutoBattle {
         self.show_detail(shell, draft);
     }
 
-    /// Put row `row`'s chip in the place being filled, and go on to the next. A chip the rules refuse there isn't
-    /// put: its row shakes, and the strip says why.
+    /// Put row `row`'s chip in the place being filled, and jump to the next empty place:
+    /// forward first, then backward; if every place is filled, clear the selection (`S-169`).
+    /// A chip the rules refuse there isn't put: its row shakes, and the strip says why.
     fn put(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize) {
         let Some(&chip) = self.rows.get(row) else { return };
-        let place = self.place;
+        let Some(place) = self.place else {
+            let ui = shell.ui();
+            let view = ui.global::<AutoBattleView>();
+            self.refused += 1;
+            view.set_refused(row as i32);
+            view.set_refused_place(-1);
+            view.set_refused_seq(self.refused);
+            shell.sound.play(Cue::Refused);
+            return;
+        };
         // (The chip the place holds already: taken out again, from where the cursor is; it flies back to its row.)
         let data = Data::of_side(draft.content(), draft.side());
         if AutoBattle::slot_entry(draft, &data, place) == Entry::Chip(chip) {
@@ -615,7 +670,7 @@ impl AutoBattle {
             return self.leave_library(shell);
         }
         if self.put_in(shell, draft, row, place) {
-            self.next(shell, draft);
+            self.next(shell, draft, place);
         }
     }
 
@@ -628,7 +683,7 @@ impl AutoBattle {
         if AutoBattle::slot_entry(draft, &data, to) == Entry::Chip(chip) || !self.put_in(shell, draft, row, to) {
             return;
         }
-        self.place = to;
+        self.place = Some(to);
         self.notice = None;
         self.changed(shell, draft);
         self.leave_library(shell);
@@ -711,18 +766,32 @@ impl AutoBattle {
         editor::show_landing(shell, "places.", to, true);
     }
 
-    /// On to the next place, back from the library (a phone's sheet shuts).
-    fn next(&mut self, shell: &mut Shell, draft: &mut Draft) {
-        // (The next place shown: a pattern's are passed over.)
-        let at = self.editable.iter().position(|&p| p == self.place);
-        self.place = at.and_then(|i| self.editable.get(i + 1)).copied().unwrap_or(self.place);
+    /// On to the next empty place (forward first, then backward; none if every editable place is filled),
+    /// back from the library (`S-169`).
+    fn next(&mut self, shell: &mut Shell, draft: &mut Draft, filled: usize) {
+        let data = Data::of_side(draft.content(), draft.side());
+        let next = next_empty_place(&self.editable, filled, |p| AutoBattle::slot_entry(draft, &data, p) == Entry::Empty);
+        self.place = next;
         self.notice = None;
-        self.changed(shell, draft);
-        self.leave_library(shell);
+        match next {
+            Some(_) => {
+                self.changed(shell, draft);
+                self.leave_library(shell);
+            }
+            None => {
+                self.in_library = false;
+                self.described = Some(Described::Place(filled));
+                self.changed(shell, draft);
+                self.leave_library_full(shell);
+            }
+        }
     }
 
     /// Back from the library to the place being filled.
     fn leave_library(&mut self, shell: &mut Shell) {
+        let Some(place) = self.place else {
+            return self.leave_library_full(shell);
+        };
         let ui = shell.ui();
         let view = ui.global::<AutoBattleView>();
         if view.get_sheet() {
@@ -730,16 +799,35 @@ impl AutoBattle {
             shell.nav.close("lib.");
         }
         self.in_library = false;
-        self.described = Some(Described::Place(self.place));
+        self.described = Some(Described::Place(place));
         view.set_in_library(false);
         view.set_on_placed(false);
-        shell.nav.focus("places.place", self.place as i32);
+        shell.nav.focus("places.place", place as i32);
+    }
+
+    /// Leave the library after filling the final empty place: close the phone sheet if open and leave
+    /// no place marked (`S-169`).
+    fn leave_library_full(&mut self, shell: &mut Shell) {
+        let ui = shell.ui();
+        let view = ui.global::<AutoBattleView>();
+        if view.get_sheet() {
+            view.set_sheet(false);
+            self.suppress_place_focus = true;
+            shell.nav.close("lib.");
+        }
+        self.in_library = false;
+        view.set_in_library(false);
+        view.set_on_placed(false);
+        view.set_place(-1);
     }
 
     /// Empty place `i`.
     fn remove(&mut self, shell: &mut Shell, draft: &mut Draft, i: usize) {
         let Some(layout) = draft.kit.auto_layout().cloned() else { return };
         if draft.edit(|content, side| auto::empty_slot(content, side, &layout, i)) {
+            if self.place.is_none() {
+                self.place = Some(i);
+            }
             shell.sound.play(Cue::Back);
             self.changed(shell, draft);
         } else {
@@ -755,17 +843,21 @@ impl AutoBattle {
             shell.sound.play(Cue::Pick);
         }
         self.changed(shell, draft);
-        shell.nav.focus("places.place", self.place as i32);
+        if let Some(place) = self.place {
+            shell.nav.focus("places.place", place as i32);
+        }
     }
 
     /// CLEAR, answered: every place emptied, as one change (`Edit::Clear`). The cursor goes to the place being filled.
     fn clear(&mut self, shell: &mut Shell, draft: &mut Draft) {
         self.notice = None;
+        let target = self.place.or_else(|| self.editable.first().copied()).unwrap_or(0);
+        self.place = Some(target);
         if draft.edit(|content, side| auto::update(content, side, Edit::Clear)) {
             shell.sound.play(Cue::Back);
         }
         self.changed(shell, draft);
-        shell.nav.focus("places.place", self.place as i32);
+        shell.nav.focus("places.place", target as i32);
     }
 
     /// The list place `place` is in (where the game lays out none, all are one).
@@ -850,7 +942,7 @@ impl AutoBattle {
             return self.show_detail(shell, draft);
         }
         shell.sound.play(Cue::Pick);
-        self.place = to;
+        self.place = Some(to);
         self.described = Some(Described::Place(to));
         self.notice = None;
         self.changed(shell, draft);
@@ -886,20 +978,23 @@ impl Tab for AutoBattle {
     }
 
     fn cursor(&self) -> Option<usize> {
-        Some(self.place)
+        self.place
     }
 
     fn restore_cursor(&mut self, _draft: &Draft, _other_side: &saito_match::Side, cursor: Option<usize>, _is_undo: bool) {
         if let Some(place) = cursor {
-            self.place = place.min(auto::PLACES - 1);
-            self.described = Some(Described::Place(self.place));
+            let clamped = place.min(auto::PLACES - 1);
+            self.place = Some(clamped);
+            self.described = Some(Described::Place(clamped));
             self.in_library = false;
         }
     }
 
     fn show(&mut self, shell: &mut Shell, draft: &mut Draft) {
-        if self.described.is_none() {
-            self.described = Some(Described::Place(self.place));
+        if self.described.is_none()
+            && let Some(place) = self.place
+        {
+            self.described = Some(Described::Place(place));
         }
         // (A phone turned sideways has the library beside the places: its sheet shuts.)
         if !shell.scale.phone && shell.ui().global::<AutoBattleView>().get_sheet() {
@@ -957,7 +1052,9 @@ impl Tab for AutoBattle {
                 shell.nav.list_to_top(&ui, "lib.rows");
             }
             "lib.remove" if !self.preview => {
-                self.remove(shell, draft, self.place);
+                if let Some(place) = self.place {
+                    self.remove(shell, draft, place);
+                }
                 self.leave_library(shell);
             }
             "lib.close" => self.leave_library(shell),
@@ -973,7 +1070,9 @@ impl Tab for AutoBattle {
                 self.notice = None;
                 shell.sound.play(if self.preview { Cue::Pick } else { Cue::Back });
                 self.changed(shell, draft);
-                shell.nav.focus("places.place", self.place as i32);
+                if let Some(place) = self.place {
+                    shell.nav.focus("places.place", place as i32);
+                }
             }
             "abd.apply-ds" => {
                 if draft.abd_mode != saito_match::AbdMode::DoubleTeamDs || draft.kit.game != "exe5" {
@@ -992,7 +1091,9 @@ impl Tab for AutoBattle {
                 self.notice = None;
                 shell.sound.play(if changed { Cue::Pick } else { Cue::Back });
                 self.changed(shell, draft);
-                shell.nav.focus("places.place", self.place as i32);
+                if let Some(place) = self.place {
+                    shell.nav.focus("places.place", place as i32);
+                }
             }
             "abd.guide" => {
                 view.set_guide(true);
@@ -1093,7 +1194,13 @@ impl Tab for AutoBattle {
         let ui = shell.ui();
         let view = ui.global::<AutoBattleView>();
         match id {
-            "places.place" => self.on_place(shell, draft, index.max(0) as usize),
+            "places.place" => {
+                if self.suppress_place_focus {
+                    self.suppress_place_focus = false;
+                } else {
+                    self.on_place(shell, draft, index.max(0) as usize);
+                }
+            }
             "lib.rows" => {
                 self.in_library = true;
                 self.row = index.max(0) as usize;
@@ -1150,10 +1257,17 @@ impl Tab for AutoBattle {
             self.notice = None;
             shell.sound.play(Cue::Back);
             self.changed(shell, draft);
-            shell.nav.focus("places.place", self.place as i32);
+            if let Some(place) = self.place {
+                shell.nav.focus("places.place", place as i32);
+            }
             return true;
         }
         if shell.nav.focused().is_some_and(|k| k.id.starts_with("lib.")) || view.get_sheet() {
+            if self.place.is_none()
+                && let Some(&first) = self.editable.first()
+            {
+                self.place = Some(first);
+            }
             self.leave_library(shell);
             return true;
         }
@@ -1164,5 +1278,31 @@ impl Tab for AutoBattle {
         if editor::cleared(tag, choice) {
             self.clear(shell, draft);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_empty_place;
+
+    #[test]
+    fn next_empty_place_prefers_forward_then_backward_then_none() {
+        let editable = [0, 4, 8, 12, 16, 20];
+        let mut filled = [true; 21];
+        filled[4] = false;
+        filled[8] = false;
+        // Filling 12: no empty places after 12, scans backward to 8, then 4, then None.
+        assert_eq!(next_empty_place(&editable, 12, |p| !filled[p]), Some(8));
+        filled[8] = true;
+        assert_eq!(next_empty_place(&editable, 8, |p| !filled[p]), Some(4));
+        filled[4] = true;
+        assert_eq!(next_empty_place(&editable, 4, |p| !filled[p]), None);
+
+        // Forward empty place takes precedence over backward empty place.
+        filled[0] = false;
+        filled[20] = false;
+        assert_eq!(next_empty_place(&editable, 8, |p| !filled[p]), Some(20));
+        filled[20] = true;
+        assert_eq!(next_empty_place(&editable, 20, |p| !filled[p]), Some(0));
     }
 }
