@@ -18,7 +18,7 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, ScrollPage, RowTouch, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
+import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, ScrollPage, RowTouch, ArrowDown, ArrowUp, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
 import { Tween, Flash, Shake, Count } from "../../motion.slint";
 import { LibraryHead, LibraryRowLook, DropGap, RemoveTarget } from "folder.slint";
 import { VersionTag, VersionMark } from "../../build.slint";
@@ -285,7 +285,7 @@ component CardDetailDrawer inherits Rectangle {
     }
 }
 
-// Compact expand/collapse chevron button for per-card detail dropdowns (`S-153`).
+// Compact expand/collapse chevron button for per-card detail dropdowns (`S-153`, `S-171`).
 component ExpandButton inherits Rectangle {
     in property <string> nav;
     in property <int> nav-index;
@@ -293,16 +293,16 @@ component ExpandButton inherits Rectangle {
     width: 28px;
     background: hit.has-hover ? Theme.tint-hover : transparent;
 
-    Text {
-        width: parent.width;
-        height: parent.height;
-        text: root.expanded ? "▾" : "▸";
-        color: root.expanded || hit.has-hover ? Theme.cursor : Theme.muted;
-        font-family: Theme.body;
-        font-size: 13px;
-        font-weight: 700;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    if !root.expanded: ArrowDown {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        fill: hit.has-hover ? Theme.cursor : Theme.muted;
+    }
+
+    if root.expanded: ArrowUp {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        fill: Theme.cursor;
     }
 
     hit := Focusable {
@@ -830,12 +830,12 @@ export component PatchCardsTab inherits Rectangle {
         enabled: PatchCardsView.counts.slotted ? PatchCardsView.counts.filled > 0 : PatchCardsView.counts.cards > 0;
     }
 
-    // Per-card details toggle switch (`S-153`): expands/collapses two-column Parameter | Ability drawers for installed cards.
+    // Per-card details toggle switch (`S-153`, `S-171`): expands/collapses two-column Parameter | Ability drawers for installed cards.
     details-toggle := Rectangle {
         property <string> word: @tr("Details");
         x: clear.x + clear.pad - 10px - self.width;
         y: counts.y - 3px;
-        width: details-lbl.preferred-width + 14px;
+        width: details-lbl.preferred-width + 26px;
         height: 22px;
         border-radius: 3px;
         border-width: 1px;
@@ -846,12 +846,24 @@ export component PatchCardsTab inherits Rectangle {
             x: 7px;
             width: self.preferred-width;
             height: parent.height;
-            text: PatchCardsView.show-details ? "\{parent.word} ▾" : "\{parent.word} ▸";
+            text: parent.word;
             color: PatchCardsView.show-details || details-hit.has-hover ? Theme.cursor : Theme.muted;
             font-family: Theme.display;
             font-size: 11px;
             font-weight: Theme.display-bold;
             vertical-alignment: center;
+        }
+
+        if !PatchCardsView.show-details: ArrowDown {
+            x: details-lbl.x + details-lbl.preferred-width + 4px;
+            y: (parent.height - self.height) / 2;
+            fill: details-hit.has-hover ? Theme.cursor : Theme.muted;
+        }
+
+        if PatchCardsView.show-details: ArrowUp {
+            x: details-lbl.x + details-lbl.preferred-width + 4px;
+            y: (parent.height - self.height) / 2;
+            fill: Theme.cursor;
         }
 
         details-hit := Focusable {

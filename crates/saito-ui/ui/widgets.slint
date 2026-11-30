@@ -87,6 +87,13 @@ export component ArrowDown inherits Path {
     commands: "M 0 0 L 8 0 L 4 5 Z";
 }
 
+export component ArrowUp inherits Path {
+    width: 8px;
+    height: 5px;
+    fill: Theme.pet ? Theme.line : Theme.muted;
+    commands: "M 0 5 L 8 5 L 4 0 Z";
+}
+
 // Back's chevron.
 export component Chevron inherits Path {
     width: 5px;
