@@ -11,48 +11,61 @@
 
 local anims = require("../lib/anims")
 local collision = require("../rules/collision")
+local looks = require("@exelib/looks")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 
 local YOYO_SPRITE = asset.sprite("yoyo-obj") -- A6BE `10-12` anim 4 pal 0/1/2
 local BOOMER_SPRITE = asset.sprite("boomer-obj") -- A6BE `10-1d` anim 0
 local LANCE_SPRITE = asset.sprite("lance") -- A6BE `0c-27` anim 0
+local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 27 }
 local YOYO_SOUND = asset.sound("claw") -- A6BE 0xBD
+local HIT_BOMB_SOUND = asset.sound("hit-bomb") -- A6BE 0x76
 local BOOMER_SOUND = asset.sound("obstacle-lift") -- A6BE 0xB7
 local SWING_SOUND = asset.sound("sword-swing") -- A6BE 0x75
 
 local SOLID_PANEL = 0x10
 local OCCUPIED_PANEL = 0x0F880080
+local CLASH_HIT_FLAGS = 0x00000003 -- Guard (`0x1`) or Break (`0x2`)
+local BODY_OR_OBJ_HIT = 0x3F800000
+local YOYO_SPEED = 0x05_0000
+local YOYO_ROUND = 8
+local YOYO_PANELS = 2
+local YOYO_ROUNDS = 2
+local YOYO_HEIGHT = 0x08_0000
+local OUT, SPIN, BACK = 0, 4, 8
 
 -- =============================================================================
--- 1. Yo-Yo1 / Yo-Yo2 / Yo-Yo3 (Atk #0x3A: 5 px/t, 3 tip hits, hit_mod = 1 ALL)
+-- 1. Yo-Yo1 / Yo-Yo2 / Yo-Yo3 (Atk #0x3A: +8px z, ground shadow, 3 tip hits)
 -- =============================================================================
 type YoYoState = {
-    phase: number, -- 0=out, 1=spin at tip (2 extra hits), 2=return
-    tick: number,
-    origin_x: number,
-    tip_x: number,
-    last_x: number,
-    spins_left: number,
+    left: number,
     pal: number,
 }
+
+local function yoyo_roll(me: Object)
+    local p = me.pos
+    local x = int.i32(p.x + me.vel.x)
+    me.pos = Vec3.new(x, p.y, p.z)
+    local col = (field.panel_at(x, 0, me.alliance))
+    if col ~= me.panel_x then
+        me.panel_x = col
+        me.collision.panel_x = col
+        me.collision:set_region(regions.single)
+    end
+end
 
 local YOYO_KIND = new.kind {
     id = "yoyo/spinner",
     pool = "attack",
     state = {
-        phase = "u8",
-        tick = "u8",
-        origin_x = "u8",
-        tip_x = "u8",
-        last_x = "u8",
-        spins_left = "u8",
+        left = "i32",
         pal = "u8",
     },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if battle.over() then
                 me:free()
                 return
             end
@@ -60,143 +73,184 @@ local YOYO_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(YOYO_SPRITE)
-            sprite.shadow = "with_sprite"
+            -- ROM 0x080DD03C + 0x080DD040: ground shadow (`part 0` on floor) + unflipped on both consoles.
+            sprite.shadow = "ground"
             sprite.palette = s.pal
-            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
-            me.anim, me.anim_loaded = 4, 0xFF
+            looks.by_console(sprite, "hflip", false, true)
+            me.anim, me.anim_loaded = 4, 4
+            sprite:set_animation(4)
+            sprite:step()
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
-            s.phase = 0
-            s.tick = 0
-            s.last_x = 0 -- triggers hit on initial panel immediately
-            s.spins_left = 2 -- 1 arrival hit + 2 spin hits = 3 total tip hits!
-            battle.play_sound(YOYO_SOUND)
+            me.vel = Vec3.new(me.facing * YOYO_SPEED, 0, 0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            -- ROM 0x080DD060: ColRow 0x4F (`thrown + own_object`) vs 0x50 (`hit_by_other_side`), `hit_mod = 1`.
+            me:setup_collision(collision.thrown_object, collision.hit_by_other_side, 1)
+            me.collision:set_hit_effect(sparks.plain)
+            me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
+            me.collision:set_region(regions.single)
+            me.collision:present()
             me:set_lifecycle("update")
-            me:update_sprite()
         elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
             if battle.over() then
+                me.visible = false
+                c:set_region(nil)
+                c:present()
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: YoYoState
-            local function hit_now()
-                battle.hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0x10_0000,
-                    region = regions.single,
-                    hit_effect = sparks.plain,
-                    target = collision.hits_navis,
-                    self_type = collision.attack,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 1, -- ROM 0x080DD190: hit_mod = 1 on ALL hits!
-                })
+            -- ROM 0x080DD274 & 0x080DD096..0x080DD0E2:
+            --   - Guard (`0x1`) or Break (`0x2`) clash OR owner interrupted -> explode (`14-00` + `0x76`) and destroy!
+            --   - Normal body/object hit -> disarm region until entering next panel or next spin round.
+            local clashed = bit32.btest(c.hit_flags, CLASH_HIT_FLAGS)
+            if not clashed and bit32.btest(c.hit_flags, BODY_OR_OBJ_HIT) then
+                c:set_region(nil)
             end
-            if s.phase == 0 then
-                if me.panel_x ~= s.last_x then
-                    s.last_x = me.panel_x
-                    hit_now()
-                    -- Clash/break on solid obstacle if present on this panel.
-                    for _, obj in field.all_objects() do
-                        if obj.active and obj.panel_x == me.panel_x and obj.panel_y == me.panel_y and obstacle.present(obj) then
-                            me:set_lifecycle("destroy")
-                            return
+            local owner = me.related1
+            local interrupted = not owner or not owner.active or owner:status("dead") or not owner:status("using_action")
+            if clashed or interrupted then
+                battle.effect(me.pos, BLAST_FX)
+                battle.play_sound(HIT_BOMB_SOUND)
+                if owner and owner.related1 == me then
+                    owner.related1 = nil
+                end
+                c:set_region(nil)
+                c:present()
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local dimmed = battle.dimmed()
+            if not dimmed then
+                local s = me.state :: YoYoState
+                local a = me.action
+                if a == OUT then
+                    if me.phase == 0 then
+                        me.timer = YOYO_ROUND
+                        s.left = YOYO_PANELS
+                        me.phase, me.phase_init = 4, 0
+                    else
+                        local t = me.timer - 1
+                        me.timer = t
+                        if t ~= 0 then
+                            yoyo_roll(me)
+                        else
+                            me:set_coordinates_from_panel()
+                            local left = s.left - 1
+                            s.left = left
+                            if left <= 0 then
+                                me.action, me.phase, me.phase_init = SPIN, 0, 0
+                            else
+                                me.timer = YOYO_ROUND
+                            end
                         end
                     end
-                    if me.panel_x == s.tip_x then
-                        s.phase = 1
-                        s.tick = 0
-                        me:update_sprite()
-                        return
+                elseif a == SPIN then
+                    if me.phase == 0 then
+                        me.timer = YOYO_ROUND
+                        s.left = YOYO_ROUNDS
+                        me.phase, me.phase_init = 4, 0
+                    else
+                        local t = me.timer - 1
+                        me.timer = t
+                        if t == 0 then
+                            c:set_region(regions.single)
+                            local left = s.left - 1
+                            s.left = left
+                            if left ~= 0 then
+                                me.timer = YOYO_ROUND
+                            else
+                                me.action, me.phase, me.phase_init = BACK, 0, 0
+                                local v = me.vel
+                                me.vel = Vec3.new(-v.x, v.y, v.z)
+                            end
+                        end
+                    end
+                else -- BACK
+                    if me.phase == 0 then
+                        me.timer = YOYO_ROUND
+                        s.left = YOYO_PANELS
+                        me.phase, me.phase_init = 4, 0
+                    else
+                        local t = me.timer - 1
+                        me.timer = t
+                        if t ~= 0 then
+                            yoyo_roll(me)
+                        else
+                            me:set_coordinates_from_panel()
+                            local left = s.left - 1
+                            s.left = left
+                            if left <= 0 then
+                                if owner and owner.related1 == me then
+                                    owner.related1 = nil
+                                end
+                                c:set_region(nil)
+                                me.lifecycle = "destroy"
+                            else
+                                me.timer = YOYO_ROUND
+                            end
+                        end
                     end
                 end
-                local p = me.pos
-                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x05_0000), p.y, p.z)
-                me:set_panel_from_coordinates()
-                if not field.valid(me.panel_x, me.panel_y) then
-                    me.panel_x = s.tip_x
-                    me:set_coordinates_from_panel()
-                    me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
-                    s.phase = 1
-                    s.tick = 0
-                end
-            elseif s.phase == 1 then
-                s.tick += 1
-                if s.spins_left > 0 and s.tick % 8 == 0 then
-                    s.spins_left -= 1
-                    hit_now()
-                end
-                if s.spins_left == 0 and s.tick >= 20 then
-                    s.phase = 2
-                    s.tick = 0
-                    s.last_x = me.panel_x
-                end
-            else
-                local p = me.pos
-                me.pos = Vec3.new(int.i32(p.x - me.facing * 0x05_0000), p.y, p.z)
-                me:set_panel_from_coordinates()
-                if not field.valid(me.panel_x, me.panel_y) or me.panel_x == s.origin_x then
-                    me:set_lifecycle("destroy")
-                    return
-                end
-                if me.panel_x ~= s.last_x then
-                    s.last_x = me.panel_x
-                    hit_now()
-                end
             end
-            me:update_sprite()
+            -- ROM 0x080DD0EE: highlight current panel whenever collision region is armed.
+            if c.region ~= nil then
+                field.highlight(me.panel_x, me.panel_y)
+            end
+            if not dimmed then
+                me:update_sprite()
+            end
+            c:present()
         else
+            local owner = me.related1
+            if owner and owner.related1 == me then
+                owner.related1 = nil
+            end
             me:destroy()
         end
     end,
 }
 
-type YoYoActState = { timer: number, spawned: boolean }
-
 local function make_yoyo_action(id: string, pal: number): Action
     return new.action {
         id = id,
-        state = { timer = "u16", spawned = "bool" },
-        update = function(me: Object, s: YoYoActState)
-            if me.step_init == 0 then
-                me:set_animation(anims.FLAMETHROWER)
+        update = function(me: Object)
+            local step = me.step
+            if step == 0 then
+                -- ROM 0x080B32C0: open counter window, hold pose `0x36` (no `0c-xx` gun attachment in BN3!).
                 me:open_counter_window()
+                me:set_animation(anims.FLAMETHROWER)
                 me:set_status("using_action", true)
-                s.timer = 0
-                s.spawned = false
-                me.step_init = 4
-                return
-            end
-            s.timer += 1
-            if s.timer == 5 and not s.spawned then
-                s.spawned = true
-                local sx = me.panel_x + me.facing
-                if field.valid(sx, me.panel_y) then
-                    local o = battle.spawn(YOYO_KIND)
-                    if o then
-                        o.panel_x, o.panel_y = sx, me.panel_y
-                        o.alliance, o.flip = me.alliance, me.flip
-                        o.element = 0
-                        o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
-                        local ys = o.state :: YoYoState
-                        ys.origin_x = me.panel_x
-                        ys.tip_x = math.clamp(me.panel_x + me.facing * 3, 1, 6)
-                        ys.pal = pal
-                        me.related1 = o
-                    end
+                me.step, me.step_init = 4, 0
+            elseif step == 4 then
+                -- ROM 0x080B32D2 (tick 1): spawn Yo-Yo at `(panel_x + facing, panel_y, z + 8px)` unconditionally!
+                local sx = int.u8(me.panel_x + me.facing)
+                local z = int.i32(me.pos.z + YOYO_HEIGHT)
+                local o = battle.spawn(YOYO_KIND, Vec3.new(0, 0, z))
+                if o then
+                    o.panel_x, o.panel_y = sx, me.panel_y
+                    o.alliance, o.flip = me.alliance, me.flip
+                    o.element = me.attack_element
+                    o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                    o.related1 = me
+                    o.run_while_dimmed = true
+                    ;(o.state :: YoYoState).pal = pal
+                    me.related1 = o
                 end
-            end
-            -- ROM 0x080B3308: player stays locked in pose `0x36` until Yo-Yo returns/destroys (or safety cap 90t)!
-            if s.spawned then
+                battle.play_sound(YOYO_SOUND)
+                me.step, me.step_init = 8, 0
+            else
+                -- ROM 0x080B3308: stay locked in `0x36` until Yo-Yo returns or explodes (`related1 == nil`).
                 local yo = me.related1
-                if yo == nil or not yo.active or s.timer >= 90 then
+                if yo == nil or not yo.active then
                     me.related1 = nil
                     me:exit_attack()
                 end
-            elseif s.timer >= 20 then
-                me:exit_attack()
             end
         end,
     }
