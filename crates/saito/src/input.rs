@@ -838,16 +838,25 @@ impl Pad {
 ///
 /// Slint's `TouchArea` follows one pointer, so the pad takes the window's touch events itself, before Slint
 /// (`main`'s winit hook): a finger that comes down on a button is the pad's until it lifts, holds the button
-/// under it, and holds another as it slides onto it (a thumb rolling from Left to Down). The four directions
-/// are read as one control: anywhere in their square, the direction is the one the finger is farthest toward
-/// from the middle, so a thumb needn't land on a key; in the very middle it holds none.
+/// under it, and holds another as it slides onto it (a thumb rolling from Left to Down). Initial touches must
+/// land on an actual button (or the D-pad's neutral center cross) so tapping blank diagonal space never fires
+/// a ghost direction (`S-174`); once a finger is on the D-pad, sliding across the diagonal corners rolls
+/// smoothly between directions, and in the very middle it holds none.
+#[derive(Clone, Copy)]
+struct TouchFinger {
+    id: u64,
+    button: Option<u8>,
+    on_dpad: bool,
+}
+
 #[derive(Default)]
 pub struct TouchPad {
     /// Each button's place in the window, in units: a GBA button's bit number, and its rectangle (the UI says
     /// them as it lays the pad out).
     keys: Vec<(u8, Rect)>,
-    /// Each finger on the pad, by the system's number for it, and the button under it (none: between two).
-    fingers: Vec<(u64, Option<u8>)>,
+    /// Each finger on the pad, by the system's number for it, the button under it (none: between two), and
+    /// whether it is currently rolling on the D-pad.
+    fingers: Vec<TouchFinger>,
     /// The buttons that give way, by bit (`TouchPad::give_way`): hidden, they take no finger.
     away: u16,
 }
@@ -855,10 +864,16 @@ pub struct TouchPad {
 impl TouchPad {
     /// The mouse, as one more finger (the pad clicked on a desktop).
     pub const MOUSE: u64 = u64::MAX;
-    /// How far outside a button a finger still holds it.
+    /// How far outside a button a sliding finger still holds it.
     const REACH: f32 = 8.0;
+    /// Tighter forgiveness on initial touch-down so adjacent controls (12 units apart) never overlap and blank
+    /// gaps around keys do not trigger false presses (`S-174`).
+    const DOWN_REACH: f32 = 4.0;
     /// The directions' bits: right, left, up, down.
     const DIRECTIONS: [u8; 4] = [4, 5, 6, 7];
+    const DIRECTIONS_MASK: u16 = (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7);
+    /// Circular face buttons (`A`, `B`), which use radial hit-testing to match their round visual bounds.
+    const ROUND_BUTTONS: [u8; 2] = [0, 1];
 
     /// The UI laid a button out at `rect`.
     pub fn place(&mut self, button: u8, rect: Rect) {
@@ -884,75 +899,136 @@ impl TouchPad {
         Some(Rect { x, y, w: right - x, h: bottom - y })
     }
 
+    /// The neutral middle cell of the D-pad's `+` cross (between UP, DOWN, LEFT, RIGHT).
+    fn dpad_center(&self) -> Option<Rect> {
+        let up = self.rect(6)?;
+        let left = self.rect(5)?;
+        let right = self.rect(4)?;
+        let down = self.rect(7)?;
+        let x = left.right().min(up.x);
+        let r = right.x.max(up.right());
+        let y = up.bottom().min(left.y);
+        let b = down.y.max(left.bottom());
+        (r > x && b > y).then_some(Rect { x, y, w: r - x, h: b - y })
+    }
+
+    fn hit_key(button: u8, r: &Rect, x: f32, y: f32, reach: f32) -> Option<f32> {
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        if Self::ROUND_BUTTONS.contains(&button) {
+            let radius = r.w.min(r.h) / 2.0 + reach;
+            let dist = (x - cx).hypot(y - cy);
+            (dist <= radius).then_some(dist)
+        } else {
+            (x >= r.x - reach && x < r.right() + reach && y >= r.y - reach && y < r.bottom() + reach)
+                .then(|| (x - cx).abs() + (y - cy).abs())
+        }
+    }
+
+    fn dpad_sector(square: &Rect, x: f32, y: f32) -> Option<u8> {
+        let (dx, dy) = (x - (square.x + square.w / 2.0), y - (square.y + square.h / 2.0));
+        // (The middle sixth holds none: a thumb at rest there isn't pressing a direction.)
+        if dx.abs().max(dy.abs()) < square.w.min(square.h) / 12.0 {
+            return None;
+        }
+        Some(if dx.abs() > dy.abs() { if dx > 0.0 { 4 } else { 5 } } else if dy < 0.0 { 6 } else { 7 })
+    }
+
     /// What is at a point: nothing of the pad's (`None`), or the pad's, with the button there if there is one.
     /// The buttons in `away` (by bit) give way to what is under them (a phone held sideways: its directions, L, R
     /// and SELECT over the custom screen's window while it is open): they take no finger, and a finger on one lets it
     /// go.
     pub fn give_way(&mut self, away: u16) {
         self.away = away;
-        for (_, held) in &mut self.fingers {
-            if held.is_some_and(|b| away >> b & 1 != 0) {
-                *held = None;
+        for f in &mut self.fingers {
+            if f.button.is_some_and(|b| away >> b & 1 != 0) {
+                f.button = None;
+            }
+            if f.on_dpad && away & Self::DIRECTIONS_MASK != 0 {
+                f.on_dpad = false;
             }
         }
     }
 
-    fn at(&self, x: f32, y: f32) -> Option<Option<u8>> {
-        let within = |r: &Rect, reach: f32| x >= r.x - reach && x < r.right() + reach && y >= r.y - reach && y < r.bottom() + reach;
-        let directions = TouchPad::DIRECTIONS.iter().fold(0u16, |m, b| m | 1 << b);
-        if let Some(square) = self.directions().filter(|r| self.away & directions == 0 && within(r, TouchPad::REACH)) {
-            let (dx, dy) = (x - (square.x + square.w / 2.0), y - (square.y + square.h / 2.0));
-            // (The middle sixth holds none: a thumb at rest there isn't pressing a direction.)
-            if dx.abs().max(dy.abs()) < square.w.min(square.h) / 12.0 {
-                return Some(None);
-            }
-            return Some(Some(if dx.abs() > dy.abs() { if dx > 0.0 { 4 } else { 5 } } else if dy < 0.0 { 6 } else { 7 }));
-        }
-        let near = |r: &Rect| (x - (r.x + r.w / 2.0)).abs() + (y - (r.y + r.h / 2.0)).abs();
+    fn hit_any_key(&self, x: f32, y: f32, reach: f32) -> Option<(u8, bool)> {
+        let dpad_away = self.away & Self::DIRECTIONS_MASK != 0;
         self.keys
             .iter()
-            .filter(|(b, r)| !TouchPad::DIRECTIONS.contains(b) && self.away >> b & 1 == 0 && within(r, TouchPad::REACH))
-            .min_by(|a, b| near(&a.1).total_cmp(&near(&b.1)))
-            .map(|(b, _)| Some(*b))
+            .filter_map(|&(b, r)| {
+                let is_dir = Self::DIRECTIONS.contains(&b);
+                if (is_dir && dpad_away) || (!is_dir && self.away >> b & 1 != 0) {
+                    return None;
+                }
+                Self::hit_key(b, &r, x, y, reach).map(|dist| (b, is_dir, dist))
+            })
+            .min_by(|a, b| a.2.total_cmp(&b.2))
+            .map(|(b, is_dir, _)| (b, is_dir))
+    }
+
+    fn at_down(&self, x: f32, y: f32) -> Option<(Option<u8>, bool)> {
+        if let Some((b, is_dir)) = self.hit_any_key(x, y, Self::DOWN_REACH) {
+            return Some((Some(b), is_dir));
+        }
+        if self.away & Self::DIRECTIONS_MASK == 0
+            && let Some(center) = self.dpad_center()
+            && x >= center.x
+            && x < center.right()
+            && y >= center.y
+            && y < center.bottom()
+        {
+            return Some((None, true));
+        }
+        None
+    }
+
+    fn at_moved(&self, x: f32, y: f32, on_dpad: bool) -> (Option<u8>, bool) {
+        let within = |r: &Rect, reach: f32| x >= r.x - reach && x < r.right() + reach && y >= r.y - reach && y < r.bottom() + reach;
+        if on_dpad
+            && let Some(square) = self.directions().filter(|r| self.away & Self::DIRECTIONS_MASK == 0 && within(r, Self::REACH))
+        {
+            return (Self::dpad_sector(&square, x, y), true);
+        }
+        if let Some((b, is_dir)) = self.hit_any_key(x, y, Self::REACH) {
+            return (Some(b), is_dir);
+        }
+        (None, false)
     }
 
     /// A finger came down. True if it is on the pad (and so the pad's until it lifts: nothing else gets it).
     pub fn down(&mut self, finger: u64, x: f32, y: f32) -> bool {
-        let Some(button) = self.at(x, y) else { return false };
-        self.fingers.retain(|(f, _)| *f != finger);
-        self.fingers.push((finger, button));
+        let Some((button, on_dpad)) = self.at_down(x, y) else { return false };
+        self.fingers.retain(|f| f.id != finger);
+        self.fingers.push(TouchFinger { id: finger, button, on_dpad });
         true
     }
 
     /// A finger moved. True if it is one of the pad's: it holds what is under it now, or nothing.
     pub fn moved(&mut self, finger: u64, x: f32, y: f32) -> bool {
-        let under = self.at(x, y).flatten();
-        match self.fingers.iter_mut().find(|(f, _)| *f == finger) {
-            Some(held) => {
-                held.1 = under;
-                true
-            }
-            None => false,
-        }
+        let Some(idx) = self.fingers.iter().position(|f| f.id == finger) else { return false };
+        let on_dpad = self.fingers[idx].on_dpad;
+        let (button, now_dpad) = self.at_moved(x, y, on_dpad);
+        self.fingers[idx].button = button;
+        self.fingers[idx].on_dpad = now_dpad;
+        true
     }
 
     /// The button a finger holds: none where it is off the pad, between two, or not one of the pad's.
     pub fn under(&self, finger: u64) -> Option<u8> {
-        self.fingers.iter().find(|(f, _)| *f == finger).and_then(|(_, b)| *b)
+        self.fingers.iter().find(|f| f.id == finger).and_then(|f| f.button)
     }
 
     /// A finger lifted. True if it was one of the pad's.
     pub fn up(&mut self, finger: u64) -> bool {
         let before = self.fingers.len();
-        self.fingers.retain(|(f, _)| *f != finger);
+        self.fingers.retain(|f| f.id != finger);
         self.fingers.len() != before
     }
 
     /// The mouse on a button, or off it (the UI's own word for it: one pointer).
     pub fn press(&mut self, button: Option<u8>) {
-        self.fingers.retain(|(f, _)| *f != TouchPad::MOUSE);
+        self.fingers.retain(|f| f.id != TouchPad::MOUSE);
         if button.is_some() {
-            self.fingers.push((TouchPad::MOUSE, button));
+            let on_dpad = button.is_some_and(|b| Self::DIRECTIONS.contains(&b));
+            self.fingers.push(TouchFinger { id: TouchPad::MOUSE, button, on_dpad });
         }
     }
 
@@ -970,7 +1046,7 @@ impl TouchPad {
 
     /// The buttons held, as the GBA's bits (the party battle's switches as theirs: [`SWITCHES`]).
     pub fn held(&self) -> u16 {
-        self.fingers.iter().filter_map(|(_, b)| *b).filter(|b| *b < 16).fold(0, |held, b| held | 1 << b)
+        self.fingers.iter().filter_map(|f| f.button).filter(|b| *b < 16).fold(0, |held, b| held | 1 << b)
     }
 }
 
@@ -1164,6 +1240,34 @@ mod tests {
         pad.press(None);
         assert_eq!(pad.held(), keys::LEFT);
         pad.clear();
+        assert_eq!(pad.held(), 0);
+    }
+
+    /// Tapping the four empty diagonal corners around the D-pad cross, the corners outside circular A/B,
+    /// or sliding off L into blank space must not trigger phantom directional inputs (`S-174`).
+    #[test]
+    fn tapping_blank_dpad_corners_does_not_trigger_directions() {
+        let mut pad = pad();
+        // Four empty 70x70 diagonal corners outside the `+` cross.
+        for (x, y) in [(45.0, 550.0), (190.0, 550.0), (45.0, 695.0), (190.0, 695.0)] {
+            assert!(!pad.down(1, x, y), "empty corner ({x}, {y}) should be ignored");
+            assert_eq!(pad.held(), 0);
+        }
+        // Tapping slightly below L (over the empty top-left D-pad corner) hits L, not UP/LEFT.
+        assert!(pad.down(2, 50.0, 509.0));
+        assert_eq!(pad.held(), keys::L);
+        // Sliding downward off L into the empty top-left corner releases L cleanly.
+        assert!(pad.moved(2, 50.0, 550.0));
+        assert_eq!(pad.held(), 0);
+        assert!(pad.up(2));
+        // Tapping the neutral center of the `+` cross triggers no direction, then sliding rolls into LEFT.
+        assert!(pad.down(3, 121.0, 623.0));
+        assert_eq!(pad.held(), 0);
+        assert!(pad.moved(3, 50.0, 623.0));
+        assert_eq!(pad.held(), keys::LEFT);
+        assert!(pad.up(3));
+        // Outer bounding-box corner of circular A button (279, 530, 95x95) is outside its circle.
+        assert!(!pad.down(4, 281.0, 532.0));
         assert_eq!(pad.held(), 0);
     }
 
