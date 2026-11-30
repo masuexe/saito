@@ -27,15 +27,14 @@
 
 use crate::builds::edit::{self, FolderEdit};
 use crate::builds::overview::chip_cell;
+use crate::builds::search::{MAX_QUERY_LEN, Query, Tier};
 use crate::builds::words::{Words, kind};
-use crate::games::one_line;
 use crate::input::{Action, KeyPress};
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_battle::Content;
 use saito_battle::content::PlayerFact;
-use saito_battle::content::strings::Strings;
 use saito_battle::custom::FolderChip;
 use saito_content_api::{ChipHandle, Registry};
 use saito_match::build::{self, ChipInfo, Sort};
@@ -74,7 +73,7 @@ const FOLDER_SORTS: [FolderSort; 7] = [
 ];
 
 /// The most letters a search has.
-const SEARCH_LENGTH: usize = 24;
+const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 
 #[derive(Default)]
 pub struct Folder {
@@ -117,10 +116,7 @@ enum Described {
 
 /// A chip's description in the language shown, on one line; none where the strings have none.
 fn description(words: &Words, chip: ChipHandle) -> String {
-    let names = words.names;
-    let key = &names.content.defs.chip(chip).key;
-    let get = |s: &Strings| s.chip(key).and_then(|c| c.description.clone());
-    names.strings.and_then(get).or_else(|| get(&names.content.strings)).map(|d| one_line(&d)).unwrap_or_default()
+    words.names.chip_description(chip)
 }
 
 /// The build's problems that entry `i` of `folder` is part of (`folders::about_entry`: its own, its copies', its class's
@@ -180,12 +176,30 @@ impl Folder {
             self.chips = build::library(content, &kit.game, view, &|key| kit.order.chip_rank(key));
         }
         draft.with_words(shell, |words| {
-            let wanted = self.search.to_lowercase();
-            let found: Vec<ChipInfo> = self.chips.iter().filter(|c| wanted.is_empty() || words.names.chip(c.chip).to_lowercase().contains(&wanted)).cloned().collect();
-            self.rows = build::sorted(content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip(chip))
+            let query = Query::new(&self.search);
+            let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
+            let mut tiers: HashMap<ChipHandle, Tier> = HashMap::new();
+            let found: Vec<ChipInfo> = self
+                .chips
+                .iter()
+                .filter(|c| {
+                    if let Some(tier) = query.match_chip(words.names, extra, c.chip) {
+                        tiers.insert(c.chip, tier);
+                        true
+                    } else {
+                        false
+                    }
+                })
+                .cloned()
+                .collect();
+            let mut rows: Vec<FolderChip> = build::sorted(content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip(chip))
                 .into_iter()
                 .filter(|r| draft.chip_code_allowed(r.id, r.code))
                 .collect();
+            if !query.is_empty() {
+                rows.sort_by_key(|r| tiers.get(&r.id).copied().unwrap_or(Tier::OtherDescription));
+            }
+            self.rows = rows;
         });
     }
 

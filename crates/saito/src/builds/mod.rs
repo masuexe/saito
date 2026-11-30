@@ -20,6 +20,7 @@
 use crate::games::{Names, Ready};
 use crate::shell::Shell;
 use saito_battle::Content;
+use saito_battle::content::strings::Strings;
 use saito_content_api::Registry;
 use saito_match::build::{Builds, Choice, Group, Preset, TEXT_TABLE};
 use saito_match::ruleset::{Item, Rulesets};
@@ -44,6 +45,7 @@ pub mod order;
 pub mod overview;
 pub mod party;
 pub mod pictures;
+pub mod search;
 pub mod shelf;
 pub mod store;
 pub mod words;
@@ -61,6 +63,9 @@ pub struct Kit {
     rulesets: OnceCell<Option<Arc<Rulesets>>>,
     /// The compat tables of the game's content (read once): a save's import, a card's number.
     compat: OnceCell<Option<import::Compat>>,
+    /// Every other language's strings table for this game (beyond `content().strings`), loaded lazily once for
+    /// cross-language library search (`builds/search.rs`).
+    other_locales: OnceCell<Vec<Arc<Strings>>>,
 }
 
 impl Kit {
@@ -102,6 +107,26 @@ impl Kit {
     /// The number patch card `id` is printed with (`import::card_number`), as the game's content's tables say.
     pub fn card_number(&self, id: &str) -> Option<u8> {
         import::card_number(self.compat()?, id)
+    }
+
+    /// All extra locale tables of this game (every `<lang>.toml` other than `locale::OWN`, which is already in
+    /// `self.content().strings`), loaded lazily once for cross-language library search.
+    pub fn extra_locales(&self) -> &[Arc<Strings>] {
+        self.other_locales
+            .get_or_init(|| {
+                let dir = &self.ready.loaded.game.dir;
+                let mut tables = Vec::new();
+                for lang in saito_content::locale::languages_of(&dir.join(&self.game)) {
+                    if lang == saito_content::locale::OWN {
+                        continue;
+                    }
+                    if let Ok(Some(strings)) = saito_content::locale::load_for(dir, std::slice::from_ref(&self.game), &lang) {
+                        tables.push(Arc::new(strings));
+                    }
+                }
+                tables
+            })
+            .as_slice()
     }
 
     /// A version's (a group's) name, as the game's strings have it in `names`' language (its id where they have
@@ -176,6 +201,7 @@ pub fn kit_of(game: &str, ready: &Rc<Ready>) -> Option<Rc<Kit>> {
         auto_layout: OnceCell::new(),
         rulesets: OnceCell::new(),
         compat: OnceCell::new(),
+        other_locales: OnceCell::new(),
     });
     KITS.with(|kits| kits.borrow_mut().insert(game.to_string(), kit.clone()));
     Some(kit)

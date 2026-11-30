@@ -63,6 +63,7 @@
 
 use crate::builds::grid::{self, Edit, GridData, Held, tone};
 use crate::builds::overview;
+use crate::builds::search::{MAX_QUERY_LEN, Query, Tier};
 use crate::input::{Action, KeyPress};
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
@@ -99,7 +100,7 @@ const PRESS_OFF: i32 = 9;
 const NOTCH: i32 = 40;
 
 /// The most letters the programs' search has.
-const SEARCH_LENGTH: usize = 24;
+const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 
 /// A phone's sheet of the programs: what its controls' names begin with (the list's `programs`, its search's
 /// `programs.search`), and the tab's button that opens it.
@@ -348,12 +349,22 @@ impl Navicust {
         self.programs = programs.iter().map(|&(_, h)| h.0).filter(|&p| !self.legal_colors(draft, p).is_empty()).collect();
     }
 
-    /// The list's rows: the programs whose names, as the window says them, hold the search (any case), all of them
-    /// with none.
+    /// The list's rows: the programs matched by the search (name, pinyin/romaji, English/key, or description),
+    /// ranked by match tier while preserving library order within each tier.
     fn search_list(&mut self, shell: &Shell, draft: &Draft) {
-        let wanted = self.search.to_lowercase();
+        let query = Query::new(&self.search);
         self.rows = draft.with_words(shell, |words| {
-            self.programs.iter().copied().filter(|&piece| wanted.is_empty() || words.names.entry(EntryHandle(piece)).to_lowercase().contains(&wanted)).collect()
+            let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
+            let mut matched: Vec<(Tier, u16)> = self
+                .programs
+                .iter()
+                .copied()
+                .filter_map(|piece| query.match_entry(words.names, extra, EntryHandle(piece), None, None).map(|tier| (tier, piece)))
+                .collect();
+            if !query.is_empty() {
+                matched.sort_by_key(|(tier, _)| *tier);
+            }
+            matched.into_iter().map(|(_, piece)| piece).collect()
         });
     }
 

@@ -1278,8 +1278,22 @@ impl<'a> Names<'a> {
         self.pick(&self.content.defs.chip(chip).key, |s, k| s.chip(k).and_then(|n| n.name.clone()))
     }
 
+    /// A chip's description in the language shown, on one line; empty where the strings have none.
+    pub fn chip_description(&self, chip: saito_content_api::ChipHandle) -> String {
+        let key = &self.content.defs.chip(chip).key;
+        let get = |s: &Strings| s.chip(key).and_then(|c| c.description.clone());
+        self.strings.and_then(get).or_else(|| get(&self.content.strings)).map(|d| one_line(&d)).unwrap_or_default()
+    }
+
     pub fn form(&self, form: saito_content_api::FormHandle) -> String {
         self.pick(&self.content.defs.form(form).key, |s, k| s.form(k).and_then(|n| n.name.clone()))
+    }
+
+    /// A form's description in the language shown, on one line; empty where the strings have none.
+    pub fn form_description(&self, form: saito_content_api::FormHandle) -> String {
+        let key = &self.content.defs.form(form).key;
+        let get = |s: &Strings| s.form(key).and_then(|f| f.description.clone());
+        self.strings.and_then(get).or_else(|| get(&self.content.strings)).map(|d| one_line(&d)).unwrap_or_default()
     }
 
     /// A background's name as a list shows it, any game's (the background pool's): its game's name and its own,

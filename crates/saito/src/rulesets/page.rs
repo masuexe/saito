@@ -12,6 +12,7 @@
 //! The UI is ui/ruleset.slint (`RulesetPage`, `RulesetView`).
 
 use crate::builds::Kit;
+use crate::builds::search::{MAX_QUERY_LEN, Query, Tier};
 use crate::games::Names;
 use crate::nav::Key;
 use crate::rulesets::{NAME_LENGTH, Pickable, shown_name, store};
@@ -422,7 +423,8 @@ impl Page {
             Registry::Navi => items.sort_by_key(|i| !content.navi(NaviHandle(i.def)).changes_form()),
             _ => {}
         }
-        let search = self.search.to_lowercase();
+        let query = Query::new(&self.search);
+        let extra = if query.is_empty() { &[] } else { kit.extra_locales() };
         // (A card's variant by its card's name and its version's: "Bass-Cross MegaMan (Gregar)".)
         let shown = |i: &Item| {
             let name = names.def(category.registry, i.def);
@@ -431,16 +433,26 @@ impl Page {
                 None => name,
             }
         };
-        let mut rows: Vec<(Item, String)> = items.into_iter().map(|i| {
-            let name = shown(&i);
-            (i, name)
-        }).filter(|(_, name)| search.is_empty() || name.to_lowercase().contains(&search)).collect();
+        let mut ranked: Vec<(Tier, Item, String)> = items
+            .into_iter()
+            .filter_map(|i| {
+                let name = shown(&i);
+                query.match_def(names, extra, category.registry, i.def, Some(&name), None).map(|tier| (tier, i, name))
+            })
+            .collect();
         // (In sections: the rows by their versions' order, each version's in its own order; a version none of whose
         // items the search leaves has no section.)
         let section_of = |item: &Item| rulesets.group_of(category.registry, item).and_then(|g| groups.iter().position(|o| o.id == g.id)).unwrap_or(0);
         if sectioned {
-            rows.sort_by_key(|(item, _)| section_of(item));
+            if query.is_empty() {
+                ranked.sort_by_key(|(_, item, _)| section_of(item));
+            } else {
+                ranked.sort_by_key(|(tier, item, _)| (section_of(item), *tier));
+            }
+        } else if !query.is_empty() {
+            ranked.sort_by_key(|(tier, _, _)| *tier);
         }
+        let rows: Vec<(Item, String)> = ranked.into_iter().map(|(_, i, name)| (i, name)).collect();
         let shown_groups: Vec<usize> = if sectioned {
             let mut seen: Vec<usize> = rows.iter().map(|(item, _)| section_of(item)).collect();
             seen.dedup();
@@ -524,7 +536,8 @@ impl Page {
         };
         // (The keys a version's, by the versions' order; those of none last; navis each in the game's order, by their
         // actor records' numbers.)
-        let search = self.search.to_lowercase();
+        let query = Query::new(&self.search);
+        let extra = if query.is_empty() { &[] } else { kit.extra_locales() };
         let groups = &rulesets.groups;
         let content = kit.content();
         let group_of = |i: &Item| rulesets.group_of(outer.registry, i).and_then(|g| groups.iter().position(|o| o.id == g.id)).unwrap_or(groups.len());
@@ -532,8 +545,20 @@ impl Page {
             Registry::Navi => content.identity(content.navi(NaviHandle(i.def)).identity).record.ai_index,
             _ => 0,
         };
-        let mut items: Vec<&Item> = outer.items.iter().filter(|i| search.is_empty() || key_name(i.def).to_lowercase().contains(&search)).collect();
-        items.sort_by_key(|i| (group_of(i), number(i)));
+        let mut matched: Vec<(Tier, &Item)> = outer
+            .items
+            .iter()
+            .filter_map(|i| {
+                let name = key_name(i.def);
+                query.match_def(names, extra, outer.registry, i.def, Some(&name), None).map(|tier| (tier, i))
+            })
+            .collect();
+        if query.is_empty() {
+            matched.sort_by_key(|(_, i)| (group_of(i), number(i)));
+        } else {
+            matched.sort_by_key(|(tier, i)| (group_of(i), *tier, number(i)));
+        }
+        let items: Vec<&Item> = matched.into_iter().map(|(_, i)| i).collect();
         let own_bans = |k: u16| ruleset.banned_for(&inner.fact, k).count() as i32;
         let mut rows = vec![RulesetKey {
             all: true,
@@ -930,8 +955,8 @@ impl Page {
         let view = ui.global::<RulesetView>();
         match id {
             "rules.search" => {
-                self.search = text.to_string();
-                view.set_search(text.into());
+                self.search = text.chars().filter(|c| !c.is_control()).take(MAX_QUERY_LEN).collect();
+                view.set_search(self.search.as_str().into());
                 let graphics = self.kit.ready.graphics(shell.i18n.code);
                 let kit = self.kit.clone();
                 let names = Names::of(kit.content(), &graphics);
