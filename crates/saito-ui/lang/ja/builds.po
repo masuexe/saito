@@ -28,6 +28,9 @@ msgstr "{}{}として読み込みました"
 
 # ---- The build overview.
 
+msgid "Overview"
+msgstr "概要"
+
 msgid "Stats"
 msgstr "ステータス"
 

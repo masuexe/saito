@@ -28,6 +28,9 @@ msgstr "{} {}(으)로 불러왔습니다"
 
 # ---- The build overview.
 
+msgid "Overview"
+msgstr "개요"
+
 msgid "Stats"
 msgstr "능력치"
 
