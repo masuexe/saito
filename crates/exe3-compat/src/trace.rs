@@ -5275,6 +5275,40 @@ mod tests {
                 b6.collision.get(b6.objects.get(b6.player(1).unwrap()).collision.unwrap()).f1 & f1::FLASHING == 0
                     || b6.objects.get(b6.player(1).unwrap()).hp <= 800
             );
+
+            // Back-column (6,2) Bub-V after AirShot1 push: no stale collision mask on (5,2),
+            // and Bub-V bursts strictly on (6,2) with out-of-bounds (7,1)/(7,3) clipped!
+            let (mut b7, mut l7) = new_fight();
+            load_hand(&mut b7, 0, &["airshot1", "bub-v"]);
+            for t in 0..50 {
+                step(&mut b7, &mut l7, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let p1_7 = b7.player(1).unwrap();
+            assert_eq!(b7.objects.get(p1_7).panel.x, 6, "AirShot1 pushes P1 to (6,2)");
+            assert_eq!(b7.collision.masks[2 * 8 + 5], 0, "no ghost hurtbox mask left on (5,2) after push");
+            assert_ne!(b7.collision.masks[2 * 8 + 6], 0, "P1 hurtbox mask registered on (6,2)");
+            let hp_before_bubv = b7.objects.get(p1_7).hp;
+            let mut bubble_panels = std::collections::BTreeSet::new();
+            for t in 0..35 {
+                step(&mut b7, &mut l7, if t == 0 { keys::A } else { 0 }, 0);
+                for r in b7.objects.in_order() {
+                    if r.pool == saito_battle::object::Pool::Effect
+                        && let Some(h) = b7.objects.sprite(r).id
+                        && b7.content.assets.name(saito_content_api::AssetKind::Sprite, h.0).map(saito_match::ids::local) == Some("bubble-splash")
+                    {
+                        let o = b7.objects.get(r);
+                        let px = ((o.pos.x >> 16) + 140) / 40;
+                        let py = ((o.pos.y >> 16) + 20) / 24;
+                        bubble_panels.insert((px, py));
+                    }
+                }
+            }
+            assert_eq!(b7.objects.get(p1_7).hp, hp_before_bubv - 60, "Bub-V deals 60 Aqua damage on (6,2)");
+            assert_eq!(
+                bubble_panels.into_iter().collect::<Vec<_>>(),
+                vec![(6, 2)],
+                "Bub-V against stationary back-column (6,2) target spawns ONLY on (6,2), clipping (7,1)/(7,3)"
+            );
         }
     }
 }

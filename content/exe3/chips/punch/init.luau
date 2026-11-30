@@ -67,7 +67,6 @@ local function push_target_at(attacker: Object, tx: number, ty: number, to_back:
                         opp.panel_x = nx
                         opp.future_panel_x, opp.future_panel_y = nx, ty
                         opp:set_coordinates_from_panel()
-                        opp:update_collision_panels()
                     else
                         break
                     end

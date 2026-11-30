@@ -1505,7 +1505,6 @@ local AIRSTRM_GUST_KIND = new.kind {
                                     opp.panel_x = nx
                                     opp.future_panel_x, opp.future_panel_y = nx, opp.panel_y
                                     opp:set_coordinates_from_panel()
-                                    opp:update_collision_panels()
                                 end
                             end
                         end

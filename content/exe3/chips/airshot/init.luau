@@ -28,7 +28,6 @@ local function push_back_on_hit(proj: Object, tx: number, ty: number)
                     opp.panel_x = nx
                     opp.future_panel_x, opp.future_panel_y = nx, ty
                     opp:set_coordinates_from_panel()
-                    opp:update_collision_panels()
                 end
             end
         end
