@@ -230,6 +230,14 @@ local rules: Rules = {
         low_hp = function(side: number, navi: Object): boolean
             return supports.low_hp(side, navi)
         end,
+        navi_intake = function(_side: number, navi: Object)
+            if navi.has_collision then
+                local c = navi.collision
+                if c.panel_x ~= navi.panel_x or c.panel_y ~= navi.panel_y then
+                    navi:update_collision_panels()
+                end
+            end
+        end,
         hit_guard = function(side: number, navi: Object): boolean
             local c = navi.collision
             local dmg = c.final_damage
