@@ -213,3 +213,40 @@ pub fn kit_of(game: &str, ready: &Rc<Ready>) -> Option<Rc<Kit>> {
 pub fn module_data(content: &Content, game: &str, name: &str) -> Option<saito_content_api::Data> {
     saito_battle::behavior::content_module_data(content, &format!("{game}:{name}"))?.ok()
 }
+
+/// EXE3 Dark Chips requiring DarkHole or DarkLcns (`content/exe3/rules/init.luau` `DARK_CHIPS`).
+const EXE3_DARK_CHIPS: &[&str] = &["darkaura", "bass", "serenade", "bass-137"];
+
+/// Alignment / dark usage restriction of `chip` for the Folder editor (`S-178`).
+///
+/// - **EXE3**: only the 4 Dark Chips (`darkaura`, `bass`, `serenade`, `bass-137`), since EXE3 has no Light/Dark karma system.
+/// - **EXE4**: `megaman = "light" | "dark"` extension field (63 light / 31 dark).
+/// - **EXE5**: `megaman = "light" | "dark"` (55 light / 26 dark), plus `ChipFlags::DARK` (12 Dark Chips).
+/// - **EXE6** and others: always `ChipAlign::None`.
+pub fn chip_align(content: &Content, game: &str, chip: saito_content_api::ChipHandle) -> saito_ui::ChipAlign {
+    match game {
+        "exe3" => {
+            let key = saito_match::ids::local(&content.defs.chip(chip).key);
+            if EXE3_DARK_CHIPS.contains(&key) {
+                saito_ui::ChipAlign::Exe3Dark
+            } else {
+                saito_ui::ChipAlign::None
+            }
+        }
+        "exe4" | "exe5" => {
+            let key = &content.defs.chip(chip).key;
+            if let Some(saito_content_api::Data::Str(wants)) = content.defs.extension(Registry::Chip, key, "megaman") {
+                return match wants.as_str() {
+                    "light" => saito_ui::ChipAlign::Light,
+                    "dark" => saito_ui::ChipAlign::Dark,
+                    _ => saito_ui::ChipAlign::None,
+                };
+            }
+            if game == "exe5" && content.chip(chip).flags.has(saito_battle::content::ChipFlags::DARK) {
+                return saito_ui::ChipAlign::DarkChip;
+            }
+            saito_ui::ChipAlign::None
+        }
+        _ => saito_ui::ChipAlign::None,
+    }
+}

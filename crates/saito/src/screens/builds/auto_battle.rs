@@ -534,6 +534,8 @@ impl AutoBattle {
                         element: draft.kit.pictures.chip_element(chip, shell.settings.hd_chip_art),
                         code: Default::default(),
                         version: draft.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.0)),
+                        // ABD ignores MegaMan's Light/Dark alignment restriction.
+                        align: saito_ui::ChipAlign::None,
                     }
                 })
                 .collect()

@@ -25,6 +25,7 @@
 //! entry puts its chip in that entry, in place of what it held, as a click would put it in the marked one (refused as
 //! a click's is); the entry is then the one marked.
 
+use crate::builds::chip_align;
 use crate::builds::edit::{self, FolderEdit};
 use crate::builds::overview::chip_cell;
 use crate::builds::search::{MAX_QUERY_LEN, Query, Tier};
@@ -42,7 +43,7 @@ use saito_match::check::Problem;
 use saito_match::folders::{self, View};
 use saito_match::ruleset::Item;
 use saito_match::{Folder as Chips, Wrong};
-use saito_ui::{ChipCell, ChipDetail, ChipMark, EditorTab, FolderCounts, FolderView, LibraryRow};
+use saito_ui::{AlignFilterOption, ChipAlign, ChipCell, ChipDetail, ChipMark, EditorTab, FolderCounts, FolderView, LibraryRow};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::collections::HashMap;
@@ -75,6 +76,59 @@ const FOLDER_SORTS: [FolderSort; 7] = [
 /// The most letters a search has.
 const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 
+/// Quick alignment / dark chip filter pill in the Folder library (`S-178`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum AlignFilter {
+    All,
+    Light,
+    Dark,
+    Neutral,
+    Exe3Dark,
+    DarkChip,
+}
+
+impl AlignFilter {
+    fn for_game(game: &str) -> &'static [Self] {
+        match game {
+            "exe3" => &[Self::All, Self::Exe3Dark],
+            "exe4" => &[Self::All, Self::Light, Self::Dark, Self::Neutral],
+            "exe5" => &[Self::All, Self::Light, Self::Dark, Self::DarkChip],
+            _ => &[],
+        }
+    }
+
+    fn matches(self, align: ChipAlign) -> bool {
+        match self {
+            Self::All => true,
+            Self::Light => align == ChipAlign::Light,
+            Self::Dark => align == ChipAlign::Dark,
+            Self::Neutral => align == ChipAlign::None,
+            Self::Exe3Dark => align == ChipAlign::Exe3Dark,
+            Self::DarkChip => align == ChipAlign::DarkChip,
+        }
+    }
+
+    fn icon_align(self) -> ChipAlign {
+        match self {
+            Self::All | Self::Neutral => ChipAlign::None,
+            Self::Light => ChipAlign::Light,
+            Self::Dark => ChipAlign::Dark,
+            Self::Exe3Dark => ChipAlign::Exe3Dark,
+            Self::DarkChip => ChipAlign::DarkChip,
+        }
+    }
+
+    fn label(self, view: &FolderView<'_>) -> slint::SharedString {
+        match self {
+            Self::All => view.invoke_filter_all(),
+            Self::Light => view.invoke_filter_light(),
+            Self::Dark => view.invoke_filter_dark(),
+            Self::Neutral => view.invoke_filter_neutral(),
+            Self::Exe3Dark | Self::DarkChip => view.invoke_filter_dark_chip(),
+        }
+    }
+}
+
 pub struct Folder {
     /// The entry being filled: the one the cursor was last on, or `None` once the folder is completely full (`S-169`).
     slot: Option<usize>,
@@ -88,6 +142,8 @@ pub struct Folder {
     folder_sort: usize,
     folder_descending: bool,
     descending: bool,
+    /// Active index into `AlignFilter::for_game(&draft.kit.game)` (`0` = All).
+    align_filter: usize,
     /// The library's chips, and its rows as sorted and searched.
     chips: Vec<ChipInfo>,
     rows: Vec<FolderChip>,
@@ -121,6 +177,7 @@ impl Default for Folder {
             folder_sort: 0,
             folder_descending: false,
             descending: false,
+            align_filter: 0,
             chips: Vec::new(),
             rows: Vec::new(),
             held: None,
@@ -213,6 +270,8 @@ impl Folder {
         {
             self.chips = build::library(content, &kit.game, view, &|key| kit.order.chip_rank(key));
         }
+        let filters = AlignFilter::for_game(&kit.game);
+        let active_filter = filters.get(self.align_filter).copied().unwrap_or(AlignFilter::All);
         draft.with_words(shell, |words| {
             let query = Query::new(&self.search);
             let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
@@ -221,6 +280,9 @@ impl Folder {
                 .chips
                 .iter()
                 .filter(|c| {
+                    if !active_filter.matches(chip_align(content, &kit.game, c.chip)) {
+                        return false;
+                    }
                     if let Some(tier) = query.match_chip(words.names, extra, c.chip) {
                         tiers.insert(c.chip, tier);
                         true
@@ -257,9 +319,10 @@ impl Folder {
                 .map(|i| {
                     let flagged = stood.chips[i].is_some() && !entry_problems(draft, &fields, &stood, i).is_empty();
                     let mut cell = chip_cell(words.kit, words.names, &folder, i, flagged, shell.settings.hd_chip_art);
-                    // (A chip of one version's own is marked so: a Giga chip's version.)
+                    // (A chip of one version's own is marked so: a Giga chip's version; alignment/dark chips in EXE3–EXE5.)
                     if let Some(chip) = folder.chips.get(i).copied().flatten() {
                         cell.version = words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.id.0));
+                        cell.align = chip_align(content, &words.kit.game, chip.id);
                     }
                     // (The entry tagged first, waiting for its pair.)
                     if self.tagging == Some(i) {
@@ -335,6 +398,7 @@ impl Folder {
                             element: kit.pictures.chip_element(row.id, shell.settings.hd_chip_art),
                             code: Default::default(),
                             version: kit.version_tag_of(words.names, Registry::Chip, &Item::of(row.id.0)),
+                            align: chip_align(content, &kit.game, row.id),
                         }
                     });
                     let mut line = part.clone();
@@ -349,6 +413,14 @@ impl Folder {
                 })
                 .collect()
         });
+        let filters = AlignFilter::for_game(&kit.game);
+        let filter_options: Vec<AlignFilterOption> = filters
+            .iter()
+            .map(|&f| AlignFilterOption { label: f.label(&view), align: f.icon_align() })
+            .collect();
+        let active_filter = if filters.is_empty() { 0 } else { self.align_filter.min(filters.len() - 1) };
+        view.set_align_filters(ModelRc::new(VecModel::from(filter_options)));
+        view.set_align_filter(active_filter as i32);
         view.set_rows(ModelRc::new(VecModel::from(rows)));
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
@@ -410,6 +482,7 @@ impl Folder {
                 facts: ModelRc::new(VecModel::from(facts)),
                 problem: problem.into(),
                 fault: fault.into(),
+                align: chip_align(content, &kit.game, chip.id),
                 ..Default::default()
             }
         });
@@ -563,6 +636,7 @@ impl Folder {
             element: words.kit.pictures.chip_element(chip.id, shell.settings.hd_chip_art),
             code: chip.code.letter().to_string().into(),
             version: words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.id.0)),
+            align: chip_align(content, &words.kit.game, chip.id),
             ..Default::default()
         });
         shell.ui().global::<FolderView>().set_ghost(cell);
@@ -909,6 +983,22 @@ impl Tab for Folder {
                 self.show_library(shell, draft);
                 shell.nav.list_to_top(&ui, "lib.rows");
             }
+            "lib.filter" => {
+                let filters = AlignFilter::for_game(&draft.kit.game);
+                let next = (index.max(0) as usize).min(filters.len().saturating_sub(1));
+                if !filters.is_empty() && self.align_filter != next {
+                    self.align_filter = next;
+                    self.row = 0;
+                    shell.sound.play(Cue::Pick);
+                    self.list(shell, draft);
+                    if matches!(self.described, Some(Described::Row(r)) if r >= self.rows.len()) {
+                        self.described = if self.rows.is_empty() { self.slot.map(Described::Slot) } else { Some(Described::Row(0)) };
+                    }
+                    self.show_library(shell, draft);
+                    self.show_detail(shell, draft);
+                    shell.nav.list_to_top(&ui, "lib.rows");
+                }
+            }
             // A phone's sheet: what a slot's keys do, and shutting it.
             "lib.regular" => {
                 if let Some(slot) = self.slot {
@@ -1126,7 +1216,9 @@ impl Tab for Folder {
 
 #[cfg(test)]
 mod tests {
-    use super::next_empty_slot;
+    use super::{AlignFilter, next_empty_slot};
+    use crate::builds::chip_align;
+    use saito_ui::ChipAlign;
 
     #[test]
     fn next_empty_slot_prefers_forward_then_backward_then_none() {
@@ -1153,5 +1245,87 @@ mod tests {
         slots[3] = Some(1);
         slots[29] = None;
         assert_eq!(next_empty_slot(&slots, 0), Some(29));
+    }
+
+    #[test]
+    fn chip_align_matches_exe3_to_exe6_rules() {
+        // EXE3: only the 4 Dark Chips (darkaura, bass, serenade, bass-137), no Light/Dark karma system.
+        let exe3 = saito_match::testing::exe3_content();
+        let mut exe3_dark = Vec::new();
+        for (idx, c) in exe3.defs.chips.iter().enumerate() {
+            let h = saito_content_api::ChipHandle(idx as u16);
+            match chip_align(&exe3, "exe3", h) {
+                ChipAlign::Exe3Dark => exe3_dark.push(saito_match::ids::local(&c.key).to_string()),
+                ChipAlign::None => {}
+                other => panic!("unexpected EXE3 alignment {other:?} on {}", c.key),
+            }
+        }
+        exe3_dark.sort();
+        assert_eq!(exe3_dark, ["bass", "bass-137", "darkaura", "serenade"]);
+
+        // EXE4: 63 Light-only chips, 31 Dark-only chips; Poison Pharaoh PA and neutral chips have None.
+        let exe4 = saito_match::testing::exe4_content();
+        let (mut e4_light, mut e4_dark) = (0usize, 0usize);
+        for (idx, c) in exe4.defs.chips.iter().enumerate() {
+            let h = saito_content_api::ChipHandle(idx as u16);
+            match chip_align(&exe4, "exe4", h) {
+                ChipAlign::Light => e4_light += 1,
+                ChipAlign::Dark => e4_dark += 1,
+                ChipAlign::None => {}
+                other => panic!("unexpected EXE4 alignment {other:?} on {}", c.key),
+            }
+        }
+        assert_eq!((e4_light, e4_dark), (63, 31));
+        assert_eq!(chip_align(&exe4, "exe4", saito_match::ids::chip(&exe4, "exe4", "bugfix").unwrap()), ChipAlign::Light);
+        assert_eq!(chip_align(&exe4, "exe4", saito_match::ids::chip(&exe4, "exe4", "barr200").unwrap()), ChipAlign::Light);
+        assert_eq!(chip_align(&exe4, "exe4", saito_match::ids::chip(&exe4, "exe4", "anubis").unwrap()), ChipAlign::Dark);
+        assert_eq!(chip_align(&exe4, "exe4", saito_match::ids::chip(&exe4, "exe4", "blakbarr").unwrap()), ChipAlign::Dark);
+        assert_eq!(chip_align(&exe4, "exe4", saito_match::ids::chip(&exe4, "exe4", "lifeaura").unwrap()), ChipAlign::None);
+        assert_eq!(chip_align(&exe4, "exe4", saito_match::ids::chip(&exe4, "exe4", "poisphar").unwrap()), ChipAlign::None);
+
+        // EXE5: 55 Light-only, 26 Dark-only, 12 Dark Chips (`flags.dark`).
+        let exe5 = saito_match::testing::exe5_content();
+        let (mut e5_light, mut e5_dark, mut e5_dark_chip) = (0usize, 0usize, 0usize);
+        for (idx, c) in exe5.defs.chips.iter().enumerate() {
+            let h = saito_content_api::ChipHandle(idx as u16);
+            match chip_align(&exe5, "exe5", h) {
+                ChipAlign::Light => e5_light += 1,
+                ChipAlign::Dark => e5_dark += 1,
+                ChipAlign::DarkChip => e5_dark_chip += 1,
+                ChipAlign::None => {}
+                other => panic!("unexpected EXE5 alignment {other:?} on {}", c.key),
+            }
+        }
+        assert_eq!((e5_light, e5_dark, e5_dark_chip), (55, 26, 12));
+        assert_eq!(chip_align(&exe5, "exe5", saito_match::ids::chip(&exe5, "exe5", "bugfix").unwrap()), ChipAlign::Light);
+        assert_eq!(chip_align(&exe5, "exe5", saito_match::ids::chip(&exe5, "exe5", "anubis").unwrap()), ChipAlign::Dark);
+        assert_eq!(chip_align(&exe5, "exe5", saito_match::ids::chip(&exe5, "exe5", "darkinvs").unwrap()), ChipAlign::DarkChip);
+        assert_eq!(chip_align(&exe5, "exe5", saito_match::ids::chip(&exe5, "exe5", "poisphar").unwrap()), ChipAlign::None);
+
+        // EXE6: no alignment hints at all.
+        let exe6 = saito_match::testing::exe6_content();
+        for (idx, c) in exe6.defs.chips.iter().enumerate() {
+            let h = saito_content_api::ChipHandle(idx as u16);
+            assert_eq!(chip_align(&exe6, "exe6", h), ChipAlign::None, "EXE6 chip {} should have no alignment hint", c.key);
+        }
+    }
+
+    #[test]
+    fn align_filters_match_expected_games_and_values() {
+        assert_eq!(AlignFilter::for_game("exe3"), &[AlignFilter::All, AlignFilter::Exe3Dark]);
+        assert_eq!(AlignFilter::for_game("exe4"), &[AlignFilter::All, AlignFilter::Light, AlignFilter::Dark, AlignFilter::Neutral]);
+        assert_eq!(AlignFilter::for_game("exe5"), &[AlignFilter::All, AlignFilter::Light, AlignFilter::Dark, AlignFilter::DarkChip]);
+        assert!(AlignFilter::for_game("exe6").is_empty());
+
+        assert!(AlignFilter::All.matches(ChipAlign::None));
+        assert!(AlignFilter::All.matches(ChipAlign::Light));
+        assert!(AlignFilter::Light.matches(ChipAlign::Light));
+        assert!(!AlignFilter::Light.matches(ChipAlign::Dark));
+        assert!(AlignFilter::Dark.matches(ChipAlign::Dark));
+        assert!(!AlignFilter::Dark.matches(ChipAlign::DarkChip));
+        assert!(AlignFilter::Neutral.matches(ChipAlign::None));
+        assert!(!AlignFilter::Neutral.matches(ChipAlign::Light));
+        assert!(AlignFilter::Exe3Dark.matches(ChipAlign::Exe3Dark));
+        assert!(AlignFilter::DarkChip.matches(ChipAlign::DarkChip));
     }
 }

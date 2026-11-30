@@ -65,6 +65,161 @@ export enum ChipMark {
     tag2,
 }
 
+// Chip alignment / dark usage restriction shown in the Folder editor (EXE3–EXE5, S-178).
+export enum ChipAlign {
+    none,
+    light,
+    dark,
+    exe3-dark,
+    dark-chip,
+}
+
+// Vector glyph for ChipAlign (16x16 viewbox scaled to `size`): radiant star (Light),
+// crescent + spark (Dark), double diamond (EXE3 Dark Chip), dark-rift diamond (EXE5 Dark Chip).
+export component AlignIcon inherits Rectangle {
+    in property <ChipAlign> align;
+    in property <length> size: 10px;
+    in property <color> tone: root.align == ChipAlign.light ? Theme.align-light : root.align == ChipAlign.dark ? Theme.align-dark : root.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark : Theme.align-dark-chip;
+    width: root.align == ChipAlign.none ? 0px : root.size;
+    height: root.size;
+    visible: root.align != ChipAlign.none;
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        visible: root.align == ChipAlign.light;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        fill: root.tone;
+        commands: "M 8 1 L 9.7 6.3 L 15 8 L 9.7 9.7 L 8 15 L 6.3 9.7 L 1 8 L 6.3 6.3 Z";
+    }
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        visible: root.align == ChipAlign.dark;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        fill: root.tone;
+        commands: "M 11.8 2.4 C 8.4 2.1 5.2 4.6 5.2 8 C 5.2 11.4 8.4 13.9 11.8 13.6 C 10.5 14.5 8.8 15 7.1 14.8 C 3.6 14.4 1.1 11.5 1.3 8 C 1.5 4.4 4.5 1.6 8.1 1.6 C 9.5 1.6 10.8 1.9 11.8 2.4 Z M 12.2 5.4 L 13 7.2 L 14.8 8 L 13 8.8 L 12.2 10.6 L 11.4 8.8 L 9.6 8 L 11.4 7.2 Z";
+    }
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        visible: root.align == ChipAlign.exe3-dark;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: root.tone;
+        stroke-width: 1.6px;
+        fill: Theme.align-exe3-dark-bg;
+        commands: "M 8 1.2 L 14.5 8 L 8 14.8 L 1.5 8 Z";
+    }
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        visible: root.align == ChipAlign.exe3-dark;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        fill: root.tone;
+        commands: "M 8 4.4 L 11.4 8 L 8 11.6 L 4.6 8 Z";
+    }
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        visible: root.align == ChipAlign.dark-chip;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        stroke: root.tone;
+        stroke-width: 1.5px;
+        fill: root.tone.with-alpha(0.22);
+        commands: "M 8 1 L 14.5 8 L 8 15 L 1.5 8 Z";
+    }
+
+    Path {
+        width: parent.width;
+        height: parent.height;
+        visible: root.align == ChipAlign.dark-chip;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        fill: root.tone;
+        commands: "M 5.5 6.2 L 8 10.8 L 10.5 6.2 L 8 7.4 Z";
+    }
+}
+
+// Compact alignment badge for folder & library rows (16px tall, placed before the element icon).
+export component AlignMark inherits Rectangle {
+    in property <ChipAlign> align;
+    property <color> fg: root.align == ChipAlign.light ? Theme.align-light : root.align == ChipAlign.dark ? Theme.align-dark : root.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark : Theme.align-dark-chip;
+    property <color> edge: root.align == ChipAlign.light ? Theme.align-light-border : root.align == ChipAlign.dark ? Theme.align-dark-border : root.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border : Theme.align-dark-chip-border;
+    property <color> fill-bg: root.align == ChipAlign.light ? Theme.align-light-bg : root.align == ChipAlign.dark ? Theme.align-dark-bg : root.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-bg : Theme.align-dark-chip-bg;
+    width: root.align == ChipAlign.none ? 0px : 5px + 10px + 3px + lbl.preferred-width + 5px;
+    height: 16px;
+    visible: root.align != ChipAlign.none;
+    border-radius: 2px;
+    background: root.fill-bg;
+    border-width: 1px;
+    border-color: root.edge;
+
+    AlignIcon {
+        x: 5px;
+        y: (parent.height - self.height) / 2;
+        align: root.align;
+        size: 10px;
+        tone: root.fg;
+    }
+
+    lbl := Text {
+        x: 18px;
+        width: self.preferred-width;
+        height: parent.height;
+        text: root.align == ChipAlign.light ? @tr("align" => "Light") : root.align == ChipAlign.dark ? @tr("align" => "Dark") : root.align == ChipAlign.exe3-dark || root.align == ChipAlign.dark-chip ? @tr("align-dark-chip" => "Dark") : "";
+        color: root.fg;
+        font-family: Theme.body;
+        font-size: 10px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+}
+
+// Full descriptive alignment badge for the Folder desktop detail strip.
+export component AlignDetailBadge inherits Rectangle {
+    in property <ChipAlign> align;
+    property <color> fg: root.align == ChipAlign.light ? Theme.align-light : root.align == ChipAlign.dark ? Theme.align-dark : root.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark : Theme.align-dark-chip;
+    property <color> edge: root.align == ChipAlign.light ? Theme.align-light-border : root.align == ChipAlign.dark ? Theme.align-dark-border : root.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border : Theme.align-dark-chip-border;
+    property <color> fill-bg: root.align == ChipAlign.light ? Theme.align-light-bg : root.align == ChipAlign.dark ? Theme.align-dark-bg : root.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-bg : Theme.align-dark-chip-bg;
+    width: root.align == ChipAlign.none ? 0px : min(360px, 8px + 12px + 5px + lbl.preferred-width + 8px);
+    height: 20px;
+    visible: root.align != ChipAlign.none;
+    border-radius: 3px;
+    background: root.fill-bg;
+    border-width: 1px;
+    border-color: root.edge;
+
+    AlignIcon {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        align: root.align;
+        size: 12px;
+        tone: root.fg;
+    }
+
+    lbl := Text {
+        x: 25px;
+        width: max(0px, parent.width - 33px);
+        height: parent.height;
+        text: root.align == ChipAlign.light ? @tr("Light MegaMan only") : root.align == ChipAlign.dark ? @tr("Dark MegaMan only") : root.align == ChipAlign.exe3-dark ? @tr("Dark Chip · needs DarkHole / DarkLcns") : root.align == ChipAlign.dark-chip ? @tr("Dark Chip · Dark use / Light Chaos Unison") : "";
+        color: root.fg;
+        font-family: Theme.body;
+        font-size: 11px;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
 // A folder's entry, as a row shows it.
 export struct ChipCell {
     // (An entry with no chip: a folder being made.)
@@ -82,6 +237,8 @@ export struct ChipCell {
     warn: bool,
     // The version its chip is one's own (a Giga chip's), marked after its name; none (no text) outside the editor.
     version: VersionTag,
+    // Alignment / dark usage restriction (EXE3–EXE5 Folder editor only; none in EXE6 / ABD / overview).
+    align: ChipAlign,
 }
 
 // A number of the overview: as the build leaves it, and what the build's installed parts added to it. A stat of the
@@ -497,9 +654,11 @@ export component ChipRow inherits Rectangle {
     property <length> icon-x: root.has-lead ? root.pad + 22px + root.gap : root.pad;
     property <length> code-x: self.width - root.pad - 18px;
     property <length> element-x: root.code-x - root.gap - 16px;
+    property <length> align-used: align-mark.width > 0 ? align-mark.width + root.gap : 0px;
     property <length> mark-width: root.has-lead ? 34px : 30px;
-    property <length> mark-x: root.element-x - root.gap - root.mark-width;
+    property <length> mark-x: root.element-x - root.align-used - root.gap - root.mark-width;
     property <color> tag-color: root.tag-tone == 1 ? Theme.good : root.tag-tone == 2 ? Theme.warn : root.tag-tone == 3 ? Theme.mega : Theme.muted;
+    property <color> align-bar-color: root.chip.align == ChipAlign.light ? Theme.align-light-border.with-alpha(0.8) : root.chip.align == ChipAlign.dark ? Theme.align-dark-border.with-alpha(0.9) : root.chip.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border.with-alpha(0.9) : root.chip.align == ChipAlign.dark-chip ? Theme.align-dark-chip-border.with-alpha(0.9) : transparent;
     height: root.big ? 40px : Theme.chip-row;
     Rectangle {
         background: root.chosen ? @linear-gradient(90deg, Theme.tint 0%, Theme.clear 85%) : root.padded ? @linear-gradient(90deg, Theme.mega.with-alpha(0.12) 0%, Theme.clear 85%) : root.hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
@@ -508,7 +667,7 @@ export component ChipRow inherits Rectangle {
     Rectangle {
         x: 0;
         width: 2px;
-        background: root.chosen ? Theme.cursor : root.padded ? Theme.mega : root.tag-tone == 1 ? Theme.good : root.tag-tone == 2 ? Theme.warn : transparent;
+        background: root.chosen ? Theme.cursor : root.padded ? Theme.mega : root.tag-tone == 1 ? Theme.good : root.tag-tone == 2 ? Theme.warn : root.align-bar-color;
     }
 
     Text {
@@ -541,7 +700,8 @@ export component ChipRow inherits Rectangle {
 
     // (A name has the mark's room too where the entry has no mark: nothing beside it moves. Its version's mark
     // follows it, a square of its color where the name and the mark's name don't both fit.)
-    property <length> name-end: root.chip.mark != ChipMark.none ? root.mark-x : root.tag != "" ? tag-mark.x : (root.chip.warn && !root.chip.flagged ? warn-mark.x : root.element-x);
+    property <length> right-end: root.element-x - root.align-used;
+    property <length> name-end: root.chip.mark != ChipMark.none ? root.mark-x : root.tag != "" ? tag-mark.x : (root.chip.warn && !root.chip.flagged ? warn-mark.x : root.right-end);
     property <length> name-room: max(0px, root.name-end - root.gap - name.x);
     name := Text {
         x: root.icon-x + 16px + root.gap;
@@ -565,7 +725,7 @@ export component ChipRow inherits Rectangle {
     }
 
     tag-mark := Rectangle {
-        x: root.element-x - root.gap - self.width;
+        x: root.right-end - root.gap - self.width;
         y: (parent.height - self.height) / 2;
         width: root.tag != "" && root.chip.mark == ChipMark.none ? tag-label.preferred-width + 8px : 0px;
         height: 16px;
@@ -588,7 +748,7 @@ export component ChipRow inherits Rectangle {
     }
 
     warn-mark := Rectangle {
-        x: root.element-x - root.gap - self.width;
+        x: root.right-end - root.gap - self.width;
         y: (parent.height - self.height) / 2;
         width: root.tag == "" && root.chip.warn && !root.chip.flagged && root.chip.mark == ChipMark.none ? warn-label.preferred-width + 10px : 0px;
         height: 16px;
@@ -620,6 +780,13 @@ export component ChipRow inherits Rectangle {
         letter-spacing: 0.6px;
         horizontal-alignment: center;
         vertical-alignment: center;
+    }
+
+    align-mark := AlignMark {
+        x: root.element-x - root.gap - self.width;
+        y: (parent.height - self.height) / 2;
+        align: root.chip.align;
+        opacity: root.locked ? 0.45 : 1;
     }
 
     Image {

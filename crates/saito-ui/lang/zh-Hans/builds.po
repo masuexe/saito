@@ -815,3 +815,48 @@ msgstr "实战预览（只读）· 已按 5DS 内部芯片 ID 升序重排"
 
 msgid "Ext"
 msgstr "外部"
+
+# Chip alignment / dark usage hints and library filters (EXE3–EXE5, S-178).
+msgctxt "align"
+msgid "Light"
+msgstr "善"
+
+msgctxt "align"
+msgid "Dark"
+msgstr "恶"
+
+msgctxt "align-dark-chip"
+msgid "Dark"
+msgstr "暗"
+
+msgid "Light MegaMan only"
+msgstr "仅限光明洛克人（善）使用"
+
+msgid "Dark MegaMan only"
+msgstr "仅限黑暗洛克人（恶）使用"
+
+msgid "Dark Chip · needs DarkHole / DarkLcns"
+msgstr "黑暗芯片 · 需黑暗洞或黑暗执照"
+
+msgid "Dark Chip · Dark use / Light Chaos Unison"
+msgstr "黑暗芯片 · 黑暗直出 / 光明混沌共鸣"
+
+msgctxt "filter"
+msgid "All"
+msgstr "全部"
+
+msgctxt "filter"
+msgid "Light"
+msgstr "仅善"
+
+msgctxt "filter"
+msgid "Dark"
+msgstr "仅恶"
+
+msgctxt "filter"
+msgid "Neutral"
+msgstr "通用"
+
+msgctxt "filter"
+msgid "Dark Chips"
+msgstr "黑暗芯片"
