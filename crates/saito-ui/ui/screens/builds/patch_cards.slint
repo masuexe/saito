@@ -18,7 +18,7 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, ScrollPage, RowTouch, ArrowDown, ArrowUp, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
+import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, ScrollPage, ArrowDown, ArrowUp, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
 import { Tween, Flash, Shake, Count } from "../../motion.slint";
 import { LibraryHead, LibraryRowLook, DropGap, RemoveTarget } from "folder.slint";
 import { VersionTag, VersionMark } from "../../build.slint";
@@ -421,10 +421,14 @@ component InstalledRowView inherits Rectangle {
         }
     }
 
-    touch := RowTouch {
+    // Inside `cards` (`ScrollPage`), each row must register its own rect with `Nav` via `Focusable`
+    // (not `RowTouch`, which only works inside a `ListView`) so `PatchCards::drop_at` / `landing`
+    // and keyboard focus can locate rows across variable-height detail drawers (`S-176`).
+    touch := Focusable {
         x: 0;
         width: max(0px, parent.width - root.toggle-w);
-        nav: "card";
+        enabled: root.nav-index >= 0;
+        nav: root.nav-index >= 0 ? "card" : "";
         nav-index: root.nav-index;
         drag: !root.card.there || root.nav-index < 0 ? "" : "card";
         removable: root.nav-index >= 0;
