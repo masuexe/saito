@@ -1,6 +1,6 @@
 --!strict
 -- EXE3's rules definition: Style Change setup, 5x5 NaviCust, 30-chip folder, Custom Screen ADD mode,
--- Bug Style per-turn rolls, Rush/Beat/Tango active supports, AntiDmg/Shadow/EverCrse guards,
+-- Bug Style battle-start rolls, Rush/Beat/Tango active supports, AntiDmg/Shadow/EverCrse guards,
 -- DarkHole/DarkLicense & Style-element chip checks, single-global NavRcycl, and 300-tick Zeta PAs.
 
 local add = require("@self/add")
@@ -51,16 +51,8 @@ local state: StateSchema = {
         support = "u8",
         hub = "u8",
     } :: StateSchema,
-    bug_stopped = "bool",
-    bug_base_atk = "u8",
-    bug_base_rapid = "u8",
-    bug_base_charge = "u8",
-    bug_base_blanks = "u8",
-    bug_base_move = "u8",
-    bug_base_hp_drain = "u8",
-    bug_base_custom_drain = "u8",
-    bug_base_panel_trail = "u8",
-    bug_hand_delta = "i8",
+    bug_custom_10 = "bool",
+    bug_invuln_pending = "bool",
     rush_armed = "bool",
     beat_armed = "bool",
     tango_armed = "bool",
@@ -161,9 +153,7 @@ local rules: Rules = {
     buttons = add.buttons,
     custom = {
         hand_size = function(side: number): number?
-            local base = add.hand_size(side) or 5
-            local delta = bug_style.hand_delta(side)
-            return math.clamp(base + delta, 3, 10)
+            return add.hand_size(side)
         end,
     },
     hooks = {
@@ -176,14 +166,14 @@ local rules: Rules = {
         end,
         round_start = function(side: number)
             navicust.round_start(side)
-            bug_style.roll_turn(side)
+            bug_style.roll_battle(side)
         end,
         custom_result = function(side: number)
             -- BN3 never enforces a per-round Mega/Giga send counter on the Custom Screen.
             custom.reset_class_uses(side)
-            bug_style.roll_turn(side)
         end,
         fight_tick = function(side: number)
+            bug_style.fight_tick(side)
             local s = api.state(side)
             if s.anti_dmg_stance > 0 then
                 s.anti_dmg_stance -= 1

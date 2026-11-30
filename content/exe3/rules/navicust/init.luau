@@ -4,7 +4,6 @@
 
 local api = require("./api")
 local board = require("@self/board")
-local bug_style = require("./styles/bug_style")
 local programs = require("@self/programs")
 local styles = require("./styles")
 
@@ -142,10 +141,12 @@ local BUG_WORK: { [string]: (stats: Navi, level: number, work: Work) -> () } = {
         stats.move_bug = ({ 0xFF, 0x10, 0x20 })[level]
     end,
     hp = function(stats, level)
-        stats.hp_drain = ({ 10, 6, 3 })[level]
+        -- A6BE 0x0803C504..0x0803C526 & 0x080B4CA6: masks 0x1F / 0x0F / 0x07 -> 1 HP every 32 / 16 / 8 ticks.
+        stats.hp_drain = ({ 32, 16, 8 })[level]
     end,
     custom = function(stats, level)
-        stats.custom_drain = ({ 6, 4, 3 })[level]
+        -- A6BE 0x0803C52C..0x0803C54E & 0x08006C4A: masks 0x1F / 0x0F / 0x07 -> 1 HP every 32 / 16 / 8 ticks.
+        stats.custom_drain = ({ 32, 16, 8 })[level]
     end,
     panel = function(stats, level)
         stats.panel_trail = ({ 3, 1, 4 })[level]
@@ -312,7 +313,6 @@ local function compile(side: number)
     st.rush_armed = (not has_support_bug) and (work.support == "rush")
     st.beat_armed = (not has_support_bug) and (work.support == "beat")
     st.tango_armed = (not has_support_bug) and (work.support == "tango")
-    bug_style.snapshot(side, work.bug_stop)
 end
 
 local STAGE_PANEL_NAME: { [number]: PanelType } = {
