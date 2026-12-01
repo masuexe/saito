@@ -3012,7 +3012,7 @@ impl Screen for Play {
         // (A control of a part that isn't shown any more does nothing: a press may come as the part changes.)
         let part = self.part();
         let of_its_part = match id {
-            "builds" | "build" | "new" | "edit" | "practice" | "duplicate" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
+            "builds" | "build" | "new" | "edit" | "practice" | "duplicate" | "export" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
             "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
             "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.sun" | "lobby.shout-mode" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
@@ -3047,6 +3047,7 @@ impl Screen for Play {
             "edit" => self.edit_chosen(shell),
             "practice" => self.practice(shell),
             "duplicate" => self.duplicate(shell),
+            "export" => self.open_export_menu(shell),
             "delete" => self.delete_or_locate(shell),
             "more" => self.open_menu(shell, &Key::new("more", 0)),
             "folder.pick" => self.pick_saves_folder(shell),
@@ -3429,6 +3430,7 @@ impl Screen for Play {
             "build" => self.choose_build(shell, choice.max(0) as usize),
             // The build's menu: from ⋯, or a right click on a row of the list (the press chose that build).
             "more" if self.part() == PlayPart::Builds => self.menu_chosen(shell, choice),
+            "export-menu" if self.part() == PlayPart::Builds => self.export_menu_chosen(shell, choice),
             "row-menu" if self.part() == PlayPart::Builds && self.naming.is_none() => self.open_menu(shell, &Key::new("builds", index)),
             "name.version" => self.choose_version(shell, choice.max(0) as usize),
             "lobby.open" => self.set_open(shell, choice == 1),
@@ -3558,9 +3560,9 @@ impl Screen for Play {
         }
         let ui = shell.ui();
         match action {
-            Action::Right if shell.nav.focused().is_some_and(|k| k.id == "builds") => shell.nav.focus_first(&ui, &["edit", "practice", "duplicate", "delete"]),
+            Action::Right if shell.nav.focused().is_some_and(|k| k.id == "builds") => shell.nav.focus_first(&ui, &["edit", "practice", "duplicate", "export", "delete"]),
             Action::NextFocus | Action::PreviousFocus => {
-                shell.nav.tab_in(&ui, action == Action::PreviousFocus, &["new", "builds", "folder.pick", "folder.refresh", "folder.clear", "edit", "practice", "duplicate", "delete", "invite", "rooms", "direct"]);
+                shell.nav.tab_in(&ui, action == Action::PreviousFocus, &["new", "builds", "folder.pick", "folder.refresh", "folder.clear", "edit", "practice", "duplicate", "export", "delete", "invite", "rooms", "direct"]);
                 true
             }
             _ => false,

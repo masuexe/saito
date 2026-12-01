@@ -27,6 +27,7 @@
 #![forbid(unsafe_code)]
 
 pub mod codec;
+pub mod export;
 pub mod import;
 pub mod forms;
 #[cfg(feature = "trace")]

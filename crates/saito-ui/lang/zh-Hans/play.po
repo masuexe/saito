@@ -607,3 +607,27 @@ msgstr "暗转打断"
 
 msgid "Guard + Cut-In"
 msgstr "防御 + 打断"
+
+msgid "Export as .saitotactic"
+msgstr "导出为 .saitotactic"
+
+msgid "Export as .sav"
+msgstr "导出为 .sav 存档"
+
+msgid "Tactic files"
+msgstr "Saito 构筑文件"
+
+msgid "GBA save files"
+msgstr "GBA 存档文件"
+
+msgid "Cannot export as .sav"
+msgstr "无法导出为 .sav 存档"
+
+msgid "Only builds that pass one of these rulesets can be exported as .sav: {}.\n\n{}"
+msgstr "仅通过以下规则之一校验的构筑才能导出为 .sav 存档：{}。\n\n{}"
+
+msgid "Fix build issues before exporting as .sav:\n\n{}"
+msgstr "请先修复构筑问题后再导出为 .sav 存档：\n\n{}"
+
+msgid "Exported {}"
+msgstr "已导出 {}"
