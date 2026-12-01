@@ -142,6 +142,8 @@ impl Words<'_> {
             Wrong::Budget(c) => say.invoke_budget(n(c.used), n(c.limit)),
             Wrong::OffBoard => say.invoke_off_board(),
             Wrong::Overlap { .. } => say.invoke_overlap(),
+            Wrong::ColorBypassLimit(c) => say.invoke_color_bypass_limit(n(c.used), n(c.limit)),
+            Wrong::ModToolsConflict => say.invoke_mod_tools_conflict(),
             Wrong::Slot { entry, own, .. } => {
                 let slot = self.kit.builds.slots.as_ref().and_then(|s| s.name(*own as usize)).map(str::to_string);
                 say.invoke_wrong_slot(self.names.entry(*entry).into(), slot.unwrap_or_else(|| (own + 1).to_string()).into())

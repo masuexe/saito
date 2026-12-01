@@ -458,6 +458,47 @@ language = "zh-Hans"
 "move" = "移动BUG"
 "panel" = "地面BUG"
 "support" = "支援BUG"
+"ex_custom_1" = "改装-1 (EX)"
+"ex_custom_2" = "改装-2 (EX)"
+"ex_poison_trail" = "毒沼地面BUG (EX)"
+
+[navicust_ex_codes]
+"hp-100" = { name = "HP+100", description = "最大HP增加100" }
+"hp-150" = { name = "HP+150", description = "最大HP增加150" }
+"hp-200" = { name = "HP+200", description = "最大HP增加200" }
+"hp-250" = { name = "HP+250", description = "最大HP增加250" }
+"hp-300" = { name = "HP+300", description = "最大HP增加300" }
+"hp-350" = { name = "HP+350", description = "最大HP增加350" }
+"sprarmor" = { name = "超级装甲", description = "受到攻击不会僵直" }
+"shdwshoe" = { name = "影子鞋", description = "站在碎地上地面也不会破掉" }
+"flotshoe" = { name = "漂浮鞋", description = "不会受到异常地面的影响" }
+"undersht" = { name = "紧身衣", description = "受到致死攻击时以HP1撑住" }
+"block" = { name = "格挡", description = "使用Ⓑ+左的指令将伤害半减" }
+"shield" = { name = "盾", description = "使用Ⓑ+左的指令防御攻击" }
+"megfldr1" = { name = "MEGA芯片+1", description = "文件夹可放入的MEGA芯片枚数+1" }
+"sneakrun" = { name = "忍术冲刺", description = "不会遭遇比自己弱的敌人" }
+"humor" = { name = "幽默感", description = "按Ⓛ与洛克人对话" }
+"hp-400" = { name = "HP+400", description = "最大HP增加400（改装-1）" }
+"hp-450" = { name = "HP+450", description = "最大HP增加450（改装-1）" }
+"hp-500" = { name = "HP+500", description = "最大HP增加500（改装-1）" }
+"hp-550" = { name = "HP+550", description = "最大HP增加550（改装-1）" }
+"brakchrg" = { name = "破碎集气", description = "集气射击贯通防御（改装-1）" }
+"airshoes" = { name = "飞行鞋", description = "在空洞格子上也能移动（改装-1）" }
+"reflect" = { name = "反射", description = "使用Ⓑ+左反弹伤害（改装-1）" }
+"antidmg" = { name = "替身魔术", description = "使用Ⓑ+左投出手里剑反击（改装-1）" }
+"megfldr2" = { name = "MEGA芯片+2", description = "文件夹可放入的MEGA芯片枚数+2（改装-1）" }
+"hp-600" = { name = "HP+600", description = "最大HP增加600（改装-2）" }
+"hp-650" = { name = "HP+650", description = "最大HP增加650（改装-2）" }
+"hp-700" = { name = "HP+700", description = "最大HP增加700（改装-2）" }
+"brakbust" = { name = "破碎飞弹", description = "洛克炮贯通防御（改装-2）" }
+"fstgauge" = { name = "快速量表", description = "提升改装计量表速度（改装-2）" }
+"hp-800" = { name = "HP+800", description = "最大HP增加800（毒沼地面BUG）" }
+"hp-900" = { name = "HP+900", description = "最大HP增加900（毒沼地面BUG）" }
+"hp-1000" = { name = "HP+1000", description = "最大HP增加1000（毒沼地面BUG）" }
+"megfldr3" = { name = "MEGA芯片+3", description = "文件夹可放入的MEGA芯片枚数+3（毒沼地面BUG）" }
+"megfldr4" = { name = "MEGA芯片+4", description = "文件夹可放入的MEGA芯片枚数+4（毒沼地面BUG）" }
+"megfldr5" = { name = "MEGA芯片+5", description = "文件夹可放入的MEGA芯片枚数+5（毒沼地面BUG）" }
+"gigfldr1" = { name = "GIGA芯片+1", description = "文件夹可放入的GIGA芯片枚数+1（毒沼地面BUG）" }
 
 [builds]
 "versions" = "选择版本。"
@@ -481,8 +522,8 @@ language = "zh-Hans"
 [rulesets]
 "category.folder" = "芯片"
 "category.navicust_programs" = "个人化装置"
-"preset.masters" = "大师组"
-"preset.senior" = "中级组"
+"category.navicust_ex_code" = "EX代码"
+"preset.unrestricted" = "无限制"
 "theirs" = "房主的规则"
 
 [battle_themes]

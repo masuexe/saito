@@ -1130,6 +1130,8 @@ fn without_entries(content: &Content, side: &Side) -> Side {
             && holds_entries(elem)
         {
             let _ = bare.set_fact(content, f.name, &[]);
+        } else if matches!(f.ty, FieldType::Ref(Registry::Entry, _)) {
+            let _ = bare.set_fact(content, f.name, &[Fact::Value(Value::Nil)]);
         }
     }
     bare
@@ -3339,6 +3341,98 @@ mod tests {
             saw_cleared_hp_drain |= b_nc.stats[0].bugs.hp_drain == 0;
         }
         assert!(saw_cleared_hp_drain, "NaviCust hp_drain should be cleared when Bug Style rolls a different negative bug");
+    }
+
+    /// EXE3 NaviCust Style color rules, ModTools automatic Error-Code bypass (limit 1),
+    /// EX Codes with un-BugStop-able side effects, Option-B coexistence conflict, and
+    /// single Unrestricted ruleset preset with `navicust_ex_code` category.
+    #[test]
+    fn exe3_navicust_style_colors_modtools_and_ex_codes() {
+        use crate::testing::{PlacedProgram, program_colors, set_navicust};
+        use crate::Wrong;
+        use saito_battle::rules::Fact;
+        use saito_content_api::{Registry, Value};
+
+        let content = crate::testing::exe3_content();
+        let builds = Builds::of(&content, "exe3").unwrap();
+        let rulesets = crate::ruleset::Rulesets::of(&content, "exe3").expect("exe3 rulesets");
+        assert_eq!(rulesets.presets.len(), 1);
+        assert_eq!(rulesets.presets[0].name, crate::ruleset::Name::Preset("unrestricted".into()));
+        assert!(!rulesets.presets[0].one_per_build, "unrestricted allows mixed versions");
+        assert!(rulesets.category("navicust_ex_code").is_some());
+
+        let base = builds.new_build(&content, "white").unwrap();
+        let hubbatc = ids::entry(&content, "exe3", "navicust_programs", "hubbatc").unwrap();
+        let sprarmor = ids::entry(&content, "exe3", "navicust_programs", "sprarmor").unwrap();
+        let bugstop = ids::entry(&content, "exe3", "navicust_programs", "bugstop").unwrap();
+        let ex_hp350 = ids::entry(&content, "exe3", "navicust_ex_codes", "hp-350").unwrap();
+        let ex_airshoes = ids::entry(&content, "exe3", "navicust_ex_codes", "airshoes").unwrap();
+        let ex_gigfldr1 = ids::entry(&content, "exe3", "navicust_ex_codes", "gigfldr1").unwrap();
+
+        let orange = program_colors(&content, hubbatc).iter().position(|c| *c == "orange").unwrap() as u8;
+        let red = program_colors(&content, sprarmor).iter().position(|c| *c == "red").unwrap() as u8;
+        let white = program_colors(&content, bugstop).iter().position(|c| *c == "white").unwrap() as u8;
+
+        // 1. Single off-color program (HubBatc orange on Custom Style) passes via automatic ModTools Error-Code bypass.
+        let mut bypass_ok = base.clone();
+        builds.take_preset(&content, &mut bypass_ok, "style_type", "custom").unwrap();
+        set_navicust(&content, &mut bypass_ok, &[PlacedProgram { program: hubbatc, color: orange, x: 3, y: 3, rotation: 0, compressed: true }], 0);
+        let checked = Checked::of(&content, "exe3", &bypass_ok);
+        assert!(checked.problems.is_empty(), "1 off-color piece must pass via auto bypass: {:?}", checked.problems);
+
+        // 2. Two off-color programs (HubBatc orange + SprArmor red on Custom Style) exceed ModTools limit 1.
+        let mut two_off = bypass_ok.clone();
+        set_navicust(
+            &content,
+            &mut two_off,
+            &[
+                PlacedProgram { program: hubbatc, color: orange, x: 2, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: sprarmor, color: red, x: 4, y: 3, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let checked_two = Checked::of(&content, "exe3", &two_off);
+        let over: Vec<_> = checked_two.problems.iter().filter(|p| matches!(p.what, Wrong::ColorBypassLimit(_))).collect();
+        assert_eq!(over.len(), 2, "both off-color pieces should be flagged: {:?}", checked_two.problems);
+
+        // Switching to Guts Style makes red SprArmor native, leaving only orange HubBatc -> valid!
+        let mut guts_ok = two_off.clone();
+        builds.take_preset(&content, &mut guts_ok, "style_type", "guts").unwrap();
+        assert!(Checked::of(&content, "exe3", &guts_ok).problems.is_empty());
+
+        // 3. Option-B coexistence conflict: 1 off-color program + 1 EX Code flags both.
+        let mut conflict = bypass_ok.clone();
+        conflict.set_fact(&content, "navicust_ex_code", &[Fact::Value(Value::Def(Registry::Entry, ex_hp350.0))]).unwrap();
+        let checked_conflict = Checked::of(&content, "exe3", &conflict);
+        assert!(checked_conflict.problems.iter().any(|p| p.what == Wrong::ModToolsConflict && p.field.as_deref() == Some("navicust_programs") && p.entry == Some(0)));
+        assert!(checked_conflict.problems.iter().any(|p| p.what == Wrong::ModToolsConflict && p.field.as_deref() == Some("navicust_ex_code")));
+
+        // 4. Clean EX Code (HP+350) works with 0 off-color pieces and adds +350 HP.
+        let mut clean_ex = base.clone();
+        clean_ex.set_fact(&content, "navicust_ex_code", &[Fact::Value(Value::Def(Registry::Entry, ex_hp350.0))]).unwrap();
+        let mut checked_clean = Checked::of(&content, "exe3", &clean_ex);
+        assert!(checked_clean.problems.is_empty(), "{:?}", checked_clean.problems);
+        let ov_clean = checked_clean.overview(&content, &clean_ex).unwrap();
+        assert_eq!(ov_clean.hp.added(), 350);
+        assert!(ov_clean.bugs.is_empty());
+
+        // 5. EX Code side-effects (Custom -1 / Poison trail) survive BugStop!
+        let mut ex_with_bugstop = base.clone();
+        set_navicust(&content, &mut ex_with_bugstop, &[PlacedProgram { program: bugstop, color: white, x: 3, y: 3, rotation: 0, compressed: true }], 0);
+        ex_with_bugstop.set_fact(&content, "navicust_ex_code", &[Fact::Value(Value::Def(Registry::Entry, ex_airshoes.0))]).unwrap();
+        let mut checked_air = Checked::of(&content, "exe3", &ex_with_bugstop);
+        assert!(checked_air.problems.is_empty(), "{:?}", checked_air.problems);
+        let ov_air = checked_air.overview(&content, &ex_with_bugstop).unwrap();
+        assert_eq!(ov_air.custom.added(), -1, "AirShoes EX must reduce Custom by 1 even with BugStop");
+        assert!(ov_air.bugs.iter().any(|b| matches!(b, Bug::Named { key, .. } if key == "ex_custom_1")));
+
+        // 6. GigaChip+1 EX Code raises Giga limit +1 and sets poison panel trail (4) even with BugStop.
+        let mut ex_giga = base.clone();
+        set_navicust(&content, &mut ex_giga, &[PlacedProgram { program: bugstop, color: white, x: 3, y: 3, rotation: 0, compressed: true }], 0);
+        ex_giga.set_fact(&content, "navicust_ex_code", &[Fact::Value(Value::Def(Registry::Entry, ex_gigfldr1.0))]).unwrap();
+        let stats_giga = crate::check::round_stats(&content, &Match { sides: [ex_giga.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(stats_giga[0].giga_level, 2);
+        assert_eq!(stats_giga[0].bugs.panel_trail_kind, 4, "GigaChip+1 EX must set poison panel trail even with BugStop");
     }
 }
 

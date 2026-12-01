@@ -74,7 +74,10 @@ use saito_content_api::{EntryHandle, Registry};
 use saito_match::Side;
 use saito_match::build::{Checked, Overview, Stat};
 use saito_match::ruleset::Item;
-use saito_ui::{BuildWords, CellKind, Crossing, ColorSlot, EditorTab, EffectKind, EffectLine, GridCell, NavicustView, PieceCell, ProgramColor, ProgramDetail, ProgramRow, ProgramState};
+use saito_ui::{
+    AllowedColor, BuildWords, CellKind, ColorSlot, Crossing, EditorTab, EffectKind, EffectLine, ExCodeRow, GridCell, NavicustView, PieceCell, ProgramColor, ProgramDetail, ProgramRow, ProgramState,
+    StyleChoiceRow,
+};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::collections::HashMap;
@@ -106,6 +109,8 @@ const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 /// `programs.search`), and the tab's button that opens it.
 const SHEET: &str = "programs";
 const OPEN: &str = "open-programs";
+const EX_SHEET: &str = "ex";
+const STYLE_SHEET: &str = "style";
 
 /// A phone's buttons for the piece in hand: a quarter turn back and one clockwise, and compressing it.
 const TURN_BACK: &str = "turn-back";
@@ -149,6 +154,11 @@ pub struct Navicust {
     wheel: i32,
     /// The pointer is over the list with a piece in hand: a click there puts it away.
     over_list: bool,
+    /// ModTools EX codes in library order, active search & bug-category filter, and currently shown rows (`None` = clear).
+    ex_codes: Vec<u16>,
+    ex_search: String,
+    ex_filter: i32,
+    ex_rows: Vec<Option<u16>>,
 }
 
 /// What `board` has at a place of the engine's grid: `o` a cell, `f` its frame, `.` none.
@@ -340,13 +350,76 @@ impl Navicust {
             .unwrap_or_default()
     }
 
-    /// The game's programs in its library's order, each once (hiding programs with no legally pickable colors).
+    /// The game's programs in its library's order, each once (hiding programs with no legally pickable colors),
+    /// and its ModTools EX codes if the game defines them.
     fn list(&mut self, draft: &Draft) {
-        let Some(d) = self.grid(draft).cloned() else { return self.programs.clear() };
+        let Some(d) = self.grid(draft).cloned() else {
+            self.programs.clear();
+            self.ex_codes.clear();
+            return;
+        };
         let content = draft.content();
         let mut programs: Vec<((), EntryHandle)> = content.defs.entries_of(&d.collection).into_iter().map(|h| ((), h)).collect();
         draft.kit.order.entries(content, &d.collection, &mut programs);
         self.programs = programs.iter().map(|&(_, h)| h.0).filter(|&p| !self.legal_colors(draft, p).is_empty()).collect();
+        if let Some(ex_coll) = &d.ex_code_collection {
+            let mut exs: Vec<((), EntryHandle)> = content.defs.entries_of(ex_coll).into_iter().map(|h| ((), h)).collect();
+            draft.kit.order.entries(content, ex_coll, &mut exs);
+            self.ex_codes = exs.into_iter().map(|(_, h)| h.0).collect();
+        } else {
+            self.ex_codes.clear();
+        }
+    }
+
+    /// Filter the EX code list by side-effect category (`ex_filter`) and search query (`ex_search`).
+    fn search_ex_list(&mut self, shell: &Shell, draft: &Draft) {
+        let Some(Some(d)) = &self.data else {
+            self.ex_rows.clear();
+            return;
+        };
+        let query = Query::new(&self.ex_search);
+        let filter = self.ex_filter;
+        let matches_filter = |h: u16| -> bool {
+            let bug = d.ex_codes.get(&h).and_then(|info| info.ex_bug.as_deref());
+            match filter {
+                1 => bug.is_none(),
+                2 => bug == Some("custom_1"),
+                3 => bug == Some("custom_2"),
+                4 => bug == Some("poison_trail"),
+                _ => true,
+            }
+        };
+        let matched: Vec<u16> = draft.with_words(shell, |words| {
+            let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
+            let mut hits: Vec<(Tier, u16)> = self
+                .ex_codes
+                .iter()
+                .copied()
+                .filter(|&h| matches_filter(h))
+                .filter_map(|h| {
+                    if let Some(tier) = query.match_entry(words.names, extra, EntryHandle(h), None, None) {
+                        return Some((tier, h));
+                    }
+                    // Also allow matching by the classic 8-char EX code string.
+                    if !query.is_empty()
+                        && let Some(info) = d.ex_codes.get(&h)
+                        && info.code.to_ascii_lowercase().contains(&self.ex_search.trim().to_ascii_lowercase())
+                    {
+                        return Some((Tier::Description, h));
+                    }
+                    None
+                })
+                .collect();
+            if !query.is_empty() {
+                hits.sort_by_key(|(tier, _)| *tier);
+            }
+            hits.into_iter().map(|(_, h)| h).collect()
+        });
+        self.ex_rows.clear();
+        if query.is_empty() && filter == 0 {
+            self.ex_rows.push(None);
+        }
+        self.ex_rows.extend(matched.into_iter().map(Some));
     }
 
     /// The list's rows: the programs matched by the search (name, pinyin/romaji, English/key, or description),
@@ -420,8 +493,17 @@ impl Navicust {
         let Some(board) = Navicust::board(d, draft) else { return view.set_board(false) };
         let parts = grid::placed(draft.content(), draft.side());
         let taken = d.occupied(&parts);
+        let style = d.current_style(draft.content(), draft.side());
+        let off_indices: Vec<usize> = parts
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.color.as_deref().is_some_and(|c| !d.is_color_compatible(style.as_deref(), c)))
+            .map(|(i, _)| i)
+            .collect();
+        let bypass_idx = (d.error_bypass_limit.unwrap_or(0) >= 1 && off_indices.len() == 1 && d.ex_code(draft.content(), draft.side()).is_none()).then(|| off_indices[0]);
         let flagged_parts: Vec<bool> = (0..parts.len()).map(|i| Navicust::placed_flagged(draft, &parts, i)).collect();
         let mut badged = vec![false; parts.len()];
+        let mut mod_badged = false;
         let (first, n) = (self.first, self.columns);
         let mut cells = Vec::with_capacity((n * n).max(0) as usize);
         for y in first..first + n {
@@ -440,6 +522,11 @@ impl Navicust {
                         badged[i] = true;
                         first_cell
                     });
+                let mod_bypass = !flagged && here.is_some_and(|&i| bypass_idx == Some(i));
+                let mod_bypass_badge = mod_bypass && !mod_badged;
+                if mod_bypass_badge {
+                    mod_badged = true;
+                }
                 // A side is the piece's edge where the cell past it isn't of the same piece; a corner's crossing is
                 // within the piece where its four cells are all of it, else on its edge.
                 let edge = |dx: i32, dy: i32| taken.get(&(x + dx, y + dy)) != here;
@@ -455,6 +542,8 @@ impl Navicust {
                     plus: on.is_some_and(|p| d.plus.contains(&p.piece)),
                     flagged,
                     flagged_badge,
+                    mod_bypass,
+                    mod_bypass_badge,
                     top: edge(0, -1),
                     right: edge(1, 0),
                     bottom: edge(0, 1),
@@ -560,6 +649,11 @@ impl Navicust {
         let Some(Some(d)) = &self.data else { return view.set_programs(ModelRc::default()) };
         let parts = grid::placed(draft.content(), draft.side());
         let board = Navicust::board(d, draft);
+        let style = d.current_style(draft.content(), draft.side());
+        let off_count = parts.iter().filter(|p| p.color.as_deref().is_some_and(|c| !d.is_color_compatible(style.as_deref(), c))).count();
+        let has_ex = d.ex_code(draft.content(), draft.side()).is_some();
+        let bypass_limit = d.error_bypass_limit.unwrap_or(1);
+        let slot_occupied = has_ex || off_count >= bypass_limit;
         let rows: Vec<ProgramRow> = draft.with_words(shell, |words| {
             self.rows
                 .iter()
@@ -572,12 +666,18 @@ impl Navicust {
                     let colors: Vec<ProgramColor> = legal
                         .iter()
                         .filter_map(|&idx| d.colors.get(&piece)?.get(idx as usize))
-                        .map(|c| ProgramColor { tone: tone(Some(c)) })
+                        .map(|c| {
+                            let off = !d.is_color_compatible(style.as_deref(), c);
+                            ProgramColor { tone: tone(Some(c)), off_color: off, off_color_conflict: off && slot_occupied }
+                        })
                         .collect();
                     let swatch = legal.iter().position(|&idx| idx == color).unwrap_or(0) as i32;
                     let copies: Vec<&grid::Placed> = parts.iter().filter(|p| p.piece == piece && p.color == name).collect();
                     // (The build's problems are about a placed copy of it: the game's rules', or the ruleset holds it back.)
                     let flagged = !Navicust::problems(draft, piece).is_empty();
+                    let off_color = name.as_deref().is_some_and(|c| !d.is_color_compatible(style.as_deref(), c));
+                    let mod_bypass = off_color && !copies.is_empty() && !flagged && !has_ex && off_count == 1;
+                    let off_color_conflict = off_color && (flagged || (!mod_bypass && slot_occupied));
                     // (A copy over the ring is out of bounds: no error, the rules bug it.)
                     let out = copies.iter().any(|p| board.is_some_and(|b| grid::cells(&d.shape(p.piece, p.compressed, p.rotation), p.x, p.y).iter().any(|&(x, y)| kind_at(b, x, y) == b'f')));
                     let state = match &self.held {
@@ -599,6 +699,9 @@ impl Navicust {
                         colors: ModelRc::new(VecModel::from(colors)),
                         color: swatch,
                         flagged,
+                        off_color,
+                        off_color_conflict,
+                        mod_bypass,
                     }
                 })
                 .collect()
@@ -626,10 +729,327 @@ impl Navicust {
         view.set_bug_items(panels.bug_items);
     }
 
+    /// Style quick-switcher bar and ModTools single-slot card (populated purely from game board data).
+    fn show_modtools(&self, shell: &Shell, draft: &Draft) {
+        let ui = shell.ui();
+        let view = ui.global::<NavicustView>();
+        let Some(Some(d)) = &self.data else {
+            view.set_has_style_bar(false);
+            view.set_has_modtools(false);
+            return;
+        };
+        let content = draft.content();
+        let side = draft.side();
+        let style = d.current_style(content, side);
+        let has_style = d.has_style_colors();
+        view.set_has_style_bar(has_style);
+        if has_style {
+            let bonus = d.style_bonus_color(style.as_deref());
+            let style_choice_id = d.style_fact.as_deref().unwrap_or("");
+            let style_label = draft.with_words(shell, |words| {
+                if let Some(st) = style.as_deref() {
+                    words.names.text("builds", &format!("{style_choice_id}.{st}")).unwrap_or_else(|| st.to_string())
+                } else {
+                    String::new()
+                }
+            });
+            view.set_style_name(style_label.into());
+            view.set_style_has_bonus(bonus.is_some());
+            view.set_style_tone(tone(bonus));
+            let allowed: Vec<AllowedColor> = d
+                .allowed_colors_for(style.as_deref())
+                .into_iter()
+                .map(|c| {
+                    let is_bonus = bonus == Some(c.as_str());
+                    AllowedColor { tone: tone(Some(&c)), bonus: is_bonus }
+                })
+                .collect();
+            view.set_allowed_colors(ModelRc::new(VecModel::from(allowed)));
+        } else {
+            view.set_allowed_colors(ModelRc::default());
+        }
+
+        let has_mod = d.has_modtools();
+        view.set_has_modtools(has_mod);
+        if !has_mod {
+            view.set_ex_warn(SharedString::default());
+            return;
+        }
+
+        let parts = grid::placed(content, side);
+        let off_parts: Vec<&grid::Placed> = parts
+            .iter()
+            .filter(|p| p.color.as_deref().is_some_and(|c| !d.is_color_compatible(style.as_deref(), c)))
+            .collect();
+        let ex_entry = d.ex_code(content, side);
+        let limit = d.error_bypass_limit.unwrap_or(1);
+        let used = off_parts.len() + usize::from(ex_entry.is_some());
+        let ex_field = d.ex_code_field.as_deref().unwrap_or(grid::EX_CODE_FIELD);
+        let ex_banned = ex_entry.is_some_and(|h| !draft.allows(ex_field, h));
+
+        let ex_bug_text = |h: u16| -> (String, bool) {
+            match d.ex_codes.get(&h).and_then(|i| i.ex_bug.as_deref()) {
+                Some("custom_1") => (view.invoke_ex_bug_label(1).to_string(), true),
+                Some("custom_2") => (view.invoke_ex_bug_label(2).to_string(), true),
+                Some("poison_trail") => (view.invoke_ex_bug_label(3).to_string(), true),
+                _ => (view.invoke_ex_bug_label(0).to_string(), false),
+            }
+        };
+
+        let (ex_name, ex_bug, ex_has_bug) = match ex_entry {
+            Some(h) => {
+                let name = draft.with_words(shell, |words| words.names.entry(EntryHandle(h)));
+                let (bug, has) = ex_bug_text(h);
+                (name, bug, has)
+            }
+            None => (String::new(), String::new(), false),
+        };
+        let (bypass_name, bypass_tone, bypass_code) = match off_parts.first() {
+            Some(p) => {
+                let name = draft.with_words(shell, |words| words.names.entry(EntryHandle(p.piece)));
+                let code = d.error_code_for(content, p.piece, style.as_deref()).unwrap_or_default();
+                (name, tone(p.color.as_deref()), code)
+            }
+            None => (String::new(), Default::default(), String::new()),
+        };
+
+        let (mod_state, summary, hint) = if off_parts.len() > limit {
+            (4, view.invoke_mod_summary_over(off_parts.len() as i32, limit as i32), view.invoke_mod_hint_over(limit as i32))
+        } else if !off_parts.is_empty() && ex_entry.is_some() {
+            (3, view.invoke_mod_summary_conflict(bypass_name.as_str().into(), ex_name.as_str().into()), view.invoke_mod_hint_conflict())
+        } else if !off_parts.is_empty() {
+            (2, view.invoke_mod_summary_bypass(bypass_name.as_str().into(), bypass_code.as_str().into()), view.invoke_mod_hint_bypass())
+        } else if ex_entry.is_some() {
+            if ex_banned {
+                (5, view.invoke_mod_summary_ex(ex_name.as_str().into()), view.invoke_mod_hint_banned())
+            } else {
+                let h = if ex_has_bug { view.invoke_mod_hint_ex_bug(ex_bug.as_str().into()) } else { view.invoke_mod_hint_ex_clean() };
+                (1, view.invoke_mod_summary_ex(ex_name.as_str().into()), h)
+            }
+        } else {
+            (0, view.invoke_mod_summary_idle(), view.invoke_mod_hint_idle())
+        };
+
+        view.set_mod_state(mod_state);
+        view.set_mod_used(used as i32);
+        view.set_mod_limit(limit as i32);
+        view.set_mod_has_ex(ex_entry.is_some());
+        view.set_mod_ex_name(ex_name.into());
+        view.set_mod_ex_bug(ex_bug.into());
+        view.set_mod_ex_has_bug(ex_has_bug);
+        view.set_mod_has_bypass(!off_parts.is_empty());
+        view.set_mod_bypass_name(bypass_name.into());
+        view.set_mod_bypass_tone(bypass_tone);
+        view.set_mod_bypass_code(bypass_code.into());
+        view.set_mod_summary(summary);
+        view.set_mod_hint(hint);
+
+        let warn = if off_parts.is_empty() {
+            SharedString::default()
+        } else {
+            let names: Vec<String> = draft.with_words(shell, |words| off_parts.iter().map(|p| words.names.entry(EntryHandle(p.piece))).collect());
+            view.invoke_ex_warn_text(names.join(", ").into())
+        };
+        view.set_ex_warn(warn);
+    }
+
+    /// Populate the ModTools EX Code picker list.
+    fn show_ex_list(&self, shell: &Shell, draft: &Draft) {
+        let ui = shell.ui();
+        let view = ui.global::<NavicustView>();
+        view.set_ex_search(self.ex_search.as_str().into());
+        view.set_ex_filter(self.ex_filter);
+        let Some(Some(d)) = &self.data else {
+            view.set_ex_rows(ModelRc::default());
+            return;
+        };
+        let active = d.ex_code(draft.content(), draft.side());
+        let ex_field = d.ex_code_field.as_deref().unwrap_or(grid::EX_CODE_FIELD);
+        let rows: Vec<ExCodeRow> = draft.with_words(shell, |words| {
+            self.ex_rows
+                .iter()
+                .map(|item| match item {
+                    None => ExCodeRow {
+                        name: view.invoke_ex_none_name(),
+                        code: SharedString::default(),
+                        description: view.invoke_ex_none_desc(),
+                        bug_text: SharedString::default(),
+                        has_bug: false,
+                        selected: active.is_none(),
+                        allowed: true,
+                    },
+                    Some(h) => {
+                        let info = d.ex_codes.get(h);
+                        let (bug_text, has_bug) = match info.and_then(|i| i.ex_bug.as_deref()) {
+                            Some("custom_1") => (view.invoke_ex_bug_label(1), true),
+                            Some("custom_2") => (view.invoke_ex_bug_label(2), true),
+                            Some("poison_trail") => (view.invoke_ex_bug_label(3), true),
+                            _ => (view.invoke_ex_bug_label(0), false),
+                        };
+                        ExCodeRow {
+                            name: words.names.entry(EntryHandle(*h)).into(),
+                            code: info.map(|i| i.code.as_str()).unwrap_or("").into(),
+                            description: words.names.description(EntryHandle(*h)).map(|t| crate::games::one_line(&t)).unwrap_or_default().into(),
+                            bug_text,
+                            has_bug,
+                            selected: active == Some(*h),
+                            allowed: draft.allows(ex_field, *h),
+                        }
+                    }
+                })
+                .collect()
+        });
+        view.set_ex_rows(ModelRc::new(VecModel::from(rows)));
+    }
+
+    /// Populate the Style quick-switcher choices from `Builds::choices`.
+    fn show_style_list(&self, shell: &Shell, draft: &Draft) {
+        let ui = shell.ui();
+        let view = ui.global::<NavicustView>();
+        let Some(Some(d)) = &self.data else {
+            view.set_style_rows(ModelRc::default());
+            return;
+        };
+        let Some(style_fact) = d.style_fact.as_deref() else {
+            view.set_style_rows(ModelRc::default());
+            return;
+        };
+        let Some(choice) = draft.kit.builds.choices.iter().find(|c| c.id == style_fact || c.facts().contains(&style_fact)) else {
+            view.set_style_rows(ModelRc::default());
+            return;
+        };
+        let current = d.current_style(draft.content(), draft.side());
+        let rows: Vec<StyleChoiceRow> = draft.with_words(shell, |words| {
+            choice
+                .presets
+                .iter()
+                .map(|preset| {
+                    let bonus = d.style_bonus_color(Some(&preset.id));
+                    let colors: Vec<AllowedColor> = d
+                        .allowed_colors_for(Some(&preset.id))
+                        .into_iter()
+                        .map(|c| AllowedColor { tone: tone(Some(&c)), bonus: bonus == Some(c.as_str()) })
+                        .collect();
+                    let label = words.names.text("builds", &format!("{}.{}", choice.id, preset.id)).unwrap_or_else(|| preset.id.clone());
+                    StyleChoiceRow {
+                        name: label.into(),
+                        selected: current.as_deref() == Some(preset.id.as_str()),
+                        has_bonus: bonus.is_some(),
+                        bonus_tone: tone(bonus),
+                        colors: ModelRc::new(VecModel::from(colors)),
+                    }
+                })
+                .collect()
+        });
+        view.set_style_rows(ModelRc::new(VecModel::from(rows)));
+    }
+
+    fn open_ex_sheet(&mut self, shell: &mut Shell, draft: &Draft) {
+        self.search_ex_list(shell, draft);
+        self.show_ex_list(shell, draft);
+        let ui = shell.ui();
+        let view = ui.global::<NavicustView>();
+        let to = if self.ex_rows.is_empty() { crate::nav::Key::new("ex.search", 0) } else { crate::nav::Key::new("ex.list", 0) };
+        view.set_ex_sheet(true);
+        shell.nav.open(EX_SHEET, to);
+        shell.sound.play(Cue::Pick);
+    }
+
+    fn close_ex_sheet(&mut self, shell: &mut Shell) -> bool {
+        let ui = shell.ui();
+        let view = ui.global::<NavicustView>();
+        if !view.get_ex_sheet() {
+            return false;
+        }
+        view.set_ex_sheet(false);
+        shell.nav.close(EX_SHEET);
+        true
+    }
+
+    fn open_style_sheet(&mut self, shell: &mut Shell, draft: &Draft) {
+        self.show_style_list(shell, draft);
+        let ui = shell.ui();
+        let view = ui.global::<NavicustView>();
+        let selected = (0..view.get_style_rows().row_count())
+            .find(|&i| view.get_style_rows().row_data(i).is_some_and(|r| r.selected))
+            .unwrap_or(0) as i32;
+        view.set_style_sheet(true);
+        shell.nav.open(STYLE_SHEET, crate::nav::Key::new("style.choice", selected));
+        shell.sound.play(Cue::Pick);
+    }
+
+    fn close_style_sheet(&mut self, shell: &mut Shell) -> bool {
+        let ui = shell.ui();
+        let view = ui.global::<NavicustView>();
+        if !view.get_style_sheet() {
+            return false;
+        }
+        view.set_style_sheet(false);
+        shell.nav.close(STYLE_SHEET);
+        true
+    }
+
+    fn pick_ex_code(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize) {
+        let Some(&entry) = self.ex_rows.get(row) else { return };
+        let Some(Some(d)) = self.data.clone() else { return };
+        let ex_field = d.ex_code_field.as_deref().unwrap_or(grid::EX_CODE_FIELD);
+        if let Some(h) = entry
+            && !draft.allows(ex_field, h)
+        {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        let changed = draft.edit(|content, side| d.set_ex_code(content, side, entry));
+        self.close_ex_sheet(shell);
+        shell.sound.play(if entry.is_some() { Cue::Pick } else { Cue::Back });
+        if changed {
+            self.changed(shell, draft);
+        }
+    }
+
+    fn clear_ex_code(&mut self, shell: &mut Shell, draft: &mut Draft) {
+        let Some(Some(d)) = self.data.clone() else { return };
+        if draft.edit(|content, side| d.set_ex_code(content, side, None)) {
+            shell.sound.play(Cue::Back);
+            self.changed(shell, draft);
+        }
+    }
+
+    fn pick_style(&mut self, shell: &mut Shell, draft: &mut Draft, idx: usize) {
+        let Some(Some(d)) = self.data.clone() else { return };
+        let Some(style_fact) = d.style_fact.as_deref() else { return };
+        let Some((choice_id, preset_id)) = draft
+            .kit
+            .builds
+            .choices
+            .iter()
+            .find(|c| c.id == style_fact || c.facts().contains(&style_fact))
+            .and_then(|c| c.presets.get(idx).map(|p| (c.id.clone(), p.id.clone())))
+        else {
+            return;
+        };
+        let kit = draft.kit.clone();
+        let changed = draft.edit(|content, side| {
+            let before = side.clone();
+            if kit.builds.take_preset(content, side, &choice_id, &preset_id).is_err() {
+                return false;
+            }
+            // If switching from normal to a Style Change while style_element is null, settle it cleanly.
+            kit.builds.settle(content, side);
+            *side != before
+        });
+        self.close_style_sheet(shell);
+        shell.sound.play(Cue::Pick);
+        if changed {
+            self.changed(shell, draft);
+        }
+    }
+
     /// Everything shown anew: the build changed.
     fn changed(&mut self, shell: &Shell, draft: &mut Draft) {
         self.show_board(shell, draft);
         self.show_list(shell, draft);
+        self.show_modtools(shell, draft);
         self.show_effects(shell, draft);
         self.show_strip(shell, draft);
     }
@@ -735,15 +1155,21 @@ impl Navicust {
         }
     }
 
-    /// Nothing is placed, nor picked up off the board: CLEAR has nothing to take off.
+    /// Nothing is placed, nor picked up off the board, nor equipped as an EX code: CLEAR has nothing to take off.
     fn empty(&self, draft: &Draft) -> bool {
-        grid::placed(draft.content(), draft.side()).is_empty() && self.held.as_ref().is_none_or(|h| h.origin.is_none())
+        let has_ex = self.data.as_ref().and_then(Option::as_ref).is_some_and(|d| d.ex_code(draft.content(), draft.side()).is_some());
+        grid::placed(draft.content(), draft.side()).is_empty() && self.held.as_ref().is_none_or(|h| h.origin.is_none()) && !has_ex
     }
 
-    /// CLEAR, answered: every placed program taken off the board (the board kept), and the piece in hand dropped, as
+    /// CLEAR, answered: every placed program taken off the board (the board kept), any EX code cleared, and the piece in hand dropped, as
     /// one change. The cursor goes to the list.
     fn clear(&mut self, shell: &mut Shell, draft: &mut Draft) {
-        let changed = self.edit(draft, Edit::Clear);
+        let mut changed = self.edit(draft, Edit::Clear);
+        if let Some(Some(d)) = self.data.clone()
+            && draft.edit(|content, side| d.set_ex_code(content, side, None))
+        {
+            changed = true;
+        }
         self.notice = None;
         self.over_list = false;
         if changed {
@@ -1046,10 +1472,35 @@ impl Navicust {
             let (shape, columns) = boxed(&d.shape(piece, false, 0));
             // (A program of one shape alone has no compressed shape: "there's only one form of it".)
             let (compressed, compressed_columns) = if d.compresses(piece) { boxed(&d.shape(piece, true, 0)) } else { (Vec::new(), 0) };
+            let chosen_color = all_colors.get(color as usize).map(String::as_str);
+            let (compat_kind, compat_text) = if d.has_style_colors() {
+                let style = d.current_style(draft.content(), draft.side());
+                if chosen_color.is_none_or(|c| d.is_color_compatible(style.as_deref(), c)) {
+                    let style_fact = d.style_fact.as_deref().unwrap_or("");
+                    let st_name = style
+                        .as_deref()
+                        .and_then(|s| words.names.text("builds", &format!("{style_fact}.{s}")))
+                        .or(style)
+                        .unwrap_or_default();
+                    (1, view.invoke_compat_ok(st_name.into()))
+                } else {
+                    let parts = grid::placed(draft.content(), draft.side());
+                    let off_count = parts.iter().filter(|p| p.color.as_deref().is_some_and(|c| !d.is_color_compatible(style.as_deref(), c))).count();
+                    let occupied = d.ex_code(draft.content(), draft.side()).is_some() || off_count >= d.error_bypass_limit.unwrap_or(1);
+                    let code = d.error_code_for(draft.content(), piece, style.as_deref()).unwrap_or_default();
+                    if occupied {
+                        (3, view.invoke_compat_conflict(code.into()))
+                    } else {
+                        (2, view.invoke_compat_mod(code.into()))
+                    }
+                }
+            } else {
+                (0, SharedString::default())
+            };
             ProgramDetail {
                 there: true,
                 name: words.names.entry(EntryHandle(piece)).into(),
-                tone: tone(all_colors.get(color as usize).map(String::as_str)),
+                tone: tone(chosen_color),
                 plus: d.plus.contains(&piece),
                 description: words.names.description(EntryHandle(piece)).map(|t| crate::games::one_line(&t)).unwrap_or_default().into(),
                 shape: ModelRc::new(VecModel::from(shape)),
@@ -1058,6 +1509,8 @@ impl Navicust {
                 compressed_columns,
                 colors: ModelRc::new(VecModel::from(shown_colors.iter().map(|c| tone(Some(c))).collect::<Vec<_>>())),
                 color: shown_idx,
+                compat_kind,
+                compat_text,
             }
         });
         view.set_detail(detail);
@@ -1069,9 +1522,9 @@ impl Tab for Navicust {
         EditorTab::Navicust
     }
 
-    /// The pieces placed, and the board they are on.
+    /// The pieces placed, the board they are on, and any ModTools EX code.
     fn fields(&self, _content: &Content) -> Vec<String> {
-        vec![grid::PIECES_FIELD.into(), grid::SIZE_FIELD.into()]
+        vec![grid::PIECES_FIELD.into(), grid::SIZE_FIELD.into(), grid::EX_CODE_FIELD.into()]
     }
 
     fn own_navi_only(&self) -> bool {
@@ -1090,15 +1543,18 @@ impl Tab for Navicust {
         self.grid(draft);
         self.list(draft);
         self.search_list(shell, draft);
+        self.search_ex_list(shell, draft);
         shell.ui().global::<NavicustView>().set_search(self.search.as_str().into());
         self.changed(shell, draft);
     }
 
-    /// A piece in hand isn't lost: one picked up off the board goes back where it was. A phone's sheet shuts.
+    /// A piece in hand isn't lost: one picked up off the board goes back where it was. Any open overlay shuts.
     fn hide(&mut self, shell: &mut Shell, draft: &mut Draft) {
         self.let_go(draft);
         self.notice = None;
         self.hovered = None;
+        self.close_ex_sheet(shell);
+        self.close_style_sheet(shell);
         self.close_sheet(shell);
     }
 
@@ -1115,6 +1571,25 @@ impl Tab for Navicust {
                 let question = shell.ui().global::<NavicustView>().get_clear_question();
                 editor::ask_clear(shell, question, self.empty(draft));
             }
+            "open-ex" => self.open_ex_sheet(shell, draft),
+            "clear-ex" => self.clear_ex_code(shell, draft),
+            "ex.close" => {
+                self.close_ex_sheet(shell);
+            }
+            "ex.filter" => {
+                self.ex_filter = index.clamp(0, 4);
+                self.search_ex_list(shell, draft);
+                self.show_ex_list(shell, draft);
+                shell.sound.play(Cue::Cursor);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, "ex.list");
+            }
+            "ex.list" => self.pick_ex_code(shell, draft, index.max(0) as usize),
+            "open-style" => self.open_style_sheet(shell, draft),
+            "style.close" => {
+                self.close_style_sheet(shell);
+            }
+            "style.choice" => self.pick_style(shell, draft, index.max(0) as usize),
             // (A phone's PROGRAMS: the list's sheet; with a piece in hand, PUT AWAY. A tap on the sheet's shade shuts
             // it.)
             OPEN if self.held.is_some() => self.put_away(shell, draft),
@@ -1194,6 +1669,14 @@ impl Tab for Navicust {
     /// The piece in hand: A and S (the keys bound to L and R) turn it, C compresses it. With none, X is CLEAR.
     /// The programs' search typed in: the list is those it finds, from its top.
     fn edit(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, _index: i32, text: &str, _done: bool) {
+        if id == "ex.search" {
+            self.ex_search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
+            self.search_ex_list(shell, draft);
+            self.show_ex_list(shell, draft);
+            let ui = shell.ui();
+            shell.nav.list_to_top(&ui, "ex.list");
+            return;
+        }
         if id != "programs.search" {
             return;
         }
@@ -1259,9 +1742,9 @@ impl Tab for Navicust {
         true
     }
 
-    /// Back (Esc, the pad's east button) shuts a phone's sheet; with a piece in hand it puts it away into the list.
+    /// Back (Esc, the pad's east button) shuts any open overlay; with a piece in hand it puts it away into the list.
     fn back(&mut self, shell: &mut Shell, draft: &mut Draft) -> bool {
-        if self.close_sheet(shell) {
+        if self.close_ex_sheet(shell) || self.close_style_sheet(shell) || self.close_sheet(shell) {
             return true;
         }
         if self.held.is_none() {

@@ -52,6 +52,8 @@ export struct GridCell {
     plus: bool,
     flagged: bool,
     flagged-badge: bool,
+    mod-bypass: bool,
+    mod-bypass-badge: bool,
     top: bool,
     right: bool,
     bottom: bool,
@@ -91,6 +93,34 @@ export enum ProgramState {
 // so at its end, and its name is in the error red where it is placed: `ProgramRow.flagged`.)
 export struct ProgramColor {
     tone: color,
+    off-color: bool,
+    off-color-conflict: bool,
+}
+
+// A color allowed natively by the active style (universal or style bonus color).
+export struct AllowedColor {
+    tone: color,
+    bonus: bool,
+}
+
+// An EX Code entry inside the ModTools EX Code picker overlay.
+export struct ExCodeRow {
+    name: string,
+    code: string,
+    description: string,
+    bug-text: string,
+    has-bug: bool,
+    selected: bool,
+    allowed: bool,
+}
+
+// A Style option inside the NaviCust quick Style picker overlay.
+export struct StyleChoiceRow {
+    name: string,
+    selected: bool,
+    has-bonus: bool,
+    bonus-tone: color,
+    colors: [AllowedColor],
 }
 
 // A box of the color bar over the board, as the game's NaviCust screen has it (docs/design/app-ui.md §2.76): a color
@@ -113,6 +143,9 @@ export struct ProgramRow {
     colors: [ProgramColor],
     color: int,
     flagged: bool,
+    off-color: bool,
+    off-color-conflict: bool,
+    mod-bypass: bool,
 }
 
 // A line of the effects or the bugs: a title, an effect, a bug with its level or amount (`extent`), a list with
@@ -149,6 +182,9 @@ export struct ProgramDetail {
     compressed-columns: int,
     colors: [color],
     color: int,
+    // 0: no style color rule, 1: compatible, 2: off-color (uses ModTools), 3: off-color (conflicts with occupied ModTools)
+    compat-kind: int,
+    compat-text: string,
 }
 
 // What the tab shows: src/screens/builds/navicust.rs sets these.
@@ -281,6 +317,36 @@ export global NavicustView {
     in property <bool> in-list;
     // On a phone: the programs' sheet is open.
     in property <bool> sheet;
+    // Style quick-switcher & ModTools EX code picker overlays (EXE3-style color rules & EX codes).
+    in property <bool> ex-sheet;
+    in property <bool> style-sheet;
+    in property <bool> has-style-bar;
+    in property <string> style-name;
+    in property <color> style-tone;
+    in property <bool> style-has-bonus;
+    in property <[AllowedColor]> allowed-colors;
+    in property <[StyleChoiceRow]> style-rows;
+    in property <bool> has-modtools;
+    // 0: idle, 1: ex active, 2: bypass active, 3: conflict (ex + off-color), 4: conflict (too many off-color), 5: ex banned
+    in property <int> mod-state;
+    in property <int> mod-used;
+    in property <int> mod-limit: 1;
+    in property <bool> mod-has-ex;
+    in property <string> mod-ex-name;
+    in property <string> mod-ex-bug;
+    in property <bool> mod-ex-has-bug;
+    in property <bool> mod-has-bypass;
+    in property <string> mod-bypass-name;
+    in property <color> mod-bypass-tone;
+    in property <string> mod-bypass-code;
+    in property <string> mod-summary;
+    in property <string> mod-hint;
+    in property <string> ex-search;
+    // 0: all, 1: no bug, 2: custom_1, 3: custom_2, 4: poison_trail
+    in property <int> ex-filter;
+    in property <[int]> ex-filter-counts: [0, 0, 0, 0, 0];
+    in property <string> ex-warn;
+    in property <[ExCodeRow]> ex-rows;
     // What the game's rules have against the NaviCust (a placed program, or the whole), the first and "+n more": said on
     // a phone's line under the key and its sheet's title's line (docs/design/app-ui.md §2.66); and what the build's
     // problems have against the program
@@ -319,6 +385,73 @@ export global NavicustView {
             return @tr("Giga chips {}", by);
         }
         return @tr("Regular memory {}", by);
+    }
+
+    public pure function compat-ok(style: string) -> string {
+        return @tr("{} compatible", style);
+    }
+    public pure function compat-mod(code: string) -> string {
+        return code != "" ? @tr("Off-color ({}) · uses ModTools", code) : @tr("Off-color · uses ModTools");
+    }
+    public pure function compat-conflict(code: string) -> string {
+        return code != "" ? @tr("Off-color ({}) · ModTools full", code) : @tr("Off-color · ModTools full");
+    }
+    public pure function mod-summary-idle() -> string {
+        return @tr("No EX Code equipped");
+    }
+    public pure function mod-summary-ex(name: string) -> string {
+        return @tr("EX: {}", name);
+    }
+    public pure function mod-summary-bypass(name: string, code: string) -> string {
+        return code != "" ? @tr("Bypass: {} ({})", name, code) : @tr("Bypass: {}", name);
+    }
+    public pure function mod-summary-conflict(piece: string, ex: string) -> string {
+        return @tr("{} × EX: {}", piece, ex);
+    }
+    public pure function mod-summary-over(used: int, limit: int) -> string {
+        return @tr("Off-color {}/{}", used, limit);
+    }
+    public pure function mod-hint-idle() -> string {
+        return @tr("Pick 1 EX Code, or place 1 off-color program to auto-bypass");
+    }
+    public pure function mod-hint-ex-clean() -> string {
+        return @tr("Active with no side-effect bug");
+    }
+    public pure function mod-hint-ex-bug(bug: string) -> string {
+        return @tr("Side effect: {} (not cleared by BugStop)", bug);
+    }
+    public pure function mod-hint-bypass() -> string {
+        return @tr("Error Code auto-bypassed · remove off-color program to use EX Code");
+    }
+    public pure function mod-hint-conflict() -> string {
+        return @tr("Remove the off-color program or clear the EX Code");
+    }
+    public pure function mod-hint-over(limit: int) -> string {
+        return @tr("ModTools can bypass at most {} off-color program", limit);
+    }
+    public pure function mod-hint-banned() -> string {
+        return @tr("Current ruleset does not allow this EX Code");
+    }
+    public pure function ex-none-name() -> string {
+        return @tr("No EX Code");
+    }
+    public pure function ex-none-desc() -> string {
+        return @tr("Clear the ModTools EX Code slot");
+    }
+    public pure function ex-bug-label(kind: int) -> string {
+        if kind == 1 {
+            return @tr("Custom -1");
+        }
+        if kind == 2 {
+            return @tr("Custom -2");
+        }
+        if kind == 3 {
+            return @tr("Poison trail");
+        }
+        return @tr("No bug");
+    }
+    public pure function ex-warn-text(pieces: string) -> string {
+        return @tr("Board has off-color program ({}): selecting an EX Code will cause a ModTools conflict.", pieces);
     }
 }
 
@@ -384,8 +517,8 @@ component CellView inherits Rectangle {
     property <bool> empty: !root.cell.filled;
     in property <length> gap;
     property <color> edge: Theme.piece-edge;
-    property <color> rim-color: root.cell.flagged ? #e52535 : root.edge;
-    property <length> rim: root.cell.flagged ? (Theme.handheld ? 2px : 2.5px) : (Theme.handheld ? 1.5px : 2px);
+    property <color> rim-color: root.cell.flagged ? #e52535 : root.cell.mod-bypass ? #5af4ff : root.edge;
+    property <length> rim: root.cell.flagged || root.cell.mod-bypass ? (Theme.handheld ? 2px : 2.5px) : (Theme.handheld ? 1.5px : 2px);
     Rectangle {
         visible: root.cell.kind == CellKind.board && root.empty;
         background: root.command ? Theme.command-line : (Theme.pet ? Theme.slot-bg.darker(0.35) : Theme.inset);
@@ -508,6 +641,31 @@ component CellView inherits Rectangle {
             color: #ffffff;
             font-family: Theme.display;
             font-size: parent.badge * 0.72;
+            font-weight: 800;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Cyan `M` badge on the single off-color piece automatically bypassed by ModTools.
+    Rectangle {
+        property <length> badge: clamp(min(parent.width, parent.height) * 0.44, 14px, 20px);
+        x: root.rim + 2px;
+        y: root.rim + 2px;
+        width: self.badge;
+        height: self.badge;
+        visible: root.cell.filled && root.cell.mod-bypass-badge && !root.cell.flagged-badge;
+        background: #062a33;
+        border-width: 1.5px;
+        border-color: #5af4ff;
+        border-radius: 3px;
+        Text {
+            width: parent.width;
+            height: parent.height;
+            text: "M";
+            color: #5af4ff;
+            font-family: Theme.display;
+            font-size: parent.badge * 0.66;
             font-weight: 800;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -722,6 +880,19 @@ component ProgramRowView inherits Rectangle {
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
+
+        // Off-color indicator dot (cyan = uses ModTools bypass, crimson = conflicts with occupied slot).
+        Rectangle {
+            x: parent.width - 5px;
+            y: parent.height - 5px;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            visible: root.program.off-color;
+            background: root.program.off-color-conflict ? #e52535 : #5af4ff;
+            border-width: 1px;
+            border-color: #050507;
+        }
     }
 
     Text {
@@ -752,13 +923,24 @@ component ProgramRowView inherits Rectangle {
             height: 8px;
             background: c.tone;
         }
+        Rectangle {
+            x: parent.width - 4px;
+            y: 0px;
+            width: 5px;
+            height: 5px;
+            border-radius: 2.5px;
+            visible: c.off-color;
+            background: c.off-color-conflict ? #e52535 : #5af4ff;
+            border-width: 1px;
+            border-color: #050507;
+        }
     }
 
     state := Text {
         x: root.state-right - self.width;
         width: 110px;
-        text: root.program.state == ProgramState.placed ? (root.program.copies > 1 ? @tr("Placed ×{}", root.program.copies) : @tr("Placed")) : root.program.state == ProgramState.held ? @tr("In hand") : root.program.state == ProgramState.out ? @tr("Out of bounds") : root.program.state == ProgramState.not-allowed ? @tr("Not allowed") : "";
-        color: root.program.state == ProgramState.held ? Theme.cursor : root.program.state == ProgramState.not-allowed ? Theme.bad : Theme.muted;
+        text: root.program.state == ProgramState.placed ? (root.program.mod-bypass ? (root.program.copies > 1 ? @tr("Placed ×{}", root.program.copies) : @tr("Bypass")) : (root.program.copies > 1 ? @tr("Placed ×{}", root.program.copies) : @tr("Placed"))) : root.program.state == ProgramState.held ? @tr("In hand") : root.program.state == ProgramState.out ? @tr("Out of bounds") : root.program.state == ProgramState.not-allowed ? @tr("Not allowed") : (root.program.off-color ? (root.program.off-color-conflict ? @tr("Off-color!") : @tr("Off-color")) : "");
+        color: root.program.state == ProgramState.held ? Theme.cursor : root.program.state == ProgramState.not-allowed ? Theme.bad : root.program.mod-bypass ? #5af4ff : (root.program.state == ProgramState.none && root.program.off-color) ? (root.program.off-color-conflict ? Theme.bad : #5af4ff) : Theme.muted;
         font-family: Theme.body;
         font-size: 12px;
         horizontal-alignment: right;
@@ -1107,9 +1289,9 @@ export component NavicustTab inherits Rectangle {
     // The board's frame: its cells, the room for the command line's arrows at its sides, and its height.
     property <length> gap: 3px;
     property <length> pad-x: Theme.handheld ? 26px : 34px;
-    property <length> pad-y: Theme.handheld ? 12px : 16px;
+    property <length> pad-y: Theme.handheld ? 12px : (NavicustView.has-modtools ? 12px : 16px);
     property <length> board-width: Theme.phone ? self.width : Theme.sideways ? root.beside-width : (NavicustView.columns == 7 ? 436px : 400px);
-    property <length> cell: Theme.phone ? max(16px, min(root.across, root.down)) : Theme.sideways ? root.beside-cell : (NavicustView.columns == 7 ? 50px : 64px);
+    property <length> cell: Theme.phone ? max(16px, min(root.across, root.down)) : Theme.sideways ? root.beside-cell : (NavicustView.columns == 7 ? 50px : (NavicustView.has-modtools ? 52px : 64px));
     // (Sideways: as large as the tab's height takes under the head, and the board's frame as wide as that, the column
     // beside the board in it.)
     property <length> beside-cell: max(16px, floor((root.height - root.head-height - 2 * root.pad-y - (NavicustView.columns - 1) * root.gap) / NavicustView.columns / 1px) * 1px);
@@ -1117,9 +1299,10 @@ export component NavicustTab inherits Rectangle {
     property <length> column-width: Theme.sideways && NavicustView.board ? 132px : 0px;
     property <length> frame-width: root.board-width + root.column-width;
     // (A phone's: as large as the tab's width takes, or where the tab is too short for that (an iPhone SE's), as large as
-    // leaves the room under the board for the key, the held-piece/notice line, PROGRAMS/tools, and wrapped effects/bugs.)
+    // leaves the room under the board for the key, the held-piece/notice line, style bar, PROGRAMS/tools, and wrapped effects/bugs.)
     property <length> across: floor((root.board-width - 2 * root.pad-x - (NavicustView.columns - 1) * root.gap) / NavicustView.columns / 1px) * 1px;
-    property <length> under-board: 10px + root.key-height + 8px + 20px + 8px + 40px + 12px + 64px;
+    property <length> phone-style-h: Theme.phone && NavicustView.has-style-bar ? 38px : 0px;
+    property <length> under-board: 10px + root.key-height + 8px + 20px + root.phone-style-h + 8px + 40px + 12px + 64px;
     property <length> down: floor((root.height - root.head-height - root.under-board - 2 * root.pad-y - (NavicustView.columns - 1) * root.gap) / NavicustView.columns / 1px) * 1px;
     property <length> pitch: root.cell + root.gap;
     property <length> grid-width: NavicustView.columns * root.pitch - root.gap;
@@ -1132,10 +1315,15 @@ export component NavicustTab inherits Rectangle {
     // The board's pane's header, as the folder's and the cards' panes have: NAVICUST, and CLEAR at its right end.
     property <length> head-height: NavicustView.board ? (Theme.handheld ? 36px : 44px) : 0px;
     property <length> board-top: root.body-y + root.head-height;
-    property <length> key-y: root.board-top + root.board-height + 12px;
+    property <length> key-y: root.board-top + root.board-height + (NavicustView.has-modtools && !Theme.handheld ? 8px : 12px);
     property <length> key-width: 4 * 20px + 3 * 16px + board-key-word.preferred-width + line-key-word.preferred-width + plus-key-word.preferred-width + (NavicustView.ring ? ring-key-word.preferred-width : -36px);
     property <int> key-lines: root.key-width > root.board-width ? 2 : 1;
     property <length> key-height: root.key-lines == 2 ? 36px : 14px;
+    // Desktop Style bar & ModTools card under the key.
+    property <length> style-bar-y: root.key-y + root.key-height + 8px;
+    property <length> style-bar-h: !Theme.handheld && NavicustView.has-style-bar ? 34px : 0px;
+    property <length> modtools-y: root.style-bar-y + (root.style-bar-h > 0px ? root.style-bar-h + 8px : 0px);
+    property <length> modtools-h: !Theme.handheld && NavicustView.has-modtools ? 86px : 0px;
     // (The screenshot pass is told if the key doesn't fit even on two lines.)
     property <bool> key-over: Theme.audit && root.key-lines == 2 && max(line-key.x + line-key.width, ring-key.x + ring-key.width) > root.board-width + 0.5px;
     // The list, and the effects and bugs beside it (on a phone, a line each under the board). The board's column
@@ -1143,18 +1331,19 @@ export component NavicustTab inherits Rectangle {
     property <length> list-x: Theme.phone ? 0px : Theme.sideways ? (NavicustView.board ? root.frame-width + 12px : 0px) : 436px + 24px;
     property <length> list-width: Theme.phone ? self.width : Theme.sideways ? self.width - root.list-x : 320px;
     property <length> status-y: root.key-y + root.key-height + 8px;
-    // (On a phone: PROGRAMS / piece tools sit right under the board & held-piece line; wrapped effects & bugs take all remaining space below.)
-    property <length> list-y: Theme.phone ? root.status-y + 20px + 8px : root.body-y;
+    property <length> phone-style-y: root.status-y + 22px;
+    // (On a phone: PROGRAMS / piece tools sit right under the board & held-piece line (+ optional style bar); wrapped effects & bugs take all remaining space below.)
+    property <length> list-y: Theme.phone ? root.status-y + 20px + root.phone-style-h + 8px : root.body-y;
     property <length> lines-y: root.list-y + 40px + 10px;
     property <length> summary-label-w: max(48px, min(96px, max(phone-nc-eff-lbl.preferred-width, phone-nc-bug-lbl.preferred-width) + 8px));
     property <length> side-x: root.list-x + root.list-width + 24px;
     property <length> side-width: self.width - root.side-x;
     property <length> effects-height: (self.height - root.body-y - 12px) * 0.5;
-    // (Sideways, the column beside the board: the key a line each, then the effects and the bugs, each its title over
-    // its words, wrapped; the notice's line at its foot.)
+    // (Sideways, the column beside the board: optional Style/ModTools buttons, the key a line each, then the effects and the bugs.)
     property <length> column-x: root.board-width + 4px;
     property <int> key-count: NavicustView.ring ? 4 : 3;
-    property <length> facts-y: root.board-top + 12px + root.key-count * 20px + 6px;
+    property <length> sideways-extra-y: Theme.sideways && (NavicustView.has-style-bar || NavicustView.has-modtools) ? 62px : 0px;
+    property <length> facts-y: root.board-top + 12px + (root.sideways-extra-y > 0px ? root.sideways-extra-y : root.key-count * 20px + 6px);
     property <length> notice-y: root.board-top + root.board-height - 12px - 16px;
     property <length> fact-pitch: max(36px, (root.notice-y - 6px - root.facts-y) / 2);
     // The command line's arrows pulse.
@@ -1369,6 +1558,26 @@ export component NavicustTab inherits Rectangle {
                 width: 10px;
                 height: 10px;
                 background: tone;
+            }
+        }
+
+        if NavicustView.detail.compat-kind > 0: Rectangle {
+            width: compat-lbl.preferred-width + 12px;
+            height: 18px;
+            border-radius: 3px;
+            background: NavicustView.detail.compat-kind == 1 ? #45e0a022 : NavicustView.detail.compat-kind == 2 ? #5af4ff20 : #e5253528;
+            border-width: 1px;
+            border-color: NavicustView.detail.compat-kind == 1 ? #45e0a066 : NavicustView.detail.compat-kind == 2 ? #5af4ff88 : #e52535aa;
+            compat-lbl := Text {
+                width: parent.width;
+                height: parent.height;
+                text: NavicustView.detail.compat-text;
+                color: NavicustView.detail.compat-kind == 1 ? Theme.good : NavicustView.detail.compat-kind == 2 ? #5af4ff : Theme.bad;
+                font-family: Theme.body;
+                font-size: 11px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
             }
         }
     }
@@ -1592,7 +1801,7 @@ export component NavicustTab inherits Rectangle {
     board-key := KeyEntry {
         x: Theme.sideways ? root.column-x : 0px;
         y: Theme.sideways ? root.board-top + 12px : root.key-y;
-        visible: NavicustView.board;
+        visible: NavicustView.board && !(Theme.sideways && (NavicustView.has-style-bar || NavicustView.has-modtools));
         text: @tr("Board");
         swatch: 0;
     }
@@ -1600,7 +1809,7 @@ export component NavicustTab inherits Rectangle {
     line-key := KeyEntry {
         x: Theme.sideways ? root.column-x : board-key.width + 16px;
         y: Theme.sideways ? board-key.y + 20px : root.key-y;
-        visible: NavicustView.board;
+        visible: NavicustView.board && !(Theme.sideways && (NavicustView.has-style-bar || NavicustView.has-modtools));
         text: @tr("Command line");
         swatch: 1;
     }
@@ -1608,7 +1817,7 @@ export component NavicustTab inherits Rectangle {
     plus-key := KeyEntry {
         x: Theme.sideways ? root.column-x : root.key-lines == 2 ? 0px : line-key.x + line-key.width + 16px;
         y: Theme.sideways ? line-key.y + 20px : root.key-y + (root.key-lines == 2 ? 22px : 0px);
-        visible: NavicustView.board;
+        visible: NavicustView.board && !(Theme.sideways && (NavicustView.has-style-bar || NavicustView.has-modtools));
         text: @tr("Plus part");
         swatch: 2;
     }
@@ -1619,6 +1828,341 @@ export component NavicustTab inherits Rectangle {
         visible: NavicustView.board && NavicustView.ring;
         text: @tr("Out of bounds");
         swatch: 3;
+    }
+
+    // ---- Desktop Style quick-switch bar & ModTools slot card (under the 5x5 board & key).
+    if !Theme.handheld && NavicustView.board && NavicustView.has-style-bar: Rectangle {
+        x: 0px;
+        y: root.style-bar-y;
+        width: root.frame-width;
+        height: root.style-bar-h;
+        PanelBack {
+            accent: false;
+        }
+        Text {
+            x: 10px;
+            width: 44px;
+            height: parent.height;
+            text: I18n.upper(@tr("Style"));
+            color: Theme.muted;
+            font-family: Theme.display;
+            font-size: 11px;
+            font-weight: Theme.display-semibold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            x: 56px;
+            y: 4px;
+            width: max(96px, min(168px, style-val.preferred-width + 30px));
+            height: parent.height - 8px;
+            background: style-touch.has-hover ? Theme.raised-hover : Theme.raised;
+            border-width: 1px;
+            border-color: Nav.id == "open-style" ? Theme.cursor : Theme.line;
+            border-radius: 3px;
+            Rectangle {
+                x: 7px;
+                y: (parent.height - 9px) / 2;
+                width: 9px;
+                height: 9px;
+                border-radius: 2px;
+                background: NavicustView.style-has-bonus ? NavicustView.style-tone : transparent;
+                border-width: 1px;
+                border-color: NavicustView.style-has-bonus ? #ffffff66 : Theme.dim;
+            }
+            style-val := Text {
+                x: 22px;
+                width: parent.width - 36px;
+                height: parent.height;
+                text: NavicustView.style-name;
+                color: Theme.text;
+                font-family: Theme.body;
+                font-size: 12px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Text {
+                x: parent.width - 15px;
+                width: 12px;
+                height: parent.height;
+                text: "▾";
+                color: Theme.muted;
+                font-size: 11px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Focusable {
+                nav: "open-style";
+            }
+            style-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Nav.activate("open-style", 0);
+                }
+            }
+        }
+        HorizontalLayout {
+            x: parent.width - self.preferred-width - 10px;
+            y: (parent.height - 16px) / 2;
+            height: 16px;
+            spacing: 5px;
+            alignment: end;
+            Text {
+                text: @tr("Allowed");
+                color: Theme.muted;
+                font-family: Theme.body;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+            for ac in NavicustView.allowed-colors: Rectangle {
+                width: 16px;
+                height: 16px;
+                border-width: ac.bonus ? 1.5px : 0px;
+                border-color: Theme.cursor;
+                border-radius: 2px;
+                Rectangle {
+                    x: 2px;
+                    y: 2px;
+                    width: 12px;
+                    height: 12px;
+                    background: ac.tone;
+                    border-width: 1px;
+                    border-color: #00000088;
+                }
+            }
+        }
+    }
+
+    if !Theme.handheld && NavicustView.board && NavicustView.has-modtools: modtools-card := Rectangle {
+        x: 0px;
+        y: root.modtools-y;
+        width: root.frame-width;
+        height: root.modtools-h;
+        property <bool> is-conflict: NavicustView.mod-state == 3 || NavicustView.mod-state == 4 || NavicustView.mod-state == 5;
+        PanelBack {
+            accent: false;
+        }
+        Rectangle {
+            border-width: 1px;
+            border-color: modtools-card.is-conflict ? #e52535 : NavicustView.mod-state == 1 ? #5af4ff88 : NavicustView.mod-state == 2 ? #ffb84d88 : transparent;
+            background: modtools-card.is-conflict ? #e525351a : NavicustView.mod-state == 1 ? #5af4ff0c : NavicustView.mod-state == 2 ? #ffb84d0c : transparent;
+            border-radius: 2px;
+        }
+        // Row 1: Header + status badge + slot usage
+        mod-head-lbl := Text {
+            x: 10px;
+            y: 7px;
+            height: 16px;
+            text: I18n.upper(@tr("ModTools"));
+            color: Theme.muted;
+            font-family: Theme.display;
+            font-size: 11px;
+            font-weight: Theme.display-semibold;
+            letter-spacing: Theme.label-tracking;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            x: mod-head-lbl.x + mod-head-lbl.preferred-width + 8px;
+            y: 6px;
+            width: mod-badge-lbl.preferred-width + 12px;
+            height: 17px;
+            border-radius: 3px;
+            background: modtools-card.is-conflict ? #e5253533 : NavicustView.mod-state == 1 ? #5af4ff22 : NavicustView.mod-state == 2 ? #ffb84d22 : Theme.raised;
+            border-width: 1px;
+            border-color: modtools-card.is-conflict ? #e52535 : NavicustView.mod-state == 1 ? #5af4ff88 : NavicustView.mod-state == 2 ? #ffb84d88 : Theme.line;
+            mod-badge-lbl := Text {
+                width: parent.width;
+                height: parent.height;
+                text: NavicustView.mod-state == 1 ? @tr("EX Code") : NavicustView.mod-state == 2 ? @tr("Auto bypass") : NavicustView.mod-state == 3 ? @tr("Conflict") : NavicustView.mod-state == 4 ? @tr("Over limit") : NavicustView.mod-state == 5 ? @tr("Not allowed") : @tr("Empty");
+                color: modtools-card.is-conflict ? Theme.bad : NavicustView.mod-state == 1 ? #5af4ff : NavicustView.mod-state == 2 ? Theme.warn : Theme.muted;
+                font-family: Theme.body;
+                font-size: 10.5px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: parent.width - 56px;
+            y: 7px;
+            width: 46px;
+            height: 16px;
+            text: NavicustView.mod-used + " / " + NavicustView.mod-limit;
+            color: NavicustView.mod-used > NavicustView.mod-limit ? Theme.bad : Theme.muted;
+            font-family: Theme.mono;
+            font-size: 11px;
+            font-weight: 700;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        // Row 2: Active content + buttons
+        Text {
+            x: 10px;
+            y: 30px;
+            width: parent.width - (NavicustView.mod-has-ex ? 168px : 116px);
+            height: 24px;
+            text: NavicustView.mod-summary;
+            color: modtools-card.is-conflict ? Theme.bad : NavicustView.mod-state == 1 ? #5af4ff : NavicustView.mod-state == 2 ? Theme.text : Theme.muted;
+            font-family: Theme.body;
+            font-size: 12.5px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if NavicustView.mod-has-ex: Rectangle {
+            x: parent.width - 156px;
+            y: 28px;
+            width: 52px;
+            height: 26px;
+            background: clr-ex-touch.has-hover ? #e5253533 : Theme.raised;
+            border-width: 1px;
+            border-color: Nav.id == "clear-ex" ? Theme.cursor : #e5253588;
+            border-radius: 3px;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: @tr("Clear");
+                color: Theme.bad;
+                font-family: Theme.body;
+                font-size: 11.5px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Focusable {
+                nav: "clear-ex";
+            }
+            clr-ex-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Nav.activate("clear-ex", 0);
+                }
+            }
+        }
+        Rectangle {
+            x: parent.width - 98px;
+            y: 28px;
+            width: 88px;
+            height: 26px;
+            background: ex-btn-touch.has-hover ? Theme.raised-hover : (NavicustView.mod-state == 0 ? Theme.action : Theme.raised);
+            border-width: 1px;
+            border-color: Nav.id == "open-ex" ? Theme.cursor : (NavicustView.mod-state == 0 ? Theme.action : Theme.line);
+            border-radius: 3px;
+            Text {
+                width: parent.width;
+                height: parent.height;
+                text: NavicustView.mod-has-ex ? @tr("Change") : @tr("EX Codes");
+                color: NavicustView.mod-state == 0 && !ex-btn-touch.has-hover ? Theme.action-ink : Theme.text;
+                font-family: Theme.body;
+                font-size: 11.5px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            Focusable {
+                nav: "open-ex";
+            }
+            ex-btn-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Nav.activate("open-ex", 0);
+                }
+            }
+        }
+        // Row 3: Hint line
+        Text {
+            x: 10px;
+            y: 60px;
+            width: parent.width - 20px;
+            height: 18px;
+            text: NavicustView.mod-hint;
+            color: modtools-card.is-conflict ? Theme.bad : Theme.muted;
+            font-family: Theme.body;
+            font-size: 11px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    // ---- Phone portrait Style bar (compact 1-row above PROGRAMS / MODTOOLS).
+    if Theme.phone && NavicustView.board && NavicustView.has-style-bar: Rectangle {
+        x: 0px;
+        y: root.phone-style-y;
+        width: root.board-width;
+        height: 32px;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 3px;
+        Rectangle {
+            x: 8px;
+            y: (parent.height - 10px) / 2;
+            width: 10px;
+            height: 10px;
+            border-radius: 2px;
+            background: NavicustView.style-has-bonus ? NavicustView.style-tone : transparent;
+            border-width: 1px;
+            border-color: NavicustView.style-has-bonus ? #ffffff66 : Theme.dim;
+        }
+        Text {
+            x: 24px;
+            width: parent.width - 116px;
+            height: parent.height;
+            text: NavicustView.style-name + " ▾";
+            color: Theme.text;
+            font-family: Theme.body;
+            font-size: 12.5px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        HorizontalLayout {
+            x: parent.width - self.preferred-width - 8px;
+            y: (parent.height - 14px) / 2;
+            height: 14px;
+            spacing: 4px;
+            for ac in NavicustView.allowed-colors: Rectangle {
+                width: 14px;
+                height: 14px;
+                border-width: ac.bonus ? 1.5px : 0px;
+                border-color: Theme.cursor;
+                Rectangle {
+                    x: 2px;
+                    y: 2px;
+                    width: 10px;
+                    height: 10px;
+                    background: ac.tone;
+                }
+            }
+        }
+        Focusable {
+            nav: "open-style";
+        }
+        TouchArea {
+            clicked => {
+                Nav.activate("open-style", 0);
+            }
+        }
+    }
+
+    // ---- Phone sideways quick Style + ModTools buttons in the column beside the board.
+    if Theme.sideways && NavicustView.board && NavicustView.has-style-bar && !root.tools: Button {
+        x: root.column-x;
+        y: root.board-top + 8px;
+        width: root.column-width - 12px;
+        compact: true;
+        nav: "open-style";
+        text: NavicustView.style-name;
+    }
+
+    if Theme.sideways && NavicustView.board && NavicustView.has-modtools && !root.tools: Button {
+        x: root.column-x;
+        y: root.board-top + 42px;
+        width: root.column-width - 12px;
+        compact: true;
+        nav: "open-ex";
+        text: I18n.upper(@tr("ModTools"));
     }
 
 
@@ -1703,10 +2247,18 @@ export component NavicustTab inherits Rectangle {
     Button {
         x: root.put-away-x;
         y: root.list-y;
-        width: root.width - root.put-away-x;
+        width: !NavicustView.holding && NavicustView.has-modtools ? (root.width - 8px) / 2 : root.width - root.put-away-x;
         visible: Theme.phone;
         nav: Theme.phone ? "open-programs" : "";
         text: NavicustView.holding ? I18n.upper(@tr("Put away")) : I18n.upper(@tr("Programs"));
+    }
+
+    if Theme.phone && !NavicustView.holding && NavicustView.has-modtools: Button {
+        x: (root.width - 8px) / 2 + 8px;
+        y: root.list-y;
+        width: (root.width - 8px) / 2;
+        nav: "open-ex";
+        text: NavicustView.mod-summary != "" ? NavicustView.mod-summary : I18n.upper(@tr("ModTools"));
     }
 
     // ---- The piece in hand turned a quarter either way, and compressed where it has two shapes, by taps: a touch
@@ -2002,6 +2554,333 @@ export component NavicustOverlay inherits Rectangle {
             title-width: self.width / 2;
             note: true;
             lit: true;
+        }
+    }
+}
+
+// ModTools EX Code picker modal / sheet: search, side-effect filter pills, and scrollable EX list.
+export component NavicustExOverlay inherits Rectangle {
+    property <length> modal-w: Theme.phone ? self.width : min(self.width - 48px, 600px);
+    property <length> modal-h: Theme.phone ? min(self.height - 64px, 660px) : min(self.height - 64px, 560px);
+    property <length> modal-x: Theme.phone ? 0px : (self.width - root.modal-w) / 2;
+    property <length> modal-y: Theme.phone ? self.height - root.modal-h : (self.height - root.modal-h) / 2;
+    property <bool> has-warn: NavicustView.ex-warn != "";
+    arrive := Tween { }
+
+    Rectangle {
+        background: Theme.shade;
+        opacity: arrive.t;
+        TouchArea {
+            clicked => {
+                Nav.activate("ex.close", 0);
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.modal-x;
+        y: root.modal-y + (1 - arrive.t) * 20px;
+        width: root.modal-w;
+        height: root.modal-h;
+        opacity: arrive.t;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: Theme.phone ? 0px : 4px;
+        TouchArea { }
+
+        // Header
+        Label {
+            x: 16px;
+            y: 12px;
+            width: parent.width - 96px;
+            height: 24px;
+            text: I18n.upper(@tr("ModTools · EX Codes"));
+            color: Theme.cursor;
+        }
+
+        WordButton {
+            x: parent.width - self.width - 12px + self.pad;
+            y: 10px;
+            nav: "ex.close";
+            text: I18n.upper(@tr("Close"));
+        }
+
+        // Optional Option-B conflict warning when an off-color piece is on the board.
+        if root.has-warn: Rectangle {
+            x: 16px;
+            y: 44px;
+            width: parent.width - 32px;
+            height: 36px;
+            background: #e5253524;
+            border-width: 1px;
+            border-color: #e52535aa;
+            border-radius: 3px;
+            Text {
+                x: 10px;
+                width: parent.width - 20px;
+                height: parent.height;
+                text: NavicustView.ex-warn;
+                color: Theme.bad;
+                font-family: Theme.body;
+                font-size: 11.5px;
+                font-weight: 600;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+
+        // Search input
+        Field {
+            x: 16px;
+            y: root.has-warn ? 88px : 46px;
+            width: parent.width - 32px;
+            height: 34px;
+            nav: "ex.search";
+            text: NavicustView.ex-search;
+            placeholder: @tr("Search EX Codes");
+        }
+
+        // Side-effect filter pills
+        HorizontalLayout {
+            x: 16px;
+            y: root.has-warn ? 130px : 88px;
+            width: parent.width - 32px;
+            height: 26px;
+            spacing: 6px;
+            for pill[i] in [
+                @tr("All"),
+                @tr("No bug"),
+                @tr("Custom -1"),
+                @tr("Custom -2"),
+                @tr("Poison"),
+            ]: Rectangle {
+                height: 26px;
+                horizontal-stretch: 1;
+                border-radius: 3px;
+                background: i == NavicustView.ex-filter ? #5af4ff22 : Theme.raised;
+                border-width: 1px;
+                border-color: (Nav.id == "ex.filter" && Nav.index == i) ? Theme.cursor : (i == NavicustView.ex-filter ? #5af4ff88 : Theme.line);
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: pill;
+                    color: i == NavicustView.ex-filter ? #5af4ff : Theme.muted;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Focusable {
+                    nav: "ex.filter";
+                    nav-index: i;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Nav.activate("ex.filter", i);
+                    }
+                }
+            }
+        }
+
+        // EX Code list
+        ListView {
+            x: 12px;
+            y: root.has-warn ? 164px : 122px;
+            width: parent.width - 24px;
+            height: max(0px, parent.height - self.y - 12px);
+            nav: "ex.list";
+            count: NavicustView.ex-rows.length;
+            row-height: Theme.handheld ? 48px : 40px;
+
+            for ex[i] in NavicustView.ex-rows: Rectangle {
+                x: 0;
+                y: i * (Theme.handheld ? 50px : 42px);
+                width: parent.width;
+                height: Theme.handheld ? 48px : 40px;
+                background: ex.selected ? #5af4ff1a : (ex-touch.has-hover ? Theme.tint-hover : transparent);
+                border-width: ex.selected ? 1px : 0px;
+                border-color: #5af4ff66;
+                border-radius: 3px;
+                opacity: ex.allowed ? 1 : 0.45;
+
+                Text {
+                    x: 10px;
+                    y: 4px;
+                    width: parent.width - 140px;
+                    height: 18px;
+                    text: ex.name;
+                    color: !ex.allowed ? Theme.bad : (ex.selected ? #5af4ff : Theme.text);
+                    font-family: Theme.body;
+                    font-size: Theme.handheld ? 14px : 13px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    x: 10px;
+                    y: 22px;
+                    width: parent.width - 140px;
+                    height: 16px;
+                    text: ex.description;
+                    color: Theme.muted;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                // Side-effect pill on the right
+                if ex.bug-text != "": Rectangle {
+                    x: parent.width - self.width - 10px;
+                    y: (parent.height - 20px) / 2;
+                    width: min(124px, ex-bug-lbl.preferred-width + 12px);
+                    height: 20px;
+                    border-radius: 3px;
+                    background: ex.has-bug ? #b497ff22 : #ffffff0e;
+                    border-width: 1px;
+                    border-color: ex.has-bug ? #b497ff66 : transparent;
+                    ex-bug-lbl := Text {
+                        width: parent.width;
+                        height: parent.height;
+                        text: ex.bug-text;
+                        color: ex.has-bug ? Theme.bug : Theme.muted;
+                        font-family: Theme.body;
+                        font-size: 10.5px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                Focusable {
+                    nav: "ex.list";
+                    nav-index: i;
+                }
+
+                ex-touch := TouchArea {
+                    mouse-cursor: ex.allowed ? pointer : default;
+                    clicked => {
+                        Nav.activate("ex.list", i);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Style quick-switcher overlay (2-column grid of Styles with their natively allowed colors).
+export component NavicustStyleOverlay inherits Rectangle {
+    property <length> modal-w: Theme.phone ? self.width : min(self.width - 48px, 440px);
+    property <int> rows-count: max(1, ceil(NavicustView.style-rows.length / 2));
+    property <length> modal-h: min(self.height - 64px, 60px + root.rows-count * 56px + 16px);
+    property <length> modal-x: Theme.phone ? 0px : (self.width - root.modal-w) / 2;
+    property <length> modal-y: Theme.phone ? self.height - root.modal-h : (self.height - root.modal-h) / 2;
+    arrive := Tween { }
+
+    Rectangle {
+        background: Theme.shade;
+        opacity: arrive.t;
+        TouchArea {
+            clicked => {
+                Nav.activate("style.close", 0);
+            }
+        }
+    }
+
+    Rectangle {
+        x: root.modal-x;
+        y: root.modal-y + (1 - arrive.t) * 20px;
+        width: root.modal-w;
+        height: root.modal-h;
+        opacity: arrive.t;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: Theme.phone ? 0px : 4px;
+        TouchArea { }
+
+        Label {
+            x: 16px;
+            y: 12px;
+            width: parent.width - 96px;
+            height: 24px;
+            text: I18n.upper(@tr("Style"));
+            color: Theme.cursor;
+        }
+
+        WordButton {
+            x: parent.width - self.width - 12px + self.pad;
+            y: 10px;
+            nav: "style.close";
+            text: I18n.upper(@tr("Close"));
+        }
+
+        for st[i] in NavicustView.style-rows: Rectangle {
+            property <length> col-w: (parent.width - 40px) / 2;
+            x: 16px + mod(i, 2) * (self.col-w + 8px);
+            y: 52px + floor(i / 2) * 56px;
+            width: self.col-w;
+            height: 48px;
+            background: st-touch.has-hover ? Theme.raised-hover : Theme.raised;
+            border-width: st.selected || (Nav.id == "style.choice" && Nav.index == i) ? 1.5px : 1px;
+            border-color: (Nav.id == "style.choice" && Nav.index == i) ? Theme.cursor : (st.selected ? Theme.action : Theme.line);
+            border-radius: 4px;
+
+            Text {
+                x: 10px;
+                y: 6px;
+                width: parent.width - 20px;
+                height: 18px;
+                text: st.name;
+                color: st.selected ? Theme.action : Theme.text;
+                font-family: Theme.body;
+                font-size: 13px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            HorizontalLayout {
+                x: 10px;
+                y: 27px;
+                height: 14px;
+                spacing: 4px;
+                alignment: start;
+                for ac in st.colors: Rectangle {
+                    width: 14px;
+                    height: 14px;
+                    border-width: ac.bonus ? 1.5px : 0px;
+                    border-color: Theme.cursor;
+                    Rectangle {
+                        x: 2px;
+                        y: 2px;
+                        width: 10px;
+                        height: 10px;
+                        background: ac.tone;
+                        border-width: 1px;
+                        border-color: #00000088;
+                    }
+                }
+            }
+
+            Focusable {
+                nav: "style.choice";
+                nav-index: i;
+            }
+
+            st-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    Nav.activate("style.choice", i);
+                }
+            }
         }
     }
 }

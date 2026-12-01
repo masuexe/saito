@@ -843,3 +843,128 @@ msgstr "공용"
 msgctxt "filter"
 msgid "Dark Chips"
 msgstr "다크 칩"
+
+# ---- EXE3 NaviCust Style color rules & ModTools EX Codes.
+
+msgid "{} off-color programs, ModTools limit {}"
+msgstr "스타일 불일치 프로그램 {}개 (개조 툴 상한 {})"
+
+msgid "EX Code cannot be combined with an off-color program"
+msgstr "EX 코드는 스타일 불일치 프로그램과 함께 사용할 수 없습니다"
+
+msgid "Style"
+msgstr "스타일"
+
+msgid "Allowed"
+msgstr "허용 색상"
+
+msgid "ModTools"
+msgstr "개조 툴"
+
+msgid "EX Code"
+msgstr "EX 코드"
+
+msgid "EX Codes"
+msgstr "EX 코드"
+
+msgid "ModTools · EX Codes"
+msgstr "개조 툴 · EX 코드"
+
+msgid "Search EX Codes"
+msgstr "EX 코드 검색"
+
+msgid "Auto bypass"
+msgstr "에러 해제"
+
+msgid "Conflict"
+msgstr "충돌"
+
+msgid "Over limit"
+msgstr "상한 초과"
+
+msgid "Bypass"
+msgstr "해제됨"
+
+msgid "Off-color"
+msgstr "다른 색"
+
+msgid "Off-color!"
+msgstr "색상 충돌"
+
+msgid "No bug"
+msgstr "버그 없음"
+
+msgid "Custom -1"
+msgstr "커스텀-1"
+
+msgid "Custom -2"
+msgstr "커스텀-2"
+
+msgid "Poison"
+msgstr "독늪"
+
+msgid "Poison trail"
+msgstr "독늪 패널 버그"
+
+msgid "{} compatible"
+msgstr "{} 호환"
+
+msgid "Off-color ({}) · uses ModTools"
+msgstr "다른 색 ({}) · 개조 툴 사용"
+
+msgid "Off-color · uses ModTools"
+msgstr "다른 색 · 개조 툴 사용"
+
+msgid "Off-color ({}) · ModTools full"
+msgstr "다른 색 ({}) · 개조 툴 사용 중"
+
+msgid "Off-color · ModTools full"
+msgstr "다른 색 · 개조 툴 사용 중"
+
+msgid "No EX Code equipped"
+msgstr "EX 코드 없음"
+
+msgid "EX: {}"
+msgstr "EX: {}"
+
+msgid "Bypass: {} ({})"
+msgstr "해제: {} ({})"
+
+msgid "Bypass: {}"
+msgstr "해제: {}"
+
+msgid "{} × EX: {}"
+msgstr "{} × EX: {}"
+
+msgid "Off-color {}/{}"
+msgstr "다른 색 {}/{}"
+
+msgid "Pick 1 EX Code, or place 1 off-color program to auto-bypass"
+msgstr "EX 코드 1개를 선택하거나 다른 색 프로그램 1개를 자동 해제합니다"
+
+msgid "Active with no side-effect bug"
+msgstr "부작용 버그 없이 적용됨"
+
+msgid "Side effect: {} (not cleared by BugStop)"
+msgstr "부작용: {} (버그스토퍼 적용 불가)"
+
+msgid "Error Code auto-bypassed · remove off-color program to use EX Code"
+msgstr "에러 코드 자동 해제 중 · 다른 색을 제거하면 EX 코드 사용 가능"
+
+msgid "Remove the off-color program or clear the EX Code"
+msgstr "다른 색 프로그램을 제거하거나 EX 코드를 해제하세요"
+
+msgid "ModTools can bypass at most {} off-color program"
+msgstr "개조 툴로 해제할 수 있는 다른 색 프로그램은 최대 {}개입니다"
+
+msgid "Current ruleset does not allow this EX Code"
+msgstr "현재 규칙에서는 이 EX 코드를 사용할 수 없습니다"
+
+msgid "No EX Code"
+msgstr "EX 코드 사용 안 함"
+
+msgid "Clear the ModTools EX Code slot"
+msgstr "개조 툴의 EX 코드를 비웁니다"
+
+msgid "Board has off-color program ({}): selecting an EX Code will cause a ModTools conflict."
+msgstr "다른 색 프로그램({})이 배치되어 있어 EX 코드를 선택하면 개조 툴 충돌이 발생합니다."

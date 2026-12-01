@@ -35,6 +35,7 @@ pub type Shape = Vec<Vec<bool>>;
 /// The setup fields the grid edits.
 pub const SIZE_FIELD: &str = "navicust_expansions";
 pub const PIECES_FIELD: &str = "navicust_programs";
+pub const EX_CODE_FIELD: &str = "navicust_ex_code";
 /// The game's module the boards are read from.
 pub const MODULE: &str = "rules/navicust/board";
 
@@ -72,9 +73,24 @@ pub fn tone(name: Option<&str>) -> slint::Color {
     slint::Color::from_rgb_u8(r, g, b)
 }
 
+/// Metadata for a ModTools EX code entry (`code` for flavor, optional un-BugStop-able `ex_bug`).
+#[derive(Clone, Debug, Default)]
+pub struct ExCodeInfo {
+    pub code: String,
+    pub ex_bug: Option<String>,
+}
+
+/// Optional ModTools Error ID rule for an off-color program (fixed like `"A1"`, or style-dependent like `"S2C"`).
+#[derive(Clone, Debug)]
+pub enum ErrorCodeRule {
+    Fixed(String),
+    ByStyle(HashMap<String, String>),
+}
+
 /// What the grid reads of a game: its boards (and whether a side says
-/// which: `sized`), its command line, its color bar's slots, and its pieces'
-/// collection, shapes (plain and compressed), colors and plus marks.
+/// which: `sized`), its command line, its color bar's slots, optional
+/// style-dependent color compatibility & ModTools EX code metadata, and its
+/// pieces' collection, shapes (plain and compressed), colors and plus marks.
 #[derive(Clone, Debug, Default)]
 pub struct GridData {
     pub boards: Vec<Vec<Vec<u8>>>,
@@ -85,6 +101,14 @@ pub struct GridData {
     pub shapes: HashMap<(u16, bool), Shape>,
     pub colors: HashMap<u16, Vec<String>>,
     pub plus: HashSet<u16>,
+    pub style_fact: Option<String>,
+    pub universal_colors: Vec<String>,
+    pub style_colors: HashMap<String, Option<String>>,
+    pub error_bypass_limit: Option<usize>,
+    pub ex_code_field: Option<String>,
+    pub ex_code_collection: Option<String>,
+    pub ex_codes: HashMap<u16, ExCodeInfo>,
+    pub error_codes: HashMap<String, ErrorCodeRule>,
 }
 
 
@@ -148,6 +172,48 @@ pub fn read(content: &Arc<Content>, module: Option<&Data>) -> Option<GridData> {
         if d.spec.field("plus") == &Data::Bool(true) {
             data.plus.insert(h.0);
         }
+    }
+    // Optional Style-dependent color restriction & ModTools EX code data (e.g. EXE3).
+    data.style_fact = module.field("STYLE_FACT").str().map(str::to_string);
+    if let Data::List(items) = module.field("UNIVERSAL_COLORS") {
+        data.universal_colors = items.iter().filter_map(|v| v.str().map(str::to_string)).collect();
+    }
+    if let Data::Map(entries) = module.field("STYLE_COLORS") {
+        for (k, v) in entries {
+            let bonus = v.str().filter(|s| !s.is_empty()).map(str::to_string);
+            data.style_colors.insert(k.to_string(), bonus);
+        }
+    }
+    data.error_bypass_limit = module.field("ERROR_BYPASS_LIMIT").int().and_then(|n| usize::try_from(n).ok());
+    if let Data::Map(entries) = module.field("ERROR_CODES") {
+        for (k, v) in entries {
+            match v {
+                Data::Str(s) => {
+                    data.error_codes.insert(k.to_string(), ErrorCodeRule::Fixed(s.clone()));
+                }
+                Data::Map(by_style) => {
+                    let map: HashMap<String, String> = by_style
+                        .iter()
+                        .filter_map(|(st, code)| code.str().map(|c| (st.to_string(), c.to_string())))
+                        .collect();
+                    data.error_codes.insert(k.to_string(), ErrorCodeRule::ByStyle(map));
+                }
+                _ => {}
+            }
+        }
+    }
+    if let Some(ex_field) = module.field("EX_CODE_FIELD").str()
+        && let Some(FieldType::Ref(Registry::Entry, Some(ex_coll))) = field(ex_field)
+    {
+        data.ex_code_field = Some(ex_field.to_string());
+        for h in content.defs.entries_of(&ex_coll) {
+            if let Some(d) = content.defs.definitions.get(Registry::Entry, &content.defs.entry(h).key) {
+                let code = d.spec.field("code").str().unwrap_or("").to_string();
+                let ex_bug = d.spec.field("ex_bug").str().map(str::to_string);
+                data.ex_codes.insert(h.0, ExCodeInfo { code, ex_bug });
+            }
+        }
+        data.ex_code_collection = Some(ex_coll);
     }
     Some(data)
 }
@@ -341,6 +407,81 @@ impl GridData {
         }
         let taken = self.occupied(others);
         cs.iter().find_map(|c| taken.get(c)).map(|&other| saito_match::Wrong::Overlap { other })
+    }
+
+    /// Whether this game enforces Style-dependent allowed NaviCust colors.
+    pub fn has_style_colors(&self) -> bool {
+        self.style_fact.is_some() && !self.universal_colors.is_empty()
+    }
+
+    /// Whether this game has a ModTools slot (Error-Code bypass and/or EX Code selection).
+    pub fn has_modtools(&self) -> bool {
+        self.error_bypass_limit.is_some() || self.ex_code_collection.is_some()
+    }
+
+    /// Active Style variant ID from `side` (e.g. `"custom"`), if the game declares `STYLE_FACT`.
+    pub fn current_style(&self, c: &Content, side: &Side) -> Option<String> {
+        let fact = self.style_fact.as_deref()?;
+        match side.facts.get(c, fact) {
+            Some(Stated::Variant(Some(v))) => Some(v),
+            _ => None,
+        }
+    }
+
+    /// The bonus color granted by `style`, if any.
+    pub fn style_bonus_color(&self, style: Option<&str>) -> Option<&str> {
+        let style = style?;
+        self.style_colors.get(style).and_then(|c| c.as_deref())
+    }
+
+    /// All natively allowed colors for `style`: universal colors followed by the style's bonus color (if any).
+    pub fn allowed_colors_for(&self, style: Option<&str>) -> Vec<String> {
+        let mut out = self.universal_colors.clone();
+        if let Some(bonus) = self.style_bonus_color(style)
+            && !out.iter().any(|c| c == bonus)
+        {
+            out.push(bonus.to_string());
+        }
+        out
+    }
+
+    /// Whether `color` is natively compatible with `style` (always true when the game has no style color rules).
+    pub fn is_color_compatible(&self, style: Option<&str>, color: &str) -> bool {
+        if !self.has_style_colors() {
+            return true;
+        }
+        self.universal_colors.iter().any(|c| c == color) || self.style_bonus_color(style) == Some(color)
+    }
+
+    /// Classic ModTools Error ID (e.g. `"A1"`, `"S2C"`) for off-color program `piece` under `style`.
+    pub fn error_code_for(&self, content: &Content, piece: u16, style: Option<&str>) -> Option<String> {
+        let name = content.defs.entry(saito_content_api::EntryHandle(piece)).id();
+        match self.error_codes.get(name)? {
+            ErrorCodeRule::Fixed(code) => Some(code.clone()),
+            ErrorCodeRule::ByStyle(map) => style.and_then(|s| map.get(s)).or_else(|| map.get("normal")).cloned(),
+        }
+    }
+
+    /// Currently equipped EX code entry handle on `side`, if any.
+    pub fn ex_code(&self, c: &Content, side: &Side) -> Option<u16> {
+        let field = self.ex_code_field.as_deref()?;
+        match side.facts.get(c, field) {
+            Some(Stated::Def(Registry::Entry, Some(h))) => Some(h),
+            _ => None,
+        }
+    }
+
+    /// Equip or clear the EX code entry on `side`. Returns whether the fact was updated.
+    pub fn set_ex_code(&self, c: &Content, side: &mut Side, entry: Option<u16>) -> bool {
+        let Some(field) = self.ex_code_field.as_deref() else { return false };
+        if self.ex_code(c, side) == entry {
+            return false;
+        }
+        let val = match entry {
+            Some(h) => Fact::Value(saito_content_api::Value::Def(Registry::Entry, h)),
+            None => Fact::Value(saito_content_api::Value::Nil),
+        };
+        side.set_fact(c, field, &[val]).is_ok()
     }
 }
 
@@ -640,5 +781,47 @@ mod tests {
         assert_eq!(rotate(&up, 1), right);
         assert_eq!(rotate(&up, 4), up);
         assert_eq!(cells(&right, 5, 5), [(5, 5), (6, 5)]);
+    }
+
+    #[test]
+    fn exe3_grid_reads_style_colors_compressed_shapes_and_ex_codes() {
+        let content = saito_match::testing::exe3_content();
+        let data = read_game(&content, "exe3").expect("exe3 grid reads");
+        assert_eq!(data.boards.len(), 1);
+        assert_eq!(size(&data.boards[0]), "5x5");
+        assert!(data.has_style_colors());
+        assert!(data.has_modtools());
+        assert_eq!(data.ex_codes.len(), 36);
+        assert_eq!(data.error_bypass_limit, Some(1));
+
+        // 41 ability programs compress into distinct shapes; 9 plus parts do not.
+        let compressible = data.colors.keys().filter(|&&p| data.compresses(p)).count();
+        assert_eq!(compressible, 41);
+
+        // Style color compatibility checks.
+        assert!(data.is_color_compatible(Some("custom"), "blue"));
+        assert!(!data.is_color_compatible(Some("custom"), "red"));
+        assert!(!data.is_color_compatible(Some("custom"), "orange"));
+        assert!(!data.is_color_compatible(Some("bug"), "purple"));
+        assert!(data.is_color_compatible(Some("bug"), "dark"));
+        assert!(!data.is_color_compatible(Some("normal"), "dark"));
+
+        // Classic Error IDs resolve per program and style group.
+        let hubbatc = saito_match::ids::entry(&content, "exe3", &data.collection, "hubbatc").unwrap().0;
+        let sprarmor = saito_match::ids::entry(&content, "exe3", &data.collection, "sprarmor").unwrap().0;
+        assert_eq!(data.error_code_for(&content, sprarmor, Some("custom")).as_deref(), Some("A1"));
+        assert_eq!(data.error_code_for(&content, hubbatc, Some("custom")).as_deref(), Some("S2C"));
+        assert_eq!(data.error_code_for(&content, hubbatc, Some("guts")).as_deref(), Some("S2S"));
+        assert_eq!(data.error_code_for(&content, hubbatc, Some("normal")).as_deref(), Some("S2G"));
+
+        // EX code set & clear roundtrip.
+        let builds = saito_match::build::Builds::of(&content, "exe3").unwrap();
+        let mut side = builds.new_build(&content, "white").unwrap();
+        let ex_air = saito_match::ids::entry(&content, "exe3", "navicust_ex_codes", "airshoes").unwrap().0;
+        assert_eq!(data.ex_code(&content, &side), None);
+        assert!(data.set_ex_code(&content, &mut side, Some(ex_air)));
+        assert_eq!(data.ex_code(&content, &side), Some(ex_air));
+        assert!(data.set_ex_code(&content, &mut side, None));
+        assert_eq!(data.ex_code(&content, &side), None);
     }
 }

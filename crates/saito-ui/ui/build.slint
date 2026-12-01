@@ -584,6 +584,12 @@ export global BuildWords {
     public pure function overlap() -> string {
         return @tr("Two pieces overlap");
     }
+    public pure function color-bypass-limit(used: int, limit: int) -> string {
+        return @tr("{} off-color programs, ModTools limit {}", used, limit);
+    }
+    public pure function mod-tools-conflict() -> string {
+        return @tr("EX Code cannot be combined with an off-color program");
+    }
     public pure function wrong-slot(entry: string, own: string) -> string {
         return @tr("{} belongs in slot {}", entry, own);
     }

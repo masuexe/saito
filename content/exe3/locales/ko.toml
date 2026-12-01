@@ -458,6 +458,47 @@ language = "ko"
 "move" = "이동 버그"
 "panel" = "패널 버그"
 "support" = "서포트 버그"
+"ex_custom_1" = "커스텀-1 (EX)"
+"ex_custom_2" = "커스텀-2 (EX)"
+"ex_poison_trail" = "독늪 패널 버그 (EX)"
+
+[navicust_ex_codes]
+"hp-100" = { name = "HP+100", description = "최대 HP +100" }
+"hp-150" = { name = "HP+150", description = "최대 HP +150" }
+"hp-200" = { name = "HP+200", description = "최대 HP +200" }
+"hp-250" = { name = "HP+250", description = "최대 HP +250" }
+"hp-300" = { name = "HP+300", description = "최대 HP +300" }
+"hp-350" = { name = "HP+350", description = "최대 HP +350" }
+"sprarmor" = { name = "슈퍼아머", description = "공격을 받아도 경직되지 않는다" }
+"shdwshoe" = { name = "섀도우슈즈", description = "금 간 패널을 밟아도 부서지지 않는다" }
+"flotshoe" = { name = "플로트슈즈", description = "패널의 부정적 효과를 무시한다" }
+"undersht" = { name = "언더셔츠", description = "치명상을 받아도 HP 1로 버틴다" }
+"block" = { name = "블록", description = "B+좌 입력으로 피해 반감" }
+"shield" = { name = "실드", description = "B+좌 입력으로 공격을 막는다" }
+"megfldr1" = { name = "메가칩+1", description = "폴더 메가클래스 상한 +1" }
+"sneakrun" = { name = "스니크런", description = "약한 바이러스와의 조우를 회피" }
+"humor" = { name = "유머센스", description = "L 버튼으로 재미있는 대사를 듣는다" }
+"hp-400" = { name = "HP+400", description = "최대 HP +400 (커스텀-1)" }
+"hp-450" = { name = "HP+450", description = "최대 HP +450 (커스텀-1)" }
+"hp-500" = { name = "HP+500", description = "최대 HP +500 (커스텀-1)" }
+"hp-550" = { name = "HP+550", description = "최대 HP +550 (커스텀-1)" }
+"brakchrg" = { name = "브레이크차지", description = "차지샷에 가드 파괴 부여 (커스텀-1)" }
+"airshoes" = { name = "에어슈즈", description = "구멍 위에서도 이동 가능 (커스텀-1)" }
+"reflect" = { name = "리플렉트", description = "B+좌 입력으로 공격을 반사 (커스텀-1)" }
+"antidmg" = { name = "카와리미매직", description = "B+좌 입력으로 수리검 반격 (커스텀-1)" }
+"megfldr2" = { name = "메가칩+2", description = "폴더 메가클래스 상한 +2 (커스텀-1)" }
+"hp-600" = { name = "HP+600", description = "최대 HP +600 (커스텀-2)" }
+"hp-650" = { name = "HP+650", description = "최대 HP +650 (커스텀-2)" }
+"hp-700" = { name = "HP+700", description = "최대 HP +700 (커스텀-2)" }
+"brakbust" = { name = "브레이크버스터", description = "버스터에 가드 파괴 부여 (커스텀-2)" }
+"fstgauge" = { name = "퀵게이지", description = "게이지가 빨라진다 (커스텀-2)" }
+"hp-800" = { name = "HP+800", description = "최대 HP +800 (독늪 패널 버그)" }
+"hp-900" = { name = "HP+900", description = "최대 HP +900 (독늪 패널 버그)" }
+"hp-1000" = { name = "HP+1000", description = "최대 HP +1000 (독늪 패널 버그)" }
+"megfldr3" = { name = "메가칩+3", description = "폴더 메가클래스 상한 +3 (독늪 패널 버그)" }
+"megfldr4" = { name = "메가칩+4", description = "폴더 메가클래스 상한 +4 (독늪 패널 버그)" }
+"megfldr5" = { name = "메가칩+5", description = "폴더 메가클래스 상한 +5 (독늪 패널 버그)" }
+"gigfldr1" = { name = "기가칩+1", description = "폴더 기가클래스 상한 +1 (독늪 패널 버그)" }
 
 [builds]
 "versions" = "버전을 선택합니다."
@@ -481,8 +522,8 @@ language = "ko"
 [rulesets]
 "category.folder" = "칩"
 "category.navicust_programs" = "내비커스트"
-"preset.masters" = "마스터 클래스"
-"preset.senior" = "시니어 클래스"
+"category.navicust_ex_code" = "EX 코드"
+"preset.unrestricted" = "무제한"
 "theirs" = "호스트 규칙"
 
 [battle_themes]

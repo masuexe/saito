@@ -89,6 +89,10 @@ pub enum Wrong {
     OffBoard,
     /// A piece over the piece at entry `other` (from 0).
     Overlap { other: usize },
+    /// Too many off-color programs for the active style's ModTools bypass limit.
+    ColorBypassLimit(Count),
+    /// A ModTools EX code cannot be combined with an off-color program.
+    ModToolsConflict,
     /// An entry of a list whose entries go in slots sits in slot `slot`
     /// (from 0) and belongs in slot `own` (EXE4's patch card out of its
     /// catalog slot: [`crate::build::Slots`] names the slots). A build's
@@ -173,6 +177,8 @@ impl Wrong {
                 "budget" => Wrong::Budget(count()?),
                 "off_board" => Wrong::OffBoard,
                 "overlap" => Wrong::Overlap { other: usize::try_from(number("other")?).ok()?.checked_sub(1)? },
+                "color_bypass_limit" => Wrong::ColorBypassLimit(count()?),
+                "mod_tools_conflict" => Wrong::ModToolsConflict,
                 "slot" => Wrong::Slot { entry: entry()?, slot: number("value")?.try_into().ok()?, own: number("own")?.try_into().ok()? },
                 "unobtainable" => Wrong::Unobtainable,
                 _ => return None,
@@ -183,7 +189,7 @@ impl Wrong {
 
     /// The kinds of the rules' problems this crate types (what a game's
     /// rules may name a problem: core.d.luau's `SetupProblem`).
-    pub const RULES_KINDS: [&'static str; 23] = [
+    pub const RULES_KINDS: [&'static str; 25] = [
         "folder_size",
         "chip_not_allowed",
         "chip_code",
@@ -204,6 +210,8 @@ impl Wrong {
         "budget",
         "off_board",
         "overlap",
+        "color_bypass_limit",
+        "mod_tools_conflict",
         "slot",
         "unobtainable",
         "invalid",

@@ -860,3 +860,128 @@ msgstr "通用"
 msgctxt "filter"
 msgid "Dark Chips"
 msgstr "黑暗芯片"
+
+# ---- EXE3 NaviCust Style color rules & ModTools EX Codes.
+
+msgid "{} off-color programs, ModTools limit {}"
+msgstr "{} 个异色程序，改造工具上限 {}"
+
+msgid "EX Code cannot be combined with an off-color program"
+msgstr "EX代码不可与异色程序同时使用"
+
+msgid "Style"
+msgstr "形态"
+
+msgid "Allowed"
+msgstr "可用颜色"
+
+msgid "ModTools"
+msgstr "改造工具"
+
+msgid "EX Code"
+msgstr "EX代码"
+
+msgid "EX Codes"
+msgstr "EX代码"
+
+msgid "ModTools · EX Codes"
+msgstr "改造工具 · EX代码"
+
+msgid "Search EX Codes"
+msgstr "搜索 EX代码"
+
+msgid "Auto bypass"
+msgstr "错误代码绕过"
+
+msgid "Conflict"
+msgstr "冲突"
+
+msgid "Over limit"
+msgstr "超限"
+
+msgid "Bypass"
+msgstr "已绕过"
+
+msgid "Off-color"
+msgstr "异色"
+
+msgid "Off-color!"
+msgstr "异色冲突"
+
+msgid "No bug"
+msgstr "无BUG"
+
+msgid "Custom -1"
+msgstr "改装-1"
+
+msgid "Custom -2"
+msgstr "改装-2"
+
+msgid "Poison"
+msgstr "毒沼"
+
+msgid "Poison trail"
+msgstr "毒沼地面BUG"
+
+msgid "{} compatible"
+msgstr "{} 兼容"
+
+msgid "Off-color ({}) · uses ModTools"
+msgstr "异色 ({}) · 占用改造工具"
+
+msgid "Off-color · uses ModTools"
+msgstr "异色 · 占用改造工具"
+
+msgid "Off-color ({}) · ModTools full"
+msgstr "异色 ({}) · 改造工具已满"
+
+msgid "Off-color · ModTools full"
+msgstr "异色 · 改造工具已满"
+
+msgid "No EX Code equipped"
+msgstr "未选择 EX代码"
+
+msgid "EX: {}"
+msgstr "EX: {}"
+
+msgid "Bypass: {} ({})"
+msgstr "绕过: {} ({})"
+
+msgid "Bypass: {}"
+msgstr "绕过: {}"
+
+msgid "{} × EX: {}"
+msgstr "{} × EX: {}"
+
+msgid "Off-color {}/{}"
+msgstr "异色 {}/{}"
+
+msgid "Pick 1 EX Code, or place 1 off-color program to auto-bypass"
+msgstr "可选 1 个 EX代码，或放置 1 个异色程序自动绕过"
+
+msgid "Active with no side-effect bug"
+msgstr "已生效，无副作用BUG"
+
+msgid "Side effect: {} (not cleared by BugStop)"
+msgstr "副作用: {}（无法被BUG停止器消除）"
+
+msgid "Error Code auto-bypassed · remove off-color program to use EX Code"
+msgstr "已自动绕过错误代码 · 移除异色程序后可选 EX代码"
+
+msgid "Remove the off-color program or clear the EX Code"
+msgstr "请移除异色程序或清除 EX代码（二选一）"
+
+msgid "ModTools can bypass at most {} off-color program"
+msgstr "改造工具最多仅可绕过 {} 个异色程序"
+
+msgid "Current ruleset does not allow this EX Code"
+msgstr "当前规则集不允许使用此 EX代码"
+
+msgid "No EX Code"
+msgstr "不使用 EX代码"
+
+msgid "Clear the ModTools EX Code slot"
+msgstr "清空改造工具中的 EX代码"
+
+msgid "Board has off-color program ({}): selecting an EX Code will cause a ModTools conflict."
+msgstr "个人化装置上存在异色程序（{}）：选择 EX代码将导致改造工具冲突。"

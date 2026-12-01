@@ -235,13 +235,11 @@ local function compile(side: number)
         end
     end
 
-    -- HubBatc self-bug (halves base HP) and style color mismatch bug.
+    -- HubBatc self-bug (halves base HP). Style color mismatches are handled as ModTools Error Codes in `validate`,
+    -- not as regular NaviCust bugs.
     for _, p in parts do
         if p.program.id == HUBBATC then
             count(p.program.bug)
-        end
-        if not styles.allowed_color(style_type, p.color) then
-            count(p.program.bug or "move")
         end
     end
 
@@ -308,6 +306,29 @@ local function compile(side: number)
     for _, bug in programs.BUGS do
         kept[bug] = math.min(counts[bug] or 0, 0xFF)
     end
+
+    -- ModTools EX Code: applied after BugStop so EX side-effect bugs (`custom_1`, `custom_2`, `poison_trail`)
+    -- cannot be suppressed by BugStop.
+    local ex = setup.navicust_ex_code :: NaviCustExCode?
+    if ex ~= nil then
+        local ex_work: Work = { hp = 0, bug_stop = false, support = nil }
+        for _, e in ex.effects or {} do
+            apply(stats, e, ex_work)
+        end
+        if ex_work.hp ~= 0 then
+            stats.max_hp = bit32.band(stats.max_hp + ex_work.hp, 0xFFFF)
+            stats.hp = stats.max_hp
+        end
+        local eb = ex.ex_bug
+        if eb == "custom_1" then
+            stats.custom_level = math.max(stats.custom_level - 1, 1)
+        elseif eb == "custom_2" then
+            stats.custom_level = math.max(stats.custom_level - 2, 1)
+        elseif eb == "poison_trail" then
+            stats.panel_trail = 4
+        end
+    end
+
     local st = api.state(side)
     local has_support_bug = stats.support_bug
     st.rush_armed = (not has_support_bug) and (work.support == "rush")
@@ -349,21 +370,37 @@ local function round_start(side: number)
 end
 
 local function validate(side: number, problem: (p: SetupProblem) -> ())
-    local parts = rules.setup_of(side).navicust_programs :: { Placed }
-    if #parts > 0 and battle.navi(side).navi.forms == nil then
-        problem({
-            kind = "not_taken",
-            field = "navicust_programs",
-            text = "a NaviCust, but only MegaMan compiles NaviCust programs",
-        })
+    local setup = rules.setup_of(side)
+    local parts = setup.navicust_programs :: { Placed }
+    local ex = setup.navicust_ex_code :: NaviCustExCode?
+    if battle.navi(side).navi.forms == nil then
+        if #parts > 0 then
+            problem({
+                kind = "not_taken",
+                field = "navicust_programs",
+                text = "a NaviCust, but only MegaMan compiles NaviCust programs",
+            })
+        end
+        if ex ~= nil then
+            problem({
+                kind = "not_taken",
+                field = "navicust_ex_code",
+                text = "a ModTools EX code, but only MegaMan compiles NaviCust",
+            })
+        end
         return
     end
+    local style_type: string = setup.style_type or "normal"
+    local bypass_limit: number = board.ERROR_BYPASS_LIMIT or 1
+    local off_color: { number } = {}
     local grid: { [number]: number } = {}
     for i, p in parts do
         local def = p.program
         local what = string.format("navicust program %d (%s)", i, battle.name(def))
         if table.find(def.colors, p.color) == nil then
             problem({ kind = "invalid", field = "navicust_programs", entry = i, text = string.format("%s: invalid color %s", what, p.color) })
+        elseif not styles.allowed_color(style_type, p.color) then
+            table.insert(off_color, i)
         end
         if p.rotation > 3 then
             problem({
@@ -409,6 +446,39 @@ local function validate(side: number, problem: (p: SetupProblem) -> ())
             end
             grid[at] = i
         end
+    end
+    if #off_color > bypass_limit then
+        for _, idx in off_color do
+            problem({
+                kind = "color_bypass_limit",
+                field = "navicust_programs",
+                entry = idx,
+                used = #off_color,
+                limit = bypass_limit,
+                text = string.format("%d off-color NaviCust programs for %s style, ModTools limit %d", #off_color, style_type, bypass_limit),
+            })
+        end
+        if ex ~= nil then
+            problem({
+                kind = "mod_tools_conflict",
+                field = "navicust_ex_code",
+                text = "EX code cannot be combined with off-color NaviCust programs",
+            })
+        end
+    elseif #off_color > 0 and ex ~= nil then
+        for _, idx in off_color do
+            problem({
+                kind = "mod_tools_conflict",
+                field = "navicust_programs",
+                entry = idx,
+                text = "off-color NaviCust program conflicts with active ModTools EX code",
+            })
+        end
+        problem({
+            kind = "mod_tools_conflict",
+            field = "navicust_ex_code",
+            text = "EX code cannot be combined with an off-color NaviCust program",
+        })
     end
 end
 
@@ -471,6 +541,20 @@ local function overview(side: number, out: SetupOverview)
         local level = math.min(kept[bug], 3)
         if level > 0 then
             local brought: SetupBug = { name = bug, level = level }
+            table.insert(out.bugs, brought)
+        end
+    end
+    local ex = rules.setup_of(side).navicust_ex_code :: NaviCustExCode?
+    if ex ~= nil then
+        for _, e in ex.effects or {} do
+            if e.kind == "outside" or not NUMBERS[e.kind] then
+                local source: SetupSource = { entry = ex }
+                table.insert(out.abilities, source)
+                break
+            end
+        end
+        if ex.ex_bug ~= nil then
+            local brought: SetupBug = { name = "ex_" .. ex.ex_bug, level = 1 }
             table.insert(out.bugs, brought)
         end
     end

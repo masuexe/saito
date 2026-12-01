@@ -458,6 +458,47 @@ language = "ja"
 "move" = "いどうバグ"
 "panel" = "パネルバグ"
 "support" = "サポートバグ"
+"ex_custom_1" = "カスタム-1 (EX)"
+"ex_custom_2" = "カスタム-2 (EX)"
+"ex_poison_trail" = "毒沼パネルバグ (EX)"
+
+[navicust_ex_codes]
+"hp-100" = { name = "HP+100", description = "マックスHPが100ふえる" }
+"hp-150" = { name = "HP+150", description = "マックスHPが150ふえる" }
+"hp-200" = { name = "HP+200", description = "マックスHPが200ふえる" }
+"hp-250" = { name = "HP+250", description = "マックスHPが250ふえる" }
+"hp-300" = { name = "HP+300", description = "マックスHPが300ふえる" }
+"hp-350" = { name = "HP+350", description = "マックスHPが350ふえる" }
+"sprarmor" = { name = "スーパーアーマー", description = "攻撃をくらってものけぞらない" }
+"shdwshoe" = { name = "シャドーシューズ", description = "ヒビパネルをふんでもわれない" }
+"flotshoe" = { name = "フロートシューズ", description = "パネルのえいきょうをうけない" }
+"undersht" = { name = "アンダーシャツ", description = "ちしりょうのダメージをHP1でたえる" }
+"block" = { name = "ブロック", description = "Ⓑ+左のコマンドでダメージ半減" }
+"shield" = { name = "シールド", description = "Ⓑ+左のコマンドで攻撃をふせぐ" }
+"megfldr1" = { name = "メガチップ+1", description = "メガクラスチップの上限+1" }
+"sneakrun" = { name = "シノビダッシュ", description = "よわいウイルスにあいにくくなる" }
+"humor" = { name = "ユーモアセンス", description = "Lボタンでおもしろいことをいう" }
+"hp-400" = { name = "HP+400", description = "マックスHP+400（カスタム-1）" }
+"hp-450" = { name = "HP+450", description = "マックスHP+450（カスタム-1）" }
+"hp-500" = { name = "HP+500", description = "マックスHP+500（カスタム-1）" }
+"hp-550" = { name = "HP+550", description = "マックスHP+550（カスタム-1）" }
+"brakchrg" = { name = "ブレイクチャージ", description = "チャージショットにブレイク付与（カスタム-1）" }
+"airshoes" = { name = "エアシューズ", description = "穴パネルの上もいどう可能（カスタム-1）" }
+"reflect" = { name = "リフレクト", description = "Ⓑ+左で攻撃をはねかえす（カスタム-1）" }
+"antidmg" = { name = "カワリミマジック", description = "Ⓑ+左でしゅりけん反撃（カスタム-1）" }
+"megfldr2" = { name = "メガチップ+2", description = "メガクラスチップの上限+2（カスタム-1）" }
+"hp-600" = { name = "HP+600", description = "マックスHP+600（カスタム-2）" }
+"hp-650" = { name = "HP+650", description = "マックスHP+650（カスタム-2）" }
+"hp-700" = { name = "HP+700", description = "マックスHP+700（カスタム-2）" }
+"brakbust" = { name = "ブレイクバスター", description = "バスターにブレイク付与（カスタム-2）" }
+"fstgauge" = { name = "クイックゲージ", description = "カスタムゲージがはやくなる（カスタム-2）" }
+"hp-800" = { name = "HP+800", description = "マックスHP+800（毒沼パネルバグ）" }
+"hp-900" = { name = "HP+900", description = "マックスHP+900（毒沼パネルバグ）" }
+"hp-1000" = { name = "HP+1000", description = "マックスHP+1000（毒沼パネルバグ）" }
+"megfldr3" = { name = "メガチップ+3", description = "メガクラスチップの上限+3（毒沼パネルバグ）" }
+"megfldr4" = { name = "メガチップ+4", description = "メガクラスチップの上限+4（毒沼パネルバグ）" }
+"megfldr5" = { name = "メガチップ+5", description = "メガクラスチップの上限+5（毒沼パネルバグ）" }
+"gigfldr1" = { name = "ギガチップ+1", description = "ギガクラスチップの上限+1（毒沼パネルバグ）" }
 
 [builds]
 "versions" = "バージョンを選択します。"
@@ -481,8 +522,8 @@ language = "ja"
 [rulesets]
 "category.folder" = "チップ"
 "category.navicust_programs" = "ナビカス"
-"preset.masters" = "マスタークラス"
-"preset.senior" = "シニアクラス"
+"category.navicust_ex_code" = "EXコード"
+"preset.unrestricted" = "無制限"
 "theirs" = "ホストのルール"
 
 [battle_themes]

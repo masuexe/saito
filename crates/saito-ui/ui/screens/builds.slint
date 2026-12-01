@@ -16,7 +16,7 @@ import { Tween } from "../motion.slint";
 import { VersionTag } from "../build.slint";
 import { NaviView, NaviTab, NaviOverlay } from "builds/navi.slint";
 import { FolderView, FolderTab, FolderOverlay } from "builds/folder.slint";
-import { NavicustView, NavicustTab, NavicustOverlay } from "builds/navicust.slint";
+import { NavicustView, NavicustTab, NavicustOverlay, NavicustExOverlay, NavicustStyleOverlay } from "builds/navicust.slint";
 import { PatchCardsView, PatchCardsTab, PatchCardsOverlay } from "builds/patch_cards.slint";
 import { AutoBattleView, AutoBattleTab, AutoBattleOverlay } from "builds/auto_battle.slint";
 import { PartyView, PartyTab, PartyOverlay } from "builds/party.slint";
@@ -292,6 +292,12 @@ export component BuildsOverlay inherits Rectangle {
     }
     if BuildsView.shown == EditorTab.navicust && NavicustView.sheet: NavicustOverlay {
         Rectangle { }  // (Copied in: docs/app.md §14.)
+    }
+    if BuildsView.shown == EditorTab.navicust && NavicustView.ex-sheet: NavicustExOverlay {
+        Rectangle { }
+    }
+    if BuildsView.shown == EditorTab.navicust && NavicustView.style-sheet: NavicustStyleOverlay {
+        Rectangle { }
     }
     if BuildsView.shown == EditorTab.folder && FolderView.sheet: FolderOverlay {
         Rectangle { }  // (Copied in: docs/app.md §14.)

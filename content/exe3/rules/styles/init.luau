@@ -49,7 +49,7 @@ local STYLE_COLOR: { [string]: string? } = {
 }
 
 function styles.allowed_color(style_type: string, color: string): boolean
-    if color == "white" or color == "pink" or color == "yellow" or color == "orange" or color == "purple" then
+    if color == "white" or color == "pink" or color == "yellow" then
         return true
     end
     return STYLE_COLOR[style_type] == color
