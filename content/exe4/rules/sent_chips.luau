@@ -8,10 +8,12 @@
 -- chips offered again (their entries' flags 2 and on, 0x0801F118) and a soul's chip (family 15), as they were picked:
 -- before the Atk+ chips and a Program Advance fold them, so an Atk+10 is listed. A dark chip offered to a dark
 -- MegaMan is a pick as any (its slot's flag 0x20 leaves its entry's flags alone, 0x0801EF5A), so it is sent too, and a
--- JunkSoul on either side may be offered it again: a dark chip's class is a standard chip's.
--- (The count wraps at 64, 0x08007EC2, which two folders of 30 never reach.)
+-- JunkSoul on either side may be offered it again: a dark chip's class is a standard chip's. Because offered dark chips
+-- don't come from the 30-chip folders, the list can pass 60 and wrap at 64 (0x08007EC2).
 
 local sent_chips = {}
+
+local MAX_SENT = 64
 
 type State = {
     sent: { FolderChip },
@@ -20,8 +22,8 @@ type State = {
 }
 
 sent_chips.state = {
-    -- A console's list.
-    sent = schema.list({ chip = "chip", code = "code" }, 60),
+    -- A console's list (0x0203DB70: 64 entries, wrapping at 64 in 0x08007EC2).
+    sent = schema.list({ chip = "chip", code = "code" }, MAX_SENT),
     -- The side's hand's (its block's +0x32), from OK to the install.
     sending = schema.list({ chip = "chip", code = "code" }, 5),
     -- Where this turn's blocks start in the console's list, plus one (none: 0).
@@ -56,18 +58,26 @@ function sent_chips.installed(side: number)
         end
         -- The block goes before this turn's side-0 block where the console lists side 1's first.
         local at = n + 1
-        if side == 1 and field.side_sign(console) < 0 and cs.turn ~= 0 then
+        if side == 1 and field.side_sign(console) < 0 and cs.turn ~= 0 and cs.turn <= n + 1 then
             at = cs.turn
         end
         local out: { FolderChip } = {}
+        local function append(entry: FolderChip)
+            out[#out + 1] = { chip = entry.chip, code = entry.code }
+            -- 0x08007EC2: reaching 64 wraps the count back to 0.
+            if #out >= MAX_SENT then
+                out = {}
+                cs.turn = 0
+            end
+        end
         for i = 1, at - 1 do
-            out[#out + 1] = { chip = sent[i].chip, code = sent[i].code }
+            append(sent[i])
         end
         for i = 1, #sending do
-            out[#out + 1] = { chip = sending[i].chip, code = sending[i].code }
+            append(sending[i])
         end
         for i = at, n do
-            out[#out + 1] = { chip = sent[i].chip, code = sent[i].code }
+            append(sent[i])
         end
         cs.sent = out
         if side == 1 then

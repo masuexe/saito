@@ -536,3 +536,182 @@ fn exe4_standard_navi_summons_trigger_anti_navi_without_navi_plus() {
         assert!(b.linked[1].chip.is_none(), "AntiNavi must spring on EXE4 Standard Navi summon {key}");
     }
 }
+
+/// Every absorbable field object in EXE5 and EXE6 must define a `look` (even
+/// `{ anim = 0, palette = 0, shadow = false }` for a `none` row of
+/// `0x0801D6B0` / `byte_8021220`), or CosmoMan / DustMan stops the battle when
+/// dropping it back.
+#[test]
+fn absorbable_field_objects_have_a_look() {
+    use saito_battle::content::IdentityClass;
+    for (name, content) in [("exe5", exe5_content()), ("exe6", exe6_content())] {
+        let missing: Vec<&str> = content
+            .defs
+            .identities
+            .iter()
+            .filter(|id| id.class == IdentityClass::FieldObject && id.scrap && id.look.is_none())
+            .map(|id| id.key.as_str())
+            .collect();
+        assert!(missing.is_empty(), "{name}: absorbable field objects missing `look`: {missing:?}");
+    }
+}
+
+/// EXE5: BoyBomb (NameID 0xD4) absorbed by CosmoMan must fall back to CosmoMan's
+/// own meteor look cleanly instead of stopping the battle.
+#[test]
+fn exe5_cosmoman_absorbs_boybomb_without_stopping() {
+    let content = exe5_content();
+    let mut b = start_fight(&content, "exe5");
+    let boybomb1 = crate::ids::chip(&content, "exe5", "boybomb1").unwrap();
+    let cosmoman = crate::ids::chip(&content, "exe5", "cosmoman").unwrap();
+
+    b.hands[0].cursor = 0;
+    b.hands[0].ids = [Some(boybomb1), Some(cosmoman), None, None, None, None];
+    b.hands[0].damage = [content.chip(boybomb1).damage, content.chip(cosmoman).damage, 0, 0, 0, 0];
+    b.hands[0].attack_bonus = [0; 6];
+    b.hands[0].charge_bonus = [0; 6];
+
+    for _ in 0..10 {
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, Default::default()], Default::default());
+        assert!(!b.is_stopped(), "engine stopped after BoyBomb1: {:?}", b.round_end());
+        if b.hands[0].cursor == 1 {
+            break;
+        }
+    }
+    assert_eq!(b.hands[0].cursor, 1, "BoyBomb1 should have been used");
+
+    for _ in 0..200 {
+        b.tick(&Default::default(), Default::default());
+        assert!(!b.is_stopped(), "engine stopped waiting for BoyBomb1: {:?}", b.round_end());
+        if !b.is_dimmed() && b.hands[0].cursor == 1 {
+            b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, Default::default()], Default::default());
+            assert!(!b.is_stopped(), "engine stopped triggering CosmoMan: {:?}", b.round_end());
+            if b.hands[0].cursor == 2 {
+                break;
+            }
+        }
+    }
+    assert_eq!(b.hands[0].cursor, 2, "CosmoMan should have been used");
+
+    let hp_before = b.objects.get(b.player(1).unwrap()).hp;
+    for _ in 0..420 {
+        b.tick(&Default::default(), Default::default());
+        assert!(!b.is_stopped(), "engine stopped during CosmoMan meteors: {:?}", b.round_end());
+    }
+    let hp_after = b.objects.get(b.player(1).unwrap()).hp;
+    assert!(hp_after < hp_before, "CosmoMan's meteors should have hit side 1 ({hp_before} -> {hp_after})");
+}
+
+/// EXE4: DarkSoul auto-battle targets `field.object_slot(other, 3)` first; BodyGuard's
+/// striker occupies slot 3 with no collision data, so placement checks must guard
+/// `has_collision` instead of stopping the battle.
+#[test]
+fn exe4_dark_soul_handles_bodyguard_striker_without_collision() {
+    let content = exe4_content();
+    let mut m = crate::pick::live(&content, "exe4", 3, None).unwrap();
+    let cannon = crate::ids::chip(&content, "exe4", "cannon").unwrap();
+    let thunder1 = crate::ids::chip(&content, "exe4", "thunder1").unwrap();
+    let bodygrd = crate::ids::chip(&content, "exe4", "bodygrd").unwrap();
+    let place = Fact::Record(vec![("chip", Fact::Value(Value::Def(Registry::Chip, thunder1.0)))]);
+    m.sides[0].set_fact(&content, "karma", &number(0)).unwrap();
+    m.sides[0].set_fact(&content, "auto_battle_places", &[place.clone(), place.clone(), place.clone(), place]).unwrap();
+    let mut setup = m.round(&content, 0x5EED);
+    setup.custom_screen_limit = Some(1);
+    let mut b = saito_battle::Battle::new(setup, content.clone());
+    fight(&mut b);
+
+    let p0 = b.player(0).unwrap();
+    let base_form = b.stats[0].form;
+    b.objects.get_mut(p0).hp = 1;
+    b.hands[1].cursor = 0;
+    b.hands[1].ids = [Some(cannon), Some(bodygrd), None, None, None, None];
+    b.hands[1].damage = [content.chip(cannon).damage, content.chip(bodygrd).damage, 0, 0, 0, 0];
+    b.hands[1].attack_bonus = [0; 6];
+    b.hands[1].charge_bonus = [0; 6];
+
+    for _ in 0..10 {
+        b.tick(&[Default::default(), PlayerTick { held: keys::A, ..Default::default() }], Default::default());
+        assert!(!b.is_stopped(), "engine stopped firing Cannon: {:?}", b.round_end());
+        if b.hands[1].cursor == 1 {
+            break;
+        }
+    }
+    assert_eq!(b.hands[1].cursor, 1, "side 1 should have fired Cannon");
+
+    for _ in 0..240 {
+        b.tick(&Default::default(), Default::default());
+        assert!(!b.is_stopped(), "engine stopped during DarkSoul entry: {:?}", b.round_end());
+        if !b.is_dimmed() && b.hands[1].cursor == 1 && b.stats[0].form != base_form {
+            b.tick(&[Default::default(), PlayerTick { held: keys::A, ..Default::default() }], Default::default());
+            assert!(!b.is_stopped(), "engine stopped firing BodyGuard: {:?}", b.round_end());
+            if b.hands[1].cursor == 2 {
+                break;
+            }
+        }
+    }
+    assert_eq!(b.hands[1].cursor, 2, "side 1 should have fired BodyGuard while side 0 is in DarkSoul");
+
+    for _ in 0..300 {
+        b.tick(&Default::default(), Default::default());
+        assert!(!b.is_stopped(), "engine stopped during DarkSoul vs BodyGuard: {:?}", b.round_end());
+    }
+}
+
+/// EXE4: `sent_chips` wraps cleanly at 64 entries (0x08007EC2) instead of overflowing a
+/// 60-entry schema list when dark chip offers push total sent picks past 60.
+#[test]
+fn exe4_sent_chips_wraps_at_64_entries() {
+    use saito_battle::battle::{fight as fight_state, mode};
+    use saito_battle::content::ChipCode;
+    use saito_battle::custom::{BattleFolder, FolderChip, Phase};
+    use saito_battle::hud::CustomGauge;
+    let content = exe4_content();
+    let mut m = crate::pick::live(&content, "exe4", 1, None).unwrap();
+    let megaman = crate::ids::navi(&content, "exe4", "megaman").unwrap();
+    let cannon = crate::ids::chip(&content, "exe4", "cannon").unwrap();
+    for s in &mut m.sides {
+        s.set_fact(&content, "navi", &[Fact::Value(Value::Def(Registry::Navi, megaman.0))]).unwrap();
+        s.set_fact(&content, "karma", &number(0)).unwrap();
+    }
+    let setup = m.round(&content, 0x1234);
+    let mut b = saito_battle::Battle::new(setup, content.clone());
+    let full_folder = BattleFolder {
+        chips: [Some(FolderChip::new(cannon, ChipCode(0))); 30],
+        regular_pending: false,
+    };
+    for side in 0..2 {
+        b.custom.sides[side].folder = full_folder;
+    }
+
+    let mut hands_installed = 0usize;
+    let mut ticks = 0usize;
+    while hands_installed < 14 && ticks < 20_000 {
+        let choosing = b.round.mode == mode::CUSTOM
+            && b.custom.sides.iter().all(|s| s.screen.is_some_and(|sc| sc.phase == Phase::Choosing));
+        if choosing {
+            // Pick 5 listed chips per side via ScreenChoice::Pick, then confirm with Ok.
+            for slot in 0..5u8 {
+                let pick = PlayerTick::default().with_choice(Some(saito_battle::ScreenChoice::Pick(slot)));
+                b.step(&saito_battle::TickInput { players: [pick, pick], events: Default::default() });
+                assert!(!b.is_stopped(), "engine stopped picking slot {slot}: {:?}", b.round_end());
+            }
+            let ok = PlayerTick::default().with_choice(Some(saito_battle::ScreenChoice::Ok));
+            b.step(&saito_battle::TickInput { players: [ok, ok], events: Default::default() });
+            assert!(!b.is_stopped(), "engine stopped confirming hand: {:?}", b.round_end());
+            hands_installed += 1;
+        } else if b.round.mode == mode::FIGHTING && b.fight.state == fight_state::FIGHTING {
+            for side in 0..2 {
+                b.custom.sides[side].folder = full_folder;
+            }
+            b.gauge.value = CustomGauge::FULL;
+            let hold = if ticks % 2 == 0 { keys::L } else { Default::default() };
+            b.tick(&[PlayerTick { held: hold, ..Default::default() }, Default::default()], Default::default());
+            assert!(!b.is_stopped(), "engine stopped opening custom screen: {:?}", b.round_end());
+        } else {
+            b.tick(&Default::default(), Default::default());
+            assert!(!b.is_stopped(), "engine stopped: {:?}", b.round_end());
+        }
+        ticks += 1;
+    }
+    assert_eq!(hands_installed, 14, "should have installed 14 turns (140 sent picks, wrapping past 64 twice)");
+}

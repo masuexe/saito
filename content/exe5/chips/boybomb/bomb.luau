@@ -35,7 +35,14 @@ local SOLID, OCCUPIED = 0x10, 0x0F880080
 local BOMB = common.make {
     id = "boybomb/bomb",
     sprite = boy_bomb_sprite,
-    identity = new.identity { class = "field_object", version = 1, ai_index = 0x21 },
+    identity = new.identity {
+        class = "field_object",
+        version = 1,
+        ai_index = 0x21,
+        -- Row 0xD4 of the field-object look table (`0x0801D6B0` / EXE6's `byte_8021220`) has no sprite: CosmoMan's
+        -- meteor falls back to his own meteor look (`chips/cosmoman/meteor`).
+        look = { anim = 0, palette = 0, shadow = false },
+    },
     body = { is = collision.neutral_body, hits = collision.everything },
     blast = {
         is = collision.attack,

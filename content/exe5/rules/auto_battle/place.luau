@@ -95,8 +95,10 @@ local function reaches(navi: Object, target: Object, range: string, dir: number)
 end
 
 -- 0x08029C00: a hit would reach the target: it is neither invisible, invulnerable nor flashing (its flags 0x20A).
+-- A field object without collision data (e.g. BodyGuard's striker) has none of those flags set.
 local function hittable(target: Object): boolean
-    return not (target:status("invisible") or target:status("invulnerable") or target:status("flashing"))
+    return not target.has_collision
+        or not (target:status("invisible") or target:status("invulnerable") or target:status("flashing"))
 end
 
 -- `sub_80116F6`: a step to (x, y), the step's end lag its own (`sub_8010332`), facing the target.
@@ -604,19 +606,19 @@ end
 
 -- 0x0802A83C (`when_visible`, class 19): the navi is neither invisible nor submerged (its flags 6).
 local function visible(navi: Object): boolean
-    return not (navi:status("invisible") or navi:status("submerged"))
+    return not navi.has_collision or not (navi:status("invisible") or navi:status("submerged"))
 end
 
 -- 0x0802A86C (`when_unbarriered`, class 20): the navi has no barrier (its collision record's +0x06).
 local function unbarriered(navi: Object): boolean
-    return navi.collision.barrier == "none"
+    return not navi.has_collision or navi.collision.barrier == "none"
 end
 
 -- 0x0802A8CA (`when_enemy_barrier`, class 21): the other side's first alive actor has a barrier. (The loop means the
 -- four, but it steps the record it read, not the list: it reads the first slot four times.)
 local function enemy_barrier(navi: Object): boolean
     local e = battle.alive_actor_slot(bit32.bxor(navi.alliance, 1), 1)
-    return e ~= nil and e.collision.barrier ~= "none"
+    return e ~= nil and e.has_collision and e.collision.barrier ~= "none"
 end
 
 -- 0x0802A93A: a panel it may step onto whose panel ahead (as it faces) is on the field, of its side and not holy.
