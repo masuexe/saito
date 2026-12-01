@@ -76,6 +76,7 @@ fn status_bit(flag: StatusFlag) -> u32 {
         StatusFlag::HitWhileDimmed => f1::HIT_WHILE_DIMMED,
         StatusFlag::Carried => kinds::obstacle::obstacle_f1::CARRIED,
         StatusFlag::Untouchable => f1::UNTOUCHABLE,
+        StatusFlag::Shadow => f1::SHADOW,
     }
 }
 

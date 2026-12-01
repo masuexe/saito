@@ -67,6 +67,10 @@ end
 function api.set_shadow_ticks(side: number, ticks: number)
     local s = api.state(side)
     s.shadow_ticks = ticks
+    local navi = battle.player(side)
+    if navi then
+        navi:set_status("shadow", ticks > 0)
+    end
 end
 
 function api.set_dark_hole(side: number, ticks: number)

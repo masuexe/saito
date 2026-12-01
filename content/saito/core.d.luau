@@ -155,6 +155,9 @@ export type StatusFlag =
     -- No hit reaches it and it hits nothing (Falzar Beast Over's form,
     -- EXE5's DarkInvs drive).
     | "untouchable"
+    -- Shadow form (0x00800000): collides only with Sword (0x2000) and
+    -- anti-shadow / guard-breaking (0x1000) attacks (EXE3 Shadow chip).
+    | "shadow"
 -- Status timers of an object with collision data.
 export type StatusTimer =
     "paralyze" | "confuse" | "blind" | "immobilize" | "flash" | "submerged" | "invulnerable" | "freeze" | "bubble"
