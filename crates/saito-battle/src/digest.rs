@@ -221,6 +221,7 @@ impl Hash for Battle {
             dimmed_key_reads: _,
             attacked: _,
             abd_chip_uses,
+            timing_guard,
         } = self;
         setup.hash(h);
         stats.hash(h);
@@ -258,6 +259,9 @@ impl Hash for Battle {
         side_stats.hash(h);
         if setup.settings.effects & crate::setup::effects::ABD_CAP_MASK != 0 {
             abd_chip_uses.hash(h);
+        }
+        if setup.settings.effects & crate::setup::effects::TIMING_GUARD != 0 {
+            timing_guard.hash(h);
         }
         navi_hit_counts.hash(h);
         linked.hash(h);

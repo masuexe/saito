@@ -595,3 +595,15 @@ msgstr "복사 및 편집"
 
 msgid "Import folder…"
 msgstr "폴더 가져오기…"
+
+msgid "Dimming: {}"
+msgstr "암전 대응: {}"
+
+msgid "Timing Guard"
+msgstr "타이밍 가드"
+
+msgid "Cut-In"
+msgstr "컷인"
+
+msgid "Guard + Cut-In"
+msgstr "가드 + 컷인"

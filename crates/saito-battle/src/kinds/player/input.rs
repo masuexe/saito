@@ -111,6 +111,9 @@ fn b_chargeable(b: &Battle, r: ObjectRef) -> bool {
 fn decode(b: &mut Battle, r: ObjectRef) {
     let f0 = ai(b, r).requests;
     if b.is_dimmed() {
+        if b.setup.settings.effects & crate::setup::effects::NO_CUT_IN != 0 {
+            return;
+        }
         // Only a dimming chip can cut in.
         if !chips_enabled(b, r) || f0 & request::CUT_IN != 0 || next_chip(b, r).is_none() {
             return;
@@ -337,6 +340,9 @@ fn accumulate_charge(b: &mut Battle, r: ObjectRef) {
 fn decode_per_button(b: &mut Battle, r: ObjectRef) {
     let f0 = ai(b, r).requests;
     if b.is_dimmed() {
+        if b.setup.settings.effects & crate::setup::effects::NO_CUT_IN != 0 {
+            return;
+        }
         if !chips_enabled(b, r) || f0 & request::CUT_IN != 0 || next_chip(b, r).is_none() {
             return;
         }

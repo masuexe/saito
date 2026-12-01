@@ -46,6 +46,12 @@ pub mod effects {
     pub const LINK: u32 = 0x8;
     /// Multi-round set.
     pub const SET: u32 = 0x400;
+    /// Enables EXE3 Timing Guard: pressing Back (`keys::LEFT`) while dimmed opens
+    /// a 3-tick window (with a 30-tick cooldown) that halves incoming damage with
+    /// ceiling rounding (`(d + 1) >> 1`) and plays the Timing Guard effect/sound.
+    pub const TIMING_GUARD: u32 = 0x0001_0000;
+    /// Disables link-battle screen-dimming Cut-In (TFC): original EXE3 behavior.
+    pub const NO_CUT_IN: u32 = 0x0002_0000;
     /// Indoor battle (no sunlight): overrides EXE5's default `sun = true` so
     /// GunDelSol / Django / Sol Cross run in shade/indoor mode.
     pub const NO_SUN: u32 = 0x0010_0000;

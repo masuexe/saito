@@ -275,6 +275,9 @@ definition_roles! {
         /// One of the burst's (`sub_80E7D0C`; EXE6's around a navi going
         /// Beast Over).
         Burst = "burst",
+        /// EXE3 Timing Guard impact flash (`A6BE 0x080B4C2E`: SimpleFx `0x20`,
+        /// `14-05` anim 10, 10 steps). Optional: left unfilled by EXE4–EXE6.
+        TimingGuard = "timing_guard",
     }
 }
 
@@ -335,6 +338,9 @@ definition_roles! {
         Damage = "damage",
         /// A blocked hit (`object_spawnHiteffect`), a trap catching one.
         Guard = "guard",
+        /// EXE3 Timing Guard impact chime (`A6BE 0x080B4C38`: SFX `0x109`).
+        /// Optional: left unfilled by EXE4–EXE6.
+        TimingGuard = "timing_guard",
         /// A counter hit ("COUNTER HIT!").
         CounterHit = "counter_hit",
         /// A navi deleted (`sub_8010820`).
@@ -444,6 +450,7 @@ impl SoundRole {
                 | SoundRole::CustomRunMessage
                 | SoundRole::CustomDescriptionClose
                 | SoundRole::Telop
+                | SoundRole::TimingGuard
         )
     }
 }
@@ -708,6 +715,12 @@ impl Roles {
     pub fn status(&self, role: StatusRole) -> StatusHandle {
         self.try_status(role)
             .unwrap_or_else(|| panic!("the role statuses.{} is not filled (the rules' roles, rules/roles.luau)", role.name()))
+    }
+
+    /// The effect of `role`, if content filled it (an optional role's absence
+    /// means the game shows no effect there, e.g. EXE3's `timing_guard`).
+    pub fn try_effect(&self, role: EffectRole) -> Option<EffectHandle> {
+        self.effects.get(&role).copied()
     }
 
     /// The effect of `role`; a role content hasn't filled is a panic naming

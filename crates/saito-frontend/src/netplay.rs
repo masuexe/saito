@@ -120,6 +120,7 @@ pub fn netplay_setup_sides(content: &Arc<Content>, seed: u32, settings: &crate::
         cs_prob_fix: settings.cs_prob_fix,
         all_guard_disabled: settings.all_guard_disabled,
         dark_cut_in_fix: settings.dark_cut_in_fix,
+        dimming_counter: settings.dimming_counter,
         sun_enabled: settings.sun_enabled,
         ds_shout_enabled,
         ds_shout_max_only: ds_shout_enabled && settings.ds_shout_max_only,

@@ -18,6 +18,8 @@ pub struct GameCapabilities {
     pub all_guard_toggle: bool,
     /// Supports the Legacy Collection refused dimming dark-chip cut-in fix (EXE5).
     pub dark_cut_in_fix: bool,
+    /// Supports the 3-way dimming counter mode toggle (Timing Guard / Cut-In / Both, EXE3).
+    pub dimming_counter_toggle: bool,
     /// Supports tiered ruleset sub-modes (e.g. EXE5 5DS / Gate-Party).
     pub ruleset_sub_modes: bool,
     /// Supports Random Battle mode (EXE6).
@@ -36,6 +38,7 @@ const EXE3: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    dimming_counter_toggle: true,
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
@@ -49,6 +52,7 @@ const EXE4: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: true,
     dark_cut_in_fix: false,
+    dimming_counter_toggle: false,
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
@@ -62,6 +66,7 @@ const EXE5: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: true,
     all_guard_toggle: false,
     dark_cut_in_fix: true,
+    dimming_counter_toggle: false,
     ruleset_sub_modes: true,
     random_battle: false,
     practice_dark_invs: true,
@@ -75,6 +80,7 @@ const EXE6: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: true,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    dimming_counter_toggle: false,
     ruleset_sub_modes: false,
     random_battle: true,
     practice_dark_invs: false,
@@ -88,6 +94,7 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    dimming_counter_toggle: false,
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
@@ -159,6 +166,7 @@ mod tests {
         assert!(!e3.patch_card_mb_limit);
         assert!(!e3.all_guard_toggle);
         assert!(!e3.dark_cut_in_fix);
+        assert!(e3.dimming_counter_toggle);
         assert!(!e3.ruleset_sub_modes);
         assert!(!e3.random_battle);
         assert!(!e3.practice_dark_invs);
@@ -171,6 +179,7 @@ mod tests {
         assert!(!e4.patch_card_mb_limit);
         assert!(e4.all_guard_toggle);
         assert!(!e4.dark_cut_in_fix);
+        assert!(!e4.dimming_counter_toggle);
         assert!(!e4.ruleset_sub_modes);
         assert!(!e4.random_battle);
         assert!(!e4.practice_dark_invs);
@@ -181,6 +190,7 @@ mod tests {
         assert!(e5.patch_card_mb_limit);
         assert!(!e5.all_guard_toggle);
         assert!(e5.dark_cut_in_fix);
+        assert!(!e5.dimming_counter_toggle);
         assert!(e5.ruleset_sub_modes);
         assert!(!e5.random_battle);
         assert!(e5.practice_dark_invs);
@@ -191,6 +201,7 @@ mod tests {
         assert!(e6.patch_card_mb_limit);
         assert!(!e6.all_guard_toggle);
         assert!(!e6.dark_cut_in_fix);
+        assert!(!e6.dimming_counter_toggle);
         assert!(!e6.ruleset_sub_modes);
         assert!(e6.random_battle);
         assert!(!e6.practice_dark_invs);

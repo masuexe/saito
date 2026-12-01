@@ -3145,6 +3145,7 @@ export type RolesSpec = {
         trap_mark: Effect?,
         encased: Effect?,
         burst: Effect?,
+        timing_guard: Effect?,
     }?,
     -- The hit sparks the rules show themselves: a new registration's until
     -- its owner names another, a blocked hit's, a thrown obstacle's
@@ -3178,6 +3179,7 @@ export type RolesSpec = {
         auto_battle_hit: Sound?,
         damage: Sound?,
         guard: Sound?,
+        timing_guard: Sound?,
         counter_hit: Sound?,
         deleted: Sound?,
         recovery: Sound?,

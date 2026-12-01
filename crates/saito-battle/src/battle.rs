@@ -559,6 +559,23 @@ pub struct Battle {
     /// Cloned with rollback snapshots; hashed into `Battle::digest()` only when
     /// `effects::ABD_CAP_MASK` is active so unlimited matches keep identical digests.
     pub abd_chip_uses: [Vec<(ChipHandle, u16)>; 2],
+    /// Per-side EXE3 Timing Guard state (`A6BE 0x080B089C..0x080B0986`:
+    /// `ai[+0x12]` signed timer + `coll[+5] & 0x10` active flag). Cloned with
+    /// rollback snapshots; hashed into `Battle::digest()` only when
+    /// `effects::TIMING_GUARD` is active so EXE4–EXE6 digests stay identical.
+    pub timing_guard: [TimingGuardState; 2],
+}
+
+/// Per-side EXE3 Timing Guard state (`A6BE 0x080B089C` / `0x080B0932` / `0x080B095E`):
+/// pressing Back (`keys::LEFT`) while dimmed when `timer == 0` arms `timer = 3`
+/// and `active = true`. Each dimmed tick decrements `timer > 0` (entering a
+/// `-30`-tick cooldown and clearing `active` on reaching `0`) or increments
+/// `timer < 0` back toward `0`. Taking dimming damage clears `active` immediately
+/// so a single press halves at most one hit tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TimingGuardState {
+    pub timer: i8,
+    pub active: bool,
 }
 
 /// Whether `chip` belongs to the Mega / Giga / Dark / Program Advance set
@@ -904,6 +921,7 @@ impl Battle {
             dimmed_key_reads: Default::default(),
             attacked: Default::default(),
             abd_chip_uses: [Vec::new(), Vec::new()],
+            timing_guard: [TimingGuardState::default(); 2],
             setup,
         };
         // The navi's stats of its game's own are of the rules' `stats`: a

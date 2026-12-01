@@ -615,6 +615,7 @@ impl Maker {
             cs_prob_fix: saito_match::CsProbFix::NONE,
             all_guard_disabled: false,
             dark_cut_in_fix: false,
+            dimming_counter: saito_match::DimmingCounterMode::TimingGuard,
             sun_enabled: true,
             ds_shout_enabled: false,
             ds_shout_max_only: false,

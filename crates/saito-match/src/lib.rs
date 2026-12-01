@@ -266,6 +266,8 @@ pub struct Match {
     pub all_guard_disabled: bool,
     /// EXE5 Legacy Collection rule: consume a refused dimming dark chip cut-in after one trigger (`false` = Original GBA).
     pub dark_cut_in_fix: bool,
+    /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
+    pub dimming_counter: DimmingCounterMode,
     /// EXE5 outdoor sunlight state (`true` = Outdoor/Sunny default, `false` = Indoor/Shade -> `effects::NO_SUN`).
     pub sun_enabled: bool,
     /// EXE5DS rule: enables Danger emotion window & once-per-battle microphone Shout (`effects::DS_SHOUT`).
@@ -273,6 +275,41 @@ pub struct Match {
     pub ds_shout_enabled: bool,
     /// EXE5DS rule: forces any Shout trigger to resolve at Tier 3 / Full Synchro (`effects::DS_SHOUT_MAX_ONLY`).
     pub ds_shout_max_only: bool,
+}
+
+/// Host-selectable screen-dimming counter rule for games that support Timing Guard (EXE3).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum DimmingCounterMode {
+    /// Original EXE3: Timing Guard only (no Cut-In).
+    #[default]
+    TimingGuard = 0,
+    /// Cut-In (TFC) only (no Timing Guard).
+    CutIn = 1,
+    /// Both Timing Guard and Cut-In enabled.
+    Both = 2,
+}
+
+impl DimmingCounterMode {
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    pub const fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(Self::TimingGuard),
+            1 => Some(Self::CutIn),
+            2 => Some(Self::Both),
+            _ => None,
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Self::TimingGuard => Self::CutIn,
+            Self::CutIn => Self::Both,
+            Self::Both => Self::TimingGuard,
+        }
+    }
 }
 
 /// The custom screen's time limits a match may set, in seconds, besides
@@ -374,6 +411,7 @@ impl Match {
             cs_prob_fix: CsProbFix::NONE,
             all_guard_disabled: false,
             dark_cut_in_fix: false,
+            dimming_counter: DimmingCounterMode::TimingGuard,
             sun_enabled: true,
             ds_shout_enabled: false,
             ds_shout_max_only: false,
@@ -469,6 +507,18 @@ impl Match {
             effects |= saito_battle::setup::effects::CONSUME_REFUSED_CUT_IN;
         }
         let caps = capabilities::for_game(&self.game);
+        if caps.dimming_counter_toggle {
+            match self.dimming_counter {
+                DimmingCounterMode::TimingGuard => {
+                    effects |= saito_battle::setup::effects::TIMING_GUARD
+                        | saito_battle::setup::effects::NO_CUT_IN;
+                }
+                DimmingCounterMode::CutIn => {}
+                DimmingCounterMode::Both => {
+                    effects |= saito_battle::setup::effects::TIMING_GUARD;
+                }
+            }
+        }
         if !self.sun_enabled && caps.ds_sun_toggle {
             effects |= saito_battle::setup::effects::NO_SUN;
         }

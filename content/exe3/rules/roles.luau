@@ -97,6 +97,7 @@ local roles: RolesSpec = {
         hit = asset.sound("hit"),
         own_hit = asset.sound("own-hit"),
         guard = asset.sound("guard"),
+        timing_guard = asset.sound("antiswrd-counter"), -- A6BE 0x080B4C38: SFX 0x109
         recovery = asset.sound("sfx-recover"),
         trap_mark = asset.sound("trap-mark"),
         obstacle_lift = asset.sound("obstacle-lift"),
@@ -109,6 +110,8 @@ local roles: RolesSpec = {
         trap_mark = new.effect { sprite = hit_sparks_sprite, anim = 7, palette = 0, steps = 24 },
         deletion = new.effect { sprite = deletion_sprite, anim = 0, palette = 0, steps = 32 },
         burst = new.effect { sprite = burst_sprite, anim = 0, palette = 0, steps = 16 },
+        -- A6BE 0x080B4C2E: SimpleFx 0x20 (`14-05` anim 10, pal 0, 5 frames × 2t = 10 steps).
+        timing_guard = new.effect { sprite = hit_sparks_sprite, anim = 10, palette = 0, steps = 10 },
     },
     hooks = {
         first_barrier = function(navi: Object)

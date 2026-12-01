@@ -5311,4 +5311,129 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn exe3_timing_guard_and_cut_in_modes() {
+        use saito_battle::battle::{Battle, fight, mode};
+        use saito_battle::input::{PlayerTick, keys};
+        use saito_battle::object::Pool;
+        use saito_match::DimmingCounterMode;
+
+        let content = exe3_content();
+        let chip = |name: &str| saito_match::ids::chip(&content, "exe3", name).unwrap();
+
+        let make_fight = |dimming_mode: DimmingCounterMode| -> (Battle, [Option<saito_battle::input::ScreenChoice>; 2]) {
+            let mut m = saito_match::pick::live(&content, "exe3", 0xBEEF, None).unwrap();
+            m.dimming_counter = dimming_mode;
+            let mut b = Battle::new(m.round(&content, 0xBEEF), content.clone());
+            let mut last = [None; 2];
+            for _ in 0..3000 {
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    break;
+                }
+                let input = [0, 1].map(|side| {
+                    last[side] = saito_battle::scenario::custom_choice(&b, side, last[side]);
+                    PlayerTick::buttons(0).with_choice(last[side])
+                });
+                b.tick(&input, Default::default());
+            }
+            for s in 0..2 {
+                let p = b.player(s).unwrap();
+                b.objects.get_mut(p).hp = 1000;
+                b.objects.get_mut(p).max_hp = 1000;
+            }
+            (b, last)
+        };
+
+        let load_hand = |b: &mut Battle, side: usize, names: &[&str]| {
+            b.hands[side].ids = [None; 6];
+            for (i, n) in names.iter().enumerate() {
+                b.hands[side].ids[i] = Some(chip(n));
+            }
+            b.hands[side].cursor = 0;
+        };
+
+        let step = |b: &mut Battle, p0: u16, p1: u16| {
+            b.tick(&[PlayerTick::buttons(p0), PlayerTick::buttons(p1)], Default::default());
+        };
+
+        // 1. Find exact tick where ProtoMan hits P1 (unmodified 160 damage) in CutIn mode.
+        let hit_tick = {
+            let (mut b, _) = make_fight(DimmingCounterMode::CutIn);
+            load_hand(&mut b, 0, &["protoman"]);
+            load_hand(&mut b, 1, &[]);
+            let mut found = None;
+            for t in 0..260 {
+                step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+                if b.objects.get(b.player(1).unwrap()).hp < 1000 {
+                    assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 840, "unmodified ProtoMan deals 160");
+                    found = Some(t);
+                    break;
+                }
+            }
+            found.expect("ProtoMan must hit P1")
+        };
+
+        // 2. Press Back (`keys::LEFT`) 2 ticks before impact across all 3 modes:
+        //    - TimingGuard & Both: damage halved 160 -> 80 AND Timing Guard VFX (`hit-sparks` anim 10) spawns!
+        //    - CutIn: full 160 damage, NO Timing Guard VFX!
+        for (dm, expect_halved) in [
+            (DimmingCounterMode::TimingGuard, true),
+            (DimmingCounterMode::CutIn, false),
+            (DimmingCounterMode::Both, true),
+        ] {
+            let (mut b, _) = make_fight(dm);
+            load_hand(&mut b, 0, &["protoman"]);
+            load_hand(&mut b, 1, &[]);
+            let mut saw_tg_fx = false;
+            for t in 0..=hit_tick + 2 {
+                let p0 = if t == 2 { keys::A } else { 0 };
+                let p1 = if t == hit_tick - 2 { keys::LEFT } else { 0 };
+                step(&mut b, p0, p1);
+                for r in b.objects.in_order() {
+                    if r.pool == Pool::Effect
+                        && b.objects.get(r).anim == 10
+                        && let Some(h) = b.objects.sprite(r).id
+                        && b.content.assets.name(saito_content_api::AssetKind::Sprite, h.0).map(saito_match::ids::local)
+                            == Some("hit-sparks")
+                    {
+                        saw_tg_fx = true;
+                    }
+                }
+            }
+            let expected_hp = if expect_halved { 920 } else { 840 };
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, expected_hp, "mode={dm:?} ProtoMan HP after Back press");
+            assert_eq!(saw_tg_fx, expect_halved, "mode={dm:?} Timing Guard VFX (`14-05` anim 10)");
+        }
+
+        // 3. Cut-In check across all 3 modes: P0 uses ProtoMan, P1 presses A with AreaGrab during telop.
+        //    - TimingGuard: Cut-In blocked (P1 hand cursor stays 0, P1 takes full 160).
+        //    - CutIn & Both: Cut-In succeeds (P1 hand cursor advances to 1 and AreaGrab runs).
+        for (dm, expect_cut_in) in [
+            (DimmingCounterMode::TimingGuard, false),
+            (DimmingCounterMode::CutIn, true),
+            (DimmingCounterMode::Both, true),
+        ] {
+            let (mut b, _) = make_fight(dm);
+            load_hand(&mut b, 0, &["protoman"]);
+            load_hand(&mut b, 1, &["areagrab"]);
+            let mut tried = false;
+            for t in 0..80 {
+                let p0 = if t == 2 { keys::A } else { 0 };
+                let p1 = if !tried && b.dimming[0].state == saito_battle::dimming::DimmingState::ShowingName {
+                    tried = true;
+                    keys::A
+                } else {
+                    0
+                };
+                step(&mut b, p0, p1);
+            }
+            assert!(tried, "P0 dimming must enter ShowingName");
+            assert_eq!(
+                b.hands[1].cursor,
+                u8::from(expect_cut_in),
+                "mode={dm:?} P1 Cut-In consumption"
+            );
+        }
+    }
 }

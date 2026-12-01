@@ -132,6 +132,7 @@ const REMEMBERED_SPECTATE_DELAY: &str = "play.spectate-delay";
 const REMEMBERED_RANDOM_BATTLE: &str = "play.random-battle";
 const REMEMBERED_SUN_ENABLED: &str = "play.sun-enabled";
 const REMEMBERED_DS_SHOUT_MAX_ONLY: &str = "play.ds-shout-max-only";
+const REMEMBERED_DIMMING_COUNTER: &str = "play.dimming-counter";
 const UNLIMITED: &str = "unlimited";
 
 fn remembered_abd_mode(game: &str) -> String {
@@ -317,6 +318,8 @@ struct Live {
     all_guard_disabled: bool,
     /// EXE5 Legacy Collection Light MegaMan dimming dark chip cut-in fix.
     dark_cut_in_fix: bool,
+    /// EXE3 screen-dimming counter rule (Timing Guard / Cut-In / Both).
+    dimming_counter: saito_match::DimmingCounterMode,
     /// EXE5 outdoor sunlight state (`true` = Outdoor/Sunny default, `false` = Indoor/Shade).
     sun_enabled: bool,
     /// EXE5DS rule: force any Shout trigger to Tier 3 / Full Synchro (`false` = Real 3-Tier, `true` = Always Max).
@@ -915,6 +918,12 @@ impl Play {
         if caps.dark_cut_in_fix {
             settings.dark_cut_in_fix = true;
         }
+        if caps.dimming_counter_toggle {
+            settings.dimming_counter = remembered(REMEMBERED_DIMMING_COUNTER)
+                .and_then(|r| r.parse::<u8>().ok())
+                .and_then(saito_match::DimmingCounterMode::from_u8)
+                .unwrap_or(saito_match::DimmingCounterMode::TimingGuard);
+        }
         if caps.ds_sun_toggle {
             settings.sun_enabled = remembered(REMEMBERED_SUN_ENABLED).and_then(|r| r.parse().ok()).unwrap_or(true);
         }
@@ -953,6 +962,9 @@ impl Play {
         }
         if caps.ds_shout_toggle {
             remembered.insert(REMEMBERED_DS_SHOUT_MAX_ONLY.into(), settings.ds_shout_max_only.to_string());
+        }
+        if caps.dimming_counter_toggle {
+            remembered.insert(REMEMBERED_DIMMING_COUNTER.into(), settings.dimming_counter.as_u8().to_string());
         }
         shell.save_settings();
     }
@@ -1334,6 +1346,8 @@ impl Play {
                 s.all_guard_disabled = !s.all_guard_disabled;
             } else if caps.dark_cut_in_fix {
                 s.dark_cut_in_fix = !s.dark_cut_in_fix;
+            } else if caps.dimming_counter_toggle {
+                s.dimming_counter = s.dimming_counter.next();
             }
         });
     }
@@ -1764,6 +1778,7 @@ impl Play {
             cs_prob_fix: settings.cs_prob_fix,
             all_guard_disabled: settings.all_guard_disabled,
             dark_cut_in_fix: settings.dark_cut_in_fix,
+            dimming_counter: settings.dimming_counter,
             sun_enabled: settings.sun_enabled,
             ds_shout_max_only: settings.ds_shout_max_only,
             bars: if reconnecting.is_some() { 0 } else { steady.map_or(ping.map_or(0, |p| p.quality().bars() as i32), |s| s.0) },
@@ -1885,6 +1900,8 @@ impl Play {
         view.set_all_guard_disabled(live.all_guard_disabled);
         view.set_dark_cut_in_supported(caps.dark_cut_in_fix);
         view.set_dark_cut_in_fix(live.dark_cut_in_fix);
+        view.set_dimming_counter_supported(caps.dimming_counter_toggle);
+        view.set_dimming_counter_mode(live.dimming_counter.as_u8() as i32);
         view.set_ds_sun_supported(caps.ds_sun_toggle);
         view.set_sun_enabled(live.sun_enabled);
         let shout_supported = caps.ds_shout_toggle && live.ruleset.as_ref().is_some_and(|r| r.allow_ds);

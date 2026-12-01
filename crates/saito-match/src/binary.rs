@@ -205,6 +205,12 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
         out.push(b'D');
         out.push(1);
     }
+    if m.dimming_counter != crate::DimmingCounterMode::TimingGuard
+        && crate::capabilities::for_game(&m.game).dimming_counter_toggle
+    {
+        out.push(b'T');
+        out.push(m.dimming_counter.as_u8());
+    }
     if !m.sun_enabled {
         out.push(b'S');
         out.push(0);
@@ -249,6 +255,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut cs_prob_fix = crate::CsProbFix::NONE;
     let mut all_guard_disabled = false;
     let mut dark_cut_in_fix = false;
+    let mut dimming_counter = crate::DimmingCounterMode::TimingGuard;
     let mut sun_enabled = true;
     let mut ds_shout_enabled = false;
     let mut ds_shout_max_only = false;
@@ -258,6 +265,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut seen_cs_prob_fix = false;
     let mut seen_all_guard = false;
     let mut seen_dark_cut_in = false;
+    let mut seen_dimming_counter = false;
     let mut seen_sun = false;
     let mut seen_ds_shout = false;
     while bytes.len() - at >= 2 {
@@ -313,6 +321,15 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
                 seen_dark_cut_in = true;
                 at += 2;
             }
+            b'T' if !seen_dimming_counter => {
+                if !crate::capabilities::for_game(content.game()).dimming_counter_toggle {
+                    return Err(format!("dimming counter option is not supported for {}", content.game()));
+                }
+                dimming_counter = crate::DimmingCounterMode::from_u8(bytes[at + 1])
+                    .ok_or_else(|| format!("dimming counter: unknown mode {}", bytes[at + 1]))?;
+                seen_dimming_counter = true;
+                at += 2;
+            }
             b'S' if !seen_sun => {
                 if !crate::capabilities::for_game(content.game()).ds_sun_toggle {
                     return Err(format!("sun option is not supported for {}", content.game()));
@@ -335,7 +352,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
         }
     }
     finished(bytes, at)?;
-    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, sun_enabled, ds_shout_enabled, ds_shout_max_only })
+    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, sun_enabled, ds_shout_enabled, ds_shout_max_only })
 }
 
 
@@ -709,6 +726,36 @@ mod tests {
         let (healed_lc, rem_lc) = run_cut_in(true);
         assert_eq!(healed_lc, 50, "Legacy Collection: heal_on_use triggers once");
         assert_eq!(rem_lc, rem_orig - 1, "Legacy Collection: refused DarkInvs is consumed from hand");
+    }
+
+    #[test]
+    fn exe3_dimming_counter_mode_roundtrip_and_effects() {
+        use saito_battle::setup::effects;
+
+        let exe3 = crate::testing::exe3_content();
+        let live3 = crate::pick::live(&exe3, "exe3", 23, None).unwrap();
+
+        for (mode, want_tg, want_no_cut_in) in [
+            (crate::DimmingCounterMode::TimingGuard, true, true),
+            (crate::DimmingCounterMode::CutIn, false, false),
+            (crate::DimmingCounterMode::Both, true, false),
+        ] {
+            let mut m = live3.clone();
+            m.dimming_counter = mode;
+            let bytes = match_bytes(&exe3, &m).unwrap();
+            let back = read_match(&exe3, &bytes).unwrap();
+            assert_eq!(back.dimming_counter, mode);
+            let eff = back.round(&exe3, 23).settings.effects;
+            assert_eq!(eff & effects::TIMING_GUARD != 0, want_tg, "mode={mode:?} TIMING_GUARD");
+            assert_eq!(eff & effects::NO_CUT_IN != 0, want_no_cut_in, "mode={mode:?} NO_CUT_IN");
+        }
+
+        // Non-EXE3 games reject the `b'T'` dimming-counter trailer tag.
+        let exe6 = crate::testing::exe6_content();
+        let live6 = crate::pick::live(&exe6, "exe6", 5, None).unwrap();
+        let mut bad = match_bytes(&exe6, &live6).unwrap();
+        bad.extend_from_slice(&[b'T', 1]);
+        assert!(read_match(&exe6, &bad).is_err(), "EXE6 must reject dimming counter tag");
     }
 
     /// Where fact `name` of a side starts in its compact form: the bytes of
