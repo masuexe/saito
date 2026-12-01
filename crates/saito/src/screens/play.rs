@@ -133,6 +133,7 @@ const REMEMBERED_RANDOM_BATTLE: &str = "play.random-battle";
 const REMEMBERED_SUN_ENABLED: &str = "play.sun-enabled";
 const REMEMBERED_DS_SHOUT_MAX_ONLY: &str = "play.ds-shout-max-only";
 const REMEMBERED_DIMMING_COUNTER: &str = "play.dimming-counter";
+const REMEMBERED_STAGE_WEIGHT_CLASS: &str = "play.stage-weight-class";
 const UNLIMITED: &str = "unlimited";
 
 fn remembered_abd_mode(game: &str) -> String {
@@ -320,6 +321,8 @@ struct Live {
     dark_cut_in_fix: bool,
     /// EXE3 screen-dimming counter rule (Timing Guard / Cut-In / Both).
     dimming_counter: saito_match::DimmingCounterMode,
+    /// EXE3 NetBattle stage weight-class pool (Tri-Battle / Light / Middle / Heavy / All).
+    stage_weight_class: saito_match::StageWeightClass,
     /// EXE5 outdoor sunlight state (`true` = Outdoor/Sunny default, `false` = Indoor/Shade).
     sun_enabled: bool,
     /// EXE5DS rule: force any Shout trigger to Tier 3 / Full Synchro (`false` = Real 3-Tier, `true` = Always Max).
@@ -952,6 +955,12 @@ impl Play {
                 .and_then(saito_match::DimmingCounterMode::from_u8)
                 .unwrap_or(saito_match::DimmingCounterMode::TimingGuard);
         }
+        if caps.stage_weight_class {
+            settings.stage_weight_class = remembered(REMEMBERED_STAGE_WEIGHT_CLASS)
+                .and_then(|r| r.parse::<u8>().ok())
+                .and_then(saito_match::StageWeightClass::from_u8)
+                .unwrap_or(saito_match::StageWeightClass::TriBattle);
+        }
         if caps.ds_sun_toggle {
             settings.sun_enabled = remembered(REMEMBERED_SUN_ENABLED).and_then(|r| r.parse().ok()).unwrap_or(true);
         }
@@ -993,6 +1002,9 @@ impl Play {
         }
         if caps.dimming_counter_toggle {
             remembered.insert(REMEMBERED_DIMMING_COUNTER.into(), settings.dimming_counter.as_u8().to_string());
+        }
+        if caps.stage_weight_class {
+            remembered.insert(REMEMBERED_STAGE_WEIGHT_CLASS.into(), settings.stage_weight_class.as_u8().to_string());
         }
         shell.save_settings();
     }
@@ -1376,6 +1388,17 @@ impl Play {
                 s.dark_cut_in_fix = !s.dark_cut_in_fix;
             } else if caps.dimming_counter_toggle {
                 s.dimming_counter = s.dimming_counter.next();
+            }
+        });
+    }
+
+    fn cycle_stage_weight_class(&mut self, shell: &mut Shell) {
+        if !self.is_host() {
+            return;
+        }
+        self.change_settings(shell, |s| {
+            if saito_match::capabilities::for_game(&s.game).stage_weight_class {
+                s.stage_weight_class = s.stage_weight_class.next();
             }
         });
     }
@@ -1807,6 +1830,7 @@ impl Play {
             all_guard_disabled: settings.all_guard_disabled,
             dark_cut_in_fix: settings.dark_cut_in_fix,
             dimming_counter: settings.dimming_counter,
+            stage_weight_class: settings.stage_weight_class,
             sun_enabled: settings.sun_enabled,
             ds_shout_max_only: settings.ds_shout_max_only,
             bars: if reconnecting.is_some() { 0 } else { steady.map_or(ping.map_or(0, |p| p.quality().bars() as i32), |s| s.0) },
@@ -1930,6 +1954,8 @@ impl Play {
         view.set_dark_cut_in_fix(live.dark_cut_in_fix);
         view.set_dimming_counter_supported(caps.dimming_counter_toggle);
         view.set_dimming_counter_mode(live.dimming_counter.as_u8() as i32);
+        view.set_stage_weight_class_supported(caps.stage_weight_class);
+        view.set_stage_weight_class(live.stage_weight_class.as_u8() as i32);
         view.set_ds_sun_supported(caps.ds_sun_toggle);
         view.set_sun_enabled(live.sun_enabled);
         let shout_supported = caps.ds_shout_toggle && live.ruleset.as_ref().is_some_and(|r| r.allow_ds);
@@ -3015,7 +3041,7 @@ impl Screen for Play {
             "builds" | "build" | "new" | "edit" | "practice" | "duplicate" | "export" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
             "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
-            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.sun" | "lobby.shout-mode" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
+            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
             _ if id.starts_with("abd-guide.") => self.abd_guide_dialog,
             _ if id.starts_with("stage.") => self.stage_dialog,
             _ if id.starts_with("cs-prob.") => self.cs_prob_dialog,
@@ -3203,6 +3229,7 @@ impl Screen for Play {
             "lobby.abd-guide" => self.open_abd_guide_dialog(shell),
             "abd-guide.close" => self.close_abd_guide_dialog(shell),
             "lobby.extra-rule" => self.toggle_extra_rule(shell),
+            "lobby.weight-class" => self.cycle_stage_weight_class(shell),
             "lobby.sun" => self.toggle_sun_enabled(shell),
             "lobby.shout-mode" => self.toggle_ds_shout_max_only(shell),
             "lobby.cs-prob" => self.open_cs_prob_dialog(shell),

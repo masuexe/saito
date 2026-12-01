@@ -34,6 +34,8 @@ export enum PracticeOption {
     action,
     // How well the dummy fights: under the Action while it is Fights.
     level,
+    // EXE3 NetBattle stage weight-class category filter (All / Light / Middle / Heavy).
+    weight-class,
     // Their values are the content's arenas and backgrounds after Random: the row's text is the one chosen (an
     // arena's place, "12 / 47"; a background's name; none: Random).
     arena,
@@ -138,6 +140,10 @@ export global PracticeView {
     pure public function round-note(round: int) -> string {
         return @tr("Practice · Round {}", round);
     }
+    // EXE3 Practice arena label with weight-class category (0 = Light, 1 = Middle, 2 = Heavy).
+    pure public function arena-weight-label(tier: int, n: int) -> string {
+        return tier == 0 ? @tr("Light {}", n) : tier == 1 ? @tr("Middle {}", n) : @tr("Heavy {}", n);
+    }
 
     // ---- The menu's words: a row's label (a group's title, in capitals), and what its value says.
     pure public function label(option: PracticeOption) -> string {
@@ -158,6 +164,9 @@ export global PracticeView {
         }
         if option == PracticeOption.level {
             return @tr("Level");
+        }
+        if option == PracticeOption.weight-class {
+            return @tr("Weight class");
         }
         if option == PracticeOption.arena {
             return @tr("Arena");
@@ -272,6 +281,9 @@ export global PracticeView {
             return "\{value}";
         }
         // (Any other of their values is the row's text: a name of the content's.)
+        if option == PracticeOption.weight-class {
+            return value == 1 ? @tr("Light") : value == 2 ? @tr("Middle") : value == 3 ? @tr("Heavy") : @tr("All");
+        }
         if option == PracticeOption.arena || option == PracticeOption.background {
             return PracticeView.random;
         }

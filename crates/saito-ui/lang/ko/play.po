@@ -631,3 +631,21 @@ msgstr ".sav로 내보내기 전에 빌드 문제를 수정하세요:\n\n{}"
 
 msgid "Exported {}"
 msgstr "{} 내보내기 완료"
+
+msgid "Weight: {}"
+msgstr "체급: {}"
+
+msgid "Tri-Battle"
+msgstr "트리플"
+
+msgid "Light"
+msgstr "경량급"
+
+msgid "Middle"
+msgstr "중량급"
+
+msgid "Heavy"
+msgstr "헤비급"
+
+msgid "All"
+msgstr "전체"

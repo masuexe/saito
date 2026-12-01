@@ -272,6 +272,9 @@ export global PlayView {
     // EXE3 screen-dimming counter mode (0 = Timing Guard, 1 = Cut-In, 2 = Guard + Cut-In).
     in property <bool> dimming-counter-supported: false;
     in property <int> dimming-counter-mode: 0;
+    // EXE3 NetBattle stage weight-class pool (0 = Tri-Battle, 1 = Light, 2 = Middle, 3 = Heavy, 4 = All).
+    in property <bool> stage-weight-class-supported: false;
+    in property <int> stage-weight-class: 0;
     // EXE5 outdoor sunlight state (true = Outdoor/Sunny default, false = Indoor/Shade).
     in property <bool> ds-sun-supported: false;
     in property <bool> sun-enabled: true;
@@ -1433,6 +1436,7 @@ component LobbyBody inherits Rectangle {
             property <bool> show-abd: PlayView.abd-supported;
             property <bool> show-cs-prob: PlayView.cs-prob-supported;
             property <bool> show-extra-rule: PlayView.all-guard-supported || PlayView.dark-cut-in-supported || PlayView.dimming-counter-supported;
+            property <bool> show-weight-class: PlayView.stage-weight-class-supported;
             property <bool> show-sun: PlayView.ds-sun-supported;
             property <bool> show-shout-mode: PlayView.ds-shout-supported;
             property <length> btn-h: Theme.sideways ? 28px : 34px;
@@ -1477,11 +1481,17 @@ component LobbyBody inherits Rectangle {
             property <length> x5: self.fit5 ? self.end4 + self.gap : 0px;
             property <length> end5: self.show-extra-rule ? self.x5 + extra-rule-btn.width : self.end4;
 
+            // 5b: weight-class-btn (EXE3 NetBattle stage weight class)
+            property <bool> fit5b: self.end5 + self.gap + weight-class-btn.width <= self.max-w;
+            property <int> r5b: self.show-weight-class ? (self.fit5b ? self.r5 : self.r5 + 1) : self.r5;
+            property <length> x5b: self.fit5b ? self.end5 + self.gap : 0px;
+            property <length> end5b: self.show-weight-class ? self.x5b + weight-class-btn.width : self.end5;
+
             // 6: sun-btn (EXE5 Outdoor / Indoor sunlight)
-            property <bool> fit6: self.end5 + self.gap + sun-btn.width <= self.max-w;
-            property <int> r6: self.show-sun ? (self.fit6 ? self.r5 : self.r5 + 1) : self.r5;
-            property <length> x6: self.fit6 ? self.end5 + self.gap : 0px;
-            property <length> end6: self.show-sun ? self.x6 + sun-btn.width : self.end5;
+            property <bool> fit6: self.end5b + self.gap + sun-btn.width <= self.max-w;
+            property <int> r6: self.show-sun ? (self.fit6 ? self.r5b : self.r5b + 1) : self.r5b;
+            property <length> x6: self.fit6 ? self.end5b + self.gap : 0px;
+            property <length> end6: self.show-sun ? self.x6 + sun-btn.width : self.end5b;
 
             // 7: shout-mode-btn (EXE5DS 3-Tier / Always Max)
             property <bool> fit7: self.end6 + self.gap + shout-mode-btn.width <= self.max-w;
@@ -1507,6 +1517,7 @@ component LobbyBody inherits Rectangle {
                     : self.r8 == r ? self.end8
                     : self.r7 == r ? self.end7
                     : self.r6 == r ? self.end6
+                    : self.r5b == r ? self.end5b
                     : self.r5 == r ? self.end5
                     : self.r4 == r ? self.end4
                     : self.r3 == r ? self.end3
@@ -1613,6 +1624,18 @@ component LobbyBody inherits Rectangle {
                     : PlayView.dark-cut-in-supported
                         ? @tr("Dark Cut-In: {}", PlayView.dark-cut-in-fix ? @tr("Legacy Collection") : @tr("Original"))
                         : @tr("Dimming: {}", PlayView.dimming-counter-mode == 0 ? @tr("Timing Guard") : PlayView.dimming-counter-mode == 1 ? @tr("Cut-In") : @tr("Guard + Cut-In"));
+            }
+
+            weight-class-btn := Button {
+                x: parent.row-x(parent.r5b) + parent.x5b;
+                y: parent.r5b * parent.row-step;
+                height: parent.btn-h;
+                compact: true;
+                visible: parent.show-weight-class;
+                enabled: parent.show-weight-class && PlayView.host;
+                nav: parent.show-weight-class && PlayView.host ? "lobby.weight-class" : "";
+                kind: PlayView.stage-weight-class != 0 ? ButtonKind.normal : ButtonKind.ghost;
+                text: @tr("Weight: {}", PlayView.stage-weight-class == 1 ? @tr("Light") : PlayView.stage-weight-class == 2 ? @tr("Middle") : PlayView.stage-weight-class == 3 ? @tr("Heavy") : PlayView.stage-weight-class == 4 ? @tr("All") : @tr("Tri-Battle"));
             }
 
             sun-btn := Button {

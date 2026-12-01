@@ -123,6 +123,7 @@ pub fn netplay_setup_sides(content: &Arc<Content>, seed: u32, settings: &crate::
         all_guard_disabled: settings.all_guard_disabled,
         dark_cut_in_fix: settings.dark_cut_in_fix,
         dimming_counter: settings.dimming_counter,
+        stage_weight_class: settings.stage_weight_class,
         foldrbak_once,
         pa_limit,
         sun_enabled: settings.sun_enabled,

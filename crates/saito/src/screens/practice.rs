@@ -260,6 +260,8 @@ struct MenuChoices {
     ds_shout_max_only: bool,
     /// EXE5DS Practice-only easter egg: stepping onto a Sea panel plays the drag/hurt cry (`S-157`).
     ds_sea_step_cry: bool,
+    /// EXE3 Practice arena weight-class filter (`0 = All`, `1 = Light`, `2 = Middle`, `3 = Heavy`).
+    arena_weight_filter: u8,
     inputs: bool,
 }
 
@@ -349,6 +351,8 @@ struct Session {
     places: Places,
     place_labels: [Vec<String>; 2],
     place: [usize; 2],
+    /// EXE3 arena weight-class category filter (`0 = All`, `1 = Light`, `2 = Middle`, `3 = Heavy`).
+    arena_weight_filter: u8,
     /// The battle's music, as its row says it (`crate::music::shown`: the player's one pick).
     music: String,
     /// Display label for the Practice Favorites combo selector row (`S-146`).
@@ -390,7 +394,7 @@ struct Session {
 /// does in [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while
 /// that is Fights alone, and its build and EDIT in a session of Practice's own ([`shown_rows`]). A row of two
 /// columns ([`paired`]) is under the Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 26] = [
+pub(crate) const ROWS: [PracticeOption; 27] = [
     PracticeOption::Dummy,
     // (Who the dummy is, then what it does: the user, "add Dummy's build to its DUMMY group".)
     PracticeOption::DummysBuild,
@@ -401,6 +405,7 @@ pub(crate) const ROWS: [PracticeOption; 26] = [
     // into arena and battle so the arena settings aren't mixed together"; and the groups named for neither of their
     // rows, none of one row: "having an "arena" field under "arena" is so weird".)
     PracticeOption::Stage,
+    PracticeOption::WeightClass,
     PracticeOption::Arena,
     PracticeOption::Background,
     PracticeOption::Music,
@@ -466,6 +471,7 @@ fn side_of(id: &str) -> usize {
 fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: usize, actions: usize) -> usize {
     match option {
         PracticeOption::Emotion => 1 + emotions,
+        PracticeOption::WeightClass => 4,
         PracticeOption::Arena => places.len(ARENA),
         PracticeOption::Background => places.len(BACKGROUND),
         // (The battle's music steps through what `crate::music` offers, and the dummy's build through the session's
@@ -498,6 +504,7 @@ fn value(
     ds_sea_step_cry: bool,
     inputs: bool,
     place: [usize; 2],
+    arena_weight_filter: u8,
     emotions: &[(Emotion, String)],
     actions: &[InFight],
 ) -> [usize; 2] {
@@ -506,6 +513,7 @@ fn value(
         PracticeOption::Hp => return options.refills.map(usize::from),
         PracticeOption::Emotion => return [0, 1].map(held),
         PracticeOption::Level => level,
+        PracticeOption::WeightClass => arena_weight_filter as usize,
         PracticeOption::Arena => place[ARENA],
         PracticeOption::Background => place[BACKGROUND],
         PracticeOption::Music | PracticeOption::DummysBuild => 0,
@@ -548,7 +556,7 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
         let total = saito_match::cs_prob_fix::effects(&session.game).len() as i32;
         return PracticeRow { option, value: count, dummys_value: total, ..Default::default() };
     }
-    let [value, dummys] = value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.inputs, session.place, &session.emotions, actions_for(&session.game));
+    let [value, dummys] = value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game));
     let part = match option {
         PracticeOption::Arena => Some(ARENA),
         PracticeOption::Background => Some(BACKGROUND),
@@ -577,12 +585,13 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
 /// (`beside`, the user: "practice menu in the matchmaking waiting screen should be the same as the usual
 /// practice menu") for EDIT alone, whose editor would leave the screen that holds the invite (Play leaves its link
 /// as it is hidden).
-fn shown_rows(in_fight: InFight, beside: bool, builds: bool, random_supported: bool, abd_supported: bool, cs_prob_supported: bool, sun_supported: bool, ds_supported: bool, ds_shout_enabled: bool, ds_voices_available: bool) -> Vec<PracticeOption> {
+fn shown_rows(in_fight: InFight, beside: bool, builds: bool, weight_class_supported: bool, random_supported: bool, abd_supported: bool, cs_prob_supported: bool, sun_supported: bool, ds_supported: bool, ds_shout_enabled: bool, ds_voices_available: bool) -> Vec<PracticeOption> {
     ROWS.into_iter()
         .filter(|o| match o {
             PracticeOption::Level => in_fight == InFight::Ai,
             PracticeOption::DummysBuild => builds,
             PracticeOption::EditDummy => builds && !beside,
+            PracticeOption::WeightClass => weight_class_supported,
             PracticeOption::RandomBattle => random_supported,
             PracticeOption::AbdMode | PracticeOption::AbdCap => abd_supported,
             PracticeOption::CsProbFix => cs_prob_supported,
@@ -614,6 +623,7 @@ fn lay_out_rows(shell: &Shell, session: &mut Session) {
         session.opponent.in_fight,
         session.from.is_some(),
         !session.builds.is_empty(),
+        caps.stage_weight_class,
         saito_match::random_battle::supported(&session.game),
         saito_match::abd_mode::supported(&session.game),
         saito_match::cs_prob_fix::supported(&session.game),
@@ -819,6 +829,12 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     m.ds_shout_max_only = ds_shout_max_only;
     m.foldrbak_once = caps.foldrbak_once_toggle && start.foldrbak_once;
     m.pa_limit = if caps.pa_limit_toggle { start.pa_limit } else { saito_battle::setup::PaLimit::Default };
+    let arena_weight_filter = if caps.stage_weight_class && start.from.is_none() {
+        shell.practice.visit.menu.arena_weight_filter.min(3)
+    } else {
+        0
+    };
+    m.stage_weight_class = if caps.stage_weight_class { practice_weight_class(arena_weight_filter) } else { saito_match::StageWeightClass::TriBattle };
     // (Single battles, one after another: the user, "training mode should just be repeated single battles". A
     // match of one round is the single battle's type, with no BATTLE 1 START! banner: `saito_match::match_effects`.)
     m.rounds.truncate(1);
@@ -844,7 +860,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         cards
     });
     let inputs = shell.practice.visit.menu.inputs;
-    let place_labels = places.labels(content);
+    let place_labels = places.labels_with(content, |tier, n| view.invoke_arena_weight_label(tier as i32, n as i32).into());
     let emotions = emotions_of(content, &Names::of(content, &ready.graphics(shell.i18n.code)));
     // (Practice's own: the emotions this visit holds the sides in, by name, of those the game has.)
     if start.from.is_none() {
@@ -871,6 +887,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         places,
         place_labels,
         place,
+        arena_weight_filter,
         music: crate::music::shown(shell),
         favorite_combo: if crate::music::available_favorites(&shell.games, &shell.settings.favorite_music).is_empty() {
             view.get_favorite_combo_empty().to_string()
@@ -883,6 +900,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
             start.opponent.in_fight,
             start.from.is_some(),
             !start.builds.is_empty(),
+            caps.stage_weight_class,
             saito_match::random_battle::supported(&start.game),
             saito_match::abd_mode::supported(&start.game),
             saito_match::cs_prob_fix::supported(&start.game),
@@ -1136,6 +1154,11 @@ fn restart_set(shell: &mut Shell, session: &mut Session) {
     session.m.sun_enabled = session.sun_enabled;
     session.m.ds_shout_enabled = session.ds_shout_enabled;
     session.m.ds_shout_max_only = session.ds_shout_enabled && session.ds_shout_max_only;
+    session.m.stage_weight_class = if saito_match::capabilities::for_game(&session.game).stage_weight_class {
+        practice_weight_class(session.arena_weight_filter)
+    } else {
+        saito_match::StageWeightClass::TriBattle
+    };
     apply_place(&session.places, ready.content(), &mut session.m, session.place, session.seed);
     let set = set_of(ready.content(), &session.m, session.seed);
     #[cfg(feature = "ai")]
@@ -1311,25 +1334,68 @@ const BACKGROUND: usize = 1;
 pub struct Places {
     /// Each arena's records, in the list's order: the first is the one it plays.
     arenas: Vec<Vec<StageHandle>>,
+    /// Optional weight-class tier for each arena (EXE3: `Some(0)` Light, `Some(1)` Middle, `Some(2)` Heavy; `None` for other games).
+    arena_weights: Vec<Option<u8>>,
     /// By the names a match writes for them: the game's own by its name in its game, another game's with its
     /// game (`exe4:acdc-area`).
     backgrounds: Vec<String>,
 }
 
+/// Convert Practice's weight-class filter (`0 = All`, `1 = Light`, `2 = Middle`, `3 = Heavy`) to the match pool.
+fn practice_weight_class(filter: u8) -> saito_match::StageWeightClass {
+    match filter {
+        1 => saito_match::StageWeightClass::Light,
+        2 => saito_match::StageWeightClass::Middle,
+        3 => saito_match::StageWeightClass::Heavy,
+        _ => saito_match::StageWeightClass::All,
+    }
+}
+
 impl Places {
     pub fn of(content: &Content, game: &str) -> Places {
         let mut stages = saito_match::link_battle_stages(content, game);
-        stages.sort_by_cached_key(|&s| natural(saito_match::ids::local(&content.defs.stage(s).key)));
+        let pools = &content.rules().link_pick.pools;
+        let pool_of = |s: StageHandle| -> Option<u8> {
+            pools.iter().position(|p| p.contains(&s)).map(|i| i as u8)
+        };
+        stages.sort_by_cached_key(|&s| {
+            (
+                pool_of(s).unwrap_or(u8::MAX),
+                natural(saito_match::ids::local(&content.defs.stage(s).key)),
+            )
+        });
         let mut arenas: Vec<Vec<StageHandle>> = Vec::new();
+        let mut arena_weights: Vec<Option<u8>> = Vec::new();
         for s in stages {
-            match arenas.iter_mut().find(|records| same_arena(content.stage(records[0]), content.stage(s))) {
-                Some(records) => records.push(s),
-                None => arenas.push(vec![s]),
+            let tier = pool_of(s);
+            match arenas
+                .iter_mut()
+                .enumerate()
+                .find(|(i, records)| arena_weights[*i] == tier && same_arena(content.stage(records[0]), content.stage(s)))
+            {
+                Some((_, records)) => records.push(s),
+                None => {
+                    arenas.push(vec![s]);
+                    arena_weights.push(tier);
+                }
             }
         }
         let mut backgrounds: Vec<String> = saito_match::ids::pool_backgrounds(content).into_iter().map(str::to_string).collect();
         backgrounds.sort_by_cached_key(|b| pool_background(content, game, b).map(|(of, name)| (of.to_string(), natural(name))));
-        Places { arenas, backgrounds }
+        Places { arenas, arena_weights, backgrounds }
+    }
+
+    /// Arena indices (`0`-based into `self.arenas`) matching `filter` (`0 = All`, `1 = Light`, `2 = Middle`, `3 = Heavy`).
+    fn filtered_arenas(&self, filter: u8) -> Vec<usize> {
+        if filter == 0 || self.arena_weights.iter().all(Option::is_none) {
+            return (0..self.arenas.len()).collect();
+        }
+        let want = Some(filter - 1);
+        self.arena_weights
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &w)| (w == want).then_some(i))
+            .collect()
     }
 
     /// Like [`Places::of`], keeping only backgrounds whose source game is either `game` itself or
@@ -1388,14 +1454,33 @@ impl Places {
     }
 
     /// What each choice of the two lists but Random is shown as, in the language shown: an arena its place in
-    /// the list ("12 / 48"), a background its game's name and its own ("BN4 ACDC Area").
+    /// the list ("12 / 48", or "Light 1" / "Middle 1" / "Heavy 1" for weight-classed games), a background its
+    /// game's name and its own ("BN4 ACDC Area").
     fn labels(&self, content: &Content) -> [Vec<String>; 2] {
+        self.labels_with(content, |tier, n| match tier {
+            0 => format!("Light {n}"),
+            1 => format!("Middle {n}"),
+            _ => format!("Heavy {n}"),
+        })
+    }
+
+    fn labels_with(&self, content: &Content, weight_label: impl Fn(u8, usize) -> String) -> [Vec<String>; 2] {
         let place = |at: usize, of: usize| format!("{} / {of}", at + 1);
+        let mut tier_counts = [0usize; 3];
+        let arenas: Vec<String> = (0..self.arenas.len())
+            .map(|at| match self.arena_weights.get(at).copied().flatten() {
+                Some(tier) if (tier as usize) < tier_counts.len() => {
+                    tier_counts[tier as usize] += 1;
+                    weight_label(tier, tier_counts[tier as usize])
+                }
+                _ => place(at, self.arenas.len()),
+            })
+            .collect();
         let background = |b: &String| match pool_background(content, content.game(), b) {
             Some((game, name)) => crate::backgrounds::name(game, name),
             None => b.clone(),
         };
-        [(0..self.arenas.len()).map(|at| place(at, self.arenas.len())).collect(), self.backgrounds.iter().map(background).collect()]
+        [arenas, self.backgrounds.iter().map(background).collect()]
     }
 }
 
@@ -1624,10 +1709,23 @@ impl Practice {
                 shell.pick("menu.rows.option", index, names, at);
             }
             Some(PracticeOption::EditDummy) => self.edit_dummys(shell),
-            Some(option @ (PracticeOption::Arena | PracticeOption::Background)) => {
-                let part = if option == PracticeOption::Arena { ARENA } else { BACKGROUND };
-                let (game, labels, at) = (session.game.clone(), session.place_labels[part].clone(), session.place[part]);
-                open_places(shell, "menu.rows.option", index, &game, part, &labels, at);
+            Some(PracticeOption::Arena) => {
+                let filtered = session.places.filtered_arenas(session.arena_weight_filter);
+                let random = shell.ui().global::<PracticeView>().get_random().to_string();
+                let names: Vec<String> = std::iter::once(random)
+                    .chain(filtered.iter().filter_map(|&idx| session.place_labels[ARENA].get(idx).cloned()))
+                    .collect();
+                let at = session.place[ARENA]
+                    .checked_sub(1)
+                    .and_then(|idx| filtered.iter().position(|&f| f == idx))
+                    .map_or(0, |pos| pos + 1);
+                let game = session.game.clone();
+                let pictures = shell.practice.thumbs.open_arenas(&game, &filtered);
+                shell.pick_grid("menu.rows.option", index, names, at, ModelRc::from(pictures));
+            }
+            Some(PracticeOption::Background) => {
+                let (game, labels, at) = (session.game.clone(), session.place_labels[BACKGROUND].clone(), session.place[BACKGROUND]);
+                open_places(shell, "menu.rows.option", index, &game, BACKGROUND, &labels, at);
             }
             Some(PracticeOption::Music) => crate::music::open(shell, "menu.rows.option", index),
             Some(PracticeOption::FavoriteCombo) => {
@@ -1774,13 +1872,44 @@ impl Practice {
             values(o, &session.places, session.emotions.len(), saito_match::abd_mode::available(&session.game).len(), actions_for(&session.game).len())
         };
         if let Some(option) = option.filter(|o| count(*o, &session) > 0) {
-            let next = match change {
-                Change::By(by) => (value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.inputs, session.place, &session.emotions, actions_for(&session.game))[side] as i32 + by).rem_euclid(count(option, &session) as i32) as usize,
-                Change::To(at) => at.min(count(option, &session) - 1),
+            let next = if option == PracticeOption::Arena {
+                let filtered = session.places.filtered_arenas(session.arena_weight_filter);
+                let fcount = 1 + filtered.len();
+                let cur = session.place[ARENA]
+                    .checked_sub(1)
+                    .and_then(|idx| filtered.iter().position(|&f| f == idx))
+                    .map_or(0, |pos| pos + 1);
+                let picked = match change {
+                    Change::By(by) => (cur as i32 + by).rem_euclid(fcount as i32) as usize,
+                    Change::To(at) => at.min(fcount - 1),
+                };
+                if picked == 0 { 0 } else { filtered[picked - 1] + 1 }
+            } else {
+                match change {
+                    Change::By(by) => (value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game))[side] as i32 + by).rem_euclid(count(option, &session) as i32) as usize,
+                    Change::To(at) => at.min(count(option, &session) - 1),
+                }
             };
             // (A session another screen started keeps its choices for its wait alone, not for the visit.)
             let keep = session.from.is_none();
             match option {
+                PracticeOption::WeightClass => {
+                    session.arena_weight_filter = next as u8;
+                    if keep {
+                        shell.practice.visit.menu.arena_weight_filter = session.arena_weight_filter;
+                    }
+                    let filtered = session.places.filtered_arenas(session.arena_weight_filter);
+                    if let Some(idx) = session.place[ARENA].checked_sub(1)
+                        && !filtered.contains(&idx)
+                    {
+                        session.place[ARENA] = 0;
+                        if keep {
+                            shell.practice.visit.set_place(&session.game, session.place);
+                        }
+                    }
+                    restart_set(shell, &mut session);
+                    tell_rows(shell, &session, &[PracticeOption::WeightClass, PracticeOption::Arena]);
+                }
                 // Arena: the set again from its start on the new arena, as RESTART starts it, the menu staying open.
                 // Background: the battle drawn on it from now, nothing else changing.
                 PracticeOption::Arena | PracticeOption::Background => {
@@ -2205,7 +2334,7 @@ mod tests {
         let (opponent, options, places, mut seen) = (Opponent::default(), Options::default(), Places::of(&content, "exe6"), 0);
         let emotions = emotions_of(&content, &Names { content: &content, strings: None });
         let value = |option, opponent, level, options, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, inputs, place| {
-            value(option, opponent, level, options, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, inputs, place, &emotions, &ACTIONS)
+            value(option, opponent, level, options, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, inputs, place, 0, &emotions, &ACTIONS)
         };
         let values = |option, places: &Places| values(option, places, emotions.len(), 3, ACTIONS.len());
         for option in ROWS {
@@ -2217,11 +2346,11 @@ mod tests {
             }
             // (A session another screen starts has the battle's options at their normal values and the places
             // Random: the first.)
-            if matches!(option, PracticeOption::Arena | PracticeOption::Background | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::RandomBattle | PracticeOption::AbdMode | PracticeOption::AbdCap | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry) {
+            if matches!(option, PracticeOption::WeightClass | PracticeOption::Arena | PracticeOption::Background | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::RandomBattle | PracticeOption::AbdMode | PracticeOption::AbdCap | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry) {
                 assert_eq!(value(option, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [0, 0], "{option:?}");
             }
         }
-        assert_eq!(seen, 21, "Dummy's build, Action, Level, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, Random Battle, Dark Soul AI, ABD Chip Cap, Sunlight, Battle rules, Shout Volume, Sea step cry, Input display, Input delay");
+        assert_eq!(seen, 22, "Dummy's build, Action, Level, Weight class, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, Random Battle, Dark Soul AI, ABD Chip Cap, Sunlight, Battle rules, Shout Volume, Sea step cry, Input display, Input delay");
         // (Normal, then the game's emotions; a held one is its place after Normal, on its side.)
         assert_eq!(values(PracticeOption::Emotion, &places), 1 + emotions.len());
         let angry = Options { emotions: [None, Some(emotions[1].0)], ..options };
@@ -2291,34 +2420,36 @@ mod tests {
     fn the_dummys_action_brings_its_own_row() {
         // (How many rows it shows, and the one under the Action.)
         let under = |in_fight| {
-            let rows = shown_rows(in_fight, false, true, true, true, true, true, true, true, true);
+            let rows = shown_rows(in_fight, false, true, true, true, true, true, true, true, true, true);
             let at = rows.iter().position(|o| *o == PracticeOption::Action).unwrap();
             (rows.len(), rows.get(at + 1).copied())
         };
         let (none, one) = (ROWS.len() - 1, ROWS.len());
         assert_eq!(under(InFight::StandsStill), (none, Some(PracticeOption::Stage)));
-        assert_eq!(shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "non-EXE6 hides Random Battle");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false).contains(&PracticeOption::RandomBattle), "EXE6 shows Random Battle");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE6 hides Dark Soul AI");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, true, true, true, true, false, false).contains(&PracticeOption::AbdMode), "EXE4/EXE5 show Dark Soul AI");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE4 hides CS Prob Fix");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, true, true, true, true, false, false).contains(&PracticeOption::CsProbFix), "EXE5/EXE6 show CS Prob Fix");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false).contains(&PracticeOption::Sunlight), "non-EXE5 hides Sunlight");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, true, true, true, true, false, false).contains(&PracticeOption::Sunlight), "EXE5 shows Sunlight");
-        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false).contains(&PracticeOption::DsRules), "non-EXE5 hides Battle rules");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, true, true, true, true, false, false).contains(&PracticeOption::DsRules), "EXE5 shows Battle rules");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, true, true, true, false, false).contains(&PracticeOption::DsShoutMode), "pure GBA EXE5 hides Shout Volume");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, true, true, true, true, true, false).contains(&PracticeOption::DsShoutMode), "EXE5DS shows Shout Volume");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, true, true, true, true, false).contains(&PracticeOption::SeaStepCry), "without DS voice bank hides Sea step cry");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, true, true, true, true, false, true).contains(&PracticeOption::SeaStepCry), "EXE5 with DS voice bank shows Sea step cry");
+        assert_eq!(shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "non-EXE3 hides Weight class");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "EXE3 shows Weight class");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "non-EXE6 hides Random Battle");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false).contains(&PracticeOption::RandomBattle), "EXE6 shows Random Battle");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE6 hides Dark Soul AI");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::AbdMode), "EXE4/EXE5 show Dark Soul AI");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE4 hides CS Prob Fix");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::CsProbFix), "EXE5/EXE6 show CS Prob Fix");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false).contains(&PracticeOption::Sunlight), "non-EXE5 hides Sunlight");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::Sunlight), "EXE5 shows Sunlight");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false).contains(&PracticeOption::DsRules), "non-EXE5 hides Battle rules");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::DsRules), "EXE5 shows Battle rules");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::DsShoutMode), "pure GBA EXE5 hides Shout Volume");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, true, false).contains(&PracticeOption::DsShoutMode), "EXE5DS shows Shout Volume");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, true, false).contains(&PracticeOption::SeaStepCry), "without DS voice bank hides Sea step cry");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, true).contains(&PracticeOption::SeaStepCry), "EXE5 with DS voice bank shows Sea step cry");
         // Beside a waiting invite the usual menu, including Music, but for EDIT (which would leave the waiting room).
-        let beside = shown_rows(InFight::StandsStill, true, true, true, true, true, true, true, true, true);
-        let usual: Vec<PracticeOption> = shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true).into_iter().filter(|o| !matches!(o, PracticeOption::EditDummy)).collect();
+        let beside = shown_rows(InFight::StandsStill, true, true, true, true, true, true, true, true, true, true);
+        let usual: Vec<PracticeOption> = shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true).into_iter().filter(|o| !matches!(o, PracticeOption::EditDummy)).collect();
         assert_eq!(beside, usual, "beside a waiting invite");
         assert!(beside.contains(&PracticeOption::Music));
         assert!(beside.contains(&PracticeOption::DummysBuild));
-        assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
+        assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
         assert_eq!(under(InFight::MovesAround), (none, Some(PracticeOption::Stage)));
         assert_eq!(under(InFight::Ai), (one, Some(PracticeOption::Level)));
         assert_eq!(under(InFight::SecondPad), (none, Some(PracticeOption::Stage)));
@@ -2438,6 +2569,31 @@ mod tests {
         assert_eq!(places.arenas[0][..2], [stage("netbattle-1"), stage("netbattle-2")], "side 0's navi first, then side 1's");
     }
 
+    /// EXE3's practice arenas group and filter cleanly into Light (4), Middle (34), and Heavy (17) categories.
+    #[test]
+    fn exe3_places_group_and_filter_by_weight_class() {
+        let content = saito_match::testing::exe3_content();
+        let places = Places::of(&content, "exe3");
+        let light = places.filtered_arenas(1);
+        let middle = places.filtered_arenas(2);
+        let heavy = places.filtered_arenas(3);
+        let all = places.filtered_arenas(0);
+        assert_eq!(light.len(), 4, "4 unique Lightweight arenas");
+        assert_eq!(middle.len(), 34, "32 pairs + 2 spawn-column variants in Middleweight");
+        assert_eq!(heavy.len(), 17, "17 unique Heavyweight arenas");
+        assert_eq!(all.len(), light.len() + middle.len() + heavy.len());
+        // Ordered Light -> Middle -> Heavy.
+        assert_eq!(light, vec![0, 1, 2, 3]);
+        assert_eq!(middle[0], 4);
+        assert_eq!(heavy[0], 38);
+        let [arena_labels, _] = places.labels(&content);
+        assert_eq!(arena_labels[0], "Light 1");
+        assert_eq!(arena_labels[3], "Light 4");
+        assert_eq!(arena_labels[4], "Middle 1");
+        assert_eq!(arena_labels[38], "Heavy 1");
+        assert_eq!(arena_labels[54], "Heavy 17");
+    }
+
     /// A background chosen leaves the arenas as they were: with Arena Random the seed picks each round's arena
     /// whether the round names its background or not (the menu's Background keeps the arena).
     #[test]
@@ -2480,7 +2636,7 @@ mod tests {
         visit.leave();
         assert!(visit.arrive(), "from elsewhere, a visit starts");
         assert_eq!(visit.build("exe6", 0), None, "Play's remembered build");
-        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, inputs: true };
+        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, arena_weight_filter: 2, inputs: true };
         visit.set_place("exe6", [3, 5]);
         visit.music = theme.clone();
         visit.menu = menu.clone();

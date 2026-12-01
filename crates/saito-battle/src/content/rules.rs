@@ -149,6 +149,11 @@ pub struct LinkPick {
     /// battle's), in handle order. (The section states stages, which
     /// `sections::link` resolves.)
     pub match_stages: Vec<saito_content_api::StageHandle>,
+    /// Optional weight-class stage pools (EXE3's 3 NetBattle pools at
+    /// `0x08021594`: 0 = Lightweight, 1 = Middleweight, 2 = Heavyweight),
+    /// each pre-expanded by entry weight so uniform indexing reproduces the
+    /// ROM's weighted draw. Empty for games without weight-class pools.
+    pub pools: Vec<Vec<saito_content_api::StageHandle>>,
 }
 
 /// The battles whose win shows the winner's navi's banner

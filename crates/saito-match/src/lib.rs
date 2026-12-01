@@ -268,6 +268,8 @@ pub struct Match {
     pub dark_cut_in_fix: bool,
     /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
     pub dimming_counter: DimmingCounterMode,
+    /// EXE3 NetBattle stage weight-class pool selection (`TriBattle` = Light/Middle/Heavy by round, or single pool / All).
+    pub stage_weight_class: StageWeightClass,
     /// EXE3 rule: FoldrBak may only succeed once per round (`effects::FOLDRBAK_ONCE`).
     pub foldrbak_once: bool,
     /// EXE3 rule: per-round Program Advance formation limit override (`effects::PA_ONCE_EACH` / `PA_ONCE_TOTAL`).
@@ -312,6 +314,61 @@ impl DimmingCounterMode {
             Self::TimingGuard => Self::CutIn,
             Self::CutIn => Self::Both,
             Self::Both => Self::TimingGuard,
+        }
+    }
+}
+
+/// Host-selectable NetBattle terrain weight-class pool (EXE3 ROM `0x080078C8` -> `0x08021594`).
+///
+/// Only affects which stage pool random stage picks draw from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum StageWeightClass {
+    /// Original GBA Tri-Battle & Legacy Collection: Round 1 Lightweight, Round 2 Middleweight, Round 3 Heavyweight.
+    #[default]
+    TriBattle = 0,
+    /// Pool 0: Lightweight arenas only (8 weighted entries / 4 arenas).
+    Light = 1,
+    /// Pool 1: Middleweight arenas only (64 weighted entries / 32 pairs).
+    Middle = 2,
+    /// Pool 2: Heavyweight arenas only (34 weighted entries / 17 arenas).
+    Heavy = 3,
+    /// All 3 weight-class pools combined (weighted).
+    All = 4,
+}
+
+impl StageWeightClass {
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    pub const fn from_u8(v: u8) -> Option<Self> {
+        match v {
+            0 => Some(Self::TriBattle),
+            1 => Some(Self::Light),
+            2 => Some(Self::Middle),
+            3 => Some(Self::Heavy),
+            4 => Some(Self::All),
+            _ => None,
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Self::TriBattle => Self::Light,
+            Self::Light => Self::Middle,
+            Self::Middle => Self::Heavy,
+            Self::Heavy => Self::All,
+            Self::All => Self::TriBattle,
+        }
+    }
+
+    pub const fn prev(self) -> Self {
+        match self {
+            Self::TriBattle => Self::All,
+            Self::Light => Self::TriBattle,
+            Self::Middle => Self::Light,
+            Self::Heavy => Self::Middle,
+            Self::All => Self::Heavy,
         }
     }
 }
@@ -416,6 +473,7 @@ impl Match {
             all_guard_disabled: false,
             dark_cut_in_fix: false,
             dimming_counter: DimmingCounterMode::TimingGuard,
+            stage_weight_class: StageWeightClass::TriBattle,
             foldrbak_once: false,
             pa_limit: saito_battle::setup::PaLimit::Default,
             sun_enabled: true,
@@ -442,7 +500,15 @@ impl Match {
     /// nor the background pool has (the checks refuse both).
     pub fn places(&self, content: &Content, seed: u32) -> Result<Vec<Stage>, String> {
         let stage_limit = self.random_battle.map(|_| random_battle::RANDOM_BATTLE_STAGES);
-        pick::places_from_limit(content, &self.game, &self.rounds, self.backgrounds, stage_limit, &mut Picks::new(seed))
+        pick::places_with_weight(
+            content,
+            &self.game,
+            &self.rounds,
+            self.backgrounds,
+            stage_limit,
+            self.stage_weight_class,
+            &mut Picks::new(seed),
+        )
     }
 
     /// The match with every round's place stated: as `seed` picks those it

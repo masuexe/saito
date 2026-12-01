@@ -20,6 +20,8 @@ pub struct GameCapabilities {
     pub dark_cut_in_fix: bool,
     /// Supports the 3-way dimming counter mode toggle (Timing Guard / Cut-In / Both, EXE3).
     pub dimming_counter_toggle: bool,
+    /// Supports weight-class NetBattle stage pools (Tri-Battle / Light / Middle / Heavy / All, EXE3).
+    pub stage_weight_class: bool,
     /// Supports the once-per-battle FoldrBak rule toggle (EXE3).
     pub foldrbak_once_toggle: bool,
     /// Supports per-round Program Advance formation limit overrides (EXE3).
@@ -43,6 +45,7 @@ const EXE3: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     dimming_counter_toggle: true,
+    stage_weight_class: true,
     foldrbak_once_toggle: true,
     pa_limit_toggle: true,
     ruleset_sub_modes: false,
@@ -59,6 +62,7 @@ const EXE4: GameCapabilities = GameCapabilities {
     all_guard_toggle: true,
     dark_cut_in_fix: false,
     dimming_counter_toggle: false,
+    stage_weight_class: false,
     foldrbak_once_toggle: false,
     pa_limit_toggle: false,
     ruleset_sub_modes: false,
@@ -75,6 +79,7 @@ const EXE5: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: true,
     dimming_counter_toggle: false,
+    stage_weight_class: false,
     foldrbak_once_toggle: false,
     pa_limit_toggle: false,
     ruleset_sub_modes: true,
@@ -91,6 +96,7 @@ const EXE6: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     dimming_counter_toggle: false,
+    stage_weight_class: false,
     foldrbak_once_toggle: false,
     pa_limit_toggle: false,
     ruleset_sub_modes: false,
@@ -107,6 +113,7 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     dimming_counter_toggle: false,
+    stage_weight_class: false,
     foldrbak_once_toggle: false,
     pa_limit_toggle: false,
     ruleset_sub_modes: false,

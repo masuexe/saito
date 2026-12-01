@@ -580,6 +580,7 @@ impl Stated {
                 stages: Vec::new(),
                 first_round_stages: link_pick.first_round_stages,
                 match_stages: Vec::new(),
+                pools: Vec::new(),
             },
             sine: self.sine.unwrap_or_default(),
             push_vectors: reactions.push,
@@ -853,7 +854,7 @@ fn section(stated: &mut Stated, name: &str, spec: &Data, at: &str, r: &SpecReade
                     }
                 }
                 let mut data = spec.clone();
-                super::reader::strip(&mut data, &["stages", "match_stages"]);
+                super::reader::strip(&mut data, &["stages", "match_stages", "pools"]);
                 stated.link_pick = Some(r.read(&data, &at).map_err(e)?);
             }
             "effects" => stated.effects = Some(r.read(spec, &at).map_err(e)?),
@@ -942,6 +943,45 @@ pub fn link(content: &mut Content) -> Result<(), ContentError> {
                 }
                 rules.link_pick.stages = stages;
             }
+        }
+    }
+    match d.spec.field("link_pick").field("pools") {
+        Data::Nil => {}
+        Data::List(pool_items) => {
+            let at = format!("{path}.luau: rules: link_pick.pools");
+            let mut pools = Vec::with_capacity(pool_items.len());
+            for (pi, pool) in pool_items.iter().enumerate() {
+                let items: &[Data] = match pool {
+                    Data::List(items) => items,
+                    Data::Map(entries) if entries.is_empty() => &[],
+                    other => return Err(ContentError::new(format!("{at}[{}]: a list of stages, not {other:?}", pi + 1))),
+                };
+                let mut resolved = Vec::with_capacity(items.len());
+                for (si, item) in items.iter().enumerate() {
+                    let Data::Ref(saito_content_api::Registry::Stage, key) = item else {
+                        return Err(ContentError::new(format!(
+                            "{at}[{}][{}]: a stage (one of the root's `stages`), not {item:?}",
+                            pi + 1,
+                            si + 1
+                        )));
+                    };
+                    resolved.push(
+                        content
+                            .defs
+                            .stage_by_key(key)
+                            .ok_or_else(|| ContentError::new(format!("{at}[{}][{}]: the content has no stage {key:?}", pi + 1, si + 1)))?,
+                    );
+                }
+                pools.push(resolved);
+            }
+            if let Some(rules) = content.rules.as_mut() {
+                rules.link_pick.pools = pools;
+            }
+        }
+        Data::Map(entries) if entries.is_empty() => {}
+        other => {
+            let at = format!("{path}.luau: rules: link_pick.pools");
+            return Err(ContentError::new(format!("{at}: a list of stage lists, not {other:?}")));
         }
     }
     let section = d.spec.field("fresh_stats");

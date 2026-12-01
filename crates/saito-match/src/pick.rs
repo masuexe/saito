@@ -113,16 +113,42 @@ pub fn places_from_limit(
     stage_limit: Option<usize>,
     picks: &mut Picks,
 ) -> Result<Vec<Stage>, String> {
+    places_with_weight(content, game, rounds, backgrounds, stage_limit, crate::StageWeightClass::TriBattle, picks)
+}
+
+/// [`places_from_limit`] with a game's weight-class terrain pool selection
+/// (EXE3's 3 pools at `link_pick.pools`: Tri-Battle rotates Light/Middle/Heavy
+/// by round, Light/Middle/Heavy lock to one pool, and All mixes all pools).
+pub fn places_with_weight(
+    content: &Content,
+    game: &str,
+    rounds: &[RoundSettings],
+    backgrounds: BackgroundPick,
+    stage_limit: Option<usize>,
+    weight_class: crate::StageWeightClass,
+    picks: &mut Picks,
+) -> Result<Vec<Stage>, String> {
     crate::playable(content, game)?;
     let pick = &content.rules().link_pick;
     let backgrounds = random_backgrounds(content, backgrounds);
     let mut out = Vec::with_capacity(rounds.len());
     for (i, round) in rounds.iter().enumerate() {
-        // (The first round among the first `first_round_stages`, the rounds
-        // after among them all: the counts the original passes.)
-        let base_count = if i == 0 { pick.first_round_stages } else { pick.stages.len() };
-        let count = stage_limit.map_or(base_count, |cap| base_count.min(cap).min(pick.stages.len()));
-        let drawn = (!pick.stages.is_empty()).then(|| pick.stages[picks.below(count)]);
+        let drawn = if !pick.pools.is_empty() && stage_limit.is_none() {
+            let pool: &[StageHandle] = match weight_class {
+                crate::StageWeightClass::TriBattle => &pick.pools[i % pick.pools.len()],
+                crate::StageWeightClass::Light => pick.pools.first().map(Vec::as_slice).unwrap_or(&[]),
+                crate::StageWeightClass::Middle => pick.pools.get(1).or_else(|| pick.pools.first()).map(Vec::as_slice).unwrap_or(&[]),
+                crate::StageWeightClass::Heavy => pick.pools.get(2).or_else(|| pick.pools.last()).map(Vec::as_slice).unwrap_or(&[]),
+                crate::StageWeightClass::All => &pick.stages,
+            };
+            (!pool.is_empty()).then(|| pool[picks.below(pool.len())])
+        } else {
+            // (The first round among the first `first_round_stages`, the rounds
+            // after among them all: the counts the original passes.)
+            let base_count = if i == 0 { pick.first_round_stages } else { pick.stages.len() };
+            let count = stage_limit.map_or(base_count, |cap| base_count.min(cap).min(pick.stages.len()));
+            (!pick.stages.is_empty()).then(|| pick.stages[picks.below(count)])
+        };
         let drawn_background = (!backgrounds.is_empty()).then(|| backgrounds[picks.below(backgrounds.len())]);
         let at = format!("round {}", i + 1);
         let stage = round.stage.or(drawn).ok_or_else(|| format!("{at}: {game}'s rules state no stage a link battle picks (link_pick.stages)"))?;
@@ -270,7 +296,7 @@ fn plain_side(content: &Arc<Content>, game: &str, rounds: &[RoundSettings], pick
     // (Its form list, where the rules take one: its version's own. Its
     // navi's level is every side's, its highest: `set_navi`.)
     side.state_own_forms(content);
-    let m = Match { game: game.to_string(), seed: None, rounds: rounds.to_vec(), sides: [side.clone(), side.clone()], backgrounds: BackgroundPick::Game, custom_screen_time: None, random_battle: None, abd_mode: crate::AbdMode::Original, abd_chip_cap: None, cs_prob_fix: crate::CsProbFix::NONE, all_guard_disabled: false, dark_cut_in_fix: false, dimming_counter: crate::DimmingCounterMode::TimingGuard, foldrbak_once: false, pa_limit: saito_battle::setup::PaLimit::Default, sun_enabled: true, ds_shout_enabled: false, ds_shout_max_only: false };
+    let m = Match { game: game.to_string(), seed: None, rounds: rounds.to_vec(), sides: [side.clone(), side.clone()], backgrounds: BackgroundPick::Game, custom_screen_time: None, random_battle: None, abd_mode: crate::AbdMode::Original, abd_chip_cap: None, cs_prob_fix: crate::CsProbFix::NONE, all_guard_disabled: false, dark_cut_in_fix: false, dimming_counter: crate::DimmingCounterMode::TimingGuard, stage_weight_class: crate::StageWeightClass::TriBattle, foldrbak_once: false, pa_limit: saito_battle::setup::PaLimit::Default, sun_enabled: true, ds_shout_enabled: false, ds_shout_max_only: false };
     if let Ok(mut b) = crate::check::set_up(content, &m)
         && !folders::pool(content, game, &mut b, 0).is_empty()
     {
@@ -287,7 +313,7 @@ pub fn plain(content: &Arc<Content>, game: &str, seed: u32, stage: Option<StageH
     let mut picks = Picks::new(seed);
     let rounds = random_rounds(content, game, &mut picks, stage)?;
     let sides = [plain_side(content, game, &rounds, &mut picks)?, plain_side(content, game, &rounds, &mut picks)?];
-    Ok(Match { game: game.to_string(), seed: Some(seed), rounds, sides, backgrounds: BackgroundPick::Game, custom_screen_time: None, random_battle: None, abd_mode: crate::AbdMode::Original, abd_chip_cap: None, cs_prob_fix: crate::CsProbFix::NONE, all_guard_disabled: false, dark_cut_in_fix: false, dimming_counter: crate::DimmingCounterMode::TimingGuard, foldrbak_once: false, pa_limit: saito_battle::setup::PaLimit::Default, sun_enabled: true, ds_shout_enabled: false, ds_shout_max_only: false })
+    Ok(Match { game: game.to_string(), seed: Some(seed), rounds, sides, backgrounds: BackgroundPick::Game, custom_screen_time: None, random_battle: None, abd_mode: crate::AbdMode::Original, abd_chip_cap: None, cs_prob_fix: crate::CsProbFix::NONE, all_guard_disabled: false, dark_cut_in_fix: false, dimming_counter: crate::DimmingCounterMode::TimingGuard, stage_weight_class: crate::StageWeightClass::TriBattle, foldrbak_once: false, pa_limit: saito_battle::setup::PaLimit::Default, sun_enabled: true, ds_shout_enabled: false, ds_shout_max_only: false })
 }
 
 /// The battle live players' folders are picked against: two live players
@@ -296,7 +322,7 @@ pub fn plain(content: &Arc<Content>, game: &str, seed: u32, stage: Option<StageH
 fn rules_battle(content: &Arc<Content>, game: &str, rounds: &[RoundSettings], stated: [&[(String, Required)]; 2]) -> Result<Battle, String> {
     let anything = SavedFolder { chips: [FolderChip::new(Default::default(), saito_battle::content::ChipCode(0)); 30], regular: None, tags: None };
     let side = |stated| Side::live(content, game, anything, &[], stated);
-    let m = Match { game: game.to_string(), seed: None, rounds: rounds.to_vec(), sides: [side(stated[0])?, side(stated[1])?], backgrounds: BackgroundPick::Game, custom_screen_time: None, random_battle: None, abd_mode: crate::AbdMode::Original, abd_chip_cap: None, cs_prob_fix: crate::CsProbFix::NONE, all_guard_disabled: false, dark_cut_in_fix: false, dimming_counter: crate::DimmingCounterMode::TimingGuard, foldrbak_once: false, pa_limit: saito_battle::setup::PaLimit::Default, sun_enabled: true, ds_shout_enabled: false, ds_shout_max_only: false };
+    let m = Match { game: game.to_string(), seed: None, rounds: rounds.to_vec(), sides: [side(stated[0])?, side(stated[1])?], backgrounds: BackgroundPick::Game, custom_screen_time: None, random_battle: None, abd_mode: crate::AbdMode::Original, abd_chip_cap: None, cs_prob_fix: crate::CsProbFix::NONE, all_guard_disabled: false, dark_cut_in_fix: false, dimming_counter: crate::DimmingCounterMode::TimingGuard, stage_weight_class: crate::StageWeightClass::TriBattle, foldrbak_once: false, pa_limit: saito_battle::setup::PaLimit::Default, sun_enabled: true, ds_shout_enabled: false, ds_shout_max_only: false };
     crate::check::set_up(content, &m)
 }
 
@@ -325,7 +351,7 @@ pub fn live(content: &Arc<Content>, game: &str, seed: u32, stage: Option<StageHa
     let forms = [form_list(content, game, &mut picks)?, form_list(content, game, &mut picks)?];
     let side = |side: usize| Side::live(content, game, folders[side], &forms[side], &stated[side]);
     let sides = [side(0)?, side(1)?];
-    Ok(Match { game: game.to_string(), seed: Some(seed), rounds, sides, backgrounds: BackgroundPick::Game, custom_screen_time: None, random_battle: None, abd_mode: crate::AbdMode::Original, abd_chip_cap: None, cs_prob_fix: crate::CsProbFix::NONE, all_guard_disabled: false, dark_cut_in_fix: false, dimming_counter: crate::DimmingCounterMode::TimingGuard, foldrbak_once: false, pa_limit: saito_battle::setup::PaLimit::Default, sun_enabled: true, ds_shout_enabled: false, ds_shout_max_only: false })
+    Ok(Match { game: game.to_string(), seed: Some(seed), rounds, sides, backgrounds: BackgroundPick::Game, custom_screen_time: None, random_battle: None, abd_mode: crate::AbdMode::Original, abd_chip_cap: None, cs_prob_fix: crate::CsProbFix::NONE, all_guard_disabled: false, dark_cut_in_fix: false, dimming_counter: crate::DimmingCounterMode::TimingGuard, stage_weight_class: crate::StageWeightClass::TriBattle, foldrbak_once: false, pa_limit: saito_battle::setup::PaLimit::Default, sun_enabled: true, ds_shout_enabled: false, ds_shout_max_only: false })
 }
 
 #[cfg(test)]

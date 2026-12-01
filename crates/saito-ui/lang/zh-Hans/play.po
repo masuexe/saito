@@ -631,3 +631,21 @@ msgstr "请先修复构筑问题后再导出为 .sav 存档：\n\n{}"
 
 msgid "Exported {}"
 msgstr "已导出 {}"
+
+msgid "Weight: {}"
+msgstr "量级：{}"
+
+msgid "Tri-Battle"
+msgstr "三连战"
+
+msgid "Light"
+msgstr "轻量级"
+
+msgid "Middle"
+msgstr "中量级"
+
+msgid "Heavy"
+msgstr "重量级"
+
+msgid "All"
+msgstr "全部"

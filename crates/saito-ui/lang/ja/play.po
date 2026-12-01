@@ -631,3 +631,21 @@ msgstr ".sav として書き出す前に構築の問題を修正してくださ�
 
 msgid "Exported {}"
 msgstr "{} を書き出しました"
+
+msgid "Weight: {}"
+msgstr "階級: {}"
+
+msgid "Tri-Battle"
+msgstr "トリプル"
+
+msgid "Light"
+msgstr "軽量級"
+
+msgid "Middle"
+msgstr "中量級"
+
+msgid "Heavy"
+msgstr "重量級"
+
+msgid "All"
+msgstr "すべて"

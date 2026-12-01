@@ -188,6 +188,22 @@ impl Thumbs {
         self.open = Some(Open { cells, pictures: pictures.clone() });
         pictures
     }
+
+    /// Like [`Thumbs::open`] for an arena grid showing a filtered subset of arena indices (`0`-based into `Places::arenas`),
+    /// with Random at cell 0 and each subsequent cell mapped to its original arena thumbnail index.
+    pub fn open_arenas(&mut self, game: &str, arena_indices: &[usize]) -> Rc<VecModel<Image>> {
+        let mut cells = Vec::with_capacity(1 + arena_indices.len());
+        let mut pics = Vec::with_capacity(1 + arena_indices.len());
+        cells.push(Cell::Random);
+        pics.push(Image::default());
+        for &idx in arena_indices {
+            cells.push(Cell::Arena(game.to_string(), idx));
+            pics.push(self.picture(game, ARENA, idx + 1));
+        }
+        let pictures = Rc::new(VecModel::from(pics));
+        self.open = Some(Open { cells, pictures: pictures.clone() });
+        pictures
+    }
 }
 
 /// The key of the background a match of `game` names `written`.

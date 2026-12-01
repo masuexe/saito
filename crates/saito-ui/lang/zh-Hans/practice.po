@@ -197,3 +197,27 @@ msgstr "无收藏曲目"
 
 msgid "Random favorite combo"
 msgstr "随机收藏组合"
+
+msgid "Weight class"
+msgstr "量级"
+
+msgid "All"
+msgstr "全部"
+
+msgid "Light"
+msgstr "轻量级"
+
+msgid "Middle"
+msgstr "中量级"
+
+msgid "Heavy"
+msgstr "重量级"
+
+msgid "Light {}"
+msgstr "轻量 {}"
+
+msgid "Middle {}"
+msgstr "中量 {}"
+
+msgid "Heavy {}"
+msgstr "重量 {}"
