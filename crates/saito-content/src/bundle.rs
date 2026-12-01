@@ -521,16 +521,22 @@ mod tests {
         let store = crate::store::Store::at(dir.join("store"));
         seed_bundled(&store).unwrap();
         if option_env!("SAITO_PACKAGED").is_some() {
-            assert_eq!(BUNDLED.len(), 3);
+            assert_eq!(BUNDLED.len(), 4);
             let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
-            for game in ["exe4", "exe5", "exe6"] {
-                let stored = store.newest(game, "0.1").expect(game);
+            let line = store.list().into_iter().next().expect("seeded bundle").record.line;
+            for game in ["exe3", "exe4", "exe5", "exe6"] {
+                let stored = store.newest(game, &line).expect(game);
                 assert_eq!(bundled_id(game), Some(stored.id));
             }
-            let stored_exe6 = store.newest("exe6", "0.1").unwrap();
+            let stored_exe6 = store.newest("exe6", &line).unwrap();
             assert_eq!(
                 crate::store::content_hash(&stored_exe6.dir, "exe6").unwrap(),
                 crate::store::content_hash(&repo, "exe6").unwrap(),
+            );
+            let stored_exe3 = store.newest("exe3", &line).unwrap();
+            assert_eq!(
+                crate::store::content_hash(&stored_exe3.dir, "exe3").unwrap(),
+                crate::store::content_hash(&repo, "exe3").unwrap(),
             );
         }
         let _ = std::fs::remove_dir_all(&dir);

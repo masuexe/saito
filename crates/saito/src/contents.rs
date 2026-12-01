@@ -100,12 +100,9 @@ pub fn dir(game: &str) -> Option<PathBuf> {
     }
 }
 
-/// Whether EXE3 is exposed as a playable game (temporarily gated off by default while EXE3
-/// finishes polishing; set `SAITO_ENABLE_EXE3=1` at build or runtime to re-enable).
-/// Note: EXE3 BGM and battle backgrounds remain available via `saito_extract::EXTRA_BGM_GAMES`
-/// and `EXTRA_BG_GAMES` even when the playable entry is hidden.
+/// Whether EXE3 is exposed as a playable game (enabled by default since v0.11.0).
 pub fn exe3_enabled() -> bool {
-    option_env!("SAITO_ENABLE_EXE3").is_some() || std::env::var_os("SAITO_ENABLE_EXE3").is_some()
+    true
 }
 
 fn is_playable_game(game: &str) -> bool {
@@ -930,16 +927,14 @@ mod tests {
     }
 
     #[test]
-    fn exe3_playable_entry_is_gated_by_default_while_extra_assets_stay_in_pool() {
-        if exe3_enabled() {
-            return;
-        }
+    fn exe3_playable_entry_is_enabled_by_default_and_provides_backgrounds() {
+        assert!(exe3_enabled());
         let games = crate::contents::games().expect("dev content lists games");
-        assert!(!games.iter().any(|g| g == "exe3"), "exe3 playable entry should be hidden by default: {games:?}");
+        assert!(games.iter().any(|g| g == "exe3"), "exe3 playable entry should be enabled by default: {games:?}");
         let pool = crate::contents::pool();
-        assert!(!pool.iter().any(|(g, _)| g == "exe3"), "exe3 content pack should not be in playable pool");
+        assert!(pool.iter().any(|(g, _)| g == "exe3"), "exe3 content pack should be in playable pool");
         let bg_pool = saito_content::locale::background_pool_of(&pool);
-        assert!(bg_pool.keys().any(|k| k == "exe3:acdc-net"), "EXE3 backgrounds stay available via EXTRA_BG_GAMES");
-        assert!(bg_pool.keys().any(|k| k == "exe3:alpha-final"), "EXE3 final background stays available");
+        assert!(bg_pool.keys().any(|k| k == "exe3:acdc-net"), "EXE3 backgrounds available in pool");
+        assert!(bg_pool.keys().any(|k| k == "exe3:alpha-final"), "EXE3 final background available in pool");
     }
 }
