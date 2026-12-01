@@ -23,6 +23,8 @@ require("@self/rulesets")
 
 local SLASH_BIT = 0x00002000
 local FOLDRBAK_ONCE = 0x0004_0000
+local SHADOW_SHADER = 0xFFFF
+local APPEAR_SOUND = asset.sound("appear")
 
 local DARK_CHIPS: { [string]: boolean } = {
     darkaura = true,
@@ -184,13 +186,21 @@ local rules: Rules = {
             if s.anti_dmg_stance > 0 then
                 s.anti_dmg_stance -= 1
             end
-            if s.shadow_ticks > 0 then
-                s.shadow_ticks -= 1
-            end
             if s.dark_hole_ticks > 0 then
                 s.dark_hole_ticks -= 1
             end
             if not battle.dimmed() then
+                -- A6BE 0x080B52E8..0x080B5372: Shadow timer pauses while dimmed, clears status & plays SFX 0x92 on expiry.
+                if s.shadow_ticks > 0 then
+                    s.shadow_ticks -= 1
+                    if s.shadow_ticks == 0 then
+                        local navi = battle.player(side)
+                        if navi then
+                            navi:set_status("shadow", false)
+                        end
+                        battle.play_sound(APPEAR_SOUND)
+                    end
+                end
                 if s.zeta_ticks > 0 then
                     s.zeta_ticks -= 1
                 end
@@ -226,23 +236,35 @@ local rules: Rules = {
         low_hp = function(side: number, navi: Object): boolean
             return supports.low_hp(side, navi)
         end,
-        navi_intake = function(_side: number, navi: Object)
+        navi_intake = function(side: number, navi: Object)
             if navi.has_collision then
                 local c = navi.collision
                 if c.panel_x ~= navi.panel_x or c.panel_y ~= navi.panel_y then
                     navi:update_collision_panels()
                 end
+                -- A6BE 0x080B4F96..0x080B4FA2: receiving a Sword hit clears Shadow (`coll+0x05 &= ~0x20`).
+                if api.state(side).shadow_ticks > 0 and bit32.btest(c.hit_flags, SLASH_BIT) then
+                    api.set_shadow_ticks(side, 0)
+                end
             end
         end,
         hit_guard = function(side: number, navi: Object): boolean
             local c = navi.collision
-            local dmg = c.final_damage
+            if bit32.band(c.hit_flags, 0xFF800000) == 0 then
+                return false
+            end
+            -- `hit_guard` runs inside `anti_damage_traps` BEFORE `final_damage()`, so sum the
+            -- incoming element buckets directly (matching EXE5's KnightMan guard).
+            local dmg = 0
+            for e = 0, 4 do
+                dmg += c:element_damage(e)
+            end
             if dmg <= 0 then
                 return false
             end
             local s = api.state(side)
 
-            -- 1. Shadow chip: immune to all non-sword hits!
+            -- 1. Shadow chip: fallback guard if a non-sword attack carries 0x1000 (`guard_breaking`).
             if s.shadow_ticks > 0 then
                 local is_sword = bit32.btest(c.hit_flags, SLASH_BIT) or bit32.btest(c.damage_elements, 0x80)
                 if not is_sword then
@@ -269,6 +291,13 @@ local rules: Rules = {
             return false
         end,
         navi_palette = styles.navi_palette,
+        -- A6BE 0x080B530C -> 0x08002D18(0xFFFF): Shadow renders MegaMan with solid-black color shader.
+        navi_shader = function(side: number, _navi: Object): number?
+            if api.state(side).shadow_ticks > 0 then
+                return SHADOW_SHADER
+            end
+            return nil
+        end,
         chip_substitute = function(side: number, _navi: Object, chip: Chip): Chip?
             if chip.id == "navrcycl" then
                 local last, bonus = api.last_navi_chip()

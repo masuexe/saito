@@ -767,6 +767,9 @@ named_flags! {
         /// Untouchable (0x08000000): no hit reaches it and it hits nothing
         /// (Falzar Beast Over's form, EXE5's DarkInvs drive).
         Untouchable = "untouchable",
+        /// Shadow form (0x00800000): collides only with Sword (0x2000) and
+        /// anti-shadow / guard-breaking (0x1000) attacks (EXE3 Shadow chip).
+        Shadow = "shadow",
     }
 }
 

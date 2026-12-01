@@ -57,6 +57,10 @@ pub mod f1 {
     /// set it (`sub_8014674`), which is why nothing can hit that form.
     pub const UNTOUCHABLE: u32 = 0x800_0000;
     pub const BUBBLED: u32 = 0x8000_0000;
+    /// Shadow form (EXE3 `coll+0x05` bit `0x20` / EXE4-6 `f1` bit `0x00800000`):
+    /// `sub_3007218` drops non-sword / non-0x1000 pairs so projectiles pass
+    /// through without touching barriers, hit sparks, or status effects.
+    pub const SHADOW: u32 = 0x0080_0000;
     /// Hits still reach it while the battle is dimmed (`sub_3007218`; else
     /// only hitters set up while dimmed do): ElemTrap's trap sets it.
     pub const HIT_WHILE_DIMMED: u32 = 0x0100_0000;
@@ -671,7 +675,7 @@ impl Battle {
         let rs = rd.self_flags;
         if (f & 0x202 != 0 && rs & 0x4 == 0)
             || (f & submerged != 0 && rs & 0x1008 == 0 && !elec(rd.element))
-            || (f & 0x0080_0000 != 0 && rs & 0x0C00_3000 == 0)
+            || (f & f1::SHADOW != 0 && rs & 0x0C00_3000 == 0)
             || f & f1::UNTOUCHABLE != 0
             || (self_bit && f & 0x20 != 0 && rs & 0x80 == 0)
         {
@@ -683,7 +687,7 @@ impl Battle {
         let hs = hd.self_flags;
         if (f & 0x202 != 0 && hs & 0x4 == 0)
             || (f & submerged != 0 && hs & 0x1008 == 0 && !elec(hd.element))
-            || (f & 0x0080_0000 != 0 && hs & 0x3000 == 0)
+            || (f & f1::SHADOW != 0 && hs & 0x3000 == 0)
             || (!test.guard_before_untouchable && f & f1::UNTOUCHABLE != 0)
             || (self_bit && f & 0x20 != 0 && hs & 0x80 == 0)
         {

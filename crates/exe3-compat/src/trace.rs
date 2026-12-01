@@ -5347,8 +5347,12 @@ mod tests {
 
         let load_hand = |b: &mut Battle, side: usize, names: &[&str]| {
             b.hands[side].ids = [None; 6];
+            b.hands[side].damage = [0; 6];
+            b.hands[side].attack_bonus = [0; 6];
             for (i, n) in names.iter().enumerate() {
-                b.hands[side].ids[i] = Some(chip(n));
+                let id = chip(n);
+                b.hands[side].ids[i] = Some(id);
+                b.hands[side].damage[i] = content.defs.chip(id).record.damage;
             }
             b.hands[side].cursor = 0;
         };
@@ -5435,5 +5439,132 @@ mod tests {
                 "mode={dm:?} P1 Cut-In consumption"
             );
         }
+    }
+
+    /// S-185: EXE3 `Shadow` (`0x0A5`) is a dimming chip that applies `f1::SHADOW` (`0x00800000`) and
+    /// solid-black color shader `0xFFFF` (A6BE `0x080B530C -> 0x08002D18`), makes MegaMan immune to
+    /// non-sword attacks at collision time, stays vulnerable to Sword attacks (which also clear Shadow
+    /// per A6BE `0x080B4F96`), and expires cleanly after 360 undimmed fight ticks.
+    #[test]
+    fn exe3_shadow_black_shader_blocks_non_sword_and_breaks_on_sword() {
+        use saito_battle::battle::{Battle, fight, mode};
+        use saito_battle::collision::f1;
+        use saito_battle::input::{PlayerTick, keys};
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip = |name: &str| saito_match::ids::chip(&content, "exe3", name).unwrap();
+
+        let make_fight = || -> Battle {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &content, compat).unwrap();
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut last = [None; 2];
+            for _ in 0..3000 {
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    break;
+                }
+                let input = [0, 1].map(|side| {
+                    last[side] = saito_battle::scenario::custom_choice(&b, side, last[side]);
+                    PlayerTick::buttons(0).with_choice(last[side])
+                });
+                b.tick(&input, Default::default());
+            }
+            for s in 0..2 {
+                let p = b.player(s).unwrap();
+                b.objects.get_mut(p).hp = 1000;
+                b.objects.get_mut(p).max_hp = 1000;
+            }
+            b
+        };
+
+        let load_hand = |b: &mut Battle, side: usize, names: &[&str]| {
+            b.hands[side].ids = [None; 6];
+            b.hands[side].damage = [0; 6];
+            b.hands[side].attack_bonus = [0; 6];
+            for (i, n) in names.iter().enumerate() {
+                let id = chip(n);
+                b.hands[side].ids[i] = Some(id);
+                b.hands[side].damage[i] = content.defs.chip(id).record.damage;
+            }
+            b.hands[side].cursor = 0;
+        };
+
+        let step = |b: &mut Battle, p0: u16, p1: u16| {
+            b.tick(&[PlayerTick::buttons(p0), PlayerTick::buttons(p1)], Default::default());
+        };
+
+        // 1. Activate Shadow on P1: verify dimming, solid-black color_shader (0xFFFF), and f1::SHADOW.
+        //    Then P0 fires Cannon (non-sword): P1 must take 0 damage and stay shadowed + black.
+        let mut b = make_fight();
+        load_hand(&mut b, 0, &["cannon", "protoman"]);
+        load_hand(&mut b, 1, &["shadow"]);
+        let mut saw_dim = false;
+        let mut shadow_active = false;
+        for t in 0..160 {
+            step(&mut b, 0, if t == 2 { keys::A } else { 0 });
+            if b.is_dimmed() {
+                saw_dim = true;
+            }
+            let p1 = b.player(1).unwrap();
+            if b.objects.sprite(p1).look.color_shader == 0xFFFF {
+                shadow_active = true;
+            }
+            if shadow_active && !b.is_dimmed() {
+                break;
+            }
+        }
+        assert!(saw_dim, "EXE3 Shadow (0x0A5) must be a dimming chip");
+        assert!(shadow_active, "EXE3 Shadow must apply 0xFFFF solid-black color shader");
+        let p1 = b.player(1).unwrap();
+        let c1 = b.objects.get(p1).collision.unwrap();
+        assert_ne!(b.collision.get(c1).f1 & f1::SHADOW, 0, "f1::SHADOW must be set on P1");
+        assert_eq!(b.objects.sprite(p1).look.color_shader, 0xFFFF, "P1 must remain solid black after undimming");
+
+        // Fire Cannon from P0 (non-sword): must deal 0 damage and leave Shadow active.
+        for t in 0..45 {
+            step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        let p1 = b.player(1).unwrap();
+        assert_eq!(b.objects.get(p1).hp, 1000, "Cannon (non-sword) must not damage Shadowed P1");
+        let c1 = b.objects.get(p1).collision.unwrap();
+        assert_ne!(b.collision.get(c1).f1 & f1::SHADOW, 0, "Cannon must not clear Shadow");
+        assert_eq!(b.objects.sprite(p1).look.color_shader, 0xFFFF, "P1 must stay solid black after Cannon");
+
+        // Fire ProtoMan from P0 (Sword / SLASH_BIT): must deal 160 damage AND clear Shadow + black shader.
+        for t in 0..240 {
+            step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        let p1 = b.player(1).unwrap();
+        assert_eq!(b.objects.get(p1).hp, 840, "ProtoMan (Sword) must hit through Shadow for 160");
+        let c1 = b.objects.get(p1).collision.unwrap();
+        assert_eq!(b.collision.get(c1).f1 & f1::SHADOW, 0, "Sword hit must clear f1::SHADOW");
+        assert_eq!(b.objects.sprite(p1).look.color_shader, 0, "Sword hit must clear 0xFFFF black shader");
+
+        // 2. Natural 360-tick expiry clears f1::SHADOW and restores normal shader.
+        let mut b2 = make_fight();
+        load_hand(&mut b2, 0, &[]);
+        load_hand(&mut b2, 1, &["shadow"]);
+        for t in 0..160 {
+            step(&mut b2, 0, if t == 2 { keys::A } else { 0 });
+            let p1 = b2.player(1).unwrap();
+            if b2.objects.sprite(p1).look.color_shader == 0xFFFF && !b2.is_dimmed() {
+                break;
+            }
+        }
+        // Still black after 350 ticks, cleared by 365 ticks.
+        for _ in 0..350 {
+            step(&mut b2, 0, 0);
+        }
+        let p1 = b2.player(1).unwrap();
+        assert_eq!(b2.objects.sprite(p1).look.color_shader, 0xFFFF, "Shadow must last full 360 undimmed ticks");
+        for _ in 0..20 {
+            step(&mut b2, 0, 0);
+        }
+        let p1 = b2.player(1).unwrap();
+        let c1 = b2.objects.get(p1).collision.unwrap();
+        assert_eq!(b2.collision.get(c1).f1 & f1::SHADOW, 0, "Shadow must clear after 360 ticks");
+        assert_eq!(b2.objects.sprite(p1).look.color_shader, 0, "Black shader must clear after 360 ticks");
     }
 }
