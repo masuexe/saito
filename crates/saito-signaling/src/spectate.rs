@@ -369,8 +369,8 @@ impl SpectateHost {
         match &mut self.socket {
             Some(s) if self.open => s.send(text),
             _ => {
-                // Cap queued messages while disconnected so memory stays bounded.
-                if self.outbox.len() >= 256 {
+                // Cap queued messages while disconnected so memory stays bounded (~100s at 10Hz).
+                if self.outbox.len() >= 1024 {
                     self.outbox.pop_front();
                 }
                 self.outbox.push_back(text);
@@ -483,6 +483,9 @@ pub enum WatcherEvent {
 /// Spectator-side client watching a single room.
 pub struct SpectateWatcher {
     url: String,
+    /// Optional `(set_id, after_tick)` cursor appended on automatic reconnect so
+    /// the server only replays missing chunks instead of resetting the viewer.
+    resume: Option<(u32, u32)>,
     socket: Option<Socket>,
     open: bool,
     welcomed: bool,
@@ -505,6 +508,7 @@ impl SpectateWatcher {
         let socket = Some(Socket::connect(&url));
         Ok(SpectateWatcher {
             url,
+            resume: None,
             socket,
             open: false,
             welcomed: false,
@@ -519,6 +523,19 @@ impl SpectateWatcher {
 
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    /// Record the current `(set_id, next_tick)` stream cursor so transient WebSocket
+    /// reconnects request only chunks from `next_tick` onward.
+    pub fn set_resume_cursor(&mut self, cursor: Option<(u32, u32)>) {
+        self.resume = cursor;
+    }
+
+    fn reconnect_url(&self) -> String {
+        match self.resume {
+            Some((set_id, after_tick)) if set_id > 0 => format!("{}&set={set_id}&after={after_tick}", self.url),
+            _ => self.url.clone(),
+        }
     }
 
     /// Ask the server for the full released tick history from tick 0 for `set_id` (`S-121`).
@@ -553,7 +570,8 @@ impl SpectateWatcher {
         if self.socket.is_none() {
             match self.retry {
                 Some(at) if now >= at => {
-                    self.socket = Some(Socket::connect(&self.url));
+                    let url = self.reconnect_url();
+                    self.socket = Some(Socket::connect(&url));
                     self.retry = None;
                 }
                 _ => return Ok(None),
@@ -1050,6 +1068,54 @@ mod tests {
                     assert_eq!(set.chunks[0].data_b64, base64_encode(b"R2_CHUNK_A"));
                 }
                 other => panic!("expected Snapshot with round checkpoint, got {other:?}"),
+            }
+        }
+
+        #[test]
+        fn watcher_reconnect_resumes_incrementally_without_replaying_old_chunks() {
+            let server = Server::start();
+            let mut host = SpectateHost::connect(&server.url(), "JKM234", "host1");
+            wait_for(|| host.poll(Instant::now()));
+            host.update_meta(RoomMeta {
+                visibility: Visibility::Public,
+                delay_secs: 0,
+                game: "exe6".into(),
+                stage: RoomStage::Playing,
+                ..RoomMeta::default()
+            });
+            host.start_set(1, b"HEADER_RESUME");
+            host.send_ticks(1, 0, 10, b"CHUNK_0");
+            host.send_ticks(1, 10, 10, b"CHUNK_10");
+            std::thread::sleep(Duration::from_millis(40));
+
+            let mut watcher = SpectateWatcher::connect(&server.url(), "JKM234", "w1", Duration::from_secs(3)).unwrap();
+            let snap = wait_for(|| watcher.poll(Instant::now()).unwrap());
+            assert!(matches!(snap, WatcherEvent::Snapshot { set: Some(ref s), .. } if s.chunks.len() == 2));
+            watcher.set_resume_cursor(Some((1, 20)));
+
+            // Simulate a transient drop on the watcher socket while the host keeps streaming.
+            if let Some(s) = &mut watcher.socket {
+                s.close();
+            }
+            host.send_ticks(1, 20, 10, b"CHUNK_20");
+            host.send_ticks(1, 30, 10, b"CHUNK_30");
+
+            // Automatic reconnect appends `&set=1&after=20` and receives only chunks from tick 20 onward.
+            let resumed = wait_for(|| match watcher.poll(Instant::now()).unwrap() {
+                Some(e @ WatcherEvent::Snapshot { .. }) => Some(e),
+                _ => None,
+            });
+            match resumed {
+                WatcherEvent::Snapshot { set: Some(set), .. } => {
+                    assert_eq!(set.set_id, 1);
+                    assert_eq!(set.checkpoint, None);
+                    assert_eq!(set.chunks.len(), 2);
+                    assert_eq!(set.chunks[0].from_tick, 20);
+                    assert_eq!(base64_decode(&set.chunks[0].data_b64).unwrap(), b"CHUNK_20");
+                    assert_eq!(set.chunks[1].from_tick, 30);
+                    assert_eq!(base64_decode(&set.chunks[1].data_b64).unwrap(), b"CHUNK_30");
+                }
+                other => panic!("expected incremental resume Snapshot, got {other:?}"),
             }
         }
     }

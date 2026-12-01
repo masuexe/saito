@@ -796,12 +796,14 @@ fn viewer_updates_language_and_enhancements() {
 fn live_viewer(content: &Arc<Content>, replay: &Replay) -> Viewer {
     let empty = Replay { ticks: Vec::new(), end: End::Open, ..replay.clone() };
     let renderer = graphics(content, 0x001F).renderer(Enhancements::NONE, None);
-    Viewer::with(content, &empty, Some(0), renderer, None, None).unwrap()
+    let mut v = Viewer::with(content, &empty, Some(0), renderer, None, None).unwrap();
+    v.set_live_mode(true);
+    v
 }
 
 /// Live spectating pre-buffers up to `LIVE_BUFFER_BASE_TARGET`, absorbs network jitter
-/// without stalling, adapts target upward on an underrun, relaxes back after sustained
-/// smooth playback, and drains completely once `mark_live_ended` is called.
+/// via low-water soft slowdown and proactive jitter floor growth, resumes at half-fill
+/// after an underrun, skips periodic keyframes, and drains completely on `mark_live_ended`.
 #[test]
 fn live_jitter_buffer_prebuffers_adapts_and_drains_on_end() {
     let content = saito_match::testing::exe6_content();
@@ -834,37 +836,51 @@ fn live_jitter_buffer_prebuffers_adapts_and_drains_on_end() {
     assert_eq!(v.advance_live(one_tick), 1);
     assert!(!v.live_buffering());
     assert_eq!(v.position(), 1);
+    assert!((v.live_stats().rate - 1.0).abs() < 1e-6);
 
-    // Even with zero new ticks arriving for 30 frames (~500ms jitter), playback stays continuous.
-    for _ in 0..30 {
-        assert_eq!(v.advance_live(one_tick), 1);
+    // Sustained gap with zero new ticks engages low-water soft slowdown (< 1.0x)
+    // and proactively raises target before hitting an underrun.
+    let mut slowed = false;
+    for _ in 0..45 {
+        v.advance_live(one_tick);
+        if v.live_stats().rate < 0.99 {
+            slowed = true;
+        }
     }
-    assert!(!v.live_buffering());
-    assert_eq!(v.position(), 31);
+    assert!(slowed, "expected soft slowdown when buffer dips below cruise deadband");
+    assert!(!v.live_buffering(), "still playing smoothly without stalling");
+    assert!(
+        v.live_target_ticks() > LIVE_BUFFER_BASE_TARGET,
+        "expected proactive target bump from arrival gap, got {}",
+        v.live_target_ticks()
+    );
 
-    // Drain the remaining 5 playable ticks, then hit underrun: re-buffers and adapts target up.
-    for _ in 0..5 {
-        assert_eq!(v.advance_live(one_tick), 1);
+    // Drain remaining playable ticks until hitting underrun: re-buffers and bumps target.
+    while !v.live_buffering() {
+        v.advance_live(one_tick);
     }
+    let stats = v.live_stats();
+    assert_eq!(stats.underruns, 1);
+    let bumped = stats.target;
+    assert!(bumped >= LIVE_BUFFER_BASE_TARGET + LIVE_BUFFER_ADAPT_STEP);
+    let resume_at = (bumped / 2).max(LIVE_BUFFER_MIN_RESUME);
+
+    // Less than half-fill stays re-buffering so it doesn't micro-stutter.
+    let small = (resume_at - 6) as usize;
+    v.push_ticks(&stream[cursor..cursor + small]);
+    cursor += small;
     assert_eq!(v.advance_live(one_tick), 0);
     assert!(v.live_buffering());
-    let bumped = LIVE_BUFFER_BASE_TARGET + LIVE_BUFFER_ADAPT_STEP;
-    assert_eq!(v.live_target_ticks(), bumped);
 
-    // Small single batch does not cause micro-stutter playback; stays re-buffering until `bumped`.
-    v.push_ticks(&stream[cursor..cursor + 12]);
-    cursor += 12;
-    assert_eq!(v.advance_live(one_tick), 0);
-    assert!(v.live_buffering());
-
-    // Once `bumped` playable ticks accumulate, playback resumes smoothly.
-    let need = (bumped - 12) as usize;
-    v.push_ticks(&stream[cursor..cursor + need]);
-    cursor += need;
-    assert_eq!(v.advance_live(one_tick), 1);
+    // Reaching half-fill resumes promptly while soft slowdown rebuilds toward full target.
+    v.push_ticks(&stream[cursor..cursor + 6]);
+    cursor += 6;
+    let first_resume = v.advance_live(one_tick) + v.advance_live(one_tick);
+    assert!(first_resume >= 1, "expected immediate playback after half-fill resume");
     assert!(!v.live_buffering());
+    assert!(v.live_stats().rate < 1.0, "expected soft slowdown after half-fill resume");
 
-    // Marking the remote stream ended drains every remaining tick including the lookahead margin.
+    // Marking the remote stream ended drains every remaining tick including lookahead.
     v.push_ticks(&stream[cursor..cursor + 10]);
     v.mark_live_ended();
     assert!(!v.live_buffering());
@@ -875,8 +891,9 @@ fn live_jitter_buffer_prebuffers_adapts_and_drains_on_end() {
     assert_eq!(v.lag_ticks(), 0);
 }
 
-/// Live catch-up lands at `live_catchup_margin()` (lookahead + target buffer), and excess
-/// lag engages gentle 1.08x speedup with hysteresis without oscillating in the cruise band.
+/// Live catch-up lands at `live_catchup_margin()` (lookahead + target buffer), excess
+/// lag engages gentle proportional speedup with hysteresis, and live mode skips
+/// periodic seek keyframes to avoid unbounded memory/clone overhead.
 #[test]
 fn live_catchup_and_speedup_hysteresis_preserve_buffer() {
     let content = saito_match::testing::exe6_content();
@@ -884,13 +901,14 @@ fn live_catchup_and_speedup_hysteresis_preserve_buffer() {
     let stream: Vec<saito_replay::Tick> = replay
         .ticks
         .iter()
-        .take(300)
+        .take(500)
         .map(|t| saito_replay::Tick { set_ended: false, ..*t })
         .collect();
     let one_tick = time_of(1) + Duration::from_nanos(1);
 
     let mut v = live_viewer(&content, &replay);
-    v.push_ticks(&stream[..200]);
+    let mut cursor = 260usize;
+    v.push_ticks(&stream[..cursor]);
 
     // Catch up silently toward `live_catchup_margin()` — must stop with full target cushion intact.
     let margin = v.live_catchup_margin();
@@ -899,15 +917,20 @@ fn live_catchup_and_speedup_hysteresis_preserve_buffer() {
     assert_eq!(v.advance_live(one_tick), 1);
     assert!(!v.live_buffering());
 
-    // Push excess ticks past `target + LIVE_SPEEDUP_ENTER_SLACK`: engages gentle speedup.
-    v.push_ticks(&stream[200..280]);
+    // Push a burst of excess ticks past `target + LIVE_SPEEDUP_ENTER_SLACK`, then keep a
+    // normal 6-tick/100ms live stream arriving while gentle speedup drains the excess.
+    v.push_ticks(&stream[cursor..cursor + 80]);
+    cursor += 80;
     let pos_before = v.position();
-    // Run 50 frames at 1.0x wall time -> 1.08x should advance > 50 ticks (54 ticks).
     let mut ran_total = 0;
-    for _ in 0..50 {
+    for i in 0..80 {
+        if i > 0 && i % 6 == 0 && cursor + 6 <= stream.len() {
+            v.push_ticks(&stream[cursor..cursor + 6]);
+            cursor += 6;
+        }
         ran_total += v.advance_live(one_tick);
     }
-    assert!(ran_total > 50 && v.position() == pos_before + ran_total, "expected gentle speedup > 50 ticks, got {ran_total}");
+    assert!(ran_total > 80 && v.position() == pos_before + ran_total, "expected gentle speedup > 80 ticks, got {ran_total}");
     assert!(v.live.speeding_up, "should still be draining until back within exit slack");
 
     // Once back inside `target + LIVE_SPEEDUP_EXIT_SLACK`, speedup turns off cleanly.
@@ -917,4 +940,36 @@ fn live_catchup_and_speedup_hysteresis_preserve_buffer() {
     let playable_ahead = v.length.saturating_sub(LIVE_LOOKAHEAD_MARGIN).saturating_sub(v.position());
     assert!(playable_ahead <= v.live_target_ticks() + LIVE_SPEEDUP_EXIT_SLACK);
     assert!(playable_ahead >= v.live_target_ticks());
+
+    // Live mode passed KEYFRAME_EVERY (240) without allocating extra seek keyframes.
+    assert!(v.position() > KEYFRAME_EVERY);
+    assert_eq!(v.keyframes.len(), 1, "live spectate viewer must not keep periodic seek keyframes");
+}
+
+/// Live audio resampling keeps wall-clock output sample count locked to `SAMPLE_RATE`
+/// during both soft slowdown (`0.94x`) and gentle speedup (`1.06x`).
+#[test]
+fn live_audio_resampling_matches_wall_clock_rate() {
+    let samples_per_tick = 549usize;
+    let tick: Vec<[f32; 2]> = (0..samples_per_tick)
+        .map(|i| {
+            let x = (i as f32 / samples_per_tick as f32) * std::f32::consts::TAU;
+            [x.sin(), x.cos()]
+        })
+        .collect();
+    for rate in [0.94_f64, 1.06_f64] {
+        let mut phase = 0.0;
+        let mut prev = [0.0f32; 2];
+        let mut out = Vec::new();
+        let mut total_out = 0usize;
+        let n_ticks = 60usize;
+        for _ in 0..n_ticks {
+            hear_live(&tick, rate, &mut phase, &mut prev, &mut out);
+            total_out += out.len();
+            out.clear();
+        }
+        let expected = (n_ticks * samples_per_tick) as f64 / rate;
+        let diff = (total_out as f64 - expected).abs();
+        assert!(diff <= 2.0, "rate={rate}: expected ~{expected:.1} samples, got {total_out}");
+    }
 }

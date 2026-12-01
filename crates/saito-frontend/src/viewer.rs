@@ -103,51 +103,111 @@ pub const ROUND_START_GRACE: u32 = 60;
 /// running so custom screen cursor layers stay exact.
 pub const LIVE_LOOKAHEAD_MARGIN: u32 = 6;
 
-/// Default client-side live playout buffer target (ticks, ~0.6s at 59.73 Hz)
-/// used to absorb host batching, rollback settle jitter, and network stalls.
-pub const LIVE_BUFFER_BASE_TARGET: u32 = 36;
+/// Default client-side live playout buffer target (ticks, ~1.0s at 59.73 Hz)
+/// sized to absorb P1<->P2 rollback settle stalls (up to 0.5s), host batching
+/// (0.1s), and typical public-network jitter without initial freezes.
+pub const LIVE_BUFFER_BASE_TARGET: u32 = 60;
 
-/// Maximum adaptive live playout buffer target (ticks, ~1.5s) after repeated
-/// underruns on a choppy connection.
-pub const LIVE_BUFFER_MAX_TARGET: u32 = 90;
+/// Maximum adaptive live playout buffer target (ticks, ~2.5s) after repeated
+/// jitter spikes or underruns on a choppy connection.
+pub const LIVE_BUFFER_MAX_TARGET: u32 = 150;
 
-/// Adaptive buffer bump (ticks, ~0.3s) applied when live playback hits an underrun.
-const LIVE_BUFFER_ADAPT_STEP: u32 = 18;
+/// Adaptive buffer bump (ticks, ~0.4s) applied when live playback hits an underrun.
+const LIVE_BUFFER_ADAPT_STEP: u32 = 24;
+
+/// Minimum playable ticks required before resuming playback after an underrun (~0.4s).
+/// Actual re-buffer resume threshold is `max(target / 2, LIVE_BUFFER_MIN_RESUME)` so
+/// recovery freezes last half as long while soft slowdown rebuilds the full cushion.
+const LIVE_BUFFER_MIN_RESUME: u32 = 24;
 
 /// Adaptive buffer step-down (ticks, ~0.1s) after a sustained smooth stretch.
 const LIVE_BUFFER_RELAX_STEP: u32 = 6;
 
-/// Consecutive smooth ticks (~30s) required before relaxing an elevated target.
-const LIVE_BUFFER_RELAX_TICKS: u32 = 1800;
+/// Consecutive smooth ticks (~60s) required before relaxing an elevated target.
+const LIVE_BUFFER_RELAX_TICKS: u32 = 3600;
 
-/// Hysteresis above `target`: start gentle catch-up above `target + ENTER`,
-/// return to 1.0x once back down to `target + EXIT`.
-const LIVE_SPEEDUP_ENTER_SLACK: u32 = 36;
+/// Cruise deadband around `target` where playback runs at strict `1.0x`:
+/// - Below `target - LIVE_SLOWDOWN_DEADBAND`: gently slow down to avoid hitting 0.
+/// - Above `target + LIVE_SPEEDUP_ENTER_SLACK`: gently speed up until back down to
+///   `target + LIVE_SPEEDUP_EXIT_SLACK`.
+const LIVE_SLOWDOWN_DEADBAND: u32 = 12;
+const LIVE_SPEEDUP_ENTER_SLACK: u32 = 24;
 const LIVE_SPEEDUP_EXIT_SLACK: u32 = 12;
 
-/// Gentle playback speedup factor while draining excess live buffer.
-const LIVE_SPEEDUP_FACTOR: f64 = 1.08;
+/// Bidirectional continuous soft rate limits for live spectating.
+const LIVE_SLOWDOWN_MIN_FACTOR: f64 = 0.94;
+const LIVE_SPEEDUP_MIN_FACTOR: f64 = 1.02;
+const LIVE_SPEEDUP_MAX_FACTOR: f64 = 1.06;
+
+/// Proactive inter-chunk arrival gap estimator parameters (in ticks).
+const LIVE_JITTER_DECAY_PER_TICK: f64 = 1.0 / 120.0;
+const LIVE_JITTER_HEADROOM: f64 = 1.35;
+const LIVE_JITTER_PAD_TICKS: f64 = 12.0;
+
+/// Live playback diagnostic snapshot (for opt-in telemetry / tests).
+#[derive(Clone, Copy, Debug)]
+pub struct LiveStats {
+    pub ahead: u32,
+    pub target: u32,
+    pub rate: f64,
+    pub jitter_peak: f64,
+    pub underruns: u32,
+    pub buffering: bool,
+}
 
 /// Client-side jitter buffer state for live spectating (`Viewer::advance_live`).
 #[derive(Clone, Copy, Debug)]
 struct LiveBuffer {
+    /// True for live-streaming viewers (`Viewer::open_live*`), disabling periodic
+    /// seek keyframes that are unused during live spectating.
+    live_mode: bool,
     target: u32,
     buffering: bool,
     started: bool,
     speeding_up: bool,
     smooth_ticks: u32,
     ended: bool,
+    /// Wall-clock seconds elapsed since the most recent `push_ticks` arrival.
+    gap_secs: f64,
+    /// Decaying peak inter-chunk arrival gap (in ticks) observed during playback.
+    jitter_peak: f64,
+    /// Last effective live playback rate (`0.94..=1.06`, `1.0` during cruise).
+    last_rate: f64,
+    /// Total underrun stalls encountered during this live set.
+    underruns: u32,
 }
 
 impl Default for LiveBuffer {
     fn default() -> Self {
         Self {
+            live_mode: false,
             target: LIVE_BUFFER_BASE_TARGET,
             buffering: true,
             started: false,
             speeding_up: false,
             smooth_ticks: 0,
             ended: false,
+            gap_secs: 0.0,
+            jitter_peak: 0.0,
+            last_rate: 1.0,
+            underruns: 0,
+        }
+    }
+}
+
+impl LiveBuffer {
+    fn jitter_floor(&self) -> u32 {
+        let current_gap = self.gap_secs * crate::player::FRAME_RATE;
+        let peak = self.jitter_peak.max(current_gap);
+        let needed = (peak * LIVE_JITTER_HEADROOM + LIVE_JITTER_PAD_TICKS).ceil() as u32;
+        needed.clamp(LIVE_BUFFER_BASE_TARGET, LIVE_BUFFER_MAX_TARGET)
+    }
+
+    fn resume_threshold(&self) -> u32 {
+        if self.started {
+            (self.target / 2).max(LIVE_BUFFER_MIN_RESUME).min(self.target)
+        } else {
+            self.target
         }
     }
 }
@@ -418,6 +478,12 @@ pub struct Viewer {
     speed: Speed,
     clock: Clock,
     live: LiveBuffer,
+    /// Active continuous live playback rate (`0.94..=1.06`, `1.0` outside live pacing).
+    live_rate: f64,
+    /// Fractional sample read phases and previous samples for click-free live audio
+    /// rate matching (by channel: side 0, side 1, `BOTH`).
+    live_audio_phase: [f64; 3],
+    live_audio_prev: [[f32; 2]; 3],
     /// The sound of the ticks played since the host last took it: each
     /// console's, by side, then both consoles' on one screen's (`BOTH`).
     samples: [Vec<[f32; 2]>; 3],
@@ -547,7 +613,7 @@ impl Viewer {
             ticks: Vec::new(),
             end: End::Open,
         };
-        Viewer::with_compat_round(
+        let mut viewer = Viewer::with_compat_round(
             &game.game.content,
             &replay,
             view,
@@ -556,7 +622,9 @@ impl Viewer {
             sound_of(game, music),
             Compat::Exact,
             start_round,
-        )
+        )?;
+        viewer.live.live_mode = true;
+        Ok(viewer)
     }
 
     /// A viewer from its parts: the content the replay plays on, the
@@ -644,6 +712,9 @@ impl Viewer {
             speed: Speed::Normal,
             clock: Clock::new(),
             live: LiveBuffer::default(),
+            live_rate: 1.0,
+            live_audio_phase: [0.0; 3],
+            live_audio_prev: [[0.0; 2]; 3],
             samples: Default::default(),
             ticks: Default::default(),
             cues: Vec::new(),
@@ -835,6 +906,20 @@ impl Viewer {
         if ticks.is_empty() {
             return;
         }
+        if self.live.started && !self.live_ended() {
+            let gap_ticks = self.live.gap_secs * crate::player::FRAME_RATE;
+            if gap_ticks > self.live.jitter_peak {
+                self.live.jitter_peak = gap_ticks;
+            }
+            self.live.gap_secs = 0.0;
+            let floor = self.live.jitter_floor();
+            if floor > self.live.target {
+                self.live.target = floor;
+                self.live.smooth_ticks = 0;
+            }
+        } else {
+            self.live.gap_secs = 0.0;
+        }
         let prev_len = self.length;
         self.session.driver.push_ticks(ticks);
         for (i, t) in ticks.iter().enumerate() {
@@ -856,6 +941,26 @@ impl Viewer {
             self.session.stopped = None;
             self.session.stop_reason = None;
             self.session.finished = false;
+        }
+    }
+
+    /// Enable or disable live-streaming mode (disables periodic seek keyframes).
+    pub fn set_live_mode(&mut self, live: bool) {
+        self.live.live_mode = live;
+    }
+
+    /// Diagnostic snapshot of the live jitter buffer and rate controller.
+    pub fn live_stats(&self) -> LiveStats {
+        let ended = self.live_ended();
+        let limit = if ended { self.length } else { self.length.saturating_sub(LIVE_LOOKAHEAD_MARGIN) };
+        let ahead = limit.saturating_sub(self.position());
+        LiveStats {
+            ahead,
+            target: self.live.target,
+            rate: self.live.last_rate,
+            jitter_peak: self.live.jitter_peak,
+            underruns: self.live.underruns,
+            buffering: self.live_buffering(),
         }
     }
 
@@ -919,59 +1024,102 @@ impl Viewer {
         self.position() < limit && self.session.stopped.is_none()
     }
 
-    /// Advance a live-spectated match smoothly using a client-side jitter buffer:
+    /// Advance a live-spectated match smoothly using a proactive jitter buffer
+    /// and bidirectional soft rate control:
     /// - Keeps [`LIVE_LOOKAHEAD_MARGIN`] ticks of lookahead while the set is still
     ///   in progress so custom screen cursor layers stay exact.
-    /// - Pre-buffers (and re-buffers after a stall) up to `live.target` playable
-    ///   ticks (~0.6s initially, adapting up to ~1.5s on underruns and relaxing
-    ///   back down after sustained smooth playback) unless the stream has ended.
-    /// - Plays at strict `1.0x` inside the cruise deadband, and gently speeds up
-    ///   (`1.08x`) with hysteresis only when excess lag builds up above target.
+    /// - Pre-buffers up to `live.target` (~1.0s initially), proactively raises
+    ///   `live.target` (up to ~2.5s) whenever observed chunk arrival gaps widen,
+    ///   and after an underrun resumes at half-fill (`max(target / 2, 24)`) to
+    ///   halve freeze duration while soft slowdown rebuilds the full cushion.
+    /// - Plays at strict `1.0x` inside the cruise deadband, gently slows down
+    ///   (`0.94x..1.0x`) when buffer dips below target to prevent hard stalls,
+    ///   and gently speeds up (`1.02x..1.06x`) with hysteresis to drain excess lag.
+    /// - Resamples live audio in lockstep with `live_rate` so the audio output
+    ///   ring never overflows or runs dry during soft pacing.
     pub fn advance_live(&mut self, elapsed: Duration) -> u32 {
         if self.paused || self.session.stopped.is_some() {
             self.clock.rest();
+            self.live.last_rate = 1.0;
             return 0;
         }
         let ended = self.live_ended();
+        if self.live.started && !ended {
+            // Track elapsed wall time since the last chunk arrived so proactive
+            // target expansion reacts even before the delayed burst lands.
+            let step = elapsed.min(Duration::from_millis(250)).as_secs_f64();
+            self.live.gap_secs += step;
+            let floor = self.live.jitter_floor();
+            if floor > self.live.target {
+                self.live.target = floor;
+                self.live.smooth_ticks = 0;
+            }
+        }
         let limit = if ended { self.length } else { self.length.saturating_sub(LIVE_LOOKAHEAD_MARGIN) };
         let ahead = limit.saturating_sub(self.position());
         if ahead == 0 {
             self.clock.rest();
+            self.live.last_rate = 1.0;
             if !ended && !self.live.buffering {
                 self.live.buffering = true;
                 self.live.speeding_up = false;
                 self.live.smooth_ticks = 0;
                 if self.live.started {
-                    self.live.target = (self.live.target + LIVE_BUFFER_ADAPT_STEP).min(LIVE_BUFFER_MAX_TARGET);
+                    self.live.underruns = self.live.underruns.saturating_add(1);
+                    let floor = self.live.jitter_floor();
+                    self.live.target = (self.live.target + LIVE_BUFFER_ADAPT_STEP).max(floor).min(LIVE_BUFFER_MAX_TARGET);
                 }
             }
             return 0;
         }
         if self.live.buffering {
-            if !ended && ahead < self.live.target {
+            if !ended && ahead < self.live.resume_threshold() {
                 self.clock.rest();
+                self.live.last_rate = 1.0;
                 return 0;
             }
             self.live.buffering = false;
             self.live.speeding_up = false;
         }
-        if ended {
+        let factor = if ended {
             self.live.speeding_up = false;
-        } else if self.live.speeding_up {
-            if ahead <= self.live.target + LIVE_SPEEDUP_EXIT_SLACK {
-                self.live.speeding_up = false;
+            1.0
+        } else {
+            if self.live.speeding_up {
+                if ahead <= self.live.target + LIVE_SPEEDUP_EXIT_SLACK {
+                    self.live.speeding_up = false;
+                }
+            } else if ahead > self.live.target + LIVE_SPEEDUP_ENTER_SLACK {
+                self.live.speeding_up = true;
             }
-        } else if ahead > self.live.target + LIVE_SPEEDUP_ENTER_SLACK {
-            self.live.speeding_up = true;
-        }
-        let factor = if self.live.speeding_up { LIVE_SPEEDUP_FACTOR } else { 1.0 };
+            if self.live.speeding_up {
+                let excess = ahead.saturating_sub(self.live.target + LIVE_SPEEDUP_EXIT_SLACK) as f64;
+                let t = (excess / 80.0).clamp(0.0, 1.0);
+                LIVE_SPEEDUP_MIN_FACTOR + (LIVE_SPEEDUP_MAX_FACTOR - LIVE_SPEEDUP_MIN_FACTOR) * t
+            } else {
+                let low_edge = self.live.target.saturating_sub(LIVE_SLOWDOWN_DEADBAND);
+                if ahead < low_edge {
+                    let depth = (low_edge - ahead) as f64 / low_edge.max(1) as f64;
+                    1.0 - (1.0 - LIVE_SLOWDOWN_MIN_FACTOR) * depth
+                } else {
+                    1.0
+                }
+            }
+        };
+        self.live.last_rate = factor;
+        self.live_rate = factor;
         let due = self.clock.due(elapsed, factor).min(ahead);
         let ran = (0..due).take_while(|_| self.run(true)).count() as u32;
+        self.live_rate = 1.0;
         if ran > 0 {
             self.live.started = true;
+            self.live.jitter_peak = (self.live.jitter_peak - ran as f64 * LIVE_JITTER_DECAY_PER_TICK).max(0.0);
             self.live.smooth_ticks = self.live.smooth_ticks.saturating_add(ran);
-            if self.live.target > LIVE_BUFFER_BASE_TARGET && self.live.smooth_ticks >= LIVE_BUFFER_RELAX_TICKS {
-                self.live.target = self.live.target.saturating_sub(LIVE_BUFFER_RELAX_STEP).max(LIVE_BUFFER_BASE_TARGET);
+            if self.live.smooth_ticks >= LIVE_BUFFER_RELAX_TICKS {
+                let floor = self.live.jitter_floor().max(LIVE_BUFFER_BASE_TARGET);
+                if self.live.target > floor {
+                    self.live.target = self.live.target.saturating_sub(LIVE_BUFFER_RELAX_STEP).max(floor);
+                }
                 self.live.smooth_ticks = 0;
             }
         }
@@ -1405,12 +1553,14 @@ impl Viewer {
         if !self.play(heard) {
             return false;
         }
-        let here = self.position();
-        if self.due(here) && self.keyframes.last().is_none_or(|last| last.tick < here) {
-            self.keyframes.push(self.state());
-            // (Where indexing left off is behind a kept state now.)
-            if self.frontier.as_ref().is_some_and(|f| f.tick <= here) {
-                self.frontier = None;
+        if !self.live.live_mode {
+            let here = self.position();
+            if self.due(here) && self.keyframes.last().is_none_or(|last| last.tick < here) {
+                self.keyframes.push(self.state());
+                // (Where indexing left off is behind a kept state now.)
+                if self.frontier.as_ref().is_some_and(|f| f.tick <= here) {
+                    self.frontier = None;
+                }
             }
         }
         true
@@ -1472,13 +1622,31 @@ impl Viewer {
                 sound.tick(&mut self.ticks[k]);
             }
             if heard {
+                let rate = self.live_rate;
+                let resampled = speed == Speed::Normal && (rate - 1.0).abs() >= 1e-6;
                 for side in 0..2 {
-                    hear(&self.ticks[side], speed, &mut self.group[side], &mut self.samples[side]);
+                    if resampled {
+                        hear_live(&self.ticks[side], rate, &mut self.live_audio_phase[side], &mut self.live_audio_prev[side], &mut self.samples[side]);
+                    } else {
+                        hear(&self.ticks[side], speed, &mut self.group[side], &mut self.samples[side]);
+                        if let Some(&last) = self.ticks[side].last() {
+                            self.live_audio_prev[side] = last;
+                        }
+                        self.live_audio_phase[side] = 0.0;
+                    }
                 }
                 if self.both {
                     let left = self.view as usize & 1;
                     let both = mixed(&self.ticks[left], &self.ticks[2 + (left ^ 1)]);
-                    hear(&both, speed, &mut self.group[BOTH], &mut self.samples[BOTH]);
+                    if resampled {
+                        hear_live(&both, rate, &mut self.live_audio_phase[BOTH], &mut self.live_audio_prev[BOTH], &mut self.samples[BOTH]);
+                    } else {
+                        hear(&both, speed, &mut self.group[BOTH], &mut self.samples[BOTH]);
+                        if let Some(&last) = both.last() {
+                            self.live_audio_prev[BOTH] = last;
+                        }
+                        self.live_audio_phase[BOTH] = 0.0;
+                    }
                 }
             }
         }
@@ -1577,6 +1745,8 @@ impl Viewer {
     /// the clock starts again from here.
     fn settle(&mut self) {
         self.samples.iter_mut().chain(&mut self.group).for_each(Vec::clear);
+        self.live_audio_phase = [0.0; 3];
+        self.live_audio_prev = [[0.0; 2]; 3];
         self.clock.rest();
     }
 }
@@ -1647,6 +1817,31 @@ fn hear(tick: &[[f32; 2]], speed: Speed, group: &mut Vec<[f32; 2]>, out: &mut Ve
             group.drain(..whole);
         }
     }
+    if out.len() > MOST_SAMPLES {
+        let over = out.len() - MOST_SAMPLES;
+        out.drain(..over);
+    }
+}
+
+/// Resample one tick's stereo audio by `rate` (e.g. `0.94..=1.06`) during live
+/// soft pacing so wall-clock output stays locked to `saito_audio::SAMPLE_RATE`
+/// without overflowing or starving `saito_audio::Output`.
+fn hear_live(tick: &[[f32; 2]], rate: f64, phase: &mut f64, prev: &mut [f32; 2], out: &mut Vec<[f32; 2]>) {
+    if tick.is_empty() {
+        return;
+    }
+    let len = tick.len() as f64;
+    let mut pos = *phase;
+    while pos < len {
+        let i = pos.floor() as usize;
+        let frac = (pos - i as f64) as f32;
+        let s0 = if i == 0 { *prev } else { tick[i - 1] };
+        let s1 = tick[i];
+        out.push([s0[0] + (s1[0] - s0[0]) * frac, s0[1] + (s1[1] - s0[1]) * frac]);
+        pos += rate;
+    }
+    *phase = pos - len;
+    *prev = *tick.last().expect("non-empty tick");
     if out.len() > MOST_SAMPLES {
         let over = out.len() - MOST_SAMPLES;
         out.drain(..over);

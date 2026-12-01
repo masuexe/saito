@@ -164,12 +164,39 @@ impl SpectateRoom {
         }
     }
 
-    fn set_snapshot(&self) -> Option<SetSnapshot> {
+    fn set_snapshot(&self, resume: Option<(u32, u32)>) -> Option<SetSnapshot> {
         let set = self.current_set.as_ref()?;
         if !set.released || set.end_released {
             return None;
         }
         let checkpoint = set.checkpoints.iter().rev().find(|c| c.released).map(|c| c.checkpoint);
+        if let Some((req_set_id, after)) = resume
+            && req_set_id == set.set_id
+        {
+            let latest_end = set
+                .chunks
+                .iter()
+                .rev()
+                .find(|c| c.released)
+                .map_or(0, |c| c.from_tick.saturating_add(c.count));
+            let should_jump_round = checkpoint.is_some_and(|cp| cp.from_tick > after && latest_end.saturating_sub(after) > 600);
+            if !should_jump_round && after <= latest_end {
+                let delta: Vec<TickChunk> = set
+                    .chunks
+                    .iter()
+                    .filter(|c| c.released && c.from_tick >= after)
+                    .map(|c| TickChunk { from_tick: c.from_tick, count: c.count, data_b64: c.data_b64.clone() })
+                    .collect();
+                if delta.is_empty() || delta[0].from_tick == after {
+                    return Some(SetSnapshot {
+                        set_id: set.set_id,
+                        header_b64: set.header_b64.clone(),
+                        checkpoint: None,
+                        chunks: delta,
+                    });
+                }
+            }
+        }
         let min_tick = checkpoint.map_or(0, |c| c.from_tick);
         Some(SetSnapshot {
             set_id: set.set_id,
@@ -460,7 +487,11 @@ fn serve(stream: TcpStream, version: u32, rooms: &Mutex<Rooms>, relayed: &Atomic
             return serve_spectate_host(&mut ws, rooms, &code.to_ascii_uppercase(), &peer);
         }
         if let Some(code) = rest.strip_prefix("watch/") {
-            return serve_spectate_watch(&mut ws, rooms, &code.to_ascii_uppercase(), &peer);
+            let resume = asked("set")
+                .parse::<u32>()
+                .ok()
+                .zip(asked("after").parse::<u32>().ok());
+            return serve_spectate_watch(&mut ws, rooms, &code.to_ascii_uppercase(), &peer, resume);
         }
         return refuse(&mut ws, Refusal::BadRequest, "unknown spectate endpoint");
     }
@@ -829,7 +860,7 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
     }
 }
 
-fn serve_spectate_watch(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code: &str, peer: &str) {
+fn serve_spectate_watch(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code: &str, peer: &str, resume: Option<(u32, u32)>) {
     if !valid_code(code) {
         return refuse(ws, Refusal::NotFound, "no room has that code");
     }
@@ -857,7 +888,7 @@ fn serve_spectate_watch(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, cod
         if let Some((_, old)) = room.watchers.insert(peer.to_string(), (id, tx)) {
             let _ = old.send(Out::Close);
         }
-        let snap = ServerToWatcher::Snapshot { room: room.summary(), set: room.set_snapshot() };
+        let snap = ServerToWatcher::Snapshot { room: room.summary(), set: room.set_snapshot(resume) };
         let _ = ws.send(Message::text(serde_json::to_string(&snap).expect("JSON")));
         let count = room.watchers.len() as u32;
         if let Some((_, host_tx)) = &room.host_socket {
