@@ -199,7 +199,21 @@ fn main() {
     std::fs::write(out.join("licenses.txt"), txt).expect("licenses.txt written");
 
     windows_icon();
+    windows_stack_size();
     android_builtins();
+}
+
+/// Reserve a 4 MB main-thread stack on Windows (default is 1 MB), giving Slint's generated UI
+/// item trees and tokio/winit/femtovg call chains ample headroom alongside the UI split (S-182).
+fn windows_stack_size() {
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
+    match std::env::var("CARGO_CFG_TARGET_ENV").as_deref() {
+        Ok("msvc") => println!("cargo:rustc-link-arg-bin=saito=/STACK:4194304"),
+        Ok("gnu") => println!("cargo:rustc-link-arg-bin=saito=-Wl,--stack,4194304"),
+        _ => {}
+    }
 }
 
 /// The Windows program's icon, from the .ico `$SAITO_WINDOWS_ICON` names (packaging/icons.sh makes it from
