@@ -20,8 +20,10 @@ local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
 
 local CUBE_SPRITE = asset.sprite("cube")
+local CANDLE_SPRITE = asset.sprite("candle")
 local GUARDIAN_SPRITE = asset.sprite("guardian")
 local WINDBOX_SPRITE = asset.sprite("wind-box")
+local AIR_GUST_SPRITE = asset.sprite("air-gust")
 local POISMASK_SPRITE = asset.sprite("poismask")
 local ANUBIS_SPRITE = asset.sprite("anubis")
 local HEAL_SPRITE = asset.sprite("heal")
@@ -30,6 +32,7 @@ local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, pale
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local HEAL_FX = new.effect { sprite = HEAL_SPRITE, anim = 0, palette = 0, steps = 16 }
 local PARA_FX = new.effect { sprite = asset.sprite("paralyze-fx"), anim = 0, palette = 0, steps = 10 }
+local TRAP_MARK_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 7, palette = 0, steps = 24 }
 
 local APPEAR_SOUND = asset.sound("appear")
 local FADE_SOUND = asset.sound("fade")
@@ -45,6 +48,7 @@ local CONFUSE_SOUND = asset.sound("confusion")
 local ERROR_SOUND = asset.sound("sfx-error")
 local BLAST_SOUND = asset.sound("hit-bomb")
 local THROW_SOUND = asset.sound("minibomb-throw")
+local TRAP_MARK_SOUND = asset.sound("dim-chime")
 
 local SOLID_PANEL = 0x10
 local OCCUPIED_PANEL = 0x0F880080
@@ -65,7 +69,20 @@ local function make_recov_action(id: string, hp: number): Action
             if me.step == 0 then
                 me:set_status("using_action", true)
                 me:set_animation(anims.idle(me))
-                me:heal(hp, true)
+                local opp_side = bit32.bxor(me.alliance, 1)
+                local linked = battle.linked(opp_side).chip
+                if linked ~= nil and linked.trap == "anti_recovery" then
+                    -- AE2E `0x080837FA..0x08083844`: real-time 2x damage punish (NO screen dim)!
+                    battle.clear_linked(opp_side)
+                    me:subtract_hp(math.min(0xFFFF, hp * 2))
+                    local p = me.pos
+                    battle.effect(Vec3.new(p.x, p.y, int.i32(p.z + 0x10_0000)), TRAP_MARK_FX)
+                    battle.effect(Vec3.new(int.i32(p.x + 0x10_0000), p.y, 0), PUFF_FX)
+                    battle.effect(Vec3.new(int.i32(p.x - 0x10_0000), p.y, 0), PUFF_FX)
+                    battle.play_sound(TRAP_MARK_SOUND)
+                else
+                    me:heal(hp, false)
+                end
                 battle.bump_side_stat(me.alliance, 5, 1)
                 s.timer = 15
                 me.step, me.step_init = 4, 0
@@ -260,7 +277,7 @@ local UTIL_CTRL = new.kind {
                     local opp = battle.player(opp_side)
                     local destroyed = 0
                     local cur = battle.hand_cursor(opp_side)
-                    while true do
+                    for _ = 1, 10 do
                         local ch = battle.hand_entry(opp_side, cur, "chip") :: Chip?
                         if ch == nil then
                             break
@@ -345,6 +362,23 @@ local function can_cube_slide_to(nx: number, ny: number): boolean
     return field.valid(nx, ny) and field.check(nx, ny, SOLID_PANEL, OBSTACLE_BLOCK)
 end
 
+local function random_own_free_panel(side: number): (number?, number?)
+    local list: { number } = {}
+    for y = 1, 3 do
+        for x = 1, 6 do
+            local p = field.panel(x, y)
+            if p and p.alliance == side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+                table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
+            end
+        end
+    end
+    if #list == 0 then
+        return nil, nil
+    end
+    local pick = list[(battle.rng_positive() % #list) + 1]
+    return bit32.band(pick, 7), bit32.rshift(pick, 4)
+end
+
 local function cube_destroy(me: Object)
     local s = me.state :: CubeState
     s.slide_dir = 0
@@ -416,7 +450,9 @@ local CUBE_ACTIONS: { [number]: (Object) -> () } = {
                 s.step_ticks = 4
                 me.future_panel_x = next_x
             else
-                s.slide_dir = 0
+                -- AE2E `0x080A7880`: sliding RockCube shatters at field edge or obstacle!
+                me.hp = 0
+                me:set_action(2)
             end
         end
     end,
@@ -426,6 +462,34 @@ local function tick_cube(me: Object)
     me.visible = true
     me.sprite.white = false
     local s = me.state :: CubeState
+    if s.slide_dir ~= 0 then
+        local c = me.collision
+        c:remove()
+        if battle.over() or me.hp == 0 or not field.solid(me.panel_x, me.panel_y) then
+            me.hp = 0
+            cube_destroy(me)
+            return
+        end
+        if bit32.btest(c.hit_flags, 0x3F800000) then
+            -- Sliding RockCube struck an actor/obstacle -> deal 200 Null and shatter!
+            me:hit_spark()
+            me.hp = 0
+            cube_destroy(me)
+            return
+        end
+        CUBE_ACTIONS[8](me)
+        if me.action == 2 then
+            cube_destroy(me)
+            return
+        end
+        if me.lifecycle == "update" then
+            me:update_sprite()
+            if me.has_collision then
+                me.collision:present()
+            end
+        end
+        return
+    end
     local prev_hp = me.hp
     obstacle.take_hits(me)
     local raw_hits = if me.has_collision then me.collision.hit_flags else 0
@@ -434,15 +498,21 @@ local function tick_cube(me: Object)
     if pushed_only and prev_hp > 0 then
         me.hp = prev_hp
         me.sprite.white = false
-        if s.slide_dir == 0 and me.action == obstacle.action_byte(me, 8) then
-            local dir = if push_bits == 0x0100 then 1 else -1
-            local next_x = me.panel_x + dir
-            if can_cube_slide_to(next_x, me.panel_y) then
-                s.slide_dir = dir
-                s.target_x = next_x
-                s.step_ticks = 4
-                me.future_panel_x = next_x
-            end
+        local dir = if push_bits == 0x0100 then 1 else -1
+        local next_x = me.panel_x + dir
+        if can_cube_slide_to(next_x, me.panel_y) then
+            s.slide_dir = dir
+            s.target_x = next_x
+            s.step_ticks = 4
+            me.future_panel_x = next_x
+            me.alliance = if dir > 0 then 0 else 1
+            me:set_damage_word(200)
+            me:setup_collision(collision.thrown_break, collision.hits_both_sides, 3)
+            me.collision:set_hit_effect(sparks.breaking)
+            me.collision:set_region(regions.single)
+            me:update_sprite()
+            me.collision:present()
+            return
         end
     end
     me:hit_spark()
@@ -505,15 +575,107 @@ local ROCKCUBE_KIND = new.kind {
 
 -- =============================================================================
 -- 5. Wind (147) & Fan (148):
---    EXE2 Authentic Rule: pushes/pulls enemy actors ONLY — NEVER strips Barriers or Auras!
---    (Uses `collision.nothing` instead of `collision.wind_strip`.)
+--    AE2E `0x080AAE64` (`04-23`, 80 HP, 6000f, Class 1) + `Atk 0x2A` (`0x080AAA3C`, `10-31` gust):
+--    - Cycles rows `y = 3, 2, 1` (`12`f cooldown) spawning visible `10-31` gusts (`10` px/f).
+--    - Pushes/pulls enemy actors AND slides `RockCube` — NEVER strips Barriers or Auras!
+--    - Does NOT call `opp:update_collision_panels()` mid-tick (no ghost hurtbox; `navi_intake` syncs).
 -- =============================================================================
-type FanBoxState = { pulls: boolean, wait: number }
+type GustState = { step_dx: number, owner_side: number, pushed_mask: number }
+
+local AIR_GUST_KIND = new.kind {
+    id = "support/air-gust",
+    pool = "attack",
+    state = { step_dx = "i8", owner_side = "u8", pushed_mask = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            local s = me.state :: GustState
+            me.visible = true
+            local sp = me.sprite
+            sp:load(AIR_GUST_SPRITE)
+            sp.shadow = "hidden"
+            sp:set_flip(if s.step_dx < 0 then 1 else 0)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            -- `collision.pushing` has `side0 = 0x80000100` (+X push), `side1 = 0x40000200` (-X push):
+            -- set `me.alliance` by push direction so `RockCube` slides in `s.step_dx`!
+            me.alliance = if s.step_dx > 0 then 0 else 1
+            me:set_damage_word(0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.pushing, collision.everything, 0)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            if battle.over() then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if battle.dimmed() then
+                c:present()
+                return
+            end
+            local s = me.state :: GustState
+            local opp_side = bit32.bxor(s.owner_side, 1)
+            for idx, opp in battle.alive_actors(opp_side) do
+                local bit = bit32.lshift(1, idx - 1)
+                if
+                    bit32.band(s.pushed_mask, bit) == 0
+                    and opp.panel_x == me.panel_x
+                    and opp.panel_y == me.panel_y
+                    and not opp:status("dead")
+                    and opp:can_move()
+                then
+                    s.pushed_mask = bit32.bor(s.pushed_mask, bit)
+                    local nx = opp.panel_x + s.step_dx
+                    local ny = opp.panel_y
+                    if field.valid(nx, ny) then
+                        local np = field.panel(nx, ny)
+                        if np and np.alliance == opp_side and field.check(nx, ny, SOLID_PANEL, OCCUPIED_PANEL) then
+                            opp.panel_x = nx
+                            opp.future_panel_x, opp.future_panel_y = nx, ny
+                            opp:set_coordinates_from_panel()
+                        end
+                    end
+                end
+            end
+            local p = me.pos
+            me.pos = Vec3.new(int.i32(p.x + s.step_dx * 0x0A_0000), p.y, p.z)
+            me:set_panel_from_coordinates()
+            if not field.valid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:present()
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type FanBoxState = { pulls: boolean, wait: number, row_cursor: number }
 
 local WINDBOX_KIND = new.kind {
     id = "support/windbox",
     pool = "attack",
-    state = { pulls = "bool", wait = "u8" },
+    state = { pulls = "bool", wait = "u8", row_cursor = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -526,16 +688,17 @@ local WINDBOX_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(WINDBOX_SPRITE)
-            sp.shadow = "with_sprite"
+            sp.shadow = "ground"
             sp.palette = if s.pulls then 1 else 0
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
-            me.hp, me.max_hp = 100, 100
-            me.timer = 840 -- 14s in EXE2
+            me.hp, me.max_hp = 80, 80
+            me.timer = 6000
             s.wait = 12
+            s.row_cursor = 3
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
@@ -550,6 +713,7 @@ local WINDBOX_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
+            me.sprite.white = false
             me:take_damage(0)
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
@@ -568,26 +732,19 @@ local WINDBOX_KIND = new.kind {
             local s = me.state :: FanBoxState
             s.wait -= 1
             if s.wait == 0 then
-                s.wait = 24
-                local opp_side = bit32.bxor(me.alliance, 1)
+                s.wait = 12
+                local gy = s.row_cursor
+                s.row_cursor = if gy <= 1 then 3 else gy - 1
                 local dir = if me.alliance == 0 then 1 else -1
                 local step_dx = if s.pulls then -dir else dir
-                for _, opp in battle.alive_actors(opp_side) do
-                    if not opp:status("dead") and opp:can_move() then
-                        local nx = opp.panel_x + step_dx
-                        local ny = opp.panel_y
-                        if field.valid(nx, ny) then
-                            local np = field.panel(nx, ny)
-                            if np and np.alliance == opp_side and field.check(nx, ny, SOLID_PANEL, OCCUPIED_PANEL) then
-                                opp.panel_x = nx
-                                opp.future_panel_x, opp.future_panel_y = nx, ny
-                                opp:set_coordinates_from_panel()
-                                if opp.has_collision then
-                                    opp:update_collision_panels()
-                                end
-                            end
-                        end
-                    end
+                local start_x = if step_dx > 0 then 1 else 6
+                local g = battle.spawn(AIR_GUST_KIND)
+                if g then
+                    g.panel_x, g.panel_y = start_x, gy
+                    local gs = g.state :: GustState
+                    gs.step_dx = step_dx
+                    gs.owner_side = me.alliance
+                    gs.pushed_mask = 0
                 end
             end
             me.timer -= 1
@@ -608,18 +765,85 @@ local WINDBOX_KIND = new.kind {
 
 -- =============================================================================
 -- 6. Candle1..3 (141..143), Guardian (146), Anubis (149) Summon Obstacles!
+--    - Candle1..3 (`10-0a`, Class 1, random own panel, `50/100/300` HP, `3000`f):
+--      heals summoner `+1` HP every `4 / 8 / 12` frames (`AE2E` `0x080B4A14`).
+--    - Guardian (`10-2d`, Class 0 `2`/side, `10` HP, `6000`f): hit by either side;
+--      punishes ONLY once when destroyed by an attack (`Dim 0x0C` time-freeze, `200` Elec
+--      across all 9 panels of striker's side, SFX `0xBB`, `AE2E` `0x080AC906` / `0x080C5E70`).
+--    - Anubis (`10-41`, Class 1, random own panel, `20`f drop from `z=160`, `50` HP, `6000`f):
+--      drains grounded enemies `1` Direct HP every `6` frames (`AE2E` `0x080B51AC`).
 -- =============================================================================
+type GuardianDimState = { atk_side: number, damage: number, stamina: number }
+
+local GUARDIAN_DIM_CTRL = new.kind {
+    id = "support/guardian-punish-controller",
+    pool = "effect",
+    state = { atk_side = "u8", damage = "u16", stamina = "u16" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            dimming.begin(me)
+        elseif l == "update" then
+            local a = me.action
+            if a == 0 then
+                dimming.dim_screen(me)
+            elseif a == 4 then
+                me:set_action(8)
+            elseif a == 8 then
+                if me.phase_init == 0 then
+                    local s = me.state :: GuardianDimState
+                    local orig_side = me.alliance
+                    me.alliance = s.atk_side
+                    local area = regions.other_area[s.atk_side]
+                    hitbox.dim(me, {
+                        panel_x = me.panel_x,
+                        panel_y = me.panel_y,
+                        element = 3, -- elec
+                        z = 0,
+                        region = area,
+                        hit_effect = sparks.elec,
+                        target = collision.hits_both_sides,
+                        self_type = collision.piercing,
+                        damage = s.damage,
+                        stamina = s.stamina,
+                        hit_mod = 3,
+                    })
+                    battle.region_effects(me.panel_x, me.panel_y, area, s.atk_side, PARA_FX, 0)
+                    battle.play_sound(LIGHTNING_SOUND)
+                    me.alliance = orig_side
+                    me.timer = 24
+                    me.phase_init = 4
+                    return
+                end
+                if me.timer > 0 then
+                    me.timer -= 1
+                    if me.timer > 0 then
+                        return
+                    end
+                end
+                me:set_action(12)
+            else
+                dimming.undim_screen(me)
+            end
+        else
+            dimming.finish(me)
+        end
+    end,
+}
+
 type SummonObjState = {
     kind_id: number, -- 1=candle, 2=guardian, 3=anubis
     interval: number,
+    tier_pal: number,
     tick: number,
-    heals_left: number,
+    drop_ticks: number,
+    init_hp: number,
 }
 
 local SUMMON_OBJ_KIND = new.kind {
     id = "support/summon-statue",
     pool = "attack",
-    state = { kind_id = "u8", interval = "u8", tick = "u8", heals_left = "u8" },
+    state = { kind_id = "u8", interval = "u8", tier_pal = "u8", tick = "u8", drop_ticks = "u8", init_hp = "u16" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -633,22 +857,29 @@ local SUMMON_OBJ_KIND = new.kind {
             local sp = me.sprite
             if s.kind_id == 2 then
                 sp:load(GUARDIAN_SPRITE)
-                me.hp, me.max_hp = 200, 200
+                me.hp, me.max_hp = 10, 10
+                me.timer = 6000
+                s.drop_ticks = 0
             elseif s.kind_id == 3 then
                 sp:load(ANUBIS_SPRITE)
-                me.hp, me.max_hp = 160, 160
+                me.hp, me.max_hp = 50, 50
+                me.timer = 6000
+                s.drop_ticks = 20
             else
-                sp:load(CUBE_SPRITE)
-                sp.palette = 1
-                me.hp, me.max_hp = 100, 100
+                sp:load(CANDLE_SPRITE)
+                sp.palette = s.tier_pal
+                local hp = if s.init_hp > 0 then s.init_hp else 50
+                me.hp, me.max_hp = hp, hp
+                me.timer = 3000
+                s.drop_ticks = 0
             end
-            sp.shadow = "with_sprite"
+            sp.shadow = "ground"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            local init_z = if s.drop_ticks > 0 then 0xA0_0000 else 0
+            me.pos = Vec3.new(me.pos.x, me.pos.y, init_z)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
-            me.timer = 3600
             s.tick = 0
             if not me:create_collision() then
                 obstacle.unregister(me)
@@ -667,37 +898,72 @@ local SUMMON_OBJ_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
+            me.sprite.white = false
             local s = me.state :: SummonObjState
+            if s.drop_ticks > 0 then
+                s.drop_ticks -= 1
+                me.pos = Vec3.new(me.pos.x, me.pos.y, s.drop_ticks * 0x08_0000)
+                if me.hp == 0 or not field.solid(me.panel_x, me.panel_y) then
+                    c:set_region(nil)
+                    obstacle.unregister(me)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                c:present()
+                if battle.dimmed() then
+                    me:update_sprite_while_dimmed()
+                else
+                    me:update_sprite()
+                end
+                return
+            end
+
             local prev_hp = me.hp
             local attackers = c:hit_by()
             me:take_damage(0)
             me:hit_spark()
 
-            -- Guardian: punishes whichever side struck it with 200 Elec lightning!
-            if s.kind_id == 2 and me.hp < prev_hp and #attackers > 0 then
+            -- Guardian (`10` HP): punishes ONLY once when HP reaches 0 from an attack!
+            if s.kind_id == 2 and prev_hp > 0 and me.hp == 0 and #attackers > 0 then
                 local punish_side = attackers[1].alliance
                 local atk_side = bit32.bxor(punish_side, 1)
-                local orig_side = me.alliance
-                me.alliance = atk_side
-                local area = regions.other_area[atk_side]
-                hitbox.spawn(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 3, -- elec
-                    z = 0,
-                    region = area,
-                    hit_effect = sparks.elec,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.region_effects(me.panel_x, me.panel_y, area, atk_side, PARA_FX, 0)
-                battle.play_sound(LIGHTNING_SOUND)
-                me.alliance = orig_side
+                if battle.dimmed() then
+                    local orig_side = me.alliance
+                    me.alliance = atk_side
+                    local area = regions.other_area[atk_side]
+                    hitbox.dim(me, {
+                        panel_x = me.panel_x,
+                        panel_y = me.panel_y,
+                        element = 3,
+                        z = 0,
+                        region = area,
+                        hit_effect = sparks.elec,
+                        target = collision.hits_both_sides,
+                        self_type = collision.piercing,
+                        damage = me.damage,
+                        stamina = me.stamina,
+                        hit_mod = 3,
+                    })
+                    battle.region_effects(me.panel_x, me.panel_y, area, atk_side, PARA_FX, 0)
+                    battle.play_sound(LIGHTNING_SOUND)
+                    me.alliance = orig_side
+                else
+                    local ctrl = battle.spawn(GUARDIAN_DIM_CTRL, Vec3.zero)
+                    if ctrl then
+                        ctrl.panel_x, ctrl.panel_y = me.panel_x, me.panel_y
+                        ctrl.alliance = atk_side
+                        ctrl.run_while_dimmed = true
+                        local gs = ctrl.state :: GuardianDimState
+                        gs.atk_side = atk_side
+                        gs.damage = me.damage
+                        gs.stamina = me.stamina
+                    end
+                    dimming.start(atk_side, true, ctrl, me, nil)
+                end
                 c:set_region(nil)
                 obstacle.unregister(me)
+                battle.effect(me.pos, PUFF_FX)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -718,21 +984,12 @@ local SUMMON_OBJ_KIND = new.kind {
 
             s.tick += 1
             if s.kind_id == 1 then
-                -- Candle1..3: periodic owner heal!
+                -- Candle1..3: heals summoner +1 HP every 4 / 8 / 12 frames (`AddActorHP(mm, 1)`)!
                 if s.tick >= s.interval then
                     s.tick = 0
                     local owner = battle.player(me.alliance)
-                    if owner and not owner:status("dead") then
-                        owner:heal(10, false)
-                        battle.effect(owner.pos, HEAL_FX)
-                    end
-                    s.heals_left -= 1
-                    if s.heals_left == 0 then
-                        c:set_region(nil)
-                        obstacle.unregister(me)
-                        me.visible = false
-                        me:set_lifecycle("destroy")
-                        return
+                    if owner and not owner:status("dead") and owner.hp < owner.max_hp then
+                        owner.hp = math.min(owner.max_hp, owner.hp + 1)
                     end
                 end
             elseif s.kind_id == 3 then
@@ -776,13 +1033,14 @@ type PlaceCtrlState = {
     which: number, -- 0=rockcube, 1=wind, 2=fan, 3=candle, 4=guardian, 5=anubis
     param1: number,
     param2: number,
+    hp_val: number,
     bonus: number,
 }
 
 local PLACE_CTRL = new.kind {
     id = "support/place-controller",
     pool = "effect",
-    state = { which = "u8", param1 = "u8", param2 = "u8", bonus = "u16" },
+    state = { which = "u8", param1 = "u8", param2 = "u8", hp_val = "u16", bonus = "u16" },
     update = dimming_chips.phases {
         name = "PlaceObject",
         effect = function(me: Object)
@@ -790,14 +1048,19 @@ local PLACE_CTRL = new.kind {
                 local s = me.state :: PlaceCtrlState
                 local user = me.related1 or battle.player(me.alliance)
                 local dir = if me.alliance == 0 then 1 else -1
-                local tx = (if user then user.panel_x else me.panel_x) + dir
-                local ty = if user then user.panel_y else me.panel_y
-                if field.valid(tx, ty) then
+                local tx: number? = (if user then user.panel_x else me.panel_x) + dir
+                local ty: number? = if user then user.panel_y else me.panel_y
+                if s.which == 3 or s.which == 5 then
+                    -- Candle1..3 & Anubis spawn on a random unoccupied own panel!
+                    tx, ty = random_own_free_panel(me.alliance)
+                end
+                if tx and ty and field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
                     if s.which == 0 then
                         local o = battle.spawn(ROCKCUBE_KIND)
                         if o then
                             o.panel_x, o.panel_y = tx, ty
                             o.alliance = me.alliance
+                            o.hp, o.max_hp = 200, 200
                             o.run_while_dimmed = true
                             obstacle.register(o, me.alliance, 0)
                         end
@@ -807,6 +1070,7 @@ local PLACE_CTRL = new.kind {
                         if o then
                             o.panel_x, o.panel_y = tx, ty
                             o.alliance = me.alliance
+                            o.hp, o.max_hp = 80, 80
                             o.run_while_dimmed = true
                             ;(o.state :: FanBoxState).pulls = s.which == 2
                             obstacle.register(o, me.alliance, 1)
@@ -822,11 +1086,17 @@ local PLACE_CTRL = new.kind {
                             local st = o.state :: SummonObjState
                             st.kind_id = s.which - 2
                             st.interval = s.param1
-                            st.heals_left = s.param2
-                            obstacle.register(o, me.alliance, 1)
+                            st.tier_pal = s.param2
+                            st.init_hp = s.hp_val
+                            local init_hp = if s.which == 4 then 10 elseif s.which == 5 then 50 else s.hp_val
+                            o.hp, o.max_hp = init_hp, init_hp
+                            -- Guardian (`which == 4`) is Class 0 (`2`/side); Candle & Anubis are Class 1 (`1`/side)!
+                            obstacle.register(o, me.alliance, if s.which == 4 then 0 else 1)
                         end
                         battle.play_sound(if s.which == 5 then POISON_SOUND else APPEAR_SOUND)
                     end
+                else
+                    battle.effect(me.pos, PUFF_FX)
                 end
                 me.timer = 30
                 me.phase_init = 4
@@ -840,7 +1110,7 @@ local PLACE_CTRL = new.kind {
     },
 }
 
-local function place_hook(which: number, param1: number, param2: number): (user: Object, spec: DimmingChipSpec) -> Object?
+local function place_hook(which: number, param1: number, param2: number, hp_val: number?): (user: Object, spec: DimmingChipSpec) -> Object?
     return function(user: Object, spec: DimmingChipSpec): Object?
         local o = dimming_chips.spawn(PLACE_CTRL, user, spec)
         if o then
@@ -848,6 +1118,7 @@ local function place_hook(which: number, param1: number, param2: number): (user:
             s.which = which
             s.param1 = param1
             s.param2 = param2
+            s.hp_val = hp_val or 0
             s.bonus = spec.bonus
         end
         return o
@@ -1412,7 +1683,7 @@ local candle1: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
-    dimming = place_hook(3, 45, 10),
+    dimming = place_hook(3, 4, 0, 50),
 }
 
 local candle2: Chip = {
@@ -1426,7 +1697,7 @@ local candle2: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
-    dimming = place_hook(3, 30, 15),
+    dimming = place_hook(3, 8, 1, 100),
 }
 
 local candle3: Chip = {
@@ -1440,7 +1711,7 @@ local candle3: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
-    dimming = place_hook(3, 18, 20),
+    dimming = place_hook(3, 12, 2, 300),
 }
 
 local rockcube: Chip = {

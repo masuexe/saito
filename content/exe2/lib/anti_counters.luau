@@ -18,7 +18,7 @@ local sonic_boom = require("../objects/sonic_boom")
 local counters = {}
 
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
-local CURSE_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 1, palette = 0, steps = 24 }
+local CURSE_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 7, palette = 0, steps = 24 }
 local SWORD_BLADE = attachment.look { sprite = asset.sprite("sword"), palette = 0 }
 
 local FAKE_HIT_SOUND = asset.sound("areagrab-blocked") -- ROM 0xB6 (`0x08088F78`)
@@ -220,7 +220,8 @@ counters.anti_recovery = new.kind {
             if me.phase_init == 0 then
                 local healer = me.related1
                 if healer then
-                    local dmg = math.min(0xFFFF, me.damage)
+                    -- AE2E `0x080837FE`: `lsl r0, r0, #1` -> deals 2x attempted heal!
+                    local dmg = math.min(0xFFFF, me.damage * 2)
                     healer:subtract_hp(dmg)
                     local p = healer.pos
                     battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), CURSE_FX)

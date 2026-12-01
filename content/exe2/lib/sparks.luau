@@ -1,10 +1,10 @@
 --!strict
--- EXE2's hit sparks (`collision:set_hit_effect`), using sprites in `compat/assets.toml`:
---   - `hit-spark` (`1c-00`, 2 anims: `0:28L, 1:43E`, 2 palettes `0..1`)
---   - `explosion` (`14-00`, 2 anims: `0:29E, 1:8E`, 44 palettes)
---   - `small-puff` (`14-01`, 2 anims: `0:16E, 1:16E`, 38 palettes)
---   - `guard-tink` (`1c-24`, 3 anims: `0..2:46L`, 6 palettes)
---   - `exclamation` (`1c-26`, 4 anims: `0..3:2E`, 2 palettes)
+-- EXE2's hit sparks (`collision:set_hit_effect`), verified against `Effect00` (`0x080BA1CC` & `0x08001218`):
+--   - `hit-spark` (`14-02`, 10 anims: `0:6E` plain, `1:11E` guard tink, `2:18E` fire, `3:14E` aqua,
+--     `4:13E` charged, `5:16E` wood, `6:17E`, `7:24E` trap `!` mark, `8:5E`, `9:4E`)
+--   - `explosion` (`14-00`, 2 anims: `0:29E`, `1:8E`)
+--   - `small-puff` (`14-01`, 2 anims: `0:16E`, `1:16E`)
+--   - `exclamation` (`1c-26`, 4 anims: `0..3:2E`)
 --   - `paralyze-fx` (`1c-11`, 8 anims: `0..7:6E`)
 
 local sparks = {}
@@ -12,18 +12,17 @@ local sparks = {}
 local HIT_SPARK = asset.sprite("hit-spark")
 local EXPLOSION = asset.sprite("explosion")
 local SMALL_PUFF = asset.sprite("small-puff")
-local GUARD_TINK = asset.sprite("guard-tink")
 local EXCLAMATION = asset.sprite("exclamation")
 local PARALYZE_FX = asset.sprite("paralyze-fx")
 
 -- Indexed by Saito element numbering (0=null, 1=fire, 2=aqua, 3=elec, 4=wood, 5=drain/charged).
 local BY_ELEMENT: { [number]: Spark } = {
-    [0] = new.spark { sprite = HIT_SPARK, anim = 0, palette = 0, steps = 8 },
-    [1] = new.spark { sprite = EXPLOSION, anim = 1, palette = 0, steps = 8 },
-    [2] = new.spark { sprite = SMALL_PUFF, anim = 1, palette = 0, steps = 14 },
+    [0] = new.spark { sprite = HIT_SPARK, anim = 0, palette = 0, steps = 6 },
+    [1] = new.spark { sprite = HIT_SPARK, anim = 2, palette = 0, steps = 18 },
+    [2] = new.spark { sprite = HIT_SPARK, anim = 3, palette = 0, steps = 14 },
     [3] = new.spark { sprite = PARALYZE_FX, anim = 0, palette = 0, steps = 6 },
-    [4] = new.spark { sprite = HIT_SPARK, anim = 0, palette = 1, steps = 12 },
-    [5] = new.spark { sprite = HIT_SPARK, anim = 1, palette = 0, steps = 12 },
+    [4] = new.spark { sprite = HIT_SPARK, anim = 5, palette = 0, steps = 16 },
+    [5] = new.spark { sprite = HIT_SPARK, anim = 4, palette = 0, steps = 13 },
 }
 
 sparks.plain = BY_ELEMENT[0]
@@ -31,10 +30,10 @@ sparks.charged = BY_ELEMENT[5]
 sparks.fire, sparks.aqua, sparks.elec, sparks.wood = BY_ELEMENT[1], BY_ELEMENT[2], BY_ELEMENT[3], BY_ELEMENT[4]
 sparks.heavy = new.spark { sprite = EXPLOSION, anim = 1, palette = 0, steps = 8 }
 sparks.impact = new.spark { sprite = EXPLOSION, anim = 0, palette = 0, steps = 29 }
-sparks.guard = new.spark { sprite = GUARD_TINK, anim = 0, palette = 0, steps = 10 }
+sparks.guard = new.spark { sprite = HIT_SPARK, anim = 1, palette = 0, steps = 11 }
 sparks.chip_destruction = new.spark { sprite = EXCLAMATION, anim = 0, palette = 0, steps = 12 }
-sparks.breaking = new.spark { sprite = HIT_SPARK, anim = 1, palette = 0, steps = 12 }
-sparks.roll = new.spark { sprite = HIT_SPARK, anim = 0, palette = 1, steps = 8 }
+sparks.breaking = new.spark { sprite = HIT_SPARK, anim = 4, palette = 0, steps = 13 }
+sparks.roll = new.spark { sprite = HIT_SPARK, anim = 0, palette = 0, steps = 6 }
 sparks.shock = new.spark { sprite = HIT_SPARK, anim = 0, palette = 0, steps = 6 }
 sparks.blast = new.spark { sprite = EXPLOSION, anim = 0, palette = 0, steps = 29 }
 

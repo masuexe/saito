@@ -32,6 +32,73 @@ local PACK2_SPRITES: { [number]: SpriteAsset } = {
     [11] = SPR.gospel,
 }
 
+-- AE2E `Atk 0x0E` (`0x080B72FC`): GateMan V1..V3 soldier (`10-57` anim 1, 6f/panel, despawns on first hit / Prism)!
+local GATEMAN_SOLDIER_KIND = new.kind {
+    id = "navis/gateman-soldier",
+    pool = "attack",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.gateman_portal)
+            sp.shadow = "ground"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 1, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.run_while_dimmed = true
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.piercing, collision.hits_navis, 3)
+            me.collision:set_hit_effect(sparks.impact)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            battle.play_sound(SFX.cannon)
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() or c.hit_flags ~= 0 then
+                c:set_region(nil)
+                h.dim_effect(me.pos, FX.puff, me.alliance)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local p = me.pos
+            -- 40px / 6f ~= 0x06_AAAA per tick
+            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x06_AAAA), p.y, p.z)
+            me:set_panel_from_coordinates()
+            if not field.valid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:present()
+            if battle.dimmed() then
+                me:update_sprite_while_dimmed()
+            else
+                me:update_sprite()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+local GATEMAN_PORTAL_FX = new.effect { sprite = SPR.gateman_portal, anim = 0, palette = 0, steps = 40 }
+
 local PACK2_CTRL = new.kind {
     id = "navis/pack2-controller",
     pool = "effect",
@@ -89,10 +156,12 @@ local PACK2_CTRL = new.kind {
                 return
             end
 
-            me.timer -= 1
             if me.timer > 0 then
-                me:update_sprite_while_dimmed()
-                return
+                me.timer -= 1
+                if me.timer > 0 then
+                    me:update_sprite_while_dimmed()
+                    return
+                end
             end
             s.step_n += 1
 
@@ -180,28 +249,28 @@ local PACK2_CTRL = new.kind {
                     me.timer = 6
                 end
             elseif s.mode == 5 then
-                -- GateMan V1/V2/V3: 3 / 4 / 5 soldiers charging enemy!
-                local tx, ty = h.enemy_target(side)
-                h.dim_hitbox(me, {
-                    panel_x = tx,
-                    panel_y = ty,
-                    element = 0,
-                    z = 0,
-                    region = regions.single,
-                    hit_effect = sparks.impact,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = if s.step_n >= s.max_steps then 3 else 1,
-                })
-                local cx, cy = field.center(tx, ty)
-                h.dim_effect(Vec3.new(cx, cy, 0), FX.puff, side)
-                battle.play_sound(SFX.burst)
-                if s.step_n >= s.max_steps then
-                    h.end_navi(me)
+                -- GateMan V1/V2/V3 (`236..238`, AE2E `0x080A198C` + `Atk 0x0E` `0x080B72FC`):
+                -- Summons portal (`10-57` anim 0) ahead & dispatches 3 / 4 / 5 soldiers (`10-57` anim 1,
+                -- `40`+plus Null, `6`f/panel, despawns on first hit / `Prism`)!
+                if s.step_n <= s.max_steps then
+                    local sx = me.panel_x + dir
+                    if field.valid(sx, me.panel_y) then
+                        if s.step_n == 1 then
+                            local cx, cy = field.center(sx, me.panel_y)
+                            h.dim_effect(Vec3.new(cx, cy, 0), GATEMAN_PORTAL_FX, side)
+                        end
+                        local sol = battle.spawn(GATEMAN_SOLDIER_KIND)
+                        if sol then
+                            sol.panel_x, sol.panel_y = sx, me.panel_y
+                            sol.alliance, sol.flip = side, me.flip
+                            sol.element = 0
+                            sol.run_while_dimmed = true
+                            sol:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                        end
+                    end
+                    me.timer = if s.step_n == s.max_steps then 34 else 14
                 else
-                    me.timer = 7
+                    h.end_navi(me)
                 end
             elseif s.mode == 6 then
                 -- GateSP: Gate Cannon piercing row blast!

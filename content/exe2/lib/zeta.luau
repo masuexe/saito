@@ -23,7 +23,7 @@ local CANNON_DAMAGES = { 40, 60, 80 }
 local CANNON_SOUND = asset.sound("cannon")
 local INVIS_SOUND = asset.sound("invisible")
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 16 }
-local MUZZLE_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 0, palette = 0, steps = 8 }
+local MUZZLE_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 0, palette = 0, steps = 6 }
 
 type ZCanonShotState = { stage: number, tick: number }
 

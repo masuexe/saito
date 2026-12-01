@@ -110,7 +110,7 @@ local status = {
                     regrow = true,
                     regrow_ticks = 180,
                     regrow_hp = 1,
-                    regrow_blocked_by_status = true,
+                    regrow_blocked_by_status = false,
                     threshold_aura = false,
                 },
                 -- 0x0C: LeafShld (1-hit, heals owner by absorbed hit)

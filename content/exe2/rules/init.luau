@@ -30,12 +30,10 @@ local BODY_END_SOUND = asset.sound("style-transform") -- AE2E `0x08085FE0`: SFX 
 local FIRE_PUNISH_SOUND = asset.sound("burst")
 local ELEC_PUNISH_SOUND = asset.sound("lightning")
 local AQUA_PUNISH_SOUND = asset.sound("bubble-pop")
-local TRAP_CHIME_SOUND = asset.sound("dim-chime")
 
 local EXPLOSION_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 local ELEC_FX = new.effect { sprite = asset.sprite("paralyze-fx"), anim = 0, palette = 0, steps = 12 }
 local AQUA_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
-local TRAP_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 1, palette = 0, steps = 24 }
 
 local FIRE_BYTE = element.byte("fire")
 local AQUA_BYTE = element.byte("aqua")
@@ -65,11 +63,6 @@ local state: StateSchema = {
     zeta_canon_tier = "u8",
     zeta_extra = "u16",
 }
-
-local function has_flag(chip: Chip, flag: string): boolean
-    local flags = chip.flags
-    return flags ~= nil and table.find(flags, flag) ~= nil
-end
 
 local function is_sword_hit(c: Collision): boolean
     return bit32.btest(c.hit_flags, SLASH_BIT) or bit32.btest(c.damage_elements, SWORD_ELEM_BIT)
@@ -247,13 +240,6 @@ local rules_def: Rules = {
                 battle.effect(opp_navi.pos, AQUA_FX)
                 battle.play_sound(AQUA_PUNISH_SOUND)
                 return true
-            elseif trap == "anti_navi" and (has_flag(chip, "navi") or chip.class == "mega" or chip.class == "giga") then
-                local base_dmg = if s.trap_damage > 0 then s.trap_damage else math.max(100, opp_navi.attack_damage)
-                api.clear_anti_trap(side)
-                opp_navi:subtract_hp(math.min(0xFFFF, base_dmg))
-                battle.effect(opp_navi.pos, TRAP_FX)
-                battle.play_sound(TRAP_CHIME_SOUND)
-                return true
             end
             return false
         end,
@@ -295,36 +281,8 @@ local rules_def: Rules = {
             end
             local s = api.state(side)
 
-            -- 1. Shadow (`Shadow1..3`): immune to all non-Sword hits!
+            -- Shadow (`Shadow1..3`): immune to all non-Sword hits!
             if s.shadow_ticks > 0 and not is_sword_hit(c) then
-                return true
-            end
-
-            -- 2. Script-armed `AntiDmg` / `BodyGrd` / `AntiSwrd` traps (`api.set_anti_trap`):
-            local trap = s.trap_kind
-            if trap == "anti_damage" or trap == "body_guard" then
-                local dmg = if s.trap_damage > 0 then s.trap_damage else 100
-                api.clear_anti_trap(side)
-                navi.attack_damage = dmg
-                navi.attack_element = 0
-                navi.hit_param = 0
-                navi.extra = 0
-                if trap == "body_guard" then
-                    navi.attack_variant = 18
-                    navi:set_request("body_guard_triggered", true)
-                else
-                    navi.attack_variant = 1
-                    navi:set_request("anti_damage_triggered", true)
-                end
-                return true
-            elseif trap == "anti_sword" and is_sword_hit(c) then
-                local dmg = if s.trap_damage > 0 then s.trap_damage else 100
-                api.clear_anti_trap(side)
-                navi.attack_damage = dmg
-                navi.attack_element = 0
-                navi.hit_param = 0
-                navi.extra = 0
-                navi:set_request("anti_sword_triggered", true)
                 return true
             end
 

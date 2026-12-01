@@ -18,13 +18,14 @@ local HIT = { hits = collision.hits_navis, is = collision.slash }
 local SWORD_SPRITE = asset.sprite("sword")
 local FIRE_SWORD_SPRITE = asset.sprite("fire-sword")
 local AQUA_SWORD_SPRITE = asset.sprite("aqua-sword")
+local ELEC_SWORD_SPRITE = asset.sprite("elec-sword")
 local LIFE_SWORD_SPRITE = asset.sprite("life-sword")
 local KUNAI_FX = new.effect { sprite = asset.sprite("spreader-shot"), anim = 0, palette = 0, steps = 8 }
 
 local SWORD_SLASH = new.effect { sprite = SWORD_SPRITE, anim = 0, palette = 0, steps = 12 }
-local FIRE_SLASH = new.effect { sprite = FIRE_SWORD_SPRITE, anim = 0, palette = 0, steps = 15 }
-local AQUA_SLASH = new.effect { sprite = AQUA_SWORD_SPRITE, anim = 0, palette = 0, steps = 15 }
-local ELEC_SLASH = new.effect { sprite = SWORD_SPRITE, anim = 0, palette = 2, steps = 15 }
+local FIRE_SLASH = new.effect { sprite = FIRE_SWORD_SPRITE, anim = 0, palette = 0, steps = 22 }
+local AQUA_SLASH = new.effect { sprite = AQUA_SWORD_SPRITE, anim = 0, palette = 0, steps = 22 }
+local ELEC_SLASH = new.effect { sprite = ELEC_SWORD_SPRITE, anim = 0, palette = 0, steps = 22 }
 local WOOD_SLASH = new.effect { sprite = SWORD_SPRITE, anim = 0, palette = 4, steps = 15 }
 local CUST_SLASH = new.effect { sprite = LIFE_SWORD_SPRITE, anim = 0, palette = 0, steps = 15 }
 

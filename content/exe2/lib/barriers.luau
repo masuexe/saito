@@ -1,17 +1,16 @@
 --!strict
--- EXE2's 10 Barriers & Auras (`col+0x06`, AE2E `0x080834FE` & `0x080BD64C`):
---   0x04 : Barrier   (1-hit full absorb)
---   0x08 : BblWrap   (1-hit full absorb, regrows after 180f, shattered & pierced permanently by Elec)
---   0x0C : LeafShld  (1-hit full absorb, heals owner by absorbed hit amount)
---   0x10 : AquaAura  (threshold 10, weak = "elec")
---   0x14 : FireAura  (threshold 40, weak = "aqua")
---   0x18 : WoodAura  (threshold 80, weak = "fire")
---   0x1C : ElecAura  (threshold 100, weak = "wood")
---   0x20 : LifeAur1  (threshold 100)
---   0x24 : LifeAur2  (threshold 150)
---   0x28 : LifeAur3  (threshold 200)
--- All 10 have infinite duration (`timer = 0xFFFF`), are NEVER stripped by Wind/Fan/Tornado/Twister,
--- and use sprite `"barrier-aura"` (`10-50`, 1 anim `0:42L`, 6 palettes `0..5`).
+-- EXE2's 10 Barriers & Auras (`col+0x06`, AE2E `0x080834FE`, `0x080880F0`, table `0x080BD64C`, `Effect2A` `0x080BD72C`):
+--   0x04 : Barrier   (`0c-04`, pal 0, 1-hit full absorb, SFX `0xCE`)
+--   0x08 : BblWrap   (`0c-1c`, pal 0, 1-hit, regrows after 180f, shattered permanently by Elec, SFX `0xAB` / `0xAD`)
+--   0x0C : LeafShld  (`0c-1d`, pal 0, 1-hit, heals owner by absorbed hit amount, SFX `0xCE`)
+--   0x10 : AquaAura  (`0c-1a`, pal 2, `hidden_parts = 0x01F00000` `"10"`,  threshold 10,  weak = "elec")
+--   0x14 : FireAura  (`0c-1a`, pal 1, `hidden_parts = 0x02F00000` `"40"`,  threshold 40,  weak = "aqua")
+--   0x18 : WoodAura  (`0c-1a`, pal 4, `hidden_parts = 0x03700000` `"80"`,  threshold 80,  weak = "fire")
+--   0x1C : ElecAura  (`0c-1a`, pal 3, `hidden_parts = 0x03B00000` `"100"`, threshold 100, weak = "wood")
+--   0x20 : LifeAur1  (`0c-1a`, pal 0, `hidden_parts = 0x03B00000` `"100"`, threshold 100)
+--   0x24 : LifeAur2  (`0c-1a`, pal 0, `hidden_parts = 0x03D00000` `"150"`, threshold 150)
+--   0x28 : LifeAur3  (`0c-1a`, pal 0, `hidden_parts = 0x03E00000` `"200"`, threshold 200)
+-- All 10 have infinite duration (`timer = 0xFFFF`) and are NEVER stripped by Wind/Fan/Tornado/Twister.
 
 local barrier_visual = require("../objects/barrier_visual")
 local common_controller = require("@exelib/barriers/controller")
@@ -20,10 +19,14 @@ local element = require("@exelib/element")
 
 local barriers = {}
 
-local SPRITE = asset.sprite("barrier-aura")
-local SOUND = asset.sound("barrier")
-local BUBBLE_SOUND = asset.sound("bubble")
-local BUBBLE_POP_SOUND = asset.sound("bubble-pop")
+local BARRIER_SPRITE = asset.sprite("barrier")
+local BBLWRAP_SPRITE = asset.sprite("bblwrap")
+local LEAFSHLD_SPRITE = asset.sprite("leafshld")
+local AURA_SPRITE = asset.sprite("barrier-aura")
+
+local BARRIER_UP_SOUND = asset.sound("barrier-up") -- AE2E 0xCE
+local BUBBLE_WRAP_SOUND = asset.sound("bubble-wrap") -- AE2E 0xAB
+local BUBBLE_POP_SOUND = asset.sound("bubble-pop") -- AE2E 0xAD
 local NO_TIMER = 0xFFFF
 
 local BARRIER_IDS: { [string]: number } = {
@@ -39,15 +42,27 @@ local BARRIER_IDS: { [string]: number } = {
     lifeaur3 = 0x28,
 }
 
-local function make_look(palette: number)
+local function make_shield_look(sprite: SpriteAsset, up_steps: number, down_steps: number)
     return {
-        sprite = SPRITE,
+        sprite = sprite,
+        anim = 0,
+        palette = 0,
+        attach_point = 0,
+        hidden_parts = 0,
+        up_steps = up_steps,
+        down_steps = down_steps,
+    }
+end
+
+local function make_aura_look(palette: number, hidden_parts: number)
+    return {
+        sprite = AURA_SPRITE,
         anim = 0,
         palette = palette,
         attach_point = 0,
-        hidden_parts = 0,
-        up_steps = 42,
-        down_steps = 0,
+        hidden_parts = hidden_parts,
+        up_steps = 9,
+        down_steps = 19,
     }
 end
 
@@ -62,8 +77,8 @@ barriers.barrier = barrier {
     hp = 1,
     threshold = 0,
     timer = NO_TIMER,
-    look = make_look(0),
-    sound = SOUND,
+    look = make_shield_look(BARRIER_SPRITE, 22, 0),
+    sound = BARRIER_UP_SOUND,
 }
 
 -- 0x08: BblWrap (Chip 163; 1-hit, regrows after 180f, permanently broken & pierced by Elec).
@@ -74,8 +89,8 @@ barriers.bblwrap = barrier {
     threshold = 0,
     timer = NO_TIMER,
     weak = "elec",
-    look = make_look(2),
-    sound = BUBBLE_SOUND,
+    look = make_shield_look(BBLWRAP_SPRITE, 46, 6),
+    sound = BUBBLE_WRAP_SOUND,
     down_sound = BUBBLE_POP_SOUND,
 }
 
@@ -86,8 +101,8 @@ barriers.leafshld = barrier {
     hp = 1,
     threshold = 0,
     timer = NO_TIMER,
-    look = make_look(4),
-    sound = SOUND,
+    look = make_shield_look(LEAFSHLD_SPRITE, 30, 0),
+    sound = BARRIER_UP_SOUND,
 }
 
 -- 0x10: AquaAura (Chip 165; threshold 10, weak to Elec).
@@ -98,8 +113,8 @@ barriers.aquaaura = barrier {
     threshold = 10,
     timer = NO_TIMER,
     weak = "elec",
-    look = make_look(2),
-    sound = SOUND,
+    look = make_aura_look(2, 0x01F00000),
+    sound = BARRIER_UP_SOUND,
 }
 
 -- 0x14: FireAura (Chip 166; threshold 40, weak to Aqua).
@@ -110,8 +125,8 @@ barriers.fireaura = barrier {
     threshold = 40,
     timer = NO_TIMER,
     weak = "aqua",
-    look = make_look(1),
-    sound = SOUND,
+    look = make_aura_look(1, 0x02F00000),
+    sound = BARRIER_UP_SOUND,
 }
 
 -- 0x18: WoodAura (Chip 167; threshold 80, weak to Fire/Heat).
@@ -122,8 +137,8 @@ barriers.woodaura = barrier {
     threshold = 80,
     timer = NO_TIMER,
     weak = "fire",
-    look = make_look(4),
-    sound = SOUND,
+    look = make_aura_look(4, 0x03700000),
+    sound = BARRIER_UP_SOUND,
 }
 
 -- 0x1C: ElecAura (Chip 168; threshold 100, weak to Wood).
@@ -134,8 +149,8 @@ barriers.elecaura = barrier {
     threshold = 100,
     timer = NO_TIMER,
     weak = "wood",
-    look = make_look(3),
-    sound = SOUND,
+    look = make_aura_look(3, 0x03B00000),
+    sound = BARRIER_UP_SOUND,
 }
 
 -- 0x20: LifeAur1 (Chip 169; threshold 100, no elemental weakness).
@@ -145,8 +160,8 @@ barriers.lifeaur1 = barrier {
     hp = 1,
     threshold = 100,
     timer = NO_TIMER,
-    look = make_look(0),
-    sound = SOUND,
+    look = make_aura_look(0, 0x03B00000),
+    sound = BARRIER_UP_SOUND,
 }
 
 -- 0x24: LifeAur2 (Chip 170; threshold 150, no elemental weakness).
@@ -156,8 +171,8 @@ barriers.lifeaur2 = barrier {
     hp = 1,
     threshold = 150,
     timer = NO_TIMER,
-    look = make_look(0),
-    sound = SOUND,
+    look = make_aura_look(0, 0x03D00000),
+    sound = BARRIER_UP_SOUND,
 }
 
 -- 0x28: LifeAur3 (Chip 171 & LifeAura3 PA; threshold 200, no elemental weakness).
@@ -167,8 +182,8 @@ barriers.lifeaur3 = barrier {
     hp = 1,
     threshold = 200,
     timer = NO_TIMER,
-    look = make_look(0),
-    sound = SOUND,
+    look = make_aura_look(0, 0x03E00000),
+    sound = BARRIER_UP_SOUND,
 }
 
 function barriers.raise(navi: Object, b: Barrier, keep_old: boolean?)

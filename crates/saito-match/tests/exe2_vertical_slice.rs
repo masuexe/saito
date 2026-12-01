@@ -546,7 +546,7 @@ fn exe2_permanent_custom_add_barriers_auras_pas_and_prism() {
     assert_eq!(b_aura.collision.get(c1_ref).barrier, 0x28, "LifeAur3 (0x28) raised");
 
     b_aura.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-    for _ in 0..150 {
+    for _ in 0..180 {
         b_aura.tick(&[idle.clone(), idle.clone()], TickEvents::default());
     }
     assert_eq!(b_aura.collision.get(c1_ref).barrier, 0x28, "EXE2 Wind MUST NOT strip LifeAur3!");
@@ -1185,4 +1185,525 @@ fn exe2_ten_turn_final_turn_damage_judge_awards_higher_damage_side() {
         b.round.wins,
         b.round.losses,
     );
+}
+
+#[test]
+fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+    let idle = PlayerTick::default();
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+
+    let start_dual_picks = |s0: &Side, s1: &Side, p0_seq: &[ScreenChoice], p1_seq: &[ScreenChoice], seed: u32| -> Battle {
+        let mut m = Match { sides: [s0.clone(), s1.clone()], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, seed), content.clone());
+        let (mut i0, mut i1) = (0usize, 0usize);
+        for _ in 0..500 {
+            let in0 = if let Some(scr) = b.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
+                if scr.phase.is_picking() && i0 < p0_seq.len() {
+                    let c = p0_seq[i0];
+                    i0 += 1;
+                    PlayerTick { choice: Some(c), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            let in1 = if let Some(scr) = b.custom.sides[1].screen.as_ref().filter(|s| s.phase.chooses()) {
+                if scr.phase.is_picking() && i1 < p1_seq.len() {
+                    let c = p1_seq[i1];
+                    i1 += 1;
+                    PlayerTick { choice: Some(c), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            b.tick(&[in0, in1], TickEvents::default());
+            if !b.paused && b.round.battle_time > 15 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                return b;
+            }
+        }
+        panic!("dual-pick battle failed to start");
+    };
+
+    // 1. Gater (Dimming PA) + Prism: 9 x 100 = 900 Null `hit_mod = 0` relay during screen dim!
+    let mut gater_prism = base.clone();
+    builds.take_preset(&content, &mut gater_prism, "style_type", "custom").unwrap();
+    gater_prism
+        .set_folder(
+            &content,
+            &make_folder(
+                &content,
+                &[
+                    ("prism", '*'),
+                    ("prism", '*'),
+                    ("prism", '*'),
+                    ("prism", '*'),
+                    ("prism", '*'),
+                    ("wind", '*'),
+                    ("wind", '*'),
+                    ("wind", '*'),
+                    ("wind", '*'),
+                    ("wind", '*'),
+                    ("fan", '*'),
+                    ("fan", '*'),
+                    ("fan", '*'),
+                    ("fan", '*'),
+                    ("fan", '*'),
+                    ("gatemanv3", 'G'),
+                    ("gatemanv3", 'G'),
+                    ("gatemanv3", 'G'),
+                    ("gatemanv3", 'G'),
+                    ("gatemanv3", 'G'),
+                ],
+                ("cannon", 'A'),
+                Some(0),
+            ),
+        )
+        .unwrap();
+    let prism_h = ids::chip(&content, "exe2", "prism").unwrap();
+    let wind_h = ids::chip(&content, "exe2", "wind").unwrap();
+    let fan_h = ids::chip(&content, "exe2", "fan").unwrap();
+    let gate_h = ids::chip(&content, "exe2", "gatemanv3").unwrap();
+    let gater_h = ids::chip(&content, "exe2", "gater").unwrap();
+    let mut tested_gater_prism = false;
+    let mut tested_gateman_prism = false;
+    for seed in 1..=80u32 {
+        let mut m = Match { sides: [gater_prism.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, seed), content.clone());
+        for _ in 0..200 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                break;
+            }
+        }
+        let Some(scr) = b.custom.sides[0].screen.as_ref() else { continue };
+        let hand_n = scr.hand_size as usize;
+        let find_chip = |target| (0..hand_n).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == target));
+        if !tested_gater_prism {
+            if let (Some(pr), Some(w), Some(f), Some(g)) = (find_chip(prism_h), find_chip(wind_h), find_chip(fan_h), find_chip(gate_h)) {
+                let picks = [
+                    ScreenChoice::Pick(pr as u8),
+                    ScreenChoice::Pick(w as u8),
+                    ScreenChoice::Pick(f as u8),
+                    ScreenChoice::Pick(g as u8),
+                ];
+                let (mut b_gp, _, _) = start_fight_with_picks(&content, &gater_prism, &base, &picks, seed);
+                assert_eq!(b_gp.hands[0].ids[0], Some(prism_h));
+                assert_eq!(b_gp.hands[0].ids[1], Some(gater_h), "slots 2..4 form Gater behind Prism");
+                let p1 = b_gp.player(1).unwrap();
+                for _ in 0..14 {
+                    b_gp.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default());
+                }
+                assert_eq!(b_gp.objects.get(p1).panel.x, 6);
+                // Throw Prism onto (5, 2) and wait 95 ticks for flight + 60f chip lockout
+                b_gp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+                for _ in 0..95 {
+                    b_gp.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                }
+                // Fire Gater: MUST dim screen AND relay 9 x 100 = 900 Null damage through Prism onto p1 at (6, 2)!
+                b_gp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+                b_gp.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                assert!(b_gp.is_dimmed(), "Gater (Chip 298) MUST be a screen-dimming PA in AE2E!");
+                for _ in 0..240 {
+                    b_gp.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                }
+                assert!(!b_gp.is_dimmed(), "Gater dimming must finish cleanly");
+                assert_eq!(b_gp.objects.get(p1).hp, 100, "Gater + Prism must relay all 9 x 100 = 900 damage (hit_mod=0, no iframes)!");
+                tested_gater_prism = true;
+            }
+        }
+        if !tested_gateman_prism {
+            if let (Some(pr), Some(g)) = (find_chip(prism_h), find_chip(gate_h)) {
+                let picks = [ScreenChoice::Pick(pr as u8), ScreenChoice::Pick(g as u8)];
+                let (mut b_gm, _, _) = start_fight_with_picks(&content, &gater_prism, &base, &picks, seed);
+                let p1 = b_gm.player(1).unwrap();
+                for _ in 0..14 {
+                    b_gm.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default());
+                }
+                b_gm.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+                for _ in 0..95 {
+                    b_gm.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                }
+                b_gm.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+                for _ in 0..240 {
+                    b_gm.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                }
+                assert_eq!(b_gm.objects.get(p1).hp, 800, "GateMan V3 (5 x 40) + Prism must relay 200 Null damage!");
+                tested_gateman_prism = true;
+            }
+        }
+        if tested_gater_prism && tested_gateman_prism {
+            break;
+        }
+    }
+    assert!(tested_gater_prism && tested_gateman_prism, "must test both Gater+Prism and GateManV3+Prism");
+
+    // 2. TreeBom1 + Aqua (`Bubbler`) -> immediate 2x Wood `+` cross eruption (200 dmg to adjacent panel)!
+    let mut tree_aqua = base.clone();
+    builds.take_preset(&content, &mut tree_aqua, "style_type", "custom").unwrap();
+    tree_aqua
+        .set_folder(
+            &content,
+            &make_folder(
+                &content,
+                &[
+                    ("treebom1", '*'),
+                    ("treebom1", '*'),
+                    ("treebom1", '*'),
+                    ("treebom1", '*'),
+                    ("treebom1", '*'),
+                    ("bubbler", 'B'),
+                    ("bubbler", 'B'),
+                    ("bubbler", 'B'),
+                    ("bubbler", 'B'),
+                    ("bubbler", 'B'),
+                ],
+                ("cannon", 'A'),
+                Some(0),
+            ),
+        )
+        .unwrap();
+    let tree_h = ids::chip(&content, "exe2", "treebom1").unwrap();
+    let bub_h = ids::chip(&content, "exe2", "bubbler").unwrap();
+    let mut tested_tree_aqua = false;
+    for seed in 1..=50u32 {
+        let mut m = Match { sides: [tree_aqua.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, seed), content.clone());
+        for _ in 0..200 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                break;
+            }
+        }
+        let Some(scr) = b.custom.sides[0].screen.as_ref() else { continue };
+        let hand_n = scr.hand_size as usize;
+        let find_chip = |target| (0..hand_n).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == target));
+        if let (Some(tb), Some(bb)) = (find_chip(tree_h), find_chip(bub_h)) {
+            let (mut b_ta, _, _) = start_fight_with_picks(&content, &tree_aqua, &base, &[ScreenChoice::Pick(tb as u8), ScreenChoice::Pick(bb as u8)], seed);
+            let p1 = b_ta.player(1).unwrap();
+            for _ in 0..14 {
+                b_ta.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default());
+            }
+            assert_eq!(b_ta.objects.get(p1).panel.x, 6);
+            // Throw TreeBom1 onto (5, 2): 42f flight + 90f planted fuse = 139f total, so at tick 95 (past 22+60 lockout) it is still a planted seed!
+            b_ta.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..95 {
+                b_ta.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_ta.objects.get(p1).hp, 1000, "TreeBom1 seed has 90f fuse and has not erupted at tick 95");
+            // Shoot Bubbler (Aqua, 40) into the planted seed at (5, 2) -> immediate 2x Wood `+` eruption (200 dmg to p1 at (6, 2), NOT Bubbler's 40 splash since seed blocks projectile? Wait: Bubbler hits seed at (5, 2), splashing 40 behind to (6, 2) + 200 Wood eruption = 240 or 200 if invuln!)
+            b_ta.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..25 {
+                b_ta.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            let lost = 1000 - b_ta.objects.get(p1).hp;
+            assert!(lost >= 200, "Aqua-watered TreeBom1 must erupt immediately for 2x (200) Wood damage, got {lost}");
+            tested_tree_aqua = true;
+            break;
+        }
+    }
+    assert!(tested_tree_aqua, "must test TreeBom1 + Aqua across 50 seeds");
+
+    // 3. AntiRecv vs Roll V3 (NO trigger, NO permanent vanish!) & AntiRecv vs Recov120 (real-time 2x = 240 punish, NO dim!):
+    let mut p0_heal = base.clone();
+    builds.take_preset(&content, &mut p0_heal, "style_type", "custom").unwrap();
+    p0_heal
+        .set_folder(
+            &content,
+            &make_folder(
+                &content,
+                &[
+                    ("rollv3", 'R'),
+                    ("rollv3", 'R'),
+                    ("rollv3", 'R'),
+                    ("rollv3", 'R'),
+                    ("rollv3", 'R'),
+                    ("recov120", '*'),
+                    ("recov120", '*'),
+                    ("recov120", '*'),
+                    ("recov120", '*'),
+                    ("recov120", '*'),
+                ],
+                ("recov120", 'A'),
+                Some(0),
+            ),
+        )
+        .unwrap();
+    let mut p1_trap = base.clone();
+    p1_trap
+        .set_folder(&content, &make_folder(&content, &[("antirecv", 'M'); 5], ("antirecv", 'B'), Some(0)))
+        .unwrap();
+    let roll_h = ids::chip(&content, "exe2", "rollv3").unwrap();
+    let rec120_h = ids::chip(&content, "exe2", "recov120").unwrap();
+    let mut tested_antirecv = false;
+    for seed in 1..=50u32 {
+        let mut m = Match { sides: [p0_heal.clone(), p1_trap.clone()], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, seed), content.clone());
+        for _ in 0..200 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                break;
+            }
+        }
+        let Some(scr0) = b.custom.sides[0].screen.as_ref() else { continue };
+        let h0 = scr0.hand_size as usize;
+        let find0 = |t| (0..h0).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == t));
+        if let (Some(rl), Some(rc)) = (find0(roll_h), find0(rec120_h)) {
+            let mut b_ar = start_dual_picks(
+                &p0_heal,
+                &p1_trap,
+                &[ScreenChoice::Pick(rl as u8), ScreenChoice::Pick(rc as u8)],
+                &[ScreenChoice::Pick(0)],
+                seed,
+            );
+            let p0 = b_ar.player(0).unwrap();
+            // p1 arms AntiRecv first (dimming trap)
+            b_ar.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+            for _ in 0..145 {
+                b_ar.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert!(!b_ar.is_dimmed());
+            // Damage p0 slightly via p1 buster (5 dmg -> 995 HP)
+            b_ar.tick(&[idle.clone(), PlayerTick { held: keys::B, ..Default::default() }], TickEvents::default());
+            for _ in 0..20 {
+                b_ar.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_ar.objects.get(p0).hp, 995);
+            // p0 casts Roll V3: heals back to 1000 WITHOUT triggering AntiRecv and WITHOUT leaving p0 vanished!
+            b_ar.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..215 {
+                b_ar.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert!(!b_ar.is_dimmed());
+            assert_eq!(b_ar.objects.get(p0).hp, 1000, "Roll V3 heals cleanly without springing AntiRecv");
+            assert!(b_ar.objects.get(p0).flags & 0x02 != 0, "MegaMan must be restored (visible) after Roll V3");
+            // Now p0 uses Recov120 against the STILL-armed AntiRecv -> takes 2 * 120 = 240 damage in real-time (NO dim)!
+            b_ar.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            b_ar.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            assert!(!b_ar.is_dimmed(), "EXE2 AntiRecv triggers in real-time without dimming!");
+            assert_eq!(b_ar.objects.get(p0).hp, 760, "EXE2 AntiRecv deals 2 * 120 = 240 damage!");
+            tested_antirecv = true;
+            break;
+        }
+    }
+    assert!(tested_antirecv, "must test Roll V3 & Recov120 vs AntiRecv across 50 seeds");
+
+    // 4. Guardian (Class 0, 10 HP, friendly-fire punish!) + RockCube + Wind (200-dmg slide shatter!):
+    let mut p0_obs = base.clone();
+    builds.take_preset(&content, &mut p0_obs, "style_type", "custom").unwrap();
+    p0_obs
+        .set_folder(
+            &content,
+            &make_folder(
+                &content,
+                &[
+                    ("guardian", '*'),
+                    ("guardian", '*'),
+                    ("guardian", '*'),
+                    ("guardian", '*'),
+                    ("guardian", '*'),
+                    ("rockcube", '*'),
+                    ("rockcube", '*'),
+                    ("rockcube", '*'),
+                    ("rockcube", '*'),
+                    ("rockcube", '*'),
+                    ("wind", '*'),
+                    ("wind", '*'),
+                    ("wind", '*'),
+                    ("wind", '*'),
+                    ("wind", '*'),
+                ],
+                ("cannon", 'A'),
+                Some(0),
+            ),
+        )
+        .unwrap();
+    let guard_h = ids::chip(&content, "exe2", "guardian").unwrap();
+    let cube_h = ids::chip(&content, "exe2", "rockcube").unwrap();
+    let mut tested_guardian_and_cube = false;
+    for seed in 1..=50u32 {
+        let mut m = Match { sides: [p0_obs.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, seed), content.clone());
+        for _ in 0..200 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                break;
+            }
+        }
+        let Some(scr) = b.custom.sides[0].screen.as_ref() else { continue };
+        let h0 = scr.hand_size as usize;
+        let find0 = |t| (0..h0).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == t));
+        if let (Some(gd), Some(cb), Some(wd)) = (find0(guard_h), find0(cube_h), find0(wind_h)) {
+            let (mut b_ob, _, _) = start_fight_with_picks(
+                &content,
+                &p0_obs,
+                &base,
+                &[ScreenChoice::Pick(gd as u8), ScreenChoice::Pick(cb as u8), ScreenChoice::Pick(wd as u8)],
+                seed,
+            );
+            let p0 = b_ob.player(0).unwrap();
+            let p1 = b_ob.player(1).unwrap();
+            // Summon Guardian (10 HP) at (3, 2)
+            b_ob.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..145 {
+                b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            // Friendly p0 shoots Guardian once for 5 HP -> Guardian survives at 5 HP without punishing!
+            b_ob.tick(&[PlayerTick { held: keys::B, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..20 {
+                b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_ob.objects.get(p0).hp, 1000, "Guardian (10 HP) must NOT punish before reaching 0 HP!");
+            // Second friendly 5-HP shot reduces Guardian to 0 HP -> triggers Dim 0x0C 200-Elec punish on friendly p0!
+            b_ob.tick(&[PlayerTick { held: keys::B, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..120 {
+                b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_ob.objects.get(p0).hp, 800, "Friendly-destroyed Guardian must punish striker's own area for 200 Elec!");
+            assert_eq!(b_ob.objects.get(p1).hp, 1000, "Opponent area is spared when friendly side destroys Guardian");
+
+            // Now summon RockCube at (3, 2), step back to (1, 2), summon Wind at (2, 2): Wind gust slides RockCube into p1 for 200 Null!
+            b_ob.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..145 {
+                b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            for _ in 0..10 {
+                b_ob.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_ob.objects.get(p0).panel.x, 1);
+            b_ob.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..195 {
+                b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_ob.objects.get(p1).hp, 800, "Wind-pushed RockCube must deal 200 Null damage to p1 and shatter!");
+            tested_guardian_and_cube = true;
+            break;
+        }
+    }
+    assert!(tested_guardian_and_cube, "must test Guardian & RockCube+Wind across 50 seeds");
+
+    // 5. Candle1 (+1 HP / 4f), PoisPhar (1 HP / 1f drain, Class-1 evicts Candle1!), and TimeBom1 (210f whole-area Null):
+    let mut p0_sum = base.clone();
+    builds.take_preset(&content, &mut p0_sum, "style_type", "custom").unwrap();
+    p0_sum
+        .set_folder(
+            &content,
+            &make_folder(
+                &content,
+                &[
+                    ("candle1", '*'),
+                    ("candle1", '*'),
+                    ("candle1", '*'),
+                    ("poismask", 'U'),
+                    ("poismask", 'U'),
+                    ("poismask", 'U'),
+                    ("poisface", 'U'),
+                    ("poisface", 'U'),
+                    ("poisface", 'U'),
+                    ("anubis", 'U'),
+                    ("anubis", 'U'),
+                    ("anubis", 'U'),
+                    ("timebom1", '*'),
+                    ("timebom1", '*'),
+                    ("timebom1", '*'),
+                ],
+                ("cannon", 'A'),
+                Some(0),
+            ),
+        )
+        .unwrap();
+    let candle_h = ids::chip(&content, "exe2", "candle1").unwrap();
+    let mask_h = ids::chip(&content, "exe2", "poismask").unwrap();
+    let face_h = ids::chip(&content, "exe2", "poisface").unwrap();
+    let anu_h = ids::chip(&content, "exe2", "anubis").unwrap();
+    let tbom_h = ids::chip(&content, "exe2", "timebom1").unwrap();
+    let poisphar_h = ids::chip(&content, "exe2", "poisphar").unwrap();
+    let mut tested_rates = false;
+    for seed in 1..=120u32 {
+        let mut m = Match { sides: [p0_sum.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, seed), content.clone());
+        for _ in 0..200 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                break;
+            }
+        }
+        let Some(scr) = b.custom.sides[0].screen.as_ref() else { continue };
+        let h0 = scr.hand_size as usize;
+        let find0 = |t| (0..h0).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == t));
+        if let (Some(cd), Some(pm), Some(pf), Some(an), Some(tm)) =
+            (find0(candle_h), find0(mask_h), find0(face_h), find0(anu_h), find0(tbom_h))
+        {
+            let picks = [
+                ScreenChoice::Pick(cd as u8),
+                ScreenChoice::Pick(pm as u8),
+                ScreenChoice::Pick(pf as u8),
+                ScreenChoice::Pick(an as u8),
+                ScreenChoice::Pick(tm as u8),
+            ];
+            let (mut b_rt, _, _) = start_fight_with_picks(&content, &p0_sum, &base, &picks, seed);
+            assert_eq!(b_rt.hands[0].ids[1], Some(poisphar_h), "PoisMask U + PoisFace U + Anubis U forms PoisPhar");
+            let p0 = b_rt.player(0).unwrap();
+            let p1 = b_rt.player(1).unwrap();
+            // Deal 25 dmg to p0 first (Charge Shot from p1) so Candle1 has room to heal
+            for _ in 0..85 {
+                b_rt.tick(&[idle.clone(), PlayerTick { held: keys::B, ..Default::default() }], TickEvents::default());
+            }
+            for _ in 0..20 {
+                b_rt.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_rt.objects.get(p0).hp, 975);
+            // Cast Candle1: +1 HP every 4f -> after 40 post-undim ticks, p0 heals +10 HP (975 -> 985)!
+            b_rt.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..145 {
+                b_rt.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert!(!b_rt.is_dimmed());
+            let hp_at_undim = b_rt.objects.get(p0).hp;
+            for _ in 0..40 {
+                b_rt.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_rt.objects.get(p0).hp - hp_at_undim, 10, "Candle1 must heal +1 HP every 4 frames (+10 in 40f)");
+
+            // Cast PoisPhar (Class 1): evicts Candle1 (p0 stops healing!) and drains grounded p1 at 1 HP/frame!
+            b_rt.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..150 {
+                b_rt.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert!(!b_rt.is_dimmed());
+            let p0_after_evict = b_rt.objects.get(p0).hp;
+            let p1_before_drain = b_rt.objects.get(p1).hp;
+            for _ in 0..30 {
+                b_rt.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_rt.objects.get(p0).hp, p0_after_evict, "PoisPhar (Class 1) must evict Candle1 (Class 1)!");
+            assert_eq!(p1_before_drain - b_rt.objects.get(p1).hp, 30, "PoisPhar must drain 1 HP every 1 frame (30 HP in 30f)!");
+
+            // Cast TimeBom1 (Class 1 -> evicts PoisPhar, counts down 210f, blasts whole enemy area for 70 Null)!
+            b_rt.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..140 {
+                b_rt.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            let p1_pre_tbom = b_rt.objects.get(p1).hp;
+            for _ in 0..230 {
+                b_rt.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            }
+            assert_eq!(p1_pre_tbom - b_rt.objects.get(p1).hp, 70, "TimeBom1 must evict PoisPhar and deal 70 Null across enemy area after 210f!");
+            tested_rates = true;
+            break;
+        }
+    }
+    assert!(tested_rates, "must test Candle1 + PoisPhar + TimeBom1 across 120 seeds");
 }
