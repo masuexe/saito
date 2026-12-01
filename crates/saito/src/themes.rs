@@ -320,17 +320,17 @@ pub fn pet_hd_look(game: Option<&str>) -> Look {
             muted: ThemeRgb::from_u32(0xB4B8C4).color(),
             dim: ThemeRgb::from_u32(0x6F7380).color(),
             cursor: ThemeRgb::from_u32(0xE2E6F0).color(),
-            action: ThemeRgb::from_u32(0xFF9400).color(),
-            action_ink: ThemeRgb::from_u32(0xFFFFFF).color(),
+            action: ThemeRgb::from_u32(0xD4D8E2).color(),
+            action_ink: ThemeRgb::from_u32(0x0B0C0F).color(),
             pattern: PatternKind::PetGrid,
             pattern_color: ThemeRgb::from_u32(0xD4D8E2).color(),
             pattern_strength: 0.09,
             frame_stroke: ThemeRgb::from_u32(0x464954).color(),
             btn_shadow: ThemeRgb::from_u32(0x050507).color(),
-            active_top: ThemeRgb::from_u32(0xFFA408).color(),
-            active_bot: ThemeRgb::from_u32(0xFF7800).color(),
-            active_border: ThemeRgb::from_u32(0xFFF4D6).color(),
-            active_shadow: ThemeRgb::from_u32(0xD98200).color(),
+            active_top: ThemeRgb::from_u32(0xE4E8F2).color(),
+            active_bot: ThemeRgb::from_u32(0xBCC2D0).color(),
+            active_border: ThemeRgb::from_u32(0xF5F7FC).color(),
+            active_shadow: ThemeRgb::from_u32(0x5A5F6E).color(),
             slot_bg: ThemeRgb::from_u32(0x272932).color(),
             slot_border: ThemeRgb::from_u32(0xC8CDD8).color(),
             bar_start: ThemeRgb::from_u32(0x7A7F8E).color(),
@@ -348,17 +348,17 @@ pub fn pet_hd_look(game: Option<&str>) -> Look {
             muted: ThemeRgb::from_u32(0xC4B5EA).color(),
             dim: ThemeRgb::from_u32(0x7B69AB).color(),
             cursor: ThemeRgb::from_u32(0xC49BFF).color(),
-            action: ThemeRgb::from_u32(0xFF9400).color(),
-            action_ink: ThemeRgb::from_u32(0xFFFFFF).color(),
+            action: ThemeRgb::from_u32(0xB888FF).color(),
+            action_ink: ThemeRgb::from_u32(0x10092C).color(),
             pattern: PatternKind::PetGrid,
             pattern_color: ThemeRgb::from_u32(0xC49AFF).color(),
             pattern_strength: 0.12,
             frame_stroke: ThemeRgb::from_u32(0x4B249E).color(),
             btn_shadow: ThemeRgb::from_u32(0x0E072B).color(),
-            active_top: ThemeRgb::from_u32(0xFFA408).color(),
-            active_bot: ThemeRgb::from_u32(0xFF7800).color(),
-            active_border: ThemeRgb::from_u32(0xFFF4D6).color(),
-            active_shadow: ThemeRgb::from_u32(0xD98200).color(),
+            active_top: ThemeRgb::from_u32(0xCEAEFF).color(),
+            active_bot: ThemeRgb::from_u32(0x9B6BFF).color(),
+            active_border: ThemeRgb::from_u32(0xEADBFF).color(),
+            active_shadow: ThemeRgb::from_u32(0x4B249E).color(),
             slot_bg: ThemeRgb::from_u32(0x3B2280).color(),
             slot_border: ThemeRgb::from_u32(0xD2B4FF).color(),
             bar_start: ThemeRgb::from_u32(0x8F5CFF).color(),
@@ -376,17 +376,17 @@ pub fn pet_hd_look(game: Option<&str>) -> Look {
             muted: ThemeRgb::from_u32(0xCCCDBB).color(),
             dim: ThemeRgb::from_u32(0x858775).color(),
             cursor: ThemeRgb::from_u32(0x92D628).color(),
-            action: ThemeRgb::from_u32(0xFF9400).color(),
-            action_ink: ThemeRgb::from_u32(0xFFFFFF).color(),
+            action: ThemeRgb::from_u32(0x96D830).color(),
+            action_ink: ThemeRgb::from_u32(0x161A0E).color(),
             pattern: PatternKind::PetGrid,
             pattern_color: ThemeRgb::from_u32(0x92D628).color(),
             pattern_strength: 0.10,
             frame_stroke: ThemeRgb::from_u32(0x4A6E14).color(),
             btn_shadow: ThemeRgb::from_u32(0x181C12).color(),
-            active_top: ThemeRgb::from_u32(0xFFA408).color(),
-            active_bot: ThemeRgb::from_u32(0xFF7800).color(),
-            active_border: ThemeRgb::from_u32(0xFFF4D6).color(),
-            active_shadow: ThemeRgb::from_u32(0xD98200).color(),
+            active_top: ThemeRgb::from_u32(0xADE84A).color(),
+            active_bot: ThemeRgb::from_u32(0x7CC422).color(),
+            active_border: ThemeRgb::from_u32(0xDCF8A4).color(),
+            active_shadow: ThemeRgb::from_u32(0x3B5B10).color(),
             slot_bg: ThemeRgb::from_u32(0x536639).color(),
             slot_border: ThemeRgb::from_u32(0xAEE848).color(),
             bar_start: ThemeRgb::from_u32(0x78BF24).color(),
@@ -404,17 +404,17 @@ pub fn pet_hd_look(game: Option<&str>) -> Look {
             muted: ThemeRgb::from_u32(0x9BC4EE).color(),
             dim: ThemeRgb::from_u32(0x5C83B0).color(),
             cursor: ThemeRgb::from_u32(0x5AF4FF).color(),
-            action: ThemeRgb::from_u32(0xFF9400).color(),
-            action_ink: ThemeRgb::from_u32(0xFFFFFF).color(),
+            action: ThemeRgb::from_u32(0x4CE2F5).color(),
+            action_ink: ThemeRgb::from_u32(0x04152B).color(),
             pattern: PatternKind::PetGrid,
             pattern_color: ThemeRgb::from_u32(0x60FAFF).color(),
             pattern_strength: 0.11,
             frame_stroke: ThemeRgb::from_u32(0x0A44B8).color(),
             btn_shadow: ThemeRgb::from_u32(0x051B38).color(),
-            active_top: ThemeRgb::from_u32(0xFFA408).color(),
-            active_bot: ThemeRgb::from_u32(0xFF7800).color(),
-            active_border: ThemeRgb::from_u32(0xFFF4D6).color(),
-            active_shadow: ThemeRgb::from_u32(0xD98200).color(),
+            active_top: ThemeRgb::from_u32(0x74F4FF).color(),
+            active_bot: ThemeRgb::from_u32(0x2CC8E8).color(),
+            active_border: ThemeRgb::from_u32(0xD0FCFF).color(),
+            active_shadow: ThemeRgb::from_u32(0x0A448A).color(),
             slot_bg: ThemeRgb::from_u32(0x15458A).color(),
             slot_border: ThemeRgb::from_u32(0x7AE9FF).color(),
             bar_start: ThemeRgb::from_u32(0x1A9BFF).color(),
@@ -906,5 +906,18 @@ slot_border = "#123456"
         assert_eq!(resolved.id, DEFAULT_THEME);
         assert!(resolved.pet);
         assert_eq!(resolved.games["exe3"].ground_bottom, Color::from_rgb_u8(0x09, 0x09, 0x0B));
+    }
+
+    #[test]
+    fn pet_hd_uses_theme_aligned_action_palette_with_dark_ink() {
+        let orange = Color::from_rgb_u8(0xFF, 0x94, 0x00);
+        let luma = |c: Color| (2126 * c.red() as u32 + 7152 * c.green() as u32 + 722 * c.blue() as u32) / 10000;
+        for game in [None, Some("exe3"), Some("exe4"), Some("exe5"), Some("exe6")] {
+            let look = pet_hd_look(game);
+            assert_ne!(look.action, orange, "game {game:?} should not use legacy harsh orange");
+            assert!(luma(look.action_ink) < 40, "game {game:?} action_ink should be dark for legibility on bright theme fills");
+            assert!(luma(look.active_top) > 170, "game {game:?} active_top should remain bright enough for dark ink contrast");
+            assert!(luma(look.active_bot) > 125, "game {game:?} active_bot should remain bright enough for dark ink contrast");
+        }
     }
 }

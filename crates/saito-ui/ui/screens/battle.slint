@@ -180,7 +180,7 @@ component LinkPanel inherits Rectangle {
     property <length> column: (self.width - 24px - 16px) / 2;
     property <length> top: 98px;
     // The round trip's tone, as the bars': green, amber, red.
-    property <color> tone: Shell.connection-level >= 3 ? Theme.good : Shell.connection-level == 2 ? Theme.action : Theme.bad;
+    property <color> tone: Shell.connection-level >= 3 ? Theme.good : Shell.connection-level == 2 ? Theme.warn : Theme.bad;
     arrive := Tween {
         duration: Theme.brisk;
     }
@@ -292,7 +292,7 @@ component LinkPanel inherits Rectangle {
             width: root.column;
             label: I18n.upper(@tr("Loss"));
             value: @tr("{}%", floor(root.f.loss / 10) + "." + mod(root.f.loss, 10));
-            tone: root.f.loss < 10 ? Theme.text : root.f.loss < 50 ? Theme.action : Theme.bad;
+            tone: root.f.loss < 10 ? Theme.text : root.f.loss < 50 ? Theme.warn : Theme.bad;
         }
 
         LinkRow {
@@ -309,7 +309,7 @@ component LinkPanel inherits Rectangle {
             width: root.column;
             label: I18n.upper(@tr("Skew"));
             value: root.f.skew > 0 ? "+" + root.f.skew : "" + root.f.skew;
-            tone: abs(root.f.skew) <= 3 ? Theme.text : abs(root.f.skew) <= 7 ? Theme.action : Theme.bad;
+            tone: abs(root.f.skew) <= 3 ? Theme.text : abs(root.f.skew) <= 7 ? Theme.warn : Theme.bad;
         }
 
         LinkRow {
@@ -343,7 +343,7 @@ component LinkPanel inherits Rectangle {
             width: root.column;
             label: I18n.upper(@tr("Last rollback"));
             value: root.f.last-rollback;
-            tone: root.f.last-rollback <= 2 ? Theme.text : root.f.last-rollback <= 5 ? Theme.action : Theme.bad;
+            tone: root.f.last-rollback <= 2 ? Theme.text : root.f.last-rollback <= 5 ? Theme.warn : Theme.bad;
         }
 
         LinkRow {

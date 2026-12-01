@@ -661,7 +661,9 @@ export component Stepper inherits Rectangle {
         border-width: 1px;
         border-color: Theme.line;
         background: left.pressed ? Theme.line : left.has-hover ? Theme.tint : transparent;
-        ArrowLeft { }
+        ArrowLeft {
+            fill: left.pressed ? Theme.inset : Theme.cursor;
+        }
 
         // (A phone's reaches past the arrow's box to 44 by 44: 8 out, 4 into the gap by the value.)
         left := TouchArea {
@@ -722,7 +724,9 @@ export component Stepper inherits Rectangle {
         border-width: 1px;
         border-color: Theme.line;
         background: right.pressed ? Theme.line : right.has-hover ? Theme.tint : transparent;
-        ArrowRight { }
+        ArrowRight {
+            fill: right.pressed ? Theme.inset : Theme.cursor;
+        }
 
         right := TouchArea {
             mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
@@ -805,13 +809,12 @@ export component Seg inherits Rectangle {
         y: Theme.pet ? 2px : 0px;
         width: (root.chosen == 0 ? root.first-width : root.chosen == 1 ? root.second-width : root.third-width - 1px) - (Theme.pet && root.chosen == 0 ? 2px : Theme.pet && ((root.third == "" && root.chosen == 1) || root.chosen == 2) ? 2px : 0px);
         height: parent.height - (Theme.pet ? 4px : 0px);
-        background: !root.enabled ? transparent : Theme.pet ? @linear-gradient(180deg, Theme.active-top 0%, Theme.active-bot 100%) : Theme.tint;
+        background: !root.enabled ? transparent : Theme.pet ? Theme.cursor.with-alpha(0.16) : Theme.tint;
         animate x, width {
             duration: Theme.brisk;
             easing: ease-out;
         }
         Rectangle {
-            visible: !Theme.pet;
             y: parent.height - 2px;
             height: 2px;
             background: root.enabled ? Theme.cursor : Theme.dim;
@@ -822,7 +825,7 @@ export component Seg inherits Rectangle {
         x: 0;
         width: root.first-width;
         text: root.first;
-        color: root.chosen == 0 ? (root.enabled ? (Theme.pet ? Theme.action-ink : Theme.cursor) : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
+        color: root.chosen == 0 ? (root.enabled ? Theme.cursor : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
         font-family: Theme.display;
         font-size: 13px;
         font-weight: Theme.display-bold;
@@ -857,7 +860,7 @@ export component Seg inherits Rectangle {
         x: root.first-width + 1px;
         width: root.second-width;
         text: root.second;
-        color: root.chosen == 1 ? (root.enabled ? (Theme.pet ? Theme.action-ink : Theme.cursor) : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
+        color: root.chosen == 1 ? (root.enabled ? Theme.cursor : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
         font-family: Theme.display;
         font-size: 13px;
         font-weight: Theme.display-bold;
@@ -893,7 +896,7 @@ export component Seg inherits Rectangle {
         x: root.first-width + root.second-width + 2px;
         width: max(0px, root.third-width - 1px);
         text: root.third;
-        color: root.chosen == 2 ? (root.enabled ? (Theme.pet ? Theme.action-ink : Theme.cursor) : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
+        color: root.chosen == 2 ? (root.enabled ? Theme.cursor : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
         font-family: Theme.display;
         font-size: 13px;
         font-weight: Theme.display-bold;
@@ -960,9 +963,9 @@ export component Slider inherits Rectangle {
         y: 10px;
         width: 8px;
         height: 20px;
-        background: Theme.pet ? Theme.active-top : Theme.text;
+        background: Theme.pet ? Theme.cursor : Theme.text;
         border-width: Theme.pet ? 1px : 0px;
-        border-color: Theme.active-border;
+        border-color: Theme.inset;
     }
 
     Mono {
@@ -1388,7 +1391,7 @@ export component MenuItem inherits Rectangle {
         height: parent.height - 4px;
         visible: Theme.pet;
         cut: root.big ? 14px : 8px;
-        background: root.on ? Theme.active-shadow : Theme.btn-shadow;
+        background: Theme.btn-shadow;
         line: transparent;
     }
 
@@ -1399,18 +1402,17 @@ export component MenuItem inherits Rectangle {
         height: parent.height - 4px;
         visible: Theme.pet;
         cut: root.big ? 14px : 8px;
-        background: root.on ? @linear-gradient(180deg, Theme.active-top 0%, Theme.active-bot 100%) : Theme.raised;
-        line: root.on ? Theme.active-border : Theme.line;
+        background: root.on ? Theme.inset : Theme.raised;
+        line: root.on ? Theme.cursor : Theme.line;
     }
 
-    Path {
-        x: 10px;
-        y: (parent.height - 4px - self.height) / 2;
-        width: 9px;
-        height: 12px;
-        visible: Theme.pet && root.big && root.on;
-        fill: Theme.active-border;
-        commands: "M 0 0 L 9 6 L 0 12 Z";
+    Rectangle {
+        x: root.big ? 6px : 5px;
+        y: root.big ? 10px : 8px;
+        width: root.big ? 4px : 3px;
+        height: parent.height - (root.big ? 24px : 20px);
+        visible: Theme.pet && root.on;
+        background: Theme.cursor;
     }
 
     // Classic terminal sweep + left bar.
@@ -1439,12 +1441,12 @@ export component MenuItem inherits Rectangle {
     }
 
     label := Text {
-        x: Theme.pet && root.big ? (root.on ? 28px : 20px) : (root.big && !Theme.handheld ? 24px : 16px);
+        x: Theme.pet && root.big ? 22px : (root.big && !Theme.handheld ? 24px : 16px);
         y: 0px;
         width: parent.width - self.x - 12px;
         height: Theme.pet ? parent.height - 4px : parent.height;
         text: root.text;
-        color: root.danger ? Theme.bad : Theme.pet ? (root.on ? Theme.action-ink : Theme.text) : (root.on || !root.big ? Theme.text : Theme.muted);
+        color: root.danger ? Theme.bad : Theme.pet ? (root.on ? Theme.cursor : Theme.text) : (root.on || !root.big ? Theme.text : Theme.muted);
         font-family: Theme.display;
         font-size: !root.big ? 14px : Theme.menu-word;
         font-weight: Theme.display-bold;
@@ -1515,14 +1517,19 @@ component TabItem inherits Rectangle {
         y: 4px;
         height: parent.height - 6px;
         visible: Theme.pet && root.chosen;
-        background: @linear-gradient(180deg, Theme.active-top 0%, Theme.active-bot 100%);
+        background: Theme.cursor.with-alpha(0.16);
         border-width: 1px;
-        border-color: Theme.active-border;
+        border-color: Theme.line;
+        Rectangle {
+            y: parent.height - 2px;
+            height: 2px;
+            background: Theme.cursor;
+        }
     }
 
     label := Text {
         text: root.upper ? I18n.upper(root.tab.text) : root.tab.text;
-        color: !root.tab.enabled ? Theme.dim : (root.chosen ? (Theme.pet ? Theme.action-ink : Theme.text) : Theme.muted);
+        color: !root.tab.enabled ? Theme.dim : (root.chosen ? (Theme.pet ? Theme.cursor : Theme.text) : Theme.muted);
         font-family: Theme.display;
         font-size: Theme.handheld ? 11px : 13px;
         font-weight: Theme.display-bold;
@@ -1783,7 +1790,7 @@ export component Bar inherits Rectangle {
         y: Theme.pet ? 1px : 0px;
         width: max(0px, (parent.width - (Theme.pet ? 2px : 0px)) * clamp(root.value, 0, 1));
         height: parent.height - (Theme.pet ? 2px : 0px);
-        background: Theme.pet ? (root.value >= 1 ? @linear-gradient(90deg, Theme.active-top 0%, Theme.active-bot 100%) : @linear-gradient(90deg, Theme.bar-start 0%, Theme.bar-end 100%)) : Theme.cursor;
+        background: Theme.pet ? @linear-gradient(90deg, Theme.bar-start 0%, Theme.bar-end 100%) : Theme.cursor;
         drop-shadow-blur: 8px;
         drop-shadow-color: Theme.glow;
         clip: true;
@@ -1803,7 +1810,7 @@ export component Bar inherits Rectangle {
 // The connection's four bars: how many are lit (0 to 4), green, then amber, then red as the link worsens.
 export component Bars inherits Rectangle {
     in property <int> level: 4;
-    property <color> tone: root.level >= 3 ? Theme.good : root.level == 2 ? Theme.action : Theme.bad;
+    property <color> tone: root.level >= 3 ? Theme.good : root.level == 2 ? Theme.warn : Theme.bad;
     width: 22px;
     height: 14px;
     Rectangle {
