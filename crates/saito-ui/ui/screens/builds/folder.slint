@@ -557,7 +557,7 @@ component DirectionButton inherits Rectangle {
     Path {
         width: 10px;
         height: 12px;
-        stroke: Theme.text;
+        stroke: hit.pressed || reach.pressed ? Theme.inset : Theme.text;
         stroke-width: 1.5px;
         commands: root.descending ? "M 5 0 L 5 11 M 1 7 L 5 11 L 9 7" : "M 5 12 L 5 1 M 1 5 L 5 1 L 9 5";
     }

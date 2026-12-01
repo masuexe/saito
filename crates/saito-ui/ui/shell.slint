@@ -1278,6 +1278,7 @@ export component Header inherits Rectangle {
         Chevron {
             x: Theme.handheld ? 13px : 12px;
             y: (parent.height - self.height) / 2;
+            stroke: back-hit.pressed || back-reach.pressed ? Theme.inset : Theme.muted;
         }
 
         back-text := Text {
@@ -1286,7 +1287,7 @@ export component Header inherits Rectangle {
             height: parent.height;
             visible: !Theme.handheld;
             text: root.back;
-            color: Theme.muted;
+            color: back-hit.pressed || back-reach.pressed ? Theme.inset : Theme.muted;
             font-family: Theme.display;
             font-size: 13px;
             font-weight: Theme.display-bold;

@@ -625,11 +625,41 @@ component VersionChoice inherits Rectangle {
     property <length> box: (self.width - (root.versions.length - 1) * 12px) / max(1, root.versions.length);
     height: Theme.control;
     for version[i] in root.versions: Rectangle {
+        property <bool> picked: i == root.chosen;
         x: i * (root.box + 12px);
         width: root.box;
-        background: Theme.inset;
-        border-width: i == root.chosen ? 2px : 1px;
-        border-color: i == root.chosen ? Theme.cursor : Theme.line;
+        background: self.picked ? Theme.cursor.with-alpha(0.16) : Theme.inset;
+        border-width: self.picked ? 2px : 1px;
+        border-color: self.picked ? Theme.cursor : Theme.line;
+        Rectangle {
+            visible: parent.picked;
+            y: parent.height - 2px;
+            height: 2px;
+            background: Theme.cursor;
+        }
+
+        // Subtle 1px dark outline so version-colored text stays crisp on the tinted selected fill.
+        for o in [
+            { dx: -1px, dy: 0px },
+            { dx: 1px, dy: 0px },
+            { dx: 0px, dy: -1px },
+            { dx: 0px, dy: 1px },
+        ]: Text {
+            x: o.dx;
+            y: o.dy;
+            width: parent.width;
+            height: parent.height;
+            text: version.text;
+            color: #000000b8;
+            font-family: Theme.display;
+            font-size: 14px;
+            font-weight: Theme.display-bold;
+            letter-spacing: 0.6px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
         Text {
             text: version.text;
             color: version.tone;
@@ -725,11 +755,13 @@ component LobbyCard inherits Rectangle {
             width: max(0px, parent.width - 30px);
             height: parent.height;
             text: root.build.name;
+            color: card-change-hit.pressed ? Theme.inset : Theme.text;
             font-size: Theme.handheld ? 14px : 16px;
         }
 
         ArrowDown {
             x: parent.width - 18px;
+            fill: card-change-hit.pressed ? Theme.inset : (Theme.pet ? Theme.line : Theme.muted);
         }
 
         card-change-hit := Focusable {

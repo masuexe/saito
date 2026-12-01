@@ -182,7 +182,7 @@ component TrackRowView inherits Rectangle {
         height: parent.height;
         Text {
             text: root.track.favorite ? "★" : "☆";
-            color: root.track.favorite ? Theme.action : (star-hit.has-hover ? Theme.text : Theme.muted);
+            color: root.track.favorite ? Theme.code : (star-hit.has-hover ? Theme.text : Theme.muted);
             font-size: 18px;
             horizontal-alignment: center;
             vertical-alignment: center;
