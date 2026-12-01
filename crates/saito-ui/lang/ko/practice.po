@@ -175,6 +175,9 @@ msgstr "배틀 규칙"
 msgid "Shout volume"
 msgstr "외치기 음량 모드"
 
+msgid "Sea step cry"
+msgstr "물 패널 비명"
+
 msgctxt "practice music"
 msgid "Favorites"
 msgstr "즐겨찾기 곡"

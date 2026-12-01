@@ -192,8 +192,8 @@ pub fn hurt_cry_voice(damage_taken: u16, speaker_offset: u16, variant: u32) -> u
     base + (variant % 3) as u16 + speaker_offset
 }
 
-/// Status-infliction / stun cry (`0x02098AE0`, called from `0x020615B4`):
-/// 6 variants (`0x277..=0x27C`) + speaker offset.
+/// Drag / knockback cry (`0x02098AE0`, called solely from ARM9 `0x020615B4`
+/// inside player Action 5 `start_drag`): 6 variants (`0x277..=0x27C`) + speaker offset.
 pub fn status_cry_voice(speaker_offset: u16, variant: u32) -> u16 {
     0x277 + (variant % 6) as u16 + speaker_offset
 }
@@ -236,7 +236,12 @@ pub struct DsVoiceObserver {
     prev_telop: Option<(u8, Option<ChipHandle>)>,
     prev_pa_step: Option<ProgramAdvanceStep>,
     prev_danger: bool,
-    prev_stunned: bool,
+    prev_drag: bool,
+    prev_sea_cry: bool,
+    /// Practice-only easter egg: when enabled, stepping onto an EXE5 Sea panel
+    /// (causing `f1::IMMOBILIZED` hold or `f1::BUBBLED` dive) plays `0x277..=0x27C`,
+    /// preserving the original pre-S-157 quirk without affecting normal battles.
+    sea_step_cry: bool,
     prev_transform_fade: bool,
     result_played: bool,
     deleted_played: bool,
@@ -247,9 +252,20 @@ impl DsVoiceObserver {
         Self::default()
     }
 
-    /// Clear tracked state for a fresh round or battle restart.
+    /// Enable or disable the Practice-only Sea-panel step cry easter egg.
+    pub fn set_sea_step_cry(&mut self, on: bool) {
+        self.sea_step_cry = on;
+    }
+
+    /// Whether the Practice-only Sea-panel step cry easter egg is enabled.
+    pub fn sea_step_cry(&self) -> bool {
+        self.sea_step_cry
+    }
+
+    /// Clear tracked state for a fresh round or battle restart (preserving config).
     pub fn reset(&mut self) {
-        *self = Self::default();
+        let sea_step_cry = self.sea_step_cry;
+        *self = Self { sea_step_cry, ..Self::default() };
     }
 
     /// Observe `battle` from `side`'s console and fire any triggered EXE5DS
@@ -288,16 +304,27 @@ impl DsVoiceObserver {
         let cur_total_damage = player_ref
             .and_then(|r| battle.objects.get(r).actor)
             .map(|a| battle.actors.get(a).total_damage_taken);
-        // Note: in EXE5 (`hit_test.bubbled_as_submerged == true`), `f1::BUBBLED` is reused for
-        // Sea-panel submersion/diving (`status.rs::tick_dive`), NOT a stun status (`S-157`).
-        let stun_mask = if battle.game_rules().hit_test.bubbled_as_submerged {
-            f1::PARALYZED | f1::FROZEN | f1::IMMOBILIZED
-        } else {
-            f1::PARALYZED | f1::FROZEN | f1::BUBBLED | f1::IMMOBILIZED
-        };
-        let cur_stunned = player_ref.is_some_and(|r| {
+        // ARM9 `0x020615B4` -> `0x02098AE0` (`0x277..=0x27C`) is called exclusively in
+        // player Action 5 (`start_drag`, setting `f1::USING_ACTION | f1::DRAG`), never on
+        // paralysis, Sea-panel `f1::IMMOBILIZED` hold, or Sea-panel `f1::BUBBLED` dive.
+        let cur_drag = player_ref.is_some_and(|r| {
             battle.objects.get(r).collision.is_some_and(|c| {
-                battle.collision.get(c).f1 & stun_mask != 0
+                battle.collision.get(c).f1 & f1::DRAG != 0
+            })
+        });
+        // Optional Practice-only easter egg (`sea_step_cry`): reproduces the original pre-S-157
+        // quirk where stepping onto a Sea panel (`f1::IMMOBILIZED` hold or `f1::BUBBLED` dive)
+        // triggers `0x277..=0x27C`.
+        let cur_sea_cry = player_ref.is_some_and(|r| {
+            battle.objects.get(r).collision.is_some_and(|c| {
+                let coll = battle.collision.get(c);
+                if coll.f1 & (f1::IMMOBILIZED | f1::BUBBLED) == 0 {
+                    return false;
+                }
+                let panel = coll.panel;
+                battle.field.panel(panel.x, panel.y).is_some_and(|p| {
+                    battle.game_rules().panels.rule(p.kind).submerges
+                })
             })
         });
         let cur_party_active = battle.party[s].active;
@@ -327,7 +354,8 @@ impl DsVoiceObserver {
             self.prev_telop = cur_telop;
             self.prev_pa_step = cur_pa_step;
             self.prev_danger = cur_danger;
-            self.prev_stunned = cur_stunned;
+            self.prev_drag = cur_drag;
+            self.prev_sea_cry = cur_sea_cry;
             self.prev_transform_fade = in_transform_fade;
             return;
         }
@@ -370,10 +398,11 @@ impl DsVoiceObserver {
                 };
                 emit(clip, CH_LAN);
             }
-            // Avoid mistaking the incoming navi's different HP / damage / status for damage or stun.
+            // Avoid mistaking the incoming navi's different HP / damage / status for damage or drag.
             self.prev_hp = cur_hp;
             self.prev_total_damage = cur_total_damage;
-            self.prev_stunned = cur_stunned;
+            self.prev_drag = cur_drag;
+            self.prev_sea_cry = cur_sea_cry;
             self.deleted_played = false;
         }
 
@@ -451,9 +480,11 @@ impl DsVoiceObserver {
             }
         }
 
-        // 7. Status-infliction / stun cry (`0x020615B4` -> `0x02098AE0`):
-        if cur_stunned
-            && !self.prev_stunned
+        // 7. Drag / knockback cry (`0x020615B4` -> `0x02098AE0`, Action 5 `start_drag`),
+        //    plus optional Practice-only Sea-panel step cry easter egg (`sea_step_cry`).
+        let drag_cry = cur_drag && !self.prev_drag;
+        let sea_cry = self.sea_step_cry && cur_sea_cry && !self.prev_sea_cry;
+        if (drag_cry || sea_cry)
             && cur_hp.is_some_and(|hp| hp > 0)
             && let Some(offset) = speaker_offset
         {
@@ -525,7 +556,8 @@ impl DsVoiceObserver {
         self.prev_telop = cur_telop;
         self.prev_pa_step = cur_pa_step;
         self.prev_danger = cur_danger;
-        self.prev_stunned = cur_stunned;
+        self.prev_drag = cur_drag;
+        self.prev_sea_cry = cur_sea_cry;
         self.prev_transform_fade = in_transform_fade;
     }
 }
@@ -866,50 +898,127 @@ mod tests {
     }
 
     #[test]
-    fn exe5_sea_submersion_bubbled_flag_does_not_trigger_status_cry() {
+    fn exe5_sea_panel_cry_is_silent_by_default_and_plays_when_practice_toggle_enabled() {
         use saito_battle::Battle;
-        use saito_battle::input::{PlayerTick, ScreenChoice};
+        use saito_battle::input::{keys, PlayerTick, ScreenChoice};
 
         set_enabled(true);
         let content = saito_match::testing::exe5_content();
-        let m = saito_match::pick::live(&content, "exe5", 11, None).expect("exe5 live match");
-        let mut b = Battle::new(m.round(&content, 0x5EED), content.clone());
-        let mut obs = DsVoiceObserver::new();
-        for t in 0..800u32 {
-            let mut input = [PlayerTick::default(); 2];
-            for s in 0..2 {
-                if b.presented(s as u8).is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing) && t % 2 == 0 {
-                    input[s] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+        let sea_kind = content.rules().panels.named("sea").expect("EXE5 sea panel");
+        let is_drag_cry = |c: u16| (0..6).any(|v| status_cry_voice(0, v) == c);
+
+        let setup_fight = || {
+            let mut m = saito_match::pick::live(&content, "exe5", 11, None).expect("exe5 live match");
+            // Use the plain link-battle stage (no obstacles blocking movement) and clear FloatShoe/bugs.
+            m.rounds[0].stage = saito_match::link_battle_stages(&content, "exe5").first().copied();
+            let mut b = Battle::new(m.round(&content, 0x5EED), content.clone());
+            let mut obs = DsVoiceObserver::new();
+            for t in 0..800u32 {
+                let mut input = [PlayerTick::default(); 2];
+                for s in 0..2 {
+                    if b.presented(s as u8).is_some_and(|p| p.screen.phase == saito_battle::custom::Phase::Choosing) && t % 2 == 0 {
+                        input[s] = PlayerTick::default().with_choice(Some(ScreenChoice::Ok));
+                    }
+                }
+                b.tick(&input, Default::default());
+                obs.observe_with(&b, 0, |_, _| {});
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    break;
                 }
             }
-            b.tick(&input, Default::default());
-            obs.observe_with(&b, 0, |_, _| {});
-            if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
-                break;
+            (b, obs)
+        };
+
+        // 1. Real step onto an EXE5 Sea panel (triggers `panel_types.holds(20)` -> `f1::IMMOBILIZED`):
+        //    - Default (`sea_step_cry == false`): MUST NOT play `0x277..=0x27C`.
+        //    - Practice toggle On (`sea_step_cry == true`): MUST play `0x277..=0x27C`.
+        for sea_toggle in [false, true] {
+            let (mut b, mut obs) = setup_fight();
+            obs.set_sea_step_cry(sea_toggle);
+            let p0 = b.player(0).expect("side 0 player");
+            let c0 = b.objects.get(p0).collision.expect("player collision");
+            // Ensure MegaMan is grounded (no FloatShoe from the picked build) and normal element.
+            b.collision.get_mut(c0).f1 &= !f1::FLOATSHOE;
+            let pos = b.objects.get(p0).panel;
+            let target_x = if pos.x < 3 { pos.x + 1 } else { pos.x - 1 };
+            let dir_key = if target_x > pos.x { keys::RIGHT } else { keys::LEFT };
+            b.set_panel_type(target_x, pos.y, sea_kind);
+
+            let mut clips = Vec::new();
+            let mut held_by_sea = false;
+            for _ in 0..40u32 {
+                let mut input = [PlayerTick::default(); 2];
+                if b.objects.get(p0).panel.x != target_x {
+                    input[0].held = dir_key;
+                }
+                b.tick(&input, Default::default());
+                obs.observe_with(&b, 0, |clip, _| clips.push(clip));
+                let c0 = b.objects.get(p0).collision.expect("player collision");
+                if b.collision.get(c0).f1 & f1::IMMOBILIZED != 0 {
+                    held_by_sea = true;
+                }
             }
+            assert_eq!(b.objects.get(p0).panel.x, target_x, "MegaMan must have moved onto the Sea panel");
+            assert!(held_by_sea, "stepping onto EXE5 Sea panel must immobilize non-Aqua MegaMan");
+            assert_eq!(
+                clips.iter().copied().any(is_drag_cry),
+                sea_toggle,
+                "sea_step_cry={sea_toggle}: clips={clips:#x?}"
+            );
         }
+
+        // 2. Verify flag transitions on a Sea panel vs non-Sea panel + ARM9 `f1::DRAG` + `reset()` preservation.
+        let (mut b, mut obs) = setup_fight();
         let p0 = b.player(0).expect("side 0 player");
         let c0 = b.objects.get(p0).collision.expect("player collision");
-        assert!(b.game_rules().hit_test.bubbled_as_submerged, "EXE5 reuses f1::BUBBLED for Sea submersion");
+        let pos = b.collision.get(c0).panel;
 
-        let is_status_cry = |c: u16| (0..=2).any(|v| status_cry_voice(0, v) == c);
-
-        // Submerging on a Sea panel sets f1::BUBBLED — must NOT emit status cry.
-        b.collision.get_mut(c0).f1 |= f1::BUBBLED;
-        let mut sea_clips = Vec::new();
-        obs.observe_with(&b, 0, |clip, _| sea_clips.push(clip));
+        // Non-Sea panel: paralysis and immobilize do NOT emit `0x277..=0x27C`, even with `sea_step_cry == true`.
+        obs.set_sea_step_cry(true);
+        b.collision.get_mut(c0).f1 |= f1::PARALYZED | f1::IMMOBILIZED;
+        let mut normal_clips = Vec::new();
+        obs.observe_with(&b, 0, |clip, _| normal_clips.push(clip));
         assert!(
-            !sea_clips.iter().copied().any(is_status_cry),
-            "Sea submersion must not play status cry: {sea_clips:#x?}"
+            !normal_clips.iter().copied().any(is_drag_cry),
+            "non-Sea immobilize/paralysis must not play cry: {normal_clips:#x?}"
+        );
+        b.collision.get_mut(c0).f1 &= !(f1::PARALYZED | f1::IMMOBILIZED);
+        obs.observe_with(&b, 0, |_, _| {});
+
+        // Sea panel submersion (`f1::BUBBLED`): silent when toggle Off, cries when toggle On.
+        b.set_panel_type(pos.x, pos.y, sea_kind);
+        obs.set_sea_step_cry(false);
+        b.collision.get_mut(c0).f1 |= f1::BUBBLED;
+        let mut dive_off_clips = Vec::new();
+        obs.observe_with(&b, 0, |clip, _| dive_off_clips.push(clip));
+        assert!(
+            !dive_off_clips.iter().copied().any(is_drag_cry),
+            "Sea submersion must be silent when toggle is Off: {dive_off_clips:#x?}"
+        );
+        b.collision.get_mut(c0).f1 &= !f1::BUBBLED;
+        obs.observe_with(&b, 0, |_, _| {});
+
+        obs.set_sea_step_cry(true);
+        // `reset()` preserves the Practice toggle across round restarts.
+        obs.reset();
+        assert!(obs.sea_step_cry(), "reset() must preserve Practice sea_step_cry setting");
+        obs.observe_with(&b, 0, |_, _| {});
+        b.collision.get_mut(c0).f1 |= f1::BUBBLED;
+        let mut dive_on_clips = Vec::new();
+        obs.observe_with(&b, 0, |clip, _| dive_on_clips.push(clip));
+        assert!(
+            dive_on_clips.iter().copied().any(is_drag_cry),
+            "Sea submersion must play cry when toggle is On: {dive_on_clips:#x?}"
         );
 
-        // Actual paralysis MUST still emit status cry.
-        b.collision.get_mut(c0).f1 |= f1::PARALYZED;
-        let mut stun_clips = Vec::new();
-        obs.observe_with(&b, 0, |clip, _| stun_clips.push(clip));
+        // Authentic ARM9 `0x020615B4` -> `0x02098AE0`: `f1::DRAG` MUST play cry even when `sea_step_cry == false`.
+        obs.set_sea_step_cry(false);
+        b.collision.get_mut(c0).f1 |= f1::DRAG;
+        let mut drag_clips = Vec::new();
+        obs.observe_with(&b, 0, |clip, _| drag_clips.push(clip));
         assert!(
-            stun_clips.iter().copied().any(is_status_cry),
-            "Paralyzed must still play status cry: {stun_clips:#x?}"
+            drag_clips.iter().copied().any(is_drag_cry),
+            "f1::DRAG must always play ARM9 0x02098AE0 cry: {drag_clips:#x?}"
         );
     }
 }

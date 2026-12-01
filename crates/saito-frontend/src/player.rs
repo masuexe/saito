@@ -907,6 +907,11 @@ impl Player {
         true
     }
 
+    /// Enable or disable the Practice-only EXE5DS Sea-panel step cry easter egg.
+    pub fn set_ds_sea_step_cry(&mut self, on: bool) {
+        self.ds_voices.set_sea_step_cry(on);
+    }
+
     /// Live play's set on other backgrounds (a training session's
     /// Background changed): `set` is the one it plays from now, the same
     /// as the one playing but for its rounds' backgrounds. The battle goes

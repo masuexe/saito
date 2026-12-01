@@ -67,6 +67,8 @@ export enum PracticeOption {
     ds-rules,
     // EXE5DS Shout volume mode (Real 3-Tier / Always Max), shown when 5DS rules are active.
     ds-shout-mode,
+    // EXE5DS Practice-only easter egg: stepping onto a Sea panel plays the drag/hurt cry (`S-157`).
+    sea-step-cry,
     input-display,
     // Netplay's input delay, in frames (the one setting: changed here, it is changed for netplay too).
     input-delay,
@@ -202,6 +204,9 @@ export global PracticeView {
         if option == PracticeOption.ds-shout-mode {
             return @tr("Shout volume");
         }
+        if option == PracticeOption.sea-step-cry {
+            return @tr("Sea step cry");
+        }
         if option == PracticeOption.input-display {
             return @tr("Input display");
         }
@@ -255,6 +260,9 @@ export global PracticeView {
         }
         if option == PracticeOption.ds-shout-mode {
             return value == 0 ? @tr("3-Tier") : @tr("Always Max");
+        }
+        if option == PracticeOption.sea-step-cry {
+            return value == 0 ? @tr("Off") : @tr("On");
         }
         if option == PracticeOption.input-display {
             return value == 0 ? @tr("Off") : @tr("On");
