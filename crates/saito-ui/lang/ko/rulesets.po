@@ -144,3 +144,22 @@ msgstr "기가 칩 총합 제한"
 
 msgid "Patch cards max MB"
 msgstr "개조 카드 최대 MB"
+
+msgid "FoldrBak uses per battle"
+msgstr "폴더리턴 사용 횟수"
+
+msgid "Program Advance limit"
+msgstr "프로그램 어드밴스 제한"
+
+msgctxt "limit"
+msgid "Unlimited"
+msgstr "무제한"
+
+msgid "Once"
+msgstr "1회 제한"
+
+msgid "Once each"
+msgstr "종류별 1회"
+
+msgid "Once total"
+msgstr "총 1회"

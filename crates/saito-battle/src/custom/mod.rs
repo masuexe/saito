@@ -170,6 +170,8 @@ pub struct Context<'a> {
     pub own_gauges: bool,
     /// Battle effects 0x200000 (random battles).
     pub random_battle: bool,
+    /// Per-round Program Advance limit override (`effects::PA_ONCE_EACH` / `PA_ONCE_TOTAL`).
+    pub pa_limit: crate::setup::PaLimit,
     /// The battle mode (the stage's).
     pub battle_mode: u8,
     /// The side's party, and the member its player asks to switch to this
@@ -470,7 +472,7 @@ impl Side {
             })
             .collect();
         let mut pa_used = self.program_advances;
-        let built = builder::build(&picks, ctx.turn, &mut pa_used, ctx.library, ctx.own_gauges, damage);
+        let built = builder::build(&picks, ctx.turn, &mut pa_used, ctx.library, ctx.own_gauges, ctx.pa_limit, damage);
         self.program_advances = pa_used;
         for p in &picks {
             // A link navi's own chip is spent for the round (the bit of
@@ -568,7 +570,7 @@ impl Side {
         extras.confirmed(screen, folder);
         screen.program_advance = None;
         let mut pa_used = self.program_advances;
-        let empty = builder::build(&[], ctx.turn, &mut pa_used, ctx.library, ctx.own_gauges, |_| 0).hand;
+        let empty = builder::build(&[], ctx.turn, &mut pa_used, ctx.library, ctx.own_gauges, ctx.pa_limit, |_| 0).hand;
         self.built = Some((Some(empty), TransformRequest::NONE));
     }
 }
@@ -591,6 +593,7 @@ impl Battle {
             turn: self.round.turn,
             own_gauges: self.round.flags & battle_flags::OWN_GAUGES != 0,
             random_battle: self.setup.settings.effects & effects::RANDOM != 0,
+            pa_limit: effects::pa_limit(self.setup.settings.effects),
             battle_mode: self.round.mode_copy,
             party: self.party[side as usize],
             switch_request: self.switch_inputs[side as usize],

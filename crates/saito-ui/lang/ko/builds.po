@@ -968,3 +968,9 @@ msgstr "개조 툴의 EX 코드를 비웁니다"
 
 msgid "Board has off-color program ({}): selecting an EX Code will cause a ModTools conflict."
 msgstr "다른 색 프로그램({})이 배치되어 있어 EX 코드를 선택하면 개조 툴 충돌이 발생합니다."
+
+msgid "Can't be used together: {}"
+msgstr "함께 사용할 수 없음: {}"
+
+msgid "Conflicts with folder"
+msgstr "폴더 칩과 중복 불가"

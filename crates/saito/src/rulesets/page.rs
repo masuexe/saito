@@ -47,6 +47,8 @@ enum LimitKind {
     GigaCopies,
     GigaTotal,
     PatchCardMb,
+    FoldrBakOnce,
+    PaLimit,
 }
 
 /// What the page did that the screen that opened it hears of.
@@ -169,8 +171,9 @@ impl Page {
 
     fn limit_kinds(&self) -> Vec<LimitKind> {
         let caps = saito_match::capabilities::for_game(self.rulesets.game());
+        let has_mb_tiers = self.shown.ruleset.limits.mb_tier_copies.iter().any(Option::is_some);
         let mut kinds = Vec::new();
-        if caps.mb_tier_copy_limits {
+        if caps.mb_tier_copy_limits || has_mb_tiers {
             kinds.extend([
                 LimitKind::MbTier(0),
                 LimitKind::MbTier(1),
@@ -190,6 +193,12 @@ impl Page {
         if caps.patch_card_mb_limit {
             kinds.push(LimitKind::PatchCardMb);
         }
+        if caps.foldrbak_once_toggle {
+            kinds.push(LimitKind::FoldrBakOnce);
+        }
+        if caps.pa_limit_toggle {
+            kinds.push(LimitKind::PaLimit);
+        }
         kinds
     }
 
@@ -199,7 +208,8 @@ impl Page {
         let say = ui.global::<saito_ui::BuildWords>();
         let game = self.rulesets.game();
         let mb_tiered = saito_match::capabilities::for_game(game).mb_tier_copy_limits;
-        let limits = &self.shown.ruleset.limits;
+        let ruleset = &self.shown.ruleset;
+        let limits = &ruleset.limits;
         let rows: Vec<RulesetLimitRow> = self
             .limit_kinds()
             .into_iter()
@@ -216,7 +226,8 @@ impl Page {
                         3 => view.get_limit_mb_3(),
                         _ => view.get_limit_mb_4(),
                     };
-                    let v = limits.mb_tier_copies[t].unwrap_or(Limits::EXE6_MB_DEFAULTS[t]);
+                    let default = if mb_tiered { Limits::EXE6_MB_DEFAULTS[t] } else { Limits::DEFAULT_STANDARD_COPIES };
+                    let v = limits.mb_tier_copies[t].unwrap_or(default);
                     RulesetLimitRow { label, value: v.to_string().into(), custom: limits.mb_tier_copies[t].is_some() }
                 }
                 LimitKind::MegaCopies => {
@@ -253,11 +264,28 @@ impl Page {
                     let v = limits.patch_card_mb.unwrap_or(Limits::DEFAULT_PATCH_CARD_MB);
                     RulesetLimitRow { label: view.get_limit_patch_mb(), value: say.invoke_megabytes(v as i32), custom: limits.patch_card_mb.is_some() }
                 }
+                LimitKind::FoldrBakOnce => RulesetLimitRow {
+                    label: view.get_limit_foldrbak_once(),
+                    value: if ruleset.foldrbak_once { view.get_limit_once() } else { view.get_limit_unlimited() },
+                    custom: ruleset.foldrbak_once,
+                },
+                LimitKind::PaLimit => {
+                    let value = match ruleset.pa_limit {
+                        saito_battle::setup::PaLimit::Default => view.get_limit_unlimited(),
+                        saito_battle::setup::PaLimit::OnceEach => view.get_limit_pa_once_each(),
+                        saito_battle::setup::PaLimit::OnceTotal => view.get_limit_pa_once_total(),
+                    };
+                    RulesetLimitRow {
+                        label: view.get_limit_pa(),
+                        value,
+                        custom: ruleset.pa_limit != saito_battle::setup::PaLimit::Default,
+                    }
+                }
             })
             .collect();
         view.set_limits_shown(true);
         view.set_paired(false);
-        view.set_limits_custom(limits.count_for(game) > 0);
+        view.set_limits_custom(ruleset.limits_badge_count(game) > 0);
         view.set_limits(ModelRc::new(VecModel::from(rows)));
         self.rows.clear();
         self.keys.clear();
@@ -283,7 +311,10 @@ impl Page {
         };
         self.change(shell, |r, _| match kind {
             LimitKind::StandardCopies => step_fixed(&mut r.limits.standard_copies, Limits::DEFAULT_STANDARD_COPIES, 1, 30),
-            LimitKind::MbTier(t) => step_fixed(&mut r.limits.mb_tier_copies[t], Limits::EXE6_MB_DEFAULTS[t], 1, 30),
+            LimitKind::MbTier(t) => {
+                let default = if mb_tiered { Limits::EXE6_MB_DEFAULTS[t] } else { Limits::DEFAULT_STANDARD_COPIES };
+                step_fixed(&mut r.limits.mb_tier_copies[t], default, 1, 30);
+            }
             LimitKind::MegaCopies if mb_tiered => step_opt(&mut r.limits.mega_copies, 1, 30),
             LimitKind::MegaCopies => step_fixed(&mut r.limits.mega_copies, Limits::DEFAULT_MEGA_COPIES, 1, 30),
             LimitKind::MegaTotal => step_opt(&mut r.limits.mega_total, 5, 30),
@@ -291,6 +322,11 @@ impl Page {
             LimitKind::GigaCopies => step_fixed(&mut r.limits.giga_copies, Limits::DEFAULT_GIGA_COPIES, 1, 30),
             LimitKind::GigaTotal => step_opt(&mut r.limits.giga_total, 1, 30),
             LimitKind::PatchCardMb => step_fixed(&mut r.limits.patch_card_mb, Limits::DEFAULT_PATCH_CARD_MB, 5, 500),
+            LimitKind::FoldrBakOnce => r.foldrbak_once = !r.foldrbak_once,
+            LimitKind::PaLimit => {
+                let next = (r.pa_limit.as_u8() as i32 + by).rem_euclid(3) as u8;
+                r.pa_limit = saito_battle::setup::PaLimit::from_u8(next).unwrap_or_default();
+            }
         })
     }
 
@@ -335,7 +371,7 @@ impl Page {
             .collect();
         categories.push(RulesetCategory {
             name: view.get_limits_word(),
-            note: view.invoke_limits_note(ruleset.limits.count_for(self.rulesets.game()) as i32),
+            note: view.invoke_limits_note(ruleset.limits_badge_count(self.rulesets.game()) as i32),
         });
         // (On a phone held sideways they are the header's tabs.)
         let tabs: Vec<saito_ui::Tab> = categories.iter().map(|c| saito_ui::Tab { text: c.name.clone(), enabled: true, flagged: false }).collect();
@@ -813,7 +849,11 @@ impl Page {
                 }
                 Outcome::Nothing
             }
-            "rules.limits.reset" => self.change(shell, |r, _| r.limits = Limits::default()),
+            "rules.limits.reset" => self.change(shell, |r, _| {
+                r.limits = Limits::default();
+                r.foldrbak_once = false;
+                r.pa_limit = saito_battle::setup::PaLimit::Default;
+            }),
             "rules.category" => {
                 let ui = shell.ui();
                 let names: Vec<String> = ui.global::<RulesetView>().get_categories().iter().map(|c| c.name.to_string()).collect();

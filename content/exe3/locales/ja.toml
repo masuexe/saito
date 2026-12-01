@@ -523,7 +523,10 @@ language = "ja"
 "category.folder" = "チップ"
 "category.navicust_programs" = "ナビカス"
 "category.navicust_ex_code" = "EXコード"
-"preset.unrestricted" = "無制限"
+"preset.unrestricted" = "正規無制限"
+"preset.foldrbak_once" = "フォルダリターン1回制限"
+"preset.official" = "公式大会ルール"
+"preset.jp" = "日本ルール"
 "theirs" = "ホストのルール"
 
 [battle_themes]

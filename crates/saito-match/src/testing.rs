@@ -61,6 +61,7 @@ pub fn exe3_content() -> Arc<Content> {
 pub fn rulesets(game: &str) -> Arc<crate::ruleset::Rulesets> {
     static ALL: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Arc<crate::ruleset::Rulesets>>>> = OnceLock::new();
     let content = match game {
+        "exe3" => exe3_content(),
         "exe4" => exe4_content(),
         "exe5" => exe5_content(),
         "exe6" => exe6_content(),

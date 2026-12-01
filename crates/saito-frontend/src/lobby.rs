@@ -658,6 +658,28 @@ impl Settings {
         if self.ruleset.allow_ds {
             w.put(&0x42u8);
         }
+        if self.ruleset.foldrbak_once && caps.foldrbak_once_toggle {
+            w.put(&0x46u8);
+        }
+        if self.ruleset.pa_limit != saito_battle::setup::PaLimit::Default && caps.pa_limit_toggle {
+            w.put(&0x47u8);
+            w.put(&self.ruleset.pa_limit.as_u8());
+        }
+        let exclusive = self.ruleset.exclusive_names(content);
+        if !exclusive.is_empty() {
+            w.put(&0x48u8);
+            w.uvarint(exclusive.len() as u64);
+            for (fact, groups) in &exclusive {
+                w.put(fact);
+                w.uvarint(groups.len() as u64);
+                for group in groups {
+                    w.uvarint(group.len() as u64);
+                    for n in group {
+                        w.put(n);
+                    }
+                }
+            }
+        }
         out
     }
 
@@ -738,6 +760,9 @@ impl Settings {
         let mut sun_enabled = true;
         let mut ds_shout_max_only = false;
         let mut allow_ds = false;
+        let mut foldrbak_once = false;
+        let mut pa_limit = saito_battle::setup::PaLimit::Default;
+        let mut exclusive_names: Vec<(String, Vec<Vec<String>>)> = Vec::new();
         let mut custom_limits = saito_match::ruleset::Limits::default();
         while !r.is_empty() {
             let v: u8 = r.get().map_err(bad)?;
@@ -814,6 +839,31 @@ impl Settings {
                 let raw: u8 = r.get().map_err(bad)?;
                 dimming_counter = saito_match::DimmingCounterMode::from_u8(raw)
                     .ok_or_else(|| format!("dimming counter: unknown mode ({raw})"))?;
+            } else if v == 0x46 {
+                if !saito_match::capabilities::for_game(&game).foldrbak_once_toggle {
+                    return Err(format!("foldrbak once option is not supported for {game}"));
+                }
+                foldrbak_once = true;
+            } else if v == 0x47 {
+                if !saito_match::capabilities::for_game(&game).pa_limit_toggle {
+                    return Err(format!("pa limit option is not supported for {game}"));
+                }
+                let raw: u8 = r.get().map_err(bad)?;
+                pa_limit = saito_battle::setup::PaLimit::from_u8(raw)
+                    .ok_or_else(|| format!("pa limit: unknown mode ({raw})"))?;
+            } else if v == 0x48 {
+                let fact_count = r.uvarint().map_err(bad)?;
+                for _ in 0..fact_count.min(256) {
+                    let fact: String = r.get().map_err(bad)?;
+                    let g_count = r.uvarint().map_err(bad)?;
+                    let mut groups = Vec::new();
+                    for _ in 0..g_count.min(256) {
+                        let n = r.uvarint().map_err(bad)?;
+                        let names = (0..n.min(256)).map(|_| r.get::<String>().map_err(bad)).collect::<Result<Vec<_>, _>>()?;
+                        groups.push(names);
+                    }
+                    exclusive_names.push((fact, groups));
+                }
             } else {
                 let rank = saito_match::RandomRank::from_u8(v)
                     .ok_or_else(|| format!("random battle: unknown rank ({v})"))?;
@@ -829,8 +879,11 @@ impl Settings {
         }
         // (Named as this side names its rules: a preset's, else the other player's.)
         let mut parsed_ruleset = Ruleset::of_names(rulesets, content, RulesetName::Theirs, one_per_build, &banned, &banned_by)?;
+        parsed_ruleset.apply_exclusive_names(rulesets, content, &exclusive_names)?;
         parsed_ruleset.limits = custom_limits;
         parsed_ruleset.allow_ds = allow_ds;
+        parsed_ruleset.foldrbak_once = foldrbak_once;
+        parsed_ruleset.pa_limit = pa_limit;
         let ruleset = rulesets.named_here(parsed_ruleset);
         // (The rounds as a match's checks hold them: a stage stated is a
         // link battle's, and one left is the rules' to pick.)
@@ -4033,5 +4086,34 @@ mod tests {
         let fx = start0.setup.settings.effects;
         assert_ne!(fx & effects::TIMING_GUARD, 0);
         assert_eq!(fx & effects::NO_CUT_IN, 0);
+    }
+
+    #[test]
+    fn exe3_presets_wire_roundtrip_and_match_effects() {
+        use saito_battle::setup::{PaLimit, effects};
+
+        let exe3 = saito_match::testing::exe3_content();
+        let rules3 = Arc::new(Rulesets::of(&exe3, "exe3").unwrap());
+        let builds3 = saito_match::build::Builds::of(&exe3, "exe3").unwrap();
+        let side3 = builds3.new_build(&exe3, "white").unwrap();
+
+        for (preset_id, want_fb, want_pa) in [
+            ("unrestricted", false, PaLimit::Default),
+            ("foldrbak_once", true, PaLimit::Default),
+            ("official", true, PaLimit::OnceTotal),
+            ("jp", true, PaLimit::OnceEach),
+        ] {
+            let preset = rules3.preset(preset_id).unwrap().clone();
+            let s = Settings::new("exe3", TRIPLE_BATTLE, preset);
+            let bytes = s.to_bytes(&exe3);
+            let decoded = Settings::from_bytes(&exe3, &rules3, &bytes).unwrap();
+            assert_eq!(decoded.ruleset.name, RulesetName::Preset(preset_id.to_string()), "{preset_id} must match preset name via named_here");
+            assert_eq!(decoded, s, "{preset_id}");
+            let (set, m) = crate::netplay::netplay_setup(&exe3, 42, &decoded, [side3.clone(), side3.clone()]).unwrap();
+            assert_eq!((m.foldrbak_once, m.pa_limit), (want_fb, want_pa), "{preset_id}");
+            let fx = set.start().setup.settings.effects;
+            assert_eq!(fx & effects::FOLDRBAK_ONCE != 0, want_fb, "{preset_id}");
+            assert_eq!(effects::pa_limit(fx), want_pa, "{preset_id}");
+        }
     }
 }

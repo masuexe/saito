@@ -122,6 +122,10 @@ pub struct Start {
     pub ds_shout_max_only: bool,
     /// EXE5DS Practice-only easter egg: stepping onto a Sea panel plays the drag/hurt cry (`S-157`).
     pub ds_sea_step_cry: bool,
+    /// EXE3 rule: FoldrBak may only succeed once per round.
+    pub foldrbak_once: bool,
+    /// EXE3 rule: per-round Program Advance formation limit override.
+    pub pa_limit: saito_battle::setup::PaLimit,
 }
 
 /// A build the menu's Dummy's build offers: one of the game's builds that can be played, by its name, with the
@@ -158,6 +162,8 @@ impl Start {
             ds_shout_enabled: false,
             ds_shout_max_only: false,
             ds_sea_step_cry: false,
+            foldrbak_once: false,
+            pa_limit: saito_battle::setup::PaLimit::Default,
         }
     }
 
@@ -811,6 +817,8 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     m.sun_enabled = sun_enabled;
     m.ds_shout_enabled = ds_shout_enabled;
     m.ds_shout_max_only = ds_shout_max_only;
+    m.foldrbak_once = caps.foldrbak_once_toggle && start.foldrbak_once;
+    m.pa_limit = if caps.pa_limit_toggle { start.pa_limit } else { saito_battle::setup::PaLimit::Default };
     // (Single battles, one after another: the user, "training mode should just be repeated single battles". A
     // match of one round is the single battle's type, with no BATTLE 1 START! banner: `saito_match::match_effects`.)
     m.rounds.truncate(1);
@@ -1562,6 +1570,12 @@ impl Practice {
         let (you_build, dummy_build) = (picks[you].build.clone(), picks[dummys].build.clone());
         let caps = saito_match::capabilities::for_game(&game);
         let allow_ds = entry.made_for().is_some_and(|m| m.pick.ruleset.allow_ds);
+        let foldrbak_once = caps.foldrbak_once_toggle && entry.made_for().is_some_and(|m| m.pick.ruleset.foldrbak_once);
+        let pa_limit = if caps.pa_limit_toggle {
+            entry.made_for().map_or(saito_battle::setup::PaLimit::Default, |m| m.pick.ruleset.pa_limit)
+        } else {
+            saito_battle::setup::PaLimit::Default
+        };
         let ds_shout_enabled = caps.ds_shout_toggle && shell.practice.visit.menu.ds_rules.unwrap_or(allow_ds);
         let sun_enabled = !shell.practice.visit.menu.indoor;
         let ds_shout_max_only = ds_shout_enabled && shell.practice.visit.menu.ds_shout_max_only;
@@ -1579,6 +1593,8 @@ impl Practice {
             ds_shout_enabled,
             ds_shout_max_only,
             ds_sea_step_cry,
+            foldrbak_once,
+            pa_limit,
             ..Start::new(&game, you_build, dummy_build)
         };
         self::start(shell, start)

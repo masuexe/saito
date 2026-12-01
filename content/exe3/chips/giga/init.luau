@@ -720,6 +720,7 @@ local FOLDRBAK_KIND = new.kind {
 local FOLDRBAK_ACTION = new.action {
     id = "giga/foldrbak-action",
     update = function(me: Object)
+        api.mark_foldrbak_used(me.alliance)
         me:set_animation(anims.idle(me))
         local o = battle.spawn(FOLDRBAK_KIND, Vec3.zero)
         if o then

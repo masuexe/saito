@@ -59,10 +59,16 @@ struct RulesetFile {
     restrictions: BTreeMap<String, Vec<String>>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     restrictions_by: BTreeMap<String, BTreeMap<String, Vec<String>>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    exclusive: BTreeMap<String, Vec<Vec<String>>>,
     #[serde(default, skip_serializing_if = "saito_match::ruleset::Limits::is_empty")]
     limits: saito_match::ruleset::Limits,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     allow_ds: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    foldrbak_once: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pa_limit: Option<String>,
 }
 
 /// Check that the parsed file identifies saito's ruleset format and schema.
@@ -122,9 +128,18 @@ pub fn read(rulesets: &Rulesets, content: &Content, text: &str) -> Result<Rulese
     };
     let banned: Vec<(String, Vec<String>)> = f.restrictions.into_iter().collect();
     let banned_by: Vec<(String, Vec<(String, Vec<String>)>)> = f.restrictions_by.into_iter().map(|(fact, keys)| (fact, keys.into_iter().collect())).collect();
+    let exclusive: Vec<(String, Vec<Vec<String>>)> = f.exclusive.into_iter().collect();
     let mut ruleset = Ruleset::of_names(rulesets, content, Name::Own(f.title), one_per_build, &banned, &banned_by)?;
+    ruleset.apply_exclusive_names(rulesets, content, &exclusive)?;
     ruleset.limits = f.limits;
     ruleset.allow_ds = f.allow_ds;
+    ruleset.foldrbak_once = f.foldrbak_once;
+    ruleset.pa_limit = match f.pa_limit.as_deref() {
+        None => saito_battle::setup::PaLimit::Default,
+        Some("once_each") => saito_battle::setup::PaLimit::OnceEach,
+        Some("once_total") => saito_battle::setup::PaLimit::OnceTotal,
+        Some(other) => return Err(format!("pa_limit {other:?}: \"once_each\" or \"once_total\"")),
+    };
     Ok(ruleset)
 }
 
@@ -135,6 +150,11 @@ pub fn text(content: &Content, game: &str, ruleset: &Ruleset) -> String {
         // (The other player's is never saved as it is: a copy of it is the player's own, named.)
         Name::Theirs => String::new(),
     };
+    let pa_limit = match ruleset.pa_limit {
+        saito_battle::setup::PaLimit::Default => None,
+        saito_battle::setup::PaLimit::OnceEach => Some("once_each".to_string()),
+        saito_battle::setup::PaLimit::OnceTotal => Some("once_total".to_string()),
+    };
     let f = RulesetFile {
         format: FORMAT.to_string(),
         schema: SCHEMA,
@@ -143,8 +163,11 @@ pub fn text(content: &Content, game: &str, ruleset: &Ruleset) -> String {
         version_mode: if ruleset.one_per_build { ONE_PER_BUILD } else { MIXED }.to_string(),
         restrictions: ruleset.banned_names(content).into_iter().collect(),
         restrictions_by: ruleset.banned_by_names(content).into_iter().map(|(fact, keys)| (fact, keys.into_iter().collect())).collect(),
+        exclusive: ruleset.exclusive_names(content).into_iter().collect(),
         limits: ruleset.limits.clone(),
         allow_ds: ruleset.allow_ds,
+        foldrbak_once: ruleset.foldrbak_once,
+        pa_limit,
     };
     serde_json::to_string_pretty(&f).expect("a ruleset serializes") + "\n"
 }
@@ -277,5 +300,18 @@ mod tests {
         assert!(saved.contains("\"limits\""), "{saved}");
         assert_eq!(read(&r, &content, &saved), Ok(own));
         assert!(!text(&content, "exe6", r.preset("masters_mixed").unwrap()).contains("\"limits\""));
+    }
+
+    #[test]
+    fn exe3_jp_ruleset_reads_back_with_exclusive_limits_and_battle_rules() {
+        let content = saito_match::testing::exe3_content();
+        let r = rulesets("exe3");
+        let mut jp = r.preset("jp").unwrap().clone();
+        jp.name = Name::Own("JP Copy".into());
+        let saved = text(&content, "exe3", &jp);
+        assert!(saved.contains("\"exclusive\""), "{saved}");
+        assert!(saved.contains("\"foldrbak_once\": true"), "{saved}");
+        assert!(saved.contains("\"pa_limit\": \"once_each\""), "{saved}");
+        assert_eq!(read(&r, &content, &saved), Ok(jp));
     }
 }

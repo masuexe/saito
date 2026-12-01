@@ -114,6 +114,7 @@ pub fn build(
     pa_used: &mut ProgramAdvancesUsed,
     library: &dyn Library,
     own_gauges: bool,
+    pa_limit: crate::setup::PaLimit,
     damage: impl Fn(ChipHandle) -> u16,
 ) -> Built {
     let mut entries = [EMPTY; 6];
@@ -134,7 +135,7 @@ pub fn build(
     let rules = library.layout().program_advances;
     if !picks.is_empty() {
         let chips: Vec<FolderChip> = picks.iter().map(|p| p.chip).collect();
-        if let Some((result, start, len)) = find_program_advance(&chips, pa_used, library, own_gauges) {
+        if let Some((result, start, len)) = find_program_advance(&chips, pa_used, library, own_gauges, pa_limit) {
             // sub_80292CC: the recipe's chips become the Program Advance;
             // it is the Regular chip if one of them was (EXE4's 0x0801F404
             // clears its flags: never).
@@ -185,8 +186,13 @@ fn find_program_advance(
     used: &mut ProgramAdvancesUsed,
     library: &dyn Library,
     own_gauges: bool,
+    pa_limit: crate::setup::PaLimit,
 ) -> Option<(ChipHandle, usize, usize)> {
-    let once = library.layout().program_advances.once_a_round;
+    let once_total = pa_limit == crate::setup::PaLimit::OnceTotal;
+    if once_total && used.0 != 0 {
+        return None;
+    }
+    let once = once_total || pa_limit == crate::setup::PaLimit::OnceEach || library.layout().program_advances.once_a_round;
     for start in 0..chips.len().saturating_sub(2) {
         let rest = &chips[start..];
         for pa in library.program_advances() {
@@ -414,7 +420,7 @@ mod tests {
 
     fn built(picks: &[Pick]) -> Built {
         let lib = library();
-        build(picks, 1, &mut ProgramAdvancesUsed::default(), &lib, false, |id| lib.chip(id).damage)
+        build(picks, 1, &mut ProgramAdvancesUsed::default(), &lib, false, crate::setup::PaLimit::Default, |id| lib.chip(id).damage)
     }
 
     #[test]
@@ -440,7 +446,7 @@ mod tests {
         picks[1].regular = true;
         let lib = library();
         let mut used = ProgramAdvancesUsed::default();
-        let b = build(&picks, 2, &mut used, &lib, false, |id| lib.chip(id).damage);
+        let b = build(&picks, 2, &mut used, &lib, false, crate::setup::PaLimit::Default, |id| lib.chip(id).damage);
         assert_eq!(b.program_advance.map(|p| (p.chip, p.picks)), Some((ChipHandle(0x140), 3)));
         // The end marker moves up behind the Program Advance; the third
         // part stays past it, as in the game.
@@ -450,7 +456,7 @@ mod tests {
         let picked = |code: u8| Some(FolderChip::new(ChipHandle(CANNON), ChipCode(code)));
         assert_eq!(b.hand.selection[..4], [picked(0), picked(1), picked(2), None]);
         assert_eq!(b.hand.turn, [1; 6]);
-        let again = build(&picks, 3, &mut used, &lib, false, |id| lib.chip(id).damage);
+        let again = build(&picks, 3, &mut used, &lib, false, crate::setup::PaLimit::Default, |id| lib.chip(id).damage);
         assert_eq!(again.program_advance, None);
         assert_eq!(again.hand.ids[..3], ids([CANNON; 3]));
     }
@@ -538,5 +544,31 @@ mod tests {
         let mut uses = ClassCounts::default();
         count_classes(&b.hand, &mut uses, &lib);
         assert_eq!(uses, ClassCounts { standard: 3, mega: 1, giga: 0 });
+    }
+
+    #[test]
+    fn pa_limit_once_each_and_once_total() {
+        let mut lib = library();
+        lib.layout.program_advances.once_a_round = false;
+        let pa1 = [pick(CANNON, 0), pick(CANNON, 1), pick(CANNON, 2)];
+        let pa2 = [pick(QUIET, 0), pick(CANNON, 0), pick(QUIET, 0)];
+
+        // Default with once_a_round = false: unlimited PAs.
+        let mut used = ProgramAdvancesUsed::default();
+        assert_eq!(build(&pa1, 1, &mut used, &lib, false, crate::setup::PaLimit::Default, |id| lib.chip(id).damage).program_advance.map(|p| p.chip), Some(ChipHandle(0x140)));
+        assert_eq!(build(&pa1, 2, &mut used, &lib, false, crate::setup::PaLimit::Default, |id| lib.chip(id).damage).program_advance.map(|p| p.chip), Some(ChipHandle(0x140)));
+
+        // OnceEach (JP rules): each distinct PA once per round.
+        let mut used = ProgramAdvancesUsed::default();
+        assert_eq!(build(&pa1, 1, &mut used, &lib, false, crate::setup::PaLimit::OnceEach, |id| lib.chip(id).damage).program_advance.map(|p| p.chip), Some(ChipHandle(0x140)));
+        assert_eq!(build(&pa1, 2, &mut used, &lib, false, crate::setup::PaLimit::OnceEach, |id| lib.chip(id).damage).program_advance, None);
+        assert_eq!(build(&pa2, 3, &mut used, &lib, false, crate::setup::PaLimit::OnceEach, |id| lib.chip(id).damage).program_advance.map(|p| p.chip), Some(ChipHandle(0x141)));
+        assert_eq!(build(&pa2, 4, &mut used, &lib, false, crate::setup::PaLimit::OnceEach, |id| lib.chip(id).damage).program_advance, None);
+
+        // OnceTotal (Capcom Official Tournament rules): at most one PA total per round.
+        let mut used = ProgramAdvancesUsed::default();
+        assert_eq!(build(&pa1, 1, &mut used, &lib, false, crate::setup::PaLimit::OnceTotal, |id| lib.chip(id).damage).program_advance.map(|p| p.chip), Some(ChipHandle(0x140)));
+        assert_eq!(build(&pa1, 2, &mut used, &lib, false, crate::setup::PaLimit::OnceTotal, |id| lib.chip(id).damage).program_advance, None);
+        assert_eq!(build(&pa2, 3, &mut used, &lib, false, crate::setup::PaLimit::OnceTotal, |id| lib.chip(id).damage).program_advance, None);
     }
 }

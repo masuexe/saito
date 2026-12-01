@@ -985,3 +985,9 @@ msgstr "清空改造工具中的 EX代码"
 
 msgid "Board has off-color program ({}): selecting an EX Code will cause a ModTools conflict."
 msgstr "个人化装置上存在异色程序（{}）：选择 EX代码将导致改造工具冲突。"
+
+msgid "Can't be used together: {}"
+msgstr "不能同时使用：{}"
+
+msgid "Conflicts with folder"
+msgstr "与卡组中芯片冲突"

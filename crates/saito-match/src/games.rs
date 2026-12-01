@@ -2149,3 +2149,80 @@ fn exe5_redfrut_digits_stay_unflipped_on_both_consoles() {
         }
     }
 }
+
+/// EXE3 `FOLDRBAK_ONCE` battle rule: FoldrBak succeeds on its first use (restoring all 30 chips including
+/// FoldrBak itself and opening the Custom Screen), while a second use in the same round fizzles (`invalid`,
+/// leaving the folder unrestored and battle in fight mode). With `foldrbak_once = false`, a second use succeeds.
+#[test]
+fn exe3_foldrbak_once_fizzles_on_second_use() {
+    use saito_battle::battle::mode;
+    use saito_battle::input::{PlayerTick, keys};
+
+    let content = crate::testing::exe3_content();
+    let foldrbak = crate::ids::chip(&content, "exe3", "foldrbak").unwrap();
+
+    let run_twice = |foldrbak_once: bool| -> (usize, bool) {
+        let mut m = crate::pick::live(&content, "exe3", 7, None).unwrap();
+        let mut folder = m.sides[0].folder(&content);
+        folder.chips[0] = Some(saito_battle::custom::FolderChip::new(foldrbak, saito_battle::content::ChipCode::ASTERISK));
+        m.sides[0].set_folder(&content, &folder).unwrap();
+        m.foldrbak_once = foldrbak_once;
+        let mut setup = m.round(&content, 7);
+        setup.custom_screen_limit = Some(1);
+        let mut b = saito_battle::Battle::new(setup, content.clone());
+        fight(&mut b);
+
+        // Drain folder partially, then execute FoldrBak #1.
+        for i in 0..10 {
+            b.custom.sides[0].folder.chips[i] = None;
+        }
+        b.hands[0].ids = [Some(foldrbak), None, None, None, None, None];
+        b.hands[0].cursor = 0;
+        b.tick(&[PlayerTick::buttons(keys::A), PlayerTick::default()], Default::default());
+        for _ in 0..120 {
+            if b.round.mode == mode::CUSTOM {
+                break;
+            }
+            b.tick(&Default::default(), Default::default());
+        }
+        assert_eq!(b.round.mode, mode::CUSTOM, "first FoldrBak must open Custom Screen");
+        let after_first = b.custom.sides[0].folder.chips.iter().filter(|c| c.is_some()).count();
+        assert_eq!(after_first, 30, "first FoldrBak must restore all 30 chips");
+        assert!(
+            b.custom.sides[0].folder.chips.iter().flatten().any(|c| c.id == foldrbak),
+            "first FoldrBak must keep FoldrBak itself in the restored folder"
+        );
+
+        // Return to fight (custom_screen_limit = 1 closes the Custom Screen automatically),
+        // drain folder partially again, then execute FoldrBak #2.
+        for _ in 0..400 {
+            b.tick(&Default::default(), Default::default());
+            if b.round.mode == mode::FIGHTING && b.fight.state == saito_battle::battle::fight::FIGHTING && !b.paused && !b.is_dimmed() {
+                break;
+            }
+        }
+        assert_eq!(b.round.mode, mode::FIGHTING, "must return to fight mode after Custom Screen");
+        for _ in 0..10 {
+            b.tick(&Default::default(), Default::default());
+        }
+        for i in 0..10 {
+            b.custom.sides[0].folder.chips[i] = None;
+        }
+        b.hands[0].ids = [Some(foldrbak), None, None, None, None, None];
+        b.hands[0].cursor = 0;
+        b.tick(&[PlayerTick::buttons(keys::A), PlayerTick::default()], Default::default());
+        let mut opened_custom = false;
+        for _ in 0..120 {
+            b.tick(&Default::default(), Default::default());
+            if b.round.mode == mode::CUSTOM {
+                opened_custom = true;
+                break;
+            }
+        }
+        let after_second = b.custom.sides[0].folder.chips.iter().filter(|c| c.is_some()).count();
+        (after_second, opened_custom)
+    };
+
+    assert_eq!(run_twice(false), (30, true), "Unlimited: second FoldrBak must still restore all 30 chips");
+    assert_eq!(run_twice(true), (20, false), "FOLDRBAK_ONCE: second FoldrBak must fizzle and NOT restore folder");
+}

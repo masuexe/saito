@@ -27,6 +27,7 @@ export type RulesState = {
     last_navi_bonus: number,
     navrcycl_active: boolean,
     navrcycl_bonus: number,
+    foldrbak_used: boolean,
     zeta_ticks: number,
     zeta_chip: Chip?,
     zeta_canon_tier: number,
@@ -96,6 +97,10 @@ function api.set_last_navi_chip(chip: Chip, bonus: number)
     local g = api.state(0)
     g.last_navi_chip = chip
     g.last_navi_bonus = math.clamp(bonus, 0, 0xFFFF)
+end
+
+function api.mark_foldrbak_used(side: number)
+    api.state(side).foldrbak_used = true
 end
 
 -- Arm 300-tick free-move Zeta PA state (ROM 0x080B23FC).

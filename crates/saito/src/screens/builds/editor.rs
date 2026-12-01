@@ -250,9 +250,9 @@ impl Draft {
         if let Some(field) = &problem.field {
             return vec![field.clone()];
         }
-        let (Wrong::Mixed { items, .. }, Some(rulesets)) = (&problem.what, self.kit.rulesets()) else { return Vec::new() };
+        let (Wrong::Mixed { groups, items }, Some(rulesets)) = (&problem.what, self.kit.rulesets()) else { return Vec::new() };
         let content = self.content();
-        rulesets
+        let mut out: Vec<String> = rulesets
             .categories
             .iter()
             .filter(|c| {
@@ -264,7 +264,20 @@ impl Draft {
                 }
             })
             .map(|c| c.fact.clone())
-            .collect()
+            .collect();
+        for g in &rulesets.groups {
+            if !groups.contains(&g.id) {
+                continue;
+            }
+            for (fact, variant) in g.variants() {
+                if matches!(self.side().facts.get(content, fact), Some(saito_match::facts::Stated::Variant(Some(v))) if v == variant)
+                    && !out.iter().any(|f| f == fact)
+                {
+                    out.push(fact.to_string());
+                }
+            }
+        }
+        out
     }
 
     /// The build's mix of versions (a ruleset of one version per build's problem) where item `item` of `registry`

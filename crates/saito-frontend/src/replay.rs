@@ -975,6 +975,8 @@ pub(crate) mod tests {
             all_guard_disabled: false,
             dark_cut_in_fix: false,
             dimming_counter: saito_match::DimmingCounterMode::TimingGuard,
+            foldrbak_once: false,
+            pa_limit: saito_battle::setup::PaLimit::Default,
             sun_enabled: true,
             ds_shout_enabled: false,
             ds_shout_max_only: false,

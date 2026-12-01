@@ -523,7 +523,10 @@ language = "ko"
 "category.folder" = "칩"
 "category.navicust_programs" = "내비커스트"
 "category.navicust_ex_code" = "EX 코드"
-"preset.unrestricted" = "무제한"
+"preset.unrestricted" = "정규 무제한"
+"preset.foldrbak_once" = "폴더리턴 1회 제한"
+"preset.official" = "공식 대회 규칙"
+"preset.jp" = "일본 규칙"
 "theirs" = "호스트 규칙"
 
 [battle_themes]

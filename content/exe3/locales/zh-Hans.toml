@@ -523,7 +523,10 @@ language = "zh-Hans"
 "category.folder" = "芯片"
 "category.navicust_programs" = "个人化装置"
 "category.navicust_ex_code" = "EX代码"
-"preset.unrestricted" = "无限制"
+"preset.unrestricted" = "合法无限制"
+"preset.foldrbak_once" = "回收限1"
+"preset.official" = "官方大赛规则"
+"preset.jp" = "日规"
 "theirs" = "房主的规则"
 
 [battle_themes]

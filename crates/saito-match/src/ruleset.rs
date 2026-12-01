@@ -148,6 +148,8 @@ pub struct Group {
     pub id: String,
     pub color: u32,
     members: BTreeSet<(Registry, u16)>,
+    /// Version-exclusive enum choice variants `(fact_name, variant_name)` (e.g. EXE3's `("style_type", "ground")`).
+    variants: BTreeSet<(String, String)>,
 }
 
 impl Group {
@@ -164,6 +166,11 @@ impl Group {
             Some(v) => *v == self.id,
             None => self.members.contains(&(registry, item.def)),
         }
+    }
+
+    /// The `(fact, variant)` choice variants exclusive to this version group.
+    pub fn variants(&self) -> impl Iterator<Item = (&str, &str)> + '_ {
+        self.variants.iter().map(|(f, v)| (f.as_str(), v.as_str()))
     }
 }
 
@@ -244,11 +251,11 @@ impl Limits {
     pub fn count_for(&self, game: &str) -> usize {
         let caps = crate::capabilities::for_game(game);
         let mut n = 0;
-        if caps.flat_standard_copy_limit && self.standard_copies.is_some() {
-            n += 1;
-        }
-        if caps.mb_tier_copy_limits {
+        let has_mb_tiers = self.mb_tier_copies.iter().any(Option::is_some);
+        if caps.mb_tier_copy_limits || has_mb_tiers {
             n += self.mb_tier_copies.iter().filter(|v| v.is_some()).count();
+        } else if caps.flat_standard_copy_limit && self.standard_copies.is_some() {
+            n += 1;
         }
         if self.mega_copies.is_some() {
             n += 1;
@@ -286,10 +293,12 @@ impl Limits {
         let mb_tiered = crate::capabilities::for_game(game).mb_tier_copy_limits;
         match record.class {
             ChipClass::Standard => {
-                if mb_tiered {
-                    self.mb_tier_copies[Self::mb_tier(record.mb)]
-                } else {
+                if let Some(v) = self.mb_tier_copies[Self::mb_tier(record.mb)] {
+                    Some(v)
+                } else if !mb_tiered {
                     self.standard_copies
+                } else {
+                    None
                 }
             }
             ChipClass::Mega => {
@@ -307,7 +316,10 @@ impl Limits {
         if crate::capabilities::for_game(game).mb_tier_copy_limits {
             self.mb_tier_copies.iter().any(Option::is_some) || self.mega_copies.is_some() || self.giga_copies.is_some()
         } else {
-            self.standard_copies.is_some() || self.mega_copies.is_some() || self.giga_copies.is_some()
+            self.mb_tier_copies.iter().any(Option::is_some)
+                || self.standard_copies.is_some()
+                || self.mega_copies.is_some()
+                || self.giga_copies.is_some()
         }
     }
 }
@@ -327,11 +339,18 @@ pub struct Ruleset {
     /// holds back for the records of each key besides what it holds back for
     /// all. None empty.
     banned_by: BTreeMap<String, KeyedBans>,
+    /// Per-category mutually exclusive groups: a build may hold at most one item from each group
+    /// (e.g. EXE3 JP rules: HubBatc + BugStop in NaviCust, or V1–V5 of the same Navi chip in Folder).
+    exclusive: BTreeMap<String, Vec<BTreeSet<Item>>>,
     /// Optional numeric limit overrides (`S-086`).
     pub limits: Limits,
     /// Whether DS-only content (EXE5 Double Team DS chips/colors/programs/party) is allowed.
     /// Defaults to `false` (GBA).
     pub allow_ds: bool,
+    /// EXE3 rule: FoldrBak may only succeed once per round (subsequent uses fizzle).
+    pub foldrbak_once: bool,
+    /// Per-round Program Advance formation limit override (EXE3 Official / JP rules).
+    pub pa_limit: saito_battle::setup::PaLimit,
 }
 
 /// What a ruleset holds back of a category per record's key
@@ -547,17 +566,56 @@ fn named_by(content: &Content, side: &Side, fact: &str, field: Option<&str>, reg
 impl Ruleset {
     /// A ruleset that allows everything, named `name`, versions mixed.
     pub fn open(name: Name) -> Ruleset {
-        Ruleset { name, one_per_build: false, banned: BTreeMap::new(), banned_by: BTreeMap::new(), limits: Limits::default(), allow_ds: false }
+        Ruleset {
+            name,
+            one_per_build: false,
+            banned: BTreeMap::new(),
+            banned_by: BTreeMap::new(),
+            exclusive: BTreeMap::new(),
+            limits: Limits::default(),
+            allow_ds: false,
+            foldrbak_once: false,
+            pa_limit: saito_battle::setup::PaLimit::Default,
+        }
     }
 
     /// Whether it allows what `other` does: the same Versions, items held back,
-    /// custom numeric limits, and DS allowance, whatever either is named.
+    /// mutually exclusive groups, custom numeric limits, DS allowance, and battle
+    /// rule overrides, whatever either is named.
     pub fn same_rules(&self, other: &Ruleset) -> bool {
         self.one_per_build == other.one_per_build
             && self.banned == other.banned
             && self.banned_by == other.banned_by
+            && self.exclusive == other.exclusive
             && self.limits == other.limits
             && self.allow_ds == other.allow_ds
+            && self.foldrbak_once == other.foldrbak_once
+            && self.pa_limit == other.pa_limit
+    }
+
+    /// Mutually exclusive groups for category `fact` (at most one item per group).
+    pub fn exclusive(&self, fact: &str) -> &[BTreeSet<Item>] {
+        self.exclusive.get(fact).map(Vec::as_slice).unwrap_or(&[])
+    }
+
+    /// Set mutually exclusive groups for category `fact` (empty removes the entry).
+    pub fn set_exclusive(&mut self, fact: &str, groups: Vec<BTreeSet<Item>>) {
+        let mut groups: Vec<BTreeSet<Item>> = groups.into_iter().filter(|g| g.len() > 1).collect();
+        groups.sort();
+        groups.dedup();
+        if groups.is_empty() {
+            self.exclusive.remove(fact);
+        } else {
+            self.exclusive.insert(fact.to_string(), groups);
+        }
+    }
+
+    /// Number of adjusted limits and battle-rule overrides shown on the Limits page for `game`.
+    pub fn limits_badge_count(&self, game: &str) -> usize {
+        let caps = crate::capabilities::for_game(game);
+        self.limits.count_for(game)
+            + usize::from(caps.foldrbak_once_toggle && self.foldrbak_once)
+            + usize::from(caps.pa_limit_toggle && self.pa_limit != saito_battle::setup::PaLimit::Default)
     }
 
     /// Whether it allows item `item` of category `fact`.
@@ -717,31 +775,62 @@ impl Ruleset {
                 }
                 continue;
             }
-            for (item, entries) in named_by(content, side, &category.fact, field.as_deref(), registry) {
+            let named = named_by(content, side, &category.fact, field.as_deref(), registry);
+            for (item, entries) in &named {
                 held.push((registry, item.clone()));
-                if !self.allows_item(&category.fact, &item) {
-                    let text = format!("{} isn't allowed ({})", shown(content, registry, &item), category.fact);
+                if !self.allows_item(&category.fact, item) {
+                    let text = format!("{} isn't allowed ({})", shown(content, registry, item), category.fact);
                     let entry = entries.first().copied();
                     // (Of a path's category, the problem is the outer field's, at the records that hold it.)
                     let field = category.fact.split('.').next().unwrap_or(&category.fact).to_string();
-                    out.push(Problem { side: Some(0), field: Some(field), entry, what: Wrong::NotAllowed { registry, item, entries }, text });
+                    out.push(Problem { side: Some(0), field: Some(field), entry, what: Wrong::NotAllowed { registry, item: item.clone(), entries: entries.clone() }, text });
+                }
+            }
+            for group in self.exclusive(&category.fact) {
+                let matched: Vec<(&Item, &[usize])> = named
+                    .iter()
+                    .filter(|(item, _)| group.contains(item))
+                    .map(|(item, entries)| (item, entries.as_slice()))
+                    .collect();
+                if matched.len() > 1 {
+                    let items: Vec<Item> = matched.iter().map(|(item, _)| (*item).clone()).collect();
+                    let mut entries: Vec<usize> = matched.iter().flat_map(|(_, e)| e.iter().copied()).collect();
+                    entries.sort_unstable();
+                    entries.dedup();
+                    let listed: Vec<String> = items.iter().map(|item| shown(content, registry, item)).collect();
+                    let text = format!("{} cannot be used together ({})", listed.join(", "), category.fact);
+                    let entry = entries.first().copied();
+                    let field = category.fact.split('.').next().unwrap_or(&category.fact).to_string();
+                    out.push(Problem { side: Some(0), field: Some(field), entry, what: Wrong::Exclusive { registry, items, entries }, text });
                 }
             }
         }
         if self.one_per_build {
-            // (Each group with what the side holds of it: where it holds
-            // things of more than one, every one of them is in the mix, none
-            // taken for the build's own.)
-            let of: Vec<(&Group, Vec<(Registry, Item)>)> = rulesets
+            // (Each group with what the side holds of it: registry items and version-exclusive
+            // choice variants such as EXE3's Ground/Shadow Style. Where it holds things of more
+            // than one group, every one of them is in the mix, none taken for the build's own.)
+            let of: Vec<(&Group, Vec<(Registry, Item)>, Vec<String>)> = rulesets
                 .groups
                 .iter()
-                .map(|g| (g, held.iter().filter(|(r, h)| g.has(*r, h)).cloned().collect::<Vec<_>>()))
-                .filter(|(_, items)| !items.is_empty())
+                .map(|g| {
+                    let items: Vec<(Registry, Item)> = held.iter().filter(|(r, h)| g.has(*r, h)).cloned().collect();
+                    let variants: Vec<String> = g
+                        .variants
+                        .iter()
+                        .filter_map(|(fact, variant)| {
+                            matches!(side.facts.get(content, fact), Some(Stated::Variant(Some(v))) if v == *variant)
+                                .then(|| variant.clone())
+                        })
+                        .collect();
+                    (g, items, variants)
+                })
+                .filter(|(_, items, variants)| !items.is_empty() || !variants.is_empty())
                 .collect();
             if of.len() > 1 {
-                let groups: Vec<String> = of.iter().map(|(g, _)| g.id.clone()).collect();
-                let items: Vec<(Registry, Item)> = of.iter().flat_map(|(_, items)| items.iter().cloned()).collect();
-                let listed: Vec<String> = items.iter().map(|(r, h)| shown(content, *r, h)).collect();
+                let groups: Vec<String> = of.iter().map(|(g, _, _)| g.id.clone()).collect();
+                let items: Vec<(Registry, Item)> = of.iter().flat_map(|(_, items, _)| items.iter().cloned()).collect();
+                let mut listed: Vec<String> = items.iter().map(|(r, h)| shown(content, *r, h)).collect();
+                listed.extend(of.iter().flat_map(|(_, _, variants)| variants.iter().cloned()));
                 let text = format!("mixes the versions {} ({})", groups.join(" and "), listed.join(", "));
                 out.push(Problem { side: Some(0), field: None, entry: None, what: Wrong::Mixed { groups, items }, text });
             }
@@ -1030,6 +1119,65 @@ impl Ruleset {
         }
         Ok(out)
     }
+
+    /// Mutually exclusive groups per category, by item name in the game (for `.saitoruleset` files and lobby wire).
+    pub fn exclusive_names(&self, content: &Content) -> Vec<(String, Vec<Vec<String>>)> {
+        self.exclusive
+            .iter()
+            .filter_map(|(fact, groups)| {
+                let (registry, _, _) = definitions_of(content, fact)?;
+                let name = |item: &Item| {
+                    let def = ids::name_of(content, registry, item.def)?;
+                    Some(match &item.variant {
+                        Some(v) => format!("{def}/{v}"),
+                        None => def.to_string(),
+                    })
+                };
+                let groups: Vec<Vec<String>> = groups
+                    .iter()
+                    .map(|g| g.iter().filter_map(name).collect::<Vec<_>>())
+                    .filter(|g| g.len() > 1)
+                    .collect();
+                (!groups.is_empty()).then_some((fact.clone(), groups))
+            })
+            .collect()
+    }
+
+    /// Apply mutually exclusive groups by item name (counterpart to [`Ruleset::exclusive_names`]).
+    pub fn apply_exclusive_names(
+        &mut self,
+        rulesets: &Rulesets,
+        content: &Content,
+        exclusive: &[(String, Vec<Vec<String>>)],
+    ) -> Result<(), String> {
+        for (fact, raw_groups) in exclusive {
+            let category = rulesets.category(fact).ok_or_else(|| format!("{} has no ruleset category {fact:?}", rulesets.game))?;
+            let mut groups = Vec::with_capacity(raw_groups.len());
+            for names in raw_groups {
+                let mut set = BTreeSet::new();
+                for name in names {
+                    let def = |n: &str| ids::handle_of(content, &rulesets.game, category.registry, category.of.as_deref(), n);
+                    let item = match def(name) {
+                        Some(h) => Item::of(h),
+                        None => {
+                            let (n, v) = name.rsplit_once('/').ok_or_else(|| format!("{fact}: {} has no {:?}", rulesets.game, name))?;
+                            let h = def(n).ok_or_else(|| format!("{fact}: {} has no {:?}", rulesets.game, n))?;
+                            Item { def: h, variant: Some(v.to_string()) }
+                        }
+                    };
+                    if !category.items.contains(&item) {
+                        return Err(format!("{fact}: {name:?} is none of its items"));
+                    }
+                    set.insert(item);
+                }
+                if set.len() > 1 {
+                    groups.push(set);
+                }
+            }
+            self.set_exclusive(fact, groups);
+        }
+        Ok(())
+    }
 }
 
 impl Rulesets {
@@ -1091,6 +1239,44 @@ impl Rulesets {
             if p.field("ds") == &Data::Bool(true) {
                 ruleset.allow_ds = true;
             }
+            if p.field("foldrbak_once") == &Data::Bool(true) {
+                ruleset.foldrbak_once = true;
+            }
+            match p.field("pa_limit") {
+                Data::Nil => {}
+                Data::Str(s) if s == "once_each" => ruleset.pa_limit = saito_battle::setup::PaLimit::OnceEach,
+                Data::Str(s) if s == "once_total" => ruleset.pa_limit = saito_battle::setup::PaLimit::OnceTotal,
+                other => return Err(format!("{module}: preset {id}: invalid `pa_limit` {other:?}")),
+            }
+            if let Data::Map(_) = p.field("limits") {
+                let lim = p.field("limits");
+                let opt_u32 = |field: &str| -> Result<Option<u32>, String> {
+                    match lim.field(field) {
+                        Data::Nil => Ok(None),
+                        Data::Int(n) => u32::try_from(*n).map(Some).map_err(|_| format!("{module}: preset {id}: limits.{field} out of range")),
+                        other => Err(format!("{module}: preset {id}: limits.{field} must be an integer, got {other:?}")),
+                    }
+                };
+                ruleset.limits.standard_copies = opt_u32("standard_copies")?;
+                ruleset.limits.mega_copies = opt_u32("mega_copies")?;
+                ruleset.limits.mega_total = opt_u32("mega_total")?;
+                ruleset.limits.giga_copies = opt_u32("giga_copies")?;
+                ruleset.limits.giga_total = opt_u32("giga_total")?;
+                ruleset.limits.patch_card_mb = opt_u32("patch_card_mb")?;
+                if let Data::List(tiers) = lim.field("mb_tier_copies") {
+                    if tiers.len() != 5 {
+                        return Err(format!("{module}: preset {id}: limits.mb_tier_copies must have 5 entries"));
+                    }
+                    for (slot, val) in ruleset.limits.mb_tier_copies.iter_mut().zip(tiers) {
+                        *slot = match val {
+                            Data::Nil | Data::Bool(false) => None,
+                            Data::Int(n) if *n < 0 => None,
+                            Data::Int(n) => Some(u32::try_from(*n).map_err(|_| format!("{module}: preset {id}: limits.mb_tier_copies out of range"))?),
+                            other => return Err(format!("{module}: preset {id}: limits.mb_tier_copies entry {other:?}")),
+                        };
+                    }
+                }
+            }
             if let Data::Map(only) = p.field("only") {
                 for (fact, allowed) in only {
                     let DataKey::Str(fact) = fact else { continue };
@@ -1114,6 +1300,29 @@ impl Rulesets {
                     for item in category.items.iter().filter(|i| denied.contains(&i.def)) {
                         ruleset.set_allowed(fact, item, false);
                     }
+                }
+            }
+            if let Data::Map(excl) = p.field("exclusive") {
+                for (fact, raw_groups) in excl {
+                    let DataKey::Str(fact) = fact else { continue };
+                    let category = out.category(fact).ok_or_else(|| format!("{module}: preset {id}: no category {fact:?}"))?.clone();
+                    let mut groups = Vec::new();
+                    for raw_group in self::items(raw_groups) {
+                        let mut set = BTreeSet::new();
+                        for n in self::items(raw_group) {
+                            let h = n
+                                .str()
+                                .and_then(|s| ids::handle_of(content, game, category.registry, category.of.as_deref(), s))
+                                .ok_or_else(|| format!("{module}: preset {id}: exclusive.{fact}: {n:?} is none of its items"))?;
+                            for item in category.items.iter().filter(|i| i.def == h) {
+                                set.insert(item.clone());
+                            }
+                        }
+                        if set.len() > 1 {
+                            groups.push(set);
+                        }
+                    }
+                    ruleset.set_exclusive(fact, groups);
                 }
             }
             out.presets.push(ruleset);
@@ -1199,7 +1408,12 @@ impl Rulesets {
 /// it (a variant of its name is its too: [`Group::has`]). (EXE5's team
 /// navis are each a team's, which a party holds to one team's.)
 fn groups(content: &Content, game: &str, builds: &Builds) -> Vec<Group> {
-    let mut groups: Vec<Group> = builds.groups.iter().map(|g| Group { id: g.id.clone(), color: g.color, members: BTreeSet::new() }).collect();
+    let mut groups: Vec<Group> = builds.groups.iter().map(|g| Group { id: g.id.clone(), color: g.color, members: BTreeSet::new(), variants: BTreeSet::new() }).collect();
+    for (fact, variant, version) in builds.version_variants() {
+        if let Some(g) = groups.iter_mut().find(|g| g.id == version) {
+            g.variants.insert((fact, variant));
+        }
+    }
     let own = |registry: Registry, key: &str| content.defs.extension(registry, key, "version").and_then(Data::str).map(str::to_string);
     for h in 0..content.defs.chips.len() as u16 {
         let key = &content.defs.chip(ChipHandle(h)).key;
@@ -1998,5 +2212,179 @@ mod tests {
             assert!(preset.allows("navi", chargeman.0), "{preset_id} must allow ChargeMan");
             assert!(Checked::under(&content, "exe6", &charge_side, &r, preset).ready());
         }
+    }
+
+    #[test]
+    fn exe3_presets_legality_version_styles_exclusives_mb_tiers_and_foldrbak_once() {
+        use crate::build::Checked;
+        use saito_battle::content::ChipCode;
+        use saito_battle::custom::FolderChip;
+        use saito_battle::setup::PaLimit;
+
+        let content = crate::testing::exe3_content();
+        let r = Rulesets::of(&content, "exe3").unwrap();
+        let builds = Builds::of(&content, "exe3").unwrap();
+
+        // 1. All 4 presets exist in order, all single-version.
+        let ids_in_order: Vec<&str> = r.presets.iter().filter_map(|p| match &p.name { Name::Preset(id) => Some(id.as_str()), _ => None }).collect();
+        assert_eq!(ids_in_order, ["unrestricted", "foldrbak_once", "official", "jp"]);
+        let unrestricted = r.preset("unrestricted").unwrap();
+        let foldrbak_once = r.preset("foldrbak_once").unwrap();
+        let official = r.preset("official").unwrap();
+        let jp = r.preset("jp").unwrap();
+        assert!(unrestricted.one_per_build && !unrestricted.foldrbak_once && unrestricted.pa_limit == PaLimit::Default);
+        assert!(foldrbak_once.one_per_build && foldrbak_once.foldrbak_once && foldrbak_once.pa_limit == PaLimit::Default);
+        assert!(official.one_per_build && official.foldrbak_once && official.pa_limit == PaLimit::OnceTotal);
+        assert!(jp.one_per_build && jp.foldrbak_once && jp.pa_limit == PaLimit::OnceEach);
+        assert_eq!(jp.limits.mb_tier_copies, [None, None, Some(3), Some(2), Some(1)]);
+
+        // 2. Unobtainable legality: chip codes & NaviCust colors rejected, while Punk/BassGS/V5/Panic normal codes pass.
+        let chip = |name: &str| ids::chip(&content, "exe3", name).unwrap();
+        let code = |ch: char| ChipCode::from_letter(ch).unwrap();
+        for (name, bad_code) in [
+            ("bub-v", '*'), ("bublside", '*'), ("heat-v", '*'), ("heatside", '*'),
+            ("zapring1", '*'), ("yo-yo1", '*'), ("metagel1", '*'), ("panic", '*'),
+            ("mettaur", 'E'), ("mettaur", 'M'), ("mettaur", 'O'),
+            ("bunny", 'A'), ("bunny", 'I'), ("bunny", 'L'),
+            ("spikey", 'A'), ("spikey", 'R'), ("spikey", 'U'),
+            ("swordy", 'D'), ("swordy", 'I'), ("swordy", 'O'),
+            ("jelly", 'J'), ("jelly", 'L'), ("jelly", 'R'),
+            ("mushy", 'M'), ("mushy", 'S'), ("mushy", 'Y'),
+            ("momogra", 'M'), ("momogra", 'O'), ("momogra", 'U'),
+            ("killreye", 'I'), ("killreye", 'L'), ("killreye", 'R'),
+            ("scuttlst", 'D'), ("scuttlst", 'E'), ("scuttlst", 'R'),
+            ("sandstge", '*'), ("metlstge", '*'),
+        ] {
+            assert!(!r.legality.chip_code_allowed(chip(name), code(bad_code), false), "{name} {bad_code} must be unobtainable");
+        }
+        assert!(r.legality.chip_code_allowed(chip("panic"), code('A'), false));
+        assert!(r.legality.chip_code_allowed(chip("punk"), code('P'), false));
+        assert!(r.legality.chip_code_allowed(chip("bassgs"), code('X'), false));
+        assert!(r.legality.chip_code_allowed(chip("plantmnv5"), code('P'), false));
+
+        let hp500 = ids::entry(&content, "exe3", "navicust_programs", "hp-500").unwrap();
+        let reg5 = ids::entry(&content, "exe3", "navicust_programs", "reg-5").unwrap();
+        assert!(!r.legality.navicust_color_allowed(hp500, "white", false));
+        assert!(!r.legality.navicust_color_allowed(hp500, "pink", false));
+        assert!(r.legality.navicust_color_allowed(hp500, "yellow", false));
+        assert!(!r.legality.navicust_color_allowed(reg5, "pink", false));
+        assert!(r.legality.navicust_color_allowed(reg5, "white", false));
+
+        let mut unobt = builds.new_build(&content, "white").unwrap();
+        let mut f = unobt.folder(&content);
+        f.chips[0] = Some(FolderChip::new(chip("bub-v"), code('*')));
+        unobt.set_folder(&content, &f).unwrap();
+        assert!(Checked::under(&content, "exe3", &unobt, &r, unrestricted).problems.iter().any(|p| p.what == Wrong::Unobtainable));
+
+        // Legal build with Punk + BassGS + Panic A + EX code passes Unrestricted & Official.
+        let mut legal = builds.new_build(&content, "white").unwrap();
+        let mut f = legal.folder(&content);
+        f.chips[0] = Some(FolderChip::new(chip("punk"), code('P')));
+        f.chips[1] = Some(FolderChip::new(chip("bassgs"), code('X')));
+        f.chips[2] = Some(FolderChip::new(chip("panic"), code('A')));
+        legal.set_folder(&content, &f).unwrap();
+        assert!(Checked::under(&content, "exe3", &legal, &r, unrestricted).ready());
+        assert!(Checked::under(&content, "exe3", &legal, &r, official).ready());
+        assert!(Checked::under(&content, "exe3", &legal, &r, jp).ready(), "Panic A is allowed in JP rules");
+
+        // 3. Single-version enforces Ground (White) vs Blue Gigas and Shadow (Blue) vs White Gigas.
+        let mut mixed_style = builds.new_build(&content, "white").unwrap();
+        builds.take_preset(&content, &mut mixed_style, "style_type", "ground").unwrap();
+        let mut f = mixed_style.folder(&content);
+        f.chips[0] = Some(FolderChip::new(chip("foldrbak"), code('*')));
+        mixed_style.set_folder(&content, &f).unwrap();
+        let probs = Checked::under(&content, "exe3", &mixed_style, &r, unrestricted).problems;
+        assert!(probs.iter().any(|p| matches!(&p.what, Wrong::Mixed { groups, .. } if groups == &["white", "blue"])), "{probs:?}");
+
+        builds.take_preset(&content, &mut mixed_style, "style_type", "shadow").unwrap();
+        assert!(Checked::under(&content, "exe3", &mixed_style, &r, unrestricted).ready());
+
+        // 4. JP rules: Rook banned, HubBatc + BugStop mutually exclusive, Navi V1-V5 mutually exclusive, Bass Gigas unrestricted.
+        let mut with_rook = builds.new_build(&content, "white").unwrap();
+        let mut f = with_rook.folder(&content);
+        f.chips[0] = Some(FolderChip::new(chip("rook"), code('*')));
+        with_rook.set_folder(&content, &f).unwrap();
+        assert!(Checked::under(&content, "exe3", &with_rook, &r, jp).problems.iter().any(|p| matches!(p.what, Wrong::NotAllowed { .. })));
+
+        let mut nav_dup = builds.new_build(&content, "white").unwrap();
+        let mut f = nav_dup.folder(&content);
+        f.chips[0] = Some(FolderChip::new(chip("plantman"), code('P')));
+        f.chips[1] = Some(FolderChip::new(chip("plantmnv4"), code('P')));
+        nav_dup.set_folder(&content, &f).unwrap();
+        let checked_nav = Checked::under(&content, "exe3", &nav_dup, &r, jp);
+        assert!(checked_nav.problems.iter().any(|p| p.field.as_deref() == Some("folder") && matches!(p.what, Wrong::Exclusive { .. })), "{:?}", checked_nav.problems);
+        // Folder editor view refuses adding PlantMnV2 when PlantMan is already in folder.
+        let mut one_plant = builds.new_build(&content, "white").unwrap();
+        let mut f = one_plant.folder(&content);
+        f.chips[0] = Some(FolderChip::new(chip("plantman"), code('P')));
+        one_plant.set_folder(&content, &f).unwrap();
+        let mut checked_one = Checked::under(&content, "exe3", &one_plant, &r, jp);
+        assert!(checked_one.ready());
+        // Folder editor checks an open slot (29 chips) when offering replacements.
+        let mut offered_folder = one_plant.folder(&content);
+        offered_folder.chips[29] = None;
+        let view = checked_one.folder_view(&content, &offered_folder).unwrap();
+        assert!(matches!(view.refusal(chip("plantmnv2")), Some(Wrong::Exclusive { .. })), "{:?}", view.refusal(chip("plantmnv2")));
+        assert_eq!(view.refusal(chip("flashman")), None);
+
+        // HubBatc + BugStop mutually exclusive in JP NaviCust (using compressed shapes so placement is valid on 5x5).
+        let hubbatc = ids::entry(&content, "exe3", "navicust_programs", "hubbatc").unwrap();
+        let bugstop = ids::entry(&content, "exe3", "navicust_programs", "bugstop").unwrap();
+        let place_nc = |prog: EntryHandle, color: &'static str, x: i64, y: i64, rot: i64, comp: bool| {
+            Fact::Record(vec![
+                ("program", Fact::Value(Value::Def(Registry::Entry, prog.0))),
+                ("color", Fact::Name(color)),
+                ("x", Fact::Value(Value::Int(x))),
+                ("y", Fact::Value(Value::Int(y))),
+                ("rotation", Fact::Value(Value::Int(rot))),
+                ("compressed", Fact::Value(Value::Bool(comp))),
+            ])
+        };
+        let mut hub_bug = builds.new_build(&content, "white").unwrap();
+        hub_bug.set_fact(&content, "navicust_programs", &[
+            place_nc(hubbatc, "orange", 3, 3, 0, true),
+            place_nc(bugstop, "white", 1, 3, 0, true),
+        ]).unwrap();
+        assert!(
+            Checked::under(&content, "exe3", &hub_bug, &r, jp)
+                .problems
+                .iter()
+                .any(|p| p.field.as_deref() == Some("navicust_programs") && matches!(p.what, Wrong::Exclusive { .. })),
+            "JP must reject HubBatc + BugStop together"
+        );
+
+        // Bass + BassGS with GigFldr1 EX code: NOT restricted by JP Navi family rule!
+        let mut bass_duo = builds.new_build(&content, "white").unwrap();
+        let gigfldr1_ex = ids::entry(&content, "exe3", "navicust_ex_codes", "gigfldr1").unwrap();
+        bass_duo.set_fact(&content, "navicust_ex_code", &[Fact::Value(Value::Def(Registry::Entry, gigfldr1_ex.0))]).unwrap();
+        let mut f = bass_duo.folder(&content);
+        f.chips[0] = Some(FolderChip::new(chip("bass"), code('X')));
+        f.chips[1] = Some(FolderChip::new(chip("bassgs"), code('X')));
+        bass_duo.set_folder(&content, &f).unwrap();
+        assert!(Checked::under(&content, "exe3", &bass_duo, &r, jp).ready(), "Bass Gigas must remain unrestricted in JP rules");
+
+        // 5. JP Standard chip MB-tier copy limits: 0-29MB: 4, 30-39MB: 3, 40-49MB: 2, 50MB+: 1; Mega stays 1 even at 10MB.
+        let mut mb_side = builds.new_build(&content, "white").unwrap();
+        let mut f = mb_side.folder(&content);
+        // cannon is 8MB (<=29MB -> 4 ok), bublside is 30MB (3 ok, 4 bad), antidmg is 45MB (2 ok, 3 bad), varswrd is 68MB (1 ok, 2 bad).
+        for i in 0..4 { f.chips[i] = Some(FolderChip::new(chip("bublside"), code('B'))); }
+        mb_side.set_folder(&content, &f).unwrap();
+        assert!(Checked::under(&content, "exe3", &mb_side, &r, unrestricted).ready());
+        assert!(Checked::under(&content, "exe3", &mb_side, &r, jp).problems.iter().any(|p| matches!(p.what, Wrong::Copies { chip: c, count } if c == chip("bublside") && count.limit == 3)));
+
+        let mut f = builds.new_build(&content, "white").unwrap().folder(&content);
+        for i in 0..3 { f.chips[i] = Some(FolderChip::new(chip("antidmg"), code('C'))); }
+        mb_side.set_folder(&content, &f).unwrap();
+        assert!(Checked::under(&content, "exe3", &mb_side, &r, jp).problems.iter().any(|p| matches!(p.what, Wrong::Copies { chip: c, count } if c == chip("antidmg") && count.limit == 2)));
+
+        let mut f = builds.new_build(&content, "white").unwrap().folder(&content);
+        for i in 0..2 { f.chips[i] = Some(FolderChip::new(chip("varswrd"), code('B'))); }
+        mb_side.set_folder(&content, &f).unwrap();
+        assert!(Checked::under(&content, "exe3", &mb_side, &r, jp).problems.iter().any(|p| matches!(p.what, Wrong::Copies { chip: c, count } if c == chip("varswrd") && count.limit == 1)));
+
+        let mut f = builds.new_build(&content, "white").unwrap().folder(&content);
+        for i in 0..2 { f.chips[i] = Some(FolderChip::new(chip("fullcust"), code('*'))); }
+        mb_side.set_folder(&content, &f).unwrap();
+        assert!(Checked::under(&content, "exe3", &mb_side, &r, jp).problems.iter().any(|p| matches!(p.what, Wrong::Copies { chip: c, count } if c == chip("fullcust") && count.limit == 1)));
     }
 }

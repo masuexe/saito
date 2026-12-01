@@ -858,6 +858,12 @@ impl Play {
         start.sun_enabled = self.waiting.as_ref().map_or(true, |s| s.sun_enabled);
         start.ds_shout_enabled = caps.ds_shout_toggle && self.waiting.as_ref().is_some_and(|s| s.ruleset.allow_ds);
         start.ds_shout_max_only = start.ds_shout_enabled && self.waiting.as_ref().is_some_and(|s| s.ds_shout_max_only);
+        start.foldrbak_once = caps.foldrbak_once_toggle && self.waiting.as_ref().is_some_and(|s| s.ruleset.foldrbak_once);
+        start.pa_limit = if caps.pa_limit_toggle {
+            self.waiting.as_ref().map_or(saito_battle::setup::PaLimit::Default, |s| s.ruleset.pa_limit)
+        } else {
+            saito_battle::setup::PaLimit::Default
+        };
         start.exit = Some(view.invoke_wait_exit(direct).to_string());
         start.full = full;
         if shell.still {

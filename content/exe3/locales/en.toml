@@ -523,7 +523,10 @@ language = "en"
 "category.folder" = "Chips"
 "category.navicust_programs" = "NaviCust"
 "category.navicust_ex_code" = "EX Codes"
-"preset.unrestricted" = "Unrestricted"
+"preset.unrestricted" = "Legal Unrestricted"
+"preset.foldrbak_once" = "FoldrBak Once"
+"preset.official" = "Official Tournament"
+"preset.jp" = "JP Rules"
 "theirs" = "Host Rules"
 
 [battle_themes]

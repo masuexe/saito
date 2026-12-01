@@ -52,6 +52,15 @@ pub mod effects {
     pub const TIMING_GUARD: u32 = 0x0001_0000;
     /// Disables link-battle screen-dimming Cut-In (TFC): original EXE3 behavior.
     pub const NO_CUT_IN: u32 = 0x0002_0000;
+    /// EXE3 rule: FoldrBak may only succeed once per round; subsequent uses fizzle
+    /// (`invalid`) while FoldrBak still remains in the restored folder.
+    pub const FOLDRBAK_ONCE: u32 = 0x0004_0000;
+    /// EXE3 rule: each distinct Program Advance may only be formed once per round
+    /// (NavRcycl reusing a PA does not count).
+    pub const PA_ONCE_EACH: u32 = 0x0008_0000;
+    /// EXE3 rule: at most one Program Advance total may be formed per round
+    /// (NavRcycl reusing a PA does not count).
+    pub const PA_ONCE_TOTAL: u32 = 0x0000_8000;
     /// Indoor battle (no sunlight): overrides EXE5's default `sun = true` so
     /// GunDelSol / Django / Sol Cross run in shade/indoor mode.
     pub const NO_SUN: u32 = 0x0010_0000;
@@ -95,6 +104,44 @@ pub mod effects {
     /// Encode a per-round ABD high-class chip repeat cap (`0` = off, `1..=15` = max uses).
     pub const fn with_abd_chip_cap(effects: u32, cap: u8) -> u32 {
         (effects & !ABD_CAP_MASK) | (((cap & 0x0F) as u32) << ABD_CAP_SHIFT)
+    }
+
+    /// Extract the per-round Program Advance limit override from `effects`.
+    pub const fn pa_limit(effects: u32) -> super::PaLimit {
+        if effects & PA_ONCE_TOTAL != 0 {
+            super::PaLimit::OnceTotal
+        } else if effects & PA_ONCE_EACH != 0 {
+            super::PaLimit::OnceEach
+        } else {
+            super::PaLimit::Default
+        }
+    }
+}
+
+/// Per-round Program Advance formation limit override (used by EXE3 rulesets).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum PaLimit {
+    /// Follow the game's default (`layout.program_advances.once_a_round`).
+    #[default]
+    Default = 0,
+    /// Each distinct Program Advance may form at most once per round (EXE3 JP rules).
+    OnceEach = 1,
+    /// At most one Program Advance total may form per round (EXE3 Capcom Official Tournament rules).
+    OnceTotal = 2,
+}
+
+impl PaLimit {
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    pub const fn from_u8(v: u8) -> Option<PaLimit> {
+        match v {
+            0 => Some(PaLimit::Default),
+            1 => Some(PaLimit::OnceEach),
+            2 => Some(PaLimit::OnceTotal),
+            _ => None,
+        }
     }
 }
 
