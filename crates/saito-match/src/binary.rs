@@ -211,6 +211,12 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
         out.push(b'T');
         out.push(m.dimming_counter.as_u8());
     }
+    if m.stage_weight_class != crate::StageWeightClass::TriBattle
+        && crate::capabilities::for_game(&m.game).stage_weight_class
+    {
+        out.push(b'W');
+        out.push(m.stage_weight_class.as_u8());
+    }
     if m.foldrbak_once && crate::capabilities::for_game(&m.game).foldrbak_once_toggle {
         out.push(b'F');
         out.push(1);
@@ -266,6 +272,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut all_guard_disabled = false;
     let mut dark_cut_in_fix = false;
     let mut dimming_counter = crate::DimmingCounterMode::TimingGuard;
+    let mut stage_weight_class = crate::StageWeightClass::TriBattle;
     let mut foldrbak_once = false;
     let mut pa_limit = saito_battle::setup::PaLimit::Default;
     let mut sun_enabled = true;
@@ -278,6 +285,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut seen_all_guard = false;
     let mut seen_dark_cut_in = false;
     let mut seen_dimming_counter = false;
+    let mut seen_stage_weight_class = false;
     let mut seen_foldrbak_once = false;
     let mut seen_pa_limit = false;
     let mut seen_sun = false;
@@ -344,6 +352,15 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
                 seen_dimming_counter = true;
                 at += 2;
             }
+            b'W' if !seen_stage_weight_class => {
+                if !crate::capabilities::for_game(content.game()).stage_weight_class {
+                    return Err(format!("stage weight class option is not supported for {}", content.game()));
+                }
+                stage_weight_class = crate::StageWeightClass::from_u8(bytes[at + 1])
+                    .ok_or_else(|| format!("stage weight class: unknown mode {}", bytes[at + 1]))?;
+                seen_stage_weight_class = true;
+                at += 2;
+            }
             b'F' if !seen_foldrbak_once => {
                 if !crate::capabilities::for_game(content.game()).foldrbak_once_toggle {
                     return Err(format!("foldrbak once option is not supported for {}", content.game()));
@@ -383,7 +400,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
         }
     }
     finished(bytes, at)?;
-    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only })
+    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only })
 }
 
 
@@ -812,6 +829,66 @@ mod tests {
             assert_eq!(eff & effects::FOLDRBAK_ONCE != 0, foldrbak_once);
             assert_eq!(effects::pa_limit(eff), pa_limit);
         }
+    }
+
+    #[test]
+    fn exe3_stage_weight_class_pools_and_binary_roundtrip() {
+        use crate::StageWeightClass;
+
+        let exe3 = crate::testing::exe3_content();
+        let lp = &exe3.rules().link_pick;
+        assert_eq!(lp.pools.len(), 3, "Light / Middle / Heavy pools");
+        assert_eq!(
+            lp.pools.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![12, 112, 60],
+            "weighted slot counts (total weights 48/4, 448/4, 240/4)"
+        );
+        assert_eq!(lp.match_stages.len(), 106, "8 light + 64 middle + 34 heavy ROM entries");
+
+        let live3 = crate::pick::live(&exe3, "exe3", 23, None).unwrap();
+        for mode in [
+            StageWeightClass::TriBattle,
+            StageWeightClass::Light,
+            StageWeightClass::Middle,
+            StageWeightClass::Heavy,
+            StageWeightClass::All,
+        ] {
+            let mut m = live3.clone();
+            m.stage_weight_class = mode;
+            let bytes = match_bytes(&exe3, &m).unwrap();
+            let back = read_match(&exe3, &bytes).unwrap();
+            assert_eq!(back.stage_weight_class, mode);
+        }
+
+        // Verify Tri-Battle draws R1 Light, R2 Middle, R3 Heavy; single-pool modes lock strictly to their pool.
+        for seed in 1..=25u32 {
+            let mut m = crate::Match::empty(&exe3, "exe3").unwrap();
+            m.stage_weight_class = StageWeightClass::TriBattle;
+            let tri = m.places(&exe3, seed).unwrap();
+            let keys: Vec<&str> = tri.iter().map(|p| crate::ids::local(&exe3.defs.stage(p.stage).key)).collect();
+            assert!(keys[0].starts_with("light-"), "seed {seed} R1 must be light, got {}", keys[0]);
+            assert!(keys[1].starts_with("middle-"), "seed {seed} R2 must be middle, got {}", keys[1]);
+            assert!(keys[2].starts_with("heavy-"), "seed {seed} R3 must be heavy, got {}", keys[2]);
+
+            for (mode, prefix) in [
+                (StageWeightClass::Light, "light-"),
+                (StageWeightClass::Middle, "middle-"),
+                (StageWeightClass::Heavy, "heavy-"),
+            ] {
+                m.stage_weight_class = mode;
+                for p in m.places(&exe3, seed).unwrap() {
+                    let k = crate::ids::local(&exe3.defs.stage(p.stage).key);
+                    assert!(k.starts_with(prefix), "seed {seed} {mode:?} got {k}");
+                }
+            }
+        }
+
+        // Non-EXE3 games reject the `b'W'` trailer tag.
+        let exe6 = crate::testing::exe6_content();
+        let live6 = crate::pick::live(&exe6, "exe6", 5, None).unwrap();
+        let mut bad = match_bytes(&exe6, &live6).unwrap();
+        bad.extend_from_slice(&[b'W', 1]);
+        assert!(read_match(&exe6, &bad).is_err(), "EXE6 must reject stage weight class tag");
     }
 
     /// Where fact `name` of a side starts in its compact form: the bytes of

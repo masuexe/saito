@@ -193,3 +193,27 @@ msgstr "즐겨찾기 없음"
 
 msgid "Random favorite combo"
 msgstr "랜덤 즐겨찾기 조합"
+
+msgid "Weight class"
+msgstr "체급"
+
+msgid "All"
+msgstr "전체"
+
+msgid "Light"
+msgstr "경량급"
+
+msgid "Middle"
+msgstr "중량급"
+
+msgid "Heavy"
+msgstr "헤비급"
+
+msgid "Light {}"
+msgstr "경량 {}"
+
+msgid "Middle {}"
+msgstr "중량 {}"
+
+msgid "Heavy {}"
+msgstr "헤비 {}"

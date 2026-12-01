@@ -282,6 +282,9 @@ fn room_settings(shell: &Shell, view: &ReplaysView, game: &str, ready: &Ready, i
     if caps.dimming_counter_toggle {
         parts.push(view.invoke_dimming_counter_word(m.dimming_counter.as_u8() as i32).into());
     }
+    if caps.stage_weight_class {
+        parts.push(view.invoke_stage_weight_class_word(m.stage_weight_class.as_u8() as i32).into());
+    }
     if caps.ds_sun_toggle && !m.sun_enabled {
         parts.push(view.invoke_sun_word(m.sun_enabled).into());
     }

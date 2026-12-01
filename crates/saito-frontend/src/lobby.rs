@@ -470,6 +470,8 @@ pub struct Settings {
     pub dark_cut_in_fix: bool,
     /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
     pub dimming_counter: saito_match::DimmingCounterMode,
+    /// EXE3 NetBattle stage weight-class pool (`TriBattle` / `Light` / `Middle` / `Heavy` / `All`).
+    pub stage_weight_class: saito_match::StageWeightClass,
     /// EXE5 outdoor sunlight state (`true` = Outdoor/Sunny default, `false` = Indoor/Shade).
     pub sun_enabled: bool,
     /// EXE5DS rule: force any Shout trigger (mic or quick-shout) to Tier 3 / Full Synchro.
@@ -504,6 +506,7 @@ impl Settings {
             all_guard_disabled: false,
             dark_cut_in_fix: false,
             dimming_counter: saito_match::DimmingCounterMode::TimingGuard,
+            stage_weight_class: saito_match::StageWeightClass::TriBattle,
             sun_enabled: true,
             ds_shout_max_only: false,
         }
@@ -538,6 +541,7 @@ impl Settings {
             all_guard_disabled: m.all_guard_disabled,
             dark_cut_in_fix: m.dark_cut_in_fix,
             dimming_counter: m.dimming_counter,
+            stage_weight_class: m.stage_weight_class,
             sun_enabled: m.sun_enabled,
             ds_shout_max_only: m.ds_shout_max_only,
         }
@@ -627,6 +631,10 @@ impl Settings {
         if self.dimming_counter != saito_match::DimmingCounterMode::TimingGuard && caps.dimming_counter_toggle {
             w.put(&0x45u8);
             w.put(&self.dimming_counter.as_u8());
+        }
+        if self.stage_weight_class != saito_match::StageWeightClass::TriBattle && caps.stage_weight_class {
+            w.put(&0x49u8);
+            w.put(&self.stage_weight_class.as_u8());
         }
         if !self.ruleset.limits.is_empty() {
             w.put(&0x30u8);
@@ -757,6 +765,7 @@ impl Settings {
         let mut all_guard_disabled = false;
         let mut dark_cut_in_fix = false;
         let mut dimming_counter = saito_match::DimmingCounterMode::TimingGuard;
+        let mut stage_weight_class = saito_match::StageWeightClass::TriBattle;
         let mut sun_enabled = true;
         let mut ds_shout_max_only = false;
         let mut allow_ds = false;
@@ -839,6 +848,13 @@ impl Settings {
                 let raw: u8 = r.get().map_err(bad)?;
                 dimming_counter = saito_match::DimmingCounterMode::from_u8(raw)
                     .ok_or_else(|| format!("dimming counter: unknown mode ({raw})"))?;
+            } else if v == 0x49 {
+                if !saito_match::capabilities::for_game(&game).stage_weight_class {
+                    return Err(format!("stage weight class option is not supported for {game}"));
+                }
+                let raw: u8 = r.get().map_err(bad)?;
+                stage_weight_class = saito_match::StageWeightClass::from_u8(raw)
+                    .ok_or_else(|| format!("stage weight class: unknown mode ({raw})"))?;
             } else if v == 0x46 {
                 if !saito_match::capabilities::for_game(&game).foldrbak_once_toggle {
                     return Err(format!("foldrbak once option is not supported for {game}"));
@@ -890,7 +906,7 @@ impl Settings {
         if let Some(problem) = saito_match::check::check_rounds(content, &game, &rounds).into_iter().next() {
             return Err(problem);
         }
-        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, sun_enabled, ds_shout_max_only })
+        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only })
     }
 
     /// The settings' hash, of their bytes.
@@ -1545,6 +1561,14 @@ impl Lobby {
             return false;
         }
         self.propose(Settings { dimming_counter, ..self.mine.clone() })
+    }
+
+    /// Change the EXE3 NetBattle stage weight-class pool (`TriBattle`, `Light`, `Middle`, `Heavy`, or `All`), the host alone.
+    pub fn set_stage_weight_class(&mut self, stage_weight_class: saito_match::StageWeightClass) -> bool {
+        if !saito_match::capabilities::for_game(&self.mine.game).stage_weight_class {
+            return false;
+        }
+        self.propose(Settings { stage_weight_class, ..self.mine.clone() })
     }
 
     /// Change whether EXE5 outdoor sunlight is active (`true` = Sunny, `false` = Indoor), the host alone.
@@ -4086,6 +4110,60 @@ mod tests {
         let fx = start0.setup.settings.effects;
         assert_ne!(fx & effects::TIMING_GUARD, 0);
         assert_eq!(fx & effects::NO_CUT_IN, 0);
+    }
+
+    #[test]
+    fn exe3_stage_weight_class_syncs_in_lobby_and_selects_pools() {
+        use saito_match::StageWeightClass;
+
+        let exe3 = saito_match::testing::exe3_content();
+        let exe6 = saito_match::testing::exe6_content();
+        let rules3 = Rulesets::of(&exe3, "exe3").unwrap();
+        let rules6 = Rulesets::of(&exe6, "exe6").unwrap();
+
+        let base3 = Settings::new("exe3", TRIPLE_BATTLE, rules3.presets[0].clone());
+        assert_eq!(base3.stage_weight_class, StageWeightClass::TriBattle);
+        let base3_bytes = base3.to_bytes(&exe3);
+        assert_eq!(Settings::from_bytes(&exe3, &rules3, &base3_bytes).unwrap(), base3);
+
+        for mode in [StageWeightClass::Light, StageWeightClass::Middle, StageWeightClass::Heavy, StageWeightClass::All] {
+            let mut s = base3.clone();
+            s.stage_weight_class = mode;
+            let bytes = s.to_bytes(&exe3);
+            assert_eq!(bytes.len(), base3_bytes.len() + 2, "0x49 + mode trailer");
+            assert_eq!(Settings::from_bytes(&exe3, &rules3, &bytes).unwrap(), s);
+        }
+
+        // EXE6 rejects raw 0x49 tag.
+        let mut tampered6 = Settings::new("exe6", TRIPLE_BATTLE, rules6.presets[0].clone()).to_bytes(&exe6);
+        tampered6.extend_from_slice(&[0x49, 2]);
+        assert!(Settings::from_bytes(&exe6, &rules6, &tampered6).is_err(), "exe6 must reject tag 0x49");
+
+        // Host proposes Heavy -> joiner adopts Heavy -> joiner cannot change -> all agreed rounds come from heavy-*.
+        let now = Instant::now();
+        let rules3 = Arc::new(rules3);
+        let builds3 = saito_match::build::Builds::of(&exe3, "exe3").unwrap();
+        let side3 = builds3.new_build(&exe3, &builds3.groups[0].id).unwrap();
+        let mut host_settings = base3.clone();
+        host_settings.stage_weight_class = StageWeightClass::Heavy;
+        let mut lobbies = [
+            Lobby::new(Role::Host, &exe3, rules3.clone(), host_settings, side3.clone(), 111, Duration::from_secs(10)),
+            Lobby::new(Role::Join, &exe3, rules3.clone(), base3, side3, 222, Duration::from_secs(10)),
+        ];
+        run(&mut lobbies, now, 4, &mut |_, _| {});
+        assert_eq!(lobbies[1].settings().stage_weight_class, StageWeightClass::Heavy, "joiner adopts Heavy");
+        assert!(!lobbies[1].set_stage_weight_class(StageWeightClass::Light), "joiner cannot change stage_weight_class");
+        assert!(lobbies[0].set_ready(true));
+        assert!(lobbies[1].set_ready(true));
+        run(&mut lobbies, now, 20, &mut |_, _| {});
+        load(&mut lobbies, now);
+        let agreed = [0, 1].map(|i| started(&mut lobbies[i], now));
+        assert_eq!(agreed[0].m.stage_weight_class, StageWeightClass::Heavy);
+        assert_eq!(agreed[1].m.stage_weight_class, StageWeightClass::Heavy);
+        for r in &agreed[0].m.rounds {
+            let key = saito_match::ids::local(&exe3.defs.stage(r.stage.unwrap()).key);
+            assert!(key.starts_with("heavy-"), "agreed round stage must be heavy-*, got {key}");
+        }
     }
 
     #[test]

@@ -5567,4 +5567,130 @@ mod tests {
         assert_eq!(b2.collision.get(c1).f1 & f1::SHADOW, 0, "Shadow must clear after 360 ticks");
         assert_eq!(b2.objects.sprite(p1).look.color_shader, 0, "Black shader must clear after 360 ticks");
     }
+
+    #[test]
+    fn exe3_weight_class_stage_gimmicks_all_run_cleanly() {
+        use saito_battle::battle::{Battle, fight, mode};
+        use saito_battle::input::{PlayerTick, keys};
+
+        let content = exe3_content();
+        let compat = Compat::exe3();
+        let chip = |name: &str| saito_match::ids::chip(&content, "exe3", name).unwrap();
+
+        let make_on_stage = |stage_key: &str| -> Battle {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let mut round_setup = setup_of(&setup, &content, compat).unwrap();
+            round_setup.settings.stage = saito_match::ids::stage(&content, "exe3", stage_key)
+                .unwrap_or_else(|| panic!("missing EXE3 stage {stage_key}"));
+            let mut b = Battle::new(round_setup, content.clone());
+            let mut last = [None; 2];
+            for _ in 0..3000 {
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    break;
+                }
+                let input = [0, 1].map(|side| {
+                    last[side] = saito_battle::scenario::custom_choice(&b, side, last[side]);
+                    PlayerTick::buttons(0).with_choice(last[side])
+                });
+                b.tick(&input, Default::default());
+            }
+            assert_eq!(b.round.mode, mode::FIGHTING, "{stage_key} must enter FIGHTING");
+            b
+        };
+
+        let step = |b: &mut Battle, p0: u16, p1: u16| {
+            b.tick(&[PlayerTick::buttons(p0), PlayerTick::buttons(p1)], Default::default());
+        };
+
+        let count_kind = |b: &Battle, local_kind: &str| -> usize {
+            b.objects
+                .in_order()
+                .into_iter()
+                .filter(|&r| saito_match::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == local_kind)
+                .count()
+        };
+
+        // 1. Light RockCube (`light-7`), Middle Boulder (`middle-3`), Middle IceCube (`middle-5`), Heavy MetalCube + PlasmaStage (`heavy-7`).
+        let b_light = make_on_stage("light-7");
+        assert_eq!(count_kind(&b_light, "rockcube/rock"), 2, "light-7 spawns 2 RockCubes");
+
+        let b_boulder = make_on_stage("middle-3");
+        assert_eq!(count_kind(&b_boulder, "boulder"), 2, "middle-3 spawns 2 500-HP Boulders");
+
+        let b_ice = make_on_stage("middle-5");
+        assert_eq!(count_kind(&b_ice, "rockcube/ice"), 2, "middle-5 spawns 2 IceCubes");
+
+        let mut b_plasma = make_on_stage("heavy-7");
+        assert_eq!(count_kind(&b_plasma, "rockcube/metal"), 2, "heavy-7 spawns 2 500-HP MetalCubes");
+        assert_eq!(count_kind(&b_plasma, "stage/plasma"), 2, "heavy-7 spawns 2 PlasmaStage controllers");
+        let mut saw_spark = false;
+        for _ in 0..40 {
+            step(&mut b_plasma, 0, 0);
+            if count_kind(&b_plasma, "stage/plasma-spark") > 0 {
+                saw_spark = true;
+                break;
+            }
+        }
+        assert!(saw_spark, "PlasmaStage must periodically spawn PlasmaSparks");
+
+        // 2. Heavy Flag stage (`heavy-11`): 2 × 1000-HP flags; destroying side 1's flag immediately ends the round!
+        let mut b_flag = make_on_stage("heavy-11");
+        assert_eq!(count_kind(&b_flag, "flag"), 2, "heavy-11 spawns 2 Flags");
+        let mut flag1 = None;
+        for h in b_flag.objects.in_order() {
+            let o = b_flag.objects.get(h);
+            if saito_match::ids::local(&content.defs.kind(o.kind).key) == "flag" {
+                assert_eq!(o.max_hp, 1000, "Stage Flag must have 1000 HP");
+                if o.alliance == 1 {
+                    flag1 = Some(h);
+                }
+            }
+        }
+        let flag1 = flag1.expect("side 1 Flag must exist");
+        b_flag.objects.get_mut(flag1).hp = 1;
+        // Move side 1 Navi up off row 2 so Cannon hits the Flag at (6, 2) cleanly!
+        for t in 0..16 {
+            step(&mut b_flag, 0, if t == 1 { keys::UP } else { 0 });
+        }
+        let cannon = chip("cannon");
+        b_flag.hands[0].ids = [None; 6];
+        b_flag.hands[0].ids[0] = Some(cannon);
+        b_flag.hands[0].damage[0] = 40;
+        b_flag.hands[0].cursor = 0;
+        for t in 0..80 {
+            step(&mut b_flag, if t == 2 { keys::A } else { 0 }, 0);
+            if b_flag.is_battle_over() {
+                break;
+            }
+        }
+        assert!(b_flag.is_battle_over(), "Destroying opponent's Flag must end the round immediately");
+
+        // 3. Heavy Gear + TurnGuardian stage (`heavy-29`) and Heavy BlkBomb/Guardian stages (`heavy-25`, `heavy-27`).
+        let mut b_gear = make_on_stage("heavy-29");
+        assert_eq!(count_kind(&b_gear, "gear"), 2, "heavy-29 spawns 2 80-HP Gears");
+        assert_eq!(count_kind(&b_gear, "stage/turn-guardian"), 1, "heavy-29 spawns TurnGuardian controller");
+        let mut gear_x_before = Vec::new();
+        for h in b_gear.objects.in_order() {
+            let o = b_gear.objects.get(h);
+            if saito_match::ids::local(&content.defs.kind(o.kind).key) == "gear" {
+                assert_eq!(o.max_hp, 80, "Stage Gear must have 80 HP");
+                gear_x_before.push((h, o.pos.x));
+            }
+        }
+        for _ in 0..120 {
+            step(&mut b_gear, 0, 0);
+        }
+        assert!(
+            gear_x_before.iter().any(|&(h, x0)| b_gear.objects.get(h).pos.x != x0),
+            "Stage Gears must roll horizontally during fight"
+        );
+        assert_eq!(count_kind(&b_gear, "mega/guardian-statue"), 2, "TurnGuardian must spawn Guardians for both sides on Turn 1");
+
+        let b_bomb = make_on_stage("heavy-25");
+        assert_eq!(count_kind(&b_bomb, "trap/blkbomb"), 2, "heavy-25 spawns 2 BlkBombs");
+
+        let b_guard = make_on_stage("heavy-27");
+        assert_eq!(count_kind(&b_guard, "mega/guardian-statue"), 2, "heavy-27 spawns 2 Guardians");
+    }
 }

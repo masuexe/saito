@@ -196,3 +196,27 @@ msgstr "お気に入りなし"
 
 msgid "Random favorite combo"
 msgstr "ランダムお気に入り組合せ"
+
+msgid "Weight class"
+msgstr "階級"
+
+msgid "All"
+msgstr "すべて"
+
+msgid "Light"
+msgstr "軽量級"
+
+msgid "Middle"
+msgstr "中量級"
+
+msgid "Heavy"
+msgstr "重量級"
+
+msgid "Light {}"
+msgstr "軽量 {}"
+
+msgid "Middle {}"
+msgstr "中量 {}"
+
+msgid "Heavy {}"
+msgstr "重量 {}"

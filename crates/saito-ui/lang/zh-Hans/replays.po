@@ -419,3 +419,18 @@ msgstr "暗转应对：暗转打断"
 
 msgid "Dimming: Guard + Cut-In"
 msgstr "暗转应对：防御 + 打断"
+
+msgid "Weight: Tri-Battle"
+msgstr "量级：三连战"
+
+msgid "Weight: Light"
+msgstr "量级：轻量级"
+
+msgid "Weight: Middle"
+msgstr "量级：中量级"
+
+msgid "Weight: Heavy"
+msgstr "量级：重量级"
+
+msgid "Weight: All"
+msgstr "量级：全部"
