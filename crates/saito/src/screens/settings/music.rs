@@ -191,7 +191,10 @@ impl MusicLibrary {
         self.last_extra_sound = shell.games.extra_sound_count();
         let target_games = Self::menu_target_games(shell);
         let target_game = self.resolved_menu_target(shell);
-        let menu_key = shell.settings.menu_bgm_for(&target_game);
+        let custom_menu_key = shell.settings.menu_bgm_for(&target_game);
+        let default_menu_key = music::default_menu_bgm_key(&target_game);
+        let effective_menu_key = music::effective_menu_bgm_key(&target_game, custom_menu_key);
+        let is_custom_menu = custom_menu_key.is_some_and(|k| k != default_menu_key);
 
         let rows: Vec<MusicTrackRow> = self
             .entries
@@ -204,7 +207,7 @@ impl MusicLibrary {
                 looping: e.looping,
                 favorite: shell.settings.is_favorite_music(&e.key),
                 playing: preview_key.as_deref() == Some(e.key.as_str()),
-                menu_bgm: menu_key == Some(e.key.as_str()),
+                menu_bgm: e.key == effective_menu_key,
             })
             .collect();
 
@@ -217,10 +220,9 @@ impl MusicLibrary {
         view.set_favorite_battle_bgm(shell.settings.favorite_battle_bgm.as_index() as i32);
         view.set_menu_target_game(Shell::game_name(&target_game).into());
         view.set_menu_target_multi(target_games.len() > 1);
-        view.set_has_custom_menu_bgm(menu_key.is_some());
+        view.set_has_custom_menu_bgm(is_custom_menu);
         view.set_menu_bgm_label(
-            menu_key
-                .and_then(music::parse_track_key)
+            music::parse_track_key(&effective_menu_key)
                 .map(|(g, s)| music::track_full_name(g, s))
                 .unwrap_or_default()
                 .into(),
@@ -237,12 +239,14 @@ impl MusicLibrary {
         );
 
         if let Some(sel) = self.entries.get(self.chosen) {
+            let sel_is_menu = sel.key == effective_menu_key;
             view.set_has_selected(true);
             view.set_selected_game(music::game_badge(&sel.game, sel.is_ds).into());
             view.set_selected_title(music::track_title(&sel.game, &sel.song).into());
             view.set_selected_looping(sel.looping);
             view.set_selected_favorite(shell.settings.is_favorite_music(&sel.key));
-            view.set_selected_menu_bgm(menu_key == Some(sel.key.as_str()));
+            view.set_selected_menu_bgm(sel_is_menu);
+            view.set_selected_default_menu_bgm(sel_is_menu && !is_custom_menu);
             view.set_selected_playing(preview_key.as_deref() == Some(sel.key.as_str()));
             let bound_label = if sel.looping {
                 shell
@@ -262,6 +266,7 @@ impl MusicLibrary {
             view.set_selected_looping(false);
             view.set_selected_favorite(false);
             view.set_selected_menu_bgm(false);
+            view.set_selected_default_menu_bgm(false);
             view.set_selected_playing(false);
             view.set_selected_bound_bg(Default::default());
         }
@@ -307,7 +312,21 @@ impl MusicLibrary {
     fn toggle_menu_bgm_selected(&mut self, shell: &mut Shell) {
         let Some(entry) = self.entries.get(self.chosen).cloned() else { return };
         let target_game = self.resolved_menu_target(shell);
-        if shell.settings.menu_bgm_for(&target_game) == Some(entry.key.as_str()) {
+        let default_key = music::default_menu_bgm_key(&target_game);
+        let current = shell.settings.menu_bgm_for(&target_game);
+        if entry.key == default_key {
+            if current.is_some() {
+                shell.settings.set_menu_bgm_for(&target_game, None);
+                shell.save_settings();
+                shell.sync_menu_bgm();
+                shell.sound.play(Cue::Pick);
+                self.show(shell);
+            } else {
+                shell.sound.play(Cue::Refused);
+            }
+            return;
+        }
+        if current == Some(entry.key.as_str()) {
             shell.settings.set_menu_bgm_for(&target_game, None);
             shell.save_settings();
             shell.sync_menu_bgm();

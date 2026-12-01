@@ -571,6 +571,12 @@ msgstr "{} のメニューBGMに設定"
 msgid "Clear {} menu BGM"
 msgstr "{} のメニューBGM解除"
 
+msgid "Default {} menu BGM"
+msgstr "{} のデフォルトBGM"
+
+msgid "Default menu BGM"
+msgstr "デフォルトメニューBGM"
+
 msgid "Bound background"
 msgstr "紐付け背景"
 
