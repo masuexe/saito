@@ -331,6 +331,25 @@ struct Live {
     seconds: i32,
 }
 
+/// Cached last-pushed spectator HUD fields so steady-state frames skip redundant
+/// string formatting and Slint property writes.
+#[derive(Clone, PartialEq, Eq)]
+struct WatchViewCache {
+    lang: &'static str,
+    code: String,
+    connected: bool,
+    game: String,
+    names: [String; 2],
+    stage: RoomStage,
+    spectators: u32,
+    delay_secs: u16,
+    in_battle: bool,
+    catching_up: bool,
+    view: i32,
+    problem: Option<String>,
+    save_state: i32,
+}
+
 pub struct Play {
     /// The builds listed, and the game they are of.
     builds: Vec<shelf::Shelved>,
@@ -388,6 +407,8 @@ pub struct Play {
     room_filter_current: bool,
     /// Active spectator watch session (when `stage == Stage::Spectating`).
     watching: Option<WatchSession>,
+    /// Last spectator HUD state pushed to Slint (avoids per-frame string churn).
+    watch_view_cache: Option<WatchViewCache>,
     /// Selected game before spectating started, restored on leave if still loaded.
     watch_return_game: Option<String>,
     /// Live settings/pause menu overlay open while spectating (`PlayView.watch-menu`).
@@ -453,6 +474,7 @@ impl Default for Play {
             room_error: String::new(),
             room_filter_current: false,
             watching: None,
+            watch_view_cache: None,
             watch_return_game: None,
             watch_menu: false,
             watch_menu_direct: false,
@@ -4293,6 +4315,7 @@ impl Play {
         match WatchSession::connect(&server, &code, &peer) {
             Ok(watch) => {
                 self.close_room_browser(shell);
+                self.watch_view_cache = None;
                 self.watch_return_game = shell.game().map(str::to_string);
                 self.watching = Some(watch);
                 self.stage = Stage::Spectating;
@@ -4345,12 +4368,41 @@ impl Play {
         }
     }
 
-    fn sync_watch_view(&self, shell: &Shell) {
+    fn sync_watch_view(&mut self, shell: &Shell) {
+        let Some(w) = &self.watching else { return };
+        let lang = shell.i18n.code;
+        let in_battle = w.in_battle();
+        let catching_up = w.catching_up();
+        let view_mode = if w.both() { 2 } else { w.view() as i32 };
+        let problem = w.problem();
+        let save_state = w.save_state();
+        let unchanged = self.watch_view_cache.as_ref().is_some_and(|c| {
+            c.lang == lang
+                && c.code == w.code()
+                && c.in_battle == in_battle
+                && c.catching_up == catching_up
+                && c.view == view_mode
+                && c.problem.as_deref() == problem
+                && c.save_state == save_state
+                && match w.room() {
+                    Some(room) => {
+                        c.connected
+                            && c.game == room.meta.game
+                            && c.names == room.meta.names
+                            && c.stage == room.meta.stage
+                            && c.spectators == room.spectators
+                            && c.delay_secs == room.meta.delay_secs
+                    }
+                    None => !c.connected,
+                }
+        });
+        if unchanged {
+            return;
+        }
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
-        let Some(w) = &self.watching else { return };
         view.set_watch_code(code_shown(w.code()).into());
-        if let Some(room) = w.room() {
+        let cache = if let Some(room) = w.room() {
             let p1 = if room.meta.names[0].is_empty() { "P1" } else { &room.meta.names[0] };
             let p2 = if room.meta.names[1].is_empty() { "…" } else { &room.meta.names[1] };
             view.set_watch_game(room.meta.game.to_uppercase().into());
@@ -4363,22 +4415,54 @@ impl Play {
             view.set_watch_stage(stage_text);
             view.set_watch_spectators(room.spectators as i32);
             view.set_watch_delay(room.meta.delay_secs as i32);
+            WatchViewCache {
+                lang,
+                code: w.code().to_string(),
+                connected: true,
+                game: room.meta.game.clone(),
+                names: room.meta.names.clone(),
+                stage: room.meta.stage,
+                spectators: room.spectators,
+                delay_secs: room.meta.delay_secs,
+                in_battle,
+                catching_up,
+                view: view_mode,
+                problem: problem.map(str::to_string),
+                save_state,
+            }
         } else {
             view.set_watch_game(Default::default());
             view.set_watch_players(Default::default());
             view.set_watch_stage(view.get_connecting());
             view.set_watch_spectators(0);
             view.set_watch_delay(0);
-        }
-        view.set_watch_in_battle(w.in_battle());
-        view.set_watch_catching_up(w.catching_up());
-        view.set_watch_view(if w.both() { 2 } else { w.view() as i32 });
-        view.set_watch_problem(w.problem().unwrap_or_default().into());
-        view.set_watch_save_state(w.save_state());
+            WatchViewCache {
+                lang,
+                code: w.code().to_string(),
+                connected: false,
+                game: String::new(),
+                names: [String::new(), String::new()],
+                stage: RoomStage::Lobby,
+                spectators: 0,
+                delay_secs: 0,
+                in_battle,
+                catching_up,
+                view: view_mode,
+                problem: problem.map(str::to_string),
+                save_state,
+            }
+        };
+        view.set_watch_in_battle(in_battle);
+        view.set_watch_catching_up(catching_up);
+        view.set_watch_view(view_mode);
+        view.set_watch_problem(problem.unwrap_or_default().into());
+        view.set_watch_save_state(save_state);
+        self.watch_view_cache = Some(cache);
     }
 
     fn stop_watching(&mut self, shell: &mut Shell, notice: Option<String>) {
         self.close_watch_menu(shell);
+        self.watch_view_cache = None;
         if let Some(mut watch) = self.watching.take() {
             watch.close();
         }

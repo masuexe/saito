@@ -66,8 +66,14 @@ interface SpectateSet {
 	headerB64: string;
 	releaseAt: number;
 	released: boolean;
+	/** Wall-clock anchor (ms) corresponding to the paced release time of tick 0 when `delay_secs > 0`. */
+	pacedAnchorMs: number;
+	/** Monotonic high-water mark of scheduled chunk release timestamps (ms). */
+	lastChunkReleaseAt: number;
 	checkpoints: DelayedCheckpoint[];
+	nextUnreleasedCpIdx: number;
 	chunks: SpectateChunk[];
+	nextUnreleasedChunkIdx: number;
 	ended: boolean;
 	endReason: string;
 	endReleaseAt?: number;
@@ -134,6 +140,8 @@ const MAX_DELAY_SECS = 60;
 const MAX_HEADER_B64_BYTES = 128 * 1024;
 const MAX_CHUNK_B64_BYTES = 32 * 1024;
 const MAX_CHUNKS_PER_SET = 20_000;
+const GBA_TICK_MS = 1000 / 59.7275;
+const SPECTATE_FLUSH_INTERVAL_MS = 33;
 
 const PORT = Number(process.env.PORT ?? "8787");
 const HOST = process.env.HOST ?? "0.0.0.0";
@@ -474,6 +482,36 @@ function closeSpectateRoom(room: SpectateRoom, reason: string): void {
 	}
 }
 
+/**
+ * Schedule a tick-paced release timestamp for a delayed room (`delayMs > 0`) so
+ * upstream P1<->P2 rollback stalls and host TCP bursts are smoothed out along
+ * the GBA 59.73 Hz timeline instead of being replayed verbatim `delayMs` later.
+ */
+function schedulePacedRelease(set: SpectateSet, endTick: number, now: number, delayMs: number): number {
+	if (delayMs <= 0) {
+		return now;
+	}
+	const ideal = set.pacedAnchorMs + endTick * GBA_TICK_MS;
+	// Allow absorbing up to min(2s, 40% of delayMs) of upstream host stalls while
+	// still preserving a strict anti-ghosting floor (e.g. >= 3s for 5s delay).
+	const maxAdvanceMs = Math.min(2000, Math.floor(delayMs * 0.4));
+	const minAllowed = Math.max(now, now + delayMs - maxAdvanceMs);
+	const maxAllowed = now + delayMs + 500;
+	let releaseAt: number;
+	if (ideal < minAllowed) {
+		set.pacedAnchorMs += minAllowed - ideal;
+		releaseAt = minAllowed;
+	} else if (ideal > maxAllowed) {
+		set.pacedAnchorMs -= ideal - maxAllowed;
+		releaseAt = maxAllowed;
+	} else {
+		releaseAt = ideal;
+	}
+	releaseAt = Math.max(releaseAt, set.releaseAt, set.lastChunkReleaseAt);
+	set.lastChunkReleaseAt = releaseAt;
+	return releaseAt;
+}
+
 function flushDelayedSet(room: SpectateRoom, now: number): void {
 	const set = room.currentSet;
 	if (!set) return;
@@ -482,27 +520,35 @@ function flushDelayedSet(room: SpectateRoom, now: number): void {
 		set.released = true;
 		broadcastWatchers(room, JSON.stringify({ type: "set_start", set_id: set.setId, header_b64: set.headerB64 }));
 	}
-	for (const cp of set.checkpoints) {
-		if (!cp.released) {
-			if (now < cp.releaseAt) break;
-			cp.released = true;
+	while (set.nextUnreleasedCpIdx < set.checkpoints.length) {
+		const cp = set.checkpoints[set.nextUnreleasedCpIdx];
+		if (cp.released) {
+			set.nextUnreleasedCpIdx++;
+			continue;
 		}
+		if (now < cp.releaseAt) break;
+		cp.released = true;
+		set.nextUnreleasedCpIdx++;
 	}
-	for (const chunk of set.chunks) {
-		if (!chunk.released) {
-			if (now < chunk.releaseAt) return;
-			chunk.released = true;
-			broadcastWatchers(
-				room,
-				JSON.stringify({
-					type: "ticks",
-					set_id: set.setId,
-					from_tick: chunk.from_tick,
-					count: chunk.count,
-					data_b64: chunk.data_b64,
-				}),
-			);
+	while (set.nextUnreleasedChunkIdx < set.chunks.length) {
+		const chunk = set.chunks[set.nextUnreleasedChunkIdx];
+		if (chunk.released) {
+			set.nextUnreleasedChunkIdx++;
+			continue;
 		}
+		if (now < chunk.releaseAt) return;
+		chunk.released = true;
+		set.nextUnreleasedChunkIdx++;
+		broadcastWatchers(
+			room,
+			JSON.stringify({
+				type: "ticks",
+				set_id: set.setId,
+				from_tick: chunk.from_tick,
+				count: chunk.count,
+				data_b64: chunk.data_b64,
+			}),
+		);
 	}
 	if (set.ended && !set.endReleased && (set.endReleaseAt === undefined || now >= set.endReleaseAt)) {
 		set.endReleased = true;
@@ -510,13 +556,44 @@ function flushDelayedSet(room: SpectateRoom, now: number): void {
 	}
 }
 
-function buildSetSnapshot(room: SpectateRoom) {
+interface WatcherResumeCursor {
+	setId: number;
+	after: number;
+}
+
+function buildSetSnapshot(room: SpectateRoom, resume?: WatcherResumeCursor) {
 	const set = room.currentSet;
 	if (!set || !set.released || set.endReleased) return undefined;
 	let latestCheckpoint: RoundCheckpoint | undefined;
 	for (const cp of set.checkpoints) {
 		if (cp.released) {
 			latestCheckpoint = cp.checkpoint;
+		}
+	}
+	if (resume && resume.setId === set.setId) {
+		let latestEnd = 0;
+		for (let i = set.chunks.length - 1; i >= 0; i--) {
+			const c = set.chunks[i];
+			if (c.released) {
+				latestEnd = c.from_tick + c.count;
+				break;
+			}
+		}
+		const shouldJumpRound =
+			latestCheckpoint !== undefined &&
+			latestCheckpoint.from_tick > resume.after &&
+			latestEnd - resume.after > 600;
+		if (!shouldJumpRound && resume.after <= latestEnd) {
+			const delta = set.chunks
+				.filter((c) => c.released && c.from_tick >= resume.after)
+				.map((c) => ({ from_tick: c.from_tick, count: c.count, data_b64: c.data_b64 }));
+			if (delta.length === 0 || delta[0].from_tick === resume.after) {
+				return {
+					set_id: set.setId,
+					header_b64: set.headerB64,
+					chunks: delta,
+				};
+			}
 		}
 	}
 	const minTick = latestCheckpoint ? latestCheckpoint.from_tick : 0;
@@ -538,7 +615,7 @@ setInterval(() => {
 			flushDelayedSet(room, now);
 		}
 	}
-}, 50).unref();
+}, SPECTATE_FLUSH_INTERVAL_MS).unref();
 
 function geoCountry(req: http.IncomingMessage): string {
 	const raw = req.headers["cf-ipcountry"];
@@ -710,13 +787,18 @@ function handleSpectateHostUpgrade(
 					targetRoom.lastSet = targetRoom.currentSet;
 				}
 				const released = delayMs === 0;
+				const releaseAt = now + delayMs;
 				targetRoom.currentSet = {
 					setId,
 					headerB64,
-					releaseAt: now + delayMs,
+					releaseAt,
 					released,
+					pacedAnchorMs: releaseAt,
+					lastChunkReleaseAt: releaseAt,
 					checkpoints: [],
+					nextUnreleasedCpIdx: 0,
 					chunks: [],
+					nextUnreleasedChunkIdx: 0,
 					ended: false,
 					endReason: "",
 					endReleased: false,
@@ -765,11 +847,17 @@ function handleSpectateHostUpgrade(
 					prev_delays: [Math.max(0, Math.min(255, Math.floor(cp.prev_delays[0]))), Math.max(0, Math.min(255, Math.floor(cp.prev_delays[1])))],
 				};
 				const released = delayMs === 0 && set.released;
+				const cpReleaseAt = released
+					? now
+					: Math.max(set.lastChunkReleaseAt, Math.min(now + delayMs, set.pacedAnchorMs + sanitized.from_tick * GBA_TICK_MS));
 				set.checkpoints.push({
 					checkpoint: sanitized,
-					releaseAt: now + delayMs,
+					releaseAt: cpReleaseAt,
 					released,
 				});
+				if (released && set.nextUnreleasedCpIdx === set.checkpoints.length - 1) {
+					set.nextUnreleasedCpIdx++;
+				}
 			} else if (msg.type === "ticks") {
 				const set = targetRoom.currentSet;
 				const setId = typeof msg.set_id === "number" ? Math.floor(msg.set_id) : -1;
@@ -779,14 +867,18 @@ function handleSpectateHostUpgrade(
 				if (!set || set.setId !== setId || set.ended) return;
 				if (count <= 0 || dataB64.length > MAX_CHUNK_B64_BYTES || set.chunks.length >= MAX_CHUNKS_PER_SET) return;
 				const released = delayMs === 0 && set.released;
+				const chunkReleaseAt = released ? now : schedulePacedRelease(set, fromTick + count, now, delayMs);
 				set.chunks.push({
 					from_tick: fromTick,
 					count,
 					data_b64: dataB64,
-					releaseAt: now + delayMs,
+					releaseAt: chunkReleaseAt,
 					released,
 				});
 				if (released) {
+					if (set.nextUnreleasedChunkIdx === set.chunks.length - 1) {
+						set.nextUnreleasedChunkIdx++;
+					}
 					broadcastWatchers(
 						targetRoom,
 						JSON.stringify({ type: "ticks", set_id: setId, from_tick: fromTick, count, data_b64: dataB64 }),
@@ -799,7 +891,7 @@ function handleSpectateHostUpgrade(
 				if (!set || set.setId !== setId || set.ended) return;
 				set.ended = true;
 				set.endReason = reason;
-				set.endReleaseAt = now + delayMs;
+				set.endReleaseAt = Math.max(now + delayMs, set.lastChunkReleaseAt);
 				flushDelayedSet(targetRoom, now);
 			} else if (msg.type === "close") {
 				closeSpectateRoom(targetRoom, "host-left");
@@ -832,6 +924,7 @@ function handleSpectateWatchUpgrade(
 	head: Buffer,
 	rawCode: string,
 	peer: string,
+	resume?: WatcherResumeCursor,
 ): void {
 	const code = rawCode.toUpperCase();
 	if (!CODE.test(code)) {
@@ -862,7 +955,7 @@ function handleSpectateWatchUpgrade(
 		}
 		room.watchers.set(peer, ws);
 		flushDelayedSet(room, Date.now());
-		const setSnap = buildSetSnapshot(room);
+		const setSnap = buildSetSnapshot(room, resume);
 		tell(
 			ws,
 			JSON.stringify({
@@ -945,7 +1038,17 @@ server.on("upgrade", (req, socket, head) => {
 		if (action === "host") {
 			handleSpectateHostUpgrade(req, socket, head, rawCode, peer);
 		} else {
-			handleSpectateWatchUpgrade(req, socket, head, rawCode, peer);
+			const setParam = url.searchParams.get("set");
+			const afterParam = url.searchParams.get("after");
+			let resume: WatcherResumeCursor | undefined;
+			if (setParam !== null && afterParam !== null) {
+				const setId = Number(setParam);
+				const after = Number(afterParam);
+				if (Number.isInteger(setId) && setId > 0 && Number.isInteger(after) && after >= 0) {
+					resume = { setId, after };
+				}
+			}
+			handleSpectateWatchUpgrade(req, socket, head, rawCode, peer, resume);
 		}
 		return;
 	}

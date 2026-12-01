@@ -39,9 +39,10 @@ const FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 /// Batch size before flushing immediately (~100ms at 59.73 Hz).
 const BATCH_TICKS: u32 = 6;
 /// How many silent ticks a mid-match spectator runs per UI frame while catching up.
-const CATCHUP_TICKS_PER_FRAME: u32 = 60;
-/// Enter silent catch-up mode when lag exceeds `viewer.live_catchup_margin()` by more than this many ticks (~2s).
-const CATCHUP_START_EXTRA: u32 = 120;
+/// Kept at 30 (~30x real-time) so mobile UI stays responsive during catch-up.
+const CATCHUP_TICKS_PER_FRAME: u32 = 30;
+/// Enter silent catch-up mode when lag exceeds `viewer.live_catchup_margin()` by more than this many ticks (~2.5s).
+const CATCHUP_START_EXTRA: u32 = 150;
 /// Supported anti-ghosting delay presets (seconds).
 pub const DELAY_PRESETS: [u16; 4] = [0, 5, 10, 15];
 
@@ -389,6 +390,9 @@ pub struct WatchSession {
     code: String,
     room: Option<RoomSummary>,
     active_set_id: Option<u32>,
+    /// Next expected contiguous tick index for `decoder` in `active_set_id` (used
+    /// for duplicate suppression and seamless reconnect resume).
+    next_tick: u32,
     decoder: TickDecoder,
     viewer: Option<Viewer>,
     pending_header: Option<(u32, Header, Option<RoundStart>)>,
@@ -410,6 +414,10 @@ pub struct WatchSession {
     replay_buf: Option<SpectateReplayBuffer>,
     /// Set ID currently awaiting `SetHistory` backfill from the server to finish saving (`S-121`).
     pending_save: Option<(u32, Instant)>,
+    /// Count of seamless WebSocket reconnects absorbed without resetting the viewer.
+    reconnects: u32,
+    /// Opt-in `SAITO_SPECTATE_STATS` periodic diagnostic timer.
+    stats_since: Option<Instant>,
 }
 
 impl WatchSession {
@@ -421,6 +429,7 @@ impl WatchSession {
             code: normalized,
             room: None,
             active_set_id: None,
+            next_tick: 0,
             decoder: TickDecoder::new(),
             viewer: None,
             pending_header: None,
@@ -440,6 +449,8 @@ impl WatchSession {
             enhancements: Enhancements::NONE,
             replay_buf: None,
             pending_save: None,
+            reconnects: 0,
+            stats_since: std::env::var_os("SAITO_SPECTATE_STATS").map(|_| Instant::now()),
         })
     }
 
@@ -547,9 +558,12 @@ impl WatchSession {
 
     pub fn close(&mut self) {
         self.flush_saved_replay();
+        self.watcher.set_resume_cursor(None);
         self.watcher.close();
         self.viewer = None;
         self.game = None;
+        self.active_set_id = None;
+        self.next_tick = 0;
         self.pending_header = None;
         self.pending_ticks.clear();
         self.pending_save = None;
@@ -565,7 +579,9 @@ impl WatchSession {
                     }
                     self.room = Some(room);
                     if let Some(snap) = set {
-                        self.begin_set_snapshot(shell, snap);
+                        if !self.try_resume_set_snapshot(&snap) {
+                            self.begin_set_snapshot(shell, snap);
+                        }
                     }
                 }
                 Ok(Some(WatcherEvent::RoomUpdate(room))) => {
@@ -689,6 +705,8 @@ impl WatchSession {
                     self.viewer = None;
                     self.game = None;
                     self.active_set_id = None;
+                    self.next_tick = 0;
+                    self.watcher.set_resume_cursor(None);
                     self.set_ended_remote = false;
                     self.set_end_since = None;
                     self.catching_up = false;
@@ -696,6 +714,17 @@ impl WatchSession {
                         room.meta.stage = RoomStage::Lobby;
                     }
                 }
+            }
+            if let Some(since) = &mut self.stats_since
+                && now.saturating_duration_since(*since) >= Duration::from_secs(1)
+                && let Some(viewer) = &self.viewer
+            {
+                let st = viewer.live_stats();
+                eprintln!(
+                    "spectate stats: ahead={} target={} rate={:.3}x jitter={:.1} underruns={} reconnects={} buffering={}",
+                    st.ahead, st.target, st.rate, st.jitter_peak, st.underruns, self.reconnects, st.buffering
+                );
+                *since = now;
             }
         }
 
@@ -720,6 +749,29 @@ impl WatchSession {
 
     fn begin_set_snapshot(&mut self, shell: &mut Shell, snap: SetSnapshot) {
         self.begin_set(shell, snap.set_id, &snap.header_b64, snap.checkpoint, &snap.chunks);
+    }
+
+    /// Seamlessly continue an already-open viewer after a transient WebSocket reconnect
+    /// when `snap` belongs to the active set and carries contiguous chunks from `self.next_tick`
+    /// (works both with new servers sending delta snapshots and older servers sending full snapshots).
+    fn try_resume_set_snapshot(&mut self, snap: &SetSnapshot) -> bool {
+        if self.active_set_id != Some(snap.set_id) || (self.viewer.is_none() && self.pending_header.is_none()) {
+            return false;
+        }
+        if snap.checkpoint.is_some_and(|cp| cp.from_tick > self.next_tick) {
+            return false;
+        }
+        let first_unseen = snap.chunks.iter().find(|c| c.from_tick.saturating_add(c.count) > self.next_tick);
+        if let Some(first) = first_unseen
+            && first.from_tick != self.next_tick
+        {
+            return false;
+        }
+        self.reconnects = self.reconnects.saturating_add(1);
+        for chunk in &snap.chunks {
+            self.ingest_chunk(chunk.from_tick, chunk.count, &chunk.data_b64);
+        }
+        true
     }
 
     fn begin_set(&mut self, shell: &mut Shell, set_id: u32, header_b64: &str, checkpoint: Option<RoundCheckpoint>, chunks: &[TickChunk]) {
@@ -751,6 +803,8 @@ impl WatchSession {
             self.decoder = TickDecoder::new();
         }
         self.active_set_id = Some(set_id);
+        self.next_tick = checkpoint.map_or(0, |cp| cp.from_tick);
+        self.watcher.set_resume_cursor(Some((set_id, self.next_tick)));
         self.set_ended_remote = false;
         self.set_end_since = None;
         self.catching_up = false;
@@ -798,9 +852,18 @@ impl WatchSession {
         {
             buf.push_chunk(from_tick, count, raw.clone());
         }
+        // Ignore already-decoded duplicate chunks (e.g. from older servers on reconnect)
+        // and refuse out-of-order gaps that would corrupt `TickDecoder`'s delta state.
+        if from_tick.saturating_add(count) <= self.next_tick || from_tick != self.next_tick {
+            return;
+        }
         let Ok(ticks) = self.decoder.decode_chunk(&raw) else { return };
         if ticks.is_empty() {
             return;
+        }
+        self.next_tick = self.next_tick.saturating_add(ticks.len() as u32);
+        if let Some(set_id) = self.active_set_id {
+            self.watcher.set_resume_cursor(Some((set_id, self.next_tick)));
         }
         if let Some(viewer) = &mut self.viewer {
             viewer.push_ticks(&ticks);
