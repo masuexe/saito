@@ -292,6 +292,31 @@ impl Session {
     }
 }
 
+/// Global presentation toggle controlled by the host's Settings (`exe4_cut_in_sfx`, S-180).
+/// When enabled, silent cut-ins in games whose `SoundRole::CutIn` is unfilled (EXE4) play
+/// `SoundRole::TrapMark` (`dimming-sparkle`, SFX `0x10D`).
+static EXE4_CUT_IN_SFX: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether the optional EXE4 cut-in SFX is currently enabled.
+pub fn exe4_cut_in_sfx() -> bool {
+    EXE4_CUT_IN_SFX.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Enable or disable the optional EXE4 cut-in SFX globally.
+pub fn set_exe4_cut_in_sfx(on: bool) {
+    EXE4_CUT_IN_SFX.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Extra cut-in SFX cue for a tick where a silent cut-in occurred and the host enabled
+/// [`set_exe4_cut_in_sfx`].
+pub(crate) fn extra_cut_in_cue(b: &Battle) -> Option<saito_battle::sound::SoundCue> {
+    if b.silent_cut_in() && exe4_cut_in_sfx() {
+        b.roles().try_sound(saito_battle::content::SoundRole::TrapMark).map(saito_battle::sound::SoundCue::Effect)
+    } else {
+        None
+    }
+}
+
 /// The last tick's sound cues as the console `b` is shown from hears
 /// them: the viewer's (`setup.local_side`, which a replay shown from the
 /// other side sets), not the simulation's own side's; with that side's
@@ -299,10 +324,14 @@ impl Session {
 /// screen's own end (`Battle::screen_cues_at`).
 pub fn heard(b: &Battle, layers: [Option<&saito_battle::custom::Layer>; 2]) -> Vec<saito_battle::sound::SoundCue> {
     let side = b.setup.local_side;
-    match layers[side as usize & 1] {
+    let mut cues = match layers[side as usize & 1] {
         Some(layer) => layer.heard(b),
         None => b.sound_cues_for(side).to_vec(),
+    };
+    if let Some(extra) = extra_cut_in_cue(b) {
+        cues.push(extra);
     }
+    cues
 }
 
 /// What a panic said (an engine's stop: [`in_engine`]).
@@ -460,5 +489,80 @@ mod tests {
         assert_eq!(r2_session.diverged, None, "must not diverge from recorded digests");
         assert!(r2_session.finished, "set finishes cleanly from round 2");
         assert_eq!(Some(r2_session.battle.digest()), r2_end_digest);
+    }
+
+    #[test]
+    fn exe3_has_builtin_cut_in_sfx_and_exe4_optional_sfx_follows_toggle() {
+        use saito_battle::battle::{Battle, fight, mode};
+        use saito_battle::content::SoundRole;
+        use saito_battle::input::{PlayerTick, keys};
+        use saito_battle::sound::SoundCue;
+
+        let trigger_cut_in = |content: &std::sync::Arc<saito_battle::content::Content>, game: &str, dimming_mode: saito_match::DimmingCounterMode| -> Battle {
+            let mut m = saito_match::pick::live(content, game, 0xBEEF, None).unwrap();
+            m.dimming_counter = dimming_mode;
+            let mut b = Battle::new(m.round(content, 0xBEEF), content.clone());
+            let mut last = [None; 2];
+            for _ in 0..3000 {
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    break;
+                }
+                let input = [0, 1].map(|side| {
+                    last[side] = saito_battle::scenario::custom_choice(&b, side, last[side]);
+                    PlayerTick::buttons(0).with_choice(last[side])
+                });
+                b.tick(&input, Default::default());
+            }
+            let grab = saito_match::ids::chip(content, game, "areagrab").unwrap();
+            for side in 0..2 {
+                b.hands[side].ids = [Some(grab), None, None, None, None, None];
+                b.hands[side].cursor = 0;
+            }
+            // Side 0 opens with AreaGrab, then side 1 presses A once dimming enters ShowingName.
+            let mut tried = false;
+            for t in 0..80 {
+                let p0 = if t == 2 { keys::A } else { 0 };
+                let p1 = if !tried && b.dimming[0].state == saito_battle::dimming::DimmingState::ShowingName {
+                    tried = true;
+                    keys::A
+                } else {
+                    0
+                };
+                b.tick(&[PlayerTick::buttons(p0), PlayerTick::buttons(p1)], Default::default());
+                if b.hands[1].cursor == 1 {
+                    return b;
+                }
+            }
+            panic!("{game}: side 1 failed to cut in (tried={tried})");
+        };
+
+        // 1. EXE3's Saito-added cut-in fills SoundRole::CutIn directly with trap-mark (0x127).
+        let exe3 = saito_match::testing::exe3_content();
+        let exe3_cut_in = exe3.defs.roles.try_sound(SoundRole::CutIn).expect("EXE3 defines CutIn SFX");
+        assert_eq!(Some(exe3_cut_in), exe3.defs.roles.try_sound(SoundRole::TrapMark));
+        let b3 = trigger_cut_in(&exe3, "exe3", saito_match::DimmingCounterMode::CutIn);
+        assert!(!b3.silent_cut_in(), "EXE3 cut-in plays SoundRole::CutIn natively");
+        assert!(b3.sound_cues_for(0).contains(&SoundCue::Effect(exe3_cut_in)));
+        assert!(b3.sound_cues_for(1).contains(&SoundCue::Effect(exe3_cut_in)));
+
+        // 2. EXE4 leaves SoundRole::CutIn unfilled (GBA faithful) and injects TrapMark (dimming-sparkle 0x10D)
+        //    in the frontend cue stream only when exe4_cut_in_sfx is enabled.
+        let exe4 = saito_match::testing::exe4_content();
+        assert_eq!(exe4.defs.roles.try_sound(SoundRole::CutIn), None);
+        let exe4_sparkle = exe4.defs.roles.try_sound(SoundRole::TrapMark).expect("EXE4 defines TrapMark SFX");
+        let b4 = trigger_cut_in(&exe4, "exe4", saito_match::DimmingCounterMode::TimingGuard);
+        assert!(b4.silent_cut_in(), "EXE4 cut-in reports silent_cut_in");
+        assert!(!b4.sound_cues_for(0).contains(&SoundCue::Effect(exe4_sparkle)), "engine cues stay GBA-authentic");
+
+        let prev = exe4_cut_in_sfx();
+        set_exe4_cut_in_sfx(true);
+        assert_eq!(extra_cut_in_cue(&b4), Some(SoundCue::Effect(exe4_sparkle)));
+        assert!(heard(&b4, [None, None]).contains(&SoundCue::Effect(exe4_sparkle)));
+
+        set_exe4_cut_in_sfx(false);
+        assert_eq!(extra_cut_in_cue(&b4), None);
+        assert!(!heard(&b4, [None, None]).contains(&SoundCue::Effect(exe4_sparkle)));
+
+        set_exe4_cut_in_sfx(prev);
     }
 }

@@ -231,7 +231,11 @@ pub(crate) fn cut_in_flash(b: &mut Battle, side: u8) {
     let (x, y) = crate::kinds::player::panel_coordinates((side ^ 1) * 3 + 2, 4);
     let look = b.roles().effect(crate::content::EffectRole::CutInFlash);
     crate::kinds::effect::spawn(b, crate::object::Vec3 { x, y, z: CUT_IN_FLASH_Z }, look, 0, 0, 0);
-    b.sound(SoundRole::CutIn);
+    if b.roles().try_sound(SoundRole::CutIn).is_some() {
+        b.sound(SoundRole::CutIn);
+    } else {
+        b.silent_cut_in = true;
+    }
 }
 
 /// Kill a controller: it frees itself at its next update without its end
@@ -871,5 +875,32 @@ mod tests {
         assert!(!super::telop_done(&b, 0) && !super::telop_done(&b, 1));
         assert_eq!(b.telops_for(0).map(|t| t.map(|(t, _)| t.remote)), [Some(true), None]);
         assert_eq!(b.telops_for(1).map(|t| t.map(|(t, _)| t.remote)), [Some(false), None]);
+    }
+
+    #[test]
+    fn cut_in_flash_marks_silent_cut_in_when_role_unfilled_without_affecting_digest() {
+        use crate::content::SoundRole;
+        let mut with_sound = Battle::new(scenario::setup(), scenario::content());
+        let cut_in_id = with_sound.roles().sound(SoundRole::CutIn);
+        super::cut_in_flash(&mut with_sound, 0);
+        assert!(!with_sound.silent_cut_in());
+        assert_eq!(with_sound.sound_cues_for(0), &[crate::sound::SoundCue::Effect(cut_in_id)]);
+        assert_eq!(with_sound.sound_cues_for(1), &[crate::sound::SoundCue::Effect(cut_in_id)]);
+
+        let mut content = (*scenario::content()).clone();
+        content.defs.roles.sounds.remove(&SoundRole::CutIn);
+        let mut silent_setup = scenario::setup();
+        testing::on(&mut silent_setup, &content);
+        let mut silent = Battle::new(silent_setup, std::sync::Arc::new(content));
+        super::cut_in_flash(&mut silent, 0);
+        assert!(silent.silent_cut_in());
+        assert!(silent.sound_cues_for(0).is_empty());
+        assert!(silent.sound_cues_for(1).is_empty());
+        let mut silent_before = silent.clone();
+        silent_before.silent_cut_in = false;
+        assert_eq!(silent.digest(), silent_before.digest(), "silent_cut_in is output-only and must not affect digest");
+
+        silent.tick(&[crate::input::PlayerTick::default(); 2], crate::battle::TickEvents::default());
+        assert!(!silent.silent_cut_in(), "silent_cut_in clears on the next tick");
     }
 }

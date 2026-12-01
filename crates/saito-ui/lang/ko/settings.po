@@ -352,6 +352,12 @@ msgstr "EXE5DS ROM"
 msgid "Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)"
 msgstr "미설정 (GBA 대체 리소스 사용 중; .nds ROM을 선택하면 원본 솔 크로스, 위기 일러스트 및 DS 사운드를 사용합니다)"
 
+msgid "EXE4 cut-in sound"
+msgstr "EXE4 컷인 효과음"
+
+msgid "Play the dimming sparkle sound on EXE4 cut-ins (silent in the original GBA game)."
+msgstr "EXE4 컷인 발동 시 반짝임 효과음을 재생합니다 (GBA 원작에서는 무음)."
+
 msgid "EXE5DS battle music"
 msgstr "EXE5DS 배틀 BGM"
 

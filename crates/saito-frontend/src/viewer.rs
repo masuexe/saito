@@ -451,9 +451,16 @@ const BOTH: usize = 2;
 /// appended to `out`: a console's with its side's layer's among them
 /// (`Layer::heard`).
 fn sound_cues(b: &Battle, layers: [Option<&Layer>; 2], sound: usize, out: &mut Vec<SoundCue>) {
-    let heard = |side: u8| match layers[side as usize & 1] {
-        Some(layer) => layer.heard(b),
-        None => b.sound_cues_for(side).to_vec(),
+    let extra = crate::session::extra_cut_in_cue(b);
+    let heard = |side: u8| {
+        let mut cues = match layers[side as usize & 1] {
+            Some(layer) => layer.heard(b),
+            None => b.sound_cues_for(side).to_vec(),
+        };
+        if let Some(cue) = extra {
+            cues.push(cue);
+        }
+        cues
     };
     match sound {
         0 | 1 => out.extend(heard(sound as u8)),
