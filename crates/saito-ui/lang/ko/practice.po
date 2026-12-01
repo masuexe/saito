@@ -217,3 +217,6 @@ msgstr "중량 {}"
 
 msgid "Heavy {}"
 msgstr "헤비 {}"
+
+msgid "Tournament Intro"
+msgstr "토너먼트 입장 연출"

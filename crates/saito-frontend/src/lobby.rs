@@ -476,6 +476,8 @@ pub struct Settings {
     pub sun_enabled: bool,
     /// EXE5DS rule: force any Shout trigger (mic or quick-shout) to Tier 3 / Full Synchro.
     pub ds_shout_max_only: bool,
+    /// EXE4 tournament hologram-grid battle intro mode (`Off` / `Auto` / `On`).
+    pub tournament_intro: saito_battle::setup::TournamentIntroMode,
 }
 
 /// A part of a round as the lobby names it: its name, or none (from the
@@ -509,6 +511,7 @@ impl Settings {
             stage_weight_class: saito_match::StageWeightClass::TriBattle,
             sun_enabled: true,
             ds_shout_max_only: false,
+            tournament_intro: saito_battle::setup::TournamentIntroMode::Off,
         }
     }
 
@@ -544,6 +547,7 @@ impl Settings {
             stage_weight_class: m.stage_weight_class,
             sun_enabled: m.sun_enabled,
             ds_shout_max_only: m.ds_shout_max_only,
+            tournament_intro: m.tournament_intro,
         }
     }
 
@@ -635,6 +639,10 @@ impl Settings {
         if self.stage_weight_class != saito_match::StageWeightClass::TriBattle && caps.stage_weight_class {
             w.put(&0x49u8);
             w.put(&self.stage_weight_class.as_u8());
+        }
+        if self.tournament_intro != saito_battle::setup::TournamentIntroMode::Off {
+            w.put(&0x4Au8);
+            w.put(&self.tournament_intro.as_u8());
         }
         if !self.ruleset.limits.is_empty() {
             w.put(&0x30u8);
@@ -768,6 +776,7 @@ impl Settings {
         let mut stage_weight_class = saito_match::StageWeightClass::TriBattle;
         let mut sun_enabled = true;
         let mut ds_shout_max_only = false;
+        let mut tournament_intro = saito_battle::setup::TournamentIntroMode::Off;
         let mut allow_ds = false;
         let mut foldrbak_once = false;
         let mut pa_limit = saito_battle::setup::PaLimit::Default;
@@ -855,6 +864,10 @@ impl Settings {
                 let raw: u8 = r.get().map_err(bad)?;
                 stage_weight_class = saito_match::StageWeightClass::from_u8(raw)
                     .ok_or_else(|| format!("stage weight class: unknown mode ({raw})"))?;
+            } else if v == 0x4A {
+                let raw: u8 = r.get().map_err(bad)?;
+                tournament_intro = saito_battle::setup::TournamentIntroMode::from_u8(raw)
+                    .ok_or_else(|| format!("tournament intro: unknown mode ({raw})"))?;
             } else if v == 0x46 {
                 if !saito_match::capabilities::for_game(&game).foldrbak_once_toggle {
                     return Err(format!("foldrbak once option is not supported for {game}"));
@@ -906,7 +919,7 @@ impl Settings {
         if let Some(problem) = saito_match::check::check_rounds(content, &game, &rounds).into_iter().next() {
             return Err(problem);
         }
-        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only })
+        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro })
     }
 
     /// The settings' hash, of their bytes.
@@ -1585,6 +1598,11 @@ impl Lobby {
             return false;
         }
         self.propose(Settings { ds_shout_max_only, ..self.mine.clone() })
+    }
+
+    /// Change the EXE4 tournament hologram-grid battle intro mode (`Off` / `Auto` / `On`), the host alone.
+    pub fn set_tournament_intro(&mut self, tournament_intro: saito_battle::setup::TournamentIntroMode) -> bool {
+        self.propose(Settings { tournament_intro, ..self.mine.clone() })
     }
 
     /// Ready (or not) to play the settings as they stand. A player whose
@@ -4193,5 +4211,68 @@ mod tests {
             assert_eq!(fx & effects::FOLDRBAK_ONCE != 0, want_fb, "{preset_id}");
             assert_eq!(effects::pa_limit(fx), want_pa, "{preset_id}");
         }
+    }
+
+    #[test]
+    fn tournament_intro_syncs_in_lobby_and_binary_across_all_games() {
+        use saito_battle::setup::{TournamentIntroMode, effects};
+
+        let exe3 = saito_match::testing::exe3_content();
+        let exe4 = saito_match::testing::exe4_content();
+        let exe5 = saito_match::testing::exe5_content();
+        let exe6 = saito_match::testing::exe6_content();
+
+        for (game, content) in [("exe3", &exe3), ("exe4", &exe4), ("exe5", &exe5), ("exe6", &exe6)] {
+            let rules = Arc::new(Rulesets::of(content, game).unwrap());
+            let builds = saito_match::build::Builds::of(content, game).unwrap();
+            let side = builds.new_build(content, &builds.groups[0].id).unwrap();
+            let base = Settings::new(game, TRIPLE_BATTLE, rules.presets[0].clone());
+            let base_bytes = base.to_bytes(content);
+
+            for mode in [TournamentIntroMode::Off, TournamentIntroMode::Auto, TournamentIntroMode::On] {
+                let mut s = base.clone();
+                s.tournament_intro = mode;
+                let bytes = s.to_bytes(content);
+                if mode == TournamentIntroMode::Off {
+                    assert_eq!(bytes.len(), base_bytes.len(), "{game}: Off omits 0x4A trailer");
+                } else {
+                    assert_eq!(bytes.len(), base_bytes.len() + 2, "{game}: {mode:?} appends 0x4A + mode");
+                }
+                let decoded = Settings::from_bytes(content, &rules, &bytes).unwrap();
+                assert_eq!(decoded, s, "{game}: lobby roundtrip for {mode:?}");
+
+                let (set, m) = crate::netplay::netplay_setup(content, 42, &decoded, [side.clone(), side.clone()]).unwrap();
+                assert_eq!(m.tournament_intro, mode, "{game}: Match::tournament_intro");
+                let fx = set.start().setup.settings.effects;
+                assert_eq!(effects::tournament_intro(fx), mode, "{game}: BattleSettings effects");
+
+                let m_bytes = saito_match::binary::match_bytes(content, &m).unwrap();
+                let m_back = saito_match::binary::read_match(content, &m_bytes).unwrap();
+                assert_eq!(m_back.tournament_intro, mode, "{game}: binary match roundtrip");
+            }
+        }
+
+        // Full Host -> Joiner lobby handshake syncs TournamentIntroMode::On on EXE6 and blocks joiner override.
+        let now = Instant::now();
+        let rules6 = Arc::new(Rulesets::of(&exe6, "exe6").unwrap());
+        let builds6 = saito_match::build::Builds::of(&exe6, "exe6").unwrap();
+        let side6 = builds6.new_build(&exe6, &builds6.groups[0].id).unwrap();
+        let base6 = Settings::new("exe6", TRIPLE_BATTLE, rules6.presets[0].clone());
+        let mut host6 = base6.clone();
+        host6.tournament_intro = TournamentIntroMode::On;
+        let mut lobbies = [
+            Lobby::new(Role::Host, &exe6, rules6.clone(), host6, side6.clone(), 101, Duration::from_secs(10)),
+            Lobby::new(Role::Join, &exe6, rules6.clone(), base6, side6, 202, Duration::from_secs(10)),
+        ];
+        run(&mut lobbies, now, 4, &mut |_, _| {});
+        assert_eq!(lobbies[1].settings().tournament_intro, TournamentIntroMode::On);
+        assert!(!lobbies[1].set_tournament_intro(TournamentIntroMode::Off), "joiner cannot change tournament_intro");
+        assert!(lobbies[0].set_ready(true));
+        assert!(lobbies[1].set_ready(true));
+        run(&mut lobbies, now, 20, &mut |_, _| {});
+        load(&mut lobbies, now);
+        let agreed = [0, 1].map(|i| started(&mut lobbies[i], now));
+        assert_eq!(agreed[0].m.tournament_intro, TournamentIntroMode::On);
+        assert_eq!(agreed[1].m.tournament_intro, TournamentIntroMode::On);
     }
 }

@@ -434,3 +434,9 @@ msgstr "量级：重量级"
 
 msgid "Weight: All"
 msgstr "量级：全部"
+
+msgid "Tournament Intro: Auto"
+msgstr "锦标赛入场: 自动"
+
+msgid "Tournament Intro: On"
+msgstr "锦标赛入场: 开"

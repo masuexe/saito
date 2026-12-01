@@ -365,6 +365,8 @@ pub struct Renderer {
     pub size: compose::Size,
     /// Optional client-local background override (`Renderer::set_background_override`).
     background_override: Option<saito_battle::content::BackgroundId>,
+    /// Cached scanline schedule `(seed, schedule)` for EXE4's tournament battle intro.
+    tournament_schedule: Option<(u32, saito_battle::kinds::intro::ScanlineSchedule)>,
 }
 
 impl Renderer {
@@ -410,6 +412,7 @@ impl Renderer {
             custom_gauge: true,
             size: compose::Size::ORIGINAL,
             background_override: None,
+            tournament_schedule: None,
         }
     }
 
@@ -704,19 +707,35 @@ impl Renderer {
         let flash = if self.enhancements.reduce_flashes { None } else { objects::palette_flash(b) };
         let flash_order = b.content.rules().effects.palette_flash_order;
         let flashed = flash.is_some() && flash_order == PaletteFlashOrder::BeforeFades;
+        let tournament = b.tournament_intro;
         let clock = self.stage_clock(b);
         let stage = draw.then(|| Stage::new(&graphics, &b.content, background, clock, flashed));
         match &stage {
             Some(stage) => {
                 self.background.clear();
-                stage.draw_background(&mut self.background);
+                if !tournament.is_some_and(|t| t.hides_background()) {
+                    stage.draw_background(&mut self.background);
+                    if let Some(t) = tournament {
+                        let bg_fade = t.background_fade_level();
+                        if bg_fade > 0 {
+                            let fade = Fade::Black(bg_fade);
+                            for px in &mut self.background.pixels {
+                                if *px != compose::CLEAR {
+                                    *px = compose::apply_fade(*px, fade);
+                                }
+                            }
+                        }
+                    }
+                }
                 self.field.clear();
-                // (The lifted drawing's field a pixel up: `Lift`.)
-                let field_view = match smooth.lifted {
-                    true => View { camera: (view.camera.0, view.camera.1 + 0x10000, view.camera.2), ..view },
-                    false => view,
-                };
-                stage.draw_field(b, &mut self.field, b.setup.local_side, &field_view, &mut self.problems);
+                if !tournament.is_some_and(|t| t.hides_panels()) {
+                    // (The lifted drawing's field a pixel up: `Lift`.)
+                    let field_view = match smooth.lifted {
+                        true => View { camera: (view.camera.0, view.camera.1 + 0x10000, view.camera.2), ..view },
+                        false => view,
+                    };
+                    stage.draw_field(b, &mut self.field, b.setup.local_side, &field_view, &mut self.problems);
+                }
             }
             None => crate::stage::field_lookups(b, &graphics, b.setup.local_side, &mut self.problems),
         }
@@ -796,50 +815,52 @@ impl Renderer {
         );
         let mut targets = Vec::new();
         let mut raw_column: Option<(u8, Rect)> = None;
-        for (k, &seat) in seats.iter().enumerate() {
-            if seat.shows == Shows::Nothing {
-                continue;
-            }
-            let mark = text.mark();
-            let (hud, names) = if seat.mirrored() { (&mut self.hud_right, &mut self.names_right) } else { (&mut self.hud, &mut self.names) };
-            let (emblem, emblem_palette) = &emblems[k];
-            let scratch = (&mut self.scratch, &mut self.scratch_names);
-            // (The sprites' fade of its console: on the right of a screen of
-            // both its own, the frame's being the field's console's.)
-            let screen_layer = screen_layers[seat.side as usize & 1];
-            let sprite_fade = if flash == Some(1) { Fade::White(16) } else { crate::custom::sprite_fade(b, screen_layer, seat.side).unwrap_or_default() };
-            let sprite_fade = if self.enhancements.reduce_flashes { soften_flash(sprite_fade) } else { sprite_fade };
-            // (Kept to its part of a screen of both, where not all of it:
-            // `Seat::clip`.)
-            let clip = seat.clip(b, screen_layers, &seats, size);
-            list.clip = clip;
-            let peek = if !seat.mirrored() && seat.side as usize == local { self.custom_peek } else { 0 };
-            let (found, col) = crate::custom::draw(b, screen_layer, own_game, &graphics, emblem, *emblem_palette, (seat, sprite_fade, peek), smooth, (&mut *hud, &mut *names), scratch, &mut list, &mut text, &mut self.problems);
-            targets.extend(found.into_iter().map(|(t, r)| (seat.side, t, r)));
-            if let Some(col_rect) = col {
-                raw_column = Some((seat.side, col_rect));
-            }
-            crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer, peek), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
-            list.clip = None;
-            if let Some([x0, x1]) = clip {
-                hud.keep_columns(x0 as i32..x1 as i32);
-                names.keep_columns(x0 as i32..x1 as i32);
-                // (The frame's columns, all its rows, on the original's
-                // screen where each item is laid out.)
-                let kept = Rect::new(x0 as i32, 0, (x1 - x0) as i32, size.height as i32);
-                for (_, item) in text.since(mark) {
-                    let (ox, oy) = size.origin(item.anchor);
-                    item.clip = item.clip.intersect(kept.offset(-ox, -oy));
+        if !tournament.is_some_and(|t| t.hides_hud()) {
+            for (k, &seat) in seats.iter().enumerate() {
+                if seat.shows == Shows::Nothing {
+                    continue;
                 }
-            }
-            // (The right one's own HUD layer and BG0.)
-            if seat.mirrored() {
-                for (plane, _) in text.since(mark) {
-                    *plane = match *plane {
-                        Plane::Hud => Plane::OtherHud,
-                        Plane::Bg0 => Plane::OtherBg0,
-                        p => p,
-                    };
+                let mark = text.mark();
+                let (hud, names) = if seat.mirrored() { (&mut self.hud_right, &mut self.names_right) } else { (&mut self.hud, &mut self.names) };
+                let (emblem, emblem_palette) = &emblems[k];
+                let scratch = (&mut self.scratch, &mut self.scratch_names);
+                // (The sprites' fade of its console: on the right of a screen of
+                // both its own, the frame's being the field's console's.)
+                let screen_layer = screen_layers[seat.side as usize & 1];
+                let sprite_fade = if flash == Some(1) { Fade::White(16) } else { crate::custom::sprite_fade(b, screen_layer, seat.side).unwrap_or_default() };
+                let sprite_fade = if self.enhancements.reduce_flashes { soften_flash(sprite_fade) } else { sprite_fade };
+                // (Kept to its part of a screen of both, where not all of it:
+                // `Seat::clip`.)
+                let clip = seat.clip(b, screen_layers, &seats, size);
+                list.clip = clip;
+                let peek = if !seat.mirrored() && seat.side as usize == local { self.custom_peek } else { 0 };
+                let (found, col) = crate::custom::draw(b, screen_layer, own_game, &graphics, emblem, *emblem_palette, (seat, sprite_fade, peek), smooth, (&mut *hud, &mut *names), scratch, &mut list, &mut text, &mut self.problems);
+                targets.extend(found.into_iter().map(|(t, r)| (seat.side, t, r)));
+                if let Some(col_rect) = col {
+                    raw_column = Some((seat.side, col_rect));
+                }
+                crate::hud::draw(b, own_game, &graphics, hud_of(seat), &shared[k], (seat, &view, screen_layer, peek), self.custom_gauge, smooth, (&mut *hud, &mut self.scratch), &mut list, &mut text, &mut self.problems);
+                list.clip = None;
+                if let Some([x0, x1]) = clip {
+                    hud.keep_columns(x0 as i32..x1 as i32);
+                    names.keep_columns(x0 as i32..x1 as i32);
+                    // (The frame's columns, all its rows, on the original's
+                    // screen where each item is laid out.)
+                    let kept = Rect::new(x0 as i32, 0, (x1 - x0) as i32, size.height as i32);
+                    for (_, item) in text.since(mark) {
+                        let (ox, oy) = size.origin(item.anchor);
+                        item.clip = item.clip.intersect(kept.offset(-ox, -oy));
+                    }
+                }
+                // (The right one's own HUD layer and BG0.)
+                if seat.mirrored() {
+                    for (plane, _) in text.since(mark) {
+                        *plane = match *plane {
+                            Plane::Hud => Plane::OtherHud,
+                            Plane::Bg0 => Plane::OtherBg0,
+                            p => p,
+                        };
+                    }
                 }
             }
         }
@@ -872,8 +893,29 @@ impl Renderer {
         // numbers' priority 1 where the custom screen is.)
         self.hud.priority = own_game.hud.layout.hud_priority;
         self.hud_right.priority = own_game.hud.layout.hud_priority;
-        let (parts, tags, fines) = list.into_placed_parts();
-        let backdrop = stage.palettes[0][0];
+        let (mut parts, tags, fines) = list.into_placed_parts();
+        if tournament.is_some_and(|t| t.green_hologram_sprites()) {
+            // EXE4 tournament intro (`B4WE 0x0800FD80` + `0x080E1C30`): render
+            // Navis and stage objects as pure neon-green hologram silhouettes
+            // without ground shadows (`priority >= 3`).
+            for p in &mut parts {
+                if p.priority >= 3 {
+                    p.height = 0;
+                } else {
+                    p.palette = TOURNAMENT_GREEN_PALETTE;
+                    p.alpha = None;
+                    p.fade = None;
+                }
+            }
+        }
+        let backdrop = if tournament.is_some_and(|t| t.hides_background()) {
+            0x0000
+        } else if let Some(t) = tournament {
+            let bg_fade = t.background_fade_level();
+            if bg_fade > 0 { compose::apply_fade(stage.palettes[0][0], Fade::Black(bg_fade)) } else { stage.palettes[0][0] }
+        } else {
+            stage.palettes[0][0]
+        };
         let scene = &stage;
         // The transformation's fade takes every background palette, a
         // dimming's the stage's; the custom screen's Beast Out the stage's
@@ -928,6 +970,13 @@ impl Renderer {
         // transformation's, and the custom screen's white.)
         let dialogue = if transform != Fade::None { transform } else { crate::custom::sprite_fade(b, field_layer, field).unwrap_or_default() };
         let mut fades = Fades { stage, hud, hud_past_ranged, other_hud, other_hud_past_ranged, dialogue, sprites, screen: screen_fade(b) };
+        if let Some(level) = tournament.and_then(|t| t.flash_whiten_level()) {
+            // EXE4 `0x080E1972`: `BLDCNT = 0x0094` whitens panels (`BG2`) and
+            // sprites (`OBJ`) from `BLDY = 15` down to `0` over 16 ticks.
+            let whiten = Fade::White(level);
+            fades.stage = whiten;
+            fades.sprites = whiten;
+        }
         if self.enhancements.reduce_flashes {
             fades = Fades {
                 stage: soften_flash(fades.stage),
@@ -948,7 +997,8 @@ impl Renderer {
         // are between the frame's pixels, at the output's resolution, in
         // the smooth motion: left out of the frame, their places
         // in the order kept.)
-        let overlays: Vec<(usize, Overlay)> = match smooth.on {
+        let smooth_sprites = smooth.on && !tournament.is_some_and(|t| t.hides_background());
+        let overlays: Vec<(usize, Overlay)> = match smooth_sprites {
             true => parts
                 .iter()
                 .enumerate()
@@ -956,7 +1006,7 @@ impl Renderer {
                 .collect(),
             false => Vec::new(),
         };
-        let (pixels, depth) = if overlays.is_empty() {
+        let (mut pixels, depth) = if overlays.is_empty() {
             compose::compose_sized(size, backdrop, &layers, &parts, fades)
         } else {
             let mut kept = parts.clone();
@@ -965,6 +1015,9 @@ impl Renderer {
             }
             compose::compose_sized(size, backdrop, &layers, &kept, fades)
         };
+        if let Some(ti) = tournament {
+            apply_tournament_overlay(&mut self.tournament_schedule, ti, size, &mut pixels);
+        }
         let overlays = overlays.into_iter().map(|(_, o)| o).collect();
         // Each item's depth and fades: its layer's (the HUD layer's moved
         // with its shake), or its sprite parts' (an item whose parts the
@@ -1002,8 +1055,12 @@ impl Renderer {
         // (The background between the whole pixels the frame shows, for the
         // output to glide: a scroll by sixteenths of a pixel a frame shows
         // a step every few frames otherwise.)
-        let glide = (self.motion() && scene.background_sub() != (0, 0)).then(|| {
-            let color = |c: u16| compose::apply_fade(compose::apply_fade(c, fades.stage), fades.screen);
+        let glide = (self.motion() && scene.background_sub() != (0, 0) && !tournament.is_some_and(|t| t.hides_background())).then(|| {
+            let bg_black = tournament.map_or(Fade::None, |t| {
+                let lv = t.background_fade_level();
+                if lv > 0 { Fade::Black(lv) } else { Fade::None }
+            });
+            let color = |c: u16| compose::apply_fade(compose::apply_fade(compose::apply_fade(c, bg_black), fades.stage), fades.screen);
             let (ox, oy) = self.background.origin();
             let width = size.width + 1;
             let pixels = scene.draw_background_wide((-ox, -oy), (width, size.height + 1), backdrop, color);
@@ -1024,6 +1081,107 @@ impl Renderer {
         frame
     }
 }
+
+/// Draw EXE4's tournament hologram-grid wireframe and HBlank scanline laser
+/// window mask onto the composed BGR555 frame (`B4WE 0x080E191C..0x080E1F62`).
+fn apply_tournament_overlay(
+    cache: &mut Option<(u32, saito_battle::kinds::intro::ScanlineSchedule)>,
+    ti: saito_battle::kinds::intro::TournamentIntro,
+    size: compose::Size,
+    pixels: &mut [u16],
+) {
+    use saito_battle::kinds::intro::{GRID_H_ROWS, GRID_V_COLS, ScanlineWindow, TournamentPhase};
+
+    let (ox, oy) = size.origin(compose::Anchor::CENTER);
+    let w = size.width as i32;
+    let h = size.height as i32;
+
+    // 1. Wireframe green grid (`BG3`, priority 0): 5 horizontal panel rows
+    //    spanning the viewport width + 5 vertical panel column dividers.
+    if ti.grid_visible() {
+        for &orig_y in &GRID_H_ROWS {
+            let fy = oy + orig_y;
+            if (0..h).contains(&fy) {
+                let row_start = (fy as usize) * size.width;
+                pixels[row_start..row_start + size.width].fill(TOURNAMENT_GREEN);
+            }
+        }
+        for (col_idx, &(orig_x, _, _)) in GRID_V_COLS.iter().enumerate() {
+            let fx = ox + orig_x;
+            if !(0..w).contains(&fx) {
+                continue;
+            }
+            let fx_u = fx as usize;
+            // In tall/fill viewports, extend top/bottom laser beams to the
+            // viewport edges while tile rows 0 or 19 are lit during `Grid`.
+            if ti.phase == TournamentPhase::Grid && ti.vertical_tile_lit(col_idx, 0) && oy > 0 {
+                for fy in 0..oy.min(h) {
+                    pixels[(fy as usize) * size.width + fx_u] = TOURNAMENT_GREEN;
+                }
+            }
+            for tile_row in 0..20 {
+                if !ti.vertical_tile_lit(col_idx, tile_row) {
+                    continue;
+                }
+                let y0 = oy + tile_row * 8;
+                for dy in 0..8 {
+                    let fy = y0 + dy;
+                    if (0..h).contains(&fy) {
+                        pixels[(fy as usize) * size.width + fx_u] = TOURNAMENT_GREEN;
+                    }
+                }
+            }
+            if ti.phase == TournamentPhase::Grid && ti.vertical_tile_lit(col_idx, 19) && oy + 160 < h {
+                for fy in (oy + 160).max(0)..h {
+                    pixels[(fy as usize) * size.width + fx_u] = TOURNAMENT_GREEN;
+                }
+            }
+        }
+    }
+
+    // 2. HBlank scanline laser bar & reveal mask (`WIN0`/`WIN1`/`WINOUT`).
+    if matches!(ti.phase, TournamentPhase::FadeIn | TournamentPhase::Scanlines) {
+        let schedule = match *cache {
+            Some((seed, sched)) if seed == ti.seed => sched,
+            _ => {
+                let sched = ti.scanline_schedule();
+                *cache = Some((ti.seed, sched));
+                sched
+            }
+        };
+        for fy in 0..size.height {
+            let orig_y = fy as i32 - oy;
+            let row = &mut pixels[fy * size.width..(fy + 1) * size.width];
+            match ti.scanline_window(&schedule, orig_y, w) {
+                ScanlineWindow::Hidden => row.fill(0x0000),
+                ScanlineWindow::Revealed => {}
+                ScanlineWindow::Sweeping { bar_start, bar_end, revealed_start, revealed_end } => {
+                    for (fx, px) in row.iter_mut().enumerate() {
+                        let x = fx as i32;
+                        if x >= bar_start && x < bar_end {
+                            *px = TOURNAMENT_GREEN;
+                        } else if !(x >= revealed_start && x < revealed_end) {
+                            *px = 0x0000;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Pure neon-green BGR555 color (`0x03E0` = RGB(0, 31, 0)) used by EXE4's
+/// tournament hologram-grid battle intro (`B4WE 0x080E1C30`).
+const TOURNAMENT_GREEN: u16 = 0x03E0;
+
+/// 16-entry BGR555 sprite palette turning every non-transparent pixel into
+/// solid [`TOURNAMENT_GREEN`] for hologram Navi silhouettes (`B4WE 0x0800FD80`).
+const TOURNAMENT_GREEN_PALETTE: [u16; 16] = [
+    0x0000, TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN,
+    TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN,
+    TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN,
+    TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN,
+];
 
 /// Note what the frame asked of the player's language's strings table that
 /// it doesn't have.
@@ -1083,6 +1241,14 @@ fn shown_remaining(b: &Battle) -> u8 {
 /// shows the fade one frame late (it is applied to the palettes at the
 /// next vblank).
 pub fn screen_fade(b: &Battle) -> Fade {
+    if let Some(ti) = b.tournament_intro {
+        if ti.phase == saito_battle::kinds::intro::TournamentPhase::FadeIn {
+            return Fade::Black(16);
+        }
+        if b.round.mode != mode::FADE_OUT && b.round.top != saito_battle::battle::top::END {
+            return Fade::None;
+        }
+    }
     let total = saito_battle::battle::Fade::TICKS as u32;
     let left = (shown_remaining(b) as u32 + 1).min(total);
     if b.round.intro_bits & 0x01 == 0 {
@@ -1484,5 +1650,61 @@ mod tests {
         for idx in 0..3 {
             assert_eq!(OpponentHpPosition::from_index(idx).as_index(), idx as usize);
         }
+    }
+
+    #[test]
+    fn tournament_intro_renders_scanlines_grid_flash_and_widescreen() {
+        use saito_battle::kinds::intro::{GRID_H_ROWS, GRID_V_COLS, TournamentIntro, TournamentPhase};
+
+        let mut c: saito_battle::content::Content = testing::build();
+        c.define().unwrap_or_else(|e| panic!("{e}"));
+        let content = Arc::new(c);
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&content));
+        testing::on(&mut setup, &content);
+        setup.settings.effects |= saito_battle::setup::effects::TOURNAMENT_INTRO;
+        let mut b = Battle::new(setup, content);
+
+        let assets = Arc::new(Bundle::default());
+        let mut renderer = Renderer::new(Arc::clone(&assets));
+
+        // 1. FadeIn: pitch black frame.
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::FadeIn, tick: 0, bg_fade: 0x100, seed: 42 });
+        let f_fade = renderer.render(&b, [None; 2]);
+        assert!(f_fade.pixels.iter().all(|&p| p == 0x0000), "FadeIn frame must be pitch black");
+
+        // 2. Scanlines (mid-sweep): contains neon-green laser bars (0x03E0) and black unrevealed rows.
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Scanlines, tick: 25, bg_fade: 0x100, seed: 42 });
+        let f_scan = renderer.render(&b, [None; 2]);
+        assert!(f_scan.pixels.contains(&TOURNAMENT_GREEN), "Scanlines must draw neon-green laser bars");
+        assert!(f_scan.pixels.contains(&0x0000), "Scanlines must keep unrevealed pixels black");
+
+        // 3. Grid (completed tick 29): 5 horizontal rows and 5 vertical cols (y = 72..152) are lit in TOURNAMENT_GREEN.
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Grid, tick: 29, bg_fade: 0x100, seed: 42 });
+        let f_grid = renderer.render(&b, [None; 2]);
+        for &y in &GRID_H_ROWS {
+            assert_eq!(f_grid.pixels[y as usize * 240 + 10], TOURNAMENT_GREEN, "horizontal row {y} lit");
+        }
+        for &(x, _, _) in &GRID_V_COLS {
+            assert_eq!(f_grid.pixels[100 * 240 + x as usize], TOURNAMENT_GREEN, "vertical col {x} lit in panel band");
+            assert_eq!(f_grid.pixels[20 * 240 + x as usize], 0x0000, "vertical col {x} trimmed above panel band");
+        }
+
+        // 4. Flash tick 0 keeps wireframe grid; tick 8 clears wireframe grid.
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Flash, tick: 0, bg_fade: 0x100, seed: 42 });
+        let f_flash0 = renderer.render(&b, [None; 2]);
+        assert_eq!(f_flash0.pixels[72 * 240 + 10], TOURNAMENT_GREEN, "grid still visible at Flash tick 0");
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Flash, tick: 8, bg_fade: 0x100, seed: 42 });
+        let f_flash8 = renderer.render(&b, [None; 2]);
+        assert_ne!(f_flash8.pixels[72 * 240 + 10], TOURNAMENT_GREEN, "grid cleared at Flash tick 8");
+
+        // 5. Widescreen fill mode renders cleanly without panicking and extends horizontal lines across full width.
+        renderer.set_enhancements(Enhancements { fill: true, reduce_flashes: true, ..Enhancements::NONE }, None);
+        renderer.size = compose::Size { width: 320, height: 180 };
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Grid, tick: 29, bg_fade: 0x100, seed: 42 });
+        let f_wide = renderer.render(&b, [None; 2]);
+        let (_, oy) = renderer.size.origin(compose::Anchor::CENTER);
+        let y72 = (oy + 72) as usize;
+        assert_eq!(f_wide.pixels[y72 * 320], TOURNAMENT_GREEN, "widescreen grid reaches left edge");
+        assert_eq!(f_wide.pixels[y72 * 320 + 319], TOURNAMENT_GREEN, "widescreen grid reaches right edge");
     }
 }

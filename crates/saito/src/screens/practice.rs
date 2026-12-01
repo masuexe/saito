@@ -126,6 +126,8 @@ pub struct Start {
     pub foldrbak_once: bool,
     /// EXE3 rule: per-round Program Advance formation limit override.
     pub pa_limit: saito_battle::setup::PaLimit,
+    /// EXE4 tournament hologram-grid battle intro mode (`Off` / `Auto` / `On`).
+    pub tournament_intro: saito_battle::setup::TournamentIntroMode,
 }
 
 /// A build the menu's Dummy's build offers: one of the game's builds that can be played, by its name, with the
@@ -164,6 +166,7 @@ impl Start {
             ds_sea_step_cry: false,
             foldrbak_once: false,
             pa_limit: saito_battle::setup::PaLimit::Default,
+            tournament_intro: saito_battle::setup::TournamentIntroMode::Off,
         }
     }
 
@@ -260,6 +263,8 @@ struct MenuChoices {
     ds_shout_max_only: bool,
     /// EXE5DS Practice-only easter egg: stepping onto a Sea panel plays the drag/hurt cry (`S-157`).
     ds_sea_step_cry: bool,
+    /// EXE4 tournament hologram-grid battle intro mode (`Off` / `Auto` / `On`).
+    tournament_intro: saito_battle::setup::TournamentIntroMode,
     /// EXE3 Practice arena weight-class filter (`0 = All`, `1 = Light`, `2 = Middle`, `3 = Heavy`).
     arena_weight_filter: u8,
     inputs: bool,
@@ -345,6 +350,7 @@ struct Session {
     ds_shout_max_only: bool,
     ds_voices_available: bool,
     ds_sea_step_cry: bool,
+    tournament_intro: saito_battle::setup::TournamentIntroMode,
     seed: u32,
     /// The game's places, what each is called in the language shown (Random not among them), and the two
     /// chosen (each its list's place, 0 Random).
@@ -394,7 +400,7 @@ struct Session {
 /// does in [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while
 /// that is Fights alone, and its build and EDIT in a session of Practice's own ([`shown_rows`]). A row of two
 /// columns ([`paired`]) is under the Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 27] = [
+pub(crate) const ROWS: [PracticeOption; 28] = [
     PracticeOption::Dummy,
     // (Who the dummy is, then what it does: the user, "add Dummy's build to its DUMMY group".)
     PracticeOption::DummysBuild,
@@ -426,6 +432,7 @@ pub(crate) const ROWS: [PracticeOption; 27] = [
     PracticeOption::DsRules,
     PracticeOption::DsShoutMode,
     PracticeOption::SeaStepCry,
+    PracticeOption::TournamentIntro,
     PracticeOption::InputDisplay,
     // (Netplay's input delay, the one setting: the user, "practice mode should have the same input delay as netplay
     // and adjusting it should adjust the netplay delay".)
@@ -480,6 +487,7 @@ fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: u
         PracticeOption::Action => actions,
         PracticeOption::Level => LEVEL_COUNT,
         PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::InputDisplay => 2,
+        PracticeOption::TournamentIntro => 3,
         PracticeOption::RandomBattle => 4,
         PracticeOption::AbdMode => abd_modes,
         PracticeOption::AbdCap => 10,
@@ -502,6 +510,7 @@ fn value(
     ds_shout_enabled: bool,
     ds_shout_max_only: bool,
     ds_sea_step_cry: bool,
+    tournament_intro: saito_battle::setup::TournamentIntroMode,
     inputs: bool,
     place: [usize; 2],
     arena_weight_filter: u8,
@@ -527,6 +536,7 @@ fn value(
         PracticeOption::DsRules => ds_shout_enabled as usize,
         PracticeOption::DsShoutMode => ds_shout_max_only as usize,
         PracticeOption::SeaStepCry => ds_sea_step_cry as usize,
+        PracticeOption::TournamentIntro => tournament_intro.as_u8() as usize,
         PracticeOption::InputDisplay => inputs as usize,
         // (The setting's, not the session's: `row`.)
         PracticeOption::InputDelay => 0,
@@ -556,7 +566,7 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
         let total = saito_match::cs_prob_fix::effects(&session.game).len() as i32;
         return PracticeRow { option, value: count, dummys_value: total, ..Default::default() };
     }
-    let [value, dummys] = value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game));
+    let [value, dummys] = value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game));
     let part = match option {
         PracticeOption::Arena => Some(ARENA),
         PracticeOption::Background => Some(BACKGROUND),
@@ -824,9 +834,11 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     let ds_shout_max_only = ds_shout_enabled && start.ds_shout_max_only;
     let ds_voices_available = start.game == "exe5" && ready.loaded.has_ds_voices();
     let ds_sea_step_cry = ds_voices_available && start.ds_sea_step_cry;
+    let tournament_intro = start.tournament_intro;
     m.sun_enabled = sun_enabled;
     m.ds_shout_enabled = ds_shout_enabled;
     m.ds_shout_max_only = ds_shout_max_only;
+    m.tournament_intro = tournament_intro;
     m.foldrbak_once = caps.foldrbak_once_toggle && start.foldrbak_once;
     m.pa_limit = if caps.pa_limit_toggle { start.pa_limit } else { saito_battle::setup::PaLimit::Default };
     let arena_weight_filter = if caps.stage_weight_class && start.from.is_none() {
@@ -883,6 +895,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         ds_shout_max_only,
         ds_voices_available,
         ds_sea_step_cry,
+        tournament_intro,
         seed: start.seed,
         places,
         place_labels,
@@ -1154,6 +1167,7 @@ fn restart_set(shell: &mut Shell, session: &mut Session) {
     session.m.sun_enabled = session.sun_enabled;
     session.m.ds_shout_enabled = session.ds_shout_enabled;
     session.m.ds_shout_max_only = session.ds_shout_enabled && session.ds_shout_max_only;
+    session.m.tournament_intro = session.tournament_intro;
     session.m.stage_weight_class = if saito_match::capabilities::for_game(&session.game).stage_weight_class {
         practice_weight_class(session.arena_weight_filter)
     } else {
@@ -1665,6 +1679,7 @@ impl Practice {
         let sun_enabled = !shell.practice.visit.menu.indoor;
         let ds_shout_max_only = ds_shout_enabled && shell.practice.visit.menu.ds_shout_max_only;
         let ds_sea_step_cry = shell.practice.visit.menu.ds_sea_step_cry;
+        let tournament_intro = shell.practice.visit.menu.tournament_intro;
         let start = Start {
             opponent: kept_opponent(shell, &game),
             level: kept_level(shell),
@@ -1680,6 +1695,7 @@ impl Practice {
             ds_sea_step_cry,
             foldrbak_once,
             pa_limit,
+            tournament_intro,
             ..Start::new(&game, you_build, dummy_build)
         };
         self::start(shell, start)
@@ -1886,7 +1902,7 @@ impl Practice {
                 if picked == 0 { 0 } else { filtered[picked - 1] + 1 }
             } else {
                 match change {
-                    Change::By(by) => (value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game))[side] as i32 + by).rem_euclid(count(option, &session) as i32) as usize,
+                    Change::By(by) => (value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game))[side] as i32 + by).rem_euclid(count(option, &session) as i32) as usize,
                     Change::To(at) => at.min(count(option, &session) - 1),
                 }
             };
@@ -2026,6 +2042,14 @@ impl Practice {
                     if keep {
                         shell.practice.visit.menu.ds_sea_step_cry = on;
                     }
+                }
+                PracticeOption::TournamentIntro => {
+                    let mode = saito_battle::setup::TournamentIntroMode::from_u8(next as u8).unwrap_or_default();
+                    session.tournament_intro = mode;
+                    if keep {
+                        shell.practice.visit.menu.tournament_intro = mode;
+                    }
+                    restart_set(shell, &mut session);
                 }
                 PracticeOption::InputDisplay => {
                     shell.practice.visit.menu.inputs = next == 1;
@@ -2334,7 +2358,7 @@ mod tests {
         let (opponent, options, places, mut seen) = (Opponent::default(), Options::default(), Places::of(&content, "exe6"), 0);
         let emotions = emotions_of(&content, &Names { content: &content, strings: None });
         let value = |option, opponent, level, options, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, inputs, place| {
-            value(option, opponent, level, options, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, inputs, place, 0, &emotions, &ACTIONS)
+            value(option, opponent, level, options, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, saito_battle::setup::TournamentIntroMode::Off, inputs, place, 0, &emotions, &ACTIONS)
         };
         let values = |option, places: &Places| values(option, places, emotions.len(), 3, ACTIONS.len());
         for option in ROWS {
@@ -2346,11 +2370,11 @@ mod tests {
             }
             // (A session another screen starts has the battle's options at their normal values and the places
             // Random: the first.)
-            if matches!(option, PracticeOption::WeightClass | PracticeOption::Arena | PracticeOption::Background | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::RandomBattle | PracticeOption::AbdMode | PracticeOption::AbdCap | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry) {
+            if matches!(option, PracticeOption::WeightClass | PracticeOption::Arena | PracticeOption::Background | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::RandomBattle | PracticeOption::AbdMode | PracticeOption::AbdCap | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::TournamentIntro) {
                 assert_eq!(value(option, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [0, 0], "{option:?}");
             }
         }
-        assert_eq!(seen, 22, "Dummy's build, Action, Level, Weight class, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, Random Battle, Dark Soul AI, ABD Chip Cap, Sunlight, Battle rules, Shout Volume, Sea step cry, Input display, Input delay");
+        assert_eq!(seen, 23, "Dummy's build, Action, Level, Weight class, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, Random Battle, Dark Soul AI, ABD Chip Cap, Sunlight, Battle rules, Shout Volume, Sea step cry, Tournament Intro, Input display, Input delay");
         // (Normal, then the game's emotions; a held one is its place after Normal, on its side.)
         assert_eq!(values(PracticeOption::Emotion, &places), 1 + emotions.len());
         let angry = Options { emotions: [None, Some(emotions[1].0)], ..options };
@@ -2373,6 +2397,9 @@ mod tests {
         assert_eq!(value(PracticeOption::DsRules, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, true, false, false, false, [0; 2]), [1, 0]);
         assert_eq!(value(PracticeOption::DsShoutMode, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, true, true, false, false, [0; 2]), [1, 0]);
         assert_eq!(value(PracticeOption::SeaStepCry, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, true, false, [0; 2]), [1, 0]);
+        assert_eq!(values(PracticeOption::TournamentIntro, &places), 3);
+        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, saito_battle::setup::TournamentIntroMode::Auto, false, [0; 2], 0, &emotions, &ACTIONS), [1, 0]);
+        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, saito_battle::setup::TournamentIntroMode::On, false, [0; 2], 0, &emotions, &ACTIONS), [2, 0]);
         assert_eq!(value(PracticeOption::InputDisplay, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, true, [0; 2]), [1, 0]);
         assert_eq!(value(PracticeOption::Background, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [3, 2]), [2, 0]);
         // (The arenas and the backgrounds after Random.)
@@ -2636,7 +2663,7 @@ mod tests {
         visit.leave();
         assert!(visit.arrive(), "from elsewhere, a visit starts");
         assert_eq!(visit.build("exe6", 0), None, "Play's remembered build");
-        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, arena_weight_filter: 2, inputs: true };
+        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, tournament_intro: saito_battle::setup::TournamentIntroMode::Auto, arena_weight_filter: 2, inputs: true };
         visit.set_place("exe6", [3, 5]);
         visit.music = theme.clone();
         visit.menu = menu.clone();

@@ -61,6 +61,13 @@ pub mod effects {
     /// EXE3 rule: at most one Program Advance total may be formed per round
     /// (NavRcycl reusing a PA does not count).
     pub const PA_ONCE_TOTAL: u32 = 0x0000_8000;
+    /// Play EXE4's tournament hologram-grid battle intro (`B4WE 0x08007464` /
+    /// Effect #2 variant 4) automatically whenever the round's background is one
+    /// of EXE4's tournament venues (`stadium`, `air-stadium`, `colosseum`).
+    pub const TOURNAMENT_INTRO_AUTO: u32 = 0x0000_2000;
+    /// Always play EXE4's tournament hologram-grid battle intro (`B4WE 0x08007464` /
+    /// Effect #2 variant 4) regardless of game or stage background.
+    pub const TOURNAMENT_INTRO: u32 = 0x0000_4000;
     /// Indoor battle (no sunlight): overrides EXE5's default `sun = true` so
     /// GunDelSol / Django / Sol Cross run in shade/indoor mode.
     pub const NO_SUN: u32 = 0x0010_0000;
@@ -114,6 +121,60 @@ pub mod effects {
             super::PaLimit::OnceEach
         } else {
             super::PaLimit::Default
+        }
+    }
+
+    /// Extract the tournament battle-intro mode from `effects`.
+    pub const fn tournament_intro(effects: u32) -> super::TournamentIntroMode {
+        if effects & TOURNAMENT_INTRO != 0 {
+            super::TournamentIntroMode::On
+        } else if effects & TOURNAMENT_INTRO_AUTO != 0 {
+            super::TournamentIntroMode::Auto
+        } else {
+            super::TournamentIntroMode::Off
+        }
+    }
+}
+
+/// Battle-start EXE4 tournament hologram-grid intro mode (`S-155`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum TournamentIntroMode {
+    /// Standard battle intro.
+    #[default]
+    Off = 0,
+    /// Automatically play on EXE4 tournament venue backgrounds (`stadium`, `air-stadium`, `colosseum`).
+    Auto = 1,
+    /// Always play EXE4's tournament battle intro across any game and background.
+    On = 2,
+}
+
+impl TournamentIntroMode {
+    pub const fn as_u8(self) -> u8 {
+        self as u8
+    }
+
+    pub const fn from_u8(v: u8) -> Option<TournamentIntroMode> {
+        match v {
+            0 => Some(TournamentIntroMode::Off),
+            1 => Some(TournamentIntroMode::Auto),
+            2 => Some(TournamentIntroMode::On),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TournamentIntroMode::Off => "off",
+            TournamentIntroMode::Auto => "auto",
+            TournamentIntroMode::On => "on",
+        }
+    }
+
+    pub fn from_str_key(s: &str) -> Self {
+        match s.trim() {
+            "auto" => TournamentIntroMode::Auto,
+            "on" => TournamentIntroMode::On,
+            _ => TournamentIntroMode::Off,
         }
     }
 }

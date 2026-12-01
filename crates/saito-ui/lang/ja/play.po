@@ -649,3 +649,6 @@ msgstr "重量級"
 
 msgid "All"
 msgstr "すべて"
+
+msgid "Tournament Intro: {}"
+msgstr "トーナメント演出: {}"

@@ -129,6 +129,7 @@ pub fn netplay_setup_sides(content: &Arc<Content>, seed: u32, settings: &crate::
         sun_enabled: settings.sun_enabled,
         ds_shout_enabled,
         ds_shout_max_only: ds_shout_enabled && settings.ds_shout_max_only,
+        tournament_intro: settings.tournament_intro,
     };
     let m = m.stated(content, seed)?;
     Ok((Set::of(content, &m, seed), m))

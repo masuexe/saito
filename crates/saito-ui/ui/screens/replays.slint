@@ -339,6 +339,9 @@ export global ReplaysView {
     pure public function ds-shout-word(max-only: bool) -> string {
         return max-only ? @tr("Shout: Always Max") : @tr("Shout: 3-Tier");
     }
+    pure public function tournament-intro-word(mode: int) -> string {
+        return mode == 1 ? @tr("Tournament Intro: Auto") : @tr("Tournament Intro: On");
+    }
 }
 
 // ---- The list -------------------------------------------------------------------------------------------

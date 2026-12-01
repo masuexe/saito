@@ -423,3 +423,9 @@ msgstr "체급: 헤비급"
 
 msgid "Weight: All"
 msgstr "체급: 전체"
+
+msgid "Tournament Intro: Auto"
+msgstr "토너먼트 연출: 자동"
+
+msgid "Tournament Intro: On"
+msgstr "토너먼트 연출: 켜짐"

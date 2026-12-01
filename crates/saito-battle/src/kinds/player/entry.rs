@@ -149,7 +149,7 @@ fn gray(level: u16) -> u16 {
 fn wait_for_fade(b: &mut Battle, r: ObjectRef) {
     let alliance = b.objects.get(r).alliance;
     if b.objects.get(r).phase_init == 0 {
-        if !b.is_remote(alliance) {
+        if !b.is_remote(alliance) || b.tournament_intro_enabled() {
             let o = b.objects.get_mut(r);
             o.set_visible(true);
             o.phase = 8;

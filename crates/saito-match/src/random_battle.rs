@@ -511,6 +511,7 @@ mod tests {
                 sun_enabled: true,
                 ds_shout_enabled: false,
                 ds_shout_max_only: false,
+                tournament_intro: saito_battle::setup::TournamentIntroMode::Off,
             };
             let round = m.round(&content, 42);
             assert_ne!(round.settings.effects & saito_battle::setup::effects::RANDOM, 0);
@@ -586,6 +587,7 @@ mod tests {
             sun_enabled: true,
             ds_shout_enabled: false,
             ds_shout_max_only: false,
+            tournament_intro: saito_battle::setup::TournamentIntroMode::Off,
         };
         assert_eq!(crate::check_match(&content, &m), Vec::<String>::new());
 
