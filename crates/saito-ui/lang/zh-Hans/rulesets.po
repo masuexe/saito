@@ -165,3 +165,6 @@ msgstr "各种限1次"
 
 msgid "Once total"
 msgstr "全局限1次"
+
+msgid "*-code chips total limit"
+msgstr "*码芯片总计上限"

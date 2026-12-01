@@ -1,0 +1,10 @@
+# EXE2's 8 NetBattle background stages (AE2E 0x0802B78C / AE2J 0x0802B608, uniform weights 8x32).
+
+netbattle-1 = { index = 0, background = 0, name = "comp" }
+netbattle-2 = { index = 1, background = 1, name = "gas-comp" }
+netbattle-3 = { index = 2, background = 2, name = "bomb-comp" }
+netbattle-4 = { index = 3, background = 3, name = "mother-comp" }
+netbattle-5 = { index = 4, background = 5, name = "castle-comp" }
+netbattle-6 = { index = 5, background = 8, name = "airplane-comp" }
+netbattle-7 = { index = 6, background = 21, name = "yumland-area" }
+netbattle-8 = { index = 7, background = 24, name = "netopia-square" }

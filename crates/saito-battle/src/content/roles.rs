@@ -276,8 +276,16 @@ definition_roles! {
         /// Beast Over).
         Burst = "burst",
         /// EXE3 Timing Guard impact flash (`A6BE 0x080B4C2E`: SimpleFx `0x20`,
-        /// `14-05` anim 10, 10 steps). Optional: left unfilled by EXE4–EXE6.
+        /// `14-05` anim 10, 10 steps). Optional: left unfilled by EXE2 and EXE4–EXE6.
         TimingGuard = "timing_guard",
+    }
+}
+
+impl EffectRole {
+    /// Whether a game may leave the role unfilled (e.g. `timing_guard` is only
+    /// used by EXE3, and `encased` is unused where obstacles cannot be encased).
+    pub fn optional(self) -> bool {
+        matches!(self, EffectRole::TimingGuard | EffectRole::Encased)
     }
 }
 

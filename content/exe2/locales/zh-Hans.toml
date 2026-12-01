@@ -1,0 +1,291 @@
+language = "zh-Hans"
+
+[game]
+"name" = "EXE2"
+
+[navis]
+"megaman" = { name = "洛克人", long_name = "洛克人", run_message = "热斗，现在可不是\n逃跑的时候！" }
+
+[chips]
+"invalid" = { name = " ", description = "" }
+"zeroed" = { name = "", description = "" }
+"cannon" = { name = "加农炮", description = "攻击前方\n1个敌人的\n加农炮" }
+"hicannon" = { name = "高超加农炮", description = "攻击前方\n1个敌人的\n加农炮" }
+"m-cannon" = { name = "MEGA加农炮", description = "攻击前方\n1个敌人的\n加农炮" }
+"shotgun" = { name = "散弹枪", description = "命中敌人时\n会往后方1格诱爆" }
+"v-gun" = { name = "V字枪", description = "命中敌人时\n会往斜后方2格诱爆" }
+"crossgun" = { name = "十字枪", description = "命中敌人时\n往斜向4格诱爆！" }
+"spreader" = { name = "散射枪", description = "命中敌人时\n会往周围1格诱爆！" }
+"bubbler" = { name = "泡沫散弹", description = "命中敌人时\n会往后方1格诱爆" }
+"bub-v" = { name = "泡沫V字", description = "命中敌人时\n会往斜后方2格诱爆" }
+"bubsprd" = { name = "泡沫散射", description = "往周围1格扩散泡沫\n广范围攻击！" }
+"heatshot" = { name = "热焰散弹", description = "命中敌人时\n会往后方1格诱爆" }
+"heat-v" = { name = "热焰V字", description = "命中敌人时\n会往斜后方2格诱爆" }
+"heatsprd" = { name = "热焰散射", description = "往周围1格扩散爆炎\n广范围攻击！" }
+"minibomb" = { name = "迷你炸弹", description = "瞄准前方3格\n投掷炸弹" }
+"lilbomb" = { name = "小炸弹", description = "向3格前投掷\n纵向扩散炸弹！" }
+"crosbomb" = { name = "十字炸弹", description = "向3格前投掷\n十字扩散炸弹！" }
+"bigbomb" = { name = "大炸弹", description = "向3格前投掷\n周围9格大炸弹！" }
+"treebom1" = { name = "树果炸弹1", description = "投掷树果种子\n配合棱镜爆发！" }
+"treebom2" = { name = "树果炸弹2", description = "投掷树果种子\n配合棱镜爆发！" }
+"treebom3" = { name = "树果炸弹3", description = "投掷树果种子\n配合棱镜爆发！" }
+"sword" = { name = "剑", description = "斩杀面前敌人！\n攻击范围1格" }
+"wideswrd" = { name = "宽剑", description = "斩杀面前敌人！\n攻击范围是纵向3格" }
+"longswrd" = { name = "长剑", description = "斩杀面前敌人！\n攻击范围是横向2格" }
+"fireswrd" = { name = "烈焰剑", description = "垂直方向3格\n斩击攻击\n火焰剑" }
+"aquaswrd" = { name = "水斩剑", description = "垂直方向3格\n斩击攻击\n水之剑" }
+"elecswrd" = { name = "电力剑", description = "垂直方向3格\n斩击攻击\n电力之剑" }
+"fireblde" = { name = "火焰长刃", description = "烈焰剑刃劈砍\n前方横2格！" }
+"aquablde" = { name = "水流长刃", description = "水流剑刃劈砍\n前方横2格！" }
+"elecblde" = { name = "雷电长刃", description = "雷电剑刃劈砍\n前方横2格！" }
+"stepswrd" = { name = "接近斩", description = "踏入身前2格\n使用宽剑！" }
+"muramasa" = { name = "妖刀村正", description = "让减少的HP量\n成为攻击力\n诅咒之刃！" }
+"custswrd" = { name = "改装剑", description = "改装计量表\n越接近全满时\n攻击力越上升！" }
+"slasher" = { name = "居合架式", description = "按住Ⓐ的期间\n斩击闯入的敌人！" }
+"shockwav" = { name = "冲击波", description = "沿着地面前进\n贯穿攻击" }
+"sonicwav" = { name = "音速波", description = "沿着地面前进\n贯穿攻击" }
+"dynawave" = { name = "动能波", description = "沿着地面前进\n贯穿攻击" }
+"gutpunch" = { name = "气力拳", description = "前方1格拳击攻击！\n将命中的敌人或物体\n推出一格的吹飞性能" }
+"atk-20" = { name = "攻击+20", description = "紧跟攻击芯片后\n使其攻击力+20！" }
+"atk-30" = { name = "攻击+30", description = "在攻击芯片后\n马上使用\n攻击力会+30" }
+"navi-40" = { name = "领航员+40", description = "在领航员芯片后\n马上使用\n攻击力会+40！" }
+"dashatk" = { name = "冲刺攻击", description = "能贯穿敌人的\n突进攻击！" }
+"cannball" = { name = "炮丸", description = "把炮丸投到3格前！\n地面破坏攻击！" }
+"ratton1" = { name = "巨鼠1", description = "沿地面前进的\n老鼠飞弹\n可以拐弯1次" }
+"ratton2" = { name = "巨鼠2", description = "沿地面前进的\n老鼠飞弹\n可以拐弯1次" }
+"ratton3" = { name = "巨鼠3", description = "沿地面前进的\n老鼠飞弹\n可以拐弯1次" }
+"tornado" = { name = "龙卷风", description = "在2格前\n产生龙卷风！\n龙卷风可以击中8次" }
+"twister" = { name = "龙卷风", description = "在2格前卷起\n8段木属性旋风！" }
+"burner" = { name = "烈焰冲击", description = "将自己所在的格子\n与上下左右周遭范围\n以火焰吞噬！" }
+"zapring1" = { name = "兔环1", description = "电力的投环攻击！\n命中的对手\n会暂时被麻痹！" }
+"zapring2" = { name = "兔环2", description = "电力的投环攻击！\n命中的对手\n会暂时被麻痹！" }
+"zapring3" = { name = "兔环3", description = "电力的投环攻击！\n命中的对手\n会暂时被麻痹！" }
+"spice1" = { name = "毒香料1", description = "在所有草地地面上\n产生危险的粉末" }
+"spice2" = { name = "毒香料2", description = "在所有草地地面上\n产生危险的粉末" }
+"spice3" = { name = "毒香料3", description = "在所有草地地面上\n产生危险的粉末" }
+"yo-yo1" = { name = "溜溜球1", description = "往前飞3格为止的\n溜溜球来回攻击！" }
+"yo-yo2" = { name = "溜溜球2", description = "往前飞3格为止的\n溜溜球来回攻击！" }
+"yo-yo3" = { name = "溜溜球3", description = "往前飞3格为止的\n溜溜球来回攻击！" }
+"hammer" = { name = "破碎锤", description = "对面前的铁槌攻击！\n能把物体一击打碎！" }
+"crsshld1" = { name = "诅咒盾1", description = "抓准时机防御后\n对前方敌人咬啮的盾" }
+"crsshld2" = { name = "诅咒盾2", description = "抓准时机防御后\n对前方敌人咬啮的盾" }
+"crsshld3" = { name = "诅咒盾3", description = "抓准时机防御后\n对前方敌人咬啮的盾" }
+"mine" = { name = "隐形地雷", description = "在敌人区域的某处\n设置看不见的地雷！" }
+"geyser" = { name = "间歇泉", description = "往3格前丢出\n落在洞穴方格\n就会喷出水来！" }
+"godstone" = { name = "神石", description = "从面前的洞穴\n叫出神石！" }
+"oldwood" = { name = "老树", description = "从面前的洞穴\n叫出老树！" }
+"poismask" = { name = "毒气面具", description = "按住Ⓐ展开面具\n往前方以毒攻击！" }
+"poisface" = { name = "毒气脸", description = "按住Ⓐ展开面具\n往周围以毒攻击！" }
+"guard" = { name = "防御", description = "用盾牌防住攻击并\n发射冲击波反击！" }
+"barrier" = { name = "防护罩", description = "将相当于\n10点HP的\n损伤值无效化" }
+"panlout1" = { name = "击碎地面1", description = "地面破坏攻击！\n将面前的1格消去" }
+"panlout3" = { name = "击碎地面3", description = "地面破坏攻击！\n将面前的3格消去" }
+"lance" = { name = "竹枪", description = "在敌人区域的\n右端纵列\n突然产生竹枪！" }
+"zeushamr" = { name = "宙斯之锤", description = "在有地面的格子上\n不分敌我的大损伤！" }
+"varswrd" = { name = "变化剑", description = "变幻自在的技术剑" }
+"recov10" = { name = "回复10", description = "将HP回复10点" }
+"recov30" = { name = "回复30", description = "将HP回复30点" }
+"recov50" = { name = "回复50", description = "将HP回复50点" }
+"recov80" = { name = "回复80", description = "将HP回复80点" }
+"recov120" = { name = "回复120", description = "将HP回复120点" }
+"recov150" = { name = "回复150", description = "将HP回复150点" }
+"recov200" = { name = "回复200", description = "将HP回复200点" }
+"recov300" = { name = "回复300", description = "将HP回复300点" }
+"panlgrab" = { name = "地面窃取", description = "将敌人区域的1格\n转换成自己的区域" }
+"areagrab" = { name = "区域窃取", description = "将敌人区域的\n左端1列\n转换成自己的区域" }
+"grabrvng" = { name = "偷窃复仇", description = "依照被偷走的\n地面数量\n向对手降下天罚！" }
+"geddon1" = { name = "死斗1", description = "将所有空格子\n全部变为碎裂！" }
+"geddon2" = { name = "死斗2", description = "将所有空格子\n全部变为损坏！" }
+"geddon3" = { name = "死斗3", description = "将所有空格子\n全部变为毒沼！" }
+"airshoes" = { name = "飞行鞋", description = "在没有地面的格子上\n也变得能够移动！" }
+"repair" = { name = "地面复原", description = "将自己区域的地面\n回复为普通！" }
+"rockcube" = { name = "石头方块", description = "在面前的方格\n设置石头方块" }
+"prism" = { name = "棱镜", description = "在3格前放置棱镜\n扩散命中的攻击！" }
+"guardian" = { name = "地藏像", description = "在面前的格子放置\n不可以破坏的地藏像" }
+"wind" = { name = "突风", description = "放置风箱\n在敌人区域里\n吹起风来" }
+"fan" = { name = "抽风机", description = "放置真空风扇\n以风将敌人吸近" }
+"anubis" = { name = "毒气阿努比斯", description = "放置会让敌人区域\n散发毒气的\n阿努比斯像！" }
+"slogauge" = { name = "缓慢量表", description = "在战斗中保持\n改装计量表速度下降" }
+"fstgauge" = { name = "快速量表", description = "在战斗中保持\n改装计量表速度上升" }
+"fullcust" = { name = "量表全满", description = "让改装计量表\n一瞬间全满！" }
+"invis1" = { name = "隐身1", description = "一定时间内变透明\n不受大部分攻击！" }
+"invis2" = { name = "隐身2", description = "较长时间内变透明\n不受大部分攻击！" }
+"invis3" = { name = "隐身3", description = "长时间内变透明\n不受大部分攻击！" }
+"dropdown" = { name = "潜伏", description = "潜入地下躲避攻击\n直到主动出招！" }
+"popup" = { name = "地鼠", description = "平时潜入地下\n仅攻击时现身！" }
+"stonebod" = { name = "岩石身躯", description = "化为坚硬岩石\n所受伤害变为1！" }
+"shadow1" = { name = "暗影1", description = "一定时间内仅受\n剑系攻击伤害！" }
+"shadow2" = { name = "暗影2", description = "较长时间内仅受\n剑系攻击伤害！" }
+"shadow3" = { name = "暗影3", description = "长时间内仅受\n剑系攻击伤害！" }
+"undersht" = { name = "内衣", description = "受到致命一击时\n保留1点HP生还！" }
+"bblwrap" = { name = "泡沫护衣", description = "抵挡1次攻击并再生\n怕电属性攻击！" }
+"leafshld" = { name = "树叶护盾", description = "将1次受击伤害\n转化为自身HP！" }
+"aquaaura" = { name = "水之灵光", description = "无效化低于10攻击\n怕电属性！" }
+"fireaura" = { name = "火之灵光", description = "无效化低于40攻击\n怕水属性！" }
+"woodaura" = { name = "木之灵光", description = "无效化低于80攻击\n怕火属性！" }
+"elecaura" = { name = "电之灵光", description = "无效化低于100攻击\n怕木属性！" }
+"lifeaur1" = { name = "梦之灵光1", description = "无效化低于100的\n一切攻击！" }
+"lifeaur2" = { name = "梦之灵光2", description = "无效化低于150的\n一切攻击！" }
+"lifeaur3" = { name = "梦之灵光3", description = "无效化低于200的\n一切攻击！" }
+"magline" = { name = "磁力线", description = "将我方横排格子\n变为磁力地面！" }
+"lavastge" = { name = "岩浆战场", description = "把全部的地面\n变化成岩浆地面" }
+"icestage" = { name = "冰战场", description = "把全部的地面\n变化成冰地面" }
+"grassstg" = { name = "草原战场", description = "把全部的地面\n变化成草地地面" }
+"holypanl" = { name = "神圣地面", description = "把面前的地面\n变化成神圣地面" }
+"jealosy" = { name = "嫉妒", description = "破坏对手手中持有的\n芯片并造成伤害！" }
+"antidmg" = { name = "替身", description = "对敌人展开陷阱\n被攻击击中时\n就以手里剑攻击！" }
+"antiswrd" = { name = "空手夺白刃", description = "对敌人展开陷阱\n将剑攻击挡下反击！" }
+"antinavi" = { name = "领航员征用", description = "对敌人展开陷阱\n呼叫出来的领航员\n会反叛过来" }
+"antirecv" = { name = "劣质药品", description = "对敌人展开陷阱\n敌人的回复反而\n会对其造成伤害" }
+"atk-10" = { name = "攻击+10", description = "在攻击芯片后\n马上使用\n攻击力会+10" }
+"fire-40" = { name = "火+40", description = "紧跟火属性攻击后\n使其攻击力+40！" }
+"aqua-40" = { name = "水+40", description = "紧跟水属性攻击后\n使其攻击力+40！" }
+"wood-40" = { name = "木+40", description = "紧跟木属性攻击后\n使其攻击力+40！" }
+"elec-40" = { name = "电+40", description = "紧跟电属性攻击后\n使其攻击力+40！" }
+"navi-20" = { name = "领航员+20", description = "在领航员芯片后\n马上使用\n攻击力会+20！" }
+"roll" = { name = "萝露", description = "飞向敌人攻击后\n回复自己HP！" }
+"rollv2" = { name = "萝露V2", description = "飞向敌人攻击后\n回复自己HP！" }
+"rollv3" = { name = "萝露V3", description = "飞向敌人攻击后\n回复自己HP！" }
+"gutsman" = { name = "气力人", description = "锤击地面使敌方\n所有格子碎裂！" }
+"gutsmanv2" = { name = "气力人V2", description = "锤击地面使敌方\n所有格子碎裂！" }
+"gutsmanv3" = { name = "气力人V3", description = "锤击地面使敌方\n所有格子碎裂！" }
+"protoman" = { name = "布鲁斯", description = "移到敌人面前\n逐一斩击\n也有无法移动的状况" }
+"protomnv2" = { name = "布鲁斯V2", description = "移到敌人面前\n逐一斩击\n也有无法移动的状况" }
+"protomnv3" = { name = "布鲁斯V3", description = "移到敌人面前\n逐一斩击\n也有无法移动的状况" }
+"shadoman" = { name = "暗影人", description = "分身成3人向敌阵\n投掷手里剑！" }
+"gateman" = { name = "门人", description = "从异次元门召唤\n3名士兵突击！" }
+"gatemanv2" = { name = "门人V2", description = "从异次元门召唤\n4名士兵突击！" }
+"gatemanv3" = { name = "门人V3", description = "从异次元门召唤\n5名士兵突击！" }
+"bass" = { name = "佛鲁迪", description = "黑暗芯片\n纵向3横列使出爆炸" }
+"bassv3" = { name = "佛鲁迪V3", description = "发射破坏光环的\n空气连射攻击！" }
+"gaiaswrd" = { name = "盖亚剑", description = "木属性专用\n将后面选用芯片的\n攻击力吸收" }
+"heroswrd" = { name = "英雄剑", description = "传说的圣骑士的剑！\n斩击横向3格！" }
+"meteors" = { name = "流星群", description = "在对手区域\n降注无数流星！" }
+"poltrgst" = { name = "骚灵", description = "所有的物体飞起\n向敌人突击！" }
+"firegspl" = { name = "火戈斯巴鲁", description = "戈斯巴鲁的\n火焰吐息攻击！" }
+"aquagspl" = { name = "水戈斯巴鲁", description = "戈斯巴鲁的\n水流吐息攻击！" }
+"elecgspl" = { name = "电戈斯巴鲁", description = "戈斯巴鲁的\n电磁吐息攻击！" }
+"woodgspl" = { name = "木戈斯巴鲁", description = "戈斯巴鲁的\n森林吐息攻击！" }
+"gatesp" = { name = "门人SP", description = "召唤无数士兵\n突击前方！" }
+"snctuary" = { name = "圣殿", description = "将自己区域\n全部的格子\n变成神圣地面！" }
+"z-canon1" = { name = "赛塔加农炮1", description = "5秒内随意\n发射加农炮" }
+"z-canon2" = { name = "赛塔加农炮2", description = "5秒内随意\n发射高超加农炮" }
+"z-canon3" = { name = "赛塔加农炮3", description = "5秒内随意\n发射MEGA加农炮" }
+"h-burst" = { name = "超级爆破", description = "往周围1格\n扩散爆风的炸裂弹！" }
+"z-ball" = { name = "赛塔炮丸", description = "5秒内无敌并可\n无限投掷炮丸！" }
+"z-raton1" = { name = "赛塔老鼠1", description = "5秒内无敌并可\n无限放出老鼠1！" }
+"z-raton2" = { name = "赛塔老鼠2", description = "5秒内无敌并可\n无限放出老鼠2！" }
+"z-raton3" = { name = "赛塔老鼠3", description = "5秒内无敌并可\n无限放出老鼠3！" }
+"o-canon1" = { name = "欧米茄加农炮1", description = "10秒内无敌并可\n无限发射加农炮！" }
+"o-canon2" = { name = "欧米茄加农炮2", description = "10秒内无敌并可\n无限发射高超加农炮！" }
+"o-canon3" = { name = "欧米茄加农炮3", description = "10秒内无敌并可\n无限发射MEGA加农炮！" }
+"m-burst" = { name = "百万爆裂", description = "全屏大范围散射\n强力诱爆攻击！" }
+"o-ball" = { name = "欧米茄炮丸", description = "10秒内无敌并可\n无限投掷炮丸！" }
+"o-raton1" = { name = "欧米茄老鼠1", description = "10秒内无敌并可\n无限放出老鼠1！" }
+"o-raton2" = { name = "欧米茄老鼠2", description = "10秒内无敌并可\n无限放出老鼠2！" }
+"o-raton3" = { name = "欧米茄老鼠3", description = "10秒内无敌并可\n无限放出老鼠3！" }
+"arrows" = { name = "箭雨风暴", description = "连续发射10支\n强力追踪箭！" }
+"ultrabmb" = { name = "终极炸弹", description = "向3格前投掷\n400威力巨型炸弹！" }
+"lifesrd1" = { name = "梦之剑1", description = "以横2纵3巨大光剑\n斩出400伤害！" }
+"lifesrd2" = { name = "梦之剑2", description = "以横2纵3巨大光剑\n斩出500伤害！" }
+"lifesrd3" = { name = "梦之剑3", description = "以横2纵3巨大光剑\n斩出600伤害！" }
+"punch" = { name = "机关拳", description = "向前方连续打出\n8记强力重拳！" }
+"curse" = { name = "诅咒之盾", description = "咬碎前方敌人\n造成500大伤害！" }
+"timebom" = { name = "巨型定时炸弹", description = "在敌阵设置500威力\n巨型定时炸弹！" }
+"hvystamp" = { name = "重踏震击", description = "引发强烈地震\n造成800大伤害！" }
+"poisphar" = { name = "毒气法老王", description = "放置在敌人区域\n产生毒的法老王像" }
+"gater" = { name = "异次元门魔术", description = "门人连续发射\n9发空气炮突击！" }
+"gtsshoot" = { name = "气力射击", description = "气力人将洛克人投出\n身体撞击！" }
+"bigheart" = { name = "巨大爱心", description = "在攻击敌人之后\n以巨大的爱心\n回复HP！" }
+"bodygrd" = { name = "贴身护卫", description = "雇用里之暗杀者\n协助排除敌人" }
+"2xhero" = { name = "双人英雄", description = "洛克人与布鲁斯的\n合体攻击！" }
+"darkness" = { name = "黑暗救世主", description = "佛鲁迪与戈斯巴鲁\n毁灭全屏3000伤害！" }
+
+[backgrounds]
+"comp" = { name = "电脑" }
+"gas-comp" = { name = "燃气热水器的电脑" }
+"bomb-comp" = { name = "炸弹的电脑" }
+"mother-comp" = { name = "母计算机的电脑" }
+"mother-comp-dark" = { name = "母计算机的电脑（暗）" }
+"castle-comp" = { name = "城堡的电脑" }
+"castle-comp-2" = { name = "城堡的电脑2" }
+"castle-comp-3" = { name = "城堡的电脑3" }
+"airplane-comp" = { name = "飞机的电脑" }
+"lans-hp" = { name = "热斗的首页" }
+"mayls-hp" = { name = "美露的首页" }
+"yais-hp" = { name = "雅伊朵的首页" }
+"dexs-hp" = { name = "迪卡欧的首页" }
+"ribittas-comp" = { name = "转播车的电脑" }
+"stereo-comp" = { name = "音响的电脑" }
+"vase-comp" = { name = "壶的电脑" }
+"official-square" = { name = "官方广场" }
+"official-comp" = { name = "官方的电脑" }
+"den-area" = { name = "电算区域" }
+"koto-area" = { name = "寿区域" }
+"koto-undernet" = { name = "寿里区域" }
+"yumland-area" = { name = "雅吉纳区域" }
+"netopia-area" = { name = "亚美罗帕区域" }
+"undernet" = { name = "里网络" }
+"netopia-square" = { name = "亚美罗帕广场" }
+"den-square" = { name = "电算广场" }
+"apart-comp" = { name = "公寓的电脑" }
+"under-square" = { name = "里广场" }
+"gospel-server" = { name = "戈斯巴鲁服务器" }
+"gospel-server-dark" = { name = "戈斯巴鲁服务器（暗）" }
+"bug-comp" = { name = "漏洞空间" }
+"www-area" = { name = "WWW区域" }
+"gospel-core" = { name = "戈斯巴鲁最深部" }
+
+[builds]
+"style_type" = "形态"
+"style_type.normal" = "一般"
+"style_type.guts" = "气力"
+"style_type.custom" = "改装"
+"style_type.team" = "兄弟"
+"style_type.shield" = "盾"
+"style_type.hub" = "彩斗形态"
+"style_element" = "属性"
+"style_element.elec" = "电"
+"style_element.heat" = "火"
+"style_element.aqua" = "水"
+"style_element.wood" = "木"
+
+[rulesets]
+"category.folder" = "芯片"
+"preset.official" = "卡普空官方赛制"
+"preset.legacy_collection" = "合集通信规则"
+"preset.unrestricted" = "无限制"
+"theirs" = "房主的规则"
+
+[battle_themes]
+"virus-battle" = "病毒激战"
+"battle-spirit" = "战役之魂"
+"final-battle" = "对决戈斯巴鲁"
+
+[lettering]
+"banner.battle-start" = "BATTLE START!"
+"banner.round-start" = "BATTLE {n} START!"
+"banner.turn-start" = "TURN {n} START!"
+"banner.final-turn" = "FINAL TURN"
+"banner.enemy-deleted" = "ENEMY DELETED"
+"banner.megaman-deleted" = "ROCKMAN DELETED"
+"banner.win" = "WIN!"
+"banner.lose" = "LOSE!"
+"banner.draw" = "DRAW"
+"banner.hit-damage" = "HIT DAMAGE JUDGE!"
+"banner.time-up" = "TIME UP"
+"banner.program-advance" = "程序强化"
+"pause" = "PAUSE"
+"waiting" = "改装中…"
+"gauge.custom" = "CUSTOM"
+"gauge.l-or-r" = "L or R"
+"pictures.ok.title" = "NO DATA\nSELECTED"
+"pictures.ok.words" = "请选择\n芯片！"
+"pictures.ok-picked.title" = "CHIP DATA\nTRANSMISSION"
+"pictures.ok-picked.words" = "芯片数据\n传送中…"
+"pictures.add.title" = "ADDITIONAL\nCHIP DATA"
+"pictures.add.words" = "舍弃所选芯片\n永久增加\n手牌枚数"
+"window.chip-select" = "CHIP SELECT"
+"logo.program-advance" = "程序强化"
+"window.ok" = "OK"
+"window.add" = "ADD"

@@ -121,9 +121,10 @@ pub struct Choice {
     pub presets: Vec<Preset>,
     navi: Option<NaviHandle>,
     fact: String,
-    /// Optional condition hiding this choice when `fact` currently has variant `value`
-    /// (e.g. EXE3's `style_element` is omitted when `style_type` is `"normal"`).
-    unless: Option<(String, String)>,
+    /// Optional condition hiding this choice when `fact` currently has any of `values`
+    /// (e.g. EXE3's `style_element` is omitted when `style_type` is `"normal"`, and EXE2's
+    /// when `style_type` is `"normal"` or `"hub"`).
+    unless: Option<(String, Vec<String>)>,
 }
 
 impl Choice {
@@ -367,7 +368,7 @@ impl Builds {
                 _ => Err(format!("{module}: a group has its `id` and its `color` (0xRRGGBB)")),
             })
             .collect::<Result<_, _>>()?;
-        if groups.is_empty() {
+        if data.field("groups") == &Data::Nil {
             return Err(format!("{module}: no `groups`"));
         }
         let mut choices: Vec<Choice> = Vec::new();
@@ -381,12 +382,20 @@ impl Builds {
             };
             let unless = match c.field("unless") {
                 Data::Nil => None,
-                u => match (u.field("fact"), u.field("value")) {
-                    (Data::Str(f), Data::Str(v)) => {
+                u => match (u.field("fact"), u.field("value"), u.field("values")) {
+                    (Data::Str(f), Data::Str(v), Data::Nil) => {
                         facts::field(content, f).ok_or_else(|| format!("{module}: choice {id}: unless: {}", facts::no_field(content, f)))?;
-                        Some((f.clone(), v.clone()))
+                        Some((f.clone(), vec![v.clone()]))
                     }
-                    _ => return Err(format!("{module}: choice {id}: `unless` has its `fact` and `value`")),
+                    (Data::Str(f), Data::Nil, Data::List(vs)) => {
+                        facts::field(content, f).ok_or_else(|| format!("{module}: choice {id}: unless: {}", facts::no_field(content, f)))?;
+                        let vals: Vec<String> = vs.iter().filter_map(|x| x.str().map(str::to_string)).collect();
+                        if vals.is_empty() || vals.len() != vs.len() {
+                            return Err(format!("{module}: choice {id}: `unless.values` must be a non-empty list of strings"));
+                        }
+                        Some((f.clone(), vals))
+                    }
+                    _ => return Err(format!("{module}: choice {id}: `unless` has its `fact` and `value` (or `values`)")),
                 },
             };
             let presets: Vec<Preset> = items(c.field("presets"))
@@ -549,6 +558,9 @@ impl Builds {
     /// (EXE6's version's Cybeast and five Crosses, EXE4's and EXE5's six
     /// souls of it). What a new build starts from. An error: no such group.
     pub fn take_group(&self, content: &Content, side: &mut Side, group: &str) -> Result<(), String> {
+        if self.groups.is_empty() && group.is_empty() {
+            return Ok(());
+        }
         if self.group(group).is_none() {
             let known: Vec<&str> = self.groups.iter().map(|g| g.id.as_str()).collect();
             return Err(format!("{} has no version {group:?} (its are {})", self.game, known.join(", ")));
@@ -593,8 +605,8 @@ impl Builds {
         if !c.navi.is_none_or(|n| side.stated_navi(content) == Some(n)) {
             return false;
         }
-        if let Some((fact, value)) = &c.unless
-            && matches!(side.facts.get(content, fact), Some(Stated::Variant(Some(v))) if v == *value)
+        if let Some((fact, values)) = &c.unless
+            && matches!(side.facts.get(content, fact), Some(Stated::Variant(Some(v))) if values.iter().any(|x| x == &v))
         {
             return false;
         }
@@ -972,6 +984,23 @@ impl Checked {
                 what: Wrong::Budget(Count { used: list.count.used, limit }),
                 text: format!("the patch cards are {} MB, past {limit}", list.count.used),
             });
+        }
+        if let Some(limit) = limits.star_total
+            && crate::capabilities::for_game(&game).star_code_limit
+        {
+            let used = folder
+                .chips()
+                .filter(|fc| fc.code == saito_battle::content::ChipCode::ASTERISK)
+                .count() as u32;
+            if used > limit {
+                self.problems.push(Problem {
+                    side: Some(0),
+                    field: Some("folder".into()),
+                    entry: None,
+                    what: Wrong::StarCodes(Count { used, limit }),
+                    text: format!("folder holds {used} *-code chips, limit {limit}"),
+                });
+            }
         }
     }
 

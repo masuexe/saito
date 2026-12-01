@@ -100,13 +100,19 @@ pub fn dir(game: &str) -> Option<PathBuf> {
     }
 }
 
+/// Whether EXE2 is exposed as a playable game (gated off by default while EXE2 finishes
+/// polishing; set `SAITO_ENABLE_EXE2=1` at build or runtime to enable).
+pub fn exe2_enabled() -> bool {
+    option_env!("SAITO_ENABLE_EXE2").is_some() || std::env::var_os("SAITO_ENABLE_EXE2").is_some()
+}
+
 /// Whether EXE3 is exposed as a playable game (enabled by default since v0.11.0).
 pub fn exe3_enabled() -> bool {
     true
 }
 
 fn is_playable_game(game: &str) -> bool {
-    game != "exe3" || exe3_enabled()
+    (game != exe2_compat::ROOT || exe2_enabled()) && (game != "exe3" || exe3_enabled())
 }
 
 /// The games, by id: development's content's, else the catalog's as last read: each one's content is in the store,

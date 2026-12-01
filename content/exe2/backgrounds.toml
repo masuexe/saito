@@ -1,0 +1,49 @@
+# EXE2's 33 battle backgrounds and 8 NetBattle backgrounds ([0, 1, 2, 3, 5, 8, 21, 24]).
+
+stage = "comp"
+
+link_battle = [
+    "comp",
+    "gas-comp",
+    "bomb-comp",
+    "mother-comp",
+    "castle-comp",
+    "airplane-comp",
+    "yumland-area",
+    "netopia-square",
+]
+
+[backgrounds]
+comp = { music = "virus-battle" }
+gas-comp = { music = "virus-battle" }
+bomb-comp = { music = "virus-battle" }
+mother-comp = { music = "virus-battle" }
+mother-comp-dark = { music = "virus-battle" }
+castle-comp = { music = "virus-battle" }
+castle-comp-2 = { music = "virus-battle" }
+castle-comp-3 = { music = "virus-battle" }
+airplane-comp = { music = "virus-battle" }
+lans-hp = { music = "virus-battle" }
+mayls-hp = { music = "virus-battle" }
+yais-hp = { music = "virus-battle" }
+dexs-hp = { music = "virus-battle" }
+ribittas-comp = { music = "battle-spirit" }
+stereo-comp = { music = "virus-battle" }
+vase-comp = { music = "battle-spirit" }
+official-square = { music = "virus-battle" }
+official-comp = { music = "virus-battle" }
+den-area = { music = "virus-battle" }
+koto-area = { music = "virus-battle" }
+koto-undernet = { music = "virus-battle" }
+yumland-area = { music = "virus-battle" }
+netopia-area = { music = "virus-battle" }
+undernet = { music = "virus-battle" }
+netopia-square = { music = "virus-battle" }
+den-square = { music = "virus-battle" }
+apart-comp = { music = "virus-battle" }
+under-square = { music = "battle-spirit" }
+gospel-server = { music = "battle-spirit" }
+gospel-server-dark = { music = "battle-spirit" }
+bug-comp = { music = "battle-spirit" }
+www-area = { music = "battle-spirit" }
+gospel-core = { music = "final-battle" }

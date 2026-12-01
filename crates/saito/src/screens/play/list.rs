@@ -397,9 +397,14 @@ impl Play {
     /// preset ([`made_for_new`]), opened in Builds' editor (the user: "after creating a new build, it
     /// should go directly into the editor"), whose Back comes back here with it chosen.
     fn create(&mut self, shell: &mut Shell, kit: &Kit, name: &str, version: usize) {
-        let Some(version) = kit.builds.groups.get(version) else { return };
+        let group = if kit.builds.groups.is_empty() {
+            ""
+        } else {
+            let Some(version) = kit.builds.groups.get(version) else { return };
+            version.id.as_str()
+        };
         self.notice.clear();
-        match kit.builds.new_build(kit.content(), &version.id) {
+        match kit.builds.new_build(kit.content(), group) {
             Ok(side) => {
                 if self.add(shell, kit, &Build::new(kit.content(), name, side).made_for(made_for_new(kit))) {
                     self.edit_chosen(shell);

@@ -128,6 +128,7 @@ impl Words<'_> {
             Wrong::Copies { chip: c, count } => say.invoke_copies(chip(c), n(count.used), n(count.limit)),
             Wrong::Class { class, count } => say.invoke_class_over(kind(*class), n(count.used), n(count.limit)),
             Wrong::Dark(c) => say.invoke_dark_over(n(c.used), n(c.limit)),
+            Wrong::StarCodes(c) => say.invoke_star_over(n(c.used), n(c.limit)),
             Wrong::RegularMemory { chip: c, count } => say.invoke_regular_memory(chip(c), n(count.used), n(count.limit)),
             Wrong::TagMemory(c) => say.invoke_tag_memory(n(c.used), n(c.limit)),
             Wrong::RegularEntry => say.invoke_regular_entry(),
@@ -172,6 +173,7 @@ impl Words<'_> {
             Wrong::Class { class, .. } => say.invoke_class_limit(kind(*class)),
             Wrong::Dark(_) => say.invoke_dark_limit(),
             Wrong::Exclusive { .. } => say.invoke_exclusive_here(),
+            Wrong::StarCodes(_) => say.invoke_star_limit(),
             // (No other kind is a reason of a library's row: said as the problem it is.)
             other => return self.wrong(other),
         };

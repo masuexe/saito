@@ -5,13 +5,21 @@
 //! on literal game ID strings.
 
 /// Capabilities declared for a game pack.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GameCapabilities {
     /// Chip copy limits are tiered by MB (e.g. EXE6) instead of a single flat
     /// standard-chip copy limit.
     pub mb_tier_copy_limits: bool,
-    /// Ruleset supports a flat standard-chip copy limit override (e.g. EXE4/EXE5).
+    /// Ruleset supports a flat standard-chip copy limit override (e.g. EXE2/EXE3/EXE4/EXE5).
     pub flat_standard_copy_limit: bool,
+    /// Base standard-chip max copies when un-overridden (`5` in EXE2, `4` in EXE3–5).
+    pub default_standard_copies: u32,
+    /// Base Mega-chip max copies when un-overridden (`5` in EXE2, `1` in EXE3–5).
+    pub default_mega_copies: u32,
+    /// Base Giga-chip max copies when un-overridden (`5` in EXE2, `1` in EXE3–5).
+    pub default_giga_copies: u32,
+    /// Ruleset supports a total `*`-code chip limit override (e.g. EXE2 Capcom Official 2002 max 5 `*` chips).
+    pub star_code_limit: bool,
     /// Ruleset supports a patch-card MB budget override (e.g. EXE5/EXE6).
     pub patch_card_mb_limit: bool,
     /// Supports the Legacy Collection All Guard patch-card disable toggle (EXE4).
@@ -38,9 +46,39 @@ pub struct GameCapabilities {
     pub ds_shout_toggle: bool,
 }
 
+impl Default for GameCapabilities {
+    fn default() -> Self {
+        UNKNOWN
+    }
+}
+
+const EXE2: GameCapabilities = GameCapabilities {
+    mb_tier_copy_limits: false,
+    flat_standard_copy_limit: true,
+    default_standard_copies: 5,
+    default_mega_copies: 5,
+    default_giga_copies: 5,
+    star_code_limit: true,
+    patch_card_mb_limit: false,
+    all_guard_toggle: false,
+    dark_cut_in_fix: false,
+    dimming_counter_toggle: false,
+    foldrbak_once_toggle: false,
+    pa_limit_toggle: false,
+    ruleset_sub_modes: false,
+    random_battle: false,
+    practice_dark_invs: false,
+    ds_sun_toggle: false,
+    ds_shout_toggle: false,
+};
+
 const EXE3: GameCapabilities = GameCapabilities {
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
+    default_standard_copies: 4,
+    default_mega_copies: 1,
+    default_giga_copies: 1,
+    star_code_limit: false,
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
@@ -58,6 +96,10 @@ const EXE3: GameCapabilities = GameCapabilities {
 const EXE4: GameCapabilities = GameCapabilities {
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
+    default_standard_copies: 4,
+    default_mega_copies: 1,
+    default_giga_copies: 1,
+    star_code_limit: false,
     patch_card_mb_limit: false,
     all_guard_toggle: true,
     dark_cut_in_fix: false,
@@ -75,6 +117,10 @@ const EXE4: GameCapabilities = GameCapabilities {
 const EXE5: GameCapabilities = GameCapabilities {
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
+    default_standard_copies: 4,
+    default_mega_copies: 1,
+    default_giga_copies: 1,
+    star_code_limit: false,
     patch_card_mb_limit: true,
     all_guard_toggle: false,
     dark_cut_in_fix: true,
@@ -92,6 +138,10 @@ const EXE5: GameCapabilities = GameCapabilities {
 const EXE6: GameCapabilities = GameCapabilities {
     mb_tier_copy_limits: true,
     flat_standard_copy_limit: false,
+    default_standard_copies: 4,
+    default_mega_copies: 1,
+    default_giga_copies: 1,
+    star_code_limit: false,
     patch_card_mb_limit: true,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
@@ -109,6 +159,10 @@ const EXE6: GameCapabilities = GameCapabilities {
 const UNKNOWN: GameCapabilities = GameCapabilities {
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: false,
+    default_standard_copies: 4,
+    default_mega_copies: 1,
+    default_giga_copies: 1,
+    star_code_limit: false,
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
@@ -173,6 +227,7 @@ pub fn same_sim(a: &str, b: &str, game: &str) -> bool {
 /// Capabilities for the given game ID.
 pub fn for_game(game: &str) -> GameCapabilities {
     match game {
+        "exe2" => EXE2,
         "exe3" => EXE3,
         "exe4" => EXE4,
         "exe5" => EXE5,
@@ -187,6 +242,15 @@ mod tests {
 
     #[test]
     fn known_games_match_expected_capabilities() {
+        let e2 = for_game("exe2");
+        assert!(e2.flat_standard_copy_limit);
+        assert_eq!(e2.default_standard_copies, 5);
+        assert_eq!(e2.default_mega_copies, 5);
+        assert_eq!(e2.default_giga_copies, 5);
+        assert!(e2.star_code_limit);
+        assert!(!e2.mb_tier_copy_limits);
+        assert!(!e2.dimming_counter_toggle);
+
         let e3 = for_game("exe3");
         assert!(e3.flat_standard_copy_limit);
         assert!(!e3.mb_tier_copy_limits);

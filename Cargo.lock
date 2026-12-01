@@ -1879,6 +1879,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "exe2-compat"
+version = "0.1.0"
+dependencies = [
+ "exe2-compat",
+ "saito-battle",
+ "saito-content-api",
+ "saito-files",
+ "saito-match",
+ "serde",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "exe3-compat"
 version = "0.1.0"
 dependencies = [
@@ -5751,6 +5764,7 @@ dependencies = [
  "chrono",
  "console_error_panic_hook",
  "console_log",
+ "exe2-compat",
  "exe3-compat",
  "exe4-compat",
  "exe5-compat",

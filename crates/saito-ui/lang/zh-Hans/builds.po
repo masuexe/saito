@@ -482,6 +482,9 @@ msgstr "MEGA芯片已达上限"
 msgid "Dark limit reached"
 msgstr "黑暗芯片已达上限"
 
+msgid "*-code limit reached"
+msgstr "*码芯片已达上限"
+
 msgid "Limit reached"
 msgstr "已达上限"
 
@@ -508,6 +511,9 @@ msgstr "MEGA芯片 {} 枚（上限 {} 枚）"
 
 msgid "{} Dark chips, limit {}"
 msgstr "黑暗芯片 {} 枚（上限 {} 枚）"
+
+msgid "{} *-code chips, limit {}"
+msgstr "*码芯片 {} 枚（上限 {} 枚）"
 
 msgid "{} chips, limit {}"
 msgstr "{} 枚（上限 {} 枚）"

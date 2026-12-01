@@ -30,6 +30,7 @@ pub struct Said<'b> {
 #[derive(Debug, Default)]
 pub struct DisplayText<'a> {
     language: Option<&'a Strings>,
+    cut: crate::vfont::Cut,
     /// What the frame showed that a table lacks (`chips.cannon.name`), for
     /// the audit.
     missing: RefCell<BTreeSet<String>>,
@@ -37,7 +38,12 @@ pub struct DisplayText<'a> {
 
 impl<'a> DisplayText<'a> {
     pub fn new(language: Option<&'a Strings>) -> DisplayText<'a> {
-        DisplayText { language, missing: RefCell::default() }
+        let cut = language.map_or_else(crate::vfont::Cut::default, |s| crate::vfont::Cut::of(&s.language));
+        DisplayText { language, cut, missing: RefCell::default() }
+    }
+
+    pub fn cut(&self) -> crate::vfont::Cut {
+        self.cut
     }
 
     /// The language's string, else the content's own (each missing one

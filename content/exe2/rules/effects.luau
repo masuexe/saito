@@ -1,0 +1,56 @@
+--!strict
+-- EXE2's shared battle effects rules:
+--   - Plain raw u16 damage (`damage_word = { plain = true }`)
+--   - `00-00` player_anims: `flinch = 1, reaction = 2, move_arrive = 4, move_depart = 5` (`AE2E` `0x080856F0..0x080858A8`)
+
+return {
+    shake = "battle_rng",
+    spark_steps_at_start = false,
+    hit_marker_steps = { weakness = 18 },
+    retype = "is_alone",
+    damage_word = { plain = true },
+    palette_flash = "pause_holds",
+    palette_flash_order = "before_fades",
+    afterimages_run_while_paused = false,
+    form_overlay = {
+        start = "at_once_in_fight",
+        reloads_animation = false,
+        palette_each_tick = false,
+        facing_each_tick = false,
+        waiting_steps = true,
+        run_while_paused = true,
+    },
+    afterimages_wear_overlays = false,
+    load_sets_part_palette = false,
+    dimmed_update_steps_on_load = false,
+    immobilized_blinks = false,
+    obstacle_actions = "own_from_6",
+    full_synchro_aura = {
+        follows_identity = false,
+        steps_while_paused = true,
+        stops_at_a_pause_in_the_fight = true,
+        spawn_runs_while_paused = false,
+    },
+    charge_glow = "with_charge",
+    charge = "per_button",
+    steps = {
+        keys = { "right", "left", "up", "down" },
+        confused = { up = "down", down = "up", left = "right", right = "left" },
+        idle_checks_target = true,
+        bug = { stat = "move_bug", confused = 180 },
+    },
+    fade_clear = "past_target",
+    banner = { slide_in = 9, hold = 30, slide_out = 9, release = "slides_out", bounces = false },
+    telops = "apart",
+    rng1_per_frame = false,
+    chip_icons = "navi_offset",
+    used_chip_ticks = 33,
+    used_chips_end_early = false,
+    bug_flicker = false,
+    panel_trail = "always",
+    status_visual = { place = "status_mark" },
+    draw_order = "slots",
+    sprite_depth = "ground_and_priority",
+    sprite_budget = { tiles = 0x2FF, palettes = 10 },
+    player_anims = { flinch = 1, reaction = 2, move_arrive = 4, move_depart = 5 },
+}

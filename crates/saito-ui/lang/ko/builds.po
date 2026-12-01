@@ -482,6 +482,9 @@ msgstr "메가 상한 도달"
 msgid "Dark limit reached"
 msgstr "다크 상한 도달"
 
+msgid "*-code limit reached"
+msgstr "*코드 상한 도달"
+
 msgid "Limit reached"
 msgstr "상한 도달"
 
@@ -508,6 +511,9 @@ msgstr "메가 칩 {}장 (상한 {}장)"
 
 msgid "{} Dark chips, limit {}"
 msgstr "다크 칩 {}장 (상한 {}장)"
+
+msgid "{} *-code chips, limit {}"
+msgstr "*코드 칩 {}장 (상한 {}장)"
 
 msgid "{} chips, limit {}"
 msgstr "칩 {}장 (상한 {}장)"

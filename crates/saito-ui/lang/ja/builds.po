@@ -484,6 +484,9 @@ msgstr "メガはこれ以上入りません"
 msgid "Dark limit reached"
 msgstr "ダークはこれ以上入りません"
 
+msgid "*-code limit reached"
+msgstr "*コードはこれ以上入りません"
+
 msgid "Limit reached"
 msgstr "これ以上入りません"
 
@@ -510,6 +513,9 @@ msgstr "メガが{}枚 (上限{}枚)"
 
 msgid "{} Dark chips, limit {}"
 msgstr "ダークが{}枚 (上限{}枚)"
+
+msgid "{} *-code chips, limit {}"
+msgstr "*コードが{}枚 (上限{}枚)"
 
 msgid "{} chips, limit {}"
 msgstr "{}枚 (上限{}枚)"

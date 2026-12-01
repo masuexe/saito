@@ -228,6 +228,9 @@ pub struct Limits {
     /// EXE5 / EXE6 Patch card max total MB (game default: 80).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub patch_card_mb: Option<u32>,
+    /// EXE2 max total `*`-code chips in a folder (`None` = unlimited).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub star_total: Option<u32>,
 }
 
 impl Limits {
@@ -245,6 +248,7 @@ impl Limits {
             && self.giga_copies.is_none()
             && self.giga_total.is_none()
             && self.patch_card_mb.is_none()
+            && self.star_total.is_none()
     }
 
     /// Number of overridden limits relevant to `game`.
@@ -270,6 +274,9 @@ impl Limits {
             n += 1;
         }
         if caps.patch_card_mb_limit && self.patch_card_mb.is_some() {
+            n += 1;
+        }
+        if caps.star_code_limit && self.star_total.is_some() {
             n += 1;
         }
         n
@@ -1263,6 +1270,7 @@ impl Rulesets {
                 ruleset.limits.giga_copies = opt_u32("giga_copies")?;
                 ruleset.limits.giga_total = opt_u32("giga_total")?;
                 ruleset.limits.patch_card_mb = opt_u32("patch_card_mb")?;
+                ruleset.limits.star_total = opt_u32("star_total")?;
                 if let Data::List(tiers) = lim.field("mb_tier_copies") {
                     if tiers.len() != 5 {
                         return Err(format!("{module}: preset {id}: limits.mb_tier_copies must have 5 entries"));
@@ -1470,7 +1478,8 @@ fn category_items(
         // folder holds, as the folder rules' view of a new build says; and
         // the game's chips of the classes the category names besides.)
         Registry::Chip => {
-            let side = builds.new_build(content, &builds.groups[0].id)?;
+            let group = builds.groups.first().map_or("", |g| g.id.as_str());
+            let side = builds.new_build(content, group)?;
             let mut checked = crate::build::Checked::of(content, game, &side);
             let view = checked.folder_view(content, &crate::Folder::EMPTY).ok_or_else(|| format!("{game}'s rules have no folder view"))?;
             (0..content.defs.chips.len() as u16)
@@ -1483,7 +1492,8 @@ fn category_items(
         // build's choices of them.)
         Registry::Form if content.defs.fact_name(PlayerFact::FormList) == Some(fact) => crate::listed_forms(content, game)?.into_iter().map(|f| f.0).collect(),
         Registry::Form if facts::field(content, fact).is_some_and(|f| facts::offered_forms(content, &f).is_some_and(|o| !o.is_empty())) => {
-            let side = builds.new_build(content, &builds.groups[0].id)?;
+            let group = builds.groups.first().map_or("", |g| g.id.as_str());
+            let side = builds.new_build(content, group)?;
             builds.form_choices(content, &side).into_iter().find(|c| c.fact == fact).map(|c| c.forms.into_iter().map(|f| f.0).collect()).unwrap_or_default()
         }
         _ => {

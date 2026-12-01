@@ -1,0 +1,398 @@
+language = "en"
+
+[game]
+"name" = "BN2"
+
+[navis]
+"megaman" = { name = "MegaMan", long_name = "MegaMan.EXE", run_message = "Lan, this is no time\nto run away!" }
+
+[chips]
+"invalid" = { name = " ", description = "" }
+"zeroed" = { name = "", description = "" }
+"cannon" = { name = "Cannon", long_name = "Cannon", description = "Cannon for\nattacking\n1 enemy" }
+"hicannon" = { name = "HiCannon", long_name = "HiCannon", description = "Cannon for\nattacking\n1 enemy" }
+"m-cannon" = { name = "M-Cannon", long_name = "M-Cannon", description = "Cannon for\nattacking\n1 enemy" }
+"shotgun" = { name = "Shotgun", long_name = "Shotgun", description = "Explodes\n1 square\nbehind" }
+"v-gun" = { name = "V-Gun", long_name = "V-Gun", description = "Explodes\n2 diagonal\nsquares" }
+"crossgun" = { name = "CrossGun", long_name = "CrossGun", description = "Explodes\n4 diagonal\nsquares" }
+"spreader" = { name = "Spreader", long_name = "Spreader", description = "Creates a\nlarge\nexplosion" }
+"bubbler" = { name = "Bubbler", long_name = "Bubbler", description = "Explodes\n1 square\nbehind" }
+"bub-v" = { name = "Bub-V", long_name = "Bub-V", description = "Explodes\n2 diagonal\nsquares" }
+"bubcross" = { name = "BubCross", long_name = "BubCross", description = "Explodes\n4 diagonal\nsquares" }
+"bubsprd" = { name = "BubSprd", long_name = "BubSprd", description = "Creates a\nlarge\nexplosion" }
+"heatshot" = { name = "HeatShot", long_name = "HeatShot", description = "Explodes\n1 square\nbehind" }
+"heat-v" = { name = "Heat-V", long_name = "Heat-V", description = "Explodes\n2 diagonal\nsquares" }
+"heatcros" = { name = "HeatCros", long_name = "HeatCros", description = "Explodes\n4 diagonal\nsquares" }
+"heatsprd" = { name = "HeatSprd", long_name = "HeatSprd", description = "Creates a\nlarge\nexplosion" }
+"minibomb" = { name = "MiniBomb", long_name = "MiniBomb", description = "Throws a\nbomb 3\nsquares" }
+"lilbomb" = { name = "LilBomb", long_name = "LilBomb", description = "Bomb that\nexplodes\nvertically" }
+"crosbomb" = { name = "CrosBomb", long_name = "CrosBomb", description = "Bomb that\nexplodes\nin a cross" }
+"bigbomb" = { name = "BigBomb", long_name = "BigBomb", description = "Bomb with\na 9-square\nexplosion" }
+"treebom1" = { name = "TreeBom1", long_name = "TreeBom1", description = "Tree seed!\nWater for\na PowerUp!" }
+"treebom2" = { name = "TreeBom2", long_name = "TreeBom2", description = "Tree seed!\nWater for\na PowerUp!" }
+"treebom3" = { name = "TreeBom3", long_name = "TreeBom3", description = "Tree seed!\nWater for\na PowerUp!" }
+"sword" = { name = "Sword", long_name = "Sword", description = "Cut enemy\nin front!\nRange is 1" }
+"wideswrd" = { name = "WideSwrd", long_name = "WideSwrd", description = "Cut enemy\nin front!\nRange is 3" }
+"longswrd" = { name = "LongSwrd", long_name = "LongSwrd", description = "Cut enemy\nin front!\nRange is 2" }
+"fireswrd" = { name = "FireSwrd", long_name = "FireSwrd", description = "Flame\nsword cuts\n3 vertical" }
+"aquaswrd" = { name = "AquaSwrd", long_name = "AquaSwrd", description = "Water\nsword cuts\n3 vertical" }
+"elecswrd" = { name = "ElecSwrd", long_name = "ElecSwrd", description = "Electric\nsword cuts\n3 vertical" }
+"fireblde" = { name = "FireBlde", long_name = "FireBlde", description = "Flame\nsword cuts\n2 horiz." }
+"aquablde" = { name = "AquaBlde", long_name = "AquaBlde", description = "Water\nsword cuts\n2 horiz." }
+"elecblde" = { name = "ElecBlde", long_name = "ElecBlde", description = "Electric\nsword cuts\n2 horiz." }
+"stepswrd" = { name = "StepSwrd", long_name = "StepSwrd", description = "Two steps,\nthen use a\nwide sword" }
+"muramasa" = { name = "Muramasa", long_name = "Muramasa", description = "Sword that\nuses HPs\nto attack" }
+"custswrd" = { name = "CustSwrd", long_name = "CustSwrd", description = "Cust Gauge\n= Attack\nStrength" }
+"kunai1" = { name = "Kunai1", long_name = "Kunai1", description = "Kunais up\nand down\n1 square" }
+"kunai2" = { name = "Kunai2", long_name = "Kunai2", description = "Kunais up\nand down\n2 squares" }
+"kunai3" = { name = "Kunai3", long_name = "Kunai3", description = "Kunais up\nand down\n3 squares" }
+"slasher" = { name = "Slasher", long_name = "Slasher", description = "Cuts while\nA Button\nis held!" }
+"shockwav" = { name = "Shockwav", long_name = "Shockwav", description = "Shock goes\nthrough\nenemies" }
+"sonicwav" = { name = "Sonicwav", long_name = "Sonicwav", description = "Shock goes\nthrough\nenemies" }
+"dynawave" = { name = "Dynawave", long_name = "Dynawave", description = "Shock goes\nthrough\nenemies" }
+"quake1" = { name = "Quake1", long_name = "Quake1", description = "Attack\ncracks the\nfloor" }
+"quake2" = { name = "Quake2", long_name = "Quake2", description = "Attack\ncracks the\nfloor" }
+"quake3" = { name = "Quake3", long_name = "Quake3", description = "Attack\ncracks the\nfloor" }
+"gutpunch" = { name = "GutPunch", long_name = "GutPunch", description = "Punch that\npushes 1\nsquare" }
+"coldpnch" = { name = "ColdPnch", long_name = "ColdPnch", description = "Ice punch\npushes 1\nsquare" }
+"atk-20" = { name = "Atk+20", long_name = "Atk+20", description = "+20 to\nselected\nAtkChip!" }
+"atk-30" = { name = "Atk+30", long_name = "Atk+30", description = "+30 to\nselected\nAtkChip!" }
+"navi-40" = { name = "Navi+40", long_name = "Navi+40", description = "+40 to\nselected\nNaviChip!" }
+"dashatk" = { name = "DashAtk", long_name = "DashAtk", description = "Dash right\nthrough\nenemies!" }
+"wrecker" = { name = "Wrecker", long_name = "Wrecker", description = "Can break\n3rd square\nahead" }
+"cannball" = { name = "CannBall", long_name = "CannBall", description = "Can break\n3rd square\nahead" }
+"doubndl" = { name = "DoubNdl", long_name = "DoubNdl", description = "2 volleys\nof needles" }
+"tripndl" = { name = "TripNdl", long_name = "TripNdl", description = "3 volleys\nof needles" }
+"quadndl" = { name = "QuadNdl", long_name = "QuadNdl", description = "4 volleys\nof needles" }
+"trident" = { name = "Trident", long_name = "Trident", description = "3 volleys\nof spears" }
+"ratton1" = { name = "Ratton1", long_name = "Ratton1", description = "A crawling\nrat that\nturns once" }
+"ratton2" = { name = "Ratton2", long_name = "Ratton2", description = "A crawling\nrat that\nturns once" }
+"ratton3" = { name = "Ratton3", long_name = "Ratton3", description = "A crawling\nrat that\nturns once" }
+"firerat" = { name = "FireRat", long_name = "FireRat", description = "Amazing\nwhen lit\nwith fire" }
+"tornado" = { name = "Tornado", long_name = "Tornado", description = "8-hit\ntornado 2\nahead" }
+"twister" = { name = "Twister", long_name = "Twister", description = "8-hit\ntornado 2\nahead" }
+"blower" = { name = "Blower", long_name = "Blower", description = "8-hit\ntornado 2\nahead" }
+"burner" = { name = "Burner", long_name = "Burner", description = "Envelopes\nyou with\nflames!" }
+"zapring1" = { name = "ZapRing1", long_name = "ZapRing1", description = "Paralyzing\nelectric\nrings!" }
+"zapring2" = { name = "ZapRing2", long_name = "ZapRing2", description = "Paralyzing\nelectric\nrings!" }
+"zapring3" = { name = "ZapRing3", long_name = "ZapRing3", description = "Paralyzing\nelectric\nrings!" }
+"spice1" = { name = "Spice1", long_name = "Spice1", description = "Unhealthy\npowder on\nall grass" }
+"spice2" = { name = "Spice2", long_name = "Spice2", description = "Unhealthy\npowder on\nall grass" }
+"spice3" = { name = "Spice3", long_name = "Spice3", description = "Unhealthy\npowder on\nall grass" }
+"satelit1" = { name = "Satelit1", long_name = "Satelit1", description = "A floating\n& spinning\nsatellite" }
+"satelit2" = { name = "Satelit2", long_name = "Satelit2", description = "A floating\n& spinning\nsatellite" }
+"satelit3" = { name = "Satelit3", long_name = "Satelit3", description = "A floating\n& spinning\nsatellite" }
+"yo-yo1" = { name = "Yo-Yo1", long_name = "Yo-Yo1", description = "A 3-square\nyo-yo\nattack!" }
+"yo-yo2" = { name = "Yo-Yo2", long_name = "Yo-Yo2", description = "A 3-square\nyo-yo\nattack!" }
+"yo-yo3" = { name = "Yo-Yo3", long_name = "Yo-Yo3", description = "A 3-square\nyo-yo\nattack!" }
+"magbomb1" = { name = "MagBomb1", long_name = "MagBomb1", description = "Stops the\nenemy in\nits tracks" }
+"magbomb2" = { name = "MagBomb2", long_name = "MagBomb2", description = "Stops the\nenemy in\nits tracks" }
+"magbomb3" = { name = "MagBomb3", long_name = "MagBomb3", description = "Stops the\nenemy in\nits tracks" }
+"meteor9" = { name = "Meteor9", long_name = "Meteor9", description = "Magic wand\nshoots 9\nmeteors" }
+"meteor12" = { name = "Meteor12", long_name = "Meteor12", description = "Magic wand\nshoots 12\nmeteors" }
+"meteor15" = { name = "Meteor15", long_name = "Meteor15", description = "Magic wand\nshoots 15\nmeteors" }
+"meteor18" = { name = "Meteor18", long_name = "Meteor18", description = "Magic wand\nshoots 18\nmeteors" }
+"hammer" = { name = "Hammer", long_name = "Hammer", description = "Hammer for\nsmashing\nthings!" }
+"crsshld1" = { name = "CrsShld1", long_name = "CrsShld1", description = "Guard then\nbite into\nthe enemy" }
+"crsshld2" = { name = "CrsShld2", long_name = "CrsShld2", description = "Guard then\nbite into\nthe enemy" }
+"crsshld3" = { name = "CrsShld3", long_name = "CrsShld3", description = "Guard then\nbite into\nthe enemy" }
+"timebom1" = { name = "TimeBom1", long_name = "TimeBom1", description = "An area-\nwide time\nbomb!" }
+"timebom2" = { name = "TimeBom2", long_name = "TimeBom2", description = "An area-\nwide time\nbomb!" }
+"timebom3" = { name = "TimeBom3", long_name = "TimeBom3", description = "An area-\nwide time\nbomb!" }
+"lilcloud" = { name = "LilCloud", long_name = "LilCloud", description = "Rain cloud\ngoes back\nand forth" }
+"medcloud" = { name = "MedCloud", long_name = "MedCloud", description = "Rain cloud\ngoes back\nand forth" }
+"bigcloud" = { name = "BigCloud", long_name = "BigCloud", description = "Rain cloud\ngoes back\nand forth" }
+"mine" = { name = "Mine", long_name = "Mine", description = "Place mine\nin enemy\narea" }
+"frntsnsr" = { name = "FrntSnsr", long_name = "FrntSnsr", description = "Automatic\ndynamite\ndevice" }
+"dblsnsr" = { name = "DblSnsr", long_name = "DblSnsr", description = "Diagonal\ndynamite\ndevice" }
+"remobit1" = { name = "Remobit1", long_name = "Remobit1", description = "Generates\nremobit in\nenemy area" }
+"remobit2" = { name = "Remobit2", long_name = "Remobit2", description = "Generates\nremobit in\nenemy area" }
+"remobit3" = { name = "Remobit3", long_name = "Remobit3", description = "Generates\nremobit in\nenemy area" }
+"aquaball" = { name = "AquaBall", long_name = "AquaBall", description = "Pops when\nit hits\nsomething" }
+"elecball" = { name = "ElecBall", long_name = "ElecBall", description = "Pops when\nit hits\nsomething" }
+"heatball" = { name = "HeatBall", long_name = "HeatBall", description = "Pops when\nit hits\nsomething" }
+"geyser" = { name = "Geyser", long_name = "Geyser", description = "Geyser if\nthere is\nno panel" }
+"lavadrag" = { name = "LavaDrag", long_name = "LavaDrag", description = "Summons a\nnasty lava\ndragon!" }
+"godstone" = { name = "GodStone", long_name = "GodStone", description = "Summons a\nGod Stone!" }
+"oldwood" = { name = "OldWood", long_name = "OldWood", description = "Summons\nOld Wood!" }
+"poismask" = { name = "PoisMask", long_name = "PoisMask", description = "Poison 1\npanel with\nA Button!" }
+"poisface" = { name = "PoisFace", long_name = "PoisFace", description = "Spread\npoison w/\nA Button!" }
+"whirlpl" = { name = "Whirlpl", long_name = "Whirlpl", description = "Whirlpool\nkills weak\nenemies!" }
+"blckhole" = { name = "Blckhole", long_name = "Blckhole", description = "Black hole\nkills weak\nenemies!" }
+"guard" = { name = "Guard", long_name = "Guard", description = "Repel the\nenemy's\nattack" }
+"barrier" = { name = "Barrier", long_name = "Barrier", description = "Nullify\ndamage one\ntime!" }
+"panlout1" = { name = "PanlOut1", long_name = "PanlOut1", description = "Destroy\n1 panel in\nfront" }
+"panlout3" = { name = "PanlOut3", long_name = "PanlOut3", description = "Destroy\n3 panels\nin front" }
+"lineout" = { name = "LineOut", long_name = "LineOut", description = "Destroy 1\nline of\npanels!" }
+"lance" = { name = "Lance", long_name = "Lance", description = "A lance\nthrough\nback line" }
+"zeushamr" = { name = "ZeusHamr", long_name = "ZeusHamr", description = "Damage\nall if\npanel" }
+"brnzfist" = { name = "BrnzFist", long_name = "BrnzFist", description = "Fist of\ndeath!" }
+"silvfist" = { name = "SilvFist", long_name = "SilvFist", description = "Fist of\ndeath!" }
+"goldfist" = { name = "GoldFist", long_name = "GoldFist", description = "Fist of\ndeath!" }
+"varswrd" = { name = "VarSwrd", long_name = "VarSwrd", description = "A magical,\nshifting\nsword" }
+"recov10" = { name = "Recov10", long_name = "Recov10", description = "Recovers\n10HP" }
+"recov30" = { name = "Recov30", long_name = "Recov30", description = "Recovers\n30HP" }
+"recov50" = { name = "Recov50", long_name = "Recov50", description = "Recovers\n50HP" }
+"recov80" = { name = "Recov80", long_name = "Recov80", description = "Recovers\n80HP" }
+"recov120" = { name = "Recov120", long_name = "Recov120", description = "Recovers\n120HP" }
+"recov150" = { name = "Recov150", long_name = "Recov150", description = "Recovers\n150HP" }
+"recov200" = { name = "Recov200", long_name = "Recov200", description = "Recovers\n200HP" }
+"recov300" = { name = "Recov300", long_name = "Recov300", description = "Recovers\n300HP" }
+"panlgrab" = { name = "PanlGrab", long_name = "PanlGrab", description = "Steals 1\nenemy\nsquare!" }
+"areagrab" = { name = "AreaGrab", long_name = "AreaGrab", description = "Steals\nleft edge\nfrom enemy" }
+"grabrvng" = { name = "GrabRvng", long_name = "GrabRvng", description = "Punishes\nfor stolen\npanels!" }
+"geddon1" = { name = "Geddon1", long_name = "Geddon1", description = "Cracks all\npanels!" }
+"geddon2" = { name = "Geddon2", long_name = "Geddon2", description = "Breaks all\nempty\nsquares!" }
+"geddon3" = { name = "Geddon3", long_name = "Geddon3", description = "Turns all\npanels to\nswamp!" }
+"catcher" = { name = "Catcher", long_name = "Catcher", description = "Sends UFO\nto steal a\nchip" }
+"mindbndr" = { name = "Mindbndr", long_name = "Mindbndr", description = "Enemy\nloses\ncontrol" }
+"escape" = { name = "Escape", long_name = "Escape", description = "Escapes\nfrom some\nenemies" }
+"airshoes" = { name = "AirShoes", long_name = "AirShoes", description = "Stand on\nempty\nsquare" }
+"repair" = { name = "Repair", long_name = "Repair", description = "Fixes your\nside's\npanels" }
+"candle1" = { name = "Candle1", long_name = "Candle1", description = "Places a\nhealing\ncandle" }
+"candle2" = { name = "Candle2", long_name = "Candle2", description = "Places a\nhealing\ncandle" }
+"candle3" = { name = "Candle3", long_name = "Candle3", description = "Places a\nhealing\ncandle" }
+"rockcube" = { name = "RockCube", long_name = "RockCube", description = "Places a\nstone cube\nin front" }
+"prism" = { name = "Prism", long_name = "Prism", description = "Shoots all\nover after\nit hits" }
+"guardian" = { name = "Guardian", long_name = "Guardian", description = "Statue\npunishes\nwhen hit" }
+"wind" = { name = "Wind", long_name = "Wind", description = "WindBox\nblows at\nenemy area" }
+"fan" = { name = "Fan", long_name = "Fan", description = "VacuumFan\nsucks from\nenemy area" }
+"anubis" = { name = "Anubis", long_name = "Anubis", description = "Anubis\npoisons\nenemy area" }
+"slogauge" = { name = "SloGauge", long_name = "SloGauge", description = "Cust Gauge\nslows down\nfor battle" }
+"fstgauge" = { name = "FstGauge", long_name = "FstGauge", description = "Cust Gauge\nspeeds up\nfor battle" }
+"fullcust" = { name = "FullCust", long_name = "FullCust", description = "Cust Gauge\nis always\nfull!" }
+"invis1" = { name = "Invis1", long_name = "Invis1", description = "Invisible\nfor a\nwhile" }
+"invis2" = { name = "Invis2", long_name = "Invis2", description = "Invisible\nfor a\nwhile" }
+"invis3" = { name = "Invis3", long_name = "Invis3", description = "Invisible\nfor a\nwhile" }
+"dropdown" = { name = "DropDown", long_name = "DropDown", description = "Invisible\nuntil you\nattack!" }
+"popup" = { name = "PopUp", long_name = "PopUp", description = "Invisible\nexcept for\nattack!" }
+"stonebod" = { name = "StoneBod", long_name = "StoneBod", description = "Stone body\ntakes only\n1HP damage" }
+"shadow1" = { name = "Shadow1", long_name = "Shadow1", description = "Only sword\nattacks\nhurt you" }
+"shadow2" = { name = "Shadow2", long_name = "Shadow2", description = "Only sword\nattacks\nhurt you" }
+"shadow3" = { name = "Shadow3", long_name = "Shadow3", description = "Only sword\nattacks\nhurt you" }
+"undersht" = { name = "UnderSht", long_name = "UnderSht", description = "Lethal hit\nreduced to\njust 1HP!" }
+"bblwrap" = { name = "BblWrap", long_name = "BblWrap", description = "Water\nbarrier\nreforms" }
+"leafshld" = { name = "LeafShld", long_name = "LeafShld", description = "Next\nattack\nheals you" }
+"aquaaura" = { name = "AquaAura", long_name = "AquaAura", description = "Repels\nattacks\nunder 10" }
+"fireaura" = { name = "FireAura", long_name = "FireAura", description = "Repels\nattacks\nunder 40" }
+"woodaura" = { name = "WoodAura", long_name = "WoodAura", description = "Repels\nattacks\nunder 80" }
+"elecaura" = { name = "ElecAura", long_name = "ElecAura", description = "Repels non\nwd attacks\nunder 100" }
+"lifeaur1" = { name = "LifeAur1", long_name = "LifeAur1", description = "Repels all\nattacks\nunder 100" }
+"lifeaur2" = { name = "LifeAur2", long_name = "LifeAur2", description = "Repels all\nattacks\nunder 150" }
+"lifeaur3" = { name = "LifeAur3", long_name = "LifeAur3", description = "Repels all\nattacks\nunder 200" }
+"magline" = { name = "MagLine", long_name = "MagLine", description = "Changes\nyour line\nto magnet" }
+"lavaline" = { name = "LavaLine", long_name = "LavaLine", description = "Changes\nyour line\nto lava" }
+"iceline" = { name = "IceLine", long_name = "IceLine", description = "Changes\nyour line\nto ice" }
+"grasslne" = { name = "GrassLne", long_name = "GrassLne", description = "Changes\nyour line\nto grass" }
+"lavastge" = { name = "LavaStge", long_name = "LavaStge", description = "Changes\nall panels\nto lava" }
+"icestage" = { name = "IceStage", long_name = "IceStage", description = "Changes\nall panels\nto ice" }
+"grassstg" = { name = "GrassStg", long_name = "GrassStg", description = "Changes\nall panels\nto grass" }
+"holypanl" = { name = "HolyPanl", long_name = "HolyPanl", description = "Makes all\npanels\nholy" }
+"jealosy" = { name = "Jealosy", long_name = "Jealosy", description = "More chips\nmeans more\ndamage" }
+"antifire" = { name = "AntiFire", long_name = "AntiFire", description = "Punishes\nenemy for\nusing fire" }
+"antielec" = { name = "AntiElec", long_name = "AntiElec", description = "Punishes\nenemy for\nusing elec" }
+"antiwatr" = { name = "AntiWatr", long_name = "AntiWatr", description = "Punishes\nenemy for\nusing aqua" }
+"antidmg" = { name = "AntiDmg", long_name = "AntiDmg", description = "Fake pain\nand throw\nshurikens!" }
+"antiswrd" = { name = "AntiSwrd", long_name = "AntiSwrd", description = "Punishes\nuse of\nswords" }
+"antinavi" = { name = "AntiNavi", long_name = "AntiNavi", description = "Take the\nenemy's\nNavi away" }
+"antirecv" = { name = "AntiRecv", long_name = "AntiRecv", description = "Punish the\nrecovery\nof HPs!" }
+"atk-10" = { name = "Atk+10", long_name = "Atk+10", description = "+10 to\nselected\nAtkChip!" }
+"fire-40" = { name = "Fire+40", long_name = "Fire+40", description = "Adds 40 to\nFire\nAttackChip" }
+"aqua-40" = { name = "Aqua+40", long_name = "Aqua+40", description = "Adds 40 to\nAqua\nAttackChip" }
+"wood-40" = { name = "Wood+40", long_name = "Wood+40", description = "Adds 40 to\nWood\nAttackChip" }
+"elec-40" = { name = "Elec+40", long_name = "Elec+40", description = "Adds 40 to\nElec\nAttackChip" }
+"navi-20" = { name = "Navi+20", long_name = "Navi+20", description = "+20 to\nselected\nNaviChip!" }
+"roll" = { name = "Roll", long_name = "Roll", description = "Attacks 1\nenemy then\nheals you" }
+"rollv2" = { name = "RollV2", long_name = "RollV2", description = "Attacks 1\nenemy then\nheals you" }
+"rollv3" = { name = "RollV3", long_name = "RollV3", description = "Attacks 1\nenemy then\nheals you" }
+"gutsman" = { name = "GutsMan", long_name = "GutsMan", description = "Creeps and\nsmashes\npanels!" }
+"gutsmanv2" = { name = "GutsManV2", long_name = "GutsManV2", description = "Creeps and\nsmashes\npanels!" }
+"gutsmanv3" = { name = "GutsManV3", long_name = "GutsManV3", description = "Creeps and\nsmashes\npanels!" }
+"protoman" = { name = "ProtoMan", long_name = "ProtoMan", description = "Swings\nsword at\nenemy face" }
+"protomnv2" = { name = "ProtoMnV2", long_name = "ProtoMnV2", description = "Swings\nsword at\nenemy face" }
+"protomnv3" = { name = "ProtoMnV3", long_name = "ProtoMnV3", description = "Swings\nsword at\nenemy face" }
+"airman" = { name = "AirMan", long_name = "AirMan", description = "Shoots air\ntwisters\nin a line" }
+"airmanv2" = { name = "AirManV2", long_name = "AirManV2", description = "Shoots air\ntwisters\nin a line" }
+"airmanv3" = { name = "AirManV3", long_name = "AirManV3", description = "Shoots air\ntwisters\nin a line" }
+"quickman" = { name = "QuickMan", long_name = "QuickMan", description = "Boomerang\nattacks\nwhole row" }
+"quickmnv2" = { name = "QuickMnV2", long_name = "QuickMnV2", description = "Boomerang\nattacks\nwhole row" }
+"quickmnv3" = { name = "QuickMnV3", long_name = "QuickMnV3", description = "Boomerang\nattacks\nwhole row" }
+"cutman" = { name = "CutMan", long_name = "CutMan", description = "Scissor\nattacks\none square" }
+"cutmanv2" = { name = "CutManV2", long_name = "CutManV2", description = "Scissor\nattacks\none square" }
+"cutmanv3" = { name = "CutManV3", long_name = "CutManV3", description = "Scissor\nattacks\none square" }
+"shadoman" = { name = "ShadoMan", long_name = "ShadoMan", description = "Splits and\nshoots 3\nshurikens!" }
+"shadomnv2" = { name = "ShadoMnV2", long_name = "ShadoMnV2", description = "Splits and\nshoots 3\nshurikens!" }
+"shadomnv3" = { name = "ShadoMnV3", long_name = "ShadoMnV3", description = "Splits and\nshoots 3\nshurikens!" }
+"knightmn" = { name = "KnightMn", long_name = "KnightMn", description = "Smashes\nenemies\nin circle!" }
+"knghtmnv2" = { name = "KnghtMnV2", long_name = "KnghtMnV2", description = "Smashes\nenemies\nin circle!" }
+"knghtmnv3" = { name = "KnghtMnV3", long_name = "KnghtMnV3", description = "Smashes\nenemies\nin circle!" }
+"magnetmn" = { name = "MagnetMn", long_name = "MagnetMn", description = "Bipolar\ntackle on\n1 enemy" }
+"magntmnv2" = { name = "MagntMnV2", long_name = "MagntMnV2", description = "Bipolar\ntackle on\n1 enemy" }
+"magntmnv3" = { name = "MagntMnV3", long_name = "MagntMnV3", description = "Bipolar\ntackle on\n1 enemy" }
+"freezemn" = { name = "FreezeMn", long_name = "FreezeMn", description = "Rains\nicicles on\nenemies" }
+"frzmanv2" = { name = "FrzManV2", long_name = "FrzManV2", description = "Rains\nicicles on\nenemies" }
+"frzmanv3" = { name = "FrzManV3", long_name = "FrzManV3", description = "Rains\nicicles on\nenemies" }
+"heatman" = { name = "HeatMan", long_name = "HeatMan", description = "Flame\nattack!\nRange is 3" }
+"heatmanv2" = { name = "HeatManV2", long_name = "HeatManV2", description = "Flame\nattack!\nRange is 3" }
+"heatmanv3" = { name = "HeatManV3", long_name = "HeatManV3", description = "Flame\nattack!\nRange is 3" }
+"toadman" = { name = "ToadMan", long_name = "ToadMan", description = "Shocking\nmelody\nparalyzes!" }
+"toadmanv2" = { name = "ToadManV2", long_name = "ToadManV2", description = "Shocking\nmelody\nparalyzes!" }
+"toadmanv3" = { name = "ToadManV3", long_name = "ToadManV3", description = "Shocking\nmelody\nparalyzes!" }
+"thunman" = { name = "ThunMan", long_name = "ThunMan", description = "Thunder\nattacks\n3rd line" }
+"thunmanv2" = { name = "ThunManV2", long_name = "ThunManV2", description = "Thunder\nattacks\n3rd line" }
+"thunmanv3" = { name = "ThunManV3", long_name = "ThunManV3", description = "Thunder\nattacks\n3rd line" }
+"snakeman" = { name = "SnakeMan", long_name = "SnakeMan", description = "Main\nattack and\nsnakes!" }
+"snakemnv2" = { name = "SnakeMnV2", long_name = "SnakeMnV2", description = "Main\nattack and\nsnakes!" }
+"snakemnv3" = { name = "SnakeMnV3", long_name = "SnakeMnV3", description = "Main\nattack and\nsnakes!" }
+"gateman" = { name = "GateMan", long_name = "GateMan", description = "3 soldiers\ncharge\nforward!" }
+"gatemanv2" = { name = "GateManV2", long_name = "GateManV2", description = "4 soldiers\ncharge\nforward!" }
+"gatemanv3" = { name = "GateManV3", long_name = "GateManV3", description = "5 soldiers\ncharge\nforward!" }
+"planetmn" = { name = "PlanetMn", long_name = "PlanetMn", description = "Planet\nsmashes 1\nenemy!" }
+"plnetmnv2" = { name = "PlnetMnV2", long_name = "PlnetMnV2", description = "Planet\nsmashes 1\nenemy!" }
+"plnetmnv3" = { name = "PlnetMnV3", long_name = "PlnetMnV3", description = "Planet\nsmashes 1\nenemy!" }
+"napalmmn" = { name = "NapalmMn", long_name = "NapalmMn", description = "Bombs that\neven break\npanels!" }
+"naplmmnv2" = { name = "NaplmMnV2", long_name = "NaplmMnV2", description = "Bombs that\neven break\npanels!" }
+"naplmmnv3" = { name = "NaplmMnV3", long_name = "NaplmMnV3", description = "Bombs that\neven break\npanels!" }
+"pharoman" = { name = "PharoMan", long_name = "PharoMan", description = "Laser-\nshooting\ncoffin etc" }
+"pharomnv2" = { name = "PharoMnV2", long_name = "PharoMnV2", description = "Laser-\nshooting\ncoffin etc" }
+"pharomnv3" = { name = "PharoMnV3", long_name = "PharoMnV3", description = "Laser-\nshooting\ncoffin etc" }
+"bass" = { name = "Bass", long_name = "Bass", description = "Air-burst\nattack on\nall lines!" }
+"bassv2" = { name = "BassV2", long_name = "BassV2", description = "Air-burst\nattack on\nall lines!" }
+"bassv3" = { name = "BassV3", long_name = "BassV3", description = "Air-burst\nattack on\nall lines!" }
+"bgredwav" = { name = "BgRedWav", long_name = "BgRedWav", description = "Heat chip\nCreates a\nlava wave!" }
+"freezbom" = { name = "FreezBom", long_name = "FreezBom", description = "Aqua chip\nTosses ice\nbomb!" }
+"sparker" = { name = "Sparker", long_name = "Sparker", description = "Elec chip\nA Button\nto spark!" }
+"gaiaswrd" = { name = "GaiaSwrd", long_name = "GaiaSwrd", description = "Wood chip\nSteals atk\nfrom chip!" }
+"blkbomb" = { name = "BlkBomb", long_name = "BlkBomb", description = "Exploding\nfirebomb\nattack!" }
+"ftrsword" = { name = "FtrSword", long_name = "FtrSword", description = "Normal\nsword. 3\nspaces fwd" }
+"kngtswrd" = { name = "KngtSwrd", long_name = "KngtSwrd", description = "Normal\nsword. 3\nspaces fwd" }
+"heroswrd" = { name = "HeroSwrd", long_name = "HeroSwrd", description = "Normal\nsword. 3\nspaces fwd" }
+"meteors" = { name = "Meteors", long_name = "Meteors", description = "Shooting\nstars shot\nat enemy!" }
+"poltrgst" = { name = "Poltrgst", long_name = "Poltrgst", description = "Items are\nthrown at\nthe enemy!" }
+"firegspl" = { name = "FireGspl", long_name = "FireGspl", description = "Gospel's\nbreath of\nfire!" }
+"aquagspl" = { name = "AquaGspl", long_name = "AquaGspl", description = "Gospel's\nbreath of\nwater!" }
+"elecgspl" = { name = "ElecGspl", long_name = "ElecGspl", description = "Gospel's\nelectric\nbreath!" }
+"woodgspl" = { name = "WoodGspl", long_name = "WoodGspl", description = "Breath of\nwood that\nslices!" }
+"gatesp" = { name = "GateSP", long_name = "GateSP", description = "Cannon of\nanother\ndimension!" }
+"snctuary" = { name = "Snctuary", long_name = "Snctuary", description = "Turns your\npanels\nholy!" }
+"z-canon1" = { name = "Z-Canon1", long_name = "Z-Canon1", description = "5-second\ninvisible\ncannon" }
+"z-canon2" = { name = "Z-Canon2", long_name = "Z-Canon2", description = "5-second\ninvisible\ncannon" }
+"z-canon3" = { name = "Z-Canon3", long_name = "Z-Canon3", description = "5-second\ninvisible\ncannon" }
+"h-burst" = { name = "H-Burst", long_name = "H-Burst", description = "Powerful\nexploding\nshots" }
+"z-ball" = { name = "Z-Ball", long_name = "Z-Ball", description = "5-second\ninvisible\ncannonball" }
+"z-raton1" = { name = "Z-Raton1", long_name = "Z-Raton1", description = "5-second\ninvisible\nRatton" }
+"z-raton2" = { name = "Z-Raton2", long_name = "Z-Raton2", description = "5-second\ninvisible\nRatton" }
+"z-raton3" = { name = "Z-Raton3", long_name = "Z-Raton3", description = "5-second\ninvisible\nRatton" }
+"o-canon1" = { name = "O-Canon1", long_name = "O-Canon1", description = "10-second\ninvisible\ncannon" }
+"o-canon2" = { name = "O-Canon2", long_name = "O-Canon2", description = "10-second\ninvisible\ncannon" }
+"o-canon3" = { name = "O-Canon3", long_name = "O-Canon3", description = "10-second\ninvisible\ncannon" }
+"m-burst" = { name = "M-Burst", long_name = "M-Burst", description = "Powerful\nexploding\nshots" }
+"o-ball" = { name = "O-Ball", long_name = "O-Ball", description = "10-second\ninvisible\ncannonball" }
+"o-raton1" = { name = "O-Raton1", long_name = "O-Raton1", description = "10-second\ninvisible\nRatton" }
+"o-raton2" = { name = "O-Raton2", long_name = "O-Raton2", description = "10-second\ninvisible\nRatton" }
+"o-raton3" = { name = "O-Raton3", long_name = "O-Raton3", description = "10-second\ninvisible\nRatton" }
+"arrows" = { name = "Arrows", long_name = "Arrows", description = "Fires off\n10 arrows\nof rage!" }
+"ultrabmb" = { name = "UltraBmb", long_name = "UltraBmb", description = "Strongest\nbomb hits\n9 panels!" }
+"lifesrd1" = { name = "LifeSrd1", long_name = "LifeSrd1", description = "Gigantic\n2 by 3\nsword!" }
+"lifesrd2" = { name = "LifeSrd2", long_name = "LifeSrd2", description = "Gigantic\n2 by 3\nsword!" }
+"lifesrd3" = { name = "LifeSrd3", long_name = "LifeSrd3", description = "Gigantic\n2 by 3\nsword!" }
+"punch" = { name = "Punch", long_name = "Punch", description = "Punch like\na machine-\ngun!" }
+"curse" = { name = "Curse", long_name = "Curse", description = "3-line\ncurse\nshield!" }
+"timebom" = { name = "TimeBom+", long_name = "TimeBom+", description = "Gigantic\ntime bomb!" }
+"hvystamp" = { name = "HvyStamp", long_name = "HvyStamp", description = "Stomps on\n1 enemy!" }
+"poisphar" = { name = "PoisPhar", long_name = "PoisPhar", description = "Pharaoh's\nstronger\npoison" }
+"gater" = { name = "Gater", long_name = "Gater", description = "Various\nthings out\nof a gate!" }
+"gtsshoot" = { name = "GtsShoot", long_name = "GtsShoot", description = "GutsMan\nthrows\nMegaMan!" }
+"bigheart" = { name = "BigHeart", long_name = "BigHeart", description = "Roll's\nheart does\nfull heal!" }
+"bodygrd" = { name = "BodyGrd", long_name = "BodyGrd", description = "ShadowMan\nshoots\nshurikens!" }
+"2xhero" = { name = "2xHero", long_name = "2xHero", description = "MegaMan &\nProtoMan,\nteamed up!" }
+"darkness" = { name = "Darkness", long_name = "Darkness", description = "Double\ndarkness\nattack!" }
+
+[backgrounds]
+"comp" = { name = "Comp" }
+"gas-comp" = { name = "Gas Comp" }
+"bomb-comp" = { name = "Bomb Comp" }
+"mother-comp" = { name = "Mother Comp" }
+"mother-comp-dark" = { name = "Mother Comp (Dark)" }
+"castle-comp" = { name = "Castle Comp" }
+"castle-comp-2" = { name = "Castle Comp 2" }
+"castle-comp-3" = { name = "Castle Comp 3" }
+"airplane-comp" = { name = "Airplane Comp" }
+"lans-hp" = { name = "Lan's HP" }
+"mayls-hp" = { name = "Mayl's HP" }
+"yais-hp" = { name = "Yai's HP" }
+"dexs-hp" = { name = "Dex's HP" }
+"ribittas-comp" = { name = "News Van Comp" }
+"stereo-comp" = { name = "Stereo Comp" }
+"vase-comp" = { name = "Vase Comp" }
+"official-square" = { name = "Official Square" }
+"official-comp" = { name = "Official Comp" }
+"den-area" = { name = "Den Area" }
+"koto-area" = { name = "Koto Area" }
+"koto-undernet" = { name = "Koto Undernet" }
+"yumland-area" = { name = "Yumland Area" }
+"netopia-area" = { name = "Netopia Area" }
+"undernet" = { name = "Undernet" }
+"netopia-square" = { name = "Netopia Square" }
+"den-square" = { name = "Den Square" }
+"apart-comp" = { name = "Apartment Comp" }
+"under-square" = { name = "Under Square" }
+"gospel-server" = { name = "Gospel Server" }
+"gospel-server-dark" = { name = "Gospel Server (Dark)" }
+"bug-comp" = { name = "Bug Space" }
+"www-area" = { name = "WWW Area" }
+"gospel-core" = { name = "Gospel Core" }
+
+[builds]
+"style_type" = "Style"
+"style_type.normal" = "Normal"
+"style_type.guts" = "Guts"
+"style_type.custom" = "Custom"
+"style_type.team" = "Team"
+"style_type.shield" = "Shield"
+"style_type.hub" = "HubStyle"
+"style_element" = "Element"
+"style_element.elec" = "Elec"
+"style_element.heat" = "Heat"
+"style_element.aqua" = "Aqua"
+"style_element.wood" = "Wood"
+
+[rulesets]
+"category.folder" = "Chips"
+"preset.official" = "Capcom Official (2002)"
+"preset.legacy_collection" = "Legacy Collection"
+"preset.unrestricted" = "Unrestricted"
+"theirs" = "Host Rules"
+
+[battle_themes]
+"virus-battle" = "Virus Busting"
+"battle-spirit" = "Battle Spirit"
+"final-battle" = "VS. Gospel"
+
+[lettering]
+"banner.battle-start" = "BATTLE START!"
+"banner.round-start" = "START BATTLE {n}!"
+"banner.turn-start" = "START TURN {n}!"
+"banner.final-turn" = "FINAL TURN"
+"banner.enemy-deleted" = "ENEMY DELETED"
+"banner.megaman-deleted" = "MEGAMAN DELETED"
+"banner.win" = "WIN!"
+"banner.lose" = "LOSE!"
+"banner.draw" = "DRAW"
+"banner.hit-damage" = "DAMAGE AMOUNT!"
+"banner.time-up" = "TIME UP"
+"banner.program-advance" = "Program Advance"
+"pause" = "PAUSE"
+"waiting" = "Busy."
+"gauge.custom" = "CUSTOM"
+"gauge.l-or-r" = "L or R"
+"pictures.ok.title" = "NO DATA\nSELECTED"
+"pictures.ok.words" = "Choose\na chip!"
+"pictures.ok-picked.title" = "CHIP DATA\nTRANSMISSION"
+"pictures.ok-picked.words" = "Sending\nchip data..."
+"pictures.add.title" = "ADDITIONAL\nCHIP DATA"
+"pictures.add.words" = "Discard\nselected\nchips!"
+"window.chip-select" = "CHIP SELECT"
+"logo.program-advance" = "Program Advance"
+"window.ok" = "OK"
+"window.add" = "ADD"

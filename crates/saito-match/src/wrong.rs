@@ -59,6 +59,8 @@ pub enum Wrong {
     Class { class: ChipClass, count: Count },
     /// `used` dark chips, past `limit`.
     Dark(Count),
+    /// `used` `*`-code chips, past `limit` (e.g. EXE2 Capcom Official 2002 max 5 `*` chips).
+    StarCodes(Count),
     /// The Regular chip is `used` MB, and the navi's Regular memory `limit`.
     RegularMemory { chip: ChipHandle, count: Count },
     /// The tag chips are `used` MB together, and the tag memory `limit`.
@@ -169,6 +171,7 @@ impl Wrong {
                 "mega" => Wrong::Class { class: ChipClass::Mega, count: count()? },
                 "giga" => Wrong::Class { class: ChipClass::Giga, count: count()? },
                 "dark" => Wrong::Dark(count()?),
+                "star_codes" => Wrong::StarCodes(count()?),
                 "regular_memory" => Wrong::RegularMemory { chip: chip()?, count: count()? },
                 "tag_memory" => Wrong::TagMemory(count()?),
                 "regular_entry" => Wrong::RegularEntry,

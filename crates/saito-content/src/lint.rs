@@ -48,7 +48,7 @@ pub fn definitions(c: &Content, r: &mut Report) {
             unfilled("statuses", role.name(), roles.statuses.contains_key(&role));
         }
         for &role in EffectRole::ALL {
-            unfilled("effects", role.name(), roles.effects.contains_key(&role));
+            unfilled("effects", role.name(), role.optional() || roles.effects.contains_key(&role));
         }
         for &role in SparkRole::ALL {
             unfilled("sparks", role.name(), roles.sparks.contains_key(&role));

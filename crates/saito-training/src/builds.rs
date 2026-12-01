@@ -278,7 +278,8 @@ impl Maker {
     /// changes form, the forms of that version, a new save's folder), as
     /// built.
     pub fn default_build(&self) -> Result<Side, String> {
-        self.builds.new_build(&self.content, &self.builds.groups[0].id)
+        let group = self.builds.groups.first().map_or("", |g| g.id.as_str());
+        self.builds.new_build(&self.content, group)
     }
 
     /// What its builds took so far.
@@ -350,7 +351,7 @@ impl Maker {
 
     fn try_random(&self, picks: &mut Picks, holdout: &Holdout, all: bool, full: bool, combos: Combos) -> Result<Build, String> {
         let (content, b) = (&self.content, &self.builds);
-        let group = &b.groups[picks.below(b.groups.len())].id;
+        let group = if b.groups.is_empty() { "" } else { b.groups[picks.below(b.groups.len())].id.as_str() };
         let mut side = b.new_build(content, group)?;
         // (The navi that changes form half the time, as most players'
         // builds are; else any of the game's.)
@@ -504,7 +505,8 @@ impl Maker {
         self.pools.get_or_init(|| {
             let content = &self.content;
             let made = (|| -> Result<HashMap<String, Vec<Entry>>, String> {
-                let mut side = self.builds.new_build(content, &self.builds.groups[0].id)?;
+                let group = self.builds.groups.first().map_or("", |g| g.id.as_str());
+                let mut side = self.builds.new_build(content, group)?;
                 if let Some(n) = content.form_changing_navi().filter(|n| self.navis.contains(n)) {
                     self.builds.set_navi(content, &mut side, n)?;
                 }

@@ -1,0 +1,398 @@
+language = "ja"
+
+[game]
+"name" = "EXE2"
+
+[navis]
+"megaman" = { name = "ロックマン", long_name = "ロックマン", run_message = "熱斗くん、にげてるばあいじゃ\nないよ!" }
+
+[chips]
+"invalid" = { name = " ", description = "" }
+"zeroed" = { name = "", description = "" }
+"cannon" = { name = "キャノン", long_name = "キャノン", description = "前方のてき1たいを\n攻撃できる\nキャノンほう" }
+"hicannon" = { name = "ハイキャノン", long_name = "ハイキャノン", description = "前方のてき1たいを\n攻撃できる\nキャノンほう" }
+"m-cannon" = { name = "メガキャノン", long_name = "メガキャノン", description = "前方のてき1たいを\n攻撃できる\nキャノンほう" }
+"shotgun" = { name = "ショットガン", long_name = "ショットガン", description = "ヒットすると\nおくの1マスに\nゆうばくする" }
+"v-gun" = { name = "ブイガン", long_name = "ブイガン", description = "ヒットすると\nななめおく2マスに\nゆうばくする" }
+"crossgun" = { name = "クロスガン", long_name = "クロスガン", description = "ヒットすると\nななめ4マスに\nゆうばくする" }
+"spreader" = { name = "スプレッドガン", long_name = "スプレッドガン", description = "ヒットするとまわりの\n1マスにゆうばくする\nこうはんい攻撃" }
+"bubbler" = { name = "バブルショット", long_name = "バブルショット", description = "ヒットすると\nおくの1マスに\nゆうばくする" }
+"bub-v" = { name = "バブルブイ", long_name = "バブルブイ", description = "ヒットすると\nななめおく2マスに\nゆうばくする" }
+"bubcross" = { name = "バブルクロス", long_name = "バブルクロス", description = "ヒットすると\nななめ4マスに\nゆうばくする" }
+"bubsprd" = { name = "バブルスプレッド", long_name = "バブルスプレッド", description = "ヒットするとまわりの\n1マスにゆうばくする\nこうはんい攻撃" }
+"heatshot" = { name = "ヒートショット", long_name = "ヒートショット", description = "ヒットすると\nおくの1マスに\nゆうばくする" }
+"heat-v" = { name = "ヒートブイ", long_name = "ヒートブイ", description = "ヒットすると\nななめおく2マスに\nゆうばくする" }
+"heatcros" = { name = "ヒートクロス", long_name = "ヒートクロス", description = "ヒットすると\nななめ4マスに\nゆうばくする" }
+"heatsprd" = { name = "ヒートスプレッド", long_name = "ヒートスプレッド", description = "ヒットするとまわりの\n1マスにゆうばくする\nこうはんい攻撃" }
+"minibomb" = { name = "ミニボム", long_name = "ミニボム", description = "3マス前におちる\nボムをなげつける" }
+"lilbomb" = { name = "スモールボム", long_name = "スモールボム", description = "ばくふうがたてにひろ\nがるボムを3マス前に\nなげつける" }
+"crosbomb" = { name = "クロスボム", long_name = "クロスボム", description = "ばくふうがじゅうじに\nひろがるボムを3マス\n前になげつける" }
+"bigbomb" = { name = "ビッグボム", long_name = "ビッグボム", description = "ばくふうが9マスに\nひろがるボムを3マス\n前になげつける" }
+"treebom1" = { name = "フォレストボム1", long_name = "フォレストボム1", description = "3マス前に木のタネを\nなげる!タネに水を\nあてるとパワーアップ" }
+"treebom2" = { name = "フォレストボム2", long_name = "フォレストボム2", description = "3マス前に木のタネを\nなげる!タネに水を\nあてるとパワーアップ" }
+"treebom3" = { name = "フォレストボム3", long_name = "フォレストボム3", description = "3マス前に木のタネを\nなげる!タネに水を\nあてるとパワーアップ" }
+"sword" = { name = "ソード", long_name = "ソード", description = "めのまえのてきを\nきりつける!\n攻撃はんいは1マス" }
+"wideswrd" = { name = "ワイドソード", long_name = "ワイドソード", description = "めのまえのてきを\nきりつける!攻撃\nはんいはたて3マス" }
+"longswrd" = { name = "ロングソード", long_name = "ロングソード", description = "めのまえのてきを\nきりつける!攻撃\nはんいはよこ2マス" }
+"fireswrd" = { name = "フレイムソード", long_name = "フレイムソード", description = "めのまえのたて3マス\nをきりつける\n炎のソード" }
+"aquaswrd" = { name = "アクアソード", long_name = "アクアソード", description = "めのまえのたて3マス\nをきりつける\n水のソード" }
+"elecswrd" = { name = "エレキソード", long_name = "エレキソード", description = "めのまえのたて3マス\nをきりつける\n電気のソード" }
+"fireblde" = { name = "フレイムブレード", long_name = "フレイムブレード", description = "めのまえのよこ2マス\nをきりつける\n炎のソード" }
+"aquablde" = { name = "アクアブレード", long_name = "アクアブレード", description = "めのまえのよこ2マス\nをきりつける\n水のソード" }
+"elecblde" = { name = "エレキブレード", long_name = "エレキブレード", description = "めのまえのよこ2マス\nをきりつける\n電気のソード" }
+"stepswrd" = { name = "フミコミザン", long_name = "フミコミザン", description = "2マス前にふみこんで\nワイドソード!" }
+"muramasa" = { name = "ムラマサ", long_name = "ムラマサ", description = "へっているHPぶんが\n攻撃力になる\nのろいのカタナ" }
+"custswrd" = { name = "カスタムソード", long_name = "カスタムソード", description = "カスタムゲージが\nマンタンにちかくなる\nほど攻撃力があがる!" }
+"kunai1" = { name = "リョウテクナイ1", long_name = "リョウテクナイ1", description = "3ヒットのクナイを\n1マス前の上下に" }
+"kunai2" = { name = "リョウテクナイ2", long_name = "リョウテクナイ2", description = "3ヒットのクナイを\n2マス前の上下に" }
+"kunai3" = { name = "リョウテクナイ3", long_name = "リョウテクナイ3", description = "3ヒットのクナイを\n3マス前の上下に" }
+"slasher" = { name = "イアイフォーム", long_name = "イアイフォーム", description = "Aボタンをおしつづけ\nてるあいだにはいって\nくるてきをきる!" }
+"shockwav" = { name = "ショックウェーブ", long_name = "ショックウェーブ", description = "じめんをはってすすむ\nかんつう攻撃" }
+"sonicwav" = { name = "ソニックウェーブ", long_name = "ソニックウェーブ", description = "じめんをはってすすむ\nかんつう攻撃" }
+"dynawave" = { name = "ダイナウェーブ", long_name = "ダイナウェーブ", description = "じめんをはってすすむ\nかんつう攻撃" }
+"quake1" = { name = "アースクエイク1", long_name = "アースクエイク1", description = "3マス前にふんどう\nをおとして攻撃\nユカにはヒビがはいる" }
+"quake2" = { name = "アースクエイク2", long_name = "アースクエイク2", description = "3マス前にふんどう\nをおとして攻撃\nユカにはヒビがはいる" }
+"quake3" = { name = "アースクエイク3", long_name = "アースクエイク3", description = "3マス前にふんどう\nをおとして攻撃\nユカにはヒビがはいる" }
+"gutpunch" = { name = "ガッツパンチ", long_name = "ガッツパンチ", description = "めのまえの1マスに\nパンチ攻撃\nものを前におせる" }
+"coldpnch" = { name = "コールドパンチ", long_name = "コールドパンチ", description = "めのまえの1マスに\nこおりのパンチ!\nものを前におせる" }
+"atk-20" = { name = "アタック+20", long_name = "アタック+20", description = "攻撃チップのあとに\nえらぶと 攻撃力を\n+20できる" }
+"atk-30" = { name = "アタック+30", long_name = "アタック+30", description = "攻撃チップのあとに\nえらぶと 攻撃力を\n+30できる" }
+"navi-40" = { name = "ナビ+40", long_name = "ナビ+40", description = "ナビチップのあとに\nえらぶと 攻撃力を\n+40!" }
+"dashatk" = { name = "ダッシュアタック", long_name = "ダッシュアタック", description = "てきをもかんつうする\nとっしん攻撃!" }
+"wrecker" = { name = "テッキュウ", long_name = "テッキュウ", description = "3マス前にテッキュウ\nをなげつける!\nパネルをはかいできる" }
+"cannball" = { name = "ホウガン", long_name = "ホウガン", description = "3マス前にホウガンを\nなげつける!\nパネルをはかいできる" }
+"doubndl" = { name = "ダブルニードル", long_name = "ダブルニードル", description = "2れんしゃのニードル\nをハッシャ!" }
+"tripndl" = { name = "トリプルニードル", long_name = "トリプルニードル", description = "3れんしゃのニードル\nをハッシャ!" }
+"quadndl" = { name = "テトラニードル", long_name = "テトラニードル", description = "4れんしゃのニードル\nをハッシャ!" }
+"trident" = { name = "トライデント", long_name = "トライデント", description = "3れんしゃのヤリを\nハッシャ!" }
+"ratton1" = { name = "ラットン1", long_name = "ラットン1", description = "じめんをはってすすむ\nねずみミサイル\n1どだけ まがれる" }
+"ratton2" = { name = "ラットン2", long_name = "ラットン2", description = "じめんをはってすすむ\nねずみミサイル\n1どだけ まがれる" }
+"ratton3" = { name = "ラットン3", long_name = "ラットン3", description = "じめんをはってすすむ\nねずみミサイル\n1どだけ まがれる" }
+"firerat" = { name = "ラットンハナビ", long_name = "ラットンハナビ", description = "炎属性攻撃があたると\nハッシンする\nすごいラットン" }
+"tornado" = { name = "トルネード", long_name = "トルネード", description = "2マス前にたつまきを\nハッセイさせる\nたつまきは8ヒット" }
+"twister" = { name = "コガラシ", long_name = "コガラシ", description = "2マス前にたつまきを\nハッセイさせる\nたつまきは8ヒット" }
+"blower" = { name = "ネップウ", long_name = "ネップウ", description = "2マス前にたつまきを\nハッセイさせる\nたつまきは8ヒット" }
+"burner" = { name = "バーニングボディ", long_name = "バーニングボディ", description = "じぶんのいるマスと\nその上下左右を\n炎にまきこむ!" }
+"zapring1" = { name = "ラビリング1", long_name = "ラビリング1", description = "電気のわなげ攻撃!\nあたったあいては\nしばらくマヒする!" }
+"zapring2" = { name = "ラビリング2", long_name = "ラビリング2", description = "電気のわなげ攻撃!\nあたったあいては\nしばらくマヒする!" }
+"zapring3" = { name = "ラビリング3", long_name = "ラビリング3", description = "電気のわなげ攻撃!\nあたったあいては\nしばらくマヒする!" }
+"spice1" = { name = "バッドスパイス1", long_name = "バッドスパイス1", description = "すべてのくさむらパネ\nルにからだにわるい\nこなをはっせいさせる" }
+"spice2" = { name = "バッドスパイス2", long_name = "バッドスパイス2", description = "すべてのくさむらパネ\nルにからだにわるい\nこなをはっせいさせる" }
+"spice3" = { name = "バッドスパイス3", long_name = "バッドスパイス3", description = "すべてのくさむらパネ\nルにからだにわるい\nこなをはっせいさせる" }
+"satelit1" = { name = "サテライト1", long_name = "サテライト1", description = "ユラユラとぶえいせい\nしょうがいぶつに\nあたるとまわりだす" }
+"satelit2" = { name = "サテライト2", long_name = "サテライト2", description = "ユラユラとぶえいせい\nしょうがいぶつに\nあたるとまわりだす" }
+"satelit3" = { name = "サテライト3", long_name = "サテライト3", description = "ユラユラとぶえいせい\nしょうがいぶつに\nあたるとまわりだす" }
+"yo-yo1" = { name = "ヨーヨー1", long_name = "ヨーヨー1", description = "3マス前までとぶ\nヨーヨー攻撃!" }
+"yo-yo2" = { name = "ヨーヨー2", long_name = "ヨーヨー2", description = "3マス前までとぶ\nヨーヨー攻撃!" }
+"yo-yo3" = { name = "ヨーヨー3", long_name = "ヨーヨー3", description = "3マス前までとぶ\nヨーヨー攻撃!" }
+"magbomb1" = { name = "マグネットボム1", long_name = "マグネットボム1", description = "てきのうごきを\nしばらくのあいだ\nあしどめする!" }
+"magbomb2" = { name = "マグネットボム2", long_name = "マグネットボム2", description = "てきのうごきを\nしばらくのあいだ\nあしどめする!" }
+"magbomb3" = { name = "マグネットボム3", long_name = "マグネットボム3", description = "てきのうごきを\nしばらくのあいだ\nあしどめする!" }
+"meteor9" = { name = "メテオ9", long_name = "メテオ9", description = "いんせきを9発\nふらせるマホウの\nツエをおく" }
+"meteor12" = { name = "メテオ12", long_name = "メテオ12", description = "いんせきを12発\nふらせるマホウの\nツエをおく" }
+"meteor15" = { name = "メテオ15", long_name = "メテオ15", description = "いんせきを15発\nふらせるマホウの\nツエをおく" }
+"meteor18" = { name = "メテオ18", long_name = "メテオ18", description = "いんせきを18発\nふらせるマホウの\nツエをおく" }
+"hammer" = { name = "ブレイクハンマー", long_name = "ブレイクハンマー", description = "めのまえにハンマー\n攻撃!しょうがいぶつ\nをこわすことができる" }
+"crsshld1" = { name = "カースシールド1", long_name = "カースシールド1", description = "タイミングガードして\nそのあと前のてきに\nかみつくシールド" }
+"crsshld2" = { name = "カースシールド2", long_name = "カースシールド2", description = "タイミングガードして\nそのあと前のてきに\nかみつくシールド" }
+"crsshld3" = { name = "カースシールド3", long_name = "カースシールド3", description = "タイミングガードして\nそのあと前のてきに\nかみつくシールド" }
+"timebom1" = { name = "カウントボム1", long_name = "カウントボム1", description = "てきエリアにじげん\nばくだんをセット\nエリア中にばくはつ!" }
+"timebom2" = { name = "カウントボム2", long_name = "カウントボム2", description = "てきエリアにじげん\nばくだんをセット\nエリア中にばくはつ!" }
+"timebom3" = { name = "カウントボム3", long_name = "カウントボム3", description = "てきエリアにじげん\nばくだんをセット\nエリア中にばくはつ!" }
+"lilcloud" = { name = "クラウド", long_name = "クラウド", description = "あまぐもがはっせいし\nたてにおうふくして\nあめをふらせる" }
+"medcloud" = { name = "モアクラウド", long_name = "モアクラウド", description = "あまぐもがはっせいし\nたてにおうふくして\nあめをふらせる" }
+"bigcloud" = { name = "モストクラウド", long_name = "モストクラウド", description = "あまぐもがはっせいし\nたてにおうふくして\nあめをふらせる" }
+"mine" = { name = "ステルスマイン", long_name = "ステルスマイン", description = "てきエリアのどこかに\nみえないじらいをおく" }
+"frntsnsr" = { name = "フロントセンサー", long_name = "フロントセンサー", description = "前方にてきがきたら\nじどうでバクハツする\nダイナマイト" }
+"dblsnsr" = { name = "ダブルセンサー", long_name = "ダブルセンサー", description = "ななめにてきがきたら\nじどうでバクハツする\nダイナマイト" }
+"remobit1" = { name = "リモコゴロー1", long_name = "リモコゴロー1", description = "めのまえにパララを\nおいて てきエリアに\nリモコゴローはっせい" }
+"remobit2" = { name = "リモコゴロー2", long_name = "リモコゴロー2", description = "めのまえにパララを\nおいて てきエリアに\nリモコゴローはっせい" }
+"remobit3" = { name = "リモコゴロー3", long_name = "リモコゴロー3", description = "めのまえにパララを\nおいて てきエリアに\nリモコゴローはっせい" }
+"aquaball" = { name = "アクアバルーン", long_name = "アクアバルーン", description = "ものにあたるとエリア\n中にバクハツ!ダメー\nジは攻撃力にへんかん" }
+"elecball" = { name = "エレキバルーン", long_name = "エレキバルーン", description = "ものにあたるとエリア\n中にバクハツ!ダメー\nジは攻撃力にへんかん" }
+"heatball" = { name = "ヒートバルーン", long_name = "ヒートバルーン", description = "ものにあたるとエリア\n中にバクハツ!ダメー\nジは攻撃力にへんかん" }
+"geyser" = { name = "カンケツセン", long_name = "カンケツセン", description = "3マス前になげる\nパネルのないマスに\nおちると水がふきだす" }
+"lavadrag" = { name = "マグマドラゴン", long_name = "マグマドラゴン", description = "めのまえのあなから\nマグマドラゴンを\nよびだす!" }
+"godstone" = { name = "ゴッドストーン", long_name = "ゴッドストーン", description = "めのまえのあなから\nゴッドストーンを\nよびだす!" }
+"oldwood" = { name = "オールドウッド", long_name = "オールドウッド", description = "めのまえのあなから\nオールドウッドを\nよびだす!" }
+"poismask" = { name = "ポイズンマスク", long_name = "ポイズンマスク", description = "Aボタンをおしつづけ\nてタテをかまえ、その\n前のマスにはどくを!" }
+"poisface" = { name = "ポイズンフェイス", long_name = "ポイズンフェイス", description = "Aボタンをおしつづけ\nてタテをかまえ、その\nまわりにはどくを!" }
+"whirlpl" = { name = "ウズシオ", long_name = "ウズシオ", description = "うずしおがはっせい!\nおとしいれてやると\nザコはそくし!" }
+"blckhole" = { name = "ブラックホール", long_name = "ブラックホール", description = "ブラックホール!\nおとしいれてやると\nザコはそくし!" }
+"guard" = { name = "メットガード", long_name = "メットガード", description = "タイミングよくおすと\nてきの攻撃をしょうげ\nきはにしてはねかえす" }
+"barrier" = { name = "バリア", long_name = "バリア", description = "いちどだけ\nダメージをむこうか!" }
+"panlout1" = { name = "パネルアウト1", long_name = "パネルアウト1", description = "パネルはかい攻撃!\nめのまえの1マスを\nけしさってしまう" }
+"panlout3" = { name = "パネルアウト3", long_name = "パネルアウト3", description = "パネルはかい攻撃!\nめのまえのたて3マス\nを けしさってしまう" }
+"lineout" = { name = "ラインアウト", long_name = "ラインアウト", description = "あいてエリアの\nよこ1れつのパネルを\nはかいしてしまう!" }
+"lance" = { name = "バンブーランス", long_name = "バンブーランス", description = "てきエリアのいちばん\nおくのたてれつに\nとつぜんのたけやり!" }
+"zeushamr" = { name = "ゼウスハンマー", long_name = "ゼウスハンマー", description = "パネルのあるマスなら\nてきみかたとわず\n大ダメージ!" }
+"brnzfist" = { name = "ブロンズフィスト", long_name = "ブロンズフィスト", description = "かみのくににつたわる\nひっさつのこぶし!" }
+"silvfist" = { name = "シルバーフィスト", long_name = "シルバーフィスト", description = "かみのくににつたわる\nひっさつのこぶし!" }
+"goldfist" = { name = "ゴールドフィスト", long_name = "ゴールドフィスト", description = "かみのくににつたわる\nひっさつのこぶし!" }
+"varswrd" = { name = "バリアブルソード", long_name = "バリアブルソード", description = "へんげんじざいの\nテクニカルソード" }
+"recov10" = { name = "リカバリー10", long_name = "リカバリー10", description = "HPを10かいふく" }
+"recov30" = { name = "リカバリー30", long_name = "リカバリー30", description = "HPを30かいふく" }
+"recov50" = { name = "リカバリー50", long_name = "リカバリー50", description = "HPを50かいふく" }
+"recov80" = { name = "リカバリー80", long_name = "リカバリー80", description = "HPを80かいふく" }
+"recov120" = { name = "リカバリー120", long_name = "リカバリー120", description = "HPを120かいふく" }
+"recov150" = { name = "リカバリー150", long_name = "リカバリー150", description = "HPを150かいふく" }
+"recov200" = { name = "リカバリー200", long_name = "リカバリー200", description = "HPを200かいふく" }
+"recov300" = { name = "リカバリー300", long_name = "リカバリー300", description = "HPを300かいふく" }
+"panlgrab" = { name = "パネルスチール", long_name = "パネルスチール", description = "前方のてきエリアの\n1マスを じぶんの\nエリアにぬりかえる" }
+"areagrab" = { name = "エリアスチール", long_name = "エリアスチール", description = "てきのエリアのひだり\nはし1れつを じぶん\nのエリアにぬりかえる" }
+"grabrvng" = { name = "スチールパニシュ", long_name = "スチールパニシュ", description = "ぬすまれたパネルの\nかずだけ あいてに\nてんばつがくだる!" }
+"geddon1" = { name = "デスマッチ1", long_name = "デスマッチ1", description = "パネルのあるマスが\nすべてひびに!" }
+"geddon2" = { name = "デスマッチ2", long_name = "デスマッチ2", description = "あいているマスが\nすべてこわれる!" }
+"geddon3" = { name = "デスマッチ3", long_name = "デスマッチ3", description = "パネルのあるマスが\nすべてどくぬまに!" }
+"catcher" = { name = "キャッチマシーン", long_name = "キャッチマシーン", description = "前方に\nチップをうばいさる\nUFOをなげつける" }
+"mindbndr" = { name = "アナザーマインド", long_name = "アナザーマインド", description = "あたるとあいては\nおもったとおりに\nいどうできなくなる" }
+"escape" = { name = "エスケープ", long_name = "エスケープ", description = "てきから にげる!\nあいてによっては\nにげられないときも" }
+"airshoes" = { name = "エアシューズ", long_name = "エアシューズ", description = "いちどだけ\nパネルのないマスに\nたつことができる" }
+"repair" = { name = "パネルリターン", long_name = "パネルリターン", description = "じぶんのエリアの\nパネルのじょうたいを\nかいふくさせる" }
+"candle1" = { name = "リモローソク1", long_name = "リモローソク1", description = "HPをじょじょに\nかいふくさせてくれる\nローソクをおく" }
+"candle2" = { name = "リモローソク2", long_name = "リモローソク2", description = "HPをじょじょに\nかいふくさせてくれる\nローソクをおく" }
+"candle3" = { name = "リモローソク3", long_name = "リモローソク3", description = "HPをじょじょに\nかいふくさせてくれる\nローソクをおく" }
+"rockcube" = { name = "ストーンキューブ", long_name = "ストーンキューブ", description = "目の前のマスに\nストーンキューブを\nおく" }
+"prism" = { name = "プリズム", long_name = "プリズム", description = "攻撃をあてると\nらんはんしゃして\nまわりのてきにあたる" }
+"guardian" = { name = "オジゾウサン", long_name = "オジゾウサン", description = "目の前のマスに\nこわすとバチがあたる\nオジゾウサンをおく" }
+"wind" = { name = "トップウ", long_name = "トップウ", description = "ウインドボックスを\nおいててきエリアに\nかぜをふかせる" }
+"fan" = { name = "スイコミ", long_name = "スイコミ", description = "バキュームファンを\nおき あいてエリアの\nてきをすいよせる" }
+"anubis" = { name = "ポイズンアヌビス", long_name = "ポイズンアヌビス", description = "てきエリアにどくを\nはっせいさせる\nアヌビスぞうをおく!" }
+"slogauge" = { name = "ヘビーゲージ", long_name = "ヘビーゲージ", description = "バトル中ずっと\nカスタムゲージの\nスピードがおそくなる" }
+"fstgauge" = { name = "クイックゲージ", long_name = "クイックゲージ", description = "バトル中ずっと\nカスタムゲージの\nスピードがはやくなる" }
+"fullcust" = { name = "フルカスタム", long_name = "フルカスタム", description = "カスタムゲージが\nしゅんじにマンタンに\nなる!" }
+"invis1" = { name = "インビジブル1", long_name = "インビジブル1", description = "すこしのあいだ\nとうめいになって\n攻撃にあたらない" }
+"invis2" = { name = "インビジブル2", long_name = "インビジブル2", description = "すこしのあいだ\nとうめいになって\n攻撃にあたらない" }
+"invis3" = { name = "インビジブル3", long_name = "インビジブル3", description = "すこしのあいだ\nとうめいになって\n攻撃にあたらない" }
+"dropdown" = { name = "テンジョウウラ", long_name = "テンジョウウラ", description = "チップ攻撃をくりだす\nまでのあいだ、\nインビジブルに!" }
+"popup" = { name = "ユカシタ", long_name = "ユカシタ", description = "しばらくのあいだチッ\nプ攻撃のときいがい\nインビジブルに!" }
+"stonebod" = { name = "ストーンボディ", long_name = "ストーンボディ", description = "いっていじかん\nいしになってダメージ\nを1しかうけない" }
+"shadow1" = { name = "カゲブンシン1", long_name = "カゲブンシン1", description = "いっていじかん\nソードけいの攻撃\nいがいにはムテキ" }
+"shadow2" = { name = "カゲブンシン2", long_name = "カゲブンシン2", description = "いっていじかん\nソードけいの攻撃\nいがいにはムテキ" }
+"shadow3" = { name = "カゲブンシン3", long_name = "カゲブンシン3", description = "いっていじかん\nソードけいの攻撃\nいがいにはムテキ" }
+"undersht" = { name = "アンダーシャツ", long_name = "アンダーシャツ", description = "ちしりょうのダメージ\nをくらってもHP1で\nとりあえずたえる!" }
+"bblwrap" = { name = "バブルラップ", long_name = "バブルラップ", description = "水属性のバリア\nこわれても しばらく\nまてばかいふくする" }
+"leafshld" = { name = "リーフシールド", long_name = "リーフシールド", description = "いちどだけ くらった\nダメージをHPとして\nかいふくきゅうしゅう" }
+"aquaaura" = { name = "アクアオーラ", long_name = "アクアオーラ", description = "攻撃力が10より\nひくい攻撃をむこうか\n電気属性攻撃によわい" }
+"fireaura" = { name = "フレイムオーラ", long_name = "フレイムオーラ", description = "攻撃力が40より\nひくい攻撃をむこうか\n水属性攻撃によわい" }
+"woodaura" = { name = "ウッドオーラ", long_name = "ウッドオーラ", description = "攻撃力が80より\nひくい攻撃をむこうか\n炎属性攻撃によわい" }
+"elecaura" = { name = "エレキオーラ", long_name = "エレキオーラ", description = "攻撃力が100より\nひくい攻撃をむこうか\n木属性攻撃によわい" }
+"lifeaur1" = { name = "ドリームオーラ1", long_name = "ドリームオーラ1", description = "攻撃力が100より\nひくい攻撃をむこうか\nにがてな属性はなし" }
+"lifeaur2" = { name = "ドリームオーラ2", long_name = "ドリームオーラ2", description = "攻撃力が150より\nひくい攻撃をむこうか\nにがてな属性はなし" }
+"lifeaur3" = { name = "ドリームオーラ3", long_name = "ドリームオーラ3", description = "攻撃力が200より\nひくい攻撃をむこうか\nにがてな属性はなし" }
+"magline" = { name = "マグネットライン", long_name = "マグネットライン", description = "じぶんのいるいちれつ\nをじしゃくパネルに\nしてしまう" }
+"lavaline" = { name = "マグマライン", long_name = "マグマライン", description = "じぶんのいるいちれつ\nをマグマパネルに\nしてしまう" }
+"iceline" = { name = "アイスライン", long_name = "アイスライン", description = "じぶんのいるいちれつ\nをこおりパネルに\nしてしまう" }
+"grasslne" = { name = "クサムラライン", long_name = "クサムラライン", description = "じぶんのいるいちれつ\nをくさむらパネルに\nしてしまう" }
+"lavastge" = { name = "マグマステージ", long_name = "マグマステージ", description = "すべてのパネルを\nマグマパネルに\nしてしまう" }
+"icestage" = { name = "アイスステージ", long_name = "アイスステージ", description = "すべてのパネルを\nこおりパネルに\nしてしまう" }
+"grassstg" = { name = "クサムラステージ", long_name = "クサムラステージ", description = "すべてのパネルを\nくさむらパネルに\nしてしまう" }
+"holypanl" = { name = "ホーリーパネル", long_name = "ホーリーパネル", description = "めのまえのマスを\nダメージをはんげん\nするホーリーパネルに" }
+"jealosy" = { name = "ジェラシー", long_name = "ジェラシー", description = "チップをもっている\nてきに チップの\nまいすうぶんダメージ" }
+"antifire" = { name = "カキゲンキン", long_name = "カキゲンキン", description = "てきにワナをはる\n炎属性攻撃をだすと\nきょうせいダメージ!" }
+"antielec" = { name = "ヒライシン", long_name = "ヒライシン", description = "てきにワナをはる\n電気属性攻撃をだすと\nきょうせいダメージ!" }
+"antiwatr" = { name = "ダイコウズイ", long_name = "ダイコウズイ", description = "てきにワナをはる\n水属性攻撃をだすと\nきょうせいダメージ!" }
+"antidmg" = { name = "カワリミ", long_name = "カワリミ", description = "てきにワナをはる\n攻撃をうけたふりして\nしゅりけん攻撃!" }
+"antiswrd" = { name = "シラハドリ", long_name = "シラハドリ", description = "てきにワナをはる\nソード攻撃をうけると\nぎゃくにきりかえす!" }
+"antinavi" = { name = "ナビスカウト", long_name = "ナビスカウト", description = "てきにワナをはる\nよびだしたナビを\nこちらにねがえらせる" }
+"antirecv" = { name = "バッドメディスン", long_name = "バッドメディスン", description = "てきにワナをはる\nリカバリーをつかうと\nぎゃくにダメージに!" }
+"atk-10" = { name = "アタック+10", long_name = "アタック+10", description = "攻撃チップのあとに\nえらぶと 攻撃力を\n+10できる" }
+"fire-40" = { name = "ファイア+40", long_name = "ファイア+40", description = "炎属性の攻撃チップの\nあとにえらぶと\n攻撃力を+40!" }
+"aqua-40" = { name = "アクア+40", long_name = "アクア+40", description = "水属性の攻撃チップの\nあとにえらぶと\n攻撃力を+40!" }
+"wood-40" = { name = "ウッド+40", long_name = "ウッド+40", description = "木属性の攻撃チップの\nあとにえらぶと\n攻撃力を+40!" }
+"elec-40" = { name = "エレキ+40", long_name = "エレキ+40", description = "電気属性の攻撃チップ\nのあとにえらぶと\n攻撃力を+40!" }
+"navi-20" = { name = "ナビ+20", long_name = "ナビ+20", description = "ナビチップのあとに\nえらぶと 攻撃力を\n+20!" }
+"roll" = { name = "ロール", long_name = "ロール", description = "てき1たいを攻撃\nHPかいふくのハート\nでいやしてくれる" }
+"rollv2" = { name = "ロールV2", long_name = "ロールV2", description = "てき1たいを攻撃\nHPかいふくのハート\nでいやしてくれる" }
+"rollv3" = { name = "ロールV3", long_name = "ロールV3", description = "てき1たいを攻撃\nHPかいふくのハート\nでいやしてくれる" }
+"gutsman" = { name = "ガッツマン", long_name = "ガッツマン", description = "前方に ちをはう\nしょうげきは攻撃!\nパネルはひびわれに!" }
+"gutsmanv2" = { name = "ガッツマンV2", long_name = "ガッツマンV2", description = "前方に ちをはう\nしょうげきは攻撃!\nパネルはひびわれに!" }
+"gutsmanv3" = { name = "ガッツマンV3", long_name = "ガッツマンV3", description = "前方に ちをはう\nしょうげきは攻撃!\nパネルはひびわれに!" }
+"protoman" = { name = "ブルース", long_name = "ブルース", description = "てきの目の前にいって\nきりつけてまわる!\n前に行けないばあいも" }
+"protomnv2" = { name = "ブルースV2", long_name = "ブルースV2", description = "てきの目の前にいって\nきりつけてまわる!\n前に行けないばあいも" }
+"protomnv3" = { name = "ブルースV3", long_name = "ブルースV3", description = "てきの目の前にいって\nきりつけてまわる!\n前に行けないばあいも" }
+"airman" = { name = "エアーマン", long_name = "エアーマン", description = "目の前のたて1れつに\nエアシューター!\nちをはうかんつう攻撃" }
+"airmanv2" = { name = "エアーマンV2", long_name = "エアーマンV2", description = "目の前のたて1れつに\nエアシューター!\nちをはうかんつう攻撃" }
+"airmanv3" = { name = "エアーマンV3", long_name = "エアーマンV3", description = "目の前のたて1れつに\nエアシューター!\nちをはうかんつう攻撃" }
+"quickman" = { name = "クイックマン", long_name = "クイックマン", description = "よこ1れつをおうふく\nするブーメラン攻撃!\nてきをかんつうする!" }
+"quickmnv2" = { name = "クイックマンV2", long_name = "クイックマンV2", description = "よこ1れつをおうふく\nするブーメラン攻撃!\nてきをかんつうする!" }
+"quickmnv3" = { name = "クイックマンV3", long_name = "クイックマンV3", description = "よこ1れつをおうふく\nするブーメラン攻撃!\nてきをかんつうする!" }
+"cutman" = { name = "カットマン", long_name = "カットマン", description = "目の前の1マスに\nチョッキン攻撃!" }
+"cutmanv2" = { name = "カットマンV2", long_name = "カットマンV2", description = "目の前の1マスに\nチョッキン攻撃!" }
+"cutmanv3" = { name = "カットマンV3", long_name = "カットマンV3", description = "目の前の1マスに\nチョッキン攻撃!" }
+"shadoman" = { name = "シャドーマン", long_name = "シャドーマン", description = "ぶんしんしてトリプル\nしゅりけん攻撃!" }
+"shadomnv2" = { name = "シャドーマンV2", long_name = "シャドーマンV2", description = "ぶんしんしてトリプル\nしゅりけん攻撃!" }
+"shadomnv3" = { name = "シャドーマンV3", long_name = "シャドーマンV3", description = "ぶんしんしてトリプル\nしゅりけん攻撃!" }
+"knightmn" = { name = "ナイトマン", long_name = "ナイトマン", description = "じぶんのまわりを\n1かいてんする\nてっきゅう攻撃!" }
+"knghtmnv2" = { name = "ナイトマンV2", long_name = "ナイトマンV2", description = "じぶんのまわりを\n1かいてんする\nてっきゅう攻撃!" }
+"knghtmnv3" = { name = "ナイトマンV3", long_name = "ナイトマンV3", description = "じぶんのまわりを\n1かいてんする\nてっきゅう攻撃!" }
+"magnetmn" = { name = "マグネットマン", long_name = "マグネットマン", description = "前方のてき1たいに\nひっさつNSタックル" }
+"magntmnv2" = { name = "マグネットマンV2", long_name = "マグネットマンV2", description = "前方のてき1たいに\nひっさつNSタックル" }
+"magntmnv3" = { name = "マグネットマンV3", long_name = "マグネットマンV3", description = "前方のてき1たいに\nひっさつNSタックル" }
+"freezemn" = { name = "フリーズマン", long_name = "フリーズマン", description = "てきのいるあたりに\nツララのあめをふらす" }
+"frzmanv2" = { name = "フリーズマンV2", long_name = "フリーズマンV2", description = "てきのいるあたりに\nツララのあめをふらす" }
+"frzmanv3" = { name = "フリーズマンV3", long_name = "フリーズマンV3", description = "てきのいるあたりに\nツララのあめをふらす" }
+"heatman" = { name = "ヒートマン", long_name = "ヒートマン", description = "ほうしゃじょうに\nひろがる炎攻撃!\nしゃていは3マス" }
+"heatmanv2" = { name = "ヒートマンV2", long_name = "ヒートマンV2", description = "ほうしゃじょうに\nひろがる炎攻撃!\nしゃていは3マス" }
+"heatmanv3" = { name = "ヒートマンV3", long_name = "ヒートマンV3", description = "ほうしゃじょうに\nひろがる炎攻撃!\nしゃていは3マス" }
+"toadman" = { name = "トードマン", long_name = "トードマン", description = "てきをついびする\nショッキングメロディー\nあたるとマヒこうか!" }
+"toadmanv2" = { name = "トードマンV2", long_name = "トードマンV2", description = "てきをついびする\nショッキングメロディー\nあたるとマヒこうか!" }
+"toadmanv3" = { name = "トードマンV3", long_name = "トードマンV3", description = "てきをついびする\nショッキングメロディー\nあたるとマヒこうか!" }
+"thunman" = { name = "サンダーマン", long_name = "サンダーマン", description = "3マス前の\nたていちれつに\nサンダー攻撃!" }
+"thunmanv2" = { name = "サンダーマンV2", long_name = "サンダーマンV2", description = "3マス前の\nたていちれつに\nサンダー攻撃!" }
+"thunmanv3" = { name = "サンダーマンV3", long_name = "サンダーマンV3", description = "3マス前の\nたていちれつに\nサンダー攻撃!" }
+"snakeman" = { name = "スネークマン", long_name = "スネークマン", description = "ほんたいの攻撃プラス\nパネルのないマスから\nスネークアロー攻撃!" }
+"snakemnv2" = { name = "スネークマンV2", long_name = "スネークマンV2", description = "ほんたいの攻撃プラス\nパネルのないマスから\nスネークアロー攻撃!" }
+"snakemnv3" = { name = "スネークマンV3", long_name = "スネークマンV3", description = "ほんたいの攻撃プラス\nパネルのないマスから\nスネークアロー攻撃!" }
+"gateman" = { name = "ゲートマン", long_name = "ゲートマン", description = "3にんのソルジャーが\nちょくしんして\nたいあたり!" }
+"gatemanv2" = { name = "ゲートマンV2", long_name = "ゲートマンV2", description = "4にんのソルジャーが\nちょくしんして\nたいあたり!" }
+"gatemanv3" = { name = "ゲートマンV3", long_name = "ゲートマンV3", description = "5にんのソルジャーが\nちょくしんして\nたいあたり!" }
+"planetmn" = { name = "プラネットマン", long_name = "プラネットマン", description = "てき1たいのまわりに\nわくせいがハッセイし\nとっしんする!" }
+"plnetmnv2" = { name = "プラネットマンV2", long_name = "プラネットマンV2", description = "てき1たいのまわりに\nわくせいがハッセイし\nとっしんする!" }
+"plnetmnv3" = { name = "プラネットマンV3", long_name = "プラネットマンV3", description = "てき1たいのまわりに\nわくせいがハッセイし\nとっしんする!" }
+"napalmmn" = { name = "ナパームマン", long_name = "ナパームマン", description = "パネルをもはかいする\nばくだんで 前方を\nむさべつばくげき!" }
+"naplmmnv2" = { name = "ナパームマンV2", long_name = "ナパームマンV2", description = "パネルをもはかいする\nばくだんで 前方を\nむさべつばくげき!" }
+"naplmmnv3" = { name = "ナパームマンV3", long_name = "ナパームマンV3", description = "パネルをもはかいする\nばくだんで 前方を\nむさべつばくげき!" }
+"pharoman" = { name = "ファラオマン", long_name = "ファラオマン", description = "カンオケからかんつう\nレーザー!たまにべつ\nのものがでるときも" }
+"pharomnv2" = { name = "ファラオマンV2", long_name = "ファラオマンV2", description = "カンオケからかんつう\nレーザー!たまにべつ\nのものがでるときも" }
+"pharomnv3" = { name = "ファラオマンV3", long_name = "ファラオマンV3", description = "カンオケからかんつう\nレーザー!たまにべつ\nのものがでるときも" }
+"bass" = { name = "フォルテ", long_name = "フォルテ", description = "すべてのれつに\nちょうれんしゃの\nエアバースト攻撃!" }
+"bassv2" = { name = "フォルテV2", long_name = "フォルテV2", description = "すべてのれつに\nちょうれんしゃの\nエアバースト攻撃!" }
+"bassv3" = { name = "フォルテV3", long_name = "フォルテV3", description = "すべてのれつに\nちょうれんしゃの\nエアバースト攻撃!" }
+"bgredwav" = { name = "オオアカツナミ", long_name = "オオアカツナミ", description = "ヒートせんようチップ\n3れつにすすむ\nようがんツナミ攻撃!" }
+"freezbom" = { name = "フリーズボム", long_name = "フリーズボム", description = "アクアせんようチップ\n3マス前にてきをこお\nらせるボムをなげる!" }
+"sparker" = { name = "チャージスパーク", long_name = "チャージスパーク", description = "エレキせんようチップ\nAをおしつづけてHP\nをスパークさせ攻撃!" }
+"gaiaswrd" = { name = "ガイアソード", long_name = "ガイアソード", description = "ウッドせんようチップ\nあとにえらんだチップ\nの攻撃力をすいとる!" }
+"blkbomb" = { name = "ブラックボム", long_name = "ブラックボム", description = "炎攻撃でバクハツする\nふはつだんを3マス前\nになげる!" }
+"ftrsword" = { name = "ファイターソード", long_name = "ファイターソード", description = "ノーマルせんよう\n3マス前までとどく\nでんせつのソード!" }
+"kngtswrd" = { name = "ナイトソード", long_name = "ナイトソード", description = "ノーマルせんよう\n3マス前までとどく\nでんせつのソード!" }
+"heroswrd" = { name = "パラディンソード", long_name = "パラディンソード", description = "ノーマルせんよう\n3マス前までとどく\nでんせつのソード!" }
+"meteors" = { name = "リュウセイグン", long_name = "リュウセイグン", description = "てきエリアに\nむすうのりゅうせいが\nふりそそぐ!" }
+"poltrgst" = { name = "ポルターガイスト", long_name = "ポルターガイスト", description = "てきいがいのものが\nまいあがり てきに\nとつげきする!" }
+"firegspl" = { name = "ファイアゴスペル", long_name = "ファイアゴスペル", description = "ブレスオブゴスペル!\n炎のブレスがてきを\nやきつくす!" }
+"aquagspl" = { name = "アクアゴスペル", long_name = "アクアゴスペル", description = "ブレスオブゴスペル!\n水のブレスがてきを\nこごえさせる!" }
+"elecgspl" = { name = "エレキゴスペル", long_name = "エレキゴスペル", description = "ブレスオブゴスペル!\n電気のブレスがてきを\nかんでんさせる!" }
+"woodgspl" = { name = "ウッドゴスペル", long_name = "ウッドゴスペル", description = "ブレスオブゴスペル!\nこのはのブレスが\nてきを きりきざむ!" }
+"gatesp" = { name = "ゲートマンSP", long_name = "ゲートマンSP", description = "前方のてき1たいに\nいじげんへいき\nゲートキャノン!" }
+"snctuary" = { name = "サンクチュアリ", long_name = "サンクチュアリ", description = "じぶんのエリアマスが\nすべてホーリーパネル\nになる!" }
+"z-canon1" = { name = "ゼータキャノン1", long_name = "ゼータキャノン1", description = "5びょうかん\nインビジブルになって\nキャノン撃ちほうだい" }
+"z-canon2" = { name = "ゼータキャノン2", long_name = "ゼータキャノン2", description = "5びょうかん\nインビジブルになって\nキャノン撃ちほうだい" }
+"z-canon3" = { name = "ゼータキャノン3", long_name = "ゼータキャノン3", description = "5びょうかん\nインビジブルになって\nキャノン撃ちほうだい" }
+"h-burst" = { name = "ハイパーバースト", long_name = "ハイパーバースト", description = "ヒットすると\nバクハツがひろがる\nきょうれつなショット" }
+"z-ball" = { name = "ゼータホウガン", long_name = "ゼータホウガン", description = "5びょうかん\nインビジブルになって\nホウガンなげほうだい" }
+"z-raton1" = { name = "ゼータラットン1", long_name = "ゼータラットン1", description = "5びょうかん\nインビジブルになって\nラットン撃ちほうだい" }
+"z-raton2" = { name = "ゼータラットン2", long_name = "ゼータラットン2", description = "5びょうかん\nインビジブルになって\nラットン撃ちほうだい" }
+"z-raton3" = { name = "ゼータラットン3", long_name = "ゼータラットン3", description = "5びょうかん\nインビジブルになって\nラットン撃ちほうだい" }
+"o-canon1" = { name = "オメガキャノン1", long_name = "オメガキャノン1", description = "10びょうかん\nインビジブルになって\nキャノン撃ちほうだい" }
+"o-canon2" = { name = "オメガキャノン2", long_name = "オメガキャノン2", description = "10びょうかん\nインビジブルになって\nキャノン撃ちほうだい" }
+"o-canon3" = { name = "オメガキャノン3", long_name = "オメガキャノン3", description = "10びょうかん\nインビジブルになって\nキャノン撃ちほうだい" }
+"m-burst" = { name = "メガデスバースト", long_name = "メガデスバースト", description = "ヒットすると\nバクハツがひろがる\nきょうれつなショット" }
+"o-ball" = { name = "オメガホウガン", long_name = "オメガホウガン", description = "10びょうかん\nインビジブルになって\nホウガンなげほうだい" }
+"o-raton1" = { name = "オメガラットン1", long_name = "オメガラットン1", description = "10びょうかん\nインビジブルになって\nラットン撃ちほうだい" }
+"o-raton2" = { name = "オメガラットン2", long_name = "オメガラットン2", description = "10びょうかん\nインビジブルになって\nラットン撃ちほうだい" }
+"o-raton3" = { name = "オメガラットン3", long_name = "オメガラットン3", description = "10びょうかん\nインビジブルになって\nラットン撃ちほうだい" }
+"arrows" = { name = "ストリームアロー", long_name = "ストリームアロー", description = "10れんしゃの\nどとうのアロー攻撃!" }
+"ultrabmb" = { name = "グレイテストボム", long_name = "グレイテストボム", description = "さいきょうのボム!\n9マスにひろがり\nパネルにひび!" }
+"lifesrd1" = { name = "ドリームソード1", long_name = "ドリームソード1", description = "よこ2マス\nたて3マスの\nきょだいソード!" }
+"lifesrd2" = { name = "ドリームソード2", long_name = "ドリームソード2", description = "よこ2マス\nたて3マスの\nきょだいソード!" }
+"lifesrd3" = { name = "ドリームソード3", long_name = "ドリームソード3", description = "よこ2マス\nたて3マスの\nきょだいソード!" }
+"punch" = { name = "マシンガンパンチ", long_name = "マシンガンパンチ", description = "前方にパンチを\nマシンガンのように\nれんしゃ!" }
+"curse" = { name = "カースアンガー", long_name = "カースアンガー", description = "てきの攻撃をガード\nすると 3れつに\nカースシールド!" }
+"timebom" = { name = "ギガカウントボム", long_name = "ギガカウントボム", description = "きょだいカウントボム\nカウント0になると\nエリア中に大バクハツ" }
+"hvystamp" = { name = "ヘビースタンプ", long_name = "ヘビースタンプ", description = "テキ1たいに\nヘビーきゅうの\nふみつけ攻撃!" }
+"poisphar" = { name = "ポイズンファラオ", long_name = "ポイズンファラオ", description = "ポイズンアヌビスより\nさらにおそろしい\nどくのファラオをおく" }
+"gater" = { name = "ゲートマジック", long_name = "ゲートマジック", description = "ゲートマンのゲート\nから いろんなものが\nはっしゃされる!" }
+"gtsshoot" = { name = "ガッツシュート", long_name = "ガッツシュート", description = "ガッツマンが\nロックマンをなげつけ\nテキ1たいにダメージ" }
+"bigheart" = { name = "ビッグハート", long_name = "ビッグハート", description = "ロールの攻撃のあと\nいやしのハートで\nHPがマックスに!" }
+"bodygrd" = { name = "ボディガード", long_name = "ボディガード", description = "テンジョウウラから\nシャドーマンが\nごえいのシュリケン!" }
+"2xhero" = { name = "ダブルヒーロー", long_name = "ダブルヒーロー", description = "ロックマンとブルース\nゆめのきょうえん!\nダブルれんだ攻撃!" }
+"darkness" = { name = "ダークメシア", long_name = "ダークメシア", description = "やみのせかいの\nさいきょうタッグ!\nダブルれんぞく攻撃!" }
+
+[backgrounds]
+"comp" = { name = "電脳" }
+"gas-comp" = { name = "ガスゆわかしきの電脳" }
+"bomb-comp" = { name = "ばくだんの電脳" }
+"mother-comp" = { name = "マザーコンピューターの電脳" }
+"mother-comp-dark" = { name = "マザーコンピューターの電脳(暗)" }
+"castle-comp" = { name = "おしろの電脳" }
+"castle-comp-2" = { name = "おしろの電脳2" }
+"castle-comp-3" = { name = "おしろの電脳3" }
+"airplane-comp" = { name = "ひこうきの電脳" }
+"lans-hp" = { name = "熱斗のHP" }
+"mayls-hp" = { name = "メイルのHP" }
+"yais-hp" = { name = "やいとのHP" }
+"dexs-hp" = { name = "デカオのHP" }
+"ribittas-comp" = { name = "中継車の電脳" }
+"stereo-comp" = { name = "ステレオの電脳" }
+"vase-comp" = { name = "ツボの電脳" }
+"official-square" = { name = "オフィシャルスクエア" }
+"official-comp" = { name = "オフィシャルの電脳" }
+"den-area" = { name = "デンサンエリア" }
+"koto-area" = { name = "コトブキエリア" }
+"koto-undernet" = { name = "コトブキウラ" }
+"yumland-area" = { name = "アジーナエリア" }
+"netopia-area" = { name = "アメロッパエリア" }
+"undernet" = { name = "ウラインターネット" }
+"netopia-square" = { name = "アメロッパスクエア" }
+"den-square" = { name = "デンサンスクエア" }
+"apart-comp" = { name = "アパートの電脳" }
+"under-square" = { name = "ウラスクエア" }
+"gospel-server" = { name = "ゴスペルサーバー" }
+"gospel-server-dark" = { name = "ゴスペルサーバー(暗)" }
+"bug-comp" = { name = "バグ空間" }
+"www-area" = { name = "WWWエリア" }
+"gospel-core" = { name = "ゴスペル最深部" }
+
+[builds]
+"style_type" = "スタイル"
+"style_type.normal" = "ノーマル"
+"style_type.guts" = "ガッツ"
+"style_type.custom" = "カスタム"
+"style_type.team" = "ブラザー"
+"style_type.shield" = "シールド"
+"style_type.hub" = "サイトスタイル"
+"style_element" = "属性"
+"style_element.elec" = "エレキ"
+"style_element.heat" = "ヒート"
+"style_element.aqua" = "アクア"
+"style_element.wood" = "ウッド"
+
+[rulesets]
+"category.folder" = "チップ"
+"preset.official" = "カプコン公式ルール"
+"preset.legacy_collection" = "アドコレ通信対戦"
+"preset.unrestricted" = "無制限"
+"theirs" = "ホストのルール"
+
+[battle_themes]
+"virus-battle" = "ウイルスバスティング"
+"battle-spirit" = "バトルスピリット"
+"final-battle" = "VS.ゴスペル"
+
+[lettering]
+"banner.battle-start" = "BATTLE START!"
+"banner.round-start" = "BATTLE {n} START!"
+"banner.turn-start" = "TURN {n} START!"
+"banner.final-turn" = "FINAL TURN"
+"banner.enemy-deleted" = "ENEMY DELETED"
+"banner.megaman-deleted" = "ROCKMAN DELETED"
+"banner.win" = "WIN!"
+"banner.lose" = "LOSE!"
+"banner.draw" = "DRAW"
+"banner.hit-damage" = "HIT DAMAGE JUDGE!"
+"banner.time-up" = "TIME UP"
+"banner.program-advance" = "プログラムアドバンス"
+"pause" = "PAUSE"
+"waiting" = "選択中…"
+"gauge.custom" = "CUSTOM"
+"gauge.l-or-r" = "L or R"
+"pictures.ok.title" = "NO DATA\nSELECTED"
+"pictures.ok.words" = "チップが\nえらばれて\nいません"
+"pictures.ok-picked.title" = "CHIP DATA\nTRANSMISSION"
+"pictures.ok-picked.words" = "チップデータを\n送信します"
+"pictures.add.title" = "ADD CHIP\nDATA"
+"pictures.add.words" = "チップをすてて\nつぎのターンの\nまいすうをふやす"
+"window.chip-select" = "CHIP SELECT"
+"logo.program-advance" = "プログラムアドバンス"
+"window.ok" = "OK"
+"window.add" = "ADD"

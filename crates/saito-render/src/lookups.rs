@@ -549,13 +549,12 @@ pub fn text_line<'a>(hud: &'a Hud, line: usize, problems: &mut Problems) -> Opti
 /// Words a picture's lettering is drawn in `font` with (its `what`): the
 /// characters of them the font lacks are a problem, the picture staying as
 /// it is (the text font's are the bundled one's: the frontend's own).
-pub fn drawn_in(what: &str, words: &str, font: crate::vfont::LetteringFont, p: &mut Problems) {
+pub fn drawn_in(what: &str, words: &str, font: crate::vfont::LetteringFont, cut: crate::vfont::Cut, p: &mut Problems) {
     use crate::vfont::LetteringFont;
-    static TEXT: std::sync::LazyLock<crate::vfont::VectorFont> = std::sync::LazyLock::new(crate::vfont::VectorFont::bundled);
     let face: &crate::vfont::VectorFont = match font {
-        LetteringFont::Display => crate::vfont::lettering_font(),
+        LetteringFont::Display => crate::vfont::lettering_font_of(cut),
         LetteringFont::Numbers => crate::numbers::font(),
-        LetteringFont::Text => &TEXT,
+        LetteringFont::Text => crate::vfont::bundled_font(cut),
     };
     let missing: String = words.chars().filter(|&c| !face.covers(&c.to_string())).collect();
     if !missing.is_empty() {
@@ -720,7 +719,7 @@ pub fn pack_letters(c: &Content, hud: &Hud, a: &CustomScreen, text: &crate::stri
             // (The gauge's word in the numbers' font where it has every
             // character, else the display lettering's.)
             let font = if key == "gauge.custom" && crate::numbers::font().covers(said) { crate::vfont::LetteringFont::Numbers } else { crate::vfont::LetteringFont::Display };
-            drawn_in(&format!("the picture of {key:?}"), said, font, p);
+            drawn_in(&format!("the picture of {key:?}"), said, font, text.cut(), p);
         }
     }
     if a.is_empty() {
@@ -735,7 +734,7 @@ pub fn pack_letters(c: &Content, hud: &Hud, a: &CustomScreen, text: &crate::stri
     for (k, label) in a.labels.iter().enumerate() {
         if let Some(said) = text.lettering(c, &format!("window.{}", label.name)) {
             need(cl.labels.get(k).is_some_and(Option::is_some), &format!("window label {:?}", label.name), p);
-            drawn_in(&format!("window label {:?}", label.name), said, crate::vfont::LetteringFont::Numbers, p);
+            drawn_in(&format!("window label {:?}", label.name), said, crate::vfont::LetteringFont::Numbers, text.cut(), p);
         }
     }
     // The chip window's lettered pictures: OK's, and each button's (the
@@ -745,7 +744,7 @@ pub fn pack_letters(c: &Content, hud: &Hud, a: &CustomScreen, text: &crate::stri
         let (Some(title), Some(said)) = (line("title"), line("words")) else { return };
         // (Words the lettering font can't draw leave the picture as it is:
         // the Japanese "シャッフル！" did, its full-width '!'.)
-        drawn_in(&format!("the chip window's picture {key:?}"), &format!("{title}\n{said}"), crate::vfont::LetteringFont::Display, p);
+        drawn_in(&format!("the chip window's picture {key:?}"), &format!("{title}\n{said}"), crate::vfont::LetteringFont::Display, text.cut(), p);
         let lines = title.lines().count() + said.lines().count();
         match found {
             None => need(false, &format!("the chip window's picture {key:?}"), p),
@@ -784,7 +783,7 @@ pub fn banner_letters(graphics: &Graphics, c: &Content, id: BannerId, text: &cra
     let complete = found.is_some_and(|f| !numbered || (f.one_digit.is_some() && f.two_digits.is_some()));
     letters(complete.then_some(&()), || format!("banner {name:?}"), p);
     // (Its number in the numbers' font.)
-    drawn_in(&format!("banner {name:?}"), &words.replace("{n}", ""), crate::vfont::LetteringFont::Display, p);
+    drawn_in(&format!("banner {name:?}"), &words.replace("{n}", ""), crate::vfont::LetteringFont::Display, text.cut(), p);
 }
 
 /// The game's letters of form `form`'s name in the form list's window (its
@@ -793,7 +792,7 @@ pub fn banner_letters(graphics: &Graphics, c: &Content, id: BannerId, text: &cra
 pub fn form_name_letters(a: &CustomScreen, c: &Content, navi: NaviHandle, form: FormHandle, text: &crate::strings::DisplayText, p: &mut Problems) {
     let key = saito_content_api::keys::local(&c.defs.form(form).key);
     let Some(said) = text.lettering(c, &format!("crosses.{key}")) else { return };
-    drawn_in(&format!("form {key:?}'s name"), said, crate::custom::CROSS_NAME_FONT, p);
+    drawn_in(&format!("form {key:?}'s name"), said, crate::custom::CROSS_NAME_FONT, text.cut(), p);
     let Some((_, number)) = crate::custom::form_name_picture(c, a, navi, form) else { return };
     let Some(version) = c.form(form).version.as_deref() else { return };
     let own = a.letters.pictures.versioned.get(version);

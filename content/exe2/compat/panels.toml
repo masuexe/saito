@@ -1,0 +1,42 @@
+# EXE2's 10 panel types (0..=9; 5 is magnet), verified from IWRAM table 0x081E67E0 -> 0x030072E0.
+
+[types.0]
+name = "missing"
+flags = 0x18000
+
+[types.1]
+name = "broken"
+flags = 0x14000
+
+[types.2]
+name = "normal"
+flags = 0x10010
+
+[types.3]
+name = "cracked"
+flags = 0x10050
+
+[types.4]
+name = "poison"
+flags = 0x10110
+
+[types.5]
+name = "magnet"
+flags = 0x10210
+
+[types.6]
+name = "grass"
+flags = 0x10410
+
+[types.7]
+name = "ice"
+flags = 0x10810
+
+[types.8]
+name = "lava"
+flags = 0x11010
+
+[types.9]
+name = "holy"
+flags = 0x12010
+
