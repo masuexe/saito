@@ -1,0 +1,37 @@
+--!strict
+-- EXE2 Shield Style & HubStyle `B + Back` Guard (`AE2E` `0x08089230` & `0x080873FA`):
+--   26 active guard frames (`0x1A`) + 6 recovery frames (`0x06`), pure Guard (NO shockwave, NO heal).
+
+local guard = require("../../../lib/guard")
+local shield = require("../../../objects/shield")
+
+local guards = {}
+
+local TICKS = 26
+local RECOVERY_TICKS = 6
+local CHARGE = { 60, 60, 60, 60, 60, 60 }
+
+local SHIELD = guard.action {
+    id = "megaman/shield/action",
+    ticks = TICKS,
+    recovery_ticks = RECOVERY_TICKS,
+    shield = shield.look { anim = 0, fade_anim = 2 },
+    counter = nil,
+}
+
+guards.shield = new.weapon {
+    id = "megaman/shield",
+    charge_ticks = CHARGE,
+    setup = function(navi: Object): Action
+        navi.attack_element = 0
+        navi.attack_variant = 2
+        navi.charged = 0
+        navi.attack_lockout = 0
+        navi.extra = 0
+        navi.hit_param = 0
+        navi.attack_damage = 0
+        return SHIELD
+    end,
+}
+
+return guards

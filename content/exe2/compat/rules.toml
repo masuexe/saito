@@ -1,0 +1,8 @@
+# EXE2's battle status byte numbers.
+
+[statuses]
+"paralyze" = 0x01
+"freeze" = 0x02
+"bubble" = 0x03
+"blind" = 0x04
+"confuse" = 0x05

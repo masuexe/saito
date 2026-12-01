@@ -19,6 +19,7 @@ use saito_match::build::{Builds, Taken};
 /// imported by, and the numbers its patch cards are printed with.
 #[derive(Clone, Debug)]
 pub enum Compat {
+    Exe2(Box<exe2_compat::Compat>),
     Exe3(Box<exe3_compat::Compat>),
     Exe4(Box<exe4_compat::Compat>),
     Exe5(Box<exe5_compat::Compat>),
@@ -31,6 +32,7 @@ impl Compat {
     pub fn of_content(game: &str, content: &std::path::Path) -> Option<Result<Compat, String>> {
         let said = |e: String| format!("{game}'s compat tables in {}: {e}", content.display());
         Some(match game {
+            exe2_compat::ROOT => exe2_compat::Compat::of_content(content).map(|c| Compat::Exe2(Box::new(c))).map_err(said),
             exe3_compat::ROOT => exe3_compat::Compat::of_content(content).map(|c| Compat::Exe3(Box::new(c))).map_err(said),
             exe4_compat::ROOT => exe4_compat::Compat::of_content(content).map(|c| Compat::Exe4(Box::new(c))).map_err(said),
             exe5_compat::ROOT => exe5_compat::Compat::of_content(content).map(|c| Compat::Exe5(Box::new(c))).map_err(said),
@@ -95,6 +97,10 @@ fn side_of_save_inner(compat: &Compat, content: &Content, builds: &Builds, file:
             let save = read(game, file, exe3_compat::import::read, log_wrong_game)?;
             exe3_compat::import::import(compat, content, game, &mut side, &save)
         }
+        Compat::Exe2(compat) if game == exe2_compat::ROOT => {
+            let save = read(game, file, exe2_compat::import::read, log_wrong_game)?;
+            exe2_compat::import::import(compat, content, game, &mut side, &save)
+        }
         _ => return Err(failed(format!("{game} has no save import"))),
     };
     for note in notes {
@@ -139,7 +145,7 @@ pub fn card_number(compat: &Compat, id: &str) -> Option<u8> {
         Compat::Exe6(compat) => compat.patch_card_number(id),
         Compat::Exe5(compat) => compat.patch_card_number(id),
         Compat::Exe4(compat) => compat.patch_card_number(id),
-        Compat::Exe3(_) => None,
+        Compat::Exe3(_) | Compat::Exe2(_) => None,
     }
 }
 

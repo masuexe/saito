@@ -167,3 +167,6 @@ msgstr "各種1回まで"
 
 msgid "Once total"
 msgstr "合計1回まで"
+
+msgid "*-code chips total limit"
+msgstr "*コードチップ合計上限"

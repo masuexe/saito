@@ -163,3 +163,6 @@ msgstr "종류별 1회"
 
 msgid "Once total"
 msgstr "총 1회"
+
+msgid "*-code chips total limit"
+msgstr "*코드 칩 총합 제한"

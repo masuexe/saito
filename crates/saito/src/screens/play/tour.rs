@@ -187,7 +187,8 @@ pub fn builds(still: bool, content: &Arc<Content>, game: &str) -> Option<Vec<(St
         let builds = saito_match::build::Builds::of(content, game)?;
         let mut out = Vec::new();
         for (i, name) in BUILDS.iter().enumerate() {
-            let mut side = builds.new_build(content, &builds.groups[(i + 1) % builds.groups.len()].id)?;
+            let group = if builds.groups.is_empty() { "" } else { builds.groups[(i + 1) % builds.groups.len()].id.as_str() };
+            let mut side = builds.new_build(content, group)?;
             if i + 1 == BUILDS.len() {
                 // (Two of its folder's entries are empty: no folder a save holds.)
                 let mut folder = side.folder(content);
@@ -456,7 +457,8 @@ fn come(app: &App, comes: Comes) {
     let invite = app.shell.ui().global::<PlayView>().get_invite().to_string();
     let made = (|| -> Result<Peer, String> {
         let builds = saito_match::build::Builds::of(content, &game)?;
-        let mut side = builds.new_build(content, &builds.groups[0].id)?;
+        let group = builds.groups.first().map_or("", |g| g.id.as_str());
+        let mut side = builds.new_build(content, group)?;
         match comes {
             Comes::Joining(Brings::Weak) => side.set_fact(content, PlayerFact::BaseHp.name(), &[Fact::Value(Value::Int(1))])?,
             Comes::Joining(Brings::Broken) => {

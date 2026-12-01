@@ -87,13 +87,15 @@ fn read(games: &[&str]) -> saito_battle::Content {
 /// collision type once).
 #[test]
 fn exe6_content_has_no_definition_errors() {
-    let mut c = read(&["exe6"]);
-    c.define().unwrap_or_else(|e| panic!("content/exe6: {e}"));
-    let mut r = Report::default();
-    saito_content::lint::definitions(&c, &mut r);
-    let errors: Vec<String> =
-        r.issues.iter().filter(|i| i.level == Level::Error).map(|i| format!("{}: {}", i.file, i.message)).collect();
-    assert!(errors.is_empty(), "{}", errors.join("\n"));
+    for game in ["exe2", "exe6"] {
+        let mut c = read(&[game]);
+        c.define().unwrap_or_else(|e| panic!("content/{game}: {e}"));
+        let mut r = Report::default();
+        saito_content::lint::definitions(&c, &mut r);
+        let errors: Vec<String> =
+            r.issues.iter().filter(|i| i.level == Level::Error).map(|i| format!("{}: {}", i.file, i.message)).collect();
+        assert!(errors.is_empty(), "content/{game}:\n{}", errors.join("\n"));
+    }
 }
 
 /// The strings tables (content/<game>/locales) name only definitions the content
@@ -109,7 +111,6 @@ fn the_strings_name_the_contents_definitions_and_are_not_hashed() {
     assert!(
         langs.contains(&"ja".to_string())
             && langs.contains(&"zh-Hans".to_string())
-            && !langs.contains(&"en".to_string())
             && !langs.contains(&"zh-Hant".to_string()),
         "{langs:?}"
     );
@@ -129,11 +130,15 @@ fn the_strings_name_the_contents_definitions_and_are_not_hashed() {
     let mut five = read(&["exe5"]);
     five.define().unwrap_or_else(|e| panic!("content/exe5: {e}"));
     saito_content::locale::check_games(dir, &five, None, &mut r);
+    let mut two = read(&["exe2"]);
+    two.define().unwrap_or_else(|e| panic!("content/exe2: {e}"));
+    saito_content::locale::check_games(dir, &two, None, &mut r);
     // The library orders (content/<game>/library.toml) name the games' own
     // definitions, each once, in sections their classes fit.
     saito_content::library::check_games(dir, &c, &mut r);
     saito_content::library::check_games(dir, &five, &mut r);
-    for game in ["exe5", "exe6"] {
+    saito_content::library::check_games(dir, &two, &mut r);
+    for game in ["exe2", "exe5", "exe6"] {
         assert!(saito_content::library::load(&dir.join(game)).unwrap().is_some(), "content/{game} has no library.toml");
     }
     // What the check refuses: a chip of another class, a key twice, a key

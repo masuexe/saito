@@ -515,11 +515,19 @@ mod tests {
     fn each_game_is_named_in_its_languages() {
         let dir = crate::index::content();
         let games = crate::index::games(&dir).unwrap();
-        assert_eq!(games, ["exe4", "exe5", "exe6"]);
-        for (game, zh, ja) in [("exe4", "EXE4", "EXE4"), ("exe5", "EXE5", "EXE5"), ("exe6", "EXE6", "EXE6")] {
+        assert_eq!(games, ["exe2", "exe3", "exe4", "exe5", "exe6"]);
+        for (game, zh, ja) in [
+            ("exe2", "EXE2", "EXE2"),
+            ("exe3", "EXE3", "EXE3"),
+            ("exe4", "EXE4", "EXE4"),
+            ("exe5", "EXE5", "EXE5"),
+            ("exe6", "EXE6", "EXE6"),
+        ] {
             assert_eq!(game_name(&dir, game, "zh-Hans").as_deref(), Some(zh), "{game}");
             assert_eq!(game_name(&dir, game, "ja").as_deref(), Some(ja), "{game}");
-            assert_eq!(game_name(&dir, game, "ko").as_deref(), Some(ja), "{game}: no table of its own");
+        }
+        for (game, ko) in [("exe4", "EXE4"), ("exe5", "EXE5"), ("exe6", "EXE6")] {
+            assert_eq!(game_name(&dir, game, "ko").as_deref(), Some(ko), "{game}: no table of its own");
         }
         assert_eq!(game_name(&dir, "nowhere", "ja"), None);
     }

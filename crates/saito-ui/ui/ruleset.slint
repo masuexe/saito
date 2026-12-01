@@ -208,6 +208,7 @@ export global RulesetView {
     out property <string> limit-once: @tr("Once");
     out property <string> limit-pa-once-each: @tr("Once each");
     out property <string> limit-pa-once-total: @tr("Once total");
+    out property <string> limit-star-total: @tr("*-code chips total limit");
     public pure function limits-note(n: int) -> string {
         if n == 0 {
             return @tr("Default");

@@ -339,6 +339,13 @@ fn barrier(b: &mut Battle, r: ObjectRef) {
     if let Some(bits) = push_bits {
         c.acc.hit_flags &= !(bits.right | bits.left);
     }
+    if spec.heals_owner && sum > 0 {
+        add_hp(b, r, sum);
+        let pos = b.objects.get(r).pos;
+        let look = b.roles().effect(EffectRole::Recovery);
+        crate::kinds::effect::spawn(b, pos, look, 0, 0, 0);
+        b.sound(crate::content::SoundRole::Recovery);
+    }
 }
 
 // ---- Panels ------------------------------------------------------------------
@@ -1172,6 +1179,7 @@ mod tests {
                     regrow_blocked_by_status: false,
                     regen_interval: 0,
                     threshold_aura: false,
+                    heals_owner: false,
                 },
                 BarrierTypeRule { id: 0x10, popped: true, ..BarrierTypeRule::plain(0x10) },
             ];
@@ -1301,5 +1309,43 @@ mod tests {
         coll_mut(&mut b, r).acc.hit_flags = 0x8000_0840;
         zero_trapped_hit(&mut b, r);
         assert_eq!(coll(&b, r).acc.hit_flags & 0x0C00, 0, "trap clears push bits");
+    }
+
+    #[test]
+    fn heals_owner_leaf_shield_heals_absorbed_sum_except_piercing_weakness() {
+        use crate::content::BarrierTypeRule;
+        use saito_content_api::CoreApi;
+        use saito_content_api::api::BarrierSpec;
+
+        let (mut b, r) = fight_with(|rules| {
+            rules.intake.barrier.types = vec![BarrierTypeRule {
+                id: 9,
+                wind_pops: true,
+                heals_owner: true,
+                ..BarrierTypeRule::plain(9)
+            }];
+        });
+        b.objects.get_mut(r).hp = 500;
+        b.objects.get_mut(r).max_hp = 1000;
+        b.raise_barrier(r, BarrierSpec { id: Some(9), behavior: 0, hp: 1, threshold: 0, timer: 1800, weak_element: 1 })
+            .unwrap();
+
+        // 80 Aqua damage (element 2 != weak_element 1): absorbed, barrier breaks, owner heals +80 HP (500 -> 580).
+        coll_mut(&mut b, r).acc.raw_element_damage[2] = 80;
+        coll_mut(&mut b, r).acc.element_damage[2] = 80;
+        barrier(&mut b, r);
+        assert_eq!(coll(&b, r).barrier, 0);
+        assert_eq!(coll(&b, r).acc.element_damage[2], 0);
+        assert_eq!(b.objects.get(r).hp, 580);
+
+        // Re-raise LeafShld; 80 Fire damage (element 1 == weak_element 1): pierces straight to HP, NO heal!
+        b.raise_barrier(r, BarrierSpec { id: Some(9), behavior: 0, hp: 1, threshold: 0, timer: 1800, weak_element: 1 })
+            .unwrap();
+        coll_mut(&mut b, r).acc.raw_element_damage[1] = 80;
+        coll_mut(&mut b, r).acc.element_damage[1] = 80;
+        barrier(&mut b, r);
+        assert_eq!(coll(&b, r).barrier, 0);
+        assert_eq!(coll(&b, r).acc.element_damage[1], 80, "Fire pierces LeafShld");
+        assert_eq!(b.objects.get(r).hp, 580, "Fire hit does not heal owner");
     }
 }

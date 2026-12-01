@@ -1,0 +1,5 @@
+# EXE2's Japanese ROM (AE2J) relative to US (AE2E).
+
+[jp]
+settings = -4
+code_upper = -388

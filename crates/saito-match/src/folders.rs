@@ -261,6 +261,19 @@ impl View {
                 text: format!("folder holds {} Giga chips, limit {limit}", self.giga.used),
             });
         }
+        let star_used = folder.chips().filter(|fc| fc.code == ChipCode::ASTERISK).count() as u32;
+        let star_limit = limits.star_total.filter(|_| crate::capabilities::for_game(game).star_code_limit);
+        if let Some(limit) = star_limit
+            && star_used > limit
+        {
+            self.problems.push(Problem {
+                side: Some(0),
+                field: Some("folder".into()),
+                entry: None,
+                what: Wrong::StarCodes(Count { used: star_used, limit }),
+                text: format!("folder holds {star_used} *-code chips, limit {limit}"),
+            });
+        }
         // Recompute per-chip refusals for chips whose copy/class limit is overridden.
         let full = self.chips >= self.size;
         for id in (0..content.defs.chips.len() as u16).map(ChipHandle) {
@@ -277,14 +290,17 @@ impl View {
                 ChipClass::Giga if !record.flags.has(ChipFlags::DARK) => limits.giga_total.is_some(),
                 _ => false,
             };
-            if copy_overridden.is_none() && !class_overridden {
+            let only_star = !record.codes.is_empty() && record.codes.iter().all(|&c| c == ChipCode::ASTERISK);
+            let star_overridden = star_limit.is_some() && only_star;
+            if copy_overridden.is_none() && !class_overridden && !star_overridden {
                 continue;
             }
             // Clear stale refusal of the overridden kind, then re-check in priority order.
             let keep_other = match self.refused.get(&id) {
                 Some(Wrong::Dark(_)) => true,
                 Some(Wrong::Copies { .. }) if copy_overridden.is_none() => true,
-                Some(Wrong::Class { .. }) if !class_overridden => true,
+                Some(Wrong::Class { class: ChipClass::Mega, .. }) if limits.mega_total.is_none() => true,
+                Some(Wrong::Class { class: ChipClass::Giga, .. }) if limits.giga_total.is_none() => true,
                 _ => false,
             };
             if !keep_other {
@@ -311,6 +327,12 @@ impl View {
                     }
                     _ => {}
                 }
+            }
+            if let Some(limit) = star_limit
+                && only_star
+                && star_used >= limit
+            {
+                self.refused.entry(id).or_insert(Wrong::StarCodes(Count { used: star_used, limit }));
             }
         }
     }
@@ -377,6 +399,7 @@ pub fn about_entry(content: &Content, folder: &Folder, entry: usize, problem: &P
         (Wrong::Copies { chip, .. }, None) => *chip == held.id,
         (Wrong::Class { class, .. }, None) => !dark && *class == record.class,
         (Wrong::Dark(_), None) => dark,
+        (Wrong::StarCodes(_), None) => held.code == ChipCode::ASTERISK,
         (Wrong::TagMemory(_) | Wrong::TagEntries | Wrong::TagRegular | Wrong::NoTags, None) => tagged,
         _ => false,
     }

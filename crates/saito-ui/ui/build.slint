@@ -440,6 +440,9 @@ export global BuildWords {
     public pure function dark-limit() -> string {
         return @tr("Dark limit reached");
     }
+    public pure function star-limit() -> string {
+        return @tr("*-code limit reached");
+    }
     // ---- Why an entry can't go into a list of a build now (a patch card): the end of its library row.
     public pure function installed() -> string {
         return @tr("Installed");
@@ -479,6 +482,9 @@ export global BuildWords {
     }
     public pure function dark-over(used: int, limit: int) -> string {
         return @tr("{} Dark chips, limit {}", used, limit);
+    }
+    public pure function star-over(used: int, limit: int) -> string {
+        return @tr("{} *-code chips, limit {}", used, limit);
     }
     public pure function regular-memory(chip: string, used: int, limit: int) -> string {
         return @tr("{} is {} MB, Regular memory is {} MB", chip, used, limit);

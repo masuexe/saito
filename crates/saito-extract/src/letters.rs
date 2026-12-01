@@ -1060,15 +1060,103 @@ pub fn help_letters(p: &saito_assets::Picture) -> Option<HelpLetters> {
     let mut count: std::collections::HashMap<u16, usize> = Default::default();
     picture.pixels.iter().for_each(|&v| *count.entry(color(v)).or_default() += 1);
     let (&panel, _) = count.iter().max_by_key(|(c, n)| (**n, **c))?;
+    let panel_nibble = picture.pixels.iter().copied().find(|&v| color(v) == panel).unwrap_or(0);
     let ground = |v: u8| color(v) == frame || color(v) == panel;
     if 3 * picture.pixels.iter().filter(|&&v| ground(v)).count() < 2 * picture.pixels.len() {
         return None;
     }
-    let lines = lines(&picture, ground, &palette);
+    // Exclude outer perimeter bevels and inner rectangular box borders (such as
+    // BN2 US's cyan title frame and inner shadow frame) from text-line detection
+    // while preserving them intact in `blank`.
+    let (w, h) = (picture.w, picture.h);
+    let mut border = vec![false; w * h];
+    let mut queue = std::collections::VecDeque::new();
+    let seed = |x: usize, y: usize, border: &mut [bool], q: &mut std::collections::VecDeque<(usize, usize)>| {
+        let idx = y * w + x;
+        if !border[idx] && color(picture.pixels[idx]) != panel {
+            border[idx] = true;
+            q.push_back((x, y));
+        }
+    };
+    for y in 0..h {
+        for x in 0..w {
+            if x == 0 || x + 1 == w || y == 0 || y + 1 == h {
+                seed(x, y, &mut border, &mut queue);
+            }
+        }
+        let mut x = 0;
+        while x < w {
+            let c = color(picture.pixels[y * w + x]);
+            let x0 = x;
+            while x < w && color(picture.pixels[y * w + x]) == c {
+                x += 1;
+            }
+            if c != panel && x - x0 >= (w * 2) / 3 {
+                for xx in x0.saturating_sub(1)..=(x).min(w - 1) {
+                    seed(xx, y, &mut border, &mut queue);
+                }
+            }
+        }
+    }
+    for x in (0..8.min(w)).chain(w.saturating_sub(8)..w) {
+        let mut y = 0;
+        while y < h {
+            let c = color(picture.pixels[y * w + x]);
+            let y0 = y;
+            while y < h && color(picture.pixels[y * w + x]) == c {
+                y += 1;
+            }
+            if c != panel && y - y0 >= 12 {
+                for yy in y0.saturating_sub(1)..=(y).min(h - 1) {
+                    seed(x, yy, &mut border, &mut queue);
+                }
+            }
+        }
+    }
+    while let Some((cx, cy)) = queue.pop_front() {
+        let cc = color(picture.pixels[cy * w + cx]);
+        for (dx, dy) in [(-1isize, 0isize), (1, 0), (0, -1), (0, 1)] {
+            let (nx, ny) = (cx as isize + dx, cy as isize + dy);
+            if nx >= 0 && (nx as usize) < w && ny >= 0 && (ny as usize) < h {
+                let (nx, ny) = (nx as usize, ny as usize);
+                let nidx = ny * w + nx;
+                if !border[nidx] && color(picture.pixels[nidx]) == cc {
+                    border[nidx] = true;
+                    queue.push_back((nx, ny));
+                }
+            }
+        }
+    }
+    let mut masked = picture.clone();
+    for (i, &is_b) in border.iter().enumerate() {
+        if is_b {
+            masked.pixels[i] = panel_nibble;
+        }
+    }
+    let lines = lines(&masked, ground, &palette);
     if lines.is_empty() {
         return None;
     }
-    Some(HelpLetters { lines, blank: erased(&picture, ground).to_grid() })
+    let mut blank = picture.clone();
+    for y in 0..h {
+        let row = &picture.pixels[y * w..(y + 1) * w];
+        let row_border = &border[y * w..(y + 1) * w];
+        let is_bg = |x: usize| ground(row[x]) || row_border[x];
+        for x in 0..w {
+            if is_bg(x) {
+                continue;
+            }
+            let left = (0..x).rev().find(|&i| is_bg(i)).map(|i| (x - i, row[i]));
+            let right = (x + 1..w).find(|&i| is_bg(i)).map(|i| (i - x, row[i]));
+            if let Some(v) = match (left, right) {
+                (Some(l), Some(r)) => Some(if r.0 < l.0 { r.1 } else { l.1 }),
+                (l, r) => l.or(r).map(|n| n.1),
+            } {
+                blank.pixels[y * w + x] = v;
+            }
+        }
+    }
+    Some(HelpLetters { lines, blank: blank.to_grid() })
 }
 
 /// A version's form list names' letters, by look, and the names with them

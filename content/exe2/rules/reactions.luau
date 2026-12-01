@@ -1,0 +1,89 @@
+--!strict
+-- EXE2's reactions and Gen-1 max-index hit modifier table (`AE2E` `0x08084388` & `0x08085BE8`: indices `0..=5`).
+
+return {
+    hit_modifier = {
+        mode = "max_index_table",
+        read_pushes = false,
+        table = {
+            -- 0: no flinch, no mercy flash (buster, Twister)
+            { flinch = false, flash = false },
+            -- 1: flinch without mercy flash (multi-hit / light flinch)
+            { flinch = true, flash = false },
+            -- 2: mercy flash without actor flinch
+            { flinch = false, flash = true },
+            -- 3: standard flinch + mercy flash (Cannon, Sword, Bombs, Charge Shots)
+            { flinch = true, flash = true },
+            -- 4: heavy stagger / knockback without mercy flash (SuperArmor resists in EXE2, `0x08085C20`)
+            { flinch = true, flash = false },
+            -- 5: heavy stagger / knockback + mercy flash (SuperArmor resists in EXE2, `0x08085C20`)
+            { flinch = true, flash = true },
+        },
+    },
+    push_reading = {
+        reads = "final",
+        bits = 6,
+        drag_bit = 0x01,
+        obstacle_rows = {
+            { dx = -1, dy = 0, panels = 6 },
+            { dx = 1, dy = 0, panels = 6 },
+            { dx = -1, dy = 0, panels = 1 },
+            { dx = 1, dy = 0, panels = 1 },
+            { dx = 0, dy = -1, panels = 1 },
+            { dx = 0, dy = 1, panels = 1 },
+            { dx = 0, dy = 0, panels = 0 },
+        },
+        obstacle_move_end = true,
+    },
+    hit_test = {
+        float_shoe_needs_self_bit = false,
+        bubbled_as_submerged = false,
+        elec_reaches_submerged = false,
+        guard_breaks_to = 0x1002,
+        guard_before_untouchable = true,
+        guard_marks_direction = false,
+    },
+    move_direction = "by_side",
+    obstacle_slide_bounds = false,
+    request_clears = {
+        attack = {},
+        paralysis = { "anti_sword_triggered" },
+        flinch = { "anti_sword_triggered" },
+        drag = { "anti_sword_triggered" },
+        cut_in = {},
+    },
+    status_end = {
+        flags = { "paralyzed", "blind", "immobilized", "confused" },
+        requests = 0x8068,
+        timers = { "paralyze", "confuse", "blind", "immobilize" },
+    },
+    push = {
+        { dx = 1, dy = 0, panels = 6 },
+        { dx = -1, dy = 0, panels = 6 },
+        { dx = 1, dy = 0, panels = 1 },
+        { dx = -1, dy = 0, panels = 1 },
+        { dx = 0, dy = -1, panels = 1 },
+        { dx = 0, dy = 1, panels = 1 },
+        { dx = 0, dy = 0, panels = 0 },
+        { dx = 0, dy = 0, panels = 0 },
+        { dx = 0, dy = 0, panels = 0 },
+        { dx = 0, dy = 0, panels = 0 },
+    },
+    slide_rows = {
+        { dx = 0, dy = 0, panels = 0 },
+        { dx = 0, dy = -1, panels = 1 },
+        { dx = 0, dy = 1, panels = 1 },
+        { dx = -1, dy = 0, panels = 1 },
+        { dx = 1, dy = 0, panels = 1 },
+        { dx = 0, dy = 0, panels = 0 },
+    },
+    bubble_bob = { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
+    -- AE2E `0x08085394`: 8 frames/panel forced slide (10 px/f X, 6 px/f Y).
+    slide_speed = { x = 0xA_0000, y = 0x6_0000 },
+    overlay_restart = "reload",
+    stance_counter = "next_tick",
+    trap_counter = "next_tick",
+    idle_entry_counter = false,
+    dead_player = "freed",
+    attack_end_lockout = "chip_lockout",
+}

@@ -262,7 +262,8 @@ pub fn starter_match(content: &std::sync::Arc<saito_battle::Content>, game: &str
     let builds = saito_match::build::Builds::of(content, game)?;
     let mut m = saito_match::pick::live(content, game, seed, None)?;
     for (i, side) in m.sides.iter_mut().enumerate() {
-        *side = builds.new_build(content, &builds.groups[i % builds.groups.len()].id)?;
+        let group = if builds.groups.is_empty() { "" } else { builds.groups[i % builds.groups.len()].id.as_str() };
+        *side = builds.new_build(content, group)?;
     }
     Ok(m)
 }

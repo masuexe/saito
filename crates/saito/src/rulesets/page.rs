@@ -49,6 +49,7 @@ enum LimitKind {
     PatchCardMb,
     FoldrBakOnce,
     PaLimit,
+    StarTotal,
 }
 
 /// What the page did that the screen that opened it hears of.
@@ -199,6 +200,9 @@ impl Page {
         if caps.pa_limit_toggle {
             kinds.push(LimitKind::PaLimit);
         }
+        if caps.star_code_limit {
+            kinds.push(LimitKind::StarTotal);
+        }
         kinds
     }
 
@@ -207,7 +211,8 @@ impl Page {
         let view = ui.global::<RulesetView>();
         let say = ui.global::<saito_ui::BuildWords>();
         let game = self.rulesets.game();
-        let mb_tiered = saito_match::capabilities::for_game(game).mb_tier_copy_limits;
+        let caps = saito_match::capabilities::for_game(game);
+        let mb_tiered = caps.mb_tier_copy_limits;
         let ruleset = &self.shown.ruleset;
         let limits = &ruleset.limits;
         let rows: Vec<RulesetLimitRow> = self
@@ -215,7 +220,7 @@ impl Page {
             .into_iter()
             .map(|kind| match kind {
                 LimitKind::StandardCopies => {
-                    let v = limits.standard_copies.unwrap_or(Limits::DEFAULT_STANDARD_COPIES);
+                    let v = limits.standard_copies.unwrap_or(caps.default_standard_copies);
                     RulesetLimitRow { label: view.get_limit_standard_copies(), value: v.to_string().into(), custom: limits.standard_copies.is_some() }
                 }
                 LimitKind::MbTier(t) => {
@@ -234,7 +239,7 @@ impl Page {
                     let (value, custom) = match limits.mega_copies {
                         Some(v) => (v.to_string().into(), true),
                         None if mb_tiered => (view.get_default_word(), false),
-                        None => (Limits::DEFAULT_MEGA_COPIES.to_string().into(), false),
+                        None => (caps.default_mega_copies.to_string().into(), false),
                     };
                     RulesetLimitRow { label: view.get_limit_mega_copies(), value, custom }
                 }
@@ -249,7 +254,7 @@ impl Page {
                     let (value, custom) = match limits.giga_copies {
                         Some(v) => (v.to_string().into(), true),
                         None if mb_tiered => (view.get_default_word(), false),
-                        None => (Limits::DEFAULT_GIGA_COPIES.to_string().into(), false),
+                        None => (caps.default_giga_copies.to_string().into(), false),
                     };
                     RulesetLimitRow { label: view.get_limit_giga_copies(), value, custom }
                 }
@@ -281,6 +286,13 @@ impl Page {
                         custom: ruleset.pa_limit != saito_battle::setup::PaLimit::Default,
                     }
                 }
+                LimitKind::StarTotal => {
+                    let (value, custom) = match limits.star_total {
+                        Some(v) => (v.to_string().into(), true),
+                        None => (view.get_default_word(), false),
+                    };
+                    RulesetLimitRow { label: view.get_limit_star_total(), value, custom }
+                }
             })
             .collect();
         view.set_limits_shown(true);
@@ -295,7 +307,8 @@ impl Page {
 
     fn step_limit(&mut self, shell: &mut Shell, index: i32, by: i32) -> Outcome {
         let Some(&kind) = self.limit_kinds().get(index.max(0) as usize) else { return Outcome::Nothing };
-        let mb_tiered = saito_match::capabilities::for_game(self.rulesets.game()).mb_tier_copy_limits;
+        let caps = saito_match::capabilities::for_game(self.rulesets.game());
+        let mb_tiered = caps.mb_tier_copy_limits;
         let step_fixed = |slot: &mut Option<u32>, default: u32, step: i32, max: i32| {
             let cur = slot.unwrap_or(default) as i32;
             let next = (cur + by * step).clamp(0, max) as u32;
@@ -310,16 +323,16 @@ impl Page {
             };
         };
         self.change(shell, |r, _| match kind {
-            LimitKind::StandardCopies => step_fixed(&mut r.limits.standard_copies, Limits::DEFAULT_STANDARD_COPIES, 1, 30),
+            LimitKind::StandardCopies => step_fixed(&mut r.limits.standard_copies, caps.default_standard_copies, 1, 30),
             LimitKind::MbTier(t) => {
                 let default = if mb_tiered { Limits::EXE6_MB_DEFAULTS[t] } else { Limits::DEFAULT_STANDARD_COPIES };
                 step_fixed(&mut r.limits.mb_tier_copies[t], default, 1, 30);
             }
             LimitKind::MegaCopies if mb_tiered => step_opt(&mut r.limits.mega_copies, 1, 30),
-            LimitKind::MegaCopies => step_fixed(&mut r.limits.mega_copies, Limits::DEFAULT_MEGA_COPIES, 1, 30),
+            LimitKind::MegaCopies => step_fixed(&mut r.limits.mega_copies, caps.default_mega_copies, 1, 30),
             LimitKind::MegaTotal => step_opt(&mut r.limits.mega_total, 5, 30),
             LimitKind::GigaCopies if mb_tiered => step_opt(&mut r.limits.giga_copies, 1, 30),
-            LimitKind::GigaCopies => step_fixed(&mut r.limits.giga_copies, Limits::DEFAULT_GIGA_COPIES, 1, 30),
+            LimitKind::GigaCopies => step_fixed(&mut r.limits.giga_copies, caps.default_giga_copies, 1, 30),
             LimitKind::GigaTotal => step_opt(&mut r.limits.giga_total, 1, 30),
             LimitKind::PatchCardMb => step_fixed(&mut r.limits.patch_card_mb, Limits::DEFAULT_PATCH_CARD_MB, 5, 500),
             LimitKind::FoldrBakOnce => r.foldrbak_once = !r.foldrbak_once,
@@ -327,6 +340,7 @@ impl Page {
                 let next = (r.pa_limit.as_u8() as i32 + by).rem_euclid(3) as u8;
                 r.pa_limit = saito_battle::setup::PaLimit::from_u8(next).unwrap_or_default();
             }
+            LimitKind::StarTotal => step_opt(&mut r.limits.star_total, 5, 30),
         })
     }
 

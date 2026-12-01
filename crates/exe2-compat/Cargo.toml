@@ -1,0 +1,23 @@
+[package]
+name = "exe2-compat"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The original games' numbers for EXE2's content (content/exe2/compat), and what reads them: codecs of EXE2's records (BattleNaviStats, SIO link packets), Style packing (including HubStyle and V1..V3 levels), and EXE2 save file parsing/import (US AE2E and JP AE2J). The engine never depends on it."
+
+[dependencies]
+saito-files = { path = "../saito-files" }
+saito-battle.workspace = true
+saito-content-api = { path = "../saito-content-api" }
+saito-match = { path = "../saito-match" }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+
+[dev-dependencies]
+exe2-compat = { path = ".", features = ["builtin"] }
+saito-match = { path = "../saito-match", features = ["testing"] }
+
+[features]
+# This repository's content/exe2/compat compiled in (`Compat::exe2`), for tools and tests: the app reads the compat of
+# the content it plays at run time (`Compat::of_content`), and builds without content/.
+builtin = []

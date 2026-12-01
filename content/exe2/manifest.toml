@@ -1,0 +1,4 @@
+# EXE2's manifest: game pack for Mega Man Battle Network 2 / Rockman EXE 2.
+id = "exe2"
+kind = "game"
+depends = ["exelib"]

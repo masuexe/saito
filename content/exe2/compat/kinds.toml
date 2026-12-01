@@ -1,0 +1,3 @@
+# EXE2's core object pool kinds (Pool 1: 8 actors @ 0x08002CBC, Pool 3: 32 attacks @ 0x08002FEC, Pool 4: 32 effects @ 0x08003424).
+
+"engine/player" = { pool = "actor", index = 0 }

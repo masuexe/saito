@@ -1301,6 +1301,9 @@ pub fn start_development_battle(shell: &mut Shell, seed: u32, options: Options) 
 /// A new build from each of `game`'s groups (its versions), named for its version.
 pub fn new_builds(content: &std::sync::Arc<saito_battle::Content>, game: &str) -> Result<Vec<Build>, String> {
     let builds = Builds::of(content, game)?;
+    if builds.groups.is_empty() {
+        return Ok(vec![Build { name: as_title(game), side: builds.new_build(content, "")?, stored: None }]);
+    }
     builds
         .groups
         .iter()

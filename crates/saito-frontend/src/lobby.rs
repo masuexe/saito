@@ -648,7 +648,7 @@ impl Settings {
             w.put(&0x30u8);
             let l = &self.ruleset.limits;
             let mut mask = 0u16;
-            let fields: [Option<u32>; 11] = [
+            let fields: [Option<u32>; 12] = [
                 l.standard_copies,
                 l.mb_tier_copies[0],
                 l.mb_tier_copies[1],
@@ -660,6 +660,7 @@ impl Settings {
                 l.giga_copies,
                 l.giga_total,
                 l.patch_card_mb,
+                l.star_total,
             ];
             for (bit, val) in fields.iter().enumerate() {
                 if val.is_some() {
@@ -818,6 +819,7 @@ impl Settings {
                     giga_copies: read_opt(8)?,
                     giga_total: read_opt(9)?,
                     patch_card_mb: read_opt(10)?,
+                    star_total: read_opt(11)?,
                 };
             } else if v == 0x40 {
                 if !saito_match::capabilities::for_game(&game).all_guard_toggle {

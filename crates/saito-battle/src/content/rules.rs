@@ -1483,6 +1483,9 @@ pub struct BarrierTypeRule {
     /// (`true` = aura/threshold check, `false` = pure HP barrier ignoring threshold).
     #[serde(default = "default_true")]
     pub threshold_aura: bool,
+    /// Whether absorbing a hit heals the owner by the absorbed damage (`LeafShld` in EXE2, `0x08083582`).
+    #[serde(default)]
+    pub heals_owner: bool,
 }
 
 impl BarrierTypeRule {
@@ -1500,6 +1503,7 @@ impl BarrierTypeRule {
             regrow_blocked_by_status: false,
             regen_interval: 0,
             threshold_aura: true,
+            heals_owner: false,
         }
     }
 }
