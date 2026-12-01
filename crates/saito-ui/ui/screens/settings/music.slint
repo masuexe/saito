@@ -42,6 +42,7 @@ export global MusicView {
     in property <bool> selected-looping: true;
     in property <bool> selected-favorite: false;
     in property <bool> selected-menu-bgm: false;
+    in property <bool> selected-default-menu-bgm: false;
     in property <bool> selected-playing: false;
     in property <string> selected-bound-bg;
     // Active preview status.
@@ -382,10 +383,14 @@ export component MusicPage inherits Page {
                             compact: true;
                             tight: Theme.phone;
                             kind: MusicView.selected-menu-bgm ? ButtonKind.main : ButtonKind.normal;
-                            enabled: MusicView.has-selected && (MusicView.selected-looping || MusicView.selected-menu-bgm);
+                            enabled: MusicView.has-selected && !MusicView.selected-default-menu-bgm && (MusicView.selected-looping || MusicView.selected-menu-bgm);
                             text: MusicView.menu-target-game != ""
-                                ? (MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear {} menu BGM", MusicView.menu-target-game)) : I18n.upper(@tr("Set {} menu BGM", MusicView.menu-target-game)))
-                                : (MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear menu BGM")) : I18n.upper(@tr("Set menu BGM")));
+                                ? (MusicView.selected-default-menu-bgm ? I18n.upper(@tr("Default {} menu BGM", MusicView.menu-target-game))
+                                    : MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear {} menu BGM", MusicView.menu-target-game))
+                                    : I18n.upper(@tr("Set {} menu BGM", MusicView.menu-target-game)))
+                                : (MusicView.selected-default-menu-bgm ? I18n.upper(@tr("Default menu BGM"))
+                                    : MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear menu BGM"))
+                                    : I18n.upper(@tr("Set menu BGM")));
                         }
                     }
 

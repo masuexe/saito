@@ -171,6 +171,20 @@ pub fn track_key(game: &str, song: &str) -> String {
     format!("{game}/{song}")
 }
 
+/// Canonical track key of `game`'s built-in default main-menu BGM (`"<game>/title-screen"`, `S-189`).
+pub fn default_menu_bgm_key(game: &str) -> String {
+    track_key(game, "title-screen")
+}
+
+/// Effective main-menu BGM key for `game`: the user's configured override when set,
+/// otherwise `game`'s default title-screen track (`S-189`).
+pub fn effective_menu_bgm_key(game: &str, custom: Option<&str>) -> String {
+    match custom {
+        Some(k) => k.to_string(),
+        None => default_menu_bgm_key(game),
+    }
+}
+
 /// Split a canonical track key `"<game>/<song>"` into `(game, song)`.
 pub fn parse_track_key(key: &str) -> Option<(&str, &str)> {
     let (game, song) = key.split_once('/')?;
@@ -1285,5 +1299,17 @@ mod tests {
         assert!(round_music(&all, &six, &Music::Background).is_some());
         assert!(round_music(&all, &six, &Music::Favorites).is_none());
         assert!(practice_favorites_presentation(&all, &six, FavoriteBgmMode::Random, &favs, 7).is_some());
+    }
+
+    /// `S-189`: When no custom main-menu BGM override is configured for a game, the effective
+    /// menu BGM key resolves to that game's built-in `title-screen` ("Theme of ROCKMAN EXE X").
+    #[test]
+    fn default_and_effective_menu_bgm_keys_match_title_screen() {
+        for game in ["exe3", "exe4", "exe5", "exe6"] {
+            let def = default_menu_bgm_key(game);
+            assert_eq!(def, format!("{game}/title-screen"));
+            assert_eq!(effective_menu_bgm_key(game, None), def);
+            assert_eq!(effective_menu_bgm_key(game, Some("exe6/acdc-town")), "exe6/acdc-town");
+        }
     }
 }

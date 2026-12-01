@@ -570,6 +570,12 @@ msgstr "{} 메뉴 BGM으로 설정"
 msgid "Clear {} menu BGM"
 msgstr "{} 메뉴 BGM 해제"
 
+msgid "Default {} menu BGM"
+msgstr "{} 기본 메뉴 BGM"
+
+msgid "Default menu BGM"
+msgstr "기본 메뉴 BGM"
+
 msgid "Bound background"
 msgstr "연결 배경"
 
