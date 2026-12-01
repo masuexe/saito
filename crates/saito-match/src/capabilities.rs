@@ -135,6 +135,8 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     // solo Team Navi dark chip restriction) and added EXE5DS SDAT music/voices & mic permissions (S-121..S-137).
     // 0.9 -> 0.10 added HD vector PET UI theme, Vol. 1 / EXE1-3 optional BGM & backgrounds, external saves folder,
     // ABD Battle Preview & Inspect dummy, Music Library bound backgrounds, and UI/rendering fixes (S-140..S-168).
+    // 0.10 -> 0.11 launches playable EXE3 NetBattle (ROM-verified chips/styles/NaviCust/rulesets/Timing Guard/cut-in SFX),
+    // EXE4/EXE5 battle & ABD fixes, build editor improvements, and smooth live spectating (S-157, S-164..S-180).
     saito_replay::SimEpoch { line: "0.1", game: Some("exe5"), version: 1 },
     saito_replay::SimEpoch { line: "0.2", game: Some("exe5"), version: 2 },
     saito_replay::SimEpoch { line: "0.3", game: Some("exe5"), version: 3 },
@@ -150,6 +152,7 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     saito_replay::SimEpoch { line: "0.8", game: None, version: 8 },
     saito_replay::SimEpoch { line: "0.9", game: None, version: 9 },
     saito_replay::SimEpoch { line: "0.10", game: None, version: 10 },
+    saito_replay::SimEpoch { line: "0.11", game: None, version: 11 },
 ];
 
 /// Whether two engine versions share identical simulation behavior for `game`.
@@ -249,5 +252,10 @@ mod tests {
         assert!(!same_sim("0.9.0", "0.10.0", "exe5"));
         assert!(!same_sim("0.9.0", "0.10.0", "exe6"));
         assert!(same_sim("0.10.0", "0.10.1", "exe5"));
+        assert!(!same_sim("0.10.0", "0.11.0", "exe4"));
+        assert!(!same_sim("0.10.0", "0.11.0", "exe5"));
+        assert!(!same_sim("0.10.0", "0.11.0", "exe6"));
+        assert!(same_sim("0.11.0", "0.11.1", "exe3"));
+        assert!(same_sim("0.11.0", "0.11.1", "exe5"));
     }
 }
