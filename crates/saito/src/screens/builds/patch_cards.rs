@@ -49,7 +49,7 @@ use saito_content_api::{EntryHandle, FieldType, Registry};
 use saito_match::Wrong;
 use saito_match::build::{Budget, Checked, EntryRefusal};
 use saito_match::facts::Stated;
-use saito_ui::{BuildWords, CardCounts, CardDetail, CardLine, CardRow, EditorTab, PatchCardsView};
+use saito_ui::{BuildWords, CardCounts, CardDetail, CardFilterOption, CardLine, CardRow, EditorTab, PatchCardsView};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::collections::HashSet;
@@ -121,6 +121,14 @@ pub struct PatchCards {
     expanded_installed: HashSet<usize>,
     /// Currently expanded library/catalog row index (`S-153`).
     library_expanded: Option<usize>,
+    /// Global toggle switch to expand two-column details for all cards in the library (`S-172`).
+    lib_show_details: bool,
+    /// Whether the library trait filter panel is open (`S-172`).
+    filter_open: bool,
+    /// Filter tags present on at least one patch card in the current game (`S-172`).
+    available_filters: Vec<cards::FilterTag>,
+    /// Checked filter tags (AND-matched against library cards, `S-172`).
+    active_filters: Vec<cards::FilterTag>,
 }
 
 /// The collection of the definitions field `name`'s list holds (directly, or a field of its records).
@@ -160,6 +168,18 @@ impl PatchCards {
         let mut cards: Vec<((), EntryHandle)> = edit::of_game(content, &draft.kit.game, Registry::Entry, Some(&collection)).into_iter().map(|h| ((), EntryHandle(h))).collect();
         draft.kit.order.entries(content, &collection, &mut cards);
         self.cards = cards.into_iter().map(|(_, h)| h).collect();
+        let mut present = HashSet::new();
+        for &h in &self.cards {
+            let variants = saito_match::ruleset::variants_of(content, Registry::Entry, h.0);
+            if variants.is_empty() {
+                present.extend(cards::filter_tags(content, h, None));
+            } else {
+                for v in variants {
+                    present.extend(cards::filter_tags(content, h, Some(&v)));
+                }
+            }
+        }
+        self.available_filters = cards::FilterTag::ALL.iter().copied().filter(|t| present.contains(t)).collect();
         self.collection = collection;
     }
 
@@ -213,6 +233,12 @@ impl PatchCards {
                         .into_iter()
                         .filter_map(|v| {
                             let card = (h, v);
+                            if !self.active_filters.is_empty() {
+                                let tags = cards::filter_tags(content, card.0, card.1.as_deref());
+                                if !cards::matches_filters(&tags, &self.active_filters) {
+                                    return None;
+                                }
+                            }
                             let tier = if query.is_empty() {
                                 Some(Tier::DisplayName)
                             } else {
@@ -408,7 +434,7 @@ impl PatchCards {
             .iter()
             .map(|card| {
                 let h = card.0;
-                let mut row = self.row_of(shell, draft, Some(card), None, budget, false);
+                let mut row = self.row_of(shell, draft, Some(card), None, budget, self.lib_show_details);
                 let is_in = held.contains(&Some(card.clone()));
                 // (Its card in, of another variant: putting this one in chooses it, nothing refuses it.)
                 let other = !is_in && held.iter().flatten().any(|c| c.0 == h);
@@ -441,6 +467,25 @@ impl PatchCards {
         view.set_descending(self.descending);
         view.set_in_library(self.in_library);
         view.set_on_installed(self.on_installed(shell, draft).is_some());
+        view.set_lib_show_details(self.lib_show_details);
+        view.set_filter_open(self.filter_open);
+        view.set_filter_active_count(self.active_filters.len() as i32);
+        let mut filter_params = Vec::new();
+        let mut filter_abilities = Vec::new();
+        for (idx, &tag) in self.available_filters.iter().enumerate() {
+            let opt = CardFilterOption {
+                label: view.invoke_filter_label(tag.key().into()),
+                active: self.active_filters.contains(&tag),
+                index: idx as i32,
+            };
+            if tag.is_parameter() {
+                filter_params.push(opt);
+            } else {
+                filter_abilities.push(opt);
+            }
+        }
+        view.set_filter_params(ModelRc::new(VecModel::from(filter_params)));
+        view.set_filter_abilities(ModelRc::new(VecModel::from(filter_abilities)));
     }
 
     /// The library's row under the cursor, if its card is in: its place among the build's (Confirm and Del take it
@@ -801,6 +846,8 @@ impl PatchCards {
             view.set_sheet(false);
             shell.nav.close("lib.");
             self.library_expanded = None;
+            self.filter_open = false;
+            view.set_filter_open(false);
             view.set_library_expanded(-1);
             view.set_library_detail(CardDetail::default());
         }
@@ -935,6 +982,46 @@ impl Tab for PatchCards {
                 shell.sound.play(Cue::Back);
                 let budget = PatchCards::budget(draft);
                 self.show_library_detail(shell, draft, budget.as_ref());
+            }
+            "lib.details" => {
+                self.lib_show_details = !self.lib_show_details;
+                if self.lib_show_details {
+                    self.library_expanded = None;
+                }
+                shell.sound.play(Cue::Cursor);
+                let budget = PatchCards::budget(draft);
+                self.show_library(shell, draft, budget.as_ref());
+                self.show_library_detail(shell, draft, budget.as_ref());
+            }
+            "lib.filter-toggle" => {
+                self.filter_open = !self.filter_open;
+                shell.sound.play(Cue::Cursor);
+                let budget = PatchCards::budget(draft);
+                self.show_library(shell, draft, budget.as_ref());
+            }
+            "lib.filter" if index >= 0 => {
+                if let Some(&tag) = self.available_filters.get(index as usize) {
+                    if let Some(pos) = self.active_filters.iter().position(|&t| t == tag) {
+                        self.active_filters.remove(pos);
+                    } else {
+                        self.active_filters.push(tag);
+                    }
+                    self.row = 0;
+                    self.library_expanded = None;
+                    shell.sound.play(Cue::Cursor);
+                    self.changed(shell, draft);
+                    shell.nav.list_to_top(&ui, "lib.rows");
+                }
+            }
+            "lib.filter-clear" => {
+                if !self.active_filters.is_empty() {
+                    self.active_filters.clear();
+                    self.row = 0;
+                    self.library_expanded = None;
+                    shell.sound.play(Cue::Back);
+                    self.changed(shell, draft);
+                    shell.nav.list_to_top(&ui, "lib.rows");
+                }
             }
             "lib.sort" => {
                 let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
@@ -1106,8 +1193,14 @@ impl Tab for PatchCards {
         true
     }
 
-    /// Esc in the library goes back to the build's cards.
+    /// Esc in the library closes the filter drawer first, then goes back to the build's cards.
     fn back(&mut self, shell: &mut Shell, _draft: &mut Draft) -> bool {
+        if self.filter_open {
+            self.filter_open = false;
+            shell.ui().global::<PatchCardsView>().set_filter_open(false);
+            shell.sound.play(Cue::Back);
+            return true;
+        }
         if shell.nav.focused().is_some_and(|k| k.id.starts_with("lib.")) || shell.ui().global::<PatchCardsView>().get_sheet() {
             self.leave_library(shell);
             return true;

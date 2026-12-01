@@ -114,6 +114,211 @@ pub fn split_groups(lines: &[Line]) -> (Vec<&Line>, Vec<&Line>) {
     (params, abilities)
 }
 
+/// Filterable parameter and ability categories for the patch card library (`S-172`).
+/// Each tag matches both positive gains and negative reductions / bug variants of that trait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum FilterTag {
+    // Parameters
+    Hp,
+    Attack,
+    Rapid,
+    Charge,
+    Custom,
+    Mega,
+    Giga,
+    Body,
+    SoulTime,
+    // Abilities & weapons
+    BLeft,
+    ChargeShot,
+    BButton,
+    SuperArmor,
+    StatusGuard,
+    FloatShoes,
+    AirShoes,
+    Undershirt,
+    FirstBarrier,
+    ChipRecovery,
+    Gauge,
+    Support,
+    PanelTrail,
+    ChipShuffle,
+    Soul,
+    AllGuard,
+    FullSynchro,
+    BugStop,
+    HasBug,
+}
+
+impl FilterTag {
+    /// All filter tags in canonical UI display order (Parameters first, then Abilities).
+    pub const ALL: &'static [FilterTag] = &[
+        Self::Hp,
+        Self::Attack,
+        Self::Rapid,
+        Self::Charge,
+        Self::Custom,
+        Self::Mega,
+        Self::Giga,
+        Self::Body,
+        Self::SoulTime,
+        Self::BLeft,
+        Self::ChargeShot,
+        Self::BButton,
+        Self::SuperArmor,
+        Self::StatusGuard,
+        Self::FloatShoes,
+        Self::AirShoes,
+        Self::Undershirt,
+        Self::FirstBarrier,
+        Self::ChipRecovery,
+        Self::Gauge,
+        Self::Support,
+        Self::PanelTrail,
+        Self::ChipShuffle,
+        Self::Soul,
+        Self::AllGuard,
+        Self::FullSynchro,
+        Self::BugStop,
+        Self::HasBug,
+    ];
+
+    /// Whether this filter tag belongs to the Parameter group (versus Ability/Weapon group).
+    pub const fn is_parameter(self) -> bool {
+        matches!(
+            self,
+            Self::Hp
+                | Self::Attack
+                | Self::Rapid
+                | Self::Charge
+                | Self::Custom
+                | Self::Mega
+                | Self::Giga
+                | Self::Body
+                | Self::SoulTime
+        )
+    }
+
+    /// Stable string key passed to `PatchCardsView.filter-label(key)` for localized display.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::Hp => "hp",
+            Self::Attack => "attack",
+            Self::Rapid => "rapid",
+            Self::Charge => "charge",
+            Self::Custom => "custom",
+            Self::Mega => "mega",
+            Self::Giga => "giga",
+            Self::Body => "body",
+            Self::SoulTime => "soul_time",
+            Self::BLeft => "b_left",
+            Self::ChargeShot => "charge_shot",
+            Self::BButton => "b_button",
+            Self::SuperArmor => "super_armor",
+            Self::StatusGuard => "status_guard",
+            Self::FloatShoes => "float_shoes",
+            Self::AirShoes => "air_shoes",
+            Self::Undershirt => "undershirt",
+            Self::FirstBarrier => "first_barrier",
+            Self::ChipRecovery => "chip_recovery",
+            Self::Gauge => "gauge",
+            Self::Support => "support",
+            Self::PanelTrail => "panel_trail",
+            Self::ChipShuffle => "chip_shuffle",
+            Self::Soul => "soul",
+            Self::AllGuard => "all_guard",
+            Self::FullSynchro => "full_synchro",
+            Self::BugStop => "bug_stop",
+            Self::HasBug => "has_bug",
+        }
+    }
+}
+
+/// Extract all matching [`FilterTag`]s from a single effect record `r` into `out`.
+fn collect_effect_tags(r: &Data, out: &mut Vec<FilterTag>) {
+    let kind = match r.field("kind") {
+        Data::Str(k) => k.as_str(),
+        _ => return,
+    };
+    let tag = match kind {
+        "hp" | "hp_add" | "hp_sub" | "hp_percent_add" | "hp_percent_sub" => Some(FilterTag::Hp),
+        "buster_attack" | "attack_add" | "attack_sub" | "attack_times" => Some(FilterTag::Attack),
+        "rapid_add" | "rapid_sub" => Some(FilterTag::Rapid),
+        "charge_add" | "charge_sub" => Some(FilterTag::Charge),
+        "custom" | "custom_add" | "custom_sub" | "custom_down" => Some(FilterTag::Custom),
+        "mega_folder" | "mega_add" | "mega_sub" => Some(FilterTag::Mega),
+        "giga_folder" | "giga_add" | "giga_sub" => Some(FilterTag::Giga),
+        "body" => Some(FilterTag::Body),
+        "soul_time_add" | "soul_time_sub" => Some(FilterTag::SoulTime),
+        "back_special" | "b_left" => Some(FilterTag::BLeft),
+        "charged_shot" | "charge_shot_kind" => Some(FilterTag::ChargeShot),
+        "b_button" | "buster_shot" => Some(FilterTag::BButton),
+        "super_armor" => Some(FilterTag::SuperArmor),
+        "status_guard" => Some(FilterTag::StatusGuard),
+        "float_shoes" => Some(FilterTag::FloatShoes),
+        "air_shoes" => Some(FilterTag::AirShoes),
+        "undershirt" => Some(FilterTag::Undershirt),
+        "first_barrier" | "aura" => Some(FilterTag::FirstBarrier),
+        "chip_recovery" => Some(FilterTag::ChipRecovery),
+        "gauge" => Some(FilterTag::Gauge),
+        "rush" | "beat" | "tango" | "all_supports" => Some(FilterTag::Support),
+        "panel_trail" => Some(FilterTag::PanelTrail),
+        "chip_shuffle" => Some(FilterTag::ChipShuffle),
+        "soul" => Some(FilterTag::Soul),
+        "all_guard" => Some(FilterTag::AllGuard),
+        "full_synchro" => Some(FilterTag::FullSynchro),
+        "bug_stopper" | "clear_bug" => Some(FilterTag::BugStop),
+        "bug"
+        | "step_bug"
+        | "buster_blanks"
+        | "charge_blanks"
+        | "hit_status"
+        | "custom_damage"
+        | "emotion_bug"
+        | "hp_drain"
+        | "custom_hp_drain"
+        | "status_bug" => Some(FilterTag::HasBug),
+        _ => None,
+    };
+    if let Some(t) = tag {
+        out.push(t);
+    }
+    if matches!(r.field("bug"), Data::Bool(true)) && kind != "clear_bug" {
+        out.push(FilterTag::HasBug);
+    }
+    if let Data::Map(fields) = r {
+        for (_, v) in fields {
+            if let Data::List(inner) = v.field(FIELD) {
+                for sub in inner {
+                    collect_effect_tags(sub, out);
+                }
+            }
+        }
+    }
+}
+
+/// All sorted, deduplicated [`FilterTag`]s present on patch card `h` (for variant `version`) (`S-172`).
+pub fn filter_tags(content: &Content, h: EntryHandle, version: Option<&str>) -> Vec<FilterTag> {
+    let Some(d) = content.defs.definitions.get(Registry::Entry, &content.defs.entry(h).key) else {
+        return Vec::new();
+    };
+    let Data::List(effects) = d.spec.field(FIELD) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for e in effects.iter().filter(|e| of_version(e, version)) {
+        collect_effect_tags(e, &mut out);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Whether a card's tags satisfy all checked `active` filters (empty `active` matches everything).
+pub fn matches_filters(card_tags: &[FilterTag], active: &[FilterTag]) -> bool {
+    active.iter().all(|wanted| card_tags.contains(wanted))
+}
+
 /// Format a card line for display, appending parenthetical concrete bug behavior for EXE3/EXE4 bug effects (`S-154`).
 pub fn display_text(line: &Line, game: &str, lang: &str) -> String {
     if let Some((key, level)) = &line.bug_info {
@@ -371,5 +576,36 @@ mod tests {
         assert_eq!(params.len(), 1);
         assert!(params[0].text.contains("HP+150"));
         assert!(abilities.len() >= 2);
+    }
+
+    /// Filter tag extraction covers gains & reductions, respects version variants, recurses into EXE4
+    /// paired card effects, and supports multi-select AND matching (`S-172`).
+    #[test]
+    fn filter_tags_match_parameters_abilities_variants_and_debuffs() {
+        let exe6 = saito_match::testing::exe6_content();
+        let bass = saito_match::ids::entry(&exe6, "exe6", "patch_cards", "bass-cross-megaman").unwrap();
+        let gregar_tags = filter_tags(&exe6, bass, Some("gregar"));
+        let falzar_tags = filter_tags(&exe6, bass, Some("falzar"));
+        assert!(matches_filters(&gregar_tags, &[FilterTag::Hp, FilterTag::SuperArmor, FilterTag::Mega, FilterTag::ChargeShot, FilterTag::HasBug]));
+        assert!(!gregar_tags.contains(&FilterTag::FloatShoes));
+        assert!(matches_filters(&falzar_tags, &[FilterTag::Hp, FilterTag::FloatShoes, FilterTag::Mega, FilterTag::ChargeShot, FilterTag::HasBug]));
+        assert!(!falzar_tags.contains(&FilterTag::SuperArmor));
+        assert!(matches_filters(&gregar_tags, &[]));
+
+        let exe5 = saito_match::testing::exe5_content();
+        let bass5 = saito_match::ids::entry(&exe5, "exe5", "patch_cards", "bass-cross-megaman").unwrap();
+        let proto_tags = filter_tags(&exe5, bass5, Some("protoman"));
+        assert!(matches_filters(&proto_tags, &[FilterTag::Hp, FilterTag::SuperArmor, FilterTag::BButton, FilterTag::ChargeShot]));
+
+        let exe4 = saito_match::testing::exe4_content();
+        let pair = saito_match::ids::entry(&exe4, "exe4", "patch_cards", "074-triple-supporter-1-2").unwrap();
+        let pair_tags = filter_tags(&exe4, pair, None);
+        assert!(pair_tags.contains(&FilterTag::Support));
+        assert!(pair_tags.contains(&FilterTag::BugStop));
+        assert!(!pair_tags.contains(&FilterTag::HasBug), "clear_bug should not flag HasBug");
+
+        let hp_card = saito_match::ids::entry(&exe4, "exe4", "patch_cards", "035-max-hp-up").unwrap();
+        let hp_tags = filter_tags(&exe4, hp_card, None);
+        assert!(matches_filters(&hp_tags, &[FilterTag::Hp, FilterTag::HasBug]));
     }
 }
