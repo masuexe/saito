@@ -178,6 +178,9 @@ msgstr "バトルルール"
 msgid "Shout volume"
 msgstr "マイク音量モード"
 
+msgid "Sea step cry"
+msgstr "水パネル悲鳴"
+
 msgctxt "practice music"
 msgid "Favorites"
 msgstr "お気に入り曲"

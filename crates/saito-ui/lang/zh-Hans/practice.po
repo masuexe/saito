@@ -179,6 +179,9 @@ msgstr "战斗规则"
 msgid "Shout volume"
 msgstr "呐喊音量模式"
 
+msgid "Sea step cry"
+msgstr "踩水哀嚎"
+
 msgctxt "practice music"
 msgid "Favorites"
 msgstr "收藏曲目"
