@@ -278,7 +278,13 @@ impl Observer<StandInBattle> for Watch {
 
     fn simulated(&mut self, frame: u32, game: &StandInBattle) {
         let battle = game.battle();
-        self.tracker.simulated(frame, battle.sound_cues_for(self.viewer));
+        if let Some(extra) = crate::session::extra_cut_in_cue(battle) {
+            let mut cues = battle.sound_cues_for(self.viewer).to_vec();
+            cues.push(extra);
+            self.tracker.simulated(frame, &cues);
+        } else {
+            self.tracker.simulated(frame, battle.sound_cues_for(self.viewer));
+        }
         self.actions.extend(self.tracker.drain());
         if frame >= self.seen {
             self.seen = frame + 1;

@@ -536,6 +536,10 @@ pub struct Battle {
     /// Sound calls made this tick, as each side's player hears them
     /// (output only; see `sound`).
     pub(crate) sound: [Vec<SoundCue>; 2],
+    /// A cut-in flash ran this tick in a game whose `SoundRole::CutIn` is
+    /// unfilled (e.g. EXE4, `0x08008BB6`). Output only: no part of the state
+    /// or its digest; frontends may use it to inject an optional cut-in SFX.
+    pub(crate) silent_cut_in: bool,
     /// The players who asked for the pause this tick, in a round whose host
     /// answers it (output only: [`Battle::pause_requests`]).
     pub(crate) pause_asked: [bool; 2],
@@ -914,6 +918,7 @@ impl Battle {
             dimming: Default::default(),
             rules,
             sound: [Vec::new(), Vec::new()],
+            silent_cut_in: false,
             pause_asked: [false; 2],
             outcome: None,
             folder_check: None,
@@ -1156,6 +1161,13 @@ impl Battle {
         self.screen_cues_at[side as usize & 1]
     }
 
+    /// Whether a cut-in flash ran on the last tick in a game whose
+    /// `SoundRole::CutIn` is unfilled (EXE4). Output only: no part of the
+    /// state or its digest.
+    pub fn silent_cut_in(&self) -> bool {
+        self.silent_cut_in
+    }
+
     /// The players who asked for the pause on the last tick, by side, in a
     /// round whose host answers it (`HostKeys::pause`): each pressed START
     /// where the original's fight reads it (`sub_800A046`: fighting, the
@@ -1180,6 +1192,7 @@ impl Battle {
         for heard in &mut self.sound {
             heard.clear();
         }
+        self.silent_cut_in = false;
         self.screen_cues_at = [None; 2];
         self.pause_asked = [false; 2];
         if self.is_stopped() {
@@ -1325,6 +1338,7 @@ impl Battle {
         for heard in &mut self.sound {
             heard.clear();
         }
+        self.silent_cut_in = false;
         self.pause_asked = [false; 2];
         self.outcome = Some(RoundEnd::Error(message.into()));
     }

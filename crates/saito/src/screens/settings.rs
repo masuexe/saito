@@ -79,7 +79,7 @@ fn group_of(id: &str) -> Option<i32> {
     Some(match id {
         "set.name" | "set.language" | "set.updates" | "set.check-now" => 0,
         "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
-        "set.music" | "set.effects" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
+        "set.music" | "set.effects" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
         "set.delay" | "set.server" | "set.auto-upload" => 3,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.landscape-pad" | "set.touch-layout" => 4,
         "set.folder" | "set.abd-format" | "set.abd-export" | "set.nearby" | "set.nearby.send" | "set.about" => 5,
@@ -226,6 +226,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     };
     view.set_exe5ds_rom(rom_name.into());
     view.set_exe5ds_rom_clearable(rom_clearable);
+    view.set_exe4_cut_in_sfx(s.exe4_cut_in_sfx);
     view.set_exe5ds_music(s.exe5ds_music);
     view.set_exe5ds_voices(s.exe5ds_voices);
     view.set_music(s.music as i32);
@@ -803,6 +804,12 @@ impl Screen for Settings {
                 shell.games.reload_where(|id| saito_match::capabilities::for_game(id).ds_shout_toggle);
                 self.show(shell);
             }
+            "set.exe4-cut-in-sfx" => {
+                shell.settings.exe4_cut_in_sfx = !shell.settings.exe4_cut_in_sfx;
+                saito_frontend::session::set_exe4_cut_in_sfx(shell.settings.exe4_cut_in_sfx);
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.exe5ds-music" => {
                 shell.settings.exe5ds_music = !shell.settings.exe5ds_music;
                 crate::music::set_prefer_ds_music(shell.settings.exe5ds_music);
@@ -900,6 +907,12 @@ impl Screen for Settings {
                 self.set_levels(shell, shell.settings.music, (shell.settings.effects as i32 + 5 * by).clamp(0, 100) as u32);
                 shell.sound.play(Cue::Cursor);
             }
+            "set.exe4-cut-in-sfx" => {
+                shell.settings.exe4_cut_in_sfx = by > 0;
+                saito_frontend::session::set_exe4_cut_in_sfx(shell.settings.exe4_cut_in_sfx);
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.exe5ds-music" => {
                 shell.settings.exe5ds_music = by > 0;
                 crate::music::set_prefer_ds_music(shell.settings.exe5ds_music);
@@ -992,6 +1005,12 @@ impl Screen for Settings {
             }
             "set.music" => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),
             "set.effects" => self.set_levels(shell, shell.settings.music, choice.clamp(0, 100) as u32),
+            "set.exe4-cut-in-sfx" => {
+                shell.settings.exe4_cut_in_sfx = choice == 1;
+                saito_frontend::session::set_exe4_cut_in_sfx(shell.settings.exe4_cut_in_sfx);
+                shell.save_settings();
+                self.show(shell);
+            }
             "set.exe5ds-music" => {
                 shell.settings.exe5ds_music = choice == 1;
                 crate::music::set_prefer_ds_music(shell.settings.exe5ds_music);

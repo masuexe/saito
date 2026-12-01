@@ -352,6 +352,12 @@ msgstr "EXE5DS ROM"
 msgid "Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)"
 msgstr "未设置（当前使用 GBA 替代素材；导入 .nds ROM 可显示原版太阳交错、危机头像及 DS 音画）"
 
+msgid "EXE4 cut-in sound"
+msgstr "EXE4 插入音效"
+
+msgid "Play the dimming sparkle sound on EXE4 cut-ins (silent in the original GBA game)."
+msgstr "在 EXE4 暗转插入时播放闪烁提示音（GBA 原版无音效）。"
+
 msgid "EXE5DS battle music"
 msgstr "EXE5DS 战斗音乐"
 

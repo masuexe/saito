@@ -353,6 +353,12 @@ msgstr "EXE5DS ROM"
 msgid "Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)"
 msgstr "未設定（GBA 代替素材を使用中；.nds ROM を指定すると本来のソルクロス・ピンチ絵・DS音声が使用できます）"
 
+msgid "EXE4 cut-in sound"
+msgstr "EXE4 カットイン効果音"
+
+msgid "Play the dimming sparkle sound on EXE4 cut-ins (silent in the original GBA game)."
+msgstr "EXE4のカットイン発生時にフラッシュ効果音を鳴らす（GBA原作では無音）。"
+
 msgid "EXE5DS battle music"
 msgstr "EXE5DS バトルBGM"
 

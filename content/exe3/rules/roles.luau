@@ -99,6 +99,7 @@ local roles: RolesSpec = {
         guard = asset.sound("guard"),
         timing_guard = asset.sound("antiswrd-counter"), -- A6BE 0x080B4C38: SFX 0x109
         recovery = asset.sound("sfx-recover"),
+        cut_in = asset.sound("trap-mark"), -- S-180: Saito-added EXE3 cut-in plays trap-mark (SFX 0x127)
         trap_mark = asset.sound("trap-mark"),
         obstacle_lift = asset.sound("obstacle-lift"),
         obstacle_throw = asset.sound("obstacle-throw"),

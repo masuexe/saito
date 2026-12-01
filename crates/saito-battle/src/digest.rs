@@ -214,6 +214,7 @@ impl Hash for Battle {
             dimming,
             rules,
             sound: _,
+            silent_cut_in: _,
             pause_asked: _,
             outcome,
             folder_check: _,

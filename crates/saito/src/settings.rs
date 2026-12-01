@@ -401,6 +401,8 @@ pub struct Settings {
     /// 0 to 100.
     pub music: u32,
     pub effects: u32,
+    /// Play the dimming-sparkle SFX (`0x10D`) on EXE4 cut-ins, which are silent in the original GBA game (`S-180`).
+    pub exe4_cut_in_sfx: bool,
     /// Ordered list of favorited looping tracks (`"<game>/<song>"`, `S-135`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub favorite_music: Vec<String>,
@@ -486,6 +488,7 @@ impl Default for Settings {
             hd_chip_art: false,
             music: 80,
             effects: 100,
+            exe4_cut_in_sfx: true,
             favorite_music: Vec::new(),
             favorite_battle_bgm: FavoriteBgmMode::Off,
             menu_bgm: None,
@@ -736,6 +739,7 @@ impl Settings {
         saito_extract::nds::set_exe5ds_rom_path(s.exe5ds_rom.clone());
         crate::music::set_prefer_ds_music(s.exe5ds_music);
         saito_frontend::ds_voices::set_enabled(s.exe5ds_voices);
+        saito_frontend::session::set_exe4_cut_in_sfx(s.exe4_cut_in_sfx);
         s
     }
 
@@ -914,6 +918,18 @@ mod tests {
         let encoded = toml::to_string(&s).unwrap();
         let decoded: Settings = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded, s);
+    }
+
+    #[test]
+    fn exe4_cut_in_sfx_defaults_on_and_roundtrips() {
+        let legacy: Settings = toml::from_str("music = 70\n").unwrap();
+        assert!(legacy.exe4_cut_in_sfx, "EXE4 cut-in SFX defaults to enabled (S-180)");
+
+        let off = Settings { exe4_cut_in_sfx: false, ..Settings::default() };
+        let encoded = toml::to_string(&off).unwrap();
+        let decoded: Settings = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded, off);
+        assert!(!decoded.exe4_cut_in_sfx);
     }
 
     #[test]

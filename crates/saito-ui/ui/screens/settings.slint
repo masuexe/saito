@@ -72,6 +72,8 @@ export global SettingsView {
     in property <string> exe5ds-rom;
     // Whether the configured EXE5DS ROM comes from saved settings (and can therefore be cleared from the UI, unlike $SAITO_EXE5DS_ROM).
     in property <bool> exe5ds-rom-clearable: false;
+    // Play the dimming-sparkle SFX (0x10D) on EXE4 cut-ins, which are silent in the original GBA game (S-180).
+    in property <bool> exe4-cut-in-sfx: true;
     // Whether EXE5 default / background / escalating battles use arranged EXE5DS battle music when a DS ROM is loaded.
     in property <bool> exe5ds-music: true;
     // Whether EXE5 battles play EXE5DS battle voices (Lan, MegaMan, ProtoMan, Colonel) when a DS ROM is loaded.
@@ -838,6 +840,25 @@ component SettingsPage inherits Page {
                         width: root.control-width;
                         nav: "set.effects";
                         value: SettingsView.effects;
+                    }
+                }
+
+                Rectangle {
+                    height: exe4-cut-in-sfx-row.height;
+                    exe4-cut-in-sfx-row := SettingLabel {
+                        label: @tr("EXE4 cut-in sound");
+                        note: @tr("Play the dimming sparkle sound on EXE4 cut-ins (silent in the original GBA game).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.exe4-cut-in-sfx";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.exe4-cut-in-sfx ? 1 : 0;
                     }
                 }
 
