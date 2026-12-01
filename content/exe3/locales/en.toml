@@ -458,6 +458,47 @@ language = "en"
 "move" = "Movement bug"
 "panel" = "Panel bug"
 "support" = "Support bug"
+"ex_custom_1" = "Custom -1 (EX)"
+"ex_custom_2" = "Custom -2 (EX)"
+"ex_poison_trail" = "Poison panel bug (EX)"
+
+[navicust_ex_codes]
+"hp-100" = { name = "Max HP+100", description = "Increases Max HP by 100" }
+"hp-150" = { name = "Max HP+150", description = "Increases Max HP by 150" }
+"hp-200" = { name = "Max HP+200", description = "Increases Max HP by 200" }
+"hp-250" = { name = "Max HP+250", description = "Increases Max HP by 250" }
+"hp-300" = { name = "Max HP+300", description = "Increases Max HP by 300" }
+"hp-350" = { name = "Max HP+350", description = "Increases Max HP by 350" }
+"sprarmor" = { name = "SuperArmor", description = "MegaMan cannot be flinched" }
+"shdwshoe" = { name = "ShadowShoes", description = "Cracked panels never break" }
+"flotshoe" = { name = "FloatShoes", description = "Unaffected by bad panels" }
+"undersht" = { name = "UnderShirt", description = "Survive fatal hit with 1 HP" }
+"block" = { name = "B+Left Block", description = "Press B+Left to halve damage" }
+"shield" = { name = "B+Left Shield", description = "Press B+Left to guard attacks" }
+"megfldr1" = { name = "MegaChip+1", description = "Adds +1 MegaChip to folder limit" }
+"sneakrun" = { name = "SneakRun", description = "Avoids weak virus encounters" }
+"humor" = { name = "Humor", description = "Press L to hear funny comments" }
+"hp-400" = { name = "Max HP+400", description = "Increases Max HP by 400 (Custom -1)" }
+"hp-450" = { name = "Max HP+450", description = "Increases Max HP by 450 (Custom -1)" }
+"hp-500" = { name = "Max HP+500", description = "Increases Max HP by 500 (Custom -1)" }
+"hp-550" = { name = "Max HP+550", description = "Increases Max HP by 550 (Custom -1)" }
+"brakchrg" = { name = "BreakCharge", description = "Charged shots break guards (Custom -1)" }
+"airshoes" = { name = "AirShoes", description = "Stand over holes (Custom -1)" }
+"reflect" = { name = "B+Left Reflect", description = "Guard & reflect wave (Custom -1)" }
+"antidmg" = { name = "B+Left AntiDamage", description = "Counter hit with shuriken (Custom -1)" }
+"megfldr2" = { name = "MegaChip+2", description = "Adds +2 MegaChips to folder limit (Custom -1)" }
+"hp-600" = { name = "Max HP+600", description = "Increases Max HP by 600 (Custom -2)" }
+"hp-650" = { name = "Max HP+650", description = "Increases Max HP by 650 (Custom -2)" }
+"hp-700" = { name = "Max HP+700", description = "Increases Max HP by 700 (Custom -2)" }
+"brakbust" = { name = "BreakBuster", description = "Buster shots break guards (Custom -2)" }
+"fstgauge" = { name = "FastGauge", description = "Faster Custom Gauge (Custom -2)" }
+"hp-800" = { name = "Max HP+800", description = "Increases Max HP by 800 (Poison trail)" }
+"hp-900" = { name = "Max HP+900", description = "Increases Max HP by 900 (Poison trail)" }
+"hp-1000" = { name = "Max HP+1000", description = "Increases Max HP by 1000 (Poison trail)" }
+"megfldr3" = { name = "MegaChip+3", description = "Adds +3 MegaChips to folder limit (Poison trail)" }
+"megfldr4" = { name = "MegaChip+4", description = "Adds +4 MegaChips to folder limit (Poison trail)" }
+"megfldr5" = { name = "MegaChip+5", description = "Adds +5 MegaChips to folder limit (Poison trail)" }
+"gigfldr1" = { name = "GigaChip+1", description = "Adds +1 GigaChip to folder limit (Poison trail)" }
 
 [builds]
 "versions" = "Select a version."
@@ -481,8 +522,8 @@ language = "en"
 [rulesets]
 "category.folder" = "Chips"
 "category.navicust_programs" = "NaviCust"
-"preset.masters" = "Masters Class"
-"preset.senior" = "Senior Class"
+"category.navicust_ex_code" = "EX Codes"
+"preset.unrestricted" = "Unrestricted"
 "theirs" = "Host Rules"
 
 [battle_themes]

@@ -1485,6 +1485,14 @@ impl Play {
                 entries.push(pick.clone());
             }
         }
+        // Include standalone built-in presets not in the tiered Masters/Senior/Gate family (e.g. EXE3's `unrestricted`).
+        for pick in &picks {
+            if let saito_match::ruleset::Name::Preset(id) = &pick.ruleset.name
+                && rulesets::preset_tier(id).is_none()
+            {
+                entries.push(pick.clone());
+            }
+        }
         for pick in &picks {
             if matches!(pick.ruleset.name, saito_match::ruleset::Name::Own(_)) {
                 entries.push(pick.clone());

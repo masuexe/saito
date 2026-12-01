@@ -1,59 +1,15 @@
 --!strict
--- EXE3's rulesets: what a ruleset may hold back of a build, and ready-made tournament presets (`saito-match`'s
--- `ruleset`). The simulation reads none of it. EXE3 has no patch cards and MegaMan is the only playable Navi, so
--- rulesets regulate folder chips and NaviCust programs. Version groups (`white` / `blue` in `./builds`) partition
--- the version-exclusive Giga chips; names live in locales (`[rulesets]`, `category.<fact>`, `preset.<id>`).
+-- EXE3's rulesets: EXE3 has no Patch Cards (Masters/Senior classes were introduced with e-Reader cards in EXE4),
+-- so the single built-in preset is Unrestricted (`unrestricted`, mixed White/Blue). Players can still create custom
+-- rulesets regulating chips, NaviCust programs, and ModTools EX codes.
 
 return {
     categories = {
         { fact = "folder" },
         { fact = "navicust_programs" },
+        { fact = "navicust_ex_code" },
     },
-    -- Masters Class: standard single-version cartridge rules (White or Blue per build, all chips and NaviCust
-    -- programs allowed).
-    -- Senior Class: single-version restricted tournament preset banning all Giga chips (including FoldrBak,
-    -- NavRcycl, DarkAura, Bass/Bass+, Serenade, Balance, DeltaRay, AlphaArmΣ/Ω) and the HubBatc NaviCust program.
     presets = {
-        { id = "masters", versions = "one_per_build" },
-        {
-            id = "senior",
-            versions = "one_per_build",
-            ban = {
-                folder = {
-                    -- White Giga chips
-                    "navrcycl",
-                    "bass",
-                    "serenade",
-                    "balance",
-                    "alpharmsg",
-                    -- Blue Giga chips
-                    "foldrbak",
-                    "deltaray",
-                    "darkaura",
-                    "alpharmom",
-                    "bass-137",
-                    -- Event / V5 Giga chips
-                    "bassgs",
-                    "gutsmanv5",
-                    "protomnv5",
-                    "flashmnv5",
-                    "beastmnv5",
-                    "bubblmnv5",
-                    "desrtmnv5",
-                    "plantmnv5",
-                    "flammanv5",
-                    "drillmnv5",
-                    "metalmnv5",
-                    "kingmanv5",
-                    "mistmanv5",
-                    "bowlmanv5",
-                    "darkmanv5",
-                    "japanmnv5",
-                },
-                navicust_programs = {
-                    "hubbatc",
-                },
-            },
-        },
+        { id = "unrestricted", versions = "mixed" },
     },
 }

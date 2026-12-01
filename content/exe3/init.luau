@@ -8,6 +8,7 @@ return {
     forms = require("@self/navis/megaman/forms"),
     stages = require("@self/stages"),
     navicust_programs = require("@self/navicust"),
+    navicust_ex_codes = require("@self/navicust/ex_codes"),
     rules = require("@self/rules"),
     extract = require("@self/extract"),
 }

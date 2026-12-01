@@ -862,3 +862,128 @@ msgstr "共通"
 msgctxt "filter"
 msgid "Dark Chips"
 msgstr "ダークチップ"
+
+# ---- EXE3 NaviCust Style color rules & ModTools EX Codes.
+
+msgid "{} off-color programs, ModTools limit {}"
+msgstr "スタイル外のプログラムが{}個（改造ツール上限{}）"
+
+msgid "EX Code cannot be combined with an off-color program"
+msgstr "EXコードとエラーコードは同時に使えません"
+
+msgid "Style"
+msgstr "スタイル"
+
+msgid "Allowed"
+msgstr "対応色"
+
+msgid "ModTools"
+msgstr "改造ツール"
+
+msgid "EX Code"
+msgstr "EXコード"
+
+msgid "EX Codes"
+msgstr "EXコード"
+
+msgid "ModTools · EX Codes"
+msgstr "改造ツール · EXコード"
+
+msgid "Search EX Codes"
+msgstr "EXコードを検索"
+
+msgid "Auto bypass"
+msgstr "エラー解除"
+
+msgid "Conflict"
+msgstr "競合"
+
+msgid "Over limit"
+msgstr "上限超過"
+
+msgid "Bypass"
+msgstr "解除中"
+
+msgid "Off-color"
+msgstr "別色"
+
+msgid "Off-color!"
+msgstr "別色競合"
+
+msgid "No bug"
+msgstr "バグなし"
+
+msgid "Custom -1"
+msgstr "カスタム-1"
+
+msgid "Custom -2"
+msgstr "カスタム-2"
+
+msgid "Poison"
+msgstr "毒沼"
+
+msgid "Poison trail"
+msgstr "毒沼パネルバグ"
+
+msgid "{} compatible"
+msgstr "{} 対応"
+
+msgid "Off-color ({}) · uses ModTools"
+msgstr "別色 ({}) · 改造ツール使用"
+
+msgid "Off-color · uses ModTools"
+msgstr "別色 · 改造ツール使用"
+
+msgid "Off-color ({}) · ModTools full"
+msgstr "別色 ({}) · 改造ツール使用中"
+
+msgid "Off-color · ModTools full"
+msgstr "別色 · 改造ツール使用中"
+
+msgid "No EX Code equipped"
+msgstr "EXコード未選択"
+
+msgid "EX: {}"
+msgstr "EX: {}"
+
+msgid "Bypass: {} ({})"
+msgstr "解除: {} ({})"
+
+msgid "Bypass: {}"
+msgstr "解除: {}"
+
+msgid "{} × EX: {}"
+msgstr "{} × EX: {}"
+
+msgid "Off-color {}/{}"
+msgstr "別色 {}/{}"
+
+msgid "Pick 1 EX Code, or place 1 off-color program to auto-bypass"
+msgstr "EXコードを1つ選ぶか、別色プログラム1つを自動解除できます"
+
+msgid "Active with no side-effect bug"
+msgstr "バグなしで有効"
+
+msgid "Side effect: {} (not cleared by BugStop)"
+msgstr "バグ: {}（バグストッパー無効）"
+
+msgid "Error Code auto-bypassed · remove off-color program to use EX Code"
+msgstr "エラーコード自動解除中 · 別色を外すとEXコードが使えます"
+
+msgid "Remove the off-color program or clear the EX Code"
+msgstr "別色プログラムを外すか、EXコードをクリアしてください"
+
+msgid "ModTools can bypass at most {} off-color program"
+msgstr "改造ツールで解除できる別色プログラムは{}つまでです"
+
+msgid "Current ruleset does not allow this EX Code"
+msgstr "現在のルールではこのEXコードは使用できません"
+
+msgid "No EX Code"
+msgstr "EXコードなし"
+
+msgid "Clear the ModTools EX Code slot"
+msgstr "改造ツールのEXコードを解除"
+
+msgid "Board has off-color program ({}): selecting an EX Code will cause a ModTools conflict."
+msgstr "別色プログラム（{}）が配置されているため、EXコードを選ぶと競合します。"

@@ -137,6 +137,7 @@ local rules: Rules = {
             rotation = "u8",
             compressed = "bool",
         }, 25),
+        navicust_ex_code = "navicust_ex_codes",
     },
     setup_defaults = {
         hp = save.MAX_HP,
