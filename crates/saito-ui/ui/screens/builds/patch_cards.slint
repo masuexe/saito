@@ -30,6 +30,13 @@ export struct CardLine {
     bug: bool,
 }
 
+// One checkable filter tag in the patch card library filter panel (`S-172`).
+export struct CardFilterOption {
+    label: string,
+    active: bool,
+    index: int,
+}
+
 // A card, as a row shows it: its number and name, its MB (none in a game without), the slot it belongs in (a game
 // with slots); in the library, a note (it is in, or why it can't go in: `refused` greys the row, `bad` puts the note
 // in the error red); in the build's, `bad` puts its name in the error red where a problem is about it
@@ -143,6 +150,13 @@ export global PatchCardsView {
     // Currently expanded card detail in the catalog/library pane (`there` off: closed).
     in property <CardDetail> library-detail;
     in property <int> library-expanded: -1;
+    // Global toggle switch: expand inline two-column details on every card in the library (`S-172`).
+    in property <bool> lib-show-details;
+    // Collapsible multi-select trait filter drawer in the library (`S-172`).
+    in property <bool> filter-open;
+    in property <int> filter-active-count;
+    in property <[CardFilterOption]> filter-params;
+    in property <[CardFilterOption]> filter-abilities;
     // ---- Words the app asks for: the two-column card detail titles (Parameter | Ability), and a card's own slot.
     out property <string> effects-title: I18n.upper(@tr("Effects"));
     out property <string> bugs-title: I18n.upper(@tr("Bugs"));
@@ -152,6 +166,37 @@ export global PatchCardsView {
     out property <string> clear-question: @tr("Clear the patch cards?");
     public pure function slot-word(name: string) -> string {
         return @tr("Slot {}", name);
+    }
+    public pure function filter-label(key: string) -> string {
+        if key == "hp" { return @tr("card-filter" => "HP"); }
+        if key == "attack" { return @tr("card-filter" => "Attack"); }
+        if key == "rapid" { return @tr("card-filter" => "Rapid"); }
+        if key == "charge" { return @tr("card-filter" => "Charge"); }
+        if key == "custom" { return @tr("card-filter" => "Custom"); }
+        if key == "mega" { return @tr("card-filter" => "Mega"); }
+        if key == "giga" { return @tr("card-filter" => "Giga"); }
+        if key == "body" { return @tr("card-filter" => "Body"); }
+        if key == "soul_time" { return @tr("card-filter" => "Soul Time"); }
+        if key == "b_left" { return @tr("card-filter" => "B←"); }
+        if key == "charge_shot" { return @tr("card-filter" => "Charge Shot"); }
+        if key == "b_button" { return @tr("card-filter" => "B Button"); }
+        if key == "super_armor" { return @tr("card-filter" => "Super Armor"); }
+        if key == "status_guard" { return @tr("card-filter" => "Status Guard"); }
+        if key == "float_shoes" { return @tr("card-filter" => "Float Shoes"); }
+        if key == "air_shoes" { return @tr("card-filter" => "Air Shoes"); }
+        if key == "undershirt" { return @tr("card-filter" => "Undershirt"); }
+        if key == "first_barrier" { return @tr("card-filter" => "First Barrier"); }
+        if key == "chip_recovery" { return @tr("card-filter" => "Chip Recovery"); }
+        if key == "gauge" { return @tr("card-filter" => "Gauge"); }
+        if key == "support" { return @tr("card-filter" => "Support"); }
+        if key == "panel_trail" { return @tr("card-filter" => "Panel Trail"); }
+        if key == "chip_shuffle" { return @tr("card-filter" => "Chip Shuffle"); }
+        if key == "soul" { return @tr("card-filter" => "Soul"); }
+        if key == "all_guard" { return @tr("card-filter" => "All Guard"); }
+        if key == "full_synchro" { return @tr("card-filter" => "Full Synchro"); }
+        if key == "bug_stop" { return @tr("card-filter" => "Bug Stop"); }
+        if key == "has_bug" { return @tr("card-filter" => "Has Bug"); }
+        return key;
     }
 }
 
@@ -493,13 +538,249 @@ component CardLibraryRowView inherits Rectangle {
     }
 }
 
-// The library: its title, the search field, the sort and its direction, an optional expandable per-card detail drawer,
-// and under them its rows. (A phone's sheet has no room for the two titles.)
+// Multi-column grid of checkable filter tags for one group (`S-172`).
+component CardFilterGrid inherits Rectangle {
+    in property <[CardFilterOption]> options;
+    property <int> cols: self.width >= 300px ? 3 : 2;
+    property <length> gap: 4px;
+    property <length> cell-h: Theme.handheld ? 28px : 24px;
+    property <length> cell-w: max(40px, (self.width - (root.cols - 1) * root.gap) / root.cols);
+    property <int> rows: root.options.length == 0 ? 0 : ceil(root.options.length / root.cols);
+    height: root.rows == 0 ? 0px : root.rows * root.cell-h + (root.rows - 1) * root.gap;
+
+    for opt[i] in root.options: Rectangle {
+        property <int> grid-col: mod(i, root.cols);
+        property <int> grid-row: floor(i / root.cols);
+        x: self.grid-col * (root.cell-w + root.gap);
+        y: self.grid-row * (root.cell-h + root.gap);
+        width: root.cell-w;
+        height: root.cell-h;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: opt.active ? Theme.cursor : (hit.has-hover ? Theme.muted : Theme.line);
+        background: opt.active ? Theme.cursor.with-alpha(0.16) : (hit.has-hover ? Theme.tint-hover : Theme.panel);
+
+        Rectangle {
+            x: 6px;
+            y: (parent.height - 10px) / 2;
+            width: 10px;
+            height: 10px;
+            border-width: 1px;
+            border-color: opt.active ? Theme.cursor : Theme.muted;
+            background: opt.active ? Theme.cursor : transparent;
+        }
+
+        Text {
+            x: 20px;
+            y: 0;
+            width: max(0px, parent.width - 24px);
+            height: parent.height;
+            text: opt.label;
+            color: opt.active ? Theme.cursor : Theme.text;
+            font-family: Theme.body;
+            font-size: Theme.handheld ? 12px : 11px;
+            font-weight: opt.active ? 700 : 500;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        hit := Focusable {
+            nav: "lib.filter";
+            nav-index: opt.index;
+        }
+    }
+}
+
+// Collapsible multi-select filter drawer for patch card parameters and abilities (`S-172`).
+component CardFilterDrawer inherits Rectangle {
+    in property <length> cap-height: 200px;
+    property <length> inner-w: max(80px, self.width - 16px);
+    property <length> content-h: inner.preferred-height + 14px;
+    height: min(root.cap-height, root.content-h);
+    background: Theme.inset;
+    border-width: 1px;
+    border-color: Theme.line;
+    clip: true;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 2px;
+        height: parent.height;
+        background: Theme.cursor;
+    }
+
+    Flickable {
+        x: 8px;
+        y: 7px;
+        width: root.inner-w;
+        height: max(0px, parent.height - 14px);
+        content-width: self.width;
+        content-height: inner.preferred-height;
+        interactive: inner.preferred-height > self.height;
+
+        inner := VerticalLayout {
+            width: parent.width;
+            spacing: 6px;
+            alignment: start;
+
+            if PatchCardsView.filter-params.length > 0: Text {
+                width: parent.width;
+                text: I18n.upper(PatchCardsView.parameter-title);
+                color: Theme.muted;
+                font-family: Theme.display;
+                font-size: 10px;
+                font-weight: Theme.display-bold;
+                letter-spacing: 0.6px;
+            }
+
+            if PatchCardsView.filter-params.length > 0: CardFilterGrid {
+                width: parent.width;
+                options: PatchCardsView.filter-params;
+            }
+
+            if PatchCardsView.filter-abilities.length > 0: Text {
+                width: parent.width;
+                text: I18n.upper(PatchCardsView.ability-title);
+                color: Theme.muted;
+                font-family: Theme.display;
+                font-size: 10px;
+                font-weight: Theme.display-bold;
+                letter-spacing: 0.6px;
+            }
+
+            if PatchCardsView.filter-abilities.length > 0: CardFilterGrid {
+                width: parent.width;
+                options: PatchCardsView.filter-abilities;
+            }
+        }
+    }
+}
+
+// Library row used when `lib-show-details` is ON inside a `ScrollPage` (`S-172`): header row + inline two-column drawer.
+component CardLibraryDetailRowView inherits Rectangle {
+    in property <CardRow> card;
+    in property <int> nav-index;
+    in property <bool> chosen;
+    in property <length> dx;
+    property <length> end-w: PatchCardsView.counts.slotted ? 32px : (Theme.handheld ? 46px : 52px);
+    property <string> end-text: PatchCardsView.counts.slotted ? root.card.slot : root.card.megabytes;
+    property <length> end-x: self.width - 8px - root.end-w;
+    property <length> note-w: Theme.handheld ? 72px : 104px;
+    property <length> note-x: root.end-x - 8px - root.note-w;
+    property <length> note-used: root.card.note == "" ? 0px : min(root.note-w, note-text.preferred-width) + 8px;
+    property <length> name-x: 46px;
+    property <length> name-room: max(0px, root.end-x - 8px - root.note-used - root.name-x);
+    height: Theme.list-row + drawer.height + 4px;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: Theme.list-row;
+
+        Rectangle {
+            background: root.chosen ? @linear-gradient(90deg, Theme.tint 0%, Theme.clear 85%) : (!Theme.handheld && hit.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent);
+        }
+
+        Rectangle {
+            x: 0;
+            width: 2px;
+            background: root.chosen ? Theme.cursor : transparent;
+        }
+
+        Text {
+            x: 8px + root.dx;
+            width: 30px;
+            height: parent.height;
+            text: root.card.number;
+            color: Theme.dim;
+            font-family: Theme.mono;
+            font-size: 11px;
+            font-weight: 500;
+            vertical-alignment: center;
+        }
+
+        name := Text {
+            x: root.name-x + root.dx;
+            width: max(0px, root.name-room - (version.width > 0 ? version.width + 6px : 0px));
+            height: parent.height;
+            text: root.card.name;
+            color: root.card.refused ? Theme.dim : Theme.text;
+            font-family: Theme.body;
+            font-size: Theme.row-name-size;
+            font-weight: Theme.row-name-weight;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        version := VersionMark {
+            x: name.x + min(name.width, name.preferred-width) + 6px;
+            y: (parent.height - self.height) / 2;
+            tag: root.card.version;
+            short: name.preferred-width + 6px + self.natural-width > root.name-room;
+            opacity: root.card.refused ? 0.5 : 1;
+        }
+
+        note-text := Text {
+            x: root.note-x + root.dx;
+            width: root.note-w;
+            height: parent.height;
+            text: root.card.note;
+            color: root.card.bad ? Theme.bad : Theme.muted;
+            font-family: Theme.body;
+            font-size: 12px;
+            font-weight: root.card.bad ? 500 : 400;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: root.end-x;
+            width: root.end-w;
+            height: parent.height;
+            text: root.end-text;
+            color: Theme.muted;
+            font-family: Theme.mono;
+            font-size: 12px;
+            font-weight: PatchCardsView.counts.slotted ? 700 : 500;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+
+        hit := Focusable {
+            nav: "lib.rows";
+            nav-index: root.nav-index;
+            removable: true;
+            drag: Theme.phone ? "" : "lib.rows";
+            describes: true;
+        }
+    }
+
+    drawer := CardDetailDrawer {
+        x: 6px;
+        y: Theme.list-row + 2px;
+        width: max(0px, parent.width - 12px);
+        parameters: root.card.parameters;
+        abilities: root.card.abilities;
+        bad: root.card.bad;
+    }
+}
+
+// The library: its title, the search field, the sort and its direction, filter & all-details toolbar,
+// optional filter drawer / single-card detail drawer, and under them its rows.
 component CardsLibraryPane inherits Rectangle {
     // In a column of three (a desktop's): its title over it, lit while the focus is in it, and its head bare.
     in property <bool> titled;
     property <length> head-y: root.titled ? 28px : 0px;
-    property <length> drawer-h: PatchCardsView.library-detail.there ? lib-detail-box.height + 8px : 0px;
+    property <length> tools-h: Theme.handheld ? 28px : 24px;
+    property <length> tools-y: root.head-y + 46px;
+    property <length> below-tools-y: root.tools-y + root.tools-h + 6px;
+    property <length> filter-h: PatchCardsView.filter-open ? filter-drawer.height + 6px : 0px;
+    property <bool> show-single-drawer: !PatchCardsView.lib-show-details && PatchCardsView.library-detail.there;
+    property <length> drawer-h: root.show-single-drawer ? lib-detail-box.height + 8px : 0px;
+    property <length> list-y: root.below-tools-y + root.filter-h + root.drawer-h;
     shake := Shake {
         seq: PatchCardsView.refused-seq;
     }
@@ -526,12 +807,114 @@ component CardsLibraryPane inherits Rectangle {
         descending: PatchCardsView.descending;
     }
 
+    // Filter + All Details toolbar (`S-172`).
+    Rectangle {
+        x: 0;
+        y: root.tools-y;
+        width: parent.width;
+        height: root.tools-h;
+
+        filter-btn := Rectangle {
+            property <bool> active: PatchCardsView.filter-open || PatchCardsView.filter-active-count > 0;
+            x: 0;
+            y: 0;
+            width: filter-lbl.preferred-width + 26px;
+            height: parent.height;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: self.active ? Theme.cursor : Theme.line;
+            background: self.active ? Theme.cursor.with-alpha(0.16) : (filter-hit.has-hover ? Theme.tint-hover : transparent);
+
+            filter-lbl := Text {
+                x: 8px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: PatchCardsView.filter-active-count > 0 ? @tr("card-filter" => "Filter ({})", PatchCardsView.filter-active-count) : @tr("card-filter" => "Filter");
+                color: parent.active || filter-hit.has-hover ? Theme.cursor : Theme.muted;
+                font-family: Theme.display;
+                font-size: 11px;
+                font-weight: Theme.display-bold;
+                vertical-alignment: center;
+            }
+
+            if !PatchCardsView.filter-open: ArrowDown {
+                x: filter-lbl.x + filter-lbl.preferred-width + 4px;
+                y: (parent.height - self.height) / 2;
+                fill: parent.active || filter-hit.has-hover ? Theme.cursor : Theme.muted;
+            }
+
+            if PatchCardsView.filter-open: ArrowUp {
+                x: filter-lbl.x + filter-lbl.preferred-width + 4px;
+                y: (parent.height - self.height) / 2;
+                fill: Theme.cursor;
+            }
+
+            filter-hit := Focusable {
+                nav: "lib.filter-toggle";
+            }
+        }
+
+        if PatchCardsView.filter-active-count > 0: WordButton {
+            x: filter-btn.x + filter-btn.width + 4px;
+            y: (parent.height - self.height) / 2;
+            nav: "lib.filter-clear";
+            text: I18n.upper(@tr("Clear"));
+        }
+
+        lib-details-btn := Rectangle {
+            x: parent.width - self.width;
+            y: 0;
+            width: lib-details-lbl.preferred-width + 26px;
+            height: parent.height;
+            border-radius: 3px;
+            border-width: 1px;
+            border-color: PatchCardsView.lib-show-details ? Theme.cursor : Theme.line;
+            background: PatchCardsView.lib-show-details ? Theme.cursor.with-alpha(0.16) : (lib-details-hit.has-hover ? Theme.tint-hover : transparent);
+
+            lib-details-lbl := Text {
+                x: 8px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: @tr("All details");
+                color: PatchCardsView.lib-show-details || lib-details-hit.has-hover ? Theme.cursor : Theme.muted;
+                font-family: Theme.display;
+                font-size: 11px;
+                font-weight: Theme.display-bold;
+                vertical-alignment: center;
+            }
+
+            if !PatchCardsView.lib-show-details: ArrowDown {
+                x: lib-details-lbl.x + lib-details-lbl.preferred-width + 4px;
+                y: (parent.height - self.height) / 2;
+                fill: lib-details-hit.has-hover ? Theme.cursor : Theme.muted;
+            }
+
+            if PatchCardsView.lib-show-details: ArrowUp {
+                x: lib-details-lbl.x + lib-details-lbl.preferred-width + 4px;
+                y: (parent.height - self.height) / 2;
+                fill: Theme.cursor;
+            }
+
+            lib-details-hit := Focusable {
+                nav: "lib.details";
+            }
+        }
+    }
+
+    filter-drawer := CardFilterDrawer {
+        x: 0;
+        y: root.below-tools-y;
+        width: parent.width;
+        visible: PatchCardsView.filter-open;
+        cap-height: min(210px, max(110px, (parent.height - root.below-tools-y) * 0.45));
+    }
+
     lib-detail-box := Rectangle {
         x: 0;
-        y: root.head-y + 48px;
+        y: root.below-tools-y + root.filter-h;
         width: parent.width;
-        height: PatchCardsView.library-detail.there ? lib-detail-head.height + lib-detail-drawer.height + 4px : 0px;
-        visible: PatchCardsView.library-detail.there;
+        height: root.show-single-drawer ? lib-detail-head.height + lib-detail-drawer.height + 4px : 0px;
+        visible: root.show-single-drawer;
         clip: true;
 
         lib-detail-head := Rectangle {
@@ -584,7 +967,7 @@ component CardsLibraryPane inherits Rectangle {
                 x: parent.width - self.width;
                 y: 0;
                 height: parent.height;
-                nav: PatchCardsView.library-detail.there ? "lib.detail-close" : "";
+                nav: root.show-single-drawer ? "lib.detail-close" : "";
                 nav-index: 0;
                 expanded: true;
             }
@@ -600,9 +983,22 @@ component CardsLibraryPane inherits Rectangle {
         }
     }
 
-    list := ListView {
+    if PatchCardsView.rows.length == 0: Text {
+        x: 0;
+        y: root.list-y + 16px;
+        width: parent.width;
+        height: 24px;
+        text: @tr("No matching patch cards");
+        color: Theme.dim;
+        font-family: Theme.body;
+        font-size: 13px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    if !PatchCardsView.lib-show-details: list := ListView {
         x: Theme.phone ? 0px : 4px;
-        y: root.head-y + 52px + root.drawer-h;
+        y: root.list-y;
         width: parent.width - self.x;
         height: max(0px, parent.height - self.y);
         nav: "lib.rows";
@@ -622,6 +1018,30 @@ component CardsLibraryPane inherits Rectangle {
             dx: self.at == PatchCardsView.refused ? shake.dx : 0px;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+    }
+
+    if PatchCardsView.lib-show-details: detail-list := ScrollPage {
+        x: Theme.phone ? 0px : 4px;
+        y: root.list-y;
+        width: parent.width - self.x;
+        height: max(0px, parent.height - self.y);
+        nav: "lib.rows";
+        content-height: detail-col.preferred-height;
+        mouse-pan: Theme.phone;
+
+        detail-col := VerticalLayout {
+            width: detail-list.view-width;
+            spacing: 4px;
+            alignment: start;
+
+            for card[index] in PatchCardsView.rows: CardLibraryDetailRowView {
+                width: detail-list.view-width;
+                card: card;
+                nav-index: index;
+                chosen: Nav.id == "lib.rows" && Nav.index == index;
+                dx: index == PatchCardsView.refused ? shake.dx : 0px;
+            }
         }
     }
 }

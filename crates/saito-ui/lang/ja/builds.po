@@ -993,3 +993,131 @@ msgstr "併用不可：{}"
 
 msgid "Conflicts with folder"
 msgstr "フォルダ内チップと併用不可"
+
+# ---- Patch card library all-details toggle & multi-select filter (S-172).
+
+msgid "All details"
+msgstr "すべて詳細"
+
+msgid "No matching patch cards"
+msgstr "条件に一致する改造カードがありません"
+
+msgctxt "card-filter"
+msgid "Filter"
+msgstr "絞り込み"
+
+msgctxt "card-filter"
+msgid "Filter ({})"
+msgstr "絞り込み ({})"
+
+msgctxt "card-filter"
+msgid "HP"
+msgstr "HP"
+
+msgctxt "card-filter"
+msgid "Attack"
+msgstr "アタック"
+
+msgctxt "card-filter"
+msgid "Rapid"
+msgstr "ラピッド"
+
+msgctxt "card-filter"
+msgid "Charge"
+msgstr "チャージ"
+
+msgctxt "card-filter"
+msgid "Custom"
+msgstr "カスタム"
+
+msgctxt "card-filter"
+msgid "Mega"
+msgstr "メガフォルダ"
+
+msgctxt "card-filter"
+msgid "Giga"
+msgstr "ギガフォルダ"
+
+msgctxt "card-filter"
+msgid "Body"
+msgstr "ボディ"
+
+msgctxt "card-filter"
+msgid "Soul Time"
+msgstr "ソウルタイム"
+
+msgctxt "card-filter"
+msgid "B←"
+msgstr "B←"
+
+msgctxt "card-filter"
+msgid "Charge Shot"
+msgstr "Bため"
+
+msgctxt "card-filter"
+msgid "B Button"
+msgstr "Bボタン"
+
+msgctxt "card-filter"
+msgid "Super Armor"
+msgstr "スーパーアーマー"
+
+msgctxt "card-filter"
+msgid "Status Guard"
+msgstr "ステータスガード"
+
+msgctxt "card-filter"
+msgid "Float Shoes"
+msgstr "フロートシューズ"
+
+msgctxt "card-filter"
+msgid "Air Shoes"
+msgstr "エアシューズ"
+
+msgctxt "card-filter"
+msgid "Undershirt"
+msgstr "アンダーシャツ"
+
+msgctxt "card-filter"
+msgid "First Barrier"
+msgstr "ファーストバリア"
+
+msgctxt "card-filter"
+msgid "Chip Recovery"
+msgstr "チップリカバリー"
+
+msgctxt "card-filter"
+msgid "Gauge"
+msgstr "ゲージ"
+
+msgctxt "card-filter"
+msgid "Support"
+msgstr "サポート"
+
+msgctxt "card-filter"
+msgid "Panel Trail"
+msgstr "パネル変化"
+
+msgctxt "card-filter"
+msgid "Chip Shuffle"
+msgstr "チップシャッフル"
+
+msgctxt "card-filter"
+msgid "Soul"
+msgstr "ソウル"
+
+msgctxt "card-filter"
+msgid "All Guard"
+msgstr "オールガード"
+
+msgctxt "card-filter"
+msgid "Full Synchro"
+msgstr "フルシンクロ"
+
+msgctxt "card-filter"
+msgid "Bug Stop"
+msgstr "バグストッパー"
+
+msgctxt "card-filter"
+msgid "Has Bug"
+msgstr "バグあり"

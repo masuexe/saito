@@ -974,3 +974,131 @@ msgstr "함께 사용할 수 없음: {}"
 
 msgid "Conflicts with folder"
 msgstr "폴더 칩과 중복 불가"
+
+# ---- Patch card library all-details toggle & multi-select filter (S-172).
+
+msgid "All details"
+msgstr "전체 상세"
+
+msgid "No matching patch cards"
+msgstr "조건에 맞는 개조 카드가 없습니다"
+
+msgctxt "card-filter"
+msgid "Filter"
+msgstr "필터"
+
+msgctxt "card-filter"
+msgid "Filter ({})"
+msgstr "필터 ({})"
+
+msgctxt "card-filter"
+msgid "HP"
+msgstr "HP"
+
+msgctxt "card-filter"
+msgid "Attack"
+msgstr "공격력"
+
+msgctxt "card-filter"
+msgid "Rapid"
+msgstr "연사"
+
+msgctxt "card-filter"
+msgid "Charge"
+msgstr "차지"
+
+msgctxt "card-filter"
+msgid "Custom"
+msgstr "커스텀"
+
+msgctxt "card-filter"
+msgid "Mega"
+msgstr "메가"
+
+msgctxt "card-filter"
+msgid "Giga"
+msgstr "기가"
+
+msgctxt "card-filter"
+msgid "Body"
+msgstr "속성 바디"
+
+msgctxt "card-filter"
+msgid "Soul Time"
+msgstr "소울 타임"
+
+msgctxt "card-filter"
+msgid "B←"
+msgstr "B←"
+
+msgctxt "card-filter"
+msgid "Charge Shot"
+msgstr "B 차지"
+
+msgctxt "card-filter"
+msgid "B Button"
+msgstr "B 버튼"
+
+msgctxt "card-filter"
+msgid "Super Armor"
+msgstr "슈퍼 아머"
+
+msgctxt "card-filter"
+msgid "Status Guard"
+msgstr "상태 방어"
+
+msgctxt "card-filter"
+msgid "Float Shoes"
+msgstr "플로트 슈즈"
+
+msgctxt "card-filter"
+msgid "Air Shoes"
+msgstr "에어 슈즈"
+
+msgctxt "card-filter"
+msgid "Undershirt"
+msgstr "언더셔츠"
+
+msgctxt "card-filter"
+msgid "First Barrier"
+msgstr "퍼스트 배리어"
+
+msgctxt "card-filter"
+msgid "Chip Recovery"
+msgstr "칩 리커버리"
+
+msgctxt "card-filter"
+msgid "Gauge"
+msgstr "게이지"
+
+msgctxt "card-filter"
+msgid "Support"
+msgstr "서포트"
+
+msgctxt "card-filter"
+msgid "Panel Trail"
+msgstr "패널 효과"
+
+msgctxt "card-filter"
+msgid "Chip Shuffle"
+msgstr "칩 셔플"
+
+msgctxt "card-filter"
+msgid "Soul"
+msgstr "소울"
+
+msgctxt "card-filter"
+msgid "All Guard"
+msgstr "올 가드"
+
+msgctxt "card-filter"
+msgid "Full Synchro"
+msgstr "풀 싱크로"
+
+msgctxt "card-filter"
+msgid "Bug Stop"
+msgstr "버그 스톱"
+
+msgctxt "card-filter"
+msgid "Has Bug"
+msgstr "버그 있음"

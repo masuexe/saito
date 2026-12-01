@@ -991,3 +991,131 @@ msgstr "不能同时使用：{}"
 
 msgid "Conflicts with folder"
 msgstr "与卡组中芯片冲突"
+
+# ---- Patch card library all-details toggle & multi-select filter (S-172).
+
+msgid "All details"
+msgstr "全部详情"
+
+msgid "No matching patch cards"
+msgstr "没有符合筛选条件的改造卡"
+
+msgctxt "card-filter"
+msgid "Filter"
+msgstr "筛选"
+
+msgctxt "card-filter"
+msgid "Filter ({})"
+msgstr "筛选 ({})"
+
+msgctxt "card-filter"
+msgid "HP"
+msgstr "HP"
+
+msgctxt "card-filter"
+msgid "Attack"
+msgstr "攻击力"
+
+msgctxt "card-filter"
+msgid "Rapid"
+msgstr "连射"
+
+msgctxt "card-filter"
+msgid "Charge"
+msgstr "集气"
+
+msgctxt "card-filter"
+msgid "Custom"
+msgstr "改装"
+
+msgctxt "card-filter"
+msgid "Mega"
+msgstr "MEGA"
+
+msgctxt "card-filter"
+msgid "Giga"
+msgstr "GIGA"
+
+msgctxt "card-filter"
+msgid "Body"
+msgstr "属性体"
+
+msgctxt "card-filter"
+msgid "Soul Time"
+msgstr "灵魂时间"
+
+msgctxt "card-filter"
+msgid "B←"
+msgstr "B←"
+
+msgctxt "card-filter"
+msgid "Charge Shot"
+msgstr "B集气"
+
+msgctxt "card-filter"
+msgid "B Button"
+msgstr "B按键"
+
+msgctxt "card-filter"
+msgid "Super Armor"
+msgstr "超级装甲"
+
+msgctxt "card-filter"
+msgid "Status Guard"
+msgstr "状态防御"
+
+msgctxt "card-filter"
+msgid "Float Shoes"
+msgstr "浮空鞋"
+
+msgctxt "card-filter"
+msgid "Air Shoes"
+msgstr "空中鞋"
+
+msgctxt "card-filter"
+msgid "Undershirt"
+msgstr "保命衣"
+
+msgctxt "card-filter"
+msgid "First Barrier"
+msgstr "开局护盾"
+
+msgctxt "card-filter"
+msgid "Chip Recovery"
+msgstr "芯片回复"
+
+msgctxt "card-filter"
+msgid "Gauge"
+msgstr "计量槽"
+
+msgctxt "card-filter"
+msgid "Support"
+msgstr "支援"
+
+msgctxt "card-filter"
+msgid "Panel Trail"
+msgstr "地面效果"
+
+msgctxt "card-filter"
+msgid "Chip Shuffle"
+msgstr "芯片洗牌"
+
+msgctxt "card-filter"
+msgid "Soul"
+msgstr "灵魂"
+
+msgctxt "card-filter"
+msgid "All Guard"
+msgstr "全防御"
+
+msgctxt "card-filter"
+msgid "Full Synchro"
+msgstr "完全同步"
+
+msgctxt "card-filter"
+msgid "Bug Stop"
+msgstr "BUG停止"
+
+msgctxt "card-filter"
+msgid "Has Bug"
+msgstr "含BUG"
