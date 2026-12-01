@@ -216,7 +216,13 @@ const FORM_LIST_OPENING_MAPS: usize = CustomScreen::FORM_LIST_OPENING_MAPS;
 /// the others' in 13.
 const ADVANCE_NAME_CELLS: usize = 9;
 const ADVANCE_FIRST_ROW: i32 = 5;
-const LAYER_TILES: usize = 0x200;
+/// Tile capacity of the custom-screen HUD character block: 1024 tiles (the
+/// GBA's full 10-bit BG tile index space `0..0x3FF`) so games whose chip art
+/// sits near the end of charblock 0 (EXE3: `layout.art = 0x1C8`, 56 tiles to
+/// `0x1FF`) can still place up to 6 Program Advance chip names (`0x1C8 + 18 * 6
+/// = 0x234`) without wrapping onto window frame tiles (S-181) or panicking on
+/// the 5th pick (S-183).
+const LAYER_TILES: usize = 0x400;
 /// The window's background colors: what the original copies over cells
 /// the chip window leaves empty (`byte_802A6C0`, `byte_802A680`: solid 8
 /// and 7; a hidden slot's, the layout's `slot_blank`).
@@ -491,7 +497,10 @@ impl LayerTiles {
     /// Copy `tiles` to tile number `at` on.
     fn put(&mut self, at: u16, tiles: &Tiles) {
         let from = at as usize * Tiles::TILE;
-        let n = tiles.pixels.len().min(self.pixels.len().saturating_sub(from));
+        if from >= self.pixels.len() {
+            return;
+        }
+        let n = tiles.pixels.len().min(self.pixels.len() - from);
         self.pixels[from..from + n].copy_from_slice(&tiles.pixels[..n]);
     }
 
@@ -504,6 +513,9 @@ impl LayerTiles {
     /// Fill `n` tiles from `at` with one color index.
     fn fill(&mut self, at: u16, n: usize, index: u8) {
         let from = at as usize * Tiles::TILE;
+        if from >= self.pixels.len() {
+            return;
+        }
         let to = (from + n * Tiles::TILE).min(self.pixels.len());
         self.pixels[from..to].fill(index);
     }
@@ -3660,5 +3672,42 @@ mod tests {
             assert_eq!(layer.pixels[first_px], 0x001F);
             assert_eq!(layer.pixels[last_px], 0x03E0);
         }
+    }
+
+    #[test]
+    fn exe3_high_art_advance_names_fit_without_wrapping_or_panicking() {
+        // EXE3 places its 8x7 chip art at 0x1C8..0x1FF. During a Program Advance
+        // with 4, 5, or 6 picks, names at `art + 18 * k` reach up to tile 0x233.
+        // Previously LAYER_TILES = 0x200 caused the 4th pick (k=3, 0x1FE..0x20F)
+        // to wrap onto window frame tiles 0..15 (S-181) and the 5th pick (k=4,
+        // 0x210) to panic in LayerTiles::put (S-183).
+        let mut tiles = LayerTiles::new();
+        // Seed window frame tiles 1..16 with a distinct sentinel color.
+        tiles.fill(WINDOW_TILE, 16, 9);
+
+        let exe3_art = 0x1C8u16;
+        let stride = (2 * ADVANCE_NAME_CELLS) as u16;
+        for k in 0..6u16 {
+            let at = exe3_art + stride * k;
+            let color = (k as u8) + 1;
+            let name_tiles = Tiles { pixels: vec![color; stride as usize * Tiles::TILE] };
+            tiles.put(at, &name_tiles);
+            for offset in 0..stride {
+                assert!(
+                    tiles.tile(at + offset).iter().all(|&px| px == color),
+                    "PA pick {k} tile 0x{:X} must hold its own pixels without wrapping onto window frame tiles",
+                    at + offset
+                );
+            }
+        }
+        // Window frame tiles 1..16 must remain intact.
+        for t in WINDOW_TILE..WINDOW_TILE + 16 {
+            assert!(tiles.tile(t).iter().all(|&px| px == 9));
+        }
+
+        // Out-of-range writes past LAYER_TILES must be a safe no-op, never panicking.
+        let past_end = LAYER_TILES as u16 + 16;
+        tiles.put(past_end, &Tiles { pixels: vec![3; Tiles::TILE] });
+        tiles.fill(past_end, 4, 5);
     }
 }
