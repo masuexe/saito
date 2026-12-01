@@ -30,6 +30,7 @@ local PARA_FX = new.effect { sprite = asset.sprite("paralyze-fx"), anim = 0, pal
 
 local SHOCKWAVE_SOUND = asset.sound("shockwave")
 local BLAST_SOUND = asset.sound("hit-bomb")
+local BIG_BLAST_SOUND = asset.sound("big-explosion")
 local CRACK_SOUND = asset.sound("panel-crack")
 local TICK_SOUND = asset.sound("timebomb-tick")
 local LAST_TICK_SOUND = asset.sound("timebomb-last")
@@ -223,14 +224,36 @@ local LINEOUT_CTRL = new.kind {
 }
 
 -- =============================================================================
--- 3. TimeBom1..3 (Chips 88..90): Countdown obstacle blasting enemy area!
+-- 3. TimeBom1..3 (Chips 88..90): Class-1 40/60/80-HP countdown obstacle on frontmost
+--    enemy column blasting entire territory for Null (`0xED`)!
 -- =============================================================================
-type TimeBomState = { sub: number, ticks: number }
+local function frontmost_enemy_free_panel(side: number): (number?, number?)
+    local opp_side = bit32.bxor(side, 1)
+    local start_x, end_x, step_x = if side == 0 then 1 else 6, if side == 0 then 6 else 1, if side == 0 then 1 else -1
+    local x = start_x
+    while (step_x > 0 and x <= end_x) or (step_x < 0 and x >= end_x) do
+        local rows: { number } = {}
+        for y = 1, 3 do
+            local p = field.panel(x, y)
+            if p and p.alliance == opp_side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+                table.insert(rows, y)
+            end
+        end
+        if #rows > 0 then
+            local ry = rows[(battle.rng_positive() % #rows) + 1]
+            return x, ry
+        end
+        x += step_x
+    end
+    return nil, nil
+end
+
+type TimeBomState = { sub: number, ticks: number, init_hp: number }
 
 local TIMEBOM_OBJ = new.kind {
     id = "field/timebomb",
     pool = "attack",
-    state = { sub = "u8", ticks = "u16" },
+    state = { sub = "u8", ticks = "u16", init_hp = "u16" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -239,18 +262,19 @@ local TIMEBOM_OBJ = new.kind {
                 me:free()
                 return
             end
+            local s = me.state :: TimeBomState
             me.visible = true
             local sp = me.sprite
             sp:load(TIMEBOMB_SPRITE)
             sp.shadow = "ground"
             sp:set_flip(0)
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
-            me.hp, me.max_hp = 80, 80
+            local hp = if s.init_hp > 0 then s.init_hp else 40
+            me.hp, me.max_hp = hp, hp
             me.timer = 6000
-            local s = me.state :: TimeBomState
             s.sub = 0
             s.ticks = 60
             if not me:create_collision() then
@@ -267,6 +291,7 @@ local TIMEBOM_OBJ = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
+            me.sprite.white = false
             me:take_damage(0)
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
@@ -287,10 +312,12 @@ local TIMEBOM_OBJ = new.kind {
                 if s.sub < 2 then
                     s.sub += 1
                     s.ticks = 60
+                    me.anim, me.anim_loaded = 1 + s.sub, 0xFF
                     battle.play_sound(TICK_SOUND)
                 elseif s.sub == 2 then
                     s.sub = 3
                     s.ticks = 30
+                    me.anim, me.anim_loaded = 4, 0xFF
                     battle.play_sound(LAST_TICK_SOUND)
                 else
                     local cur_p = field.panel(me.panel_x, me.panel_y)
@@ -301,18 +328,18 @@ local TIMEBOM_OBJ = new.kind {
                     hitbox.spawn(me, {
                         panel_x = me.panel_x,
                         panel_y = me.panel_y,
-                        element = 0,
+                        element = 0, -- Null (`AE2E` `0x080AA968`)!
                         z = 0,
                         region = area,
                         hit_effect = sparks.blast,
-                        target = collision.hits_navis,
+                        target = collision.hits_both_sides,
                         self_type = collision.piercing,
                         damage = me.damage,
                         stamina = me.stamina,
                         hit_mod = 3,
                     })
                     battle.region_effects(me.panel_x, me.panel_y, area, atk_side, BLAST_FX, 0)
-                    battle.play_sound(BLAST_SOUND)
+                    battle.play_sound(BIG_BLAST_SOUND)
                     battle.shake_camera(1, 30)
                     c:set_region(nil)
                     obstacle.unregister(me)
@@ -329,21 +356,25 @@ local TIMEBOM_OBJ = new.kind {
     end,
 }
 
+type TimeBomCtrlState = { bonus: number, hp: number }
+
 local TIMEBOM_CTRL = new.kind {
     id = "field/timebomb-controller",
     pool = "effect",
-    state = { bonus = "u16" },
+    state = { bonus = "u16", hp = "u16" },
     update = dimming_chips.phases {
         name = "TimeBomb",
         effect = function(me: Object)
             if me.phase_init == 0 then
-                local s = me.state :: { bonus: number }
-                local rx, ry = random_enemy_panel(me.alliance, true)
-                if field.valid(rx, ry) and field.check(rx, ry, SOLID_PANEL, OCCUPIED_PANEL) then
+                local s = me.state :: TimeBomCtrlState
+                local rx, ry = frontmost_enemy_free_panel(me.alliance)
+                if rx and ry and field.valid(rx, ry) and field.check(rx, ry, SOLID_PANEL, OCCUPIED_PANEL) then
                     local o = battle.spawn(TIMEBOM_OBJ)
                     if o then
                         o.panel_x, o.panel_y = rx, ry
                         o.alliance, o.flip = me.alliance, me.flip
+                        o.hp, o.max_hp = s.hp, s.hp
+                        ;(o.state :: TimeBomState).init_hp = s.hp
                         o:set_damage_word(dimming_chips.damage_plus(me, s.bonus))
                         o.run_while_dimmed = true
                         obstacle.register(o, me.alliance, 1)
@@ -362,7 +393,9 @@ local TIMEBOM_CTRL = new.kind {
 }
 
 -- =============================================================================
--- 4. Mine (Chip 94): Hidden trap on random enemy panel dealing 300 on step!
+-- 4. Mine (Chip 94): Class-0 hidden trap on random enemy panel dealing 300 on step!
+--    AE2E `DimChip29_Mine` (`0x080C6318`): shows `"Mine"` on BOTH consoles (`hidden = false`),
+--    evicts Class-1 object AND registers in Class-0 (`2`/side FIFO)!
 -- =============================================================================
 local MINE_OBJ = new.kind {
     id = "field/mine-trap",
@@ -371,16 +404,19 @@ local MINE_OBJ = new.kind {
         local l = me.lifecycle
         if l == "init" then
             if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                obstacle.unregister(me)
                 me:free()
                 return
             end
             me.visible = false
+            me.hp, me.max_hp = 1, 1
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.timer = 6000
             me:set_lifecycle("update")
         elseif l == "update" then
-            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            if battle.over() or me.hp == 0 or not field.solid(me.panel_x, me.panel_y) then
+                obstacle.unregister(me)
                 me:set_lifecycle("destroy")
                 return
             end
@@ -404,13 +440,15 @@ local MINE_OBJ = new.kind {
                         hit_mod = 3,
                     })
                     battle.effect(me.pos, BLAST_FX)
-                    battle.play_sound(BLAST_SOUND)
+                    battle.play_sound(BIG_BLAST_SOUND)
+                    obstacle.unregister(me)
                     me:set_lifecycle("destroy")
                     return
                 end
             end
             me.timer -= 1
             if me.timer <= 0 then
+                obstacle.unregister(me)
                 me:set_lifecycle("destroy")
             end
         else
@@ -425,7 +463,7 @@ local MINE_CTRL = new.kind {
     state = { bonus = "u16" },
     update = dimming_chips.phases {
         name = "Mine",
-        hidden = true,
+        hidden = false,
         effect = function(me: Object)
             if me.phase_init == 0 then
                 local s = me.state :: { bonus: number }
@@ -434,7 +472,12 @@ local MINE_CTRL = new.kind {
                 if o then
                     o.panel_x, o.panel_y = rx, ry
                     o.alliance, o.flip = me.alliance, me.flip
+                    o.hp, o.max_hp = 1, 1
                     o:set_damage_word(dimming_chips.damage_plus(me, s.bonus))
+                    -- Evict active Class-1 summon (`0x080861BE`) and register in Class-0 (`2`/side FIFO)!
+                    obstacle.register(o, me.alliance, 1)
+                    obstacle.unregister(o)
+                    obstacle.register(o, me.alliance, 0)
                 end
                 battle.play_sound(APPEAR_SOUND)
                 me.timer = 30
@@ -632,10 +675,11 @@ local BARRAGE_CTRL = new.kind {
                 me.phase_init = 4
                 return
             end
-            local t = me.timer - 1
-            me.timer = int.u16(t)
-            if t > 0 then
-                return
+            if me.timer > 0 then
+                me.timer -= 1
+                if me.timer > 0 then
+                    return
+                end
             end
             if s.shots_left == 0 then
                 dimming_chips.done(me)
@@ -957,12 +1001,16 @@ local lineout: Chip = {
     end,
 }
 
-local function timebom_hook(user: Object, spec: DimmingChipSpec): Object?
-    local o = dimming_chips.spawn(TIMEBOM_CTRL, user, spec, true)
-    if o then
-        (o.state :: { bonus: number }).bonus = spec.bonus
+local function timebom_hook(hp: number): (user: Object, spec: DimmingChipSpec) -> Object?
+    return function(user: Object, spec: DimmingChipSpec): Object?
+        local o = dimming_chips.spawn(TIMEBOM_CTRL, user, spec, true)
+        if o then
+            local s = o.state :: TimeBomCtrlState
+            s.bonus = spec.bonus
+            s.hp = hp
+        end
+        return o
     end
-    return o
 end
 
 local timebom1: Chip = {
@@ -976,7 +1024,7 @@ local timebom1: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
-    dimming = timebom_hook,
+    dimming = timebom_hook(40),
 }
 
 local timebom2: Chip = {
@@ -990,7 +1038,7 @@ local timebom2: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
-    dimming = timebom_hook,
+    dimming = timebom_hook(60),
 }
 
 local timebom3: Chip = {
@@ -1004,7 +1052,7 @@ local timebom3: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
-    dimming = timebom_hook,
+    dimming = timebom_hook(80),
 }
 
 local mine: Chip = {

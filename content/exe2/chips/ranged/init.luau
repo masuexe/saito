@@ -206,7 +206,7 @@ local FIRERAT_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(RATTON_SPRITE)
-            sprite.shadow = "with_sprite"
+            sprite.shadow = "ground"
             sprite.palette = 1
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
@@ -225,7 +225,7 @@ local FIRERAT_KIND = new.kind {
             me:setup_collision(collision.neutral_object, collision.everything, 0)
             me.collision:set_region(regions.single)
             me.collision:present()
-            obstacle.register(me, me.alliance, 0)
+            obstacle.register(me, me.alliance, 1)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -688,7 +688,7 @@ local MAGBOMB_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(BOMB_SPRITE)
-            sprite.shadow = "with_sprite"
+            sprite.shadow = "ground"
             sprite.palette = 0
             me.anim, me.anim_loaded = 1, 0xFF
             s.ticks_left = 40

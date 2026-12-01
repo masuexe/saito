@@ -36,6 +36,7 @@ helpers.SPR = {
     thunderman = asset.sprite("thunderman"),
     snakeman = asset.sprite("snakeman"),
     gateman = asset.sprite("gateman"),
+    gateman_portal = asset.sprite("gateman-portal"),
     planetman = asset.sprite("planetman"),
     napalmman = asset.sprite("napalmman"),
     pharaohman = asset.sprite("pharaohman"),

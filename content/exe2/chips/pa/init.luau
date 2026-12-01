@@ -33,8 +33,8 @@ local zeta = require("../lib/zeta")
 local SOLID_PANEL = 0x10
 local OCCUPIED_PANEL = 0x3F880080
 local DRAIN_ELEMENT = 5
-local DRAIN_DAMAGE = 0x8001 -- 1 HP direct drain + piercing bit
-local DRAIN_COUNTER = 0x0080 -- non-countering
+local DRAIN_DAMAGE = 1
+local DRAIN_COUNTER = 0x81
 
 local PA_CODES: { string } = {}
 local SWORD_HIT = { hits = collision.hits_navis, is = collision.slash }
@@ -54,7 +54,9 @@ local SPR = {
     cannon = asset.sprite("cannon"),
     burst = asset.sprite("spreader-burst"),
     anubis = asset.sprite("anubis"),
+    pharaohman = asset.sprite("pharaohman"),
     timebomb = asset.sprite("timebomb"),
+    timebomb_plus = asset.sprite("timebomb-plus"),
     crsshld = asset.sprite("crsshld"),
     explosion = asset.sprite("explosion"),
     puff = asset.sprite("small-puff"),
@@ -62,6 +64,14 @@ local SPR = {
     hit_spark = asset.sprite("hit-spark"),
     shot = asset.sprite("spreader-shot"),
     heal = asset.sprite("heal"),
+    dash = asset.sprite("dash"),
+    gater_1 = asset.sprite("gater-1"),
+    gater_2 = asset.sprite("gater-2"),
+    gater_3 = asset.sprite("gater-3"),
+    gater_4 = asset.sprite("gater-4"),
+    gater_5 = asset.sprite("gater-5"),
+    gater_6 = asset.sprite("gater-6"),
+    gater_7 = asset.sprite("gater-7"),
 }
 
 local LOOKS = {
@@ -78,7 +88,7 @@ local FX = {
     burst = new.effect { sprite = SPR.burst, anim = 0, palette = 0, steps = 12 },
     life_slash = new.effect { sprite = SPR.life_sword, anim = 0, palette = 0, steps = 15 },
     hero_slash = new.effect { sprite = SPR.sword, anim = 0, palette = 0, steps = 12 },
-    spark = new.effect { sprite = SPR.hit_spark, anim = 0, palette = 0, steps = 8 },
+    spark = new.effect { sprite = SPR.hit_spark, anim = 0, palette = 0, steps = 6 },
     heal = new.effect { sprite = SPR.heal, anim = 0, palette = 0, steps = 16 },
     charge = new.effect { sprite = SPR.charge_glow, anim = 0, palette = 0, steps = 30 },
 }
@@ -90,6 +100,8 @@ local SFX = {
     sword = asset.sound("sword-swing"),
     big_sword = asset.sound("big-sword-swing"),
     blast = asset.sound("hit-bomb"),
+    big_blast = asset.sound("big-explosion"),
+    gater_shot = asset.sound("aura-strip"), -- AE2E `0x113` (`0x080B7B20`)
     throw = asset.sound("minibomb-throw"),
     crack = asset.sound("panel-crack"),
     spreader = asset.sound("spreader"),
@@ -116,13 +128,33 @@ local function dim_spawn(kind: Kind, user: Object, spec: DimmingChipSpec, side_o
     return o
 end
 
-local function random_enemy_free_panel(side: number): (number?, number?)
+local function frontmost_enemy_free_panel(side: number): (number?, number?)
     local opp_side = bit32.bxor(side, 1)
+    local start_x, end_x, step_x = if side == 0 then 1 else 6, if side == 0 then 6 else 1, if side == 0 then 1 else -1
+    local x = start_x
+    while (step_x > 0 and x <= end_x) or (step_x < 0 and x >= end_x) do
+        local rows: { number } = {}
+        for y = 1, 3 do
+            local p = field.panel(x, y)
+            if p and p.alliance == opp_side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+                table.insert(rows, y)
+            end
+        end
+        if #rows > 0 then
+            local ry = rows[(battle.rng_positive() % #rows) + 1]
+            return x, ry
+        end
+        x += step_x
+    end
+    return nil, nil
+end
+
+local function random_own_free_panel(side: number): (number?, number?)
     local list: { number } = {}
     for y = 1, 3 do
         for x = 1, 6 do
             local p = field.panel(x, y)
-            if p and p.alliance == opp_side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if p and p.alliance == side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
                 table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
             end
         end
@@ -690,14 +722,17 @@ local TIMEBOM_PLUS_ACTIONS: { [number]: (Object) -> () } = {
         if s.sub == 0 then
             s.sub = 4
             s.ticks = 60
+            me.anim, me.anim_loaded = 2, 0xFF
             battle.play_sound(SFX.tick)
         elseif s.sub == 4 then
             s.sub = 8
             s.ticks = 60
+            me.anim, me.anim_loaded = 3, 0xFF
             battle.play_sound(SFX.tick)
         elseif s.sub == 8 then
             s.sub = 12
             s.ticks = 30
+            me.anim, me.anim_loaded = 4, 0xFF
             battle.play_sound(SFX.tick_last)
         else
             local cur_panel = field.panel(me.panel_x, me.panel_y)
@@ -708,18 +743,18 @@ local TIMEBOM_PLUS_ACTIONS: { [number]: (Object) -> () } = {
             hitbox.spawn(me, {
                 panel_x = me.panel_x,
                 panel_y = me.panel_y,
-                element = 0,
+                element = 0, -- Null (`AE2E` `0x080AA968`)!
                 z = 0,
                 region = area,
                 hit_effect = sparks.blast,
-                target = collision.hits_navis,
+                target = collision.hits_both_sides,
                 self_type = collision.piercing,
                 damage = me.damage,
                 stamina = me.stamina,
                 hit_mod = 3,
             })
             battle.region_effects(me.panel_x, me.panel_y, area, attacker_side, FX.blast, 0)
-            battle.play_sound(SFX.blast)
+            battle.play_sound(SFX.big_blast)
             battle.shake_camera(2, 48)
             me.hp = 1
             me:set_action(2)
@@ -742,7 +777,7 @@ local TIMEBOM_PLUS_OBJ = new.kind {
             end
             me.visible = true
             local sp = me.sprite
-            sp:load(SPR.timebomb)
+            sp:load(SPR.timebomb_plus)
             sp.shadow = "ground"
             sp:set_flip(0)
             me.anim, me.anim_loaded = 0, 0
@@ -751,7 +786,7 @@ local TIMEBOM_PLUS_OBJ = new.kind {
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
             me.element = 0
-            me.hp, me.max_hp = 200, 200
+            me.hp, me.max_hp = 300, 300
             me.timer = 6000
             local s = me.state :: TimeBomPlusState
             s.sub = 0
@@ -797,12 +832,13 @@ local TIMEBOM_PLUS_CTRL = new.kind {
         name = "TimeBom+",
         effect = function(me: Object)
             if me.phase_init == 0 then
-                local rx, ry = random_enemy_free_panel(me.alliance)
+                local rx, ry = frontmost_enemy_free_panel(me.alliance)
                 if rx and ry then
                     local o = battle.spawn(TIMEBOM_PLUS_OBJ)
                     if o then
                         o.panel_x, o.panel_y = rx, ry
                         o.alliance, o.flip = me.alliance, me.flip
+                        o.hp, o.max_hp = 300, 300
                         o:set_damage_word(dimming_chips.damage_plus(me, 0))
                         o.run_while_dimmed = true
                         obstacle.register(o, me.alliance, 1)
@@ -895,15 +931,16 @@ local HVYSTAMP_CTRL = new.kind {
 }
 
 -- =============================================================================
--- 10. PoisPhar (`297`): Dimming 300-HP Poison Pharaoh statue placed ahead that
---     rapidly drains opponent grounded HP (1 HP every 3 ticks = 20 HP/sec)!
+-- 10. PoisPhar (`297`): Dimming Class-1 300-HP Poison Pharaoh coffin (`08-11` anim `3`)
+--     dropped on a random own panel (`20`f from `z=160`, `6000`f lifetime) that drains
+--     grounded enemy HP every 1 frame (`60` HP/sec, `AE2E` `0x080B51B4`)!
 -- =============================================================================
-type PoisPharObjState = { tick: number }
+type PoisPharObjState = { drop_ticks: number }
 
 local POISPHAR_OBJ = new.kind {
     id = "pa/poisphar-statue",
     pool = "attack",
-    state = { tick = "u8" },
+    state = { drop_ticks = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -918,24 +955,24 @@ local POISPHAR_OBJ = new.kind {
             end
             me.visible = true
             local sp = me.sprite
-            sp:load(SPR.anubis)
+            sp:load(SPR.pharaohman)
             sp.shadow = "ground"
-            sp.palette = 1
+            sp.palette = 0
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = 3, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
             me.element = 0
             me.hp, me.max_hp = 300, 300
-            me.timer = 3600
-            ;(me.state :: PoisPharObjState).tick = 0
+            me.timer = 6000
+            ;(me.state :: PoisPharObjState).drop_ticks = 20
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
                 return
             end
-            me:setup_collision(collision.neutral_object, collision.everything, 0)
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
@@ -944,6 +981,25 @@ local POISPHAR_OBJ = new.kind {
             local c = me.collision
             c:remove()
             me.sprite.white = false
+            local s = me.state :: PoisPharObjState
+            if s.drop_ticks > 0 then
+                s.drop_ticks -= 1
+                me.pos = Vec3.new(me.pos.x, me.pos.y, s.drop_ticks * 0x08_0000)
+                if battle.over() or me.hp == 0 or not field.solid(me.panel_x, me.panel_y) then
+                    c:set_region(nil)
+                    obstacle.unregister(me)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                c:present()
+                if battle.dimmed() then
+                    me:update_sprite_while_dimmed()
+                else
+                    me:update_sprite()
+                end
+                return
+            end
             obstacle.take_hits(me)
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
@@ -958,25 +1014,21 @@ local POISPHAR_OBJ = new.kind {
                 c:present()
                 return
             end
-            local s = me.state :: PoisPharObjState
-            s.tick += 1
-            if s.tick >= 3 then
-                s.tick = 0
-                local area = regions.other_area[me.alliance]
-                battle.hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = DRAIN_ELEMENT,
-                    z = 0,
-                    region = area,
-                    hit_effect = nil,
-                    target = collision.nothing,
-                    self_type = collision.drain,
-                    damage = DRAIN_DAMAGE,
-                    stamina = DRAIN_COUNTER,
-                    hit_mod = 0,
-                })
-            end
+            -- AE2E `0x080B51B4`: period = 1 frame (`60` HP/sec direct drain)!
+            local area = regions.other_area[me.alliance]
+            battle.hitbox(me, {
+                panel_x = me.panel_x,
+                panel_y = me.panel_y,
+                element = DRAIN_ELEMENT,
+                z = 0,
+                region = area,
+                hit_effect = nil,
+                target = collision.nothing,
+                self_type = collision.drain,
+                damage = DRAIN_DAMAGE,
+                stamina = DRAIN_COUNTER,
+                hit_mod = 0,
+            })
             me.timer -= 1
             if me.timer <= 0 then
                 c:set_region(nil)
@@ -1000,15 +1052,13 @@ local POISPHAR_CTRL = new.kind {
         name = "PoisPhar",
         effect = function(me: Object)
             if me.phase_init == 0 then
-                local user = me.related1 or battle.player(me.alliance)
-                local dir = if me.alliance == 0 then 1 else -1
-                local tx = (if user then user.panel_x else me.panel_x) + dir
-                local ty = if user then user.panel_y else me.panel_y
-                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                local tx, ty = random_own_free_panel(me.alliance)
+                if tx and ty and field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
                     local o = battle.spawn(POISPHAR_OBJ)
                     if o then
                         o.panel_x, o.panel_y = tx, ty
                         o.alliance, o.flip = me.alliance, me.flip
+                        o.hp, o.max_hp = 300, 300
                         o.run_while_dimmed = true
                         obstacle.register(o, me.alliance, 1)
                     end
@@ -1029,15 +1079,29 @@ local POISPHAR_CTRL = new.kind {
 }
 
 -- =============================================================================
--- 11. Gater (`298`, non-dimming `flags = 0x01`!):
---     GateMan chest-gate opens and dispatches 9 homing 100-damage soldiers!
+-- 11. Gater (`298`, AE2E `DimChip35_Gater` `0x080C7240` + `Atk 0x88` `0x080B7A8C`):
+--     SCREEN-DIMMING PA (`family = 24, sub = 57`, `ChipAct24` -> `StartDimmingChipSequence`)!
+--     Spawns PA MegaMan at `(mm.x, mm.y)` + GateMan at `(mm.x + facing, mm.y)` (fizzles if
+--     blocked/missing), opens chest gate, and fires `3 x 3 = 9` 2D aimed cyber-creatures
+--     (`100`+plus Null, `hit_mod = 3`, `4`f apart, SFX `0x113`) that detonate on `Prism`!
 -- =============================================================================
-type SoldierState = { tracked_y: boolean }
+local GATER_CREATURES: { { sprite: SpriteAsset, anim: number } } = {
+    { sprite = SPR.dash, anim = 0 },
+    { sprite = SPR.gater_1, anim = 1 },
+    { sprite = SPR.gater_2, anim = 0 },
+    { sprite = SPR.gater_3, anim = 0 },
+    { sprite = SPR.gater_4, anim = 13 },
+    { sprite = SPR.gater_5, anim = 0 },
+    { sprite = SPR.gater_6, anim = 0 },
+    { sprite = SPR.gater_7, anim = 0 },
+}
+
+type GaterShotState = { vx: number, vy: number, pick: number }
 
 local GATER_SOLDIER_KIND = new.kind {
     id = "pa/gater-soldier",
     pool = "attack",
-    state = { tracked_y = "bool" },
+    state = { vx = "i32", vy = "i32", pick = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1045,56 +1109,45 @@ local GATER_SOLDIER_KIND = new.kind {
                 me:free()
                 return
             end
+            local s = me.state :: GaterShotState
+            local entry = GATER_CREATURES[(s.pick % 8) + 1]
             me.visible = true
             local sp = me.sprite
-            sp:load(SPR.shot)
+            sp:load(entry.sprite)
             sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = entry.anim, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
-            ;(me.state :: SoldierState).tracked_y = false
+            me.run_while_dimmed = true
             if not me:create_collision() then
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack, collision.hits_navis, 1)
+            me:setup_collision(collision.piercing, collision.hits_navis, 3)
             me.collision:set_hit_effect(sparks.heavy)
             me.collision:set_region(regions.single)
             me.collision:present()
+            battle.play_sound(SFX.gater_shot)
             me:set_lifecycle("update")
-            me:update_sprite()
+            me:update_sprite_while_dimmed()
         elseif l == "update" then
             local c = me.collision
             c:remove()
             me:hit_spark()
             if battle.over() or c.hit_flags ~= 0 then
                 c:set_region(nil)
-                battle.effect(me.pos, FX.puff)
+                local fx = battle.effect(me.pos, FX.puff)
+                if fx then
+                    fx.run_while_dimmed = true
+                end
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
-            if battle.dimmed() then
-                c:present()
-                return
-            end
-            local s = me.state :: SoldierState
-            local tx, ty = navi_helpers.enemy_target(me.alliance)
+            local s = me.state :: GaterShotState
             local p = me.pos
-            local ny = p.y
-            if not s.tracked_y and ((me.facing > 0 and me.panel_x <= tx) or (me.facing < 0 and me.panel_x >= tx)) then
-                local _, cy = field.center(me.panel_x, ty)
-                if math.abs(cy - p.y) <= 0x06_0000 then
-                    ny = cy
-                    s.tracked_y = true
-                elseif cy > p.y then
-                    ny = int.i32(p.y + 0x05_0000)
-                else
-                    ny = int.i32(p.y - 0x05_0000)
-                end
-            end
-            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x09_0000), ny, p.z)
+            me.pos = Vec3.new(int.i32(p.x + s.vx), int.i32(p.y + s.vy), p.z)
             me:set_panel_from_coordinates()
             if not field.valid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
@@ -1104,55 +1157,103 @@ local GATER_SOLDIER_KIND = new.kind {
             end
             c.panel_x, c.panel_y = me.panel_x, me.panel_y
             c:present()
-            me:update_sprite()
+            if battle.dimmed() then
+                me:update_sprite_while_dimmed()
+            else
+                me:update_sprite()
+            end
         else
             me:destroy()
         end
     end,
 }
 
-type GaterState = { timer: number, spawned: number }
+type GaterCtrlState = { spawned: number, fizzled: boolean, gate_x: number, gate_y: number }
 
-local GATER_ACTION = new.action {
-    id = "gater/action",
-    state = { timer = "u16", spawned = "u8" },
-    update = function(me: Object, s: GaterState)
-        if me.step_init == 0 then
-            me:set_animation(anims.idle(me))
-            me:open_counter_window()
-            me:set_status("using_action", true)
-            attachment.attach(me, LOOKS.gateman_chest, "related", 0)
-            battle.play_sound(SFX.appear)
-            s.timer = 0
-            s.spawned = 0
-            me.step_init = 4
-            return
-        end
-        s.timer += 1
-        if s.spawned < 9 and s.timer >= 8 and (s.timer - 8) % 9 == 0 then
-            s.spawned += 1
-            battle.play_sound(SFX.throw)
-            local sx = me.panel_x + me.facing
-            local sy = ((s.spawned - 1) % 3) + 1
-            if not field.valid(sx, sy) then
-                sy = me.panel_y
+local GATER_CTRL = new.kind {
+    id = "pa/gater-controller",
+    pool = "effect",
+    state = { spawned = "u8", fizzled = "bool", gate_x = "u8", gate_y = "u8" },
+    update = navi_helpers.navi_phases {
+        name = "Gater",
+        no_anti_navi = true,
+        user_stays = true,
+        appear = function(me: Object): boolean
+            local s = me.state :: GaterCtrlState
+            if me.phase_init == 0 then
+                local side = me.alliance
+                local dir = if side == 0 then 1 else -1
+                local user = me.related1 or battle.player(side)
+                local ux = if user then user.panel_x else me.panel_x
+                local uy = if user then user.panel_y else me.panel_y
+                local gx = ux + dir
+                -- AE2E `0x080A1BC8`: GateMan spawns at `(mm.x + facing, mm.y)` — fizzles if invalid/blocked!
+                if not field.valid(gx, uy) or not field.check(gx, uy, SOLID_PANEL, OCCUPIED_PANEL) then
+                    s.fizzled = true
+                    battle.play_sound(SFX.fade)
+                    return true
+                end
+                s.fizzled = false
+                s.gate_x, s.gate_y = gx, uy
+                navi_helpers.begin_navi(me, SPR.gateman, true)
+                navi_helpers.move_navi(me, gx, uy, 0)
+                me.anim, me.anim_loaded = 6, 0xFF
+                me.timer = 0
+                me.phase_init = 4
             end
-            if field.valid(sx, sy) then
+            me:update_sprite_while_dimmed()
+            me.timer += 1
+            return me.timer >= 14
+        end,
+        effect = function(me: Object)
+            local s = me.state :: GaterCtrlState
+            if s.fizzled then
+                navi_helpers.end_navi(me)
+                return
+            end
+            if me.phase_init == 0 then
+                s.spawned = 0
+                me.timer = 0
+                me.phase_init = 4
+            end
+            if me.timer > 0 then
+                me.timer -= 1
+                me:update_sprite_while_dimmed()
+                if s.spawned >= 9 and me.timer == 0 then
+                    navi_helpers.end_navi(me)
+                end
+                return
+            end
+            if s.spawned < 9 then
+                s.spawned += 1
+                local side = me.alliance
+                local dir = if side == 0 then 1 else -1
+                local tx, ty = navi_helpers.enemy_target(side)
+                local sx, sy = field.center(s.gate_x, s.gate_y)
+                local ex, ey = field.center(tx, ty)
+                local dx = ex - sx
+                local dy = ey - sy
+                local steps = math.max(1, math.floor(math.abs(dx) / (0x0A_0000)))
+                local vx = if (dx * dir) > 0 then math.floor(dx / steps) else (dir * 0x0A_0000)
+                local vy = if (dx * dir) > 0 then math.floor(dy / steps) else 0
                 local o = battle.spawn(GATER_SOLDIER_KIND)
                 if o then
-                    o.panel_x, o.panel_y = sx, sy
-                    o.alliance, o.flip = me.alliance, me.flip
+                    o.panel_x, o.panel_y = s.gate_x, s.gate_y
+                    o.alliance, o.flip = side, me.flip
                     o.element = 0
-                    o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                    o.run_while_dimmed = true
+                    o:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                    local os = o.state :: GaterShotState
+                    os.vx = vx
+                    os.vy = vy
+                    os.pick = battle.rng_positive() % 8
                 end
+                me.timer = if s.spawned >= 9 then 32 else 4
             end
-        end
-        if s.spawned >= 9 and s.timer >= 96 then
-            me.related1 = nil
-            battle.play_sound(SFX.fade)
-            me:exit_attack()
-        end
-    end,
+            me:update_sprite_while_dimmed()
+        end,
+        leave = navi_helpers.leave_standard(),
+    },
 }
 
 -- =============================================================================
@@ -1189,9 +1290,11 @@ local GTSSHOOT_CTRL = new.kind {
                 me.timer = 20
                 me.phase_init = 4
             end
-            me.timer -= 1
+            if me.timer > 0 then
+                me.timer -= 1
+            end
             me:update_sprite_while_dimmed()
-            if me.timer <= 0 then
+            if me.timer == 0 then
                 navi_helpers.end_navi(me)
             end
         end,
@@ -1244,9 +1347,8 @@ local BIGHEART_CTRL = new.kind {
                 local user = me.related1 or battle.player(me.alliance)
                 if user and not user:status("dead") then
                     navi_helpers.move_navi(me, user.panel_x, user.panel_y, 0)
-                    user:heal(user.max_hp, true)
-                    navi_helpers.dim_effect(user.pos, FX.heal, me.alliance)
-                    battle.play_sound(SFX.recover)
+                    -- AE2E `0x080BCA56`: calls `AddActorHP` directly (`check_trap = false`), NEVER triggers AntiRecv!
+                    user:heal(user.max_hp, false)
                 end
             elseif s.stage == 2 and me.timer >= 38 then
                 navi_helpers.end_navi(me)
@@ -1883,13 +1985,15 @@ local chips: { [string]: Chip } = {
         damage = 100,
         hit_param = 0,
         lockout = 0,
-        flags = { "has_damage" },
+        flags = { "dimming", "has_damage" },
         program_advances = {
             { order = 27, sequence = { supports.wind, supports.fan, navis.gateman } },
             { order = 28, sequence = { supports.wind, supports.fan, navis.gatemanv2 } },
             { order = 29, sequence = { supports.wind, supports.fan, navis.gatemanv3 } },
         },
-        action = GATER_ACTION,
+        dimming = function(user: Object, spec: DimmingChipSpec): Object?
+            return dim_spawn(GATER_CTRL, user, spec)
+        end,
     },
     gtsshoot = {
         codes = PA_CODES,

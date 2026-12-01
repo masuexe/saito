@@ -60,8 +60,8 @@ local ROLL_CTRL = new.kind {
                 local user = me.related1 or battle.player(me.alliance)
                 if user and not user:status("dead") then
                     h.move_navi(me, user.panel_x, user.panel_y)
-                    user:heal(s.heal_hp, true)
-                    h.dim_effect(user.pos, FX.heal)
+                    -- AE2E `0x080BCA56`: calls `AddActorHP` directly (`check_trap = false`), NEVER triggers AntiRecv!
+                    user:heal(s.heal_hp, false)
                 end
             elseif me.timer >= 46 then
                 h.end_navi(me)
@@ -155,10 +155,12 @@ local PROTOMAN_CTRL = new.kind {
                 me.phase_init = 4
                 return
             end
-            me.timer -= 1
             if me.timer > 0 then
-                me:update_sprite_while_dimmed()
-                return
+                me.timer -= 1
+                if me.timer > 0 then
+                    me:update_sprite_while_dimmed()
+                    return
+                end
             end
             local opp_side = bit32.bxor(me.alliance, 1)
             local enemies = battle.alive_actors(opp_side)
@@ -254,10 +256,12 @@ local PACK1_CTRL = new.kind {
                 me.phase_init = 4
                 return
             end
-            me.timer -= 1
             if me.timer > 0 then
-                me:update_sprite_while_dimmed()
-                return
+                me.timer -= 1
+                if me.timer > 0 then
+                    me:update_sprite_while_dimmed()
+                    return
+                end
             end
             local side = me.alliance
             local dir = if side == 0 then 1 else -1
