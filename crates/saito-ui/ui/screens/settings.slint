@@ -338,6 +338,14 @@ component SettingsPage inherits Page {
                     first: true;
                 }
 
+                // Split each section into its own conditional VerticalLayout so Slint allocates each section
+                // sequentially instead of building one ~800 KB monolithic SettingsPage struct on the stack
+                // (which overflowed the 1 MB default stack on Windows and Android in v0.11.0: S-182, S-184).
+                if !SettingsView.about: VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
+
                 Rectangle {
                     height: row1.height;
                     row1 := SettingLabel {
@@ -406,10 +414,16 @@ component SettingsPage inherits Page {
                         text: I18n.upper(@tr("Check now"));
                     }
                 }
+                }
 
                 g-video := GroupTitle {
                     text: I18n.upper(@tr("Video"));
                 }
+
+                if !SettingsView.about: VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
 
                 if SettingsView.custom-themes-allowed: Rectangle {
                     height: theme-row.height;
@@ -631,6 +645,12 @@ component SettingsPage inherits Page {
                         chosen: SettingsView.sync-dark-buster-arm ? 1 : 0;
                     }
                 }
+                }
+
+                if !SettingsView.about: VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
 
                 // (Video's graphics enhancements: a part of the group, under a title of their own.)
                 SubTitle {
@@ -804,10 +824,16 @@ component SettingsPage inherits Page {
                         text: I18n.upper(@tr("Clear"));
                     }
                 }
+                }
 
                 g-audio := GroupTitle {
                     text: I18n.upper(@tr("Audio"));
                 }
+
+                if !SettingsView.about: VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
 
                 Rectangle {
                     height: row6.height;
@@ -956,6 +982,12 @@ component SettingsPage inherits Page {
                         value: SettingsView.menu-bgm == "" ? SettingsView.menu-bgm-default : SettingsView.menu-bgm;
                     }
                 }
+                }
+
+                if !SettingsView.about: VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
 
                 SubTitle {
                     text: @tr("EXE5DS Crisis Microphone");
@@ -1102,10 +1134,16 @@ component SettingsPage inherits Page {
                         chosen: clamp(SettingsView.quick-shout-tier - 1, 0, 2);
                     }
                 }
+                }
 
                 g-online := GroupTitle {
                     text: I18n.upper(@tr("Online"));
                 }
+
+                if !SettingsView.about: VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
 
                 Rectangle {
                     height: row8.height;
@@ -1163,10 +1201,16 @@ component SettingsPage inherits Page {
                         chosen: SettingsView.auto-upload-replays ? 1 : 0;
                     }
                 }
+                }
 
                 g-controls := GroupTitle {
                     text: I18n.upper(@tr("Controls"));
                 }
+
+                if !SettingsView.about: VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
 
                 Rectangle {
                     height: row9.height;
@@ -1290,10 +1334,16 @@ component SettingsPage inherits Page {
                         text: I18n.upper(@tr("Customize"));
                     }
                 }
+                }
 
                 g-about := GroupTitle {
                     text: I18n.upper(@tr("About"));
                 }
+
+                if !SettingsView.about: VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
 
                 Rectangle {
                     height: row12.height;
@@ -1409,6 +1459,7 @@ component SettingsPage inherits Page {
 
                 Rectangle {
                     height: 24px;
+                }
                 }
             }
         }
