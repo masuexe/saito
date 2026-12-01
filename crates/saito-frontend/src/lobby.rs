@@ -468,6 +468,8 @@ pub struct Settings {
     pub all_guard_disabled: bool,
     /// EXE5 Legacy Collection rule: consume a refused dimming dark chip cut-in after one trigger.
     pub dark_cut_in_fix: bool,
+    /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
+    pub dimming_counter: saito_match::DimmingCounterMode,
     /// EXE5 outdoor sunlight state (`true` = Outdoor/Sunny default, `false` = Indoor/Shade).
     pub sun_enabled: bool,
     /// EXE5DS rule: force any Shout trigger (mic or quick-shout) to Tier 3 / Full Synchro.
@@ -501,6 +503,7 @@ impl Settings {
             cs_prob_fix: saito_match::CsProbFix::NONE,
             all_guard_disabled: false,
             dark_cut_in_fix: false,
+            dimming_counter: saito_match::DimmingCounterMode::TimingGuard,
             sun_enabled: true,
             ds_shout_max_only: false,
         }
@@ -534,6 +537,7 @@ impl Settings {
             cs_prob_fix: m.cs_prob_fix,
             all_guard_disabled: m.all_guard_disabled,
             dark_cut_in_fix: m.dark_cut_in_fix,
+            dimming_counter: m.dimming_counter,
             sun_enabled: m.sun_enabled,
             ds_shout_max_only: m.ds_shout_max_only,
         }
@@ -619,6 +623,10 @@ impl Settings {
         }
         if self.ds_shout_max_only && caps.ds_shout_toggle {
             w.put(&0x44u8);
+        }
+        if self.dimming_counter != saito_match::DimmingCounterMode::TimingGuard && caps.dimming_counter_toggle {
+            w.put(&0x45u8);
+            w.put(&self.dimming_counter.as_u8());
         }
         if !self.ruleset.limits.is_empty() {
             w.put(&0x30u8);
@@ -726,6 +734,7 @@ impl Settings {
         let mut cs_prob_fix = saito_match::CsProbFix::NONE;
         let mut all_guard_disabled = false;
         let mut dark_cut_in_fix = false;
+        let mut dimming_counter = saito_match::DimmingCounterMode::TimingGuard;
         let mut sun_enabled = true;
         let mut ds_shout_max_only = false;
         let mut allow_ds = false;
@@ -798,6 +807,13 @@ impl Settings {
                     return Err(format!("ds shout max option is not supported for {game}"));
                 }
                 ds_shout_max_only = true;
+            } else if v == 0x45 {
+                if !saito_match::capabilities::for_game(&game).dimming_counter_toggle {
+                    return Err(format!("dimming counter option is not supported for {game}"));
+                }
+                let raw: u8 = r.get().map_err(bad)?;
+                dimming_counter = saito_match::DimmingCounterMode::from_u8(raw)
+                    .ok_or_else(|| format!("dimming counter: unknown mode ({raw})"))?;
             } else {
                 let rank = saito_match::RandomRank::from_u8(v)
                     .ok_or_else(|| format!("random battle: unknown rank ({v})"))?;
@@ -821,7 +837,7 @@ impl Settings {
         if let Some(problem) = saito_match::check::check_rounds(content, &game, &rounds).into_iter().next() {
             return Err(problem);
         }
-        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, sun_enabled, ds_shout_max_only })
+        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, sun_enabled, ds_shout_max_only })
     }
 
     /// The settings' hash, of their bytes.
@@ -1468,6 +1484,14 @@ impl Lobby {
             return false;
         }
         self.propose(Settings { dark_cut_in_fix, ..self.mine.clone() })
+    }
+
+    /// Change the EXE3 screen-dimming counter rule (`TimingGuard`, `CutIn`, or `Both`), the host alone.
+    pub fn set_dimming_counter(&mut self, dimming_counter: saito_match::DimmingCounterMode) -> bool {
+        if !saito_match::capabilities::for_game(&self.mine.game).dimming_counter_toggle {
+            return false;
+        }
+        self.propose(Settings { dimming_counter, ..self.mine.clone() })
     }
 
     /// Change whether EXE5 outdoor sunlight is active (`true` = Sunny, `false` = Indoor), the host alone.
@@ -3952,5 +3976,62 @@ mod tests {
         let gba_fx = set_gba.start().setup.settings.effects;
         assert_eq!(gba_fx & saito_battle::setup::effects::DS_SHOUT, 0);
         assert_eq!(gba_fx & saito_battle::setup::effects::DS_SHOUT_MAX_ONLY, 0);
+    }
+
+    #[test]
+    fn exe3_dimming_counter_syncs_in_lobby_and_propagates_effects() {
+        use saito_battle::setup::effects;
+        use saito_match::DimmingCounterMode;
+
+        let exe3 = saito_match::testing::exe3_content();
+        let exe6 = saito_match::testing::exe6_content();
+        let rules3 = Rulesets::of(&exe3, "exe3").unwrap();
+        let rules6 = Rulesets::of(&exe6, "exe6").unwrap();
+
+        let base3 = Settings::new("exe3", TRIPLE_BATTLE, rules3.presets[0].clone());
+        assert_eq!(base3.dimming_counter, DimmingCounterMode::TimingGuard);
+        let base3_bytes = base3.to_bytes(&exe3);
+        assert_eq!(Settings::from_bytes(&exe3, &rules3, &base3_bytes).unwrap(), base3);
+
+        for mode in [DimmingCounterMode::CutIn, DimmingCounterMode::Both] {
+            let mut s = base3.clone();
+            s.dimming_counter = mode;
+            let bytes = s.to_bytes(&exe3);
+            assert_eq!(bytes.len(), base3_bytes.len() + 2, "0x45 + mode trailer");
+            assert_eq!(Settings::from_bytes(&exe3, &rules3, &bytes).unwrap(), s);
+        }
+
+        // EXE6 rejects raw 0x45 tag.
+        let mut tampered6 = Settings::new("exe6", TRIPLE_BATTLE, rules6.presets[0].clone()).to_bytes(&exe6);
+        tampered6.extend_from_slice(&[0x45, 1]);
+        assert!(Settings::from_bytes(&exe6, &rules6, &tampered6).is_err(), "exe6 must reject tag 0x45");
+
+        // Host proposes Both -> joiner adopts Both -> joiner cannot change -> agreed match sets TIMING_GUARD without NO_CUT_IN.
+        let now = Instant::now();
+        let rules3 = Arc::new(rules3);
+        let builds3 = saito_match::build::Builds::of(&exe3, "exe3").unwrap();
+        let side3 = builds3.new_build(&exe3, &builds3.groups[0].id).unwrap();
+        let mut host_settings = base3.clone();
+        host_settings.dimming_counter = DimmingCounterMode::Both;
+        let mut lobbies = [
+            Lobby::new(Role::Host, &exe3, rules3.clone(), host_settings, side3.clone(), 111, Duration::from_secs(10)),
+            Lobby::new(Role::Join, &exe3, rules3.clone(), base3, side3, 222, Duration::from_secs(10)),
+        ];
+        run(&mut lobbies, now, 4, &mut |_, _| {});
+        assert_eq!(lobbies[1].settings().dimming_counter, DimmingCounterMode::Both, "joiner adopts Both");
+        assert!(!lobbies[1].set_dimming_counter(DimmingCounterMode::CutIn), "joiner cannot change dimming_counter");
+        assert!(lobbies[0].set_ready(true));
+        assert!(lobbies[1].set_ready(true));
+        run(&mut lobbies, now, 20, &mut |_, _| {});
+        load(&mut lobbies, now);
+        let agreed = [0, 1].map(|i| started(&mut lobbies[i], now));
+        assert_eq!(agreed[0].m.dimming_counter, DimmingCounterMode::Both);
+        assert_eq!(agreed[1].m.dimming_counter, DimmingCounterMode::Both);
+        let start0 = agreed[0].set.start();
+        let start1 = agreed[1].set.start();
+        assert_eq!(start0.digest(), start1.digest());
+        let fx = start0.setup.settings.effects;
+        assert_ne!(fx & effects::TIMING_GUARD, 0);
+        assert_eq!(fx & effects::NO_CUT_IN, 0);
     }
 }

@@ -279,6 +279,9 @@ fn room_settings(shell: &Shell, view: &ReplaysView, game: &str, ready: &Ready, i
     if caps.dark_cut_in_fix {
         parts.push(view.invoke_dark_cut_in_word(m.dark_cut_in_fix).into());
     }
+    if caps.dimming_counter_toggle {
+        parts.push(view.invoke_dimming_counter_word(m.dimming_counter.as_u8() as i32).into());
+    }
     if caps.ds_sun_toggle && !m.sun_enabled {
         parts.push(view.invoke_sun_word(m.sun_enabled).into());
     }

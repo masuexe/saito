@@ -269,6 +269,9 @@ export global PlayView {
     // EXE5 Legacy Collection Light MegaMan dimming dark chip cut-in fix (true = LC, false = Original).
     in property <bool> dark-cut-in-supported: false;
     in property <bool> dark-cut-in-fix: true;
+    // EXE3 screen-dimming counter mode (0 = Timing Guard, 1 = Cut-In, 2 = Guard + Cut-In).
+    in property <bool> dimming-counter-supported: false;
+    in property <int> dimming-counter-mode: 0;
     // EXE5 outdoor sunlight state (true = Outdoor/Sunny default, false = Indoor/Shade).
     in property <bool> ds-sun-supported: false;
     in property <bool> sun-enabled: true;
@@ -1381,7 +1384,7 @@ component LobbyBody inherits Rectangle {
             property <bool> show-random: PlayView.random-supported;
             property <bool> show-abd: PlayView.abd-supported;
             property <bool> show-cs-prob: PlayView.cs-prob-supported;
-            property <bool> show-extra-rule: PlayView.all-guard-supported || PlayView.dark-cut-in-supported;
+            property <bool> show-extra-rule: PlayView.all-guard-supported || PlayView.dark-cut-in-supported || PlayView.dimming-counter-supported;
             property <bool> show-sun: PlayView.ds-sun-supported;
             property <bool> show-shout-mode: PlayView.ds-shout-supported;
             property <length> btn-h: Theme.sideways ? 28px : 34px;
@@ -1556,10 +1559,12 @@ component LobbyBody inherits Rectangle {
                 visible: parent.show-extra-rule;
                 enabled: parent.show-extra-rule && PlayView.host;
                 nav: parent.show-extra-rule && PlayView.host ? "lobby.extra-rule" : "";
-                kind: (PlayView.all-guard-supported && PlayView.all-guard-disabled) || (PlayView.dark-cut-in-supported && PlayView.dark-cut-in-fix) ? ButtonKind.normal : ButtonKind.ghost;
+                kind: (PlayView.all-guard-supported && PlayView.all-guard-disabled) || (PlayView.dark-cut-in-supported && PlayView.dark-cut-in-fix) || (PlayView.dimming-counter-supported && PlayView.dimming-counter-mode != 0) ? ButtonKind.normal : ButtonKind.ghost;
                 text: PlayView.all-guard-supported
                     ? @tr("All Guard: {}", PlayView.all-guard-disabled ? @tr("Off (LC)") : @tr("On (Original)"))
-                    : @tr("Dark Cut-In: {}", PlayView.dark-cut-in-fix ? @tr("Legacy Collection") : @tr("Original"));
+                    : PlayView.dark-cut-in-supported
+                        ? @tr("Dark Cut-In: {}", PlayView.dark-cut-in-fix ? @tr("Legacy Collection") : @tr("Original"))
+                        : @tr("Dimming: {}", PlayView.dimming-counter-mode == 0 ? @tr("Timing Guard") : PlayView.dimming-counter-mode == 1 ? @tr("Cut-In") : @tr("Guard + Cut-In"));
             }
 
             sun-btn := Button {

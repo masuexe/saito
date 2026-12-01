@@ -595,3 +595,15 @@ msgstr "复制并编辑"
 
 msgid "Import folder…"
 msgstr "导入文件夹…"
+
+msgid "Dimming: {}"
+msgstr "暗转应对：{}"
+
+msgid "Timing Guard"
+msgstr "时机防御"
+
+msgid "Cut-In"
+msgstr "暗转打断"
+
+msgid "Guard + Cut-In"
+msgstr "防御 + 打断"

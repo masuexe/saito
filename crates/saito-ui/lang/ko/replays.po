@@ -399,3 +399,12 @@ msgstr "외치기: 항상 최대"
 
 msgid "Shout: 3-Tier"
 msgstr "외치기: 3단계"
+
+msgid "Dimming: Timing Guard"
+msgstr "암전 대응: 타이밍 가드"
+
+msgid "Dimming: Cut-In"
+msgstr "암전 대응: 컷인"
+
+msgid "Dimming: Guard + Cut-In"
+msgstr "암전 대응: 가드 + 컷인"

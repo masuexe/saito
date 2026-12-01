@@ -595,3 +595,15 @@ msgstr "複製して編集"
 
 msgid "Import folder…"
 msgstr "フォルダをインポート…"
+
+msgid "Dimming: {}"
+msgstr "暗転対策：{}"
+
+msgid "Timing Guard"
+msgstr "タイミングガード"
+
+msgid "Cut-In"
+msgstr "カットイン"
+
+msgid "Guard + Cut-In"
+msgstr "ガード＋カットイン"

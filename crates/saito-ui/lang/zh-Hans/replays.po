@@ -410,3 +410,12 @@ msgstr "呐喊：恒定最大"
 
 msgid "Shout: 3-Tier"
 msgstr "呐喊：真实三档"
+
+msgid "Dimming: Timing Guard"
+msgstr "暗转应对：时机防御"
+
+msgid "Dimming: Cut-In"
+msgstr "暗转应对：暗转打断"
+
+msgid "Dimming: Guard + Cut-In"
+msgstr "暗转应对：防御 + 打断"

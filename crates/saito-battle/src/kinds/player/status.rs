@@ -198,6 +198,9 @@ fn tail(b: &mut Battle, r: ObjectRef) {
     charge_brings_glow(b, r);
     dive_ripple(b, r);
     if flag1(b, r) & f1::DEAD != 0 {
+        if navi_record(b, r).actor_type == ActorType::Player {
+            b.timing_guard[side as usize & 1] = Default::default();
+        }
         return dispatch(b, r);
     }
     // (A navi that stops at control has no pause handler: the object loop
@@ -210,6 +213,9 @@ fn tail(b: &mut Battle, r: ObjectRef) {
     }
     if b.is_dimmed() {
         return while_dimmed(b, r);
+    }
+    if navi_record(b, r).actor_type == ActorType::Player {
+        b.timing_guard[side as usize & 1] = Default::default();
     }
     dispatch(b, r);
 }
@@ -1504,18 +1510,21 @@ fn cut_in(b: &mut Battle, r: ObjectRef) {
     }
 }
 
-/// `sub_8017AB4`: while dimmed the navi only shakes while hit (one RNG
+/// `sub_8017AB4` (and EXE3's `0x080B089C` Timing Guard): while dimmed the navi
+/// handles Cut-In (unless disabled via `effects::NO_CUT_IN`), EXE3 Timing Guard
+/// (when enabled via `effects::TIMING_GUARD`), and shakes while hit (one RNG
 /// draw per shaking tick).
 fn while_dimmed(b: &mut Battle, r: ObjectRef) {
     let player = navi_record(b, r).actor_type == ActorType::Player;
-    if player && is_link(b) && ai(b, r).requests & request::CUT_IN != 0 {
+    let side = b.objects.get(r).alliance;
+    let effects = b.setup.settings.effects;
+    if player && is_link(b) && effects & crate::setup::effects::NO_CUT_IN == 0 && ai(b, r).requests & request::CUT_IN != 0 {
         // The next chip must be a dimming chip too, and one the side's
         // rules don't bar (`cut_in_barred`: EXE4's 0x08010C64 and EXE5's
         // 0x0801452E, the chips of the other kind of MegaMan), asked
         // before the use is prepared.
         let chip = super::next_chip(b, r);
         let freezes = chip.is_some_and(|c| b.content.chip(c).flags.has(crate::content::ChipFlags::DIMMING));
-        let side = b.objects.get(r).alliance;
         if can_cut_in(b, r) && freezes && !b.rules_cut_in_barred(side, r, chip) {
             cut_in(b, r);
         }
@@ -1523,6 +1532,22 @@ fn while_dimmed(b: &mut Battle, r: ObjectRef) {
         // EXE5's the chip requests, EXE4's nothing: `request_clears`).
         let clears = b.game_rules().request_clears.cut_in.0;
         ai_mut(b, r).requests &= !(request::CUT_IN | clears);
+    }
+    // EXE3 Timing Guard timer tick (`A6BE 0x080B095E`):
+    // positive = active window ticking down to 0 -> enters -30 cooldown & drops flag;
+    // negative = cooldown ticking back up toward 0.
+    let timing_guard_on = player && effects & crate::setup::effects::TIMING_GUARD != 0;
+    if timing_guard_on {
+        let tg = &mut b.timing_guard[side as usize & 1];
+        if tg.timer > 0 {
+            tg.timer -= 1;
+            if tg.timer == 0 {
+                tg.timer = -30;
+                tg.active = false;
+            }
+        } else if tg.timer < 0 {
+            tg.timer += 1;
+        }
     }
     let o = b.objects.get_mut(r);
     if o.prevent_anim == 0 {
@@ -1533,6 +1558,22 @@ fn while_dimmed(b: &mut Battle, r: ObjectRef) {
     }
     if coll(b, r).acc.final_damage != 0 {
         b.objects.get_mut(r).shake_timer = 30;
+        // `A6BE 0x080B08BA`: taking a hit drops the active Timing Guard flag
+        // immediately so subsequent hit ticks cannot reuse the same press.
+        if timing_guard_on {
+            b.timing_guard[side as usize & 1].active = false;
+        }
+    }
+    // EXE3 Timing Guard input arming (`A6BE 0x080B0932..0x080B0954`):
+    // runs in both idle and shaking substates while dimmed; Back (`keys::LEFT`)
+    // arms a 3-tick active window when `timer == 0`.
+    if timing_guard_on {
+        let pressed_back = ai(b, r).dimmed_pad.pressed & crate::input::keys::LEFT != 0;
+        let tg = &mut b.timing_guard[side as usize & 1];
+        if tg.timer == 0 && pressed_back {
+            tg.timer = 3;
+            tg.active = true;
+        }
     }
     let o = b.objects.get(r);
     if o.shake_timer != 0 {
@@ -1698,5 +1739,100 @@ mod tests {
         assert_eq!(after(100, 0, 5), (95, 0x4000, false, false), "the element-5 damage drains no gauge");
         assert_eq!(after(10, 10, 5), (0, 0x4000 - 10 * 0x80, false, true), "no hit shown at 0, no element-5 damage");
         assert_eq!(after(5, 0, 5), (0, 0x4000, false, true));
+    }
+
+    /// EXE3 Timing Guard (`A6BE 0x080B089C..0x080B0986` & `0x080B4C04..0x080B4C3C`)
+    /// and Cut-In gating (`effects::NO_CUT_IN`):
+    /// - Pressing Back (`keys::LEFT`) while dimmed arms a 3-tick window (`timer = 3`, `active = true`).
+    /// - Expiring without a hit enters a 30-tick cooldown (`timer = -30`, `active = false`); Back
+    ///   presses during cooldown are ignored until `timer` counts back up to `0`.
+    /// - A hit arriving while armed has each element bucket ceiling-halved `(d + 1) >> 1` and
+    ///   drops `active` immediately on `while_dimmed` so the next tick's hit is not halved.
+    /// - Leaving dimmed state resets `timer = 0, active = false`.
+    /// - `effects::NO_CUT_IN` blocks Cut-In while `effects::TIMING_GUARD` alone allows both.
+    #[test]
+    fn exe3_timing_guard_window_halving_cooldown_and_cut_in_gating() {
+        use crate::input::keys;
+        use crate::setup::effects;
+
+        let setup_battle = |extra_effects: u32| -> (Battle, ObjectRef) {
+            let c = testing::content();
+            let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&c));
+            testing::on(&mut setup, &c);
+            setup.settings.effects |= extra_effects;
+            let mut b = Battle::new(setup, c);
+            b.spawn_actors();
+            b.run_objects();
+            b.round.flags |= battle_flags::FIGHTING | battle_flags::DIMMED;
+            let r = b.player(0).unwrap();
+            (b, r)
+        };
+
+        // 1. Window expiration -> 30-tick cooldown -> re-arm.
+        let (mut b, r) = setup_battle(effects::TIMING_GUARD | effects::NO_CUT_IN);
+        ai_mut(&mut b, r).dimmed_pad.update(keys::LEFT);
+        while_dimmed(&mut b, r);
+        assert_eq!(b.timing_guard[0], crate::battle::TimingGuardState { timer: 3, active: true });
+
+        // Tick 1 & 2 without hit: timer 3 -> 2 -> 1, still active.
+        ai_mut(&mut b, r).dimmed_pad.update(0);
+        while_dimmed(&mut b, r);
+        assert_eq!(b.timing_guard[0], crate::battle::TimingGuardState { timer: 2, active: true });
+        while_dimmed(&mut b, r);
+        assert_eq!(b.timing_guard[0], crate::battle::TimingGuardState { timer: 1, active: true });
+
+        // Tick 3: timer 1 -> 0 -> enters -30 cooldown and drops active.
+        while_dimmed(&mut b, r);
+        assert_eq!(b.timing_guard[0], crate::battle::TimingGuardState { timer: -30, active: false });
+
+        // Pressing LEFT during cooldown does not re-arm.
+        ai_mut(&mut b, r).dimmed_pad.update(keys::LEFT);
+        while_dimmed(&mut b, r);
+        assert_eq!(b.timing_guard[0], crate::battle::TimingGuardState { timer: -29, active: false });
+        ai_mut(&mut b, r).dimmed_pad.update(0);
+        for _ in 0..28 {
+            while_dimmed(&mut b, r);
+        }
+        assert_eq!(b.timing_guard[0], crate::battle::TimingGuardState { timer: -1, active: false });
+        // Last cooldown tick brings timer to 0; pressing LEFT on that tick immediately re-arms!
+        ai_mut(&mut b, r).dimmed_pad.update(keys::LEFT);
+        while_dimmed(&mut b, r);
+        assert_eq!(b.timing_guard[0], crate::battle::TimingGuardState { timer: 3, active: true });
+
+        // 2. Ceiling-halving on hit (`51 -> 26`, `100 -> 50`) and active cleared after hit tick.
+        coll_mut(&mut b, r).acc.element_damage[0] = 51;
+        coll_mut(&mut b, r).acc.raw_element_damage[0] = 51;
+        super::super::intake::collect_hits(&mut b, r);
+        assert_eq!(coll(&b, r).acc.final_damage, 26, "51 ceiling-halved to 26");
+        ai_mut(&mut b, r).dimmed_pad.update(0);
+        while_dimmed(&mut b, r);
+        assert!(!b.timing_guard[0].active, "active cleared immediately after taking dimming damage");
+
+        // Next tick's hit is NOT halved.
+        coll_mut(&mut b, r).acc.element_damage[0] = 100;
+        coll_mut(&mut b, r).acc.raw_element_damage[0] = 100;
+        super::super::intake::collect_hits(&mut b, r);
+        assert_eq!(coll(&b, r).acc.final_damage, 100, "second tick hit is not halved");
+
+        // 3. Leaving dimming resets Timing Guard state completely.
+        b.round.flags &= !battle_flags::DIMMED;
+        update(&mut b, r);
+        assert_eq!(b.timing_guard[0], crate::battle::TimingGuardState::default());
+
+        // 4. Cut-In gating: `NO_CUT_IN` blocks Cut-In, while `TIMING_GUARD` alone allows both.
+        let try_cut_in = |extra_effects: u32| -> u8 {
+            let (mut b, r) = setup_battle(extra_effects);
+            b.hands[0].ids[0] = Some(testing::chip_handle(testing::VEIL));
+            b.hands[0].cursor = 0;
+            b.dimming[1].state = crate::dimming::DimmingState::ShowingName;
+            b.round.intro_bits |= 0x04;
+            ai_mut(&mut b, r).dimmed_pad.update(keys::A);
+            super::super::input::update(&mut b, r);
+            while_dimmed(&mut b, r);
+            b.hands[0].cursor
+        };
+        assert_eq!(try_cut_in(effects::TIMING_GUARD | effects::NO_CUT_IN), 0, "Timing Guard only: Cut-In blocked");
+        assert_eq!(try_cut_in(0), 1, "Cut-In only: Cut-In succeeds");
+        assert_eq!(try_cut_in(effects::TIMING_GUARD), 1, "Guard + Cut-In: Cut-In succeeds");
     }
 }

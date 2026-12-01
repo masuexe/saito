@@ -411,3 +411,12 @@ msgstr "マイク：常に最大"
 
 msgid "Shout: 3-Tier"
 msgstr "マイク：3段階"
+
+msgid "Dimming: Timing Guard"
+msgstr "暗転対策：タイミングガード"
+
+msgid "Dimming: Cut-In"
+msgstr "暗転対策：カットイン"
+
+msgid "Dimming: Guard + Cut-In"
+msgstr "暗転対策：ガード＋カットイン"

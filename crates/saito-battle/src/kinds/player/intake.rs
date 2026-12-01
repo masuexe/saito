@@ -25,6 +25,7 @@ pub(super) fn collect_hits(b: &mut Battle, r: ObjectRef) {
     }
     // (EXE5's lava burns first: 0x080178EC; EXE4's a player's, 0x08013128.)
     crate::kinds::common::panel_burn(b, r, true);
+    timing_guard_halve(b, r);
     barrier(b, r);
     standing_effects(b, r);
     // The side's rules, each tick (EXE5's light and dark: a dark MegaMan
@@ -132,6 +133,45 @@ pub(super) fn collect_hits_navi(b: &mut Battle, r: ObjectRef) {
 pub(super) fn add_hp(b: &mut Battle, r: ObjectRef, n: u32) {
     let o = b.objects.get_mut(r);
     o.hp = (o.hp as u32 + n).min(o.max_hp as u32) as u16;
+}
+
+/// EXE3 Timing Guard damage halving (`A6BE 0x080B4C04..0x080B4C3C` &
+/// `0x080B55B8`): when armed during screen dimming, halves all accumulated
+/// element damage buckets with ceiling rounding `(d + 1) >> 1` before barriers,
+/// traps, and Holy Panel reduction. If any halved damage is non-zero, spawns
+/// the Timing Guard impact effect (`14-05` anim 10, `z = 0`) and plays its
+/// chime (`0x109`).
+fn timing_guard_halve(b: &mut Battle, r: ObjectRef) {
+    if !b.is_dimmed() || b.setup.settings.effects & crate::setup::effects::TIMING_GUARD == 0 {
+        return;
+    }
+    let side = b.objects.get(r).alliance as usize & 1;
+    if !b.timing_guard[side].active {
+        return;
+    }
+    let sum: u32 = {
+        let c = coll_mut(b, r);
+        let mut total = 0u32;
+        for d in &mut c.acc.element_damage[..6] {
+            let v = (*d as u32 + 1) >> 1;
+            *d = v as u16;
+            total += v;
+        }
+        for d in &mut c.acc.raw_element_damage[..5] {
+            *d = ((*d as u32 + 1) >> 1) as u16;
+        }
+        c.acc.elec_damage = ((c.acc.elec_damage as u32 + 1) >> 1) as u16;
+        total
+    };
+    if sum > 0 {
+        if let Some(look) = b.roles().try_effect(EffectRole::TimingGuard) {
+            let o = b.objects.get(r);
+            let pos = Vec3 { x: o.pos.x, y: o.pos.y, z: 0 };
+            let flip = o.alliance & 1;
+            crate::kinds::effect::spawn(b, pos, look, flip, 0, 0);
+        }
+        b.sound(crate::content::SoundRole::TimingGuard);
+    }
 }
 
 /// Zero this tick's damage and hit results (a barrier or trap absorbed
