@@ -214,6 +214,7 @@ component PlaceView inherits Rectangle {
         chip: root.line.chip;
         number: root.number;
         badge: root.badge;
+        trailing-number: true;
         tag: root.line.tag;
         tag-tone: root.line.tag-tone;
         locked: root.line.locked;
@@ -761,6 +762,7 @@ export component AutoBattleTab inherits Rectangle {
         chip: AutoBattleView.lifted.chip;
         number: AutoBattleView.lifted.number;
         badge: AutoBattleView.lifted.badge;
+        trailing-number: true;
         removing: Drag.removing;
     }
 

@@ -651,6 +651,8 @@ export component ChipRow inherits Rectangle {
     in property <int> number;
     // Optional prefix label shown in place of `number` (e.g., "4×", "2×", "1×" for weighted ABD slots).
     in property <string> badge;
+    // Show `number` (1, 2, ...) in the trailing code column instead of the leading column (ABD lists, S-177).
+    in property <bool> trailing-number;
     // Optional preview status tag shown before the element (e.g., "↑1→4×", "↓4→1×", "Padded", "Need 12", "#004").
     in property <string> tag;
     // 0 = muted, 1 = good (weight up), 2 = warn (weight down / locked), 3 = mega/cyan (auto-padded), 4 = muted/mono (5DS ID).
@@ -660,14 +662,15 @@ export component ChipRow inherits Rectangle {
     in property <bool> big;
     in property <bool> chosen;
     in property <bool> hover;
-    property <bool> has-lead: root.number > 0 || root.badge != "";
-    property <length> gap: root.has-lead ? 8px : 6px;
-    property <length> pad: root.has-lead ? 8px : 4px;
+    property <bool> has-lead: root.badge != "" || (!root.trailing-number && root.number > 0);
+    property <bool> numbered: root.has-lead || (root.trailing-number && root.number > 0);
+    property <length> gap: root.numbered ? 8px : 6px;
+    property <length> pad: root.numbered ? 8px : 4px;
     property <length> icon-x: root.has-lead ? root.pad + 22px + root.gap : root.pad;
     property <length> code-x: self.width - root.pad - 18px;
     property <length> element-x: root.code-x - root.gap - 16px;
     property <length> align-used: align-mark.width > 0 ? align-mark.width + root.gap : 0px;
-    property <length> mark-width: root.has-lead ? 34px : 30px;
+    property <length> mark-width: root.numbered ? 34px : 30px;
     property <length> mark-x: root.element-x - root.align-used - root.gap - root.mark-width;
     property <color> tag-color: root.tag-tone == 1 ? Theme.good : root.tag-tone == 2 ? Theme.warn : root.tag-tone == 3 ? Theme.mega : Theme.muted;
     property <color> align-bar-color: root.chip.align == ChipAlign.light ? Theme.align-light-border.with-alpha(0.8) : root.chip.align == ChipAlign.dark ? Theme.align-dark-border.with-alpha(0.9) : root.chip.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border.with-alpha(0.9) : root.chip.align == ChipAlign.dark-chip ? Theme.align-dark-chip-border.with-alpha(0.9) : transparent;
@@ -685,7 +688,7 @@ export component ChipRow inherits Rectangle {
     Text {
         x: root.pad;
         width: 22px;
-        text: root.badge != "" ? root.badge : root.number <= 0 ? "" : (root.number < 10 ? "0\{root.number}" : "\{root.number}");
+        text: root.badge != "" ? root.badge : (!root.trailing-number && root.number > 0 ? (root.number < 10 ? "0\{root.number}" : "\{root.number}") : "");
         color: root.badge == "4×" ? Theme.cursor : root.badge == "2×" ? Theme.text : Theme.dim;
         opacity: root.locked ? 0.5 : 1;
         font-family: Theme.mono;
@@ -814,12 +817,13 @@ export component ChipRow inherits Rectangle {
     Text {
         x: root.code-x;
         width: 18px;
-        text: root.chip.code;
-        color: Theme.code;
+        text: root.chip.code != "" ? root.chip.code : (root.trailing-number && root.number > 0 ? "\{root.number}" : "");
+        color: root.chip.code != "" ? Theme.code : Theme.dim;
+        opacity: root.locked ? 0.5 : 1;
         font-family: Theme.mono;
-        font-size: 13px;
-        font-weight: 700;
-        horizontal-alignment: center;
+        font-size: root.chip.code != "" ? 13px : 11px;
+        font-weight: root.chip.code != "" ? 700 : 500;
+        horizontal-alignment: root.chip.code != "" ? center : right;
         vertical-alignment: center;
     }
 }
