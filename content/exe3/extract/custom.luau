@@ -286,7 +286,8 @@ function custom.custom(set: Set, names: AssetNames, chip_versions: { [number]: s
             -- GBA EXE3 `0x0800E0B4` calls `sub_800F350(0x58, 0x72, 1)` without subtracting 3; add +3 to compensate for
             -- `saito-render`'s `x - 3 + dx, y - 3 + dy`.
             ok_cursor = { x = 0x58 + 3, y = 0x72 + 3, corners = ok_corners },
-            regular = { 1, 100 },
+            -- GBA EXE3 `0x0800F46C` (US) / `0x0800F3E8` (JP): 3x 32x8 OAM strips at X=2, Y=100/108/116 (`0x40024064`).
+            regular = { 2, 100 },
             column_columns = { 11, 14 },
             column_row = 3,
             form_names_at = { 1, 1 },
