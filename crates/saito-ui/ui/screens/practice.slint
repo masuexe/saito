@@ -71,6 +71,8 @@ export enum PracticeOption {
     ds-shout-mode,
     // EXE5DS Practice-only easter egg: stepping onto a Sea panel plays the drag/hurt cry (`S-157`).
     sea-step-cry,
+    // EXE4 tournament hologram-grid battle intro across all games (Off / Auto on tournament venues / On).
+    tournament-intro,
     input-display,
     // Netplay's input delay, in frames (the one setting: changed here, it is changed for netplay too).
     input-delay,
@@ -216,6 +218,9 @@ export global PracticeView {
         if option == PracticeOption.sea-step-cry {
             return @tr("Sea step cry");
         }
+        if option == PracticeOption.tournament-intro {
+            return @tr("Tournament Intro");
+        }
         if option == PracticeOption.input-display {
             return @tr("Input display");
         }
@@ -272,6 +277,9 @@ export global PracticeView {
         }
         if option == PracticeOption.sea-step-cry {
             return value == 0 ? @tr("Off") : @tr("On");
+        }
+        if option == PracticeOption.tournament-intro {
+            return value == 1 ? @tr("Auto") : value == 2 ? @tr("On") : @tr("Off");
         }
         if option == PracticeOption.input-display {
             return value == 0 ? @tr("Off") : @tr("On");

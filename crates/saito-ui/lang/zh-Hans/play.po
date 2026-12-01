@@ -649,3 +649,6 @@ msgstr "重量级"
 
 msgid "All"
 msgstr "全部"
+
+msgid "Tournament Intro: {}"
+msgstr "锦标赛入场: {}"

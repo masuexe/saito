@@ -649,3 +649,6 @@ msgstr "헤비급"
 
 msgid "All"
 msgstr "전체"
+
+msgid "Tournament Intro: {}"
+msgstr "토너먼트 연출: {}"

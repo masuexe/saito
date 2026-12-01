@@ -220,3 +220,6 @@ msgstr "中量 {}"
 
 msgid "Heavy {}"
 msgstr "重量 {}"
+
+msgid "Tournament Intro"
+msgstr "トーナメント入場演出"

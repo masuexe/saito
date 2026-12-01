@@ -291,6 +291,9 @@ fn room_settings(shell: &Shell, view: &ReplaysView, game: &str, ready: &Ready, i
     if caps.ds_shout_toggle && m.ds_shout_enabled {
         parts.push(view.invoke_ds_shout_word(m.ds_shout_max_only).into());
     }
+    if m.tournament_intro != saito_battle::setup::TournamentIntroMode::Off {
+        parts.push(view.invoke_tournament_intro_word(m.tournament_intro.as_u8() as i32).into());
+    }
     parts.join(" · ")
 }
 

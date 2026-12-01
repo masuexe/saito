@@ -981,6 +981,7 @@ pub(crate) mod tests {
             sun_enabled: true,
             ds_shout_enabled: false,
             ds_shout_max_only: false,
+            tournament_intro: saito_battle::setup::TournamentIntroMode::Off,
         };
         let sink = Shared::default();
         let mut s = Session::new(Box::new(LivePlayer::new(Set::of(&content, &m, seed))));

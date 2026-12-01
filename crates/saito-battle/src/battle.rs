@@ -568,6 +568,11 @@ pub struct Battle {
     /// rollback snapshots; hashed into `Battle::digest()` only when
     /// `effects::TIMING_GUARD` is active so EXE4–EXE6 digests stay identical.
     pub timing_guard: [TimingGuardState; 2],
+    /// Active EXE4 tournament hologram-grid battle intro state (`S-155`).
+    /// `None` during normal battles and after the background fade-in finishes;
+    /// hashed into `Battle::digest()` only when active so non-tournament
+    /// matches keep identical digests.
+    pub tournament_intro: Option<crate::kinds::intro::TournamentIntro>,
 }
 
 /// Per-side EXE3 Timing Guard state (`A6BE 0x080B089C` / `0x080B0932` / `0x080B095E`):
@@ -927,6 +932,7 @@ impl Battle {
             attacked: Default::default(),
             abd_chip_uses: [Vec::new(), Vec::new()],
             timing_guard: [TimingGuardState::default(); 2],
+            tournament_intro: None,
             setup,
         };
         // The navi's stats of its game's own are of the rules' `stats`: a
@@ -1216,6 +1222,14 @@ impl Battle {
         self.end_console_frames();
         self.round.frames = self.round.frames.wrapping_add(1);
         self.fade.step(self.content.rules().effects.fade_clear);
+        if let Some(ti) = self.tournament_intro.as_mut()
+            && ti.phase == crate::kinds::intro::TournamentPhase::BgFadeIn
+        {
+            ti.bg_fade = ti.bg_fade.saturating_sub(crate::kinds::intro::BG_FADE_SPEED);
+            if ti.bg_fade == 0 {
+                self.tournament_intro = None;
+            }
+        }
     }
 
     /// Both custom screens' choices of this tick. (The original's consoles
@@ -1461,6 +1475,20 @@ impl Battle {
         self.low_hp_music();
     }
 
+    /// Whether this round plays EXE4's tournament hologram-grid battle intro
+    /// (`effects::TOURNAMENT_INTRO`, or `effects::TOURNAMENT_INTRO_AUTO` on one
+    /// of EXE4's tournament venue backgrounds).
+    pub fn tournament_intro_enabled(&self) -> bool {
+        let fx = self.setup.settings.effects;
+        if fx & effects::TOURNAMENT_INTRO != 0 {
+            true
+        } else if fx & effects::TOURNAMENT_INTRO_AUTO != 0 {
+            self.content.is_tournament_venue(self.setup.settings.background)
+        } else {
+            false
+        }
+    }
+
     fn mode_intro(&mut self) {
         if self.round.init == 0 {
             let s = &self.setup.settings;
@@ -1485,12 +1513,19 @@ impl Battle {
                 return;
             }
         }
+        let tournament = self.tournament_intro_enabled();
         if self.round.sub == 0 {
-            // sub_800927C: the HUD's setup.
-            self.start_emotion_windows();
+            // sub_800927C: the HUD's setup. Deferred until `intro_bits & 0x02`
+            // during EXE4's tournament intro (`B4WE 0x080074CA..0x080074EE`).
+            if !tournament {
+                self.start_emotion_windows();
+            }
             self.round.sub = 4;
         }
         if self.round.intro_bits & 0x02 != 0 {
+            if tournament {
+                self.start_emotion_windows();
+            }
             self.enter_mode(mode::BANNER);
         }
     }

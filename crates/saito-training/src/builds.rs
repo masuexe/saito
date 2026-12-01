@@ -622,6 +622,7 @@ impl Maker {
             sun_enabled: true,
             ds_shout_enabled: false,
             ds_shout_max_only: false,
+            tournament_intro: saito_battle::setup::TournamentIntroMode::Off,
         };
         let hp_fact = content.defs.fact_name(PlayerFact::BaseHp).zip(hp);
         if let Some((name, hp)) = hp_fact {

@@ -223,6 +223,7 @@ impl Hash for Battle {
             attacked: _,
             abd_chip_uses,
             timing_guard,
+            tournament_intro,
         } = self;
         setup.hash(h);
         stats.hash(h);
@@ -263,6 +264,9 @@ impl Hash for Battle {
         }
         if setup.settings.effects & crate::setup::effects::TIMING_GUARD != 0 {
             timing_guard.hash(h);
+        }
+        if tournament_intro.is_some() {
+            tournament_intro.hash(h);
         }
         navi_hit_counts.hash(h);
         linked.hash(h);

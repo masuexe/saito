@@ -435,3 +435,9 @@ msgstr "階級: 重量級"
 
 msgid "Weight: All"
 msgstr "階級: すべて"
+
+msgid "Tournament Intro: Auto"
+msgstr "トーナメント演出: 自動"
+
+msgid "Tournament Intro: On"
+msgstr "トーナメント演出: オン"

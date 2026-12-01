@@ -235,6 +235,10 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
         out.push(b'M');
         out.push((m.ds_shout_enabled as u8) | ((m.ds_shout_max_only as u8) << 1));
     }
+    if m.tournament_intro != saito_battle::setup::TournamentIntroMode::Off {
+        out.push(b'I');
+        out.push(m.tournament_intro.as_u8());
+    }
     Ok(out)
 }
 
@@ -278,6 +282,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut sun_enabled = true;
     let mut ds_shout_enabled = false;
     let mut ds_shout_max_only = false;
+    let mut tournament_intro = saito_battle::setup::TournamentIntroMode::Off;
     let mut seen_random = false;
     let mut seen_abd = false;
     let mut seen_abd_cap = false;
@@ -290,6 +295,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut seen_pa_limit = false;
     let mut seen_sun = false;
     let mut seen_ds_shout = false;
+    let mut seen_tournament_intro = false;
     while bytes.len() - at >= 2 {
         match bytes[at] {
             b'R' if !seen_random => {
@@ -396,11 +402,17 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
                 seen_ds_shout = true;
                 at += 2;
             }
+            b'I' if !seen_tournament_intro => {
+                tournament_intro = saito_battle::setup::TournamentIntroMode::from_u8(bytes[at + 1])
+                    .ok_or_else(|| format!("tournament intro: unknown mode {}", bytes[at + 1]))?;
+                seen_tournament_intro = true;
+                at += 2;
+            }
             _ => break,
         }
     }
     finished(bytes, at)?;
-    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only })
+    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only, tournament_intro })
 }
 
 

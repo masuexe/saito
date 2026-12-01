@@ -281,6 +281,8 @@ export global PlayView {
     // EXE5DS Shout volume mode (only shown for 5DS rulesets): false = Real 3-Tier, true = Always Max.
     in property <bool> ds-shout-supported: false;
     in property <bool> ds-shout-max-only: false;
+    // EXE4 tournament hologram-grid battle intro (0 = Off, 1 = Auto on tournament venues, 2 = On always).
+    in property <int> tournament-intro: 0;
 
     // ---- Spectator mode (host settings, browser dialog, active watch) -----------------------------------
     // Host's spectator visibility (0 = off, 1 = code-only, 2 = public) and anti-ghosting delay (seconds).
@@ -1499,12 +1501,18 @@ component LobbyBody inherits Rectangle {
             property <length> x7: self.fit7 ? self.end6 + self.gap : 0px;
             property <length> end7: self.show-shout-mode ? self.x7 + shout-mode-btn.width : self.end6;
 
+            // 7b: intro-btn (EXE4 tournament intro: Off / Auto / On, available in all games)
+            property <bool> fit7b: self.end7 + self.gap + intro-btn.width <= self.max-w;
+            property <int> r7b: self.fit7b ? self.r7 : self.r7 + 1;
+            property <length> x7b: self.fit7b ? self.end7 + self.gap : 0px;
+            property <length> end7b: self.x7b + intro-btn.width;
+
             // 8: spec-vis (kept together with spec-delay on a fresh row when the pair fits in max-w)
             property <length> spec-pair-w: spec-vis.width + self.gap + spec-delay.width;
-            property <bool> fit8: self.end7 + self.gap + (self.spec-pair-w <= self.max-w ? self.spec-pair-w : spec-vis.width) <= self.max-w;
-            property <int> r8: self.show-spec ? (self.fit8 ? self.r7 : self.r7 + 1) : self.r7;
-            property <length> x8: self.fit8 ? self.end7 + self.gap : 0px;
-            property <length> end8: self.show-spec ? self.x8 + spec-vis.width : self.end7;
+            property <bool> fit8: self.end7b + self.gap + (self.spec-pair-w <= self.max-w ? self.spec-pair-w : spec-vis.width) <= self.max-w;
+            property <int> r8: self.show-spec ? (self.fit8 ? self.r7b : self.r7b + 1) : self.r7b;
+            property <length> x8: self.fit8 ? self.end7b + self.gap : 0px;
+            property <length> end8: self.show-spec ? self.x8 + spec-vis.width : self.end7b;
 
             // 9: spec-delay
             property <bool> fit9: self.end8 + self.gap + spec-delay.width <= self.max-w;
@@ -1515,6 +1523,7 @@ component LobbyBody inherits Rectangle {
             pure function row-x(r: int) -> length {
                 let rw = self.r9 == r ? self.end9
                     : self.r8 == r ? self.end8
+                    : self.r7b == r ? self.end7b
                     : self.r7 == r ? self.end7
                     : self.r6 == r ? self.end6
                     : self.r5b == r ? self.end5b
@@ -1660,6 +1669,17 @@ component LobbyBody inherits Rectangle {
                 nav: parent.show-shout-mode && PlayView.host ? "lobby.shout-mode" : "";
                 kind: PlayView.ds-shout-max-only ? ButtonKind.normal : ButtonKind.ghost;
                 text: @tr("Shout: {}", PlayView.ds-shout-max-only ? @tr("Always Max") : @tr("3-Tier"));
+            }
+
+            intro-btn := Button {
+                x: parent.row-x(parent.r7b) + parent.x7b;
+                y: parent.r7b * parent.row-step;
+                height: parent.btn-h;
+                compact: true;
+                enabled: PlayView.host;
+                nav: PlayView.host ? "lobby.tournament-intro" : "";
+                kind: PlayView.tournament-intro != 0 ? ButtonKind.normal : ButtonKind.ghost;
+                text: @tr("Tournament Intro: {}", PlayView.tournament-intro == 1 ? @tr("Auto") : PlayView.tournament-intro == 2 ? @tr("On") : @tr("Off"));
             }
 
             spec-vis := Button {

@@ -134,6 +134,7 @@ const REMEMBERED_SUN_ENABLED: &str = "play.sun-enabled";
 const REMEMBERED_DS_SHOUT_MAX_ONLY: &str = "play.ds-shout-max-only";
 const REMEMBERED_DIMMING_COUNTER: &str = "play.dimming-counter";
 const REMEMBERED_STAGE_WEIGHT_CLASS: &str = "play.stage-weight-class";
+const REMEMBERED_TOURNAMENT_INTRO: &str = "play.tournament-intro";
 const UNLIMITED: &str = "unlimited";
 
 fn remembered_abd_mode(game: &str) -> String {
@@ -327,6 +328,8 @@ struct Live {
     sun_enabled: bool,
     /// EXE5DS rule: force any Shout trigger to Tier 3 / Full Synchro (`false` = Real 3-Tier, `true` = Always Max).
     ds_shout_max_only: bool,
+    /// EXE4 tournament hologram-grid battle intro mode (`Off` / `Auto` / `On`).
+    tournament_intro: saito_battle::setup::TournamentIntroMode,
     bars: i32,
     ping: i32,
     auto_delay_frames: Option<u32>,
@@ -883,6 +886,7 @@ impl Play {
         start.sun_enabled = self.waiting.as_ref().map_or(true, |s| s.sun_enabled);
         start.ds_shout_enabled = caps.ds_shout_toggle && self.waiting.as_ref().is_some_and(|s| s.ruleset.allow_ds);
         start.ds_shout_max_only = start.ds_shout_enabled && self.waiting.as_ref().is_some_and(|s| s.ds_shout_max_only);
+        start.tournament_intro = self.waiting.as_ref().map_or(saito_battle::setup::TournamentIntroMode::Off, |s| s.tournament_intro);
         start.foldrbak_once = caps.foldrbak_once_toggle && self.waiting.as_ref().is_some_and(|s| s.ruleset.foldrbak_once);
         start.pa_limit = if caps.pa_limit_toggle {
             self.waiting.as_ref().map_or(saito_battle::setup::PaLimit::Default, |s| s.ruleset.pa_limit)
@@ -967,6 +971,10 @@ impl Play {
         if caps.ds_shout_toggle {
             settings.ds_shout_max_only = remembered(REMEMBERED_DS_SHOUT_MAX_ONLY).and_then(|r| r.parse().ok()).unwrap_or(false);
         }
+        settings.tournament_intro = remembered(REMEMBERED_TOURNAMENT_INTRO)
+            .and_then(|r| r.parse::<u8>().ok())
+            .and_then(saito_battle::setup::TournamentIntroMode::from_u8)
+            .unwrap_or(saito_battle::setup::TournamentIntroMode::Off);
         Some(settings)
     }
 
@@ -1006,6 +1014,7 @@ impl Play {
         if caps.stage_weight_class {
             remembered.insert(REMEMBERED_STAGE_WEIGHT_CLASS.into(), settings.stage_weight_class.as_u8().to_string());
         }
+        remembered.insert(REMEMBERED_TOURNAMENT_INTRO.into(), settings.tournament_intro.as_u8().to_string());
         shell.save_settings();
     }
 
@@ -1449,6 +1458,30 @@ impl Play {
         self.ended = None;
     }
 
+    fn cycle_tournament_intro(&mut self, shell: &mut Shell) {
+        if !self.is_host() {
+            return;
+        }
+        let next_of = |cur: saito_battle::setup::TournamentIntroMode| match cur {
+            saito_battle::setup::TournamentIntroMode::Off => saito_battle::setup::TournamentIntroMode::Auto,
+            saito_battle::setup::TournamentIntroMode::Auto => saito_battle::setup::TournamentIntroMode::On,
+            saito_battle::setup::TournamentIntroMode::On => saito_battle::setup::TournamentIntroMode::Off,
+        };
+        let changed = if let Some(lobby) = self.session.as_mut().and_then(Session::lobby) {
+            let next = next_of(lobby.settings().tournament_intro);
+            lobby.set_tournament_intro(next).then(|| lobby.settings().clone())
+        } else if let Some(waiting) = &mut self.waiting {
+            waiting.tournament_intro = next_of(waiting.tournament_intro);
+            Some(waiting.clone())
+        } else {
+            None
+        };
+        if let Some(settings) = changed {
+            Self::remember_settings(shell, &settings);
+        }
+        self.ended = None;
+    }
+
     fn set_cs_prob_fix(&mut self, shell: &mut Shell, fix: saito_match::CsProbFix) {
         if !self.is_host() {
             return;
@@ -1833,6 +1866,7 @@ impl Play {
             stage_weight_class: settings.stage_weight_class,
             sun_enabled: settings.sun_enabled,
             ds_shout_max_only: settings.ds_shout_max_only,
+            tournament_intro: settings.tournament_intro,
             bars: if reconnecting.is_some() { 0 } else { steady.map_or(ping.map_or(0, |p| p.quality().bars() as i32), |s| s.0) },
             ping: if reconnecting.is_some() { -1 } else { steady.map_or(ping.map_or(-1, |p| p.ms.round() as i32), |s| s.1) },
             auto_delay_frames: if reconnecting.is_some() {
@@ -1961,6 +1995,7 @@ impl Play {
         let shout_supported = caps.ds_shout_toggle && live.ruleset.as_ref().is_some_and(|r| r.allow_ds);
         view.set_ds_shout_supported(shout_supported);
         view.set_ds_shout_max_only(live.ds_shout_max_only);
+        view.set_tournament_intro(live.tournament_intro.as_u8() as i32);
         let cs_prob_changed = live.cs_prob_fix != self.live.cs_prob_fix;
         if self.cs_prob_dialog && cs_prob_changed {
             view.set_cs_prob_items(cs_prob_items(shell, &settings.game, live.cs_prob_fix));
@@ -3041,7 +3076,7 @@ impl Screen for Play {
             "builds" | "build" | "new" | "edit" | "practice" | "duplicate" | "export" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
             "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
-            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
+            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
             _ if id.starts_with("abd-guide.") => self.abd_guide_dialog,
             _ if id.starts_with("stage.") => self.stage_dialog,
             _ if id.starts_with("cs-prob.") => self.cs_prob_dialog,
@@ -3232,6 +3267,7 @@ impl Screen for Play {
             "lobby.weight-class" => self.cycle_stage_weight_class(shell),
             "lobby.sun" => self.toggle_sun_enabled(shell),
             "lobby.shout-mode" => self.toggle_ds_shout_max_only(shell),
+            "lobby.tournament-intro" => self.cycle_tournament_intro(shell),
             "lobby.cs-prob" => self.open_cs_prob_dialog(shell),
             "cs-prob.none" => self.set_cs_prob_fix(shell, saito_match::CsProbFix::NONE),
             "cs-prob.recommended" => {

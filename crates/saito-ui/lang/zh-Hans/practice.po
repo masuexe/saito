@@ -221,3 +221,6 @@ msgstr "中量 {}"
 
 msgid "Heavy {}"
 msgstr "重量 {}"
+
+msgid "Tournament Intro"
+msgstr "锦标赛入场特效"

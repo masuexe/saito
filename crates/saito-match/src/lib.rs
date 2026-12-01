@@ -281,6 +281,8 @@ pub struct Match {
     pub ds_shout_enabled: bool,
     /// EXE5DS rule: forces any Shout trigger to resolve at Tier 3 / Full Synchro (`effects::DS_SHOUT_MAX_ONLY`).
     pub ds_shout_max_only: bool,
+    /// EXE4 tournament hologram-grid battle intro mode (`Off` / `Auto` on tournament venues / `On` always).
+    pub tournament_intro: saito_battle::setup::TournamentIntroMode,
 }
 
 /// Host-selectable screen-dimming counter rule for games that support Timing Guard (EXE3).
@@ -479,6 +481,7 @@ impl Match {
             sun_enabled: true,
             ds_shout_enabled: false,
             ds_shout_max_only: false,
+            tournament_intro: saito_battle::setup::TournamentIntroMode::Off,
         })
     }
 
@@ -612,6 +615,15 @@ impl Match {
             effects |= saito_battle::setup::effects::DS_SHOUT;
             if self.ds_shout_max_only {
                 effects |= saito_battle::setup::effects::DS_SHOUT_MAX_ONLY;
+            }
+        }
+        match self.tournament_intro {
+            saito_battle::setup::TournamentIntroMode::Off => {}
+            saito_battle::setup::TournamentIntroMode::Auto => {
+                effects |= saito_battle::setup::effects::TOURNAMENT_INTRO_AUTO;
+            }
+            saito_battle::setup::TournamentIntroMode::On => {
+                effects |= saito_battle::setup::effects::TOURNAMENT_INTRO;
             }
         }
         let settings = BattleSettings { stage: first.stage, background: first.background, effects };

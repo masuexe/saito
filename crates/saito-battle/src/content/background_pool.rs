@@ -119,6 +119,12 @@ impl Content {
         self.other_background(id).map(split)
     }
 
+    /// Whether `id` is one of EXE4's three tournament venue backgrounds
+    /// (`exe4:stadium`, `exe4:air-stadium`, `exe4:colosseum`).
+    pub fn is_tournament_venue(&self, id: BackgroundId) -> bool {
+        matches!(self.background_of(id), Some(("exe4", "stadium" | "air-stadium" | "colosseum")))
+    }
+
     /// The pool's backgrounds by their handles, in the pool's order: what a round that picks its background
     /// from the pool picks from. (One of the game's own that its asset table has is at its own handle.)
     pub fn pool_backgrounds(&self) -> Vec<BackgroundId> {
