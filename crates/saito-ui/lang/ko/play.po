@@ -607,3 +607,27 @@ msgstr "컷인"
 
 msgid "Guard + Cut-In"
 msgstr "가드 + 컷인"
+
+msgid "Export as .saitotactic"
+msgstr ".saitotactic으로 내보내기"
+
+msgid "Export as .sav"
+msgstr ".sav로 내보내기"
+
+msgid "Tactic files"
+msgstr "Saito 빌드 파일"
+
+msgid "GBA save files"
+msgstr "GBA 세이브 파일"
+
+msgid "Cannot export as .sav"
+msgstr ".sav로 내보낼 수 없습니다"
+
+msgid "Only builds that pass one of these rulesets can be exported as .sav: {}.\n\n{}"
+msgstr "다음 규칙 중 하나를 통과한 빌드만 .sav로 내보낼 수 있습니다: {}.\n\n{}"
+
+msgid "Fix build issues before exporting as .sav:\n\n{}"
+msgstr ".sav로 내보내기 전에 빌드 문제를 수정하세요:\n\n{}"
+
+msgid "Exported {}"
+msgstr "{} 내보내기 완료"

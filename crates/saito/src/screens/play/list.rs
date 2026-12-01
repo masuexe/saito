@@ -34,6 +34,9 @@ pub(super) const SAVE_FOLDER: &str = "saves-folder";
 /// The tag of the question DELETE asks (`Screen::answered`: 1 is DELETE).
 pub(super) const DELETE: &str = "play.delete";
 
+/// The tag of the informational dialog shown when `.sav` export is refused (`S-173`).
+const EXPORT_REFUSED: &str = "play.export-refused";
+
 /// Keep `build` as a new file.
 fn keep(kit: &Kit, build: &Build) -> Result<(), UserError> {
     let path = store::new_path(&kit.game, &build.name);
@@ -48,6 +51,8 @@ fn keep(kit: &Kit, build: &Build) -> Result<(), UserError> {
 enum MenuAction {
     Practice,
     Duplicate,
+    ExportTactic,
+    ExportSav,
     ShowFile,
     Delete,
 }
@@ -71,15 +76,35 @@ impl Play {
         Some((entry.listed.path.as_path(), entry.build.as_ref()?))
     }
 
-    /// What the build's menu offers: for a local build that reads, PRACTICE, DUPLICATE and DELETE; for a local one
-    /// whose file doesn't read, DELETE alone; for an external read-only build, PRACTICE, DUPLICATE and SHOW FILE;
-    /// with none, nothing.
-    fn menu_actions(&self) -> &'static [MenuAction] {
+    /// Whether the active game supports exporting builds as GBA `.sav` files.
+    fn supports_sav_export(&self) -> bool {
+        self.builds_of.as_deref().is_some_and(builds::export::supports_sav)
+    }
+
+    /// What the build's menu offers: for a local build that reads, PRACTICE, DUPLICATE, EXPORT (.saitotactic / .sav)
+    /// and DELETE; for a local one whose file doesn't read, DELETE alone; for an external read-only build, PRACTICE,
+    /// DUPLICATE, EXPORT and SHOW FILE; with none, nothing.
+    fn menu_actions(&self) -> Vec<MenuAction> {
+        let sav = self.supports_sav_export();
         match (self.build(), self.chosen_build()) {
-            (Some(entry), Some(_)) if entry.is_external() => &[MenuAction::Practice, MenuAction::Duplicate, MenuAction::ShowFile],
-            (_, Some(_)) => &[MenuAction::Practice, MenuAction::Duplicate, MenuAction::Delete],
-            (Some(entry), None) if !entry.is_external() => &[MenuAction::Delete],
-            _ => &[],
+            (Some(entry), Some(_)) if entry.is_external() => {
+                let mut actions = vec![MenuAction::Practice, MenuAction::Duplicate, MenuAction::ExportTactic];
+                if sav {
+                    actions.push(MenuAction::ExportSav);
+                }
+                actions.push(MenuAction::ShowFile);
+                actions
+            }
+            (_, Some(_)) => {
+                let mut actions = vec![MenuAction::Practice, MenuAction::Duplicate, MenuAction::ExportTactic];
+                if sav {
+                    actions.push(MenuAction::ExportSav);
+                }
+                actions.push(MenuAction::Delete);
+                actions
+            }
+            (Some(entry), None) if !entry.is_external() => vec![MenuAction::Delete],
+            _ => Vec::new(),
         }
     }
 
@@ -97,6 +122,8 @@ impl Play {
             .map(|a| match a {
                 MenuAction::Practice => view.get_practice_word(),
                 MenuAction::Duplicate => view.get_duplicate_word(),
+                MenuAction::ExportTactic => view.get_export_tactic_word(),
+                MenuAction::ExportSav => view.get_export_sav_word(),
                 MenuAction::ShowFile => view.get_locate_word(),
                 MenuAction::Delete => view.get_delete_word(),
             })
@@ -108,12 +135,136 @@ impl Play {
 
     /// A choice of the build's menu, by its place in it.
     pub(super) fn menu_chosen(&mut self, shell: &mut Shell, choice: i32) {
-        match usize::try_from(choice).ok().and_then(|at| self.menu_actions().get(at)) {
+        let actions = self.menu_actions();
+        match usize::try_from(choice).ok().and_then(|at| actions.get(at)) {
             Some(MenuAction::Practice) => self.practice(shell),
             Some(MenuAction::Duplicate) => self.duplicate(shell),
+            Some(MenuAction::ExportTactic) => self.export_tactic(shell),
+            Some(MenuAction::ExportSav) => self.export_sav(shell),
             Some(MenuAction::ShowFile) => self.locate_chosen(shell),
             Some(MenuAction::Delete) => self.ask_delete(shell),
             None => {}
+        }
+    }
+
+    /// EXPORT button: for games supporting `.sav` export (EXE4/5/6), open a compact format picker
+    /// (`.saitotactic` or `.sav`); for other games (e.g. EXE3), export `.saitotactic` directly.
+    pub(super) fn open_export_menu(&mut self, shell: &mut Shell) {
+        if self.chosen_build().is_none() {
+            return shell.sound.play(Cue::Refused);
+        }
+        if !self.supports_sav_export() {
+            return self.export_tactic(shell);
+        }
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        let words = vec![view.get_export_tactic_word().to_string(), view.get_export_sav_word().to_string()];
+        shell.pick_menu("export-menu", 0, &Key::new("export", 0), words, None);
+    }
+
+    /// Handle a choice from `open_export_menu`.
+    pub(super) fn export_menu_chosen(&mut self, shell: &mut Shell, choice: i32) {
+        match choice {
+            0 => self.export_tactic(shell),
+            1 => self.export_sav(shell),
+            _ => {}
+        }
+    }
+
+    /// Export the chosen build as a `.saitotactic` file (`S-173`).
+    pub(super) fn export_tactic(&mut self, shell: &mut Shell) {
+        let (Some(kit), Some((_, build))) = (builds::kit(shell), self.chosen_build()) else {
+            return shell.sound.play(Cue::Refused);
+        };
+        let build = build.clone();
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        let kind = view.get_tactic_files().to_string();
+        let file_name = format!("{}.{}", builds::export::file_stem(&build.name), store::EXTENSION);
+        let Some(path) = shell.choose_save(&kind, &[store::EXTENSION], &file_name) else { return };
+        let text = builds::export::export_tactic(&kit, &build);
+        match saito_files::write(&path, text) {
+            Ok(()) => {
+                shell.saved(&path);
+                shell.sound.play(Cue::Pick);
+                self.problem = None;
+                self.notice = view.invoke_exported_notice(file_name.into()).into();
+                self.show(shell);
+            }
+            Err(why) => {
+                crate::errors::log(&format!("exporting tactic {}", path.display()), &why);
+                shell.fail(UserError::Other);
+            }
+        }
+    }
+
+    /// Export the chosen build as a Japanese GBA `.sav` file after S-173 ruleset legality checks.
+    pub(super) fn export_sav(&mut self, shell: &mut Shell) {
+        let (Some(kit), Some((_, build))) = (builds::kit(shell), self.chosen_build()) else {
+            return shell.sound.play(Cue::Refused);
+        };
+        let build = build.clone();
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        match builds::export::export_sav(&kit, &build) {
+            Ok(bytes) => {
+                let kind = view.get_sav_files().to_string();
+                let file_name = format!("{}.sav", builds::export::file_stem(&build.name));
+                let Some(path) = shell.choose_save(&kind, &["sav"], &file_name) else { return };
+                match saito_files::write(&path, bytes) {
+                    Ok(()) => {
+                        shell.saved(&path);
+                        shell.sound.play(Cue::Pick);
+                        self.problem = None;
+                        self.notice = view.invoke_exported_notice(file_name.into()).into();
+                        self.show(shell);
+                    }
+                    Err(why) => {
+                        crate::errors::log(&format!("exporting save {}", path.display()), &why);
+                        shell.fail(UserError::Other);
+                    }
+                }
+            }
+            Err(builds::export::SavExportError::UnsupportedGame) => {
+                shell.sound.play(Cue::Refused);
+            }
+            Err(builds::export::SavExportError::InvalidBuild(problems)) => {
+                shell.sound.play(Cue::Refused);
+                let reason = builds::words::summary(shell, &kit, &problems).unwrap_or_default();
+                let message: String = view.invoke_sav_export_refused_invalid(reason.into()).into();
+                shell.ask(Dialog {
+                    tag: EXPORT_REFUSED,
+                    title: view.get_sav_export_refused_title().into(),
+                    message,
+                    buttons: vec![DialogButton { text: view.get_ok_word(), kind: ButtonKind::Main, danger: false }],
+                    focus: 0,
+                    cancel: 0,
+                });
+            }
+            Err(builds::export::SavExportError::RulesetRejected { allowed, reasons }) => {
+                shell.sound.play(Cue::Refused);
+                let graphics = kit.ready.graphics(shell.i18n.code);
+                let names = Names::of(kit.content(), &graphics);
+                let allowed_names: Vec<String> = allowed
+                    .iter()
+                    .map(|id| crate::rulesets::shown_name(&names, &saito_match::ruleset::Name::Preset(id.clone())))
+                    .collect();
+                let allowed_list = shell.i18n.list(&allowed_names);
+                let reason = builds::words::summary(shell, &kit, &reasons).unwrap_or_default();
+                let message: String = view.invoke_sav_export_refused_rulesets(allowed_list.into(), reason.into()).into();
+                shell.ask(Dialog {
+                    tag: EXPORT_REFUSED,
+                    title: view.get_sav_export_refused_title().into(),
+                    message,
+                    buttons: vec![DialogButton { text: view.get_ok_word(), kind: ButtonKind::Main, danger: false }],
+                    focus: 0,
+                    cancel: 0,
+                });
+            }
+            Err(builds::export::SavExportError::Failed(why)) => {
+                crate::errors::log(&format!("exporting {} build as .sav", kit.game), &why);
+                shell.fail(UserError::Other);
+            }
         }
     }
 

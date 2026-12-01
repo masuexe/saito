@@ -369,7 +369,23 @@ export global PlayView {
     // The build's menu (⋯, or a right click on its row), DELETE apart after them.
     out property <string> practice-word: I18n.upper(@tr("Practice"));
     out property <string> duplicate-word: I18n.upper(@tr("Duplicate"));
+    out property <string> export-word: I18n.upper(@tr("Export"));
+    out property <string> export-tactic-word: @tr("Export as .saitotactic");
+    out property <string> export-sav-word: @tr("Export as .sav");
+    out property <string> ok-word: I18n.upper(@tr("OK"));
     out property <string> save-files: @tr("Save files");
+    out property <string> tactic-files: @tr("Tactic files");
+    out property <string> sav-files: @tr("GBA save files");
+    out property <string> sav-export-refused-title: @tr("Cannot export as .sav");
+    public pure function sav-export-refused-rulesets(allowed: string, reason: string) -> string {
+        return @tr("Only builds that pass one of these rulesets can be exported as .sav: {}.\n\n{}", allowed, reason);
+    }
+    public pure function sav-export-refused-invalid(reason: string) -> string {
+        return @tr("Fix build issues before exporting as .sav:\n\n{}", reason);
+    }
+    public pure function exported-notice(file: string) -> string {
+        return @tr("Exported {}", file);
+    }
     public pure function delete-title(name: string) -> string {
         return @tr("Delete {}?", name);
     }
@@ -1851,12 +1867,12 @@ export component PlayScreen inherits Page {
             }
         }
 
-        // The chosen build: its overview (the wide sheet) with EDIT, PRACTICE, DUPLICATE and DELETE in its header's
-        // right; on a phone, no overview, and the four in a row under the box. A build whose file doesn't read has an
-        // empty frame, with only DELETE available. With no build none are shown.
+        // The chosen build: its overview (the wide sheet) with EDIT, PRACTICE, DUPLICATE, EXPORT and DELETE in its
+        // header's right; on a phone, no overview, and the five in a row under the box. A build whose file doesn't read
+        // has an empty frame, with only DELETE available. With no build none are shown.
         Arrive {
             order: 1;
-            property <length> phone-action-w: (root.body-width - 18px) / 4;
+            property <length> phone-action-w: (root.body-width - 24px) / 5;
             property <length> action-gap: Theme.phone ? 6px : 8px;
             PanelBack {
                 x: root.side-x;
@@ -1874,7 +1890,7 @@ export component PlayScreen inherits Page {
                 height: Theme.handheld ? self.sheet-height : root.sheet-height;
                 visible: !Theme.handheld && root.usable && PlayView.sheet.name != "";
                 build: PlayView.sheet;
-                tools: edit.width + 8px + practice-btn.width + 8px + duplicate-btn.width + 8px + delete-btn.width;
+                tools: edit.width + 8px + practice-btn.width + 8px + duplicate-btn.width + 8px + export-btn.width + 8px + delete-btn.width;
                 scroll <=> PlayView.sheet-y;
                 init => {
                     PlayView.sheet-span = self.span;
@@ -1927,7 +1943,7 @@ export component PlayScreen inherits Page {
             }
 
             duplicate-btn := Button {
-                x: Theme.phone ? 2 * (parent.phone-action-w + parent.action-gap) : delete-btn.x - parent.action-gap - self.width;
+                x: Theme.phone ? 2 * (parent.phone-action-w + parent.action-gap) : export-btn.x - parent.action-gap - self.width;
                 y: edit.y;
                 width: Theme.phone ? parent.phone-action-w : self.natural-width;
                 compact: true;
@@ -1938,8 +1954,20 @@ export component PlayScreen inherits Page {
                 enabled: root.usable;
             }
 
+            export-btn := Button {
+                x: Theme.phone ? 3 * (parent.phone-action-w + parent.action-gap) : delete-btn.x - parent.action-gap - self.width;
+                y: edit.y;
+                width: Theme.phone ? parent.phone-action-w : self.natural-width;
+                compact: true;
+                tight: Theme.phone;
+                visible: !root.none;
+                nav: "export";
+                text: PlayView.export-word;
+                enabled: root.usable;
+            }
+
             delete-btn := Button {
-                x: Theme.phone ? 3 * (parent.phone-action-w + parent.action-gap) : root.body-width - (Theme.sideways ? 12px : 16px) - self.width;
+                x: Theme.phone ? 4 * (parent.phone-action-w + parent.action-gap) : root.body-width - (Theme.sideways ? 12px : 16px) - self.width;
                 y: edit.y;
                 width: Theme.phone ? parent.phone-action-w : self.natural-width;
                 compact: true;

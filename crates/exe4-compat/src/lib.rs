@@ -27,6 +27,7 @@
 #![forbid(unsafe_code)]
 
 pub mod codec;
+pub mod export;
 pub mod import;
 pub mod save;
 pub mod setup;
@@ -501,6 +502,13 @@ impl Compat {
             .position(|&v| v == id & 3)
             .ok_or_else(|| format!("{key} has no color in variant {} (part id {id:#04x})", id & 3))?;
         Ok(Some((key, color as u8)))
+    }
+
+    /// The save part id (`4 * program + variant`) for NaviCust program `key` and color index `color_idx`.
+    pub fn navicust_part_id(&self, key: &str, color_idx: usize) -> Option<u8> {
+        let number = *self.navicust.programs.get(key)?;
+        let variant = *self.navicust.variants.get(key)?.get(color_idx)?;
+        Some(number * 4 + variant)
     }
 
     /// A chip's id (`cannon`) by its number.
