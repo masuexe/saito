@@ -318,6 +318,7 @@ export component LiftedRow inherits Rectangle {
     in property <ChipCell> chip;
     in property <int> number;
     in property <string> badge;
+    in property <bool> trailing-number;
     in property <bool> big;
     in property <bool> removing;
     Rectangle {
@@ -341,6 +342,7 @@ export component LiftedRow inherits Rectangle {
             chip: root.chip;
             number: root.number;
             badge: root.badge;
+            trailing-number: root.trailing-number;
             big: root.big;
             chosen: !root.removing;
         }
