@@ -114,6 +114,11 @@ pub enum Wrong {
     /// matching occurs and is not permitted you should just mark everything
     /// that's mixed and matched as an error").
     Mixed { groups: Vec<String>, items: Vec<(Registry, crate::ruleset::Item)> },
+    /// Under a ruleset's mutually exclusive group rule (at most one item from a
+    /// group, e.g. EXE3 JP rules: HubBatc + BugStop cannot both be installed, or
+    /// at most one chip per Navi family V1–V5), the build holds multiple items
+    /// from the group at `entries` of its list.
+    Exclusive { registry: Registry, items: Vec<crate::ruleset::Item>, entries: Vec<usize> },
     /// A chip+code or NaviCust program+color that exists in ROM tables but
     /// cannot be obtained in normal play (`build_check`).
     Unobtainable,
@@ -130,10 +135,10 @@ pub enum Wrong {
 
 impl Wrong {
     /// Whether it is the ruleset's alone ([`Wrong::NotAllowed`],
-    /// [`Wrong::Mixed`]: `build::Checked::under` adds them), not the game's
-    /// rules': a build has it only by the ruleset it is checked under.
+    /// [`Wrong::Mixed`], [`Wrong::Exclusive`]: `build::Checked::under` adds them),
+    /// not the game's rules': a build has it only by the ruleset it is checked under.
     pub fn of_ruleset(&self) -> bool {
-        matches!(self, Wrong::NotAllowed { .. } | Wrong::Mixed { .. } | Wrong::DsOnly)
+        matches!(self, Wrong::NotAllowed { .. } | Wrong::Mixed { .. } | Wrong::Exclusive { .. } | Wrong::DsOnly)
     }
 
     /// A problem of the rules' (`saito_battle::rules::Problem`: its kind's

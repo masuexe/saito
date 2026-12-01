@@ -22,6 +22,7 @@ require("@self/builds")
 require("@self/rulesets")
 
 local SLASH_BIT = 0x00002000
+local FOLDRBAK_ONCE = 0x0004_0000
 
 local DARK_CHIPS: { [string]: boolean } = {
     darkaura = true,
@@ -68,6 +69,7 @@ local state: StateSchema = {
     last_navi_bonus = "u16",
     navrcycl_active = "bool",
     navrcycl_bonus = "u16",
+    foldrbak_used = "bool",
     zeta_ticks = "u16",
     zeta_chip = "chip",
     zeta_canon_tier = "u8",
@@ -98,6 +100,9 @@ local function chip_allowed(side: number, chip: Chip?): boolean
     if cid == "navrcycl" then
         local last, _ = api.last_navi_chip()
         return last ~= nil
+    end
+    if cid == "foldrbak" and bit32.btest(battle.effects(), FOLDRBAK_ONCE) and s.foldrbak_used then
+        return false
     end
     if DARK_CHIPS[cid] then
         return api.has_dark_access(side)

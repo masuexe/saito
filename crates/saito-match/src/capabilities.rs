@@ -20,6 +20,10 @@ pub struct GameCapabilities {
     pub dark_cut_in_fix: bool,
     /// Supports the 3-way dimming counter mode toggle (Timing Guard / Cut-In / Both, EXE3).
     pub dimming_counter_toggle: bool,
+    /// Supports the once-per-battle FoldrBak rule toggle (EXE3).
+    pub foldrbak_once_toggle: bool,
+    /// Supports per-round Program Advance formation limit overrides (EXE3).
+    pub pa_limit_toggle: bool,
     /// Supports tiered ruleset sub-modes (e.g. EXE5 5DS / Gate-Party).
     pub ruleset_sub_modes: bool,
     /// Supports Random Battle mode (EXE6).
@@ -39,6 +43,8 @@ const EXE3: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     dimming_counter_toggle: true,
+    foldrbak_once_toggle: true,
+    pa_limit_toggle: true,
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
@@ -53,6 +59,8 @@ const EXE4: GameCapabilities = GameCapabilities {
     all_guard_toggle: true,
     dark_cut_in_fix: false,
     dimming_counter_toggle: false,
+    foldrbak_once_toggle: false,
+    pa_limit_toggle: false,
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,
@@ -67,6 +75,8 @@ const EXE5: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: true,
     dimming_counter_toggle: false,
+    foldrbak_once_toggle: false,
+    pa_limit_toggle: false,
     ruleset_sub_modes: true,
     random_battle: false,
     practice_dark_invs: true,
@@ -81,6 +91,8 @@ const EXE6: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     dimming_counter_toggle: false,
+    foldrbak_once_toggle: false,
+    pa_limit_toggle: false,
     ruleset_sub_modes: false,
     random_battle: true,
     practice_dark_invs: false,
@@ -95,6 +107,8 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     dimming_counter_toggle: false,
+    foldrbak_once_toggle: false,
+    pa_limit_toggle: false,
     ruleset_sub_modes: false,
     random_battle: false,
     practice_dark_invs: false,

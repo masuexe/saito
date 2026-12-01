@@ -316,6 +316,7 @@ fn context_of(lib: &TestLibrary, stats: NaviStats, turn: u8, run_key: bool, time
         turn: turn.max(1),
         own_gauges: false,
         random_battle: false,
+        pa_limit: crate::setup::PaLimit::Default,
         battle_mode: 0,
         party: crate::party::Party::of(stats),
         switch_request: None,

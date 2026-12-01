@@ -510,6 +510,12 @@ export global BuildWords {
     public pure function mixed() -> string {
         return @tr("Mixed versions");
     }
+    public pure function exclusive(names: string) -> string {
+        return @tr("Can't be used together: {}", names);
+    }
+    public pure function exclusive-here() -> string {
+        return @tr("Conflicts with folder");
+    }
     public pure function unobtainable() -> string {
         return @tr("Illegal data (unobtainable in normal play)");
     }

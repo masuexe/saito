@@ -107,6 +107,8 @@ pub fn netplay_setup(content: &Arc<Content>, seed: u32, settings: &crate::lobby:
 pub fn netplay_setup_sides(content: &Arc<Content>, seed: u32, settings: &crate::lobby::Settings, sides: [Side; 2]) -> Result<(Set, Match), String> {
     let caps = saito_match::capabilities::for_game(&settings.game);
     let ds_shout_enabled = settings.ruleset.allow_ds && caps.ds_shout_toggle;
+    let foldrbak_once = settings.ruleset.foldrbak_once && caps.foldrbak_once_toggle;
+    let pa_limit = if caps.pa_limit_toggle { settings.ruleset.pa_limit } else { saito_battle::setup::PaLimit::Default };
     let m = Match {
         game: settings.game.clone(),
         seed: Some(seed),
@@ -121,6 +123,8 @@ pub fn netplay_setup_sides(content: &Arc<Content>, seed: u32, settings: &crate::
         all_guard_disabled: settings.all_guard_disabled,
         dark_cut_in_fix: settings.dark_cut_in_fix,
         dimming_counter: settings.dimming_counter,
+        foldrbak_once,
+        pa_limit,
         sun_enabled: settings.sun_enabled,
         ds_shout_enabled,
         ds_shout_max_only: ds_shout_enabled && settings.ds_shout_max_only,

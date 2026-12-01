@@ -98,11 +98,13 @@ pub const TEXT_TABLE: &str = "builds";
 
 /// One of a choice's presets: its id, by which a screen words it, the least
 /// value of the choice's fact that is this preset's (the game's line, where
-/// a number tells the presets apart), and the facts it sets together.
+/// a number tells the presets apart), an optional version group id (EXE3's
+/// Ground = white, Shadow = blue), and the facts it sets together.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Preset {
     pub id: String,
     from: Option<i64>,
+    pub version: Option<String>,
     set: Data,
 }
 
@@ -390,7 +392,12 @@ impl Builds {
             let presets: Vec<Preset> = items(c.field("presets"))
                 .iter()
                 .map(|p| match p.field("id") {
-                    Data::Str(preset) => Ok(Preset { id: preset.clone(), from: p.field("from").int(), set: p.field("set").clone() }),
+                    Data::Str(preset) => Ok(Preset {
+                        id: preset.clone(),
+                        from: p.field("from").int(),
+                        version: p.field("version").str().map(str::to_string),
+                        set: p.field("set").clone(),
+                    }),
                     _ => Err(format!("{module}: choice {id}: a preset has its `id`")),
                 })
                 .collect::<Result<_, _>>()?;
@@ -564,6 +571,20 @@ impl Builds {
     /// The choice named `id`.
     pub fn choice(&self, id: &str) -> Option<&Choice> {
         self.choices.iter().find(|c| c.id == id)
+    }
+
+    /// Version-exclusive choice presets: `(fact_name, variant_name, version_id)` for every
+    /// choice preset that declares a `version` (e.g. EXE3's Ground = `"white"`, Shadow = `"blue"`).
+    pub fn version_variants(&self) -> Vec<(String, String, String)> {
+        let mut out = Vec::new();
+        for c in &self.choices {
+            for p in &c.presets {
+                let Some(version) = &p.version else { continue };
+                let variant = p.set.field(&c.fact).str().unwrap_or(&p.id);
+                out.push((c.fact.clone(), variant.to_string(), version.clone()));
+            }
+        }
+        out
     }
 
     /// Whether `side` has choice `c`: any navi's, or its own navi's, and not
@@ -829,6 +850,7 @@ pub struct Checked {
     pub problems: Vec<Problem>,
     battle: Option<Battle>,
     limits: crate::ruleset::Limits,
+    folder_exclusive: Vec<std::collections::BTreeSet<crate::ruleset::Item>>,
 }
 
 impl Checked {
@@ -836,7 +858,7 @@ impl Checked {
     /// checks and the game's rules find with it, of any side's and of a
     /// build's.
     pub fn of(content: &Arc<Content>, game: &str, side: &Side) -> Checked {
-        let none = |problems: Vec<Problem>| Checked { game: game.to_string(), problems, battle: None, limits: Default::default() };
+        let none = |problems: Vec<Problem>| Checked { game: game.to_string(), problems, battle: None, limits: Default::default(), folder_exclusive: Vec::new() };
         let m = match Match::empty(content, game) {
             Ok(m) => Match { sides: [side.clone(), side.clone()], ..m },
             Err(e) => return none(vec![Problem { side: None, field: None, entry: None, what: Wrong::Match, text: e }]),
@@ -849,7 +871,7 @@ impl Checked {
             Ok(mut b) => {
                 let mut problems = check::validated(&mut b, 0);
                 problems.extend(check::built(&mut b, 0));
-                Checked { game: game.to_string(), problems, battle: Some(b), limits: Default::default() }
+                Checked { game: game.to_string(), problems, battle: Some(b), limits: Default::default(), folder_exclusive: Vec::new() }
             }
             Err(e) => none(vec![Problem { side: Some(0), field: None, entry: None, what: Wrong::Internal, text: e }]),
         }
@@ -861,6 +883,7 @@ impl Checked {
     pub fn under(content: &Arc<Content>, game: &str, side: &Side, rulesets: &crate::ruleset::Rulesets, ruleset: &crate::ruleset::Ruleset) -> Checked {
         let mut checked = Checked::of(content, game, side);
         checked.limits = ruleset.limits.clone();
+        checked.folder_exclusive = ruleset.exclusive("folder").to_vec();
         if !ruleset.limits.is_empty() {
             checked.apply_limits(content, side);
         }
@@ -979,6 +1002,7 @@ impl Checked {
     pub fn folder_view(&mut self, content: &Content, folder: &Folder) -> Option<View> {
         let mut view = View::of(content, &self.game, self.battle.as_mut()?, 0, folder)?;
         view.apply_limits(content, &self.game, folder, &self.limits);
+        view.apply_exclusive(folder, &self.folder_exclusive);
         Some(view)
     }
 
@@ -3356,9 +3380,9 @@ mod tests {
         let content = crate::testing::exe3_content();
         let builds = Builds::of(&content, "exe3").unwrap();
         let rulesets = crate::ruleset::Rulesets::of(&content, "exe3").expect("exe3 rulesets");
-        assert_eq!(rulesets.presets.len(), 1);
+        assert_eq!(rulesets.presets.len(), 4);
         assert_eq!(rulesets.presets[0].name, crate::ruleset::Name::Preset("unrestricted".into()));
-        assert!(!rulesets.presets[0].one_per_build, "unrestricted allows mixed versions");
+        assert!(rulesets.presets[0].one_per_build, "legal unrestricted is single-version");
         assert!(rulesets.category("navicust_ex_code").is_some());
 
         let base = builds.new_build(&content, "white").unwrap();

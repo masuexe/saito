@@ -146,3 +146,22 @@ msgstr "GIGA 芯片总计上限"
 
 msgid "Patch cards max MB"
 msgstr "改造卡最大 MB 限制"
+
+msgid "FoldrBak uses per battle"
+msgstr "文件夹复原每局次数"
+
+msgid "Program Advance limit"
+msgstr "强化程式发动限制"
+
+msgctxt "limit"
+msgid "Unlimited"
+msgstr "无限制"
+
+msgid "Once"
+msgstr "限1次"
+
+msgid "Once each"
+msgstr "各种限1次"
+
+msgid "Once total"
+msgstr "全局限1次"

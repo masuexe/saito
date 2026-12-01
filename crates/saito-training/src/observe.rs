@@ -912,7 +912,8 @@ fn picks(b: &Battle, side: u8, screen: &Screen, extra: Option<u8>) -> Vec<Pick> 
 fn would_build(b: &Battle, side: u8, picks: &[Pick]) -> builder::Built {
     let mut used = b.custom.sides[side as usize].program_advances;
     let own_gauges = b.round.flags & saito_battle::battle::battle_flags::OWN_GAUGES != 0;
-    builder::build(picks, b.round.turn, &mut used, &*b.content, own_gauges, |id| b.content.chip(id).damage)
+    let pa_limit = saito_battle::setup::effects::pa_limit(b.setup.settings.effects);
+    builder::build(picks, b.round.turn, &mut used, &*b.content, own_gauges, pa_limit, |id| b.content.chip(id).damage)
 }
 
 fn hand_damage(built: &builder::Built) -> f32 {

@@ -151,6 +151,10 @@ impl Words<'_> {
             Wrong::NotAllowed { registry, item, .. } => say.invoke_not_allowed(self.item(*registry, item).into()),
             // (By the versions alone: every thing of them the build holds is in the mix, and none is the one at fault.)
             Wrong::Mixed { .. } => say.invoke_mixed(),
+            Wrong::Exclusive { registry, items, .. } => {
+                let names: Vec<String> = items.iter().map(|i| self.item(*registry, i)).collect();
+                say.invoke_exclusive(names.join(" / ").into())
+            }
             Wrong::Unobtainable => say.invoke_unobtainable(),
             Wrong::DsOnly => say.invoke_ds_only(),
             Wrong::Internal => say.invoke_internal(),
@@ -167,6 +171,7 @@ impl Words<'_> {
             Wrong::Copies { count, .. } => say.invoke_copies_at_most(count.limit as i32),
             Wrong::Class { class, .. } => say.invoke_class_limit(kind(*class)),
             Wrong::Dark(_) => say.invoke_dark_limit(),
+            Wrong::Exclusive { .. } => say.invoke_exclusive_here(),
             // (No other kind is a reason of a library's row: said as the problem it is.)
             other => return self.wrong(other),
         };

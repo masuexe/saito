@@ -148,3 +148,22 @@ msgstr "ギガクラス合計上限"
 
 msgid "Patch cards max MB"
 msgstr "改造カード最大MB"
+
+msgid "FoldrBak uses per battle"
+msgstr "フォルダリターン使用回数"
+
+msgid "Program Advance limit"
+msgstr "プログラムアドバンス制限"
+
+msgctxt "limit"
+msgid "Unlimited"
+msgstr "無制限"
+
+msgid "Once"
+msgstr "1回まで"
+
+msgid "Once each"
+msgstr "各種1回まで"
+
+msgid "Once total"
+msgstr "合計1回まで"

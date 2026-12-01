@@ -1297,6 +1297,7 @@ pub fn check_custom_screens(round: &Round, content: &Arc<Content>, compat: &Comp
                 turn: unhex(&f.bs)[7],
                 own_gauges: false,
                 random_battle: false,
+                pa_limit: saito_battle::setup::PaLimit::Default,
                 // (EXE6's battles have no party.)
                 battle_mode: 0,
                 party: saito_battle::party::Party::of(stats),

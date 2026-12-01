@@ -202,6 +202,12 @@ export global RulesetView {
     out property <string> limit-giga-copies: @tr("Giga chip max copies");
     out property <string> limit-giga-total: @tr("Giga chips total limit");
     out property <string> limit-patch-mb: @tr("Patch cards max MB");
+    out property <string> limit-foldrbak-once: @tr("FoldrBak uses per battle");
+    out property <string> limit-pa: @tr("Program Advance limit");
+    out property <string> limit-unlimited: @tr("limit" => "Unlimited");
+    out property <string> limit-once: @tr("Once");
+    out property <string> limit-pa-once-each: @tr("Once each");
+    out property <string> limit-pa-once-total: @tr("Once total");
     public pure function limits-note(n: int) -> string {
         if n == 0 {
             return @tr("Default");
@@ -938,7 +944,7 @@ export component RulesetPage inherits Page {
                     nav: "rules.limits.row";
                     nav-index: i;
                     value: row.value;
-                    value-width: Theme.phone ? 84px : 108px;
+                    value-width: Theme.phone ? 96px : 124px;
                     enabled: RulesetView.editable;
                 }
             }

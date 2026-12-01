@@ -268,6 +268,10 @@ pub struct Match {
     pub dark_cut_in_fix: bool,
     /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
     pub dimming_counter: DimmingCounterMode,
+    /// EXE3 rule: FoldrBak may only succeed once per round (`effects::FOLDRBAK_ONCE`).
+    pub foldrbak_once: bool,
+    /// EXE3 rule: per-round Program Advance formation limit override (`effects::PA_ONCE_EACH` / `PA_ONCE_TOTAL`).
+    pub pa_limit: saito_battle::setup::PaLimit,
     /// EXE5 outdoor sunlight state (`true` = Outdoor/Sunny default, `false` = Indoor/Shade -> `effects::NO_SUN`).
     pub sun_enabled: bool,
     /// EXE5DS rule: enables Danger emotion window & once-per-battle microphone Shout (`effects::DS_SHOUT`).
@@ -412,6 +416,8 @@ impl Match {
             all_guard_disabled: false,
             dark_cut_in_fix: false,
             dimming_counter: DimmingCounterMode::TimingGuard,
+            foldrbak_once: false,
+            pa_limit: saito_battle::setup::PaLimit::Default,
             sun_enabled: true,
             ds_shout_enabled: false,
             ds_shout_max_only: false,
@@ -516,6 +522,20 @@ impl Match {
                 DimmingCounterMode::CutIn => {}
                 DimmingCounterMode::Both => {
                     effects |= saito_battle::setup::effects::TIMING_GUARD;
+                }
+            }
+        }
+        if self.foldrbak_once && caps.foldrbak_once_toggle {
+            effects |= saito_battle::setup::effects::FOLDRBAK_ONCE;
+        }
+        if caps.pa_limit_toggle {
+            match self.pa_limit {
+                saito_battle::setup::PaLimit::Default => {}
+                saito_battle::setup::PaLimit::OnceEach => {
+                    effects |= saito_battle::setup::effects::PA_ONCE_EACH;
+                }
+                saito_battle::setup::PaLimit::OnceTotal => {
+                    effects |= saito_battle::setup::effects::PA_ONCE_TOTAL;
                 }
             }
         }

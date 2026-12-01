@@ -314,6 +314,43 @@ impl View {
             }
         }
     }
+
+    /// Refuse adding another chip from any mutually exclusive ruleset group (e.g. V1–V5 of the same Navi)
+    /// when `folder` already contains a different chip from that group.
+    pub fn apply_exclusive(&mut self, folder: &Folder, groups: &[std::collections::BTreeSet<crate::ruleset::Item>]) {
+        if groups.is_empty() {
+            return;
+        }
+        for group in groups {
+            let held: Vec<(crate::ruleset::Item, usize)> = folder
+                .chips
+                .iter()
+                .enumerate()
+                .filter_map(|(i, slot)| {
+                    let fc = (*slot)?;
+                    let item = crate::ruleset::Item::of(fc.id.0);
+                    group.contains(&item).then_some((item, i))
+                })
+                .collect();
+            if held.is_empty() {
+                continue;
+            }
+            for item in group {
+                let chip = ChipHandle(item.def);
+                if held.iter().any(|(h, _)| h == item) {
+                    continue;
+                }
+                if self.refused.contains_key(&chip) {
+                    continue;
+                }
+                let mut items: Vec<crate::ruleset::Item> = held.iter().map(|(h, _)| h.clone()).collect();
+                items.dedup();
+                items.push(item.clone());
+                let entries: Vec<usize> = held.iter().map(|&(_, i)| i).collect();
+                self.refused.insert(chip, Wrong::Exclusive { registry: saito_content_api::Registry::Chip, items, entries });
+            }
+        }
+    }
 }
 
 /// Whether `problem`, one of `folder`'s, is entry `entry`'s: one the rules tie to it (or a ruleset: each entry of a

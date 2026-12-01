@@ -211,6 +211,16 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
         out.push(b'T');
         out.push(m.dimming_counter.as_u8());
     }
+    if m.foldrbak_once && crate::capabilities::for_game(&m.game).foldrbak_once_toggle {
+        out.push(b'F');
+        out.push(1);
+    }
+    if m.pa_limit != saito_battle::setup::PaLimit::Default
+        && crate::capabilities::for_game(&m.game).pa_limit_toggle
+    {
+        out.push(b'P');
+        out.push(m.pa_limit.as_u8());
+    }
     if !m.sun_enabled {
         out.push(b'S');
         out.push(0);
@@ -256,6 +266,8 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut all_guard_disabled = false;
     let mut dark_cut_in_fix = false;
     let mut dimming_counter = crate::DimmingCounterMode::TimingGuard;
+    let mut foldrbak_once = false;
+    let mut pa_limit = saito_battle::setup::PaLimit::Default;
     let mut sun_enabled = true;
     let mut ds_shout_enabled = false;
     let mut ds_shout_max_only = false;
@@ -266,6 +278,8 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut seen_all_guard = false;
     let mut seen_dark_cut_in = false;
     let mut seen_dimming_counter = false;
+    let mut seen_foldrbak_once = false;
+    let mut seen_pa_limit = false;
     let mut seen_sun = false;
     let mut seen_ds_shout = false;
     while bytes.len() - at >= 2 {
@@ -330,6 +344,23 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
                 seen_dimming_counter = true;
                 at += 2;
             }
+            b'F' if !seen_foldrbak_once => {
+                if !crate::capabilities::for_game(content.game()).foldrbak_once_toggle {
+                    return Err(format!("foldrbak once option is not supported for {}", content.game()));
+                }
+                foldrbak_once = bytes[at + 1] != 0;
+                seen_foldrbak_once = true;
+                at += 2;
+            }
+            b'P' if !seen_pa_limit => {
+                if !crate::capabilities::for_game(content.game()).pa_limit_toggle {
+                    return Err(format!("pa limit option is not supported for {}", content.game()));
+                }
+                pa_limit = saito_battle::setup::PaLimit::from_u8(bytes[at + 1])
+                    .ok_or_else(|| format!("pa limit: unknown mode {}", bytes[at + 1]))?;
+                seen_pa_limit = true;
+                at += 2;
+            }
             b'S' if !seen_sun => {
                 if !crate::capabilities::for_game(content.game()).ds_sun_toggle {
                     return Err(format!("sun option is not supported for {}", content.game()));
@@ -352,7 +383,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
         }
     }
     finished(bytes, at)?;
-    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, sun_enabled, ds_shout_enabled, ds_shout_max_only })
+    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only })
 }
 
 
@@ -756,6 +787,31 @@ mod tests {
         let mut bad = match_bytes(&exe6, &live6).unwrap();
         bad.extend_from_slice(&[b'T', 1]);
         assert!(read_match(&exe6, &bad).is_err(), "EXE6 must reject dimming counter tag");
+    }
+
+    #[test]
+    fn exe3_foldrbak_once_and_pa_limit_roundtrip_and_effects() {
+        use saito_battle::setup::{PaLimit, effects};
+
+        let exe3 = crate::testing::exe3_content();
+        let live3 = crate::pick::live(&exe3, "exe3", 23, None).unwrap();
+
+        for (foldrbak_once, pa_limit) in [
+            (false, PaLimit::Default),
+            (true, PaLimit::Default),
+            (true, PaLimit::OnceTotal),
+            (true, PaLimit::OnceEach),
+        ] {
+            let mut m = live3.clone();
+            m.foldrbak_once = foldrbak_once;
+            m.pa_limit = pa_limit;
+            let bytes = match_bytes(&exe3, &m).unwrap();
+            let back = read_match(&exe3, &bytes).unwrap();
+            assert_eq!((back.foldrbak_once, back.pa_limit), (foldrbak_once, pa_limit));
+            let eff = back.round(&exe3, 23).settings.effects;
+            assert_eq!(eff & effects::FOLDRBAK_ONCE != 0, foldrbak_once);
+            assert_eq!(effects::pa_limit(eff), pa_limit);
+        }
     }
 
     /// Where fact `name` of a side starts in its compact form: the bytes of
