@@ -312,7 +312,9 @@ pub(super) fn flinch(b: &mut Battle, r: ObjectRef) {
             clear_freeze(b, r);
             clear_bubble(b, r);
         }
-        cancel_submerged(b, r);
+        if b.game_rules().intake.hit_ends_submerged {
+            cancel_submerged(b, r);
+        }
         ai_mut(b, r).status &= !0x20_005F;
         clear_flag1(b, r, f1::DRAG | f1::MOVING | f1::GUARD);
         reset_charge(b, r);
@@ -595,33 +597,46 @@ pub(super) fn slide_vector(b: &Battle, r: ObjectRef) -> SlideVector {
         0 => SlideVector::NONE,
         1 => {
             let reading = &b.game_rules().push_reading;
-            if !b.game_rules().hit_modifier.reads_pushes() || reading.bits == 0 {
-                return SlideVector::NONE;
-            }
-            let none = reading.bits as usize;
-            match reading.reads {
-                // sub_800E548 (EXE4's 0x0800ACAA): the first of the final
-                // modifier's bits from bit 2, toward the front; a shift bit
-                // (EXE6's 0x80) picks rows further on.
-                PushSource::Final => {
-                    let hm = coll(b, r).hit_mod_final;
-                    let off = match reading.shift {
-                        Some(s) if hm & s.bit != 0 => s.rows as usize,
-                        _ => 0,
-                    };
-                    facing(b.game_rules().push_vectors[reading.first(hm) + off])
+            if let Some(bits) = reading.collision_pushes {
+                let hf = coll(b, r).acc.hit_flags;
+                let right = hf & bits.right != 0;
+                let left = hf & bits.left != 0;
+                if right && !left {
+                    SlideVector { dx: 1, dy: 0, tiles: 1 }
+                } else if left && !right {
+                    SlideVector { dx: -1, dy: 0, tiles: 1 }
+                } else {
+                    SlideVector::NONE
                 }
-                // EXE5's 0x0800C9D8: the first of the unflipped hitters'
-                // modifier's bits, else of the flipped ones' with the
-                // direction reversed (none past them).
-                PushSource::ByHitterFlip => {
-                    let [from0, from1] = coll(b, r).hit_mod_by_side;
-                    let (i, sign) = match reading.first(from0) {
-                        i if i == none => (reading.first(from1), -1),
-                        i => (i, 1),
-                    };
-                    let v = b.game_rules().push_vectors[i];
-                    SlideVector { dx: v.dx * front * sign, ..v }
+            } else {
+                if !b.game_rules().hit_modifier.reads_pushes() || reading.bits == 0 {
+                    return SlideVector::NONE;
+                }
+                let none = reading.bits as usize;
+                match reading.reads {
+                    // sub_800E548 (EXE4's 0x0800ACAA): the first of the final
+                    // modifier's bits from bit 2, toward the front; a shift bit
+                    // (EXE6's 0x80) picks rows further on.
+                    PushSource::Final => {
+                        let hm = coll(b, r).hit_mod_final;
+                        let off = match reading.shift {
+                            Some(s) if hm & s.bit != 0 => s.rows as usize,
+                            _ => 0,
+                        };
+                        facing(b.game_rules().push_vectors[reading.first(hm) + off])
+                    }
+                    // EXE5's 0x0800C9D8: the first of the unflipped hitters'
+                    // modifier's bits, else of the flipped ones' with the
+                    // direction reversed (none past them).
+                    PushSource::ByHitterFlip => {
+                        let [from0, from1] = coll(b, r).hit_mod_by_side;
+                        let (i, sign) = match reading.first(from0) {
+                            i if i == none => (reading.first(from1), -1),
+                            i => (i, 1),
+                        };
+                        let v = b.game_rules().push_vectors[i];
+                        SlideVector { dx: v.dx * front * sign, ..v }
+                    }
                 }
             }
         }

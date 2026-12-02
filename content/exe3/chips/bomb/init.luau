@@ -12,12 +12,10 @@ local attachment = require("../objects/attachment")
 local bombs = require("../lib/bombs")
 local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
-local sparks = require("../lib/sparks")
 
 local CANNBALL_SPRITE = asset.sprite("cannball")
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local THROW_SOUND = asset.sound("minibomb-throw")
-local CRACK_SOUND = asset.sound("panel-crack")
 
 local function bomb_variant(region: Region): BombVariant
     return bombs.variant {
@@ -35,10 +33,10 @@ end
 local MINI = bomb_variant(regions.single)
 local WIDE = bomb_variant(regions.wide)
 
--- Multi-throw action matching A6BE `0x080B15C0` + `0x080D60EC`:
+-- Multi-throw action matching A6BE `0x080B15C0` + `0x080B1618` + `0x080D60EC`:
 --   - `00-00` anim `0x22` (22t), counter window 7t, `0c-02` anim 0 held attachment (9t).
---   - SFX `0x77` at tick 7 (`0x080B161C`); bomb releases when `0c-02` anim 0 ends at tick 9 (`0x080D60EE`)
---     from `(pos.x + me.facing * 4px, pos.y, pos.z + 48px)` (`0x080D6100..0x080D6118`), flying 40t to `x + 3*facing`.
+--   - At tick 7 (`0x080B1618`): play SFX `0x77` and detach/spawn thrown bomb from `(pos.x + me.facing * 4px, pos.y, pos.z + 48px)`
+--     so flinching on ticks 7-8 cannot cancel the throw; 40-tick arc launches when anim ends at tick 9 and lands on tick 49!
 type MultiBombState = { timer: number, thrown: number }
 
 local function multi_bomb_action(id: string, variant: BombVariant, count: number): Action
@@ -60,7 +58,6 @@ local function multi_bomb_action(id: string, variant: BombVariant, count: number
             s.timer += 1
             if s.timer == 7 then
                 battle.play_sound(THROW_SOUND)
-            elseif s.timer == 9 then
                 me.related1 = nil
                 local p = me.pos
                 local origin = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
@@ -152,23 +149,24 @@ local CANNBALL_KIND = new.kind {
             local end_x = (40 * lx - 140) * 0x10000
             local end_y = (24 * ly - 20) * 0x10000
             me.pos = Vec3.new(end_x, end_y, 0)
-            if field.valid(lx, ly) and field.solid(lx, ly) then
+            if field.valid(lx, ly) then
                 battle.hitbox(me, {
                     panel_x = lx,
                     panel_y = ly,
                     element = 0,
                     z = 0,
                     region = regions.single,
-                    hit_effect = sparks.breaking,
+                    hit_effect = nil,
                     target = collision.hits_navis,
                     self_type = collision.thrown_break,
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
-                -- ROM 0x080D6550 -> 0x0800B64C: breaks unoccupied panel, cracks occupied panel!
-                field.break_panel(lx, ly, nil)
-                battle.play_sound(CRACK_SOUND)
+                if field.solid(lx, ly) then
+                    -- ROM 0x080D6550 -> 0x0800B64C: breaks unoccupied panel, cracks occupied panel (plays 0x7B when changed)!
+                    field.break_panel(lx, ly, nil)
+                end
             end
             battle.effect(Vec3.new(end_x, end_y, 0), PUFF_FX)
             me.visible = false

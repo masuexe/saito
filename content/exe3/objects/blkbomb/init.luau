@@ -21,6 +21,17 @@ local BLKBOMB_FLIGHT_TICKS = 45
 local STAGE_DAMAGE = 150 -- ROM 0x08005BE2: `mov r6, #0x96`
 
 local function blkbomb_destroy(me: Object)
+    if (me.state :: { detonated: boolean }).detonated then
+        if me.has_collision then
+            me.collision:set_region(nil)
+        end
+        me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+        obstacle.release_tracking(me)
+        obstacle.unregister(me)
+        me.visible = false
+        me:set_lifecycle("destroy")
+        return
+    end
     if me.has_collision then
         me.collision:set_region(nil)
     end
@@ -40,7 +51,7 @@ end
 
 local BLKBOMB_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.solid(me.panel_x, me.panel_y) then
             me:set_action(2)
             return
         end
@@ -54,7 +65,7 @@ local BLKBOMB_ACTIONS: { [number]: (Object) -> () } = {
     [2] = blkbomb_destroy,
     [3] = obstacle.flinch,
     [4] = obstacle.paralyzed,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
@@ -66,10 +77,18 @@ local BLKBOMB_ACTIONS: { [number]: (Object) -> () } = {
 
 local blkbomb = {}
 
+type BlkBombState = { detonated: boolean, pending_blast: boolean }
+
+local function blkbomb_quiet_destroy(me: Object)
+    (me.state :: BlkBombState).detonated = true
+    blkbomb_destroy(me)
+end
+
 local BLKBOMB_KIND: Kind
 BLKBOMB_KIND = new.kind {
     id = "trap/blkbomb",
     pool = "attack",
+    state = { detonated = "bool", pending_blast = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -93,6 +112,9 @@ BLKBOMB_KIND = new.kind {
             me.element = 0 -- Null body (only detonates on Fire hit!)
             me.hp, me.max_hp = 100, 100
             me.timer = 6000 - BLKBOMB_FLIGHT_TICKS
+            local s = me.state :: BlkBombState
+            s.detonated = false
+            s.pending_blast = false
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
@@ -106,12 +128,24 @@ BLKBOMB_KIND = new.kind {
         elseif l == "update" then
             me.visible = true
             me.sprite.white = false
-            -- ROM 0x080DE214..0x080DE29A: resolve collision first, then check Fire-element damage (`[coll+0x1E]`)!
-            if me.has_collision then
-                me.collision:remove()
-            end
+            local s = me.state :: BlkBombState
+            -- ROM 0x080DE0C6: run `take_hits` first so Lava burn converts into Fire damage before checking detonation!
+            obstacle.take_hits(me, "keeps_damage")
             local fire_hit = me.has_collision and me.collision:element_damage(1) > 0
             if fire_hit then
+                s.pending_blast = true
+                if me.has_collision then
+                    me.collision:set_region(nil)
+                end
+            end
+            if s.pending_blast then
+                if battle.dimmed() then
+                    me:update_sprite()
+                    if me.has_collision then
+                        me.collision:present()
+                    end
+                    return
+                end
                 local cur_panel = field.panel(me.panel_x, me.panel_y)
                 local target_side = if cur_panel then cur_panel.alliance else bit32.bxor(me.alliance, 1)
                 local attacker_side = bit32.bxor(target_side, 1)
@@ -130,19 +164,23 @@ BLKBOMB_KIND = new.kind {
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
-                battle.region_effects(me.panel_x, me.panel_y, blast_area, attacker_side, BLAST_FX, 0x10_0000)
+                battle.region_effects(me.panel_x, me.panel_y, blast_area, attacker_side, BLAST_FX, 0)
                 battle.play_sound(BONUS_SOUND)
                 battle.shake_camera(1, 60)
-                me.hp = 1
-                blkbomb_destroy(me)
+                blkbomb_quiet_destroy(me)
                 return
             end
-            obstacle.take_hits(me)
             me:hit_spark()
             if not battle.dimmed() then
                 obstacle.tick_lifetime(me)
+                if me.timer == 0 then
+                    local p = me.pos
+                    battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), PUFF_FX)
+                    blkbomb_quiet_destroy(me)
+                    return
+                end
             end
-            local a = obstacle.react(me, "destroys")
+            local a = obstacle.react(me, "breaks")
             if a then
                 local fn = BLKBOMB_ACTIONS[a]
                 if fn then
@@ -172,6 +210,7 @@ BLKBOMB_KIND = new.kind {
         o.alliance, o.flip = side, 0
         o:set_damage_word(STAGE_DAMAGE)
         o.run_while_paused = true
+        o.run_while_dimmed = true
         obstacle.register(o, side, 0)
         return o
     end,

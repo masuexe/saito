@@ -11,8 +11,9 @@ local sparks = require("../lib/sparks")
 
 local BOULDER_SPRITE = asset.sprite("boulder") -- A6BE 10-09
 local DEBRIS_SPRITE = asset.sprite("dust") -- A6BE 14-0a
-local VANISH_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 0, palette = 0, steps = 4 }
-local DUST_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
+local VANISH_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 0, steps = 16 } -- SimpleFx 0x14: 14-02 anim 0
+local DUST_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 } -- debris dust
+local BREAK_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 0, palette = 0, steps = 4 } -- SimpleFx 2: 14-09 anim 0
 local BREAK_SOUND = asset.sound("boulder-land") -- A6BE 0x95
 
 local DEBRIS = common_debris.make_kind("boulder/debris", DEBRIS_SPRITE, DUST_FX)
@@ -35,7 +36,7 @@ local function destroy_boulder(me: Object)
         for _ = 1, 2 do
             common_debris.spawn(DEBRIS, battle.jitter(0xF, p), 0)
         end
-        battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), DUST_FX)
+        battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), BREAK_FX)
         battle.play_sound(BREAK_SOUND)
     end
     me.visible = false
@@ -67,7 +68,7 @@ local function tick(me: Object)
     obstacle.take_hits(me, "ignored")
     me:hit_spark()
     obstacle.tick_lifetime(me)
-    local a = obstacle.react(me, "destroys")
+    local a = obstacle.react(me, "spares_bodies")
     if a then
         local fn = ACTIONS[a]
         if fn then

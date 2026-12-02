@@ -1129,6 +1129,18 @@ pub struct PushReading {
     /// don't.
     #[serde(default)]
     pub obstacle_move_end: bool,
+    /// Native collision-flag push bits (`right`, `left`) for games like EXE1–3
+    /// where hits carry directional push flags directly in `hit_flags`.
+    #[serde(default)]
+    pub collision_pushes: Option<CollisionPushBits>,
+}
+
+/// Directional collision-flag push bits (`PushReading::collision_pushes`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollisionPushBits {
+    pub right: u32,
+    pub left: u32,
 }
 
 /// Which hit modifier a push reads (`PushReading::reads`).
@@ -1202,6 +1214,9 @@ pub struct HitTest {
     /// hitter's direction (1 << its flip: EXE6's, EXE5's); else with 1,
     /// whatever the direction (EXE4's 0x08012BA6).
     pub guard_marks_direction: bool,
+    /// Element 5 hits pass through a guarding target (`A6BE 0x03007060`).
+    #[serde(default)]
+    pub element_5_bypasses_guard: bool,
 }
 
 /// How often a NaviCust bug drains a point of HP (the status section's
@@ -1334,6 +1349,10 @@ pub struct IntakeRules {
     /// so TomahawkMan's StatusGuard applies only in 5DS mode while pure GBA
     /// stays unchanged).
     pub navi_status_immune_effect: Option<u32>,
+    /// Whether piercing hits end mercy flash (`true` in EXE4–6; `false` in EXE3).
+    pub pierce_ends_flash: bool,
+    /// Whether any hit/flinch ends timed submerged (`true` in EXE4–6; `false` in EXE3 Mole).
+    pub hit_ends_submerged: bool,
 }
 
 /// What a chip-destroying hit (hit flag 0x10) takes from a player's hand
@@ -1371,6 +1390,12 @@ pub struct AntiTraps {
     /// EXE5's and EXE4's none: a move that ends on ice as the trap catches
     /// a hit still slides).
     pub drops_requests: u32,
+    /// EXE3's AntiRecv deals 2x heal HP immediately without screen dimming.
+    #[serde(default)]
+    pub anti_recovery_instant: bool,
+    /// Variant passed to AntiDmg when triggered from a trap chip (EXE3 = 3 for 3 shurikens).
+    #[serde(default)]
+    pub anti_damage_chip_variant: u8,
 }
 
 /// How a navi's barrier takes the tick's hits (`IntakeRules::barrier`:
@@ -1523,6 +1548,8 @@ pub enum BarrierWind {
     /// the hitters' self words and no elements); the hit is absorbed all
     /// the same.
     TakesAway,
+    /// Takes it away at once and lets the wind hit's damage/status pass through (EXE3).
+    TakesAwayPasses,
 }
 
 /// What a navi's hit sounds like, on each console (`IntakeRules::hit_sound`).
@@ -2101,6 +2128,8 @@ pub struct Rules {
     /// blink, two ticks out of phase. Presentation: visibility is no part
     /// of the simulation.
     pub flash_hides_on_clear: bool,
+    /// Whether `INVISIBLE` hides the navi from the opponent console's view (`A6BE 0x080B0550`).
+    pub invis_hides_from_opponent: bool,
     /// Leading ticks of mercy invulnerability (`FLASHING` without `INVISIBLE`)
     /// that render as a 2-tick white palette flash instead of hiding, followed
     /// by a 1-tick visibility blink (`0x080B5270` in EXE3: 60 white-flash ticks
@@ -2327,6 +2356,9 @@ pub struct PanelRules {
     /// and its kin), EXE5's and EXE4's 0x23F5F (their sea's and metal's
     /// 0x20000 too). A crack keeps the solidity and the crack bit.
     pub type_mask: u32,
+    /// Panel flag bits that count as occupied (`pflags::OCCUPIED` = 0x0F88_0080 in EXE4–6;
+    /// 0x3F88_0080 in EXE3 including `own_object`).
+    pub occupied_mask: u32,
     /// Where the game keeps what its panels are drawn as (`PanelDrawn`).
     pub drawn: PanelDrawn,
 }

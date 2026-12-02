@@ -34,6 +34,21 @@ type ShockCellState = {
     spawned_next: boolean,
 }
 
+local OCCUPIED_PANEL = 0x3F880080
+
+local function crack_silent(x: number, y: number)
+    local p = field.panel(x, y)
+    if p and p.kind ~= "metal" and field.solid(x, y) then
+        if p.kind == "cracked" then
+            if field.check(x, y, 0, OCCUPIED_PANEL) then
+                field.set_type(x, y, "broken")
+            end
+        else
+            field.set_type(x, y, "cracked")
+        end
+    end
+end
+
 local SHOCK_CELL_KIND: Kind
 SHOCK_CELL_KIND = new.kind {
     id = "wave/shockwave-cell",
@@ -65,13 +80,13 @@ SHOCK_CELL_KIND = new.kind {
             s.tick = 0
             s.spawned_next = false
             if s.cracks then
-                field.crack(me.panel_x, me.panel_y)
+                crack_silent(me.panel_x, me.panel_y)
             end
             if not me:create_collision() then
                 me:free()
                 return
             end
-            local self_type = if s.cracks then collision.slash else collision.attack
+            local self_type = if s.cracks then collision.thrown else collision.attack
             me:setup_collision(self_type, collision.hits_navis, 3)
             me.collision:set_hit_effect(sparks.shock)
             me.collision:set_region(regions.single)
@@ -84,7 +99,7 @@ SHOCK_CELL_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            if battle.over() then
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
@@ -190,7 +205,7 @@ ELEM_WAVE_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            if battle.over() then
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return

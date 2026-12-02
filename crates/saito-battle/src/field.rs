@@ -485,10 +485,11 @@ impl Battle {
             let blink = p.hole_timer <= 60 && p.hole_timer & 2 != 0;
             p.display_kind = if blink { roles.normal } else { roles.broken };
         } else if p.kind == roles.cracked {
+            let occupied = self.content.rules().panels.occupied_mask;
             let p = &mut self.field.panels[y as usize][x as usize];
             p.hole_timer = h;
             let latch = p.latch;
-            if latch & pflags::BODY != 0 && latch & pflags::FLOATING == 0 && p.flags & pflags::OCCUPIED == 0 {
+            if latch & pflags::BODY != 0 && latch & pflags::FLOATING == 0 && p.flags & occupied == 0 {
                 p.kind = roles.broken;
                 self.field.refresh(&self.content.rules().panels, &self.collision, x, y);
                 let late = self.content.rules().panels.drawn == crate::content::PanelDrawn::OwnTables;
@@ -537,6 +538,7 @@ impl Battle {
 
     /// `sub_800C746`: stolen columns return to their owner.
     fn return_stolen_area(&mut self) {
+        let occupied = self.content.rules().panels.occupied_mask;
         for c in 1..=6u8 {
             let (mut n, mut nf, mut m, mut fm) = (0u8, 0u8, 0u8, 0u8);
             for y in 1..=3u8 {
@@ -544,7 +546,7 @@ impl Battle {
                 if p.alliance != p.home {
                     n += 1;
                     m |= 1 << y;
-                    if p.flags & pflags::OCCUPIED == 0 {
+                    if p.flags & occupied == 0 {
                         nf += 1;
                         fm |= 1 << y;
                     }
@@ -725,7 +727,10 @@ impl Battle {
         if self.unbreakable(x, y) {
             return false;
         }
-        let (mask, roles) = (self.content.rules().panels.type_mask, self.content.rules().panels.roles);
+        let (mask, roles, occupied) = {
+            let panels = &self.content.rules().panels;
+            (panels.type_mask, panels.roles, panels.occupied_mask)
+        };
         let Some(p) = self.field.panel_mut(x, y) else { return false };
         let f = p.flags;
         if f & pflags::SOLID == 0 {
@@ -738,7 +743,7 @@ impl Battle {
             self.sound(SoundRole::PanelCrack);
             return true;
         }
-        if f & pflags::OCCUPIED != 0 {
+        if f & occupied != 0 {
             return false;
         }
         p.flags = (f & !mask) | roles.broken.0 as u32;
@@ -754,10 +759,13 @@ impl Battle {
         if self.unbreakable(x, y) {
             return false;
         }
-        let (mask, roles) = (self.content.rules().panels.type_mask, self.content.rules().panels.roles);
+        let (mask, roles, occupied) = {
+            let panels = &self.content.rules().panels;
+            (panels.type_mask, panels.roles, panels.occupied_mask)
+        };
         let Some(p) = self.field.panel_mut(x, y) else { return false };
         let f = p.flags;
-        if f & pflags::SOLID == 0 || f & pflags::OCCUPIED != 0 {
+        if f & pflags::SOLID == 0 || f & occupied != 0 {
             return false;
         }
         p.flags = (f & !mask) | roles.broken.0 as u32;
@@ -809,13 +817,16 @@ impl Battle {
         if self.unbreakable(x, y) {
             return false;
         }
-        let (mask, roles) = (self.content.rules().panels.type_mask, self.content.rules().panels.roles);
+        let (mask, roles, occupied) = {
+            let panels = &self.content.rules().panels;
+            (panels.type_mask, panels.roles, panels.occupied_mask)
+        };
         let Some(p) = self.field.panel_mut(x, y) else { return false };
         let f = p.flags;
         if f & pflags::SOLID == 0 {
             return false;
         }
-        if f & pflags::OCCUPIED == 0 {
+        if f & occupied == 0 {
             p.flags = (f & !mask) | roles.broken.0 as u32;
             p.kind = roles.broken;
             p.display_kind = roles.broken;

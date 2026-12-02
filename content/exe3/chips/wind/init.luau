@@ -3,9 +3,9 @@
 --   - Controller (`0x080F8FA4`): plays `0x92` (`appear`) + `14-09` anim 1 flash, waits 2t, spawns 80-HP `FAN_KIND`
 --     (`04-0b` pal 0 Wind / pal 1 Fan, 6000t life, class 1, `flip = alliance ^ 1`) if solid unoccupied else `14-09` anim 0,
 --     then waits 30t (`0x1E`) before undimming.
---   - `FAN_KIND` (`0x080DB614`): plays `0xEF` (`nrthwind`) on entry, waits 4t, then cycles rows `3 -> 2 -> 1` every 12t (`0x0C`),
+--   - `FAN_KIND` (`0x080DB614`): plays `0xEF` (`nrthwind`) on entry, waits 1t (`0x080DB4EC`), then cycles rows `2 -> 1 -> 3` every 12t (`0x0C`),
 --     switching `04-0b` to `anim = 1` (10t loop) and firing an `AIR_GUST` (`10-0f` `air-gust`, `10 px/t`) across enemy panels:
---       * Strips opponent Barriers/Auras (`collision.wind_strip`) and pushes (Wind, `+facing`) or pulls (Fan, `-facing`) actors!
+--       * Pushes (`Wind`, `collision.pushing`) or pulls (`Fan`, `collision.push_back`) actors (`element = 5`, does NOT strip Barriers/Auras)!
 --       * Sandstorm interaction (`0x080D9206`): crossing a `"sand"` panel clears it to `"normal"`, switches `10-0f` to `palette = 1`,
 --         and upgrades the gust into a 50-damage projectile (`collision.attack`, `sparks.roll`)!
 --   - Destroy (`0x080DB6AC`): plays `0x76` (`hit-bomb`) + `14-00` anim 0 (`steps = 27`).
@@ -16,6 +16,7 @@ local dimming_chips = require("@exelib/dimming")
 local regions = require("@exelib/regions")
 
 local WIND_FAN_SPRITE = asset.sprite("wind-fan") -- A6BE 04-0b
+local WIND_LINES_SPRITE = asset.sprite("wind-lines") -- A6BE 10-0e
 local APPEAR_FLASH_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 1, palette = 0, steps = 4 }
 local VANISH_FLASH_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 0, palette = 0, steps = 4 }
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 27 }
@@ -24,36 +25,74 @@ local WIND_SOUND = asset.sound("nrthwind") -- A6BE 0xEF
 local APPEAR_SOUND = asset.sound("appear") -- A6BE 0x92
 local BLAST_SOUND = asset.sound("hit-bomb") -- A6BE 0x76
 
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x0F880080
+local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x3F880080
+local OBSTACLE_MASK = 0x30800000
+
+local WIND_LINES_KIND = new.kind {
+    id = "wind/wind-lines",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(WIND_LINES_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local owner = me.related1
+            if battle.over() or not owner or not owner.active or owner.lifecycle == "destroy" then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            me.pos = owner.pos
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
 
 local function find_gust_start_col(side: number, row_y: number, pulls: boolean): number?
     local opp_side = bit32.bxor(side, 1)
-    if not pulls then
-        -- Wind: start at front-most enemy panel in `row_y` and blow toward back edge.
-        local start_x = if side == 0 then 1 else 6
-        local step_x = if side == 0 then 1 else -1
-        local x = start_x
-        for _ = 1, 6 do
-            local p = field.panel(x, row_y)
-            if p and p.alliance == opp_side then
-                return x
-            end
-            x += step_x
+    local start_x = if side == 0 then 1 else 6
+    local step_x = if side == 0 then 1 else -1
+    -- ROM 0x080DB704..0x080DB718: find front-most opponent panel on `row_y`; abort row if it holds an obstacle.
+    local front_x: number? = nil
+    local x = start_x
+    for _ = 1, 6 do
+        local p = field.panel(x, row_y)
+        if p and p.alliance == opp_side then
+            front_x = x
+            break
         end
-    else
-        -- Fan: start at back-most enemy panel in `row_y` and pull toward WindBox/Fan.
-        local start_x = if side == 0 then 6 else 1
-        local step_x = if side == 0 then -1 else 1
-        local x = start_x
-        for _ = 1, 6 do
-            local p = field.panel(x, row_y)
-            if p and p.alliance == opp_side then
-                return x
-            end
-            x += step_x
-        end
+        x += step_x
     end
-    return nil
+    if not front_x or bit32.btest(field.flags(front_x, row_y), OBSTACLE_MASK) then
+        return nil
+    end
+    if not pulls then
+        return front_x
+    end
+    -- ROM 0x080DB72E..0x080DB746: Fan scans forward to the last panel before an obstacle or OOB.
+    local cur = front_x
+    while true do
+        local nxt = cur + step_x
+        if nxt < 1 or nxt > 6 or bit32.btest(field.flags(nxt, row_y), OBSTACLE_MASK) then
+            return cur
+        end
+        cur = nxt
+    end
 end
 
 type FanState = { pulls: boolean, wait: number, row: number }
@@ -62,6 +101,12 @@ local function fan_destroy(me: Object)
     if me.has_collision then
         me.collision:set_region(nil)
     end
+    local lines = me.related1
+    if lines and lines.active then
+        lines.visible = false
+        lines:set_lifecycle("destroy")
+    end
+    me.related1 = nil
     me:unreserve_panel(me.future_panel_x, me.future_panel_y)
     obstacle.release_tracking(me)
     obstacle.unregister(me)
@@ -81,7 +126,7 @@ local FAN_ACTIONS: { [number]: (Object) -> () } = {
         me.anim, me.anim_loaded = 0, 0xFF
         battle.play_sound(WIND_SOUND)
         local s = me.state :: FanState
-        s.wait = 4
+        s.wait = 1
         s.row = 3
         me:set_action(obstacle.action_byte(me, 8))
     end,
@@ -89,7 +134,7 @@ local FAN_ACTIONS: { [number]: (Object) -> () } = {
     [2] = fan_destroy,
     [3] = obstacle.flinch,
     [4] = obstacle.paralyzed,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
@@ -100,13 +145,28 @@ local FAN_ACTIONS: { [number]: (Object) -> () } = {
         local s = me.state :: FanState
         if s.wait > 0 then
             s.wait -= 1
-            return
+            if s.wait == 0 and me.related1 == nil then
+                local lines = battle.spawn(WIND_LINES_KIND)
+                if lines then
+                    lines.panel_x, lines.panel_y = me.panel_x, me.panel_y
+                    lines.alliance, lines.flip = me.alliance, me.flip
+                    lines.related1 = me
+                    me.related1 = lines
+                end
+            end
+            if s.wait > 0 then
+                return
+            end
+        end
+        -- ROM 0x080DB66A..0x080DB674: decrements from 3 before firing -> emits `2 -> 1 -> 3`!
+        s.row -= 1
+        if s.row <= 0 then
+            s.row = 3
         end
         local row_y = s.row
-        s.row = if row_y <= 1 then 3 else row_y - 1
         local gx = find_gust_start_col(me.alliance, row_y, s.pulls)
         if gx then
-            air_gust.spawn(gx, row_y, me.alliance, me.flip, s.pulls, true)
+            air_gust.spawn(gx, row_y, me.alliance, me.flip, s.pulls, false)
             me.anim = 1
             s.wait = 12
         end
@@ -138,7 +198,7 @@ local FAN_KIND = new.kind {
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
             me.hp, me.max_hp = 80, 80
             me.timer = 6000
-            s.wait = 4
+            s.wait = 1
             s.row = 3
             if not me:create_collision() then
                 obstacle.unregister(me)

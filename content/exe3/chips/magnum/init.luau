@@ -22,6 +22,7 @@ local element = require("@exelib/element")
 local hitbox = require("../lib/hitbox")
 local math_tables = require("../rules/math")
 local regions = require("@exelib/regions")
+local rising_bubble = require("../objects/rising_bubble")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
 
@@ -30,27 +31,26 @@ local RATTON_SPRITE = asset.sprite("ratton-obj") -- A6BE `10-0b` anim 0 pal 0/1/
 local NOBEAM_SPRITE = asset.sprite("nobeam-beam") -- A6BE `0c-36` anim 0/1
 local ICEWAVE_SPRITE = asset.sprite("icewave-obj") -- A6BE `10-25` anim 0
 local ARROW_SPRITE = asset.sprite("arrow-obj") -- A6BE `04-1d` anim 0/1/3 pal 0/2/4
-local WARP_FLASH_SPRITE = asset.sprite("immobilized") -- A6BE `14-09` anim 2/3
+local WARP_FLASH_SPRITE = asset.sprite("immobilized") -- A6BE `14-09` anim 2/4
 
-local BLAST_FX = new.effect { sprite = asset.sprite("ground-crack"), anim = 0, palette = 0, steps = 18 }
-local EXPLOSION_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 18 }
+local BLAST_FX = new.effect { sprite = asset.sprite("ground-crack"), anim = 0, palette = 0, steps = 22 }
+local EXPLOSION_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 27 }
+local MAGNUM_RETICLE_7_FX = new.effect { sprite = MAGNUM_TARGET_SPRITE, anim = 1, palette = 0, steps = 7 }
+local MAGNUM_RETICLE_5_FX = new.effect { sprite = MAGNUM_TARGET_SPRITE, anim = 1, palette = 0, steps = 5 }
 local NOBEAM_TRAIL_FX = new.effect { sprite = NOBEAM_SPRITE, anim = 1, palette = 0, steps = 8 }
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
+local RATTON_VANISH_FX = new.effect { sprite = WARP_FLASH_SPRITE, anim = 4, palette = 0, steps = 4 }
 local DEPART_FX = new.effect { sprite = WARP_FLASH_SPRITE, anim = 2, palette = 0, steps = 4 }
-local ARRIVE_FX = new.effect { sprite = WARP_FLASH_SPRITE, anim = 3, palette = 0, steps = 4 }
 
 local MAGNUM_TICK_SOUND = asset.sound("magnum-tick") -- A6BE 0xEC
 local MAGNUM_LOCKON_SOUND = asset.sound("obstacle-lift") -- A6BE 0xB7 (`0x080C801C`)
 local MAGNUM_FIRE_SOUND = asset.sound("cannon") -- A6BE 0x74
-local CRACK_SOUND = asset.sound("panel-crack") -- A6BE 0x7B
 local RATTON_SOUND = asset.sound("zapring") -- A6BE 0xB0
 local BLAST_SOUND = asset.sound("hit-bomb") -- A6BE 0x76
 local NOBEAM_SOUND = asset.sound("nobeam") -- A6BE 0x97
 local ICEWAVE_SOUND = asset.sound("roll-fly") -- A6BE 0x10C
 local ARROW_SOUND = asset.sound("spreader") -- A6BE 0x7D
 
-local OCCUPIED_PANEL = 0x0F880080
-local CURSOR_FIRE = element.byte("fire", { "cursor", "break" })
+local OCCUPIED_PANEL = 0x3F880080
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
     hitbox.dim(owner, spec)
@@ -85,10 +85,26 @@ local function step_magnum_col(cur_col: number, dir: number, my_side: number): n
     return cur_col
 end
 
+local function spawn_magnum_effects(cx: number, cy: number, facing: number, region: Region, fx: Effect)
+    for _, offset in region.panels or {} do
+        local px = cx + offset[1] * facing
+        local py = cy + offset[2]
+        if field.valid(px, py) then
+            local fx_x, fx_y = field.center(px, py)
+            local o = battle.effect(Vec3.new(fx_x, fx_y, 0), fx)
+            if o then
+                o.run_while_dimmed = true
+            end
+        end
+    end
+end
+
 type MagnumState = {
     mode: number,
+    bonus: number,
     pos_idx: number,
     step_cd: number,
+    reticle_cd: number,
     stage: number,
     ux: number,
     uy: number,
@@ -98,7 +114,7 @@ type MagnumState = {
 local MAGNUM_CTRL = new.kind {
     id = "magnum/controller",
     pool = "effect",
-    state = { mode = "u8", pos_idx = "u8", step_cd = "u8", stage = "u8", ux = "i32", uy = "i32", upal = "u8" },
+    state = { mode = "u8", bonus = "u16", pos_idx = "u8", step_cd = "u8", reticle_cd = "u8", stage = "u8", ux = "i32", uy = "i32", upal = "u8" },
     update = dimming_chips.phases {
         name = "Magnum",
         effect = function(me: Object)
@@ -107,11 +123,7 @@ local MAGNUM_CTRL = new.kind {
             local enemy_mid_x = if me.alliance == 0 then 5 else 2
             local sweep_dir = if s.mode == 1 then me.facing else -me.facing
             if me.phase_init == 0 then
-                me.visible = true
-                local sprite = me.sprite
-                sprite:load(MAGNUM_TARGET_SPRITE)
-                sprite.shadow = "with_sprite"
-                me.anim, me.anim_loaded = 1, 0xFF
+                me.visible = false
                 if s.mode == 2 then
                     s.pos_idx = 3
                 elseif s.mode == 1 then
@@ -122,6 +134,7 @@ local MAGNUM_CTRL = new.kind {
                     s.pos_idx = step_magnum_col(start_before, sweep_dir, me.alliance)
                 end
                 s.step_cd = if s.mode == 3 then 5 else 7
+                s.reticle_cd = 1
                 s.stage = 0
                 if user then
                     s.ux, s.uy = user.pos.x, user.pos.y
@@ -130,51 +143,56 @@ local MAGNUM_CTRL = new.kind {
                     local fx, fy = field.center(if me.alliance == 0 then 2 else 5, 2)
                     s.ux, s.uy, s.upal = fx, fy, 0
                 end
-                me.timer = 0
+                me.timer = 180
                 me.phase_init = 4
             end
-            local cx = if s.mode == 2 then enemy_mid_x else s.pos_idx
-            local cy = if s.mode == 2 then s.pos_idx else 2
             local region = if s.mode == 2 then regions.region_1d else regions.wide
+            local reticle_fx = if s.mode == 3 then MAGNUM_RETICLE_5_FX else MAGNUM_RETICLE_7_FX
 
             if s.stage == 0 then
-                me.panel_x, me.panel_y = cx, cy
-                me:set_coordinates_from_panel()
-                for _, offset in region.panels or {} do
-                    local hx = cx + offset[1] * me.facing
-                    local hy = cy + offset[2]
-                    if field.valid(hx, hy) then
-                        field.highlight(hx, hy)
-                    end
-                end
-                local pressed = user ~= nil and user:dimmed_pressed("a")
-                if pressed or me.timer >= 180 then
-                    -- ROM 0x080FC1D4 + 0x080C7FD0: hide ground MegaMan -> 3t warp into sky (`z = +48px`)!
-                    s.stage = 1
-                    me.timer = 3
-                    me.visible = false
-                    if user then
-                        navi_chip.warp(user, true)
-                        dimming.hide_user(user)
-                    end
-                else
-                    if me.timer > 0 and me.timer % s.step_cd == 0 then
+                -- ROM 0x080C7F2A..0x080C7F78: spawn 3x `10-41` anim 1 reticles + `0xEC` starting on Tick 0, no panel highlights!
+                s.reticle_cd -= 1
+                if s.reticle_cd <= 0 then
+                    s.reticle_cd = s.step_cd
+                    if me.timer < 180 then
                         if s.mode == 2 then
                             s.pos_idx = if s.pos_idx <= 1 then 3 else (s.pos_idx - 1)
                         else
                             s.pos_idx = step_magnum_col(s.pos_idx, sweep_dir, me.alliance)
                         end
-                        battle.play_sound(MAGNUM_TICK_SOUND)
                     end
-                    me.timer += 1
-                    me:update_sprite_while_dimmed()
+                    local cx = if s.mode == 2 then enemy_mid_x else s.pos_idx
+                    local cy = if s.mode == 2 then s.pos_idx else 2
+                    spawn_magnum_effects(cx, cy, me.facing, region, reticle_fx)
+                    battle.play_sound(MAGNUM_TICK_SOUND)
+                end
+                me.timer -= 1
+                local pressed = user ~= nil and user:dimmed_pressed("a")
+                if pressed or me.timer <= 0 then
+                    -- ROM 0x080C7F72: 30-tick post-lock-on pause before hiding ground MegaMan!
+                    s.stage = 1
+                    me.timer = 30
                 end
             elseif s.stage == 1 then
                 me.timer -= 1
-                if me.timer == 0 then
-                    -- ROM 0x080C7FE6..0x080C800A: airborne MegaMan arrives at `z = +48px` in pose `0x33` (`1t`)!
+                if me.timer <= 0 then
+                    -- ROM 0x080FC1D4 + 0x080C7FD0: hide ground MegaMan -> 3t warp into sky (`z = +48px`)!
+                    s.stage = 2
+                    me.timer = 3
+                    if user then
+                        navi_chip.warp(user, true)
+                        dimming.hide_user(user)
+                    end
+                end
+            elseif s.stage == 2 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    -- ROM 0x080C7FE6..0x080C800A: Effect #5 rising puff (`14-02` anim 1) + airborne MegaMan in pose `0x33` (`1t`)!
                     local sky_pos = Vec3.new(s.ux, s.uy, 0x30_0000)
-                    battle.effect(sky_pos, ARRIVE_FX)
+                    local puff = rising_bubble.spawn(sky_pos, 0)
+                    if puff then
+                        puff.run_while_dimmed = true
+                    end
                     local sprite = me.sprite
                     sprite:load(battle.navi(me.alliance).form.sprite)
                     sprite.shadow = "ground"
@@ -184,84 +202,82 @@ local MAGNUM_CTRL = new.kind {
                     me.visible = true
                     me.anim, me.anim_loaded = 0x33, 0xFF -- A6BE `00-00` anim 0x33 (3t [END])
                     me:update_sprite_while_dimmed()
-                    s.stage = 2
+                    s.stage = 3
                     me.timer = 1
                 end
-            elseif s.stage == 2 then
+            elseif s.stage == 3 then
                 me.timer -= 1
                 if me.timer == 0 then
                     -- ROM 0x080C8018..0x080C8024: pose `0x34` (`6t`) + `0xB7` lock-on sound!
                     me.anim, me.anim_loaded = 0x34, 0xFF
                     battle.play_sound(MAGNUM_LOCKON_SOUND)
                     me:update_sprite_while_dimmed()
-                    s.stage = 3
-                    me.timer = 6
-                else
-                    me:update_sprite_while_dimmed()
-                end
-            elseif s.stage == 3 then
-                me.timer -= 1
-                if me.timer == 0 then
-                    -- ROM 0x080C8034..0x080C803E: pose `0x35` (`MAGNUM_AIM`, `15t` delay before firing)!
-                    me.anim, me.anim_loaded = anims.MAGNUM_AIM, 0xFF
-                    me:update_sprite_while_dimmed()
                     s.stage = 4
-                    me.timer = 15
+                    me.timer = 6
                 else
                     me:update_sprite_while_dimmed()
                 end
             elseif s.stage == 4 then
                 me.timer -= 1
-                me:update_sprite_while_dimmed()
                 if me.timer == 0 then
-                    -- ROM 0x080C8058..0x080C8264: strike locked 3 panels (`sparks.fire`, `breaking`, `break_empty`)!
-                    battle.play_sound(MAGNUM_FIRE_SOUND)
-                    dim_hitbox(me, {
-                        panel_x = cx,
-                        panel_y = cy,
-                        element = CURSOR_FIRE,
-                        z = 0,
-                        region = region,
-                        hit_effect = sparks.fire,
-                        target = collision.hits_navis,
-                        self_type = collision.breaking,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    battle.region_effects(cx, cy, region, me.alliance, BLAST_FX, 0)
-                    local broke_any = false
-                    for _, offset in region.panels or {} do
-                        local px = cx + offset[1] * me.facing
-                        local py = cy + offset[2]
-                        if field.valid(px, py) and field.break_empty(px, py) then
-                            broke_any = true
-                        end
-                    end
-                    if broke_any then
-                        battle.play_sound(CRACK_SOUND)
-                    end
-                    battle.shake_camera(1, 30)
+                    -- ROM 0x080C8034..0x080C803E: pose `0x35` (`MAGNUM_AIM`, `15t` delay before firing)!
+                    me.anim, me.anim_loaded = anims.MAGNUM_AIM, 0xFF
+                    me:update_sprite_while_dimmed()
                     s.stage = 5
-                    me.timer = 30
+                    me.timer = 15
+                else
+                    me:update_sprite_while_dimmed()
                 end
             elseif s.stage == 5 then
                 me.timer -= 1
                 me:update_sprite_while_dimmed()
                 if me.timer == 0 then
-                    -- ROM 0x080C8082..0x080FC1EE: warp out from sky + restore ground MegaMan (`32t`)!
-                    battle.effect(Vec3.new(s.ux, s.uy, 0x30_0000), DEPART_FX)
+                    -- ROM 0x080C8058..0x080C8264: strike locked 3 panels (`sparks.fire`, `collision.thrown`, plain Fire, `break_empty`)!
+                    local cx = if s.mode == 2 then enemy_mid_x else s.pos_idx
+                    local cy = if s.mode == 2 then s.pos_idx else 2
+                    battle.play_sound(MAGNUM_FIRE_SOUND)
+                    dim_hitbox(me, {
+                        panel_x = cx,
+                        panel_y = cy,
+                        element = 1, -- plain Fire (`element = 2` in BN3; grass conversion runs via hitbox.luau!)
+                        z = 0,
+                        region = region,
+                        hit_effect = sparks.fire,
+                        target = collision.hits_navis,
+                        self_type = collision.thrown,
+                        damage = dimming_chips.damage_plus(me, s.bonus),
+                        stamina = me.stamina,
+                        hit_mod = 3,
+                    })
+                    spawn_magnum_effects(cx, cy, me.facing, region, BLAST_FX)
+                    for _, offset in region.panels or {} do
+                        local px = cx + offset[1] * me.facing
+                        local py = cy + offset[2]
+                        if field.valid(px, py) then
+                            field.break_empty(px, py)
+                        end
+                    end
+                    battle.shake_camera(1, 30)
+                    s.stage = 6
+                    me.timer = 30
+                end
+            elseif s.stage == 6 then
+                me.timer -= 1
+                me:update_sprite_while_dimmed()
+                if me.timer == 0 then
+                    -- ROM 0x080C8082..0x080FC1EE: warp out from sky (`z = +64px`) + restore ground MegaMan (`32t`)!
+                    battle.effect(Vec3.new(s.ux, s.uy, 0x40_0000), DEPART_FX)
                     me.visible = false
                     if user then
                         dimming.show_user(user)
                         navi_chip.warp(user, false)
                     end
-                    s.stage = 6
+                    s.stage = 7
                     me.timer = 32
                 end
             else
                 me.timer -= 1
-                if me.timer == 0 then
+                if me.timer <= 0 then
                     dimming_chips.done(me)
                 end
             end
@@ -273,18 +289,21 @@ local function magnum_hook(mode: number): (user: Object, spec: DimmingChipSpec) 
     return function(user: Object, spec: DimmingChipSpec): Object?
         local o = dimming_chips.spawn(MAGNUM_CTRL, user, spec)
         if o then
-            (o.state :: MagnumState).mode = mode
+            local st = o.state :: MagnumState
+            st.mode = mode
+            st.bonus = spec.bonus
         end
         return o
     end
 end
 
 -- =============================================================================
--- 2. Ratton1 / Ratton2 / Ratton3 (Atk #0x23: HP=1, dies on holes, 2.5/3.2/4.0 px/t)
+-- 2. Ratton1 / Ratton2 / Ratton3 (Atk #0x23: bit 7 indestructible, dies on holes, 2.5/3.2/4.0 px/t)
 -- =============================================================================
 type RattonState = {
     speed_fp: number,
-    step_ticks: number,
+    horiz_ticks: number,
+    vert_ticks: number,
     tick: number,
     pal: number,
     turned: boolean,
@@ -296,19 +315,30 @@ local function ratton_try_turn(me: Object, s: RattonState)
     if s.turned then
         return
     end
+    -- ROM 0x080D9E98..0x080D9ED2: scan cols from `me.panel_x` backward (`x -= facing`), rows 3..1,
+    -- checking enemy body/reservation (`0x0040`/`0x0080`), tiebreak `my_row <= row` -> `+1` (down).
+    local mask = if me.alliance == 0 then 0x05000000 else 0x0A000000
     local opp_side = bit32.bxor(me.alliance, 1)
-    for _, opp in battle.alive_actors(opp_side) do
-        if not opp:status("dead") and opp.panel_y ~= me.panel_y then
-            local behind_or_same = (opp.panel_x - me.panel_x) * me.facing <= 0
-            if behind_or_same then
+    local x = me.panel_x
+    while x >= 1 and x <= 6 do
+        for row = 3, 1, -1 do
+            local found = bit32.btest(field.flags(x, row), mask)
+            if not found then
+                for _, opp in battle.alive_actors(opp_side) do
+                    if not opp:status("dead") and opp.panel_x == x and opp.panel_y == row then
+                        found = true
+                        break
+                    end
+                end
+            end
+            if found then
                 s.turned = true
                 s.dir_x = 0
-                s.dir_y = if opp.panel_y > me.panel_y then 1 else -1
-                me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                s.dir_y = if me.panel_y <= row then 1 else -1
                 return
             end
         end
+        x -= me.facing
     end
 end
 
@@ -317,7 +347,8 @@ local RATTON_KIND = new.kind {
     pool = "attack",
     state = {
         speed_fp = "i32",
-        step_ticks = "u8",
+        horiz_ticks = "u8",
+        vert_ticks = "u8",
         tick = "u8",
         pal = "u8",
         turned = "bool",
@@ -341,7 +372,6 @@ local RATTON_KIND = new.kind {
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            me.hp, me.max_hp = 1, 1
             s.turned = false
             s.dir_x = me.facing
             s.dir_y = 0
@@ -350,9 +380,9 @@ local RATTON_KIND = new.kind {
                 me:free()
                 return
             end
-            -- ROM 0x080D9D0A: `attack_object` vs `hit_by_other_side` (1-HP destructible!), `hit_mod = 2` (mercy flash without flinch)!
-            me:setup_collision(collision.attack_object, collision.hit_by_other_side, 2)
-            me.collision:set_hit_effect(sparks.blast)
+            -- ROM 0x080D9CF2: bit 7 (`Fam 29`) uses `0x01/0x02` (`attack` vs `hits_navis`, indestructible!), `hit_mod = 2`, spark `nil` (`0`).
+            me:setup_collision(collision.attack, collision.hits_navis, 2)
+            me.collision:set_hit_effect(nil)
             me.collision:set_region(regions.single)
             me.collision:present()
             field.highlight(me.panel_x, me.panel_y)
@@ -361,33 +391,32 @@ local RATTON_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
-            -- Destroy if hit enemy (`hit_flags` enemy/obstacle/guard bits) or reduced to 0 HP!
-            if battle.over() or me.hp == 0 or c.hit_flags ~= 0 then
+            if battle.over() or c.hit_flags ~= 0 then
                 if c.hit_flags ~= 0 then
                     battle.effect(me.pos, EXPLOSION_FX)
                     battle.play_sound(BLAST_SOUND)
-                elseif me.hp == 0 then
-                    battle.effect(me.pos, PUFF_FX)
                 end
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
             local s = me.state :: RattonState
-            -- ROM 0x080D9E98: checks backward-column turn at panel centers (Tick 0 and every `step_ticks` = 16/12/10t)!
+            -- ROM 0x080D9DE4 / 0x080D9E4E: snap to panel center on every `horiz_ticks` (16/12/10) / `vert_ticks` (9/7/6)!
             if s.tick == 0 then
+                me:set_coordinates_from_panel()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
                 ratton_try_turn(me, s)
             end
+            local step_limit = if s.turned then s.vert_ticks else s.horiz_ticks
             s.tick += 1
-            if s.tick >= s.step_ticks then
+            if s.tick >= step_limit then
                 s.tick = 0
             end
             local p = me.pos
             me.pos = Vec3.new(int.i32(p.x + s.dir_x * s.speed_fp), int.i32(p.y + s.dir_y * s.speed_fp), p.z)
             me:set_panel_from_coordinates()
             if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
-                battle.effect(me.pos, PUFF_FX)
+                battle.effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x04_0000)), RATTON_VANISH_FX)
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
@@ -404,7 +433,7 @@ local RATTON_KIND = new.kind {
 
 type ActTimer = { timer: number }
 
-local function make_ratton_action(id: string, speed_fp: number, step_ticks: number, pal: number): Action
+local function make_ratton_action(id: string, speed_fp: number, horiz_ticks: number, vert_ticks: number, pal: number): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
@@ -431,7 +460,8 @@ local function make_ratton_action(id: string, speed_fp: number, step_ticks: numb
                         o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
                         local rs = o.state :: RattonState
                         rs.speed_fp = speed_fp
-                        rs.step_ticks = step_ticks
+                        rs.horiz_ticks = horiz_ticks
+                        rs.vert_ticks = vert_ticks
                         rs.pal = pal
                     end
                 end
@@ -444,16 +474,18 @@ end
 
 -- =============================================================================
 -- 3. NoBeam1 / NoBeam2 / NoBeam3 (Fam 58 `0x080B4324`, Atk #0x81 `0x080E7254`):
---    Checks ONLY `(x - dir, y)` for occupant/obstacle — DUDS COMPLETELY if empty!
---    Fires traveling `0c-36` beam, non-piercing (permanently disarms on first hit!),
+--    Checks ONLY `(x - dir, y)` for `0x33800000` (obstacles/field objects) — DUDS if empty!
+--    Fires traveling `0c-36` beam, line-piercing (re-arms on each panel step!),
 --    `hit_mod = 0`, `sparks.heavy`, Paralyze 90t!
 -- =============================================================================
-type NoBeamState = { tick: number, disarmed: boolean }
+local NOBEAM_BEHIND_MASK = 0x33800000
+
+type NoBeamState = { tick: number }
 
 local NOBEAM_KIND = new.kind {
     id = "magnum/nobeam",
     pool = "attack",
-    state = { tick = "u8", disarmed = "bool" },
+    state = { tick = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -471,7 +503,6 @@ local NOBEAM_KIND = new.kind {
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             s.tick = 0
-            s.disarmed = false
             if not me:create_collision() then
                 me:free()
                 return
@@ -494,9 +525,8 @@ local NOBEAM_KIND = new.kind {
                 return
             end
             local s = me.state :: NoBeamState
-            -- ROM 0x080E730E: permanently disarms on first hit (NEVER re-arms on later panels)!
+            -- ROM 0x080E730E / 0x080E7354..0x080E736E: disarms on hit, re-arms (`regions.single`) on each panel step!
             if c.hit_flags ~= 0 then
-                s.disarmed = true
                 c:set_region(nil)
             end
             s.tick += 1
@@ -510,9 +540,8 @@ local NOBEAM_KIND = new.kind {
                     me:set_lifecycle("destroy")
                     return
                 end
-                if not s.disarmed then
-                    c.panel_x, c.panel_y = me.panel_x, me.panel_y
-                end
+                c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                c:set_region(regions.single)
             end
             c:present()
             if c.region ~= nil then
@@ -542,23 +571,13 @@ local function make_nobeam_action(id: string): Action
             -- ROM 0x080B4364..0x080B43CA: anim `0x3E` (`6t [END]`) fires on Tick 6, recovers 20t -> exits Tick 26!
             if s.timer == 6 then
                 local bx = me.panel_x - me.facing
-                local has_behind = false
-                if field.valid(bx, me.panel_y) then
-                    if not field.check(bx, me.panel_y, 0, OCCUPIED_PANEL) then
-                        has_behind = true
-                    else
-                        for _, obj in field.all_objects() do
-                            if obj.active and obj.panel_x == bx and obj.panel_y == me.panel_y and obstacle.present(obj) then
-                                has_behind = true
-                                break
-                            end
-                        end
-                    end
-                end
+                -- ROM 0x080B437C: tests `0x0E000000` -> Saito `0x33800000` (field objects & obstacles ONLY; excludes Navi/virus bodies & reservations!).
+                local has_behind = field.valid(bx, me.panel_y) and not field.check(bx, me.panel_y, 0, NOBEAM_BEHIND_MASK)
                 if has_behind then
+                    -- ROM 0x080B43A0: plays SFX `0x97` even at col 6/1 edge.
+                    battle.play_sound(NOBEAM_SOUND)
                     local sx = me.panel_x + me.facing
                     if field.valid(sx, me.panel_y) then
-                        battle.play_sound(NOBEAM_SOUND)
                         local b = battle.spawn(NOBEAM_KIND)
                         if b then
                             b.panel_x, b.panel_y = sx, me.panel_y
@@ -584,7 +603,7 @@ end
 local SINE_TABLE = math_tables.sine
 local ICEWAVE_SHATTER_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 4, palette = 0, steps = 4 }
 local ICEWAVE_HEIGHT = 0x18_0000
-local ICEWAVE_SHATTER_MASK = 0x0F800003 -- Enemy Navi/body/neutral obstacle (`0x0F800000`) or Guard/Break (`0x3`)
+local ICEWAVE_SHATTER_MASK = 0x0C800002 -- Navi/virus body + neutral obstacle (`0x0C800000`) or Breaking (`0x2`)
 local ICEWAVE_DISARM_MASK = 0x3F800003
 
 type IceWaveState = {
@@ -643,8 +662,9 @@ local ICEWAVE_KIND = new.kind {
                 me:free()
                 return
             end
-            -- ROM 0x080DDD0A: ColRow 0x2F (`attack + own_object`) vs 0x36 (`hit_by_other_side`), `hit_mod = 3`.
+            -- ROM 0x080DDD0A / 0x080DDD22: ColRow 0x2F vs 0x36 (`hit_mod = 3`), Guard (`0x04`) on IceWave itself!
             me:setup_collision(collision.attack_object, collision.hit_by_other_side, 3)
+            me:set_status("guard", true)
             me.collision:set_hit_effect(sparks.aqua)
             me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
             me.collision:set_region(regions.single)
@@ -775,9 +795,9 @@ local function arrow_pick_diagonal(me: Object): number
     elseif me.panel_y == 3 then
         return -1
     end
-    -- ROM 0x080E830C..0x080E838E: Row 2 draws random sign `d = +/-1`, scans diagonal ray `(x+k*facing, 2+k*d)`
+    -- ROM 0x080E830C..0x080E838E: Row 2 draws bit 31 random sign `d = +/-1`, scans diagonal ray `(x+k*facing, 2+k*d)`
     -- for enemy (`0x0F800000`), else scans opposite ray `(x+k*facing, 2-k*d)`, else defaults to `-1` (up)!
-    local d = if bit32.btest(battle.rng(), 1) then 1 else -1
+    local d = if bit32.btest(battle.rng(), 0x80000000) then 1 else -1
     local opp_side = bit32.bxor(me.alliance, 1)
     for _, sign in { d, -d } do
         local tx = me.panel_x + me.facing
@@ -793,6 +813,8 @@ local function arrow_pick_diagonal(me: Object): number
     return -1
 end
 
+local ARROW_OBSTACLE_MASK = 0x33800000 -- ROM 0x080E8162: obstacles & field objects ONLY (pierces Navi/virus bodies)
+
 local function arrow_lock_diagonal(me: Object, s: ArrowState)
     s.stage = 1
     s.pause_ticks = 15
@@ -801,7 +823,6 @@ local function arrow_lock_diagonal(me: Object, s: ArrowState)
     s.vy_fp = dy * 0x04_CCCC -- ±4.8 px/t (`24px` / 5t)
     me:set_coordinates_from_panel()
     me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-    me.anim, me.anim_loaded = if dy > 0 then 1 else 3, 0xFF
 end
 
 local ARROW_KIND = new.kind {
@@ -843,20 +864,25 @@ local ARROW_KIND = new.kind {
             me.collision:set_hit_effect(sparks.elec)
             me.collision:set_region(regions.single)
             me.collision:present()
-            field.highlight(me.panel_x, me.panel_y)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
+            -- ROM 0x080E8162..0x080E8170: destroys ONLY on obstacles/field objects (`0x33800000`),
+            -- NOT Navi/virus bodies (`0x0C000000`): hitting a Navi disarms until next panel step!
+            if battle.over() or bit32.btest(c.hit_flags, ARROW_OBSTACLE_MASK) then
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
+            end
             local s = me.state :: ArrowState
             if s.stage == 0 then
+                local old_x = c.panel_x
                 local p = me.pos
                 me.pos = Vec3.new(int.i32(p.x + me.facing * 0x08_0000), p.y, p.z)
                 me:set_panel_from_coordinates()
@@ -875,12 +901,17 @@ local ARROW_KIND = new.kind {
                         arrow_lock_diagonal(me, s)
                     end
                 end
-                c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                if me.panel_x ~= old_x then
+                    c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                    c:set_region(regions.single)
+                end
             elseif s.stage == 1 then
                 s.pause_ticks -= 1
                 if s.pause_ticks == 0 then
                     s.stage = 2
                     s.step_tick = 0
+                    -- ROM 0x080E8294..0x080E82AC: switches to diagonal sprite AFTER 15t pause ends!
+                    me.anim, me.anim_loaded = if s.dy > 0 then 1 else 3, 0xFF
                 end
             else
                 local old_x, old_y = c.panel_x, c.panel_y
@@ -892,21 +923,23 @@ local ARROW_KIND = new.kind {
                     me:set_lifecycle("destroy")
                     return
                 end
-                -- ROM 0x080E828E..0x080E82FA: only advance collision panel along the true diagonal `(old_x + facing, old_y + dy)`,
-                -- and snap to panel center every 5 ticks!
+                -- ROM 0x080E828E..0x080E82FA: advance collision along `(old_x + facing, old_y + dy)` and re-arm!
                 if me.panel_x == old_x + me.facing and me.panel_y == old_y + s.dy then
                     c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                    c:set_region(regions.single)
                 end
                 s.step_tick += 1
                 if s.step_tick >= 5 then
                     s.step_tick = 0
                     me:set_coordinates_from_panel()
                     me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                    c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                    if c.panel_x ~= me.panel_x or c.panel_y ~= me.panel_y then
+                        c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                        c:set_region(regions.single)
+                    end
                 end
             end
             c:present()
-            field.highlight(c.panel_x, c.panel_y)
             me:update_sprite()
         else
             me:destroy()
@@ -992,7 +1025,7 @@ local magnum3: Chip = {
 }
 
 local ratton1: Chip = {
-    action = make_ratton_action("ratton1/action", 0x02_8000, 16, 0),
+    action = make_ratton_action("ratton1/action", 0x02_8000, 16, 9, 0),
     codes = { "A", "C", "F", "H", "J" },
     element = "null",
     family = "null",
@@ -1006,7 +1039,7 @@ local ratton1: Chip = {
 }
 
 local ratton2: Chip = {
-    action = make_ratton_action("ratton2/action", 0x03_5555, 12, 1),
+    action = make_ratton_action("ratton2/action", 0x03_3333, 12, 7, 1),
     codes = { "A", "C", "F", "N", "O" },
     element = "null",
     family = "null",
@@ -1020,7 +1053,7 @@ local ratton2: Chip = {
 }
 
 local ratton3: Chip = {
-    action = make_ratton_action("ratton3/action", 0x04_0000, 10, 2),
+    action = make_ratton_action("ratton3/action", 0x04_0000, 10, 6, 2),
     codes = { "A", "C", "F", "R", "S" },
     element = "null",
     family = "null",

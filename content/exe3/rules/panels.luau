@@ -8,9 +8,9 @@ local sparks = require("../lib/sparks")
 
 local BURN = panel_types.burn {
     damage = 50,
-    spared_by = { "invisible", "submerged", "flashing" },
+    spared_by = { "invisible", "flashing" },
     mood = 0,
-    players_while_dimmed = true,
+    players_while_dimmed = false,
     spark = sparks.fire,
 }
 
@@ -29,7 +29,7 @@ return {
             move_end = panel_types.ice_slides,
             slide = panel_types.ice,
         },
-        lava = { flags = 0x00011010, expires = 960, burn = BURN, cleared_by = "aqua" },
+        lava = { flags = 0x00011010, burn = BURN, cleared_by = "aqua" },
         holy = { flags = 0x00012010, damage_shift = 1 },
         sand = {
             flags = 0x00010210,
@@ -67,22 +67,22 @@ return {
     },
     step = {
         grounded = {
-            { require = 0x00000010, forbid = 0x0b8800a0 },
-            { require = 0x00000030, forbid = 0x07880080 },
+            { require = 0x00000010, forbid = 0x3b8800a0 },
+            { require = 0x00000030, forbid = 0x37880080 },
         },
         floor_free = {
-            { require = 0x00000000, forbid = 0x0b8800a0 },
-            { require = 0x00000020, forbid = 0x07880080 },
+            { require = 0x00000000, forbid = 0x3b8800a0 },
+            { require = 0x00000020, forbid = 0x37880080 },
         },
     },
     dash_step = {
         grounded = {
-            { require = 0x00000010, forbid = 0x0f8800a0 },
-            { require = 0x00000030, forbid = 0x0f880080 },
+            { require = 0x00000010, forbid = 0x3f8800a0 },
+            { require = 0x00000030, forbid = 0x3f880080 },
         },
         floor_free = {
-            { require = 0x00000000, forbid = 0x0f8800a0 },
-            { require = 0x00000020, forbid = 0x0f880080 },
+            { require = 0x00000000, forbid = 0x3f8800a0 },
+            { require = 0x00000020, forbid = 0x3f880080 },
         },
     },
     any_side_step = {
@@ -98,5 +98,6 @@ return {
     mend = { normal = 600, battle_mode_1 = 600 },
     reservations = "unmarked",
     type_mask = 0x00023F5F,
+    occupied_mask = 0x3F880080,
     drawn = "own_tables",
 }

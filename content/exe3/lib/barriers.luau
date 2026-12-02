@@ -3,8 +3,8 @@
 --   ID 1: Barrier (10 HP, plain)
 --   ID 2: Barr100 (100 HP, plain)
 --   ID 3: Barr200 (200 HP, plain)
---   ID 6: Aura (100 threshold, 1800 ticks)
---   ID 7: LifeAura (200 threshold, 1800 ticks)
+--   ID 6: Aura (100 threshold, 3000 ticks)
+--   ID 7: LifeAura (200 threshold, 3000 ticks)
 --   ID 8: FirstBarrier (EXE3 Bug Style positive perk 0x0800763E -> BattleMegaManInit 0x080B048C: plain 100-HP barrier, NOT BubbleWrap!)
 --   ID 9: BubbleWrap (distinct EXE3 ID with elec pop + 240-tick regrow)
 
@@ -83,7 +83,7 @@ barriers.barrier_500 = barrier {
     sound = SOUND,
 }
 
--- ID 6: Aura (blocks < 100 damage for 1800 ticks; A6BE 0x080EE054 row 6: 0c-04 anim 0 pal 0, z_ofs -4, hidden_parts 0x03B00000).
+-- ID 6: Aura (blocks < 100 damage for 3000 ticks; A6BE 0x080EE054 row 6: 0c-04 anim 0 pal 0, z_ofs -4, hidden_parts 0x03B00000).
 barriers.aura = barrier {
     id = "barrier/aura",
     behavior = "plain",
@@ -94,7 +94,7 @@ barriers.aura = barrier {
     sound = SOUND,
 }
 
--- ID 7: LifeAura (blocks < 200 damage for 1800 ticks; A6BE 0x080EE064 row 7: 0c-04 anim 0 pal 1, z_ofs -4, hidden_parts 0x03D00000).
+-- ID 7: LifeAura (blocks < 200 damage for 3000 ticks; A6BE 0x080EE064 row 7: 0c-04 anim 0 pal 1, z_ofs -4, hidden_parts 0x03D00000).
 barriers.life_aura = barrier {
     id = "barrier/life-aura",
     behavior = "plain",
@@ -151,7 +151,9 @@ function barriers.raise(navi: Object, b: Barrier, keep_old: boolean?)
     }
     local old = navi.barrier_visual
     if old and not keep_old then
-        common_visual.finish(old)
+        if old.state.barrier.look.down_steps == 0 then
+            common_visual.finish(old)
+        end
     end
     barrier_visual.spawn(navi, b)
 end

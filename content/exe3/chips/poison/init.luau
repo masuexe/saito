@@ -84,8 +84,9 @@ local POISMASK_OBJ = new.kind {
                 me:free()
                 return
             end
-            -- ROM 0x080DC3A6: ColRow 0x32 (`own_object + breaking`) vs 0x36 (`hit_by_other_side`), hit_mod = 5.
+            -- ROM 0x080DC3A6 / 0x080DC3B4: ColRow 0x32 (`own_object + breaking`) vs 0x36 (`hit_by_other_side`), hit_mod = 5, Guard (`0x04`).
             me:setup_collision(collision.poison_mask, collision.hit_by_other_side, 5)
+            me:set_status("guard", true)
             me.collision:set_region(nil)
             me.collision:present()
             s.destroyed = false
@@ -130,7 +131,8 @@ local POISMASK_OBJ = new.kind {
                         battle.play_sound(POISON_CLOUD_SOUND)
                         c:set_region(regions.single)
                         me.timer = 16
-                        me.timer2 = 5
+                        -- ROM 0x080DC468 reads 0x080DC31C[wide] -> first drain tick is 8t for PoisFace, 5t for PoisMask.
+                        me.timer2 = if s.wide then 8 else 5
                         me.phase = 8
                     end
                 elseif me.phase == 8 then
@@ -199,7 +201,7 @@ local function make_poison_action(id: string, wide: boolean): Action
                 if m then
                     m.panel_x, m.panel_y = me.panel_x, me.panel_y
                     m.alliance, m.flip = me.alliance, 0
-                    m:set_damage_word(0)
+                    m:set_damage_word(100)
                     m.related1 = me
                     ;(m.state :: MaskObjState).wide = wide
                     me.related1 = m
@@ -285,7 +287,7 @@ local poismask: Chip = {
     damage = 100,
     hit_param = 0,
     lockout = 0,
-    flags = { "has_damage", "standard_library", "library" },
+    flags = { "standard_library", "library" },
 }
 
 local poisface: Chip = {
@@ -299,7 +301,7 @@ local poisface: Chip = {
     damage = 100,
     hit_param = 0,
     lockout = 0,
-    flags = { "has_damage", "standard_library", "library" },
+    flags = { "standard_library", "library" },
 }
 
 local anubis: Chip = {

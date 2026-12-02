@@ -63,12 +63,14 @@ local function make_panlout_action(id: string, three_rows: boolean): Action
                                     region = regions.single,
                                     hit_effect = sparks.heavy,
                                     target = collision.hits_navis,
-                                    self_type = collision.slash,
+                                    self_type = collision.thrown,
                                     damage = dmg,
                                     stamina = stam,
                                     hit_mod = 1,
                                 })
-                                if field.break_empty(tx, py) then
+                                local p = field.panel(tx, py)
+                                if p and p.kind ~= "metal" and field.check(tx, py, SOLID_PANEL, 0x3F880080) then
+                                    field.set_type(tx, py, "broken")
                                     local wx, wy = field.center(tx, py)
                                     battle.effect(Vec3.new(wx, wy, 0), BREAK_FX, 0)
                                     any_broken = true

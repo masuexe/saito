@@ -31,7 +31,7 @@ local STEP_DEPART_FX = new.effect { sprite = WARP_FLASH_SPRITE, anim = 2, palett
 local STEP_ARRIVE_FX = new.effect { sprite = WARP_FLASH_SPRITE, anim = 3, palette = 0, steps = 4 }
 
 local STEP_REQUIRE = 0x00010000 -- A6BE `0x080B3814`: solid/walkable panel
-local STEP_FORBID = 0x38000000 -- A6BE `0x080B3818`: no actor or obstacle
+local STEP_FORBID = 0x0F800000 -- Saito body/obstacle bits corresponding to BN3 `0x38000000`
 
 local function spawn_sword_hit(me: Object, x: number, y: number, z: number, h: SwordHit, word: number)
     local elem = bit32.band(me.attack_element, 0x07)
@@ -147,11 +147,12 @@ function swords.step_slash(spec: SlashSpec): Action
                 s.orig_x, s.orig_y = me.panel_x, me.panel_y
                 s.timer = 0
                 local tx, ty = me.panel_x + 2 * me.facing, me.panel_y
-                if me:can_move() and field.valid(tx, ty) and field.check(tx, ty, STEP_REQUIRE, STEP_FORBID) then
+                if field.valid(tx, ty) and field.check(tx, ty, STEP_REQUIRE, STEP_FORBID) then
                     s.stepped = true
                     s.swings_left = spec.swings or 1
                     s.stage = 0
                     me:reserve_panel(s.orig_x, s.orig_y)
+                    me.future_panel_x, me.future_panel_y = s.orig_x, s.orig_y
                     battle.effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x10_0000)), STEP_DEPART_FX)
                     me.panel_x, me.panel_y = tx, ty
                     me:set_coordinates_from_panel()

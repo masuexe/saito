@@ -52,6 +52,9 @@ local function tick(me: Object)
     local s = me.state :: State
     local c = me.collision
     c:remove()
+    if c.hit_effect ~= nil then
+        me:hit_spark()
+    end
     if battle.over() then
         finish(me)
         return
@@ -107,6 +110,9 @@ local function init(me: Object, look: Look)
         return
     end
     me:setup_collision(look.is, look.hits, s.hit_mod)
+    if look.spark ~= nil then
+        me.collision:set_hit_effect(look.spark)
+    end
     me.collision:set_region(regions.wide)
     me.collision:present()
     me:set_lifecycle("update")

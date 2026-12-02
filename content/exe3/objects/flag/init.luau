@@ -7,6 +7,7 @@
 
 local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
+local sparks = require("../lib/sparks")
 
 local SPRITE = asset.sprite("flag") -- A6BE 10-33
 local DAMAGE_SFX = asset.sound("hit") -- A6BE 0x6F
@@ -20,6 +21,11 @@ local function take_damage(me: Object): number
         total += c:element_damage(e)
     end
     local p = field.panel(me.panel_x, me.panel_y)
+    if not battle.dimmed() and p and p.kind == "lava" then
+        battle.spark(me, Vec3.new(me.pos.x, me.pos.y, 0), sparks.fire)
+        total += 1
+        field.set_type(me.panel_x, me.panel_y, "normal")
+    end
     if p and p.kind == "holy" then
         total = (total + 1) // 2
     end
@@ -43,6 +49,7 @@ local function tick(me: Object)
     me.run_while_paused = false
     me.visible = true
     me.collision:remove()
+    me:hit_spark()
     if not battle.over() and not battle.time_up() and take_damage(me) < 0 then
         battle.play_sound(BROKEN_SFX)
         battle.lose_round(me.alliance)

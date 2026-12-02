@@ -28,7 +28,7 @@ local kind = new.kind {
             battle.warn(WARNING_SOUND)
             local t = me.timer - 1
             me.timer = int.u16(t)
-            if t < 0 then
+            if t <= 0 then
                 dimming_chips.done(me)
             end
         end,

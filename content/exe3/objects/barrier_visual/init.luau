@@ -21,6 +21,7 @@ local made = common.make {
     stops_running_paused_in_fight = true,
     steps_paused = true,
     side_only = true,
+    mirror_owner_visibility = true,
 }
 
 visual.kind = made.kind

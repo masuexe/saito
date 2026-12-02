@@ -1,6 +1,6 @@
 --!strict
 -- EXE3 Stealth chips: Mole1 (0x0A2), Mole2 (0x0A3), Mole3 (0x0A4), Shadow (0x0A5).
--- Mole dives underground (`submerged` + `invisible`, catchable by Rush); Shadow grants immunity to non-sword attacks!
+-- Mole dives underground; Shadow grants immunity to non-sword attacks.
 
 local api = require("../rules/api")
 local dimming_chips = require("@exelib/dimming")
@@ -45,6 +45,7 @@ local STEALTH_KIND = new.kind {
                     me.timer = 10
                     me.phase_init = 4
                 end
+                return
             end
             local t = me.timer - 1
             me.timer = t

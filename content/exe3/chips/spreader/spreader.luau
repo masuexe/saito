@@ -18,12 +18,12 @@ local spreader = {}
 local FIRE_SOUND = asset.sound("spreader")
 local MUZZLE_FLASH = new.effect { sprite = asset.sprite("spreader-flash"), anim = 0, palette = 0, steps = 7 }
 
-type BulletState = { variant: BulletVariant }
+type BulletState = { variant: BulletVariant, elem: number }
 
 local PROBER_KIND = new.kind {
     id = "spreader/prober",
     pool = "attack",
-    state = { variant = "record:bullet-variant" },
+    state = { variant = "record:bullet-variant", elem = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -31,6 +31,7 @@ local PROBER_KIND = new.kind {
                 me:free()
                 return
             end
+            me.element = 0 -- Prober must carry Null element so it doesn't prematurely trigger elem panel effects
             me.visible = false
             me:set_coordinates_from_panel()
             if not me:create_collision() then
@@ -55,6 +56,7 @@ local PROBER_KIND = new.kind {
             if me.phase_init == 0 then
                 if c.hit_flags ~= 0 then
                     local v = s.variant
+                    me.element = s.elem
                     me:setup_collision(collision.attack, collision.hits_navis, v.hit_mod)
                     c:set_hit_effect(nil)
                     c:set_region(v.region)
@@ -107,6 +109,8 @@ function spreader.action(spec: { id: string, delay: number, z: number, shot: Bul
                 me:set_animation(anims.buster_shoot(me))
                 me:open_counter_window()
                 me:set_status("using_action", true)
+                local pos = me.pos
+                battle.effect(Vec3.new(pos.x, pos.y, int.i32(pos.z + z_fixed)), MUZZLE_FLASH, me.alliance)
                 s.phase = 0
                 s.timer = 0
                 me.step_init = 4
@@ -116,18 +120,17 @@ function spreader.action(spec: { id: string, delay: number, z: number, shot: Bul
             if s.phase == 0 then
                 if me.sprite.steps >= 3 then
                     battle.play_sound(FIRE_SOUND)
-                    local pos = me.pos
-                    battle.effect(Vec3.new(pos.x, pos.y, int.i32(pos.z + z_fixed)), MUZZLE_FLASH, me.alliance)
                     local tx = me.panel_x + me.facing
                     if field.valid(tx, me.panel_y) then
                         local b = battle.spawn(PROBER_KIND)
                         if b then
                             b.alliance, b.flip = me.alliance, me.flip
                             b.panel_x, b.panel_y = tx, me.panel_y
-                            b.element = me.attack_element
+                            b.element = 0
                             b:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
                             local bs = b.state :: BulletState
                             bs.variant = shot
+                            bs.elem = me.attack_element
                         end
                     end
                     s.phase = 1

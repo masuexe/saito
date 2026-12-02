@@ -17,6 +17,7 @@ export type SonicBoomLook = {
     element_mask: number,
     is: CollisionType,
     hits: CollisionType,
+    spark: Spark?,
 }
 
 -- What a game's sword slash (@exelib/swords/slash) asks of the user's form: the blade's animation where a chip doesn't
@@ -123,9 +124,12 @@ export type BombLook = {
     sprite: SpriteAsset,
     hit_sound: Sound,
     splash: Effect,
+    splash_kind: Kind?,
     explosion: Effect,
     puff: Effect,
     no_shadow: boolean?,
+    steps_on_init: boolean?,
+    flight_delay: number?,
 }
 
 -- A game's thrown bombs, made of its `BombLook` (@exelib/bombs/bomb): the kind, and a thrower of a variant.

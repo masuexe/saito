@@ -39,7 +39,7 @@ return {
         keys = { "right", "left", "up", "down" },
         confused = { up = "down", down = "up", left = "right", right = "left" },
         idle_checks_target = true,
-        bug = { stat = "move_bug", confused = 720 },
+        bug = { stat = "move_bug", confused = 0x7FFF },
     },
     fade_clear = "past_target",
     banner = { slide_in = 9, hold = 30, slide_out = 9, release = "slides_out", bounces = false },

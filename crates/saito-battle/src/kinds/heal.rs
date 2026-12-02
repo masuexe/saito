@@ -46,6 +46,13 @@ pub fn add_hp(b: &mut Battle, r: ObjectRef, amount: u16) {
 /// is spent (`sub_802CEA6`).
 fn spring_anti_recovery(b: &mut Battle, r: ObjectRef, amount: u16) {
     let alliance = b.objects.get(r).alliance;
+    if b.game_rules().intake.anti_traps.anti_recovery_instant {
+        crate::kinds::subtract_hp(b, r, amount.saturating_mul(2));
+        trap_mark(b, r);
+        b.clear_linked(alliance ^ 1);
+        spawn_counterattack(b, r, 0, 0);
+        return;
+    }
     // The controller spawns with the spawner's registers as its position
     // (panel Y, element 0, the defensive record's owner word) and
     // parameters (whatever the heal's caller left in r4); a dimming

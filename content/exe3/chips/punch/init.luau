@@ -40,7 +40,7 @@ local DASH_WINDUP_SOUND = asset.sound("dash") -- A6BE 0xB4
 local DASH_LAUNCH_SOUND = asset.sound("burst") -- A6BE 0x94
 
 local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x0F880080
+local OCCUPIED_PANEL = 0x3F880080
 local WIND_ELEM = element.byte("null", { "wind" })
 local RAW_BARE_JAB_ANIM = 0x39 -- A6BE `00-00` anim 0x39 (7t [END], [0x01] at step 5)
 
@@ -51,31 +51,6 @@ local function has_blocking_obstacle(px: number, py: number): boolean
         end
     end
     return false
-end
-
--- ROM 0x080B4BC8 (Wind push) & 0x080AF3B0[4]=0x05 (hit_mod=4 knockback): BOTH ignore SuperArmor!
-local function push_target_at(attacker: Object, tx: number, ty: number, to_back: boolean)
-    local opp_side = bit32.bxor(attacker.alliance, 1)
-    for _, opp in battle.alive_actors(opp_side) do
-        if opp.panel_x == tx and opp.panel_y == ty and not opp:status("dead") then
-            local steps = if to_back then 6 else 1
-            for _ = 1, steps do
-                local nx = opp.panel_x + attacker.facing
-                if field.valid(nx, ty) then
-                    local p = field.panel(nx, ty)
-                    if p and p.alliance == opp.alliance and field.check(nx, ty, SOLID_PANEL, OCCUPIED_PANEL) and opp:can_move() then
-                        opp.panel_x = nx
-                        opp.future_panel_x, opp.future_panel_y = nx, ty
-                        opp:set_coordinates_from_panel()
-                    else
-                        break
-                    end
-                else
-                    break
-                end
-            end
-        end
-    end
 end
 
 -- =============================================================================
@@ -104,7 +79,7 @@ local AIR_GUST_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.wind_strip, collision.hits_navis, 0)
+            me:setup_collision(collision.pushing, collision.hits_navis, 0)
             me.collision:set_hit_effect(nil)
             -- ROM 0x080D911A -> 0x080D9206: initial Sand check on spawn panel.
             local cur_p = field.panel(me.panel_x, me.panel_y)
@@ -129,9 +104,6 @@ local AIR_GUST_KIND = new.kind {
                 return
             end
             if c.hit_flags ~= 0 then
-                if not s.picked_sand then
-                    push_target_at(me, me.panel_x, me.panel_y, true)
-                end
                 -- ROM 0x080D918E (`0x08000000` obstacle bit): stops when hitting an obstacle!
                 if has_blocking_obstacle(me.panel_x, me.panel_y) then
                     c:set_region(nil)
@@ -189,10 +161,8 @@ local AIRSWRD_ACTION = new.action {
                 stamina = bit32.rshift(word, 16),
                 hit_mod = 0,
             })
-            if field.valid(tx, ty) then
-                local cx, cy = field.center(tx, ty)
-                battle.effect(Vec3.new(cx, cy, int.i32(me.pos.z + 0x08_0000)), SLASH_FX, me.alliance, 0)
-            end
+            local cx, cy = (40 * tx - 140) * 0x10000, (24 * ty - 20) * 0x10000
+            battle.effect(Vec3.new(cx, cy, int.i32(me.pos.z + 0x08_0000)), SLASH_FX, bit32.bxor(me.alliance, me.flip), 0)
             -- Spawn 3 traveling Wind gust projectiles (rows y+1, y, y-1 per 0x080D672A..0x080D6750).
             for _, dy in { 1, 0, -1 } do
                 local ry = ty + dy
@@ -251,7 +221,7 @@ local GUTS_FIST_KIND = new.kind {
                 me:free()
                 return
             end
-            local self_type = if s.breaking then collision.breaking else collision.attack
+            local self_type = if s.breaking then collision.pushing_break else collision.pushing
             me:setup_collision(self_type, collision.hits_navis, 4)
             me.collision:set_hit_effect(sparks.heavy)
             me.collision:set_region(regions.single)
@@ -270,7 +240,6 @@ local GUTS_FIST_KIND = new.kind {
                 return
             end
             if c.hit_flags ~= 0 then
-                push_target_at(me, me.panel_x, me.panel_y, false)
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
@@ -365,9 +334,12 @@ type GutsState = {
     sub_stage: number,
 }
 
+type PunchPushState = { breaking: boolean }
+
 local PUNCH_PUSH_HIT_KIND = new.kind {
     id = "punch/knockback-hit",
     pool = "attack",
+    state = { breaking = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -382,7 +354,8 @@ local PUNCH_PUSH_HIT_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.pushing, collision.hits_navis, 4)
+            local ps = me.state :: PunchPushState
+            me:setup_collision(if ps.breaking then collision.pushing_break else collision.pushing, collision.hits_navis, 4)
             me.collision:set_hit_effect(sparks.heavy)
             me.collision:set_region(regions.single)
             me.collision:present()
@@ -391,9 +364,6 @@ local PUNCH_PUSH_HIT_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if c.hit_flags ~= 0 then
-                push_target_at(me, me.panel_x, me.panel_y, false)
-            end
             c:set_region(nil)
             me:set_lifecycle("destroy")
         else
@@ -402,7 +372,7 @@ local PUNCH_PUSH_HIT_KIND = new.kind {
     end,
 }
 
-local function spawn_push_punch_hit(me: Object, dmg_val: number)
+local function spawn_push_punch_hit(me: Object, dmg_val: number, breaking: boolean)
     local tx = me.panel_x + me.facing
     if not field.valid(tx, me.panel_y) then
         return
@@ -413,13 +383,14 @@ local function spawn_push_punch_hit(me: Object, dmg_val: number)
         h.alliance, h.flip = me.alliance, me.flip
         h.element = 0
         h:set_damage_word(int.u32(bit32.bor(dmg_val, bit32.lshift(me.hit_param, 16))))
+        ;(h.state :: PunchPushState).breaking = breaking
     end
 end
 
 local function spawn_combo_hit(me: Object, dmg_val: number, is_finisher: boolean)
     if is_finisher then
-        -- ROM 0x080B2AAA (`0x08020901`, `hit_mod = 4`): CollisionTable[0x08] 1-panel knockback punch!
-        spawn_push_punch_hit(me, dmg_val)
+        -- ROM 0x080B2AAA (`0x08020901`, `hit_mod = 4`): CollisionTable[0x08] 1-panel breaking knockback punch!
+        spawn_push_punch_hit(me, dmg_val, true)
         return
     end
     local tx = me.panel_x + me.facing
@@ -468,8 +439,10 @@ local function make_guts_action(id: string, tier: number): Action
                     local held = guts_held_word(me)
                     if bit32.btest(held, 0x001) then
                         local seq = (GUTS_SEQUENCES[me.alliance] or GUTS_SEQUENCES[0])[tier]
-                        local want = seq[s.cmd_step + 1]
-                        if want == 0 then
+                        if held == seq[s.cmd_step + 1] then
+                            s.cmd_step += 1
+                        end
+                        if seq[s.cmd_step + 1] == 0 then
                             battle.play_sound(CMD_CHIME_SOUND)
                             me:open_counter_window()
                             s.phase = 2
@@ -483,9 +456,6 @@ local function make_guts_action(id: string, tier: number): Action
                                 s.shots_left = if tier == 1 then 3 else 1
                             end
                             return
-                        end
-                        if held == want then
-                            s.cmd_step += 1
                         end
                         return
                     end
@@ -508,7 +478,7 @@ local function make_guts_action(id: string, tier: number): Action
                         me.related1 = nil
                         spawn_fist(me, word, 8, 2, false)
                     elseif field.valid(tx, me.panel_y) then
-                        spawn_push_punch_hit(me, fin_dmg)
+                        spawn_push_punch_hit(me, fin_dmg, tier == 2)
                     end
                 end
                 local finish = if tier == 1 then 14 else 30
@@ -637,12 +607,56 @@ end
 -- =============================================================================
 -- 3. DashAtk (0x035): 30t+7t windup -> intangible smooth 10 px/t dash -> 4t return!
 -- =============================================================================
+type DashHitState = { life: number }
+
+local DASH_HITBOX_KIND = new.kind {
+    id = "punch/dash-hitbox",
+    pool = "attack",
+    state = { life = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = false
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, 3)
+            me.collision:set_hit_effect(sparks.heavy)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            me:set_lifecycle("update")
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            local ds = me.state :: DashHitState
+            ds.life -= 1
+            if battle.over() or c.hit_flags ~= 0 or ds.life <= 0 then
+                c:set_region(nil)
+                me:set_lifecycle("destroy")
+                return
+            end
+            c:present()
+        else
+            me:destroy()
+        end
+    end,
+}
+
 type DashState = { timer: number, orig_x: number, stage: number }
 
 local function dash_warp_back(me: Object, s: DashState)
     s.stage = 3
     s.timer = 0
     me.related1 = nil
+    me:set_status("untouchable", false)
     me:unreserve_panel(s.orig_x, me.panel_y)
     me.panel_x = s.orig_x
     me:set_coordinates_from_panel()
@@ -653,23 +667,18 @@ local function dash_warp_back(me: Object, s: DashState)
     end
 end
 
-local function dash_strike_ahead(me: Object, s: DashState): boolean
+local function dash_strike_ahead(me: Object, s: DashState, life: number): boolean
     local nx = me.panel_x + me.facing
     if field.valid(nx, me.panel_y) then
         local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-        battle.hitbox(me, {
-            panel_x = nx,
-            panel_y = me.panel_y,
-            element = 0,
-            z = 0x18_0000,
-            region = regions.single,
-            hit_effect = sparks.heavy,
-            target = collision.hits_navis,
-            self_type = collision.attack,
-            damage = bit32.band(word, 0xFFFF),
-            stamina = bit32.rshift(word, 16),
-            hit_mod = 3,
-        })
+        local hb = battle.spawn(DASH_HITBOX_KIND)
+        if hb then
+            hb.panel_x, hb.panel_y = nx, me.panel_y
+            hb.alliance, hb.flip = me.alliance, me.flip
+            hb.element = 0
+            hb:set_damage_word(word)
+            ;(hb.state :: DashHitState).life = life
+        end
         -- ROM 0x080B30C6: checks `(panel_x + facing, panel_y)` for obstacle BEFORE moving onto it!
         if has_blocking_obstacle(nx, me.panel_y) then
             dash_warp_back(me, s)
@@ -711,10 +720,11 @@ local DASHATK_ACTION = new.action {
                 attachment.attach(me, DASH_LOOK, "related", 2)
                 battle.play_sound(DASH_LAUNCH_SOUND)
                 me:reserve_panel(s.orig_x, me.panel_y)
+                me:set_status("untouchable", true)
                 if me.has_collision then
                     me.collision:set_region(nil)
                 end
-                if dash_strike_ahead(me, s) then
+                if dash_strike_ahead(me, s, 2) then
                     return
                 end
             end
@@ -722,18 +732,19 @@ local DASHATK_ACTION = new.action {
             local p = me.pos
             me.pos = Vec3.new(int.i32(p.x + me.facing * 0x0A_0000), p.y, p.z)
             me:set_panel_from_coordinates()
-            if not field.valid(me.panel_x, me.panel_y) then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
                 dash_warp_back(me, s)
                 return
             end
-            if s.timer % 4 == 0 then
-                if dash_strike_ahead(me, s) then
+            if s.timer >= 2 and (s.timer - 2) % 4 == 0 then
+                if dash_strike_ahead(me, s, 4) then
                     return
                 end
             end
         else
             if s.timer >= 4 then
                 me.related1 = nil
+                me:set_status("untouchable", false)
                 me:exit_attack()
             end
         end
@@ -856,7 +867,7 @@ local dashatk: Chip = {
     mb = 11,
     damage = 90,
     hit_param = 0,
-    lockout = 0,
+    lockout = 8,
     flags = { "has_damage", "standard_library", "library" },
 }
 

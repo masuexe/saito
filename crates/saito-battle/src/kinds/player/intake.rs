@@ -221,6 +221,7 @@ fn barrier(b: &mut Battle, r: ObjectRef) {
         let c = coll(b, r);
         if c.barrier != 0 { b.game_rules().panels.rule(panel_kind(b, c.panel)).damage_shift as u32 } else { 0 }
     };
+    let push_bits = b.game_rules().push_reading.collision_pushes;
     let c = coll_mut(b, r);
     let barrier = c.barrier;
     if barrier == 0 {
@@ -243,6 +244,12 @@ fn barrier(b: &mut Battle, r: ObjectRef) {
                 // by the type it had.
                 c.barrier = 0;
                 set_barrier_hp16(c, 0);
+            }
+            crate::content::BarrierWind::TakesAwayPasses if c.acc.raw_hit_flags & 0x20 != 0 => {
+                // Gone at once (EXE3's 0x080AD890): no absorbed hit, so wind damage & status pass through.
+                c.barrier = 0;
+                set_barrier_hp16(c, 0);
+                return;
             }
             _ => {}
         }
@@ -329,6 +336,9 @@ fn barrier(b: &mut Battle, r: ObjectRef) {
     c.acc.damage_multiplier = 0;
     c.acc.damage_elements = 0;
     c.acc.hit_flags &= !0x50;
+    if let Some(bits) = push_bits {
+        c.acc.hit_flags &= !(bits.right | bits.left);
+    }
 }
 
 // ---- Panels ------------------------------------------------------------------
@@ -486,6 +496,7 @@ fn zero_trapped_hit(b: &mut Battle, r: ObjectRef) {
     let side = b.objects.get(r).alliance;
     b.rules_hit_swallowed(side, r);
     let drops = b.game_rules().intake.anti_traps.drops_requests;
+    let push_bits = b.game_rules().push_reading.collision_pushes;
     let c = coll_mut(b, r);
     absorb_hit(c);
     c.acc.exclamation = 0;
@@ -496,6 +507,9 @@ fn zero_trapped_hit(b: &mut Battle, r: ObjectRef) {
     c.status_timers[timer::FREEZE] = 0;
     c.status_timers[timer::BUBBLE] = 0;
     c.acc.hit_flags &= !0x40;
+    if let Some(bits) = push_bits {
+        c.acc.hit_flags &= !(bits.right | bits.left);
+    }
     c.f2 &= !drops;
 }
 
@@ -605,20 +619,26 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
             read_pushes
         }
     };
-    if !read_pushes {
-        return;
-    }
-    let reading = &b.game_rules().push_reading;
-    if hm & reading.mask() == 0 {
-        return;
-    }
-    if hm & reading.drag_bit != 0 {
-        set_flag2(b, r, 0x100);
-        clear_flag2(b, r, 0x4);
-        b.objects.get_mut(r).slide_type = 1;
-    } else if flag1(b, r) & (f1::DRAG | f1::MOVING) == 0 {
-        set_flag2(b, r, 0x10);
-        b.objects.get_mut(r).slide_type = 1;
+    if read_pushes {
+        let reading = &b.game_rules().push_reading;
+        if hm & reading.mask() == 0 {
+            return;
+        }
+        if hm & reading.drag_bit != 0 {
+            set_flag2(b, r, 0x100);
+            clear_flag2(b, r, 0x4);
+            b.objects.get_mut(r).slide_type = 1;
+        } else if flag1(b, r) & (f1::DRAG | f1::MOVING) == 0 {
+            set_flag2(b, r, 0x10);
+            b.objects.get_mut(r).slide_type = 1;
+        }
+    } else if let Some(bits) = b.game_rules().push_reading.collision_pushes {
+        let hf = coll(b, r).acc.hit_flags;
+        let blocked = flag1(b, r) & (f1::DRAG | f1::MOVING | f1::SLIDING | f1::IMMOBILIZED) != 0;
+        if !b.is_dimmed() && !blocked && ((hf & bits.right != 0) ^ (hf & bits.left != 0)) {
+            set_flag2(b, r, 0x10);
+            b.objects.get_mut(r).slide_type = 1;
+        }
     }
 }
 
@@ -825,6 +845,9 @@ fn anger_trigger(b: &mut Battle, r: ObjectRef) {
 
 /// `sub_8010198`: any hit ends the timed submerged state.
 fn hit_ends_submerged(b: &mut Battle, r: ObjectRef) {
+    if !b.game_rules().intake.hit_ends_submerged {
+        return;
+    }
     let c = coll_mut(b, r);
     if c.status_timers[timer::SUBMERGED] != 0 && c.acc.hit_flags != 0 {
         c.status_timers[timer::SUBMERGED] = 0;
@@ -834,7 +857,7 @@ fn hit_ends_submerged(b: &mut Battle, r: ObjectRef) {
 /// `sub_801A648`: a piercing hit (self bit 4, without 0x1000) ends the
 /// flash.
 fn pierce_ends_flash(b: &mut Battle, r: ObjectRef) {
-    if b.paused {
+    if b.paused || !b.game_rules().intake.pierce_ends_flash {
         return;
     }
     let c = coll_mut(b, r);
@@ -1226,5 +1249,57 @@ mod tests {
         anger_trigger(&mut b, r);
         assert_eq!(ai(&b, r).stun_ticks, 119);
         assert_eq!(ai(&b, r).anger, 0);
+    }
+
+    #[test]
+    fn takes_away_passes_and_collision_pushes_work_with_barrier_and_traps() {
+        use saito_content_api::{CoreApi, api::BarrierSpec};
+        let (mut b, r) = fight_with(|rules| {
+            rules.intake.barrier.wind = crate::content::BarrierWind::TakesAwayPasses;
+            rules.hit_modifier = crate::content::HitModifierMode::MaxIndexTable {
+                table: vec![Default::default(); 6],
+                read_pushes: false,
+            };
+            rules.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800 });
+        });
+        b.raise_barrier(r, BarrierSpec { id: Some(1), behavior: 0, hp: 100, threshold: 0, timer: 0xFFFF, weak_element: 0 }).unwrap();
+
+        // Non-wind push hit absorbed by barrier must also clear collision_pushes bits.
+        {
+            let acc = &mut coll_mut(&mut b, r).acc;
+            acc.raw_element_damage[0] = 30;
+            acc.element_damage[0] = 30;
+            acc.hit_flags = 0x8000_0400;
+            acc.raw_hit_flags = 0x8000_0400;
+        }
+        barrier(&mut b, r);
+        assert_eq!(coll(&b, r).barrier, 1);
+        assert_eq!(coll(&b, r).acc.element_damage[0], 0);
+        assert_eq!(coll(&b, r).acc.hit_flags & 0x0C00, 0, "absorbed hit clears push bits");
+
+        // Wind hit with TakesAwayPasses strips barrier AND lets damage & push pass through.
+        {
+            let acc = &mut coll_mut(&mut b, r).acc;
+            acc.raw_element_damage[0] = 40;
+            acc.element_damage[0] = 40;
+            acc.hit_flags = 0x8000_0420;
+            acc.raw_hit_flags = 0x8000_0420;
+        }
+        barrier(&mut b, r);
+        assert_eq!(coll(&b, r).barrier, 0, "wind strips barrier");
+        assert_eq!(coll(&b, r).acc.element_damage[0], 40, "TakesAwayPasses lets wind damage pass");
+        assert_eq!(coll(&b, r).acc.hit_flags & 0x0400, 0x0400, "TakesAwayPasses keeps push bits");
+
+        hit_modifier_requests(&mut b, r);
+        assert_ne!(flag2(&b, r) & 0x10, 0, "collision_pushes sets slide request");
+        assert_eq!(
+            crate::kinds::player::reactions::slide_vector(&b, r),
+            crate::content::SlideVector { dx: 1, dy: 0, tiles: 1 }
+        );
+
+        // zero_trapped_hit also clears collision_pushes bits.
+        coll_mut(&mut b, r).acc.hit_flags = 0x8000_0840;
+        zero_trapped_hit(&mut b, r);
+        assert_eq!(coll(&b, r).acc.hit_flags & 0x0C00, 0, "trap clears push bits");
     }
 }

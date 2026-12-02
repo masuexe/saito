@@ -9,22 +9,21 @@
 
 local anims = require("../../lib/anims")
 local attachment = require("../../objects/attachment")
-local dimming_chips = require("@exelib/dimming")
 local regions = require("@exelib/regions")
+local rising_bubble = require("../../objects/rising_bubble")
 local shuriken = require("../../objects/shuriken")
 local slot = require("@exelib/slot")
 local sonic_boom = require("../../objects/sonic_boom")
 
 local counters = {}
 
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
-local CURSE_FX = new.effect { sprite = asset.sprite("hit-sparks"), anim = 7, palette = 0, steps = 24 }
+local LOG_FX = new.effect { sprite = asset.sprite("antidmg-log"), anim = 0, palette = 0, steps = 16 } -- A6BE `14-0c` anim 0
+local SKY_VANISH_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 2, palette = 0, steps = 4 } -- A6BE `14-09` anim 2
 local SWORD_BLADE = attachment.look { sprite = asset.sprite("sword"), palette = 0 }
 
 local ARRIVE_SOUND = asset.sound("arrive")
 local SWORD_SOUND = asset.sound("sword-swing")
 local ANTISWRD_SOUND = asset.sound("antiswrd-counter")
-local TRAP_MARK_SOUND = asset.sound("trap-mark")
 
 type AntiDmgState = { timer: number, shots: number }
 type TimerState = { timer: number }
@@ -56,10 +55,14 @@ counters.anti_damage = new.action {
                 me.step_init = 4
             end
             s.timer -= 1
+            if s.timer % 2 == 0 then
+                -- ROM 0x080B20EE..0x080B2108: 4 jittered rising puffs every 2t during 8t wince!
+                rising_bubble.spawn(battle.jitter(0x0F, me.pos), 0)
+            end
             if s.timer > 0 then
                 return
             end
-            battle.effect(me.pos, PUFF_FX)
+            battle.effect(me.pos, LOG_FX)
             s.timer = 8
             me.step, me.step_init = 4, 0
         elseif step == 4 then
@@ -113,7 +116,7 @@ counters.anti_damage = new.action {
                 return
             end
             local p = me.pos
-            battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), PUFF_FX)
+            battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), SKY_VANISH_FX)
             me.pos = Vec3.new(p.x, p.y, 0)
             me.visible = true
             me:set_animation(anims.MOVE_ARRIVE)
@@ -217,36 +220,22 @@ counters.anti_sword = new.action {
 }
 
 -- =============================================================================
--- 3. AntiRecv Dimming Controller (KindRole::AntiRecovery, ROM 0x080ADB34)
---    Deals 2x the heal amount directly to the healer (0x080ADA00) + curse spark + SFX 0x127.
+-- 3. AntiRecv Visual Effect (KindRole::AntiRecovery, ROM 0x080ADB58)
+--    Engine `heal.rs` already subtracted `2 * amount` HP and played `trap_mark` (`14-05 anim 7` + `0x127`)
+--    instantaneously without dimming; this object spawns the 2 rising purple puffs at `x ± 16px` and frees!
 -- =============================================================================
 counters.anti_recovery = new.kind {
     id = "anti/anti-recovery-controller",
     pool = "effect",
-    update = dimming_chips.phases {
-        name = "AntiRecv",
-        effect = function(me: Object)
-            if me.phase_init == 0 then
-                local healer = me.related1
-                if healer then
-                    -- A6BE 0x080ADB38..0x080ADB58: `lsl r0, r0, #1` -> deals 2x heal amount directly via 0x080ADA00,
-                    -- spawns Effect 0x00 row 0x11 (`14-05` anim 7, 24t) at `z + 16px`, and plays SFX `0x127` (`trap-mark`).
-                    local dmg = math.min(0xFFFF, me.damage * 2)
-                    healer:subtract_hp(dmg)
-                    local p = healer.pos
-                    battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), CURSE_FX)
-                    battle.play_sound(TRAP_MARK_SOUND)
-                end
-                me.timer = 30
-                me.phase_init = 4
-            end
-            local t = me.timer - 1
-            me.timer = int.u16(t)
-            if t < 0 then
-                dimming_chips.done(me)
-            end
-        end,
-    },
+    update = function(me: Object)
+        local healer = me.related1
+        if healer and healer.active then
+            local p = healer.pos
+            rising_bubble.spawn(Vec3.new(int.i32(p.x + 0x10_0000), p.y, 0), 1)
+            rising_bubble.spawn(Vec3.new(int.i32(p.x - 0x10_0000), p.y, 0), 1)
+        end
+        me:free()
+    end,
 }
 
 return counters

@@ -24,10 +24,8 @@ local HIT_BOMB_SOUND = asset.sound("hit-bomb") -- A6BE 0x76
 local BOOMER_SOUND = asset.sound("obstacle-lift") -- A6BE 0xB7
 local SWING_SOUND = asset.sound("sword-swing") -- A6BE 0x75
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x0F880080
-local CLASH_HIT_FLAGS = 0x00000003 -- Guard (`0x1`) or Break (`0x2`)
-local BODY_OR_OBJ_HIT = 0x3F800000
+local CLASH_HIT_FLAGS = 0x00000002 -- Break (`0x2`) ONLY (Guard `0x1` merely disarms!)
+local BODY_OR_OBJ_HIT = 0x3F800001
 local YOYO_SPEED = 0x05_0000
 local YOYO_ROUND = 8
 local YOYO_PANELS = 2
@@ -86,9 +84,10 @@ local YOYO_KIND = new.kind {
                 me:free()
                 return
             end
-            -- ROM 0x080DD060: ColRow 0x4F (`thrown + own_object`) vs 0x50 (`hit_by_other_side`), `hit_mod = 1`.
-            me:setup_collision(collision.thrown_object, collision.hit_by_other_side, 1)
-            me.collision:set_hit_effect(sparks.plain)
+            -- ROM 0x080DD060 / 0x080DD076: ColRow 0x4F (`slash + own_object`), Guard (`0x04`) on Yo-Yo itself, `sparks.heavy`, `hit_mod = 1`.
+            me:setup_collision(collision.slash_object, collision.hit_by_other_side, 1)
+            me:set_status("guard", true)
+            me.collision:set_hit_effect(sparks.heavy)
             me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
             me.collision:set_region(regions.single)
             me.collision:present()
@@ -105,8 +104,8 @@ local YOYO_KIND = new.kind {
                 return
             end
             -- ROM 0x080DD274 & 0x080DD096..0x080DD0E2:
-            --   - Guard (`0x1`) or Break (`0x2`) clash OR owner interrupted -> explode (`14-00` + `0x76`) and destroy!
-            --   - Normal body/object hit -> disarm region until entering next panel or next spin round.
+            --   - Break (`0x2`) clash OR owner interrupted -> explode (`14-00` + `0x76`) and destroy!
+            --   - Normal body/object or Guard (`0x1`) hit -> disarm region via `BODY_OR_OBJ_HIT` until next panel or spin round.
             local clashed = bit32.btest(c.hit_flags, CLASH_HIT_FLAGS)
             if not clashed and bit32.btest(c.hit_flags, BODY_OR_OBJ_HIT) then
                 c:set_region(nil)
@@ -428,10 +427,59 @@ end
 -- =============================================================================
 -- 3. Lance (0x04B, `0x080B3934` -> 3x Atk #0x45 `0x080DE54C`):
 --    - Instant spawn on tick 0 (`Chip.lockout = 20`, SFX `0x75` once, no player lock!).
---    - Starts 64px behind back col (`6`/`1`), slides in over 8t at `8 px/t` with collision active,
---      holds 20t (`hit_mod = 0`, single-hit, panel highlight, pushes hit victim 1 panel forward)!
+--    - Starts 64px behind back col (`6`/`1`), ticks movement immediately on init (`0x080DE5FC`),
+--      slides in over 8t at `8 px/t`, holds 20t blinking 2t-on/2t-off (`hit_mod = 0`, single-hit,
+--      `collision.push_back` pushes hit victim natively over 4t)!
 -- =============================================================================
 type LanceState = { hit_done: boolean }
+
+local function tick_lance(me: Object)
+    local c = me.collision
+    c:remove()
+    me:hit_spark()
+    if battle.over() then
+        c:set_region(nil)
+        me.visible = false
+        c:present()
+        me:set_lifecycle("destroy")
+        return
+    end
+    local s = me.state :: LanceState
+    if c.hit_flags ~= 0 and not s.hit_done then
+        s.hit_done = true
+        c:set_region(nil)
+    end
+    if me.phase == 0 then
+        local nx = int.i32(me.pos.x + me.vel.x)
+        me.pos = Vec3.new(nx, me.pos.y, me.pos.z)
+        local col = (field.panel_at(nx, 0, me.alliance))
+        me.panel_x = col
+        c.panel_x = col
+        local t = me.timer - 1
+        me.timer = t
+        if t == 0 then
+            me.phase = 4
+            me.timer = 20
+        end
+    else
+        local t = me.timer - 1
+        me.timer = t
+        if t == 0 then
+            c:set_region(nil)
+            me.visible = false
+            c:present()
+            me:set_lifecycle("destroy")
+            return
+        end
+        -- ROM 0x080DE690: `lsr r0, #2; bcs` -> 2t on, 2t off during 20t hold.
+        me.visible = bit32.btest(t, 2)
+    end
+    if c.region ~= nil and field.valid(me.panel_x, me.panel_y) then
+        field.highlight(me.panel_x, me.panel_y)
+    end
+    c:present()
+    me:update_sprite()
+end
 
 local LANCE_KIND = new.kind {
     id = "yoyo/lance",
@@ -465,72 +513,17 @@ local LANCE_KIND = new.kind {
                 me:free()
                 return
             end
-            -- ROM 0x080DE5DC..0x080DE5F4: non-piercing `collision.attack`, `hit_mod = 0`, armed immediately!
-            me:setup_collision(collision.attack, collision.hits_navis, 0)
+            -- ROM 0x080DE5DC..0x080DE5F4: `collision.push_back` (ColRow 0x4B), `hit_mod = 0`, armed immediately!
+            me:setup_collision(collision.push_back, collision.hits_navis, 0)
             me.collision:set_hit_effect(sparks.wood)
             me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
+            -- ROM 0x080DE5FC: execute first movement step immediately on init!
+            tick_lance(me)
         elseif l == "update" then
-            local c = me.collision
-            c:remove()
-            me:hit_spark()
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                c:present()
-                me:set_lifecycle("destroy")
-                return
-            end
-            local s = me.state :: LanceState
-            if c.hit_flags ~= 0 and not s.hit_done then
-                s.hit_done = true
-                c:set_region(nil)
-                -- ROM ColRow 0x4B (`0x0800`/`0x1000`): push hit opponent 1 panel forward!
-                local opp_side = bit32.bxor(me.alliance, 1)
-                for _, opp in battle.alive_actors(opp_side) do
-                    if opp.panel_x == me.panel_x and opp.panel_y == me.panel_y and not opp:status("dead") and not opp:status("super_armor") then
-                        local nx = opp.panel_x - me.facing
-                        if field.valid(nx, opp.panel_y) then
-                            local p = field.panel(nx, opp.panel_y)
-                            if p and p.alliance == opp.alliance and field.check(nx, opp.panel_y, SOLID_PANEL, OCCUPIED_PANEL) and opp:can_move() then
-                                opp.panel_x = nx
-                                opp.future_panel_x, opp.future_panel_y = nx, opp.panel_y
-                                opp:set_coordinates_from_panel()
-                            end
-                        end
-                    end
-                end
-            end
-            if me.phase == 0 then
-                local nx = int.i32(me.pos.x + me.vel.x)
-                me.pos = Vec3.new(nx, me.pos.y, me.pos.z)
-                local col = (field.panel_at(nx, 0, me.alliance))
-                me.panel_x = col
-                c.panel_x = col
-                local t = me.timer - 1
-                me.timer = t
-                if t == 0 then
-                    me.phase = 4
-                    me.timer = 20
-                end
-            else
-                local t = me.timer - 1
-                me.timer = t
-                if t == 0 then
-                    c:set_region(nil)
-                    me.visible = false
-                    c:present()
-                    me:set_lifecycle("destroy")
-                    return
-                end
-            end
-            if c.region ~= nil and field.valid(me.panel_x, me.panel_y) then
-                field.highlight(me.panel_x, me.panel_y)
-            end
-            c:present()
-            me:update_sprite()
+            tick_lance(me)
         else
             me:destroy()
         end

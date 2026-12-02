@@ -1352,9 +1352,11 @@ fn update_visibility(b: &mut Battle, r: ObjectRef) {
     // ends while blind (the frontend's, `saito_render::hud`), and markers.
     // On the other's, hidden while that console's navi is blind.
     let alliance = b.objects.get(r).alliance;
+    let invis_hidden = b.game_rules().invis_hides_from_opponent && f & f1::INVISIBLE != 0;
     let hidden = [0u8, 1].map(|viewer| {
         viewer != alliance & 1
-            && b.player(viewer).and_then(|p| b.objects.get(p).collision).is_some_and(|c| b.collision.get(c).f1 & f1::BLIND != 0)
+            && (invis_hidden
+                || b.player(viewer).and_then(|p| b.objects.get(p).collision).is_some_and(|c| b.collision.get(c).f1 & f1::BLIND != 0))
     });
     b.hide_from(r, hidden);
 }

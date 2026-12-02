@@ -159,6 +159,9 @@ pub enum Crush {
     /// touches, which don't destroy it, and the removal request, which it
     /// doesn't read.
     DestroysSparingBodies,
+    /// EXE3's Rook (`0x080AFAC0`): bodies and obstacles break it,
+    /// while Breaking (`0x2`) hits only deal normal HP damage.
+    SparesBreaking,
 }
 
 /// When [`react`] holds the obstacle still while dimmed.
@@ -208,6 +211,7 @@ const PUSHING_HIT: u8 = 0x40;
 /// (type 0x2).
 const CRUSHING_HITS: u32 = 0x0C80_0002;
 const CRUSHING_HITS_BUT_BODIES: u32 = 0x0080_0002;
+const CRUSHING_HITS_BUT_BREAKING: u32 = 0x0C80_0000;
 
 /// What pushed it, by side: the side's attacks, objects and other bodies
 /// (`sub_800F598`, `sub_801AE56`).
@@ -221,10 +225,8 @@ const UNPUSHING_HIT: u32 = 0x1000;
 const ANY_HIT_PUSH: u8 = 0x61;
 
 /// Panels a slide may enter: solid ones without other bodies or obstacles
-/// on them (`sub_800F534`); a knockback's also nothing else on them and
-/// no reservation (`sub_800F50C`).
+/// on them (`sub_800F534`); a knockback's check also uses `panels.occupied_mask`.
 const SLIDE_BLOCKERS: u32 = 0x0380_0000;
-const KNOCKBACK_BLOCKERS: u32 = pflags::OCCUPIED;
 
 // (A slide's speed is the obstacle's game's reactions section's
 // `slide_speed`: EXE6's 10 pixels a tick across and 6 in depth, EXE5's 8 in
@@ -376,11 +378,19 @@ pub fn take_hits(b: &mut Battle, r: ObjectRef, push: Push) {
     }
     let hit_mod = b.collision.get(c).hit_mod_final;
     // (f1 0x40 marks objects that can't be pushed.)
-    if push != Push::Ignored
-        && f1_of(b, r) & f1::MOVING == 0
-        && b.game_rules().hit_modifier.reads_pushes()
-        && b.game_rules().push_reading.drags(hit_mod)
-    {
+    let pushed = if push != Push::Ignored && f1_of(b, r) & f1::MOVING == 0 {
+        if b.game_rules().hit_modifier.reads_pushes() && b.game_rules().push_reading.drags(hit_mod) {
+            true
+        } else if let Some(bits) = b.game_rules().push_reading.collision_pushes {
+            let hf = b.collision.get(c).acc.hit_flags;
+            ((hf & bits.right != 0) ^ (hf & bits.left != 0)) && hf & 2 == 0
+        } else {
+            false
+        }
+    } else {
+        false
+    };
+    if pushed {
         set_f2(b, r, f2::PUSHED);
         clear_f2(b, r, f2::FLINCH);
         if push == Push::ForgetsDamage {
@@ -497,6 +507,7 @@ pub fn react(b: &mut Battle, r: ObjectRef, crush: Crush, hold: Hold) -> Option<u
     let destroy = killed || {
         let crushing = match crush {
             Crush::SparesBodies | Crush::DestroysSparingBodies => CRUSHING_HITS_BUT_BODIES,
+            Crush::SparesBreaking => CRUSHING_HITS_BUT_BREAKING,
             _ => CRUSHING_HITS,
         };
         if crush != Crush::Ignores && b.collision.get(c).acc.hit_flags & crushing != 0 {
@@ -958,6 +969,14 @@ struct PushVector {
 /// obstacle held still in one (`object_updateSprite` leaves it): no pusher
 /// bits either way, so it's left out.
 fn push_vector(b: &Battle, r: ObjectRef) -> PushVector {
+    if let Some(bits) = b.game_rules().push_reading.collision_pushes {
+        let hits = b.collision.get(collision(b, r)).acc.hit_flags;
+        return match (hits & bits.right != 0, hits & bits.left != 0) {
+            (true, false) => PushVector { pusher: 1, dx: 1, dy: 0, panels: 1 },
+            (false, true) => PushVector { pusher: -1, dx: -1, dy: 0, panels: 1 },
+            _ => PushVector { pusher: 0, dx: 0, dy: 0, panels: 0 },
+        };
+    }
     if b.game_rules().push_reading.reads == PushSource::ByHitterFlip {
         return push_vector_by_flip(b, r);
     }
@@ -1026,7 +1045,7 @@ fn step_from(p: PanelPos, dx: i8, dy: i8) -> Option<PanelPos> {
 fn can_enter(b: &Battle, r: ObjectRef, kind: Slide, to: Option<PanelPos>) -> bool {
     let Some(p) = to else { return false };
     let (require, forbid) = match (kind, b.objects.get(r).slide_bounds) {
-        (Slide::KnockedBack, _) => (pflags::SOLID, KNOCKBACK_BLOCKERS),
+        (Slide::KnockedBack, _) => (pflags::SOLID, b.game_rules().panels.occupied_mask),
         (Slide::Bounded, SlideBounds::Anywhere) => (pflags::SOLID, SLIDE_BLOCKERS),
         // byte_800F588.
         (Slide::Bounded, SlideBounds::Area(1)) => (pflags::SOLID | pflags::ALLIANCE_1, SLIDE_BLOCKERS),
@@ -1300,4 +1319,58 @@ pub fn fly_to_absorber(b: &mut Battle, r: ObjectRef, look: RecordHandle) {
 pub fn finish(b: &mut Battle, r: ObjectRef) {
     b.objects.get_mut(r).set_visible(false);
     common::set_progress(b, r, Progress::DESTROY);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::battle::battle_flags;
+    use crate::content::{Content, testing};
+    use std::sync::Arc;
+
+    #[test]
+    fn spares_breaking_crush_and_collision_pushes_on_obstacle() {
+        let mut c: Content = testing::build();
+        c.define().unwrap_or_else(|e| panic!("{e}"));
+        {
+            let r = c.rules_mut();
+            r.hit_modifier = crate::content::HitModifierMode::MaxIndexTable {
+                table: vec![Default::default(); 6],
+                read_pushes: false,
+            };
+            r.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800 });
+        }
+        let c = Arc::new(c);
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&c));
+        testing::on(&mut setup, &c);
+        let mut b = Battle::new(setup, c);
+        b.spawn_actors();
+        b.run_objects();
+        b.round.flags |= battle_flags::FIGHTING;
+
+        let r = b.player(1).unwrap();
+        b.objects.get_mut(r).hp = 500;
+        let col = collision(&b, r);
+
+        // Breaking hit (bit 0x2) must NOT crush `Crush::SparesBreaking`, whereas body/obstacle does.
+        b.collision.get_mut(col).acc.hit_flags = 0x8000_0002;
+        assert_ne!(react(&mut b, r, Crush::SparesBreaking, Hold::AfterAppearing), Some(Action::Destroyed as u8));
+        assert_eq!(b.objects.get(r).hp, 500);
+
+        b.collision.get_mut(col).acc.hit_flags = 0x0400_0000;
+        assert_eq!(react(&mut b, r, Crush::SparesBreaking, Hold::AfterAppearing), Some(Action::Destroyed as u8));
+        assert_eq!(b.objects.get(r).hp, 0);
+
+        // Non-breaking push via `collision_pushes` sets f2::PUSHED and reads PushVector.
+        clear_f2(&mut b, r, f2::DESTROY | f2::PUSHED);
+        clear_f1(&mut b, r, f1::DEAD);
+        b.objects.get_mut(r).hp = 500;
+        b.collision.get_mut(col).acc.hit_flags = 0x8000_0400;
+        b.collision.get_mut(col).acc.element_damage[0] = 20;
+        take_hits(&mut b, r, Push::ForgetsDamage);
+        assert_ne!(f2_of(&b, r) & f2::PUSHED, 0);
+        assert_eq!(b.collision.get(col).acc.final_damage, 0);
+        let pv = push_vector(&b, r);
+        assert_eq!((pv.pusher, pv.dx, pv.dy, pv.panels), (1, 1, 0, 1));
+    }
 }

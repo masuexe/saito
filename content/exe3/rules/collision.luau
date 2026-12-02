@@ -24,9 +24,9 @@ collision.guard_breaking = new.collision { side0 = 0x80005000, side1 = 0x4000500
 collision.neutral_object = new.collision { side0 = 0x0081000a, side1 = 0x0081000a, row_offset = 0x278 }
 collision.everything = new.collision { side0 = 0xff800302, side1 = 0xff800302, row_offset = 0x78 }
 collision.hit_by_other_side = new.collision { side0 = 0x55800200, side1 = 0xaa800100, row_offset = 0xa0 }
-collision.pushing = new.collision { side0 = 0x80000100, side1 = 0x40000200, row_offset = 0x40 }
-collision.mine = new.collision { side0 = 0xc004000e, side1 = 0xc004000e, row_offset = 0x198 }
-collision.hits_both_sides = new.collision { side0 = 0x3d800000, side1 = 0x3e800000, row_offset = 0x150 }
+collision.pushing = new.collision { side0 = 0x80000400, side1 = 0x40000800, row_offset = 0x40 }
+collision.mine = new.collision { side0 = 0xc004000c, side1 = 0xc004000c, row_offset = 0x198 }
+collision.hits_both_sides = new.collision { side0 = 0x3f800000, side1 = 0x3f800000, row_offset = 0x150 }
 collision.drain = new.collision { side0 = 0x8000400c, side1 = 0x4000400c, row_offset = 0x160 }
 collision.wind_strip = new.collision { side0 = 0x80004020, side1 = 0x40004020, row_offset = 0xd8 }
 collision.both_sides_break = new.collision { side0 = 0xc0000002, side1 = 0xc0000002, row_offset = 0x1c0 }
@@ -36,5 +36,11 @@ collision.piercing_slash_break = new.collision { side0 = 0x80002006, side1 = 0x4
 collision.poison_mask = new.collision { side0 = 0xa0000002, side1 = 0x50000002, row_offset = 0x280 }
 collision.thrown_object = new.collision { side0 = 0xa0000008, side1 = 0x50000008, row_offset = 0x288 }
 collision.attack_object = new.collision { side0 = 0xa0000000, side1 = 0x50000000, row_offset = 0x290 }
+collision.pushing_break = new.collision { side0 = 0x80000402, side1 = 0x40000802, row_offset = 0x298 }
+collision.push_back = new.collision { side0 = 0x80000800, side1 = 0x40000400, row_offset = 0x2a0 }
+collision.slash_object = new.collision { side0 = 0xa0002000, side1 = 0x50002000, row_offset = 0x2a8 }
+collision.thrown_break_object = new.collision { side0 = 0xa000000a, side1 = 0x5000000a, row_offset = 0x2b0 }
+collision.thrown_piercing_break = new.collision { side0 = 0x8000000e, side1 = 0x4000000e, row_offset = 0x2b8 }
+collision.hits_enemy_actors_only = new.collision { side0 = 0x05000000, side1 = 0x0a000000, row_offset = 0x2c0 }
 
 return collision

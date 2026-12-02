@@ -14,7 +14,9 @@ local made = common.make {
     sound = asset.sound("shield"),
     animates_while_dimmed = true,
     runs_while_paused = false,
+    runs_while_dimmed = false,
     hides_with_vanished_owner = false,
+    mirror_owner_visibility = true,
     side_only = true,
 }
 

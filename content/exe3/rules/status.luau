@@ -67,6 +67,12 @@ local status = {
         duration = 4,
         timer = "confuse",
     },
+    confuse_960 = new.status {
+        id = "confuse-960",
+        requests = 0x00000080,
+        duration = 960,
+        timer = "confuse",
+    },
     blind = new.status {
         id = "blind",
         requests = 0x00000020,
@@ -85,12 +91,19 @@ local status = {
         duration = 60,
         timer = "immobilize",
     },
+    immobilize_30 = new.status {
+        id = "immobilize-30",
+        requests = 0x00000040,
+        duration = 30,
+        timer = "immobilize",
+    },
     rules = {
         hp_drain = { periods = "stat", stops_while_paused = false },
         custom_drain = { periods = "stat", status = 0x1 },
         form_tick = false,
         form_keeps_back_special = true,
         flash_hides_on_clear = true,
+        invis_hides_from_opponent = true,
         -- A6BE 0x080B4D48 + 0x080B5270: mercy invulnerability flashes white (2t on / 2t off) for the first 60t,
         -- then blinks visibility (1t off / 1t on) for the remaining 60t.
         mercy_white_flash_ticks = 60,
@@ -114,7 +127,7 @@ local status = {
         barrier = {
             stops_while_paused = true,
             ticks_while_dimmed = true,
-            wind = "takes_away",
+            wind = "takes_away_passes",
             types = {
                 { id = 1, wind_pops = true, threshold_aura = false },
                 { id = 2, wind_pops = true, threshold_aura = false },
@@ -138,8 +151,17 @@ local status = {
                 { id = 0x10, popped = true },
             },
         },
-        anti_traps = { damage_min = 1, armed_swallows_below = false, sword_spares = 0x10000, drops_requests = 0 },
+        anti_traps = {
+            damage_min = 0,
+            armed_swallows_below = false,
+            sword_spares = 0,
+            drops_requests = 0,
+            anti_recovery_instant = true,
+            anti_damage_chip_variant = 3,
+        },
         chip_destruction = "hand",
+        pierce_ends_flash = false,
+        hit_ends_submerged = false,
         -- Gen-1 (EXE1-3): no Emotion Window and no Counter Hits.
         emotion = { enabled = false },
         counter_hits = false,

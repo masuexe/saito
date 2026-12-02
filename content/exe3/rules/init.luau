@@ -76,6 +76,7 @@ local state: StateSchema = {
     dark_hole_ticks = "u16",
     last_navi_chip = "chip",
     last_navi_bonus = "u16",
+    navrcycl_suppressed = "bool",
     navrcycl_active = "bool",
     navrcycl_bonus = "u16",
     foldrbak_used = "bool",
@@ -251,8 +252,19 @@ local rules: Rules = {
                 if c.panel_x ~= navi.panel_x or c.panel_y ~= navi.panel_y then
                     navi:update_collision_panels()
                 end
-                -- A6BE 0x080B4F96..0x080B4FA2: receiving a Sword hit clears Shadow (`coll+0x05 &= ~0x20`).
-                if api.state(side).shadow_ticks > 0 and bit32.btest(c.hit_flags, SLASH_BIT) then
+                -- A6BE 0x080B4F96..0x080B4FA2 / 0x080B5832 / 0x080B5846:
+                -- receiving a Sword hit or paralyze/freeze/bubble/confuse/immobilize clears Shadow.
+                if
+                    api.state(side).shadow_ticks > 0
+                    and (
+                        bit32.btest(c.hit_flags, SLASH_BIT)
+                        or navi:status("paralyzed")
+                        or navi:status("frozen")
+                        or navi:status("bubbled")
+                        or navi:status("confused")
+                        or navi:status("immobilized")
+                    )
+                then
                     api.set_shadow_ticks(side, 0)
                 end
             end

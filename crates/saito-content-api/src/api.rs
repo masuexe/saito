@@ -1154,6 +1154,9 @@ named_flags! {
         /// but no body's (hit flags 0x00800002, EXE6's 0x0C800002); and no
         /// removal request is read.
         DestroysSparingBodies = "destroys_sparing_bodies",
+        /// EXE3's Rook (`0x080AFAC0`): bodies and obstacles break it,
+        /// while Breaking (`0x2`) hits only deal normal HP damage.
+        SparesBreaking = "spares_breaking",
     }
 }
 

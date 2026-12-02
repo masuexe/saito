@@ -941,7 +941,6 @@ local ALPHARMSG_KIND = new.kind {
     state = { shots = "u8", next_tick = "u16", closing = "bool", close_tick = "u8" },
     update = navi_helpers.navi_phases {
         name = "AlphArmΣ",
-        no_anti_navi = true,
         no_user_panel_abort = true,
         appear = appear_alpharm,
         effect = function(me: Object)
@@ -1469,7 +1468,6 @@ local ALPHARMOM_KIND = new.kind {
     state = { fist = "object", closing = "bool", close_tick = "u8" },
     update = navi_helpers.navi_phases {
         name = "AlphArmΩ",
-        no_anti_navi = true,
         no_user_panel_abort = true,
         appear = appear_alpharm,
         effect = function(me: Object)

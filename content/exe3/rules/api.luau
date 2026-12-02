@@ -25,6 +25,7 @@ export type RulesState = {
     dark_hole_ticks: number,
     last_navi_chip: Chip?,
     last_navi_bonus: number,
+    navrcycl_suppressed: boolean,
     navrcycl_active: boolean,
     navrcycl_bonus: number,
     foldrbak_used: boolean,
@@ -91,9 +92,12 @@ function api.has_dark_access(side: number): boolean
     return stats.dark_license == true
 end
 
--- Single global NavRcycl slot across both sides (ROM 0x020380C0 stored on side 0 state).
+-- Single global NavRcycl slot across both sides (ROM 0x020380C0 / suppression flag 0x02036A50 on side 0 state).
 function api.last_navi_chip(): (Chip?, number)
     local g = api.state(0)
+    if g.navrcycl_suppressed then
+        return nil, 0
+    end
     return g.last_navi_chip, g.last_navi_bonus
 end
 
@@ -101,6 +105,11 @@ function api.set_last_navi_chip(chip: Chip, bonus: number)
     local g = api.state(0)
     g.last_navi_chip = chip
     g.last_navi_bonus = math.clamp(bonus, 0, 0xFFFF)
+    g.navrcycl_suppressed = false
+end
+
+function api.suppress_navrcycl()
+    api.state(0).navrcycl_suppressed = true
 end
 
 function api.mark_foldrbak_used(side: number)

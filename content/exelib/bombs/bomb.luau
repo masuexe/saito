@@ -40,7 +40,12 @@ local function fly(me: Object, look: BombLook, v: BombVariant)
     if me.phase_init == 0 then
         me.vel = Vec3.new(SPEED * me.facing, GRAVITY, RISE)
         me.timer = FLIGHT_TICKS
+        me.timer2 = look.flight_delay or 0
         me.phase_init = 4
+    end
+    if me.timer2 > 0 then
+        me.timer2 -= 1
+        return
     end
     local p, vel = me.pos, me.vel
     local vz = int.i32(vel.z + vel.y)
@@ -60,7 +65,11 @@ local function fly(me: Object, look: BombLook, v: BombVariant)
         return
     end
     if not field.solid(x, y) then
-        battle.effect(me.pos, look.splash)
+        if look.splash_kind then
+            battle.spawn(look.splash_kind, me.pos)
+        else
+            battle.effect(me.pos, look.splash)
+        end
         finish(me)
         return
     end
@@ -129,7 +138,9 @@ local function init(me: Object, look: BombLook)
     me.collision:set_hit_effect(nil)
     me.collision:present()
     me:set_lifecycle("update")
-    tick(me, look)
+    if look.steps_on_init ~= false then
+        tick(me, look)
+    end
 end
 
 -- A game's bombs.
