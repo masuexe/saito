@@ -7171,4 +7171,250 @@ mod tests {
             assert_eq!(built.hand.attack_bonus[0], 0, "NO_PLUS_MODIFIER must reject Atk+10 damage bonus on Mettaur");
         }
     }
+
+    #[test]
+    fn exe3_audio_and_vfx_match_rom() {
+        use saito_battle::sound::{SoundCue, SoundId};
+        use saito_content_api::{AssetKind, Value};
+        use saito_battle::input::keys;
+
+        let h = Exe3Harness::new();
+        let sound_id = |name: &str| {
+            SoundId(
+                h.content
+                    .assets
+                    .handle(AssetKind::Sound, name)
+                    .unwrap_or_else(|| panic!("missing EXE3 sound {name}")),
+            )
+        };
+        let has_sfx = |cues: &[SoundCue], name: &str| {
+            let sid = sound_id(name);
+            cues.iter().any(|&c| c == SoundCue::Effect(sid))
+        };
+        let count_sfx = |cues: &[SoundCue], name: &str| {
+            let sid = sound_id(name);
+            cues.iter().filter(|&&c| c == SoundCue::Effect(sid)).count()
+        };
+
+        let base_setup = || {
+            let setup_line = build_setup_line(h.compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            setup_of(&setup, &h.content, h.compat).unwrap()
+        };
+        let start_battle_with = |round_setup: saito_battle::setup::RoundSetup, configure: &dyn Fn(&mut Battle)| {
+            let mut b = Battle::new(round_setup, h.content.clone());
+            configure(&mut b);
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            let mut startup_cues = Vec::new();
+            let mut custom_close_volume_cues = Vec::new();
+            let mut saw_custom = false;
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    saw_custom = true;
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                startup_cues.extend_from_slice(b.sound_cues());
+                if saw_custom
+                    && b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    for &cue in b.sound_cues() {
+                        if matches!(cue, SoundCue::Volume { .. }) {
+                            custom_close_volume_cues.push(cue);
+                        }
+                    }
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers, startup_cues, custom_close_volume_cues)
+        };
+        let start_battle = |round_setup: saito_battle::setup::RoundSetup| start_battle_with(round_setup, &|_| {});
+        let warp_player = |b: &mut Battle, side: u8, x: u8, y: u8| {
+            let p = b.player(side).unwrap();
+            let (px, py) = saito_battle::kinds::player::panel_coordinates(x, y);
+            let o = b.objects.get_mut(p);
+            o.panel.x = x;
+            o.panel.y = y;
+            o.future_panel = o.panel;
+            o.pos.x = px;
+            o.pos.y = py;
+            b.update_collision_panels(p);
+        };
+
+        // 1. Custom screen sound player & no close volume restore.
+        {
+            assert_eq!(h.content.rules().custom_screen.hover.players, [31, 8]);
+            assert!(h.content.rules().custom_screen.restore_players.is_empty());
+            let (_b, _l, _cues, close_vols) = start_battle(base_setup());
+            assert!(close_vols.is_empty(), "EXE3 custom close must not restore volume: {close_vols:?}");
+        }
+
+        // 2. Navi deletion: `sfx-confirm` (0x73), NOT `deleted` (0x70), and single `deletion` effect.
+        {
+            let mut setup = base_setup();
+            setup.navi_stats[1].first_barrier = None;
+            let (mut b, mut l, _, _) = start_battle(setup);
+            b.objects.get_mut(b.player(1).unwrap()).hp = 1;
+            h.load_hand(&mut b, 0, &["cannon"]);
+            let mut cues = Vec::new();
+            let mut deletion_objs = std::collections::BTreeSet::new();
+            let mut max_concurrent_del = 0usize;
+            for t in 0..70 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                cues.extend_from_slice(b.sound_cues());
+                let mut cur_del = 0usize;
+                for r in b.objects.in_order() {
+                    if Exe3Harness::sprite_key(&b, r) == Some("deletion") {
+                        deletion_objs.insert(r);
+                        cur_del += 1;
+                    }
+                }
+                max_concurrent_del = max_concurrent_del.max(cur_del);
+            }
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 0, "P1 must be deleted");
+            assert!(has_sfx(&cues, "sfx-confirm"), "deletion must play `sfx-confirm` (0x73)");
+            assert!(!has_sfx(&cues, "deleted"), "deletion must not play `deleted` (0x70)");
+            assert_eq!(deletion_objs.len(), 1, "deletion must spawn a single 14-03 effect object");
+            assert_eq!(max_concurrent_del, 1);
+        }
+
+        // 3. BubbleWrap barrier: `fade` (0x93) on setup, NOT `barrier` (0xA8).
+        {
+            let mut setup = base_setup();
+            let bw = h.content.defs.record("barrier/bubble-wrap").expect("barrier/bubble-wrap");
+            setup.navi_stats[0].first_barrier = Some(bw);
+            setup.navi_stats[1].first_barrier = None;
+            let (_b, _l, startup_cues, _) = start_battle(setup);
+            assert!(has_sfx(&startup_cues, "fade"), "BubbleWrap must play `fade` (0x93)");
+            assert!(!has_sfx(&startup_cues, "barrier"), "BubbleWrap must not play `barrier` (0xA8)");
+        }
+
+        // 4. Balance (0x134): 36 `lightning` (0xBB) cues from bolts only, none between Storm 1 & Storm 2 (t=90).
+        {
+            let (mut b, mut l, _, _) = start_battle(base_setup());
+            h.load_hand(&mut b, 0, &["balance"]);
+            let mut cues = Vec::new();
+            let mut stage = 0u8; // 0=before storm1, 1=in storm1, 2=between storms (incl. t=90), 3=storm2+
+            let mut gap_ticks = 0usize;
+            let mut gap_lightning = 0usize;
+            for t in 0..320 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                cues.extend_from_slice(b.sound_cues());
+                let storm_active = h.count_kind(&b, "giga/balance-storm") > 0;
+                match stage {
+                    0 if storm_active => stage = 1,
+                    1 if !storm_active => stage = 2,
+                    2 if storm_active => stage = 3,
+                    _ => {}
+                }
+                if stage == 2 {
+                    gap_ticks += 1;
+                    gap_lightning += count_sfx(b.sound_cues(), "lightning");
+                }
+            }
+            assert!(stage == 3 && gap_ticks >= 20, "expected gap between Storm 1 and Storm 2 (stage={stage}, gap={gap_ticks})");
+            assert_eq!(count_sfx(&cues, "lightning"), 36, "Balance must emit 0xBB only from the 36 storm bolts");
+            assert_eq!(gap_lightning, 0, "Balance t=90 flash/shake must not emit `lightning`");
+        }
+
+        // 5. Weapon Bug Lv 1..3 + BrakChrg on Lv 2.
+        {
+            // Lv 1: RockCube, no spawn sound.
+            let (mut b1, mut l1, _, _) = start_battle_with(base_setup(), &|b| {
+                b.stats[0].weapons.charge_shot = h.content.defs.weapon_by_key("megaman/charged-shot/bug-rock-cube");
+            });
+            let mut cues1 = Vec::new();
+            for _ in 0..210 {
+                Exe3Harness::step(&mut b1, &mut l1, keys::B, 0);
+            }
+            for _ in 0..45 {
+                Exe3Harness::step(&mut b1, &mut l1, 0, 0);
+                cues1.extend_from_slice(b1.sound_cues());
+            }
+            assert!(h.count_kind(&b1, "rockcube/rock") > 0, "Weapon Bug Lv1 must spawn RockCube");
+            assert!(!has_sfx(&cues1, "fade") && !has_sfx(&cues1, "shield"), "Lv1 must have no spawn sound");
+
+            // Lv 2 (plain): `shield` (0x8C), NOT `freeze` (0xAE), `bug-water` (0c-18), 100 Aqua dmg.
+            let run_lv2 = |brake_charge: bool, p1_guard: bool| {
+                let mut setup2 = base_setup();
+                setup2.navi_stats[1].first_barrier = None;
+                let (mut b2, mut l2, _, _) = start_battle_with(setup2, &|b| {
+                    b.stats[0].weapons.charge_shot = h.content.defs.weapon_by_key("megaman/charged-shot/bug-bubble");
+                    if brake_charge {
+                        b.stats[0].set_game_stat(&h.content, "brake_charge", Value::Bool(true)).unwrap();
+                    }
+                });
+                warp_player(&mut b2, 0, 3, 2);
+                warp_player(&mut b2, 1, 4, 2);
+                if p1_guard {
+                    h.load_hand(&mut b2, 1, &["guard"]);
+                }
+                for _ in 0..125 {
+                    Exe3Harness::step(&mut b2, &mut l2, keys::B, 0);
+                }
+                let mut cues2 = Vec::new();
+                let mut saw_bug_water = false;
+                for t in 0..45 {
+                    let k1 = if p1_guard && t == 0 { keys::A } else { 0 };
+                    Exe3Harness::step(&mut b2, &mut l2, 0, k1);
+                    cues2.extend_from_slice(b2.sound_cues());
+                    for r in b2.objects.in_order() {
+                        if Exe3Harness::sprite_key(&b2, r) == Some("bug-water") {
+                            saw_bug_water = true;
+                        }
+                    }
+                }
+                let bug_water_left = b2.objects.in_order().into_iter().any(|r| Exe3Harness::sprite_key(&b2, r) == Some("bug-water"));
+                (cues2, saw_bug_water, bug_water_left, b2.objects.get(b2.player(1).unwrap()).hp)
+            };
+
+            let (cues2, saw_water, water_left, hp_plain) = run_lv2(false, false);
+            assert!(has_sfx(&cues2, "shield"), "Weapon Bug Lv2 must play `shield` (0x8C)");
+            assert!(!has_sfx(&cues2, "freeze"), "Weapon Bug Lv2 must not play `freeze` (0xAE)");
+            assert!(saw_water && !water_left, "Weapon Bug Lv2 must attach and detach `0c-18`");
+            assert_eq!(hp_plain, 900, "Weapon Bug Lv2 must deal 100 Aqua damage");
+
+            let (_cues_guard_block, _, _, hp_guarded) = run_lv2(false, true);
+            assert_eq!(hp_guarded, 1000, "plain Weapon Bug Lv2 must bounce off Guard");
+
+            let (_cues_guard_break, _, _, hp_broken) = run_lv2(true, true);
+            assert_eq!(hp_broken, 900, "BrakChrg Weapon Bug Lv2 must break Guard and deal 100 damage");
+
+            // Lv 3: `fade` (0x93) + `shield` (0x8C), `spice` (0c-17), 0 dmg.
+            let (mut b3, mut l3, _, _) = start_battle_with(base_setup(), &|b| {
+                b.stats[0].weapons.charge_shot = h.content.defs.weapon_by_key("megaman/charged-shot/bug-taunt");
+            });
+            warp_player(&mut b3, 0, 3, 2);
+            warp_player(&mut b3, 1, 4, 2);
+            for _ in 0..125 {
+                Exe3Harness::step(&mut b3, &mut l3, keys::B, 0);
+            }
+            let mut cues3 = Vec::new();
+            let mut saw_spice = false;
+            for _ in 0..45 {
+                Exe3Harness::step(&mut b3, &mut l3, 0, 0);
+                cues3.extend_from_slice(b3.sound_cues());
+                for r in b3.objects.in_order() {
+                    if Exe3Harness::sprite_key(&b3, r) == Some("spice") {
+                        saw_spice = true;
+                    }
+                }
+            }
+            let spice_left = b3.objects.in_order().into_iter().any(|r| Exe3Harness::sprite_key(&b3, r) == Some("spice"));
+            assert!(has_sfx(&cues3, "fade") && has_sfx(&cues3, "shield"), "Lv3 must play `fade` (0x93) + `shield` (0x8C)");
+            assert!(saw_spice && !spice_left, "Lv3 must attach and detach `0c-17`");
+            assert_eq!(b3.objects.get(b3.player(1).unwrap()).hp, 1000, "Lv3 taunt must deal 0 damage");
+        }
+    }
 }

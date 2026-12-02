@@ -828,7 +828,6 @@ local BALANCE_KIND = new.kind {
         effect = function(me: Object)
             if me.phase_init == 0 then
                 battle.palette_flash(0, 16, true, true)
-                battle.play_sound(SFX.lightning)
                 battle.shake_camera(3, 60)
                 spawn_balance_storm()
                 me.timer = 0
@@ -836,11 +835,9 @@ local BALANCE_KIND = new.kind {
             end
             if me.timer == 90 then
                 battle.palette_flash(0, 16, true, true)
-                battle.play_sound(SFX.lightning)
                 battle.shake_camera(3, 60)
             elseif me.timer == 110 then
                 battle.palette_flash(0, 16, true, true)
-                battle.play_sound(SFX.lightning)
                 battle.shake_camera(3, 60)
                 spawn_balance_storm()
                 local seen: { [Object]: boolean } = {}
