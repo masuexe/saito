@@ -59,8 +59,9 @@ export struct LibraryRow {
 export struct AlignFilterOption {
     label: string,
     align: ChipAlign,
-    // 0 = default (All / Standard / alignment), 1 = Mega / Navi (cyan), 2 = Giga (pink).
+    // 0 = default (Standard / Neutral / alignment), 1 = Mega / Navi (cyan), 2 = Giga (pink).
     tone: int,
+    active: bool,
 }
 
 // What the folder holds against its limits. `tags`: the game's folders have tag chips.
@@ -140,14 +141,11 @@ export global FolderView {
     in property <int> abd-mode;
     in property <int> abd-count;
     in property <[bool]> abd-custom;
-    // Quick class / alignment / dark chip filter pills in the library (S-178, S-198).
+    // Quick multi-select class / alignment / dark chip filter pills in the library (S-178, S-198).
     in property <[AlignFilterOption]> align-filters;
-    in property <int> align-filter;
+    in property <bool> has-active-filters;
     // Whether the active game has alignment/dark badges on rows (EXE3–EXE5), reserving the desktop align column.
     in property <bool> has-align-hints;
-    public pure function filter-all() -> string {
-        return @tr("filter" => "All");
-    }
     public pure function filter-standard() -> string {
         return @tr("filter" => "S");
     }
@@ -159,6 +157,9 @@ export global FolderView {
     }
     public pure function filter-navi() -> string {
         return @tr("filter" => "Navi");
+    }
+    public pure function filter-neutral() -> string {
+        return @tr("filter" => "Neutral");
     }
     public pure function filter-light() -> string {
         return @tr("filter" => "Light");
@@ -760,11 +761,15 @@ export component LibraryRowLook inherits Rectangle {
     }
 }
 
-// Quick class / alignment / dark chip filter bar shown in the Folder library (S-178, S-198).
-// Horizontally scrollable when narrow so all pills stay on one compact row across every locale.
+// Quick multi-select class / alignment / dark chip filter bar shown in the Folder library (S-178, S-198).
+// Horizontally scrollable when narrow so all pills stay on one compact row across every locale,
+// with a pinned Reset button on the right whenever any filter pill is active.
 component AlignFilterBar inherits Rectangle {
     in property <[AlignFilterOption]> options;
-    in property <int> active;
+    in property <bool> has-active;
+    property <length> reset-pad-x: Theme.handheld ? 8px : 9px;
+    property <length> reset-width: root.has-active ? reset-lbl.preferred-width + root.reset-pad-x * 2 : 0px;
+    property <length> reset-gap: root.has-active ? (Theme.handheld ? 5px : 6px) : 0px;
     height: Theme.handheld ? 28px : 24px;
     visible: root.options.length > 0;
     clip: true;
@@ -772,7 +777,7 @@ component AlignFilterBar inherits Rectangle {
     Flickable {
         x: 0;
         y: 0;
-        width: parent.width;
+        width: max(0px, parent.width - root.reset-width - root.reset-gap);
         height: parent.height;
         content-width: pills.preferred-width;
         content-height: parent.height;
@@ -787,9 +792,8 @@ component AlignFilterBar inherits Rectangle {
             alignment: start;
 
             for opt[idx] in root.options: Rectangle {
-                property <bool> chosen: root.active == idx;
+                property <bool> chosen: opt.active;
                 property <bool> has-icon: opt.align != ChipAlign.none;
-                property <bool> colored: self.has-icon || opt.tone == 1 || opt.tone == 2;
                 property <color> tone: opt.align == ChipAlign.light ? Theme.align-light
                     : opt.align == ChipAlign.dark ? Theme.align-dark
                     : opt.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark
@@ -810,7 +814,7 @@ component AlignFilterBar inherits Rectangle {
                     : opt.align == ChipAlign.dark-chip ? Theme.align-dark-chip-bg
                     : opt.tone == 1 ? Theme.mega.with-alpha(0.16)
                     : opt.tone == 2 ? Theme.giga.with-alpha(0.16)
-                    : Theme.raised;
+                    : Theme.cursor.with-alpha(0.16);
                 property <length> pad-x: Theme.handheld ? 8px : 9px;
                 width: (self.has-icon ? self.pad-x + 11px + 4px : self.pad-x) + lbl.preferred-width + self.pad-x;
                 height: parent.height;
@@ -832,7 +836,7 @@ component AlignFilterBar inherits Rectangle {
                     width: self.preferred-width;
                     height: parent.height;
                     text: opt.label;
-                    color: parent.chosen ? (parent.colored ? parent.tone : Theme.text) : Theme.muted;
+                    color: parent.chosen ? parent.tone : Theme.muted;
                     font-family: Theme.body;
                     font-size: Theme.handheld ? 12px : 11px;
                     font-weight: parent.chosen ? 700 : 600;
@@ -851,6 +855,40 @@ component AlignFilterBar inherits Rectangle {
                     nav-index: idx;
                 }
             }
+        }
+    }
+
+    reset-btn := Rectangle {
+        x: parent.width - root.reset-width;
+        y: 0;
+        width: root.reset-width;
+        height: parent.height;
+        visible: root.has-active;
+        border-radius: 4px;
+        background: reset-hit.has-hover ? Theme.tint-hover : Theme.inset;
+        border-width: 1px;
+        border-color: reset-hit.has-hover ? Theme.line : Theme.line.with-alpha(0.5);
+
+        reset-lbl := Text {
+            x: root.reset-pad-x;
+            width: self.preferred-width;
+            height: parent.height;
+            text: @tr("filter" => "Reset");
+            color: reset-hit.has-hover ? Theme.text : Theme.muted;
+            font-family: Theme.body;
+            font-size: Theme.handheld ? 12px : 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+
+        Reach {
+            box-width: parent.width;
+            box-height: parent.height;
+            nav: root.has-active ? "lib.filter-clear" : "";
+        }
+
+        reset-hit := Focusable {
+            nav: root.has-active ? "lib.filter-clear" : "";
         }
     }
 }
@@ -895,7 +933,7 @@ component LibraryPane inherits Rectangle {
         y: root.filter-y + root.mode-extra;
         width: parent.width - self.x;
         options: FolderView.align-filters;
-        active: FolderView.align-filter;
+        has-active: FolderView.has-active-filters;
     }
 
     list := ListView {

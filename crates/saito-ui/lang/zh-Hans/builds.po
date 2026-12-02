@@ -842,8 +842,8 @@ msgid "Dark Chip · Dark use / Light Chaos Unison"
 msgstr "黑暗芯片 · 黑暗直出 / 光明混沌共鸣"
 
 msgctxt "filter"
-msgid "All"
-msgstr "全部"
+msgid "Reset"
+msgstr "重置"
 
 msgctxt "filter"
 msgid "S"
@@ -860,6 +860,10 @@ msgstr "G"
 msgctxt "filter"
 msgid "Navi"
 msgstr "Navi"
+
+msgctxt "filter"
+msgid "Neutral"
+msgstr "中立"
 
 msgctxt "filter"
 msgid "Light"
