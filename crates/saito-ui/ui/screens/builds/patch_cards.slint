@@ -18,7 +18,7 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, ScrollPage, ArrowDown, ArrowUp, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
+import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, ScrollPage, ArrowDown, ArrowUp, Refusal, ProblemNote, WordButton, SearchModeBar } from "../../widgets.slint";
 import { Tween, Flash, Shake, Count } from "../../motion.slint";
 import { LibraryHead, LibraryRowLook, DropGap, RemoveTarget } from "folder.slint";
 import { VersionTag, VersionMark } from "../../build.slint";
@@ -774,8 +774,10 @@ component CardsLibraryPane inherits Rectangle {
     // In a column of three (a desktop's): its title over it, lit while the focus is in it, and its head bare.
     in property <bool> titled;
     property <length> head-y: root.titled ? 28px : 0px;
+    property <length> mode-h: Theme.handheld ? 26px : 22px;
+    property <length> mode-y: root.head-y + 46px;
     property <length> tools-h: Theme.handheld ? 28px : 24px;
-    property <length> tools-y: root.head-y + 46px;
+    property <length> tools-y: root.mode-y + root.mode-h + 6px;
     property <length> below-tools-y: root.tools-y + root.tools-h + 6px;
     property <length> filter-h: PatchCardsView.filter-open ? filter-drawer.height + 6px : 0px;
     property <bool> show-single-drawer: !PatchCardsView.lib-show-details && PatchCardsView.library-detail.there;
@@ -805,6 +807,16 @@ component CardsLibraryPane inherits Rectangle {
         placeholder: @tr("Search cards");
         sort: PatchCardsView.sorts[PatchCardsView.sort];
         descending: PatchCardsView.descending;
+    }
+
+    SearchModeBar {
+        x: 0;
+        y: root.mode-y;
+        width: parent.width;
+        fuzzy: Shell.search-fuzzy-multilang;
+        desc: Shell.search-match-description;
+        fuzzy-nav: "lib.search-fuzzy";
+        desc-nav: "lib.search-desc";
     }
 
     // Filter + All Details toolbar (`S-172`).

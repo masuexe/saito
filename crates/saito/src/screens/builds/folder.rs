@@ -273,7 +273,7 @@ impl Folder {
         let filters = AlignFilter::for_game(&kit.game);
         let active_filter = filters.get(self.align_filter).copied().unwrap_or(AlignFilter::All);
         draft.with_words(shell, |words| {
-            let query = Query::new(&self.search);
+            let query = Query::with_options(&self.search, shell.settings.search_options());
             let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
             let mut tiers: HashMap<ChipHandle, Tier> = HashMap::new();
             let found: Vec<ChipInfo> = self
@@ -981,6 +981,22 @@ impl Tab for Folder {
                 self.row = 0;
                 self.list(shell, draft);
                 self.show_library(shell, draft);
+                shell.nav.list_to_top(&ui, "lib.rows");
+            }
+            "lib.search-fuzzy" | "lib.search-desc" => {
+                if id == "lib.search-fuzzy" {
+                    shell.set_search_fuzzy_multilang(!shell.settings.search_fuzzy_multilang);
+                } else {
+                    shell.set_search_match_description(!shell.settings.search_match_description);
+                }
+                self.row = 0;
+                shell.sound.play(Cue::Pick);
+                self.list(shell, draft);
+                if matches!(self.described, Some(Described::Row(r)) if r >= self.rows.len()) {
+                    self.described = if self.rows.is_empty() { self.slot.map(Described::Slot) } else { Some(Described::Row(0)) };
+                }
+                self.show_library(shell, draft);
+                self.show_detail(shell, draft);
                 shell.nav.list_to_top(&ui, "lib.rows");
             }
             "lib.filter" => {

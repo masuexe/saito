@@ -582,3 +582,16 @@ msgstr "紐付け背景"
 
 msgid "None (Unbound)"
 msgstr "なし（未設定）"
+
+# Library search matching options (S-197).
+msgid "Fuzzy & cross-language search"
+msgstr "あいまい・多言語検索"
+
+msgid "Match pinyin, romaji, abbreviations, and names in other languages."
+msgstr "ローマ字・ピンイン・英語略称や他言語の名前も検索します。オフにすると現在の言語名のみ一致します。"
+
+msgid "Search descriptions"
+msgstr "説明文も検索"
+
+msgid "Also match chip, program, and patch card descriptions."
+msgstr "チップ・プログラム・改造カードの説明や効果文も検索対象に含めます。"

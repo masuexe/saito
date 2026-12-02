@@ -438,7 +438,7 @@ impl AutoBattle {
             self.chips_for = (!self.chips.is_empty()).then_some(holds);
             self.row = 0;
         }
-        let query = Query::new(&self.search);
+        let query = Query::with_options(&self.search, shell.settings.search_options());
         self.rows = draft.with_words(shell, |words| {
             let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
             let mut tiers: HashMap<ChipHandle, Tier> = HashMap::new();
@@ -1050,6 +1050,17 @@ impl Tab for AutoBattle {
             "lib.direction" if !self.preview => {
                 self.descending = !self.descending;
                 self.row = 0;
+                self.changed(shell, draft);
+                shell.nav.list_to_top(&ui, "lib.rows");
+            }
+            "lib.search-fuzzy" | "lib.search-desc" if !self.preview => {
+                if id == "lib.search-fuzzy" {
+                    shell.set_search_fuzzy_multilang(!shell.settings.search_fuzzy_multilang);
+                } else {
+                    shell.set_search_match_description(!shell.settings.search_match_description);
+                }
+                self.row = 0;
+                shell.sound.play(Cue::Pick);
                 self.changed(shell, draft);
                 shell.nav.list_to_top(&ui, "lib.rows");
             }

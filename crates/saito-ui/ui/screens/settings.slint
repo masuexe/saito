@@ -414,6 +414,44 @@ component SettingsPage inherits Page {
                         text: I18n.upper(@tr("Check now"));
                     }
                 }
+
+                Rectangle {
+                    height: search-fuzzy-row.height;
+                    search-fuzzy-row := SettingLabel {
+                        label: @tr("Fuzzy & cross-language search");
+                        note: @tr("Match pinyin, romaji, abbreviations, and names in other languages.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.search-fuzzy";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: Shell.search-fuzzy-multilang ? 1 : 0;
+                    }
+                }
+
+                Rectangle {
+                    height: search-desc-row.height;
+                    search-desc-row := SettingLabel {
+                        label: @tr("Search descriptions");
+                        note: @tr("Also match chip, program, and patch card descriptions.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.search-desc";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: Shell.search-match-description ? 1 : 0;
+                    }
+                }
                 }
 
                 g-video := GroupTitle {

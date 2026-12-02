@@ -31,7 +31,7 @@
 import { Theme, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { PanelBack, Label, Button, ListView, RowTouch, ProblemNote, Refusal, WordButton } from "../../widgets.slint";
+import { PanelBack, Label, Button, ListView, RowTouch, ProblemNote, Refusal, WordButton, SearchModeBar } from "../../widgets.slint";
 import { Tween, Shake } from "../../motion.slint";
 import { VersionTag, VersionMark, StatLine } from "../../build.slint";
 import { DropGap, RemoveTarget, CountBox, LibraryHead, LibraryRowLook } from "folder.slint";
@@ -721,9 +721,19 @@ export component PartyTab inherits Rectangle {
             descending: PartyView.descending;
         }
 
+        SearchModeBar {
+            x: 4px;
+            y: 46px;
+            width: parent.width - self.x;
+            fuzzy: Shell.search-fuzzy-multilang;
+            desc: Shell.search-match-description;
+            fuzzy-nav: "lib.search-fuzzy";
+            desc-nav: "lib.search-desc";
+        }
+
         library := RowsList {
             x: 4px;
-            y: 52px;
+            y: 52px + (Theme.handheld ? 32px : 28px);
             width: parent.width - self.x;
             height: parent.height - self.y;
             draggable: true;
@@ -830,9 +840,19 @@ export component PartyOverlay inherits Rectangle {
             descending: PartyView.descending;
         }
 
+        SearchModeBar {
+            x: 16px;
+            y: 48px + 46px;
+            width: parent.width - 32px;
+            fuzzy: Shell.search-fuzzy-multilang;
+            desc: Shell.search-match-description;
+            fuzzy-nav: "lib.search-fuzzy";
+            desc-nav: "lib.search-desc";
+        }
+
         RowsList {
             x: 16px;
-            y: 48px + 52px;
+            y: 48px + 52px + (Theme.handheld ? 32px : 28px);
             width: parent.width - 32px;
             height: parent.height - self.y - 8px;
             draggable: false;

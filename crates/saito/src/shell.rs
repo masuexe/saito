@@ -759,6 +759,18 @@ impl Shell {
         crate::activity::set_hide_landscape_status_bar(hide);
     }
 
+    pub fn set_search_match_description(&mut self, on: bool) {
+        self.settings.search_match_description = on;
+        self.save_settings();
+        self.ui().global::<saito_ui::Shell>().set_search_match_description(on);
+    }
+
+    pub fn set_search_fuzzy_multilang(&mut self, on: bool) {
+        self.settings.search_fuzzy_multilang = on;
+        self.save_settings();
+        self.ui().global::<saito_ui::Shell>().set_search_fuzzy_multilang(on);
+    }
+
     pub fn in_battle_view(&self) -> bool {
         self.battle.as_ref().is_some_and(|b| b.full)
             || self.loading.as_ref().is_some_and(Loading::is_fullscreen_battle)
@@ -1519,6 +1531,8 @@ impl App {
         shell.set_version(format!("v{}", env!("CARGO_PKG_VERSION")).into());
         shell.set_player(self.shell.settings.name.as_str().into());
         shell.set_landscape_pad(self.shell.settings.landscape_touch_pad);
+        shell.set_search_match_description(self.shell.settings.search_match_description);
+        shell.set_search_fuzzy_multilang(self.shell.settings.search_fuzzy_multilang);
         shell.set_can_rotate(cfg!(target_os = "android"));
         self.shell.apply_touch_pad_layout();
         self.shell.apply_orientation();

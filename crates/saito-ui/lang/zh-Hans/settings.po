@@ -581,3 +581,16 @@ msgstr "捆绑背景"
 
 msgid "None (Unbound)"
 msgstr "无（未捆绑）"
+
+# Library search matching options (S-197).
+msgid "Fuzzy & cross-language search"
+msgstr "模糊与跨语言搜索"
+
+msgid "Match pinyin, romaji, abbreviations, and names in other languages."
+msgstr "支持拼音、罗马音、英文缩写与其他语言名称；关闭后仅精确匹配当前语言。"
+
+msgid "Search descriptions"
+msgstr "搜索描述与效果"
+
+msgid "Also match chip, program, and patch card descriptions."
+msgstr "搜索时一并匹配芯片、程序和改造卡的描述与效果。"

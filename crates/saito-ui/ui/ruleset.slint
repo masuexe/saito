@@ -18,7 +18,7 @@ import { Theme, I18n } from "theme.slint";
 import { Nav, Focusable, NavKind } from "nav.slint";
 import { Shell, Page, PadButton, Hint } from "shell.slint";
 import { Arrive } from "motion.slint";
-import { Button, ButtonKind, Field, Seg, Select, Label, Value, Message, ListView, ScrollPage, PanelBack, RowTouch, RowBack, Pill, AllNone, TabBar, Tab, Stepper, WordButton } from "widgets.slint";
+import { Button, ButtonKind, Field, Seg, Select, Label, Value, Message, ListView, ScrollPage, PanelBack, RowTouch, RowBack, Pill, AllNone, TabBar, Tab, Stepper, WordButton, SearchModeBar } from "widgets.slint";
 import { VersionTag, VersionMark } from "build.slint";
 
 // A category in the list: its name, and how much it allows.
@@ -517,7 +517,8 @@ export component RulesetPage inherits Page {
     property <length> search-y: Theme.sideways ? root.panel-y + 12px : root.picks-y + 30px;
     property <length> search-x: Theme.sideways ? root.inner-x + root.note-width + 12px : root.inner-x;
     property <length> note-width: 184px;
-    property <length> items-y: root.search-y + 52px;
+    property <length> search-mode-extra: Theme.handheld ? 32px : 28px;
+    property <length> items-y: root.search-y + 52px + root.search-mode-extra;
     // (Where the header line's words begin: what the line says ends before them.)
     property <length> words-x: RulesetView.choices.length > 0 ? version-picks.x : category-picks.x;
     property <length> items-bottom: Theme.phone ? root.panel-y + root.panel-height : root.panel-y + root.panel-height - root.pad;
@@ -774,6 +775,17 @@ export component RulesetPage inherits Page {
             nav: RulesetView.limits-shown ? "" : "rules.search";
             text: RulesetView.search;
             placeholder: @tr("Search");
+        }
+
+        SearchModeBar {
+            x: root.inner-x;
+            y: root.search-y + 46px;
+            width: root.inner-width;
+            visible: !RulesetView.limits-shown;
+            fuzzy: Shell.search-fuzzy-multilang;
+            desc: Shell.search-match-description;
+            fuzzy-nav: RulesetView.limits-shown ? "" : "rules.search-fuzzy";
+            desc-nav: RulesetView.limits-shown ? "" : "rules.search-desc";
         }
     }
 

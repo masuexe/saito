@@ -13,7 +13,7 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, ArrowDown, Refusal, ProblemNote, WordButton, Reach } from "../../widgets.slint";
+import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, ArrowDown, Refusal, ProblemNote, WordButton, Reach, SearchModeBar } from "../../widgets.slint";
 import { Tween, Flash, Shake, Count } from "../../motion.slint";
 import { ChipCell, ChipKind, ChipAlign, ChipRow, VersionTag, VersionMark, AlignIcon, AlignMark, AlignDetailBadge } from "../../build.slint";
 
@@ -802,9 +802,10 @@ component AlignFilterBar inherits HorizontalLayout {
 component LibraryPane inherits Rectangle {
     in property <length> filter-y: 46px;
     in property <length> list-top: 52px;
+    property <length> mode-extra: Theme.handheld ? 32px : 28px;
     property <bool> has-filters: FolderView.align-filters.length > 0;
     property <length> filter-extra: root.has-filters ? (Theme.handheld ? 34px : 28px) : 0px;
-    property <length> effective-list-top: root.list-top + root.filter-extra;
+    property <length> effective-list-top: root.list-top + root.mode-extra + root.filter-extra;
     shake := Shake {
         seq: FolderView.refused-seq;
     }
@@ -820,9 +821,19 @@ component LibraryPane inherits Rectangle {
         descending: FolderView.descending;
     }
 
-    AlignFilterBar {
+    SearchModeBar {
         x: Theme.phone ? 0px : 4px;
         y: root.filter-y;
+        width: parent.width - self.x;
+        fuzzy: Shell.search-fuzzy-multilang;
+        desc: Shell.search-match-description;
+        fuzzy-nav: "lib.search-fuzzy";
+        desc-nav: "lib.search-desc";
+    }
+
+    AlignFilterBar {
+        x: Theme.phone ? 0px : 4px;
+        y: root.filter-y + root.mode-extra;
         width: parent.width - self.x;
         options: FolderView.align-filters;
         active: FolderView.align-filter;

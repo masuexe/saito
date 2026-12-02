@@ -209,7 +209,7 @@ impl PatchCards {
     fn list(&mut self, shell: &Shell, draft: &Draft, budget: Option<&Budget>) {
         let content = draft.content();
         let slots = draft.kit.builds.slots.clone();
-        let query = Query::new(&self.search);
+        let query = Query::with_options(&self.search, shell.settings.search_options());
         let slot_filter = slots.as_ref().filter(|s| s.field == FIELD).map(|s| (s, self.slot));
         let rows: Vec<Card> = draft.with_words(shell, |words| {
             let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
@@ -1031,6 +1031,18 @@ impl Tab for PatchCards {
                 self.descending = !self.descending;
                 self.row = 0;
                 self.library_expanded = None;
+                self.changed(shell, draft);
+                shell.nav.list_to_top(&ui, "lib.rows");
+            }
+            "lib.search-fuzzy" | "lib.search-desc" => {
+                if id == "lib.search-fuzzy" {
+                    shell.set_search_fuzzy_multilang(!shell.settings.search_fuzzy_multilang);
+                } else {
+                    shell.set_search_match_description(!shell.settings.search_match_description);
+                }
+                self.row = 0;
+                self.library_expanded = None;
+                shell.sound.play(Cue::Pick);
                 self.changed(shell, draft);
                 shell.nav.list_to_top(&ui, "lib.rows");
             }

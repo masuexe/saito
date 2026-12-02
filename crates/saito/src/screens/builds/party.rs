@@ -538,8 +538,9 @@ impl Party {
         let content = draft.content();
         let costing = self.costing.clone();
         let (navi_listing, program_listing) = (self.navi_listing.clone(), self.program_listing.clone());
-        let navi_query = Query::new(&navi_listing.search);
-        let program_query = Query::new(&program_listing.search);
+        let opts = shell.settings.search_options();
+        let navi_query = Query::with_options(&navi_listing.search, opts);
+        let program_query = Query::with_options(&program_listing.search, opts);
         let (navis, programs) = draft.with_words(shell, |words| {
             let extra = if navi_query.is_empty() && program_query.is_empty() { &[] } else { words.kit.extra_locales() };
             fn sorted<T: Copy>(mut found: Vec<(Tier, String, u32, T)>, sort: Sort, descending: bool, ranked: bool) -> Vec<T> {
@@ -1284,6 +1285,17 @@ impl Tab for Party {
             "lib.direction" => {
                 let listing = self.listing();
                 listing.descending = !listing.descending;
+                self.changed(shell, draft);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, ROWS);
+            }
+            "lib.search-fuzzy" | "lib.search-desc" => {
+                if id == "lib.search-fuzzy" {
+                    shell.set_search_fuzzy_multilang(!shell.settings.search_fuzzy_multilang);
+                } else {
+                    shell.set_search_match_description(!shell.settings.search_match_description);
+                }
+                shell.sound.play(Cue::Pick);
                 self.changed(shell, draft);
                 let ui = shell.ui();
                 shell.nav.list_to_top(&ui, ROWS);

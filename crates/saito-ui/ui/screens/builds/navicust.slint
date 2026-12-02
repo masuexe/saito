@@ -22,7 +22,7 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { PanelBack, Label, ListView, Field, ArrowLeft, ArrowRight, ArrowDown, Message, Refusal, ProblemNote, WordButton, Button } from "../../widgets.slint";
+import { PanelBack, Label, ListView, Field, ArrowLeft, ArrowRight, ArrowDown, Message, Refusal, ProblemNote, WordButton, Button, SearchModeBar } from "../../widgets.slint";
 import { Tween, Pulse, Shake } from "../../motion.slint";
 import { RemoveTarget } from "folder.slint";
 
@@ -1202,9 +1202,19 @@ component ProgramsPane inherits Rectangle {
         placeholder: @tr("Search programs");
     }
 
+    SearchModeBar {
+        x: 0;
+        y: 74px;
+        width: root.width;
+        fuzzy: Shell.search-fuzzy-multilang;
+        desc: Shell.search-match-description;
+        fuzzy-nav: "programs.search-fuzzy";
+        desc-nav: "programs.search-desc";
+    }
+
     list := ListView {
         x: 0;
-        y: 80px;
+        y: 74px + (Theme.handheld ? 32px : 28px);
         width: root.width;
         height: max(0px, root.height - self.y);
         nav: "programs";
@@ -2626,10 +2636,20 @@ export component NavicustExOverlay inherits Rectangle {
             placeholder: @tr("Search EX Codes");
         }
 
+        SearchModeBar {
+            x: 16px;
+            y: root.has-warn ? 128px : 86px;
+            width: parent.width - 32px;
+            fuzzy: Shell.search-fuzzy-multilang;
+            desc: Shell.search-match-description;
+            fuzzy-nav: "ex.search-fuzzy";
+            desc-nav: "ex.search-desc";
+        }
+
         // Side-effect filter pills
         HorizontalLayout {
             x: 16px;
-            y: root.has-warn ? 130px : 88px;
+            y: (root.has-warn ? 130px : 88px) + (Theme.handheld ? 32px : 28px);
             width: parent.width - 32px;
             height: 26px;
             spacing: 6px;
@@ -2674,7 +2694,7 @@ export component NavicustExOverlay inherits Rectangle {
         // EX Code list
         ListView {
             x: 12px;
-            y: root.has-warn ? 164px : 122px;
+            y: (root.has-warn ? 164px : 122px) + (Theme.handheld ? 32px : 28px);
             width: parent.width - 24px;
             height: max(0px, parent.height - self.y - 12px);
             nav: "ex.list";

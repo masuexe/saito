@@ -2179,3 +2179,99 @@ export component ListView inherits Rectangle {
         }
     }
 }
+
+// Compact two-pill bar placed below a library search field so players can toggle fuzzy/cross-language
+// matching and description matching in place (synced with Settings, S-197).
+export component SearchModeBar inherits HorizontalLayout {
+    in property <bool> fuzzy: true;
+    in property <bool> desc: false;
+    in property <string> fuzzy-nav: "search.fuzzy";
+    in property <string> desc-nav: "search.desc";
+    spacing: 6px;
+    height: Theme.handheld ? 26px : 22px;
+    alignment: start;
+
+    fuzzy-pill := Rectangle {
+        width: (root.fuzzy ? 22px : 10px) + fuzzy-lbl.preferred-width + 10px;
+        height: parent.height;
+        border-radius: 4px;
+        background: root.fuzzy ? Theme.cursor.with-alpha(0.16) : (fuzzy-hit.has-hover ? Theme.tint-hover : Theme.inset);
+        border-width: 1px;
+        border-color: root.fuzzy ? Theme.cursor : (fuzzy-hit.has-hover ? Theme.line : Theme.line.with-alpha(0.35));
+
+        Path {
+            x: 8px;
+            y: (parent.height - 9px) / 2;
+            width: 9px;
+            height: 9px;
+            visible: root.fuzzy;
+            stroke: Theme.cursor;
+            stroke-width: 1.6px;
+            commands: "M 1 4.8 L 3.6 7.5 L 8.2 1.5";
+        }
+
+        fuzzy-lbl := Text {
+            x: root.fuzzy ? 22px : 10px;
+            width: self.preferred-width;
+            height: parent.height;
+            text: @tr("search-opt" => "Fuzzy / Multi-lang");
+            color: root.fuzzy ? Theme.cursor : Theme.muted;
+            font-family: Theme.body;
+            font-size: Theme.handheld ? 11.5px : 10.5px;
+            font-weight: root.fuzzy ? 700 : 600;
+            vertical-alignment: center;
+        }
+
+        Reach {
+            box-width: parent.width;
+            box-height: parent.height;
+            nav: root.fuzzy-nav;
+        }
+
+        fuzzy-hit := Focusable {
+            nav: root.fuzzy-nav;
+        }
+    }
+
+    desc-pill := Rectangle {
+        width: (root.desc ? 22px : 10px) + desc-lbl.preferred-width + 10px;
+        height: parent.height;
+        border-radius: 4px;
+        background: root.desc ? Theme.cursor.with-alpha(0.16) : (desc-hit.has-hover ? Theme.tint-hover : Theme.inset);
+        border-width: 1px;
+        border-color: root.desc ? Theme.cursor : (desc-hit.has-hover ? Theme.line : Theme.line.with-alpha(0.35));
+
+        Path {
+            x: 8px;
+            y: (parent.height - 9px) / 2;
+            width: 9px;
+            height: 9px;
+            visible: root.desc;
+            stroke: Theme.cursor;
+            stroke-width: 1.6px;
+            commands: "M 1 4.8 L 3.6 7.5 L 8.2 1.5";
+        }
+
+        desc-lbl := Text {
+            x: root.desc ? 22px : 10px;
+            width: self.preferred-width;
+            height: parent.height;
+            text: @tr("search-opt" => "Descriptions");
+            color: root.desc ? Theme.cursor : Theme.muted;
+            font-family: Theme.body;
+            font-size: Theme.handheld ? 11.5px : 10.5px;
+            font-weight: root.desc ? 700 : 600;
+            vertical-alignment: center;
+        }
+
+        Reach {
+            box-width: parent.width;
+            box-height: parent.height;
+            nav: root.desc-nav;
+        }
+
+        desc-hit := Focusable {
+            nav: root.desc-nav;
+        }
+    }
+}

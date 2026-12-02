@@ -1121,3 +1121,12 @@ msgstr "バグストッパー"
 msgctxt "card-filter"
 msgid "Has Bug"
 msgstr "バグあり"
+
+# Compact search-mode toggle pills below library search fields (S-197).
+msgctxt "search-opt"
+msgid "Fuzzy / Multi-lang"
+msgstr "あいまい/多言語"
+
+msgctxt "search-opt"
+msgid "Descriptions"
+msgstr "説明含む"
