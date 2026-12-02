@@ -141,6 +141,8 @@ language = "ja"
 "mstrstyl" = { name = "マスタースタイル", description = "4ぞくせいのやいばで\nれんぞくざんげき!" }
 "invalid" = { name = " ", description = "" }
 "zeroed" = { name = "", description = "" }
+"punisher" = { name = "バチアタリ", description = "" }
+"restock" = { name = "シカケホジュウ", description = "" }
 "airshot2" = { name = "エアシュート2", description = "ヒットしたあいてを\n1マスおくへおす!" }
 "airshot3" = { name = "エアシュート3", description = "ヒットしたあいてを\n1マスおくへおす!" }
 "lavacan1" = { name = "マグマキャノン1", description = "着弾したパネルを\nマグマにかえる!" }

@@ -5,6 +5,7 @@
 local collision = require("../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local hitbox = require("../lib/hitbox")
+local punisher = require("../chips/punisher").punisher
 local regions = require("@exelib/regions")
 local rising_bubble = require("./rising_bubble")
 local sparks = require("../lib/sparks")
@@ -17,11 +18,14 @@ local GUARDIAN_STRIKE_REGION: { [number]: Region } = {
 
 local GUARDIAN_SPRITE = asset.sprite("guardian-obj") -- 10-1f
 local LIGHTNING_FX = new.effect { sprite = asset.sprite("lightning"), anim = 0, palette = 0, steps = 8 }
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
-local ARRIVAL_FLASH_FX = new.effect { sprite = asset.sprite("pink-flash"), anim = 0, palette = 0, steps = 12 }
+-- ROM SimpleEffectSpriteTable (`0x080EDB88`): row 4 (`0x080DC088`/`0x080DC118`/`0x080DC176`) = `14-09` anim 2 (4t);
+-- row 5 (`0x080DBF66`) = `14-09` anim 3 (4t).
+local PUFF_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 2, palette = 0, steps = 4 }
+local ARRIVAL_FLASH_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 3, palette = 0, steps = 4 }
 local LIGHTNING_SFX = asset.sound("lightning") -- 0xBB
 
 type GuardianStatueState = {
+    staged: boolean,
     strike: boolean,
     attackers: number,
 }
@@ -61,7 +65,8 @@ local GUARDIAN_STRIKE_KIND = new.kind {
     },
 }
 
-local GUARDIAN_TELOP: DimmingTelop = {}
+-- ROM Dim 0x0C (`0x080F9534`): telop names chip 0x175 (`punisher`: "Punisher" / "バチアタリ" / "神罚").
+local GUARDIAN_TELOP: DimmingTelop = { chip = punisher }
 
 local guardian = {}
 
@@ -69,7 +74,7 @@ local GUARDIAN_STATUE_KIND: Kind
 GUARDIAN_STATUE_KIND = new.kind {
     id = "mega/guardian-statue",
     pool = "attack",
-    state = { strike = "bool", attackers = "u32" },
+    state = { staged = "bool", strike = "bool", attackers = "u32" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -87,8 +92,10 @@ GUARDIAN_STATUE_KIND = new.kind {
             me.hp, me.max_hp = 10, 10
             me.timer = 6000 -- ROM 0x1770
             me.timer2 = 3
-            local p = me.pos
-            battle.effect(Vec3.new(p.x, p.y, int.i32(p.z + 0x10_0000)), ARRIVAL_FLASH_FX)
+            if not (me.state :: GuardianStatueState).staged then
+                local p = me.pos
+                battle.effect(Vec3.new(p.x, p.y, int.i32(p.z + 0x10_0000)), ARRIVAL_FLASH_FX)
+            end
             if not me:create_collision() then
                 me:free()
                 return
@@ -242,7 +249,9 @@ GUARDIAN_STATUE_KIND = new.kind {
         o.alliance, o.flip = side, 0
         o.element = 3
         o:set_damage_word(200)
+        ;(o.state :: GuardianStatueState).staged = true
         o.run_while_paused = true
+        o.run_while_dimmed = true
         obstacle.register(o, side, 1)
         return o
     end,

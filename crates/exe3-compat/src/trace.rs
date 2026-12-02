@@ -5692,6 +5692,12 @@ mod tests {
         assert!(b_flag.is_battle_over(), "Destroying opponent's Flag must end the round immediately");
 
         // 3. Heavy Gear + TurnGuardian stage (`heavy-29`) and Heavy BlkBomb/Guardian stages (`heavy-25`, `heavy-27`).
+        let restock_chip = chip("restock");
+        let punisher_chip = chip("punisher");
+        let sprite_key = |id: Option<saito_battle::content::SpriteId>| -> Option<&str> {
+            id.and_then(|s| content.assets.sprites.get(s.0 as usize).map(|k| saito_match::ids::local(k)))
+        };
+
         let mut b_gear = make_on_stage("heavy-29");
         assert_eq!(count_kind(&b_gear, "gear"), 2, "heavy-29 spawns 2 80-HP Gears");
         assert_eq!(count_kind(&b_gear, "stage/turn-guardian"), 1, "heavy-29 spawns TurnGuardian controller");
@@ -5703,20 +5709,46 @@ mod tests {
                 gear_x_before.push((h, o.pos.x));
             }
         }
+        let mut saw_restock_telop = false;
+        let mut saw_guardian_arrival_flash = false;
+        let mut max_guardians = 0usize;
         for _ in 0..120 {
             step(&mut b_gear, 0, 0);
+            max_guardians = max_guardians.max(count_kind(&b_gear, "mega/guardian-statue"));
+            for telop in [b_gear.banner.telop, b_gear.remote_telop.telop].into_iter().flatten() {
+                if telop.chip == Some(restock_chip) {
+                    assert_eq!(telop.damage, 0, "TurnGuardian Restock telop must not show damage");
+                    saw_restock_telop = true;
+                }
+            }
+            for h in b_gear.objects.in_order() {
+                let spr = b_gear.objects.sprite(h);
+                let sk = sprite_key(spr.id);
+                assert_ne!(sk, Some("pink-flash"), "Guardian arrival must NOT spawn pink-flash (14-04)");
+                if sk == Some("immobilized") && spr.anim == 3 {
+                    saw_guardian_arrival_flash = true;
+                }
+            }
         }
+        assert!(saw_restock_telop, "TurnGuardian dimming must show Restock (0x176) telop");
+        assert!(saw_guardian_arrival_flash, "TurnGuardian Guardian spawn must show 14-09 anim 3 arrival flash");
         assert!(
             gear_x_before.iter().any(|&(h, x0)| b_gear.objects.get(h).pos.x != x0),
             "Stage Gears must roll horizontally during fight"
         );
-        assert_eq!(count_kind(&b_gear, "mega/guardian-statue"), 2, "TurnGuardian must spawn Guardians for both sides on Turn 1");
+        assert_eq!(max_guardians, 2, "TurnGuardian must spawn Guardians for both sides on Turn 1");
 
         let b_bomb = make_on_stage("heavy-25");
         assert_eq!(count_kind(&b_bomb, "trap/blkbomb"), 2, "heavy-25 spawns 2 BlkBombs");
 
         let mut b_guard = make_on_stage("heavy-31");
         assert_eq!(count_kind(&b_guard, "mega/guardian-statue"), 2, "heavy-31 starts with 2 Guardians");
+        for h in b_guard.objects.in_order() {
+            let spr = b_guard.objects.sprite(h);
+            let sk = sprite_key(spr.id);
+            assert_ne!(sk, Some("pink-flash"), "Stage-placed Guardian must NOT spawn pink-flash");
+            assert_ne!(sk, Some("immobilized"), "Stage-placed Guardian must NOT leave arrival flash frozen at start");
+        }
         for _ in 0..60 {
             step(&mut b_guard, 0, 0);
         }
@@ -5729,8 +5761,35 @@ mod tests {
         b_guard.hands[0].cursor = 0;
         for t in 0..160 {
             step(&mut b_guard, if t == 2 { keys::A } else { 0 }, 0);
+            for h in b_guard.objects.in_order() {
+                let spr = b_guard.objects.sprite(h);
+                assert_ne!(sprite_key(spr.id), Some("pink-flash"), "Guardian chip must NOT spawn pink-flash (14-04)");
+            }
         }
         assert_eq!(count_kind(&b_guard, "mega/guardian-statue"), 2, "Guardian chip eviction must run cleanly without error");
+        // Now P0 moves to row 1 and fires Cannon at the enemy Guardian on (6, 1) -> triggers Punisher (0x175) 200 dmg telop!
+        b_guard.hands[0].ids = [None; 6];
+        b_guard.hands[0].ids[0] = Some(cannon);
+        b_guard.hands[0].damage[0] = 40;
+        b_guard.hands[0].cursor = 0;
+        let mut saw_punisher_telop = false;
+        for t in 0..180 {
+            let k0 = if t == 2 {
+                keys::UP
+            } else if t == 16 {
+                keys::A
+            } else {
+                0
+            };
+            step(&mut b_guard, k0, 0);
+            for telop in [b_guard.banner.telop, b_guard.remote_telop.telop].into_iter().flatten() {
+                if telop.chip == Some(punisher_chip) {
+                    assert_eq!(telop.damage, 200, "Guardian retaliation Punisher telop must show 200 damage");
+                    saw_punisher_telop = true;
+                }
+            }
+        }
+        assert!(saw_punisher_telop, "Breaking a Guardian must show Punisher (0x175) telop with 200 damage");
 
         // 4. Smoke-test ALL 106 EXE3 NetBattle stages through Custom Screen OK -> 120 ticks of Fighting!
         for &stage_h in &content.rules().link_pick.match_stages {

@@ -141,6 +141,8 @@ language = "en"
 "mstrstyl" = { name = "MstrStyl", description = "4-element Master\nblade onslaught!" }
 "invalid" = { name = " ", description = "" }
 "zeroed" = { name = "", description = "" }
+"punisher" = { name = "Punisher", description = "" }
+"restock" = { name = "Restock", description = "" }
 "airshot2" = { name = "AirShot2", description = "Knocks enemy back\n1 square!" }
 "airshot3" = { name = "AirShot3", description = "Knocks enemy back\n1 square!" }
 "lavacan1" = { name = "LavaCan1", description = "Lava cannon melts\ntarget panel!" }

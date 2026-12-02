@@ -141,6 +141,8 @@ language = "zh-Hans"
 "mstrstyl" = { name = "大师形态", description = "将洛克人的\n所有力量放出！" }
 "invalid" = { name = " ", description = "" }
 "zeroed" = { name = "", description = "" }
+"punisher" = { name = "神罚", description = "" }
+"restock" = { name = "机关补充", description = "" }
 "airshot2" = { name = "空气弹2", description = "能把击中的对手\n后推1格的\n空气炮" }
 "airshot3" = { name = "空气弹3", description = "能把击中的对手\n后推1格的\n空气炮" }
 "lavacan1" = { name = "岩浆加农炮1", description = "将自己区域的岩浆\n吸收再发射的\n加农炮" }

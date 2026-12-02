@@ -10,6 +10,7 @@
 
 local dimming_chips = require("@exelib/dimming")
 local guardian = require("./guardian")
+local restock = require("../chips/restock").restock
 
 local APPEAR_SFX = asset.sound("appear") -- A6BE 0x92
 local GUARDIAN_DAMAGE = 200
@@ -82,6 +83,7 @@ local SPAWN_CTRL_KIND = new.kind {
                         o.alliance, o.flip = side, 0
                         o.element = 3
                         o:set_damage_word(GUARDIAN_DAMAGE)
+                        o.run_while_dimmed = true
                         obstacle.register(o, side, 1)
                     end
                 end
@@ -104,7 +106,8 @@ local SPAWN_CTRL_KIND = new.kind {
     },
 }
 
-local EMPTY_TELOP: DimmingTelop = {}
+-- ROM Dim 0x10 (`0x080F9894`): telop names chip 0x176 (`restock`: "Restock" / "シカケホジュウ" / "机关补充").
+local RESTOCK_TELOP: DimmingTelop = { chip = restock }
 
 type TurnGuardianState = {
     last_turn: number,
@@ -151,7 +154,7 @@ turn_guardian.kind = new.kind {
                 st.x0, st.y0, st.s0 = x0, y0, s0
                 st.x1, st.y1, st.s1 = x1, y1, s1
                 ctrl.alliance = me.alliance
-                dimming.start(me.alliance, true, ctrl, me, EMPTY_TELOP)
+                dimming.start(me.alliance, true, ctrl, me, RESTOCK_TELOP)
             end
         end
     end,
