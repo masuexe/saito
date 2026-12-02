@@ -114,6 +114,9 @@ return {
     special_codes = "unstarred",
     program_advances = { once_a_round = false, keeps_regular = false, clears_past_end = true, in_screen_state = true },
     modifier_passes_regular = true,
+    -- AE2E `InitBattleDeck` (`0x0800E400..0x0800E430`): Gospel chips (`261..264`) are shuffled
+    -- uniformly across all non-Regular deck slots (can appear in Turn 1 opening hands).
+    giga_holdback = false,
     status_until = "sending",
     hover = {
         runs = "while_choosing",

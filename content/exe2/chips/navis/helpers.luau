@@ -1,6 +1,6 @@
 --!strict
 -- EXE2 Shared Navi Summon Controller & Helpers (`content/exe2/chips/navis/helpers.luau`).
--- Strictly uses sprites & sounds from `content/exe2/compat/assets.toml`.
+-- Verified against `AE2E` (`bn2.gba`) `0x08006BD0`, `0x08006BEC`, `0x080C8348`, `0x080844F0`.
 
 local collision = require("../../rules/collision")
 local common_visual = require("@exelib/barriers/visual")
@@ -18,30 +18,64 @@ local DIM, ANTI_NAVI, NAME, PRE_WAIT, APPEAR, EFFECT, LEAVE, POST_WAIT, UNDIM =
 
 helpers.SOLID_PANEL = 0x10
 helpers.OCCUPIED_PANEL = 0x3F880080
+helpers.OBSTACLE_BITS = 0x30800080
 
 helpers.SPR = {
     megaman = asset.sprite("megaman"),
     roll = asset.sprite("roll"),
+    roll_heart = asset.sprite("roll-heart"),
     gutsman = asset.sprite("gutsman"),
+    shockwave = asset.sprite("shockwave"),
     protoman = asset.sprite("protoman"),
+    dash = asset.sprite("dash"),
     airman = asset.sprite("airman"),
+    airman_tornado = asset.sprite("airman-tornado"),
     quickman = asset.sprite("quickman"),
+    quick_boomerang = asset.sprite("quick-boomerang"),
     cutman = asset.sprite("cutman"),
     shadoman = asset.sprite("shadoman"),
+    shadow_shuriken = asset.sprite("shadow-shuriken"),
     knightman = asset.sprite("knightman"),
+    knight_ball = asset.sprite("gater-4"),
     magnetman = asset.sprite("magnetman"),
     freezeman = asset.sprite("freezeman"),
+    freeze_icicle = asset.sprite("freeze-icicle"),
+    freeze_aura = asset.sprite("freeze-aura"),
     heatman = asset.sprite("heatman"),
+    heatman_back = asset.sprite("heatman-back"),
+    heatman_pillar = asset.sprite("heatman-pillar"),
     toadman = asset.sprite("toadman"),
+    toadman_lilypad = asset.sprite("toadman-lilypad"),
+    toadman_note = asset.sprite("toadman-note"),
     thunderman = asset.sprite("thunderman"),
+    thunderman_cloud = asset.sprite("thunderman-cloud"),
+    thunderman_bolt = asset.sprite("thunderman-bolt"),
     snakeman = asset.sprite("snakeman"),
+    snakeman_pot = asset.sprite("snakeman-pot"),
+    snakeman_snake = asset.sprite("snakeman-snake"),
     gateman = asset.sprite("gateman"),
+    gateman_soldier = asset.sprite("gater-1"),
     gateman_portal = asset.sprite("gateman-portal"),
     planetman = asset.sprite("planetman"),
+    planetman_planet = asset.sprite("planetman-planet"),
     napalmman = asset.sprite("napalmman"),
+    napalm_shell = asset.sprite("napalm-shell"),
+    napalm_explosion = asset.sprite("napalm-explosion"),
     pharaohman = asset.sprite("pharaohman"),
+    pharaoh_coffin = asset.sprite("pharaoh-coffin"),
+    pharaoh_laser = asset.sprite("pharaoh-laser"),
+    pharaoh_ratton = asset.sprite("pharaoh-ratton"),
+    cube = asset.sprite("cube"),
     bass = asset.sprite("bass"),
+    bass_cape = asset.sprite("bass-cape"),
+    bass_charge = asset.sprite("bass-charge"),
+    bass_explosion = asset.sprite("bass-explosion"),
     gospel = asset.sprite("gospel"),
+    gospel_body_1 = asset.sprite("gospel-body-1"),
+    gospel_body_2 = asset.sprite("gospel-body-2"),
+    gospel_body_3 = asset.sprite("gospel-body-3"),
+    gospel_breath = asset.sprite("gospel-breath"),
+    warp_beam = asset.sprite("navi-warp-beam"),
     sword = asset.sprite("sword"),
     explosion = asset.sprite("explosion"),
     puff = asset.sprite("small-puff"),
@@ -50,47 +84,81 @@ helpers.SPR = {
     tornado = asset.sprite("tornado"),
     flame = asset.sprite("flamethrower"),
     bubble = asset.sprite("bubble-status"),
+    hit_spark = asset.sprite("hit-spark"),
 }
 
 helpers.FX = {
     blast = new.effect { sprite = helpers.SPR.explosion, anim = 0, palette = 0, steps = 24 },
+    napalm_blast = new.effect { sprite = helpers.SPR.napalm_explosion, anim = 0, palette = 0, steps = 20 },
     puff = new.effect { sprite = helpers.SPR.puff, anim = 1, palette = 0, steps = 14 },
-    warp = new.effect { sprite = helpers.SPR.puff, anim = 0, palette = 0, steps = 8 },
-    heal = new.effect { sprite = helpers.SPR.heal, anim = 0, palette = 0, steps = 16 },
-    slash = new.effect { sprite = helpers.SPR.sword, anim = 0, palette = 0, steps = 12 },
+    small_puff = new.effect { sprite = helpers.SPR.puff, anim = 0, palette = 0, steps = 12 },
+    warp = new.effect { sprite = helpers.SPR.warp_beam, anim = 0, palette = 0, steps = 12 },
+    splash = new.effect { sprite = helpers.SPR.warp_beam, anim = 4, palette = 0, steps = 14 },
+    planet_in = new.effect { sprite = helpers.SPR.warp_beam, anim = 5, palette = 0, steps = 12 },
+    heal = new.effect { sprite = helpers.SPR.heal, anim = 0, palette = 0, steps = 30 },
+    slash = new.effect { sprite = helpers.SPR.dash, anim = 0, palette = 0, steps = 12 },
     elec = new.effect { sprite = helpers.SPR.paralyze, anim = 0, palette = 0, steps = 8 },
     aqua = new.effect { sprite = helpers.SPR.bubble, anim = 0, palette = 0, steps = 14 },
     wind = new.effect { sprite = helpers.SPR.tornado, anim = 0, palette = 0, steps = 16 },
     flame = new.effect { sprite = helpers.SPR.flame, anim = 0, palette = 0, steps = 16 },
+    heat_pillar = new.effect { sprite = helpers.SPR.heatman_pillar, anim = 0, palette = 0, steps = 18 },
+    guts_wave = new.effect { sprite = helpers.SPR.shockwave, anim = 1, palette = 0, steps = 18 },
+    thunder_bolt = new.effect { sprite = helpers.SPR.thunderman_bolt, anim = 0, palette = 0, steps = 16 },
+    freeze_aura = new.effect { sprite = helpers.SPR.freeze_aura, anim = 0, palette = 0, steps = 30 },
+    lock_on = new.effect { sprite = helpers.SPR.hit_spark, anim = 6, palette = 0, steps = 18 },
 }
 
 helpers.SFX = {
-    appear = asset.sound("appear"),
-    fade = asset.sound("fade"),
-    warp = asset.sound("warp"),
-    sword = asset.sound("sword-swing"),
-    big_sword = asset.sound("big-sword-swing"),
-    blast = asset.sound("hit-bomb"),
-    cannon = asset.sound("cannon"),
-    quake = asset.sound("quake"),
-    crack = asset.sound("panel-crack"),
-    recover = asset.sound("sfx-recover"),
-    pa_roll = asset.sound("pa-roll"),
-    twister = asset.sound("twister"),
-    flame = asset.sound("flamethrower"),
-    freeze = asset.sound("freeze"),
-    bubble = asset.sound("bubble"),
-    lightning = asset.sound("lightning"),
-    zapring = asset.sound("zapring"),
-    aura_strip = asset.sound("aura-strip"),
-    burst = asset.sound("burst"),
-    throw = asset.sound("minibomb-throw"),
+    navi_appear = asset.sound("navi-appear"), -- 0xDE
+    appear = asset.sound("appear"), -- 0x73
+    fade = asset.sound("fade"), -- 0x93
+    warp = asset.sound("warp"), -- 0xA8
+    hit = asset.sound("hit"), -- 0x70
+    sword = asset.sound("sword-swing"), -- 0x75
+    big_sword = asset.sound("big-sword-swing"), -- 0xD6
+    blast = asset.sound("hit-bomb"), -- 0x76
+    cannon = asset.sound("cannon"), -- 0x74
+    shockwave = asset.sound("shockwave"), -- 0x7A
+    crack = asset.sound("panel-crack"), -- 0x7B
+    prism_land = asset.sound("prism-land"), -- 0x7E
+    charge_shot = asset.sound("charge-shot"), -- 0x7F
+    heat_pillar = asset.sound("heat-pillar"), -- 0x80
+    soldier_spawn = asset.sound("soldier-spawn"), -- 0x81
+    flame = asset.sound("flamethrower"), -- 0x82
+    snake_shot = asset.sound("snake-shot"), -- 0x89
+    barrier = asset.sound("barrier"), -- 0x8F
+    style_transform = asset.sound("style-transform"), -- 0x92
+    burst = asset.sound("burst"), -- 0x94
+    stone_break = asset.sound("stone-break"), -- 0x95
+    pharaoh_laser = asset.sound("pharaoh-laser"), -- 0x97
+    planet_lock = asset.sound("planet-lock"), -- 0x98
+    recover = asset.sound("sfx-recover"), -- 0x72
+    freeze = asset.sound("freeze"), -- 0xAE
+    mummy_ratton = asset.sound("mummy-ratton"), -- 0xAF
+    zapring = asset.sound("zapring"), -- 0xB0
+    shuriken_throw = asset.sound("shuriken-throw"), -- 0xB7
+    lightning = asset.sound("lightning"), -- 0xBB
+    twister = asset.sound("twister"), -- 0xC9
+    pa_roll = asset.sound("pa-roll"), -- 0xCA
+    planet_spawn = asset.sound("planet-spawn"), -- 0xD2
+    quake = asset.sound("quake"), -- 0xD8
+    magnet_clash = asset.sound("magnet-clash"), -- 0xDD
+    bass_shot = asset.sound("bass-shot"), -- 0xE0
+    air_tornado = asset.sound("air-tornado"), -- 0xEE
+    scissor_snip = asset.sound("scissor-snip"), -- 0xF2
+    icicle_shatter = asset.sound("icicle-shatter"), -- 0xF4
+    toad_melody = asset.sound("toad-melody"), -- 0xF6
+    aura_strip = asset.sound("aura-strip"), -- 0x113
+    own_hit = asset.sound("own-hit"), -- 0x124
+    throw = asset.sound("minibomb-throw"), -- 0x77
+    bubble = asset.sound("bubble"), -- 0xAC
 }
 
 export type NaviCourseSpec = {
     name: string,
     no_anti_navi: boolean?,
     user_stays: boolean?,
+    gospel_spawn: boolean?,
     pre_wait: number?,
     post_wait: number?,
     appear: ((me: Object) -> boolean)?,
@@ -115,6 +183,58 @@ local function warp_user(user: Object, out: boolean)
     end
 end
 
+function helpers.enemy_at(side: number, x: number, y: number): boolean
+    local opp_side = bit32.bxor(side, 1)
+    for _, opp in battle.alive_actors(opp_side) do
+        if opp.panel_x == x and opp.panel_y == y then
+            return true
+        end
+    end
+    return false
+end
+
+-- AE2E `0x08094488` / `0x1E100000` (`0x2E100000` side 1):
+-- Checks `(x, y)` is in-bounds, (optionally) solid, has no obstacle, and has no living actor
+-- EXCEPT the warped-out summoner (`user`), whose collision bit stays on their panel while hidden.
+function helpers.panel_free_for_navi(me: Object, x: number, y: number, require_solid: boolean): boolean
+    if not field.valid(x, y) then
+        return false
+    end
+    local p = field.panel(x, y)
+    if not p or p.kind == "missing" then
+        return false
+    end
+    if require_solid and not field.solid(x, y) then
+        return false
+    end
+    if bit32.btest(field.flags(x, y), helpers.OBSTACLE_BITS) then
+        return false
+    end
+    local user = me.related1 or battle.player(me.alliance)
+    for s = 0, 1 do
+        for _, act in battle.alive_actors(s) do
+            if act ~= user and act.panel_x == x and act.panel_y == y then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+-- AE2E `0x0800854C` `PanelApplyGeddon1`:
+-- Uncracked solid -> Cracked; unoccupied already-Cracked -> Broken (occupied Cracked stays Cracked).
+function helpers.geddon1_panel(x: number, y: number)
+    local p = field.panel(x, y)
+    if not p or not field.solid(x, y) then
+        return
+    end
+    if p.kind == "cracked" then
+        field.break_empty(x, y)
+    else
+        field.crack(x, y)
+    end
+end
+
 function helpers.dim_effect(pos: Vec3, effect: Effect, flip: number?): Object?
     local fx = battle.effect(pos, effect, flip)
     if fx then
@@ -123,8 +243,8 @@ function helpers.dim_effect(pos: Vec3, effect: Effect, flip: number?): Object?
     return fx
 end
 
-function helpers.dim_hitbox(owner: Object, spec: HitboxSpec)
-    hitbox.dim(owner, spec)
+function helpers.dim_hitbox(owner: Object, spec: HitboxSpec): Object?
+    return hitbox.dim(owner, spec)
 end
 
 function helpers.enemy_target(side: number): (number, number)
@@ -161,7 +281,13 @@ function helpers.strip_enemy_barriers(side: number)
     end
 end
 
-function helpers.begin_navi(me: Object, sprite: SpriteAsset, keep_user_shown: boolean?)
+function helpers.begin_navi(
+    me: Object,
+    sprite: SpriteAsset,
+    keep_user_shown: boolean?,
+    shadow_mode: ("with_sprite" | "ground" | "hidden")?,
+    appear_sfx: Sound?
+)
     local user = me.related1 or battle.player(me.alliance)
     if user then
         if not keep_user_shown then
@@ -171,7 +297,7 @@ function helpers.begin_navi(me: Object, sprite: SpriteAsset, keep_user_shown: bo
     end
     local s = me.sprite
     s:load(sprite)
-    s.shadow = "with_sprite"
+    s.shadow = shadow_mode or "ground"
     s.palette = 0
     s.white = false
     s.alpha = nil
@@ -181,7 +307,7 @@ function helpers.begin_navi(me: Object, sprite: SpriteAsset, keep_user_shown: bo
     me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
     me.visible = true
     me.anim, me.anim_loaded = 0, 0xFF
-    battle.play_sound(helpers.SFX.appear)
+    battle.play_sound(appear_sfx or helpers.SFX.navi_appear)
 end
 
 function helpers.move_navi(me: Object, px: number, py: number, z: number?)
@@ -192,10 +318,16 @@ function helpers.move_navi(me: Object, px: number, py: number, z: number?)
     end
 end
 
-function helpers.appear_standard(sprite: SpriteAsset, keep_user_shown: boolean?): (me: Object) -> boolean
+function helpers.appear_standard(
+    sprite: SpriteAsset,
+    keep_user_shown: boolean?,
+    shadow_mode: ("with_sprite" | "ground" | "hidden")?
+): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
-            helpers.begin_navi(me, sprite, keep_user_shown)
+            helpers.begin_navi(me, sprite, keep_user_shown, shadow_mode, helpers.SFX.navi_appear)
+            local p = me.pos
+            helpers.dim_effect(Vec3.new(p.x, p.y, 0x10_0000), helpers.FX.warp, me.alliance)
             me.sprite.alpha = 0
             me.timer = 0
             me.phase_init = 4
@@ -263,10 +395,28 @@ local function show_navi_name(me: Object, in_block: boolean)
     me:set_action(PRE_WAIT)
 end
 
+-- AE2E `0x08006BD0` (`DimCanSpawnAtUserPanel`) & `0x08006BEC` (`DimCanSpawnGospel`):
+local function can_spawn_navi(me: Object, spec: NaviCourseSpec): boolean
+    if spec.user_stays then
+        return true
+    end
+    local side = me.alliance
+    if spec.gospel_spawn then
+        local x0 = if side == 0 then 2 else 5
+        local x1 = if side == 0 then 1 else 6
+        return not helpers.enemy_at(side, x0, 2) and not helpers.enemy_at(side, x1, 2)
+    end
+    local user = me.related1 or battle.player(side)
+    if not user then
+        return false
+    end
+    return not helpers.enemy_at(side, user.panel_x, user.panel_y)
+end
+
 function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
     local in_block = not spec.no_anti_navi
-    local pre_wait = spec.pre_wait or 16
-    local post_wait = spec.post_wait or 16
+    local pre_wait = spec.pre_wait or 30
+    local post_wait = spec.post_wait or 15
     return function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -286,6 +436,10 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
             elseif a == PRE_WAIT then
                 if me.phase_init == 0 then
                     me.visible = false
+                    if not can_spawn_navi(me, spec) then
+                        me:set_action(UNDIM)
+                        return
+                    end
                     local user = me.related1 or battle.player(me.alliance)
                     if user then
                         me.panel_x, me.panel_y = user.panel_x, user.panel_y

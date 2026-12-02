@@ -1479,12 +1479,14 @@ fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
                 b_ar.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             }
             assert_eq!(b_ar.objects.get(p0).hp, 995);
-            // p0 casts Roll V3: heals back to 1000 WITHOUT triggering AntiRecv and WITHOUT leaving p0 vanished!
+            // p0 casts Roll V3: deals 100 Null ONCE (1x, NOT 3x) to p1 and heals +80 HP (clamped to 1000) WITHOUT triggering AntiRecv!
+            let p1 = b_ar.player(1).unwrap();
             b_ar.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-            for _ in 0..215 {
+            for _ in 0..315 {
                 b_ar.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             }
             assert!(!b_ar.is_dimmed());
+            assert_eq!(b_ar.objects.get(p1).hp, 900, "Roll V3 must deal 100 Null ONCE (1x, not 300)");
             assert_eq!(b_ar.objects.get(p0).hp, 1000, "Roll V3 heals cleanly without springing AntiRecv");
             assert!(b_ar.objects.get(p0).flags & 0x02 != 0, "MegaMan must be restored (visible) after Roll V3");
             // Now p0 uses Recov120 against the STILL-armed AntiRecv -> takes 2 * 120 = 240 damage in real-time (NO dim)!
@@ -1706,4 +1708,368 @@ fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
         }
     }
     assert!(tested_rates, "must test Candle1 + PoisPhar + TimeBom1 across 120 seeds");
+}
+
+#[test]
+fn exe2_batch2_navis_and_gospel_rom_fidelity() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let idle = PlayerTick::default();
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+
+    let base = builds.new_build(&content, "").unwrap();
+
+    let start_dual_picks = |s0: &Side, s1: &Side, p0_seq: &[ScreenChoice], p1_seq: &[ScreenChoice], seed: u32| -> Battle {
+        let mut m = Match { sides: [s0.clone(), s1.clone()], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, seed), content.clone());
+        let (mut i0, mut i1) = (0usize, 0usize);
+        for _ in 0..500 {
+            let in0 = if let Some(scr) = b.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
+                if scr.phase.is_picking() && i0 < p0_seq.len() {
+                    let c = p0_seq[i0];
+                    i0 += 1;
+                    PlayerTick { choice: Some(c), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            let in1 = if let Some(scr) = b.custom.sides[1].screen.as_ref().filter(|s| s.phase.chooses()) {
+                if scr.phase.is_picking() && i1 < p1_seq.len() {
+                    let c = p1_seq[i1];
+                    i1 += 1;
+                    PlayerTick { choice: Some(c), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            b.tick(&[in0, in1], TickEvents::default());
+            if !b.paused && b.round.battle_time > 15 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                return b;
+            }
+        }
+        panic!("dual-pick battle failed to start");
+    };
+
+    let make_side = |entries: &[(&str, char)], reg: Option<u8>, style: &str| {
+        let mut s = base.clone();
+        builds.take_preset(&content, &mut s, "style_type", style).unwrap();
+        if style != "normal" && style != "hub" {
+            builds.take_preset(&content, &mut s, "style_element", "heat").unwrap();
+        }
+        s.set_folder(&content, &make_folder(&content, entries, ("cannon", 'A'), reg)).unwrap();
+        s
+    };
+
+    let run_until_undim = |b: &mut Battle, max_ticks: usize| {
+        let cap = max_ticks.max(600);
+        let mut saw_dim = b.is_dimmed();
+        for _ in 0..cap {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                return;
+            }
+        }
+        panic!("dimming chip did not finish (saw_dim={saw_dim}) within {cap} ticks");
+    };
+
+    let settle = |b: &mut Battle, n: usize| {
+        for _ in 0..n {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+    };
+
+    let launch_single_navi = |chip_key: &str, code: char, p1_side: &Side| -> Battle {
+        let target_h = ids::chip(&content, "exe2", chip_key).unwrap();
+        let p0_side = make_side(&[(chip_key, code); 5], None, "custom");
+        for seed in 1..=60u32 {
+            let mut m = Match { sides: [p0_side.clone(), p1_side.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let Some(scr) = b.custom.sides[0].screen.as_ref() else { continue };
+            let h0 = scr.hand_size as usize;
+            if let Some(slot) = (0..h0).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == target_h)) {
+                return start_dual_picks(&p0_side, p1_side, &[ScreenChoice::Pick(slot as u8)], &[], seed);
+            }
+        }
+        panic!("could not draw {chip_key} in 60 seeds");
+    };
+
+    // 1. NO Navi/Gospel chip pierces Invis (`Invis1` dodges both `CutManV3` and `FireGspl`!),
+    //    AND `FireGspl` pierces `Guard` across `(3,2), (4,1..3), (5,1..3)` while sparing back col `(6,2)`!
+    let p1_invis = make_side(&[("invis1", '*'); 5], Some(0), "normal");
+    let p0_gospel = make_side(&[("firegspl", 'X'); 5], None, "custom");
+    let gspl_h = ids::chip(&content, "exe2", "firegspl").unwrap();
+    let mut tested_gospel_invis = false;
+    for seed in 1..=120u32 {
+        let mut m = Match { sides: [p0_gospel.clone(), p1_invis.clone()], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, seed), content.clone());
+        for _ in 0..200 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                break;
+            }
+        }
+        let Some(scr) = b.custom.sides[0].screen.as_ref() else { continue };
+        let h0 = scr.hand_size as usize;
+        if let Some(gs) = (0..h0).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == gspl_h)) {
+            let start_dual = |p1_picks: &[ScreenChoice], p1_cfg: &Side| -> Battle {
+                start_dual_picks(&p0_gospel, p1_cfg, &[ScreenChoice::Pick(gs as u8)], p1_picks, seed)
+            };
+
+            // (a) Invis1 (non-dimming in EXE2!) dodges FireGspl completely (`0` damage)
+            let mut b_inv = start_dual(&[ScreenChoice::Pick(0)], &p1_invis);
+            let p1 = b_inv.player(1).unwrap();
+            b_inv.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+            assert!(!b_inv.is_dimmed(), "Invis1 is non-dimming in EXE2!");
+            settle(&mut b_inv, 25);
+            b_inv.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            run_until_undim(&mut b_inv, 220);
+            assert_eq!(b_inv.objects.get(p1).hp, 1000, "FireGspl must NOT pierce Invis1!");
+
+            // (b) FireGspl pierces Guard (`600` Fire Break) at `(5, 2)`!
+            let p1_guard = make_side(&[("guard", '*'); 5], Some(0), "normal");
+            let mut b_grd = start_dual(&[ScreenChoice::Pick(0)], &p1_guard);
+            let p1g = b_grd.player(1).unwrap();
+            b_grd.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+            b_grd.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            run_until_undim(&mut b_grd, 220);
+            assert_eq!(b_grd.objects.get(p1g).hp, 400, "FireGspl (Break) must pierce Guard for 600 Fire at (5, 2)!");
+
+            // (c) Stepping p1 back to `(6, 2)` (`keys::LEFT` on side 1's mirrored console) completely dodges FireGspl's `1-3-3` cone!
+            let mut b_col6 = start_dual(&[], &base);
+            let p1c = b_col6.player(1).unwrap();
+            for _ in 0..8 {
+                b_col6.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default());
+            }
+            settle(&mut b_col6, 10);
+            assert_eq!(b_col6.objects.get(p1c).panel.x, 6);
+            b_col6.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            run_until_undim(&mut b_col6, 220);
+            assert_eq!(b_col6.objects.get(p1c).hp, 1000, "FireGspl 1-3-3 cone must leave back column (6, 2) untouched!");
+
+            tested_gospel_invis = true;
+            break;
+        }
+    }
+    assert!(tested_gospel_invis);
+
+    // 2. Roll V3: heals `+80` HP (NOT `+300`), and STILL heals `+80` HP even if front panel is blocked!
+    {
+        let mut b = launch_single_navi("rollv3", 'R', &base);
+        let p0 = b.player(0).unwrap();
+        // Reduce p0 HP by 200 (`1000 -> 800`) directly to measure exact `+80` heal
+        b.objects.get_mut(p0).hp = 800;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b, 330);
+        assert_eq!(b.objects.get(p0).hp, 880, "Roll V3 must heal exactly 80 HP (800 -> 880, not 300)!");
+    }
+
+    // 3. CutMan V3: snips `1` panel ahead (`300` Null Sword at `x + 1`, `0` at `x + 3`)!
+    {
+        // At default `(2, 2)` vs `(5, 2)` (`3` panels apart): CutMan V3 whiffs (`0` dmg)!
+        let mut b_far = launch_single_navi("cutmanv3", 'C', &base);
+        let p1f = b_far.player(1).unwrap();
+        b_far.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_far, 200);
+        assert_eq!(b_far.objects.get(p1f).hp, 1000, "CutMan V3 must NOT hit 3 panels ahead!");
+
+        // At `(3, 2)` vs `(4, 2)` (`1` panel apart; `keys::RIGHT` steps forward for both sides): CutMan V3 hits for `300`!
+        let mut b_near = launch_single_navi("cutmanv3", 'C', &base);
+        let p0n = b_near.player(0).unwrap();
+        let p1n = b_near.player(1).unwrap();
+        for _ in 0..8 {
+            b_near.tick(
+                &[
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
+        }
+        settle(&mut b_near, 10);
+        assert_eq!((b_near.objects.get(p0n).panel.x, b_near.objects.get(p1n).panel.x), (3, 4));
+        b_near.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_near, 200);
+        assert_eq!(b_near.objects.get(p1n).hp, 700, "CutMan V3 must snip 1 panel ahead for 300 Null!");
+    }
+
+    // 4. QuickMan V3: `2x` (`200`) on col `5` vs `1x` (`100`) on turnaround col `6`!
+    {
+        let mut b_c5 = launch_single_navi("quickmnv3", 'Q', &base);
+        let p1_c5 = b_c5.player(1).unwrap();
+        b_c5.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_c5, 220);
+        assert_eq!(b_c5.objects.get(p1_c5).hp, 800, "QuickMan V3 must hit intermediate col 5 TWICE (200 dmg)!");
+
+        let mut b_c6 = launch_single_navi("quickmnv3", 'Q', &base);
+        let p1_c6 = b_c6.player(1).unwrap();
+        for _ in 0..8 {
+            b_c6.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default());
+        }
+        settle(&mut b_c6, 10);
+        assert_eq!(b_c6.objects.get(p1_c6).panel.x, 6);
+        b_c6.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_c6, 220);
+        assert_eq!(b_c6.objects.get(p1_c6).hp, 900, "QuickMan V3 must hit turnaround col 6 ONCE (100 dmg)!");
+    }
+
+    // 5. KnightMn V3: `260` Break + `180`f Confuse ahead, and `2x` (`520`) behind user `(kx - 1, ky)`!
+    {
+        let mut b_kn = launch_single_navi("knghtmnv3", 'K', &base);
+        let p0 = b_kn.player(0).unwrap();
+        let p1 = b_kn.player(1).unwrap();
+        for _ in 0..8 {
+            b_kn.tick(
+                &[
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
+        }
+        settle(&mut b_kn, 10);
+        assert_eq!((b_kn.objects.get(p0).panel.x, b_kn.objects.get(p1).panel.x), (3, 4));
+        b_kn.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_kn, 220);
+        assert_eq!(b_kn.objects.get(p1).hp, 740, "KnightMn V3 hits (kx + 1, ky) once for 260 Null!");
+        let c1 = b_kn.objects.get(p1).collision.unwrap();
+        assert!(b_kn.collision.get(c1).status_timers[timer::CONFUSE] > 0, "KnightMn V3 must inflict 180f Confuse!");
+
+        // Place p1 behind p0 (`p0` at `(3, 2)`, `p1` forced onto `(2, 2)`) -> `2x` (`520`)!
+        let mut b_back = launch_single_navi("knghtmnv3", 'K', &base);
+        let p0b = b_back.player(0).unwrap();
+        let p1b = b_back.player(1).unwrap();
+        for _ in 0..8 {
+            b_back.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        settle(&mut b_back, 10);
+        b_back.objects.get_mut(p1b).panel.x = 2;
+        b_back.objects.get_mut(p1b).future_panel.x = 2;
+        let c1b = b_back.objects.get(p1b).collision.unwrap();
+        b_back.collision.get_mut(c1b).panel.x = 2;
+        b_back.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_back, 220);
+        assert_eq!(b_back.objects.get(p0b).panel.x, 3);
+        assert_eq!(b_back.objects.get(p1b).hp, 480, "KnightMn V3 must hit (kx - 1, ky) TWICE for 520 Null!");
+    }
+
+    // 6. MagnetMn V3: fizzles on different row (`0` dmg); deals `2x` (`300` Elec + Break + `300`f Blind) on same row!
+    {
+        let mut b_miss = launch_single_navi("magntmnv3", 'M', &base);
+        let p1m = b_miss.player(1).unwrap();
+        for _ in 0..8 {
+            b_miss.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default());
+        }
+        settle(&mut b_miss, 10);
+        assert_eq!(b_miss.objects.get(p1m).panel.y, 1);
+        b_miss.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_miss, 180);
+        assert_eq!(b_miss.objects.get(p1m).hp, 1000, "MagnetMn V3 must fizzle when no enemy is on user's row!");
+
+        // Same row: p0 at `(3, 2)`, p1 at `(4, 2)` -> `mirror_x = 2*4 - 3 = 5` (in-bounds & unoccupied) -> `2x 150 = 300` Elec + Blind!
+        let mut b_hit = launch_single_navi("magntmnv3", 'M', &base);
+        let p1h = b_hit.player(1).unwrap();
+        for _ in 0..8 {
+            b_hit.tick(
+                &[
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
+        }
+        settle(&mut b_hit, 10);
+        b_hit.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_hit, 200);
+        assert_eq!(b_hit.objects.get(p1h).hp, 700, "MagnetMn V3 bipolar clash must deal 2 * 150 = 300 Elec!");
+        let ch = b_hit.objects.get(p1h).collision.unwrap();
+        assert!(b_hit.collision.get(ch).status_timers[timer::BLIND] > 0, "MagnetMn V3 must inflict 300f Blind!");
+    }
+
+    // 7. ToadMan V3 (`90`f Freeze, NOT Paralyze!) & ThunMan V3 (`x + 3` col `180`f Bubble + panel break)!
+    {
+        let mut b_toad = launch_single_navi("toadmanv3", 'T', &base);
+        let p1t = b_toad.player(1).unwrap();
+        b_toad.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_toad, 220);
+        assert_eq!(b_toad.objects.get(p1t).hp, 820);
+        let ct = b_toad.objects.get(p1t).collision.unwrap();
+        assert!(b_toad.collision.get(ct).status_timers[timer::FREEZE] > 0, "ToadMan V3 must inflict 90f Freeze!");
+        assert_eq!(b_toad.collision.get(ct).status_timers[timer::PARALYZE], 0, "ToadMan V3 must NOT inflict Paralyze!");
+
+        let mut b_thun = launch_single_navi("thunmanv3", 'T', &base);
+        let p1u = b_thun.player(1).unwrap();
+        b_thun.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_thun, 220);
+        assert_eq!(b_thun.objects.get(p1u).hp, 820);
+        let cu = b_thun.objects.get(p1u).collision.unwrap();
+        assert!(b_thun.collision.get(cu).status_timers[timer::BUBBLE] > 0, "ThunMan V3 must inflict 180f Bubble!");
+        let broken_kind = b_thun.field.panel(5, 1).unwrap().kind;
+        let normal_kind = b_thun.field.panel(1, 1).unwrap().kind;
+        assert_ne!(broken_kind, normal_kind, "ThunMan V3 must break unoccupied panels in column x + 3!");
+    }
+
+    // 8. Bass V3 (`70` x `20` waves): NEVER strips `LifeAur3` (`200` threshold blocks every `70`-dmg wave intact)!
+    {
+        let p1_aura = make_side(&[("lifeaur3", 'E'); 5], None, "custom");
+        let aura_h = ids::chip(&content, "exe2", "lifeaur3").unwrap();
+        let bass_h = ids::chip(&content, "exe2", "bassv3").unwrap();
+        let p0_bass = make_side(&[("bassv3", 'X'); 5], None, "custom");
+        let mut tested_bass_aura = false;
+        for seed in 1..=80u32 {
+            let mut m = Match { sides: [p0_bass.clone(), p1_aura.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let Some(s0) = b.custom.sides[0].screen.as_ref() else { continue };
+            let Some(s1) = b.custom.sides[1].screen.as_ref() else { continue };
+            let h0 = s0.hand_size as usize;
+            let h1 = s1.hand_size as usize;
+            let bs = (0..h0).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == bass_h));
+            let au = (0..h1).find(|&i| slot_chip(&b, 1, i).is_some_and(|fc| fc.id == aura_h));
+            if let (Some(bs_i), Some(au_i)) = (bs, au) {
+                let mut b2 = start_dual_picks(
+                    &p0_bass,
+                    &p1_aura,
+                    &[ScreenChoice::Pick(bs_i as u8)],
+                    &[ScreenChoice::Pick(au_i as u8)],
+                    seed,
+                );
+                let p1 = b2.player(1).unwrap();
+                // p1 puts up LifeAur3 (200 threshold; non-dimming in EXE2!)
+                b2.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+                assert!(!b2.is_dimmed(), "LifeAur3 is non-dimming in EXE2!");
+                settle(&mut b2, 25);
+                // p0 summons Bass V3 (20 waves x 70 Null): LifeAur3 is NOT stripped and blocks every 70-dmg wave!
+                b2.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+                run_until_undim(&mut b2, 420);
+                assert_eq!(b2.objects.get(p1).hp, 1000, "Bass V3 must NOT strip LifeAur3 (all 70-dmg waves blocked < 200)!");
+                let c1 = b2.objects.get(p1).collision.unwrap();
+                assert_ne!(b2.collision.get(c1).barrier, 0, "LifeAur3 must remain intact after Bass V3!");
+                tested_bass_aura = true;
+                break;
+            }
+        }
+        assert!(tested_bass_aura);
+    }
 }

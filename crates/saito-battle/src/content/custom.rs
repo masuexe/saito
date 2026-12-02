@@ -156,6 +156,10 @@ pub struct CustomScreenLayout {
     /// chip's mark on that chip (EXE4's 0x0801F176: the flags' bit 1 ORed
     /// in); else the mark goes with the modifier (EXE6's `sub_8029224`).
     pub modifier_passes_regular: bool,
+    /// Whether `BattleFolder::shuffled` holds `ChipClass::Giga` chips back to
+    /// deck index `>= 10` (EXE3–EXE6; `false` in EXE2 `InitBattleDeck` `0x0800E400`,
+    /// which shuffles all non-Regular slots uniformly into Turn 1 opening hands).
+    pub giga_holdback: bool,
     /// Until when a player's console says its custom screen is open (the
     /// status bits the other console's fight reads).
     pub status_until: StatusUntil,
@@ -428,6 +432,7 @@ impl Default for CustomScreenLayout {
                 in_screen_state: false,
             },
             modifier_passes_regular: false,
+            giga_holdback: true,
             status_until: StatusUntil::Closing,
             hover: HoverRules {
                 runs: HoverRuns::EveryTick,
