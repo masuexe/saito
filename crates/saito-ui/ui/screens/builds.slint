@@ -9,9 +9,9 @@
 // how a tab is added and what it is given. Its Rust half is src/screens/builds/mod.rs.
 
 import { Theme, I18n } from "../theme.slint";
-import { Nav } from "../nav.slint";
-import { Shell, Page, PadButton, Hint } from "../shell.slint";
-import { TabBar, Tab, Rule, Label, Select, Button, ButtonKind } from "../widgets.slint";
+import { Nav, Focusable } from "../nav.slint";
+import { Shell, Page, PadButton, Hint, DialogFrame } from "../shell.slint";
+import { TabBar, Tab, Rule, Label, Select, Button, ButtonKind, Field, ListView, RowTouch } from "../widgets.slint";
 import { Tween } from "../motion.slint";
 import { VersionTag } from "../build.slint";
 import { NaviView, NaviTab, NaviOverlay } from "builds/navi.slint";
@@ -34,6 +34,15 @@ export enum EditorTab {
     navicust,
     patch-cards,
     auto-battle,
+}
+
+// A target or source build row shown in the cross-build Folder / ABD copy dialog (S-196).
+export struct CopyBuildRow {
+    name: string,
+    meta: string,
+    note: string,
+    selected: bool,
+    same: bool,
 }
 
 // What Builds shows: src/screens/builds/mod.rs sets these.
@@ -69,6 +78,302 @@ export global BuildsView {
         return @tr("Copy to {}", to);
     }
     out property <string> abd-follow-gba-word: @tr("Follow GBA (reset)");
+    // Cross-build Folder / ABD copy dialog (S-196).
+    out property <string> abd-copy-to-builds-word: @tr("Copy to other builds…");
+    out property <string> abd-copy-from-build-word: @tr("Copy from another build…");
+    in property <bool> copy-open;
+    in property <bool> copy-push;
+    in property <string> copy-title;
+    in property <string> copy-subtitle;
+    in property <string> copy-search;
+    in property <int> copy-slot;
+    in property <int> copy-slot-count;
+    in property <[CopyBuildRow]> copy-rows;
+    in property <int> copy-selected-count;
+    in property <bool> copy-all-selected;
+    out property <string> copy-scope-folder: @tr("Folder");
+    out property <string> copy-scope-auto: @tr("Auto battle");
+    public pure function copy-push-title(scope: string) -> string {
+        return @tr("Copy {} to other builds", scope);
+    }
+    public pure function copy-pull-title(scope: string) -> string {
+        return @tr("Copy {} from another build", scope);
+    }
+    public pure function copy-from-current() -> string {
+        return @tr("From current build");
+    }
+    public pure function copy-from-current-mode(mode: string) -> string {
+        return @tr("From current build ({})", mode);
+    }
+    public pure function copy-overwrite-current() -> string {
+        return @tr("Overwrite current build");
+    }
+    public pure function copy-overwrite-current-mode(mode: string) -> string {
+        return @tr("Overwrite current build ({})", mode);
+    }
+    out property <string> copy-same-note: @tr("Same");
+    out property <string> copy-follow-gba-note: @tr("Follows GBA");
+    out property <string> copy-custom-note: @tr("abd-slot" => "Custom");
+    out property <string> copy-done-title: @tr("Copy complete");
+    out property <string> ok-word: @tr("OK");
+    public pure function copy-updated-note(n: int) -> string {
+        return @tr("Updated {n} build" | "Updated {n} builds" % n);
+    }
+    public pure function copy-unchanged-note(n: int) -> string {
+        return @tr("{} already up to date", n);
+    }
+    public pure function copy-failed-note(n: int) -> string {
+        return @tr("{} failed", n);
+    }
+}
+
+// Cross-build multi-select push / single-select pull dialog for Folder and Auto battle data (S-196).
+component BuildCopyDialog inherits DialogFrame {
+    property <bool> has-slots: BuildsView.copy-slot-count > 0;
+    property <length> sub-y: 0px;
+    property <length> slot-y: 22px;
+    property <length> search-y: root.has-slots ? 54px : 24px;
+    property <length> search-h: Theme.sideways ? 36px : 40px;
+    property <length> list-y: root.search-y + root.search-h + 8px;
+    property <length> list-h: Theme.sideways ? (root.has-slots ? 116px : 146px) : Theme.phone ? 276px : 300px;
+    property <length> footer-y: root.list-y + root.list-h + 12px;
+    title: BuildsView.copy-title;
+    wide: true;
+    panel-width: 560px;
+    content-height: self.footer-y + 40px;
+
+    Text {
+        x: 0;
+        y: root.sub-y;
+        width: root.inner-width;
+        height: 18px;
+        text: BuildsView.copy-subtitle;
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: 12px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    if root.has-slots: HorizontalLayout {
+        x: 0;
+        y: root.slot-y;
+        width: root.inner-width;
+        height: 24px;
+        spacing: 6px;
+        alignment: start;
+
+        Text {
+            text: BuildsView.copy-push ? @tr("Target slot") : @tr("Source slot");
+            color: Theme.muted;
+            font-family: Theme.body;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+
+        for idx in BuildsView.copy-slot-count: Rectangle {
+            property <bool> active: BuildsView.copy-slot == idx;
+            property <string> label: idx == 0 ? @tr("GBA") : idx == 1 ? @tr("LC") : @tr("5DS");
+            width: slot-lbl.preferred-width + 16px;
+            height: 24px;
+            border-radius: 3px;
+            background: self.active ? Theme.cursor : (slot-hit.has-hover ? Theme.tint-hover : Theme.inset);
+            border-width: 1px;
+            border-color: self.active ? Theme.cursor : Theme.line;
+
+            slot-lbl := Text {
+                x: 8px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: parent.label;
+                color: parent.active ? Theme.action-ink : Theme.text;
+                font-family: Theme.body;
+                font-size: 11px;
+                font-weight: parent.active ? 700 : 500;
+                vertical-alignment: center;
+            }
+
+            slot-hit := Focusable {
+                nav: "copy-builds.slot";
+                nav-index: idx;
+            }
+        }
+    }
+
+    Field {
+        x: 0;
+        y: root.search-y;
+        width: BuildsView.copy-push ? max(80px, root.inner-width - toggle-all.width - 8px) : root.inner-width;
+        height: root.search-h;
+        nav: "copy-builds.search";
+        text: BuildsView.copy-search;
+        placeholder: @tr("Filter builds");
+    }
+
+    toggle-all := Button {
+        x: root.inner-width - self.width;
+        y: root.search-y;
+        height: root.search-h;
+        width: self.natural-width;
+        visible: BuildsView.copy-push;
+        enabled: BuildsView.copy-push && BuildsView.copy-rows.length > 0;
+        compact: true;
+        kind: ButtonKind.ghost;
+        nav: BuildsView.copy-push ? "copy-builds.toggle-all" : "";
+        text: I18n.upper(BuildsView.copy-all-selected ? @tr("Deselect all") : @tr("Select all"));
+    }
+
+    Rectangle {
+        x: 0;
+        y: root.list-y;
+        width: root.inner-width;
+        height: root.list-h;
+        background: Theme.inset;
+        border-width: 1px;
+        border-color: Theme.line;
+
+        if BuildsView.copy-rows.length == 0: Text {
+            x: 16px;
+            y: 0;
+            width: parent.width - 32px;
+            height: parent.height;
+            text: @tr("No other compatible builds");
+            color: Theme.dim;
+            font-family: Theme.body;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+
+        list := ListView {
+            x: 2px;
+            y: 2px;
+            width: parent.width - 4px;
+            height: parent.height - 4px;
+            visible: BuildsView.copy-rows.length > 0;
+            nav: "copy-builds.row";
+            count: BuildsView.copy-rows.length;
+            row-height: Theme.handheld ? 48px : 44px;
+            chosen: self.focused-row;
+            mouse-pan: true;
+
+            for slot in list.shown: Rectangle {
+                property <int> at: list.first + slot;
+                property <CopyBuildRow> item: BuildsView.copy-rows[self.at];
+                y: self.at * list.pitch;
+                width: list.row-width;
+                height: list.row-height;
+                background: self.item.selected ? Theme.tint : (row-touch.has-hover ? Theme.tint-hover : transparent);
+
+                Rectangle {
+                    x: 0;
+                    width: 2px;
+                    height: parent.height;
+                    background: parent.item.selected ? Theme.cursor : transparent;
+                }
+
+                // Selection indicator: checkbox in multi-select push mode, radio dot in single-select pull mode.
+                Rectangle {
+                    x: 10px;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    border-radius: BuildsView.copy-push ? 2px : 7px;
+                    border-width: 1.5px;
+                    border-color: parent.item.selected ? Theme.cursor : Theme.muted;
+                    background: parent.item.selected && BuildsView.copy-push ? Theme.cursor : transparent;
+
+                    if parent.item.selected && BuildsView.copy-push: Path {
+                        width: 10px;
+                        height: 10px;
+                        x: 2px;
+                        y: 2px;
+                        viewbox-width: 10;
+                        viewbox-height: 10;
+                        stroke: Theme.action-ink;
+                        stroke-width: 2px;
+                        commands: "M 1.5 5.2 L 4 7.7 L 8.5 2.5";
+                    }
+
+                    if parent.item.selected && !BuildsView.copy-push: Rectangle {
+                        x: 3px;
+                        y: 3px;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: Theme.cursor;
+                    }
+                }
+
+                note-lbl := Text {
+                    x: parent.width - 10px - self.width;
+                    y: 6px;
+                    width: parent.item.note == "" ? 0px : min(self.preferred-width, 120px);
+                    height: 18px;
+                    text: parent.item.note;
+                    color: parent.item.same ? Theme.dim : Theme.muted;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    font-weight: 500;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    x: 32px;
+                    y: 6px;
+                    width: max(0px, parent.width - 32px - 10px - (note-lbl.width > 0px ? note-lbl.width + 8px : 0px));
+                    height: 18px;
+                    text: parent.item.name;
+                    color: parent.item.selected ? Theme.cursor : Theme.text;
+                    font-family: Theme.body;
+                    font-size: 13px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Text {
+                    x: 32px;
+                    y: 24px;
+                    width: max(0px, parent.width - 42px);
+                    height: 16px;
+                    text: parent.item.meta;
+                    color: Theme.muted;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                row-touch := RowTouch {
+                    nav: "copy-builds.row";
+                    nav-index: parent.at;
+                }
+            }
+        }
+    }
+
+    Button {
+        x: 0;
+        y: root.footer-y;
+        nav: "copy-builds.cancel";
+        text: I18n.upper(@tr("Cancel"));
+        kind: ButtonKind.ghost;
+    }
+
+    Button {
+        x: root.inner-width - self.width;
+        y: root.footer-y;
+        nav: "copy-builds.apply";
+        enabled: BuildsView.copy-selected-count > 0;
+        kind: ButtonKind.main;
+        text: I18n.upper(BuildsView.copy-push
+            ? @tr("Overwrite {n} build" | "Overwrite {n} builds" % max(1, BuildsView.copy-selected-count))
+            : @tr("Overwrite current"));
+    }
 }
 
 // The editor's body: the tab chosen, arriving from the way it was reached each time it changes. A tab is here by
@@ -316,4 +621,5 @@ export component BuildsOverlay inherits Rectangle {
     if BuildsView.shown == EditorTab.party && PartyView.sheet: PartyOverlay {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
+    if BuildsView.copy-open: BuildCopyDialog { }
 }

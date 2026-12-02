@@ -56,8 +56,9 @@ use saito_match::Side;
 use saito_match::Wrong;
 use saito_match::build::Checked;
 use saito_match::check::Problem;
-use saito_ui::{BuildsView, EditorTab};
+use saito_ui::{BuildsView, CopyBuildRow, EditorTab};
 use slint::{ComponentHandle, ModelRc, VecModel};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -744,12 +745,35 @@ impl History {
     }
 }
 
-/// An action in the per-ABD-mode profile copy/sync menu (`S-124`).
+/// Dialog tag for the cross-build copy completion notice (`S-196`).
+const COPY_DONE: &str = "builds.copy-done";
+
+/// An action in the Folder / AutoBattle copy & profile sync menu (`S-124`, `S-196`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AbdSyncAction {
     CopyFrom(saito_match::AbdMode),
     CopyTo(saito_match::AbdMode),
     ResetToGba,
+    CopyToOtherBuilds,
+    CopyFromOtherBuild,
+}
+
+/// Another saved build eligible as a target or source in the cross-build copy dialog (`S-196`).
+struct CopyBuildItem {
+    path: PathBuf,
+    build: Build,
+    navi_meta: String,
+}
+
+/// Modal state for copying the active Folder / AutoBattle slot to or from other saved builds (`S-196`).
+struct CopyDialogState {
+    scope: store::ProfileScope,
+    push: bool,
+    slot: saito_match::AbdMode,
+    search: String,
+    items: Vec<CopyBuildItem>,
+    visible: Vec<usize>,
+    selected: HashSet<PathBuf>,
 }
 
 /// The editor's frame: the build, the game's tabs, and the one shown.
@@ -761,6 +785,8 @@ pub struct Editor {
     history: History,
     /// The ruleset's page, open over the editor.
     rules: Option<RulesPage>,
+    /// The cross-build Folder / ABD copy dialog, open over the editor (`S-196`).
+    copy_dialog: Option<CopyDialogState>,
     /// The row a drag was let go over, which the pointer rests on (`hovered`).
     rest: Option<crate::nav::Key>,
 }
@@ -779,7 +805,7 @@ impl Editor {
         let tabs: Vec<Box<dyn Tab>> = all().into_iter().filter(|t| has(&content, t.as_ref())).collect();
         let history = History::new(build.clone());
         let draft = Draft { kit, build, abd_mode, active_side, checked, ruleset, path, navi_only, changed: settled };
-        let mut editor = Editor { draft, tabs, at: 0, history, rules: None, rest: None };
+        let mut editor = Editor { draft, tabs, at: 0, history, rules: None, copy_dialog: None, rest: None };
         editor.save(shell);
         editor
     }
@@ -863,6 +889,9 @@ impl Editor {
 
     /// The editor is left.
     pub fn close(&mut self, shell: &mut Shell) {
+        if self.copy_dialog.is_some() {
+            self.close_copy_dialog(shell, false);
+        }
         if let Some(page) = self.rules.take() {
             page.close(shell);
         }
@@ -1087,35 +1116,37 @@ impl Editor {
         }
     }
 
-    /// Actions shown in the ABD profile copy/sync menu for the active tab and profile (`S-124`).
+    /// Actions shown in the Folder / AutoBattle copy & profile sync menu (`S-124`, `S-196`).
     /// Each entry is `(action, separator_line_before, dim)`.
     fn abd_sync_actions(&self) -> Vec<(AbdSyncAction, bool, bool)> {
         let Some(scope) = self.abd_profile_scope() else {
             return Vec::new();
         };
         let modes = saito_match::abd_mode::available(&self.draft.kit.game);
-        if modes.len() <= 1 {
-            return Vec::new();
-        }
-        let cur = self.draft.abd_mode;
-        let content = self.draft.content();
-        let others: Vec<saito_match::AbdMode> = modes.iter().copied().filter(|&m| m != cur).collect();
         let mut out = Vec::new();
-        for other in &others {
-            let dim = self.draft.build.profile_fields_equal(content, scope, *other, cur);
-            out.push((AbdSyncAction::CopyFrom(*other), false, dim));
+        if modes.len() > 1 {
+            let cur = self.draft.abd_mode;
+            let content = self.draft.content();
+            let others: Vec<saito_match::AbdMode> = modes.iter().copied().filter(|&m| m != cur).collect();
+            for other in &others {
+                let dim = self.draft.build.profile_fields_equal(content, scope, *other, cur);
+                out.push((AbdSyncAction::CopyFrom(*other), false, dim));
+            }
+            for (i, other) in others.iter().enumerate() {
+                let dim = self.draft.build.profile_fields_equal(content, scope, cur, *other);
+                out.push((AbdSyncAction::CopyTo(*other), i == 0, dim));
+            }
+            if cur != saito_match::AbdMode::Original {
+                let custom = match scope {
+                    store::ProfileScope::Folder => self.draft.build.has_custom_folder(cur),
+                    store::ProfileScope::AutoBattle => self.draft.build.has_custom_auto_battle(cur),
+                };
+                out.push((AbdSyncAction::ResetToGba, true, !custom));
+            }
         }
-        for (i, other) in others.iter().enumerate() {
-            let dim = self.draft.build.profile_fields_equal(content, scope, cur, *other);
-            out.push((AbdSyncAction::CopyTo(*other), i == 0, dim));
-        }
-        if cur != saito_match::AbdMode::Original {
-            let custom = match scope {
-                store::ProfileScope::Folder => self.draft.build.has_custom_folder(cur),
-                store::ProfileScope::AutoBattle => self.draft.build.has_custom_auto_battle(cur),
-            };
-            out.push((AbdSyncAction::ResetToGba, true, !custom));
-        }
+        let sep = !out.is_empty();
+        out.push((AbdSyncAction::CopyToOtherBuilds, sep, false));
+        out.push((AbdSyncAction::CopyFromOtherBuild, false, false));
         out
     }
 
@@ -1137,6 +1168,8 @@ impl Editor {
                     AbdSyncAction::CopyFrom(from) => view.invoke_abd_copy_from_word(mode_name(from)).to_string(),
                     AbdSyncAction::CopyTo(to) => view.invoke_abd_copy_to_word(mode_name(to)).to_string(),
                     AbdSyncAction::ResetToGba => view.get_abd_follow_gba_word().to_string(),
+                    AbdSyncAction::CopyToOtherBuilds => view.get_abd_copy_to_builds_word().to_string(),
+                    AbdSyncAction::CopyFromOtherBuild => view.get_abd_copy_from_build_word().to_string(),
                 };
                 (text, saito_ui::PickMark { check: false, dim, line, value: Default::default() })
             })
@@ -1152,12 +1185,24 @@ impl Editor {
         let Some((action, _, _)) = actions.get(choice).copied() else {
             return;
         };
+        match action {
+            AbdSyncAction::CopyToOtherBuilds => {
+                self.open_copy_dialog(shell, scope, true);
+                return;
+            }
+            AbdSyncAction::CopyFromOtherBuild => {
+                self.open_copy_dialog(shell, scope, false);
+                return;
+            }
+            _ => {}
+        }
         let cur = self.draft.abd_mode;
         let content = self.draft.kit.content().clone();
         let changed = match action {
             AbdSyncAction::CopyFrom(from) => self.draft.build.copy_profile(&content, scope, from, cur),
             AbdSyncAction::CopyTo(to) => self.draft.build.copy_profile(&content, scope, cur, to),
             AbdSyncAction::ResetToGba => self.draft.build.reset_profile(scope, cur),
+            AbdSyncAction::CopyToOtherBuilds | AbdSyncAction::CopyFromOtherBuild => unreachable!(),
         };
         if !changed {
             shell.sound.play(crate::sound::Cue::Refused);
@@ -1165,6 +1210,321 @@ impl Editor {
         }
         let before_cursor = self.tabs[self.at].cursor();
         self.draft.active_side = self.draft.build.side_for(&content, cur);
+        self.draft.recheck();
+        self.after(shell, before_cursor);
+        let (tab, draft) = self.tab();
+        tab.show(shell, draft);
+        shell.sound.play(crate::sound::Cue::Pick);
+    }
+
+    /// Open the cross-build Folder / AutoBattle copy dialog (`S-196`).
+    fn open_copy_dialog(&mut self, shell: &mut Shell, scope: store::ProfileScope, push: bool) {
+        let game = self.draft.kit.game.clone();
+        let content = self.draft.kit.content().clone();
+        let listed = store::list(&game);
+        let items: Vec<CopyBuildItem> = self.draft.with_words(shell, |words| {
+            listed
+                .into_iter()
+                .filter(|entry| entry.path != self.draft.path)
+                .filter_map(|entry| {
+                    let build = store::read(&content, &game, &entry.text).ok()?;
+                    if scope == store::ProfileScope::AutoBattle && !build.own_navi(&content) {
+                        return None;
+                    }
+                    let navi = build.side.navi(&content);
+                    let navi_name = words.names.navi(navi);
+                    let presets: Vec<String> = words
+                        .kit
+                        .builds
+                        .choices_of(&content, &build.side)
+                        .iter()
+                        .filter_map(|c| {
+                            words
+                                .kit
+                                .builds
+                                .preset_of(&content, &build.side, &c.id)
+                                .map(|p| crate::builds::preset_name(words.names, c, p))
+                        })
+                        .collect();
+                    let navi_meta = if presets.is_empty() {
+                        navi_name
+                    } else {
+                        format!("{navi_name} · {}", presets.join(" · "))
+                    };
+                    Some(CopyBuildItem { path: entry.path, build, navi_meta })
+                })
+                .collect()
+        });
+        let has_items = !items.is_empty();
+        self.copy_dialog = Some(CopyDialogState {
+            scope,
+            push,
+            slot: self.draft.abd_mode,
+            search: String::new(),
+            items,
+            visible: Vec::new(),
+            selected: HashSet::new(),
+        });
+        self.sync_copy_dialog(shell);
+        shell.ui().global::<BuildsView>().set_copy_open(true);
+        let initial_focus = if has_items {
+            crate::nav::Key::new("copy-builds.row", 0)
+        } else {
+            crate::nav::Key::new("copy-builds.cancel", 0)
+        };
+        shell.nav.open("copy-builds.", initial_focus);
+        shell.sound.play(crate::sound::Cue::Pick);
+    }
+
+    fn close_copy_dialog(&mut self, shell: &mut Shell, play_back: bool) {
+        if self.copy_dialog.take().is_none() {
+            return;
+        }
+        shell.nav.close("copy-builds.");
+        shell.ui().global::<BuildsView>().set_copy_open(false);
+        if play_back {
+            shell.sound.play(crate::sound::Cue::Back);
+        }
+    }
+
+    fn sync_copy_dialog(&mut self, shell: &Shell) {
+        let Some(state) = &mut self.copy_dialog else {
+            return;
+        };
+        let ui = shell.ui();
+        let view = ui.global::<BuildsView>();
+        let content = self.draft.kit.content();
+        let modes = saito_match::abd_mode::available(&self.draft.kit.game);
+        let has_slots = modes.len() > 1;
+        let mode_names = view.get_abd_mode_names();
+        let mode_name = |m: saito_match::AbdMode| -> slint::SharedString {
+            slint::Model::row_data(&mode_names, m.as_u8() as usize).unwrap_or_default()
+        };
+        let scope_word = match state.scope {
+            store::ProfileScope::Folder => view.get_copy_scope_folder(),
+            store::ProfileScope::AutoBattle => view.get_copy_scope_auto(),
+        };
+        let title = if state.push {
+            view.invoke_copy_push_title(scope_word)
+        } else {
+            view.invoke_copy_pull_title(scope_word)
+        };
+        let subtitle = match (state.push, has_slots) {
+            (true, true) => view.invoke_copy_from_current_mode(mode_name(self.draft.abd_mode)),
+            (true, false) => view.invoke_copy_from_current(),
+            (false, true) => view.invoke_copy_overwrite_current_mode(mode_name(self.draft.abd_mode)),
+            (false, false) => view.invoke_copy_overwrite_current(),
+        };
+        let needle = state.search.trim().to_lowercase();
+        state.visible = state
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| {
+                needle.is_empty()
+                    || item.build.name.to_lowercase().contains(&needle)
+                    || item.navi_meta.to_lowercase().contains(&needle)
+            })
+            .map(|(idx, _)| idx)
+            .collect();
+
+        let same_word = view.get_copy_same_note();
+        let follow_word = view.get_copy_follow_gba_note();
+        let custom_word = view.get_copy_custom_note();
+
+        let rows: Vec<CopyBuildRow> = state
+            .visible
+            .iter()
+            .map(|&idx| {
+                let item = &state.items[idx];
+                let selected = state.selected.contains(&item.path);
+                let same = if state.push {
+                    item.build.scope_matches(content, state.scope, &self.draft.build, self.draft.abd_mode, state.slot)
+                } else {
+                    self.draft.build.scope_matches(content, state.scope, &item.build, state.slot, self.draft.abd_mode)
+                };
+                let note = if same {
+                    same_word.clone()
+                } else if has_slots && state.slot != saito_match::AbdMode::Original {
+                    let custom = match state.scope {
+                        store::ProfileScope::Folder => item.build.has_custom_folder(state.slot),
+                        store::ProfileScope::AutoBattle => item.build.has_custom_auto_battle(state.slot),
+                    };
+                    if custom { custom_word.clone() } else { follow_word.clone() }
+                } else {
+                    Default::default()
+                };
+                CopyBuildRow {
+                    name: item.build.name.as_str().into(),
+                    meta: item.navi_meta.as_str().into(),
+                    note,
+                    selected,
+                    same,
+                }
+            })
+            .collect();
+
+        let all_selected = !state.visible.is_empty() && state.visible.iter().all(|&i| state.selected.contains(&state.items[i].path));
+
+        view.set_copy_push(state.push);
+        view.set_copy_title(title);
+        view.set_copy_subtitle(subtitle);
+        view.set_copy_search(state.search.as_str().into());
+        view.set_copy_slot(state.slot.as_u8() as i32);
+        view.set_copy_slot_count(if has_slots { modes.len() as i32 } else { 0 });
+        view.set_copy_rows(ModelRc::new(VecModel::from(rows)));
+        view.set_copy_selected_count(state.selected.len() as i32);
+        view.set_copy_all_selected(all_selected);
+    }
+
+    fn activate_copy_dialog(&mut self, shell: &mut Shell, id: &str, index: i32) {
+        match id {
+            "copy-builds.cancel" => {
+                self.close_copy_dialog(shell, true);
+            }
+            "copy-builds.slot" => {
+                let modes = saito_match::abd_mode::available(&self.draft.kit.game);
+                if let Some(mode) = saito_match::AbdMode::from_u8(index.max(0) as u8)
+                    && modes.contains(&mode)
+                    && let Some(state) = &mut self.copy_dialog
+                    && state.slot != mode
+                {
+                    state.slot = mode;
+                    self.sync_copy_dialog(shell);
+                    shell.sound.play(crate::sound::Cue::Pick);
+                }
+            }
+            "copy-builds.toggle-all" => {
+                if let Some(state) = &mut self.copy_dialog
+                    && state.push
+                    && !state.visible.is_empty()
+                {
+                    let all_selected = state.visible.iter().all(|&i| state.selected.contains(&state.items[i].path));
+                    if all_selected {
+                        for &i in &state.visible {
+                            state.selected.remove(&state.items[i].path);
+                        }
+                    } else {
+                        for &i in &state.visible {
+                            state.selected.insert(state.items[i].path.clone());
+                        }
+                    }
+                    self.sync_copy_dialog(shell);
+                    shell.sound.play(crate::sound::Cue::Pick);
+                }
+            }
+            "copy-builds.row" => {
+                if let Some(state) = &mut self.copy_dialog
+                    && let Some(&item_idx) = state.visible.get(index.max(0) as usize)
+                {
+                    let path = state.items[item_idx].path.clone();
+                    if state.push {
+                        if !state.selected.remove(&path) {
+                            state.selected.insert(path);
+                        }
+                    } else {
+                        state.selected.clear();
+                        state.selected.insert(path);
+                    }
+                    self.sync_copy_dialog(shell);
+                    shell.sound.play(crate::sound::Cue::Pick);
+                }
+            }
+            "copy-builds.apply" => {
+                self.apply_copy_dialog(shell);
+            }
+            _ => {}
+        }
+    }
+
+    fn apply_copy_dialog(&mut self, shell: &mut Shell) {
+        let Some(state) = self.copy_dialog.as_ref() else {
+            return;
+        };
+        if state.selected.is_empty() {
+            shell.sound.play(crate::sound::Cue::Refused);
+            return;
+        }
+        let state = self.copy_dialog.take().unwrap();
+        shell.nav.close("copy-builds.");
+        shell.ui().global::<BuildsView>().set_copy_open(false);
+
+        let content = self.draft.kit.content().clone();
+        let game = self.draft.kit.game.clone();
+        let cur_mode = self.draft.abd_mode;
+
+        if state.push {
+            // Ensure current build edits are persisted before copying to peers.
+            self.save(shell);
+            let (mut updated, mut unchanged, mut failed) = (0i32, 0i32, 0i32);
+            for item in state.items.into_iter().filter(|i| state.selected.contains(&i.path)) {
+                let loaded = saito_files::read_to_string(&item.path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| store::read(&content, &game, &text));
+                let mut target = match loaded {
+                    Ok(build) => build,
+                    Err(why) => {
+                        crate::errors::log(&format!("reading target build {}", item.path.display()), &why);
+                        failed += 1;
+                        continue;
+                    }
+                };
+                if target.copy_scope_from(&content, state.scope, &self.draft.build, cur_mode, state.slot) {
+                    match store::write(&item.path, &content, &game, &target) {
+                        Ok(()) => updated += 1,
+                        Err(why) => {
+                            crate::errors::log(&format!("writing target build {}", item.path.display()), &why);
+                            failed += 1;
+                        }
+                    }
+                } else {
+                    unchanged += 1;
+                }
+            }
+            shell.sound.play(if failed > 0 && updated == 0 { crate::sound::Cue::Refused } else { crate::sound::Cue::Pick });
+            let ui = shell.ui();
+            let view = ui.global::<BuildsView>();
+            let mut parts: Vec<String> = Vec::new();
+            if updated > 0 || (unchanged == 0 && failed == 0) {
+                parts.push(view.invoke_copy_updated_note(updated).to_string());
+            }
+            if unchanged > 0 {
+                parts.push(view.invoke_copy_unchanged_note(unchanged).to_string());
+            }
+            if failed > 0 {
+                parts.push(view.invoke_copy_failed_note(failed).to_string());
+            }
+            shell.ask(crate::shell::Dialog {
+                tag: COPY_DONE,
+                title: view.get_copy_done_title().into(),
+                message: parts.join(" · "),
+                buttons: vec![saito_ui::DialogButton {
+                    text: view.get_ok_word(),
+                    kind: saito_ui::ButtonKind::Main,
+                    danger: false,
+                }],
+                focus: 0,
+                cancel: 0,
+            });
+            return;
+        }
+
+        // Pull mode: copy from the single chosen source build into the currently open build (undoable).
+        let Some(item) = state.items.into_iter().find(|i| state.selected.contains(&i.path)) else {
+            shell.sound.play(crate::sound::Cue::Refused);
+            return;
+        };
+        let src = saito_files::read_to_string(&item.path)
+            .ok()
+            .and_then(|text| store::read(&content, &game, &text).ok())
+            .unwrap_or(item.build);
+        let changed = self.draft.build.copy_scope_from(&content, state.scope, &src, state.slot, cur_mode);
+        if !changed {
+            shell.sound.play(crate::sound::Cue::Refused);
+            return;
+        }
+        let before_cursor = self.tabs[self.at].cursor();
+        self.draft.active_side = self.draft.build.side_for(&content, cur_mode);
         self.draft.recheck();
         self.after(shell, before_cursor);
         let (tab, draft) = self.tab();
@@ -1197,6 +1557,9 @@ impl Editor {
     }
 
     pub fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+        if self.copy_dialog.is_some() {
+            return self.activate_copy_dialog(shell, id, index);
+        }
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.activate(shell, id, index));
             return self.ruleset_outcome(shell, outcome);
@@ -1246,6 +1609,9 @@ impl Editor {
     }
 
     pub fn step(&mut self, shell: &mut Shell, id: &str, index: i32, by: i32) {
+        if self.copy_dialog.is_some() {
+            return;
+        }
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.step(shell, id, index, by));
             return self.ruleset_outcome(shell, outcome);
@@ -1266,6 +1632,9 @@ impl Editor {
     /// is told it as `drag-in-over` and `drag-in-drop` ("you should allow drag and dropping from the library into a
     /// slot"), `index` the library's row.
     pub fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
+        if self.copy_dialog.is_some() {
+            return;
+        }
         let id = match id {
             "drag-over" if from_library(shell) => "drag-in-over",
             "drag-drop" if from_library(shell) => "drag-in-drop",
@@ -1302,6 +1671,20 @@ impl Editor {
     }
 
     pub fn edit(&mut self, shell: &mut Shell, id: &str, index: i32, text: &str, done: bool) {
+        if self.copy_dialog.is_some() {
+            if id == "copy-builds.search"
+                && let Some(state) = &mut self.copy_dialog
+            {
+                let next: String = text.chars().filter(|c| !c.is_control()).take(crate::builds::search::MAX_QUERY_LEN).collect();
+                if state.search != next {
+                    state.search = next;
+                    self.sync_copy_dialog(shell);
+                    let ui = shell.ui();
+                    shell.nav.list_to_top(&ui, "copy-builds.row");
+                }
+            }
+            return;
+        }
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.edit(shell, id, text, done));
             return self.ruleset_outcome(shell, outcome);
@@ -1319,7 +1702,7 @@ impl Editor {
     /// (The row a drag was let go over isn't one the pointer went to: the strip keeps the focused row, and why the
     /// drop was refused, until the pointer goes on to another.)
     pub fn hovered(&mut self, shell: &mut Shell, id: &str, index: i32, on: bool) {
-        if self.rules.is_some() {
+        if self.rules.is_some() || self.copy_dialog.is_some() {
             return;
         }
         let key = crate::nav::Key::new(id, index);
@@ -1336,6 +1719,9 @@ impl Editor {
     }
 
     pub fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
+        if self.copy_dialog.is_some() {
+            return;
+        }
         if let Some(page) = self.rules.as_mut().filter(|_| RulesPage::owns(id)) {
             return page.focused(shell, id, index);
         }
@@ -1346,7 +1732,7 @@ impl Editor {
     }
 
     pub fn route(&mut self, shell: &mut Shell, action: Action) -> bool {
-        if self.rules.is_some() {
+        if self.rules.is_some() || self.copy_dialog.is_some() {
             return false;
         }
         let (tab, draft) = self.tab();
@@ -1354,7 +1740,7 @@ impl Editor {
     }
 
     pub fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
-        if self.rules.is_some() {
+        if self.rules.is_some() || self.copy_dialog.is_some() {
             return false;
         }
         let before_cursor = self.tabs[self.at].cursor();
@@ -1367,7 +1753,7 @@ impl Editor {
     /// Ctrl/Cmd+Z (undo), Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y (redo).
     pub fn shortcut(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
         use i_slint_backend_winit::winit::keyboard::KeyCode;
-        if self.rules.is_some() || !key.primary {
+        if self.rules.is_some() || self.copy_dialog.is_some() || !key.primary {
             return false;
         }
         match (key.code, key.shift) {
@@ -1384,7 +1770,7 @@ impl Editor {
     }
 
     pub fn button(&mut self, shell: &mut Shell, button: saito_gamepad::Button) -> bool {
-        if self.rules.is_some() {
+        if self.rules.is_some() || self.copy_dialog.is_some() {
             return false;
         }
         let before_cursor = self.tabs[self.at].cursor();
@@ -1396,8 +1782,8 @@ impl Editor {
 
     /// Previous and next change the tab; the rest is the tab's.
     pub fn action(&mut self, shell: &mut Shell, action: Action) -> bool {
-        // (Over the ruleset's page the shoulders change nothing under it.)
-        if self.rules.is_some() {
+        // (Over the ruleset's page or cross-build copy dialog, the shoulders change nothing under it.)
+        if self.rules.is_some() || self.copy_dialog.is_some() {
             return true;
         }
         match action {
@@ -1414,8 +1800,12 @@ impl Editor {
         true
     }
 
-    /// Esc or Back: true if the ruleset's page closed, or the tab went back within itself.
+    /// Esc or Back: true if the copy dialog or ruleset's page closed, or the tab went back within itself.
     pub fn back(&mut self, shell: &mut Shell) -> bool {
+        if self.copy_dialog.is_some() {
+            self.close_copy_dialog(shell, true);
+            return true;
+        }
         if let Some(page) = self.rules.take() {
             page.close(shell);
             let (tab, draft) = self.tab();
@@ -1430,6 +1820,9 @@ impl Editor {
     }
 
     pub fn answered(&mut self, shell: &mut Shell, tag: &str, choice: usize) {
+        if tag == COPY_DONE {
+            return;
+        }
         if tag == rules_page::DELETE {
             if let Some(page) = self.rules.take() {
                 match page.answered(shell, choice) {

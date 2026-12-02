@@ -1140,3 +1140,77 @@ msgstr "模糊/跨语"
 msgctxt "search-opt"
 msgid "Descriptions"
 msgstr "含描述"
+
+# ---- Cross-build Folder / ABD copy dialog (S-196).
+
+msgid "Copy to other builds…"
+msgstr "复制到其他构筑…"
+
+msgid "Copy from another build…"
+msgstr "从其他构筑导入…"
+
+msgid "Copy {} to other builds"
+msgstr "复制{}到其他构筑"
+
+msgid "Copy {} from another build"
+msgstr "从其他构筑导入{}"
+
+msgid "From current build"
+msgstr "来源：当前构筑"
+
+msgid "From current build ({})"
+msgstr "来源：当前构筑（{}）"
+
+msgid "Overwrite current build"
+msgstr "将覆盖当前构筑"
+
+msgid "Overwrite current build ({})"
+msgstr "将覆盖当前构筑（{}）"
+
+msgid "Target slot"
+msgstr "目标槽位"
+
+msgid "Source slot"
+msgstr "来源槽位"
+
+msgid "Filter builds"
+msgstr "筛选构筑名称"
+
+msgid "Select all"
+msgstr "全选"
+
+msgid "Deselect all"
+msgstr "取消全选"
+
+msgid "Same"
+msgstr "已一致"
+
+msgid "Follows GBA"
+msgstr "跟随 GBA"
+
+msgctxt "abd-slot"
+msgid "Custom"
+msgstr "独立"
+
+msgid "No other compatible builds"
+msgstr "没有其他可用构筑"
+
+msgid "Overwrite {n} build"
+msgid_plural "Overwrite {n} builds"
+msgstr[0] "覆盖 {n} 个构筑"
+
+msgid "Overwrite current"
+msgstr "覆盖当前构筑"
+
+msgid "Copy complete"
+msgstr "复制完成"
+
+msgid "Updated {n} build"
+msgid_plural "Updated {n} builds"
+msgstr[0] "已覆盖 {n} 个构筑"
+
+msgid "{} already up to date"
+msgstr "{} 个原本已一致"
+
+msgid "{} failed"
+msgstr "{} 个写入失败"

@@ -1142,3 +1142,77 @@ msgstr "あいまい/多言語"
 msgctxt "search-opt"
 msgid "Descriptions"
 msgstr "説明含む"
+
+# ---- Cross-build Folder / ABD copy dialog (S-196).
+
+msgid "Copy to other builds…"
+msgstr "他のビルドへコピー…"
+
+msgid "Copy from another build…"
+msgstr "他のビルドから取り込む…"
+
+msgid "Copy {} to other builds"
+msgstr "{}を他のビルドへコピー"
+
+msgid "Copy {} from another build"
+msgstr "他のビルドから{}を取り込む"
+
+msgid "From current build"
+msgstr "コピー元：現在のビルド"
+
+msgid "From current build ({})"
+msgstr "コピー元：現在のビルド（{}）"
+
+msgid "Overwrite current build"
+msgstr "現在のビルドを上書き"
+
+msgid "Overwrite current build ({})"
+msgstr "現在のビルド（{}）を上書き"
+
+msgid "Target slot"
+msgstr "コピー先スロット"
+
+msgid "Source slot"
+msgstr "コピー元スロット"
+
+msgid "Filter builds"
+msgstr "ビルド名で絞り込み"
+
+msgid "Select all"
+msgstr "すべて選択"
+
+msgid "Deselect all"
+msgstr "選択解除"
+
+msgid "Same"
+msgstr "一致"
+
+msgid "Follows GBA"
+msgstr "GBAに従う"
+
+msgctxt "abd-slot"
+msgid "Custom"
+msgstr "個別設定"
+
+msgid "No other compatible builds"
+msgstr "対象となる他のビルドがありません"
+
+msgid "Overwrite {n} build"
+msgid_plural "Overwrite {n} builds"
+msgstr[0] "{n} 件のビルドを上書き"
+
+msgid "Overwrite current"
+msgstr "現在のビルドを上書き"
+
+msgid "Copy complete"
+msgstr "コピー完了"
+
+msgid "Updated {n} build"
+msgid_plural "Updated {n} builds"
+msgstr[0] "{n} 件のビルドを更新しました"
+
+msgid "{} already up to date"
+msgstr "{} 件は変更なし"
+
+msgid "{} failed"
+msgstr "{} 件失敗"
