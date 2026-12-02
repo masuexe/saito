@@ -37,6 +37,10 @@ export type Spec = {
     -- Where it sits on its navi, its offset in pixels: none, the look's attach point (EXE6's, EXE5's); EXE4's by its
     -- navi's number (0x080E2572, 0x080E2558 for an aura).
     offset: ((owner: Object, b: Barrier) -> (number, number))?,
+    -- Field Y (depth) offset in pixels from its navi (added to both `y` and `z` so screen Y stays unchanged): none,
+    -- `-2` (EXE4/5/6 `sub_80E0B8C`). EXE3 (`0x080EE148..0x080EE15A`) uses `0` for plain barriers/BubbleWrap (in front
+    -- of the navi) and `-1` for auras (behind the navi).
+    y_offset: ((owner: Object, b: Barrier) -> number)?,
     -- Once the fight is on it no longer runs while paused (EXE4's 0x080E24B6).
     stops_running_paused_in_fight: boolean?,
     -- Its sprite steps while the fight is on and paused too (EXE4's 0x080144BC); none: it doesn't (`sub_80E0AD4`).
@@ -222,7 +226,8 @@ function visual.make(spec: Spec): Visual
         local b = (me.state :: State).barrier
         if not (blows and me.action == BLOWN) then
             local p = owner.pos
-            me.pos = Vec3.new(p.x, p.y - 0x20000, p.z - 0x20000)
+            local dy = if spec.y_offset then spec.y_offset(owner, b) * 0x10000 else -0x20000
+            me.pos = Vec3.new(p.x, p.y + dy, p.z + dy)
         end
         local ax, ay
         if spec.offset then

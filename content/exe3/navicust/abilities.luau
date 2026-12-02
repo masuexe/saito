@@ -1,7 +1,6 @@
 --!strict
 -- EXE3 core NaviCust ability programs (non-plus, textured blocks; shapes from EXE3 ROM 0x08039420).
 
-local barriers = require("../lib/barriers")
 local guards = require("../navis/megaman/weapons/guards")
 local programs = require("../rules/navicust/programs")
 
@@ -385,12 +384,16 @@ local hubbatc: NaviCustProgram = {
         ".......",
     },
     bug = "hub",
+    -- A6BE 0x0803CC90 (NaviCustEffectTable[49]): BrakBust (0x06), BrakChrg (0x0E), SprArmor (0x01),
+    -- FlotShoe (0x02=2), AirShoes (0x03), UnderSht (0x04), Shield (0x0F=4), Custom+1 (0x13), MegFldr+1 (0x14).
+    -- Does NOT grant FirstBarrier (0x2A is only rolled by Bug Style at 0x0800763E).
     effects = {
         programs.outside("hub-batch"),
+        programs.brake_buster(),
+        programs.brake_charge(),
         programs.super_armor(),
         programs.custom(1),
         programs.mega_folder(1),
-        programs.first_barrier(barriers.first_barrier),
         programs.back_special(guards.shield),
         programs.float_shoes(),
         programs.air_shoes(),

@@ -175,10 +175,11 @@ component NaviCardView inherits Rectangle {
     }
 
     Image {
+        property <bool> tall: !root.compact && self.source.height * 2 > self.source.width;
         x: root.compact ? 8px : (parent.width - self.width) / 2;
         y: root.compact ? (parent.height - self.height) / 2 : root.pad + (parent.height - 2 * root.pad - 24px - self.height) / 2;
         width: root.face-width;
-        height: root.face-width / 2;
+        height: self.tall ? min(root.face-width, max(root.face-width / 2, parent.height - 2 * root.pad - 24px)) : root.face-width / 2;
         source: root.navi.face;
         image-fit: contain;
         image-rendering: pixelated;
@@ -1389,10 +1390,11 @@ export component NaviTab inherits Rectangle {
     }
 
     Image {
+        property <bool> tall: self.source.height * 2 > self.source.width;
         x: root.panel-x + root.pad;
-        y: root.pad;
-        width: Theme.handheld ? 64px : 96px;
-        height: self.width / 2;
+        y: self.tall ? root.facts-y : root.pad;
+        width: self.tall ? (Theme.handheld ? 68px : 96px) : (Theme.handheld ? 64px : 96px);
+        height: self.tall ? (Theme.handheld ? 68px : 72px) : self.width / 2;
         source: NaviView.face;
         image-fit: contain;
         image-rendering: pixelated;

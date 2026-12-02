@@ -307,8 +307,8 @@ pub fn sprite_frame(
     let frame = sheet.animations.get(anim as usize)?.first()?;
     let (parts, tiles, palette_set) = crate::lookups::frame_parts(sheet, frame)?;
     // Match battle sprite rendering (`crate::objects::queue_objects`): a sprite draws all of its parts in one palette,
-    // adding part 0's palette offset only when the game's rules set `load_sets_part_palette` (EXE3 keeps it false;
-    // Bug Style's OAM parts carry nibble 0xF which would otherwise shift every element off its palette).
+    // adding part 0's palette offset when the game's rules set `load_sets_part_palette` (EXE3 sets it true so Bug
+    // Style's OAM parts carrying nibble 0xF shift Elec/Heat/Aqua/Wood palettes 3/6/9/12 -> 18/21/24/27 from frame 0).
     let first_palette = if c.rules().effects.load_sets_part_palette {
         parts.first().map_or(0, |p| p.palette)
     } else {
@@ -492,8 +492,8 @@ mod tests {
         assert_eq!((img.width, img.height), (1, 1));
         assert_eq!(img.rgba, [0, 0xFF, 0, 0xFF]);
 
-        // EXE3 Bug Style OAM parts carry nibble 0xF (palette = 15); when `load_sets_part_palette` is false,
-        // `sprite_frame` must not shift `palette_index` by `part.palette` (matching battle rendering).
+        // When `load_sets_part_palette` is false, `sprite_frame` must not shift `palette_index` by `part.palette`
+        // (matching frame-0 battle rendering in games where animation load leaves `part_palette` unset).
         c.rules.as_mut().unwrap().effects.load_sets_part_palette = false;
         let mut pal16 = [0u16; 16];
         pal16[2] = 0x7C00; // blue (wrong palette if 1 + 15 were used)

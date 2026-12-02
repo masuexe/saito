@@ -132,7 +132,8 @@ local STYLE_PALETTE: { [string]: number } = {
     shield = 24,
     ground = 18,
     shadow = 15,
-    bug = 21,
+    -- `00-00` anim 7 adds OAM part palette +15 (0+15=15 NullBug; Elec/Heat/Aqua/Wood 3/6/9/12 + 15 = 18/21/24/27).
+    bug = 0,
 }
 
 function styles.navi_palette(side: number, _navi: Object): number?

@@ -73,7 +73,9 @@ return {
         charge_shot = charged_shot.shadow,
     },
     bug = style_form {
-        palette = 21,
+        -- `00-00` anim 7 carries OAM part palette offset +15: base 0 -> 15 (NullBug),
+        -- and elemental palettes 3/6/9/12 -> 18/21/24/27 (ElecBug/HeatBug/AquaBug/WoodBug).
+        palette = 0,
         idle_anim = 7,
     },
 }

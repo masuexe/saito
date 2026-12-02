@@ -20,7 +20,10 @@ return {
         run_while_paused = true,
     },
     afterimages_wear_overlays = false,
-    load_sets_part_palette = false,
+    -- EXE3 applies part 0's palette nibble immediately on animation load (e.g. Bug Style `00-00` anims 7/19/27
+    -- carry +15 to map Elec/Heat/Aqua/Wood palettes 3/6/9/12 -> 18/21/24/27 from frame 0, and `0c-04` anim 4
+    -- Barriers carry +6 to map palettes 0..3 -> 6..9 on frame 0).
+    load_sets_part_palette = true,
     dimmed_update_steps_on_load = false,
     immobilized_blinks = false,
     obstacle_actions = "own_from_6",
