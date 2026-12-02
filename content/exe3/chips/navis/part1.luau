@@ -25,6 +25,12 @@ local FLASH_PARALYZE: { Status } = {
 
 type TierState = { tier: number }
 
+local FLASHMAN_TARGET = new.collision {
+    side0 = 0x05000000,
+    side1 = 0x0a000000,
+    row_offset = 0x0,
+}
+
 local FLASHMAN_KIND = new.kind {
     id = "navis/flashman-controller",
     pool = "effect",
@@ -51,10 +57,10 @@ local FLASHMAN_KIND = new.kind {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 3,
-                    z = 0x10_0000,
+                    z = 0,
                     region = regions.field,
                     hit_effect = sparks.elec,
-                    target = collision.hits_navis,
+                    target = FLASHMAN_TARGET,
                     self_type = collision.piercing_break,
                     damage = me.damage,
                     stamina = me.stamina,
@@ -119,7 +125,7 @@ local PLANT_VINE_WRAP_KIND = new.kind {
             local sprite = me.sprite
             sprite:load(h.ROPE_VINE_SPRITE)
             sprite.shadow = "with_sprite"
-            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            sprite:set_flip(0)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -152,6 +158,73 @@ local PLANT_VINE_WRAP_KIND = new.kind {
     end,
 }
 
+type PlantBindVisualState = { phase: number, tick: number }
+local WOOD_VINES_SPRITE = asset.sprite("wood-vines")
+
+local PLANT_WRAP_KIND = new.kind {
+    id = "navis/plantman-wood-vines",
+    pool = "effect",
+    state = { phase = "u8", tick = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local target = me.related1
+        local bound = target ~= nil and target.active and target.has_collision and target:status("paralyzed")
+        if l == "init" then
+            if battle.over() or not bound then
+                me:free()
+                return
+            end
+            local sp = me.sprite
+            sp:load(WOOD_VINES_SPRITE)
+            sp.shadow = "with_sprite"
+            sp:set_flip(0)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me.pos = (target :: Object).pos
+            me.visible = true
+            local s = me.state :: PlantBindVisualState
+            s.phase = 0
+            s.tick = 0
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            if battle.over() or target == nil or not target.active then
+                me.visible = false
+                me:free()
+                return
+            end
+            local s = me.state :: PlantBindVisualState
+            me.pos = target.pos
+            s.tick += 1
+            if s.phase == 0 then
+                if not target.has_collision or not target:status("paralyzed") then
+                    s.phase = 2
+                    s.tick = 0
+                    me.anim, me.anim_loaded = 2, 0xFF
+                elseif s.tick >= 27 then
+                    s.phase = 1
+                    s.tick = 0
+                    me.anim, me.anim_loaded = 1, 0xFF
+                end
+            elseif s.phase == 1 then
+                if not target.has_collision or not target:status("paralyzed") then
+                    s.phase = 2
+                    s.tick = 0
+                    me.anim, me.anim_loaded = 2, 0xFF
+                end
+            else
+                if s.tick >= 19 then
+                    me.visible = false
+                    me:free()
+                    return
+                end
+            end
+            me:update_sprite()
+        else
+            me:free()
+        end
+    end,
+}
+
 type PlantState = { tier: number, hits: number }
 
 local PLANTMAN_KIND = new.kind {
@@ -175,14 +248,14 @@ local PLANTMAN_KIND = new.kind {
                 -- ROM 0x080C24BA..0x080C24E4: play SFX 0xFF if any solid enemy-area panel exists,
                 -- and spawn `10-2e` (`Effect 0x17`) on each solid enemy-area panel occupied by an enemy!
                 local opp_side = bit32.bxor(me.alliance, 1)
-                local opp_body = h.OPP_BODY_MASK[me.alliance]
+                local target_mask = h.ENEMY_ACTOR_AND_OBJECT_MASK[me.alliance]
                 local any_solid = false
                 for y = 1, 3 do
                     for x = 1, 6 do
                         local p = field.panel(x, y)
                         if p and p.alliance == opp_side and field.solid(x, y) then
                             any_solid = true
-                            if bit32.btest(field.flags(x, y), opp_body) then
+                            if bit32.btest(field.flags(x, y), target_mask) then
                                 local v = battle.spawn(PLANT_VINE_WRAP_KIND)
                                 if v then
                                     v.panel_x, v.panel_y = x, y
@@ -197,11 +270,35 @@ local PLANTMAN_KIND = new.kind {
                     battle.play_sound(h.VINES_SOUND)
                 end
             end
+            if t == 70 then
+                local opp_side = bit32.bxor(me.alliance, 1)
+                local wrapped: { [Object]: boolean } = {}
+                for _, actor in battle.alive_actors(opp_side) do
+                    if not wrapped[actor] and actor.has_collision and actor:status("paralyzed") then
+                        wrapped[actor] = true
+                        local w = battle.spawn(PLANT_WRAP_KIND, actor.pos)
+                        if w then
+                            w.related1 = actor
+                            w.alliance = me.alliance
+                            w.run_while_dimmed = true
+                        end
+                    end
+                end
+                local opp_p = battle.player(opp_side)
+                if opp_p and not wrapped[opp_p] and opp_p.has_collision and opp_p:status("paralyzed") then
+                    local w = battle.spawn(PLANT_WRAP_KIND, opp_p.pos)
+                    if w then
+                        w.related1 = opp_p
+                        w.alliance = me.alliance
+                        w.run_while_dimmed = true
+                    end
+                end
+            end
             if (t == 39 or t == 54 or t == 69) and s.hits < 3 then
                 s.hits += 1
                 local last = s.hits == 3
                 -- ROM 0x080C24E6..0x080C253C: 3 hits (`[r5,#0x22]` = 2, 1, 0), regions 0x88/0x87,
-                -- `0x1A130688` (`row 0x1A` = thrown+piercing+break, `sparks.wood`), `hit_mod = 0`!
+                -- `0x1A130688` (`row 0x1A` = `collision.thrown_break`, `sparks.wood`), `hit_mod = 0`!
                 local solid_other = if me.alliance == 0 then regions.field_solid_right else regions.field_solid_left
                 h.dim_hitbox(me, {
                     panel_x = me.panel_x,
@@ -211,7 +308,7 @@ local PLANTMAN_KIND = new.kind {
                     region = solid_other,
                     hit_effect = sparks.wood,
                     target = collision.hits_navis,
-                    self_type = h.THROWN_PIERCING_BREAK,
+                    self_type = collision.thrown_break,
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 0,
@@ -317,7 +414,7 @@ local PROTOMAN_KIND = new.kind {
                         region = regions.wide,
                         hit_effect = nil,
                         target = collision.hits_navis,
-                        self_type = collision.piercing_slash,
+                        self_type = collision.slash,
                         damage = me.damage,
                         stamina = me.stamina,
                         hit_mod = 3,
@@ -414,9 +511,9 @@ local BOWL_FLY_PIN_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.thrown_piercing, collision.hits_both_sides, 3)
+            me:setup_collision(collision.thrown, collision.hits_navis, 3)
             me.collision.hits_while_dimmed = true
-            me.collision:set_hit_effect(sparks.breaking)
+            me.collision:set_hit_effect(sparks.heavy)
             me.collision:set_region(regions.single)
             me.collision:present()
             battle.play_sound(h.BOWL_STRIKE_SOUND)
@@ -433,9 +530,9 @@ local BOWL_FLY_PIN_KIND = new.kind {
                 return
             end
             if s.landed then
-                -- ROM 0x080E868C: 20-tick ground blink (`lsr #3` -> 8f period) before disappearing.
+                -- ROM 0x080E868C: 20-tick ground blink (`lsr #2` bit 2 = `& 4`) before disappearing.
                 c:set_region(nil)
-                me.visible = bit32.btest(s.ticks_left, 8)
+                me.visible = bit32.btest(s.ticks_left, 4)
                 if s.ticks_left <= 1 then
                     me.visible = false
                     c:present()
@@ -461,7 +558,7 @@ local BOWL_FLY_PIN_KIND = new.kind {
                 c:set_region(nil)
                 local tx, ty = s.target_px, s.target_py
                 if not field.valid(tx, ty) or not field.solid(tx, ty) then
-                    h.dim_effect(Vec3.new(nx, ny, 0), h.PUFF_FX)
+                    h.dim_effect(Vec3.new(nx, ny, 0), h.CLAW_OUT_FX)
                     me.visible = false
                     c:present()
                     me:set_lifecycle("destroy")
@@ -571,7 +668,7 @@ local BOWL_PIN_KIND = new.kind {
                 return
             end
             if not field.solid(me.panel_x, me.panel_y) then
-                h.dim_effect(me.pos, h.PUFF_FX)
+                h.dim_effect(me.pos, h.CLAW_OUT_FX)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -656,9 +753,9 @@ local BOWL_BALL_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.piercing_break, collision.hits_navis, 3)
+            me:setup_collision(collision.breaking, collision.hits_navis, 3)
             me.collision.hits_while_dimmed = true
-            me.collision:set_hit_effect(sparks.breaking)
+            me.collision:set_hit_effect(sparks.heavy)
             me.collision:set_region(nil)
             me.collision:present()
             me:set_lifecycle("update")
@@ -711,7 +808,7 @@ local BOWL_BALL_KIND = new.kind {
                 return
             end
             if not field.valid(px, py) or not field.solid(px, py) then
-                h.dim_effect(me.pos, h.PUFF_FX)
+                h.dim_effect(me.pos, h.CLAW_OUT_FX)
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -830,6 +927,8 @@ type MistGhostState = {
     attack_dx: number,
 }
 
+local MIST_LAMP_FX = new.effect { sprite = asset.sprite("blindness"), anim = 2, palette = 0, steps = 37 }
+
 local MIST_GHOST_KIND = new.kind {
     id = "navis/mistman-ghost",
     pool = "attack",
@@ -845,7 +944,7 @@ local MIST_GHOST_KIND = new.kind {
             local sprite = me.sprite
             sprite:load(h.MIST_CLOUD_SPRITE)
             sprite.shadow = "with_sprite"
-            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            sprite:set_flip(0)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -884,7 +983,7 @@ local MIST_GHOST_KIND = new.kind {
                         chosen_dx = dx2
                     end
                     if chosen_dx == 0 then
-                        h.dim_effect(me.pos, h.PUFF_FX)
+                        h.dim_effect(me.pos, h.CLAW_OUT_FX)
                         if ctrl and ctrl.active then
                             (ctrl.state :: MistState).active_idx += 1
                         end
@@ -932,7 +1031,7 @@ local MIST_GHOST_KIND = new.kind {
                             region = regions.single,
                             hit_effect = sparks.heavy,
                             target = collision.hits_navis,
-                            self_type = collision.piercing,
+                            self_type = collision.attack,
                             damage = me.damage,
                             stamina = me.stamina,
                             hit_mod = 3,
@@ -945,7 +1044,7 @@ local MIST_GHOST_KIND = new.kind {
                 if s.timer > 0 then
                     s.timer -= 1
                 else
-                    -- ROM 0x080E7DBC: `anim 5` (`10t`: `9..0`) -> `14-02` puff!
+                    -- ROM 0x080E7DBC: `anim 5` (`10t`: `9..0`) -> `14-09 anim 4` vanish FX!
                     me.anim, me.anim_loaded = 5, 0xFF
                     s.timer = 9
                     s.sub = 5
@@ -954,7 +1053,7 @@ local MIST_GHOST_KIND = new.kind {
                 if s.timer > 0 then
                     s.timer -= 1
                 else
-                    h.dim_effect(me.pos, h.PUFF_FX)
+                    h.dim_effect(me.pos, h.CLAW_OUT_FX)
                     me.visible = false
                     me:set_lifecycle("destroy")
                     return
@@ -989,7 +1088,7 @@ local MISTMAN_KIND = new.kind {
                 s.ghost_count = 0
                 s.active_idx = 0
                 s.finish_wait = 0
-                h.dim_effect(me.pos, h.MIST_CLOUD_FX, bit32.bxor(me.alliance, 1))
+                h.dim_effect(me.pos, MIST_LAMP_FX, bit32.bxor(me.alliance, 1))
                 me.phase_init = 4
             end
             local t = me.timer
@@ -1146,7 +1245,7 @@ GUTS_WAVE_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.thrown_piercing, collision.hits_navis, 3)
+            me:setup_collision(collision.thrown, collision.hits_navis, 3)
             me.collision.hits_while_dimmed = true
             me.collision:set_hit_effect(sparks.shock)
             me.collision:set_region(regions.single)
@@ -1477,7 +1576,7 @@ local BEAST_CLAW_KIND = new.kind {
                         region = regions.single,
                         hit_effect = sparks.heavy,
                         target = collision.hits_navis,
-                        self_type = collision.piercing,
+                        self_type = collision.attack,
                         damage = me.damage,
                         stamina = me.stamina,
                         hit_mod = 3,
@@ -1574,7 +1673,7 @@ local BUBBL_SHOT_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.piercing, collision.hits_navis, 3)
+            me:setup_collision(collision.attack, collision.hits_navis, 3)
             me.collision.element = 2 -- aqua
             me.collision.hits_while_dimmed = true
             me.collision:set_hit_effect(sparks.aqua)
@@ -1597,20 +1696,16 @@ local BUBBL_SHOT_KIND = new.kind {
             local p = me.pos
             local nx_pos = int.i32(p.x + 0x09_0000 * dir)
             me.pos = Vec3.new(nx_pos, p.y, p.z)
-            if math.abs(nx_pos // 0x10000) >= 140 then
+            local px, py = field.panel_at(nx_pos, p.y, me.alliance)
+            if not field.valid(px, py) or math.abs(nx_pos // 0x10000) > 120 then
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
             end
-            local px, py = field.panel_at(nx_pos, p.y, me.alliance)
-            if field.valid(px, py) then
-                me.panel_x, me.panel_y = px, py
-                c.panel_x, c.panel_y = px, py
-                c:set_region(regions.single)
-                field.highlight(px, py)
-            else
-                c:set_region(nil)
-            end
+            me.panel_x, me.panel_y = px, py
+            c.panel_x, c.panel_y = px, py
+            c:set_region(regions.single)
+            field.highlight(px, py)
             c:present()
             me:update_sprite_while_dimmed()
         else

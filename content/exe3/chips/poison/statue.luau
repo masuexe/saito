@@ -25,6 +25,7 @@ local DRAIN_ELEMENT, DRAIN_DAMAGE, DRAIN_COUNTER = 5, 1, 0x81
 type AnubisState = {
     hp: number,
     period: number,
+    anim: number,
     palette: number,
     bubble_in: number,
 }
@@ -96,6 +97,9 @@ local ANUBIS_ACTIONS: { [number]: (Object) -> () } = {
             me:set_action(2)
             return
         end
+        if battle.dimmed() then
+            return
+        end
         local s = me.state :: AnubisState
         if s.bubble_in <= 1 then
             s.bubble_in = 16
@@ -113,7 +117,7 @@ local ANUBIS_ACTIONS: { [number]: (Object) -> () } = {
             return
         end
         me.timer2 = s.period
-        local h = battle.hitbox(me, {
+        battle.hitbox(me, {
             panel_x = me.panel_x,
             panel_y = me.panel_y,
             element = DRAIN_ELEMENT,
@@ -126,16 +130,13 @@ local ANUBIS_ACTIONS: { [number]: (Object) -> () } = {
             stamina = DRAIN_COUNTER,
             hit_mod = 0,
         })
-        if h then
-            h.run_while_dimmed = true
-        end
     end,
 }
 
 statue.kind = new.kind {
     id = "poison/anubis-statue",
     pool = "attack",
-    state = { hp = "u16", period = "u8", palette = "u8", bubble_in = "u8" },
+    state = { hp = "u16", period = "u8", anim = "u8", palette = "u8", bubble_in = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -152,8 +153,8 @@ statue.kind = new.kind {
             sprite.palette = s.palette
             -- ROM 0x080DF7AE: `0c-29` raw art faces LEFT; `alliance ^ 1` flips Side 0 right and Side 1 left.
             sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 1, 1
-            sprite:set_animation(1)
+            me.anim, me.anim_loaded = s.anim, s.anim
+            sprite:set_animation(s.anim)
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, FALL_HEIGHT)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
@@ -194,7 +195,7 @@ statue.kind = new.kind {
     end,
 }
 
-function statue.spawn(owner: Object, x: number, y: number, hp: number, period: number, palette: number): Object?
+function statue.spawn(owner: Object, x: number, y: number, hp: number, period: number, anim: number, palette: number?): Object?
     local o = battle.spawn(statue.kind)
     if not o then
         return nil
@@ -205,7 +206,8 @@ function statue.spawn(owner: Object, x: number, y: number, hp: number, period: n
     local s = o.state :: AnubisState
     s.hp = hp
     s.period = period
-    s.palette = palette
+    s.anim = anim
+    s.palette = palette or 0
     obstacle.register(o, owner.alliance, 1)
     return o
 end

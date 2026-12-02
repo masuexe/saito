@@ -42,6 +42,9 @@ local SPR = {
     bubble_splash = asset.sprite("bubble-splash"), -- 0c-16
     lightning = asset.sprite("lightning"), -- 14-0e
     sword_slash = asset.sprite("sword-slash"), -- 0c-0c
+    hit = asset.sprite("hit"), -- 14-06
+    dust = asset.sprite("dust"), -- 14-0a
+    burst = asset.sprite("burst"), -- 14-0b
     hammer_arm = attachment.look { sprite = asset.sprite("hammer"), palette = 1 },
 }
 
@@ -77,6 +80,9 @@ local FX = {
     lightning = new.effect { sprite = SPR.lightning, anim = 0, palette = 0, steps = 8 },
     explosion = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 18 },
     puff = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 },
+    boulder_dust = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 },
+    seed_fizzle = new.effect { sprite = SPR.hit, anim = 0, palette = 0, steps = 10 },
+    meteor_burst = new.effect { sprite = SPR.burst, anim = 0, palette = 0, steps = 19 },
     blank_puff = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 0, steps = 10 },
     gaia_wide = new.effect { sprite = SPR.sword_slash, anim = 0, palette = 8, steps = 15 },
     gaia_long = new.effect { sprite = SPR.sword_slash, anim = 1, palette = 8, steps = 15 },
@@ -113,11 +119,11 @@ local function is_empty_hole(px: number, py: number): boolean
         return false
     end
     local p = field.panel(px, py)
-    -- ROM 0x080E001C: `require = 0, forbid = 0x3E000010` (`SOLID | OCCUPIED`), so BOTH `"missing"` and `"broken"` holes qualify!
+    -- ROM 0x080E001C: `require = 0, forbid = 0x3E000010` (bodies + obstacles), so BOTH `"missing"` and `"broken"` holes qualify!
     if p == nil or field.solid(px, py) then
         return false
     end
-    return field.check(px, py, 0, OCCUPIED_PANEL)
+    return field.check(px, py, 0, 0x3F880080)
 end
 
 local function collect_enemy_panels(side: number, solid_only: boolean): { number }
@@ -176,12 +182,11 @@ local GUARDIAN_CTRL_KIND = new.kind {
                 if field.valid(x, y) then
                     local o = battle.spawn(GUARDIAN_STATUE_KIND)
                     if o then
-                        local bonus = (me.state :: GuardianCtrlState).bonus
                         o.panel_x, o.panel_y = x, y
                         o.future_panel_x, o.future_panel_y = x, y
                         o.alliance, o.flip = me.alliance, me.flip
-                        o.element = 3
-                        o:set_damage_word(dimming_chips.damage_plus(me, bonus))
+                        o.element = 0
+                        o:set_damage_word(me.damage)
                         o.run_while_dimmed = true
                         obstacle.register(o, me.alliance, 1)
                     end
@@ -235,7 +240,7 @@ local ZEUSHAMR_QUAKE_KIND = new.kind {
                 element = 0,
                 z = 0,
                 region = SIDE_SOLID_REGION[me.alliance],
-                hit_effect = sparks.breaking,
+                hit_effect = nil,
                 target = collision.hits_both_sides,
                 self_type = collision.both_sides_break,
                 damage = me.damage,
@@ -254,7 +259,7 @@ local ZEUSHAMR_QUAKE_KIND = new.kind {
                     element = 0,
                     z = 0,
                     region = SIDE_SOLID_REGION[opp_side],
-                    hit_effect = sparks.breaking,
+                    hit_effect = nil,
                     target = collision.hits_both_sides,
                     self_type = collision.both_sides_break,
                     damage = me.damage,
@@ -285,6 +290,7 @@ local ZEUSHAMR_ACTION = new.action {
             local fx, fy = me.panel_x + me.facing, me.panel_y
             local dmg = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
             if field.valid(fx, fy) and field.solid(fx, fy) then
+                field.highlight(fx, fy)
                 local q = battle.spawn(ZEUSHAMR_QUAKE_KIND)
                 if q then
                     q.panel_x, q.panel_y = me.panel_x, me.panel_y
@@ -301,9 +307,9 @@ local ZEUSHAMR_ACTION = new.action {
                     element = 0,
                     z = 0,
                     region = regions.single,
-                    hit_effect = sparks.breaking,
+                    hit_effect = sparks.heavy,
                     target = collision.hits_navis,
-                    self_type = collision.breaking,
+                    self_type = collision.attack,
                     damage = bit32.band(dmg, 0xFFFF),
                     stamina = bit32.rshift(dmg, 16),
                     hit_mod = 3,
@@ -337,6 +343,64 @@ local ZEUSHAMR_ACTION = new.action {
 --      3. Summon emerges over 32t, waits 40t, runs full attack while dimmed, waits 120t, sinks 32t.
 --      4. Wait 30t -> warp player back in -> wait 30t -> undim!
 -- =============================================================================
+type PebbleState = { vx: number, vz: number, blinking: boolean, timer: number }
+
+local GODSTONE_PEBBLE_KIND = new.kind {
+    id = "mega/godstone-pebble",
+    pool = "effect",
+    state = { vx = "i32", vz = "i32", blinking = "bool", timer = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.dust)
+            sp.shadow = "ground"
+            me.anim, me.anim_loaded = 0, 0xFF
+            local s = me.state :: PebbleState
+            s.blinking = false
+            s.timer = 0
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            if battle.over() then
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: PebbleState
+            if s.blinking then
+                if s.timer == 0 then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                s.timer -= 1
+                me.visible = bit32.band(s.timer, 2) ~= 0
+                me:update_sprite_while_dimmed()
+                return
+            end
+            local nx = int.i32(me.pos.x + s.vx)
+            local nz = int.i32(me.pos.z + s.vz)
+            s.vz = int.i32(s.vz - 0x00_3000)
+            if nz <= 0 then
+                me.pos = Vec3.new(nx, me.pos.y, 0)
+                s.blinking = true
+                s.timer = 6
+                me:update_sprite_while_dimmed()
+                return
+            end
+            me.pos = Vec3.new(nx, me.pos.y, nz)
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
 local GODSTONE_BOULDER_KIND = new.kind {
     id = "mega/godstone-boulder",
     pool = "attack",
@@ -365,23 +429,31 @@ local GODSTONE_BOULDER_KIND = new.kind {
             local nz = math.max(0, int.i32(p.z - 0x08_0000)) -- `-8 px/t` = 32t fall (`0x080E034E`)
             me.pos = Vec3.new(p.x, p.y, nz)
             if nz == 0 then
-                -- ROM `0x080E035C`: collision (`col 0x1C` = `piercing_break`, `hit_mod=3`) activates on ALL panels;
-                -- landing SFX `0x95` + debris puff play unless panel is an empty hole!
                 dim_hitbox(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 0,
                     z = 0x10_0000,
                     region = regions.single,
-                    hit_effect = sparks.breaking,
+                    hit_effect = nil,
                     target = collision.hits_navis,
-                    self_type = collision.piercing_break,
+                    self_type = collision.breaking,
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
                 if not is_empty_hole(me.panel_x, me.panel_y) then
-                    battle.effect(Vec3.new(p.x, p.y, 0x10_0000), FX.puff)
+                    battle.effect(Vec3.new(p.x, p.y, 0x10_0000), FX.boulder_dust)
+                    for _, vx in { -0x00_8000, 0x00_8000 } do
+                        local peb = battle.spawn(GODSTONE_PEBBLE_KIND, Vec3.new(p.x, p.y, 0x01_0000))
+                        if peb then
+                            peb.alliance = me.alliance
+                            peb.run_while_dimmed = true
+                            local ps = peb.state :: PebbleState
+                            ps.vx = vx
+                            ps.vz = if vx < 0 then 0x02_8000 else 0x03_0000
+                        end
+                    end
                     battle.play_sound(SFX.boulder_land)
                 end
                 me:set_lifecycle("destroy")
@@ -413,7 +485,8 @@ local GODSTONE_HAND_KIND = new.kind {
             sp.shadow = "ground" -- ROM `0x080E00B8`: ground shadow, NO hflip (`0c-2c` is symmetric)
             me.anim, me.anim_loaded = 0, 0xFF
             local cx, cy = field.center(me.panel_x, me.panel_y)
-            me.pos = Vec3.new(cx, int.i32(cy + 0x10_0000), 0)
+            me.pos = Vec3.new(cx, cy, 0)
+            sp.alpha = 0
             local s = me.state :: HandState
             s.tick = 0
             s.slam_left = 0
@@ -426,21 +499,18 @@ local GODSTONE_HAND_KIND = new.kind {
             end
             local s = me.state :: HandState
             s.tick += 1
-            local cx, cy = field.center(me.panel_x, me.panel_y)
             if s.tick <= 32 then
-                local dy = ((32 - s.tick) * 0x10_0000) // 32
-                me.pos = Vec3.new(cx, int.i32(cy + dy), 0)
-            elseif s.tick > 373 then
-                local sink = s.tick - 373
+                me.sprite.alpha = if s.tick >= 32 then nil else (s.tick // 2)
+            elseif s.tick > 408 then
+                local sink = s.tick - 408
                 if sink >= 32 then
                     me.visible = false
                     me:set_lifecycle("destroy")
                     return
                 end
-                local dy = (sink * 0x10_0000) // 32
-                me.pos = Vec3.new(cx, int.i32(cy + dy), 0)
+                me.sprite.alpha = (32 - sink) // 2
             else
-                me.pos = Vec3.new(cx, cy, 0)
+                me.sprite.alpha = nil
             end
             if s.slam_left > 0 then
                 s.slam_left -= 1
@@ -475,7 +545,8 @@ local GODSTONE_KIND = new.kind {
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             local cx, cy = field.center(me.panel_x, me.panel_y)
-            me.pos = Vec3.new(cx, int.i32(cy + 0x10_0000), 0)
+            me.pos = Vec3.new(cx, cy, 0)
+            sp.alpha = 0
             local s = me.state :: GodStoneState
             s.slams = 0
             s.tick = 0
@@ -507,25 +578,22 @@ local GODSTONE_KIND = new.kind {
             end
             local s = me.state :: GodStoneState
             s.tick += 1
-            local cx, cy = field.center(me.panel_x, me.panel_y)
             if s.tick <= 32 then
-                local dy = ((32 - s.tick) * 0x10_0000) // 32
-                me.pos = Vec3.new(cx, int.i32(cy + dy), 0)
-            elseif s.tick > 373 then
-                local sink = s.tick - 373
+                me.sprite.alpha = if s.tick >= 32 then nil else (s.tick // 2)
+            elseif s.tick > 408 then
+                local sink = s.tick - 408
                 if sink >= 32 then
                     me.visible = false
                     me:set_lifecycle("destroy")
                     return
                 end
-                local dy = (sink * 0x10_0000) // 32
-                me.pos = Vec3.new(cx, int.i32(cy + dy), 0)
+                me.sprite.alpha = (32 - sink) // 2
             else
-                me.pos = Vec3.new(cx, cy, 0)
+                me.sprite.alpha = nil
             end
 
             -- ROM `0x080C11B8` + `0x080E0154`: 32t emerge + 40t wait -> 3 hand slams spaced 90t apart
-            -- (`anim 1` starts at 73, 163, 253; `[0x01]` impact triggers 5t into `anim 1` at 78, 168, 258!).
+            -- (`anim 1` starts at 73, 163, 253; boulder drop fires at end of `anim 1` +35t at 108, 198, 288).
             if s.tick == 73 or s.tick == 163 or s.tick == 253 then
                 for _, h in { s.hand_up, s.hand_dn } do
                     if h and h.active then
@@ -533,7 +601,7 @@ local GODSTONE_KIND = new.kind {
                         ;(h.state :: HandState).slam_left = 35
                     end
                 end
-            elseif s.slams < 3 and (s.tick == 78 or s.tick == 168 or s.tick == 258) then
+            elseif s.slams < 3 and (s.tick == 108 or s.tick == 198 or s.tick == 288) then
                 s.slams += 1
                 -- ROM `0x080E0176`: only drops boulders if `(hx, hy-1)` OR `(hx, hy+1)` is a solid panel!
                 local up_solid = field.valid(me.panel_x, me.panel_y - 1) and field.solid(me.panel_x, me.panel_y - 1)
@@ -593,7 +661,7 @@ local OLDWOOD_SPIKE_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.piercing, collision.hits_navis, 1)
+            me:setup_collision(collision.attack, collision.hits_navis, 1)
             me.collision.hits_while_dimmed = true
             me.collision:set_hit_effect(sparks.wood)
             me.collision:set_region(nil)
@@ -623,6 +691,9 @@ local OLDWOOD_SPIKE_KIND = new.kind {
             elseif s.tick == 19 then
                 me:set_animation(1) -- 8t active loop
                 c:set_region(regions.single)
+                field.highlight(me.panel_x, me.panel_y)
+            elseif s.tick > 19 and s.tick < 27 then
+                field.highlight(me.panel_x, me.panel_y)
             elseif s.tick == 27 then
                 c:set_region(nil)
                 me:set_animation(2) -- 10t retract
@@ -661,7 +732,8 @@ local OLDWOOD_KIND = new.kind {
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             local cx, cy = field.center(me.panel_x, me.panel_y)
-            me.pos = Vec3.new(cx, int.i32(cy + 0x10_0000), 0)
+            me.pos = Vec3.new(cx, cy, 0)
+            sp.alpha = 0
             local s = me.state :: OldWoodState
             local list = collect_enemy_panels(me.alliance, true)
             shuffle_panels(list)
@@ -685,10 +757,8 @@ local OLDWOOD_KIND = new.kind {
             end
             local s = me.state :: OldWoodState
             s.tick += 1
-            local cx, cy = field.center(me.panel_x, me.panel_y)
             if s.tick <= 32 then
-                local dy = ((32 - s.tick) * 0x10_0000) // 32
-                me.pos = Vec3.new(cx, int.i32(cy + dy), 0)
+                me.sprite.alpha = if s.tick >= 32 then nil else (s.tick // 2)
             elseif s.tick > s.done_tick then
                 local sink = s.tick - s.done_tick
                 if sink >= 32 then
@@ -696,10 +766,9 @@ local OLDWOOD_KIND = new.kind {
                     me:set_lifecycle("destroy")
                     return
                 end
-                local dy = (sink * 0x10_0000) // 32
-                me.pos = Vec3.new(cx, int.i32(cy + dy), 0)
+                me.sprite.alpha = (32 - sink) // 2
             else
-                me.pos = Vec3.new(cx, cy, 0)
+                me.sprite.alpha = nil
             end
             if s.tick >= 73 and (s.tick - 73) % 15 == 0 and s.idx < s.count then
                 s.idx += 1
@@ -769,8 +838,8 @@ local HOLE_SEED_KIND = new.kind {
                         end
                     end
                 else
-                    -- ROM `0x080E003E`: puff + SFX `0x112` (`guard`) if front panel isn't an empty hole!
-                    battle.effect(Vec3.new(p.x, p.y, 0x10_0000), FX.puff)
+                    -- ROM `0x080E003E`: `14-06` hit FX + SFX `0x112` (`guard`) if front panel isn't an empty hole!
+                    battle.effect(Vec3.new(p.x, p.y, 0), FX.seed_fizzle)
                     battle.play_sound(SFX.guard)
                 end
                 me.visible = false
@@ -914,7 +983,9 @@ local METEORS_FALL_KIND = new.kind {
             local s = me.state :: MeteorFallState
             s.tick += 1
             if s.tick <= 30 then
-                field.highlight(me.panel_x, me.panel_y)
+                if (s.tick // 5) % 2 == 0 then
+                    field.highlight(me.panel_x, me.panel_y)
+                end
                 if s.tick == 30 then
                     me.visible = true
                     battle.play_sound(SFX.meteor_fall)
@@ -934,13 +1005,13 @@ local METEORS_FALL_KIND = new.kind {
                     region = regions.single,
                     hit_effect = sparks.fire,
                     target = collision.hits_navis,
-                    self_type = collision.piercing_break,
+                    self_type = collision.thrown,
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
                 if field.solid(me.panel_x, me.panel_y) or bit32.btest(field.flags(me.panel_x, me.panel_y), TARGETABLE_PANEL_MASK) then
-                    battle.effect(Vec3.new(s.tx, s.ty, 0x10_0000), FX.explosion)
+                    battle.effect(Vec3.new(s.tx, s.ty, 0), FX.meteor_burst)
                     battle.play_sound(SFX.blast)
                     battle.shake_camera(1, 15)
                 end
@@ -1051,6 +1122,7 @@ type PoltProjState = {
     tick: number,
     fly_ticks: number,
     spr: SpriteAsset?,
+    anim_id: number,
     pal: number,
     flip_val: number,
     shadow_ground: boolean,
@@ -1098,6 +1170,7 @@ local POLT_THROW_KIND = new.kind {
         tick = "u16",
         fly_ticks = "u16",
         spr = "sprite",
+        anim_id = "u8",
         pal = "u8",
         flip_val = "u8",
         shadow_ground = "bool",
@@ -1116,7 +1189,7 @@ local POLT_THROW_KIND = new.kind {
             sp.shadow = if s.shadow_ground then "ground" else "with_sprite"
             sp.palette = s.pal
             sp:set_flip(s.flip_val)
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = s.anim_id, 0xFF
             s.sx, s.sy = field.center(me.panel_x, me.panel_y)
             s.tick = 0
             s.fly_ticks = 1
@@ -1145,9 +1218,18 @@ local POLT_THROW_KIND = new.kind {
                     s.tx, s.ty = field.center(tpx, tpy)
                     local dx_px = math.abs(s.tx - s.sx) // 0x10000
                     local dy_px = math.abs(s.ty - s.sy) // 0x10000
-                    local dist_px = math.max(dx_px, dy_px)
-                    s.fly_ticks = math.max(1, dist_px // 8)
-                    battle.play_sound(SFX.obstacle_throw)
+                    local dist_sq = dx_px * dx_px + dy_px * dy_px
+                    local dist_px = 0
+                    if dist_sq > 0 then
+                        local x = dist_sq
+                        local y = (x + 1) // 2
+                        while y < x do
+                            x = y
+                            y = (x + dist_sq // x) // 2
+                        end
+                        dist_px = x
+                    end
+                    s.fly_ticks = if dist_px >= 8 then (dist_px // 8) else 8
                 end
             else
                 local ft = s.tick - 62
@@ -1157,16 +1239,16 @@ local POLT_THROW_KIND = new.kind {
                     local pz = int.i32(((s.fly_ticks - ft) * 0x40_0000) // s.fly_ticks)
                     me.pos = Vec3.new(px, py, pz)
                 else
-                    -- ROM `0x080B010C`: hardcoded 150 Null `collision.piercing` (`col 0x12/0x13`), `hit_mod=3`!
+                    -- ROM `0x080B010C`: hardcoded 150 Null `collision.attack`, `sparks.blast`, `hit_mod=3`!
                     dim_hitbox(me, {
                         panel_x = s.tpx,
                         panel_y = s.tpy,
                         element = 0,
                         z = 0,
                         region = regions.single,
-                        hit_effect = sparks.plain,
+                        hit_effect = sparks.blast,
                         target = collision.hits_navis,
-                        self_type = collision.piercing,
+                        self_type = collision.attack,
                         damage = 150,
                         stamina = 0,
                         hit_mod = 3,
@@ -1225,8 +1307,12 @@ local POLTRGST_KIND = new.kind {
                         and kid ~= "trap/dark-hole"
                         and kid ~= "navis/darkman-hole"
                         and kid ~= "navis/dark-hole"
+                        and kid ~= "pa/evercrse-haunt"
+                        and kid ~= "pa/bodygrd-striker"
+                        and kid ~= "pa/momquake-spawner"
                     if obj.active and not obj:status("dead") and obj.action ~= 2 and throwable then
                         local spr, sh_ground = resolve_obstacle_sprite(obj)
+                        local anim_id = obj.sprite.animation
                         local proj = battle.spawn(POLT_THROW_KIND)
                         if proj then
                             proj.panel_x, proj.panel_y = obj.panel_x, obj.panel_y
@@ -1234,6 +1320,7 @@ local POLTRGST_KIND = new.kind {
                             proj.run_while_dimmed = true
                             local ps = proj.state :: PoltProjState
                             ps.spr = spr
+                            ps.anim_id = anim_id
                             ps.pal = obj.sprite.palette
                             ps.flip_val = if obj.sprite.hflip then 1 else 0
                             ps.shadow_ground = sh_ground
@@ -1319,7 +1406,7 @@ local JEALOUSY_KIND = new.kind {
                                 element = 0,
                                 z = 0,
                                 region = regions.single,
-                                hit_effect = sparks.chip_destruction,
+                                hit_effect = sparks.heavy,
                                 target = collision.hits_navis,
                                 self_type = collision.chip_destroy_break,
                                 damage = bit32.band(word, 0xFFFF),
@@ -1445,12 +1532,13 @@ STANDOUT_FLAME_KIND = new.kind {
             end
             -- ROM `0x080ECBB8`: `col 0x01/0x02` (`collision.attack`), `hit_mod = 3`!
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.fire)
+            me.collision:set_hit_effect(sparks.shock)
             me.collision:set_region(regions.single)
             me.collision:present()
             local s = me.state :: StandFlameState
             s.tick = 0
             s.fading = false
+            field.highlight(me.panel_x, me.panel_y)
             battle.play_sound(SFX.fire_damage)
             me:set_lifecycle("update")
             me:update_sprite()
@@ -1467,6 +1555,9 @@ STANDOUT_FLAME_KIND = new.kind {
             end
             local s = me.state :: StandFlameState
             s.tick += 1
+            if not s.fading then
+                field.highlight(me.panel_x, me.panel_y)
+            end
             if not s.fading and s.tick == 12 then
                 -- ROM `0x080ECC40`: ONLY spawns next `0c-38` if current panel is SOLID (`0x10`);
                 -- once it reaches the hole panel, it stops advancing and plays `anim 1` (`13t`)!
@@ -1533,7 +1624,8 @@ local function make_fire_pillar_action(id: string): Action
                 me.attack_lockout = 30 -- ROM `0x080B44CE` (`0x1E`)
                 me:set_animation(anims.ROPE_WINDUP) -- ROM `0x3A`
                 me:set_status("using_action", true)
-                me:set_status("guard", true) -- ROM `0x080B4438`: Guard defense during pillar
+                me:set_status_timer("invulnerable", 0xFFFF)
+                me:set_status("invulnerable", true)
                 local dmg = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 local pil = battle.spawn(STANDOUT_PILLAR_KIND)
                 if pil then
@@ -1574,7 +1666,8 @@ local function make_fire_pillar_action(id: string): Action
             end
             s.timer += 1
             if s.timer >= 75 then
-                me:set_status("guard", false)
+                me:set_status_timer("invulnerable", 0)
+                me:set_status("invulnerable", false)
                 me:exit_attack()
             end
         end,
@@ -1590,6 +1683,9 @@ end
 --    `collision.attack` non-piercing, `hit_mod=3`, SFX `0xAE`, cracks solid panels, hides over missing)!
 -- =============================================================================
 type GeyserObjState = { tick: number }
+type WatrWaveState = { tick: number, done: boolean }
+
+local WATRLINE_WAVE_KIND: Kind
 
 local WATRLINE_GEYSER_KIND = new.kind {
     id = "mega/watrline-geyser",
@@ -1619,11 +1715,21 @@ local WATRLINE_GEYSER_KIND = new.kind {
             end
             local s = me.state :: GeyserObjState
             s.tick += 1
-            if s.tick == 5 then
+            if s.tick == 20 then
                 me:set_animation(1) -- 40t loop
-            elseif s.tick == 45 then
-                me:set_animation(2)
-            elseif s.tick >= 50 then
+                local wx = me.panel_x + me.facing
+                if field.valid(wx, me.panel_y) then
+                    local w = battle.spawn(WATRLINE_WAVE_KIND)
+                    if w then
+                        w.panel_x, w.panel_y = wx, me.panel_y
+                        w.alliance, w.flip = me.alliance, me.flip
+                        w.element = 2
+                        w:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                    end
+                end
+            elseif s.tick == 60 then
+                me:set_animation(2) -- 20t end
+            elseif s.tick >= 80 then
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -1635,9 +1741,6 @@ local WATRLINE_GEYSER_KIND = new.kind {
     end,
 }
 
-type WatrWaveState = { tick: number, done: boolean }
-
-local WATRLINE_WAVE_KIND: Kind
 WATRLINE_WAVE_KIND = new.kind {
     id = "mega/watrline-wave",
     pool = "attack",
@@ -1664,12 +1767,13 @@ WATRLINE_WAVE_KIND = new.kind {
             me:setup_collision(collision.attack, collision.hits_navis, 3)
             me.collision:set_hit_effect(sparks.aqua)
             local p = field.panel(me.panel_x, me.panel_y)
-            if p == nil or p.kind == "missing" then
+            if p == nil or p.kind == "metal" then
                 me.visible = false
                 me.collision:set_region(nil)
             else
                 me.visible = true
                 me.collision:set_region(regions.single)
+                field.highlight(me.panel_x, me.panel_y)
                 battle.play_sound(SFX.water_step) -- SFX `0xAE`
                 if field.solid(me.panel_x, me.panel_y) then
                     field.crack(me.panel_x, me.panel_y)
@@ -1709,13 +1813,14 @@ WATRLINE_WAVE_KIND = new.kind {
                 end
                 s.done = true
             end
-            if s.tick >= 16 then
+            if s.tick >= 26 then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
             if me.visible then
+                field.highlight(me.panel_x, me.panel_y)
                 me:update_sprite()
             end
             c:present()
@@ -1760,19 +1865,11 @@ local function make_aqua_jet_action(id: string): Action
                     if g then
                         g.panel_x, g.panel_y = fx, fy
                         g.alliance, g.flip = me.alliance, me.flip
-                    end
-                    local wx = fx + me.facing
-                    if field.valid(wx, fy) then
-                        local w = battle.spawn(WATRLINE_WAVE_KIND)
-                        if w then
-                            w.panel_x, w.panel_y = wx, fy
-                            w.alliance, w.flip = me.alliance, me.flip
-                            w.element = 2
-                            w:set_damage_word(dmg)
-                        end
+                        g.element = 2
+                        g:set_damage_word(dmg)
                     end
                 else
-                    -- ROM `0x080B454C`: 10-dmg Aqua fizzle (`hit_mod = 0`, NO puff!) + SFX `0x90`!
+                    -- ROM `0x080B454C`: 10-dmg Aqua fizzle (`thrown`, `sparks.heavy`, `hit_mod = 0`) + SFX `0x90`!
                     if field.valid(fx, fy) then
                         battle.hitbox(me, {
                             panel_x = fx,
@@ -1780,9 +1877,9 @@ local function make_aqua_jet_action(id: string): Action
                             element = 2,
                             z = 0,
                             region = regions.single,
-                            hit_effect = sparks.aqua,
+                            hit_effect = sparks.heavy,
                             target = collision.hits_navis,
-                            self_type = collision.attack,
+                            self_type = collision.thrown,
                             damage = 10,
                             stamina = 0,
                             hit_mod = 0,
@@ -1836,7 +1933,7 @@ local function make_elec_bolt_action(id: string): Action
                 return
             end
             s.timer += 1
-            if s.timer >= 10 and (s.timer - 10) % 4 == 0 then
+            if s.timer >= 11 and (s.timer - 11) % 4 == 0 then
                 local col = s.step + me.facing
                 s.step = col
                 if not field.valid(col, 1) then
@@ -1847,7 +1944,19 @@ local function make_elec_bolt_action(id: string): Action
                 for y = 3, 1, -1 do
                     for _, obj in field.all_objects(me.alliance) do
                         local kid = obj.kind.id or ""
-                        if obj.active and not obj:status("dead") and obj.action ~= 2 and kid ~= "navis/dark-hole" and obj.panel_x == col and obj.panel_y == y then
+                        if
+                            obj.active
+                            and not obj:status("dead")
+                            and obj.action ~= 2
+                            and kid ~= "trap/dark-hole"
+                            and kid ~= "navis/darkman-hole"
+                            and kid ~= "navis/dark-hole"
+                            and kid ~= "pa/evercrse-haunt"
+                            and kid ~= "pa/bodygrd-striker"
+                            and kid ~= "pa/momquake-spawner"
+                            and obj.panel_x == col
+                            and obj.panel_y == y
+                        then
                             -- ROM `0x080ECF6C`: `Attack[0xAD]` plays `SFX 0xBB` (`lightning`), `col 0x01/0x02` (`collision.attack`),
                             -- `region 0x10` (`regions.ring`), Elec, `hit_mod = 3`, NO camera shake!
                             hitbox.spawn(me, {
@@ -1866,6 +1975,7 @@ local function make_elec_bolt_action(id: string): Action
                             local cx, cy = field.center(col, y)
                             battle.effect(Vec3.new(cx, cy, 0), FX.lightning)
                             battle.play_sound(SFX.lightning)
+                            break
                         end
                     end
                 end
@@ -1877,76 +1987,12 @@ end
 -- =============================================================================
 -- 14 & 15. GaiaSwrd (0x0DA, Wide) / GaiaBlad (0x114, Long 2x1): Wood Style Mega!
 --    ROM `0x0800F878` & `0x080B16CE` & `0x080D65CC` rows 11/12:
---    Requires `me.element == 4` (Wood), absorbs ALL subsequent non-PA chips in hand
---    (keeping PA chips in hand and continuing past them!), uses `sword` blade (`0c-00`),
+--    Requires `me.element == 4` (Wood), absorbs ALL subsequent non-PA chips at Custom Screen
+--    commit (`builder::fold_absorbers`, keeping PAs), uses `sword` blade (`0c-00`),
 --    `sword-slash` (`0c-0c` anim 0/1 pal 8, properly flipped via `bit32.bxor(alliance, flip)`!),
---    strikes on tick 9 of 22-tick `SWORD_SWING` -> 5-tick `SWORD_RECOVER`, SFX `0x75`!
+--    strikes on tick 8 of 22-tick `SWORD_SWING` -> 7-tick `SWORD_RECOVER` (`29t`), SFX `0x75`!
 -- =============================================================================
-local GAIA_SKIP: { [string]: boolean } = {
-    custswrd = true,
-    muramasa = true,
-    mettaur = true,
-    bunny = true,
-    spikey = true,
-    swordy = true,
-    jelly = true,
-    mushy = true,
-    momogra = true,
-    killreye = true,
-    scuttlst = true,
-}
-
 type GaiaState = { timer: number, total_dmg: number, misfire: boolean }
-
-local function absorb_gaia_hand(me: Object): number
-    local side = me.alliance
-    local cur = battle.hand_cursor(side)
-    local absorbed = 0
-    local kept: { { chip: Chip, damage: number, ab: number, cb: number, turn: number, marks: number } } = {}
-    local slot = cur
-    local total_slots = cur
-    while slot < 10 do
-        local c = chip_hand.chip(side, slot)
-        if c == nil then
-            break
-        end
-        total_slots = slot + 1
-        local d = (battle.hand_entry(side, slot, "damage") :: number) or 0
-        local ab = (battle.hand_entry(side, slot, "attack_bonus") :: number) or 0
-        local cb = (battle.hand_entry(side, slot, "charge_bonus") :: number) or 0
-        local trn = (battle.hand_entry(side, slot, "turn") :: number) or 0
-        local mrk = (battle.hand_entry(side, slot, "marks") :: number) or 0
-        local cls: string? = c.class
-        if cls == "program_advance" then
-            -- ROM `0x0800F8B0`: keep PAs (clearing their attack bonus `0x0800F90A`) and keep scanning subsequent chips!
-            kept[#kept + 1] = { chip = c :: Chip, damage = d, ab = 0, cb = cb, turn = trn, marks = mrk }
-        else
-            local cid = c.id or ""
-            if chip_hand.damages(side, slot) and not GAIA_SKIP[cid] and d < 9999 then
-                absorbed += d + ab + cb
-            end
-        end
-        slot += 1
-    end
-    for i = cur, total_slots - 1 do
-        local k = kept[i - cur + 1]
-        if k ~= nil then
-            battle.set_hand_entry(side, i, "chip", k.chip)
-            battle.set_hand_entry(side, i, "damage", k.damage)
-            battle.set_hand_entry(side, i, "attack_bonus", k.ab)
-            battle.set_hand_entry(side, i, "charge_bonus", k.cb)
-            battle.set_hand_entry(side, i, "turn", k.turn)
-            battle.set_hand_entry(side, i, "marks", k.marks)
-        else
-            battle.set_hand_entry(side, i, "chip", nil)
-            battle.set_hand_entry(side, i, "damage", 0)
-            battle.set_hand_entry(side, i, "attack_bonus", 0)
-            battle.set_hand_entry(side, i, "charge_bonus", 0)
-        end
-    end
-    me.chips_held = #kept
-    return absorbed
-end
 
 local function make_gaia_action(id: string, region: Region, slash_fx: Effect): Action
     return new.action {
@@ -1968,10 +2014,8 @@ local function make_gaia_action(id: string, region: Region, slash_fx: Effect): A
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 attachment.attach(me, swords.blade, "related", 0)
-                local base = me.attack_damage + me.extra
-                local absorbed = absorb_gaia_hand(me)
-                s.total_dmg = math.clamp(base + absorbed, 0, 9999)
-                battle.play_sound(swords.swing) -- ROM SFX `0x75` (NO bonus chime during battle!)
+                s.total_dmg = math.clamp(me.attack_damage + me.extra, 0, 9999)
+                battle.play_sound(swords.swing) -- ROM SFX `0x75`
             end
             if s.misfire then
                 s.timer += 1
@@ -1980,14 +2024,15 @@ local function make_gaia_action(id: string, region: Region, slash_fx: Effect): A
                 end
                 return
             end
-            if s.timer == 9 then
+            if s.timer == 8 then
                 local tx = me.panel_x + me.facing
+                local z_hit = int.i32(me.pos.z + 0x08_0000)
                 if field.valid(tx, me.panel_y) then
                     hitbox.spawn(me, {
                         panel_x = tx,
                         panel_y = me.panel_y,
                         element = 4, -- Wood (`4` in Saito)
-                        z = 0,
+                        z = z_hit,
                         region = region,
                         hit_effect = sparks.wood,
                         target = collision.hits_navis,
@@ -1996,14 +2041,14 @@ local function make_gaia_action(id: string, region: Region, slash_fx: Effect): A
                         stamina = me.hit_param,
                         hit_mod = 3,
                     })
-                    local cx, cy = field.center(tx, me.panel_y)
-                    battle.effect(Vec3.new(cx, cy, 0x10_0000), slash_fx, bit32.bxor(me.alliance, me.flip))
                 end
+                local sx = int.i32(me.pos.x + me.facing * 0x28_0000)
+                battle.effect(Vec3.new(sx, me.pos.y, z_hit), slash_fx, bit32.bxor(me.alliance, me.flip))
             elseif s.timer == 22 then
                 me:set_animation(anims.SWORD_RECOVER)
             end
             s.timer += 1
-            if s.timer >= 27 then
+            if s.timer >= 29 then
                 me.related1 = nil
                 me:exit_attack()
             end
@@ -2022,7 +2067,7 @@ local chips: { [string]: Chip } = {
         damage = 200,
         hit_param = 0,
         lockout = 0,
-        flags = { "dimming", "has_damage", "library" },
+        flags = { "dimming", "library" },
         dimming = guardian_hook,
     },
     zeushamr = {
@@ -2058,10 +2103,14 @@ local chips: { [string]: Chip } = {
         class = "mega",
         rarity = 3,
         mb = 72,
-        damage = 100,
+        damage = {
+            formula = "count",
+            of = { panels = "grass" },
+            by_count = { 100, 120, 140, 160, 180, 200, 220, 240, 260, 280, 300, 320, 340, 360, 380, 400, 420, 440, 460 },
+        },
         hit_param = 0,
         lockout = 0,
-        flags = { "dimming", "has_damage", "library" },
+        flags = { "dimming", "has_damage", "library", "variable_damage" },
         dimming = hole_summon_hook(true),
     },
     meteors = {
@@ -2093,7 +2142,7 @@ local chips: { [string]: Chip } = {
         damage = 150,
         hit_param = 0,
         lockout = 0,
-        flags = { "dimming", "has_damage", "library" },
+        flags = { "dimming", "library" },
         dimming = function(user: Object, spec: DimmingChipSpec): Object?
             return dimming_chips.spawn(POLTRGST_KIND, user, spec, true)
         end,
@@ -2207,6 +2256,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage", "library" },
+        traits = { "absorbs_following" },
     },
     gaiablad = {
         action = make_gaia_action("gaiablad/action", regions.long, FX.gaia_long),
@@ -2220,6 +2270,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage", "library" },
+        traits = { "absorbs_following" },
     },
 }
 

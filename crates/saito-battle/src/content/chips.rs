@@ -213,6 +213,12 @@ impl ChipTraits {
     /// when it comes to (EXE4's 0x080EECF6: chip 0x38, Slasher, named as
     /// it slashes, 0x080ED642; EXE5's 0x080F04A4 and 0x080ED41E).
     pub const NOT_NAMED_ON_USE: u16 = 0x1000;
+    /// Excluded from following `Atk+`/`Navi+`/element plus modifiers in the
+    /// custom screen (`sub_800F970` / `0x08011510` in EXE3: e.g. `Muramasa`).
+    pub const NO_PLUS_MODIFIER: u16 = 0x2000;
+    /// Absorbs following attack chips' total power in the custom screen
+    /// (`sub_800F878` in EXE3: `GaiaSwrd` / `GaiaBlde`).
+    pub const ABSORBS_FOLLOWING: u16 = 0x4000;
     pub(crate) const NAMES: &[(u32, &str)] = &[
         (0x01, "no_chain"),
         (0x02, "aura_bonus"),
@@ -222,6 +228,8 @@ impl ChipTraits {
         (0x400, "hides_damage_as_a"),
         (0x800, "no_icon_when_next"),
         (0x1000, "not_named_on_use"),
+        (0x2000, "no_plus_modifier"),
+        (0x4000, "absorbs_following"),
     ];
 
     pub fn has(self, bit: u16) -> bool {

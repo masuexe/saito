@@ -288,7 +288,7 @@ fn barrier(b: &mut Battle, r: ObjectRef) {
             }
             return;
         }
-    } else if (spec.popped || !dimmed) && c.barrier_timer != 0xFFFF {
+    } else if (spec.popped || rule.ticks_while_dimmed || !dimmed) && c.barrier_timer != 0xFFFF {
         // A popped barrier times out even while dimmed.
         let t = c.barrier_timer as i32 - 1;
         c.barrier_timer = t as u16;

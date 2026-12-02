@@ -123,7 +123,7 @@ language = "ko"
 "bowlmanv3" = { name = "보울맨V3", description = "볼링 핀이 모든\n3열을 휩쓴다!" }
 "bowlmanv4" = { name = "보울맨V4", description = "볼링 핀이 모든\n3열을 휩쓴다!" }
 "navrcycl" = { name = "내비리사이클", description = "마지막에 쓴 내비/\n메가 칩을 재발동!" }
-"foldrbak" = { name = "폴더리턴", description = "모든 칩을 폴더에\n복원하고 HP 회복!" }
+"foldrbak" = { name = "폴더리턴", description = "모든 칩을 폴더에\n복원한다!" }
 "bass" = { name = "포르테", description = "적 에어리어에\n기관총 탄막 발사!" }
 "bass-137" = { name = "포르테+", description = "어스브레이커로\n패널을 분쇄!" }
 "serenade" = { name = "세레나데", description = "홀리쇼크 충격파로\n적진 전체 타격!" }

@@ -100,7 +100,7 @@ GUARDIAN_STATUE_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.navi, collision.navi_target, 3)
+            me:setup_collision(collision.neutral_object, collision.everything, 3)
             me.collision:set_region(nil)
             me.collision:present()
             me:set_lifecycle("update")
@@ -247,7 +247,7 @@ GUARDIAN_STATUE_KIND = new.kind {
         o.panel_x, o.panel_y = x, y
         o.future_panel_x, o.future_panel_y = x, y
         o.alliance, o.flip = side, 0
-        o.element = 3
+        o.element = 0
         o:set_damage_word(200)
         ;(o.state :: GuardianStatueState).staged = true
         o.run_while_paused = true

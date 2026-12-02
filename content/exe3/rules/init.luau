@@ -307,30 +307,13 @@ local rules: Rules = {
             end
             return nil
         end,
-        chip_substitute = function(side: number, _navi: Object, chip: Chip): Chip?
-            if chip.id == "navrcycl" then
-                local last, bonus = api.last_navi_chip()
-                if last ~= nil then
-                    local s = api.state(side)
-                    s.navrcycl_active = true
-                    s.navrcycl_bonus = bonus
-                    return last
-                end
-            end
+        chip_substitute = function(_side: number, _navi: Object, _chip: Chip): Chip?
             return nil
         end,
-        chip_prepared = function(side: number, navi: Object, _chip: Chip)
-            local s = api.state(side)
-            if s.navrcycl_active and s.navrcycl_bonus > 0 then
-                navi.extra = math.clamp(navi.extra + s.navrcycl_bonus, 0, 0xFFFF)
-                s.navrcycl_bonus = 0
-            end
-        end,
+        chip_prepared = function(_side: number, _navi: Object, _chip: Chip) end,
         chip_check = function(side: number, _navi: Object, chip: Chip?): Chip?
-            local s = api.state(side)
-            if s.navrcycl_active then
-                s.navrcycl_active = false
-                return nil
+            if chip ~= nil and chip.id == "navrcycl" and api.last_navi_chip() == nil then
+                return invalid
             end
             if not chip_allowed(side, chip) then
                 return invalid

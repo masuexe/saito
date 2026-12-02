@@ -1420,6 +1420,9 @@ impl CoreApi for Battle {
     }
 
     fn request_custom_screen(&mut self) {
+        if self.gauge.value >= crate::hud::CustomGauge::FULL {
+            self.set_flags(crate::battle::battle_flags::GAUGE_FULL);
+        }
         self.set_flags(crate::battle::battle_flags::CUSTOM_REQUESTED);
     }
 

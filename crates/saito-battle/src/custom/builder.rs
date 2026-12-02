@@ -161,6 +161,7 @@ pub fn build(
                 Some(FormedAdvance { chip: result, picks: picks.len() as u8, start: start as u8, len: len as u8, names });
         }
         fold_modifiers(&mut entries, library);
+        fold_absorbers(&mut entries, library);
     }
     let hand = ChipHand {
         cursor: 0,
@@ -243,7 +244,10 @@ fn codes_run(chips: &[FolderChip]) -> bool {
 
 /// Whether modifier `m` applies to a chip of `flags` and `element` right before it
 /// (`sub_8029224` / EXE3 `0x0800F9E0`'s test).
-fn applies(m: ChipModifier, flags: ChipFlags, element: Element) -> bool {
+fn applies(m: ChipModifier, flags: ChipFlags, traits: crate::content::ChipTraits, element: Element) -> bool {
+    if traits.has(crate::content::ChipTraits::NO_PLUS_MODIFIER) {
+        return false;
+    }
     match m {
         ChipModifier::AttackPlus => flags.has(ChipFlags::HAS_DAMAGE),
         ChipModifier::FirePlus => flags.has(ChipFlags::HAS_DAMAGE) && element == Element::Fire,
@@ -262,11 +266,11 @@ fn applies(m: ChipModifier, flags: ChipFlags, element: Element) -> bool {
 /// `prev` ([`fold_modifiers`]'s test; a Program Advance the picks form
 /// aside). A chip that isn't a modifier never does.
 pub fn stays_unfolded(library: &dyn Library, prev: Option<ChipHandle>, chip: ChipHandle) -> bool {
-    let (flags, element) = prev.map_or((ChipFlags(0), Element::Null), |p| {
+    let (flags, traits, element) = prev.map_or((ChipFlags(0), crate::content::ChipTraits(0), Element::Null), |p| {
         let d = library.chip(p);
-        (d.flags, d.element)
+        (d.flags, d.traits, d.element)
     });
-    library.chip(chip).modifier.is_some_and(|m| !applies(m, flags, element))
+    library.chip(chip).modifier.is_some_and(|m| !applies(m, flags, traits, element))
 }
 
 /// `sub_8029224`: a modifier right after a chip it applies to folds into
@@ -281,11 +285,12 @@ fn fold_modifiers(entries: &mut [Entry; 6], library: &dyn Library) {
             i += 1;
             continue;
         };
-        let (prev_flags, prev_element) = entries[i - 1].id.map_or((ChipFlags(0), Element::Null), |p| {
-            let d = library.chip(p);
-            (d.flags, d.element)
-        });
-        if !applies(m, prev_flags, prev_element) {
+        let (prev_flags, prev_traits, prev_element) =
+            entries[i - 1].id.map_or((ChipFlags(0), crate::content::ChipTraits(0), Element::Null), |p| {
+                let d = library.chip(p);
+                (d.flags, d.traits, d.element)
+            });
+        if !applies(m, prev_flags, prev_traits, prev_element) {
             i += 1;
             continue;
         }
@@ -308,6 +313,42 @@ fn fold_modifiers(entries: &mut [Entry; 6], library: &dyn Library) {
     }
 }
 
+/// `A6BE 0x0800F878` (`GaiaSwrd` / `GaiaBlad`): at Custom Screen commit,
+/// the first chip with [`ChipTraits::ABSORBS_FOLLOWING`] consumes every
+/// following non-PA chip in the hand, adding `(damage + bonus)` of
+/// fixed-damage / Navi chips (excluding variable-damage and
+/// [`ChipTraits::NO_PLUS_MODIFIER`] chips) into its own damage, while
+/// Program Advances stay (clearing their bonus) and scanning continues
+/// past them.
+fn fold_absorbers(entries: &mut [Entry; 6], library: &dyn Library) {
+    let Some(i) = entries.iter().position(|e| {
+        e.id.is_some_and(|id| library.chip(id).traits.has(crate::content::ChipTraits::ABSORBS_FOLLOWING))
+    }) else {
+        return;
+    };
+    let mut j = i + 1;
+    while j < entries.len() {
+        let Some(cid) = entries[j].id else {
+            break;
+        };
+        let d = library.chip(cid);
+        if d.class == ChipClass::ProgramAdvance {
+            entries[j].bonus = 0;
+            j += 1;
+            continue;
+        }
+        if (d.flags.has(ChipFlags::HAS_DAMAGE) || d.flags.has(ChipFlags::NAVI))
+            && !d.flags.has(ChipFlags::DAMAGE_SHOWN_VARIABLE)
+            && !d.traits.has(crate::content::ChipTraits::NO_PLUS_MODIFIER)
+        {
+            let add = entries[j].damage.saturating_add(entries[j].bonus);
+            entries[i].damage = entries[i].damage.saturating_add(add);
+        }
+        entries.copy_within(j + 1.., j);
+        entries[entries.len() - 1] = EMPTY;
+    }
+}
+
 /// The game's way of taking entries out: entries from `from` move to
 /// `to` onward, one by one, up to and with the end marker; entries past
 /// the end marker keep what they held, and each entry keeps its bonus
@@ -315,7 +356,7 @@ fn fold_modifiers(entries: &mut [Entry; 6], library: &dyn Library) {
 fn shift_up(entries: &mut [Entry; 6], to: usize, from: usize) {
     let (mut dst, mut src) = (to, from);
     loop {
-        let e = entries[src];
+        let e = entries.get(src).copied().unwrap_or(EMPTY);
         let bonus = entries[dst].bonus;
         entries[dst] = Entry { bonus, ..e };
         if e.id.is_none() {
@@ -374,6 +415,9 @@ mod tests {
     const NAVI: ChipId = 4;
     const FIRE_HIT: ChipId = 5;
     const AQUA_HIT: ChipId = 6;
+    const NO_PLUS: ChipId = 7;
+    const GAIA: ChipId = 8;
+    const VAR_DMG: ChipId = 9;
 
     fn library() -> TestLibrary {
         let damaging = chip(ChipClass::Standard, EVERY_CODE, ChipFlags::HAS_DAMAGE, 40);
@@ -385,6 +429,23 @@ mod tests {
                 (NAVI, chip(ChipClass::Mega, EVERY_CODE, ChipFlags::NAVI, 100)),
                 (FIRE_HIT, ChipData { element: Element::Fire, ..chip(ChipClass::Standard, EVERY_CODE, ChipFlags::HAS_DAMAGE, 80) }),
                 (AQUA_HIT, ChipData { element: Element::Aqua, ..chip(ChipClass::Standard, EVERY_CODE, ChipFlags::HAS_DAMAGE, 60) }),
+                (
+                    NO_PLUS,
+                    ChipData {
+                        element: Element::Fire,
+                        traits: crate::content::ChipTraits(crate::content::ChipTraits::NO_PLUS_MODIFIER),
+                        ..chip(ChipClass::Mega, EVERY_CODE, ChipFlags::HAS_DAMAGE | ChipFlags::VARIABLE_DAMAGE, 0)
+                    },
+                ),
+                (
+                    GAIA,
+                    ChipData {
+                        element: Element::Wood,
+                        traits: crate::content::ChipTraits(crate::content::ChipTraits::ABSORBS_FOLLOWING),
+                        ..chip(ChipClass::Mega, EVERY_CODE, ChipFlags::HAS_DAMAGE, 100)
+                    },
+                ),
+                (VAR_DMG, chip(ChipClass::Standard, EVERY_CODE, ChipFlags::HAS_DAMAGE | ChipFlags::DAMAGE_SHOWN_VARIABLE | ChipFlags::VARIABLE_DAMAGE, 0)),
                 (0xC0, modifier(ChipModifier::AttackPlus, 10)),
                 (0xC1, modifier(ChipModifier::NaviPlus, 20)),
                 (0xC4, modifier(ChipModifier::FirePlus, 30)),
@@ -570,5 +631,33 @@ mod tests {
         assert_eq!(build(&pa1, 1, &mut used, &lib, false, crate::setup::PaLimit::OnceTotal, |id| lib.chip(id).damage).program_advance.map(|p| p.chip), Some(ChipHandle(0x140)));
         assert_eq!(build(&pa1, 2, &mut used, &lib, false, crate::setup::PaLimit::OnceTotal, |id| lib.chip(id).damage).program_advance, None);
         assert_eq!(build(&pa2, 3, &mut used, &lib, false, crate::setup::PaLimit::OnceTotal, |id| lib.chip(id).damage).program_advance, None);
+    }
+
+    #[test]
+    fn no_plus_modifier_rejects_atk_and_elem_plus() {
+        let b = built(&[pick(NO_PLUS, 0), pick(0xC0, 26), pick(0xC4, 26)]);
+        assert_eq!(b.hand.ids[..4], ids([NO_PLUS, 0xC0, 0xC4, NONE]));
+        assert_eq!(b.hand.attack_bonus[..3], [0, 0, 0]);
+    }
+
+    #[test]
+    fn absorbs_following_folds_damage_and_keeps_program_advances() {
+        // Full 6-entry hand: Gaia absorbs Cannon (40), Navi (100), FireHit (80),
+        // strips Quiet (0) & VarDmg (0), and leaves the hand with Gaia=320.
+        let full = built(&[pick(GAIA, 0), pick(CANNON, 0), pick(NAVI, 0), pick(QUIET, 0), pick(VAR_DMG, 0), pick(FIRE_HIT, 0)]);
+        assert_eq!(full.hand.ids, ids([GAIA, NONE, NONE, NONE, NONE, NONE]));
+        assert_eq!(full.hand.damage[0], 320);
+
+        // With Program Advance + Atk+10: PA stays (bonus cleared), chips after PA are still absorbed with their bonus.
+        let with_pa = built(&[pick(GAIA, 0), pick(CANNON, 0), pick(CANNON, 1), pick(CANNON, 2), pick(FIRE_HIT, 0), pick(0xC0, 26)]);
+        assert_eq!(with_pa.hand.ids[..3], ids([GAIA, 0x140, NONE]));
+        assert_eq!(with_pa.hand.damage[..2], [190, 300]);
+        assert_eq!(with_pa.hand.attack_bonus[..2], [0, 0]);
+
+        // Bonus on an absorbed PA doesn't survive and NO_PLUS_MODIFIER isn't added.
+        let cleared_pa_bonus = built(&[pick(GAIA, 0), pick(CANNON, 0), pick(CANNON, 1), pick(CANNON, 2), pick(0xC0, 26), pick(NO_PLUS, 0)]);
+        assert_eq!(cleared_pa_bonus.hand.ids[..3], ids([GAIA, 0x140, NONE]));
+        assert_eq!(cleared_pa_bonus.hand.damage[0], 100);
+        assert_eq!(cleared_pa_bonus.hand.attack_bonus[..2], [0, 0]);
     }
 }

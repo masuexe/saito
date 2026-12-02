@@ -1531,6 +1531,10 @@ local SNAKE_CTRL = new.kind {
 type DarkHoleState = { phase: number, ticks: number }
 
 local function darkhole_destroy(me: Object)
+    local s = me.state :: DarkHoleState?
+    if s and s.phase == 1 then
+        api.set_dark_hole(me.alliance, 0)
+    end
     if me.has_collision then
         me.collision:set_region(nil)
     end
@@ -1568,6 +1572,9 @@ local DARKHOLE_ACTIONS: { [number]: (Object) -> () } = {
             return
         end
         local s = me.state :: DarkHoleState
+        if s.phase == 1 then
+            api.set_dark_hole(me.alliance, 2)
+        end
         s.ticks -= 1
         if s.ticks > 0 then
             return
@@ -1576,9 +1583,10 @@ local DARKHOLE_ACTIONS: { [number]: (Object) -> () } = {
             s.phase = 1
             s.ticks = 100
             me.anim, me.anim_loaded = 1, 0xFF
-            api.set_dark_hole(me.alliance, 100)
+            api.set_dark_hole(me.alliance, 2)
             battle.play_sound(DARKHOLE_SOUND)
         elseif s.phase == 1 then
+            api.set_dark_hole(me.alliance, 0)
             s.phase = 2
             s.ticks = 18
             me.anim, me.anim_loaded = 2, 0xFF

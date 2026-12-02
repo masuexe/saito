@@ -1736,7 +1736,7 @@ mod tests {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             let anu = b.objects.get(find_obj(&b, "poison/anubis-statue").expect("Anubis statue must land"));
-            assert_eq!(anu.max_hp, 300, "Anubis HP matches ROM (300)");
+            assert_eq!(anu.max_hp, 50, "Anubis HP matches ROM (50)");
             assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "Anubis must drain opponent HP");
         }
         {
@@ -3048,7 +3048,7 @@ mod tests {
             let (mut b2, mut l2) = new_fight();
             load_hand(&mut b2, 1, &["protoman"]);
             load_hand(&mut b2, 0, &["navrcycl"]);
-            for t in 0..620 {
+            for t in 0..760 {
                 step(&mut b2, &mut l2, if t == 300 { keys::A } else { 0 }, if t == 2 { keys::A } else { 0 });
             }
             assert!(!b2.is_dimmed());
@@ -3098,7 +3098,7 @@ mod tests {
                 let (mut bg, mut lg) = new_fight();
                 load_hand(&mut bg, 0, &[giga]);
                 let mut saw_arm = false;
-                for t in 0..520 {
+                for t in 0..600 {
                     step(&mut bg, &mut lg, if t == 2 { keys::A } else { 0 }, 0);
                     if bg.objects.in_order().into_iter().any(|r| {
                         let o = bg.objects.get(r);
@@ -5236,18 +5236,35 @@ mod tests {
             let (mut b2, mut l2) = new_fight();
             load_hand(&mut b2, 0, &["alpharmsg", "navrcycl"]);
             b2.hands[0].attack_bonus[0] = 20; // Navi+20 applied
-            for t in 0..520 {
+            for t in 0..720 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
             }
+            assert!(!b2.is_dimmed(), "AlphArmΣ must finish dimming within 600t before NavRcycl");
             let hp_after_first = b2.objects.get(b2.player(1).unwrap()).hp;
             let dealt_first = 1000 - hp_after_first;
             assert!(dealt_first > 0 && dealt_first % 70 == 0, "AlphArmΣ +20 must hit in multiples of 70 (dealt={dealt_first})");
-            for t in 0..520 {
+            let mut saw_holo = false;
+            let mut saw_alpha2 = false;
+            let mut saw_beam2 = false;
+            for t in 0..760 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                for r in b2.objects.in_order() {
+                    let k = content.defs.kind(b2.objects.get(r).kind).key.as_str();
+                    if k.contains("navrcycl-holo") {
+                        saw_holo = true;
+                    } else if k.contains("alpharmsg-controller") {
+                        saw_alpha2 = true;
+                    } else if k.contains("alpha-shot") {
+                        saw_beam2 = true;
+                    }
+                }
             }
+            let hp_after_second = b2.objects.get(b2.player(1).unwrap()).hp;
             assert!(
-                b2.objects.get(b2.player(1).unwrap()).hp < hp_after_first,
-                "NavRcycl must replay AlphArmΣ (`navi` flag)"
+                hp_after_second < hp_after_first,
+                "NavRcycl must replay AlphArmΣ (`navi` flag) [hp1={hp_after_first}, hp2={hp_after_second}, dimmed={}, cursor={}, holo={saw_holo}, alpha={saw_alpha2}, beam={saw_beam2}]",
+                b2.is_dimmed(),
+                b2.hands[0].cursor,
             );
 
             // Z-Canon1 +10 bonus applies ONLY to initial activation (50x3=150), NOT subsequent A-press re-fire (40x3=120)!
@@ -5890,6 +5907,656 @@ mod tests {
             for _ in 0..120 {
                 step(&mut b, 0, 0);
             }
+        }
+    }
+
+    struct Exe3Harness {
+        content: Arc<Content>,
+        compat: &'static Compat,
+    }
+
+    impl Exe3Harness {
+        fn new() -> Self {
+            Self { content: exe3_content(), compat: Compat::exe3() }
+        }
+
+        fn chip(&self, name: &str) -> saito_content_api::ChipHandle {
+            self.content
+                .defs
+                .chip_by_key(&format!("exe3/{name}"))
+                .or_else(|| self.content.defs.chip_by_key(name))
+                .unwrap_or_else(|| panic!("missing chip {name}"))
+        }
+
+        fn panel(&self, name: &str) -> saito_battle::field::PanelType {
+            let idx = self
+                .content
+                .rules()
+                .panels
+                .names
+                .iter()
+                .position(|n| n == name)
+                .unwrap_or_else(|| panic!("missing panel {name}"));
+            saito_battle::field::PanelType(idx as u8)
+        }
+
+        fn fight(&self) -> (Battle, saito_battle::custom::Lockstep) {
+            use saito_battle::input::keys;
+            let setup_line = build_setup_line(self.compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let round_setup = setup_of(&setup, &self.content, self.compat).unwrap();
+            let mut b = Battle::new(round_setup, self.content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        }
+
+        fn load_hand(&self, b: &mut Battle, side: usize, chips: &[&str]) {
+            let mut ids = [None; 6];
+            let mut dmg = [0u16; 6];
+            for (i, &name) in chips.iter().enumerate().take(5) {
+                let cid = self.chip(name);
+                ids[i] = Some(cid);
+                dmg[i] = self.content.defs.chip(cid).record.damage;
+            }
+            b.hands[side].ids = ids;
+            b.hands[side].damage = dmg;
+            b.hands[side].attack_bonus = [0; 6];
+            b.hands[side].charge_bonus = [0; 6];
+            b.hands[side].cursor = 0;
+        }
+
+        fn step(b: &mut Battle, layers: &mut saito_battle::custom::Lockstep, p0: u16, p1: u16) {
+            let raw = [
+                PlayerTick { held: p0, ..Default::default() },
+                PlayerTick { held: p1, ..Default::default() },
+            ];
+            let input = layers.input(b, &raw);
+            b.tick(&input, TickEvents::default());
+            layers.follow(b);
+        }
+
+        fn count_kind(&self, b: &Battle, local_key: &str) -> usize {
+            b.objects
+                .in_order()
+                .into_iter()
+                .filter(|&r| saito_match::ids::local(&self.content.defs.kind(b.objects.get(r).kind).key) == local_key)
+                .count()
+        }
+
+        fn sprite_key<'a>(b: &'a Battle, r: saito_battle::object::ObjectRef) -> Option<&'a str> {
+            b.objects
+                .sprite(r)
+                .id
+                .and_then(|h| b.content.assets.name(saito_content_api::AssetKind::Sprite, h.0))
+                .map(saito_match::ids::local)
+        }
+
+        fn set_panel_kind(&self, b: &mut Battle, x: u8, y: u8, name: &str, solid: bool) {
+            let kind = self.panel(name);
+            if let Some(p) = b.field.panel_mut(x, y) {
+                p.kind = kind;
+                p.display_kind = kind;
+                if solid {
+                    p.flags |= 0x10;
+                } else {
+                    p.flags &= !0x10;
+                }
+            }
+        }
+
+        fn open_dark_hole(&self, b: &mut Battle, layers: &mut saito_battle::custom::Lockstep) {
+            use saito_battle::input::keys;
+            self.load_hand(b, 0, &["hole"]);
+            for t in 0..430 {
+                Self::step(b, layers, if t == 2 { keys::A } else { 0 }, 0);
+            }
+        }
+    }
+
+    #[test]
+    fn mole_submerged_does_not_panic_and_spawns_hole() {
+        use saito_battle::input::keys;
+        let h = Exe3Harness::new();
+        for name in ["mole1", "mole2", "mole3"] {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &[name]);
+            let mut saw_hole = false;
+            for t in 0..180 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_hole |= h.count_kind(&b, "underground-hole") > 0;
+            }
+            assert!(saw_hole, "{name} must spawn underground-hole (KindRole::DiveRipple) without panicking");
+            assert!(!b.is_dimmed(), "{name} must exit cleanly");
+        }
+    }
+
+    #[test]
+    fn invis_blocks_non_piercing_navis_and_gigas() {
+        use saito_battle::input::keys;
+        let h = Exe3Harness::new();
+        let test_vs_invis = |chip: &str, need_darkhole: bool, frames: usize| -> (u16, bool) {
+            let (mut b, mut l) = h.fight();
+            if need_darkhole {
+                h.open_dark_hole(&mut b, &mut l);
+            }
+            h.load_hand(&mut b, 1, &["invis"]);
+            for t in 0..16 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            h.load_hand(&mut b, 0, &[chip]);
+            let mut saw_dim = false;
+            for t in 0..frames {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_dim |= b.is_dimmed();
+            }
+            assert!(!b.is_dimmed(), "{chip} must finish dimming");
+            (b.objects.get(b.player(1).unwrap()).hp, saw_dim)
+        };
+
+        for (chip, need_hole, frames) in [
+            ("plantman", false, 460),
+            ("protoman", false, 460),
+            ("bass", true, 540),
+            ("deltaray", false, 460),
+            ("meteors", false, 520),
+        ] {
+            let (hp, saw_dim) = test_vs_invis(chip, need_hole, frames);
+            assert!(saw_dim, "{chip} must actually dim before hitting Invis");
+            assert_eq!(hp, 1000, "Invis must block non-piercing {chip} (hp={hp})");
+        }
+
+        for (chip, frames) in [("flashman", 460), ("bassgs", 480)] {
+            let (hp, _) = test_vs_invis(chip, false, frames);
+            assert!(hp < 1000, "{chip} must pierce Invis (hp={hp})");
+        }
+    }
+
+    #[test]
+    fn bassgs_spawns_beam_cloak_and_aborts_on_hole() {
+        use saito_battle::input::keys;
+        let h = Exe3Harness::new();
+
+        // A: hits submerged Mole1 target AND spawns 10-55 beam + synced cloak overlay.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 1, &["mole1"]);
+            for t in 0..180 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            h.load_hand(&mut b, 0, &["bassgs"]);
+            let (mut saw_beam, mut saw_cloak) = (false, false);
+            for t in 0..480 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_beam |= h.count_kind(&b, "pa/bassgs-beam") > 0;
+                saw_cloak |= h.count_kind(&b, "navis/synced-overlay") > 0;
+            }
+            assert!(saw_beam, "BassGS must spawn pa/bassgs-beam (`10-55`)");
+            assert!(saw_cloak, "BassGS must spawn synced cloak overlay (`08-12`)");
+            assert!(!b.is_dimmed());
+            assert_eq!(
+                b.objects.get(b.player(1).unwrap()).hp,
+                300,
+                "BassGS THROWN_PIERCING_BREAK (`0x22`) must hit submerged Mole1 P1 for 700"
+            );
+        }
+
+        // B: standing on a hole aborts BassGS with 0 damage and no beam.
+        {
+            let (mut b, mut l) = h.fight();
+            h.set_panel_kind(&mut b, 2, 2, "missing", false);
+            h.load_hand(&mut b, 0, &["bassgs"]);
+            let mut saw_beam = false;
+            for t in 0..300 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_beam |= h.count_kind(&b, "pa/bassgs-beam") > 0;
+            }
+            assert!(!saw_beam, "BassGS on hole must abort before firing beam");
+            assert!(!b.is_dimmed());
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "BassGS on hole must deal 0 damage");
+        }
+    }
+
+    #[test]
+    fn version_exclusive_gigas_overlays_and_mechanics() {
+        use saito_battle::battle::mode;
+        use saito_battle::hud::CustomGauge;
+        use saito_battle::input::keys;
+        let h = Exe3Harness::new();
+
+        // 1. Bass: cloak + vortex + 10-50 AirBurst.
+        {
+            let (mut b, mut l) = h.fight();
+            h.open_dark_hole(&mut b, &mut l);
+            h.load_hand(&mut b, 0, &["bass"]);
+            let (mut saw_cloak, mut saw_vortex, mut saw_burst) = (false, false, false);
+            for t in 0..320 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_cloak |= h.count_kind(&b, "navis/synced-overlay") > 0;
+                saw_vortex |= h.count_kind(&b, "giga/bass-vortex") > 0;
+                saw_burst |= h.count_kind(&b, "giga/bass-airburst") > 0;
+            }
+            assert!(saw_cloak && saw_vortex && saw_burst, "Bass must spawn cloak, vortex, and airbursts");
+            assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "Bass must damage opponent");
+        }
+
+        // 2. AlphArmΣ & AlphArmΩ: portal + torso overlay + damage.
+        for giga in ["alpharmsg", "alpharmom"] {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &[giga]);
+            let (mut saw_portal, mut saw_torso) = (false, false);
+            for t in 0..560 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_portal |= h.count_kind(&b, "giga/alpha-portal") > 0;
+                saw_torso |= h.count_kind(&b, "navis/synced-overlay") > 0;
+            }
+            assert!(saw_portal && saw_torso, "{giga} must spawn portal (`10-56`) and synced torso overlay");
+            assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "{giga} must damage opponent");
+        }
+
+        // 3. Serenade: HolyShock pillars (10-50) + damage when triggered.
+        {
+            let (mut b, mut l) = h.fight();
+            h.open_dark_hole(&mut b, &mut l);
+            for t in 0..10 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::DOWN } else { 0 });
+            }
+            h.load_hand(&mut b, 0, &["serenade"]);
+            let mut saw_shock = false;
+            let mut shock_panels = std::collections::BTreeSet::new();
+            for t in 0..580 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                for r in b.objects.in_order() {
+                    let o = b.objects.get(r);
+                    if saito_match::ids::local(&h.content.defs.kind(o.kind).key) == "giga/serenade-holyshock" {
+                        saw_shock = true;
+                        shock_panels.insert((o.panel.x, o.panel.y));
+                    }
+                }
+            }
+            assert!(saw_shock, "Serenade must spawn giga/serenade-holyshock (`10-50`) pillars");
+            let p1_hp = b.objects.get(b.player(1).unwrap()).hp;
+            assert!(p1_hp < 1000, "Serenade must damage opponent (hp={p1_hp}, shock_panels={shock_panels:?}, dimmed={})", b.is_dimmed());
+        }
+
+        // 4. Balance: spawns giga/balance-storm (`Eff[0x0E]`) and halves both HPs.
+        {
+            let (mut b, mut l) = h.fight();
+            b.objects.get_mut(b.player(0).unwrap()).hp = 101;
+            b.objects.get_mut(b.player(1).unwrap()).hp = 4;
+            h.load_hand(&mut b, 0, &["balance"]);
+            let mut saw_storm = false;
+            for t in 0..240 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_storm |= h.count_kind(&b, "giga/balance-storm") > 0;
+            }
+            assert!(saw_storm, "Balance must spawn giga/balance-storm (`Eff[0x0E]`)");
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 51);
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 2);
+        }
+
+        // 5. DeltaRay: spawns hit-sparks anim 6 reticle + 08-09 anim 8 triangle on 3rd chained slash.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["deltaray"]);
+            let (mut saw_reticle, mut saw_anim8) = (false, false);
+            let mut prev_hp = 1000u16;
+            let mut press_next = false;
+            for t in 0..460 {
+                let p0 = if t == 2 || press_next { keys::A } else { 0 };
+                Exe3Harness::step(&mut b, &mut l, p0, 0);
+                let cur_hp = b.objects.get(b.player(1).unwrap()).hp;
+                press_next = cur_hp < prev_hp && cur_hp > 400;
+                prev_hp = cur_hp;
+                for r in b.objects.in_order() {
+                    let o = b.objects.get(r);
+                    match Exe3Harness::sprite_key(&b, r) {
+                        Some("hit-sparks") if o.anim == 6 => saw_reticle = true,
+                        Some("protoman") if o.anim == 8 => saw_anim8 = true,
+                        _ => {}
+                    }
+                }
+            }
+            assert!(saw_reticle, "DeltaRay must spawn lock-on reticle (`14-05 anim 6`)");
+            assert!(saw_anim8, "DeltaRay must play `08-09 anim 8` triangle pose");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 340);
+        }
+
+        // 6. FoldrBak: dimming controller + opens Custom Screen when gauge full.
+        {
+            let (mut b, mut l) = h.fight();
+            b.gauge.value = CustomGauge::FULL;
+            h.load_hand(&mut b, 0, &["foldrbak"]);
+            let mut saw_ctrl = false;
+            for t in 0..220 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_ctrl |= h.count_kind(&b, "giga/foldrbak-controller") > 0;
+            }
+            assert!(saw_ctrl, "FoldrBak must run giga/foldrbak-controller");
+            assert_eq!(b.round.mode, mode::CUSTOM, "FoldrBak must open Custom Screen");
+        }
+
+        // 7. NavRcycl: fizzled Dark Navi does NOT pollute last_navi_chip; spawns 0c-37 holo and replays ProtoMan.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["protoman"]);
+            for t in 0..260 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed(), "ProtoMan must finish dimming");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 840);
+            h.load_hand(&mut b, 0, &["bass"]);
+            for t in 0..140 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed(), "Fizzled Bass must not dim");
+            h.load_hand(&mut b, 0, &["navrcycl"]);
+            let mut saw_holo = false;
+            for t in 0..760 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_holo |= h.count_kind(&b, "giga/navrcycl-holo") > 0;
+            }
+            assert!(saw_holo, "NavRcycl must spawn `0c-37` navrcycl-holo");
+            assert_eq!(
+                b.objects.get(b.player(1).unwrap()).hp,
+                680,
+                "Fizzled Bass must not overwrite last_navi_chip (ProtoMan)"
+            );
+        }
+
+        // 8. LifeAura: starts at 3000t, ticks while dimmed, pauses in Custom Screen.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["lifeaura"]);
+            for t in 0..15 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let p0_barrier = |b: &Battle| b.collision.get(b.objects.get(b.player(0).unwrap()).collision.unwrap()).barrier_timer;
+            let initial_timer = p0_barrier(&b);
+            assert!(initial_timer >= 2985, "LifeAura timer must start at 3000t (got {initial_timer})");
+
+            h.load_hand(&mut b, 1, &["areagrab"]);
+            let mut dim_start_timer = None;
+            let mut last_dim_timer = None;
+            for t in 0..160 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+                if b.is_dimmed() {
+                    let cur = p0_barrier(&b);
+                    if dim_start_timer.is_none() {
+                        dim_start_timer = Some(cur);
+                    }
+                    last_dim_timer = Some(cur);
+                }
+            }
+            assert!(
+                last_dim_timer.unwrap() < dim_start_timer.unwrap(),
+                "LifeAura barrier_timer must tick down during dimming ({} -> {})",
+                dim_start_timer.unwrap(),
+                last_dim_timer.unwrap()
+            );
+
+            b.gauge.value = CustomGauge::FULL;
+            for t in 0..20 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::L } else { 0 }, 0);
+                if b.round.mode == mode::CUSTOM {
+                    break;
+                }
+            }
+            assert_eq!(b.round.mode, mode::CUSTOM, "Custom Screen must open on L");
+            let cust_start = p0_barrier(&b);
+            for _ in 0..60 {
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+            }
+            assert_eq!(
+                p0_barrier(&b),
+                cust_start,
+                "LifeAura barrier_timer must pause in Custom Screen"
+            );
+        }
+    }
+
+    #[test]
+    fn mega_navis_and_non_navis_regressions() {
+        use saito_battle::custom::builder::{Pick, ProgramAdvancesUsed, build};
+        use saito_battle::custom::FolderChip;
+        use saito_battle::content::ChipCode;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags as obj_flags;
+        use saito_battle::setup::PaLimit;
+        let h = Exe3Harness::new();
+
+        // 1. JapanMan: spawns synced spear-tip overlay (`08-10 anim+7`) and deals damage.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["japanman"]);
+            let mut saw_spear = false;
+            for t in 0..320 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_spear |= b.objects.in_order().into_iter().any(|r| {
+                    saito_match::ids::local(&h.content.defs.kind(b.objects.get(r).kind).key) == "navis/synced-overlay"
+                        && Exe3Harness::sprite_key(&b, r) == Some("japanman")
+                });
+            }
+            assert!(saw_spear, "JapanMan must spawn synced spear-tip overlay");
+            assert!(b.objects.get(b.player(1).unwrap()).hp < 1000);
+        }
+
+        // 2. DarkMan: bat-hole portals (`08-0f`) & indestructible DarkHole vs Cannon.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["darkman"]);
+            let mut saw_portal = false;
+            for t in 0..540 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_portal |= h.count_kind(&b, "navis/darkman-portal") > 0;
+            }
+            assert!(saw_portal, "DarkMan must spawn navis/darkman-portal (`08-0f`)");
+            assert_eq!(h.count_kind(&b, "navis/darkman-hole"), 1, "DarkHole must sit on (3,2)");
+
+            h.load_hand(&mut b, 1, &["cannon"]);
+            for t in 0..40 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            assert_eq!(
+                h.count_kind(&b, "navis/darkman-hole"),
+                1,
+                "DarkMan DarkHole has no hurtbox and must survive enemy Cannon"
+            );
+        }
+
+        // 3. FlamMan: candle overlay + flamman-breath object.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["flamman"]);
+            let (mut saw_candle, mut saw_breath) = (false, false);
+            for t in 0..240 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_candle |= h.count_kind(&b, "navis/synced-overlay") > 0;
+                saw_breath |= h.count_kind(&b, "navis/flamman-breath") > 0;
+            }
+            assert!(saw_candle && saw_breath, "FlamMan must spawn candle overlay and flamman-breath");
+        }
+
+        // 4. Anubis (`50 HP`, `anim 0`, paused while dimmed) vs PoisPhar (`300 HP`, `anim 1`).
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["anubis"]);
+            for t in 0..220 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let anu_r = b.objects.in_order().into_iter().find(|&r| {
+                saito_match::ids::local(&h.content.defs.kind(b.objects.get(r).kind).key) == "poison/anubis-statue"
+            }).expect("Anubis must spawn");
+            let anu = b.objects.get(anu_r);
+            assert_eq!(anu.max_hp, 50);
+            assert_eq!(anu.anim, 0);
+
+            h.load_hand(&mut b, 1, &["areagrab"]);
+            let mut hp_at_dim = None;
+            for t in 0..140 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+                if b.is_dimmed() {
+                    let cur = b.objects.get(b.player(1).unwrap()).hp;
+                    match hp_at_dim {
+                        None => hp_at_dim = Some(cur),
+                        Some(expected) => assert_eq!(cur, expected, "Anubis must pause poison drain during dimming"),
+                    }
+                }
+            }
+            assert!(hp_at_dim.is_some());
+
+            let (mut bp, mut lp) = h.fight();
+            h.load_hand(&mut bp, 0, &["poisphar"]);
+            for t in 0..160 {
+                Exe3Harness::step(&mut bp, &mut lp, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let pp_r = bp.objects.in_order().into_iter().find(|&r| {
+                saito_match::ids::local(&h.content.defs.kind(bp.objects.get(r).kind).key) == "poison/anubis-statue"
+            }).expect("PoisPhar must spawn");
+            let pp = bp.objects.get(pp_r);
+            assert_eq!(pp.max_hp, 300);
+            assert_eq!(pp.anim, 1);
+        }
+
+        // 5. OldWood: Grass Panel count formula (`100 + 20 * grass_count`).
+        {
+            let (mut b, mut l) = h.fight();
+            h.set_panel_kind(&mut b, 3, 2, "missing", false);
+            for x in [4u8, 5, 6] {
+                h.set_panel_kind(&mut b, x, 1, "grass", true);
+            }
+            for x in [4u8, 6] {
+                h.set_panel_kind(&mut b, x, 3, "grass", true);
+            }
+            h.load_hand(&mut b, 0, &["oldwood"]);
+            for t in 0..420 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(
+                b.objects.get(b.player(1).unwrap()).hp,
+                800,
+                "OldWood with 5 Grass Panels must deal 100 + 20*5 = 200 dmg per spike"
+            );
+        }
+
+        // 6. StandOut: full untargetability (`invulnerable`) blocks ZeusHamr Breaking during pillar!
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["standout"]);
+            h.load_hand(&mut b, 1, &["zeushamr"]);
+            for t in 0..90 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, if t == 6 { keys::A } else { 0 });
+            }
+            assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 1000, "StandOut invulnerable must block ZeusHamr Breaking");
+        }
+
+        // 7. WatrLine: hides on Metal without cracking while still propagating; visible over Missing!
+        {
+            let (mut b1, mut l1) = h.fight();
+            h.set_panel_kind(&mut b1, 4, 2, "missing", false);
+            h.set_panel_kind(&mut b1, 3, 2, "metal", true);
+            h.load_hand(&mut b1, 1, &["watrline"]);
+            let (mut saw_metal_wave, mut metal_visible) = (false, false);
+            for t in 0..90 {
+                Exe3Harness::step(&mut b1, &mut l1, 0, if t == 2 { keys::A } else { 0 });
+                for r in b1.objects.in_order() {
+                    let o = b1.objects.get(r);
+                    if saito_match::ids::local(&h.content.defs.kind(o.kind).key) == "mega/watrline-wave"
+                        && o.panel.x == 3
+                        && o.panel.y == 2
+                    {
+                        saw_metal_wave = true;
+                        if o.flags & obj_flags::VISIBLE != 0 {
+                            metal_visible = true;
+                        }
+                    }
+                }
+            }
+            assert!(saw_metal_wave, "WatrLine wave must traverse (3,2)");
+            assert!(!metal_visible, "WatrLine wave must hide over Metal panel (3,2)");
+            assert_eq!(b1.field.panel(3, 2).unwrap().kind, h.panel("metal"), "Metal panel must stay uncracked");
+            assert_eq!(b1.objects.get(b1.player(0).unwrap()).hp, 640, "WatrLine must still propagate past Metal onto P0");
+
+            let (mut b2, mut l2) = h.fight();
+            h.set_panel_kind(&mut b2, 4, 2, "missing", false);
+            h.set_panel_kind(&mut b2, 3, 2, "missing", false);
+            h.load_hand(&mut b2, 1, &["watrline"]);
+            let mut missing_visible = false;
+            for t in 0..90 {
+                Exe3Harness::step(&mut b2, &mut l2, 0, if t == 2 { keys::A } else { 0 });
+                for r in b2.objects.in_order() {
+                    let o = b2.objects.get(r);
+                    if saito_match::ids::local(&h.content.defs.kind(o.kind).key) == "mega/watrline-wave"
+                        && o.panel.x == 3
+                        && o.panel.y == 2
+                        && (o.flags & obj_flags::VISIBLE != 0)
+                    {
+                        missing_visible = true;
+                    }
+                }
+            }
+            assert!(missing_visible, "WatrLine wave must remain VISIBLE over Missing panel (3,2)");
+            assert_eq!(b2.objects.get(b2.player(0).unwrap()).hp, 640, "WatrLine must propagate across Missing onto P0");
+        }
+
+        // 8. Custom Screen builder: GaiaSwrd absorbs Cannon (140 total, 1 chip left); Muramasa rejects Atk+30!
+        {
+            let gaia = h.chip("gaiaswrd");
+            let cannon = h.chip("cannon");
+            let mura = h.chip("muramasa");
+            let atk30 = h.chip("atk-30");
+            let pick = |id| Pick {
+                chip: FolderChip::new(id, ChipCode(0)),
+                regular: false,
+                marks: 0,
+                listed: true,
+                coded: true,
+            };
+            let mut pa_used = ProgramAdvancesUsed::default();
+            let built_gaia = build(
+                &[pick(gaia), pick(cannon)],
+                1,
+                &mut pa_used,
+                &*h.content,
+                false,
+                PaLimit::Default,
+                |id| h.content.defs.chip(id).record.damage,
+            );
+            assert_eq!(built_gaia.hand.ids[0], Some(gaia));
+            assert_eq!(built_gaia.hand.ids[1], None, "Cannon must be absorbed out of hand by GaiaSwrd");
+            assert_eq!(built_gaia.hand.damage[0] + built_gaia.hand.attack_bonus[0], 140);
+
+            let built_mura = build(
+                &[pick(mura), pick(atk30)],
+                1,
+                &mut pa_used,
+                &*h.content,
+                false,
+                PaLimit::Default,
+                |id| h.content.defs.chip(id).record.damage,
+            );
+            assert_eq!(built_mura.hand.ids[0], Some(mura));
+            assert_eq!(built_mura.hand.attack_bonus[0], 0, "NO_PLUS_MODIFIER must reject Atk+30 on Muramasa");
         }
     }
 }

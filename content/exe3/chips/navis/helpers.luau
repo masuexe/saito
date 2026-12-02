@@ -30,8 +30,10 @@ helpers.SOLID_PANEL = 0x10
 helpers.OCCUPIED_PANEL = 0x3F880080
 helpers.OPP_BODY_MASK = { [0] = 0x0400_0000, [1] = 0x0800_0000 }
 helpers.ENEMY_OR_OBJECT_MASK = { [0] = 0x3780_0000, [1] = 0x3B80_0000 }
+-- Enemy actors + enemy/neutral obstacles (permits own Navi & own obstacles).
+helpers.ENEMY_ACTOR_AND_OBJECT_MASK = { [0] = 0x1580_0000, [1] = 0x2A80_0000 }
 
--- BN3 CollisionTable row 0x1A (`0x80000094` / `0x40000094`): thrown + piercing + breaking (`PlantMan`, `DrillMan`, `MetalMan`, `KingMan`).
+-- BN3 CollisionTable row 0x22 (`0x80000095` / `0x40000095`): thrown + piercing + breaking (`BassGS` & `Guardian` retaliation only).
 helpers.THROWN_PIERCING_BREAK = new.collision {
     side0 = 0x8000000e,
     side1 = 0x4000000e,
@@ -233,6 +235,9 @@ function helpers.warp_user(user: Object, out: boolean)
         end
         return
     end
+    if not user.visible then
+        return
+    end
     local o = battle.spawn(NAVI_WARP_KIND, Vec3.zero)
     if o then
         o.alliance = user.alliance
@@ -262,6 +267,132 @@ end
 
 function helpers.dim_hitbox(owner: Object, spec: HitboxSpec)
     hitbox.dim(owner, spec)
+end
+
+-- =============================================================================
+-- Paired EffectObj Synced Overlay Helper (`Eff[0x26]`, `Eff[0x2B]`, `Eff[0x0B]`, `Eff[0x1E]`)
+-- =============================================================================
+export type SyncOverlayOpts = {
+    dx: number?,
+    dy: number?,
+    dz: number?,
+    flip: number?,
+    fixed_anim: number?,
+    palette: number?,
+    alpha_only: boolean?,
+    shadow: ("with_sprite" | "ground" | "hidden")?,
+    under_objects: boolean?,
+}
+
+type SyncOverlayState = {
+    anim_offset: number,
+    fixed_anim: number,
+    use_fixed_anim: boolean,
+    dx: number,
+    dy: number,
+    dz: number,
+    override_flip: number,
+    has_override_flip: boolean,
+    alpha_only: boolean,
+}
+
+local function sync_overlay_step(me: Object)
+    local parent = me.related1
+    if parent == nil or not parent.active then
+        me.visible = false
+        me:free()
+        return
+    end
+    local s = me.state :: SyncOverlayState
+    local pp = parent.pos
+    me.pos = Vec3.new(int.i32(pp.x + s.dx), int.i32(pp.y + s.dy), int.i32(pp.z + s.dz))
+    me.visible = parent.visible
+    if s.has_override_flip then
+        me.sprite:set_flip(s.override_flip)
+    else
+        looks.copy(me.sprite, parent.sprite, "hflip")
+    end
+    me.sprite.alpha = parent.sprite.alpha
+    if not s.alpha_only then
+        me.sprite.white = parent.sprite.white
+        me.sprite.color_shader = parent.sprite.color_shader
+    end
+    local target_anim = if s.use_fixed_anim then s.fixed_anim else (parent.anim + s.anim_offset)
+    if target_anim ~= me.anim then
+        me.anim = target_anim
+        me.anim_loaded = 0xFF
+    end
+    if me.visible then
+        me:update_sprite_while_dimmed()
+    end
+end
+
+local SYNCED_OVERLAY_KIND = new.kind {
+    id = "navis/synced-overlay",
+    pool = "effect",
+    state = {
+        anim_offset = "i16",
+        fixed_anim = "i16",
+        use_fixed_anim = "bool",
+        dx = "i32",
+        dy = "i32",
+        dz = "i32",
+        override_flip = "u8",
+        has_override_flip = "bool",
+        alpha_only = "bool",
+    },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            me:set_lifecycle("update")
+            sync_overlay_step(me)
+        elseif l == "update" then
+            sync_overlay_step(me)
+        else
+            me:free()
+        end
+    end,
+}
+
+function helpers.spawn_synced_overlay(
+    parent: Object,
+    sprite: SpriteAsset,
+    anim_offset: number,
+    opts: SyncOverlayOpts?
+): Object?
+    local o = battle.spawn(SYNCED_OVERLAY_KIND, parent.pos)
+    if not o then
+        return nil
+    end
+    local cfg: SyncOverlayOpts = opts or {}
+    local sp = o.sprite
+    sp:load(sprite)
+    sp.shadow = cfg.shadow or "with_sprite"
+    sp.under_objects = cfg.under_objects == true
+    if cfg.palette ~= nil then
+        sp.palette = cfg.palette
+    end
+    o.alliance = parent.alliance
+    o.related1 = parent
+    o.run_while_dimmed = true
+    local s = o.state :: SyncOverlayState
+    s.anim_offset = anim_offset
+    s.use_fixed_anim = cfg.fixed_anim ~= nil
+    s.fixed_anim = cfg.fixed_anim or 0
+    s.dx = cfg.dx or 0
+    s.dy = cfg.dy or 0
+    s.dz = cfg.dz or 0
+    s.has_override_flip = cfg.flip ~= nil
+    s.override_flip = cfg.flip or 0
+    s.alpha_only = cfg.alpha_only == true
+    if s.has_override_flip then
+        sp:set_flip(s.override_flip)
+    else
+        looks.copy(sp, parent.sprite, "hflip")
+    end
+    local init_anim = if s.use_fixed_anim then s.fixed_anim else (parent.anim + anim_offset)
+    o.anim, o.anim_loaded = init_anim, 0xFF
+    return o
 end
 
 -- =============================================================================
@@ -321,6 +452,11 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
     return function(me: Object)
         local l = me.lifecycle
         if l == "init" then
+            if me.related2 ~= nil then
+                me:set_lifecycle("update")
+                me:set_action(PRE_WAIT)
+                return
+            end
             dimming.begin(me)
         elseif l == "update" then
             local a = me.action
@@ -335,6 +471,25 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
             elseif a == NAME then
                 show_navi_name(me, in_block)
             elseif a == PRE_WAIT then
+                if me.related2 ~= nil then
+                    local user = me.related1 or battle.player(me.alliance)
+                    if user then
+                        me.panel_x, me.panel_y = user.panel_x, user.panel_y
+                    end
+                    if spec.check_spawn then
+                        if not spec.check_spawn(me) then
+                            me:set_action(POST_WAIT)
+                            return
+                        end
+                    elseif not spec.user_stays and not spec.no_user_panel_abort then
+                        if not helpers.panel_free_of_opp_actors(me.panel_x, me.panel_y, me.alliance) then
+                            me:set_action(POST_WAIT)
+                            return
+                        end
+                    end
+                    me:set_action(if spec.appear then APPEAR else EFFECT)
+                    return
+                end
                 if me.phase_init == 0 then
                     me.visible = false
                     local user = me.related1 or battle.player(me.alliance)
@@ -422,6 +577,11 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
                     me:set_action(UNDIM)
                 end
             elseif a == UNDIM then
+                if me.related2 ~= nil then
+                    me.visible = false
+                    me:free()
+                    return
+                end
                 dimming.undim_screen(me)
             else
                 error(string.format("%s's controller: action %#x reads past its table", spec.name, a))
@@ -432,6 +592,10 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
             me.sprite.alpha = nil
             me.sprite.mosaic = nil
             me.sprite.color_shader = 0
+            if me.related2 ~= nil then
+                me:free()
+                return
+            end
             local user = me.related1 or battle.player(me.alliance)
             if user then
                 dimming.show_user(user)
@@ -682,7 +846,47 @@ function helpers.appear_shader(
     end
 end
 
--- PlantMan (`0x080C2388`): 25t `08-04` `anim 6` leaf-whirl -> solid check -> 32t green shader fade-in (`with_sprite`) = 57t.
+-- PlantMan (`0x080C2388`): persistent `Eff[0x15]` (`08-04 anim 6`, `flip = 0`) leaf-whirl aura through attack ->
+-- 25t -> solid check (`end_navi` to LEAVE on hole) -> 32t green shader fade-in (`with_sprite`) = 57t.
+local PLANT_LEAF_AURA_KIND = new.kind {
+    id = "navis/plantman-leaf-aura",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        local parent = me.related1
+        if l == "init" then
+            if battle.over() or parent == nil or not parent.active then
+                me:free()
+                return
+            end
+            local sp = me.sprite
+            sp:load(helpers.PLANTMAN_SPRITE)
+            sp.shadow = "with_sprite"
+            sp:set_flip(0)
+            me.anim, me.anim_loaded = 6, 0xFF
+            me:set_coordinates_from_panel()
+            me.visible = true
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            if battle.over() or parent == nil or not parent.active or parent.action >= 0x1C then
+                me.visible = false
+                me:free()
+                return
+            end
+            me.panel_x, me.panel_y = parent.panel_x, parent.panel_y
+            me:set_coordinates_from_panel()
+            if parent.action >= 0x18 then
+                me.sprite.alpha = parent.sprite.alpha
+                me.sprite.color_shader = parent.sprite.color_shader
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:free()
+        end
+    end,
+}
+
 function helpers.appear_plantman(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
@@ -691,15 +895,21 @@ function helpers.appear_plantman(): (me: Object) -> boolean
                 me.panel_x, me.panel_y = user.panel_x, user.panel_y
             end
             me.visible = false
-            local cx, cy = field.center(me.panel_x, me.panel_y)
-            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.PLANT_LEAF_FX, bit32.bxor(me.alliance, 1))
+            local aura = battle.spawn(PLANT_LEAF_AURA_KIND, Vec3.zero)
+            if aura then
+                aura.panel_x, aura.panel_y = me.panel_x, me.panel_y
+                aura.alliance = me.alliance
+                aura.flip = 0
+                aura.related1 = me
+                aura.run_while_dimmed = true
+            end
             me.timer = 0
             me.phase_init = 4
         end
         local t = me.timer
         if t == 25 then
             if not helpers.user_panel_solid(me) then
-                helpers.abort_navi(me)
+                helpers.end_navi(me)
                 return false
             end
             helpers.begin_navi(me, helpers.PLANTMAN_SPRITE, 0, false, false)
@@ -720,16 +930,16 @@ function helpers.appear_plantman(): (me: Object) -> boolean
     end
 end
 
--- Beam materialization (`14-09` anim 1 + `0x92` + settle): ProtoMan (`32t`), DeltaRay (`62t`).
+-- Beam materialization (`14-09` anim 1 + `0x92` + settle): ProtoMan (`1+30`), DeltaRay (`1+60`).
 function helpers.appear_beam(sprite: SpriteAsset, settle_ticks: number, init_anim: number?): (me: Object) -> boolean
-    local total = 2 + settle_ticks
+    local total = 1 + settle_ticks
     return function(me: Object): boolean
         if me.phase_init == 0 then
             helpers.begin_navi(me, sprite, init_anim or 4, false, true)
             helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x14_0000), helpers.WARP_IN_FX)
             me.timer = 0
             me.phase_init = 4
-        elseif me.timer == 2 then
+        elseif me.timer == 1 then
             helpers.set_navi_anim(me, 0)
         end
         me:update_sprite_while_dimmed()
@@ -1227,7 +1437,7 @@ function helpers.appear_bubblman(): (me: Object) -> boolean
             end
             me.visible = false
             local cx, cy = field.center(me.panel_x, me.panel_y)
-            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_1_FX, bit32.bxor(me.alliance, 1))
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_1_FX, 0)
             battle.play_sound(helpers.BUBBLE_EMERGE_SOUND)
             me.timer = 0
             me.phase_init = 4
@@ -1235,9 +1445,9 @@ function helpers.appear_bubblman(): (me: Object) -> boolean
         local t = me.timer
         local cx, cy = field.center(me.panel_x, me.panel_y)
         if t == 12 then
-            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_2_FX, bit32.bxor(me.alliance, 1))
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_2_FX, 0)
         elseif t == 21 then
-            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_3_FX, bit32.bxor(me.alliance, 1))
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_3_FX, 0)
             helpers.begin_navi(me, helpers.BUBBLMAN_SPRITE, 5, false, true, true)
             battle.play_sound(helpers.BUBBLE_POP_SOUND)
         end
@@ -1358,7 +1568,7 @@ end
 -- Beam departure (`14-09` anim 0 + hide + `post_hide_ticks`): ProtoMan, DeltaRay, MetalMan, Punk.
 function helpers.leave_beam(anim: number?, post_hide_ticks: number?): (me: Object) -> boolean
     local post = post_hide_ticks or 15
-    local hide_at = if anim ~= nil then 2 else 0
+    local hide_at = if anim ~= nil then 1 else 0
     local total = hide_at + post
     return function(me: Object): boolean
         if me.phase_init == 0 then
@@ -1431,25 +1641,23 @@ function helpers.leave_bubblman(): (me: Object) -> boolean
     return function(me: Object): boolean
         if me.phase_init == 0 then
             local cx, cy = field.center(me.panel_x, me.panel_y)
-            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_1_FX, bit32.bxor(me.alliance, 1))
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_1_FX, 0)
             battle.play_sound(helpers.BUBBLE_EMERGE_SOUND)
             me.timer = 0
             me.phase_init = 4
         end
         local t = me.timer
         local cx, cy = field.center(me.panel_x, me.panel_y)
-        local flip = bit32.bxor(me.alliance, 1)
         if t == 12 then
-            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_2_FX, flip)
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_2_FX, 0)
         elseif t == 21 then
-            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_3_FX, flip)
+            helpers.dim_effect(Vec3.new(cx, cy, 0), helpers.BUBBL_RISE_3_FX, 0)
             battle.play_sound(helpers.BUBBLE_POP_SOUND)
             me.visible = false
-        elseif t == 23 then
-            local dir = me.facing
-            helpers.dim_effect(Vec3.new(cx, cy, 0x24_0000), helpers.BUBBL_DROP_FX, flip)
-            helpers.dim_effect(Vec3.new(int.i32(cx - 0x0E_0000 * dir), cy, 0x20_0000), helpers.BUBBL_DROP_FX, flip)
-            helpers.dim_effect(Vec3.new(int.i32(cx + 0x0E_0000 * dir), cy, 0x20_0000), helpers.BUBBL_DROP_FX, flip)
+        elseif t == 24 then
+            helpers.dim_effect(Vec3.new(int.i32(cx + 0x08_0000), cy, 0x10_0000), helpers.BUBBL_DROP_FX, 0)
+            helpers.dim_effect(Vec3.new(cx, cy, 0x10_0000), helpers.BUBBL_DROP_FX, 1)
+            helpers.dim_effect(Vec3.new(int.i32(cx + 0x20_0000), cy, 0x20_0000), helpers.BUBBL_DROP_FX, 0)
         end
         if me.visible then
             me:update_sprite_while_dimmed()

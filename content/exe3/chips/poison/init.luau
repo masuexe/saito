@@ -234,7 +234,7 @@ local function make_poison_action(id: string, wide: boolean): Action
 end
 
 -- =============================================================================
--- 2. Anubis (0x0CC): 300 HP destructible statue (0c-29 anim 1 pal 1, 6000t life)
+-- 2. Anubis (0x0CC): 50 HP destructible statue (0c-29 anim 0 pal 0, 6000t life, 6t drain)
 --    ROM Dimming 33 (A6BE 0x080FAB04): 2t delay (`0x080FAB98`) -> spawn AtkObj 0x4C -> 90t wait (`0x080FABEE`).
 -- =============================================================================
 local ANUBIS_CTRL = new.kind {
@@ -258,7 +258,7 @@ local ANUBIS_CTRL = new.kind {
                     local tx = user.panel_x + user.facing
                     local ty = user.panel_y
                     if field.valid(tx, ty) then
-                        statue.spawn(user, tx, ty, 300, 1, 1)
+                        statue.spawn(user, tx, ty, 50, 6, 0, 0)
                     end
                 end
                 me.timer = 90

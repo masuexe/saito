@@ -112,7 +112,8 @@ local status = {
         --   ID 9     = BubbleWrap (1 HP, elec pop, 240-tick regrow)
         --   ID 0x10  = Popped state
         barrier = {
-            stops_while_paused = false,
+            stops_while_paused = true,
+            ticks_while_dimmed = true,
             wind = "takes_away",
             types = {
                 { id = 1, wind_pops = true, threshold_aura = false },
