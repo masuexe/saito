@@ -529,7 +529,7 @@ impl AutoBattle {
                         note,
                         refused,
                         warn,
-                        megabytes: say.invoke_megabytes(record.mb as i32),
+                        megabytes: if record.mb > 0 { say.invoke_megabytes(record.mb as i32) } else { Default::default() },
                         attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
                         element: draft.kit.pictures.chip_element(chip, shell.settings.hd_chip_art),
                         code: Default::default(),

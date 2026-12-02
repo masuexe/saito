@@ -244,9 +244,11 @@ component AutoLibraryRowView inherits Rectangle {
     in property <int> nav-index;
     in property <length> dx;
     property <length> element-x: self.width - 8px - 16px;
+    property <length> handheld-mb-width: root.row-data.megabytes != "" ? 42px : 0px;
     property <length> attack-x: Theme.handheld ? root.element-x : root.element-x - 8px - 40px;
-    property <length> megabytes-x: Theme.handheld ? root.element-x : root.attack-x - 8px - 56px;
-    property <length> note-width: Theme.handheld ? 118px : 150px;
+    property <length> megabytes-width: Theme.handheld ? root.handheld-mb-width : 56px;
+    property <length> megabytes-x: Theme.handheld ? root.element-x - (root.handheld-mb-width > 0px ? 6px + root.handheld-mb-width : 0px) : root.attack-x - 8px - 56px;
+    property <length> note-width: Theme.handheld ? 96px : 150px;
     property <length> note-x: root.megabytes-x - 8px - root.note-width;
     Rectangle {
         background: !Theme.handheld && touch.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
@@ -301,12 +303,13 @@ component AutoLibraryRowView inherits Rectangle {
 
     Text {
         x: root.megabytes-x;
-        width: 56px;
-        visible: !Theme.handheld;
+        width: root.megabytes-width;
+        visible: root.megabytes-width > 0px && root.row-data.megabytes != "";
         text: root.row-data.megabytes;
         color: Theme.muted;
+        opacity: root.row-data.refused ? 0.5 : 1;
         font-family: Theme.mono;
-        font-size: 12px;
+        font-size: Theme.handheld ? 11px : 12px;
         font-weight: 500;
         horizontal-alignment: right;
         vertical-alignment: center;

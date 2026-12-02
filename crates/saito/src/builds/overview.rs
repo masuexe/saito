@@ -24,8 +24,13 @@ use saito_match::{Folder, Side};
 use saito_ui::{BuildSheet, ChipCell, ChipMark, SheetForm, SheetList, SheetProgram, StatLine};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
+/// Format a chip's MB capacity for display (`""` for 0-MB non-folder entries such as Program Advances).
+pub(crate) fn chip_mb_text(mb: u8, format_mb: impl FnOnce(i32) -> SharedString) -> SharedString {
+    if mb > 0 { format_mb(mb as i32) } else { Default::default() }
+}
+
 /// A folder's entry `entry` as a row shows it; `flagged`: the folder's rules have something against it.
-pub fn chip_cell(kit: &Kit, names: &Names, folder: &Folder, entry: usize, flagged: bool, hd: bool) -> ChipCell {
+pub fn chip_cell(kit: &Kit, names: &Names, say: &saito_ui::BuildWords<'_>, folder: &Folder, entry: usize, flagged: bool, hd: bool) -> ChipCell {
     let Some(chip) = folder.chips.get(entry).copied().flatten() else { return ChipCell { flagged, ..Default::default() } };
     let record = kit.content().chip(chip.id);
     ChipCell {
@@ -41,6 +46,7 @@ pub fn chip_cell(kit: &Kit, names: &Names, folder: &Folder, entry: usize, flagge
         },
         element: kit.pictures.chip_element(chip.id, hd),
         code: chip.code.letter().to_string().into(),
+        megabytes: chip_mb_text(record.mb, |n| say.invoke_megabytes(n)),
         flagged,
         // (The editor marks a version's own chips: the overview doesn't.)
         version: Default::default(),
@@ -172,7 +178,7 @@ fn sheet_random(words: &Words, label: &str, name: &str, side: &Side, rank: saito
         .filter_map(|key| saito_match::ids::entry(content, content.game(), "navicust", key))
         .map(|entry| names.entry(entry))
         .collect();
-    let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &folder, i, false, hd)).collect();
+    let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &say, &folder, i, false, hd)).collect();
     BuildSheet {
         label: label.into(),
         name: name.into(),
@@ -280,7 +286,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         None => Vec::new(),
     };
     let face = checked.face().map(|f| kit.pictures.shown(&f)).unwrap_or_else(|| kit.pictures.navi(navi));
-    let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &folder, i, false, hd)).collect();
+    let chips: Vec<ChipCell> = (0..folder.chips.len()).map(|i| chip_cell(kit, names, &say, &folder, i, false, hd)).collect();
     BuildSheet {
         label: label.into(),
         name: name.into(),
@@ -299,5 +305,23 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         auto_battle: ModelRc::new(VecModel::from(auto_battle)),
         count: folder.chips().count() as i32,
         chips: ModelRc::new(VecModel::from(chips)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::chip_mb_text;
+
+    #[test]
+    fn chip_mb_text_formats_positive_mb_and_hides_zero() {
+        let fmt = |n: i32| slint::SharedString::from(format!("{n} MB"));
+        assert_eq!(chip_mb_text(0, fmt).as_str(), "");
+        let exe3 = saito_match::testing::exe3_content();
+        let navircyl = saito_match::ids::chip(&exe3, "exe3", "navrcycl").expect("EXE3 NaviRcycl exists");
+        assert_eq!(chip_mb_text(exe3.chip(navircyl).mb, fmt).as_str(), "50 MB");
+        let exe6 = saito_match::testing::exe6_content();
+        let cannon = saito_match::ids::chip(&exe6, "exe6", "cannon").expect("EXE6 Cannon exists");
+        assert!(exe6.chip(cannon).mb > 0);
+        assert_eq!(chip_mb_text(exe6.chip(cannon).mb, fmt).as_str(), format!("{} MB", exe6.chip(cannon).mb));
     }
 }
