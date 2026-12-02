@@ -15,6 +15,7 @@ local api = require("../../../rules/api")
 local attachment = require("../../../objects/attachment")
 local bullet = require("../../../objects/bullet")
 local collision = require("../../../rules/collision")
+local cube = require("../../../objects/cube")
 local projectile = require("../../../lib/projectile")
 local regions = require("@exelib/regions")
 local shot = require("../../../objects/projectile")
@@ -36,6 +37,9 @@ local ELEC_CHARGE_TICKS: { number } = { 150, 125, 105, 85, 65, 65 }
 -- A6BE 0x080B5570 / 0x080B55B0[0] = 0x02D8 (728/tick to 0xFFFF = 91t + 10t hold delay = 101t):
 -- fixed charge time independent of Charge+1 NCPs, matching ROM so 80t Invis cannot be infinitely looped.
 local SHADOW_CHARGE_TICKS: { number } = { 101, 101, 101, 101, 101, 101 }
+-- A6BE 0x080B55B0[1..3]: Weapon bug Lv1 RockCube (`0x016C` -> 191t), Lv2 Bubble & Lv3 Taunt (`0x02D8` -> 101t).
+local BUG_ROCK_CHARGE_TICKS: { number } = { 191, 191, 191, 191, 191, 191 }
+local BUG_BUBBLE_TAUNT_CHARGE_TICKS: { number } = { 101, 101, 101, 101, 101, 101 }
 
 -- Authentic Style WeaponLv 1..3 damage tables (A6BE 0x080B1BF4, 0x080B1540, 0x080B1CFC, 0x080B1DDC).
 local HEAT_DAMAGE: { number } = { 50, 80, 100 }
@@ -50,6 +54,7 @@ local FLAME_SOUND = asset.sound("flamethrower") -- A6BE 0x080B1C76 = 0x82
 local ZAPRING_SOUND = asset.sound("zapring") -- A6BE 0x080B1D4E = 0xB0
 local TWISTER_SOUND = asset.sound("twister") -- A6BE 0x080B1E82 / 0x080D737A = 0xC9
 local INVIS_SOUND = asset.sound("invisible") -- A6BE 0x080B2004 = 0x91
+local PLACE_SOUND = asset.sound("fade") -- A6BE 0x93 (RockCube spawn)
 local CRACK_SOUND = asset.sound("panel-crack")
 
 local FLAME_SPRITE = asset.sprite("flame") -- 0c-10
@@ -889,7 +894,114 @@ charged_shot.ground = make_weapon("megaman/charged-shot/ground", GROUND_ACTION, 
     local wlv: number = math.max((stats.weapon_level or 1) - 1, 0)
     return 30 + stats.attack * 10 + wlv * 10
 end)
+-- NaviCust weapon bug Lv1 (A6BE 0x080B5544 -> chip 0x164): spawns a 200-HP RockCube on the panel ahead.
+local BUG_ROCK_CUBE_ACTION = new.action {
+    id = "megaman/charged-shot/bug-rock-cube",
+    state = { timer = "i16" },
+    update = function(me: Object, s: TimerState)
+        if me.step == 0 then
+            me:set_animation(anims.idle(me))
+            me:set_status("using_action", true)
+            s.timer = 5
+            me.step = 4
+            return
+        end
+        if me.step == 4 then
+            s.timer -= 1
+            if s.timer > 0 then
+                return
+            end
+            local tx = me.panel_x + me.facing
+            local ty = me.panel_y
+            if field.valid(tx, ty) then
+                local o = battle.spawn(cube.rock_kind, Vec3.new(ty, me.alliance, 0))
+                if o then
+                    o.panel_x, o.panel_y = tx, ty
+                    o.alliance = me.alliance
+                    o:set_damage_word(cube.SLIDE_DAMAGE)
+                    obstacle.register(o, me.alliance, 0)
+                end
+            end
+            battle.play_sound(PLACE_SOUND)
+            s.timer = 26
+            me.step = 8
+            return
+        end
+        s.timer -= 1
+        if s.timer <= 0 then
+            me:exit_attack()
+        end
+    end,
+}
+
+-- NaviCust weapon bug Lv2 (A6BE 0x080B5544 -> chip 0x165): 100-damage Aqua bubble hit on the panel ahead.
+local BUG_BUBBLE_ACTION = new.action {
+    id = "megaman/charged-shot/bug-bubble",
+    state = { timer = "i16" },
+    update = function(me: Object, s: TimerState)
+        if me.step == 0 then
+            me:set_animation(anims.buster_blank(me))
+            me:set_status("using_action", true)
+            local tx = me.panel_x + me.facing
+            local ty = me.panel_y
+            if field.valid(tx, ty) then
+                local px, py = field.center(tx, ty)
+                battle.effect(Vec3.new(px, py, 0), AQUA_FX)
+                battle.hitbox(me, {
+                    panel_x = tx,
+                    panel_y = ty,
+                    element = 2,
+                    z = 0x10_0000,
+                    region = regions.single,
+                    hit_effect = sparks.aqua,
+                    target = collision.hits_navis,
+                    self_type = collision.attack,
+                    damage = me.attack_damage,
+                    stamina = 0,
+                    hit_mod = 1,
+                })
+            end
+            battle.play_sound(BUBBLER_SPLASH_SOUND)
+            s.timer = 16
+            me.step = 4
+            return
+        end
+        s.timer -= 1
+        if s.timer <= 0 then
+            me:exit_attack()
+        end
+    end,
+}
+
+-- NaviCust weapon bug Lv3 (A6BE 0x080B5544 -> chip 0x166): harmless taunt/pose (0 damage).
+local BUG_TAUNT_ACTION = new.action {
+    id = "megaman/charged-shot/bug-taunt",
+    state = { timer = "i16" },
+    update = function(me: Object, s: TimerState)
+        if me.step == 0 then
+            me:set_animation(anims.idle(me))
+            me:set_status("using_action", true)
+            s.timer = 16
+            me.step = 4
+            return
+        end
+        s.timer -= 1
+        if s.timer <= 0 then
+            me:exit_attack()
+        end
+    end,
+}
+
 charged_shot.shadow = make_weapon("megaman/charged-shot/shadow", SHADOW_ACTION, SHADOW_CHARGE_TICKS, 0, function(_stats)
+    return 0
+end)
+charged_shot.bug_rock_cube = make_weapon("megaman/charged-shot/bug-rock-cube", BUG_ROCK_CUBE_ACTION, BUG_ROCK_CHARGE_TICKS, 0, function(_stats)
+    return 0
+end)
+charged_shot.bug_bubble = make_weapon("megaman/charged-shot/bug-bubble", BUG_BUBBLE_ACTION, BUG_BUBBLE_TAUNT_CHARGE_TICKS, 2, function(_stats)
+    return 100
+end)
+charged_shot.bug_taunt = make_weapon("megaman/charged-shot/bug-taunt", BUG_TAUNT_ACTION, BUG_BUBBLE_TAUNT_CHARGE_TICKS, 0, function(_stats)
     return 0
 end)
 

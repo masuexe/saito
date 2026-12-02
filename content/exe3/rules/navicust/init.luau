@@ -7,8 +7,54 @@ local board = require("@self/board")
 local programs = require("@self/programs")
 local styles = require("./styles")
 
-local BUSTRMAX = "bustrmax"
-local HUBBATC = "hubbatc"
+-- A6BE 0x0803B740 (`NaviCustInherentBugs`): programs 0x2F..0x32 that always add +1 to their own bug type
+-- (cancelled by BugStop at 0x0803C392).
+local INHERENT_BUGS: { [string]: boolean } = {
+    bustrmax = true,
+    gigfldr1 = true,
+    hubbatc = true,
+    darklcns = true,
+}
+
+-- A6BE 0x08039420 byte +0x00 (`b0`) & 0x0803B4C0: mutual-exclusion conflict groups. Placing any two programs
+-- sharing the same non-zero group anywhere on the grid adds +1 bug per directed pair (e.g. Rush+Beat -> support
+-- bug Lv 2 disabling both unless BugStop is installed; Block+Shield -> move bug; Set*+Set* -> stage panel bug).
+local CONFLICT_GROUP: { [string]: number } = {
+    sprarmor = 1,
+    brakbust = 2,
+    brakchrg = 3,
+    setgreen = 4,
+    setice = 4,
+    setlava = 4,
+    setsand = 4,
+    setmetal = 4,
+    setholy = 4,
+    block = 5,
+    shield = 5,
+    reflect = 5,
+    antidmg = 5,
+    shdwshoe = 6,
+    flotshoe = 6,
+    press = 7,
+    engychng = 8,
+    alpha = 9,
+    sneakrun = 10,
+    oilbody = 11,
+    fish = 11,
+    battery = 11,
+    jungle = 11,
+    collect = 12,
+    airshoes = 13,
+    undersht = 14,
+    fstgauge = 15,
+    rush = 16,
+    beat = 16,
+    tango = 16,
+    bustrmax = 17,
+    hubbatc = 18,
+    darklcns = 19,
+}
+
 local SIZE: number = board.SIZE
 local COMMAND_LINE: number = board.COMMAND_LINE
 local COLOR_BAR: number = board.COLOR_BAR
@@ -150,21 +196,48 @@ local BUG_WORK: { [string]: (stats: Navi, level: number, work: Work) -> () } = {
         stats.custom_drain = ({ 32, 16, 8 })[level]
     end,
     panel = function(stats, level)
-        stats.panel_trail = ({ 3, 1, 4 })[level]
+        -- A6BE 0x0803C554..0x0803C576 (bug #4, Set* programs): writes NaviStat 0x17 = 0x13 (Lv1: own panels start
+        -- Cracked) or 0x14 (Lv2/Lv3: own panels start Poison).
+        stats.stage_panel = if level == 1 then 7 else 8
+    end,
+    gauge = function(stats, _level)
+        -- A6BE 0x0803C57C..0x0803C59E (bug #5, FstGauge): all levels set NaviStat 0x18 = 2 (SlowGauge).
+        stats.gauge = "slow"
+    end,
+    encounter = function(_stats, _level)
+        -- A6BE 0x0803C5A4..0x0803C5C6 (bug #6, SneakRun/OilBody/Fish/Battery/Jungle): overworld encounter bug only.
     end,
     buster = function(stats, level)
         stats.buster_blanks = ({ 4, 8, 10 })[level]
     end,
     support = function(stats, _level)
+        -- A6BE 0x0803C5FC..0x0803C61E (bug #8, Rush/Beat/Tango): clears NaviStat 0x1C = 0 (disables all supports).
         stats.rush, stats.beat, stats.tango, stats.support_bug = false, false, false, true
     end,
+    weapon = function(stats, level)
+        -- A6BE 0x0803C624..0x0803C646 (bug #9, BrakChrg/WeapLV+1): writes NaviStat 0x0C = 1/2/3 (RockCube/Bubble/Taunt).
+        stats.weapon_bug = level
+    end,
+    result = function(_stats, _level)
+        -- A6BE 0x0803C64C..0x0803C66E (bug #10, Collect): overworld battle-result bug only.
+    end,
     auto_chip = function(stats, _level)
-        -- A6BE 0x0803C674..0x0803C696 (NaviCustBugTable[0x29..0x2B]): all levels set NaviStat 0x1E = 1.
+        -- A6BE 0x0803C674..0x0803C696 (bug #11, BustrMAX): all levels set NaviStat 0x1E = 1.
         stats.auto_chip = true
     end,
+    panel_trail = function(stats, _level)
+        -- A6BE 0x0803C69C..0x0803C6BE (bug #12, GigFldr1) & 0x080B0CBC -> 0x0800B758: sets NaviStat 0x1F = 1
+        -- (panels stepped off become Poison, panel type 4).
+        stats.panel_trail = 4
+    end,
     hub = function(stats, _level, work)
+        -- A6BE 0x0803C6C4..0x0803C710 (bug #13, HubBatc): halves base max HP (+ HP+ parts).
         stats.max_hp = bit32.band(math.max(bit32.rshift(stats.max_base_hp, 1), 1) + work.hp, 0xFFFF)
         stats.hp = math.min(stats.hp, stats.max_hp)
+    end,
+    custom_down = function(stats, _level)
+        -- A6BE 0x0803C716..0x0803C750 (bug #14, DarkLcns): decrements NaviStat 0x13 (Custom -1).
+        stats.custom_level = math.max(stats.custom_level - 1, 1)
     end,
 }
 
@@ -193,10 +266,24 @@ local function compile(side: number)
         end
     end
 
+    -- A6BE 0x0803B4C0: mutual-exclusion conflict groups (`b0 != 0`, e.g. multiple supports Rush/Beat/Tango,
+    -- multiple B+Left guards, multiple Set* stage setters, ShdwShoe+FlotShoe, or duplicate non-stackable abilities).
+    for i, p in parts do
+        local gi = CONFLICT_GROUP[p.program.id or ""]
+        if gi ~= nil then
+            for j, q in parts do
+                if j ~= i and CONFLICT_GROUP[q.program.id or ""] == gi then
+                    count(q.program.bug)
+                end
+            end
+        end
+    end
+
+    -- A6BE 0x0803B514: scan Command Line left-to-right (x = 0..4), deduplicating by placed slot.
     local line_programs: { [number]: number } = {}
     local line_plus: { [number]: number } = {}
     local on_line: { [number]: boolean } = {}
-    for x = SIZE - 1, 0, -1 do
+    for x = 0, SIZE - 1 do
         local i = at(grid, x, COMMAND_LINE)
         if i ~= nil and not on_line[i] then
             on_line[i] = true
@@ -240,11 +327,12 @@ local function compile(side: number)
         end
     end
 
-    -- Inherent self-bugs (A6BE 0x0803B740): BustrMAX (0x2F -> 0x0B auto chip use) and HubBatc
-    -- (0x31 -> 0x0D halves base HP). Both enter `counts` so BugStop (0x0803C392) cancels them.
-    -- Style color mismatches are handled as ModTools Error Codes in `validate`, not as regular NaviCust bugs.
+    -- Inherent self-bugs (A6BE 0x0803B740): BustrMAX (0x2F -> auto_chip), GigFldr1 (0x30 -> panel_trail),
+    -- HubBatc (0x31 -> hub HP halve), and DarkLcns (0x32 -> custom_down). All four enter `counts` so
+    -- BugStop (0x0803C392) cancels them cleanly. Style color mismatches are handled as ModTools Error Codes
+    -- in `validate`, not as regular NaviCust bugs.
     for _, p in parts do
-        if p.program.id == HUBBATC or p.program.id == BUSTRMAX then
+        if INHERENT_BUGS[p.program.id or ""] then
             count(p.program.bug)
         end
     end
@@ -271,9 +359,9 @@ local function compile(side: number)
         end
     end
 
-    -- A6BE 0x0803B514 / 0x0803C754: deduplicates command-line programs by placed slot (`on_line`),
-    -- not by program/color, so two distinct Custom2 blocks on the command line both apply.
-    for x = SIZE - 1, 0, -1 do
+    -- A6BE 0x0803B514 / 0x0803C754: runs Command Line left-to-right (x = 0..4), deduplicating by placed slot
+    -- (`on_line`), so the rightmost single-slot program (support / back_special / set_stage) writes last and wins.
+    for x = 0, SIZE - 1 do
         local i = line_programs[x]
         if i ~= nil then
             run_program(parts[i].program)
@@ -345,9 +433,17 @@ local STAGE_PANEL_NAME: { [number]: PanelType } = {
     [4] = "sand",
     [5] = "metal",
     [6] = "holy",
+    [7] = "cracked",
+    [8] = "poison",
 }
 
--- Applies SetGreen / SetIce / SetLava / SetSand / SetMetal / SetHoly NaviCust stage programs at round start.
+local OWN_SIDE_STAGE: { [number]: boolean } = {
+    [6] = true, -- SetHoly (0x19)
+    [7] = true, -- Panel bug Lv1 (0x13: own side cracked)
+    [8] = true, -- Panel bug Lv2/Lv3 (0x14: own side poison)
+}
+
+-- Applies SetGreen / SetIce / SetLava / SetSand / SetMetal / SetHoly or Panel Bug (0x13/0x14) at round start.
 local function round_start(side: number)
     local stats = battle.navi(side)
     local sp: number = stats.stage_panel or 0
@@ -355,15 +451,12 @@ local function round_start(side: number)
     if kind == nil then
         return
     end
+    local own_only = OWN_SIDE_STAGE[sp] == true
     for y = 1, 3 do
         for x = 1, 6 do
             local p = field.panel(x, y)
             if p and p.kind ~= "missing" and p.kind ~= "broken" then
-                if kind == "holy" then
-                    if p.alliance == side then
-                        field.set_type(x, y, "holy")
-                    end
-                else
+                if (not own_only) or p.alliance == side then
                     field.set_type(x, y, kind)
                 end
             end
@@ -510,27 +603,66 @@ local function overview(side: number, out: SetupOverview)
             grid[c[2] * SIZE + c[1]] = i
         end
     end
+    local kept = (rules.state_of(side) :: State).bug_counts
     local on_line: { [number]: boolean } = {}
     local at_work: { [number]: boolean } = {}
-    for x = SIZE - 1, 0, -1 do
+    local last_support: number? = nil
+    local last_stage: number? = nil
+    local last_back_special: number? = nil
+    for x = 0, SIZE - 1 do
         local i = grid[COMMAND_LINE * SIZE + x]
         if i ~= nil and not on_line[i] then
             on_line[i] = true
             at_work[i] = true
-        end
-    end
-    for i, p in parts do
-        if at_work[i] or (not on_line[i] and p.program.plus) then
-            for _, e in p.program.effects or {} do
-                if not NUMBERS[e.kind] then
-                    local source: SetupSource = { entry = p.program }
-                    table.insert(out.abilities, source)
-                    break
+            for _, e in parts[i].program.effects or {} do
+                if e.kind == "rush" or e.kind == "beat" or e.kind == "tango" then
+                    last_support = i
+                elseif e.kind == "set_stage" then
+                    last_stage = i
+                elseif e.kind == "back_special" then
+                    last_back_special = i
                 end
             end
         end
     end
-    local kept = (rules.state_of(side) :: State).bug_counts
+    local support_disabled = (kept.support or 0) > 0
+    local stage_overridden = (kept.panel or 0) > 0
+    local gauge_overridden = (kept.gauge or 0) > 0
+    for i, p in parts do
+        if at_work[i] or (not on_line[i] and p.program.plus) then
+            local show = false
+            for _, e in p.program.effects or {} do
+                if e.kind == "rush" or e.kind == "beat" or e.kind == "tango" then
+                    if (not support_disabled) and last_support == i then
+                        show = true
+                        break
+                    end
+                elseif e.kind == "set_stage" then
+                    if (not stage_overridden) and last_stage == i then
+                        show = true
+                        break
+                    end
+                elseif e.kind == "back_special" then
+                    if last_back_special == i then
+                        show = true
+                        break
+                    end
+                elseif e.kind == "fast_gauge" then
+                    if not gauge_overridden then
+                        show = true
+                        break
+                    end
+                elseif not NUMBERS[e.kind] then
+                    show = true
+                    break
+                end
+            end
+            if show then
+                local source: SetupSource = { entry = p.program }
+                table.insert(out.abilities, source)
+            end
+        end
+    end
     for _, bug in programs.BUGS do
         local level = math.min(kept[bug], 3)
         if level > 0 then
@@ -565,10 +697,16 @@ return {
             hp = "u8",
             custom = "u8",
             panel = "u8",
+            gauge = "u8",
+            encounter = "u8",
             buster = "u8",
             support = "u8",
+            weapon = "u8",
+            result = "u8",
             auto_chip = "u8",
+            panel_trail = "u8",
             hub = "u8",
+            custom_down = "u8",
         },
     } :: StateSchema,
 }

@@ -61,15 +61,22 @@ function programs.dark_license(): Effect
     return { kind = "dark_license" }
 end
 
+-- A6BE 0x0803C3E8 (NaviCustBugTable): all 14 EXE3 NaviCust bug groups (b4 = 1..14).
 programs.BUGS = {
     "move",
     "hp",
     "custom",
     "panel",
+    "gauge",
+    "encounter",
     "buster",
     "support",
+    "weapon",
+    "result",
     "auto_chip",
+    "panel_trail",
     "hub",
+    "custom_down",
 }
 
 return programs

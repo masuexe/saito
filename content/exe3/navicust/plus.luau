@@ -143,7 +143,7 @@ local weaplv_1: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "buster",
+    bug = "weapon",
     effects = { programs.weapon_level(1) },
 }
 
