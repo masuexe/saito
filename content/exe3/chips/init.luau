@@ -33,6 +33,7 @@ return merge {
     require("@self/spreader"),
     require("@self/stage"),
     require("@self/stealth"),
+    require("@self/supports"),
     require("@self/sword"),
     require("@self/trap"),
     require("@self/utility"),

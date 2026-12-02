@@ -20,7 +20,8 @@ return {
         broken = { flags = 0x00014000 },
         normal = { flags = 0x00010010 },
         cracked = { flags = 0x00010050 },
-        poison = { flags = 0x00010110, trail_sound = asset.sound("panel-poison"), stand = panel_types.poison },
+        -- A6BE 0x080B0CD4..0x080B0CD6: poison panel trail plays SFX 0xB6 (`arrive`), NOT 0x10F (`panel-poison`).
+        poison = { flags = 0x00010110, trail_sound = asset.sound("arrive"), stand = panel_types.poison },
         metal = { flags = 0x00030010, unbreakable = true },
         grass = { flags = 0x00010410, doubles = "fire", stand = panel_types.grass(nil), cleared_by = "fire" },
         ice = {

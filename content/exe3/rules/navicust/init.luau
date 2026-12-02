@@ -2,7 +2,6 @@
 -- EXE3 NaviCust compiler: compiles placed programs on the 5x5 grid into MegaMan's NaviStats,
 -- enforces command-line / plus-part / adjacency / color-bar / style-color bug rules, and validates placement.
 
-local api = require("./api")
 local board = require("@self/board")
 local programs = require("@self/programs")
 local styles = require("./styles")
@@ -60,7 +59,7 @@ local COMMAND_LINE: number = board.COMMAND_LINE
 local COLOR_BAR: number = board.COLOR_BAR
 local BOARD: { string } = board.boards[1]
 
-export type Work = { hp: number, bug_stop: boolean, support: string? }
+export type Work = { hp: number, bug_stop: boolean }
 type State = { bug_counts: { [string]: number } }
 type Placed = { program: NaviCustProgram, color: string, x: number, y: number, rotation: number, compressed: boolean }
 
@@ -157,9 +156,12 @@ local function apply(stats: Navi, e: NaviCustEffect, work: Work)
     elseif k == "bug_stop" then
         work.bug_stop = true
     elseif k == "rush" or k == "beat" or k == "tango" then
-        -- Tracked in EXE3 rules.state so our Luau support hooks execute directly without requiring roles.kinds.support.
-        work.support = k
-        stats.rush, stats.beat, stats.tango, stats.support_bug = false, false, false, false
+        -- A6BE 0x0803C754: single-slot NaviStat 0x1C (rightmost support on Command Line wins).
+        -- Set `support_bug = false` first so `s.support` is `Some(...)` before writing individual flags.
+        stats.support_bug = false
+        stats.rush = (k == "rush")
+        stats.beat = (k == "beat")
+        stats.tango = (k == "tango")
     elseif k == "hp" then
         work.hp += n
     elseif k == "set_stage" then
@@ -212,7 +214,7 @@ local BUG_WORK: { [string]: (stats: Navi, level: number, work: Work) -> () } = {
     end,
     support = function(stats, _level)
         -- A6BE 0x0803C5FC..0x0803C61E (bug #8, Rush/Beat/Tango): clears NaviStat 0x1C = 0 (disables all supports).
-        stats.rush, stats.beat, stats.tango, stats.support_bug = false, false, false, true
+        stats.support_bug = true
     end,
     weapon = function(stats, level)
         -- A6BE 0x0803C624..0x0803C646 (bug #9, BrakChrg/WeapLV+1): writes NaviStat 0x0C = 1/2/3 (RockCube/Bubble/Taunt).
@@ -352,7 +354,7 @@ local function compile(side: number)
         count("custom", 2)
     end
 
-    local work: Work = { hp = 0, bug_stop = false, support = nil }
+    local work: Work = { hp = 0, bug_stop = false }
     local function run_program(def: NaviCustProgram)
         for _, e in def.effects or {} do
             apply(stats, e, work)
@@ -401,7 +403,7 @@ local function compile(side: number)
     -- cannot be suppressed by BugStop.
     local ex = setup.navicust_ex_code :: NaviCustExCode?
     if ex ~= nil then
-        local ex_work: Work = { hp = 0, bug_stop = false, support = nil }
+        local ex_work: Work = { hp = 0, bug_stop = false }
         for _, e in ex.effects or {} do
             apply(stats, e, ex_work)
         end
@@ -418,12 +420,6 @@ local function compile(side: number)
             stats.panel_trail = 4
         end
     end
-
-    local st = api.state(side)
-    local has_support_bug = stats.support_bug
-    st.rush_armed = (not has_support_bug) and (work.support == "rush")
-    st.beat_armed = (not has_support_bug) and (work.support == "beat")
-    st.tango_armed = (not has_support_bug) and (work.support == "tango")
 end
 
 local STAGE_PANEL_NAME: { [number]: PanelType } = {

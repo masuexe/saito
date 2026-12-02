@@ -16,7 +16,6 @@ local legality_check = require("@exelib/legality")
 local navicust = require("@self/navicust")
 local save = require("@self/save")
 local styles = require("@self/styles")
-local supports = require("@self/navicust/supports")
 
 require("@self/builds")
 require("@self/rulesets")
@@ -63,12 +62,6 @@ local state: StateSchema = {
     } :: StateSchema,
     bug_custom_10 = "bool",
     bug_invuln_pending = "bool",
-    rush_armed = "bool",
-    beat_armed = "bool",
-    tango_armed = "bool",
-    rush_used = "bool",
-    beat_used = "bool",
-    tango_used = "bool",
     anti_dmg_stance = "u8",
     trap_kind = { "none", "anti_damage", "anti_sword", "anti_navi", "anti_recovery" },
     trap_damage = "u16",
@@ -227,7 +220,6 @@ local rules: Rules = {
                     end
                 end
             end
-            supports.fight_tick(side)
             -- ShdwShoe: never cracks or breaks panels beneath MegaMan.
             local stats = battle.navi(side)
             if stats.shadow_shoes then
@@ -239,12 +231,6 @@ local rules: Rules = {
                     end
                 end
             end
-        end,
-        opponent_chip = function(side: number, opp_navi: Object): boolean
-            return supports.opponent_chip(side, opp_navi)
-        end,
-        low_hp = function(side: number, navi: Object): boolean
-            return supports.low_hp(side, navi)
         end,
         navi_intake = function(side: number, navi: Object)
             if navi.has_collision then

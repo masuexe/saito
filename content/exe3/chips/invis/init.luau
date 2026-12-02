@@ -48,6 +48,7 @@ local chip: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "standard_library", "library" },
+    extra_flags = { "rush_cancels" },
     auto_battle = { class = "when_visible" },
 }
 

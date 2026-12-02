@@ -354,6 +354,9 @@ language = "zh-Hans"
 "deuxhero" = { name = "双人央雄", description = "洛克人与布鲁斯的\n合体攻击！" }
 "momquake" = { name = "母体震荡", description = "大地的怒气引发地震\n落石攻击！" }
 "prixpowr" = { name = "胜者之力", description = "3名领航员\n梦幻的共演！" }
+"rush" = { name = "莱西支援", description = "" }
+"beat" = { name = "比特支援", description = "" }
+"tango" = { name = "探戈支援", description = "" }
 
 [navis]
 "megaman" = { name = "洛克人", run_message = "热斗，现在可不是\n逃跑的时候！" }

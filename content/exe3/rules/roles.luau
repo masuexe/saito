@@ -12,6 +12,8 @@ local machine_gun = require("../navis/megaman/weapons/machine_gun")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("./status")
+local support_chips = require("../chips/supports")
+local support_ctrl = require("../lib/supports/controller")
 local underground_hole = require("../objects/underground_hole")
 local zeroed = require("../chips/zeroed").zeroed
 local blindness_sprite = asset.sprite("blindness")
@@ -32,6 +34,9 @@ local roles: RolesSpec = {
     chips = {
         zeroed = zeroed,
         invalid = invalid,
+        rush = support_chips.rush,
+        beat = support_chips.beat,
+        tango = support_chips.tango,
     },
     statuses = {
         damage_word_paralysis = statuses.paralyze,
@@ -62,6 +67,7 @@ local roles: RolesSpec = {
     },
     kinds = {
         charge_glow = charge_glow.kind,
+        support = support_ctrl.kind,
         anti_recovery = anti_counters.anti_recovery,
         dive_ripple = underground_hole.kind,
     },

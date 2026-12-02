@@ -42,5 +42,7 @@ collision.slash_object = new.collision { side0 = 0xa0002000, side1 = 0x50002000,
 collision.thrown_break_object = new.collision { side0 = 0xa000000a, side1 = 0x5000000a, row_offset = 0x2b0 }
 collision.thrown_piercing_break = new.collision { side0 = 0x8000000e, side1 = 0x4000000e, row_offset = 0x2b8 }
 collision.hits_enemy_actors_only = new.collision { side0 = 0x05000000, side1 = 0x0a000000, row_offset = 0x2c0 }
+-- Rush bite: thrown (0x08, hits Mole/Submerged) | piercing (0x04, hits Invis/Flash) | breaking (0x02) | shadow/guard bypass (0x1000).
+collision.rush_bite = new.collision { side0 = 0x8000100e, side1 = 0x4000100e, row_offset = 0x2c8 }
 
 return collision

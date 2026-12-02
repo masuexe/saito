@@ -504,8 +504,10 @@ fn intercepted_by(b: &mut Battle, r: ObjectRef, chip: Option<ChipHandle>, beat: 
     let record = b.chip_field(chip).clone();
     let other = b.objects.get(r).alliance ^ 1;
     let spared = b.game_rules().chip_use.beat_spares_dark && record.flags.0 & crate::content::ChipFlags::DARK != 0;
+    let beat_takes = matches!(record.class, ChipClass::Mega | ChipClass::Giga)
+        || (b.game_rules().chip_use.beat_takes_pa && record.class == ChipClass::ProgramAdvance);
     let support = match b.stats[other as usize].support {
-        Some(opp) if beat && opp.beat && matches!(record.class, ChipClass::Mega | ChipClass::Giga) && !spared => {
+        Some(opp) if beat && opp.beat && beat_takes && !spared => {
             b.stats[other as usize].support = Some(crate::setup::Supports { beat: false, ..opp });
             Support::Beat
         }

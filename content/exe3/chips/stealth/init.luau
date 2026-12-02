@@ -92,6 +92,7 @@ local mole1: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
+    extra_flags = { "rush_cancels" },
     dimming = hook("mole", 480),
 }
 
@@ -106,6 +107,7 @@ local mole2: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
+    extra_flags = { "rush_cancels" },
     dimming = hook("mole", 720),
 }
 
@@ -120,6 +122,7 @@ local mole3: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
+    extra_flags = { "rush_cancels" },
     dimming = hook("mole", 960),
 }
 
@@ -134,6 +137,7 @@ local shadow: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
+    extra_flags = { "rush_cancels" },
     dimming = hook("shadow", 360),
 }
 
