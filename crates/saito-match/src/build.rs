@@ -3736,6 +3736,7 @@ mod tests {
         let darklcns = prog("darklcns");
         let setgreen = prog("setgreen");
         let setice = prog("setice");
+        let setholy = prog("setholy");
         let fstgauge = prog("fstgauge");
         let brakchrg = prog("brakchrg");
         let weaplv_1 = prog("weaplv-1");
@@ -3906,6 +3907,40 @@ mod tests {
         b_ps.tick(&Default::default(), Default::default());
         assert_eq!(b_ps.field.panel(1, 1).unwrap().kind, panel_id("ice"), "rightmost SetIce wins with BugStop");
         assert_eq!(b_ps.field.panel(4, 1).unwrap().kind, panel_id("ice"), "SetIce applies to full field");
+
+        // 4b. SetHoly (`0x19`) applies ONLY to owner's side; when both sides bring a stage setter
+        //     (`A6BE 0x08006C92..0x08006CA0`), both downgrade to own-side-only (SetHoly vs SetIce -> own Holy / opp Ice).
+        let mut holy_side = base.clone();
+        builds.take_preset(&content, &mut holy_side, "style_type", "team").unwrap();
+        set_navicust(
+            &content,
+            &mut holy_side,
+            &[PlacedProgram { program: setholy, color: col(setholy, "green"), x: 3, y: 3, rotation: 0, compressed: true }],
+            0,
+        );
+        let mut b_holy = crate::check::set_up(&content, &Match { sides: [holy_side.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        b_holy.tick(&Default::default(), Default::default());
+        for y in 1..=3 {
+            for x in 1..=3 {
+                assert_eq!(b_holy.field.panel(x, y).unwrap().kind, panel_id("holy"), "SetHoly must turn own ({x},{y}) holy");
+            }
+            for x in 4..=6 {
+                assert_eq!(b_holy.field.panel(x, y).unwrap().kind, panel_id("normal"), "SetHoly must NOT turn opponent ({x},{y}) holy");
+            }
+        }
+
+        let mut ice_side = base.clone();
+        builds.take_preset(&content, &mut ice_side, "style_type", "team").unwrap();
+        set_navicust(
+            &content,
+            &mut ice_side,
+            &[PlacedProgram { program: setice, color: col(setice, "green"), x: 3, y: 3, rotation: 0, compressed: true }],
+            0,
+        );
+        let mut b_both = crate::check::set_up(&content, &Match { sides: [holy_side, ice_side], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        b_both.tick(&Default::default(), Default::default());
+        assert_eq!(b_both.field.panel(1, 1).unwrap().kind, panel_id("holy"), "PvP SetHoly vs SetIce keeps side 0 holy");
+        assert_eq!(b_both.field.panel(4, 1).unwrap().kind, panel_id("ice"), "PvP SetHoly vs SetIce restricts side 1 SetIce to own side");
 
         // 5. FstGauge bug (`0x0803C57C`): slows Custom Gauge to SlowGauge and omits FstGauge from overview.
         let mut gauge_side = base.clone();

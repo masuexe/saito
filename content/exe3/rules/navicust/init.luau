@@ -443,7 +443,12 @@ local OWN_SIDE_STAGE: { [number]: boolean } = {
     [8] = true, -- Panel bug Lv2/Lv3 (0x14: own side poison)
 }
 
--- Applies SetGreen / SetIce / SetLava / SetSand / SetMetal / SetHoly or Panel Bug (0x13/0x14) at round start.
+-- Applies SetGreen / SetIce / SetLava / SetSand / SetMetal / SetHoly or Panel Bug (0x13/0x14) at round start
+-- (A6BE 0x08006C62..0x08006D04 & 0x0800B7AA):
+--   - SetHoly (0x19) and Panel Bug (0x13/0x14) only affect the owner's side (mode 0x1).
+--   - SetGreen..SetMetal affect the whole field (mode 0x3) UNLESS both sides have a stage setter / panel bug,
+--     in which case `0x08006C96..0x08006CA0` clears bit 1 on both sides so each only affects its own area.
+--   - `0x0800B7B8` (`cmp r3, #2`) only converts `normal` panels; pre-existing special/cracked/hole panels are preserved.
 local function round_start(side: number)
     local stats = battle.navi(side)
     local sp: number = stats.stage_panel or 0
@@ -451,11 +456,12 @@ local function round_start(side: number)
     if kind == nil then
         return
     end
-    local own_only = OWN_SIDE_STAGE[sp] == true
+    local opp_sp: number = battle.navi(bit32.bxor(side, 1)).stage_panel or 0
+    local own_only = (OWN_SIDE_STAGE[sp] == true) or (STAGE_PANEL_NAME[opp_sp] ~= nil)
     for y = 1, 3 do
         for x = 1, 6 do
             local p = field.panel(x, y)
-            if p and p.kind ~= "missing" and p.kind ~= "broken" then
+            if p and p.kind == "normal" then
                 if (not own_only) or p.alliance == side then
                     field.set_type(x, y, kind)
                 end
