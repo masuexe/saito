@@ -80,6 +80,10 @@ anims.FLAMETHROWER = 48
 anims.FLAMETHROWER_HOLD = 49
 anims.ZAPRING = 48
 anims.ZAPRING_HOLD = 49
+anims.THROW_ARM = 37
+anims.GTSSHOOT_FLY = 38
+anims.GTSSHOOT_HIT = 39
+anims.PUNCH_COMBO = 55
 
 function anims.style_index(me: Object): number
     return anims.STYLE_INDEX[api.style_type(me.alliance)] or 0
