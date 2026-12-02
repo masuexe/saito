@@ -2353,7 +2353,7 @@ pub trait CoreApi {
         no_cut_in: bool,
         controller: Option<ObjectRef>,
         user: ObjectRef,
-        telop: Option<(Option<ChipHandle>, u16)>,
+        telop: Option<(Option<ChipHandle>, u16, bool)>,
     );
     /// `sub_80E1352`: a navi chip's user vanishes while its navi acts.
     fn hide_user(&mut self, user: ObjectRef);

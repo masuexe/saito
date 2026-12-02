@@ -106,8 +106,8 @@ local SPAWN_CTRL_KIND = new.kind {
     },
 }
 
--- ROM Dim 0x10 (`0x080F9894`): telop names chip 0x176 (`restock`: "Restock" / "シカケホジュウ" / "机关补充").
-local RESTOCK_TELOP: DimmingTelop = { chip = restock }
+-- ROM Dim 0x10 (`0x080F9890..0x080F9898`): banner 0x0F (centered, x=120) names chip 0x176 (`restock`: "Restock" / "シカケホジュウ" / "机关补充").
+local RESTOCK_TELOP: DimmingTelop = { chip = restock, centered = true }
 
 type TurnGuardianState = {
     last_turn: number,

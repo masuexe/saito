@@ -62,6 +62,9 @@ pub struct TelopChip {
     /// The controller's damage, when it isn't in the object's `damage`
     /// (the engine's navi chip controller keeps its damage word apart).
     pub damage: Option<u16>,
+    /// Centered across the top of the screen instead of in the user's half
+    /// (EXE3 banner 0x0F, e.g. Dim 0x10 `Restock` / `シカケホジュウ`).
+    pub centered: bool,
 }
 
 /// What a telop says (`sub_801E792`'s arguments for banners 0x4C and
@@ -82,6 +85,8 @@ pub struct Telop {
     /// The bonus shown as "+N" after the damage (0: none shown).
     pub bonus: u16,
     pub hidden: TelopHidden,
+    /// Centered across the top of the screen instead of in `side`'s half.
+    pub centered: bool,
 }
 
 /// What a player's console shows of their own navi's chips: the icons over

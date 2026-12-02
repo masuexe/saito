@@ -50,6 +50,9 @@ use saito_content_api::ChipHandle;
 pub struct ShownTelop {
     /// It is the other player's chip (the banner on the right).
     pub remote: bool,
+    /// Centered across the top of the screen instead of on one side
+    /// (EXE3 banner 0x0F, e.g. stage TurnGuardian `Restock`).
+    pub centered: bool,
     pub name: TelopName,
     /// The damage after the name (0: none).
     pub damage: u16,
@@ -79,10 +82,10 @@ fn shown(t: Telop, viewer: u8) -> ShownTelop {
         TelopHidden::FromBoth => true,
     };
     if hidden {
-        return ShownTelop { remote, name: TelopName::Hidden, damage: 0, bonus: 0, doubled: false };
+        return ShownTelop { remote, centered: t.centered, name: TelopName::Hidden, damage: 0, bonus: 0, doubled: false };
     }
     let name = t.chip.map_or(TelopName::Unknown, TelopName::Chip);
-    ShownTelop { remote, name, damage: t.damage, bonus: t.bonus, doubled: t.doubled }
+    ShownTelop { remote, centered: t.centered, name, damage: t.damage, bonus: t.bonus, doubled: t.doubled }
 }
 
 impl BattleResult {
@@ -647,7 +650,7 @@ mod tests {
         let chip = crate::content::testing::chip_in(&b.content, crate::content::testing::SUN_GUN_3);
         b.start_banner(telop_banner(&b, true).unwrap());
         for (hidden, named) in [(TelopHidden::FromOpponent, TelopName::Chip(chip)), (TelopHidden::FromBoth, TelopName::Hidden)] {
-            b.banner.telop = Some(Telop { side: 1, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden });
+            b.banner.telop = Some(Telop { side: 1, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden, centered: false });
             let [t, _] = b.telops_for_both(0);
             let (t, _) = t.unwrap();
             assert_eq!((t.name, t.remote), (named, true), "{hidden:?}");

@@ -3130,7 +3130,7 @@ fn dimming_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         |_, (side, no_cut_in, controller, user, telop): (LuaValue, bool, LuaValue, mlua::UserDataRef<Object>, Option<mlua::Table>)| {
             let side = u8_arg(side, "side")? & 1;
             let controller = object_arg(&controller, "controller")?;
-            // What the telop names: `{ chip = <chip>?, bonus = n? }`.
+            // What the telop names: `{ chip = <chip>?, bonus = n?, centered = bool? }`.
             let telop = match telop {
                 None => None,
                 Some(t) => {
@@ -3142,7 +3142,12 @@ fn dimming_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
                         LuaValue::Nil => 0,
                         v => u16_arg(v, "dimming.start's telop bonus")?,
                     };
-                    Some((chip, bonus))
+                    let centered = match t.get::<LuaValue>("centered")? {
+                        LuaValue::Nil => false,
+                        LuaValue::Boolean(b) => b,
+                        _ => return Err(mlua::Error::runtime("dimming.start's telop centered must be a boolean")),
+                    };
+                    Some((chip, bonus, centered))
                 }
             };
             with(|api, _| Ok(api.start_dimming(side, no_cut_in, controller, user.0, telop)))
