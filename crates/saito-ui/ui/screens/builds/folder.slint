@@ -55,10 +55,12 @@ export struct LibraryRow {
     align: ChipAlign,
 }
 
-// Quick alignment filter pill in the Folder library (EXE3–EXE5, S-178).
+// Quick class / alignment / dark chip filter pill in the Folder library (S-178, S-198).
 export struct AlignFilterOption {
     label: string,
     align: ChipAlign,
+    // 0 = default (All / Standard / alignment), 1 = Mega / Navi (cyan), 2 = Giga (pink).
+    tone: int,
 }
 
 // What the folder holds against its limits. `tags`: the game's folders have tag chips.
@@ -138,20 +140,31 @@ export global FolderView {
     in property <int> abd-mode;
     in property <int> abd-count;
     in property <[bool]> abd-custom;
-    // Quick alignment / dark chip filter pills in the library (EXE3–EXE5; empty on EXE6).
+    // Quick class / alignment / dark chip filter pills in the library (S-178, S-198).
     in property <[AlignFilterOption]> align-filters;
     in property <int> align-filter;
+    // Whether the active game has alignment/dark badges on rows (EXE3–EXE5), reserving the desktop align column.
+    in property <bool> has-align-hints;
     public pure function filter-all() -> string {
         return @tr("filter" => "All");
+    }
+    public pure function filter-standard() -> string {
+        return @tr("filter" => "S");
+    }
+    public pure function filter-mega() -> string {
+        return @tr("filter" => "M");
+    }
+    public pure function filter-giga() -> string {
+        return @tr("filter" => "G");
+    }
+    public pure function filter-navi() -> string {
+        return @tr("filter" => "Navi");
     }
     public pure function filter-light() -> string {
         return @tr("filter" => "Light");
     }
     public pure function filter-dark() -> string {
         return @tr("filter" => "Dark");
-    }
-    public pure function filter-neutral() -> string {
-        return @tr("filter" => "Neutral");
     }
     public pure function filter-dark-chip() -> string {
         return @tr("filter" => "Dark Chips");
@@ -416,7 +429,7 @@ component LibraryRowView inherits Rectangle {
     property <length> handheld-mb-width: root.line.megabytes != "" ? 42px : 0px;
     property <length> handheld-mb-x: root.element-x - (root.handheld-mb-width > 0px ? 6px + root.handheld-mb-width : 0px);
     property <length> align-right-x: Theme.handheld ? root.handheld-mb-x : root.element-x;
-    property <length> align-col: !Theme.handheld ? (FolderView.align-filters.length > 0 ? (Theme.cjk ? 40px : 52px) : 0px) : (align-mark.width > 0 ? align-mark.width : 0px);
+    property <length> align-col: !Theme.handheld ? (FolderView.has-align-hints ? (Theme.cjk ? 40px : 52px) : 0px) : (align-mark.width > 0 ? align-mark.width : 0px);
     property <length> align-gap: root.align-col > 0px ? 6px : 0px;
     property <length> before-align-x: root.align-right-x - root.align-col - root.align-gap;
     // (A phone's sheet has no room for the attack column, nor a phone's pane sideways.)
@@ -747,58 +760,97 @@ export component LibraryRowLook inherits Rectangle {
     }
 }
 
-// Quick alignment / dark chip filter bar shown in the Folder library for EXE3–EXE5 (S-178).
-component AlignFilterBar inherits HorizontalLayout {
+// Quick class / alignment / dark chip filter bar shown in the Folder library (S-178, S-198).
+// Horizontally scrollable when narrow so all pills stay on one compact row across every locale.
+component AlignFilterBar inherits Rectangle {
     in property <[AlignFilterOption]> options;
     in property <int> active;
-    spacing: 6px;
     height: Theme.handheld ? 28px : 24px;
-    alignment: start;
     visible: root.options.length > 0;
+    clip: true;
 
-    for opt[idx] in root.options: Rectangle {
-        property <bool> chosen: root.active == idx;
-        property <bool> has-icon: opt.align != ChipAlign.none;
-        property <color> tone: opt.align == ChipAlign.light ? Theme.align-light : opt.align == ChipAlign.dark ? Theme.align-dark : opt.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark : opt.align == ChipAlign.dark-chip ? Theme.align-dark-chip : Theme.cursor;
-        property <color> edge: opt.align == ChipAlign.light ? Theme.align-light-border : opt.align == ChipAlign.dark ? Theme.align-dark-border : opt.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border : opt.align == ChipAlign.dark-chip ? Theme.align-dark-chip-border : Theme.cursor;
-        property <color> fill-bg: opt.align == ChipAlign.light ? Theme.align-light-bg : opt.align == ChipAlign.dark ? Theme.align-dark-bg : opt.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-bg : opt.align == ChipAlign.dark-chip ? Theme.align-dark-chip-bg : Theme.raised;
-        width: (self.has-icon ? 8px + 11px + 4px : 10px) + lbl.preferred-width + 10px;
+    Flickable {
+        x: 0;
+        y: 0;
+        width: parent.width;
         height: parent.height;
-        border-radius: 4px;
-        background: self.chosen ? self.fill-bg : (hit.has-hover ? Theme.tint-hover : Theme.inset);
-        border-width: 1px;
-        border-color: self.chosen ? self.edge : (hit.has-hover ? Theme.line : Theme.line.with-alpha(0.35));
+        content-width: pills.preferred-width;
+        content-height: parent.height;
+        interactive: pills.preferred-width > self.width;
 
-        AlignIcon {
-            x: 8px;
-            y: (parent.height - self.height) / 2;
-            align: opt.align;
-            size: 11px;
-            tone: parent.tone;
-        }
-
-        lbl := Text {
-            x: parent.has-icon ? 23px : 10px;
+        pills := HorizontalLayout {
+            x: 0;
+            y: 0;
             width: self.preferred-width;
             height: parent.height;
-            text: opt.label;
-            color: parent.chosen ? (parent.has-icon ? parent.tone : Theme.text) : Theme.muted;
-            font-family: Theme.body;
-            font-size: Theme.handheld ? 12px : 11px;
-            font-weight: parent.chosen ? 700 : 600;
-            vertical-alignment: center;
-        }
+            spacing: Theme.handheld ? 5px : 6px;
+            alignment: start;
 
-        reach := Reach {
-            box-width: parent.width;
-            box-height: parent.height;
-            nav: root.options.length > 0 ? "lib.filter" : "";
-            nav-index: idx;
-        }
+            for opt[idx] in root.options: Rectangle {
+                property <bool> chosen: root.active == idx;
+                property <bool> has-icon: opt.align != ChipAlign.none;
+                property <bool> colored: self.has-icon || opt.tone == 1 || opt.tone == 2;
+                property <color> tone: opt.align == ChipAlign.light ? Theme.align-light
+                    : opt.align == ChipAlign.dark ? Theme.align-dark
+                    : opt.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark
+                    : opt.align == ChipAlign.dark-chip ? Theme.align-dark-chip
+                    : opt.tone == 1 ? Theme.mega
+                    : opt.tone == 2 ? Theme.giga
+                    : Theme.cursor;
+                property <color> edge: opt.align == ChipAlign.light ? Theme.align-light-border
+                    : opt.align == ChipAlign.dark ? Theme.align-dark-border
+                    : opt.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border
+                    : opt.align == ChipAlign.dark-chip ? Theme.align-dark-chip-border
+                    : opt.tone == 1 ? Theme.mega
+                    : opt.tone == 2 ? Theme.giga
+                    : Theme.cursor;
+                property <color> fill-bg: opt.align == ChipAlign.light ? Theme.align-light-bg
+                    : opt.align == ChipAlign.dark ? Theme.align-dark-bg
+                    : opt.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-bg
+                    : opt.align == ChipAlign.dark-chip ? Theme.align-dark-chip-bg
+                    : opt.tone == 1 ? Theme.mega.with-alpha(0.16)
+                    : opt.tone == 2 ? Theme.giga.with-alpha(0.16)
+                    : Theme.raised;
+                property <length> pad-x: Theme.handheld ? 8px : 9px;
+                width: (self.has-icon ? self.pad-x + 11px + 4px : self.pad-x) + lbl.preferred-width + self.pad-x;
+                height: parent.height;
+                border-radius: 4px;
+                background: self.chosen ? self.fill-bg : (hit.has-hover ? Theme.tint-hover : Theme.inset);
+                border-width: 1px;
+                border-color: self.chosen ? self.edge : (hit.has-hover ? Theme.line : Theme.line.with-alpha(0.35));
 
-        hit := Focusable {
-            nav: root.options.length > 0 ? "lib.filter" : "";
-            nav-index: idx;
+                AlignIcon {
+                    x: parent.pad-x;
+                    y: (parent.height - self.height) / 2;
+                    align: opt.align;
+                    size: 11px;
+                    tone: parent.tone;
+                }
+
+                lbl := Text {
+                    x: parent.has-icon ? parent.pad-x + 15px : parent.pad-x;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    text: opt.label;
+                    color: parent.chosen ? (parent.colored ? parent.tone : Theme.text) : Theme.muted;
+                    font-family: Theme.body;
+                    font-size: Theme.handheld ? 12px : 11px;
+                    font-weight: parent.chosen ? 700 : 600;
+                    vertical-alignment: center;
+                }
+
+                reach := Reach {
+                    box-width: parent.width;
+                    box-height: parent.height;
+                    nav: root.options.length > 0 ? "lib.filter" : "";
+                    nav-index: idx;
+                }
+
+                hit := Focusable {
+                    nav: root.options.length > 0 ? "lib.filter" : "";
+                    nav-index: idx;
+                }
+            }
         }
     }
 }
