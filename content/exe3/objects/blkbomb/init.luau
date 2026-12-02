@@ -84,7 +84,9 @@ BLKBOMB_KIND = new.kind {
             -- ROM 0x080DE00C: `0c-22` part 0 is a 32x8 ground shadow (`shadow = "ground"`), unflipped, Null body.
             sprite.shadow = "ground"
             sprite.palette = 0
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = 0, 0
+            sprite:set_animation(0)
+            sprite:step()
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y

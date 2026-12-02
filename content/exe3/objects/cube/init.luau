@@ -79,6 +79,7 @@ local function make_cube_kind(spec: CubeSpec): Kind
             end
             me.anim = spec.stand_anim
             me.collision:set_region(regions.single)
+            me.run_while_paused = false
             me:set_action(obstacle.action_byte(me, 8))
         end,
         [1] = function(me: Object)
@@ -169,7 +170,8 @@ local function make_cube_kind(spec: CubeSpec): Kind
                 fn(me)
             end
         end
-        me:update_sprite()
+        -- ROM 0x080D7B8A -> 0x08000F84: steps sprite even while paused so stage-placed cubes finish rising before Custom opens.
+        me:update_sprite_while_paused()
         if me.has_collision then
             me.collision:present()
         end

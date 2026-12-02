@@ -5636,7 +5636,48 @@ mod tests {
                 .count()
         };
 
-        // 1. Light RockCube (`light-7`), Middle Boulder (`middle-3`), Middle IceCube (`middle-5`), Heavy MetalCube + PlasmaStage (`heavy-7`).
+        let make_at_custom = |stage_key: &str| -> Battle {
+            let setup_line = build_setup_line(compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let mut round_setup = setup_of(&setup, &content, compat).unwrap();
+            round_setup.settings.stage = saito_match::ids::stage(&content, "exe3", stage_key)
+                .unwrap_or_else(|| panic!("missing EXE3 stage {stage_key}"));
+            let mut b = Battle::new(round_setup, content.clone());
+            for _ in 0..300 {
+                if b.round.mode == mode::CUSTOM {
+                    break;
+                }
+                b.tick(&[PlayerTick::buttons(0), PlayerTick::buttons(0)], Default::default());
+            }
+            assert_eq!(b.round.mode, mode::CUSTOM, "{stage_key} must reach CUSTOM");
+            b
+        };
+
+        // 1. Light RockCube (`light-7`), Middle Boulder (`middle-3`), Middle IceCube (`middle-5`), Heavy MetalCube (`heavy-7`), Heavy BlkBomb (`heavy-25`):
+        //    Stage-placed obstacles must finish rising / be fully rendered BEFORE Custom Screen 1 opens!
+        for (stage_key, kind_key, expected_anim) in [
+            ("light-7", "rockcube/rock", 2u8),
+            ("heavy-7", "rockcube/metal", 3u8),
+            ("middle-5", "rockcube/ice", 4u8),
+            ("heavy-25", "trap/blkbomb", 0u8),
+        ] {
+            let b_pre = make_at_custom(stage_key);
+            let mut found = 0;
+            for h in b_pre.objects.in_order() {
+                let o = b_pre.objects.get(h);
+                if saito_match::ids::local(&content.defs.kind(o.kind).key) == kind_key {
+                    let spr = b_pre.objects.sprite(h);
+                    assert!(spr.started, "{stage_key} {kind_key} must start sprite before Custom Screen opens");
+                    assert_eq!(
+                        spr.anim, expected_anim,
+                        "{stage_key} {kind_key} must finish rising to standing anim {expected_anim} before Custom Screen opens"
+                    );
+                    found += 1;
+                }
+            }
+            assert_eq!(found, 2, "{stage_key} must have 2 {kind_key} objects at Custom Screen");
+        }
+
         let b_light = make_on_stage("light-7");
         assert_eq!(count_kind(&b_light, "rockcube/rock"), 2, "light-7 spawns 2 RockCubes");
 
@@ -5687,9 +5728,26 @@ mod tests {
             "StageWind on heavy-3 (non-sand) must deal 0 direct damage"
         );
 
-        let b_metal = make_on_stage("heavy-7");
+        let mut b_metal = make_on_stage("heavy-7");
         assert_eq!(count_kind(&b_metal, "rockcube/metal"), 2, "heavy-7 spawns 2 500-HP MetalCubes");
         assert_eq!(count_kind(&b_metal, "stage/wind"), 2, "heavy-7 spawns 2 StageWind controllers");
+        // Hitting a MetalCube directly in front of P0 ((2, 2)) must play SFX `hit` (0x6F), NOT `damage` (0x80 flame)!
+        let mut saw_obstacle_hit_sfx = false;
+        for t in 0..25 {
+            step(&mut b_metal, if t == 2 { keys::B } else { 0 }, 0);
+            for cue in b_metal.sound_cues() {
+                if let saito_battle::sound::SoundCue::Effect(sid) = cue
+                    && let Some(name) = content.assets.sounds.get(sid.0 as usize)
+                {
+                    let local = saito_match::ids::local(name);
+                    assert_ne!(local, "damage", "Obstacle hit must NOT play flame SFX 0x80 (`damage`)");
+                    if local == "hit" {
+                        saw_obstacle_hit_sfx = true;
+                    }
+                }
+            }
+        }
+        assert!(saw_obstacle_hit_sfx, "Hitting an obstacle must play SFX `hit` (0x6F)");
 
         // 2. Heavy Flag stage (`heavy-11`): 2 × 1000-HP flags; destroying side 1's flag immediately ends the round!
         let mut b_flag = make_on_stage("heavy-11");
