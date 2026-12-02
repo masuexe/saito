@@ -7831,4 +7831,283 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn exe3_sand_panel_movement_hold_and_immunities() {
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::input::keys;
+        use saito_battle::rules::Fact;
+        use saito_content_api::{Registry, Value};
+
+        let h = Exe3Harness::new();
+        let sand = h.panel("sand");
+        let ice = h.panel("ice");
+        let normal = h.panel("normal");
+
+        let start_battle = |stage_key: Option<&str>, p0_ex_code: Option<&str>| {
+            let setup_line = build_setup_line(h.compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            let mut round_setup = setup_of(&setup, &h.content, h.compat).unwrap();
+            round_setup.navi_stats[0].first_barrier = None;
+            round_setup.navi_stats[1].first_barrier = None;
+            if let Some(key) = stage_key {
+                round_setup.settings.stage = saito_match::ids::stage(&h.content, "exe3", key)
+                    .unwrap_or_else(|| panic!("missing EXE3 stage {key}"));
+            }
+            if let Some(ex) = p0_ex_code {
+                let entry = h
+                    .content
+                    .defs
+                    .entry_in("navicust_ex_codes", ex)
+                    .unwrap_or_else(|| panic!("missing EX code {ex}"));
+                round_setup.players[0]
+                    .set_fact(&h.content, "navicust_ex_code", &[Fact::Value(Value::Def(Registry::Entry, entry.0))])
+                    .unwrap();
+            }
+            let mut b = Battle::new(round_setup, h.content.clone());
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+
+        let p0_f1 = |b: &Battle| -> u32 {
+            let p0 = b.player(0).unwrap();
+            b.collision.get(b.objects.get(p0).collision.unwrap()).f1
+        };
+
+        let sand_puffs = |b: &Battle| -> Vec<(u8, u8)> {
+            b.objects
+                .in_order()
+                .into_iter()
+                .filter(|&r| Exe3Harness::sprite_key(b, r) == Some("small-puff"))
+                .map(|r| (b.objects.get(r).anim, b.objects.sprite(r).look.palette))
+                .collect()
+        };
+
+        // 1. Stage `middle-59`: P0 spawns on Sand (1,2) untrapped & un-immobilized and can move off or onto Sand.
+        {
+            let (mut b, mut l) = start_battle(Some("middle-59"), None);
+            let p0 = b.player(0).unwrap();
+            assert_eq!((b.objects.get(p0).panel.x, b.objects.get(p0).panel.y), (1, 2));
+            assert_eq!(b.field.panel(1, 2).unwrap().kind, sand);
+            assert!(!b.trapped(p0), "EXE3 Sand must not set trapped()");
+            assert_eq!(p0_f1(&b) & f1::IMMOBILIZED, 0);
+            assert_eq!(h.status_timer(&b, 0, timer::IMMOBILIZE), 0);
+
+            for t in 0..8 {
+                Exe3Harness::step(&mut b, &mut l, if t == 0 { keys::DOWN } else { 0 }, 0);
+            }
+            assert_eq!(
+                (b.objects.get(p0).panel.x, b.objects.get(p0).panel.y),
+                (1, 3),
+                "grounded Navi spawning on Sand (1,2) must be able to step DOWN to Normal (1,3)"
+            );
+            assert_eq!(b.field.panel(1, 3).unwrap().kind, normal);
+            assert_eq!(p0_f1(&b) & f1::IMMOBILIZED, 0);
+
+            // Stepping UP from Sand (1,2) to Sand (1,1) also moves freely, then lands with 14t hold.
+            let (mut b2, mut l2) = start_battle(Some("middle-59"), None);
+            let p0_2 = b2.player(0).unwrap();
+            let mut saw_imm = false;
+            for t in 0..10 {
+                Exe3Harness::step(&mut b2, &mut l2, if t == 0 { keys::UP } else { 0 }, 0);
+                if p0_f1(&b2) & f1::IMMOBILIZED != 0 {
+                    saw_imm = true;
+                }
+            }
+            assert_eq!((b2.objects.get(p0_2).panel.x, b2.objects.get(p0_2).panel.y), (1, 1));
+            assert!(saw_imm, "stepping onto Sand (1,1) triggers 14t immobilize");
+        }
+
+        // 2. 14-tick Sand landing hold, golden small-puff (14-02 anim 1 pal 4), and automatic release.
+        {
+            let (mut b, mut l) = start_battle(None, None);
+            h.warp(&mut b, 0, 1, 2);
+            h.warp(&mut b, 1, 5, 2);
+            b.set_panel_type(2, 2, sand);
+            let p0 = b.player(0).unwrap();
+
+            let mut landed_at = None;
+            let mut puffs_on_land = Vec::new();
+            for t in 0..12 {
+                Exe3Harness::step(&mut b, &mut l, if t == 0 { keys::RIGHT } else { 0 }, 0);
+                if p0_f1(&b) & f1::IMMOBILIZED != 0 {
+                    landed_at = Some(t);
+                    puffs_on_land = sand_puffs(&b);
+                    break;
+                }
+            }
+            assert!(landed_at.is_some(), "landing on Sand must immobilize P0");
+            assert_eq!(b.objects.get(p0).panel.x, 2);
+            // Landing tick sets timer=14 then tick_statuses counts down once -> 13 left after landing tick.
+            assert_eq!(h.status_timer(&b, 0, timer::IMMOBILIZE), 13);
+            if puffs_on_land.is_empty() {
+                // Effect initializes on the tick following battle.effect spawn.
+                Exe3Harness::step(&mut b, &mut l, keys::LEFT, 0);
+                puffs_on_land = sand_puffs(&b);
+            } else {
+                Exe3Harness::step(&mut b, &mut l, keys::LEFT, 0);
+            }
+            assert!(
+                puffs_on_land.contains(&(1, 4)),
+                "Sand hold must spawn 14-02 small-puff anim 1 palette 4, got {puffs_on_land:?}"
+            );
+
+            // Remaining 12 ticks (13 ticks total after landing): movement stays blocked until tick 13 finishes.
+            for _ in 0..11 {
+                Exe3Harness::step(&mut b, &mut l, keys::LEFT, 0);
+                assert_ne!(p0_f1(&b) & f1::IMMOBILIZED, 0, "P0 must remain immobilized during 14t Sand hold");
+                assert_eq!(b.objects.get(p0).panel.x, 2, "P0 must not move while Sand-immobilized");
+            }
+            Exe3Harness::step(&mut b, &mut l, keys::LEFT, 0);
+            assert_eq!(p0_f1(&b) & f1::IMMOBILIZED, 0, "IMMOBILIZED must clear after 14 ticks");
+            assert_eq!(h.status_timer(&b, 0, timer::IMMOBILIZE), 0);
+
+            for t in 0..8 {
+                Exe3Harness::step(&mut b, &mut l, if t == 0 { keys::LEFT } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(p0).panel.x, 1, "P0 must move freely once Sand hold expires");
+        }
+
+        // 3. Immunities: FlotShoe and ShdwShoe spare Sand hold; AirShoes does NOT.
+        for (ex_code, expected_immune) in [("flotshoe", true), ("shdwshoe", true), ("airshoes", false)] {
+            let (mut b, mut l) = start_battle(None, Some(ex_code));
+            h.warp(&mut b, 0, 1, 2);
+            h.warp(&mut b, 1, 5, 2);
+            b.set_panel_type(2, 2, sand);
+            let mut max_imm = 0u16;
+            let mut saw_puff = false;
+            for t in 0..12 {
+                Exe3Harness::step(&mut b, &mut l, if t == 0 { keys::RIGHT } else { 0 }, 0);
+                max_imm = max_imm.max(h.status_timer(&b, 0, timer::IMMOBILIZE));
+                saw_puff |= !sand_puffs(&b).is_empty();
+            }
+            assert_eq!(b.objects.get(b.player(0).unwrap()).panel.x, 2, "{ex_code} must reach (2,2)");
+            if expected_immune {
+                assert_eq!(max_imm, 0, "{ex_code} must be immune to Sand immobilize");
+                assert!(!saw_puff, "{ex_code} must not spawn Sand puff");
+            } else {
+                assert!(max_imm > 0, "{ex_code} must NOT protect against Sand immobilize");
+                assert!(saw_puff, "{ex_code} must spawn Sand puff on landing");
+            }
+        }
+
+        // 4. Ice-to-Sand slide stops & holds (while FlotShoe slides onto Sand without hold).
+        {
+            let (mut b, mut l) = start_battle(None, None);
+            h.warp(&mut b, 0, 1, 2);
+            h.warp(&mut b, 1, 5, 2);
+            b.set_panel_type(2, 2, ice);
+            b.set_panel_type(3, 2, sand);
+            let p0 = b.player(0).unwrap();
+            let mut max_imm = 0u16;
+            let mut saw_puff = false;
+            for t in 0..18 {
+                Exe3Harness::step(&mut b, &mut l, if t == 0 { keys::RIGHT } else { 0 }, 0);
+                max_imm = max_imm.max(h.status_timer(&b, 0, timer::IMMOBILIZE));
+                saw_puff |= !sand_puffs(&b).is_empty();
+            }
+            assert_eq!(b.objects.get(p0).panel.x, 3, "Ice at (2,2) must slide P0 onto Sand at (3,2)");
+            assert!(max_imm >= 13, "sliding onto Sand from Ice must trigger 14t hold (got {max_imm})");
+            assert!(saw_puff, "sliding onto Sand from Ice must spawn Sand puff");
+
+            // FlotShoe pushed onto Sand by AirShot1 slides onto (1,2) with 0 hold and 0 puff.
+            let (mut bf, mut lf) = start_battle(None, Some("flotshoe"));
+            h.warp(&mut bf, 0, 2, 2);
+            h.warp(&mut bf, 1, 5, 2);
+            bf.set_panel_type(1, 2, sand);
+            h.load_hand(&mut bf, 1, &["airshot1"]);
+            let mut max_imm_f = 0u16;
+            let mut saw_puff_f = false;
+            for t in 0..30 {
+                Exe3Harness::step(&mut bf, &mut lf, 0, if t == 2 { keys::A } else { 0 });
+                max_imm_f = max_imm_f.max(h.status_timer(&bf, 0, timer::IMMOBILIZE));
+                saw_puff_f |= !sand_puffs(&bf).is_empty();
+            }
+            assert_eq!(bf.objects.get(bf.player(0).unwrap()).panel.x, 1, "AirShot1 push on FlotShoe must reach Sand at (1,2)");
+            assert_eq!(max_imm_f, 0, "FlotShoe sliding onto Sand must not get immobilized");
+            assert!(!saw_puff_f, "FlotShoe sliding onto Sand must not spawn Sand puff");
+        }
+
+        // 5. Existing longer IMMOBILIZED timer (>14t) is preserved when sliding onto Sand.
+        {
+            let (mut b, mut l) = start_battle(None, None);
+            h.warp(&mut b, 0, 1, 2);
+            h.warp(&mut b, 1, 5, 2);
+            b.set_panel_type(2, 2, ice);
+            b.set_panel_type(3, 2, sand);
+            let p0 = b.player(0).unwrap();
+            let c0 = b.objects.get(p0).collision.unwrap();
+            let mut pre_immobilized = false;
+            for t in 0..16 {
+                Exe3Harness::step(&mut b, &mut l, if t == 0 { keys::RIGHT } else { 0 }, 0);
+                // While sliding on Ice toward (3,2), apply a 60t Immobilize before arriving on Sand.
+                if !pre_immobilized && b.objects.get(p0).panel.x == 2 && p0_f1(&b) & f1::SLIDING != 0 {
+                    let c = b.collision.get_mut(c0);
+                    c.f1 |= f1::IMMOBILIZED;
+                    c.status_timers[timer::IMMOBILIZE] = 60;
+                    pre_immobilized = true;
+                }
+            }
+            assert!(pre_immobilized, "P0 must have started Ice slide toward Sand");
+            assert_eq!(b.objects.get(p0).panel.x, 3, "slide must finish on Sand (3,2)");
+            assert!(
+                h.status_timer(&b, 0, timer::IMMOBILIZE) > 40,
+                "Sand landing must preserve pre-existing longer IMMOBILIZED timer instead of overwriting with 14t (got {})",
+                h.status_timer(&b, 0, timer::IMMOBILIZE)
+            );
+        }
+
+        // 6. RockCube slides cleanly across Sand panels without stopping or spawning Sand puff.
+        {
+            let (mut b, mut l) = start_battle(None, None);
+            h.warp(&mut b, 0, 1, 2);
+            h.warp(&mut b, 1, 5, 2);
+            b.set_panel_type(2, 2, sand);
+            b.set_panel_type(3, 2, sand);
+            b.set_panel_type(4, 2, sand);
+            h.load_hand(&mut b, 0, &["rockcube", "airshot1"]);
+            for t in 0..190 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed());
+            assert!(h.first_kind(&b, "rockcube/rock").is_some(), "RockCube must spawn at (2,2)");
+            assert!(
+                !sand_puffs(&b).contains(&(1, 4)),
+                "spawning RockCube on Sand must not spawn Sand puff (1,4)"
+            );
+
+            let mut saw_sand_puff = false;
+            for t in 0..45 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_sand_puff |= sand_puffs(&b).contains(&(1, 4));
+            }
+            assert!(!saw_sand_puff, "sliding RockCube across Sand must not spawn Sand puff (1,4)");
+            assert_eq!(
+                b.objects.get(b.player(1).unwrap()).hp,
+                800,
+                "RockCube pushed across Sand (2,2)->(4,2) must slide full row into P1 at (5,2) for 200 dmg"
+            );
+        }
+    }
 }
