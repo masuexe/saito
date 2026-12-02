@@ -410,16 +410,22 @@ component LibraryRowView inherits Rectangle {
     in property <length> dx;
     property <length> code-x: self.width - 8px - 18px;
     property <length> element-x: root.code-x - 8px - 16px;
-    // Reserve a consistent column on desktop when alignment hints are active (EXE3–EXE5) so MB/Atk stay vertically aligned;
-    // on handheld, reclaim unused space per row so long chip names get full room.
-    property <length> align-col: !Theme.handheld ? (FolderView.align-filters.length > 0 ? (Theme.cjk ? 40px : 52px) : 0px) : (align-mark.width > 0 ? align-mark.width + 6px : 0px);
+    // On handheld, place a compact MB column right before the element icon so chip capacity stays aligned across
+    // rows, and place any alignment badge to its left (reclaiming unused width per row).
+    // On desktop, keep [MB] [Attack] [Align] [Element] [Code] with a consistent align column when alignment hints exist.
+    property <length> handheld-mb-width: root.line.megabytes != "" ? 42px : 0px;
+    property <length> handheld-mb-x: root.element-x - (root.handheld-mb-width > 0px ? 6px + root.handheld-mb-width : 0px);
+    property <length> align-right-x: Theme.handheld ? root.handheld-mb-x : root.element-x;
+    property <length> align-col: !Theme.handheld ? (FolderView.align-filters.length > 0 ? (Theme.cjk ? 40px : 52px) : 0px) : (align-mark.width > 0 ? align-mark.width : 0px);
     property <length> align-gap: root.align-col > 0px ? 6px : 0px;
-    property <length> before-align-x: root.element-x - root.align-col - root.align-gap;
-    // (A phone's sheet has no room for the MB and the attack, nor a phone's pane sideways.)
+    property <length> before-align-x: root.align-right-x - root.align-col - root.align-gap;
+    // (A phone's sheet has no room for the attack column, nor a phone's pane sideways.)
     property <length> attack-x: Theme.handheld ? root.before-align-x : root.before-align-x - 8px - 40px;
-    property <length> megabytes-x: Theme.handheld ? root.before-align-x : root.attack-x - 8px - 56px;
-    property <length> note-width: Theme.handheld ? 104px : 140px;
-    property <length> note-x: root.megabytes-x - 8px - root.note-width;
+    property <length> megabytes-x: Theme.handheld ? root.handheld-mb-x : root.attack-x - 8px - 56px;
+    property <length> megabytes-width: Theme.handheld ? root.handheld-mb-width : 56px;
+    property <length> note-right-x: Theme.handheld ? root.before-align-x : root.megabytes-x;
+    property <length> note-width: Theme.handheld ? 88px : 140px;
+    property <length> note-x: root.note-right-x - 8px - root.note-width;
     property <color> align-bar-color: root.line.align == ChipAlign.light ? Theme.align-light-border : root.line.align == ChipAlign.dark ? Theme.align-dark-border : root.line.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border : root.line.align == ChipAlign.dark-chip ? Theme.align-dark-chip-border : transparent;
     Rectangle {
         background: !Theme.handheld && touch.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
@@ -445,7 +451,7 @@ component LibraryRowView inherits Rectangle {
 
     // (The chip's version's mark follows its name: a square of its color where the two don't fit; reclaim empty note width.)
     property <length> note-used: root.line.note == "" ? 0px : min(root.note-width, note-text.preferred-width) + 8px;
-    property <length> name-room: max(0px, root.megabytes-x - 8px - root.note-used - 32px);
+    property <length> name-room: max(0px, root.note-right-x - 8px - root.note-used - 32px);
     name := Text {
         x: 32px + root.dx;
         width: max(0px, root.name-room - (version.width > 0 ? version.width + 6px : 0px));
@@ -482,12 +488,13 @@ component LibraryRowView inherits Rectangle {
 
     Text {
         x: root.megabytes-x;
-        width: 56px;
-        visible: !Theme.handheld;
+        width: root.megabytes-width;
+        visible: root.megabytes-width > 0px && root.line.megabytes != "";
         text: root.line.megabytes;
         color: Theme.muted;
+        opacity: root.line.refused ? 0.5 : 1;
         font-family: Theme.mono;
-        font-size: 12px;
+        font-size: Theme.handheld ? 11px : 12px;
         font-weight: 500;
         horizontal-alignment: right;
         vertical-alignment: center;
@@ -507,7 +514,7 @@ component LibraryRowView inherits Rectangle {
     }
 
     align-mark := AlignMark {
-        x: root.element-x - 6px - self.width;
+        x: root.align-right-x - 6px - self.width;
         y: (parent.height - self.height) / 2;
         align: root.line.align;
         opacity: root.line.refused ? 0.5 : 1;

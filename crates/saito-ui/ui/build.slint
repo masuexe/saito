@@ -230,6 +230,8 @@ export struct ChipCell {
     mark: ChipMark,
     element: image,
     code: string,
+    // Chip memory size (e.g. "50 MB") shown in folder lists and build overviews; empty when omitted (e.g. ABD places).
+    megabytes: string,
     // The folder's rules have something against the entry: its name is in the error red (an empty entry's box, which
     // has no name), as every item of a build is marked that has a problem (docs/design/app-ui.md §2.66).
     flagged: bool,
@@ -669,9 +671,15 @@ export component ChipRow inherits Rectangle {
     property <length> icon-x: root.has-lead ? root.pad + 22px + root.gap : root.pad;
     property <length> code-x: self.width - root.pad - 18px;
     property <length> element-x: root.code-x - root.gap - 16px;
+    property <bool> compact-mb: self.width < 280px;
+    property <bool> has-mb: root.chip.there && root.chip.megabytes != "";
+    property <length> mb-width: root.has-mb ? (root.compact-mb ? 36px : 42px) : 0px;
+    property <length> mb-gap: root.has-mb ? (root.compact-mb ? 4px : root.gap) : 0px;
+    property <length> mb-x: root.element-x - root.mb-gap - root.mb-width;
+    property <length> align-right-x: root.has-mb ? root.mb-x : root.element-x;
     property <length> align-used: align-mark.width > 0 ? align-mark.width + root.gap : 0px;
     property <length> mark-width: root.numbered ? 34px : 30px;
-    property <length> mark-x: root.element-x - root.align-used - root.gap - root.mark-width;
+    property <length> mark-x: root.align-right-x - root.align-used - root.gap - root.mark-width;
     property <color> tag-color: root.tag-tone == 1 ? Theme.good : root.tag-tone == 2 ? Theme.warn : root.tag-tone == 3 ? Theme.mega : Theme.muted;
     property <color> align-bar-color: root.chip.align == ChipAlign.light ? Theme.align-light-border.with-alpha(0.8) : root.chip.align == ChipAlign.dark ? Theme.align-dark-border.with-alpha(0.9) : root.chip.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border.with-alpha(0.9) : root.chip.align == ChipAlign.dark-chip ? Theme.align-dark-chip-border.with-alpha(0.9) : transparent;
     height: root.big ? 40px : Theme.chip-row;
@@ -715,7 +723,7 @@ export component ChipRow inherits Rectangle {
 
     // (A name has the mark's room too where the entry has no mark: nothing beside it moves. Its version's mark
     // follows it, a square of its color where the name and the mark's name don't both fit.)
-    property <length> right-end: root.element-x - root.align-used;
+    property <length> right-end: root.align-right-x - root.align-used;
     property <length> name-end: root.chip.mark != ChipMark.none ? root.mark-x : root.tag != "" ? tag-mark.x : (root.chip.warn && !root.chip.flagged ? warn-mark.x : root.right-end);
     property <length> name-room: max(0px, root.name-end - root.gap - name.x);
     name := Text {
@@ -798,10 +806,24 @@ export component ChipRow inherits Rectangle {
     }
 
     align-mark := AlignMark {
-        x: root.element-x - root.gap - self.width;
+        x: root.align-right-x - root.gap - self.width;
         y: (parent.height - self.height) / 2;
         align: root.chip.align;
         opacity: root.locked ? 0.45 : 1;
+    }
+
+    Text {
+        x: root.mb-x;
+        width: root.mb-width;
+        visible: root.has-mb;
+        text: root.chip.megabytes;
+        color: Theme.muted;
+        opacity: root.locked ? 0.45 : 1;
+        font-family: Theme.mono;
+        font-size: root.compact-mb ? 10px : 11px;
+        font-weight: 500;
+        horizontal-alignment: right;
+        vertical-alignment: center;
     }
 
     Image {

@@ -312,13 +312,14 @@ impl Folder {
         let stood = draft.side().folder(content);
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
+        let say = ui.global::<saito_ui::BuildWords>();
         let megabytes = |entry: u8| folder.chips.get(entry as usize).copied().flatten().map_or(0, |c| content.chip(c.id).mb as i32);
         let fields = self.fields(content);
         let cells: Vec<ChipCell> = draft.with_words(shell, |words| {
             (0..folder.chips.len())
                 .map(|i| {
                     let flagged = stood.chips[i].is_some() && !entry_problems(draft, &fields, &stood, i).is_empty();
-                    let mut cell = chip_cell(words.kit, words.names, &folder, i, flagged, shell.settings.hd_chip_art);
+                    let mut cell = chip_cell(words.kit, words.names, &say, &folder, i, flagged, shell.settings.hd_chip_art);
                     // (A chip of one version's own is marked so: a Giga chip's version; alignment/dark chips in EXE3–EXE5.)
                     if let Some(chip) = folder.chips.get(i).copied().flatten() {
                         cell.version = words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.id.0));
@@ -393,7 +394,7 @@ impl Folder {
                             },
                             refused: banned || refusal.is_some(),
                             warn: false,
-                            megabytes: say.invoke_megabytes(record.mb as i32),
+                            megabytes: if record.mb > 0 { say.invoke_megabytes(record.mb as i32) } else { Default::default() },
                             attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
                             element: kit.pictures.chip_element(row.id, shell.settings.hd_chip_art),
                             code: Default::default(),
@@ -628,18 +629,22 @@ impl Folder {
         }
         self.ghost = Some(chip);
         let content = draft.content();
+        let ui = shell.ui();
+        let say = ui.global::<saito_ui::BuildWords>();
+        let record = content.chip(chip.id);
         let cell = draft.with_words(shell, |words| ChipCell {
             there: true,
             icon: words.kit.pictures.icon(chip.id),
             name: words.names.chip(chip.id).into(),
-            kind: kind(content.chip(chip.id).class),
+            kind: kind(record.class),
             element: words.kit.pictures.chip_element(chip.id, shell.settings.hd_chip_art),
             code: chip.code.letter().to_string().into(),
+            megabytes: if record.mb > 0 { say.invoke_megabytes(record.mb as i32) } else { Default::default() },
             version: words.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.id.0)),
             align: chip_align(content, &words.kit.game, chip.id),
             ..Default::default()
         });
-        shell.ui().global::<FolderView>().set_ghost(cell);
+        ui.global::<FolderView>().set_ghost(cell);
     }
 
     /// Back from the library to entry `to` (a phone's sheet shuts).
