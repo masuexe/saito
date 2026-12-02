@@ -3533,5 +3533,167 @@ mod tests {
         assert!(white_ranks.last().unwrap().1 < blue_ranks.first().unwrap().1, "White Gigas precede Blue Gigas");
         assert!(blue_ranks.last().unwrap().1 < rank("bassgs").1, "BassGS follows version-exclusive Gigas");
     }
+
+    /// S-199: EXE3 BustrMAX (`0x2F`) carries an inherent auto-chip bug (`bug_type = 0x0B -> NaviStat 0x1E = 1`,
+    /// A6BE `0x0803B740` / `0x080B0C54`):
+    /// - Shows in NC overview and forces rapid automatic chip usage in battle when chips are in hand.
+    /// - Cancelled cleanly by BugStop (`0x0803C392`), both in NC overview and in battle.
+    /// - Preserved under Bug Style (`0x08007578..0x08007586` does not clear `0x1E`).
+    /// - Even when misplaced, increments `auto_chip` (not `buster`).
+    #[test]
+    fn exe3_bustrmax_auto_chip_bug_and_bugstop() {
+        use crate::testing::{PlacedProgram, program_colors, set_navicust};
+        use saito_battle::battle::{Battle, TickEvents};
+        use saito_battle::custom::FolderChip;
+        use saito_battle::hand::ChipHand;
+        use saito_battle::input::{PlayerTick, ScreenChoice};
+
+        let content = crate::testing::exe3_content();
+        let builds = Builds::of(&content, "exe3").unwrap();
+        let base = builds.new_build(&content, "white").unwrap();
+
+        let bustrmax = ids::entry(&content, "exe3", "navicust_programs", "bustrmax").unwrap();
+        let bugstop = ids::entry(&content, "exe3", "navicust_programs", "bugstop").unwrap();
+        let pink = program_colors(&content, bustrmax).iter().position(|c| *c == "pink").unwrap() as u8;
+        let white = program_colors(&content, bugstop).iter().position(|c| *c == "white").unwrap() as u8;
+
+        // 1. Legal BustrMAX on command line (compressed cross at x=2, y=2) without BugStop:
+        //    NC overview reports `auto_chip` Lv 1 (and NOT `buster`), and `stats.auto_chip == true`.
+        let mut with_max = base.clone();
+        builds.take_preset(&content, &mut with_max, "style_type", "custom").unwrap();
+        set_navicust(
+            &content,
+            &mut with_max,
+            &[PlacedProgram { program: bustrmax, color: pink, x: 2, y: 2, rotation: 0, compressed: true }],
+            0,
+        );
+        let ov_max = Checked::of(&content, "exe3", &with_max).overview(&content, &with_max).unwrap();
+        assert!(
+            ov_max.bugs.iter().any(|b| matches!(b, Bug::Named { key, extent: Extent::Level(1) } if key == "auto_chip")),
+            "BustrMAX must show auto_chip Lv 1 bug in NC overview: {:?}",
+            ov_max.bugs
+        );
+        assert!(
+            !ov_max.bugs.iter().any(|b| matches!(b, Bug::Named { key, .. } if key == "buster")),
+            "BustrMAX must not emit buster bug: {:?}",
+            ov_max.bugs
+        );
+        let stats_max = crate::check::round_stats(&content, &Match { sides: [with_max.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(stats_max[0].game_stat(&content, "auto_chip"), Some(saito_content_api::FieldValue::Bool(true)));
+        assert_eq!((stats_max[0].attack, stats_max[0].rapid, stats_max[0].charge), (4, 4, 4));
+
+        // 2. Misplaced BustrMAX (off command line at x=2, y=1) still maps to `auto_chip`, never `buster`.
+        let mut misplaced = with_max.clone();
+        set_navicust(
+            &content,
+            &mut misplaced,
+            &[PlacedProgram { program: bustrmax, color: pink, x: 2, y: 1, rotation: 0, compressed: true }],
+            0,
+        );
+        let ov_mis = Checked::of(&content, "exe3", &misplaced).overview(&content, &misplaced).unwrap();
+        assert!(
+            ov_mis.bugs.iter().any(|b| matches!(b, Bug::Named { key, extent: Extent::Level(lv) } if key == "auto_chip" && *lv >= 2)),
+            "misplaced BustrMAX should raise auto_chip level: {:?}",
+            ov_mis.bugs
+        );
+        assert!(
+            !ov_mis.bugs.iter().any(|b| matches!(b, Bug::Named { key, .. } if key == "buster")),
+            "misplaced BustrMAX must not emit buster bug: {:?}",
+            ov_mis.bugs
+        );
+
+        // 3. BustrMAX + BugStop on command line: BugStop cancels `auto_chip` completely.
+        let mut with_stop = base.clone();
+        builds.take_preset(&content, &mut with_stop, "style_type", "custom").unwrap();
+        set_navicust(
+            &content,
+            &mut with_stop,
+            &[
+                PlacedProgram { program: bustrmax, color: pink, x: 2, y: 2, rotation: 0, compressed: true },
+                PlacedProgram { program: bugstop, color: white, x: 4, y: 3, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ov_stop = Checked::of(&content, "exe3", &with_stop).overview(&content, &with_stop).unwrap();
+        assert!(
+            ov_stop.bugs.is_empty(),
+            "BugStop must cancel BustrMAX auto_chip bug in overview: {:?}",
+            ov_stop.bugs
+        );
+        let stats_stop = crate::check::round_stats(&content, &Match { sides: [with_stop.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(stats_stop[0].game_stat(&content, "auto_chip"), Some(saito_content_api::FieldValue::Bool(false)));
+
+        // 4. Bug Style + BustrMAX (no BugStop): BugStyleBattleInit does NOT clear NaviStat 0x1E.
+        let mut with_bug_style = base.clone();
+        builds.take_preset(&content, &mut with_bug_style, "style_type", "bug").unwrap();
+        set_navicust(
+            &content,
+            &mut with_bug_style,
+            &[PlacedProgram { program: bustrmax, color: pink, x: 2, y: 2, rotation: 0, compressed: true }],
+            0,
+        );
+        let b_bs = crate::check::set_up(&content, &Match { sides: [with_bug_style, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(
+            b_bs.stats[0].game_stat(&content, "auto_chip"),
+            Some(saito_content_api::FieldValue::Bool(true)),
+            "Bug Style battle-start roll must not clear BustrMAX auto_chip"
+        );
+
+        // 5. In-battle verification: advance into active fighting with 3 Cannon chips in P0's hand
+        //    and press ZERO buttons.
+        let cannon = content.defs.chip_by_key("cannon").expect("exe3 cannon chip");
+        let code = content.defs.chip(cannon).record.codes[0];
+        let run_fight = |p0_side: &Side| -> (usize, u16, Vec<u32>) {
+            let m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() };
+            let mut b = Battle::new(m.round(&content, 1), content.clone());
+            let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+            let idle = [PlayerTick::default(), PlayerTick::default()];
+            let mut entered = false;
+            for _ in 0..400 {
+                b.tick(&[ok.clone(), ok.clone()], TickEvents::default());
+                if !b.paused && b.round.battle_time > 15 {
+                    b.tick(&idle, TickEvents::default());
+                    entered = true;
+                    break;
+                }
+            }
+            assert!(entered, "failed to reach active fight phase");
+
+            // Place 3 Cannon chips into side 0's hand.
+            let mut hand = ChipHand::empty(&content);
+            for i in 0..3 {
+                hand.ids[i] = Some(cannon);
+                hand.damage[i] = content.chip(cannon).damage;
+                hand.selection[i] = Some(FolderChip::new(cannon, code));
+            }
+            b.hands[0] = hand;
+
+            let p1 = b.player(1).expect("p1");
+            let hp1_start = b.objects.get(p1).hp;
+            let mut prev_cursor = b.hands[0].cursor;
+            let mut fire_ticks = Vec::new();
+            // Tick 120 frames with NO buttons pressed at all.
+            for t in 0..120u32 {
+                b.tick(&idle, TickEvents::default());
+                if b.hands[0].cursor > prev_cursor {
+                    fire_ticks.push(t);
+                    prev_cursor = b.hands[0].cursor;
+                }
+            }
+            let remaining = (b.hands[0].cursor as usize..5).filter(|&i| b.hands[0].ids[i].is_some()).count();
+            let dmg = hp1_start.saturating_sub(b.objects.get(p1).hp);
+            (remaining, dmg, fire_ticks)
+        };
+
+        let (rem_max, dmg_max, ticks_max) = run_fight(&with_max);
+        assert_eq!(rem_max, 0, "BustrMAX auto_chip must rapidly consume all 3 chips without pressing A (remaining={rem_max}, ticks={ticks_max:?})");
+        assert_eq!(ticks_max.len(), 3, "all 3 chips should auto-fire consecutively within 120t: {ticks_max:?}");
+        assert!(dmg_max >= 40, "auto-fired Cannons should hit opponent (1st hits for 40 before mercy invuln), dealt {dmg_max}");
+
+        let (rem_stop, dmg_stop, ticks_stop) = run_fight(&with_stop);
+        assert_eq!(rem_stop, 3, "BugStop must prevent BustrMAX from auto-using chips (remaining={rem_stop})");
+        assert!(ticks_stop.is_empty(), "BugStop must not auto-fire any chips: {ticks_stop:?}");
+        assert_eq!(dmg_stop, 0, "BugStop must not deal chip damage with no inputs (dealt={dmg_stop})");
+    }
 }
 

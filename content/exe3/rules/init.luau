@@ -52,6 +52,7 @@ local state: StateSchema = {
         panel = "u8",
         buster = "u8",
         support = "u8",
+        auto_chip = "u8",
         hub = "u8",
     } :: StateSchema,
     bug_custom_10 = "bool",
@@ -120,6 +121,7 @@ local rules: Rules = {
     stats = {
         buster_mult = "u8",
         move_bug = "u8",
+        auto_chip = "bool",
         bug_style = "bool",
         brake_charge = "bool",
         brake_buster = "bool",

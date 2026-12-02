@@ -453,6 +453,7 @@ language = "ko"
 "alpha" = { name = "프로토", description = "프로토 코어의\n신비한 프로그램!" }
 
 [bugs]
+"auto_chip" = "칩 자동 사용 버그"
 "buster" = "버스터 공포탄 버그"
 "custom" = "커스텀 HP 버그"
 "hp" = "배틀 HP 버그"

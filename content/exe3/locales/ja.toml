@@ -453,6 +453,7 @@ language = "ja"
 "alpha" = { name = "プロトスコープ", description = "プロトコアのなぞの\nプログラム!" }
 
 [bugs]
+"auto_chip" = "チップ自動使用バグ"
 "buster" = "バスターからうち"
 "custom" = "カスタムHPバグ"
 "hp" = "バトルHPバグ"

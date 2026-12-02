@@ -453,6 +453,7 @@ language = "zh-Hans"
 "alpha" = { name = "原型镜", description = "能够看到\n隐藏在通路中的原型" }
 
 [bugs]
+"auto_chip" = "自动用卡BUG"
 "buster" = "空包弹BUG"
 "custom" = "改装HP BUG"
 "hp" = "战斗HP BUG"

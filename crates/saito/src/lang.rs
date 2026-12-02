@@ -165,6 +165,7 @@ pub fn bug_description(game: &str, key: &str, level: u32, lang: &str) -> Option<
         ("buster", 2) => "洛克炮50%概率空枪",
         ("buster", 3) => "洛克炮62.5%概率空枪",
         ("support", _) => "支援程序失效",
+        ("auto_chip", _) if game == "exe3" => "战斗中自动连续使用芯片",
         ("weapon", 1) if game == "exe4" => "集气射击变为岩石方块",
         ("weapon", 2) if game == "exe4" => "集气射击变为泡沫",
         ("weapon", 3) if game == "exe4" => "集气射击变为挑衅",
@@ -190,6 +191,7 @@ pub fn bug_description(game: &str, key: &str, level: u32, lang: &str) -> Option<
         ("buster", 2) => "バスター50%で空撃ち",
         ("buster", 3) => "バスター62.5%で空撃ち",
         ("support", _) => "サポート無効化",
+        ("auto_chip", _) if game == "exe3" => "バトル中チップを自動で連続使用",
         ("weapon", 1) if game == "exe4" => "チャージが岩に変化",
         ("weapon", 2) if game == "exe4" => "チャージが泡に変化",
         ("weapon", 3) if game == "exe4" => "チャージが挑発に変化",
@@ -215,6 +217,7 @@ pub fn bug_description(game: &str, key: &str, level: u32, lang: &str) -> Option<
         ("buster", 2) => "버스터 50% 공탄",
         ("buster", 3) => "버스터 62.5% 공탄",
         ("support", _) => "서포트 무효화",
+        ("auto_chip", _) if game == "exe3" => "전투 중 칩 자동 연속 사용",
         ("weapon", 1) if game == "exe4" => "차지가 바위로 변화",
         ("weapon", 2) if game == "exe4" => "차지가 거품으로 변화",
         ("weapon", 3) if game == "exe4" => "차지가 도발로 변화",
@@ -240,6 +243,7 @@ pub fn bug_description(game: &str, key: &str, level: u32, lang: &str) -> Option<
         ("buster", 2) => "50% buster misfire",
         ("buster", 3) => "62.5% buster misfire",
         ("support", _) => "Support programs disabled",
+        ("auto_chip", _) if game == "exe3" => "Auto-uses chips continuously",
         ("weapon", 1) if game == "exe4" => "Charge shot becomes RockCube",
         ("weapon", 2) if game == "exe4" => "Charge shot becomes Bubble",
         ("weapon", 3) if game == "exe4" => "Charge shot becomes Taunt",
@@ -323,7 +327,7 @@ mod tests {
     /// Every EXE3 and EXE4 bug key & level has concrete localized behavior descriptions (`S-154`).
     #[test]
     fn exe3_and_exe4_bug_descriptions_cover_all_levels() {
-        let exe3_bugs = ["move", "hp", "custom", "panel", "buster", "support", "hub"];
+        let exe3_bugs = ["move", "hp", "custom", "panel", "buster", "support", "auto_chip", "hub"];
         let exe4_bugs = ["move", "hp", "custom", "panel", "buster", "support", "weapon", "hub", "encounter", "result"];
         for lang in ["zh-Hans", "ja", "ko", "en"] {
             for key in exe3_bugs {
