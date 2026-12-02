@@ -14,7 +14,7 @@ use crate::input::{InputRecord, PlayerTick, keys};
 use crate::object::{ObjectRef, Objects};
 use crate::console::Console;
 use crate::rng::Rng;
-use crate::content::{BannerId, BannerRole, Content, FormData, MusicRole, NaviData, NaviWinBanner, PlayerFact, SoundRole};
+use crate::content::{BannerId, BannerRole, Content, FormData, LowHpSound, MusicRole, NaviData, NaviWinBanner, PlayerFact, SoundRole};
 use crate::setup::{BattleSettings, NaviStats, RoundSetup, SetScore, effects};
 use crate::transform::{TransformRequest, TransformSequencer};
 use crate::sound::SoundCue;
@@ -158,8 +158,10 @@ pub struct FightMachine {
     pub judge: Judge,
 }
 
-/// The ticks between a console's low-HP sounds.
+/// The ticks between a console's low-HP sounds (EXE4–6).
 const LOW_HP_SOUND_TICKS: u8 = 0x2D;
+/// The HUD frame-counter modulus for EXE3's low-HP alarm (`0x0800FC22`).
+const LOW_HP_SOUND_MOD_EXE3: u8 = 42;
 
 /// What opening the custom screen costs a side in the own-gauges mode
 /// mode (`sub_800A29A`).
@@ -2699,20 +2701,44 @@ impl Battle {
     /// box, `HudHidden::hp_box`, stops its drawing only: the task runs on,
     /// and so does its count.)
     fn low_hp_sound(&mut self) {
-        if self.is_battle_over() || self.paused {
-            return;
-        }
-        for side in 0..2u8 {
-            let Some(r) = self.player(side) else { continue };
-            let o = self.objects.get(r);
-            if o.hp > o.max_hp >> 2 {
-                continue;
+        match self.game_rules().flow.low_hp_sound {
+            LowHpSound::WhileLow45 => {
+                if self.is_battle_over() || self.paused {
+                    return;
+                }
+                for side in 0..2u8 {
+                    let Some(r) = self.player(side) else { continue };
+                    let o = self.objects.get(r);
+                    if o.hp > o.max_hp >> 2 {
+                        continue;
+                    }
+                    let ticks = &mut self.consoles[side as usize].low_hp_ticks;
+                    *ticks += 1;
+                    if *ticks >= LOW_HP_SOUND_TICKS {
+                        *ticks = 0;
+                        self.sound_for(side, SoundRole::LowHp);
+                    }
+                }
             }
-            let ticks = &mut self.consoles[side as usize].low_hp_ticks;
-            *ticks += 1;
-            if *ticks >= LOW_HP_SOUND_TICKS {
-                *ticks = 0;
-                self.sound_for(side, SoundRole::LowHp);
+            LowHpSound::HudMod42 => {
+                if self.paused {
+                    return;
+                }
+                for side in 0..2u8 {
+                    let ticks = &mut self.consoles[side as usize].low_hp_ticks;
+                    *ticks += 1;
+                    if *ticks >= LOW_HP_SOUND_MOD_EXE3 {
+                        *ticks = 0;
+                    }
+                    if *ticks != 0 || self.is_battle_over() || self.is_dimmed() {
+                        continue;
+                    }
+                    let Some(r) = self.player(side) else { continue };
+                    let o = self.objects.get(r);
+                    if o.hp != 0 && o.hp <= o.max_hp >> 2 {
+                        self.sound_for(side, SoundRole::LowHp);
+                    }
+                }
             }
         }
     }
@@ -3227,6 +3253,58 @@ mod tests {
         for _ in 0..90 {
             b.low_hp_sound();
         }
+        assert_eq!(heard(&b, 0), 1);
+    }
+
+    #[test]
+    fn exe3_hud_mod42_low_hp_sound_cadence_and_gates() {
+        let mut b = Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(500)), testing::content());
+        let mut c = (*b.content).clone();
+        c.rules_mut().flow.low_hp_sound = LowHpSound::HudMod42;
+        b.content = Arc::new(c);
+        tick(&mut b);
+        tick(&mut b);
+        let navi = b.player(0).expect("side 0's navi");
+        b.paused = false;
+        b.consoles[0].low_hp_ticks = 0;
+        b.consoles[1].low_hp_ticks = 0;
+        let alarm = SoundCue::from(b.roles().sound(SoundRole::LowHp));
+        let heard = |b: &Battle, side: u8| b.sound_cues_for(side).iter().filter(|&&c| c == alarm).count();
+
+        // Counter advances even while HP is above 1/4: 41 high ticks + 1 low tick -> sounds on tick 42.
+        b.objects.get_mut(navi).hp = 500;
+        for _ in 0..41 {
+            b.low_hp_sound();
+        }
+        assert_eq!(heard(&b, 0), 0);
+        b.objects.get_mut(navi).hp = 125;
+        b.low_hp_sound();
+        assert_eq!((heard(&b, 0), heard(&b, 1)), (1, 0));
+
+        // Dimming advances the mod-42 counter without emitting the sound.
+        for _ in 0..41 {
+            b.low_hp_sound();
+        }
+        b.round.flags |= battle_flags::DIMMED;
+        b.low_hp_sound();
+        assert_eq!(heard(&b, 0), 1);
+        b.round.flags &= !battle_flags::DIMMED;
+
+        // 0 HP is silent even at mod-42.
+        for _ in 0..41 {
+            b.low_hp_sound();
+        }
+        b.objects.get_mut(navi).hp = 0;
+        b.low_hp_sound();
+        assert_eq!(heard(&b, 0), 1);
+
+        // Battle over is silent even when HP <= 1/4 at mod-42.
+        b.objects.get_mut(navi).hp = 125;
+        for _ in 0..41 {
+            b.low_hp_sound();
+        }
+        b.round.time_up = 1;
+        b.low_hp_sound();
         assert_eq!(heard(&b, 0), 1);
     }
 

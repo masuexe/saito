@@ -54,11 +54,14 @@ local FLAME_SOUND = asset.sound("flamethrower") -- A6BE 0x080B1C76 = 0x82
 local ZAPRING_SOUND = asset.sound("zapring") -- A6BE 0x080B1D4E = 0xB0
 local TWISTER_SOUND = asset.sound("twister") -- A6BE 0x080B1E82 / 0x080D737A = 0xC9
 local INVIS_SOUND = asset.sound("invisible") -- A6BE 0x080B2004 = 0x91
-local PLACE_SOUND = asset.sound("fade") -- A6BE 0x93 (RockCube spawn)
+local PLACE_SOUND = asset.sound("fade") -- A6BE 0x080B10C0 = 0x93 (WeaponBug Lv3)
+local SHIELD_SOUND = asset.sound("shield") -- A6BE 0x080B1078 = 0x8C (WeaponBug Lv2/Lv3)
 local CRACK_SOUND = asset.sound("panel-crack")
 
 local FLAME_SPRITE = asset.sprite("flame") -- 0c-10
 local FLAMETHROWER_ARM = attachment.look { sprite = asset.sprite("flamethrower"), palette = 0 } -- 0c-11
+local BUG_FLOWER_ARM = attachment.look { sprite = asset.sprite("spice"), palette = 0 } -- 0c-17 (A6BE 0x0C170080)
+local BUG_WATER_ARM = attachment.look { sprite = asset.sprite("bug-water"), palette = 0 } -- 0c-18 (A6BE 0x0C180000)
 local TWISTER_ARM = attachment.look { sprite = asset.sprite("twister-arm"), palette = 0 } -- 0c-19 (A6BE 0x0c19xx80: pal 0 blue)
 local TORNADO_SPRITE = asset.sprite("tornado") -- 0c-1a (pal 3 = Wood green)
 local ZAPRING_ARM = attachment.look { sprite = asset.sprite("zapring-arm"), palette = 0 } -- 0c-1b
@@ -894,21 +897,21 @@ charged_shot.ground = make_weapon("megaman/charged-shot/ground", GROUND_ACTION, 
     local wlv: number = math.max((stats.weapon_level or 1) - 1, 0)
     return 30 + stats.attack * 10 + wlv * 10
 end)
--- NaviCust weapon bug Lv1 (A6BE 0x080B5544 -> chip 0x164): spawns a 200-HP RockCube on the panel ahead.
+-- NaviCust weapon bug Lv1 (A6BE 0x080B5544 -> chip 0x164, 0x080B1040 sub=2):
+-- keyframe of `anims.buster_blank` spawns RockCube on the panel ahead (no sound), then waits 10t + 20t.
 local BUG_ROCK_CUBE_ACTION = new.action {
     id = "megaman/charged-shot/bug-rock-cube",
     state = { timer = "i16" },
     update = function(me: Object, s: TimerState)
         if me.step == 0 then
-            me:set_animation(anims.idle(me))
+            me:set_animation(anims.buster_blank(me))
             me:set_status("using_action", true)
-            s.timer = 5
+            s.timer = 0
             me.step = 4
             return
         end
         if me.step == 4 then
-            s.timer -= 1
-            if s.timer > 0 then
+            if me.sprite.steps < 3 then
                 return
             end
             local tx = me.panel_x + me.facing
@@ -922,8 +925,7 @@ local BUG_ROCK_CUBE_ACTION = new.action {
                     obstacle.register(o, me.alliance, 0)
                 end
             end
-            battle.play_sound(PLACE_SOUND)
-            s.timer = 26
+            s.timer = 30
             me.step = 8
             return
         end
@@ -934,7 +936,9 @@ local BUG_ROCK_CUBE_ACTION = new.action {
     end,
 }
 
--- NaviCust weapon bug Lv2 (A6BE 0x080B5544 -> chip 0x165): 100-damage Aqua bubble hit on the panel ahead.
+-- NaviCust weapon bug Lv2 (A6BE 0x080B5544 -> chip 0x165, 0x080B1040 sub=3):
+-- keyframe plays 0x8C (`shield`) and attaches `0c-18` (20t), waits 10t, spawns `AtkLo[0x07]`
+-- (100 Aqua `hit_mod=3` at z=24, `collision.breaking` when BrakChrg), then waits 20t.
 local BUG_BUBBLE_ACTION = new.action {
     id = "megaman/charged-shot/bug-bubble",
     state = { timer = "i16" },
@@ -942,51 +946,85 @@ local BUG_BUBBLE_ACTION = new.action {
         if me.step == 0 then
             me:set_animation(anims.buster_blank(me))
             me:set_status("using_action", true)
+            s.timer = 0
+            me.step = 4
+            return
+        end
+        if me.step == 4 then
+            if me.sprite.steps < 3 then
+                return
+            end
+            battle.play_sound(SHIELD_SOUND)
+            attachment.attach(me, BUG_WATER_ARM, "related", 0)
+            s.timer = 10
+            me.step = 8
+            return
+        end
+        if me.step == 8 then
+            s.timer -= 1
+            if s.timer > 0 then
+                return
+            end
             local tx = me.panel_x + me.facing
             local ty = me.panel_y
             if field.valid(tx, ty) then
-                local px, py = field.center(tx, ty)
-                battle.effect(Vec3.new(px, py, 0), AQUA_FX)
+                local breaking = battle.navi(me.alliance).brake_charge == true
                 battle.hitbox(me, {
                     panel_x = tx,
                     panel_y = ty,
                     element = 2,
-                    z = 0x10_0000,
+                    z = 0x18_0000,
                     region = regions.single,
                     hit_effect = sparks.aqua,
                     target = collision.hits_navis,
-                    self_type = collision.attack,
+                    self_type = if breaking then collision.breaking else collision.attack,
                     damage = me.attack_damage,
                     stamina = 0,
-                    hit_mod = 1,
+                    hit_mod = 3,
                 })
             end
-            battle.play_sound(BUBBLER_SPLASH_SOUND)
-            s.timer = 16
-            me.step = 4
+            s.timer = 20
+            me.step = 12
             return
         end
         s.timer -= 1
-        if s.timer <= 0 then
+        if s.timer == 10 then
+            -- `0c-18` anim 0 runs 20t (`0x0C180000`, bit 7 = 0 -> single loop).
+            me.related1 = nil
+        elseif s.timer <= 0 then
+            me.related1 = nil
             me:exit_attack()
         end
     end,
 }
 
--- NaviCust weapon bug Lv3 (A6BE 0x080B5544 -> chip 0x166): harmless taunt/pose (0 damage).
+-- NaviCust weapon bug Lv3 (A6BE 0x080B5544 -> chip 0x166, 0x080B1040 sub=4):
+-- keyframe plays 0x93 (`fade`) + 0x8C (`shield`), attaches `0c-17` (`0x0C170080`), waits 10t + 20t.
 local BUG_TAUNT_ACTION = new.action {
     id = "megaman/charged-shot/bug-taunt",
     state = { timer = "i16" },
     update = function(me: Object, s: TimerState)
         if me.step == 0 then
-            me:set_animation(anims.idle(me))
+            me:set_animation(anims.buster_blank(me))
             me:set_status("using_action", true)
-            s.timer = 16
+            s.timer = 0
             me.step = 4
+            return
+        end
+        if me.step == 4 then
+            if me.sprite.steps < 3 then
+                return
+            end
+            battle.play_sound(PLACE_SOUND)
+            battle.play_sound(SHIELD_SOUND)
+            attachment.attach(me, BUG_FLOWER_ARM, "related", 0)
+            s.timer = 30
+            me.step = 8
             return
         end
         s.timer -= 1
         if s.timer <= 0 then
+            me.related1 = nil
             me:exit_attack()
         end
     end,

@@ -20,6 +20,7 @@ local barriers = {}
 
 local SPRITE, AURA = barrier_sprite, aura_sprite
 local SOUND = asset.sound("barrier")
+local BUBBLE_SOUND = asset.sound("fade")
 local BUBBLE_POP_SOUND = asset.sound("bubble-pop")
 local NO_TIMER = 0xFFFF
 
@@ -125,7 +126,7 @@ barriers.bubble_wrap = barrier {
     timer = NO_TIMER,
     weak = "elec",
     look = { sprite = bubble_wrap_sprite, anim = 8, palette = 0, attach_point = 0, hidden_parts = 0, up_steps = 40, down_steps = 6 },
-    sound = SOUND,
+    sound = BUBBLE_SOUND,
     down_sound = BUBBLE_POP_SOUND,
 }
 

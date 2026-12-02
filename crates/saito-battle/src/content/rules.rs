@@ -89,6 +89,21 @@ pub struct FlowRules {
     /// disables the turn limit and Damage Judge, e.g., `final_turn = false`).
     #[serde(default = "default_final_turn", deserialize_with = "deserialize_final_turn")]
     pub final_turn: Option<u8>,
+    /// Low-HP alarm sound cadence & gates (`SoundRole::LowHp`).
+    #[serde(default)]
+    pub low_hp_sound: LowHpSound,
+}
+
+/// Low-HP alarm cadence (`FlowRules::low_hp_sound`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LowHpSound {
+    /// EXE4–6 (`sub_801DAE4`): counts to 45 while HP <= max_hp/4, pausing above threshold.
+    #[default]
+    WhileLow45,
+    /// EXE3 (`0x0800FB78` + `0x0800FC00`): HUD counter increments every fight tick mod 42;
+    /// sounds when `hp != 0 && hp <= max_hp/4 && counter % 42 == 0` while not paused/dimmed/over.
+    HudMod42,
 }
 
 /// A link battle's navi body damage (the rules' `status.link_body_damage`):

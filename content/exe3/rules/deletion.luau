@@ -6,10 +6,11 @@ local navi_status = require("@exelib/navi_status")
 
 local deletion = {}
 
-local DELETED = asset.sound("deleted")
-local EXPLOSION = new.effect { sprite = deletion_sprite, anim = 0, palette = 0, steps = 22 }
+local DELETED = asset.sound("sfx-confirm")
+local EXPLOSION = new.effect { sprite = deletion_sprite, anim = 0, palette = 0, steps = 21 }
 
 local START, EXPLODE, WAIT, FADE = 0x0, 0x4, 0x8, 0xC
+local explode: (me: Object) -> ()
 
 local function go(me: Object, phase: number)
     me.phase, me.phase_init = phase, 0
@@ -29,9 +30,10 @@ local function start(me: Object)
     me.barrier_visual = nil
     me.collision.barrier = "none"
     go(me, EXPLODE)
+    explode(me)
 end
 
-local function explode(me: Object)
+explode = function(me: Object)
     if battle.dimmed() then
         return
     end
@@ -41,7 +43,6 @@ local function explode(me: Object)
     battle.play_sound(DELETED)
     local pos = me.pos
     battle.effect(pos, EXPLOSION)
-    battle.effect_after_spawn(pos.z, EXPLOSION)
     me.timer = 21
     go(me, WAIT)
 end
