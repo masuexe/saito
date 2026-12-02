@@ -1123,3 +1123,77 @@ msgstr "유사/다국어"
 msgctxt "search-opt"
 msgid "Descriptions"
 msgstr "설명 포함"
+
+# ---- Cross-build Folder / ABD copy dialog (S-196).
+
+msgid "Copy to other builds…"
+msgstr "다른 빌드에 복사…"
+
+msgid "Copy from another build…"
+msgstr "다른 빌드에서 가져오기…"
+
+msgid "Copy {} to other builds"
+msgstr "{}을(를) 다른 빌드에 복사"
+
+msgid "Copy {} from another build"
+msgstr "다른 빌드에서 {} 가져오기"
+
+msgid "From current build"
+msgstr "원본: 현재 빌드"
+
+msgid "From current build ({})"
+msgstr "원본: 현재 빌드 ({})"
+
+msgid "Overwrite current build"
+msgstr "현재 빌드를 덮어씁니다"
+
+msgid "Overwrite current build ({})"
+msgstr "현재 빌드 ({})를 덮어씁니다"
+
+msgid "Target slot"
+msgstr "대상 슬롯"
+
+msgid "Source slot"
+msgstr "원본 슬롯"
+
+msgid "Filter builds"
+msgstr "빌드 이름 필터"
+
+msgid "Select all"
+msgstr "모두 선택"
+
+msgid "Deselect all"
+msgstr "선택 해제"
+
+msgid "Same"
+msgstr "동일함"
+
+msgid "Follows GBA"
+msgstr "GBA 따름"
+
+msgctxt "abd-slot"
+msgid "Custom"
+msgstr "개별"
+
+msgid "No other compatible builds"
+msgstr "호환되는 다른 빌드가 없습니다"
+
+msgid "Overwrite {n} build"
+msgid_plural "Overwrite {n} builds"
+msgstr[0] "{n}개 빌드 덮어쓰기"
+
+msgid "Overwrite current"
+msgstr "현재 빌드 덮어쓰기"
+
+msgid "Copy complete"
+msgstr "복사 완료"
+
+msgid "Updated {n} build"
+msgid_plural "Updated {n} builds"
+msgstr[0] "{n}개 빌드를 업데이트했습니다"
+
+msgid "{} already up to date"
+msgstr "{}개는 이미 동일함"
+
+msgid "{} failed"
+msgstr "{}개 실패"

@@ -1150,12 +1150,21 @@ export component FolderTab inherits Rectangle {
         enabled: FolderView.counts.chips > 1;
     }
 
+    copy-btn := WordButton {
+        x: sort-btn.x - self.width;
+        y: clear.y;
+        visible: FolderView.abd-count == 0;
+        enabled: FolderView.abd-count == 0;
+        nav: FolderView.abd-count == 0 ? "abd.sync" : "";
+        text: I18n.upper(@tr("Copy"));
+    }
+
     // (What is wrong with the folder: a phone's last line of its counts' box; sideways on the header's first line,
-    // between the title/profile bar and SORT/CLEAR.)
+    // between the title/profile bar and COPY/SORT/CLEAR.)
     ProblemNote {
         x: Theme.sideways ? (FolderView.abd-count > 0 ? abd-bar.x + abd-bar.width + 10px : folder-title.x + folder-title.preferred-width + 12px) : 12px;
         y: Theme.sideways ? root.pane-y + 7px : root.phone-abd-y + root.counts-height - 12px - self.height;
-        width: Theme.sideways ? max(0px, sort-btn.x - 6px - self.x) : parent.width - 24px;
+        width: Theme.sideways ? max(0px, (FolderView.abd-count == 0 ? copy-btn.x : sort-btn.x) - 6px - self.x) : parent.width - 24px;
         visible: Theme.handheld;
         text: FolderView.problems;
     }

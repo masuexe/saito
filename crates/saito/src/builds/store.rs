@@ -344,10 +344,24 @@ impl Build {
         fields_equal(content, &fa, &fb, &fields)
     }
 
-    /// Copy resolved `scope` facts (folder or auto-battle) from `from` into `to`.
+    /// Whether `self` at profile `to` already resolves to the same `scope` facts as `src` at profile `from`.
+    pub fn scope_matches(&self, content: &Content, scope: ProfileScope, src: &Build, from: AbdMode, to: AbdMode) -> bool {
+        let fields = match scope {
+            ProfileScope::Folder => folder_fields(content),
+            ProfileScope::AutoBattle => auto_battle_fields(content),
+        };
+        if fields.is_empty() {
+            return true;
+        }
+        let fa = src.side_for(content, from).facts;
+        let fb = self.side_for(content, to).facts;
+        fields_equal(content, &fa, &fb, &fields)
+    }
+
+    /// Apply resolved `scope` facts from `src` into `self` at profile `to`.
     /// Returns `true` if `to`'s resolved facts changed.
-    pub fn copy_profile(&mut self, content: &Content, scope: ProfileScope, from: AbdMode, to: AbdMode) -> bool {
-        if from == to {
+    fn apply_scope_facts(&mut self, content: &Content, scope: ProfileScope, src: &Facts, to: AbdMode) -> bool {
+        if scope == ProfileScope::AutoBattle && !self.own_navi(content) {
             return false;
         }
         let fields = match scope {
@@ -357,16 +371,15 @@ impl Build {
         if fields.is_empty() {
             return false;
         }
-        let src = self.side_for(content, from).facts;
         if to == AbdMode::Original {
-            if fields_equal(content, &self.side.facts, &src, &fields) {
+            if fields_equal(content, &self.side.facts, src, &fields) {
                 return false;
             }
-            copy_fields(content, &src, &mut self.side.facts, &fields);
+            copy_fields(content, src, &mut self.side.facts, &fields);
             return true;
         }
         let mut next = Facts::defaults(content);
-        copy_fields(content, &src, &mut next, &fields);
+        copy_fields(content, src, &mut next, &fields);
         let existing = self.profiles.get(&to).and_then(|p| match scope {
             ProfileScope::Folder => p.folder.as_ref(),
             ProfileScope::AutoBattle => p.auto_battle.as_ref(),
@@ -384,6 +397,23 @@ impl Build {
             ProfileScope::AutoBattle => entry.auto_battle = Some(next),
         }
         true
+    }
+
+    /// Copy resolved `scope` facts (folder or auto-battle) from `from` into `to` within this build.
+    /// Returns `true` if `to`'s resolved facts changed.
+    pub fn copy_profile(&mut self, content: &Content, scope: ProfileScope, from: AbdMode, to: AbdMode) -> bool {
+        if from == to {
+            return false;
+        }
+        let src = self.side_for(content, from).facts;
+        self.apply_scope_facts(content, scope, &src, to)
+    }
+
+    /// Copy resolved `scope` facts (folder or auto-battle) from another build's `from` profile into
+    /// this build's `to` profile (`S-196`). Returns `true` if `to`'s resolved facts changed.
+    pub fn copy_scope_from(&mut self, content: &Content, scope: ProfileScope, src: &Build, from: AbdMode, to: AbdMode) -> bool {
+        let src_facts = src.side_for(content, from).facts;
+        self.apply_scope_facts(content, scope, &src_facts, to)
     }
 
     /// Remove `mode`'s custom override for `scope` so it follows the primary GBA side again.
@@ -1100,5 +1130,61 @@ mod tests {
         assert!(!build.has_custom_auto_battle(AbdMode::DoubleTeamDs));
         assert!(!build.profiles.contains_key(&AbdMode::DoubleTeamDs));
         assert!(!build.reset_profile(ProfileScope::Folder, AbdMode::DoubleTeamDs), "already following GBA");
+    }
+
+    /// Cross-build copy (`S-196`): copies Folder or AutoBattle into matching (or chosen) slots of other
+    /// builds without disturbing unrelated slots, and safely skips AutoBattle on non-own-navi builds.
+    #[test]
+    fn cross_build_copy_scope_preserves_other_slots_and_roundtrips() {
+        use saito_battle::content::ChipCode;
+        use saito_battle::custom::FolderChip;
+        use saito_battle::rules::Fact;
+        use saito_content_api::{Registry, Value};
+
+        let content = exe5_content();
+        let builds = Builds::of(&content, "exe5").unwrap();
+        let mut src = Build::new(&content, "Source", builds.new_build(&content, "protoman").unwrap());
+        let mut dst = Build::new(&content, "Target", builds.new_build(&content, "colonel").unwrap());
+
+        let sword = saito_match::ids::chip(&content, "exe5", "sword").unwrap();
+        let cannon = saito_match::ids::chip(&content, "exe5", "cannon").unwrap();
+
+        // Give Source a distinct LC folder and LC auto-battle.
+        let mut src_lc = src.side_for(&content, AbdMode::LegacyCollection);
+        let mut folder = src_lc.folder(&content);
+        folder.chips[0] = Some(FolderChip::new(sword, ChipCode::ASTERISK));
+        folder.regular = Some(0);
+        src_lc.set_folder(&content, &folder).unwrap();
+        let mut places: Vec<Fact> = (0..4).map(|_| Fact::Record(Vec::new())).collect();
+        places[3] = Fact::Record(vec![("chip", Fact::Value(Value::Def(Registry::Chip, cannon.0)))]);
+        src_lc.set_fact(&content, "auto_battle_places", &places).unwrap();
+        src.apply_edited_side(&content, AbdMode::LegacyCollection, &src_lc);
+
+        let dst_gba_before = dst.side_for(&content, AbdMode::Original);
+
+        // Copy Source LC auto-battle -> Target LC auto-battle.
+        assert!(!dst.scope_matches(&content, ProfileScope::AutoBattle, &src, AbdMode::LegacyCollection, AbdMode::LegacyCollection));
+        assert!(dst.copy_scope_from(&content, ProfileScope::AutoBattle, &src, AbdMode::LegacyCollection, AbdMode::LegacyCollection));
+        assert!(dst.scope_matches(&content, ProfileScope::AutoBattle, &src, AbdMode::LegacyCollection, AbdMode::LegacyCollection));
+        assert!(!dst.copy_scope_from(&content, ProfileScope::AutoBattle, &src, AbdMode::LegacyCollection, AbdMode::LegacyCollection), "idempotent");
+        assert!(dst.has_custom_auto_battle(AbdMode::LegacyCollection));
+        assert!(!dst.has_custom_folder(AbdMode::LegacyCollection));
+        assert_eq!(dst.side_for(&content, AbdMode::Original), dst_gba_before, "GBA untouched");
+
+        // Copy Source LC folder -> Target LC folder and round-trip through JSON.
+        assert!(dst.copy_scope_from(&content, ProfileScope::Folder, &src, AbdMode::LegacyCollection, AbdMode::LegacyCollection));
+        assert_eq!(dst.side_for(&content, AbdMode::LegacyCollection).folder(&content).chips[0], Some(FolderChip::new(sword, ChipCode::ASTERISK)));
+        assert_eq!(dst.side_for(&content, AbdMode::LegacyCollection).folder(&content).regular, Some(0));
+        let roundtrip = read(&content, "exe5", &text(&content, "exe5", &dst)).unwrap();
+        assert_eq!(roundtrip, dst);
+
+        // Non-own-navi target rejects AutoBattle copy cleanly while still accepting Folder copy.
+        let mut partner_build = Build::new(&content, "ProtoMan", builds.new_build(&content, "protoman").unwrap());
+        let protoman = saito_match::ids::navi(&content, "exe5", "protoman").unwrap();
+        partner_build.set_navi(&content, &builds, protoman, &fields()).unwrap();
+        assert!(!partner_build.own_navi(&content));
+        assert!(!partner_build.copy_scope_from(&content, ProfileScope::AutoBattle, &src, AbdMode::LegacyCollection, AbdMode::LegacyCollection));
+        assert!(partner_build.copy_scope_from(&content, ProfileScope::Folder, &src, AbdMode::LegacyCollection, AbdMode::Original));
+        assert_eq!(partner_build.side.folder(&content).chips[0], Some(FolderChip::new(sword, ChipCode::ASTERISK)));
     }
 }
