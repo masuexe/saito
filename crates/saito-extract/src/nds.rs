@@ -1123,7 +1123,12 @@ pub fn apply_gba_fallback(graphics: &mut Bundle) {
 mod tests {
     use super::*;
 
-    const LOCAL_EXE5DS_ROM: &str = "projects/nds/roms/exe5ds.nds";
+    fn env_exe5ds_rom_path() -> Option<PathBuf> {
+        std::env::var_os("SAITO_EXE5DS_ROM")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.exists())
+    }
 
     fn sample_gba_exe5_bundle() -> Bundle {
         let mut b = Bundle::default();
@@ -1241,17 +1246,12 @@ mod tests {
 
     #[test]
     fn extracts_real_exe5ds_rom_assets_when_available() {
-        let local_rom = std::path::PathBuf::from(
-            std::env::var_os("HOME").filter(|v| !v.is_empty())
-                .or_else(|| std::env::var_os("USERPROFILE").filter(|v| !v.is_empty()))
-                .expect("Set HOME or USERPROFILE to locate the test input"),
-        ).join(LOCAL_EXE5DS_ROM);
-        let rom_path = Path::new(&local_rom);
-        if !rom_path.exists() {
+        let Some(rom_path) = env_exe5ds_rom_path() else {
             return;
-        }
-        assert!(is_exe5ds_rom(rom_path), "expected {LOCAL_EXE5DS_ROM} to validate as EXE5DS");
-        assert_eq!(exe5ds_rom_region(rom_path), Some(Exe5DsRegion::Jp));
+        };
+        let rom_path = rom_path.as_path();
+        assert!(is_exe5ds_rom(rom_path), "expected {} to validate as EXE5DS", rom_path.display());
+        assert!(exe5ds_rom_region(rom_path).is_some(), "expected recognized EXE5DS region for {}", rom_path.display());
         assert_eq!(Exe5DsRegion::from_game_code(b"A5TJ").map(Exe5DsRegion::voice_tag), Some("JP"));
         assert_eq!(Exe5DsRegion::from_game_code(b"A5TE").map(Exe5DsRegion::voice_tag), Some("EN"));
         assert_eq!(Exe5DsRegion::from_game_code(b"A5TP").map(Exe5DsRegion::voice_tag), Some("EN"));
