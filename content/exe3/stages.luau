@@ -12,7 +12,7 @@ local cube = require("./objects/cube")
 local flag = require("./objects/flag")
 local gear = require("./objects/gear")
 local guardian = require("./objects/guardian")
-local plasma_stage = require("./objects/plasma_stage")
+local wind_stage = require("./objects/wind_stage")
 local turn_guardian = require("./objects/turn_guardian")
 
 local stages: { [string]: StageDef } = {
@@ -993,8 +993,8 @@ local stages: { [string]: StageDef } = {
         actors = {
             { place = "navi", side = 0, x = 2, y = 2 },
             { place = "navi", side = 1, x = 5, y = 2 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
         },
     },
     ["heavy-2"] = {
@@ -1010,8 +1010,8 @@ local stages: { [string]: StageDef } = {
         actors = {
             { place = "navi", side = 1, x = 5, y = 2 },
             { place = "navi", side = 0, x = 2, y = 2 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
         },
     },
     ["heavy-3"] = {
@@ -1027,8 +1027,8 @@ local stages: { [string]: StageDef } = {
         actors = {
             { place = "navi", side = 0, x = 2, y = 2 },
             { place = "navi", side = 1, x = 5, y = 2 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
         },
     },
     ["heavy-4"] = {
@@ -1044,8 +1044,8 @@ local stages: { [string]: StageDef } = {
         actors = {
             { place = "navi", side = 1, x = 5, y = 2 },
             { place = "navi", side = 0, x = 2, y = 2 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
         },
     },
     ["heavy-5"] = {
@@ -1061,8 +1061,8 @@ local stages: { [string]: StageDef } = {
         actors = {
             { place = "navi", side = 0, x = 2, y = 2 },
             { place = "navi", side = 1, x = 5, y = 2 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
         },
     },
     ["heavy-6"] = {
@@ -1078,8 +1078,8 @@ local stages: { [string]: StageDef } = {
         actors = {
             { place = "navi", side = 1, x = 5, y = 2 },
             { place = "navi", side = 0, x = 2, y = 2 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
         },
     },
     ["heavy-7"] = {
@@ -1097,8 +1097,8 @@ local stages: { [string]: StageDef } = {
             { place = "navi", side = 1, x = 6, y = 2 },
             { place = cube.metal_kind, x = 2, y = 2 },
             { place = cube.metal_kind, x = 5, y = 2 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
         },
     },
     ["heavy-8"] = {
@@ -1116,8 +1116,8 @@ local stages: { [string]: StageDef } = {
             { place = "navi", side = 0, x = 1, y = 2 },
             { place = cube.metal_kind, x = 5, y = 2 },
             { place = cube.metal_kind, x = 2, y = 2 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
         },
     },
     ["heavy-9"] = {
@@ -1133,8 +1133,8 @@ local stages: { [string]: StageDef } = {
         actors = {
             { place = "navi", side = 0, x = 2, y = 2 },
             { place = "navi", side = 1, x = 5, y = 2 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
         },
     },
     ["heavy-10"] = {
@@ -1150,8 +1150,8 @@ local stages: { [string]: StageDef } = {
         actors = {
             { place = "navi", side = 1, x = 5, y = 2 },
             { place = "navi", side = 0, x = 2, y = 2 },
-            { place = plasma_stage.kind, side = 1, x = 0, y = 0 },
-            { place = plasma_stage.kind, side = 0, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 1, x = 0, y = 0 },
+            { place = wind_stage.kind, side = 0, x = 0, y = 0 },
         },
     },
     ["heavy-11"] = {

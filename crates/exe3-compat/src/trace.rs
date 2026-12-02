@@ -5646,18 +5646,50 @@ mod tests {
         let b_ice = make_on_stage("middle-5");
         assert_eq!(count_kind(&b_ice, "rockcube/ice"), 2, "middle-5 spawns 2 IceCubes");
 
-        let mut b_plasma = make_on_stage("heavy-7");
-        assert_eq!(count_kind(&b_plasma, "rockcube/metal"), 2, "heavy-7 spawns 2 500-HP MetalCubes");
-        assert_eq!(count_kind(&b_plasma, "stage/plasma"), 2, "heavy-7 spawns 2 PlasmaStage controllers");
-        let mut saw_spark = false;
+        // 1b. Heavy Wind stages (`heavy-1`, `heavy-3`, `heavy-7`): Eff 0x0A (`stage/wind`) spawns 0-dmg `wind/air-gust`
+        // (Atk 0x1E) blowing both Navis forward toward the center (NOT PlasmaSparks!).
+        let mut b_wind = make_on_stage("heavy-1");
+        assert_eq!(count_kind(&b_wind, "stage/wind"), 2, "heavy-1 spawns 2 StageWind controllers");
+        let p0_start_x = b_wind.objects.get(b_wind.player(0).unwrap()).panel.x;
+        let p1_start_x = b_wind.objects.get(b_wind.player(1).unwrap()).panel.x;
+        assert_eq!((p0_start_x, p1_start_x), (2, 5));
+        let mut saw_gust = false;
         for _ in 0..40 {
-            step(&mut b_plasma, 0, 0);
-            if count_kind(&b_plasma, "stage/plasma-spark") > 0 {
-                saw_spark = true;
-                break;
+            step(&mut b_wind, 0, 0);
+            if count_kind(&b_wind, "wind/air-gust") > 0 {
+                saw_gust = true;
             }
         }
-        assert!(saw_spark, "PlasmaStage must periodically spawn PlasmaSparks");
+        assert!(saw_gust, "StageWind must periodically spawn wind/air-gust (Atk 0x1E)");
+        assert_eq!(
+            b_wind.objects.get(b_wind.player(0).unwrap()).panel.x,
+            3,
+            "StageWind on heavy-1 must blow P0 forward from col 2 to col 3"
+        );
+        assert_eq!(
+            b_wind.objects.get(b_wind.player(1).unwrap()).panel.x,
+            4,
+            "StageWind on heavy-1 must blow P1 forward from col 5 to col 4"
+        );
+
+        let mut b_wind2 = make_on_stage("heavy-3");
+        let hp0 = b_wind2.objects.get(b_wind2.player(0).unwrap()).hp;
+        let hp1 = b_wind2.objects.get(b_wind2.player(1).unwrap()).hp;
+        for _ in 0..60 {
+            step(&mut b_wind2, 0, 0);
+        }
+        assert_eq!(
+            (
+                b_wind2.objects.get(b_wind2.player(0).unwrap()).hp,
+                b_wind2.objects.get(b_wind2.player(1).unwrap()).hp,
+            ),
+            (hp0, hp1),
+            "StageWind on heavy-3 (non-sand) must deal 0 direct damage"
+        );
+
+        let b_metal = make_on_stage("heavy-7");
+        assert_eq!(count_kind(&b_metal, "rockcube/metal"), 2, "heavy-7 spawns 2 500-HP MetalCubes");
+        assert_eq!(count_kind(&b_metal, "stage/wind"), 2, "heavy-7 spawns 2 StageWind controllers");
 
         // 2. Heavy Flag stage (`heavy-11`): 2 × 1000-HP flags; destroying side 1's flag immediately ends the round!
         let mut b_flag = make_on_stage("heavy-11");
