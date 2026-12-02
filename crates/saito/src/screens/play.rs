@@ -350,7 +350,7 @@ struct WatchViewCache {
     spectators: u32,
     delay_secs: u16,
     in_battle: bool,
-    catching_up: bool,
+    live_state: i32,
     view: i32,
     problem: Option<String>,
     save_state: i32,
@@ -3042,7 +3042,7 @@ impl Screen for Play {
         self.show_match(shell);
         self.show_room_browser(shell);
         if matches!(self.stage, Stage::Spectating) {
-            self.sync_watch_view(shell);
+            self.sync_watch_view(shell, Instant::now());
         }
     }
 
@@ -3168,25 +3168,25 @@ impl Screen for Play {
             "watch.view-p1" => {
                 if let Some(w) = &mut self.watching {
                     w.set_view(0);
-                    self.sync_watch_view(shell);
+                    self.sync_watch_view(shell, Instant::now());
                 }
             }
             "watch.view-p2" => {
                 if let Some(w) = &mut self.watching {
                     w.set_view(1);
-                    self.sync_watch_view(shell);
+                    self.sync_watch_view(shell, Instant::now());
                 }
             }
             "watch.view-both" => {
                 if let Some(w) = &mut self.watching {
                     w.set_both(true);
-                    self.sync_watch_view(shell);
+                    self.sync_watch_view(shell, Instant::now());
                 }
             }
             "watch.save" => {
                 let ok = self.watching.as_mut().is_some_and(|w| w.save_replay());
                 shell.sound.play(if ok { Cue::Pick } else { Cue::Refused });
-                self.sync_watch_view(shell);
+                self.sync_watch_view(shell, Instant::now());
             }
             "watch.settings" => self.open_watch_menu(shell, MatchPage::Settings),
             "watch.leave" => self.stop_watching(shell, None),
@@ -4392,7 +4392,7 @@ impl Play {
                 {
                     shell.select_game(game);
                 }
-                self.sync_watch_view(shell);
+                self.sync_watch_view(shell, Instant::now());
                 self.show(shell);
             }
             Err(err) => {
@@ -4412,7 +4412,7 @@ impl Play {
         match watch.poll(shell, now) {
             WatchUpdate::Active => {
                 self.watching = Some(watch);
-                self.sync_watch_view(shell);
+                self.sync_watch_view(shell, now);
             }
             WatchUpdate::Closed(reason) => {
                 let ui = shell.ui();
@@ -4433,11 +4433,11 @@ impl Play {
         }
     }
 
-    fn sync_watch_view(&mut self, shell: &Shell) {
+    fn sync_watch_view(&mut self, shell: &Shell, now: Instant) {
         let Some(w) = &self.watching else { return };
         let lang = shell.i18n.code;
         let in_battle = w.in_battle();
-        let catching_up = w.catching_up();
+        let live_state = w.live_state(now);
         let view_mode = if w.both() { 2 } else { w.view() as i32 };
         let problem = w.problem();
         let save_state = w.save_state();
@@ -4445,7 +4445,7 @@ impl Play {
             c.lang == lang
                 && c.code == w.code()
                 && c.in_battle == in_battle
-                && c.catching_up == catching_up
+                && c.live_state == live_state
                 && c.view == view_mode
                 && c.problem.as_deref() == problem
                 && c.save_state == save_state
@@ -4490,7 +4490,7 @@ impl Play {
                 spectators: room.spectators,
                 delay_secs: room.meta.delay_secs,
                 in_battle,
-                catching_up,
+                live_state,
                 view: view_mode,
                 problem: problem.map(str::to_string),
                 save_state,
@@ -4511,14 +4511,14 @@ impl Play {
                 spectators: 0,
                 delay_secs: 0,
                 in_battle,
-                catching_up,
+                live_state,
                 view: view_mode,
                 problem: problem.map(str::to_string),
                 save_state,
             }
         };
         view.set_watch_in_battle(in_battle);
-        view.set_watch_catching_up(catching_up);
+        view.set_watch_live_state(live_state);
         view.set_watch_view(view_mode);
         view.set_watch_problem(problem.unwrap_or_default().into());
         view.set_watch_save_state(save_state);
@@ -4546,6 +4546,7 @@ impl Play {
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         view.set_watch_in_battle(false);
+        view.set_watch_live_state(0);
         view.set_watch_spectators(0);
         self.show(shell);
     }

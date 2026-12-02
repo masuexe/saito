@@ -287,6 +287,12 @@ msgstr "リアルタイム（遅延なし）"
 msgid "Catching up…"
 msgstr "追いつき中…"
 
+msgid "Buffering…"
+msgstr "バッファ中…"
+
+msgid "Reconnecting…"
+msgstr "再接続中…"
+
 msgid "DELAY {}s"
 msgstr "遅延 {}秒"
 

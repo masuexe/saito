@@ -70,6 +70,10 @@ interface SpectateSet {
 	pacedAnchorMs: number;
 	/** Monotonic high-water mark of scheduled chunk release timestamps (ms). */
 	lastChunkReleaseAt: number;
+	/** Next contiguous tick expected from the host for this set. */
+	nextExpectedTick: number;
+	/** Timestamp (ms) of the last `resync` request sent to the host (rate-limited). */
+	lastResyncAt: number;
 	checkpoints: DelayedCheckpoint[];
 	nextUnreleasedCpIdx: number;
 	chunks: SpectateChunk[];
@@ -175,6 +179,14 @@ const listSubscribers = new Set<WebSocket>();
 
 function touchSocket(ws: WebSocket): void {
 	lastSeenBySocket.set(ws, Date.now());
+}
+
+function logSpectate(msg: string): void {
+	console.log(`${new Date().toISOString()} [spectate] ${msg}`);
+}
+
+function warnSpectate(msg: string): void {
+	console.warn(`${new Date().toISOString()} [spectate] ${msg}`);
 }
 
 function other(role: Role): Role {
@@ -318,14 +330,15 @@ function forgetRoom(room: RoomState): void {
 	rooms.delete(room.key);
 }
 
-// Periodically ping open signaling & spectate-host sockets and terminate
-// half-open zombies (e.g. mobile sleep / Wi-Fi drop without TCP FIN/RST).
+// Periodically ping open signaling, spectate (host/watcher), and directory sockets
+// and terminate half-open zombies (e.g. mobile sleep / Wi-Fi drop without TCP FIN/RST).
 setInterval(() => {
 	const now = Date.now();
-	const check = (ws: WebSocket | undefined) => {
+	const check = (ws: WebSocket | undefined, label: string) => {
 		if (!ws || ws.readyState !== WebSocket.OPEN) return;
 		const seen = lastSeenBySocket.get(ws) ?? now;
 		if (now - seen >= WS_IDLE_TIMEOUT_MS) {
+			warnSpectate(`terminating idle ${label} socket (idle ${now - seen}ms)`);
 			try {
 				ws.terminate();
 			} catch {
@@ -340,11 +353,17 @@ setInterval(() => {
 		}
 	};
 	for (const room of rooms.values()) {
-		check(room.sockets.host);
-		check(room.sockets.join);
+		check(room.sockets.host, `room:${room.code}:host`);
+		check(room.sockets.join, `room:${room.code}:join`);
 	}
 	for (const room of spectateRooms.values()) {
-		check(room.hostWs);
+		check(room.hostWs, `spectate:${room.code}:host`);
+		for (const [peer, watcherWs] of room.watchers) {
+			check(watcherWs, `spectate:${room.code}:watcher:${peer}`);
+		}
+	}
+	for (const listWs of listSubscribers) {
+		check(listWs, "spectate:list");
 	}
 }, WS_HEARTBEAT_INTERVAL_MS).unref();
 
@@ -474,6 +493,7 @@ function closeSpectateRoom(room: SpectateRoom, reason: string): void {
 		clearTimeout(room.hostGraceTimer);
 		room.hostGraceTimer = undefined;
 	}
+	logSpectate(`room closed code=${room.code} reason=${reason} watchers=${room.watchers.size}`);
 	const wasPublic = room.meta.visibility === "public";
 	spectateRooms.delete(room.code);
 	kickAllWatchers(room, reason);
@@ -678,8 +698,11 @@ const server = http.createServer(async (req, res) => {
 function handleSpectateListUpgrade(req: http.IncomingMessage, socket: import("node:stream").Duplex, head: Buffer): void {
 	wss.handleUpgrade(req, socket, head, (ws) => {
 		listSubscribers.add(ws);
+		touchSocket(ws);
+		ws.on("pong", () => touchSocket(ws));
 		tell(ws, JSON.stringify({ type: "rooms", rooms: publicRoomsList() }));
 		ws.on("message", (data: RawData, isBinary: boolean) => {
+			touchSocket(ws);
 			if (isBinary) return;
 			const text = typeof data === "string" ? data : data.toString("utf8");
 			if (text === "ping") {
@@ -738,7 +761,22 @@ function handleSpectateHostUpgrade(
 		targetRoom.hostWs = ws;
 		touchSocket(ws);
 		ws.on("pong", () => touchSocket(ws));
-		tell(ws, JSON.stringify({ type: "welcome", code: targetRoom.code, spectators: targetRoom.watchers.size }));
+		const activeSet = targetRoom.currentSet && !targetRoom.currentSet.ended ? targetRoom.currentSet : undefined;
+		const welcomeSetId = activeSet ? activeSet.setId : 0;
+		const welcomeNextTick = activeSet ? activeSet.nextExpectedTick : 0;
+		logSpectate(
+			`host connected code=${targetRoom.code} set=${welcomeSetId} next_tick=${welcomeNextTick} watchers=${targetRoom.watchers.size}`,
+		);
+		tell(
+			ws,
+			JSON.stringify({
+				type: "welcome",
+				code: targetRoom.code,
+				spectators: targetRoom.watchers.size,
+				set_id: welcomeSetId,
+				next_tick: welcomeNextTick,
+			}),
+		);
 
 		ws.on("message", (data: RawData, isBinary: boolean) => {
 			touchSocket(ws);
@@ -776,6 +814,9 @@ function handleSpectateHostUpgrade(
 				const setId = typeof msg.set_id === "number" ? Math.floor(msg.set_id) : 0;
 				const headerB64 = typeof msg.header_b64 === "string" ? msg.header_b64 : "";
 				if (!headerB64 || headerB64.length > MAX_HEADER_B64_BYTES) return;
+				if (targetRoom.currentSet && targetRoom.currentSet.setId === setId && !targetRoom.currentSet.ended) {
+					return;
+				}
 				if (targetRoom.currentSet) {
 					if (targetRoom.currentSet.released && !targetRoom.currentSet.endReleased) {
 						targetRoom.currentSet.endReleased = true;
@@ -795,6 +836,8 @@ function handleSpectateHostUpgrade(
 					released,
 					pacedAnchorMs: releaseAt,
 					lastChunkReleaseAt: releaseAt,
+					nextExpectedTick: 0,
+					lastResyncAt: 0,
 					checkpoints: [],
 					nextUnreleasedCpIdx: 0,
 					chunks: [],
@@ -803,6 +846,7 @@ function handleSpectateHostUpgrade(
 					endReason: "",
 					endReleased: false,
 				};
+				logSpectate(`set_start code=${targetRoom.code} set=${setId} delay=${targetRoom.meta.delay_secs}s game=${targetRoom.meta.game}`);
 				if (released) {
 					broadcastWatchers(targetRoom, JSON.stringify({ type: "set_start", set_id: setId, header_b64: headerB64 }));
 				}
@@ -846,6 +890,7 @@ function handleSpectateHostUpgrade(
 					prev_inputs: [Math.floor(cp.prev_inputs[0]) >>> 0, Math.floor(cp.prev_inputs[1]) >>> 0],
 					prev_delays: [Math.max(0, Math.min(255, Math.floor(cp.prev_delays[0]))), Math.max(0, Math.min(255, Math.floor(cp.prev_delays[1])))],
 				};
+				if (set.checkpoints.some((c) => c.checkpoint.from_tick === sanitized.from_tick)) return;
 				const released = delayMs === 0 && set.released;
 				const cpReleaseAt = released
 					? now
@@ -861,11 +906,25 @@ function handleSpectateHostUpgrade(
 			} else if (msg.type === "ticks") {
 				const set = targetRoom.currentSet;
 				const setId = typeof msg.set_id === "number" ? Math.floor(msg.set_id) : -1;
-				const fromTick = typeof msg.from_tick === "number" ? Math.floor(msg.from_tick) : 0;
-				const count = typeof msg.count === "number" ? Math.floor(msg.count) : 0;
+				const fromTick = typeof msg.from_tick === "number" && Number.isFinite(msg.from_tick) ? Math.floor(msg.from_tick) : -1;
+				const count = typeof msg.count === "number" && Number.isFinite(msg.count) ? Math.floor(msg.count) : 0;
 				const dataB64 = typeof msg.data_b64 === "string" ? msg.data_b64 : "";
 				if (!set || set.setId !== setId || set.ended) return;
-				if (count <= 0 || dataB64.length > MAX_CHUNK_B64_BYTES || set.chunks.length >= MAX_CHUNKS_PER_SET) return;
+				if (fromTick < 0 || count <= 0 || dataB64.length > MAX_CHUNK_B64_BYTES || set.chunks.length >= MAX_CHUNKS_PER_SET) return;
+				if (fromTick + count <= set.nextExpectedTick) {
+					return;
+				}
+				if (fromTick !== set.nextExpectedTick) {
+					if (fromTick > set.nextExpectedTick && now - set.lastResyncAt >= 500) {
+						set.lastResyncAt = now;
+						warnSpectate(
+							`tick gap code=${targetRoom.code} set=${setId} expected=${set.nextExpectedTick} got=${fromTick} count=${count} -> resync`,
+						);
+						tell(ws, JSON.stringify({ type: "resync", set_id: set.setId, from_tick: set.nextExpectedTick }));
+					}
+					return;
+				}
+				set.nextExpectedTick = fromTick + count;
 				const released = delayMs === 0 && set.released;
 				const chunkReleaseAt = released ? now : schedulePacedRelease(set, fromTick + count, now, delayMs);
 				set.chunks.push({
@@ -892,6 +951,7 @@ function handleSpectateHostUpgrade(
 				set.ended = true;
 				set.endReason = reason;
 				set.endReleaseAt = Math.max(now + delayMs, set.lastChunkReleaseAt);
+				logSpectate(`set_end code=${targetRoom.code} set=${setId} ticks=${set.nextExpectedTick} reason=${reason}`);
 				flushDelayedSet(targetRoom, now);
 			} else if (msg.type === "close") {
 				closeSpectateRoom(targetRoom, "host-left");
@@ -907,6 +967,7 @@ function handleSpectateHostUpgrade(
 			if (targetRoom.hostWs !== ws) return;
 			targetRoom.hostWs = undefined;
 			if (spectateRooms.get(code) !== targetRoom) return;
+			logSpectate(`host disconnected code=${targetRoom.code} grace=${SPECTATE_HOST_GRACE_MS}ms watchers=${targetRoom.watchers.size}`);
 			targetRoom.hostGraceTimer = setTimeout(() => {
 				if (targetRoom.hostWs === undefined && spectateRooms.get(code) === targetRoom) {
 					closeSpectateRoom(targetRoom, "host-disconnected");
@@ -954,8 +1015,21 @@ function handleSpectateWatchUpgrade(
 			}
 		}
 		room.watchers.set(peer, ws);
+		touchSocket(ws);
+		ws.on("pong", () => touchSocket(ws));
 		flushDelayedSet(room, Date.now());
 		const setSnap = buildSetSnapshot(room, resume);
+		if (resume && room.currentSet) {
+			if (!setSnap) {
+				logSpectate(
+					`watcher resume fell back to none code=${room.code} peer=${peer} req_set=${resume.setId} after=${resume.after} cur_set=${room.currentSet.setId} released=${room.currentSet.released} end_released=${room.currentSet.endReleased}`,
+				);
+			} else if (setSnap.checkpoint !== undefined || (setSnap.chunks.length > 0 && setSnap.chunks[0].from_tick !== resume.after)) {
+				logSpectate(
+					`watcher resume reset code=${room.code} peer=${peer} req_set=${resume.setId} after=${resume.after} snap_from=${setSnap.chunks[0]?.from_tick ?? "none"} cp=${setSnap.checkpoint?.from_tick ?? "none"}`,
+				);
+			}
+		}
 		tell(
 			ws,
 			JSON.stringify({
@@ -967,6 +1041,7 @@ function handleSpectateWatchUpgrade(
 		notifySpectatorCount(room);
 
 		ws.on("message", (data: RawData, isBinary: boolean) => {
+			touchSocket(ws);
 			if (isBinary) return;
 			const text = typeof data === "string" ? data : data.toString("utf8");
 			if (text === "ping") {

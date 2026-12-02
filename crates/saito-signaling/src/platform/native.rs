@@ -33,6 +33,8 @@ pub(crate) struct Socket {
 /// How long a read waits for the server before the thread looks for what to
 /// send.
 const READ_WAIT: Duration = Duration::from_millis(20);
+/// How long a blocking socket write may stall before the connection is dropped.
+const WRITE_WAIT: Duration = Duration::from_secs(5);
 
 impl Socket {
     /// Connect to `url`, on a thread: [`WsEvent::Open`] when it is up.
@@ -98,6 +100,7 @@ fn run(url: &str, take: &Receiver<Command>, tell: &Sender<WsEvent>) -> Result<()
         _ => return Err("the signaling server's stream isn't one this can wait on".into()),
     };
     tcp.set_read_timeout(Some(READ_WAIT)).map_err(|e| e.to_string())?;
+    tcp.set_write_timeout(Some(WRITE_WAIT)).map_err(|e| e.to_string())?;
     let _ = tcp.set_nodelay(true);
     // (Its owner may have gone while it opened: what it said before it went
     // is said all the same, then the close it asked for.)
@@ -115,6 +118,9 @@ fn run(url: &str, take: &Receiver<Command>, tell: &Sender<WsEvent>) -> Result<()
             // its close.)
             Ok(Message::Text(text)) => {
                 let _ = tell.send(WsEvent::Text(text.to_string()));
+            }
+            Ok(Message::Ping(_)) => {
+                let _ = ws.flush();
             }
             Ok(Message::Close(frame)) => return Err(frame.map_or("the server closed it".into(), |f| format!("the server closed it ({})", f.reason))),
             Ok(_) => {}

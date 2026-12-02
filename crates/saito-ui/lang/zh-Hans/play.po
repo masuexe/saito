@@ -287,6 +287,12 @@ msgstr "实时观战（无延迟）"
 msgid "Catching up…"
 msgstr "正在追帧…"
 
+msgid "Buffering…"
+msgstr "缓冲中…"
+
+msgid "Reconnecting…"
+msgstr "重连中…"
+
 msgid "DELAY {}s"
 msgstr "延迟 {}秒"
 

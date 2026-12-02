@@ -45,6 +45,12 @@ const CATCHUP_TICKS_PER_FRAME: u32 = 30;
 const CATCHUP_START_EXTRA: u32 = 150;
 /// Supported anti-ghosting delay presets (seconds).
 pub const DELAY_PRESETS: [u16; 4] = [0, 5, 10, 15];
+/// How long live playback must remain in buffer-starved pause before showing "Buffering…".
+const BUFFERING_SHOW_DELAY: Duration = Duration::from_millis(600);
+/// Minimum cooldown between gap-triggered watcher reconnects for the same missing tick.
+const GAP_RECONNECT_COOLDOWN: Duration = Duration::from_secs(3);
+/// Maximum gap-triggered reconnect attempts for the same missing tick before giving up on that tick.
+const GAP_RECONNECT_MAX_ATTEMPTS: u8 = 3;
 
 // ---- Host publisher ------------------------------------------------------------
 
@@ -404,6 +410,9 @@ pub struct WatchSession {
     view: u8,
     both: bool,
     catching_up: bool,
+    buffering_since: Option<Instant>,
+    logged_divergence: bool,
+    gap_resync: Option<(u32, Instant, u8)>,
     last_frame: Option<Instant>,
     problem: Option<String>,
     game: Option<String>,
@@ -441,6 +450,9 @@ impl WatchSession {
             view: 0,
             both: false,
             catching_up: false,
+            buffering_since: None,
+            logged_divergence: false,
+            gap_resync: None,
             last_frame: None,
             problem: None,
             game: None,
@@ -466,8 +478,18 @@ impl WatchSession {
         self.viewer.is_some()
     }
 
-    pub fn catching_up(&self) -> bool {
-        self.catching_up
+    /// Live playback indicator for the spectator HUD:
+    /// `0` = live/delay, `1` = catching up, `2` = buffering, `3` = reconnecting.
+    pub fn live_state(&self, now: Instant) -> i32 {
+        if self.watcher.is_reconnecting() {
+            3
+        } else if self.catching_up {
+            1
+        } else if self.buffering_since.is_some_and(|since| now.saturating_duration_since(since) >= BUFFERING_SHOW_DELAY) {
+            2
+        } else {
+            0
+        }
     }
 
     pub fn view(&self) -> u8 {
@@ -567,6 +589,9 @@ impl WatchSession {
         self.pending_header = None;
         self.pending_ticks.clear();
         self.pending_save = None;
+        self.buffering_since = None;
+        self.logged_divergence = false;
+        self.gap_resync = None;
     }
 
     pub fn poll(&mut self, shell: &mut Shell, now: Instant) -> WatchUpdate {
@@ -579,8 +604,23 @@ impl WatchSession {
                     }
                     self.room = Some(room);
                     if let Some(snap) = set {
-                        if !self.try_resume_set_snapshot(&snap) {
-                            self.begin_set_snapshot(shell, snap);
+                        if !self.try_resume_set_snapshot(&snap, now) {
+                            self.begin_set_snapshot(shell, snap, now);
+                        }
+                    } else if self.active_set_id.is_some() {
+                        self.flush_saved_replay();
+                        if let Some(viewer) = &mut self.viewer {
+                            self.set_ended_remote = true;
+                            viewer.mark_live_ended();
+                        } else {
+                            self.pending_header = None;
+                            self.pending_ticks.clear();
+                            self.active_set_id = None;
+                            self.next_tick = 0;
+                            self.watcher.set_resume_cursor(None);
+                            self.set_ended_remote = false;
+                            self.set_end_since = None;
+                            self.gap_resync = None;
                         }
                     }
                 }
@@ -596,11 +636,11 @@ impl WatchSession {
                     }
                 }
                 Ok(Some(WatcherEvent::SetStart { set_id, header_b64 })) => {
-                    self.begin_set(shell, set_id, &header_b64, None, &[]);
+                    self.begin_set(shell, set_id, &header_b64, None, &[], now);
                 }
                 Ok(Some(WatcherEvent::Ticks { set_id, from_tick, count, data_b64 })) => {
                     if self.active_set_id == Some(set_id) {
-                        self.ingest_chunk(from_tick, count, &data_b64);
+                        self.ingest_chunk(from_tick, count, &data_b64, true, now);
                     }
                 }
                 Ok(Some(WatcherEvent::SetHistory { set_id, header_b64, chunks })) => {
@@ -624,9 +664,18 @@ impl WatchSession {
                 Ok(Some(WatcherEvent::SetEnd { set_id, .. })) => {
                     if self.active_set_id == Some(set_id) {
                         self.flush_saved_replay();
-                        self.set_ended_remote = true;
                         if let Some(viewer) = &mut self.viewer {
+                            self.set_ended_remote = true;
                             viewer.mark_live_ended();
+                        } else {
+                            self.pending_header = None;
+                            self.pending_ticks.clear();
+                            self.active_set_id = None;
+                            self.next_tick = 0;
+                            self.watcher.set_resume_cursor(None);
+                            self.set_ended_remote = false;
+                            self.set_end_since = None;
+                            self.gap_resync = None;
                         }
                     }
                 }
@@ -697,8 +746,40 @@ impl WatchSession {
                 viewer.present(buffer, width, height);
             });
 
+            if !self.catching_up && viewer.live_buffering() {
+                self.buffering_since.get_or_insert(now);
+            } else {
+                self.buffering_since = None;
+            }
+            if !self.logged_divergence
+                && let Some(div) = viewer.diverged()
+            {
+                self.logged_divergence = true;
+                crate::errors::log("spectate playback diverged", &div);
+            }
+            if let Some(detail) = viewer.stopped().map(str::to_string) {
+                crate::errors::log("spectate playback stopped", &detail);
+                self.flush_saved_replay();
+                self.viewer = None;
+                self.game = None;
+                self.active_set_id = None;
+                self.next_tick = 0;
+                self.watcher.set_resume_cursor(None);
+                self.set_ended_remote = false;
+                self.set_end_since = None;
+                self.catching_up = false;
+                self.buffering_since = None;
+                self.logged_divergence = false;
+                self.gap_resync = None;
+                self.problem = Some(crate::errors::UserError::Other.line(&shell.ui()));
+                if let Some(room) = &mut self.room {
+                    room.meta.stage = RoomStage::Lobby;
+                }
+                return WatchUpdate::Active;
+            }
+
             // After remote set end and buffer drained (+ brief pause), return to spectator lobby.
-            if self.set_ended_remote && viewer.lag_ticks() == 0 {
+            if self.set_ended_remote && (viewer.lag_ticks() == 0 || viewer.result().is_some()) {
                 let since = *self.set_end_since.get_or_insert(now);
                 if now.saturating_duration_since(since) >= Duration::from_secs(2) {
                     self.flush_saved_replay();
@@ -710,6 +791,9 @@ impl WatchSession {
                     self.set_ended_remote = false;
                     self.set_end_since = None;
                     self.catching_up = false;
+                    self.buffering_since = None;
+                    self.logged_divergence = false;
+                    self.gap_resync = None;
                     if let Some(room) = &mut self.room {
                         room.meta.stage = RoomStage::Lobby;
                     }
@@ -747,14 +831,14 @@ impl WatchSession {
         }
     }
 
-    fn begin_set_snapshot(&mut self, shell: &mut Shell, snap: SetSnapshot) {
-        self.begin_set(shell, snap.set_id, &snap.header_b64, snap.checkpoint, &snap.chunks);
+    fn begin_set_snapshot(&mut self, shell: &mut Shell, snap: SetSnapshot, now: Instant) {
+        self.begin_set(shell, snap.set_id, &snap.header_b64, snap.checkpoint, &snap.chunks, now);
     }
 
     /// Seamlessly continue an already-open viewer after a transient WebSocket reconnect
     /// when `snap` belongs to the active set and carries contiguous chunks from `self.next_tick`
     /// (works both with new servers sending delta snapshots and older servers sending full snapshots).
-    fn try_resume_set_snapshot(&mut self, snap: &SetSnapshot) -> bool {
+    fn try_resume_set_snapshot(&mut self, snap: &SetSnapshot, now: Instant) -> bool {
         if self.active_set_id != Some(snap.set_id) || (self.viewer.is_none() && self.pending_header.is_none()) {
             return false;
         }
@@ -769,18 +853,21 @@ impl WatchSession {
         }
         self.reconnects = self.reconnects.saturating_add(1);
         for chunk in &snap.chunks {
-            self.ingest_chunk(chunk.from_tick, chunk.count, &chunk.data_b64);
+            self.ingest_chunk(chunk.from_tick, chunk.count, &chunk.data_b64, false, now);
         }
         true
     }
 
-    fn begin_set(&mut self, shell: &mut Shell, set_id: u32, header_b64: &str, checkpoint: Option<RoundCheckpoint>, chunks: &[TickChunk]) {
+    fn begin_set(&mut self, shell: &mut Shell, set_id: u32, header_b64: &str, checkpoint: Option<RoundCheckpoint>, chunks: &[TickChunk], now: Instant) {
         self.flush_saved_replay();
         self.viewer = None;
         self.game = None;
         self.pending_header = None;
         self.pending_ticks.clear();
         self.pending_save = None;
+        self.buffering_since = None;
+        self.logged_divergence = false;
+        self.gap_resync = None;
         let start_round = checkpoint.map(|cp| {
             self.decoder = TickDecoder::with_state(cp.prev_inputs, cp.prev_delays, cp.from_tick as usize);
             RoundStart {
@@ -840,27 +927,55 @@ impl WatchSession {
             start_round.is_none(),
         ));
         for chunk in chunks {
-            self.ingest_chunk(chunk.from_tick, chunk.count, &chunk.data_b64);
+            self.ingest_chunk(chunk.from_tick, chunk.count, &chunk.data_b64, false, now);
         }
         self.try_open_viewer(shell, set_id, header, start_round);
     }
 
-    fn ingest_chunk(&mut self, from_tick: u32, count: u32, data_b64: &str) {
+    fn ingest_chunk(&mut self, from_tick: u32, count: u32, data_b64: &str, allow_gap_reconnect: bool, now: Instant) {
         let Ok(raw) = base64_decode(data_b64) else { return };
         if let Some(buf) = &mut self.replay_buf
             && self.active_set_id == Some(buf.set_id)
         {
             buf.push_chunk(from_tick, count, raw.clone());
         }
-        // Ignore already-decoded duplicate chunks (e.g. from older servers on reconnect)
-        // and refuse out-of-order gaps that would corrupt `TickDecoder`'s delta state.
-        if from_tick.saturating_add(count) <= self.next_tick || from_tick != self.next_tick {
+        // Ignore already-decoded duplicate chunks (e.g. from older servers on reconnect).
+        if from_tick.saturating_add(count) <= self.next_tick {
+            return;
+        }
+        // Refuse out-of-order gaps that would corrupt `TickDecoder`'s delta state, and
+        // request an incremental resume snapshot from `self.next_tick` on forward gaps.
+        if from_tick != self.next_tick {
+            if allow_gap_reconnect && from_tick > self.next_tick {
+                let should_retry = match self.gap_resync {
+                    Some((tick, last, attempts)) if tick == self.next_tick => {
+                        attempts < GAP_RECONNECT_MAX_ATTEMPTS && now.saturating_duration_since(last) >= GAP_RECONNECT_COOLDOWN
+                    }
+                    _ => true,
+                };
+                if should_retry {
+                    let attempts = match self.gap_resync {
+                        Some((tick, _, a)) if tick == self.next_tick => a + 1,
+                        _ => 1,
+                    };
+                    self.gap_resync = Some((self.next_tick, now, attempts));
+                    crate::errors::log(
+                        "spectate tick gap",
+                        &format_args!(
+                            "set={:?} expected={} got={} count={} (reconnect attempt {attempts}/{GAP_RECONNECT_MAX_ATTEMPTS})",
+                            self.active_set_id, self.next_tick, from_tick, count
+                        ),
+                    );
+                    self.watcher.force_reconnect(now);
+                }
+            }
             return;
         }
         let Ok(ticks) = self.decoder.decode_chunk(&raw) else { return };
         if ticks.is_empty() {
             return;
         }
+        self.gap_resync = None;
         self.next_tick = self.next_tick.saturating_add(ticks.len() as u32);
         if let Some(set_id) = self.active_set_id {
             self.watcher.set_resume_cursor(Some((set_id, self.next_tick)));

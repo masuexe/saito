@@ -9,8 +9,6 @@
 //!
 //! All existing `/rooms` and `/reconnect` endpoints remain untouched.
 
-use std::collections::VecDeque;
-
 use serde::{Deserialize, Serialize};
 use web_time::{Duration, Instant};
 
@@ -19,7 +17,11 @@ use crate::protocol::{self as signal, PING, PONG, Refusal, VERSION};
 use crate::room::{Error, ErrorKind};
 
 /// Keepalive interval for spectator sockets.
-const KEEP_ALIVE: Duration = Duration::from_secs(30);
+const KEEP_ALIVE: Duration = Duration::from_secs(10);
+/// Time to wait for a `"pong"` reply after sending `"ping"` before reconnecting.
+const PONG_TIMEOUT: Duration = Duration::from_secs(10);
+/// Maximum chunks retained in the host's active-set replay journal (matches server cap).
+const MAX_JOURNAL_CHUNKS: usize = 20_000;
 /// Maximum reconnect backoff.
 const MAX_BACKOFF: Duration = Duration::from_secs(5);
 
@@ -169,6 +171,17 @@ pub enum ServerToHost {
         code: String,
         #[serde(default)]
         spectators: u32,
+        /// Active non-ended set ID currently held by the server (`0` if none; `None` on older servers).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        set_id: Option<u32>,
+        /// Next contiguous tick expected by the server for `set_id` (`None` on older servers).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next_tick: Option<u32>,
+    },
+    /// Server detected a tick gap and requests replay of ticks from `from_tick` onward.
+    Resync {
+        set_id: u32,
+        from_tick: u32,
     },
     Spectators {
         count: u32,
@@ -282,19 +295,110 @@ pub enum HostEvent {
     Refused { reason: Refusal, message: String },
 }
 
+struct ActiveSetJournal {
+    set_id: u32,
+    header_b64: String,
+    chunks: Vec<TickChunk>,
+    checkpoints: Vec<RoundCheckpoint>,
+    ended: Option<String>,
+    /// Tracks what was sent on an open socket for older servers that don't report `set_id`/`next_tick`.
+    sent_start: bool,
+    sent_ticks: u32,
+}
+
+fn replay_journal(socket: &mut Socket, journal: &mut ActiveSetJournal, send_header: bool, from_tick: u32) {
+    if send_header {
+        socket.send(
+            serde_json::to_string(&HostToServer::SetStart {
+                set_id: journal.set_id,
+                header_b64: journal.header_b64.clone(),
+            })
+            .expect("JSON"),
+        );
+        journal.sent_start = true;
+    }
+    let mut cp_idx = journal.checkpoints.partition_point(|cp| cp.from_tick < from_tick);
+    while let Some(&cp) = journal.checkpoints.get(cp_idx) {
+        if cp.from_tick > from_tick {
+            break;
+        }
+        socket.send(
+            serde_json::to_string(&HostToServer::RoundCheckpoint {
+                set_id: journal.set_id,
+                checkpoint: cp,
+            })
+            .expect("JSON"),
+        );
+        cp_idx += 1;
+    }
+    for chunk in &journal.chunks {
+        if chunk.from_tick < from_tick {
+            continue;
+        }
+        socket.send(
+            serde_json::to_string(&HostToServer::Ticks {
+                set_id: journal.set_id,
+                from_tick: chunk.from_tick,
+                count: chunk.count,
+                data_b64: chunk.data_b64.clone(),
+            })
+            .expect("JSON"),
+        );
+        let end = chunk.from_tick.saturating_add(chunk.count);
+        journal.sent_ticks = journal.sent_ticks.max(end);
+        while let Some(&cp) = journal.checkpoints.get(cp_idx) {
+            if cp.from_tick > end {
+                break;
+            }
+            socket.send(
+                serde_json::to_string(&HostToServer::RoundCheckpoint {
+                    set_id: journal.set_id,
+                    checkpoint: cp,
+                })
+                .expect("JSON"),
+            );
+            cp_idx += 1;
+        }
+    }
+    while let Some(&cp) = journal.checkpoints.get(cp_idx) {
+        socket.send(
+            serde_json::to_string(&HostToServer::RoundCheckpoint {
+                set_id: journal.set_id,
+                checkpoint: cp,
+            })
+            .expect("JSON"),
+        );
+        cp_idx += 1;
+    }
+    if let Some(reason) = &journal.ended {
+        socket.send(
+            serde_json::to_string(&HostToServer::SetEnd {
+                set_id: journal.set_id,
+                reason: reason.clone(),
+            })
+            .expect("JSON"),
+        );
+    }
+}
+
 /// Host-side spectator publisher. Reconnects automatically on transient drops
-/// and re-publishes its latest `RoomMeta` when back online.
+/// and re-publishes its latest `RoomMeta` and any missing set chunks when back online.
 pub struct SpectateHost {
     url: String,
     socket: Option<Socket>,
     open: bool,
+    welcomed: bool,
     stopped: bool,
     spectators: u32,
     last_meta: Option<RoomMeta>,
-    outbox: VecDeque<String>,
+    journal: Option<ActiveSetJournal>,
     retry: Option<Instant>,
     backoff: Duration,
     pinged: Instant,
+    keep_alive: Duration,
+    pong_timeout: Duration,
+    last_rx: Instant,
+    awaiting_pong: Option<Instant>,
 }
 
 impl SpectateHost {
@@ -306,14 +410,25 @@ impl SpectateHost {
             url,
             socket,
             open: false,
+            welcomed: false,
             stopped: false,
             spectators: 0,
             last_meta: None,
-            outbox: VecDeque::new(),
+            journal: None,
             retry: None,
             backoff: Duration::from_millis(500),
             pinged: now,
+            keep_alive: KEEP_ALIVE,
+            pong_timeout: PONG_TIMEOUT,
+            last_rx: now,
+            awaiting_pong: None,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_heartbeat_timeouts(&mut self, keep_alive: Duration, pong_timeout: Duration) {
+        self.keep_alive = keep_alive;
+        self.pong_timeout = pong_timeout;
     }
 
     pub fn spectators(&self) -> u32 {
@@ -325,24 +440,97 @@ impl SpectateHost {
     }
 
     pub fn update_meta(&mut self, meta: RoomMeta) {
+        if self.stopped {
+            return;
+        }
         self.last_meta = Some(meta.clone());
-        self.send_msg(&HostToServer::Config { meta });
+        if self.open
+            && let Some(s) = &mut self.socket
+        {
+            s.send(serde_json::to_string(&HostToServer::Config { meta }).expect("JSON"));
+        }
     }
 
     pub fn start_set(&mut self, set_id: u32, header_bytes: &[u8]) {
-        self.send_msg(&HostToServer::SetStart { set_id, header_b64: base64_encode(header_bytes) });
+        if self.stopped {
+            return;
+        }
+        let header_b64 = base64_encode(header_bytes);
+        let mut journal = ActiveSetJournal {
+            set_id,
+            header_b64: header_b64.clone(),
+            chunks: Vec::new(),
+            checkpoints: Vec::new(),
+            ended: None,
+            sent_start: false,
+            sent_ticks: 0,
+        };
+        if self.open
+            && self.welcomed
+            && let Some(s) = &mut self.socket
+        {
+            s.send(serde_json::to_string(&HostToServer::SetStart { set_id, header_b64 }).expect("JSON"));
+            journal.sent_start = true;
+        }
+        self.journal = Some(journal);
     }
 
     pub fn send_checkpoint(&mut self, set_id: u32, checkpoint: RoundCheckpoint) {
-        self.send_msg(&HostToServer::RoundCheckpoint { set_id, checkpoint });
+        if self.stopped {
+            return;
+        }
+        if let Some(j) = &mut self.journal
+            && j.set_id == set_id
+        {
+            if j.checkpoints.len() < 64 && !j.checkpoints.iter().any(|c| c.from_tick == checkpoint.from_tick) {
+                j.checkpoints.push(checkpoint);
+            }
+            if self.open
+                && self.welcomed
+                && let Some(s) = &mut self.socket
+            {
+                s.send(serde_json::to_string(&HostToServer::RoundCheckpoint { set_id, checkpoint }).expect("JSON"));
+            }
+        }
     }
 
     pub fn send_ticks(&mut self, set_id: u32, from_tick: u32, count: u32, tick_bytes: &[u8]) {
-        self.send_msg(&HostToServer::Ticks { set_id, from_tick, count, data_b64: base64_encode(tick_bytes) });
+        if self.stopped {
+            return;
+        }
+        if let Some(j) = &mut self.journal
+            && j.set_id == set_id
+        {
+            let data_b64 = base64_encode(tick_bytes);
+            if j.chunks.len() < MAX_JOURNAL_CHUNKS {
+                j.chunks.push(TickChunk { from_tick, count, data_b64: data_b64.clone() });
+            }
+            if self.open
+                && self.welcomed
+                && let Some(s) = &mut self.socket
+            {
+                s.send(serde_json::to_string(&HostToServer::Ticks { set_id, from_tick, count, data_b64 }).expect("JSON"));
+                j.sent_ticks = j.sent_ticks.max(from_tick.saturating_add(count));
+            }
+        }
     }
 
     pub fn end_set(&mut self, set_id: u32, reason: impl Into<String>) {
-        self.send_msg(&HostToServer::SetEnd { set_id, reason: reason.into() });
+        if self.stopped {
+            return;
+        }
+        let reason = reason.into();
+        if let Some(j) = &mut self.journal
+            && j.set_id == set_id
+        {
+            j.ended = Some(reason.clone());
+            if self.open
+                && self.welcomed
+                && let Some(s) = &mut self.socket
+            {
+                s.send(serde_json::to_string(&HostToServer::SetEnd { set_id, reason }).expect("JSON"));
+            }
+        }
     }
 
     /// Gracefully close the spectate room (notifies all watchers).
@@ -357,25 +545,10 @@ impl SpectateHost {
         }
         self.socket = None;
         self.open = false;
+        self.welcomed = false;
         self.retry = None;
-        self.outbox.clear();
-    }
-
-    fn send_msg(&mut self, msg: &HostToServer) {
-        if self.stopped {
-            return;
-        }
-        let text = serde_json::to_string(msg).expect("JSON");
-        match &mut self.socket {
-            Some(s) if self.open => s.send(text),
-            _ => {
-                // Cap queued messages while disconnected so memory stays bounded (~100s at 10Hz).
-                if self.outbox.len() >= 1024 {
-                    self.outbox.pop_front();
-                }
-                self.outbox.push_back(text);
-            }
-        }
+        self.journal = None;
+        self.awaiting_pong = None;
     }
 
     pub fn poll(&mut self, now: Instant) -> Option<HostEvent> {
@@ -391,52 +564,123 @@ impl SpectateHost {
                 _ => return None,
             }
         }
-        let socket = self.socket.as_mut().expect("socket");
-        if self.open && now.duration_since(self.pinged) >= KEEP_ALIVE {
-            socket.send(PING.into());
-            self.pinged = now;
-        }
+        let SpectateHost {
+            socket,
+            open,
+            welcomed,
+            stopped,
+            spectators,
+            last_meta,
+            journal,
+            retry,
+            backoff,
+            pinged,
+            keep_alive,
+            pong_timeout,
+            last_rx,
+            awaiting_pong,
+            ..
+        } = self;
+        let sock = socket.as_mut().expect("socket");
         loop {
-            let event = socket.poll()?;
+            let Some(event) = sock.poll() else { break };
             match event {
                 WsEvent::Open => {
-                    self.open = true;
-                    self.backoff = Duration::from_millis(500);
-                    self.pinged = now;
-                    if let Some(meta) = &self.last_meta {
-                        socket.send(serde_json::to_string(&HostToServer::Config { meta: meta.clone() }).expect("JSON"));
-                    }
-                    for text in self.outbox.drain(..) {
-                        socket.send(text);
+                    *open = true;
+                    *welcomed = false;
+                    *backoff = Duration::from_millis(500);
+                    *pinged = now;
+                    *last_rx = now;
+                    *awaiting_pong = None;
+                    if let Some(meta) = last_meta {
+                        sock.send(serde_json::to_string(&HostToServer::Config { meta: meta.clone() }).expect("JSON"));
                     }
                 }
-                WsEvent::Text(text) if text == PONG => {}
-                WsEvent::Text(text) => match serde_json::from_str::<ServerToHost>(&text) {
-                    Ok(ServerToHost::Welcome { spectators, .. }) => {
-                        self.spectators = spectators;
-                        return Some(HostEvent::Connected { spectators });
+                WsEvent::Text(text) if text == PONG => {
+                    *last_rx = now;
+                    *awaiting_pong = None;
+                }
+                WsEvent::Text(text) => {
+                    *last_rx = now;
+                    *awaiting_pong = None;
+                    match serde_json::from_str::<ServerToHost>(&text) {
+                        Ok(ServerToHost::Welcome { spectators: count, set_id, next_tick, .. }) => {
+                            *welcomed = true;
+                            *spectators = count;
+                            if let Some(j) = journal.as_mut() {
+                                match (set_id, next_tick) {
+                                    (Some(srv_set), Some(srv_tick)) if srv_set == j.set_id => {
+                                        replay_journal(sock, j, false, srv_tick);
+                                    }
+                                    (Some(_), Some(_)) => {
+                                        if j.ended.is_none() {
+                                            replay_journal(sock, j, true, 0);
+                                        }
+                                    }
+                                    _ => {
+                                        if !j.sent_start {
+                                            if j.ended.is_none() {
+                                                replay_journal(sock, j, true, 0);
+                                            }
+                                        } else {
+                                            let from = j.sent_ticks;
+                                            replay_journal(sock, j, false, from);
+                                        }
+                                    }
+                                }
+                            }
+                            return Some(HostEvent::Connected { spectators: count });
+                        }
+                        Ok(ServerToHost::Resync { set_id, from_tick }) => {
+                            if let Some(j) = journal.as_mut()
+                                && j.set_id == set_id
+                            {
+                                replay_journal(sock, j, false, from_tick);
+                            }
+                        }
+                        Ok(ServerToHost::Spectators { count }) => {
+                            *spectators = count;
+                            return Some(HostEvent::Spectators(count));
+                        }
+                        Ok(ServerToHost::Error { reason, message }) => {
+                            *stopped = true;
+                            *open = false;
+                            *welcomed = false;
+                            *awaiting_pong = None;
+                            *socket = None;
+                            return Some(HostEvent::Refused { reason, message });
+                        }
+                        Err(_) => {}
                     }
-                    Ok(ServerToHost::Spectators { count }) => {
-                        self.spectators = count;
-                        return Some(HostEvent::Spectators(count));
-                    }
-                    Ok(ServerToHost::Error { reason, message }) => {
-                        self.stopped = true;
-                        self.open = false;
-                        self.socket = None;
-                        return Some(HostEvent::Refused { reason, message });
-                    }
-                    Err(_) => {}
-                },
+                }
                 WsEvent::Closed(_) => {
-                    self.open = false;
-                    self.socket = None;
-                    self.retry = Some(now + self.backoff);
-                    self.backoff = (self.backoff * 2).min(MAX_BACKOFF);
+                    *open = false;
+                    *welcomed = false;
+                    *awaiting_pong = None;
+                    *socket = None;
+                    *retry = Some(now + *backoff);
+                    *backoff = (*backoff * 2).min(MAX_BACKOFF);
                     return None;
                 }
             }
         }
+        if *open {
+            if awaiting_pong.is_some_and(|since| now.saturating_duration_since(since) >= *pong_timeout) {
+                sock.close();
+                *socket = None;
+                *open = false;
+                *welcomed = false;
+                *awaiting_pong = None;
+                *retry = Some(now);
+                return None;
+            }
+            if awaiting_pong.is_none() && now.saturating_duration_since(*last_rx) >= *keep_alive {
+                sock.send(PING.into());
+                *pinged = now;
+                *awaiting_pong = Some(now);
+            }
+        }
+        None
     }
 }
 
@@ -494,6 +738,10 @@ pub struct SpectateWatcher {
     retry: Option<Instant>,
     backoff: Duration,
     pinged: Instant,
+    keep_alive: Duration,
+    pong_timeout: Duration,
+    last_rx: Instant,
+    awaiting_pong: Option<Instant>,
     last_error: Option<String>,
 }
 
@@ -517,12 +765,36 @@ impl SpectateWatcher {
             retry: None,
             backoff: Duration::from_millis(500),
             pinged: now,
+            keep_alive: KEEP_ALIVE,
+            pong_timeout: PONG_TIMEOUT,
+            last_rx: now,
+            awaiting_pong: None,
             last_error: None,
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_heartbeat_timeouts(&mut self, keep_alive: Duration, pong_timeout: Duration) {
+        self.keep_alive = keep_alive;
+        self.pong_timeout = pong_timeout;
+    }
+
     pub fn is_open(&self) -> bool {
         self.open
+    }
+
+    pub fn is_reconnecting(&self) -> bool {
+        self.welcomed && !self.open
+    }
+
+    pub fn force_reconnect(&mut self, now: Instant) {
+        if let Some(s) = &mut self.socket {
+            s.close();
+        }
+        self.socket = None;
+        self.open = false;
+        self.awaiting_pong = None;
+        self.retry = Some(now);
     }
 
     /// Record the current `(set_id, next_tick)` stream cursor so transient WebSocket
@@ -556,10 +828,11 @@ impl SpectateWatcher {
         self.socket = None;
         self.open = false;
         self.retry = None;
+        self.awaiting_pong = None;
     }
 
     pub fn poll(&mut self, now: Instant) -> Result<Option<WatcherEvent>, Error> {
-        if !self.welcomed && now.duration_since(self.began) >= self.server_timeout {
+        if !self.welcomed && now.saturating_duration_since(self.began) >= self.server_timeout {
             self.close();
             let mut why = format!("no answer from the signaling server in {} seconds", self.server_timeout.as_secs());
             if let Some(last) = &self.last_error {
@@ -578,55 +851,68 @@ impl SpectateWatcher {
             }
         }
         let socket = self.socket.as_mut().expect("socket");
-        if self.open && now.duration_since(self.pinged) >= KEEP_ALIVE {
-            socket.send(PING.into());
-            self.pinged = now;
-        }
         loop {
-            let Some(event) = socket.poll() else { return Ok(None) };
+            let Some(event) = socket.poll() else { break };
             match event {
                 WsEvent::Open => {
                     self.open = true;
                     self.backoff = Duration::from_millis(500);
                     self.pinged = now;
+                    self.last_rx = now;
+                    self.awaiting_pong = None;
                 }
-                WsEvent::Text(text) if text == PONG => {}
-                WsEvent::Text(text) => match serde_json::from_str::<ServerToWatcher>(&text) {
-                    Ok(ServerToWatcher::Snapshot { room, set }) => {
-                        self.welcomed = true;
-                        return Ok(Some(WatcherEvent::Snapshot { room, set }));
+                WsEvent::Text(text) if text == PONG => {
+                    self.last_rx = now;
+                    self.awaiting_pong = None;
+                }
+                WsEvent::Text(text) => {
+                    self.last_rx = now;
+                    self.awaiting_pong = None;
+                    match serde_json::from_str::<ServerToWatcher>(&text) {
+                        Ok(ServerToWatcher::Snapshot { room, set }) => {
+                            self.welcomed = true;
+                            return Ok(Some(WatcherEvent::Snapshot { room, set }));
+                        }
+                        Ok(ServerToWatcher::RoomUpdate { room }) => {
+                            return Ok(Some(WatcherEvent::RoomUpdate(room)));
+                        }
+                        Ok(ServerToWatcher::Spectators { count }) => {
+                            return Ok(Some(WatcherEvent::Spectators(count)));
+                        }
+                        Ok(ServerToWatcher::SetStart { set_id, header_b64 }) => {
+                            return Ok(Some(WatcherEvent::SetStart { set_id, header_b64 }));
+                        }
+                        Ok(ServerToWatcher::Ticks { set_id, from_tick, count, data_b64 }) => {
+                            return Ok(Some(WatcherEvent::Ticks { set_id, from_tick, count, data_b64 }));
+                        }
+                        Ok(ServerToWatcher::SetHistory { set_id, header_b64, chunks }) => {
+                            return Ok(Some(WatcherEvent::SetHistory { set_id, header_b64, chunks }));
+                        }
+                        Ok(ServerToWatcher::SetEnd { set_id, reason }) => {
+                            return Ok(Some(WatcherEvent::SetEnd { set_id, reason }));
+                        }
+                        Ok(ServerToWatcher::Closed { reason }) => {
+                            self.close();
+                            return Ok(Some(WatcherEvent::Closed(reason)));
+                        }
+                        Ok(ServerToWatcher::Error { reason, message }) => {
+                            let was_welcomed = self.welcomed;
+                            self.close();
+                            if was_welcomed && reason == Refusal::NotFound {
+                                return Ok(Some(WatcherEvent::Closed("host-disconnected".into())));
+                            }
+                            if was_welcomed && reason == Refusal::Disabled {
+                                return Ok(Some(WatcherEvent::Closed("disabled".into())));
+                            }
+                            return Err(Error { kind: ErrorKind::Refused(reason), detail: format!("the signaling server refused: {message}") });
+                        }
+                        Err(_) => {}
                     }
-                    Ok(ServerToWatcher::RoomUpdate { room }) => {
-                        return Ok(Some(WatcherEvent::RoomUpdate(room)));
-                    }
-                    Ok(ServerToWatcher::Spectators { count }) => {
-                        return Ok(Some(WatcherEvent::Spectators(count)));
-                    }
-                    Ok(ServerToWatcher::SetStart { set_id, header_b64 }) => {
-                        return Ok(Some(WatcherEvent::SetStart { set_id, header_b64 }));
-                    }
-                    Ok(ServerToWatcher::Ticks { set_id, from_tick, count, data_b64 }) => {
-                        return Ok(Some(WatcherEvent::Ticks { set_id, from_tick, count, data_b64 }));
-                    }
-                    Ok(ServerToWatcher::SetHistory { set_id, header_b64, chunks }) => {
-                        return Ok(Some(WatcherEvent::SetHistory { set_id, header_b64, chunks }));
-                    }
-                    Ok(ServerToWatcher::SetEnd { set_id, reason }) => {
-                        return Ok(Some(WatcherEvent::SetEnd { set_id, reason }));
-                    }
-                    Ok(ServerToWatcher::Closed { reason }) => {
-                        self.close();
-                        return Ok(Some(WatcherEvent::Closed(reason)));
-                    }
-                    Ok(ServerToWatcher::Error { reason, message }) => {
-                        self.close();
-                        return Err(Error { kind: ErrorKind::Refused(reason), detail: format!("the signaling server refused: {message}") });
-                    }
-                    Err(_) => {}
-                },
+                }
                 WsEvent::Closed(why) => {
                     self.open = false;
                     self.socket = None;
+                    self.awaiting_pong = None;
                     self.last_error = Some(why);
                     self.retry = Some(now + self.backoff);
                     self.backoff = (self.backoff * 2).min(MAX_BACKOFF);
@@ -634,6 +920,23 @@ impl SpectateWatcher {
                 }
             }
         }
+        if self.open {
+            if self.awaiting_pong.is_some_and(|since| now.saturating_duration_since(since) >= self.pong_timeout) {
+                socket.close();
+                self.socket = None;
+                self.open = false;
+                self.awaiting_pong = None;
+                self.last_error = Some("signaling connection timed out (no pong)".into());
+                self.retry = Some(now);
+                return Ok(None);
+            }
+            if self.awaiting_pong.is_none() && now.saturating_duration_since(self.last_rx) >= self.keep_alive {
+                socket.send(PING.into());
+                self.pinged = now;
+                self.awaiting_pong = Some(now);
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -653,6 +956,10 @@ pub struct SpectateDirectory {
     retry: Option<Instant>,
     backoff: Duration,
     pinged: Instant,
+    keep_alive: Duration,
+    pong_timeout: Duration,
+    last_rx: Instant,
+    awaiting_pong: Option<Instant>,
     last_error: Option<String>,
 }
 
@@ -668,8 +975,19 @@ impl SpectateDirectory {
             retry: None,
             backoff: Duration::from_millis(500),
             pinged: now,
+            keep_alive: KEEP_ALIVE,
+            pong_timeout: PONG_TIMEOUT,
+            last_rx: now,
+            awaiting_pong: None,
             last_error: None,
         }
+    }
+
+    #[cfg(test)]
+    #[allow(dead_code)]
+    pub(crate) fn set_heartbeat_timeouts(&mut self, keep_alive: Duration, pong_timeout: Duration) {
+        self.keep_alive = keep_alive;
+        self.pong_timeout = pong_timeout;
     }
 
     pub fn is_open(&self) -> bool {
@@ -698,6 +1016,7 @@ impl SpectateDirectory {
         self.socket = None;
         self.open = false;
         self.retry = None;
+        self.awaiting_pong = None;
     }
 
     pub fn poll(&mut self, now: Instant) -> Result<Option<Vec<RoomSummary>>, Error> {
@@ -711,31 +1030,37 @@ impl SpectateDirectory {
             }
         }
         let socket = self.socket.as_mut().expect("socket");
-        if self.open && now.duration_since(self.pinged) >= KEEP_ALIVE {
-            socket.send(PING.into());
-            self.pinged = now;
-        }
         loop {
-            let Some(event) = socket.poll() else { return Ok(None) };
+            let Some(event) = socket.poll() else { break };
             match event {
                 WsEvent::Open => {
                     self.open = true;
                     self.backoff = Duration::from_millis(500);
                     self.pinged = now;
+                    self.last_rx = now;
+                    self.awaiting_pong = None;
                     self.last_error = None;
                 }
-                WsEvent::Text(text) if text == PONG => {}
-                WsEvent::Text(text) => match serde_json::from_str::<ServerToList>(&text) {
-                    Ok(ServerToList::Rooms { rooms }) => return Ok(Some(rooms)),
-                    Ok(ServerToList::Error { reason, message }) => {
-                        self.close();
-                        return Err(Error { kind: ErrorKind::Refused(reason), detail: format!("the signaling server refused: {message}") });
+                WsEvent::Text(text) if text == PONG => {
+                    self.last_rx = now;
+                    self.awaiting_pong = None;
+                }
+                WsEvent::Text(text) => {
+                    self.last_rx = now;
+                    self.awaiting_pong = None;
+                    match serde_json::from_str::<ServerToList>(&text) {
+                        Ok(ServerToList::Rooms { rooms }) => return Ok(Some(rooms)),
+                        Ok(ServerToList::Error { reason, message }) => {
+                            self.close();
+                            return Err(Error { kind: ErrorKind::Refused(reason), detail: format!("the signaling server refused: {message}") });
+                        }
+                        Err(_) => {}
                     }
-                    Err(_) => {}
-                },
+                }
                 WsEvent::Closed(why) => {
                     self.open = false;
                     self.socket = None;
+                    self.awaiting_pong = None;
                     self.last_error = Some(why);
                     self.retry = Some(now + self.backoff);
                     self.backoff = (self.backoff * 2).min(MAX_BACKOFF);
@@ -743,6 +1068,23 @@ impl SpectateDirectory {
                 }
             }
         }
+        if self.open {
+            if self.awaiting_pong.is_some_and(|since| now.saturating_duration_since(since) >= self.pong_timeout) {
+                socket.close();
+                self.socket = None;
+                self.open = false;
+                self.awaiting_pong = None;
+                self.last_error = Some("signaling connection timed out (no pong)".into());
+                self.retry = Some(now);
+                return Ok(None);
+            }
+            if self.awaiting_pong.is_none() && now.saturating_duration_since(self.last_rx) >= self.keep_alive {
+                socket.send(PING.into());
+                self.pinged = now;
+                self.awaiting_pong = Some(now);
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -1117,6 +1459,248 @@ mod tests {
                 }
                 other => panic!("expected incremental resume Snapshot, got {other:?}"),
             }
+        }
+
+        #[test]
+        fn host_reconnect_replays_in_flight_lost_chunks_without_gap() {
+            let server = Server::start();
+            let mut host = SpectateHost::connect(&server.url(), "HJK234", "host1");
+            assert_eq!(wait_for(|| host.poll(Instant::now())), HostEvent::Connected { spectators: 0 });
+            host.update_meta(RoomMeta {
+                visibility: Visibility::Public,
+                delay_secs: 0,
+                game: "exe6".into(),
+                stage: RoomStage::Playing,
+                ..RoomMeta::default()
+            });
+            std::thread::sleep(Duration::from_millis(30));
+
+            let mut watcher = SpectateWatcher::connect(&server.url(), "HJK234", "w1", Duration::from_secs(3)).unwrap();
+            let _ = wait_for(|| watcher.poll(Instant::now()).unwrap());
+
+            host.start_set(1, b"HDR_HOST_REPLAY");
+            host.send_ticks(1, 0, 10, b"CHUNK_0");
+            wait_for(|| match watcher.poll(Instant::now()).unwrap() {
+                Some(WatcherEvent::Ticks { from_tick: 0, .. }) => Some(()),
+                _ => None,
+            });
+
+            // Simulate a drop where the host socket closes and an in-flight chunk is lost
+            // before host.poll observes WsEvent::Closed, plus another chunk queued while down.
+            host.socket.as_mut().expect("open socket").close();
+            host.send_ticks(1, 10, 10, b"INFLIGHT_10");
+            wait_for(|| {
+                let _ = host.poll(Instant::now());
+                (!host.is_open()).then_some(())
+            });
+            host.send_ticks(1, 20, 10, b"QUEUED_20");
+
+            assert_eq!(
+                wait_for(|| host.poll(Instant::now())),
+                HostEvent::Connected { spectators: 1 }
+            );
+
+            let mut received = Vec::new();
+            let until = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < until && received.len() < 2 {
+                if let Some(WatcherEvent::Ticks { from_tick, data_b64, .. }) = watcher.poll(Instant::now()).unwrap() {
+                    received.push((from_tick, base64_decode(&data_b64).unwrap()));
+                } else {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            assert_eq!(
+                received,
+                vec![(10, b"INFLIGHT_10".to_vec()), (20, b"QUEUED_20".to_vec())]
+            );
+        }
+
+        #[test]
+        fn server_rejects_gap_and_host_resyncs_missing_chunk() {
+            let server = Server::start();
+            let mut host = SpectateHost::connect(&server.url(), "KMN345", "host1");
+            wait_for(|| host.poll(Instant::now()));
+            host.update_meta(RoomMeta {
+                visibility: Visibility::Public,
+                delay_secs: 0,
+                game: "exe6".into(),
+                stage: RoomStage::Playing,
+                ..RoomMeta::default()
+            });
+            std::thread::sleep(Duration::from_millis(30));
+
+            let mut watcher = SpectateWatcher::connect(&server.url(), "KMN345", "w1", Duration::from_secs(3)).unwrap();
+            let _ = wait_for(|| watcher.poll(Instant::now()).unwrap());
+
+            host.start_set(1, b"HDR_RESYNC");
+            host.send_ticks(1, 0, 10, b"C0");
+            wait_for(|| match watcher.poll(Instant::now()).unwrap() {
+                Some(WatcherEvent::Ticks { from_tick: 0, .. }) => Some(()),
+                _ => None,
+            });
+
+            // Record chunk [10..20) in the host journal as if it were lost on the wire,
+            // then send chunk [20..30) -> server must reject the gap, request Resync(10),
+            // and never forward [20..30) before [10..20).
+            host.journal.as_mut().expect("journal").chunks.push(TickChunk {
+                from_tick: 10,
+                count: 10,
+                data_b64: base64_encode(b"C10"),
+            });
+            host.send_ticks(1, 20, 10, b"C20");
+
+            let mut received = Vec::new();
+            let until = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < until && received.len() < 2 {
+                let _ = host.poll(Instant::now());
+                if let Some(WatcherEvent::Ticks { from_tick, data_b64, .. }) = watcher.poll(Instant::now()).unwrap() {
+                    received.push((from_tick, base64_decode(&data_b64).unwrap()));
+                } else {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+            }
+            assert_eq!(received, vec![(10, b"C10".to_vec()), (20, b"C20".to_vec())]);
+        }
+
+        #[test]
+        fn host_reconnect_after_room_lost_republishes_active_set() {
+            let server = Server::start();
+            let mut host = SpectateHost::connect(&server.url(), "RST456", "host1");
+            wait_for(|| host.poll(Instant::now()));
+            host.update_meta(RoomMeta {
+                visibility: Visibility::Public,
+                delay_secs: 0,
+                game: "exe6".into(),
+                stage: RoomStage::Playing,
+                ..RoomMeta::default()
+            });
+            host.start_set(1, b"HDR_RECOVER");
+            host.send_ticks(1, 0, 10, b"C0");
+            std::thread::sleep(Duration::from_millis(40));
+
+            let mut w1 = SpectateWatcher::connect(&server.url(), "RST456", "w1", Duration::from_secs(3)).unwrap();
+            let snap1 = wait_for(|| w1.poll(Instant::now()).unwrap());
+            assert!(matches!(snap1, WatcherEvent::Snapshot { set: Some(_), .. }));
+            w1.close();
+
+            // Simulate server restart / room eviction while the host set is active.
+            server.drop_spectate_room("RST456");
+            wait_for(|| {
+                let _ = host.poll(Instant::now());
+                (!host.is_open()).then_some(())
+            });
+            assert_eq!(
+                wait_for(|| host.poll(Instant::now())),
+                HostEvent::Connected { spectators: 0 }
+            );
+            std::thread::sleep(Duration::from_millis(50));
+
+            let mut w2 = SpectateWatcher::connect(&server.url(), "RST456", "w2", Duration::from_secs(3)).unwrap();
+            let snap2 = wait_for(|| w2.poll(Instant::now()).unwrap());
+            match snap2 {
+                WatcherEvent::Snapshot { room, set: Some(set) } => {
+                    assert_eq!(room.meta.game, "exe6");
+                    assert_eq!(set.set_id, 1);
+                    assert_eq!(base64_decode(&set.header_b64).unwrap(), b"HDR_RECOVER");
+                    assert_eq!(set.chunks.len(), 1);
+                    assert_eq!(base64_decode(&set.chunks[0].data_b64).unwrap(), b"C0");
+                }
+                other => panic!("expected recovered Snapshot, got {other:?}"),
+            }
+        }
+
+        #[test]
+        fn watcher_pong_timeout_forces_reconnect_and_closes_if_room_gone() {
+            let server = Server::start();
+            let mut host = SpectateHost::connect(&server.url(), "MNP567", "host1");
+            wait_for(|| host.poll(Instant::now()));
+            host.update_meta(RoomMeta {
+                visibility: Visibility::Public,
+                delay_secs: 0,
+                game: "exe6".into(),
+                stage: RoomStage::Playing,
+                ..RoomMeta::default()
+            });
+            host.start_set(1, b"HDR_PONG");
+            host.send_ticks(1, 0, 10, b"C0");
+            std::thread::sleep(Duration::from_millis(40));
+
+            let mut watcher = SpectateWatcher::connect(&server.url(), "MNP567", "w1", Duration::from_secs(3)).unwrap();
+            watcher.set_heartbeat_timeouts(Duration::from_millis(60), Duration::from_millis(80));
+            let snap = wait_for(|| watcher.poll(Instant::now()).unwrap());
+            assert!(matches!(snap, WatcherEvent::Snapshot { set: Some(_), .. }));
+            watcher.set_resume_cursor(Some((1, 10)));
+
+            // Stop answering pings -> watcher must time out and reconnect on its own.
+            server.set_spectate_ignore_pings(true);
+            let saw_reconnecting = wait_for(|| {
+                let _ = watcher.poll(Instant::now()).unwrap();
+                watcher.is_reconnecting().then_some(true)
+            });
+            assert!(saw_reconnecting);
+
+            server.set_spectate_ignore_pings(false);
+            host.send_ticks(1, 10, 10, b"C10");
+            let resumed = wait_for(|| match watcher.poll(Instant::now()).unwrap() {
+                Some(e @ WatcherEvent::Snapshot { .. }) => Some(e),
+                _ => None,
+            });
+            assert!(matches!(resumed, WatcherEvent::Snapshot { set: Some(ref s), .. } if s.set_id == 1));
+
+            // If the room disappears while the watcher reconnects, post-welcome NotFound closes cleanly.
+            server.drop_spectate_room("MNP567");
+            let closed = wait_for(|| match watcher.poll(Instant::now()).unwrap() {
+                Some(e @ WatcherEvent::Closed(_)) => Some(e),
+                _ => None,
+            });
+            assert_eq!(closed, WatcherEvent::Closed("host-disconnected".into()));
+        }
+
+        #[test]
+        fn host_pong_timeout_forces_reconnect_and_resumes_streaming() {
+            let server = Server::start();
+            let mut host = SpectateHost::connect(&server.url(), "PQR678", "host1");
+            host.set_heartbeat_timeouts(Duration::from_millis(60), Duration::from_millis(80));
+            wait_for(|| host.poll(Instant::now()));
+            host.update_meta(RoomMeta {
+                visibility: Visibility::Public,
+                delay_secs: 0,
+                game: "exe6".into(),
+                stage: RoomStage::Playing,
+                ..RoomMeta::default()
+            });
+            host.start_set(1, b"HDR_HPONG");
+            host.send_ticks(1, 0, 10, b"C0");
+            std::thread::sleep(Duration::from_millis(40));
+
+            let mut watcher = SpectateWatcher::connect(&server.url(), "PQR678", "w1", Duration::from_secs(3)).unwrap();
+            let _ = wait_for(|| watcher.poll(Instant::now()).unwrap());
+
+            server.set_spectate_ignore_pings(true);
+            wait_for(|| {
+                let _ = host.poll(Instant::now());
+                (!host.is_open()).then_some(())
+            });
+            server.set_spectate_ignore_pings(false);
+
+            assert_eq!(
+                wait_for(|| host.poll(Instant::now())),
+                HostEvent::Connected { spectators: 1 }
+            );
+            host.send_ticks(1, 10, 10, b"C10");
+            let got = wait_for(|| match watcher.poll(Instant::now()).unwrap() {
+                Some(e @ WatcherEvent::Ticks { from_tick: 10, .. }) => Some(e),
+                _ => None,
+            });
+            assert_eq!(
+                got,
+                WatcherEvent::Ticks {
+                    set_id: 1,
+                    from_tick: 10,
+                    count: 10,
+                    data_b64: base64_encode(b"C10"),
+                }
+            );
         }
     }
 }
