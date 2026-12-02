@@ -84,7 +84,7 @@ fn init(b: &mut Battle, r: ObjectRef) {
 /// mosaic as its alpha: presentation.)
 fn follow(b: &mut Battle, r: ObjectRef) {
     let owner = b.objects.get(r).related[0].expect("a bubble without its owner");
-    let (dx, dz) = crate::kinds::player::attach_point(b, owner, ATTACH_POINT);
+    let (dx, dz) = crate::kinds::player::try_attach_point(b, owner, ATTACH_POINT).unwrap_or((0, 0));
     let p = b.objects.get(owner).pos;
     let o = b.objects.get_mut(r);
     o.pos.x = p.x.wrapping_add(dx << 16);

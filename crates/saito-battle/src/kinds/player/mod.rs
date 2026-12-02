@@ -306,6 +306,18 @@ fn navi_record(b: &Battle, r: ObjectRef) -> NaviRecord {
     b.content.navi_record(b.objects.get(r).identity)
 }
 
+/// [`attach_point`], returning `None` when the identity does not define
+/// attach point `index` (e.g. EXE2–EXE5 identities without EXE6's `0x1E` /
+/// `0x21` bubble/ice slots).
+pub(crate) fn try_attach_point(b: &Battle, r: ObjectRef, index: usize) -> Option<(i32, i32)> {
+    let o = b.objects.get(r);
+    if b.content.identity(o.identity).class == crate::content::IdentityClass::FieldObject {
+        return Some((0, 7));
+    }
+    let p = b.content.try_attach_point(o.identity, index)?;
+    Some((p.x as i32 * flip_direction(o.alliance, o.flip), p.y as i32))
+}
+
 /// `sub_8018810`: the object's sprite attach point `index`, in pixels,
 /// facing the object's way.
 pub(crate) fn attach_point(b: &Battle, r: ObjectRef, index: usize) -> (i32, i32) {

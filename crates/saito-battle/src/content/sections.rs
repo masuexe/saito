@@ -188,6 +188,8 @@ struct CustomScreenSection {
     special_codes: super::custom::SpecialCodes,
     program_advances: super::custom::ProgramAdvanceRules,
     modifier_passes_regular: bool,
+    #[serde(default = "default_true")]
+    giga_holdback: bool,
     status_until: super::custom::StatusUntil,
     hover: HoverSection,
     restore_players: Vec<u8>,
@@ -833,6 +835,7 @@ fn section(stated: &mut Stated, name: &str, spec: &Data, at: &str, r: &SpecReade
                     special_codes: s.special_codes,
                     program_advances: s.program_advances,
                     modifier_passes_regular: s.modifier_passes_regular,
+                    giga_holdback: s.giga_holdback,
                     status_until: s.status_until,
                     hover: s.hover.rules(&at).map_err(e)?,
                     restore_players: s.restore_players,

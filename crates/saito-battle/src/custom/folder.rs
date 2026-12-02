@@ -114,8 +114,11 @@ impl BattleFolder {
                 }
             }
         }
-        let (mut normal, gigas): (Vec<FolderChip>, Vec<FolderChip>) =
-            laid.iter().partition(|c| library.chip(c.id).class != ChipClass::Giga);
+        let (mut normal, gigas): (Vec<FolderChip>, Vec<FolderChip>) = if library.layout().giga_holdback {
+            laid.iter().partition(|c| library.chip(c.id).class != ChipClass::Giga)
+        } else {
+            (laid.to_vec(), Vec::new())
+        };
         let mut gigas = gigas;
         if !normal.is_empty() {
             let skip_front = regular.is_some() as usize;
