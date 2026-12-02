@@ -6,12 +6,13 @@
 --     else teleports 2 panels ahead, slashes (`22t` + `7t`), and warps back (`4t` + `4t`)!
 
 local anims = require("./anims")
+local api = require("../rules/api")
 local attachment = require("../objects/attachment")
 local hitbox = require("./hitbox")
 local sparks = require("./sparks")
 
 local sword_sprite = asset.sprite("sword")
-local WARP_PUFF_SPRITE = asset.sprite("small-puff")
+local WARP_BEAM_SPRITE = asset.sprite("navi-warp-beam") -- AE2E `Eff00[0x16/0x17]`: `"14-0e"` `anim 2/3`
 
 local swords = {}
 
@@ -19,13 +20,13 @@ swords.blade = attachment.look { sprite = sword_sprite, palette = 0 }
 swords.fire_blade = attachment.look { sprite = asset.sprite("fire-sword"), palette = 0 }
 swords.aqua_blade = attachment.look { sprite = asset.sprite("aqua-sword"), palette = 0 }
 swords.elec_blade = attachment.look { sprite = asset.sprite("elec-sword"), palette = 0 }
-swords.wood_blade = attachment.look { sprite = sword_sprite, palette = 8 }
+swords.wood_blade = attachment.look { sprite = sword_sprite, palette = 0 }
 swords.life_blade = attachment.look { sprite = asset.sprite("life-sword"), palette = 0 }
 swords.swing = asset.sound("sword-swing")
 swords.big_swing = asset.sound("big-sword-swing")
 
-local STEP_DEPART_FX = new.effect { sprite = WARP_PUFF_SPRITE, anim = 0, palette = 0, steps = 8 }
-local STEP_ARRIVE_FX = new.effect { sprite = WARP_PUFF_SPRITE, anim = 1, palette = 0, steps = 8 }
+local STEP_DEPART_FX = new.effect { sprite = WARP_BEAM_SPRITE, anim = 2, palette = 0, steps = 8 }
+local STEP_ARRIVE_FX = new.effect { sprite = WARP_BEAM_SPRITE, anim = 3, palette = 0, steps = 8 }
 
 local STEP_REQUIRE = 0x00010000
 local STEP_FORBID = 0x38000000
@@ -74,15 +75,24 @@ local function execute_strike(me: Object, spec: SlashSpec)
     end
 end
 
-type SlashState = { timer: number, swings_left: number, stage: number }
+type SlashState = { timer: number, swings_left: number, stage: number, fizzle: boolean }
 
-function swords.slash(spec: SlashSpec): Action
+function swords.slash(spec: SlashSpec & { normal_only: boolean? }): Action
     return new.action {
         id = spec.id,
-        state = { timer = "u16", swings_left = "u8", stage = "u8" },
+        state = { timer = "u16", swings_left = "u8", stage = "u8", fizzle = "bool" },
         args = spec,
         update = function(me: Object, s: SlashState)
             if me.step_init == 0 then
+                -- AE2E `0x080868AE..0x080868C8`: FtrSword/KngtSwrd/HeroSwrd require Normal Style!
+                if spec.normal_only and api.style_type(me.alliance) ~= "normal" then
+                    api.start_fizzle(me)
+                    s.timer = 0
+                    s.fizzle = true
+                    me.step_init = 4
+                    return
+                end
+                s.fizzle = false
                 s.swings_left = spec.swings or 1
                 s.stage = 0
                 s.timer = 0
@@ -96,6 +106,12 @@ function swords.slash(spec: SlashSpec): Action
                 return
             end
             s.timer += 1
+            if s.fizzle then
+                if s.timer >= 10 then
+                    me:exit_attack()
+                end
+                return
+            end
             if s.stage == 0 then
                 if s.timer == 8 then
                     execute_strike(me, spec)

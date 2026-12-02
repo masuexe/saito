@@ -6,6 +6,7 @@
 --   ftrsword, kngtswrd, heroswrd.
 
 local anims = require("../lib/anims")
+local api = require("../rules/api")
 local attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
@@ -15,32 +16,47 @@ local swords = require("../lib/swords")
 local varswrd_lib = require("@self/varswrd")
 
 local HIT = { hits = collision.hits_navis, is = collision.slash }
-local SWORD_SPRITE = asset.sprite("sword")
-local FIRE_SWORD_SPRITE = asset.sprite("fire-sword")
-local AQUA_SWORD_SPRITE = asset.sprite("aqua-sword")
-local ELEC_SWORD_SPRITE = asset.sprite("elec-sword")
-local LIFE_SWORD_SPRITE = asset.sprite("life-sword")
-local KUNAI_FX = new.effect { sprite = asset.sprite("spreader-shot"), anim = 0, palette = 0, steps = 8 }
+local SLASH_ARC_SPRITE = asset.sprite("dash") -- AE2E `Atk06` (`0x080A6454`): `"0c-09"`
+local LIFESWRD_ARC_SPRITE = asset.sprite("lifeswrd-slash") -- AE2E `Atk06` (`0x080A6490`): `"0c-2a"`
+local KUNAI_FX = new.effect { sprite = asset.sprite("kunai"), anim = 0, palette = 0, steps = 12 }
+local SLASHER_AURA_LOOK = attachment.look { sprite = asset.sprite("bass-cape"), palette = 0 } -- AE2E `Atk9C`: `"10-46"`
+local KUNAI_SOUND = asset.sound("kunai-throw") -- SFX `0xF1`
+local SLASHER_HOLD_SOUND = asset.sound("slasher-hold") -- SFX `0x109`
 
-local SWORD_SLASH = new.effect { sprite = SWORD_SPRITE, anim = 0, palette = 0, steps = 12 }
-local FIRE_SLASH = new.effect { sprite = FIRE_SWORD_SPRITE, anim = 0, palette = 0, steps = 22 }
-local AQUA_SLASH = new.effect { sprite = AQUA_SWORD_SPRITE, anim = 0, palette = 0, steps = 22 }
-local ELEC_SLASH = new.effect { sprite = ELEC_SWORD_SPRITE, anim = 0, palette = 0, steps = 22 }
-local WOOD_SLASH = new.effect { sprite = SWORD_SPRITE, anim = 0, palette = 4, steps = 15 }
-local CUST_SLASH = new.effect { sprite = LIFE_SWORD_SPRITE, anim = 0, palette = 0, steps = 15 }
+local SWORD_SLASH = new.effect { sprite = SLASH_ARC_SPRITE, anim = 2, palette = 0, steps = 12 }
+local WIDE_SLASH = new.effect { sprite = SLASH_ARC_SPRITE, anim = 0, palette = 0, steps = 15 }
+local LONG_SLASH = new.effect { sprite = SLASH_ARC_SPRITE, anim = 1, palette = 0, steps = 15 }
+local MURAMASA_SLASH = new.effect { sprite = SLASH_ARC_SPRITE, anim = 2, palette = 3, steps = 12 }
+local FTR_SLASH = new.effect { sprite = SLASH_ARC_SPRITE, anim = 3, palette = 0, steps = 15 }
+local KNGT_SLASH = new.effect { sprite = SLASH_ARC_SPRITE, anim = 3, palette = 1, steps = 15 }
+local HERO_SLASH = new.effect { sprite = SLASH_ARC_SPRITE, anim = 3, palette = 2, steps = 15 }
+local GAIA_SLASH = new.effect { sprite = SLASH_ARC_SPRITE, anim = 0, palette = 8, steps = 15 }
+local CUST_SLASH = new.effect { sprite = LIFESWRD_ARC_SPRITE, anim = 0, palette = 1, steps = 15 }
 
-local function slash(id: string, region: Region, effect: Effect, sound: Sound?, blade: AttachmentLook?, hit_mod: number?): Action
+local function slash(
+    id: string,
+    region: Region,
+    effect: Effect,
+    sound: Sound?,
+    blade: AttachmentLook?,
+    hit_mod: number?,
+    normal_only: boolean?
+): Action
     return swords.slash {
         id = id,
         blade = blade or swords.blade,
         hit = { region = region, collision = HIT, hit_mod = hit_mod or 3 },
         effect = effect,
+        effect_palette = effect.palette,
         sound = sound or swords.swing,
+        normal_only = normal_only,
     }
 end
 
 -- =============================================================================
--- Kunai1..3 (Chips 35..37): Throws kunai striking 1 / 2 / 3 columns ahead (1x3 wide)!
+-- Kunai1..3 (Chips 35..37, AE2E `ChipAct07` `0x08086B1E` & `Atk70` `0x080B47C8`):
+-- MegaMan plays `anim 54` (`SFX 0xF1`), `1`f lockout, and spawns kunai ONLY at
+-- `(x + col_offset*facing, y - 1)` and `(x + col_offset*facing, y + 1)` — NEVER row `y`!
 -- =============================================================================
 type KunaiState = { timer: number }
 
@@ -50,10 +66,10 @@ local function make_kunai_action(id: string, col_offset: number): Action
         state = { timer = "u16" },
         update = function(me: Object, s: KunaiState)
             if me.step_init == 0 then
-                me:set_animation(anims.SWORD_SWING)
+                me:set_animation(anims.KUNAI_THROW)
                 me:open_counter_window()
                 me:set_status("using_action", true)
-                battle.play_sound(swords.swing)
+                battle.play_sound(KUNAI_SOUND)
                 s.timer = 0
                 me.step_init = 4
                 return
@@ -61,23 +77,26 @@ local function make_kunai_action(id: string, col_offset: number): Action
             s.timer += 1
             if s.timer == 6 then
                 local tx = me.panel_x + me.facing * col_offset
-                local ty = me.panel_y
-                if field.valid(tx, ty) then
-                    local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                    hitbox.spawn(me, {
-                        panel_x = tx,
-                        panel_y = ty,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = regions.wide,
-                        hit_effect = sparks.shock,
-                        target = HIT.hits,
-                        self_type = HIT.is,
-                        damage = bit32.band(word, 0xFFFF),
-                        stamina = bit32.rshift(word, 16),
-                        hit_mod = 0,
-                    })
-                    battle.region_effects(tx, ty, regions.wide, me.alliance, KUNAI_FX, 0x10_0000)
+                local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
+                for _, dy in { -1, 1 } do
+                    local ty = me.panel_y + dy
+                    if field.valid(tx, ty) then
+                        hitbox.spawn(me, {
+                            panel_x = tx,
+                            panel_y = ty,
+                            element = 0,
+                            z = 0x10_0000,
+                            region = regions.single,
+                            hit_effect = sparks.shock,
+                            target = HIT.hits,
+                            self_type = HIT.is,
+                            damage = bit32.band(word, 0xFFFF),
+                            stamina = bit32.rshift(word, 16),
+                            hit_mod = 1,
+                        })
+                        local cx, cy = field.center(tx, ty)
+                        battle.effect(Vec3.new(cx, cy, 0x10_0000), KUNAI_FX, me.alliance)
+                    end
                 end
             elseif s.timer == 18 then
                 me:set_animation(anims.SWORD_RECOVER)
@@ -89,7 +108,9 @@ local function make_kunai_action(id: string, col_offset: number): Action
 end
 
 -- =============================================================================
--- Slasher (Chip 38): Hold A to counter any enemy on user's own area for 180!
+-- Slasher (Chip 38, AE2E `ChipAct08` `0x08086BAA` & `Atk9C` `0x080BA020`):
+-- Hold A up to `80` frames (`10-46` aura + SFX `0x109`) to counter any enemy on
+-- user's own area with `anim 56` (`1x3` wide slash, `180` Null Sword, `hit_mod = 3`)!
 -- =============================================================================
 type SlasherState = { timer: number, target_x: number }
 local SLASHER_START, SLASHER_WAIT, SLASHER_HIT, SLASHER_RECOVER = 0x0, 0x4, 0x8, 0xC
@@ -120,9 +141,13 @@ local SLASHER_ACTION = new.action {
         if step == SLASHER_START then
             me:set_animation(anims.idle(me))
             if me:held("a") then
+                battle.play_sound(SLASHER_HOLD_SOUND)
+                attachment.attach(me, SLASHER_AURA_LOOK, "related", 0)
+                s.timer = 80
                 local x = find_intruder_col(me)
                 if x ~= 0 then
                     s.target_x = x
+                    me.related1 = nil
                     me.step, me.step_init = SLASHER_HIT, 0
                 else
                     me.step, me.step_init = SLASHER_WAIT, 0
@@ -131,21 +156,24 @@ local SLASHER_ACTION = new.action {
                 me:exit_attack()
             end
         elseif step == SLASHER_WAIT then
-            if me:held("a") then
+            s.timer -= 1
+            if s.timer > 0 and me:held("a") then
                 local x = find_intruder_col(me)
                 if x ~= 0 then
                     s.target_x = x
+                    me.related1 = nil
                     me.step, me.step_init = SLASHER_HIT, 0
                 end
             else
+                me.related1 = nil
                 me:exit_attack()
             end
         elseif step == SLASHER_HIT then
             if me.step_init == 0 then
-                me:set_animation(anims.SWORD_HOLD)
+                me:set_animation(anims.SLASHER_SWING)
                 me:open_counter_window()
                 battle.play_sound(swords.swing)
-                attachment.attach(me, swords.blade, "related", 0)
+                attachment.attach(me, swords.blade, "related", 1)
                 me:set_status("using_action", true)
                 s.timer = 0
                 me.step_init = 4
@@ -169,7 +197,7 @@ local SLASHER_ACTION = new.action {
                     hit_mod = 3,
                 })
                 local cx, cy = field.center(s.target_x, 2)
-                battle.effect(Vec3.new(cx, cy, z), SWORD_SLASH, me.alliance, 0)
+                battle.effect(Vec3.new(cx, cy, z), WIDE_SLASH, me.alliance, 0)
             elseif s.timer >= 16 then
                 me.step, me.step_init = SLASHER_RECOVER, 0
             end
@@ -187,54 +215,106 @@ local SLASHER_ACTION = new.action {
                 me:exit_attack()
             end
         else
+            me.related1 = nil
             me:exit_attack()
         end
     end,
 }
 
 -- =============================================================================
--- GaiaSwrd (Chip 254): Absorbs remaining damaging chips in hand into 1 Wood slash!
+-- GaiaSwrd (Chip 254, AE2E `0x0800C20C` & `ChipAct42` `0x08088492`):
+-- Wood-Style gated `1x3` wide slash (`Atk06[14]`, `0c-09` anim 0 pal 8, SFX `0x75`)!
+-- Hand chips queued after `GaiaSwrd` are consumed on Custom confirm (`hooks.custom_result`),
+-- with an idempotent fallback here when hands are populated directly in unit tests.
 -- =============================================================================
-type GaiaState = { timer: number, stage: number }
+type GaiaState = { timer: number, stage: number, fizzle: boolean }
 
 local GAIASWRD_ACTION = new.action {
     id = "gaiaswrd/action",
-    state = { timer = "u16", stage = "u8" },
+    state = { timer = "u16", stage = "u8", fizzle = "bool" },
     update = function(me: Object, s: GaiaState)
         if me.step_init == 0 then
-            -- Fold remaining damaging hand chips into GaiaSwrd's attack!
             local side = me.alliance
             local cur = battle.hand_cursor(side)
             local added = 0
-            while true do
-                local next_chip = battle.hand_entry(side, cur, "chip") :: Chip?
-                if next_chip == nil then
-                    break
+            if cur > 0 then
+                local slot = cur
+                local kept: { { chip: Chip, damage: number, ab: number, cb: number, turn: number, marks: number } } = {}
+                local total_slots = slot
+                while slot < 10 do
+                    local c = battle.hand_entry(side, slot, "chip") :: Chip?
+                    if c == nil then
+                        break
+                    end
+                    total_slots = slot + 1
+                    local d = (battle.hand_entry(side, slot, "damage") :: number) or 0
+                    local ab = (battle.hand_entry(side, slot, "attack_bonus") :: number) or 0
+                    local cb = (battle.hand_entry(side, slot, "charge_bonus") :: number) or 0
+                    local trn = (battle.hand_entry(side, slot, "turn") :: number) or 0
+                    local mrk = (battle.hand_entry(side, slot, "marks") :: number) or 0
+                    if c.class == "program_advance" then
+                        kept[#kept + 1] = { chip = c, damage = d, ab = 0, cb = cb, turn = trn, marks = mrk }
+                    else
+                        local cid = c.id or ""
+                        if cid ~= "muramasa" and cid ~= "custswrd" and cid ~= "chip-266" and d < 9999 and table.find(c.flags or {}, "has_damage") ~= nil then
+                            added += d + ab + cb
+                        end
+                    end
+                    slot += 1
                 end
-                local next_dmg = (battle.hand_entry(side, cur, "damage") :: number?) or 0
-                local next_bon = (battle.hand_entry(side, cur, "attack_bonus") :: number?) or 0
-                if next_dmg > 0 or table.find(next_chip.flags or {}, "has_damage") ~= nil then
-                    added += next_dmg + next_bon
-                    battle.advance_hand(side)
-                    cur = battle.hand_cursor(side)
-                else
-                    break
+                if total_slots > cur then
+                    for i = cur, total_slots - 1 do
+                        local k = kept[i - cur + 1]
+                        if k ~= nil then
+                            battle.set_hand_entry(side, i, "chip", k.chip)
+                            battle.set_hand_entry(side, i, "damage", k.damage)
+                            battle.set_hand_entry(side, i, "attack_bonus", k.ab)
+                            battle.set_hand_entry(side, i, "charge_bonus", k.cb)
+                            battle.set_hand_entry(side, i, "turn", k.turn)
+                            battle.set_hand_entry(side, i, "marks", k.marks)
+                        else
+                            battle.set_hand_entry(side, i, "chip", nil)
+                            battle.set_hand_entry(side, i, "damage", 0)
+                            battle.set_hand_entry(side, i, "attack_bonus", 0)
+                            battle.set_hand_entry(side, i, "charge_bonus", 0)
+                        end
+                    end
+                    me.chips_held = #kept
                 end
+            else
+                added = api.apply_gaia_hand_steal(side, 0)
             end
             if added > 0 then
                 me.attack_damage = math.min(9999, me.attack_damage + added)
             end
+
+            if api.style_element(side) ~= "wood" then
+                api.start_fizzle(me)
+                s.timer = 0
+                s.stage = 0
+                s.fizzle = true
+                me.step_init = 4
+                return
+            end
+
+            s.fizzle = false
             s.stage = 0
             s.timer = 0
             me:set_animation(anims.SWORD_SWING)
             me:open_counter_window()
             me:set_status("using_action", true)
-            attachment.attach(me, swords.wood_blade, "related", 0)
-            battle.play_sound(swords.big_swing)
+            attachment.attach(me, swords.blade, "related", 0)
+            battle.play_sound(swords.swing)
             me.step_init = 4
             return
         end
         s.timer += 1
+        if s.fizzle then
+            if s.timer >= 10 then
+                me:exit_attack()
+            end
+            return
+        end
         if s.stage == 0 then
             if s.timer == 8 then
                 local tx = me.panel_x + me.facing
@@ -246,7 +326,7 @@ local GAIASWRD_ACTION = new.action {
                         panel_y = me.panel_y,
                         element = 4, -- wood
                         z = z,
-                        region = regions.long,
+                        region = regions.wide, -- AE2E `Atk06[14]` (`0x080A648F`): `region = 0x04` (`1x3` wide)!
                         hit_effect = sparks.wood,
                         target = HIT.hits,
                         self_type = HIT.is,
@@ -256,7 +336,7 @@ local GAIASWRD_ACTION = new.action {
                     })
                 end
                 local cx, cy = field.center(me.panel_x, me.panel_y)
-                battle.effect(Vec3.new(int.i32(cx + me.facing * 0x28_0000), cy, z), WOOD_SLASH, bit32.bxor(me.alliance, me.flip))
+                battle.effect(Vec3.new(int.i32(cx + me.facing * 0x28_0000), cy, z), GAIA_SLASH, bit32.bxor(me.alliance, me.flip), 8)
             elseif s.timer >= 22 then
                 s.stage = 1
                 s.timer = 0
@@ -290,7 +370,7 @@ local sword: Chip = {
 }
 
 local wideswrd: Chip = {
-    action = slash("wideswrd/action", regions.wide, SWORD_SLASH),
+    action = slash("wideswrd/action", regions.wide, WIDE_SLASH),
     codes = { "A", "C", "L", "Q", "Y", "*" },
     element = "null",
     family = "sword",
@@ -304,7 +384,7 @@ local wideswrd: Chip = {
 }
 
 local longswrd: Chip = {
-    action = slash("longswrd/action", regions.long, SWORD_SLASH),
+    action = slash("longswrd/action", regions.long, LONG_SLASH),
     codes = { "A", "I", "L", "O", "Y", "*" },
     element = "null",
     family = "sword",
@@ -318,7 +398,7 @@ local longswrd: Chip = {
 }
 
 local fireswrd: Chip = {
-    action = slash("fireswrd/action", regions.wide, FIRE_SLASH, nil, swords.fire_blade),
+    action = slash("fireswrd/action", regions.wide, WIDE_SLASH, nil, swords.fire_blade),
     codes = { "F", "H", "N", "R", "U", "*" },
     element = "fire",
     family = "sword",
@@ -332,7 +412,7 @@ local fireswrd: Chip = {
 }
 
 local aquaswrd: Chip = {
-    action = slash("aquaswrd/action", regions.wide, AQUA_SLASH, nil, swords.aqua_blade),
+    action = slash("aquaswrd/action", regions.wide, WIDE_SLASH, nil, swords.aqua_blade),
     codes = { "A", "H", "N", "R", "W", "*" },
     element = "aqua",
     family = "sword",
@@ -346,7 +426,7 @@ local aquaswrd: Chip = {
 }
 
 local elecswrd: Chip = {
-    action = slash("elecswrd/action", regions.wide, ELEC_SLASH, nil, swords.elec_blade),
+    action = slash("elecswrd/action", regions.wide, WIDE_SLASH, nil, swords.elec_blade),
     codes = { "E", "H", "N", "R", "V", "*" },
     element = "elec",
     family = "sword",
@@ -360,7 +440,7 @@ local elecswrd: Chip = {
 }
 
 local fireblde: Chip = {
-    action = slash("fireblde/action", regions.long, FIRE_SLASH, nil, swords.fire_blade),
+    action = slash("fireblde/action", regions.long, LONG_SLASH, nil, swords.fire_blade),
     codes = { "F", "H", "P", "R", "Z", "*" },
     element = "fire",
     family = "sword",
@@ -374,7 +454,7 @@ local fireblde: Chip = {
 }
 
 local aquablde: Chip = {
-    action = slash("aquablde/action", regions.long, AQUA_SLASH, nil, swords.aqua_blade),
+    action = slash("aquablde/action", regions.long, LONG_SLASH, nil, swords.aqua_blade),
     codes = { "A", "F", "J", "R", "Z", "*" },
     element = "aqua",
     family = "sword",
@@ -388,7 +468,7 @@ local aquablde: Chip = {
 }
 
 local elecblde: Chip = {
-    action = slash("elecblde/action", regions.long, ELEC_SLASH, nil, swords.elec_blade),
+    action = slash("elecblde/action", regions.long, LONG_SLASH, nil, swords.elec_blade),
     codes = { "E", "F", "M", "N", "R", "*" },
     element = "elec",
     family = "sword",
@@ -406,7 +486,7 @@ local stepswrd: Chip = {
         id = "stepswrd/action",
         blade = swords.blade,
         hit = { region = regions.wide, collision = HIT, hit_mod = 3 },
-        effect = SWORD_SLASH,
+        effect = WIDE_SLASH,
         sound = swords.swing,
     },
     codes = { "D", "H", "M", "Q", "U", "*" },
@@ -423,7 +503,7 @@ local stepswrd: Chip = {
 
 local muramasa: Chip = {
     damage = { formula = "hp_lost", cap = 999 },
-    action = slash("muramasa/action", regions.single, SWORD_SLASH, swords.swing),
+    action = slash("muramasa/action", regions.single, MURAMASA_SLASH, swords.swing),
     codes = { "N", "O", "T", "U", "W", "*" },
     element = "null",
     family = "sword",
@@ -437,7 +517,7 @@ local muramasa: Chip = {
 
 local custswrd: Chip = {
     damage = { formula = "gauge", full = 0 },
-    action = slash("custswrd/action", regions.wide_long, CUST_SLASH, swords.big_swing, swords.life_blade),
+    action = slash("custswrd/action", regions.wide_long, CUST_SLASH, swords.swing, swords.blade),
     codes = { "B", "G", "K", "Q", "T", "*" },
     element = "null",
     family = "sword",
@@ -459,7 +539,7 @@ local kunai1: Chip = {
     mb = 48,
     damage = 40,
     hit_param = 0,
-    lockout = 0,
+    lockout = 1,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -473,7 +553,7 @@ local kunai2: Chip = {
     mb = 64,
     damage = 40,
     hit_param = 0,
-    lockout = 0,
+    lockout = 1,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -487,7 +567,7 @@ local kunai3: Chip = {
     mb = 78,
     damage = 40,
     hit_param = 0,
-    lockout = 0,
+    lockout = 1,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -534,7 +614,7 @@ local gaiaswrd: Chip = {
 }
 
 local ftrsword: Chip = {
-    action = slash("ftrsword/action", regions.line, SWORD_SLASH),
+    action = slash("ftrsword/action", regions.line, FTR_SLASH, swords.swing, swords.life_blade, 3, true),
     codes = { "A", "I", "L", "S", "Y", "*" },
     element = "null",
     family = "sword",
@@ -548,7 +628,7 @@ local ftrsword: Chip = {
 }
 
 local kngtswrd: Chip = {
-    action = slash("kngtswrd/action", regions.line, SWORD_SLASH),
+    action = slash("kngtswrd/action", regions.line, KNGT_SLASH, swords.swing, swords.life_blade, 3, true),
     codes = { "F", "J", "K", "M", "Q", "*" },
     element = "null",
     family = "sword",
@@ -562,7 +642,7 @@ local kngtswrd: Chip = {
 }
 
 local heroswrd: Chip = {
-    action = slash("heroswrd/action", regions.line, SWORD_SLASH, swords.big_swing),
+    action = slash("heroswrd/action", regions.line, HERO_SLASH, swords.swing, swords.life_blade, 3, true),
     codes = { "E", "N", "O", "T", "Z", "*" },
     element = "null",
     family = "sword",

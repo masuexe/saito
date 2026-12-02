@@ -15,30 +15,44 @@ local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
 
 local BOMB_SPRITE = asset.sprite("bomb")
+local IRON_BALL_SPRITE = asset.sprite("spreader-burst") -- AE2E `Atk05` (`0x080A62C0`): `"10-09"`
+local FREEZBOM_SPRITE = asset.sprite("freezbom") -- AE2E `Atk8A` (`0x080B7DC0`): `"0c-36"`
+local ELEMBALL_SPRITE = asset.sprite("elemball") -- AE2E `Atk1C` (`0x080A8A9C`): `"10-1a"`
 local BLKBOMB_SPRITE = asset.sprite("blkbomb")
 local PRISM_THROWN_SPRITE = asset.sprite("prism-thrown")
+local PRISM_THROWN_LOOK = attachment.look { sprite = PRISM_THROWN_SPRITE, palette = 0 }
 local PRISM_SPRITE = asset.sprite("prism")
 local TREEBOM_SEED_SPRITE = asset.sprite("treebom-seed")
-local BUBBLE_SPRITE = asset.sprite("bubble-status")
 
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
+local PUFF_WRECKER_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 0, steps = 16 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local PRISM_SPARK_FX = new.effect { sprite = asset.sprite("prism-spark"), anim = 0, palette = 0, steps = 9 }
 local TREEBOM_PILLAR_FX = new.effect { sprite = asset.sprite("treebom-pillar"), anim = 0, palette = 0, steps = 36 }
+local FREEZBOM_FROST_FX = new.effect { sprite = asset.sprite("freezbom-pillar"), anim = 0, palette = 0, steps = 16 }
+local FREEZBOM_PILLAR_FX = new.effect { sprite = asset.sprite("freezbom-pillar"), anim = 1, palette = 0, steps = 24 }
+local AQUABALL_BURST_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 16 }
+local ELECBALL_BURST_FX = new.effect { sprite = asset.sprite("thunderman-bolt"), anim = 0, palette = 0, steps = 16 }
 
 local THROW_SOUND = asset.sound("minibomb-throw")
 local BLAST_SOUND = asset.sound("hit-bomb")
 local BIG_BLAST_SOUND = asset.sound("big-explosion")
 local CRACK_SOUND = asset.sound("panel-crack")
+local FROST_CHIME_SOUND = asset.sound("frost-chime")
 local FREEZE_SOUND = asset.sound("freeze")
+local HEAT_BURST_SOUND = asset.sound("heat-burst")
+local LIGHTNING_SOUND = asset.sound("lightning")
+local BUBBLE_WRAP_SOUND = asset.sound("bubble-wrap")
+local GUARD_SOUND = asset.sound("guard")
 local PRISM_LAND_SOUND = asset.sound("prism-land")
-local PRISM_SOUND = asset.sound("lightning")
+local PRISM_SOUND = asset.sound("hit-bomb") -- AE2E `Atk86` (`0x080B7790`): SFX `0x76`
 
 local SOLID_PANEL = 0x10
 local OCCUPIED_PANEL = 0x3F880080
 
 -- =============================================================================
 -- 1. Standard Thrown Bombs: MiniBomb (1x1), LilBomb (1x3), CrosBomb (+), BigBomb (3x3)
+--    AE2E `Atk03` (`0x080A5E30`): `hit_mod = 0` (no mercy iframes!), released on tick 7.
 -- =============================================================================
 local function bomb_variant(region: Region, hit_mod: number): BombVariant
     return bombs.variant {
@@ -53,18 +67,18 @@ local function bomb_variant(region: Region, hit_mod: number): BombVariant
     }
 end
 
-local MINI_VAR = bomb_variant(regions.single, 3)
-local LIL_VAR = bomb_variant(regions.wide, 3)
-local CROSS_VAR = bomb_variant(regions.plus, 3)
-local BIG_VAR = bomb_variant(regions.square, 3)
+local MINI_VAR = bomb_variant(regions.single, 0)
+local LIL_VAR = bomb_variant(regions.wide, 0)
+local CROSS_VAR = bomb_variant(regions.plus, 0)
+local BIG_VAR = bomb_variant(regions.square, 0)
 
-type ThrowActState = { timer: number }
+type ThrowActState = { timer: number, fizzle: boolean }
 
 local function make_bomb_throw_action(id: string, variant: BombVariant): Action
     local thrower = bombs.thrower(variant)
     return new.action {
         id = id,
-        state = { timer = "u16" },
+        state = { timer = "u16", fizzle = "bool" },
         update = function(me: Object, s: ThrowActState)
             if me.step_init == 0 then
                 me:set_animation(anims.BOMB_THROW)
@@ -72,13 +86,13 @@ local function make_bomb_throw_action(id: string, variant: BombVariant): Action
                 me:set_status("using_action", true)
                 attachment.attach(me, bombs.held, "related", 0)
                 s.timer = 0
+                s.fizzle = false
                 me.step_init = 4
                 return
             end
             s.timer += 1
             if s.timer == 7 then
                 battle.play_sound(THROW_SOUND)
-            elseif s.timer == 9 then
                 me.related1 = nil
                 local p = me.pos
                 local origin = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
@@ -93,22 +107,25 @@ local function make_bomb_throw_action(id: string, variant: BombVariant): Action
 end
 
 -- =============================================================================
--- 2. Ballistic Heavy / Freeze Bombs: CannBall (also Z-Ball / O-Ball 300!), Wrecker, FreezBom
+-- 2. Ballistic Heavy / Freeze Bombs: CannBall, Wrecker (`Atk05`), FreezBom (`Atk8A`)
 -- =============================================================================
 local BALL_SPEED_X = 0x02_C000
+local FREEZBOM_SPEED_X = 0x02_E666
 local BALL_INIT_VZ = 0x02_72EF
 local BALL_GRAVITY = -0x2800
 local BALL_FLIGHT_TICKS = 45
+local FREEZBOM_FLIGHT_TICKS = 40
 
 type BallisticState = {
     land_px: number,
     land_py: number,
     ticks_left: number,
     vz: number,
-    mode: number, -- 0 = cannball (break_panel), 1 = wrecker (crack/break), 2 = freezbom (aqua + 90f freeze)
+    mode: number, -- 0 = cannball, 1 = wrecker, 2 = freezbom
+    frost_wait: number,
 }
 
-local FREEZE_90 = statuses.freeze
+local FREEZE_240 = statuses.freeze
 
 local BALLISTIC_KIND = new.kind {
     id = "bomb/cannball",
@@ -119,6 +136,7 @@ local BALLISTIC_KIND = new.kind {
         ticks_left = "u8",
         vz = "i32",
         mode = "u8",
+        frost_wait = "u8",
     },
     update = function(me: Object)
         local l = me.lifecycle
@@ -130,13 +148,15 @@ local BALLISTIC_KIND = new.kind {
             local s = me.state :: BallisticState
             me.visible = true
             local sprite = me.sprite
-            sprite:load(if s.mode == 2 then BUBBLE_SPRITE else BOMB_SPRITE)
+            sprite:load(if s.mode == 2 then FREEZBOM_SPRITE else IRON_BALL_SPRITE)
             sprite.shadow = "ground"
             sprite.palette = 0
-            me.anim, me.anim_loaded = if s.mode == 2 then 0 else 1, 0xFF
-            s.ticks_left = BALL_FLIGHT_TICKS
+            me.anim, me.anim_loaded = 0, 0xFF
+            s.ticks_left = if s.mode == 2 then FREEZBOM_FLIGHT_TICKS else BALL_FLIGHT_TICKS
             s.vz = BALL_INIT_VZ
-            me.vel = Vec3.new(me.facing * BALL_SPEED_X, 0, BALL_INIT_VZ)
+            s.frost_wait = 0
+            local vx = if s.mode == 2 then FREEZBOM_SPEED_X else BALL_SPEED_X
+            me.vel = Vec3.new(me.facing * vx, 0, BALL_INIT_VZ)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -149,6 +169,30 @@ local BALLISTIC_KIND = new.kind {
                 return
             end
             local s = me.state :: BallisticState
+            if s.frost_wait > 0 then
+                s.frost_wait -= 1
+                if s.frost_wait == 0 then
+                    local lx, ly = s.land_px, s.land_py
+                    hitbox.spawn(me, {
+                        panel_x = lx,
+                        panel_y = ly,
+                        element = 2, -- aqua
+                        z = 0,
+                        region = regions.plus,
+                        hit_effect = sparks.aqua,
+                        target = collision.hits_navis,
+                        self_type = collision.thrown,
+                        damage = me.damage,
+                        stamina = me.stamina,
+                        hit_mod = 0, -- AE2E `Atk8A` (`0x080B7F18`): `hit_mod = 0`!
+                        status = FREEZE_240,
+                        active = 15,
+                    })
+                    battle.region_effects(lx, ly, regions.plus, me.alliance, FREEZBOM_PILLAR_FX, 0)
+                    me:set_lifecycle("destroy")
+                end
+                return
+            end
             s.ticks_left -= 1
             if s.ticks_left > 0 then
                 local vz = int.i32(s.vz + BALL_GRAVITY)
@@ -165,47 +209,42 @@ local BALLISTIC_KIND = new.kind {
             local end_x = (40 * lx - 140) * 0x10000
             local end_y = (24 * ly - 20) * 0x10000
             me.pos = Vec3.new(end_x, end_y, 0)
+            if s.mode == 2 then
+                me.visible = false
+                if field.valid(lx, ly) and field.solid(lx, ly) then
+                    battle.region_effects(lx, ly, regions.plus, me.alliance, FREEZBOM_FROST_FX, 0)
+                    battle.play_sound(FROST_CHIME_SOUND)
+                    s.frost_wait = 11
+                    return
+                end
+                battle.effect(Vec3.new(end_x, end_y, 0), PUFF_FX)
+                me:set_lifecycle("destroy")
+                return
+            end
+
+            -- AE2E `Atk05` (`0x080A6406`): BOTH Wrecker (`mode = 1`) and CannBall (`mode = 0`)
+            -- call `0x080085D0` (breaks unoccupied solid panel; cracks occupied solid panel)
+            -- and play SFX `0x7B` unconditionally!
+            battle.play_sound(CRACK_SOUND)
             if field.valid(lx, ly) and field.solid(lx, ly) then
-                if s.mode == 2 then
-                    hitbox.spawn(me, {
-                        panel_x = lx,
-                        panel_y = ly,
-                        element = 2, -- aqua
-                        z = 0,
-                        region = regions.plus,
-                        hit_effect = sparks.aqua,
-                        target = collision.hits_navis,
-                        self_type = collision.thrown,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                        status = FREEZE_90,
-                    })
-                    battle.region_effects(lx, ly, regions.plus, me.alliance, PUFF_FX, 0)
-                    battle.play_sound(FREEZE_SOUND)
-                else
-                    battle.hitbox(me, {
-                        panel_x = lx,
-                        panel_y = ly,
-                        element = 0,
-                        z = 0,
-                        region = regions.single,
-                        hit_effect = sparks.breaking,
-                        target = collision.hits_navis,
-                        self_type = collision.thrown_break,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    if s.mode == 0 then
-                        field.break_panel(lx, ly, nil)
-                    else
-                        field.crack(lx, ly)
-                    end
-                    battle.play_sound(CRACK_SOUND)
+                battle.hitbox(me, {
+                    panel_x = lx,
+                    panel_y = ly,
+                    element = 0,
+                    z = 0,
+                    region = regions.single,
+                    hit_effect = sparks.breaking,
+                    target = collision.hits_navis,
+                    self_type = collision.thrown_break,
+                    damage = me.damage,
+                    stamina = me.stamina,
+                    hit_mod = 3,
+                })
+                if not field.break_empty(lx, ly) then
+                    field.crack(lx, ly)
                 end
             end
-            battle.effect(Vec3.new(end_x, end_y, 0), PUFF_FX)
+            battle.effect(Vec3.new(end_x, end_y, 0), if s.mode == 1 then PUFF_WRECKER_FX else PUFF_FX)
             me.visible = false
             me:set_lifecycle("destroy")
         else
@@ -217,17 +256,32 @@ local BALLISTIC_KIND = new.kind {
 local function make_ballistic_action(id: string, mode: number, zeta_override_dmg: number): Action
     return new.action {
         id = id,
-        state = { timer = "u16" },
+        state = { timer = "u16", fizzle = "bool" },
         update = function(me: Object, s: ThrowActState)
             if me.step_init == 0 then
+                -- AE2E `ChipAct47_FreezBom` (`0x0808881E`): requires Aqua Style!
+                if mode == 2 and api.style_element(me.alliance) ~= "aqua" then
+                    api.start_fizzle(me)
+                    s.timer = 0
+                    s.fizzle = true
+                    me.step_init = 4
+                    return
+                end
                 me:set_animation(anims.BOMB_THROW)
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 s.timer = 0
+                s.fizzle = false
                 me.step_init = 4
                 return
             end
             s.timer += 1
+            if s.fizzle then
+                if s.timer >= 10 then
+                    me:exit_attack()
+                end
+                return
+            end
             if s.timer == 7 then
                 battle.play_sound(THROW_SOUND)
                 local p = me.pos
@@ -279,9 +333,9 @@ local PRISM_FLIGHT_TICKS = 30
 local PRISM_SPEED_X = 0x04_2AAA
 local PRISM_INIT_VZ = 0x01_B800
 local PRISM_GRAVITY = -0x2800
-local TREEBOM_FLIGHT_TICKS = 42
-local TREEBOM_SPEED_X = 0x02_F000
-local BLKBOMB_FLIGHT_TICKS = 43
+local TREEBOM_FLIGHT_TICKS = 40
+local TREEBOM_SPEED_X = 0x02_E666
+local BLKBOMB_FLIGHT_TICKS = 40
 
 local function actor_on_panel(px: number, py: number, side_filter: number?): boolean
     for s = 0, 1 do
@@ -524,6 +578,8 @@ type TreeBomState = {
     planted: boolean,
     fuse: number,
     boosted: boolean,
+    ring_wait: number,
+    erupt_dmg: number,
 }
 
 local TREEBOM_KIND = new.kind {
@@ -537,6 +593,8 @@ local TREEBOM_KIND = new.kind {
         planted = "bool",
         fuse = "u8",
         boosted = "bool",
+        ring_wait = "u8",
+        erupt_dmg = "u16",
     },
     update = function(me: Object)
         local l = me.lifecycle
@@ -557,6 +615,8 @@ local TREEBOM_KIND = new.kind {
             s.planted = false
             s.fuse = 90
             s.boosted = false
+            s.ring_wait = 0
+            s.erupt_dmg = me.damage
             me.vel = Vec3.new(me.facing * TREEBOM_SPEED_X, 0, BALL_INIT_VZ)
             me:set_lifecycle("update")
             me:update_sprite()
@@ -570,12 +630,34 @@ local TREEBOM_KIND = new.kind {
                 return
             end
             if battle.dimmed() then
-                if me.has_collision then
+                if me.has_collision and (me.state :: TreeBomState).ring_wait == 0 then
                     me.collision:present()
                 end
                 return
             end
             local s = me.state :: TreeBomState
+            if s.ring_wait > 0 then
+                s.ring_wait -= 1
+                if s.ring_wait == 0 then
+                    hitbox.spawn(me, {
+                        panel_x = me.panel_x,
+                        panel_y = me.panel_y,
+                        element = 4, -- wood
+                        z = 0,
+                        region = regions.beside,
+                        hit_effect = sparks.wood,
+                        target = collision.hits_navis,
+                        self_type = collision.attack,
+                        damage = s.erupt_dmg,
+                        stamina = me.stamina,
+                        hit_mod = 3,
+                    })
+                    battle.region_effects(me.panel_x, me.panel_y, regions.beside, me.alliance, TREEBOM_PILLAR_FX, 0)
+                    battle.play_sound(BLAST_SOUND)
+                    me:set_lifecycle("destroy")
+                end
+                return
+            end
             if not s.planted then
                 s.ticks_left -= 1
                 if s.ticks_left > 0 then
@@ -658,18 +740,19 @@ local TREEBOM_KIND = new.kind {
                 end
             end
             s.fuse -= 1
-            field.highlight(me.panel_x, me.panel_y)
             if s.fuse == 0 then
                 if c then
                     c:set_region(nil)
                 end
                 local erupt_dmg = if s.boosted then math.min(9999, me.damage * 2) else me.damage
+                s.erupt_dmg = erupt_dmg
+                -- AE2E `Atk26` (`0x080A9FD4`): center Wood pillar first, then 4 cardinal pillars 6f later!
                 hitbox.spawn(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 4, -- wood
                     z = 0,
-                    region = regions.plus,
+                    region = regions.single,
                     hit_effect = sparks.wood,
                     target = collision.hits_navis,
                     self_type = collision.attack,
@@ -677,10 +760,10 @@ local TREEBOM_KIND = new.kind {
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
-                battle.region_effects(me.panel_x, me.panel_y, regions.plus, me.alliance, TREEBOM_PILLAR_FX, 0)
+                battle.region_effects(me.panel_x, me.panel_y, regions.single, me.alliance, TREEBOM_PILLAR_FX, 0)
                 battle.play_sound(BLAST_SOUND)
                 me.visible = false
-                me:set_lifecycle("destroy")
+                s.ring_wait = 6
                 return
             end
             if c then
@@ -696,18 +779,23 @@ local TREEBOM_KIND = new.kind {
 local function make_spawn_throw_action(id: string, kind: Kind, element: number, register_class_on_throw: number?): Action
     return new.action {
         id = id,
-        state = { timer = "u16" },
+        state = { timer = "u16", fizzle = "bool" },
         update = function(me: Object, s: ThrowActState)
             if me.step_init == 0 then
                 me:set_animation(anims.BOMB_THROW)
                 me:open_counter_window()
                 me:set_status("using_action", true)
+                if kind == PRISM_KIND then
+                    attachment.attach(me, PRISM_THROWN_LOOK, "related", 0)
+                end
                 s.timer = 0
+                s.fizzle = false
                 me.step_init = 4
                 return
             end
             s.timer += 1
             if s.timer == 7 then
+                me.related1 = nil
                 battle.play_sound(THROW_SOUND)
                 local p = me.pos
                 local origin = Vec3.new(int.i32(p.x - me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
@@ -726,6 +814,7 @@ local function make_spawn_throw_action(id: string, kind: Kind, element: number, 
                     end
                 end
             elseif s.timer >= 22 then
+                me.related1 = nil
                 me:exit_attack()
             end
         end,
@@ -822,6 +911,8 @@ local BLKBOMB_KIND = new.kind {
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
                 me.hp, me.max_hp = 40, 40
                 me.timer = 6000
+                battle.play_sound(PRISM_LAND_SOUND)
+                battle.shake_camera(1, 15)
                 if not me:create_collision() then
                     obstacle.unregister(me)
                     me:free()
@@ -862,7 +953,7 @@ local BLKBOMB_KIND = new.kind {
                 })
                 battle.region_effects(me.panel_x, me.panel_y, area, atk_side, BLAST_FX, 0)
                 battle.play_sound(BIG_BLAST_SOUND)
-                battle.shake_camera(1, 30)
+                battle.shake_camera(1, 60)
                 c:set_region(nil)
                 obstacle.unregister(me)
                 me.visible = false
@@ -894,19 +985,35 @@ local BLKBOMB_KIND = new.kind {
 }
 
 -- =============================================================================
--- 5. AquaBall / ElecBall / HeatBall (Chips 100..102): Class-1 chargeable elemental orbs
+-- 5. AquaBall / ElecBall / HeatBall (Chips 100..102, AE2E `ChipAct25` `0x0808788E` & `Atk1C` `0x080A8A9C`):
+--    Class-1 slow-drifting orb (`vx = 0x00_9999` = `0.6 px/f`, `"10-1a"` pal `0/1/2`, SFX `0xAB`):
+--    - Popped harmlessly if hit by its elemental weakness (`Elec` vs Aqua, `Wood` vs Elec, `Aqua` vs Heat).
+--    - Absorbs any other incoming hit's damage up to `999` (`0x03E7`), playing SFX `0x6F`.
+--    - Touching any actor/obstacle blasts ALL 9 PANELS of the side owning `(panel_x, panel_y)` (`hit_mod = 3`)!
 -- =============================================================================
 type ElemBallState = {
-    charge_ticks: number,
-    flying: boolean,
+    counter: number,
+    init_ticks: number,
 }
+
+local function other_obstacle_or_actor_at(me: Object, px: number, py: number): boolean
+    if actor_on_panel(px, py, nil) then
+        return true
+    end
+    for _, obj in field.all_objects() do
+        if obj ~= me and obj.active and obj.panel_x == px and obj.panel_y == py and obstacle.present(obj) then
+            return true
+        end
+    end
+    return false
+end
 
 local ELEMBALL_KIND = new.kind {
     id = "bomb/elemball",
     pool = "attack",
     state = {
-        charge_ticks = "u16",
-        flying = "bool",
+        counter = "u16",
+        init_ticks = "u8",
     },
     update = function(me: Object)
         local l = me.lifecycle
@@ -919,15 +1026,16 @@ local ELEMBALL_KIND = new.kind {
             local s = me.state :: ElemBallState
             me.visible = true
             local sprite = me.sprite
-            sprite:load(BUBBLE_SPRITE)
+            sprite:load(ELEMBALL_SPRITE)
             sprite.shadow = "ground"
-            sprite.palette = 0
+            -- Aqua=0, Elec=1, Heat=2 (`0x080A8AE8`)
+            sprite.palette = if me.element == 2 then 0 elseif me.element == 3 then 1 else 2
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
-            me.hp, me.max_hp = 500, 500
-            s.charge_ticks = 120
-            s.flying = false
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
+            me.hp, me.max_hp = 32000, 32000
+            s.counter = math.clamp(me.damage, 1, 999)
+            s.init_ticks = 8
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
@@ -937,12 +1045,13 @@ local ELEMBALL_KIND = new.kind {
             me.collision:set_region(regions.single)
             me.collision:present()
             obstacle.register(me, me.alliance, 1)
+            battle.play_sound(BUBBLE_WRAP_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            if battle.over() or (not (me.state :: ElemBallState).flying and me.hp == 0) then
+            if battle.over() or me.hp == 0 then
                 c:set_region(nil)
                 obstacle.unregister(me)
                 me.visible = false
@@ -953,48 +1062,84 @@ local ELEMBALL_KIND = new.kind {
                 c:present()
                 return
             end
+            me.sprite.white = false
             local s = me.state :: ElemBallState
-            if not s.flying then
-                local prev_hp = me.hp
-                me:take_damage(1)
-                local absorbed = prev_hp - me.hp
-                if absorbed > 0 or c.hit_flags ~= 0 then
-                    me.hp = 500
-                    local boosted = math.min(200, me.damage + 20)
-                    me:set_damage_word(int.u32(boosted + me.stamina * 0x10000))
-                end
-                s.charge_ticks -= 1
-                if s.charge_ticks == 0 then
-                    s.flying = true
-                    obstacle.unregister(me)
-                    me:setup_collision(collision.attack, collision.hits_navis, 3)
-                    c:set_hit_effect(sparks.of_element(me.element))
-                    c:set_region(regions.single)
-                end
-                c:present()
-                me:update_sprite()
+
+            -- Weakness check (`0x080A8D6E`): Elec (3) pops AquaBall (2), Wood (4) pops ElecBall (3), Aqua (2) pops HeatBall (1)!
+            local weak_elem = if me.element == 2 then 3 elseif me.element == 3 then 4 else 2
+            local weak_dmg = c:element_damage(weak_elem)
+            local prev_hp = me.hp
+            me:take_damage(0)
+            local absorbed = prev_hp - me.hp
+            me.hp = 32000
+            if weak_dmg > 0 then
+                c:set_region(nil)
+                obstacle.unregister(me)
+                battle.effect(me.pos, PUFF_FX)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if absorbed > 0 then
+                s.counter = math.min(999, s.counter + absorbed)
+                me:set_damage_word(int.u32(s.counter + me.stamina * 0x10000))
+                me.sprite.white = true
+                battle.play_sound(GUARD_SOUND)
+            end
+
+            -- Contact check (`0x080A8B96`): touching any actor/obstacle blasts the 9-panel turf under the ball!
+            if other_obstacle_or_actor_at(me, me.panel_x, me.panel_y) then
+                local pnl = field.panel(me.panel_x, me.panel_y)
+                local turf_side = if pnl then pnl.alliance else bit32.bxor(me.alliance, 1)
+                local area = regions.area[turf_side]
+                hitbox.spawn(me, {
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
+                    element = me.element,
+                    z = 0,
+                    region = area,
+                    hit_effect = sparks.of_element(me.element),
+                    target = collision.hits_both_sides,
+                    self_type = collision.both_sides_attack,
+                    damage = s.counter,
+                    stamina = me.stamina,
+                    hit_mod = 3,
+                })
+                local burst_fx = if me.element == 2
+                    then AQUABALL_BURST_FX
+                    elseif me.element == 3 then ELECBALL_BURST_FX
+                    else TREEBOM_PILLAR_FX
+                local burst_sfx = if me.element == 2
+                    then FREEZE_SOUND
+                    elseif me.element == 3 then LIGHTNING_SOUND
+                    else HEAT_BURST_SOUND
+                battle.region_effects(me.panel_x, me.panel_y, area, turf_side, burst_fx, 0)
+                battle.play_sound(burst_sfx)
+                c:set_region(nil)
+                obstacle.unregister(me)
+                me.visible = false
+                me:set_lifecycle("destroy")
                 return
             end
 
-            me:hit_spark()
-            if c.hit_flags ~= 0 then
-                c:set_region(nil)
-                battle.effect(me.pos, BLAST_FX)
-                battle.play_sound(BLAST_SOUND)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
+            if s.init_ticks > 0 then
+                s.init_ticks -= 1
+                if s.init_ticks == 0 then
+                    me.anim, me.anim_loaded = 1, 0xFF
+                end
+            else
+                local p = me.pos
+                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x00_9999), p.y, p.z)
+                me:set_panel_from_coordinates()
+                if not field.valid(me.panel_x, me.panel_y) then
+                    c:set_region(nil)
+                    obstacle.unregister(me)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                c.panel_x, c.panel_y = me.panel_x, me.panel_y
             end
-            local p = me.pos
-            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x08_0000), p.y, p.z)
-            me:set_panel_from_coordinates()
-            if not field.valid(me.panel_x, me.panel_y) then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
-            c.panel_x, c.panel_y = me.panel_x, me.panel_y
             c:present()
             me:update_sprite()
         else
@@ -1006,19 +1151,19 @@ local ELEMBALL_KIND = new.kind {
 local function make_elemball_action(id: string, element: number): Action
     return new.action {
         id = id,
-        state = { timer = "u16" },
+        state = { timer = "u16", fizzle = "bool" },
         update = function(me: Object, s: ThrowActState)
             if me.step_init == 0 then
-                me:set_animation(anims.THROW_LOW)
+                me:set_animation(anims.FLAMETHROWER)
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 s.timer = 0
+                s.fizzle = false
                 me.step_init = 4
                 return
             end
             s.timer += 1
             if s.timer == 8 then
-                battle.play_sound(THROW_SOUND)
                 local tx = me.panel_x + me.facing
                 if field.valid(tx, me.panel_y) then
                     local o = battle.spawn(ELEMBALL_KIND)
@@ -1029,7 +1174,9 @@ local function make_elemball_action(id: string, element: number): Action
                         o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
                     end
                 end
-            elseif s.timer >= 20 then
+            elseif s.timer == 15 then
+                me:set_animation(anims.FLAMETHROWER_HOLD)
+            elseif s.timer >= 65 then
                 me:exit_attack()
             end
         end,
@@ -1147,7 +1294,7 @@ local blkbomb: Chip = {
     mb = 64,
     damage = 200,
     hit_param = 0,
-    lockout = 60,
+    lockout = 40,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -1217,7 +1364,7 @@ local aquaball: Chip = {
     mb = 20,
     damage = 10,
     hit_param = 0,
-    lockout = 30,
+    lockout = 0,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -1231,7 +1378,7 @@ local elecball: Chip = {
     mb = 20,
     damage = 10,
     hit_param = 0,
-    lockout = 30,
+    lockout = 0,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -1245,7 +1392,7 @@ local heatball: Chip = {
     mb = 20,
     damage = 10,
     hit_param = 0,
-    lockout = 30,
+    lockout = 0,
     flags = { "has_damage", "standard_library", "library" },
 }
 

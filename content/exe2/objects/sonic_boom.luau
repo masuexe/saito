@@ -7,7 +7,7 @@ local common = require("@exelib/swords/sonic_boom")
 local sonic_boom = {}
 
 sonic_boom.kind = common.make_kind("sonic-boom", {
-    sprite = asset.sprite("sword"),
+    sprite = asset.sprite("dash"), -- AE2E `Atk31` (`0x080AB7EE`): `"0c-09"` `anim 0`
     z = 0,
     piercing_palette = 0,
     element_mask = 7,

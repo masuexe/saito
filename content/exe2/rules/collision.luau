@@ -32,6 +32,7 @@ collision.hits_all = collision.hits_both_sides
 collision.drain = new.collision { side0 = 0x8000400c, side1 = 0x4000400c, row_offset = 0x160 }
 collision.wind_strip = new.collision { side0 = 0x80004020, side1 = 0x40004020, row_offset = 0xd8 }
 collision.both_sides_break = new.collision { side0 = 0xc0000002, side1 = 0xc0000002, row_offset = 0x1c0 }
+collision.both_sides_attack = new.collision { side0 = 0xc0000000, side1 = 0xc0000000, row_offset = 0x2a0 }
 collision.chip_destroy_break = new.collision { side0 = 0x8000001e, side1 = 0x4000001e, row_offset = 0xd0 }
 collision.slash_break = new.collision { side0 = 0x80002002, side1 = 0x40002002, row_offset = 0x1d0 }
 collision.piercing_slash_break = new.collision { side0 = 0x80002006, side1 = 0x40002006, row_offset = 0x1d8 }

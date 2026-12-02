@@ -1,7 +1,7 @@
 --!strict
--- EXE2's battle statuses and status rules (`AE2E` `0x08083060..0x08083110` & `0x080834FE`):
---   - Paralyze = 240f (`paralyze_60` = 60f for Elec Style ZapRing Charge Shot), Freeze = 90f,
---     Bubble = 180f, Blind = 300f, Confuse = 180f.
+-- EXE2's battle statuses and status rules (`AE2E` `0x08083060..0x08083110`, `0x080852EE`, `0x080855DA`):
+--   - Paralyze = 90f (`paralyze_60` = 60f for Elec Style ZapRing Charge Shot), Freeze = 240f,
+--     Bubble = 180f, Blind = 300f, Confuse = 180f, MagBomb Immobilize = 300f.
 --   - All 10 Barriers & Auras (`0x04..=0x28` step `4`) have `wind_pops = false` (Wind/Fan/Tornado/Twister
 --     NEVER strip Barriers or Auras in EXE2!).
 --   - `BblWrap` (`0x08`): `elec_pops = false` (so `weak = "elec"` shatters `c.barrier = 0` permanently and
@@ -13,37 +13,43 @@ local status = {
     paralyze = new.status {
         id = "paralyze",
         requests = 0x00000008,
-        duration = 240,
+        duration = 90,
         timer = "paralyze",
+        -- AE2E `0x080830BA`: Paralyze zeroes `col[+0x0B]` (`recv_hit_mod`), cancelling flinch & mercy flash!
+        cancels_flinch = true,
     },
     paralyze_60 = new.status {
         id = "paralyze-60",
         requests = 0x00000008,
         duration = 60,
         timer = "paralyze",
+        cancels_flinch = true,
     },
     paralyze_90 = new.status {
         id = "paralyze-90",
         requests = 0x00000008,
         duration = 90,
         timer = "paralyze",
+        cancels_flinch = true,
     },
     paralyze_120 = new.status {
         id = "paralyze-120",
         requests = 0x00000008,
         duration = 120,
         timer = "paralyze",
+        cancels_flinch = true,
     },
     paralyze_180 = new.status {
         id = "paralyze-180",
         requests = 0x00000008,
         duration = 180,
         timer = "paralyze",
+        cancels_flinch = true,
     },
     freeze = new.status {
         id = "freeze",
         requests = 0x00000010,
-        duration = 90,
+        duration = 240,
         timer = "freeze",
         cancels_flinch = true,
     },
@@ -76,6 +82,12 @@ local status = {
         id = "immobilize-60",
         requests = 0x00000040,
         duration = 60,
+        timer = "immobilize",
+    },
+    immobilize_300 = new.status {
+        id = "immobilize-300",
+        requests = 0x00000040,
+        duration = 300,
         timer = "immobilize",
     },
     rules = {
@@ -139,7 +151,9 @@ local status = {
         weakness_hit_breaks_form = false,
         weakness_mark = "weak_element_damage",
         paused_navi = "stops_at_control",
-        timers_while_paused = true,
+        -- AE2E `Act00_MegaMan` (`0x080851AC`, `0x0808521C`): `BattleIsScreenDimmed` (`0x08010F84`) skips
+        -- reaction state timers (Flinch, Paralyze, Freeze, Bubble), Mercy/Invis blink, and body timers while dimmed!
+        timers_while_paused = false,
         idle_stands = true,
         idle_asks_controller = false,
     },

@@ -2001,7 +2001,7 @@ fn exe2_batch2_navis_and_gospel_rom_fidelity() {
         assert!(b_hit.collision.get(ch).status_timers[timer::BLIND] > 0, "MagnetMn V3 must inflict 300f Blind!");
     }
 
-    // 7. ToadMan V3 (`90`f Freeze, NOT Paralyze!) & ThunMan V3 (`x + 3` col `180`f Bubble + panel break)!
+    // 7. ToadMan V3 (`90`f Paralyze via Mask `0x30` bit `0x01`, NOT Freeze!) & ThunMan V3 (`x + 3` col `180`f Bubble + panel break)!
     {
         let mut b_toad = launch_single_navi("toadmanv3", 'T', &base);
         let p1t = b_toad.player(1).unwrap();
@@ -2009,8 +2009,8 @@ fn exe2_batch2_navis_and_gospel_rom_fidelity() {
         run_until_undim(&mut b_toad, 220);
         assert_eq!(b_toad.objects.get(p1t).hp, 820);
         let ct = b_toad.objects.get(p1t).collision.unwrap();
-        assert!(b_toad.collision.get(ct).status_timers[timer::FREEZE] > 0, "ToadMan V3 must inflict 90f Freeze!");
-        assert_eq!(b_toad.collision.get(ct).status_timers[timer::PARALYZE], 0, "ToadMan V3 must NOT inflict Paralyze!");
+        assert!(b_toad.collision.get(ct).status_timers[timer::PARALYZE] > 0, "ToadMan V3 must inflict 90f Paralyze!");
+        assert_eq!(b_toad.collision.get(ct).status_timers[timer::FREEZE], 0, "ToadMan V3 must NOT inflict Ice Freeze!");
 
         let mut b_thun = launch_single_navi("thunmanv3", 'T', &base);
         let p1u = b_thun.player(1).unwrap();
@@ -2483,5 +2483,476 @@ fn exe2_batch3_program_advances_rom_fidelity() {
         run_until_undim(&mut b_dk, 450, "Darkness");
         assert_eq!(b_dk.objects.get(p1_dk).hp, 0, "Darkness 2-phase 3000+3000 must shatter LifeAur3 AND delete p1!");
         assert_ne!(b_dk.field.panel(5, 1).unwrap().kind, orig_p, "Bass Earthbreaker phase must break unoccupied panels in target column!");
+    }
+}
+
+#[test]
+fn exe2_batch4_standard_chips_and_varswrd_rom_fidelity() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let idle = PlayerTick::default();
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+
+    let base = builds.new_build(&content, "").unwrap();
+
+    let make_styled_side = |entries: &[(&str, char)], reg: Option<u8>, style: &str, elem: &str| {
+        let mut s = base.clone();
+        builds.take_preset(&content, &mut s, "style_type", style).unwrap();
+        if style != "normal" && style != "hub" {
+            builds.take_preset(&content, &mut s, "style_element", elem).unwrap();
+        }
+        s.set_folder(&content, &make_folder(&content, entries, ("recov10", 'L'), reg)).unwrap();
+        s
+    };
+
+    let settle = |b: &mut Battle, n: usize| {
+        for _ in 0..n {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+    };
+
+    let run_until_undim = |b: &mut Battle, max_ticks: usize, label: &str| {
+        let cap = max_ticks.max(400);
+        let mut saw_dim = b.is_dimmed();
+        for _ in 0..cap {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                return;
+            }
+        }
+        panic!("{label}: dimming chip did not finish (saw_dim={saw_dim}) within {cap} ticks");
+    };
+
+    let start_picks = |s0: &Side, s1: &Side, p0_seq: &[(&str, Option<char>)], p1_seq: &[(&str, Option<char>)]| -> Battle {
+        let want0: Vec<_> = p0_seq.iter().map(|&(k, c)| (ids::chip(&content, "exe2", k).unwrap(), c)).collect();
+        let want1: Vec<_> = p1_seq.iter().map(|&(k, c)| (ids::chip(&content, "exe2", k).unwrap(), c)).collect();
+        for seed in 1..=300u32 {
+            let mut m = Match { sides: [s0.clone(), s1.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking())
+                    && b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.is_picking())
+                {
+                    break;
+                }
+            }
+            let (Some(scr0), Some(scr1)) = (b.custom.sides[0].screen.as_ref(), b.custom.sides[1].screen.as_ref()) else {
+                continue;
+            };
+            let find_slots = |b: &Battle, side: usize, hand_size: usize, want: &[(saito_content_api::ChipHandle, Option<char>)]| -> Option<Vec<ScreenChoice>> {
+                let mut used = vec![false; hand_size];
+                let mut picks = Vec::with_capacity(want.len());
+                for &(h, code_opt) in want {
+                    let found = (0..hand_size).find(|&i| {
+                        !used[i]
+                            && slot_chip(b, side, i).is_some_and(|fc| {
+                                fc.id == h && code_opt.is_none_or(|ch| fc.code == chip_code(ch))
+                            })
+                    })?;
+                    used[found] = true;
+                    picks.push(ScreenChoice::Pick(found as u8));
+                }
+                Some(picks)
+            };
+            let (Some(p0_choices), Some(p1_choices)) =
+                (find_slots(&b, 0, scr0.hand_size as usize, &want0), find_slots(&b, 1, scr1.hand_size as usize, &want1))
+            else {
+                continue;
+            };
+            let (mut i0, mut i1) = (0usize, 0usize);
+            for _ in 0..400 {
+                let in0 = if let Some(scr) = b.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
+                    if scr.phase.is_picking() && i0 < p0_choices.len() {
+                        let c = p0_choices[i0];
+                        i0 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                let in1 = if let Some(scr) = b.custom.sides[1].screen.as_ref().filter(|s| s.phase.chooses()) {
+                    if scr.phase.is_picking() && i1 < p1_choices.len() {
+                        let c = p1_choices[i1];
+                        i1 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                b.tick(&[in0, in1], TickEvents::default());
+                if !b.paused && b.round.battle_time > 15 {
+                    b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                    return b;
+                }
+            }
+        }
+        panic!("could not draw requested hands for {:?} / {:?}", p0_seq, p1_seq);
+    };
+
+    let dummy = make_styled_side(&[("cannon", 'A'); 5], None, "normal", "heat");
+
+    // 1. `VarSwrd` (`121`):
+    //    - Side 0 & Side 1 mirrored `LifeSwrd` (`2x3` `160` Sword),
+    //    - `SonicBoom` (`3 * 160` waves),
+    //    - Non-existent EXE3 6th `ElemSonic` sequence falls back to `1x1` `Sword` (`0` dmg from `(2, 2)` vs `(5, 2)`)!
+    {
+        let p_var = make_styled_side(&[("varswrd", 'B'); 5], Some(0), "normal", "heat");
+
+        // (a) Side 0 LifeSwrd: step p0 to `(3, 2)` and p1 to `(5, 1)` -> `2x3` wide_long hits `(4..5, 1..3)` for `160`!
+        let mut b_s0 = start_picks(&p_var, &dummy, &[("varswrd", None)], &[]);
+        let p1_s0 = b_s0.player(1).unwrap();
+        for _ in 0..8 {
+            b_s0.tick(
+                &[
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    PlayerTick { held: keys::UP, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
+        }
+        settle(&mut b_s0, 10);
+        assert_eq!(b_s0.objects.get(p1_s0).panel.y, 1);
+        b_s0.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for &held in &[
+            keys::A | keys::DOWN,
+            keys::A | keys::LEFT,
+            keys::A | keys::UP,
+            keys::A | keys::RIGHT,
+            keys::A | keys::DOWN,
+            keys::A,
+        ] {
+            b_s0.tick(&[PlayerTick { held, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        settle(&mut b_s0, 40);
+        assert_eq!(b_s0.objects.get(p1_s0).hp, 840, "Side 0 VarSwrd LifeSwrd must hit (5, 1) from (3, 2) for 160!");
+
+        // (b) Side 1 LifeSwrd + `flip == 1` mirrored sequence: step p1 forward (`keys::RIGHT` on Side 1's console!) to `(4, 2)` and p0 down to `(2, 3)`!
+        let mut b_s1 = start_picks(&dummy, &p_var, &[], &[("varswrd", None), ("varswrd", None)]);
+        let p0_s1 = b_s1.player(0).unwrap();
+        let p1_s1 = b_s1.player(1).unwrap();
+        for _ in 0..8 {
+            b_s1.tick(
+                &[
+                    PlayerTick { held: keys::DOWN, ..Default::default() },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
+        }
+        settle(&mut b_s1, 10);
+        assert_eq!((b_s1.objects.get(p1_s1).panel.x, b_s1.objects.get(p0_s1).panel.y), (4, 3));
+        b_s1.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        for &held in &[
+            keys::A | keys::DOWN,
+            keys::A | keys::LEFT,
+            keys::A | keys::UP,
+            keys::A | keys::RIGHT,
+            keys::A | keys::DOWN,
+            keys::A,
+        ] {
+            b_s1.tick(&[idle.clone(), PlayerTick { held, ..Default::default() }], TickEvents::default());
+        }
+        settle(&mut b_s1, 40);
+        assert_eq!(b_s1.objects.get(p0_s1).hp, 840, "Side 1 console-symmetric VarSwrd LifeSwrd must hit (2, 3) from (4, 2) for 160!");
+
+        // (c) SonicBoom (`Left+A, A+B, Right+A, A+B`) hits `(5, 2)` from `(2, 2)` for `160`!
+        let mut b_sb = start_picks(&p_var, &dummy, &[("varswrd", None)], &[]);
+        let p1_sb = b_sb.player(1).unwrap();
+        b_sb.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for &held in &[
+            keys::A | keys::LEFT,
+            keys::A | keys::B,
+            keys::A | keys::RIGHT,
+            keys::A | keys::B,
+            keys::A,
+        ] {
+            b_sb.tick(&[PlayerTick { held, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        settle(&mut b_sb, 90);
+        assert_eq!(b_sb.objects.get(p1_sb).hp, 840, "VarSwrd SonicBoom must reach (5, 2) from (2, 2) for 160!");
+
+        // (d) EXE3's `ElemSonic` (`A+B, A, A+B, Left+A, Down+A, Up+A`) does NOT exist in EXE2 -> falls back to `1x1` Sword (`0` dmg at range)!
+        let mut b_no_es = start_picks(&p_var, &dummy, &[("varswrd", None)], &[]);
+        let p1_es = b_no_es.player(1).unwrap();
+        b_no_es.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for &held in &[
+            keys::A | keys::B,
+            keys::A,
+            keys::A | keys::B,
+            keys::A | keys::LEFT,
+            keys::A | keys::DOWN,
+            keys::A | keys::UP,
+            keys::A,
+        ] {
+            b_no_es.tick(&[PlayerTick { held, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        settle(&mut b_no_es, 100);
+        assert_eq!(b_no_es.objects.get(p1_es).hp, 1000, "EXE2 VarSwrd must NOT have EXE3's 6th ElemSonic command!");
+    }
+
+    // 2. `GoldFist` (`120`): unboosted `1x1` melee (`0` dmg at range) vs Hold-`A` Rocket Fist command (`160` Break across field)!
+    {
+        let p_fist = make_styled_side(&[("goldfist", 'Z'); 5], Some(0), "normal", "heat");
+        let mut b_melee = start_picks(&p_fist, &dummy, &[("goldfist", None)], &[]);
+        let p1_m = b_melee.player(1).unwrap();
+        b_melee.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_melee, 60);
+        assert_eq!(b_melee.objects.get(p1_m).hp, 1000, "Unboosted GoldFist is 1x1 melee and must miss (5, 2) from (2, 2)!");
+
+        let mut b_rocket = start_picks(&p_fist, &dummy, &[("goldfist", None)], &[]);
+        let p1_r = b_rocket.player(1).unwrap();
+        b_rocket.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for &held in &[
+            keys::A | keys::B,
+            keys::A | keys::DOWN,
+            keys::A | keys::DOWN | keys::RIGHT,
+            keys::A | keys::RIGHT,
+            keys::A | keys::B,
+            keys::A,
+        ] {
+            b_rocket.tick(&[PlayerTick { held, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        settle(&mut b_rocket, 100);
+        assert!(b_rocket.objects.get(p1_r).hp <= 840, "GoldFist Rocket Fist command must reach (5, 2) across the field!");
+    }
+
+    // 3. Secret Link Chip Style Gates (`FreezBom` Aqua, `HeroSwrd` Normal, `GaiaSwrd` Wood + Custom-confirm hand absorption)!
+    {
+        // (a) `FreezBom` (`252`): fizzles in Normal Style, inflicts `180` Aqua + `240`f Freeze in Aqua Style!
+        let p_fb_norm = make_styled_side(&[("freezbom", '*'); 5], Some(0), "normal", "heat");
+        let mut b_fbn = start_picks(&p_fb_norm, &dummy, &[("freezbom", None)], &[]);
+        let p1_fbn = b_fbn.player(1).unwrap();
+        b_fbn.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_fbn, 80);
+        assert_eq!(b_fbn.objects.get(p1_fbn).hp, 1000, "FreezBom must fizzle in Normal Style!");
+
+        let p_fb_aqua = make_styled_side(&[("freezbom", '*'); 5], Some(0), "custom", "aqua");
+        let mut b_fba = start_picks(&p_fb_aqua, &dummy, &[("freezbom", None)], &[]);
+        let p1_fba = b_fba.player(1).unwrap();
+        b_fba.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_fba, 75);
+        assert_eq!(b_fba.objects.get(p1_fba).hp, 820, "FreezBom must deal 180 Aqua in Aqua Style!");
+        let c_fba = b_fba.objects.get(p1_fba).collision.unwrap();
+        assert!(
+            b_fba.collision.get(c_fba).status_timers[timer::FREEZE] > 150,
+            "FreezBom must inflict 240f Freeze (got {})!",
+            b_fba.collision.get(c_fba).status_timers[timer::FREEZE],
+        );
+
+        // (b) `HeroSwrd` (`258`): hits `3x1` (`200` Sword) in Normal Style, fizzles in Guts Style!
+        let p_hs_norm = make_styled_side(&[("heroswrd", 'E'); 5], None, "normal", "heat");
+        let mut b_hsn = start_picks(&p_hs_norm, &dummy, &[("heroswrd", None)], &[]);
+        let p1_hsn = b_hsn.player(1).unwrap();
+        for _ in 0..8 {
+            b_hsn.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        settle(&mut b_hsn, 10);
+        b_hsn.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_hsn, 30);
+        assert_eq!(b_hsn.objects.get(p1_hsn).hp, 800, "HeroSwrd must deal 200 in Normal Style!");
+
+        let p_hs_guts = make_styled_side(&[("heroswrd", 'E'); 5], None, "guts", "heat");
+        let mut b_hsg = start_picks(&p_hs_guts, &dummy, &[("heroswrd", None)], &[]);
+        let p1_hsg = b_hsg.player(1).unwrap();
+        for _ in 0..8 {
+            b_hsg.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        settle(&mut b_hsg, 10);
+        b_hsg.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_hsg, 30);
+        assert_eq!(b_hsg.objects.get(p1_hsg).hp, 1000, "HeroSwrd must fizzle in non-Normal Styles!");
+
+        // (c) `GaiaSwrd` (`254`): Custom-confirm hand steal (`200 + 40 + 80 = 320` Wood `1x3` wide in Wood Style; preserves formed PA; fizzles in Normal Style)!
+        let gaia_entries = [
+            ("gaiaswrd", '*'), ("gaiaswrd", '*'), ("gaiaswrd", '*'), ("gaiaswrd", '*'), ("gaiaswrd", '*'),
+            ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A'),
+            ("m-cannon", '*'), ("m-cannon", '*'), ("m-cannon", '*'), ("m-cannon", '*'), ("m-cannon", '*'),
+            ("lilbomb", 'T'), ("lilbomb", 'T'), ("lilbomb", 'T'), ("lilbomb", 'T'), ("lilbomb", 'T'),
+            ("crosbomb", 'T'), ("crosbomb", 'T'), ("crosbomb", 'T'), ("crosbomb", 'T'), ("crosbomb", 'T'),
+            ("bigbomb", 'T'), ("bigbomb", 'T'), ("bigbomb", 'T'), ("bigbomb", 'T'), ("bigbomb", 'T'),
+        ];
+        let p_gaia_wood = make_styled_side(&gaia_entries, None, "custom", "wood");
+        let mut b_gw = start_picks(
+            &p_gaia_wood,
+            &dummy,
+            &[("gaiaswrd", None), ("cannon", Some('A')), ("m-cannon", Some('*'))],
+            &[],
+        );
+        let p0_gw = b_gw.player(0).unwrap();
+        let p1_gw = b_gw.player(1).unwrap();
+        assert_eq!(b_gw.objects.get(p0_gw).chips_held, 1, "GaiaSwrd must consume subsequent non-PA chips on Custom confirm!");
+        // Move p0 to `(3, 2)` and p1 forward (`keys::RIGHT`) to `(4, 2)` then up to `(4, 1)` to prove `1x3` wide slash!
+        for _ in 0..8 {
+            b_gw.tick(
+                &[
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
+        }
+        settle(&mut b_gw, 10);
+        for _ in 0..8 {
+            b_gw.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default());
+        }
+        settle(&mut b_gw, 10);
+        assert_eq!((b_gw.objects.get(p1_gw).panel.x, b_gw.objects.get(p1_gw).panel.y), (4, 1));
+        b_gw.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_gw, 30);
+        assert_eq!(b_gw.objects.get(p1_gw).hp, 680, "GaiaSwrd must deal 200 + 40 + 80 = 320 Wood in a 1x3 wide slash!");
+
+        // Preserves formed PA (`UltraBmb` = LilBomb T + CrosBomb T + BigBomb T) after `GaiaSwrd *`!
+        let b_gpa = start_picks(
+            &p_gaia_wood,
+            &dummy,
+            &[
+                ("gaiaswrd", None),
+                ("lilbomb", Some('T')),
+                ("crosbomb", Some('T')),
+                ("bigbomb", Some('T')),
+            ],
+            &[],
+        );
+        let p0_gpa = b_gpa.player(0).unwrap();
+        assert_eq!(b_gpa.objects.get(p0_gpa).chips_held, 2, "GaiaSwrd must NOT consume formed Program Advances!");
+
+        // Normal Style: `GaiaSwrd` still consumes hand on Custom confirm, then fizzles (`0` dmg)!
+        let p_gaia_norm = make_styled_side(&gaia_entries[..15], None, "normal", "heat");
+        let mut b_gn = start_picks(&p_gaia_norm, &dummy, &[("gaiaswrd", None), ("cannon", Some('A'))], &[]);
+        let p0_gn = b_gn.player(0).unwrap();
+        let p1_gn = b_gn.player(1).unwrap();
+        assert_eq!(b_gn.objects.get(p0_gn).chips_held, 1);
+        for _ in 0..8 {
+            b_gn.tick(
+                &[
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
+        }
+        settle(&mut b_gn, 10);
+        b_gn.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_gn, 30);
+        assert_eq!(b_gn.objects.get(p1_gn).hp, 1000, "GaiaSwrd must fizzle in Normal Style!");
+    }
+
+    // 4. Counter-intuitive Standard Chip ROM Truths:
+    //    `Kunai1` (`y +- 1` only), `ZeusHamr` (self-hit `200`), `LavaDrag` (hole gate),
+    //    `Spice1` (Grass panel gate), `CrsShld1` (guard bite), `ZapRing1` (`90`f Paralyze)!
+    {
+        // (a) `Kunai1` (`35`): misses same row `(4, 2)` from `(3, 2)`, hits `(4, 1)` for `40`!
+        let p_kunai = make_styled_side(&[("kunai1", 'E'); 5], Some(0), "normal", "heat");
+        let mut b_k = start_picks(&p_kunai, &dummy, &[("kunai1", None), ("kunai1", None)], &[]);
+        let p1_k = b_k.player(1).unwrap();
+        for _ in 0..8 {
+            b_k.tick(
+                &[
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
+        }
+        settle(&mut b_k, 10);
+        b_k.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_k, 25);
+        assert_eq!(b_k.objects.get(p1_k).hp, 1000, "Kunai1 must deal 0 damage on caster's own row y!");
+        for _ in 0..8 {
+            b_k.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default());
+        }
+        settle(&mut b_k, 10);
+        b_k.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_k, 25);
+        assert_eq!(b_k.objects.get(p1_k).hp, 960, "Kunai1 must hit adjacent row y - 1 for 40!");
+
+        // (b) `ZeusHamr` (`117`): non-dimming; hits BOTH opponent AND caster for `200` Break when panel ahead is solid!
+        let p_zeus = make_styled_side(&[("zeushamr", 'Z'); 5], Some(0), "normal", "heat");
+        let mut b_z = start_picks(&p_zeus, &dummy, &[("zeushamr", None)], &[]);
+        let p0_z = b_z.player(0).unwrap();
+        let p1_z = b_z.player(1).unwrap();
+        b_z.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        assert!(!b_z.is_dimmed(), "ZeusHamr is non-dimming in EXE2!");
+        settle(&mut b_z, 50);
+        assert_eq!(b_z.objects.get(p1_z).hp, 800, "ZeusHamr must deal 200 Break to opponent on solid panel!");
+        assert_eq!(b_z.objects.get(p0_z).hp, 800, "ZeusHamr must ALSO deal 200 Break to caster on solid panel!");
+
+        // (c) `LavaDrag` (`104`): fizzles without own-area hole, erupts for `200` Fire after `PanlOut1`!
+        let p_ld = make_styled_side(
+            &[
+                ("lavadrag", '*'), ("lavadrag", '*'), ("lavadrag", '*'), ("lavadrag", '*'), ("lavadrag", '*'),
+                ("panlout1", '*'), ("panlout1", '*'), ("panlout1", '*'), ("panlout1", '*'), ("panlout1", '*'),
+            ],
+            Some(0),
+            "normal",
+            "heat",
+        );
+        let mut b_ld = start_picks(&p_ld, &dummy, &[("lavadrag", None), ("panlout1", None), ("lavadrag", None)], &[]);
+        let p1_ld = b_ld.player(1).unwrap();
+        b_ld.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_ld, 120, "LavaDrag fizzle");
+        assert_eq!(b_ld.objects.get(p1_ld).hp, 1000, "LavaDrag must fizzle when caster has no broken hole!");
+        b_ld.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_ld, 50);
+        b_ld.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_ld, 240, "LavaDrag erupt");
+        assert_eq!(b_ld.objects.get(p1_ld).hp, 800, "LavaDrag must erupt from own-area hole for 200 Fire!");
+
+        // (d) `Spice1` (`68`): `0` dmg without Grass panels; `100` Wood after `GrassStg` (`184`)!
+        let p_sp = make_styled_side(
+            &[
+                ("spice1", '*'), ("spice1", '*'), ("spice1", '*'), ("spice1", '*'), ("spice1", '*'),
+                ("grassstg", '*'), ("grassstg", '*'), ("grassstg", '*'), ("grassstg", '*'), ("grassstg", '*'),
+            ],
+            Some(0),
+            "normal",
+            "heat",
+        );
+        let mut b_sp = start_picks(&p_sp, &dummy, &[("spice1", None), ("grassstg", None), ("spice1", None)], &[]);
+        let p1_sp = b_sp.player(1).unwrap();
+        b_sp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_sp, 50);
+        assert_eq!(b_sp.objects.get(p1_sp).hp, 1000, "Spice1 must deal 0 damage when no Grass panels exist!");
+        b_sp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_sp, 120, "GrassStg");
+        b_sp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_sp, 55);
+        assert_eq!(b_sp.objects.get(p1_sp).hp, 900, "Spice1 must erupt on Grass panels for 100 Wood!");
+
+        // (e) `CrsShld1` (`85`) + `ZapRing1` (`65` `90`f Paralyze)!
+        let p_cs = make_styled_side(&[("crsshld1", '*'); 5], Some(0), "normal", "heat");
+        let p_zr = make_styled_side(&[("zapring1", '*'); 5], Some(0), "normal", "heat");
+        let mut b_cs = start_picks(&p_cs, &p_zr, &[("crsshld1", None), ("crsshld1", None)], &[("zapring1", None), ("zapring1", None)]);
+        let p0_cs = b_cs.player(0).unwrap();
+        let p1_cs = b_cs.player(1).unwrap();
+        // Unhit CrsShld1 expires harmlessly:
+        b_cs.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_cs, 50);
+        assert_eq!(b_cs.objects.get(p1_cs).hp, 1000, "Unhit CrsShld1 must expire without launching a projectile!");
+        // Hit while guarding -> launches `130`-dmg (`AE2E` `CrsShld1`) biting shield!
+        b_cs.tick(
+            &[
+                PlayerTick { held: keys::A, ..Default::default() },
+                PlayerTick { held: keys::A, ..Default::default() },
+            ],
+            TickEvents::default(),
+        );
+        settle(&mut b_cs, 80);
+        assert_eq!(b_cs.objects.get(p1_cs).hp, 870, "Struck CrsShld1 must launch 130-dmg biting shield!");
+        // Second `ZapRing1` hits unguarded `p0_cs` -> `20` Elec + `90`f Paralyze!
+        b_cs.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        settle(&mut b_cs, 25);
+        assert_eq!(b_cs.objects.get(p0_cs).hp, 980, "ZapRing1 must deal 20 Elec!");
+        let c0 = b_cs.objects.get(p0_cs).collision.unwrap();
+        let para_left = b_cs.collision.get(c0).status_timers[timer::PARALYZE];
+        assert!(para_left > 0 && para_left <= 90, "ZapRing1 must inflict 90f Paralyze (got {para_left})!");
     }
 }

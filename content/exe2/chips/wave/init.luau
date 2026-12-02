@@ -1,31 +1,40 @@
 --!strict
--- EXE2 Waves & Quakes (7 chips):
+-- EXE2 Waves & Quakes (7 chips, verified against AE2E `bn2.gba`):
 --   shockwav, sonicwav, dynawave, bgredwav, quake1, quake2, quake3.
 
 local anims = require("../lib/anims")
+local api = require("../rules/api")
 local attachment = require("../objects/attachment")
+local bombs = require("../lib/bombs")
 local collision = require("../rules/collision")
+local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 
-local SHOCKWAVE_SPRITE = asset.sprite("shockwave")
-local CUBE_SPRITE = asset.sprite("cube")
-local PANLOUT_TOOL = attachment.look { sprite = asset.sprite("guts-punch"), palette = 0 }
+local SHOCKWAVE_SPRITE = asset.sprite("shockwave") -- `"10-00"` (`anim 0/1/2`)
+local BGREDWAV_SPRITE = asset.sprite("bgredwav") -- `"0c-35"` (`anim 0`)
+local BOMB_SPRITE = asset.sprite("bomb") -- `"0c-02"` (`anim 0`)
+local KETTLE_SPRITE = asset.sprite("quake-kettle") -- `"04-11"` (`anim 4`, `pal 0/1/2`)
+local PICKAXE_TOOL = attachment.look { sprite = asset.sprite("life-sword"), palette = 0 } -- `"0c-06"` (`anim 0/1`)
+local EXPLOSION_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
+local DESPAWN_BEAM_FX = new.effect { sprite = asset.sprite("navi-warp-beam"), anim = 0, palette = 0, steps = 10 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 
-local SHOCKWAVE_SOUND = asset.sound("shockwave")
-local THROW_SOUND = asset.sound("minibomb-throw")
-local QUAKE_SOUND = asset.sound("quake")
+local SHOCKWAVE_SOUND = asset.sound("shockwave") -- SFX `0x7A`
+local ZAPRING_SOUND = asset.sound("zapring") -- SFX `0xB0` (`BgRedWav` initial)
+local BGREDWAV_STEP_SOUND = asset.sound("bgredwav-step") -- SFX `0xB3` (`BgRedWav` per-step)
+local THROW_SOUND = asset.sound("minibomb-throw") -- SFX `0x77`
+local PRISM_LAND_SOUND = asset.sound("prism-land") -- SFX `0x7E` (`Quake1..3` impact)
 
 -- =============================================================================
--- 1. ShockWav / SonicWav / DynaWave / BgRedWav (traveling ground wave cells)
+-- 1. Shockwav / Sonicwav / Dynawave (`Atk08`) & BgRedWav (`Atk89`)
 -- =============================================================================
 type ShockCellState = {
     step_ticks: number,
     life: number,
     tick: number,
     anim_id: number,
-    pal: number,
+    is_bgredwav: boolean,
     spawned_next: boolean,
 }
 
@@ -38,7 +47,7 @@ SHOCK_CELL_KIND = new.kind {
         life = "u8",
         tick = "u8",
         anim_id = "u8",
-        pal = "u8",
+        is_bgredwav = "bool",
         spawned_next = "bool",
     },
     update = function(me: Object)
@@ -51,9 +60,9 @@ SHOCK_CELL_KIND = new.kind {
             local s = me.state :: ShockCellState
             me.visible = true
             local sprite = me.sprite
-            sprite:load(SHOCKWAVE_SPRITE)
+            sprite:load(if s.is_bgredwav then BGREDWAV_SPRITE else SHOCKWAVE_SPRITE)
             sprite.shadow = "with_sprite"
-            sprite.palette = s.pal
+            sprite.palette = 0
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = s.anim_id, 0xFF
             me:set_coordinates_from_panel()
@@ -70,7 +79,7 @@ SHOCK_CELL_KIND = new.kind {
             me.collision:set_region(regions.single)
             me.collision:present()
             field.highlight(me.panel_x, me.panel_y)
-            battle.play_sound(SHOCKWAVE_SOUND)
+            battle.play_sound(if s.is_bgredwav then BGREDWAV_STEP_SOUND else SHOCKWAVE_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -85,6 +94,11 @@ SHOCK_CELL_KIND = new.kind {
             local s = me.state :: ShockCellState
             if c.hit_flags ~= 0 then
                 c:set_region(nil)
+                -- AE2E `Atk89` (`0x080B7CFA`, `0x080B7D5A`): BgRedWav stops advancing in any row that hits!
+                -- (`Atk08` Shockwav/Sonicwav/Dynawave pierces actors and obstacles!)
+                if s.is_bgredwav then
+                    s.spawned_next = true
+                end
             end
             s.tick += 1
             if not s.spawned_next and s.tick >= s.step_ticks then
@@ -101,7 +115,7 @@ SHOCK_CELL_KIND = new.kind {
                         ns.step_ticks = s.step_ticks
                         ns.life = s.life
                         ns.anim_id = s.anim_id
-                        ns.pal = s.pal
+                        ns.is_bgredwav = s.is_bgredwav
                     end
                 end
             end
@@ -121,19 +135,20 @@ SHOCK_CELL_KIND = new.kind {
     end,
 }
 
-type WaveActState = { timer: number }
+type WaveActState = { timer: number, fizzle: boolean }
 
-local function make_shockwave_action(id: string, step_ticks: number, life: number, anim_id: number, all_rows: boolean, elem: number, pal: number): Action
+local function make_shockwave_action(id: string, step_ticks: number, life: number, anim_id: number): Action
     return new.action {
         id = id,
-        state = { timer = "u16" },
+        state = { timer = "u16", fizzle = "bool" },
         update = function(me: Object, s: WaveActState)
             if me.step_init == 0 then
                 me:set_animation(anims.PANLOUT)
-                attachment.attach(me, PANLOUT_TOOL, "related", 0)
+                attachment.attach(me, PICKAXE_TOOL, "related", 0)
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 s.timer = 0
+                s.fizzle = false
                 me.step_init = 4
                 return
             end
@@ -141,27 +156,23 @@ local function make_shockwave_action(id: string, step_ticks: number, life: numbe
             if s.timer == 16 then
                 local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 local sx = me.panel_x + me.facing
-                local y0 = if all_rows then 1 else me.panel_y
-                local y1 = if all_rows then 3 else me.panel_y
-                for py = y0, y1 do
-                    if field.valid(sx, py) and field.solid(sx, py) then
-                        local cell = battle.spawn(SHOCK_CELL_KIND)
-                        if cell then
-                            cell.panel_x, cell.panel_y = sx, py
-                            cell.alliance, cell.flip = me.alliance, me.flip
-                            cell.element = elem
-                            cell:set_damage_word(damage)
-                            local cs = cell.state :: ShockCellState
-                            cs.step_ticks = step_ticks
-                            cs.life = life
-                            cs.anim_id = anim_id
-                            cs.pal = pal
-                        end
+                if field.valid(sx, me.panel_y) and field.solid(sx, me.panel_y) then
+                    local cell = battle.spawn(SHOCK_CELL_KIND)
+                    if cell then
+                        cell.panel_x, cell.panel_y = sx, me.panel_y
+                        cell.alliance, cell.flip = me.alliance, me.flip
+                        cell.element = 0
+                        cell:set_damage_word(damage)
+                        local cs = cell.state :: ShockCellState
+                        cs.step_ticks = step_ticks
+                        cs.life = life
+                        cs.anim_id = anim_id
+                        cs.is_bgredwav = false
                     end
                 end
             elseif s.timer == 32 then
                 me:set_animation(anims.PANLOUT_END)
-                attachment.attach(me, PANLOUT_TOOL, "related", 1)
+                attachment.attach(me, PICKAXE_TOOL, "related", 1)
             elseif s.timer >= 37 then
                 me.related1 = nil
                 me:exit_attack()
@@ -170,38 +181,118 @@ local function make_shockwave_action(id: string, step_ticks: number, life: numbe
     }
 end
 
+local BGREDWAV_ACTION = new.action {
+    id = "bgredwav/action",
+    state = { timer = "u16", fizzle = "bool" },
+    update = function(me: Object, s: WaveActState)
+        if me.step_init == 0 then
+            -- AE2E `ChipAct46_BgRedWav` (`0x08088786`): requires Heat Style!
+            if api.style_element(me.alliance) ~= "heat" then
+                api.start_fizzle(me)
+                s.timer = 0
+                s.fizzle = true
+                me.step_init = 4
+                return
+            end
+            me:set_animation(anims.THROW_ARM)
+            me:open_counter_window()
+            me:set_status("using_action", true)
+            battle.play_sound(ZAPRING_SOUND)
+            s.timer = 0
+            s.fizzle = false
+            me.step_init = 4
+            return
+        end
+        s.timer += 1
+        if s.fizzle then
+            if s.timer >= 10 then
+                me:exit_attack()
+            end
+            return
+        end
+        if s.timer == 10 then
+            local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
+            local sx = me.panel_x + me.facing
+            for py = 1, 3 do
+                if field.valid(sx, py) and field.solid(sx, py) then
+                    local cell = battle.spawn(SHOCK_CELL_KIND)
+                    if cell then
+                        cell.panel_x, cell.panel_y = sx, py
+                        cell.alliance, cell.flip = me.alliance, me.flip
+                        cell.element = 1
+                        cell:set_damage_word(damage)
+                        local cs = cell.state :: ShockCellState
+                        cs.step_ticks = 20
+                        cs.life = 28
+                        cs.anim_id = 0
+                        cs.is_bgredwav = true
+                    end
+                end
+            end
+        elseif s.timer >= 32 then
+            me:exit_attack()
+        end
+    end,
+}
+
 -- =============================================================================
--- 2. Quake1..3 (Chips 42..44): Drops heavy weight 3 panels ahead!
---    Quake1 = 90 Break, Quake2 = 110 Break + crack, Quake3 = 130 Break + break_panel!
+-- 2. Quake1..3 (Chips 42..44, AE2E `ChipAct04` `0x080867EA` & `Atk04` `0x080A6008`):
+--    - Throws `"0c-02"` `anim 0` (`7`f hold, SFX `0x77`, `lockout = 60`), arcing `30`f to `z = 48 px`
+--      above `(x + 3*facing, y)`, then transforms into `"04-11"` `anim 4 pal 0/1/2` kettle dropping `-8 px/f`.
+--    - Blast regions: `Quake1` = `1x1`, `Quake2` = `1x3` wide, `Quake3` = `+` 5-panel cross!
+--    - Non-Break (`collision.attack`), `hit_mod = 0` (no mercy iframes!), `Geddon1` center panel crack!
 -- =============================================================================
+local QUAKE_ARC_TICKS = 30
+local QUAKE_GRAVITY = -0x3C00
+local QUAKE_INIT_VZ = 0x03_A200
+
 type QuakeState = {
     tier: number,
-    z_px: number,
+    land_px: number,
+    land_py: number,
+    arc_ticks: number,
+    vz: number,
+    dropping: boolean,
     hold: number,
+}
+
+local QUAKE_REGIONS: { [number]: Region } = {
+    [1] = regions.single,
+    [2] = regions.wide,
+    [3] = regions.plus,
 }
 
 local QUAKE_KIND = new.kind {
     id = "wave/quake-weight",
     pool = "attack",
-    state = { tier = "u8", z_px = "i16", hold = "u8" },
+    state = {
+        tier = "u8",
+        land_px = "i8",
+        land_py = "i8",
+        arc_ticks = "u8",
+        vz = "i32",
+        dropping = "bool",
+        hold = "u8",
+    },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if battle.over() then
                 me:free()
                 return
             end
             local s = me.state :: QuakeState
             me.visible = true
             local sprite = me.sprite
-            sprite:load(CUBE_SPRITE)
+            sprite:load(BOMB_SPRITE)
             sprite.shadow = "ground"
             sprite.palette = 0
             me.anim, me.anim_loaded = 0, 0xFF
-            s.z_px = 144
+            s.arc_ticks = QUAKE_ARC_TICKS
+            s.vz = QUAKE_INIT_VZ
+            s.dropping = false
             s.hold = 0
-            me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 144 * 0x10000)
+            me.vel = Vec3.new(me.facing * 0x04_0000, 0, QUAKE_INIT_VZ)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -214,41 +305,81 @@ local QUAKE_KIND = new.kind {
                 return
             end
             local s = me.state :: QuakeState
-            if s.z_px > 0 then
-                field.highlight(me.panel_x, me.panel_y)
-                s.z_px = math.max(0, s.z_px - 12)
-                me.pos = Vec3.new(me.pos.x, me.pos.y, s.z_px * 0x10000)
-                if s.z_px == 0 then
-                    if field.solid(me.panel_x, me.panel_y) then
-                        battle.hitbox(me, {
-                            panel_x = me.panel_x,
-                            panel_y = me.panel_y,
-                            element = 0,
-                            z = 0,
-                            region = regions.single,
-                            hit_effect = sparks.breaking,
-                            target = collision.hits_navis,
-                            self_type = collision.thrown_break,
-                            damage = me.damage,
-                            stamina = me.stamina,
-                            hit_mod = 3,
-                        })
-                        if s.tier == 2 then
-                            field.crack(me.panel_x, me.panel_y)
-                        elseif s.tier >= 3 then
-                            field.break_panel(me.panel_x, me.panel_y, nil)
-                        end
-                        battle.play_sound(QUAKE_SOUND)
-                        battle.shake_camera(1, 12)
-                    end
-                    battle.effect(me.pos, PUFF_FX)
-                    s.hold = 12
+            if s.hold > 0 then
+                s.hold -= 1
+                if s.hold == 0 then
+                    battle.effect(me.pos, DESPAWN_BEAM_FX)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
                 end
+                return
+            end
+            if not s.dropping then
+                s.arc_ticks -= 1
+                if s.arc_ticks > 0 then
+                    local vz = int.i32(s.vz + QUAKE_GRAVITY)
+                    s.vz = vz
+                    local p = me.pos
+                    me.pos = Vec3.new(int.i32(p.x + me.vel.x), p.y, math.max(0x30_0000, int.i32(p.z + vz)))
+                    me:update_sprite()
+                    return
+                end
+                local lx, ly = s.land_px, s.land_py
+                if not field.valid(lx, ly) then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                me.panel_x, me.panel_y = lx, ly
+                me:set_coordinates_from_panel()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x30_0000)
+                local sp = me.sprite
+                sp:load(KETTLE_SPRITE)
+                sp.shadow = "ground"
+                sp.palette = math.clamp(s.tier - 1, 0, 2)
+                me.anim, me.anim_loaded = 4, 0xFF
+                s.dropping = true
                 me:update_sprite()
                 return
             end
-            s.hold -= 1
-            if s.hold == 0 then
+
+            local nz = math.max(0, int.i32(me.pos.z - 0x08_0000))
+            me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
+            if nz > 0 then
+                me:update_sprite()
+                return
+            end
+
+            local lx, ly = s.land_px, s.land_py
+            if field.valid(lx, ly) and field.solid(lx, ly) then
+                local reg = QUAKE_REGIONS[s.tier] or regions.single
+                hitbox.spawn(me, {
+                    panel_x = lx,
+                    panel_y = ly,
+                    element = 0,
+                    z = 0,
+                    region = reg,
+                    hit_effect = sparks.plain,
+                    target = collision.hits_navis,
+                    self_type = collision.attack,
+                    damage = me.damage,
+                    stamina = me.stamina,
+                    hit_mod = 0,
+                })
+                -- `PanelApplyGeddon1` (`0x0800854C`) on center `(lx, ly)`:
+                local pnl = field.panel(lx, ly)
+                if pnl and pnl.kind == "cracked" then
+                    field.break_empty(lx, ly)
+                else
+                    field.crack(lx, ly)
+                end
+                battle.region_effects(lx, ly, reg, me.alliance, EXPLOSION_FX, 0)
+                battle.play_sound(PRISM_LAND_SOUND)
+                battle.shake_camera(2, 35)
+                s.hold = 12
+                me:update_sprite()
+            else
+                battle.effect(me.pos, PUFF_FX)
                 me.visible = false
                 me:set_lifecycle("destroy")
             end
@@ -261,31 +392,37 @@ local QUAKE_KIND = new.kind {
 local function make_quake_action(id: string, tier: number): Action
     return new.action {
         id = id,
-        state = { timer = "u16" },
+        state = { timer = "u16", fizzle = "bool" },
         update = function(me: Object, s: WaveActState)
             if me.step_init == 0 then
                 me:set_animation(anims.BOMB_THROW)
+                attachment.attach(me, bombs.held, "related", 0)
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 s.timer = 0
+                s.fizzle = false
                 me.step_init = 4
                 return
             end
             s.timer += 1
             if s.timer == 7 then
+                me.related1 = nil
                 battle.play_sound(THROW_SOUND)
-                local tx = me.panel_x + me.facing * 3
-                if field.valid(tx, me.panel_y) then
-                    local q = battle.spawn(QUAKE_KIND)
-                    if q then
-                        q.panel_x, q.panel_y = tx, me.panel_y
-                        q.alliance, q.flip = me.alliance, me.flip
-                        q.element = 0
-                        q:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
-                        ;(q.state :: QuakeState).tier = tier
-                    end
+                local p = me.pos
+                local origin = Vec3.new(p.x, p.y, int.i32(p.z + 0x30_0000))
+                local q = battle.spawn(QUAKE_KIND, origin)
+                if q then
+                    q.panel_x, q.panel_y = me.panel_x, me.panel_y
+                    q.alliance, q.flip = me.alliance, me.flip
+                    q.element = 0
+                    q:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                    local qs = q.state :: QuakeState
+                    qs.tier = tier
+                    qs.land_px = me.panel_x + me.facing * 3
+                    qs.land_py = me.panel_y
                 end
             elseif s.timer >= 22 then
+                me.related1 = nil
                 me:exit_attack()
             end
         end,
@@ -293,7 +430,7 @@ local function make_quake_action(id: string, tier: number): Action
 end
 
 local shockwav: Chip = {
-    action = make_shockwave_action("shockwav/action", 15, 28, 0, false, 0, 0),
+    action = make_shockwave_action("shockwav/action", 15, 28, 0),
     codes = { "H", "J", "L", "R", "U", "*" },
     element = "null",
     family = "null",
@@ -307,7 +444,7 @@ local shockwav: Chip = {
 }
 
 local sonicwav: Chip = {
-    action = make_shockwave_action("sonicwav/action", 10, 21, 0, false, 0, 1),
+    action = make_shockwave_action("sonicwav/action", 10, 21, 1),
     codes = { "E", "I", "M", "S", "W", "*" },
     element = "null",
     family = "null",
@@ -321,7 +458,7 @@ local sonicwav: Chip = {
 }
 
 local dynawave: Chip = {
-    action = make_shockwave_action("dynawave/action", 6, 14, 0, false, 0, 2),
+    action = make_shockwave_action("dynawave/action", 6, 14, 2),
     codes = { "G", "N", "Q", "T", "V", "*" },
     element = "null",
     family = "null",
@@ -335,7 +472,7 @@ local dynawave: Chip = {
 }
 
 local bgredwav: Chip = {
-    action = make_shockwave_action("bgredwav/action", 8, 18, 0, true, 1, 1),
+    action = BGREDWAV_ACTION,
     codes = { "F", "H", "P", "R", "S", "*" },
     element = "fire",
     family = "fire",
@@ -344,7 +481,7 @@ local bgredwav: Chip = {
     mb = 64,
     damage = 220,
     hit_param = 0,
-    lockout = 60,
+    lockout = 80,
     flags = { "has_damage", "standard_library", "library" },
 }
 
