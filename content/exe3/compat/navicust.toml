@@ -159,3 +159,43 @@
 "tango" = ["pink"]
 "undersht" = ["white"]
 "weaplv-1" = ["white", "pink", "yellow"]
+
+# ModTools EX codes stored at save byte 0x1270 (EWRAM 0x02001270; 0x00 = none, 0x1E..=0x41 = 36 EX codes).
+# Verified across A6BE (0x0803CD38), A3XE (0x0803CD20), A6BJ (0x0803D1F0), A3XJ (0x0803D1D8).
+[ex_codes]
+"hp-100" = 0x1E
+"hp-150" = 0x1F
+"hp-200" = 0x20
+"hp-250" = 0x21
+"hp-300" = 0x22
+"hp-350" = 0x23
+"hp-400" = 0x24
+"hp-450" = 0x25
+"hp-500" = 0x26
+"hp-550" = 0x27
+"hp-600" = 0x28
+"hp-650" = 0x29
+"hp-700" = 0x2A
+"sprarmor" = 0x2B
+"brakbust" = 0x2C
+"brakchrg" = 0x2D
+"shdwshoe" = 0x2E
+"flotshoe" = 0x2F
+"airshoes" = 0x30
+"undersht" = 0x31
+"block" = 0x32
+"shield" = 0x33
+"reflect" = 0x34
+"antidmg" = 0x35
+"megfldr1" = 0x36
+"megfldr2" = 0x37
+"fstgauge" = 0x38
+"sneakrun" = 0x39
+"humor" = 0x3A
+"hp-800" = 0x3B
+"hp-900" = 0x3C
+"hp-1000" = 0x3D
+"megfldr3" = 0x3E
+"megfldr4" = 0x3F
+"megfldr5" = 0x40
+"gigfldr1" = 0x41

@@ -76,7 +76,7 @@ local function apply(stats: Navi, e: NaviCustEffect, work: Work)
     if k == "super_armor" then
         stats.super_armor = true
     elseif k == "custom" then
-        stats.custom_level = clamp_add(stats.custom_level, n, 8)
+        stats.custom_level = clamp_add(stats.custom_level, n, 10)
     elseif k == "mega_folder" then
         stats.mega_level = clamp_add(stats.mega_level, n, 10)
     elseif k == "giga_folder" then
@@ -265,16 +265,12 @@ local function compile(side: number)
         end
     end
 
-    local ran: { string } = {}
+    -- A6BE 0x0803B514 / 0x0803C754: deduplicates command-line programs by placed slot (`on_line`),
+    -- not by program/color, so two distinct Custom2 blocks on the command line both apply.
     for x = SIZE - 1, 0, -1 do
         local i = line_programs[x]
         if i ~= nil then
-            local p = parts[i]
-            local part = (p.program.id :: string) .. "/" .. p.color
-            if table.find(ran, part) == nil then
-                table.insert(ran, part)
-                run_program(p.program)
-            end
+            run_program(parts[i].program)
         end
     end
     for i, p in parts do
@@ -510,19 +506,11 @@ local function overview(side: number, out: SetupOverview)
     end
     local on_line: { [number]: boolean } = {}
     local at_work: { [number]: boolean } = {}
-    local ran: { string } = {}
     for x = SIZE - 1, 0, -1 do
         local i = grid[COMMAND_LINE * SIZE + x]
         if i ~= nil and not on_line[i] then
             on_line[i] = true
-            local p = parts[i]
-            local part = (p.program.id :: string) .. "/" .. p.color
-            if p.program.plus then
-                at_work[i] = true
-            elseif table.find(ran, part) == nil then
-                table.insert(ran, part)
-                at_work[i] = true
-            end
+            at_work[i] = true
         end
     end
     for i, p in parts do

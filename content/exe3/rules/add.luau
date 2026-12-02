@@ -10,13 +10,13 @@ local add = {}
 local MAX_HAND_SIZE = 10
 
 -- Effective hand size when the Custom Screen opens: Bug Style Custom-10 perk, or NaviStats custom_level
--- (5 base + Custom Style + Custom1/2, capped at 8 before ADD) plus persistent round ADD bonus, capped at 10.
+-- (5 base + Custom Style + Custom1/2, up to 10 in EXE3) plus persistent round ADD bonus, capped at 10.
 function add.hand_size(side: number): number?
     if bug_style.has_custom_10(side) then
         return MAX_HAND_SIZE
     end
     local stats = battle.navi(side)
-    local base = math.min(stats.custom_level, 8)
+    local base = math.min(stats.custom_level, MAX_HAND_SIZE)
     local bonus = custom.add_bonus(side)
     return math.min(base + bonus, MAX_HAND_SIZE)
 end
