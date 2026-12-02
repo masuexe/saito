@@ -453,6 +453,7 @@ language = "en"
 "alpha" = { name = "Alpha", description = "Mysterious program\nfrom Alpha core" }
 
 [bugs]
+"auto_chip" = "Auto-chip bug"
 "buster" = "Buster misfire bug"
 "custom" = "Custom HP bug"
 "hp" = "Battle HP bug"

@@ -68,6 +68,7 @@ programs.BUGS = {
     "panel",
     "buster",
     "support",
+    "auto_chip",
     "hub",
 }
 

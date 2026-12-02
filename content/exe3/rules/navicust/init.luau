@@ -7,6 +7,7 @@ local board = require("@self/board")
 local programs = require("@self/programs")
 local styles = require("./styles")
 
+local BUSTRMAX = "bustrmax"
 local HUBBATC = "hubbatc"
 local SIZE: number = board.SIZE
 local COMMAND_LINE: number = board.COMMAND_LINE
@@ -157,6 +158,10 @@ local BUG_WORK: { [string]: (stats: Navi, level: number, work: Work) -> () } = {
     support = function(stats, _level)
         stats.rush, stats.beat, stats.tango, stats.support_bug = false, false, false, true
     end,
+    auto_chip = function(stats, _level)
+        -- A6BE 0x0803C674..0x0803C696 (NaviCustBugTable[0x29..0x2B]): all levels set NaviStat 0x1E = 1.
+        stats.auto_chip = true
+    end,
     hub = function(stats, _level, work)
         stats.max_hp = bit32.band(math.max(bit32.rshift(stats.max_base_hp, 1), 1) + work.hp, 0xFFFF)
         stats.hp = math.min(stats.hp, stats.max_hp)
@@ -235,10 +240,11 @@ local function compile(side: number)
         end
     end
 
-    -- HubBatc self-bug (halves base HP). Style color mismatches are handled as ModTools Error Codes in `validate`,
-    -- not as regular NaviCust bugs.
+    -- Inherent self-bugs (A6BE 0x0803B740): BustrMAX (0x2F -> 0x0B auto chip use) and HubBatc
+    -- (0x31 -> 0x0D halves base HP). Both enter `counts` so BugStop (0x0803C392) cancels them.
+    -- Style color mismatches are handled as ModTools Error Codes in `validate`, not as regular NaviCust bugs.
     for _, p in parts do
-        if p.program.id == HUBBATC then
+        if p.program.id == HUBBATC or p.program.id == BUSTRMAX then
             count(p.program.bug)
         end
     end
@@ -561,6 +567,7 @@ return {
             panel = "u8",
             buster = "u8",
             support = "u8",
+            auto_chip = "u8",
             hub = "u8",
         },
     } :: StateSchema,

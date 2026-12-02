@@ -359,7 +359,8 @@ local bustrmax: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "buster",
+    -- A6BE 0x08039FE0 (NaviCustPartsTable[0xBC..0xBF][4] = 0x0B): inherent auto-chip bug (NaviStat 0x1E = 1).
+    bug = "auto_chip",
     effects = { programs.attack_max(), programs.rapid_max(), programs.charge_max() },
 }
 
