@@ -73,7 +73,8 @@ local roles: RolesSpec = {
         buster_charge = asset.sound("buster-charge"),
         buster_charged = asset.sound("buster-charged"),
         confusion = asset.sound("confusion"),
-        damage = asset.sound("damage"),
+        -- A6BE 0x080AF98E / 0x080AFA40 (obstacle take_hits): SFX 0x6F (`hit`), NOT `0x80` (`damage`, which is flame).
+        damage = asset.sound("hit"),
         deleted = asset.sound("deleted"),
         fade = asset.sound("fade"),
         freeze = asset.sound("freeze"),
