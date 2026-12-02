@@ -14,6 +14,69 @@ local BURN = panel_types.burn {
     spark = sparks.fire,
 }
 
+-- A6BE 0x080AD62C..0x080AD638: SimpleFx row 1 (`14-02` `small-puff`, anim 1, 16t) with `r4 = 0x0401` (palette 4, sand dust).
+local SAND_PUFF = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 4, steps = 16 }
+
+local function has_shadow_shoes(side: number): boolean
+    local ok, val = pcall(function(): boolean
+        return battle.navi(side).shadow_shoes == true
+    end)
+    return ok and val == true
+end
+
+-- A6BE 0x080AD5FC..0x080AD60C: FloatShoes (`obj+0x2E & 0x10`), Invulnerable (`obj+0x2E & 0x80`),
+-- or floating collision self-bit (`coll+0x34 & 0x00200000`, set by both FlotShoe and ShdwShoe).
+local function sand_immune(me: Object): boolean
+    if me:status("float_shoe") or me:status("invulnerable") then
+        return true
+    end
+    local side = me.alliance
+    return side <= 1 and battle.player(side) == me and has_shadow_shoes(side)
+end
+
+-- A6BE 0x080AD5D8..0x080AD63C (`BattleMegaMan_CheckPushSlide`):
+-- Landing on Sand holds a grounded Navi for 14 ticks (`IMMOBILIZED`, `obj+0x32 = 0x0E`) with
+-- `SimpleFx 0x0401`, skipped while dimmed, already statused (`0x1C08`), or immune.
+local function sand_hold(me: Object)
+    if battle.dimmed() or sand_immune(me) then
+        return
+    end
+    local side = me.alliance
+    if side > 1 or battle.player(side) ~= me then
+        return
+    end
+    if
+        me:status("paralyzed")
+        or me:status("frozen")
+        or me:status("bubbled")
+        or me:status("confused")
+        or me:status("immobilized")
+    then
+        return
+    end
+    me:set_status_timer("immobilize", 14)
+    me:set_status("immobilized", true)
+    battle.effect(me.pos, SAND_PUFF)
+end
+
+local function sand_move_end(me: Object)
+    if me:status("drag") or me:status("moving") then
+        return
+    end
+    sand_hold(me)
+end
+
+-- A6BE 0x080B084E..0x080B0854 -> 0x080AD5D8 (player slide) and 0x080AFF5C (ObstacleSlideFullRow):
+-- Obstacles slide across Sand without stopping; a non-immune player slide (Ice/Wind) stops on Sand
+-- and takes the 14-tick Sand hold.
+local function sand_slide(me: Object, how: SlideHow): SlideAnswer?
+    if how ~= "slide" or sand_immune(me) then
+        return nil
+    end
+    sand_hold(me)
+    return "stop"
+end
+
 return {
     types = {
         missing = { flags = 0x00018000 },
@@ -34,8 +97,8 @@ return {
         holy = { flags = 0x00012010, damage_shift = 1 },
         sand = {
             flags = 0x00010210,
-            traps = true,
-            slide = panel_types.pitfall,
+            move_end = sand_move_end,
+            slide = sand_slide,
         },
     },
     numbers = {
