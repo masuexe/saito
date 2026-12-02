@@ -5808,6 +5808,7 @@ mod tests {
             for telop in [b_gear.banner.telop, b_gear.remote_telop.telop].into_iter().flatten() {
                 if telop.chip == Some(restock_chip) {
                     assert_eq!(telop.damage, 0, "TurnGuardian Restock telop must not show damage");
+                    assert!(telop.centered, "TurnGuardian Restock telop (banner 0x0F) must be centered");
                     saw_restock_telop = true;
                 }
             }
@@ -5875,6 +5876,7 @@ mod tests {
             for telop in [b_guard.banner.telop, b_guard.remote_telop.telop].into_iter().flatten() {
                 if telop.chip == Some(punisher_chip) {
                     assert_eq!(telop.damage, 200, "Guardian retaliation Punisher telop must show 200 damage");
+                    assert!(!telop.centered, "Guardian retaliation Punisher telop (banner 0x0D/0x0E) must be sided");
                     saw_punisher_telop = true;
                 }
             }

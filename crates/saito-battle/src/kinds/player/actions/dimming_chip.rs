@@ -56,7 +56,7 @@ pub(crate) fn spawn_controller(b: &mut Battle, user: ObjectRef, a: &AttackVars) 
     // too).
     if let Some(c) = controller {
         let o = b.objects.get_mut(c);
-        o.telop_chip = Some(crate::hud::TelopChip { chip: a.chip, bonus: a.extra, damage: None });
+        o.telop_chip = Some(crate::hud::TelopChip { chip: a.chip, bonus: a.extra, damage: None, centered: false });
         if a.telop_hidden {
             o.params[3] = 1;
         }

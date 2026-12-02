@@ -1393,10 +1393,18 @@ pub fn draw<'a>(
     // has no banner of its own, EXE4's, draws it in its HUD's own look.)
     for (telop, block) in telops.into_iter().flatten() {
         // (Centered in its half of the screen: the viewer's left, the other
-        // player's right.)
-        keep_to(seat, if telop.remote { Anchor::TOP_RIGHT } else { Anchor::TOP_LEFT }, (&mut *layer, &mut *scratch), list, text);
+        // player's right — or centered across the top when `telop.centered`.)
+        let anchor = if telop.centered {
+            Anchor::TOP
+        } else if telop.remote {
+            Anchor::TOP_RIGHT
+        } else {
+            Anchor::TOP_LEFT
+        };
+        keep_to(seat, anchor, (&mut *layer, &mut *scratch), list, text);
         let mut group = Vec::new();
         let style = match (&hud.layout.telop, banner) {
+            (Some(look), _) if telop.centered => Some(TelopStyle::own_centered(hud, look)),
             (Some(look), _) => Some(TelopStyle::own(hud, look, telop.remote)),
             (None, Some(id)) => crate::lookups::telop(graphics, &b.content, id, problems).map(|(h, layout, _)| TelopStyle::banner(h, layout)),
             (None, None) => {
@@ -1407,7 +1415,7 @@ pub fn draw<'a>(
         let style = style.map(|s| shared.telop_style(s));
         let named = style.map(|style| telop_parts(b, style, telop, &block, &mut group, text, problems));
         let laid = named.unwrap_or_default();
-        if telop.remote {
+        if telop.remote && !telop.centered {
             shared.patch(&mut group, &shared.right, 0, laid.glyphs);
         }
         shared.patch_signs(&mut group, laid.signs);
@@ -2758,6 +2766,14 @@ impl<'a> TelopStyle<'a> {
             letters: hud.letters.telop.as_ref().map(|[d, p, t]| [d, p, t]),
         }
     }
+
+    /// Centered across the top of the screen (midpoint of local and remote
+    /// telop columns: EXE3 banner 0x0F at x=120).
+    fn own_centered(hud: &'a Hud, look: &'a TelopLook) -> TelopStyle<'a> {
+        let mut style = Self::own(hud, look, false);
+        style.at.0 = look.places[0].0.midpoint(look.places[1].0);
+        style
+    }
 }
 
 /// A telop (`sub_801E95C` lays it out, `sub_801CF9E` draws it): the chip's
@@ -3058,7 +3074,7 @@ mod tests {
         let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
         assert!(b.start_banner(BannerId(0x4C)));
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 120, doubled: true, bonus: 10, hidden: TelopHidden::No });
+            Some(Telop { side: 0, chip: Some(chip), damage: 120, doubled: true, bonus: 10, hidden: TelopHidden::No, centered: false });
         let hud = hud();
         let mut problems = Problems::default();
         // Its user's console: "SunGun3" "120" "+10" is 13 glyphs, centered as
@@ -3193,7 +3209,7 @@ mod tests {
         let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
         assert!(b.start_banner(BannerId(0x4C)));
         let hidden = TelopHidden::FromOpponent;
-        b.banner.telop = Some(Telop { side: 0, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden });
+        b.banner.telop = Some(Telop { side: 0, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden, centered: false });
         let hud = hud();
         let mut problems = Problems::default();
         let mut parts = Vec::new();
@@ -3276,7 +3292,7 @@ mod tests {
 
         assert!(b.start_banner(BannerId(0x4C)));
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 240, doubled: false, bonus: 0, hidden: TelopHidden::No });
+            Some(Telop { side: 0, chip: Some(chip), damage: 240, doubled: false, bonus: 0, hidden: TelopHidden::No, centered: false });
 
         // 1. Enhancements::ALL (VectorFont + sharp numbers) on left banner (remote = false).
         let sink_all = TextSink::new(crate::textlayer::Enhancements::ALL, Some(font.as_ref()))
@@ -3333,7 +3349,7 @@ mod tests {
 
         // 3. Left (0x4C) and right (0x50) banners with bonus + doubled under Enhancements::ALL.
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 240, doubled: true, bonus: 50, hidden: TelopHidden::No });
+            Some(Telop { side: 0, chip: Some(chip), damage: 240, doubled: true, bonus: 50, hidden: TelopHidden::No, centered: false });
         for (banner_id, view) in [(0x4C, 0u8), (0x50, 1u8)] {
             let mut parts = Vec::new();
             let laid = telop_parts(
@@ -3388,7 +3404,7 @@ mod tests {
         let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
         assert!(b.start_banner(BannerId(0x4C)));
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 120, doubled: true, bonus: 10, hidden: TelopHidden::No });
+            Some(Telop { side: 0, chip: Some(chip), damage: 120, doubled: true, bonus: 10, hidden: TelopHidden::No, centered: false });
         let hud = hud();
         let font = crate::vfont::VectorFont::bundled();
         let text = TextSink::new(crate::textlayer::Enhancements::ALL, Some(&font));
@@ -3416,7 +3432,7 @@ mod tests {
         let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
         assert!(b.start_banner(BannerId(0x4C)));
         b.banner.telop =
-            Some(Telop { side: 0, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden: TelopHidden::No });
+            Some(Telop { side: 0, chip: Some(chip), damage: 0, doubled: false, bonus: 0, hidden: TelopHidden::No, centered: false });
         let hud = hud();
         let key = b.content.defs.chip(chip).key.clone();
         let table = format!("language = \"xx\"\n[chips]\n\"{key}\" = {{ name = \"Sol\" }}\n");

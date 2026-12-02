@@ -349,7 +349,8 @@ fn start_telop(b: &mut Battle, r: ObjectRef, side: u8, hidden: TelopHidden) {
         Some(c) if shows_damage => (c.damage.unwrap_or(o.damage), c.bonus),
         _ => (0, 0),
     };
-    show(b, Telop { side, chip, damage: damage & 0x7FF, doubled: damage & 0x8000 != 0, bonus: bonus & !0x7800, hidden });
+    let centered = named.is_some_and(|c| c.centered);
+    show(b, Telop { side, chip, damage: damage & 0x7FF, doubled: damage & 0x8000 != 0, bonus: bonus & !0x7800, hidden, centered });
     // sub_801BED6(0x10000): a used chip's name makes way, where the game's
     // does.
     if b.game_rules().effects.used_chips_end_early {
@@ -375,7 +376,7 @@ pub fn telop_running(b: &mut Battle, r: ObjectRef, chip: Option<ChipHandle>) -> 
             }
         }
         if b.objects.get(r).telop_chip.is_none() {
-            b.objects.get_mut(r).telop_chip = Some(TelopChip { chip, bonus: 0, damage: None });
+            b.objects.get_mut(r).telop_chip = Some(TelopChip { chip, bonus: 0, damage: None, centered: false });
         }
         start_telop(b, r, side, TelopHidden::No);
         b.sound(SoundRole::Telop);
@@ -411,7 +412,7 @@ pub fn run(b: &mut Battle, side: u8) {
 /// other player's chip stays named beside it, or over it.
 pub fn chip_telop(b: &mut Battle, side: u8, chip: Option<ChipHandle>) {
     let side = side & 1;
-    show(b, Telop { side, chip, damage: 0, doubled: false, bonus: 0, hidden: TelopHidden::No });
+    show(b, Telop { side, chip, damage: 0, doubled: false, bonus: 0, hidden: TelopHidden::No, centered: false });
     b.sound(SoundRole::Telop);
 }
 
@@ -760,7 +761,7 @@ mod tests {
 
     /// A telop of `side`'s, told apart by its `damage`.
     fn telop(side: u8, damage: u16) -> super::Telop {
-        super::Telop { side, chip: None, damage, doubled: false, bonus: 0, hidden: super::TelopHidden::No }
+        super::Telop { side, chip: None, damage, doubled: false, bonus: 0, hidden: super::TelopHidden::No, centered: false }
     }
 
     #[test]
