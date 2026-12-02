@@ -4990,12 +4990,37 @@ mod tests {
             b2.field.panel_mut(3, 1).unwrap().alliance = 1;
             warp_player(&mut b2, 1, 3, 1);
             load_hand(&mut b2, 0, &["panlout3"]);
+            let mut break_fx = std::collections::BTreeSet::new();
+            let mut saw_wrong_puff = false;
             for t in 0..35 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+                for r in b2.objects.in_order() {
+                    if r.pool == saito_battle::object::Pool::Effect
+                        && let Some(h) = b2.objects.sprite(r).id
+                    {
+                        let name = b2.content.assets.name(saito_content_api::AssetKind::Sprite, h.0).map(saito_match::ids::local);
+                        if name == Some("puff") {
+                            saw_wrong_puff = true;
+                        }
+                        if name == Some("small-puff") {
+                            let sp = b2.objects.sprite(r);
+                            let o = b2.objects.get(r);
+                            let px = ((o.pos.x >> 16) + 140) / 40;
+                            let py = ((o.pos.y >> 16) + 20) / 24;
+                            break_fx.insert((px, py, sp.anim, sp.look.palette));
+                        }
+                    }
+                }
             }
             assert_eq!(b2.field.panel(3, 1).unwrap().kind, normal, "PanlOut3 must leave occupied (3,1) Normal (never cracked)");
             assert_eq!(b2.field.panel(3, 2).unwrap().kind, broken, "PanlOut3 breaks unoccupied (3,2)");
             assert_eq!(b2.field.panel(3, 3).unwrap().kind, broken, "PanlOut3 breaks unoccupied (3,3)");
+            assert!(!saw_wrong_puff, "PanlOut must not spawn 14-0d (`puff`)");
+            assert_eq!(
+                break_fx.into_iter().collect::<Vec<_>>(),
+                vec![(3, 2, 1, 0), (3, 3, 1, 0)],
+                "PanlOut break FX must be `small-puff` (14-02) anim 1 pal 0 on each broken panel (ROM SE 0x15)"
+            );
         }
 
         // 3. GutImpct Hold-A 5-hit combo (`0x080B26CE`: `4 x 100 + 160 = 560` breaking + push!) & Rope1 `120t` Immobilize!

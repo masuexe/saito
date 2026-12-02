@@ -8,7 +8,7 @@
 --     (`PanlOut1`) or `dy = -1..+1` (`PanlOut3`), spawns AttackObj #7 hitbox (`r4 = 0x090A0901`,
 --     `r7 = 1` -> `collision.slash`, `hit_mod = 1`, `sparks.heavy`) and calls `0x0800B610`
 --     (`field.break_empty`: breaks ONLY unoccupied solid panels, leaving occupied panels intact!).
---     Spawns puff `14-0d` anim 0 (12t, `flip = 0`) per broken panel and plays `0x7B` (`panel-crack`) once if any broke.
+--     Spawns `small-puff` `14-02` anim 1 (16t, SE `0x15` at `0x080EDBDC`, `flip = 0`) per broken panel and plays `0x7B` (`panel-crack`) once if any broke.
 --   - Tick 32: attach `0c-07` anim 1 (5t) and switch MegaMan to `0x25` (`WEAPON_RETRACT`, 5t [END]).
 --   - Tick 37: exit attack with `lockout = 10` (`0x080B23F0`).
 
@@ -22,7 +22,7 @@ local sparks = require("../lib/sparks")
 local SOLID_PANEL = 0x10
 
 local TOOL_LOOK = attachment.look { sprite = asset.sprite("panlout-tool"), palette = 0 }
-local BREAK_FX = new.effect { sprite = asset.sprite("puff"), anim = 0, palette = 0, steps = 12 }
+local BREAK_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local CRACK_SOUND = asset.sound("panel-crack")
 
 type PanlOutState = { phase: number }
