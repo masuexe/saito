@@ -10,13 +10,13 @@ local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
 
 local FIRE_SOUND = asset.sound("spreader")
-local AQUA_BURST_SOUND = asset.sound("bubble")
-local HEAT_BURST_SOUND = asset.sound("hit-bomb")
+local AQUA_BURST_SOUND = asset.sound("freeze")
+local HEAT_BURST_SOUND = asset.sound("heat-burst")
 
-local MUZZLE_FLASH = new.effect { sprite = asset.sprite("spreader-shot"), anim = 0, palette = 0, steps = 7 }
-local NULL_BURST_FX = new.effect { sprite = asset.sprite("spreader-burst"), anim = 0, palette = 0, steps = 12 }
-local AQUA_BURST_FX = new.effect { sprite = asset.sprite("bubble-status"), anim = 0, palette = 0, steps = 16 }
-local HEAT_BURST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 20 }
+local MUZZLE_FLASH = new.effect { sprite = asset.sprite("spreader-muzzle"), anim = 0, palette = 0, steps = 7 }
+local NULL_BURST_FX = new.effect { sprite = asset.sprite("spreader-burst-fx"), anim = 0, palette = 0, steps = 12 }
+local AQUA_BURST_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 16 }
+local HEAT_BURST_FX = new.effect { sprite = asset.sprite("treebom-pillar"), anim = 0, palette = 0, steps = 20 }
 
 type ProberState = { variant: BulletVariant }
 
@@ -99,6 +99,7 @@ local function make_spreader_action(id: string, shot: BulletVariant): Action
                 me:set_animation(anims.buster_shoot(me))
                 me:open_counter_window()
                 me:set_status("using_action", true)
+                battle.effect(me.pos, MUZZLE_FLASH, me.alliance)
                 s.phase = 0
                 s.timer = 0
                 me.step_init = 4
@@ -107,8 +108,6 @@ local function make_spreader_action(id: string, shot: BulletVariant): Action
             if s.phase == 0 then
                 if me.sprite.steps >= 3 then
                     battle.play_sound(FIRE_SOUND)
-                    local pos = me.pos
-                    battle.effect(pos, MUZZLE_FLASH, me.alliance)
                     local tx = me.panel_x + me.facing
                     if field.valid(tx, me.panel_y) then
                         local b = battle.spawn(PROBER_KIND)

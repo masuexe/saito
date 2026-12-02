@@ -1,68 +1,75 @@
 --!strict
--- EXE2 Ranged, Multi-Hit, Homing, Tornado/Twister/Blower, Burner, Spice, Sparker & CrsShld (28 chips):
+-- EXE2 Ranged, Multi-Hit, Homing, Tornado/Twister/Blower, Burner, Spice, Sparker & CrsShld (28 chips, verified against AE2E `bn2.gba`):
 --   ratton1, ratton2, ratton3, firerat, doubndl, tripndl, quadndl, trident,
 --   zapring1, zapring2, zapring3, yo-yo1, yo-yo2, yo-yo3, magbomb1, magbomb2, magbomb3,
 --   tornado, twister, blower, burner, spice1, spice2, spice3, sparker,
 --   crsshld1, crsshld2, crsshld3.
 
 local anims = require("../lib/anims")
+local api = require("../rules/api")
 local attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
-local projectile = require("../objects/projectile")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
 
-local RATTON_SPRITE = asset.sprite("ratton")
-local ZAPRING_SPRITE = asset.sprite("zapring")
-local TORNADO_SPRITE = asset.sprite("tornado")
-local TWISTER_SPRITE = asset.sprite("twister")
-local FLAMETHROWER_SPRITE = asset.sprite("flamethrower")
-local CRSSHLD_SPRITE = asset.sprite("crsshld")
-local SPREADER_SHOT_SPRITE = asset.sprite("spreader-shot")
-local BOMB_SPRITE = asset.sprite("bomb")
+local RATTON_SPRITE = asset.sprite("ratton") -- `"10-0d"` (`anim 0..2`)
+local FIRERAT_SPRITE = asset.sprite("firerat") -- `"0c-30"`
+local NEEDLE_SPRITE = asset.sprite("needle") -- `"10-24"`
+local TRIDENT_SPRITE = asset.sprite("arrows-bow") -- `"0c-15"` (`anim 6`)
+local ZAPRING_SPRITE = asset.sprite("zapring-ring") -- `"10-06"`
+local YOYO_BLADE_SPRITE = asset.sprite("yoyo-blade") -- `"10-36"`
+local MAGBOMB_SPRITE = asset.sprite("magbomb") -- `"0c-27"`
+local TORNADO_SPRITE = asset.sprite("tornado") -- `"0c-2e"` (`pal 0/1/2`)
+local TWISTER_SPRITE = asset.sprite("twister") -- `"0c-18"`
+local CRSSHLD_SPRITE = asset.sprite("crsshld") -- `"0c-2f"` (`pal 0/1/2`)
 
-local RATTON_ARM = attachment.look { sprite = asset.sprite("ratton-arm"), palette = 0 }
-local ZAPRING_ARM = attachment.look { sprite = asset.sprite("zapring-arm"), palette = 0 }
+local YOYO_ARM = attachment.look { sprite = asset.sprite("yoyo-arm"), palette = 0 } -- `"0c-2b"`
 local TWISTER_ARM = attachment.look { sprite = TWISTER_SPRITE, palette = 0 }
-local FLAME_ARM = attachment.look { sprite = FLAMETHROWER_SPRITE, palette = 0 }
+local TRIDENT_BOW = attachment.look { sprite = TRIDENT_SPRITE, palette = 0 }
 
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 20 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 14 }
 local PARA_FX = new.effect { sprite = asset.sprite("paralyze-fx"), anim = 0, palette = 0, steps = 8 }
-local MUZZLE_FX = new.effect { sprite = SPREADER_SHOT_SPRITE, anim = 0, palette = 0, steps = 7 }
+local MUZZLE_FX = new.effect { sprite = asset.sprite("spreader-muzzle"), anim = 0, palette = 0, steps = 7 }
+local BURNER_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 0, palette = 0, steps = 20 }
+local SPICE_SPORE_FX = new.effect { sprite = asset.sprite("spice-spore"), anim = 0, palette = 0, steps = 18 }
 
-local BUSTER_SOUND = asset.sound("buster-shot")
-local THROW_SOUND = asset.sound("minibomb-throw")
-local BLAST_SOUND = asset.sound("hit-bomb")
-local ZAPRING_SOUND = asset.sound("zapring")
-local TWISTER_SOUND = asset.sound("twister")
+local SPREADER_SOUND = asset.sound("spreader") -- SFX `0x7D`
+local THROW_SOUND = asset.sound("minibomb-throw") -- SFX `0x77`
+local BLAST_SOUND = asset.sound("hit-bomb") -- SFX `0x76`
+local ZAPRING_SOUND = asset.sound("zapring") -- SFX `0xB0`
+local YOYO_SOUND = asset.sound("yoyo-spin") -- SFX `0xBD`
+local MAGBOMB_LAND_SOUND = asset.sound("barrier") -- SFX `0x8F`
+local TWISTER_SOUND = asset.sound("twister") -- SFX `0xC9`
+local HEAT_PILLAR_SOUND = asset.sound("heat-pillar") -- SFX `0x80` (`Burner`)
 local FLAME_SOUND = asset.sound("flamethrower")
-local LIGHTNING_SOUND = asset.sound("lightning")
-local SHIELD_SOUND = asset.sound("shield")
-local CONFUSE_SOUND = asset.sound("confusion")
+local LIGHTNING_SOUND = asset.sound("lightning") -- SFX `0xBB` (`Sparker`)
+local SHIELD_SOUND = asset.sound("shield") -- SFX `0x8C`
+local CURSE_BITE_SOUND = asset.sound("curse-bite") -- SFX `0x111`
 
-local PARALYZE_240 = statuses.paralyze
-local CONFUSE_180 = statuses.confuse
-local IMMOBILIZE_120 = statuses.immobilize
+local PARALYZE_90 = statuses.paralyze
+local IMMOBILIZE_300 = statuses.immobilize_300
 
 type ActTimer = { timer: number }
 
 -- =============================================================================
--- 1. Ratton1..3 (Chips 57..59) & FireRat (Chip 60)
+-- 1. Ratton1..3 (Chips 57..59, `Atk55` `20/30/40` HP) & FireRat (Chip 60, `Atk76` `200`-HP Class-1 Heat-ignited!)
 -- =============================================================================
 type RattonState = {
-    step_wait: number,
-    tick: number,
+    tier: number,
     turned: boolean,
     dy: number,
 }
 
+local RATTON_HPS: { [number]: number } = { [1] = 20, [2] = 30, [3] = 40 }
+local RATTON_SPEEDS: { [number]: number } = { [1] = 0x03_0000, [2] = 0x04_0000, [3] = 0x05_0000 }
+
 local RATTON_KIND = new.kind {
     id = "ranged/ratton",
     pool = "attack",
-    state = { step_wait = "u8", tick = "u8", turned = "bool", dy = "i8" },
+    state = { tier = "u8", turned = "bool", dy = "i8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -70,23 +77,25 @@ local RATTON_KIND = new.kind {
                 me:free()
                 return
             end
+            local s = me.state :: RattonState
+            local tier = math.clamp(s.tier, 1, 3)
             me.visible = true
             local sprite = me.sprite
             sprite:load(RATTON_SPRITE)
             sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = tier - 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            local s = me.state :: RattonState
-            s.tick = 0
+            local hp = RATTON_HPS[tier] or 20
+            me.hp, me.max_hp = hp, hp
             s.turned = false
             s.dy = 0
             if not me:create_collision() then
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack, collision.hits_navis, 3)
+            me:setup_collision(collision.attack_object, collision.everything, 2)
             me.collision:set_hit_effect(sparks.blast)
             me.collision:set_region(regions.single)
             me.collision:present()
@@ -95,14 +104,20 @@ local RATTON_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
+            local raw_flags = c.hit_flags
+            local raw_elems = c.damage_elements
+            me:take_damage(0)
             me:hit_spark()
-            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            local break_hit = bit32.btest(raw_flags, 0x00000002) or bit32.btest(raw_elems, 0x10)
+            if battle.over() or me.hp <= 0 or break_hit or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
+                battle.effect(me.pos, PUFF_FX)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
-            if c.hit_flags ~= 0 then
+            -- Hit an enemy actor/obstacle (`0x3F800000`) -> explode!
+            if bit32.btest(raw_flags, 0x3F800000) then
                 c:set_region(nil)
                 battle.effect(me.pos, BLAST_FX)
                 battle.play_sound(BLAST_SOUND)
@@ -115,36 +130,33 @@ local RATTON_KIND = new.kind {
                 return
             end
             local s = me.state :: RattonState
-            s.tick += 1
-            if s.tick >= s.step_wait then
-                s.tick = 0
-                local nx, ny = me.panel_x, me.panel_y
-                if not s.turned then
-                    local opp_side = bit32.bxor(me.alliance, 1)
-                    for _, opp in battle.alive_actors(opp_side) do
-                        if opp.panel_x == me.panel_x and opp.panel_y ~= me.panel_y then
-                            s.turned = true
-                            s.dy = if opp.panel_y > me.panel_y then 1 else -1
-                            break
-                        end
+            local spd = RATTON_SPEEDS[s.tier] or 0x04_0000
+            if not s.turned then
+                local opp_side = bit32.bxor(me.alliance, 1)
+                for _, opp in battle.alive_actors(opp_side) do
+                    if opp.panel_x == me.panel_x and opp.panel_y ~= me.panel_y and not opp:status("dead") then
+                        s.turned = true
+                        s.dy = if opp.panel_y > me.panel_y then 1 else -1
+                        me:set_coordinates_from_panel()
+                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                        break
                     end
                 end
-                if s.turned then
-                    ny += s.dy
-                else
-                    nx += me.facing
-                end
-                if not field.valid(nx, ny) or not field.solid(nx, ny) then
-                    c:set_region(nil)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
-                end
-                me.panel_x, me.panel_y = nx, ny
-                me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                c.panel_x, c.panel_y = nx, ny
             end
+            local p = me.pos
+            if s.turned then
+                me.pos = Vec3.new(p.x, int.i32(p.y + s.dy * 0x02_8000), 0)
+            else
+                me.pos = Vec3.new(int.i32(p.x + me.facing * spd), p.y, 0)
+            end
+            me:set_panel_from_coordinates()
+            if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
             c:present()
             me:update_sprite()
         else
@@ -153,7 +165,7 @@ local RATTON_KIND = new.kind {
     end,
 }
 
-local function make_ratton_action(id: string, step_wait: number): Action
+local function make_ratton_action(id: string, tier: number): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
@@ -162,14 +174,13 @@ local function make_ratton_action(id: string, step_wait: number): Action
                 me:set_animation(anims.THROW_LOW)
                 me:open_counter_window()
                 me:set_status("using_action", true)
-                attachment.attach(me, RATTON_ARM, "related", 0)
                 s.timer = 0
                 me.step_init = 4
                 return
             end
             s.timer += 1
             if s.timer == 8 then
-                battle.play_sound(THROW_SOUND)
+                battle.play_sound(ZAPRING_SOUND)
                 local sx = me.panel_x + me.facing
                 if field.valid(sx, me.panel_y) and field.solid(sx, me.panel_y) then
                     local r = battle.spawn(RATTON_KIND)
@@ -178,47 +189,51 @@ local function make_ratton_action(id: string, step_wait: number): Action
                         r.alliance, r.flip = me.alliance, me.flip
                         r.element = 0
                         r:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
-                        ;(r.state :: RattonState).step_wait = step_wait
+                        ;(r.state :: RattonState).tier = tier
                     end
                 end
             elseif s.timer >= 20 then
-                me.related1 = nil
                 me:exit_attack()
             end
         end,
     }
 end
 
--- FireRat: 100-HP ratton obstacle 1 panel ahead; ignites on Fire hit and rushes down row for 200 Fire!
-type FireRatState = { ignited: boolean, tick: number, charge_dmg: number }
+-- FireRat (`Atk76` `0x080B547C`): Class-1 `200`-HP `"0c-30"` obstacle (`6000`f);
+-- ignites on Heat hit (`element_damage(1) > 0`) and charges (with 90° turn) for `200` Null (`element = 0`)!
+type FireRatState = { ignited: boolean, turned: boolean, dy: number, charge_dmg: number }
 
 local FIRERAT_KIND = new.kind {
     id = "ranged/firerat",
     pool = "attack",
-    state = { ignited = "bool", tick = "u8", charge_dmg = "u16" },
+    state = { ignited = "bool", turned = "bool", dy = "i8", charge_dmg = "u16" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.check(me.panel_x, me.panel_y, 0x10, 0x3F880080) then
+                obstacle.unregister(me)
                 me:free()
                 return
             end
             me.visible = true
             local sprite = me.sprite
-            sprite:load(RATTON_SPRITE)
+            sprite:load(FIRERAT_SPRITE)
             sprite.shadow = "ground"
-            sprite.palette = 1
+            sprite.palette = 0
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            me.hp, me.max_hp = 100, 100
-            me.timer = 1800
+            me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
+            me.hp, me.max_hp = 200, 200
+            me.timer = 6000
             local s = me.state :: FireRatState
             s.ignited = false
-            s.tick = 0
+            s.turned = false
+            s.dy = 0
             s.charge_dmg = me.damage
             if not me:create_collision() then
+                obstacle.unregister(me)
                 me:free()
                 return
             end
@@ -231,6 +246,7 @@ local FIRERAT_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
+            me.sprite.white = false
             if battle.over() or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
                 obstacle.unregister(me)
@@ -246,14 +262,16 @@ local FIRERAT_KIND = new.kind {
             if not s.ignited then
                 local fire_dmg = c:element_damage(1)
                 me:take_damage(0)
+                me:hit_spark()
                 if fire_dmg > 0 then
                     s.ignited = true
-                    s.tick = 0
                     obstacle.unregister(me)
-                    me.element = 1
+                    me.anim, me.anim_loaded = 1, 0xFF
+                    -- AE2E `Atk76`: deals `200` Null (`element = 0`), NOT Heat!
+                    me.element = 0
                     me:set_damage_word(int.u32(s.charge_dmg + me.stamina * 0x10000))
                     me:setup_collision(collision.attack, collision.hits_navis, 3)
-                    c:set_hit_effect(sparks.fire)
+                    c:set_hit_effect(sparks.blast)
                     c:set_region(regions.single)
                     battle.play_sound(FLAME_SOUND)
                 elseif me.hp <= 0 or me.timer <= 1 then
@@ -280,21 +298,32 @@ local FIRERAT_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            s.tick += 1
-            if s.tick >= 4 then
-                s.tick = 0
-                local nx = me.panel_x + me.facing
-                if not field.valid(nx, me.panel_y) or not field.solid(nx, me.panel_y) then
-                    c:set_region(nil)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
+            if not s.turned then
+                local opp_side = bit32.bxor(me.alliance, 1)
+                for _, opp in battle.alive_actors(opp_side) do
+                    if opp.panel_x == me.panel_x and opp.panel_y ~= me.panel_y and not opp:status("dead") then
+                        s.turned = true
+                        s.dy = if opp.panel_y > me.panel_y then 1 else -1
+                        me:set_coordinates_from_panel()
+                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                        break
+                    end
                 end
-                me.panel_x = nx
-                me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                c.panel_x = nx
             end
+            local p = me.pos
+            if s.turned then
+                me.pos = Vec3.new(p.x, int.i32(p.y + s.dy * 0x05_0000), 0)
+            else
+                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x08_0000), p.y, 0)
+            end
+            me:set_panel_from_coordinates()
+            if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
             c:present()
             me:update_sprite()
         else
@@ -311,48 +340,95 @@ local FIRERAT_ACTION = new.action {
             me:set_animation(anims.THROW_LOW)
             me:open_counter_window()
             me:set_status("using_action", true)
-            attachment.attach(me, RATTON_ARM, "related", 0)
             s.timer = 0
             me.step_init = 4
             return
         end
         s.timer += 1
         if s.timer == 8 then
-            battle.play_sound(THROW_SOUND)
+            battle.play_sound(ZAPRING_SOUND)
             local sx = me.panel_x + me.facing
             if field.valid(sx, me.panel_y) and field.solid(sx, me.panel_y) then
                 local r = battle.spawn(FIRERAT_KIND)
                 if r then
                     r.panel_x, r.panel_y = sx, me.panel_y
                     r.alliance, r.flip = me.alliance, me.flip
-                    r.element = 1
+                    r.element = 0
                     r:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
                 end
             end
         elseif s.timer >= 20 then
-            me.related1 = nil
             me:exit_attack()
         end
     end,
 }
 
 -- =============================================================================
--- 2. DoubNdl / TripNdl / QuadNdl (Chips 53..55) & Trident (Chip 56)
+-- 2. DoubNdl / TripNdl / QuadNdl (Chips 53..55, `2/3/4` × `"10-24"`, `hit_mod = 0`)
+--    & Trident (Chip 56, `3` volleys of `3`-row `"0c-15"` harpoons `20`f apart, `hit_mod = 1`)!
 -- =============================================================================
-local NEEDLE_SHOT = projectile.variant {
-    id = "ranged/needle-shot",
-    collision = { is = collision.attack, hits = collision.hits_navis },
-    hit_mod = 0,
-    element = "null",
-    spark = sparks.plain,
-}
+type NeedleProjState = { is_trident: boolean }
 
-local TRIDENT_SHOT = projectile.variant {
-    id = "ranged/trident-shot",
-    collision = { is = collision.attack, hits = collision.hits_navis },
-    hit_mod = 3,
-    element = "null",
-    spark = sparks.impact,
+local NEEDLE_PROJ_KIND = new.kind {
+    id = "ranged/needle-proj",
+    pool = "attack",
+    state = { is_trident = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            local s = me.state :: NeedleProjState
+            me.visible = true
+            local sp = me.sprite
+            sp:load(if s.is_trident then TRIDENT_SPRITE else NEEDLE_SPRITE)
+            sp.shadow = "hidden"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = if s.is_trident then 6 else 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x14_0000)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, if s.is_trident then 1 else 0)
+            me.collision:set_hit_effect(sparks.plain)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() or c.hit_flags ~= 0 then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if battle.dimmed() then
+                c:present()
+                return
+            end
+            local p = me.pos
+            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x0A_0000), p.y, p.z)
+            me:set_panel_from_coordinates()
+            if not field.valid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:present()
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
 }
 
 type MultiShotState = { timer: number, fired: number }
@@ -372,18 +448,23 @@ local function make_needle_action(id: string, count: number): Action
                 return
             end
             s.timer += 1
-            if s.fired < count and s.timer == 3 + s.fired * 6 then
+            if s.fired < count and s.timer == 3 + s.fired * 20 then
                 s.fired += 1
-                battle.play_sound(BUSTER_SOUND)
+                battle.play_sound(SPREADER_SOUND)
                 battle.effect(me.pos, MUZZLE_FX, me.alliance)
                 local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                local shot_var = if s.fired == count then TRIDENT_SHOT else NEEDLE_SHOT
-                projectile.spawn(me, me.panel_x + me.facing, me.panel_y, {
-                    variant = shot_var,
-                    damage = word,
-                    z = int.i32(me.pos.z + 0x14_0000),
-                })
-            elseif s.timer >= 12 + count * 6 then
+                local tx = me.panel_x + me.facing
+                if field.valid(tx, me.panel_y) then
+                    local n = battle.spawn(NEEDLE_PROJ_KIND)
+                    if n then
+                        n.panel_x, n.panel_y = tx, me.panel_y
+                        n.alliance, n.flip = me.alliance, me.flip
+                        n.element = 0
+                        n:set_damage_word(word)
+                        ;(n.state :: NeedleProjState).is_trident = false
+                    end
+                end
+            elseif s.timer >= 14 + (count - 1) * 20 then
                 me:exit_attack()
             end
         end,
@@ -392,38 +473,46 @@ end
 
 local TRIDENT_ACTION = new.action {
     id = "trident/action",
-    state = { timer = "u16" },
-    update = function(me: Object, s: ActTimer)
+    state = { timer = "u16", fired = "u8" },
+    update = function(me: Object, s: MultiShotState)
         if me.step_init == 0 then
             me:set_animation(anims.buster_shoot(me))
+            attachment.attach(me, TRIDENT_BOW, "related", 0)
             me:open_counter_window()
             me:set_status("using_action", true)
             s.timer = 0
+            s.fired = 0
             me.step_init = 4
             return
         end
         s.timer += 1
-        if s.timer == 4 then
-            battle.play_sound(BUSTER_SOUND)
+        -- AE2E `ChipAct23` (`sub=3`, `0x080877D8[3]=3`): fires `3` volleys of 3-row harpoons `20`f apart!
+        if s.fired < 3 and s.timer == 4 + s.fired * 20 then
+            s.fired += 1
+            battle.play_sound(SPREADER_SOUND)
             local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
             local tx = me.panel_x + me.facing
             for py = 1, 3 do
                 if field.valid(tx, py) then
-                    projectile.spawn(me, tx, py, {
-                        variant = TRIDENT_SHOT,
-                        damage = word,
-                        z = 0x14_0000,
-                    })
+                    local h = battle.spawn(NEEDLE_PROJ_KIND)
+                    if h then
+                        h.panel_x, h.panel_y = tx, py
+                        h.alliance, h.flip = me.alliance, me.flip
+                        h.element = 0
+                        h:set_damage_word(word)
+                        ;(h.state :: NeedleProjState).is_trident = true
+                    end
                 end
             end
-        elseif s.timer >= 20 then
+        elseif s.timer >= 56 then
+            me.related1 = nil
             me:exit_attack()
         end
     end,
 }
 
 -- =============================================================================
--- 3. ZapRing1..3 (Chips 65..67): Fast Elec paralyzing ring!
+-- 3. ZapRing1..3 (Chips 65..67): Fast Elec paralyzing ring (`90`f `statuses.paralyze`!)
 -- =============================================================================
 type RingState = { speed_px: number }
 
@@ -453,7 +542,7 @@ local ZAPRING_KIND = new.kind {
             end
             me:setup_collision(collision.attack, collision.hits_navis, 0)
             me.collision:set_hit_effect(sparks.elec)
-            me.collision.status_base = PARALYZE_240
+            me.collision.status_base = PARALYZE_90
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
@@ -494,7 +583,7 @@ local function make_zapring_action(id: string, speed_px: number): Action
                 me:set_animation(anims.ZAPRING)
                 me:open_counter_window()
                 me:set_status("using_action", true)
-                attachment.attach(me, ZAPRING_ARM, "related", 0)
+                attachment.attach(me, YOYO_ARM, "related", 0)
                 s.timer = 0
                 me.step_init = 4
                 return
@@ -523,14 +612,16 @@ local function make_zapring_action(id: string, speed_px: number): Action
 end
 
 -- =============================================================================
--- 4. Yo-Yo1..3 (Chips 74..76): Out -> 3-hit spin at x + 3*facing -> Return!
+-- 4. Yo-Yo1..3 (Chips 74..76, `Atk44` `0x080ADEC4`):
+--    `"10-36"` blade (`"0c-2b"` arm, `SFX 0xBD`, `8`f/panel) out to `x+3*facing` (`1` hit/panel),
+--    lingers spinning at `x+3*facing` for `2` extra `8`f hit-resets (`= 3` hits on 3rd panel!), then returns!
 -- =============================================================================
-type YoYoState = { stage: number, tick: number, hits: number, max_x: number }
+type YoYoState = { stage: number, tick: number, extra_hits: number, max_x: number }
 
 local YOYO_KIND = new.kind {
     id = "ranged/yoyo",
     pool = "attack",
-    state = { stage = "u8", tick = "u8", hits = "u8", max_x = "i8" },
+    state = { stage = "u8", tick = "u8", extra_hits = "u8", max_x = "i8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -540,7 +631,7 @@ local YOYO_KIND = new.kind {
             end
             me.visible = true
             local sprite = me.sprite
-            sprite:load(SPREADER_SHOT_SPRITE)
+            sprite:load(YOYO_BLADE_SPRITE)
             sprite.shadow = "with_sprite"
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -548,15 +639,16 @@ local YOYO_KIND = new.kind {
             local s = me.state :: YoYoState
             s.stage = 0
             s.tick = 0
-            s.hits = 0
+            s.extra_hits = 0
             if not me:create_collision() then
                 me:free()
                 return
             end
-            me:setup_collision(collision.slash, collision.hits_navis, 0)
+            me:setup_collision(collision.slash, collision.hits_navis, 1)
             me.collision:set_hit_effect(sparks.shock)
             me.collision:set_region(regions.single)
             me.collision:present()
+            battle.play_sound(YOYO_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -573,44 +665,41 @@ local YOYO_KIND = new.kind {
                 c:present()
                 return
             end
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
+            end
             local s = me.state :: YoYoState
             s.tick += 1
             if s.stage == 0 then
-                if s.tick >= 4 then
+                if s.tick >= 8 then
                     s.tick = 0
                     if me.panel_x == s.max_x or not field.valid(me.panel_x + me.facing, me.panel_y) then
                         s.stage = 1
+                        s.extra_hits = 0
                     else
                         me.panel_x += me.facing
                         me:set_coordinates_from_panel()
                         me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
-                        c.panel_x = me.panel_x
+                        me:setup_collision(collision.slash, collision.hits_navis, 1)
+                        c:set_hit_effect(sparks.shock)
+                        c:set_region(regions.single)
                     end
                 end
             elseif s.stage == 1 then
-                if s.tick % 6 == 0 then
-                    s.hits += 1
-                    hitbox.spawn(me, {
-                        panel_x = me.panel_x,
-                        panel_y = me.panel_y,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = regions.single,
-                        hit_effect = sparks.shock,
-                        target = collision.hits_navis,
-                        self_type = collision.slash,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = if s.hits >= 2 then 3 else 0,
-                    })
-                    if s.hits >= 2 then
+                -- Already dealt 1st hit on arrival at `max_x`; re-arm twice every `8`f for `3` total peak hits!
+                if s.tick >= 8 then
+                    s.tick = 0
+                    s.extra_hits += 1
+                    me:setup_collision(collision.slash, collision.hits_navis, if s.extra_hits >= 2 then 3 else 1)
+                    c:set_hit_effect(sparks.shock)
+                    c:set_region(regions.single)
+                    battle.play_sound(YOYO_SOUND)
+                    if s.extra_hits >= 2 then
                         s.stage = 2
-                        s.tick = 0
-                        c:set_region(nil)
                     end
                 end
             else
-                if s.tick >= 3 then
+                if s.tick >= 8 then
                     s.tick = 0
                     local nx = me.panel_x - me.facing
                     local owner = me.related1
@@ -623,6 +712,9 @@ local YOYO_KIND = new.kind {
                     me.panel_x = nx
                     me:set_coordinates_from_panel()
                     me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+                    me:setup_collision(collision.slash, collision.hits_navis, 1)
+                    c:set_hit_effect(sparks.shock)
+                    c:set_region(regions.single)
                 end
             end
             c:present()
@@ -639,7 +731,8 @@ local function make_yoyo_action(id: string): Action
         state = { timer = "u16" },
         update = function(me: Object, s: ActTimer)
             if me.step_init == 0 then
-                me:set_animation(anims.THROW_LOW)
+                me:set_animation(anims.ZAPRING)
+                attachment.attach(me, YOYO_ARM, "related", 0)
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 s.timer = 0
@@ -648,7 +741,6 @@ local function make_yoyo_action(id: string): Action
             end
             s.timer += 1
             if s.timer == 6 then
-                battle.play_sound(THROW_SOUND)
                 local sx = me.panel_x + me.facing
                 if field.valid(sx, me.panel_y) then
                     local y = battle.spawn(YOYO_KIND)
@@ -661,7 +753,8 @@ local function make_yoyo_action(id: string): Action
                         ;(y.state :: YoYoState).max_x = math.clamp(me.panel_x + me.facing * 3, 1, 6)
                     end
                 end
-            elseif s.timer >= 34 then
+            elseif s.timer >= 54 then
+                me.related1 = nil
                 me:exit_attack()
             end
         end,
@@ -669,7 +762,8 @@ local function make_yoyo_action(id: string): Action
 end
 
 -- =============================================================================
--- 5. MagBomb1..3 (Chips 77..79): Thrown Elec bomb 3 panels ahead + Immobilize + Magnet!
+-- 5. MagBomb1..3 (Chips 77..79, `Atk63` `0x080B2658`):
+--    `"0c-27"` thrown `3` panels ahead (`43`f arc, `SFX 0x77`) -> `SFX 0x8F` + `300`f `immobilize_300`!
 -- =============================================================================
 type MagBombState = { land_px: number, land_py: number, ticks_left: number, vz: number }
 
@@ -687,13 +781,13 @@ local MAGBOMB_KIND = new.kind {
             local s = me.state :: MagBombState
             me.visible = true
             local sprite = me.sprite
-            sprite:load(BOMB_SPRITE)
+            sprite:load(MAGBOMB_SPRITE)
             sprite.shadow = "ground"
             sprite.palette = 0
-            me.anim, me.anim_loaded = 1, 0xFF
-            s.ticks_left = 40
+            me.anim, me.anim_loaded = 0, 0xFF
+            s.ticks_left = 43
             s.vz = 0x02_72EF
-            me.vel = Vec3.new(me.facing * 0x03_0000, 0, 0x02_72EF)
+            me.vel = Vec3.new(me.facing * 0x02_C800, 0, 0x02_72EF)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -708,7 +802,7 @@ local MAGBOMB_KIND = new.kind {
             local s = me.state :: MagBombState
             s.ticks_left -= 1
             if s.ticks_left > 0 then
-                s.vz = int.i32(s.vz - 0x2C00)
+                s.vz = int.i32(s.vz - 0x2800)
                 local p = me.pos
                 local nz = int.i32(p.z + s.vz)
                 if nz > 0 then
@@ -719,7 +813,6 @@ local MAGBOMB_KIND = new.kind {
             end
             local lx, ly = s.land_px, s.land_py
             if field.valid(lx, ly) and field.solid(lx, ly) then
-                field.set_type(lx, ly, "magnet")
                 hitbox.spawn(me, {
                     panel_x = lx,
                     panel_y = ly,
@@ -732,11 +825,14 @@ local MAGBOMB_KIND = new.kind {
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 3,
-                    status = IMMOBILIZE_120,
+                    status = IMMOBILIZE_300,
                 })
                 local cx, cy = field.center(lx, ly)
                 battle.effect(Vec3.new(cx, cy, 0), PARA_FX)
-                battle.play_sound(ZAPRING_SOUND)
+                battle.play_sound(MAGBOMB_LAND_SOUND)
+            else
+                local cx, cy = field.center(math.clamp(lx, 1, 6), math.clamp(ly, 1, 3))
+                battle.effect(Vec3.new(cx, cy, 0), PUFF_FX)
             end
             me.visible = false
             me:set_lifecycle("destroy")
@@ -783,7 +879,7 @@ end
 
 -- =============================================================================
 -- 6. Tornado (61, Null), Twister (62, Wood), Blower (63, Fire):
---    8 rapid hits 2 panels ahead (`hit_mod = 1`, NO wind barrier-pop in EXE2!).
+--    `8` rapid hits `2` panels ahead (`"0c-2e"` vortex, `"0c-18"` arm, `hit_mod = 1`, NO terrain multiplier!).
 -- =============================================================================
 type VortexState = { hits: number, tick: number, style: number }
 
@@ -803,19 +899,14 @@ local VORTEX_KIND = new.kind {
             s.tick = 0
             me.visible = true
             local sprite = me.sprite
-            if s.style == 1 then
-                sprite:load(TWISTER_SPRITE)
-            elseif s.style == 2 then
-                sprite:load(FLAMETHROWER_SPRITE)
-            else
-                sprite:load(TORNADO_SPRITE)
-            end
+            sprite:load(TORNADO_SPRITE)
+            sprite.palette = s.style
             sprite.shadow = "with_sprite"
             sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            battle.play_sound(if s.style == 2 then FLAME_SOUND else TWISTER_SOUND)
+            battle.play_sound(TWISTER_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -843,7 +934,7 @@ local VORTEX_KIND = new.kind {
                     hit_mod = 1,
                 })
                 if s.hits == 5 then
-                    battle.play_sound(if s.style == 2 then FLAME_SOUND else TWISTER_SOUND)
+                    battle.play_sound(TWISTER_SOUND)
                 end
             end
             s.tick += 1
@@ -859,7 +950,6 @@ local VORTEX_KIND = new.kind {
 }
 
 local function make_vortex_action(id: string, elem: number, style: number): Action
-    local arm = if style == 2 then FLAME_ARM else TWISTER_ARM
     return new.action {
         id = id,
         state = { timer = "u16" },
@@ -868,7 +958,7 @@ local function make_vortex_action(id: string, elem: number, style: number): Acti
                 me:set_animation(anims.TWISTER_WINDUP)
                 me:open_counter_window()
                 me:set_status("using_action", true)
-                attachment.attach(me, arm, "related", 0)
+                attachment.attach(me, TWISTER_ARM, "related", 0)
                 s.timer = 0
                 me.step_init = 4
                 return
@@ -900,46 +990,138 @@ local function make_vortex_action(id: string, elem: number, style: number): Acti
 end
 
 -- =============================================================================
--- 7. Burner (Chip 64), Spice1..3 (Chips 68..70), Sparker (Chip 253)
+-- 7. Burner (Chip 64, `Atk4B` `0x080AEB6C`), Spice1..3 (Chips 68..70, `Atk4E` `0x080AF0C8`),
+--    and Sparker (Chip 253, `ChipAct48` `0x080888B0`)!
 -- =============================================================================
 local BURNER_ACTION = new.action {
     id = "burner/action",
     state = { timer = "u16" },
     update = function(me: Object, s: ActTimer)
         if me.step_init == 0 then
-            me:set_animation(anims.FLAMETHROWER)
-            me:open_counter_window()
+            me:set_animation(anims.idle(me))
             me:set_status("using_action", true)
-            attachment.attach(me, FLAME_ARM, "related", 0)
+            if me.has_collision then
+                me.collision:set_region(nil)
+            end
+            -- Erupt `"10-18"` Heat pillar on MegaMan's OWN panel `(me.panel_x, me.panel_y)` first!
+            local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
+            hitbox.spawn(me, {
+                panel_x = me.panel_x,
+                panel_y = me.panel_y,
+                element = 1, -- fire
+                z = 0,
+                region = regions.single,
+                hit_effect = sparks.fire,
+                target = collision.hits_navis,
+                self_type = collision.attack,
+                damage = bit32.band(word, 0xFFFF),
+                stamina = bit32.rshift(word, 16),
+                hit_mod = 3,
+                active = 15,
+            })
+            battle.region_effects(me.panel_x, me.panel_y, regions.single, me.alliance, BURNER_PILLAR_FX, 0)
+            battle.play_sound(HEAT_PILLAR_SOUND)
             s.timer = 0
             me.step_init = 4
             return
         end
         s.timer += 1
         if s.timer == 10 then
-            me:set_animation(anims.FLAMETHROWER_HOLD)
-            battle.play_sound(FLAME_SOUND)
+            -- 10f later: erupt on the 4 orthogonal neighbor panels `(x+-1, y), (x, y+-1)`!
             local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-            local tx = me.panel_x + me.facing
-            if field.valid(tx, me.panel_y) then
-                hitbox.spawn(me, {
-                    panel_x = tx,
-                    panel_y = me.panel_y,
-                    element = 1, -- fire
-                    z = 0,
-                    region = regions.line,
-                    hit_effect = sparks.fire,
-                    target = collision.hits_navis,
-                    self_type = collision.attack,
-                    damage = bit32.band(word, 0xFFFF),
-                    stamina = bit32.rshift(word, 16),
-                    hit_mod = 3,
-                })
-                battle.region_effects(tx, me.panel_y, regions.line, me.alliance, BLAST_FX, 0)
+            hitbox.spawn(me, {
+                panel_x = me.panel_x,
+                panel_y = me.panel_y,
+                element = 1, -- fire
+                z = 0,
+                region = regions.beside,
+                hit_effect = sparks.fire,
+                target = collision.hits_navis,
+                self_type = collision.attack,
+                damage = bit32.band(word, 0xFFFF),
+                stamina = bit32.rshift(word, 16),
+                hit_mod = 3,
+                active = 15,
+            })
+            battle.region_effects(me.panel_x, me.panel_y, regions.beside, me.alliance, BURNER_PILLAR_FX, 0)
+            battle.play_sound(HEAT_PILLAR_SOUND)
+        elseif s.timer >= 28 then
+            if me.has_collision then
+                me.collision:set_region(regions.single)
+                me:update_collision_panels()
             end
-        elseif s.timer >= 32 then
-            me.related1 = nil
             me:exit_attack()
+        end
+    end,
+}
+
+-- Spice1..3 (`Atk4E` `0x080AF0C8..0x080AF190`): sweeps columns `1..6` (`8`f/col) erupting
+-- `"10-4e"` Wood spores (`hit_mod = 1`, `r4 = 0x0102FE01`) ONLY on Grass panels (`0` hits if no Grass)!
+type SpiceSweepState = { col: number, tick: number }
+
+local SPICE_SWEEP_KIND = new.kind {
+    id = "ranged/spice-sweep",
+    pool = "attack",
+    state = { col = "u8", tick = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = false
+            local s = me.state :: SpiceSweepState
+            s.col = 1
+            s.tick = 0
+            me:set_lifecycle("update")
+        elseif l == "update" then
+            if battle.over() then
+                me:set_lifecycle("destroy")
+                return
+            end
+            if battle.dimmed() then
+                return
+            end
+            local s = me.state :: SpiceSweepState
+            if s.tick == 0 then
+                local cx = if me.alliance == 0 then s.col else (7 - s.col)
+                local any_col_grass = false
+                for py = 1, 3 do
+                    local p = field.panel(cx, py)
+                    if p and p.kind == "grass" then
+                        any_col_grass = true
+                        hitbox.spawn(me, {
+                            panel_x = cx,
+                            panel_y = py,
+                            element = 4, -- wood
+                            z = 0,
+                            region = regions.single,
+                            hit_effect = sparks.wood,
+                            target = collision.hits_navis,
+                            self_type = collision.attack,
+                            damage = me.damage,
+                            stamina = me.stamina,
+                            hit_mod = 1,
+                        })
+                        local fx_x, fx_y = field.center(cx, py)
+                        battle.effect(Vec3.new(fx_x, fx_y, 0), SPICE_SPORE_FX)
+                    end
+                end
+                if any_col_grass then
+                    battle.play_sound(ZAPRING_SOUND)
+                end
+            end
+            s.tick += 1
+            if s.tick >= 8 then
+                s.tick = 0
+                s.col += 1
+                if s.col > 6 then
+                    me:set_lifecycle("destroy")
+                end
+            end
+        else
+            me:destroy()
         end
     end,
 }
@@ -953,119 +1135,112 @@ local function make_spice_action(id: string): Action
                 me:set_animation(anims.THROW_LOW)
                 me:open_counter_window()
                 me:set_status("using_action", true)
+                local sw = battle.spawn(SPICE_SWEEP_KIND)
+                if sw then
+                    sw.panel_x, sw.panel_y = me.panel_x, me.panel_y
+                    sw.alliance, sw.flip = me.alliance, me.flip
+                    sw.element = 4
+                    sw:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                end
                 s.timer = 0
                 me.step_init = 4
                 return
             end
             s.timer += 1
-            if s.timer == 10 then
-                battle.play_sound(CONFUSE_SOUND)
-                local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                local dmg = bit32.band(word, 0xFFFF)
-                local stam = bit32.rshift(word, 16)
-                local opp_side = bit32.bxor(me.alliance, 1)
-                local any_grass = false
-                for py = 1, 3 do
-                    for px = 1, 6 do
-                        local p = field.panel(px, py)
-                        if p and p.kind == "grass" and p.alliance == opp_side then
-                            any_grass = true
-                            hitbox.spawn(me, {
-                                panel_x = px,
-                                panel_y = py,
-                                element = 4,
-                                z = 0,
-                                region = regions.single,
-                                hit_effect = sparks.wood,
-                                target = collision.hits_navis,
-                                self_type = collision.attack,
-                                damage = dmg,
-                                stamina = stam,
-                                hit_mod = 3,
-                                status = CONFUSE_180,
-                            })
-                            local cx, cy = field.center(px, py)
-                            battle.effect(Vec3.new(cx, cy, 0), PUFF_FX)
-                        end
-                    end
-                end
-                if not any_grass then
-                    local tx = me.panel_x + me.facing
-                    if field.valid(tx, me.panel_y) then
-                        hitbox.spawn(me, {
-                            panel_x = tx,
-                            panel_y = me.panel_y,
-                            element = 4,
-                            z = 0,
-                            region = regions.wide,
-                            hit_effect = sparks.wood,
-                            target = collision.hits_navis,
-                            self_type = collision.attack,
-                            damage = dmg,
-                            stamina = stam,
-                            hit_mod = 3,
-                            status = CONFUSE_180,
-                        })
-                        battle.region_effects(tx, me.panel_y, regions.wide, me.alliance, PUFF_FX, 0)
-                    end
-                end
-            elseif s.timer >= 26 then
+            if s.timer >= 20 then
                 me:exit_attack()
             end
         end,
     }
 end
 
+-- Sparker (`Chip 253`, AE2E `ChipAct48` `0x080888B0`):
+-- Elec Style gate (`api.style_element == "elec"`), charges `+1` Elec dmg every `2`f while `A` held (max `+100`),
+-- then fires wide Elec burst (`SFX 0xBB`)!
+type SparkerState = { timer: number, charge_ticks: number, fired: boolean, fizzle: boolean }
+
 local SPARKER_ACTION = new.action {
     id = "sparker/action",
-    state = { timer = "u16" },
-    update = function(me: Object, s: ActTimer)
+    state = { timer = "u16", charge_ticks = "u16", fired = "bool", fizzle = "bool" },
+    update = function(me: Object, s: SparkerState)
         if me.step_init == 0 then
+            if api.style_element(me.alliance) ~= "elec" then
+                api.start_fizzle(me)
+                s.timer = 0
+                s.charge_ticks = 0
+                s.fired = false
+                s.fizzle = true
+                me.step_init = 4
+                return
+            end
             me:set_animation(anims.ZAPRING)
             me:open_counter_window()
             me:set_status("using_action", true)
-            attachment.attach(me, ZAPRING_ARM, "related", 0)
             s.timer = 0
+            s.charge_ticks = 0
+            s.fired = false
+            s.fizzle = false
             me.step_init = 4
             return
         end
-        s.timer += 1
-        if s.timer == 8 then
+        if s.fizzle then
+            s.timer += 1
+            if s.timer >= 10 then
+                me:exit_attack()
+            end
+            return
+        end
+        if not s.fired then
+            if me:held("a") and s.charge_ticks < 200 then
+                s.charge_ticks += 1
+                me.sprite.white = (s.charge_ticks % 2 == 1)
+                return
+            end
+            me.sprite.white = false
+            s.fired = true
+            s.timer = 0
+            local bonus = math.min(100, math.floor(s.charge_ticks / 2))
+            local word = int.u32(math.min(9999, me.attack_damage + bonus) + me.hit_param * 0x10000 + me.extra)
+            local tx = me.panel_x + me.facing
             battle.play_sound(LIGHTNING_SOUND)
-            local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-            local area = regions.other_area[me.alliance]
-            hitbox.spawn(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = 3, -- elec
-                z = 0,
-                region = area,
-                hit_effect = sparks.elec,
-                target = collision.hits_navis,
-                self_type = collision.attack,
-                damage = bit32.band(word, 0xFFFF),
-                stamina = bit32.rshift(word, 16),
-                hit_mod = 3,
-                status = PARALYZE_240,
-            })
-            battle.region_effects(me.panel_x, me.panel_y, area, me.alliance, PARA_FX, 0)
             battle.palette_flash(0, 4, false, false)
-        elseif s.timer >= 28 then
-            me.related1 = nil
+            if field.valid(tx, me.panel_y) then
+                hitbox.spawn(me, {
+                    panel_x = tx,
+                    panel_y = me.panel_y,
+                    element = 3, -- elec
+                    z = 0,
+                    region = regions.wide,
+                    hit_effect = sparks.elec,
+                    target = collision.hits_navis,
+                    self_type = collision.attack,
+                    damage = bit32.band(word, 0xFFFF),
+                    stamina = bit32.rshift(word, 16),
+                    hit_mod = 3,
+                })
+                battle.region_effects(tx, me.panel_y, regions.wide, me.alliance, PARA_FX, 0)
+            end
+            return
+        end
+        s.timer += 1
+        if s.timer >= 20 then
+            me.sprite.white = false
             me:exit_attack()
         end
     end,
 }
 
 -- =============================================================================
--- 8. CrsShld1..3 (Chips 85..87): Guard shield counter-bites down row on hit!
+-- 8. CrsShld1..3 (Chips 85..87, `0x080873CA` `sub=3..5` & `Atk4F` `0x080AF1F0`):
+--    `26`f Guard (`"0c-2f"` `pal 0/1/2`, `SFX 0x8C`); ONLY if struck while guarding fires
+--    `12 px/f` counter jaw (`SFX 0x111` `curse-bite`, `130/170/210` Null)!
 -- =============================================================================
-type CrsBiteState = { tick: number }
+type CrsBiteState = { pal: number }
 
 local CRSSHLD_BITE_KIND = new.kind {
     id = "ranged/crsshld-bite",
     pool = "attack",
-    state = { tick = "u8" },
+    state = { pal = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1076,12 +1251,12 @@ local CRSSHLD_BITE_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(CRSSHLD_SPRITE)
+            sprite.palette = (me.state :: CrsBiteState).pal
             sprite.shadow = "with_sprite"
             sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = 3, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x0C_0000)
-            ;(me.state :: CrsBiteState).tick = 0
             if not me:create_collision() then
                 me:free()
                 return
@@ -1090,6 +1265,7 @@ local CRSSHLD_BITE_KIND = new.kind {
             me.collision:set_hit_effect(sparks.heavy)
             me.collision:set_region(regions.single)
             me.collision:present()
+            battle.play_sound(CURSE_BITE_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -1107,7 +1283,7 @@ local CRSSHLD_BITE_KIND = new.kind {
                 return
             end
             local p = me.pos
-            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x0A_0000), p.y, p.z)
+            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x0C_0000), p.y, p.z)
             me:set_panel_from_coordinates()
             if not field.valid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
@@ -1126,9 +1302,8 @@ local CRSSHLD_BITE_KIND = new.kind {
 
 type CrsActState = { timer: number, bit: boolean }
 
-local CRSSHLD_LOOK = attachment.look { sprite = CRSSHLD_SPRITE, palette = 0 }
-
-local function make_crsshld_action(id: string): Action
+local function make_crsshld_action(id: string, pal: number): Action
+    local look = attachment.look { sprite = CRSSHLD_SPRITE, palette = pal }
     return new.action {
         id = id,
         state = { timer = "u16", bit = "bool" },
@@ -1137,7 +1312,7 @@ local function make_crsshld_action(id: string): Action
                 me:set_animation(anims.idle(me))
                 me:set_status("guard", true)
                 me:set_status("using_action", true)
-                attachment.attach(me, CRSSHLD_LOOK, "related", 0)
+                attachment.attach(me, look, "related", 0)
                 battle.play_sound(SHIELD_SOUND)
                 s.timer = 0
                 s.bit = false
@@ -1157,11 +1332,12 @@ local function make_crsshld_action(id: string): Action
                         b.alliance, b.flip = me.alliance, me.flip
                         b.element = 0
                         b:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                        ;(b.state :: CrsBiteState).pal = pal
                     end
                 end
-                s.timer = 26
+                s.timer = 16
             end
-            if s.timer >= 36 then
+            if (not s.bit and s.timer >= 26) or (s.bit and s.timer >= 26) then
                 me.related1 = nil
                 me:set_status("guard", false)
                 me:exit_attack()
@@ -1174,7 +1350,7 @@ end
 -- Chip Definitions (28 chips)
 -- =============================================================================
 local ratton1: Chip = {
-    action = make_ratton_action("ratton1/action", 12),
+    action = make_ratton_action("ratton1/action", 1),
     codes = { "H", "I", "J", "K", "L", "*" },
     element = "null",
     family = "null",
@@ -1188,7 +1364,7 @@ local ratton1: Chip = {
 }
 
 local ratton2: Chip = {
-    action = make_ratton_action("ratton2/action", 9),
+    action = make_ratton_action("ratton2/action", 2),
     codes = { "J", "K", "L", "M", "N", "*" },
     element = "null",
     family = "null",
@@ -1202,7 +1378,7 @@ local ratton2: Chip = {
 }
 
 local ratton3: Chip = {
-    action = make_ratton_action("ratton3/action", 6),
+    action = make_ratton_action("ratton3/action", 3),
     codes = { "L", "M", "N", "O", "P", "*" },
     element = "null",
     family = "null",
@@ -1524,7 +1700,7 @@ local sparker: Chip = {
 }
 
 local crsshld1: Chip = {
-    action = make_crsshld_action("crsshld1/action"),
+    action = make_crsshld_action("crsshld1/action", 0),
     codes = { "A", "O", "P", "S", "Z", "*" },
     element = "null",
     family = "null",
@@ -1538,7 +1714,7 @@ local crsshld1: Chip = {
 }
 
 local crsshld2: Chip = {
-    action = make_crsshld_action("crsshld2/action"),
+    action = make_crsshld_action("crsshld2/action", 1),
     codes = { "A", "O", "P", "T", "V", "*" },
     element = "null",
     family = "null",
@@ -1552,7 +1728,7 @@ local crsshld2: Chip = {
 }
 
 local crsshld3: Chip = {
-    action = make_crsshld_action("crsshld3/action"),
+    action = make_crsshld_action("crsshld3/action", 2),
     codes = { "A", "O", "P", "U", "W", "*" },
     element = "null",
     family = "null",

@@ -11,7 +11,7 @@ local collision, regions, sparks = h.collision, h.regions, h.sparks
 -- =============================================================================
 -- 1. ToadMan Homing Melody Note (`Atk 0x41` `0x080AD940`):
 --    `"10-2a"` note advancing `1` col / `8`f over holes, steering `y` by `+-1` toward locked enemy,
---    dealing `100/140/180` Elec (`hit_mod = 1`) + `90`f `Freeze` (`statuses.freeze`)!
+--    dealing `100/140/180` Elec (`hit_mod = 1`) + `90`f `Paralyze` (`statuses.paralyze`, Mask `0x30` bit `0x01`)!
 -- =============================================================================
 type ToadNoteState = { tick: number, has_lock: boolean, lock_side: number, lock_slot: number }
 
@@ -40,8 +40,9 @@ local TOAD_NOTE_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack, collision.hits_navis, 1)
-            me.collision.status_base = statuses.freeze
+            -- AE2E `0x080830BA`: Paralyze zeroes `col[+0x0B]` (`recv_hit_mod = 0`), so no flinch/mercy persists across dim!
+            me:setup_collision(collision.attack, collision.hits_navis, 0)
+            me.collision.status_base = statuses.paralyze
             me.collision:set_hit_effect(sparks.elec)
             me.collision:set_region(regions.single)
             me.collision:present()

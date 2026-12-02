@@ -67,6 +67,8 @@ anims.PANLOUT = 13
 anims.PANLOUT_END = 14
 anims.HAMMER = 13
 anims.DASH = 22
+anims.DASH_PRE = 23
+anims.DASH_FLY = 24
 anims.TWISTER_WINDUP = 25
 anims.TWISTER_OPEN = 26
 anims.TWISTER_HOLD = 27
@@ -83,7 +85,9 @@ anims.ZAPRING_HOLD = 49
 anims.THROW_ARM = 37
 anims.GTSSHOOT_FLY = 38
 anims.GTSSHOOT_HIT = 39
+anims.KUNAI_THROW = 54
 anims.PUNCH_COMBO = 55
+anims.SLASHER_SWING = 56
 
 function anims.style_index(me: Object): number
     return anims.STYLE_INDEX[api.style_type(me.alliance)] or 0

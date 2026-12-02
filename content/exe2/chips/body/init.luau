@@ -13,8 +13,9 @@ local dimming_chips = require("@exelib/dimming")
 local plus = require("../lib/plus")
 local spawners = require("../lib/spawners")
 
-local INVIS_SOUND = asset.sound("invisible")
-local TRANSFORM_SOUND = asset.sound("style-transform")
+local INVIS_SOUND = asset.sound("invisible") -- SFX `0x91` (`UnderSht`, `Anti*`)
+local VANISH_SOUND = asset.sound("body-vanish") -- SFX `0x86` (`Invis1..3`, `DropDown`, `PopUp`, `Shadow1..3`)
+local FADE_SOUND = asset.sound("fade") -- SFX `0x93` (`StoneBod`)
 local HEAL_FX = new.effect { sprite = asset.sprite("heal"), anim = 0, palette = 0, steps = 16 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
 
@@ -36,7 +37,7 @@ local function make_invis_action(id: string, ticks: number): Action
                 me:set_status_timer("flash", ticks)
                 me:set_status("invisible", true)
                 battle.effect(me.pos, HEAL_FX, me.alliance)
-                battle.play_sound(INVIS_SOUND)
+                battle.play_sound(VANISH_SOUND)
                 s.timer = 10
                 me.step = 4
                 return
@@ -71,14 +72,14 @@ local BODY_CTRL = new.kind {
                 if s.mode == 1 then
                     api.set_shadow(side, 0)
                     api.set_drop_down(side, s.ticks)
-                    battle.play_sound(INVIS_SOUND)
+                    battle.play_sound(VANISH_SOUND)
                 elseif s.mode == 2 then
                     api.set_shadow(side, 0)
                     api.set_pop_up(side, s.ticks)
-                    battle.play_sound(INVIS_SOUND)
+                    battle.play_sound(VANISH_SOUND)
                 elseif s.mode == 3 then
                     api.set_stone_body(side, s.ticks)
-                    battle.play_sound(TRANSFORM_SOUND)
+                    battle.play_sound(FADE_SOUND)
                 elseif s.mode == 4 then
                     if user then
                         user:set_status_timer("flash", 0)
@@ -87,7 +88,7 @@ local BODY_CTRL = new.kind {
                     api.set_drop_down(side, 0)
                     api.set_pop_up(side, 0)
                     api.set_shadow(side, s.ticks)
-                    battle.play_sound(INVIS_SOUND)
+                    battle.play_sound(VANISH_SOUND)
                 else
                     if user then
                         user:set_status("undershirt", true)

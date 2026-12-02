@@ -1,11 +1,11 @@
 --!strict
--- EXE2 VarSwrd command-input helper (Chip 121):
+-- EXE2 VarSwrd command-input helper (Chip 121, AE2E `ChipAct51` `0x08088C5C`, table `0x08088CE8`):
+--   Exact 5 sequences in EXE2 (Side-1 mirrors Left `0x20` <-> Right `0x10`; NO Elemental SonicBoom in EXE2):
 --   1. LongSwrd:   Down, Down+Fwd, Fwd
---   2. FtrSword:   Back, Down+Back, Down, Down+Fwd, Fwd
+--   2. HeroSwrd:   Back, Down+Back, Down, Down+Fwd, Fwd (3x1 line, bypasses Normal-Style gate!)
 --   3. WideSwrd:   Up, Fwd, Down
---   4. LifeSwrd:   Down, Back, Up, Fwd, Down (SFX 0xD6 `big-sword-swing`)
---   5. SonicBoom:  Back, B, Fwd, B (or Back, A+B, Fwd, A+B) -> 3 Null SonicBoom waves!
---   6. ElemSonic:  B, A, B, Back, Down, Up (with A held) -> 4 Elemental SonicBoom waves (Fire/Aqua/Elec/Wood)!
+--   4. LifeSwrd:   Down, Back, Up, Fwd, Down (2x3 `0c-2a` pal 0, SFX 0xD6 `big-sword-swing`)
+--   5. SonicBoom:  Back, A+B, Fwd, A+B -> 3 Null SonicBoom waves (`hit_mod = 3` on all 3)!
 
 local anims = require("../../lib/anims")
 local attachment = require("../../objects/attachment")
@@ -16,10 +16,10 @@ local swords = require("../../lib/swords")
 
 local varswrd = {}
 
-local CMD_CHIME_SOUND = asset.sound("cmd-chime")
+local CMD_CHIME_SOUND = asset.sound("custom-ok") -- AE2E `0x08088D7A`: SFX `0x6D`
 local SWORD_HIT = { hits = collision.hits_navis, is = collision.slash }
-local BIG_SLASH_FX = new.effect { sprite = asset.sprite("life-sword"), anim = 0, palette = 0, steps = 15 }
-local LINE_SLASH_FX = new.effect { sprite = asset.sprite("sword"), anim = 0, palette = 0, steps = 15 }
+local BIG_SLASH_FX = new.effect { sprite = asset.sprite("lifeswrd-slash"), anim = 0, palette = 0, steps = 15 }
+local LINE_SLASH_FX = new.effect { sprite = asset.sprite("dash"), anim = 3, palette = 2, steps = 15 }
 
 type BoomState = { timer: number, thrown: number, stage: number }
 
@@ -82,7 +82,7 @@ local ftrsword_pick: Chip = {
     id = "varswrd/ftrsword",
     action = swords.slash {
         id = "varswrd/ftrsword-action",
-        blade = swords.blade,
+        blade = swords.life_blade,
         hit = { region = regions.line, collision = SWORD_HIT, hit_mod = 3 },
         effect = LINE_SLASH_FX,
         sound = swords.swing,
@@ -96,7 +96,7 @@ local lifeswrd_pick: Chip = {
     id = "varswrd/lifeswrd",
     action = swords.slash {
         id = "varswrd/lifeswrd-action",
-        blade = swords.life_blade,
+        blade = swords.blade,
         hit = { region = regions.wide_long, collision = SWORD_HIT, hit_mod = 3 },
         effect = BIG_SLASH_FX,
         sound = swords.big_swing,
@@ -109,14 +109,6 @@ local lifeswrd_pick: Chip = {
 local sonicbom_pick: Chip = {
     id = "varswrd/sonicbom",
     action = make_sonic_action("varswrd/sonicbom-action", 3, { 0, 0, 0 }, true),
-    damage = 160,
-    element = "null",
-    family = "sword",
-}
-
-local elemsonic_pick: Chip = {
-    id = "varswrd/elemsonic",
-    action = make_sonic_action("varswrd/elemsonic-action", 4, { 1, 2, 3, 4 }, false),
     damage = 160,
     element = "null",
     family = "sword",
@@ -152,7 +144,6 @@ local SEQUENCES: { [number]: { { number } } } = {
         { 0x41, 0x11, 0x81, 0 },
         { 0x81, 0x21, 0x41, 0x11, 0x81, 0 },
         { 0x21, 0x03, 0x11, 0x03, 0 },
-        { 0x03, 0x01, 0x03, 0x21, 0x81, 0x41, 0 },
     },
     [1] = {
         { 0x81, 0xA1, 0x21, 0 },
@@ -160,7 +151,6 @@ local SEQUENCES: { [number]: { { number } } } = {
         { 0x41, 0x21, 0x81, 0 },
         { 0x81, 0x11, 0x41, 0x21, 0x81, 0 },
         { 0x11, 0x03, 0x21, 0x03, 0 },
-        { 0x03, 0x01, 0x03, 0x11, 0x81, 0x41, 0 },
     },
 }
 
@@ -178,16 +168,19 @@ local function become(me: Object, chip: Chip)
 end
 
 function varswrd.make_action(sword: Chip, wideswrd: Chip, longswrd: Chip): Action
-    local picks: { Chip } = { longswrd, ftrsword_pick, wideswrd, lifeswrd_pick, sonicbom_pick, elemsonic_pick }
+    local picks: { Chip } = { longswrd, ftrsword_pick, wideswrd, lifeswrd_pick, sonicbom_pick }
     return new.action {
         id = "varswrd/action",
-        state = { side = "u8", progress = "u8[6]" },
+        state = { side = "u8", progress = "u8[5]" },
         args = { sword = sword, picks = picks },
         update = function(me: Object, s: VarSwrdState)
             if me.step == 0 then
                 me.attack_count = 0x30
-                s.side = me.alliance
-                for i = 1, 6 do
+                -- Index by `me.flip` (matching `exe6/lib/swords/vari.luau`): in `saito`, `PlayerTick` is
+                -- console-relative (`Right` = forward on both Side 0 and Side 1 when `me.flip == 0`),
+                -- while `me.flip == 1` mirrors Left (`0x20`) <-> Right (`0x10`).
+                s.side = me.flip
+                for i = 1, 5 do
                     s.progress[i] = 0
                 end
                 me.marker = 0

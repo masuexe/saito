@@ -2,7 +2,18 @@
 -- EXE2 battle rules API (`content/exe2/rules/api.luau`):
 -- Safe accessors and body-state / trap / Zeta PA mutators shared across `rules/`, `lib/`, `navis/`, and `chips/`.
 
+local chip_hand = require("@exelib/chip_hand")
+
 local api = {}
+
+local FIZZLE_PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 0, steps = 16 }
+local FIZZLE_SOUND = asset.sound("areagrab-blocked") -- AE2E `ChipAct12_Fizzle` (`0x08086EE4`): SFX `0xB6`
+
+local GAIA_SKIP: { [string]: boolean } = {
+    muramasa = true,
+    custswrd = true,
+    ["chip-266"] = true,
+}
 
 export type TrapKind =
     "none"
@@ -196,6 +207,102 @@ end
 
 function api.arm_zeta(side: number, ticks: number, chip: Chip?, tier: number, extra: number)
     api.start_zeta(side, chip, ticks, tier, extra)
+end
+
+-- AE2E `ChipAct12_Fizzle` (`0x08086EE4`): Secret Link chips used in the wrong Style
+-- spawn a small puff at `(x + 4*facing px, y, z = 48 px)`, play SFX `0xB6`, wait `10`f, and exit.
+function api.start_fizzle(me: Object)
+    me:open_counter_window()
+    me:set_status("using_action", true)
+    local p = me.pos
+    battle.effect(Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000)), FIZZLE_PUFF_FX)
+    battle.play_sound(FIZZLE_SOUND)
+end
+
+-- AE2E `CustomConfirmApplyGaiaSwrdSteal` (`0x0800C20C..0x0800C2C8`):
+-- Scans `side`'s hand from `start_slot` (default `0`) for the first `gaiaswrd` (`0xFE`).
+-- Consumes all subsequent non-PA (`class ~= "program_advance"`) entries, adding `damage + attack_bonus + charge_bonus`
+-- of eligible damaging chips (`has_damage`, excluding `muramasa` and `custswrd`) to `gaiaswrd`'s `damage`,
+-- while preserving formed PAs (`class == "program_advance"`) with `attack_bonus = 0`, compacting slots,
+-- and syncing `navi.chips_held`. Returns the bonus damage absorbed on this call.
+function api.apply_gaia_hand_steal(side: number, start_slot: number?): number
+    local first = start_slot or 0
+    local gaia_slot = -1
+    for i = first, 9 do
+        local c = chip_hand.chip(side, i)
+        if c == nil then
+            break
+        end
+        if c.id == "gaiaswrd" then
+            gaia_slot = i
+            break
+        end
+    end
+    if gaia_slot < 0 then
+        return 0
+    end
+
+    local absorbed = 0
+    local kept: { { chip: Chip, damage: number, ab: number, cb: number, turn: number, marks: number } } = {}
+    local slot = gaia_slot + 1
+    local total_slots = slot
+    while slot < 10 do
+        local c = chip_hand.chip(side, slot)
+        if c == nil then
+            break
+        end
+        total_slots = slot + 1
+        local d = (battle.hand_entry(side, slot, "damage") :: number) or 0
+        local ab = (battle.hand_entry(side, slot, "attack_bonus") :: number) or 0
+        local cb = (battle.hand_entry(side, slot, "charge_bonus") :: number) or 0
+        local trn = (battle.hand_entry(side, slot, "turn") :: number) or 0
+        local mrk = (battle.hand_entry(side, slot, "marks") :: number) or 0
+        if c.class == "program_advance" then
+            kept[#kept + 1] = { chip = c, damage = d, ab = 0, cb = cb, turn = trn, marks = mrk }
+        else
+            local cid = c.id or ""
+            if chip_hand.damages(side, slot) and not GAIA_SKIP[cid] and d < 9999 then
+                absorbed += d + ab + cb
+            end
+        end
+        slot += 1
+    end
+
+    if absorbed > 0 then
+        local gd = (battle.hand_entry(side, gaia_slot, "damage") :: number) or 200
+        battle.set_hand_entry(side, gaia_slot, "damage", math.min(9999, gd + absorbed))
+    end
+
+    for i = gaia_slot + 1, total_slots - 1 do
+        local k = kept[i - gaia_slot]
+        if k ~= nil then
+            battle.set_hand_entry(side, i, "chip", k.chip)
+            battle.set_hand_entry(side, i, "damage", k.damage)
+            battle.set_hand_entry(side, i, "attack_bonus", k.ab)
+            battle.set_hand_entry(side, i, "charge_bonus", k.cb)
+            battle.set_hand_entry(side, i, "turn", k.turn)
+            battle.set_hand_entry(side, i, "marks", k.marks)
+        else
+            battle.set_hand_entry(side, i, "chip", nil)
+            battle.set_hand_entry(side, i, "damage", 0)
+            battle.set_hand_entry(side, i, "attack_bonus", 0)
+            battle.set_hand_entry(side, i, "charge_bonus", 0)
+        end
+    end
+
+    local cur = battle.hand_cursor(side)
+    local held_left = 0
+    for i = cur, 9 do
+        if chip_hand.chip(side, i) == nil then
+            break
+        end
+        held_left += 1
+    end
+    local navi = battle.player(side)
+    if navi then
+        navi.chips_held = held_left
+    end
+    return absorbed
 end
 
 return api

@@ -36,6 +36,7 @@ sparks.breaking = new.spark { sprite = HIT_SPARK, anim = 4, palette = 0, steps =
 sparks.roll = new.spark { sprite = HIT_SPARK, anim = 0, palette = 0, steps = 6 }
 sparks.shock = new.spark { sprite = HIT_SPARK, anim = 0, palette = 0, steps = 6 }
 sparks.blast = new.spark { sprite = EXPLOSION, anim = 0, palette = 0, steps = 29 }
+sparks.cannon = new.spark { sprite = asset.sprite("cannon-spark"), anim = 0, palette = 0, steps = 16 }
 
 function sparks.of_element(element: number): Spark
     return BY_ELEMENT[element] or BY_ELEMENT[0]

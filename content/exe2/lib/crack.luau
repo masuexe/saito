@@ -7,9 +7,10 @@ local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
 local sparks = require("./sparks")
 
-local panlout_tool = attachment.look { sprite = asset.sprite("guts-punch"), palette = 0 }
-local BREAK_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
-local BREAK_SOUND = asset.sound("panel-crack")
+local panlout_tool = attachment.look { sprite = asset.sprite("sword"), palette = 0 } -- AE2E `0x08086DC6`: `"0c-00"`
+local BREAK_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 0, steps = 16 }
+local SWING_SOUND = asset.sound("panlout-swing") -- SFX `0x79`
+local BREAK_SOUND = asset.sound("stone-break") -- SFX `0x95`
 
 local crack = {}
 
@@ -41,6 +42,7 @@ function crack.action(spec: CrackSpec): Action
                     me:set_animation(anims.PANLOUT)
                     me:open_counter_window()
                     attachment.attach(me, panlout_tool, "related", 0)
+                    battle.play_sound(SWING_SOUND)
                     me:set_status("using_action", true)
                     s.timer = 0
                     me.step_init = 4
@@ -53,28 +55,26 @@ function crack.action(spec: CrackSpec): Action
                     local damage = bit32.band(word, 0xFFFF)
                     local stamina = bit32.rshift(word, 16)
                     local broke_any = false
-                    if field.valid(base_x, base_y) and field.solid(base_x, base_y) then
-                        for _, p in panels do
-                            local px, py = base_x + dir * p[1], base_y + p[2]
-                            if field.valid(px, py) then
-                                battle.hitbox(me, {
-                                    panel_x = px,
-                                    panel_y = py,
-                                    element = me.attack_element,
-                                    z = 0,
-                                    region = regions.single,
-                                    hit_effect = sparks.heavy,
-                                    target = collision.hits_navis,
-                                    self_type = collision.breaking,
-                                    damage = damage,
-                                    stamina = stamina,
-                                    hit_mod = 1,
-                                })
-                                if field.break_empty(px, py) then
-                                    local cx, cy = field.center(px, py)
-                                    battle.effect(Vec3.new(cx, cy, 0), BREAK_FX, me.alliance)
-                                    broke_any = true
-                                end
+                    for _, p in panels do
+                        local px, py = base_x + dir * p[1], base_y + p[2]
+                        if field.valid(px, py) and field.solid(px, py) then
+                            battle.hitbox(me, {
+                                panel_x = px,
+                                panel_y = py,
+                                element = me.attack_element,
+                                z = 0,
+                                region = regions.single,
+                                hit_effect = sparks.heavy,
+                                target = collision.hits_navis,
+                                self_type = collision.breaking,
+                                damage = damage,
+                                stamina = stamina,
+                                hit_mod = 1,
+                            })
+                            if field.break_empty(px, py) then
+                                local cx, cy = field.center(px, py)
+                                battle.effect(Vec3.new(cx, cy, 0), BREAK_FX, me.alliance)
+                                broke_any = true
                             end
                         end
                     end

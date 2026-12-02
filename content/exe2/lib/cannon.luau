@@ -63,9 +63,6 @@ function cannon.action(spec: CannonSpec): Action
                 end
             else
                 s.timer += 1
-                if s.timer == 2 then
-                    me.related1 = nil
-                end
                 if me.sprite.steps >= 5 then
                     me.related1 = nil
                     me.overlay = nil

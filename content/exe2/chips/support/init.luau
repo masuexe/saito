@@ -27,6 +27,7 @@ local AIR_GUST_SPRITE = asset.sprite("air-gust")
 local POISMASK_SPRITE = asset.sprite("poismask")
 local ANUBIS_SPRITE = asset.sprite("anubis")
 local HEAL_SPRITE = asset.sprite("heal")
+local CATCHER_UFO_SPRITE = asset.sprite("catcher-ufo") -- AE2E `Atk67`: `"04-24"`
 
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 24 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
@@ -35,6 +36,7 @@ local PARA_FX = new.effect { sprite = asset.sprite("paralyze-fx"), anim = 0, pal
 local TRAP_MARK_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 7, palette = 0, steps = 24 }
 
 local APPEAR_SOUND = asset.sound("appear")
+local RECOVER_SOUND = asset.sound("sfx-recover") -- SFX `0x72`
 local FADE_SOUND = asset.sound("fade")
 local CRACK_SOUND = asset.sound("panel-crack")
 local QUAKE_SOUND = asset.sound("quake")
@@ -44,6 +46,12 @@ local LIGHTNING_SOUND = asset.sound("lightning")
 local STAGE_TICK_SOUND = asset.sound("areagrab-flash")
 local STAGE_DONE_SOUND = asset.sound("areagrab-fall")
 local INVIS_SOUND = asset.sound("invisible")
+local BUSTER_SOUND = asset.sound("buster-shot") -- SFX `0x6E` (`Mindbndr`)
+local ZAPRING_SOUND = asset.sound("zapring") -- SFX `0xB0` (`Catcher` launch)
+local CATCHER_STEAL_SOUND = asset.sound("catcher-steal") -- SFX `0x123` (`Catcher` steal)
+local ESCAPE_SOUND = asset.sound("escape-vanish") -- SFX `0x7C`
+local GRABRVNG_SOUND = asset.sound("program-advance-part") -- SFX `0xE3`
+local DELETED_SOUND = asset.sound("deleted") -- SFX `0x125` (`Poltrgst`)
 local CONFUSE_SOUND = asset.sound("confusion")
 local ERROR_SOUND = asset.sound("sfx-error")
 local BLAST_SOUND = asset.sound("hit-bomb")
@@ -82,6 +90,8 @@ local function make_recov_action(id: string, hp: number): Action
                     battle.play_sound(TRAP_MARK_SOUND)
                 else
                     me:heal(hp, false)
+                    battle.effect(me.pos, HEAL_FX, me.alliance)
+                    battle.play_sound(RECOVER_SOUND)
                 end
                 battle.bump_side_stat(me.alliance, 5, 1)
                 s.timer = 15
@@ -167,21 +177,23 @@ end
 -- 3. Geddon1..3 (133..135), Repair (140), GrabRvng (132), AirShoes (139),
 --    Escape (138), Jealosy (180), Poltrgst (260)
 -- =============================================================================
-type UtilCtrlState = { mode: number, bonus: number }
+type UtilCtrlState = { mode: number, bonus: number, waves_left: number, unit_dmg: number }
 
 local UTIL_CTRL = new.kind {
     id = "support/util-controller",
     pool = "effect",
-    state = { mode = "u8", bonus = "u16" },
+    state = { mode = "u8", bonus = "u16", waves_left = "u8", unit_dmg = "u16" },
     update = dimming_chips.phases {
         name = "SupportUtil",
         effect = function(me: Object)
             local s = me.state :: UtilCtrlState
+            local side = me.alliance
+            local opp_side = bit32.bxor(side, 1)
             if me.phase_init == 0 then
-                local side = me.alliance
-                local opp_side = bit32.bxor(side, 1)
+                s.waves_left = 0
+                s.unit_dmg = 0
                 if s.mode == 1 then
-                    -- Geddon1: crack all solid panels!
+                    -- Geddon1: crack all unoccupied solid panels!
                     for y = 1, 3 do
                         for x = 1, 6 do
                             field.crack(x, y)
@@ -202,13 +214,13 @@ local UTIL_CTRL = new.kind {
                             end
                         end
                     end
-                    battle.play_sound(QUAKE_SOUND)
+                    battle.play_sound(CRACK_SOUND)
                     battle.shake_camera(2, 30)
                 elseif s.mode == 3 then
-                    -- Geddon3: convert unoccupied solid panels into Poison swamp!
+                    -- Geddon3 (`0x080C4EC8`): convert ALL solid non-hole panels into Poison swamp!
                     for y = 1, 3 do
                         for x = 1, 6 do
-                            if field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+                            if field.solid(x, y) then
                                 field.overwrite(x, y, "poison")
                             end
                         end
@@ -226,7 +238,7 @@ local UTIL_CTRL = new.kind {
                     end
                     battle.play_sound(STAGE_DONE_SOUND)
                 elseif s.mode == 5 then
-                    -- GrabRvng: 30 * stolen enemy panels!
+                    -- GrabRvng (`0x080C6DF8`): `stolen` waves (`30`f apart) of `30` Null per stolen home panel (NO panel revert)!
                     local stolen = 0
                     for y = 1, 3 do
                         for x = 1, 6 do
@@ -237,8 +249,8 @@ local UTIL_CTRL = new.kind {
                         end
                     end
                     if stolen > 0 then
-                        local unit = bit32.band(dimming_chips.damage_plus(me, s.bonus), 0xFFFF)
-                        local total = math.min(9999, unit * stolen)
+                        s.unit_dmg = bit32.band(dimming_chips.damage_plus(me, s.bonus), 0xFFFF)
+                        s.waves_left = stolen - 1
                         local area = regions.other_area[side]
                         hitbox.dim(me, {
                             panel_x = me.panel_x,
@@ -249,11 +261,11 @@ local UTIL_CTRL = new.kind {
                             hit_effect = sparks.heavy,
                             target = collision.hits_navis,
                             self_type = collision.piercing,
-                            damage = total,
+                            damage = s.unit_dmg,
                             stamina = me.stamina,
                             hit_mod = 3,
                         })
-                        battle.play_sound(BLAST_SOUND)
+                        battle.play_sound(GRABRVNG_SOUND)
                     else
                         battle.play_sound(ERROR_SOUND)
                     end
@@ -271,9 +283,9 @@ local UTIL_CTRL = new.kind {
                     battle.play_sound(INVIS_SOUND)
                 elseif s.mode == 7 then
                     -- Escape!
-                    battle.play_sound(ERROR_SOUND)
+                    battle.play_sound(ESCAPE_SOUND)
                 elseif s.mode == 8 then
-                    -- Jealosy: destroys opponent's remaining queued hand chips and deals 50 per chip!
+                    -- Jealosy (`0x080C73B8`): destroys opponent's remaining queued hand chips and deals `N` hits (`10`f apart) of `50` Null!
                     local opp = battle.player(opp_side)
                     local destroyed = 0
                     local cur = battle.hand_cursor(opp_side)
@@ -293,8 +305,8 @@ local UTIL_CTRL = new.kind {
                         opp.chips_held = 0
                     end
                     if opp and not opp:status("dead") and destroyed > 0 then
-                        local unit = bit32.band(dimming_chips.damage_plus(me, s.bonus), 0xFFFF)
-                        local total = math.min(9999, unit * destroyed)
+                        s.unit_dmg = bit32.band(dimming_chips.damage_plus(me, s.bonus), 0xFFFF)
+                        s.waves_left = destroyed - 1
                         hitbox.dim(me, {
                             panel_x = opp.panel_x,
                             panel_y = opp.panel_y,
@@ -304,37 +316,83 @@ local UTIL_CTRL = new.kind {
                             hit_effect = sparks.chip_destruction,
                             target = collision.hits_navis,
                             self_type = collision.chip_destroy_break,
-                            damage = total,
+                            damage = s.unit_dmg,
                             stamina = me.stamina,
                             hit_mod = 3,
                         })
                         battle.play_sound(BLAST_SOUND)
+                        me.timer = if s.waves_left > 0 then 10 else 24
+                        me.phase_init = 4
+                        return
                     else
                         battle.play_sound(APPEAR_SOUND)
                     end
                 else
-                    -- Poltrgst: hurls all field obstacles at opponent actors for 200 dmg each!
+                    -- Poltrgst (`0x080C7B9C` + `0x08084D20`): hurls ALL eligible field obstacles on BOTH sides at opponent actors for `200` Null each!
                     local opp_actors = battle.alive_actors(opp_side)
-                    local tx, ty = if side == 0 then 5 else 2, 2
-                    if #opp_actors > 0 then
-                        tx, ty = opp_actors[1].panel_x, opp_actors[1].panel_y
-                    end
                     local word = dimming_chips.damage_plus(me, s.bonus)
                     local thrown_any = false
-                    for _, obj in field.all_objects(side) do
+                    for _, obj in field.all_objects() do
                         if obj.active and obstacle.present(obj) then
+                            local tx, ty = if side == 0 then 5 else 2, 2
+                            if #opp_actors > 0 then
+                                local pick = opp_actors[(battle.rng_positive() % #opp_actors) + 1]
+                                tx, ty = pick.panel_x, pick.panel_y
+                            end
                             obstacle.throw(obj, side, tx, ty, 16, word)
                             thrown_any = true
                         end
                     end
-                    battle.play_sound(if thrown_any then THROW_SOUND else APPEAR_SOUND)
+                    battle.play_sound(if thrown_any then DELETED_SOUND else APPEAR_SOUND)
                 end
                 me.timer = 30
                 me.phase_init = 4
+                return
             end
             local t = me.timer - 1
             me.timer = int.u16(t)
             if t <= 0 then
+                if s.waves_left > 0 then
+                    s.waves_left -= 1
+                    if s.mode == 5 then
+                        local area = regions.other_area[side]
+                        hitbox.dim(me, {
+                            panel_x = me.panel_x,
+                            panel_y = me.panel_y,
+                            element = 0,
+                            z = 0,
+                            region = area,
+                            hit_effect = sparks.heavy,
+                            target = collision.hits_navis,
+                            self_type = collision.piercing,
+                            damage = s.unit_dmg,
+                            stamina = me.stamina,
+                            hit_mod = 3,
+                        })
+                        battle.play_sound(GRABRVNG_SOUND)
+                        me.timer = if s.waves_left > 0 then 30 else 24
+                    else
+                        local opp = battle.player(opp_side)
+                        if opp and not opp:status("dead") then
+                            hitbox.dim(me, {
+                                panel_x = opp.panel_x,
+                                panel_y = opp.panel_y,
+                                element = 0,
+                                z = 0,
+                                region = regions.single,
+                                hit_effect = sparks.chip_destruction,
+                                target = collision.hits_navis,
+                                self_type = collision.chip_destroy_break,
+                                damage = s.unit_dmg,
+                                stamina = me.stamina,
+                                hit_mod = 3,
+                            })
+                            battle.play_sound(BLAST_SOUND)
+                        end
+                        me.timer = if s.waves_left > 0 then 10 else 24
+                    end
+                    return
+                end
                 dimming_chips.done(me)
             end
         end,
@@ -1186,13 +1244,14 @@ local POISMASK_OBJ = new.kind {
             if not battle.dimmed() then
                 me.timer -= 1
                 if me.timer <= 0 then
-                    me.timer = 6
+                    -- AE2E `Atk35` (`0x080AC174`): PoisMask = 1 HP / 10f on `(x+facing, y)`; PoisFace = 1 HP / 5f on fan!
+                    me.timer = if s.wide then 5 else 10
                     battle.hitbox(me, {
                         panel_x = me.panel_x,
                         panel_y = me.panel_y,
                         element = DRAIN_ELEMENT,
                         z = 0,
-                        region = if s.wide then regions.wide_long else regions.row,
+                        region = if s.wide then regions.fan else regions.single,
                         hit_effect = nil,
                         target = collision.nothing,
                         self_type = collision.drain,
@@ -1233,8 +1292,8 @@ local function make_poison_action(id: string, wide: boolean): Action
                         me.related1 = m
                     end
                 end
-                s.startup = 24
-                s.channel = 600
+                s.startup = 56
+                s.channel = 1144
                 me.step, me.step_init = 4, 0
             elseif me.step == 4 then
                 if s.startup > 0 then
@@ -1258,9 +1317,108 @@ local function make_poison_action(id: string, wide: boolean): Action
 end
 
 -- =============================================================================
--- 8. Catcher (136) & MindBndr (137): Non-dimming row utilities!
+-- 8. Catcher (136, `Atk67` `0x080B33A0`) & Mindbndr (137, `Atk01[5]` `0x080885F8`):
+--    - Catcher: `"04-24"` UFO (`SFX 0xB0`) glides down `me.panel_y`; bounces back if hit by an actor,
+--      or steals the first unoccupied enemy column (`SFX 0x123`)!
+--    - Mindbndr: `1`f/panel invisible hitscan wave (`SFX 0x6E`) dealing `30` Null + `180`f `Confuse`!
 -- =============================================================================
 type SimpleActState = { timer: number }
+
+type CatcherUfoState = { returning: boolean }
+
+local CATCHER_UFO_KIND = new.kind {
+    id = "support/catcher-ufo",
+    pool = "attack",
+    state = { returning = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(CATCHER_UFO_SPRITE)
+            sp.shadow = "ground"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+            ;(me.state :: CatcherUfoState).returning = false
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 0)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            battle.play_sound(ZAPRING_SOUND)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if battle.dimmed() then
+                c:present()
+                return
+            end
+            local s = me.state :: CatcherUfoState
+            if not s.returning and c.hit_flags ~= 0 then
+                s.returning = true
+            end
+            local side = me.alliance
+            if not s.returning then
+                local p = field.panel(me.panel_x, me.panel_y)
+                if p and p.alliance ~= side then
+                    -- Steal unoccupied panels in column `me.panel_x` (cannot steal backmost column `1` / `6`)!
+                    local back_col = if side == 0 then 6 else 1
+                    if me.panel_x ~= back_col then
+                        local stole_any = false
+                        for py = 1, 3 do
+                            local cp = field.panel(me.panel_x, py)
+                            if cp and cp.alliance ~= side and cp.kind ~= "missing" and field.check(me.panel_x, py, 0, OCCUPIED_PANEL) then
+                                field.set_alliance(me.panel_x, py, side)
+                                stole_any = true
+                            end
+                        end
+                        if stole_any then
+                            field.set_column_timer(me.panel_x, 1080)
+                            battle.effect(Vec3.new(me.pos.x, me.pos.y, 0), PUFF_FX)
+                            battle.play_sound(CATCHER_STEAL_SOUND)
+                            c:set_region(nil)
+                            me.visible = false
+                            me:set_lifecycle("destroy")
+                            return
+                        end
+                    end
+                end
+            end
+            local step_dir = if s.returning then -me.facing else me.facing
+            local pos = me.pos
+            me.pos = Vec3.new(int.i32(pos.x + step_dir * 0x06_0000), pos.y, pos.z)
+            me:set_panel_from_coordinates()
+            if not field.valid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:present()
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
 
 local MINDBNDR_SHOT = projectile.variant {
     id = "support/mindbndr-shot",
@@ -1285,7 +1443,7 @@ local MINDBNDR_ACTION = new.action {
         end
         s.timer += 1
         if s.timer == 4 then
-            battle.play_sound(CONFUSE_SOUND)
+            battle.play_sound(BUSTER_SOUND)
             local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
             projectile.spawn(me, me.panel_x + me.facing, me.panel_y, {
                 variant = MINDBNDR_SHOT,
@@ -1311,21 +1469,14 @@ local CATCHER_ACTION = new.action {
             return
         end
         s.timer += 1
-        if s.timer == 10 then
-            local side = me.alliance
-            local dir = me.facing
-            local x = me.panel_x + dir
-            while x >= 1 and x <= 6 do
-                local p = field.panel(x, me.panel_y)
-                if p and p.alliance ~= side and p.kind ~= "missing" and field.check(x, me.panel_y, 0, OCCUPIED_PANEL) then
-                    field.set_alliance(x, me.panel_y, side)
-                    field.set_column_timer(x, 0x708)
-                    local cx, cy = field.center(x, me.panel_y)
-                    battle.effect(Vec3.new(cx, cy, 0), PUFF_FX)
-                    battle.play_sound(STAGE_DONE_SOUND)
-                    break
+        if s.timer == 8 then
+            local sx = me.panel_x + me.facing
+            if field.valid(sx, me.panel_y) then
+                local u = battle.spawn(CATCHER_UFO_KIND)
+                if u then
+                    u.panel_x, u.panel_y = sx, me.panel_y
+                    u.alliance, u.flip = me.alliance, me.flip
                 end
-                x += dir
             end
         elseif s.timer >= 22 then
             me:exit_attack()

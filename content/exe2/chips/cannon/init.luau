@@ -16,9 +16,9 @@ local M_CANNON_ARM = attachment.look { sprite = cannon_sprite, palette = 2 }
 local SHOT = projectile.variant {
     id = "cannon/shot",
     collision = { is = collision.attack, hits = collision.hits_navis },
-    hit_mod = 3,
+    hit_mod = 2,
     element = "null",
-    spark = sparks.impact,
+    spark = sparks.cannon,
 }
 
 local cannon: Chip = {

@@ -148,6 +148,7 @@ local rules_def: Rules = {
         end,
         custom_result = function(side: number)
             custom.reset_class_uses(side)
+            api.apply_gaia_hand_steal(side, 0)
         end,
         fight_tick = function(side: number)
             local s = api.state(side)
