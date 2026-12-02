@@ -6,6 +6,8 @@
 //! `0x57B0`-byte dump of EWRAM `0x02000000..0x020057B0`:
 //! - `0x0030`: Event flags (`flag n` is bit `0x80 >> (n % 8)` at `0x0030 + n / 8`).
 //!   NaviCust part compression learned flags sit at `0x1700 + part_id`.
+//! - `0x1270`: Active ModTools EX code byte (`0x00` none, `0x1E..=0x41` for the 36 EX codes,
+//!   verified at `A6BE` `0x0803CD00` / `A3XE` `0x0803CCE8` / `A6BJ` `0x0803D1B8` / `A3XJ` `0x0803D1A0`).
 //! - `0x1300`: NaviCust part list (25 entries × 8 bytes: `+0 id`, `+2 col`, `+3 row`,
 //!   `+4 rotation`, `+5 compressed`).
 //! - `0x1410`: 3 chip folders × `0x78` bytes (30 entries × **4 bytes**: `id: u16` at `+0`,
@@ -43,6 +45,7 @@ pub fn checksum_start(v: Version) -> u32 {
 }
 
 const EVENT_FLAGS: usize = 0x0030;
+const NAVICUST_EX_CODE: usize = 0x1270;
 const NAVICUST: usize = 0x1300;
 pub const NAVICUST_PARTS: usize = 25;
 const FOLDERS: usize = 0x1410;
@@ -223,6 +226,12 @@ impl Save {
         100 + 20 * self.hp_memory_count() as u16
     }
 
+    /// Active ModTools EX code byte (`0x1270`; `None` when `0x00`, `Some(0x1E..=0x41)` when active).
+    pub fn navicust_ex_code(&self) -> Option<u8> {
+        let id = self.image[NAVICUST_EX_CODE];
+        (id != 0).then_some(id)
+    }
+
     /// NaviCust part list (`0x1300`, 25 entries).
     pub fn navicust(&self) -> [Option<Part>; NAVICUST_PARTS] {
         parts(&self.image[NAVICUST..NAVICUST + 8 * NAVICUST_PARTS])
@@ -283,6 +292,9 @@ mod tests {
         img[f1 + 4..f1 + 8].copy_from_slice(&[0x01, 0x00, 0x01, 0x00]); // Cannon B
         img[f1 + 8..f1 + 12].copy_from_slice(&[0x04, 0x00, 26, 0x00]); // AirShot1 *
 
+        // Active ModTools EX code at 0x1270: MegFldr+5 (`0x40`)
+        img[NAVICUST_EX_CODE] = 0x40;
+
         // NaviCust part 0: SprArmor (program 1, variant 0 => id 4) at col 1, row 2, rot 3, compressed
         img[NAVICUST..NAVICUST + 8].copy_from_slice(&[4, 0, 1, 2, 3, 1, 0, 0]);
         img[NAVICUST_GRID + 5 * 2 + 1] = 1;
@@ -325,6 +337,7 @@ mod tests {
             );
             assert!(f[3..].iter().all(Option::is_none));
 
+            assert_eq!(s.navicust_ex_code(), Some(0x40));
             assert_eq!(
                 s.navicust()[0],
                 Some(Part { id: 4, column: 1, row: 2, rotation: 3, compressed: true })

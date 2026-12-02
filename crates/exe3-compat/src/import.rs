@@ -14,7 +14,7 @@ use crate::{Compat, Version};
 use saito_battle::content::{ChipCode, Content};
 use saito_battle::custom::FolderChip;
 use saito_battle::rules::Fact;
-use saito_content_api::Value;
+use saito_content_api::{Registry, Value};
 use saito_match::{Folder, Side, ids};
 
 /// Read an EXE3 save from `file`: accepts full `.sav` SRAM dumps (32KB/64KB
@@ -117,6 +117,29 @@ pub fn import(compat: &Compat, content: &Content, game: &str, side: &mut Side, s
     );
     state(side, "navicust_programs", &programs);
     notes.extend(nc_notes);
+
+    // Active ModTools EX Code (save byte 0x1270: 0x00 = none, 0x1E..=0x41 = 36 EX codes).
+    let ex_fact = match save.navicust_ex_code() {
+        None => Fact::Value(Value::Nil),
+        Some(ex_id) => match compat.ex_code_key(ex_id) {
+            Some(key) => match ids::entry(content, game, "navicust_ex_codes", key) {
+                Some(entry) => Fact::Value(Value::Def(Registry::Entry, entry.0)),
+                None => {
+                    notes.push(format!(
+                        "the save's ModTools EX code {key} ({ex_id:#04x}), which {game} hasn't: left out"
+                    ));
+                    Fact::Value(Value::Nil)
+                }
+            },
+            None => {
+                notes.push(format!("the save's ModTools EX code {ex_id:#04x} is unknown: left out"));
+                Fact::Value(Value::Nil)
+            }
+        },
+    };
+    if saito_match::facts::takes(content, "navicust_ex_code") {
+        state(side, "navicust_ex_code", &[ex_fact]);
+    }
 
     // Base HP (HP Memories: 100 + 20 * count) and Regular memory (MB).
     state(side, "hp", &[Fact::Value(Value::Int(save.base_max_hp() as i64))]);
@@ -299,5 +322,127 @@ mod tests {
         };
         assert_eq!(nc.len(), 2);
         assert_eq!(side.folder(&content).regular, None);
+    }
+
+    #[test]
+    fn imports_modtools_ex_code_and_validates_ten_mega_chips_and_custom_ten() {
+        let content = exe3_content();
+        let compat = Compat::exe3();
+
+        // Every EX code in compat/navicust.toml must resolve in content/exe3's navicust_ex_codes.
+        for (key, &raw) in &compat.navicust.ex_codes {
+            assert!(
+                ids::entry(&content, "exe3", "navicust_ex_codes", key).is_some(),
+                "navicust.toml EX code {key} ({raw:#04x}) missing from content/exe3"
+            );
+        }
+
+        // Reproduce S-195: Blue WoodCustom save with MegFldr+5 EX code (0x1270 = 0x40),
+        // 10 Mega chips + 1 Blue Giga (FoldrBak *), and two compressed Custom2 (blue) on the command line.
+        let mut buf = build_save(
+            Version::Blue,
+            Style { kind: StyleType::Custom, element: Element::Wood },
+            0,
+            9,
+            0x10000,
+        );
+        buf[0x1270] = compat.ex_code_id("megfldr5").unwrap();
+
+        let write_chip = |buf: &mut [u8], slot: usize, key: &str, code: u8| {
+            let id = compat.chip_entry(key).unwrap().id;
+            let at = 0x1410 + 4 * slot;
+            buf[at..at + 2].copy_from_slice(&id.to_le_bytes());
+            buf[at + 2] = code;
+        };
+        let mega_slots: [(&str, u8); 11] = [
+            ("foldrbak", 26),  // Giga *
+            ("plantmnv4", 15), // P
+            ("plantmnv3", 15), // P
+            ("plantmnv2", 15), // P
+            ("plantman", 15),  // P
+            ("flashmnv4", 5),  // F
+            ("flashmnv3", 5),  // F
+            ("flashmnv2", 5),  // F
+            ("flashman", 5),   // F
+            ("fullcust", 26),  // * [REG]
+            ("jealousy", 9),   // J
+        ];
+        for (slot, (key, code)) in mega_slots.into_iter().enumerate() {
+            write_chip(&mut buf, slot, key, code);
+        }
+        // Remaining 19 slots: legal Standard chips (<= 4 copies each).
+        let std_fill: [(&str, u8, usize); 6] = [
+            ("wood-30", 26, 4),
+            ("fstgauge", 26, 4),
+            ("mole2", 26, 3),
+            ("invis", 26, 3),
+            ("areagrab", 26, 3),
+            ("navi-20", 26, 2),
+        ];
+        let mut slot = 11;
+        for (key, code, count) in std_fill {
+            for _ in 0..count {
+                write_chip(&mut buf, slot, key, code);
+                slot += 1;
+            }
+        }
+        assert_eq!(slot, 30);
+
+        // Replace NaviCust with two compressed Custom2 (blue, id=47) on the command line + UnderSht (white, id=120).
+        buf[0x1300..0x1300 + 8 * 25].fill(0);
+        buf[0x1D90..0x1D90 + 25].fill(0);
+        buf[0x1300..0x1308].copy_from_slice(&[47, 0, 1, 3, 1, 0, 0, 0]);
+        buf[0x1308..0x1310].copy_from_slice(&[47, 0, 3, 1, 3, 0, 0, 0]);
+        buf[0x1310..0x1318].copy_from_slice(&[120, 0, 2, 3, 0, 0, 0, 0]);
+        buf[0x1D90 + 5 * 2] = 1;
+        buf[0x1D90 + 5 * 2 + 4] = 2;
+        buf[0x1D90 + 5 * 2 + 2] = 3;
+        for pid in [47u16, 120u16] {
+            let flag = 0x1700 + pid;
+            buf[0x0030 + flag as usize / 8] |= 0x80 >> (flag % 8);
+        }
+        let csum = compute_checksum(&buf, Version::Blue);
+        buf[0x1DD8..0x1DDC].copy_from_slice(&csum.to_le_bytes());
+
+        let save = read(&buf).unwrap();
+        assert_eq!(save.navicust_ex_code(), Some(0x40));
+        let mut side = Side::fresh(&content, "exe3").unwrap();
+        let notes = import(compat, &content, "exe3", &mut side, &save);
+        assert!(notes.is_empty(), "{notes:?}");
+
+        let expected_ex = ids::entry(&content, "exe3", "navicust_ex_codes", "megfldr5").unwrap();
+        assert_eq!(
+            side.facts.get(&content, "navicust_ex_code"),
+            Some(Stated::Def(Registry::Entry, Some(expected_ex.0)))
+        );
+
+        let checked = saito_match::build::Checked::of(&content, "exe3", &side);
+        assert!(checked.problems.is_empty(), "10-Mega build with MegFldr+5 EX code must be legal: {:?}", checked.problems);
+        let stats = checked.stats().expect("compiled stats");
+        assert_eq!(stats.mega_level, 10, "base 5 + MegFldr+5 EX code");
+        assert_eq!(stats.custom_level, 10, "base 5 + Custom Style 1 + 2x Custom2");
+        assert_eq!(stats.bugs.panel_trail_kind, 4, "MegFldr+5 EX code poison trail");
+
+        // Re-importing a save with no EX code (0x00) clears the previously set EX code;
+        // an unknown EX code byte (0x7F) notes and clears cleanly.
+        let mut cleared_buf = build_save(
+            Version::White,
+            Style { kind: StyleType::Normal, element: Element::Null },
+            0,
+            0,
+            IMAGE_SIZE,
+        );
+        let cleared_save = read(&cleared_buf).unwrap();
+        let notes = import(compat, &content, "exe3", &mut side, &cleared_save);
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(side.facts.get(&content, "navicust_ex_code"), Some(Stated::Def(Registry::Entry, None)));
+
+        cleared_buf[0x1270] = 0x7F;
+        let csum = compute_checksum(&cleared_buf, Version::White);
+        cleared_buf[0x1DD8..0x1DDC].copy_from_slice(&csum.to_le_bytes());
+        let bad_ex_save = read(&cleared_buf).unwrap();
+        let notes = import(compat, &content, "exe3", &mut side, &bad_ex_save);
+        assert!(notes.iter().any(|n| n.contains("0x7f")), "{notes:?}");
+        assert_eq!(side.facts.get(&content, "navicust_ex_code"), Some(Stated::Def(Registry::Entry, None)));
     }
 }

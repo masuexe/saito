@@ -388,7 +388,8 @@ pub struct RecordNumbers {
 }
 
 /// EXE3's NaviCust programs (`navicust.toml`): each program's number (`id >> 2`),
-/// its colored variants (`id & 3`), and their color names.
+/// its colored variants (`id & 3`), their color names, and the 36 ModTools EX
+/// codes (`0x1E..=0x41` stored at save byte `0x1270`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NaviCustNumbers {
@@ -398,6 +399,8 @@ pub struct NaviCustNumbers {
     pub variants: BTreeMap<String, Vec<u8>>,
     #[serde(default)]
     pub colors: BTreeMap<String, Vec<String>>,
+    #[serde(default)]
+    pub ex_codes: BTreeMap<String, u8>,
 }
 
 /// EXE3's compat tables (`content/exe3/compat`).
@@ -553,6 +556,12 @@ impl Compat {
         }
         let navicust: NaviCustNumbers =
             toml::from_str(&text("navicust.toml")?).map_err(|e| format!("navicust.toml: {e}"))?;
+        let mut ex_ids = BTreeMap::new();
+        for (k, &n) in &navicust.ex_codes {
+            if let Some(other) = ex_ids.insert(n, k) {
+                return Err(format!("navicust.toml: ex_codes {k} and {other} are both {n:#04x}"));
+            }
+        }
         Ok(Compat {
             chips,
             chip_keys,
@@ -599,6 +608,24 @@ impl Compat {
     /// Returns `None` for empty part `0` or unknown part ids.
     pub fn navicust_key(&self, id: u8) -> Option<&str> {
         self.navicust_part(id).ok().flatten().map(|(k, _)| k)
+    }
+
+    /// ModTools EX code key by save byte (`0x1270`: `0x1E..=0x41`).
+    /// Returns `None` for `0` (inactive) or unknown values.
+    pub fn ex_code_key(&self, id: u8) -> Option<&str> {
+        if id == 0 {
+            return None;
+        }
+        self.navicust
+            .ex_codes
+            .iter()
+            .find(|(_, n)| **n == id)
+            .map(|(k, _)| k.as_str())
+    }
+
+    /// ModTools EX code save byte (`0x1E..=0x41`) by content key (e.g. `"megfldr5"` -> `0x40`).
+    pub fn ex_code_id(&self, key: &str) -> Option<u8> {
+        self.navicust.ex_codes.get(key).copied()
     }
 
     /// Chip key (`cannon`) by chip table id (`0..=384`).
@@ -796,11 +823,22 @@ mod tests {
             assert_eq!(st.background, bg);
         }
 
-        // NaviCust: 50 programs
+        // NaviCust: 50 programs and 36 ModTools EX codes (0x1E..=0x41)
         assert_eq!(c.navicust.programs.len(), 50);
         assert_eq!(c.navicust_part(0), Ok(None));
         assert_eq!(c.navicust_part(7), Ok(Some(("sprarmor", 0)))); // program 1, variant 3 (red)
         assert_eq!(c.navicust_part(41 * 4 + 2), Ok(Some(("atk-1", 2)))); // Atk+1, variant 2
+        assert_eq!(c.navicust.ex_codes.len(), 36);
+        assert_eq!(c.ex_code_key(0), None);
+        assert_eq!(c.ex_code_key(0x1D), None);
+        assert_eq!(c.ex_code_key(0x42), None);
+        assert_eq!(c.ex_code_key(0x1E), Some("hp-100"));
+        assert_eq!(c.ex_code_key(0x40), Some("megfldr5"));
+        assert_eq!(c.ex_code_key(0x41), Some("gigfldr1"));
+        for raw in 0x1Eu8..=0x41 {
+            let key = c.ex_code_key(raw).unwrap_or_else(|| panic!("missing EX code for {raw:#04x}"));
+            assert_eq!(c.ex_code_id(key), Some(raw));
+        }
 
         // Records & kinds
         assert_eq!(c.navi_key(0), Some("megaman"));

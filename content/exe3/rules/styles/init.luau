@@ -79,7 +79,7 @@ function styles.round_setup(side: number)
     if st == "guts" then
         stats.buster_mult = 2
     elseif st == "custom" then
-        stats.custom_level = math.min(stats.custom_level + 1, 8)
+        stats.custom_level = math.min(stats.custom_level + 1, 10)
     elseif st == "team" then
         stats.mega_level = math.min(stats.mega_level + 1, 10)
     elseif st == "shield" then

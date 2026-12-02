@@ -184,7 +184,7 @@ function api.restore_folder(side: number)
     end
 
     local stats = battle.navi(side)
-    local base_hand = math.min(stats.custom_level, 8)
+    local base_hand = math.min(stats.custom_level, 10)
     local hand_size = if s.bug_custom_10 then 10 else math.clamp(base_hand + custom.add_bonus(side), 3, 10)
     local reg_zero = if has_setup_folder then (setup.regular_chip :: number?) else nil
 
