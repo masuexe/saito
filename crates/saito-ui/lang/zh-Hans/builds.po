@@ -846,20 +846,32 @@ msgid "All"
 msgstr "全部"
 
 msgctxt "filter"
+msgid "S"
+msgstr "S"
+
+msgctxt "filter"
+msgid "M"
+msgstr "M"
+
+msgctxt "filter"
+msgid "G"
+msgstr "G"
+
+msgctxt "filter"
+msgid "Navi"
+msgstr "Navi"
+
+msgctxt "filter"
 msgid "Light"
-msgstr "仅善"
+msgstr "善"
 
 msgctxt "filter"
 msgid "Dark"
-msgstr "仅恶"
-
-msgctxt "filter"
-msgid "Neutral"
-msgstr "通用"
+msgstr "恶"
 
 msgctxt "filter"
 msgid "Dark Chips"
-msgstr "黑暗芯片"
+msgstr "黑"
 
 # ---- EXE3 NaviCust Style color rules & ModTools EX Codes.
 

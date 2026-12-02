@@ -35,7 +35,7 @@ use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_battle::Content;
-use saito_battle::content::PlayerFact;
+use saito_battle::content::{ChipClass, ChipFlags, PlayerFact};
 use saito_battle::custom::FolderChip;
 use saito_content_api::{ChipHandle, Registry};
 use saito_match::build::{self, ChipInfo, Sort};
@@ -76,13 +76,16 @@ const FOLDER_SORTS: [FolderSort; 7] = [
 /// The most letters a search has.
 const SEARCH_LENGTH: usize = MAX_QUERY_LEN;
 
-/// Quick alignment / dark chip filter pill in the Folder library (`S-178`).
+/// Quick class / alignment / dark chip filter pill in the Folder library (`S-178`, `S-198`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum AlignFilter {
     All,
+    Standard,
+    Mega,
+    Giga,
+    Navi,
     Light,
     Dark,
-    Neutral,
     Exe3Dark,
     DarkChip,
 }
@@ -90,27 +93,40 @@ enum AlignFilter {
 impl AlignFilter {
     fn for_game(game: &str) -> &'static [Self] {
         match game {
-            "exe3" => &[Self::All, Self::Exe3Dark],
-            "exe4" => &[Self::All, Self::Light, Self::Dark, Self::Neutral],
-            "exe5" => &[Self::All, Self::Light, Self::Dark, Self::DarkChip],
-            _ => &[],
+            "exe1" | "exe2" => &[Self::All, Self::Standard, Self::Navi],
+            "exe3" => &[Self::All, Self::Standard, Self::Mega, Self::Giga, Self::Exe3Dark],
+            "exe4" => &[Self::All, Self::Standard, Self::Mega, Self::Giga, Self::Light, Self::Dark],
+            "exe5" => &[Self::All, Self::Standard, Self::Mega, Self::Giga, Self::Light, Self::Dark, Self::DarkChip],
+            _ => &[Self::All, Self::Standard, Self::Mega, Self::Giga],
         }
     }
 
-    fn matches(self, align: ChipAlign) -> bool {
+    fn has_align_hints(game: &str) -> bool {
+        matches!(game, "exe3" | "exe4" | "exe5")
+    }
+
+    fn matches(self, content: &Content, game: &str, chip: ChipHandle) -> bool {
+        let record = content.chip(chip);
+        let is_dark_flag = record.flags.has(ChipFlags::DARK);
         match self {
             Self::All => true,
-            Self::Light => align == ChipAlign::Light,
-            Self::Dark => align == ChipAlign::Dark,
-            Self::Neutral => align == ChipAlign::None,
-            Self::Exe3Dark => align == ChipAlign::Exe3Dark,
-            Self::DarkChip => align == ChipAlign::DarkChip,
+            Self::Standard => match game {
+                "exe1" | "exe2" => record.class == ChipClass::Standard && !record.flags.has(ChipFlags::NAVI),
+                _ => record.class == ChipClass::Standard && !is_dark_flag,
+            },
+            Self::Mega => record.class == ChipClass::Mega && !is_dark_flag,
+            Self::Giga => record.class == ChipClass::Giga && !is_dark_flag,
+            Self::Navi => record.flags.has(ChipFlags::NAVI) || record.class == ChipClass::Mega,
+            Self::Light => chip_align(content, game, chip) == ChipAlign::Light,
+            Self::Dark => chip_align(content, game, chip) == ChipAlign::Dark,
+            Self::Exe3Dark => chip_align(content, game, chip) == ChipAlign::Exe3Dark,
+            Self::DarkChip => chip_align(content, game, chip) == ChipAlign::DarkChip,
         }
     }
 
     fn icon_align(self) -> ChipAlign {
         match self {
-            Self::All | Self::Neutral => ChipAlign::None,
+            Self::All | Self::Standard | Self::Mega | Self::Giga | Self::Navi => ChipAlign::None,
             Self::Light => ChipAlign::Light,
             Self::Dark => ChipAlign::Dark,
             Self::Exe3Dark => ChipAlign::Exe3Dark,
@@ -118,12 +134,23 @@ impl AlignFilter {
         }
     }
 
+    fn tone(self) -> i32 {
+        match self {
+            Self::Mega | Self::Navi => 1,
+            Self::Giga => 2,
+            _ => 0,
+        }
+    }
+
     fn label(self, view: &FolderView<'_>) -> slint::SharedString {
         match self {
             Self::All => view.invoke_filter_all(),
+            Self::Standard => view.invoke_filter_standard(),
+            Self::Mega => view.invoke_filter_mega(),
+            Self::Giga => view.invoke_filter_giga(),
+            Self::Navi => view.invoke_filter_navi(),
             Self::Light => view.invoke_filter_light(),
             Self::Dark => view.invoke_filter_dark(),
-            Self::Neutral => view.invoke_filter_neutral(),
             Self::Exe3Dark | Self::DarkChip => view.invoke_filter_dark_chip(),
         }
     }
@@ -280,7 +307,7 @@ impl Folder {
                 .chips
                 .iter()
                 .filter(|c| {
-                    if !active_filter.matches(chip_align(content, &kit.game, c.chip)) {
+                    if !active_filter.matches(content, &kit.game, c.chip) {
                         return false;
                     }
                     if let Some(tier) = query.match_chip(words.names, extra, c.chip) {
@@ -417,11 +444,12 @@ impl Folder {
         let filters = AlignFilter::for_game(&kit.game);
         let filter_options: Vec<AlignFilterOption> = filters
             .iter()
-            .map(|&f| AlignFilterOption { label: f.label(&view), align: f.icon_align() })
+            .map(|&f| AlignFilterOption { label: f.label(&view), align: f.icon_align(), tone: f.tone() })
             .collect();
         let active_filter = if filters.is_empty() { 0 } else { self.align_filter.min(filters.len() - 1) };
         view.set_align_filters(ModelRc::new(VecModel::from(filter_options)));
         view.set_align_filter(active_filter as i32);
+        view.set_has_align_hints(AlignFilter::has_align_hints(&kit.game));
         view.set_rows(ModelRc::new(VecModel::from(rows)));
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
@@ -1333,20 +1361,59 @@ mod tests {
 
     #[test]
     fn align_filters_match_expected_games_and_values() {
-        assert_eq!(AlignFilter::for_game("exe3"), &[AlignFilter::All, AlignFilter::Exe3Dark]);
-        assert_eq!(AlignFilter::for_game("exe4"), &[AlignFilter::All, AlignFilter::Light, AlignFilter::Dark, AlignFilter::Neutral]);
-        assert_eq!(AlignFilter::for_game("exe5"), &[AlignFilter::All, AlignFilter::Light, AlignFilter::Dark, AlignFilter::DarkChip]);
-        assert!(AlignFilter::for_game("exe6").is_empty());
+        assert_eq!(AlignFilter::for_game("exe1"), &[AlignFilter::All, AlignFilter::Standard, AlignFilter::Navi]);
+        assert_eq!(AlignFilter::for_game("exe2"), &[AlignFilter::All, AlignFilter::Standard, AlignFilter::Navi]);
+        assert_eq!(
+            AlignFilter::for_game("exe3"),
+            &[AlignFilter::All, AlignFilter::Standard, AlignFilter::Mega, AlignFilter::Giga, AlignFilter::Exe3Dark]
+        );
+        assert_eq!(
+            AlignFilter::for_game("exe4"),
+            &[AlignFilter::All, AlignFilter::Standard, AlignFilter::Mega, AlignFilter::Giga, AlignFilter::Light, AlignFilter::Dark]
+        );
+        assert_eq!(
+            AlignFilter::for_game("exe5"),
+            &[AlignFilter::All, AlignFilter::Standard, AlignFilter::Mega, AlignFilter::Giga, AlignFilter::Light, AlignFilter::Dark, AlignFilter::DarkChip]
+        );
+        assert_eq!(AlignFilter::for_game("exe6"), &[AlignFilter::All, AlignFilter::Standard, AlignFilter::Mega, AlignFilter::Giga]);
 
-        assert!(AlignFilter::All.matches(ChipAlign::None));
-        assert!(AlignFilter::All.matches(ChipAlign::Light));
-        assert!(AlignFilter::Light.matches(ChipAlign::Light));
-        assert!(!AlignFilter::Light.matches(ChipAlign::Dark));
-        assert!(AlignFilter::Dark.matches(ChipAlign::Dark));
-        assert!(!AlignFilter::Dark.matches(ChipAlign::DarkChip));
-        assert!(AlignFilter::Neutral.matches(ChipAlign::None));
-        assert!(!AlignFilter::Neutral.matches(ChipAlign::Light));
-        assert!(AlignFilter::Exe3Dark.matches(ChipAlign::Exe3Dark));
-        assert!(AlignFilter::DarkChip.matches(ChipAlign::DarkChip));
+        assert!(AlignFilter::has_align_hints("exe3"));
+        assert!(AlignFilter::has_align_hints("exe4"));
+        assert!(AlignFilter::has_align_hints("exe5"));
+        assert!(!AlignFilter::has_align_hints("exe6"));
+
+        // EXE3: Standard / Mega / Giga (including Giga dark chips) / Dark.
+        let exe3 = saito_match::testing::exe3_content();
+        let e3_cannon = saito_match::ids::chip(&exe3, "exe3", "cannon").unwrap();
+        let e3_navrcycl = saito_match::ids::chip(&exe3, "exe3", "navrcycl").unwrap();
+        let e3_bass = saito_match::ids::chip(&exe3, "exe3", "bass").unwrap();
+        assert!(AlignFilter::Standard.matches(&exe3, "exe3", e3_cannon));
+        assert!(!AlignFilter::Mega.matches(&exe3, "exe3", e3_cannon));
+        assert!(AlignFilter::Giga.matches(&exe3, "exe3", e3_navrcycl));
+        assert!(!AlignFilter::Exe3Dark.matches(&exe3, "exe3", e3_navrcycl));
+        assert!(AlignFilter::Giga.matches(&exe3, "exe3", e3_bass));
+        assert!(AlignFilter::Exe3Dark.matches(&exe3, "exe3", e3_bass));
+
+        // EXE5: Dark Chips (`flags.dark`) match DarkChip and are excluded from Standard.
+        let exe5 = saito_match::testing::exe5_content();
+        let e5_darkinvs = saito_match::ids::chip(&exe5, "exe5", "darkinvs").unwrap();
+        let e5_bugfix = saito_match::ids::chip(&exe5, "exe5", "bugfix").unwrap();
+        let e5_anubis = saito_match::ids::chip(&exe5, "exe5", "anubis").unwrap();
+        assert!(AlignFilter::DarkChip.matches(&exe5, "exe5", e5_darkinvs));
+        assert!(!AlignFilter::Standard.matches(&exe5, "exe5", e5_darkinvs));
+        assert!(!AlignFilter::Dark.matches(&exe5, "exe5", e5_darkinvs));
+        assert!(AlignFilter::Light.matches(&exe5, "exe5", e5_bugfix));
+        assert!(AlignFilter::Mega.matches(&exe5, "exe5", e5_bugfix));
+        assert!(AlignFilter::Dark.matches(&exe5, "exe5", e5_anubis));
+        assert!(AlignFilter::Mega.matches(&exe5, "exe5", e5_anubis));
+
+        // EXE6: Standard / Mega / Giga.
+        let exe6 = saito_match::testing::exe6_content();
+        let e6_cannon = saito_match::ids::chip(&exe6, "exe6", "cannon").unwrap();
+        let e6_tenguman = saito_match::ids::chip(&exe6, "exe6", "tenguman").unwrap();
+        let e6_bass = saito_match::ids::chip(&exe6, "exe6", "bass").unwrap();
+        assert!(AlignFilter::Standard.matches(&exe6, "exe6", e6_cannon));
+        assert!(AlignFilter::Mega.matches(&exe6, "exe6", e6_tenguman));
+        assert!(AlignFilter::Giga.matches(&exe6, "exe6", e6_bass));
     }
 }
