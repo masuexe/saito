@@ -116,9 +116,33 @@ pub fn places_from_limit(
     places_with_weight(content, game, rounds, backgrounds, stage_limit, crate::StageWeightClass::TriBattle, picks)
 }
 
+/// Maps round `round_idx` (0-based) of a `total_rounds`-round set onto `pool_count`
+/// progressive weight-class pools (Light → Middle → Heavy).
+///
+/// Distributes rounds evenly across the pools in ascending order, giving the
+/// `total_rounds % pool_count` remainder rounds one each to the earlier pools:
+/// - BO1 (1 round):  `[L]`
+/// - BO3 (3 rounds): `[L, M, H]` (exact GBA Tri-Battle / Legacy Collection)
+/// - BO5 (5 rounds): `[L, L, M, M, H]`
+/// - BO7 (7 rounds): `[L, L, L, M, M, H, H]`
+/// - BO9 (9 rounds): `[L, L, L, M, M, M, H, H, H]`
+fn tri_battle_pool(round_idx: usize, total_rounds: usize, pool_count: usize) -> usize {
+    let base = total_rounds / pool_count;
+    let rem = total_rounds % pool_count;
+    let mut start = 0;
+    for p in 0..pool_count {
+        let len = base + usize::from(p < rem);
+        if round_idx < start + len {
+            return p;
+        }
+        start += len;
+    }
+    pool_count - 1
+}
+
 /// [`places_from_limit`] with a game's weight-class terrain pool selection
-/// (EXE3's 3 pools at `link_pick.pools`: Tri-Battle rotates Light/Middle/Heavy
-/// by round, Light/Middle/Heavy lock to one pool, and All mixes all pools).
+/// (EXE3's 3 pools at `link_pick.pools`: Tri-Battle progresses Light → Middle → Heavy
+/// across the set, Light/Middle/Heavy lock to one pool, and All mixes all pools).
 pub fn places_with_weight(
     content: &Content,
     game: &str,
@@ -135,7 +159,7 @@ pub fn places_with_weight(
     for (i, round) in rounds.iter().enumerate() {
         let drawn = if !pick.pools.is_empty() && stage_limit.is_none() {
             let pool: &[StageHandle] = match weight_class {
-                crate::StageWeightClass::TriBattle => &pick.pools[i % pick.pools.len()],
+                crate::StageWeightClass::TriBattle => &pick.pools[tri_battle_pool(i, rounds.len(), pick.pools.len())],
                 crate::StageWeightClass::Light => pick.pools.first().map(Vec::as_slice).unwrap_or(&[]),
                 crate::StageWeightClass::Middle => pick.pools.get(1).or_else(|| pick.pools.first()).map(Vec::as_slice).unwrap_or(&[]),
                 crate::StageWeightClass::Heavy => pick.pools.get(2).or_else(|| pick.pools.last()).map(Vec::as_slice).unwrap_or(&[]),

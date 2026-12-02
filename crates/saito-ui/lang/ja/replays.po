@@ -421,8 +421,8 @@ msgstr "暗転対策：カットイン"
 msgid "Dimming: Guard + Cut-In"
 msgstr "暗転対策：ガード＋カットイン"
 
-msgid "Weight: Tri-Battle"
-msgstr "階級: トリプル"
+msgid "Weight: Tri-Battle (L→M→H)"
+msgstr "階級: トリプル (軽→中→重)"
 
 msgid "Weight: Light"
 msgstr "階級: 軽量級"

@@ -409,8 +409,8 @@ msgstr "암전 대응: 컷인"
 msgid "Dimming: Guard + Cut-In"
 msgstr "암전 대응: 가드 + 컷인"
 
-msgid "Weight: Tri-Battle"
-msgstr "체급: 트리플"
+msgid "Weight: Tri-Battle (L→M→H)"
+msgstr "체급: 트리플 (경→중→헤비)"
 
 msgid "Weight: Light"
 msgstr "체급: 경량급"

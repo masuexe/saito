@@ -872,16 +872,28 @@ mod tests {
             assert_eq!(back.stage_weight_class, mode);
         }
 
-        // Verify Tri-Battle draws R1 Light, R2 Middle, R3 Heavy; single-pool modes lock strictly to their pool.
-        for seed in 1..=25u32 {
-            let mut m = crate::Match::empty(&exe3, "exe3").unwrap();
-            m.stage_weight_class = StageWeightClass::TriBattle;
-            let tri = m.places(&exe3, seed).unwrap();
-            let keys: Vec<&str> = tri.iter().map(|p| crate::ids::local(&exe3.defs.stage(p.stage).key)).collect();
-            assert!(keys[0].starts_with("light-"), "seed {seed} R1 must be light, got {}", keys[0]);
-            assert!(keys[1].starts_with("middle-"), "seed {seed} R2 must be middle, got {}", keys[1]);
-            assert!(keys[2].starts_with("heavy-"), "seed {seed} R3 must be heavy, got {}", keys[2]);
+        // Verify Tri-Battle progression across BO1/BO3/BO5/BO7/BO9 and single-pool modes.
+        let bo_expected: &[(usize, &[&str])] = &[
+            (1, &["light-"]),
+            (3, &["light-", "middle-", "heavy-"]),
+            (5, &["light-", "light-", "middle-", "middle-", "heavy-"]),
+            (7, &["light-", "light-", "light-", "middle-", "middle-", "heavy-", "heavy-"]),
+            (9, &["light-", "light-", "light-", "middle-", "middle-", "middle-", "heavy-", "heavy-", "heavy-"]),
+        ];
+        for seed in 1..=15u32 {
+            for &(n_rounds, expected) in bo_expected {
+                let mut m = crate::Match::empty(&exe3, "exe3").unwrap();
+                m.rounds = vec![crate::RoundSettings::default(); n_rounds];
+                m.stage_weight_class = StageWeightClass::TriBattle;
+                let tri = m.places(&exe3, seed).unwrap();
+                let keys: Vec<&str> = tri.iter().map(|p| crate::ids::local(&exe3.defs.stage(p.stage).key)).collect();
+                assert_eq!(keys.len(), expected.len());
+                for (r, (&got, &want)) in keys.iter().zip(expected.iter()).enumerate() {
+                    assert!(got.starts_with(want), "BO{n_rounds} seed {seed} R{} expected {want}*, got {got}", r + 1);
+                }
+            }
 
+            let mut m = crate::Match::empty(&exe3, "exe3").unwrap();
             for (mode, prefix) in [
                 (StageWeightClass::Light, "light-"),
                 (StageWeightClass::Middle, "middle-"),

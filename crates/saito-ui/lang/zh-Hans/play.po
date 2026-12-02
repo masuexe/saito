@@ -641,8 +641,8 @@ msgstr "已导出 {}"
 msgid "Weight: {}"
 msgstr "量级：{}"
 
-msgid "Tri-Battle"
-msgstr "三连战"
+msgid "Tri-Battle (L→M→H)"
+msgstr "三连战 (轻→中→重)"
 
 msgid "Light"
 msgstr "轻量级"
