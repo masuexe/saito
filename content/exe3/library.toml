@@ -384,17 +384,20 @@ mega = [
     "punk",
 ]
 giga = [
-    "foldrbak",
+    # White exclusives (in-game library order 287..292)
     "navrcycl",
     "bass",
-    "bass-137",
-    "bassgs",
     "serenade",
-    "darkaura",
-    "deltaray",
     "balance",
     "alpharmsg",
+    # Blue/Black exclusives (in-game library order 287..292)
+    "foldrbak",
+    "bass-137",
+    "darkaura",
+    "deltaray",
     "alpharmom",
+    # Shared event & V5 Navi Gigas
+    "bassgs",
     "gutsmanv5",
     "protomnv5",
     "flashmnv5",

@@ -3458,5 +3458,80 @@ mod tests {
         assert_eq!(stats_giga[0].giga_level, 2);
         assert_eq!(stats_giga[0].bugs.panel_trail_kind, 4, "GigaChip+1 EX must set poison panel trail even with BugStop");
     }
+
+    /// Regression checks for S-190 (HubBatc effects), S-191 (Barrier vs Aura depth layer),
+    /// S-193 (Bug Style frame-0 part_palette), and S-194 (version-grouped Giga library order).
+    #[test]
+    fn exe3_hubbatc_barrier_layer_bug_style_palette_and_giga_order() {
+        use crate::testing::{PlacedProgram, program_colors, set_navicust};
+        use saito_battle::object::Pool;
+
+        let content = crate::testing::exe3_content();
+        let builds = Builds::of(&content, "exe3").unwrap();
+        let base = builds.new_build(&content, "white").unwrap();
+
+        // S-190: HubBatc grants BrakBust + BrakChrg + SprArmor + FlotShoe + AirShoes + UnderSht + Shield + Custom+1 + MegFldr+1,
+        // and does NOT grant FirstBarrier (0x0803CC90).
+        let hubbatc = ids::entry(&content, "exe3", "navicust_programs", "hubbatc").unwrap();
+        let orange = program_colors(&content, hubbatc).iter().position(|c| *c == "orange").unwrap() as u8;
+        let mut hub_side = base.clone();
+        builds.take_preset(&content, &mut hub_side, "style_type", "guts").unwrap();
+        set_navicust(&content, &mut hub_side, &[PlacedProgram { program: hubbatc, color: orange, x: 3, y: 3, rotation: 0, compressed: true }], 0);
+        let stats = crate::check::round_stats(&content, &Match { sides: [hub_side.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert!(stats[0].first_barrier.is_none(), "EXE3 HubBatc must not grant FirstBarrier (S-190)");
+        assert!(stats[0].super_armor && stats[0].float_shoes && stats[0].air_shoes && stats[0].undershirt);
+        assert_eq!(stats[0].custom_level, 6);
+        assert_eq!(stats[0].mega_level, 6);
+        assert!(stats[0].weapons.back_special.is_some());
+        assert_eq!(stats[0].game_stat(&content, "brake_buster"), Some(saito_content_api::FieldValue::Bool(true)), "EXE3 HubBatc grants BrakBust (0x0803CC90)");
+        assert_eq!(stats[0].game_stat(&content, "brake_charge"), Some(saito_content_api::FieldValue::Bool(true)), "EXE3 HubBatc grants BrakChrg (0x0803CC90)");
+
+        // S-193: EXE3 sets `load_sets_part_palette = true` so Bug Style applies OAM part palette (+15) on frame 0,
+        // before Turn 1 starts (during intro / Custom Screen and in Deck Builder overview).
+        assert!(content.rules().effects.load_sets_part_palette, "EXE3 must set load_sets_part_palette = true (S-193)");
+        let mut bug_side = base.clone();
+        builds.take_preset(&content, &mut bug_side, "style_type", "bug").unwrap();
+        builds.take_preset(&content, &mut bug_side, "style_element", "heat").unwrap();
+        let mut b_bug = crate::check::set_up(&content, &Match { sides: [bug_side, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        b_bug.tick(&Default::default(), Default::default());
+        let p0 = b_bug.player(0).expect("player 0 spawned");
+        let spr = b_bug.objects.sprite(p0);
+        assert_eq!(spr.anim, 7, "Bug Style idle anim is 7");
+        assert_eq!(spr.look.palette, 6, "HeatBug base palette is 6 (+15 from anim 7 OAM = 21)");
+        assert!(spr.look.part_palette.is_some(), "Bug Style must resolve part_palette immediately on load before Turn 1 (S-193)");
+
+        // S-191: Plain Barriers render at `y = owner.y, z = owner.z` (in front of MegaMan);
+        // Auras render at `y = owner.y - 1px, z = owner.z - 5px` (behind MegaMan).
+        let mut shield_side = base.clone();
+        builds.take_preset(&content, &mut shield_side, "style_type", "shield").unwrap();
+        let mut b_bar = crate::check::set_up(&content, &Match { sides: [shield_side, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        for _ in 0..3 {
+            b_bar.tick(&Default::default(), Default::default());
+        }
+        let mp = b_bar.player(0).expect("player 0");
+        let mpos = b_bar.objects.get(mp).pos;
+        let vis = b_bar
+            .objects
+            .in_order()
+            .find(|&r| r.pool == Pool::Effect && b_bar.local_kind_key(r) == "barrier-visual")
+            .expect("Shield Style spawns starting Barrier visual");
+        let vpos = b_bar.objects.get(vis).pos;
+        assert_eq!(vpos.y, mpos.y, "EXE3 plain Barrier must share owner.y to draw in front of MegaMan (S-191)");
+        assert_eq!(vpos.z, mpos.z, "EXE3 plain Barrier must have z_ofs = 0 (S-191)");
+
+        // S-194: EXE3 version-exclusive Giga chips are grouped cleanly by version in library.toml.
+        let lib = saito_content::library::load(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/exe3")))
+            .expect("load exe3 library.toml")
+            .expect("exe3 library.toml exists");
+        let white_gigas = ["navrcycl", "bass", "serenade", "balance", "alpharmsg"];
+        let blue_gigas = ["foldrbak", "bass-137", "darkaura", "deltaray", "alpharmom"];
+        let rank = |k: &str| lib.chip_rank(k).expect(k);
+        let white_ranks: Vec<_> = white_gigas.iter().map(|k| rank(k)).collect();
+        let blue_ranks: Vec<_> = blue_gigas.iter().map(|k| rank(k)).collect();
+        assert!(white_ranks.windows(2).all(|w| w[0].0 == w[1].0 && w[0].1 + 1 == w[1].1), "White Gigas must be contiguous: {white_ranks:?}");
+        assert!(blue_ranks.windows(2).all(|w| w[0].0 == w[1].0 && w[0].1 + 1 == w[1].1), "Blue Gigas must be contiguous: {blue_ranks:?}");
+        assert!(white_ranks.last().unwrap().1 < blue_ranks.first().unwrap().1, "White Gigas precede Blue Gigas");
+        assert!(blue_ranks.last().unwrap().1 < rank("bassgs").1, "BassGS follows version-exclusive Gigas");
+    }
 }
 

@@ -22,7 +22,7 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { PanelBack, Label, ListView, Field, ArrowLeft, ArrowRight, Message, Refusal, ProblemNote, WordButton, Button } from "../../widgets.slint";
+import { PanelBack, Label, ListView, Field, ArrowLeft, ArrowRight, ArrowDown, Message, Refusal, ProblemNote, WordButton, Button } from "../../widgets.slint";
 import { Tween, Pulse, Shake } from "../../motion.slint";
 import { RemoveTarget } from "folder.slint";
 
@@ -1882,15 +1882,9 @@ export component NavicustTab inherits Rectangle {
                 vertical-alignment: center;
                 overflow: elide;
             }
-            Text {
-                x: parent.width - 15px;
-                width: 12px;
-                height: parent.height;
-                text: "▾";
-                color: Theme.muted;
-                font-size: 11px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            ArrowDown {
+                x: parent.width - 14px;
+                y: (parent.height - self.height) / 2;
             }
             Focusable {
                 nav: "open-style";
@@ -1916,20 +1910,12 @@ export component NavicustTab inherits Rectangle {
                 vertical-alignment: center;
             }
             for ac in NavicustView.allowed-colors: Rectangle {
-                width: 16px;
-                height: 16px;
-                border-width: ac.bonus ? 1.5px : 0px;
-                border-color: Theme.cursor;
-                border-radius: 2px;
-                Rectangle {
-                    x: 2px;
-                    y: 2px;
-                    width: 12px;
-                    height: 12px;
-                    background: ac.tone;
-                    border-width: 1px;
-                    border-color: #00000088;
-                }
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+                background: ac.tone;
+                border-width: 1px;
+                border-color: #00000088;
             }
         }
     }
@@ -2105,11 +2091,11 @@ export component NavicustTab inherits Rectangle {
             border-width: 1px;
             border-color: NavicustView.style-has-bonus ? #ffffff66 : Theme.dim;
         }
-        Text {
+        phone-style-val := Text {
             x: 24px;
-            width: parent.width - 116px;
+            width: min(self.preferred-width, parent.width - 130px);
             height: parent.height;
-            text: NavicustView.style-name + " ▾";
+            text: NavicustView.style-name;
             color: Theme.text;
             font-family: Theme.body;
             font-size: 12.5px;
@@ -2117,23 +2103,21 @@ export component NavicustTab inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
+        ArrowDown {
+            x: phone-style-val.x + phone-style-val.width + 6px;
+            y: (parent.height - self.height) / 2;
+        }
         HorizontalLayout {
             x: parent.width - self.preferred-width - 8px;
-            y: (parent.height - 14px) / 2;
-            height: 14px;
-            spacing: 4px;
+            y: (parent.height - 10px) / 2;
+            height: 10px;
+            spacing: 6px;
             for ac in NavicustView.allowed-colors: Rectangle {
-                width: 14px;
-                height: 14px;
-                border-width: ac.bonus ? 1.5px : 0px;
-                border-color: Theme.cursor;
-                Rectangle {
-                    x: 2px;
-                    y: 2px;
-                    width: 10px;
-                    height: 10px;
-                    background: ac.tone;
-                }
+                width: 10px;
+                height: 10px;
+                background: ac.tone;
+                border-width: 1px;
+                border-color: #00000088;
             }
         }
         Focusable {
@@ -2849,24 +2833,16 @@ export component NavicustStyleOverlay inherits Rectangle {
 
             HorizontalLayout {
                 x: 10px;
-                y: 27px;
-                height: 14px;
-                spacing: 4px;
+                y: 29px;
+                height: 10px;
+                spacing: 6px;
                 alignment: start;
                 for ac in st.colors: Rectangle {
-                    width: 14px;
-                    height: 14px;
-                    border-width: ac.bonus ? 1.5px : 0px;
-                    border-color: Theme.cursor;
-                    Rectangle {
-                        x: 2px;
-                        y: 2px;
-                        width: 10px;
-                        height: 10px;
-                        background: ac.tone;
-                        border-width: 1px;
-                        border-color: #00000088;
-                    }
+                    width: 10px;
+                    height: 10px;
+                    background: ac.tone;
+                    border-width: 1px;
+                    border-color: #00000088;
                 }
             }
 

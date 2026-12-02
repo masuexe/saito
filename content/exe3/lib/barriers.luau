@@ -5,7 +5,7 @@
 --   ID 3: Barr200 (200 HP, plain)
 --   ID 6: Aura (100 threshold, 1800 ticks)
 --   ID 7: LifeAura (200 threshold, 1800 ticks)
---   ID 8: FirstBarrier (EXE3's BattleMegaManInit 0x080B048C: plain 100-HP barrier, NOT BubbleWrap!)
+--   ID 8: FirstBarrier (EXE3 Bug Style positive perk 0x0800763E -> BattleMegaManInit 0x080B048C: plain 100-HP barrier, NOT BubbleWrap!)
 --   ID 9: BubbleWrap (distinct EXE3 ID with elec pop + 240-tick regrow)
 
 local barrier_visual = require("../objects/barrier_visual")
@@ -105,7 +105,7 @@ barriers.life_aura = barrier {
     sound = SOUND,
 }
 
--- ID 8: FirstBarrier (EXE3 NaviCust FirstBar / HubBatc, A6BE 0x080B048C: plain 100-HP barrier, ID 8, pal 1).
+-- ID 8: FirstBarrier (EXE3 Bug Style positive perk 0x0800763E -> A6BE 0x080B048C: plain 100-HP barrier, ID 8, pal 1).
 barriers.first_barrier = barrier {
     id = "barrier/first",
     behavior = "plain",
