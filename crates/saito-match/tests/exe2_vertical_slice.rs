@@ -2073,3 +2073,415 @@ fn exe2_batch2_navis_and_gospel_rom_fidelity() {
         assert!(tested_bass_aura);
     }
 }
+
+#[test]
+fn exe2_batch3_program_advances_rom_fidelity() {
+    use saito_battle::collision::timer;
+
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let mut base = builds.new_build(&content, "").unwrap();
+    builds.take_preset(&content, &mut base, "style_type", "custom").unwrap();
+    builds.take_preset(&content, &mut base, "style_element", "heat").unwrap();
+    let idle = PlayerTick::default();
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+
+    let make_side = |entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = base.clone();
+        s.set_folder(&content, &make_folder(&content, entries, ("recov10", 'L'), reg)).unwrap();
+        s
+    };
+
+    let settle = |b: &mut Battle, ticks: usize| {
+        for _ in 0..ticks {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+    };
+
+    let run_until_undim = |b: &mut Battle, max_ticks: usize, label: &str| {
+        let mut saw_dim = b.is_dimmed();
+        for _ in 0..max_ticks {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(saw_dim, "{label}: PA must trigger screen dim (hand0={:?}, hand1={:?})", b.hands[0].ids, b.hands[1].ids);
+        assert!(!b.is_dimmed(), "{label}: PA dim must finish cleanly");
+    };
+
+    let start_pa_battle = |p0_side: &Side, p1_side: &Side, p0_recipe: &[(&str, Option<ChipCode>)], p1_recipe: &[(&str, Option<ChipCode>)]| -> Battle {
+        for seed in 1..=250u32 {
+            let mut m = Match { sides: [p0_side.clone(), p1_side.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let (Some(s0), Some(s1)) = (b.custom.sides[0].screen.as_ref(), b.custom.sides[1].screen.as_ref()) else { continue };
+            let find_seq = |side_idx: usize, hand_n: usize, recipe: &[(&str, Option<ChipCode>)]| -> Option<Vec<ScreenChoice>> {
+                let mut used = vec![false; hand_n];
+                let mut out = Vec::with_capacity(recipe.len());
+                for &(name, code_opt) in recipe {
+                    let cid = ids::chip(&content, "exe2", name).unwrap();
+                    let pos = (0..hand_n).find(|&i| {
+                        !used[i]
+                            && slot_chip(&b, side_idx, i).is_some_and(|fc| fc.id == cid && code_opt.is_none_or(|c| fc.code == c))
+                    })?;
+                    used[pos] = true;
+                    out.push(ScreenChoice::Pick(pos as u8));
+                }
+                Some(out)
+            };
+            let Some(seq0) = find_seq(0, s0.hand_size as usize, p0_recipe) else { continue };
+            let Some(seq1) = find_seq(1, s1.hand_size as usize, p1_recipe) else { continue };
+            let mut idx0 = 0usize;
+            let mut idx1 = 0usize;
+            for _ in 0..450 {
+                let in0 = if let Some(scr) = b.custom.sides[0].screen.as_ref() {
+                    if scr.phase.is_picking() && idx0 < seq0.len() {
+                        let c = seq0[idx0];
+                        idx0 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                let in1 = if let Some(scr) = b.custom.sides[1].screen.as_ref() {
+                    if scr.phase.is_picking() && idx1 < seq1.len() {
+                        let c = seq1[idx1];
+                        idx1 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                b.tick(&[in0, in1], TickEvents::default());
+                if !b.paused && b.round.battle_time > 15 {
+                    return b;
+                }
+            }
+        }
+        panic!("failed to deal requested PA recipe across 250 seeds");
+    };
+
+    // 1. `Z-Canon1`: `Atk 0x15` 3-hit burst (`3 * 40 = 120` on activation volley, then `3 * 40 = 120` on follow-up `A` press),
+    //    AND `UltraBmb` (`LilBomb T + CrosBomb T + BigBomb T + Atk-10 *`): `410` Null `Break`!
+    {
+        let p0_s = make_side(
+            &[
+                ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A'),
+                ("cannon", 'B'), ("cannon", 'B'), ("cannon", 'B'), ("cannon", 'B'), ("cannon", 'B'),
+                ("cannon", 'C'), ("cannon", 'C'), ("cannon", 'C'), ("cannon", 'C'), ("cannon", 'C'),
+            ],
+            Some(0),
+        );
+        let mut b = start_pa_battle(
+            &p0_s,
+            &base,
+            &[
+                ("cannon", Some(ChipCode(0))),
+                ("cannon", Some(ChipCode(1))),
+                ("cannon", Some(ChipCode(2))),
+            ],
+            &[],
+        );
+        let p1 = b.player(1).unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        assert!(!b.is_dimmed(), "Z-Canon1 must be non-dimming!");
+        settle(&mut b, 45);
+        assert_eq!(b.objects.get(p1).hp, 880, "Z-Canon1 first volley must deal 3 * 40 = 120 Null!");
+        // Wait out p1's 120f mercy invincibility (while Zeta's 300f timer is still active!), then press A again:
+        settle(&mut b, 130);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b, 45);
+        assert_eq!(b.objects.get(p1).hp, 760, "Z-Canon1 follow-up A press must deal another 3 * 40 = 120 Null!");
+
+        // `UltraBmb` (`LilBomb T + CrosBomb T + BigBomb T` + `Atk-10 *` in same-code `T`!): `410` Null `Break`!
+        let p0_ub = make_side(
+            &[
+                ("lilbomb", 'T'), ("lilbomb", 'T'), ("lilbomb", 'T'), ("lilbomb", 'T'), ("lilbomb", 'T'),
+                ("crosbomb", 'T'), ("crosbomb", 'T'), ("crosbomb", 'T'), ("crosbomb", 'T'), ("crosbomb", 'T'),
+                ("bigbomb", 'T'), ("bigbomb", 'T'), ("bigbomb", 'T'), ("bigbomb", 'T'), ("bigbomb", 'T'),
+                ("atk-10", '*'), ("atk-10", '*'), ("atk-10", '*'), ("atk-10", '*'), ("atk-10", '*'),
+            ],
+            Some(0),
+        );
+        let mut b_ub = start_pa_battle(
+            &p0_ub,
+            &base,
+            &[
+                ("lilbomb", Some(ChipCode(19))),
+                ("crosbomb", Some(ChipCode(19))),
+                ("bigbomb", Some(ChipCode(19))),
+                ("atk-10", None),
+            ],
+            &[],
+        );
+        let p1_ub = b_ub.player(1).unwrap();
+        b_ub.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_ub, 65);
+        assert_eq!(b_ub.objects.get(p1_ub).hp, 590, "UltraBmb + Atk+10 must deal 410 Null Break!");
+    }
+
+    // 2. `Z-Raton1`: spawns a 3-Ratton burst per `A`-press (`52`f cooldown)!
+    {
+        let p0_s = make_side(
+            &[
+                ("ratton1", 'H'), ("ratton1", 'H'), ("ratton1", 'H'), ("ratton1", 'H'), ("ratton1", 'H'),
+                ("ratton1", 'I'), ("ratton1", 'I'), ("ratton1", 'I'), ("ratton1", 'I'), ("ratton1", 'I'),
+                ("ratton1", 'J'), ("ratton1", 'J'), ("ratton1", 'J'), ("ratton1", 'J'), ("ratton1", 'J'),
+            ],
+            Some(0),
+        );
+        let mut b = start_pa_battle(
+            &p0_s,
+            &base,
+            &[
+                ("ratton1", Some(ChipCode(7))),
+                ("ratton1", Some(ChipCode(8))),
+                ("ratton1", Some(ChipCode(9))),
+            ],
+            &[],
+        );
+        let _p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        // Move p1 up to row 1 so the 3 Rattons march across row 2 before turning on col 5!
+        for _ in 0..8 {
+            b.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default());
+        }
+        settle(&mut b, 10);
+        let count_rattons = |b: &Battle| {
+            (0..32u8)
+                .filter(|&slot| {
+                    let o = b.objects.get(saito_battle::object::ObjectRef { pool: saito_battle::object::Pool::Attack, slot });
+                    o.flags != 0 && o.alliance == 0 && o.hp == 20
+                })
+                .count()
+        };
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b, 26);
+        assert_eq!(count_rattons(&b), 3, "Z-Raton1 must spawn 3 shootable 20-HP Rattons in a single A-press!");
+        // Pressing A during the 52f rapid cooldown (`t = 35`) MUST NOT spawn a second volley!
+        settle(&mut b, 8);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b, 10);
+        assert!(count_rattons(&b) <= 3, "Z-Raton1 52f rapid cooldown must block premature A-press!");
+        settle(&mut b, 55);
+        assert!(b.objects.get(p1).hp <= 930, "Z-Raton1 turning Ratton must hit p1 on row 1!");
+    }
+
+    // 3. `H-Burst` (`5 * 100 = 500` on center, `hit_mod = 0` on all waves) & `Punch` (`6 * 80 = 480` flying fists + Confuse + 1-panel push)!
+    {
+        let p0_hb = make_side(
+            &[
+                ("spreader", 'M'), ("spreader", 'M'), ("spreader", 'M'), ("spreader", 'M'), ("spreader", 'M'),
+                ("spreader", 'N'), ("spreader", 'N'), ("spreader", 'N'), ("spreader", 'N'), ("spreader", 'N'),
+                ("spreader", 'O'), ("spreader", 'O'), ("spreader", 'O'), ("spreader", 'O'), ("spreader", 'O'),
+            ],
+            Some(0),
+        );
+        let mut b_hb = start_pa_battle(
+            &p0_hb,
+            &base,
+            &[
+                ("spreader", Some(ChipCode(12))),
+                ("spreader", Some(ChipCode(13))),
+                ("spreader", Some(ChipCode(14))),
+            ],
+            &[],
+        );
+        let p1_hb = b_hb.player(1).unwrap();
+        b_hb.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_hb, 60);
+        assert_eq!(b_hb.objects.get(p1_hb).hp, 500, "H-Burst must connect all 5 waves (500 Null) with hit_mod = 0!");
+
+        let p0_pn = make_side(
+            &[
+                ("gutpunch", 'B'), ("gutpunch", 'B'), ("gutpunch", 'B'), ("gutpunch", 'B'), ("gutpunch", 'B'),
+                ("coldpnch", 'B'), ("coldpnch", 'B'), ("coldpnch", 'B'), ("coldpnch", 'B'), ("coldpnch", 'B'),
+                ("dashatk", 'B'), ("dashatk", 'B'), ("dashatk", 'B'), ("dashatk", 'B'), ("dashatk", 'B'),
+            ],
+            Some(0),
+        );
+        let mut b_pn = start_pa_battle(&p0_pn, &base, &[("gutpunch", None), ("coldpnch", None), ("dashatk", None)], &[]);
+        let p1_pn = b_pn.player(1).unwrap();
+        b_pn.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        settle(&mut b_pn, 95);
+        assert_eq!(b_pn.objects.get(p1_pn).hp, 520, "Punch PA must fire 6 row-traveling rocket fists (6 * 80 = 480 Null)!");
+        assert_eq!(b_pn.objects.get(p1_pn).panel.x, 6, "Punch PA must knock p1 back 1 panel from (5,2) to (6,2)!");
+        let c1_pn = b_pn.objects.get(p1_pn).collision.unwrap();
+        assert!(b_pn.collision.get(c1_pn).status_timers[timer::CONFUSE] > 0, "Punch PA must inflict 180f Confuse!");
+    }
+
+    // 4. `PoisPhar` (`1` panel ahead `(3, 2)` placement vs fizzle at `(3, 2)`) & `HvyStamp` (`800` non-Break, NO panel crack)!
+    {
+        let p0_pp = make_side(
+            &[
+                ("poismask", 'W'), ("poismask", 'W'), ("poismask", 'W'), ("poismask", 'W'), ("poismask", 'W'),
+                ("poisface", 'W'), ("poisface", 'W'), ("poisface", 'W'), ("poisface", 'W'), ("poisface", 'W'),
+                ("anubis", 'W'), ("anubis", 'W'), ("anubis", 'W'), ("anubis", 'W'), ("anubis", 'W'),
+            ],
+            Some(0),
+        );
+        // Fizzle when p0 stands on col 3 (`(4, 2)` is enemy-owned!):
+        let mut b_fz = start_pa_battle(&p0_pp, &base, &[("poismask", None), ("poisface", None), ("anubis", None)], &[]);
+        let p1_fz = b_fz.player(1).unwrap();
+        for _ in 0..8 {
+            b_fz.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        settle(&mut b_fz, 10);
+        b_fz.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_fz, 120, "PoisPhar fizzle");
+        settle(&mut b_fz, 30);
+        assert_eq!(b_fz.objects.get(p1_fz).hp, 1000, "PoisPhar must fizzle when (x + dir, y) is enemy-owned!");
+
+        // Succeeds from `(2, 2)` -> spawns at `(3, 2)` and drains 1 HP/frame!
+        let mut b_ok = start_pa_battle(&p0_pp, &base, &[("poismask", None), ("poisface", None), ("anubis", None)], &[]);
+        let p1_ok = b_ok.player(1).unwrap();
+        b_ok.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_ok, 120, "PoisPhar ok");
+        settle(&mut b_ok, 30);
+        assert!(b_ok.objects.get(p1_ok).hp <= 975, "PoisPhar at (3,2) must drain 1 HP every frame!");
+
+        let p0_hs = make_side(
+            &[
+                ("quake1", 'Q'), ("quake1", 'Q'), ("quake1", 'Q'), ("quake1", 'Q'), ("quake1", 'Q'),
+                ("quake2", 'Q'), ("quake2", 'Q'), ("quake2", 'Q'), ("quake2", 'Q'), ("quake2", 'Q'),
+                ("quake3", 'Q'), ("quake3", 'Q'), ("quake3", 'Q'), ("quake3", 'Q'), ("quake3", 'Q'),
+            ],
+            Some(0),
+        );
+        let mut b_hs = start_pa_battle(&p0_hs, &base, &[("quake1", None), ("quake2", None), ("quake3", None)], &[]);
+        let p1_hs = b_hs.player(1).unwrap();
+        let orig_kind = b_hs.field.panel(5, 2).unwrap().kind;
+        b_hs.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_hs, 260, "HvyStamp");
+        assert_eq!(b_hs.objects.get(p1_hs).hp, 200, "HvyStamp must deal 800 Null!");
+        assert_eq!(b_hs.field.panel(5, 2).unwrap().kind, orig_kind, "HvyStamp must NOT crack or break the target panel!");
+    }
+
+    // 5. `GtsShoot` (works from column 1 + bypasses `AntiNavi`), `BigHeart` (bypasses `AntiNavi` & `AntiRecv` + full heal),
+    //    `Gater` (does NOT strip `LifeAur3` `200`), and `Darkness` (`3000` Gospel cone shatters `LifeAur3` -> `3000` Bass executes + breaks panels)!
+    {
+        let p1_anti = make_side(
+            &[
+                ("antinavi", 'X'), ("antinavi", 'X'), ("antinavi", 'X'), ("antinavi", 'X'), ("antinavi", 'X'),
+                ("antirecv", 'B'), ("antirecv", 'B'), ("antirecv", 'B'), ("antirecv", 'B'), ("antirecv", 'B'),
+                ("lifeaur3", 'E'), ("lifeaur3", 'E'), ("lifeaur3", 'E'), ("lifeaur3", 'E'), ("lifeaur3", 'E'),
+            ],
+            Some(0),
+        );
+
+        // `GtsShoot` from column 1 against `AntiNavi`:
+        let p0_gs = make_side(
+            &[
+                ("guard", '*'), ("guard", '*'), ("guard", '*'), ("guard", '*'), ("guard", '*'),
+                ("dashatk", 'G'), ("dashatk", 'G'), ("dashatk", 'G'), ("dashatk", 'G'), ("dashatk", 'G'),
+                ("gutsmanv3", 'G'), ("gutsmanv3", 'G'), ("gutsmanv3", 'G'), ("gutsmanv3", 'G'), ("gutsmanv3", 'G'),
+            ],
+            Some(0),
+        );
+        let mut b_gs = start_pa_battle(
+            &p0_gs,
+            &p1_anti,
+            &[("guard", None), ("dashatk", None), ("gutsmanv3", None)],
+            &[("antinavi", None)],
+        );
+        let p0_g = b_gs.player(0).unwrap();
+        let p1_g = b_gs.player(1).unwrap();
+        // p1 arms AntiNavi; p0 steps back to column 1!
+        b_gs.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        run_until_undim(&mut b_gs, 180, "AntiNavi arm");
+        for _ in 0..8 {
+            b_gs.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        settle(&mut b_gs, 10);
+        assert_eq!(b_gs.objects.get(p0_g).panel.x, 1);
+        b_gs.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_gs, 280, "GtsShoot");
+        assert_eq!(b_gs.objects.get(p1_g).hp, 600, "GtsShoot must bypass AntiNavi and work from column 1 for 400 Null!");
+
+        // `BigHeart` against `AntiRecv`: deals `300` AND restores 100% Max HP without triggering `AntiRecv`!
+        let p0_bh = make_side(
+            &[
+                ("holypanl", 'R'), ("holypanl", 'R'), ("holypanl", 'R'), ("holypanl", 'R'), ("holypanl", 'R'),
+                ("recov300", 'R'), ("recov300", 'R'), ("recov300", 'R'), ("recov300", 'R'), ("recov300", 'R'),
+                ("rollv3", 'R'), ("rollv3", 'R'), ("rollv3", 'R'), ("rollv3", 'R'), ("rollv3", 'R'),
+            ],
+            Some(0),
+        );
+        let mut b_bh = start_pa_battle(
+            &p0_bh,
+            &p1_anti,
+            &[("holypanl", None), ("recov300", None), ("rollv3", None)],
+            &[("antirecv", None)],
+        );
+        let p0_b = b_bh.player(0).unwrap();
+        let p1_b = b_bh.player(1).unwrap();
+        b_bh.objects.get_mut(p0_b).hp = 120;
+        b_bh.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        run_until_undim(&mut b_bh, 180, "AntiRecv arm");
+        b_bh.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_bh, 260, "BigHeart");
+        assert_eq!(b_bh.objects.get(p1_b).hp, 700, "BigHeart must deal 1 * 300 Null!");
+        assert_eq!(b_bh.objects.get(p0_b).hp, 1000, "BigHeart must restore 100% Max HP while bypassing AntiRecv!");
+
+        // `Gater` vs `LifeAur3` (`200`): does NOT strip `LifeAur3` (all `9 * 100` hits blocked)!
+        let p0_gt = make_side(
+            &[
+                ("wind", '*'), ("wind", '*'), ("wind", '*'), ("wind", '*'), ("wind", '*'),
+                ("fan", '*'), ("fan", '*'), ("fan", '*'), ("fan", '*'), ("fan", '*'),
+                ("gatemanv3", 'G'), ("gatemanv3", 'G'), ("gatemanv3", 'G'), ("gatemanv3", 'G'), ("gatemanv3", 'G'),
+            ],
+            Some(0),
+        );
+        let mut b_gt = start_pa_battle(
+            &p0_gt,
+            &p1_anti,
+            &[("wind", None), ("fan", None), ("gatemanv3", None)],
+            &[("lifeaur3", None)],
+        );
+        let p1_gt = b_gt.player(1).unwrap();
+        b_gt.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        settle(&mut b_gt, 25);
+        b_gt.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_gt, 300, "Gater");
+        assert_eq!(b_gt.objects.get(p1_gt).hp, 1000, "Gater must NOT strip LifeAur3 (100 < 200 threshold)!");
+
+        // `Darkness` vs `LifeAur3` (`200`): Gospel's `3000` breath shatters `LifeAur3`, then Bass's `3000` Earthbreaker deletes `p1` AND breaks `(5, 1)` & `(5, 3)`!
+        let p0_dk = make_side(
+            &[
+                ("bassv3", 'X'), ("bassv3", 'X'),
+                ("antinavi", 'X'), ("antinavi", 'X'), ("antinavi", 'X'), ("antinavi", 'X'), ("antinavi", 'X'),
+                ("firegspl", 'X'), ("firegspl", 'X'),
+                ("recov10", 'A'), ("recov10", 'A'), ("recov10", 'A'), ("recov10", 'A'), ("recov10", 'A'),
+                ("recov30", 'B'), ("recov30", 'B'),
+            ],
+            Some(0),
+        );
+        let mut b_dk = start_pa_battle(
+            &p0_dk,
+            &p1_anti,
+            &[("bassv3", None), ("antinavi", None), ("firegspl", None)],
+            &[("lifeaur3", None)],
+        );
+        let p1_dk = b_dk.player(1).unwrap();
+        let orig_p = b_dk.field.panel(5, 1).unwrap().kind;
+        b_dk.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        settle(&mut b_dk, 25);
+        b_dk.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        run_until_undim(&mut b_dk, 450, "Darkness");
+        assert_eq!(b_dk.objects.get(p1_dk).hp, 0, "Darkness 2-phase 3000+3000 must shatter LifeAur3 AND delete p1!");
+        assert_ne!(b_dk.field.panel(5, 1).unwrap().kind, orig_p, "Bass Earthbreaker phase must break unoccupied panels in target column!");
+    }
+}
