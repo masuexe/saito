@@ -28,8 +28,7 @@ local AIRSHOES_KIND = new.kind {
             if me.phase_init == 0 then
                 local user = me.related1
                 if user then
-                    local p = user.pos
-                    local fx = battle.effect(Vec3.new(p.x, p.y, 0), AIRSHOES_FX)
+                    local fx = battle.effect(user.pos, AIRSHOES_FX)
                     if fx then
                         fx.sprite:set_flip(user.alliance)
                     end

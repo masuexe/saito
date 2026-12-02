@@ -149,6 +149,7 @@ local custswrd: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "has_damage", "standard_library", "damage_shown_variable", "library", "variable_damage" },
+    traits = { "no_plus_modifier" },
 }
 
 -- VarSwrd (0x026): Variable Sword with classic command inputs!
@@ -191,7 +192,8 @@ local stepcros: Chip = {
     action = swords.step_slash {
         id = "stepcros/action",
         blade = swords.blade,
-        hit = { region = regions.x, collision = HIT, hit_mod = 3 },
+        hit = { region = regions.rising, collision = HIT, hit_mod = 3 },
+        second_hit = { region = regions.falling, collision = HIT },
         effect = STEP_CROSS_SLASH,
         sound = swords.swing,
     },
@@ -210,17 +212,18 @@ local stepcros: Chip = {
 -- Slasher (0x02B): Hold A to wait; slashes any enemy entering user's own area for 240!
 type SlasherState = { timer: number, target_x: number }
 local SLASHER_START, SLASHER_WAIT, SLASHER_HIT, SLASHER_RECOVER = 0x0, 0x4, 0x8, 0xC
-local SLASHER_SEARCH = {
-    [0] = { require = 0x00200000, forbid = 0x00000020 },
-    [1] = { require = 0x00400020, forbid = 0x00000000 },
+local SLASHER_ENEMY_ACTOR = {
+    [0] = 0x05000000,
+    [1] = 0x0A000000,
 }
 
 local function find_intruder_col(me: Object): number
-    local s = SLASHER_SEARCH[me.alliance]
+    local mask = SLASHER_ENEMY_ACTOR[me.alliance] or 0x05000000
     local x = 1 + 5 * me.alliance
     while x >= 1 and x <= 6 do
         for y = 3, 1, -1 do
-            if field.check(x, y, s.require, s.forbid) then
+            local p = field.panel(x, y)
+            if p and p.alliance == me.alliance and bit32.btest(field.flags(x, y), mask) then
                 return x
             end
         end
@@ -236,6 +239,7 @@ local SLASHER_ACTION = new.action {
         local step = me.step
         if step == SLASHER_START then
             me:set_animation(anims.idle(me))
+            me:set_status("using_action", true)
             -- ROM 0x080B36A6: check A held before triggering!
             if me:held("a") then
                 local x = find_intruder_col(me)
@@ -249,6 +253,7 @@ local SLASHER_ACTION = new.action {
                 me:exit_attack()
             end
         elseif step == SLASHER_WAIT then
+            me:set_status("using_action", true)
             if me:held("a") then
                 local x = find_intruder_col(me)
                 if x ~= 0 then

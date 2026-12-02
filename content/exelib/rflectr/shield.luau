@@ -73,11 +73,15 @@ function shield.make(spec: {
     sound: Sound,
     animates_while_dimmed: boolean?,
     runs_while_paused: boolean?,
+    runs_while_dimmed: boolean?,
     hides_with_vanished_owner: boolean?,
+    mirror_owner_visibility: boolean?,
     side_only: boolean?,
 }): Shield
     local hides_with_owner = spec.hides_with_vanished_owner ~= false
     local paused_too = spec.runs_while_paused ~= false
+    local dimmed_too = spec.runs_while_dimmed ~= false
+    local mirror_owner = spec.mirror_owner_visibility == true
     -- `sub_80C9726`: the action, then shown unless the viewer is blind to it or its owner vanished for a navi chip.
     local function tick(me: Object)
         local a = me.action
@@ -88,7 +92,9 @@ function shield.make(spec: {
         else
             error(string.format("reflector shield action %#x reads past its table", a))
         end
-        me.visible = true
+        if not mirror_owner then
+            me.visible = true
+        end
         visibility.hide_from_blind(me)
         if hides_with_owner then
             local owner = me.related1 :: Object
@@ -152,7 +158,7 @@ function shield.make(spec: {
                 o.flip = owner.flip
             end
             o.run_while_paused = paused_too
-            o.run_while_dimmed = true
+            o.run_while_dimmed = dimmed_too
         end
         return o
     end

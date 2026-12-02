@@ -3,6 +3,7 @@
 
 local collision = require("../rules/collision")
 local common = require("@exelib/swords/sonic_boom")
+local sparks = require("../lib/sparks")
 
 local sonic_boom = {}
 
@@ -16,6 +17,7 @@ sonic_boom.kind = common.make_kind("sonic-boom", {
     palettes = { [0] = 0, [1] = 5, [2] = 4, [3] = 2, [4] = 8 },
     is = collision.slash,
     hits = collision.hits_navis,
+    spark = sparks.shock,
 })
 
 function sonic_boom.throw(

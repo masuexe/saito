@@ -34,7 +34,30 @@ local BOOM_PALETTES: { [number]: number } = { [0] = 0, [1] = 5, [2] = 4, [3] = 2
 
 type BoomProjState = { hit_mod: number }
 
-local BOOM_KIND = new.kind {
+local BOOM_KIND: Kind
+
+local function tick_boom(me: Object)
+    local c = me.collision
+    c:remove()
+    me:hit_spark()
+    if battle.over() or bit32.btest(c.hit_flags, 0x3F800000) then
+        c:set_region(nil)
+        me:set_lifecycle("destroy")
+        return
+    end
+    local p = me.pos
+    me.pos = Vec3.new(int.i32(p.x + me.facing * 0x08_0000), p.y, p.z)
+    me:set_panel_from_coordinates()
+    if not field.valid(me.panel_x, me.panel_y) then
+        c:set_region(nil)
+        me:set_lifecycle("destroy")
+        return
+    end
+    c.panel_x, c.panel_y = me.panel_x, me.panel_y
+    c:present()
+end
+
+BOOM_KIND = new.kind {
     id = "sword/varswrd-sonic-boom",
     pool = "attack",
     state = { hit_mod = "u8" },
@@ -52,8 +75,10 @@ local BOOM_KIND = new.kind {
             sprite:load(SLASH_SPRITE)
             sprite.shadow = "with_sprite"
             sprite.palette = BOOM_PALETTES[elem] or 0
-            sprite:set_flip(me.alliance)
-            me.anim, me.anim_loaded = 0, 0xFF
+            sprite:set_flip(bit32.bxor(me.alliance, me.flip))
+            me.anim = 0
+            sprite:set_animation(0)
+            sprite:step()
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             if not me:create_collision() then
@@ -66,27 +91,9 @@ local BOOM_KIND = new.kind {
             me.collision:set_region(regions.wide)
             me.collision:present()
             me:set_lifecycle("update")
-            me:update_sprite()
+            tick_boom(me)
         elseif l == "update" then
-            local c = me.collision
-            c:remove()
-            me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
-                c:set_region(nil)
-                me:set_lifecycle("destroy")
-                return
-            end
-            local p = me.pos
-            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x08_0000), p.y, p.z)
-            me:set_panel_from_coordinates()
-            if not field.valid(me.panel_x, me.panel_y) then
-                c:set_region(nil)
-                me:set_lifecycle("destroy")
-                return
-            end
-            c.panel_x, c.panel_y = me.panel_x, me.panel_y
-            c:present()
-            me:update_sprite()
+            tick_boom(me)
         else
             me:destroy()
         end

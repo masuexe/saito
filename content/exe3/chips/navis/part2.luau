@@ -2078,7 +2078,7 @@ local NAVI_DARKHOLE_KIND = new.kind {
         elseif l == "update" then
             me.visible = true
             me.sprite.white = false
-            obstacle.take_hits(me)
+            obstacle.take_hits(me, "ignored")
             me:hit_spark()
             obstacle.tick_lifetime(me)
             local a = obstacle.react(me, "destroys")

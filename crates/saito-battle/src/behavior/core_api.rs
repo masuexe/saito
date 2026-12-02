@@ -3177,6 +3177,7 @@ impl CoreApi for Battle {
             ObstacleCrush::SparesBodies => Crush::SparesBodies,
             ObstacleCrush::Ignores => Crush::Ignores,
             ObstacleCrush::DestroysSparingBodies => Crush::DestroysSparingBodies,
+            ObstacleCrush::SparesBreaking => Crush::SparesBreaking,
         };
         let hold = match hold {
             ObstacleHold::AfterAppearing => Hold::AfterAppearing,

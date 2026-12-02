@@ -185,7 +185,7 @@ end
 
 local BUG_WORK: { [string]: (stats: Navi, level: number, work: Work) -> () } = {
     move = function(stats, level)
-        stats.move_bug = ({ 0xFF, 0x10, 0x20 })[level]
+        stats.move_bug = ({ 0x40, 0x80, 0xFF })[level]
     end,
     hp = function(stats, level)
         -- A6BE 0x0803C504..0x0803C526 & 0x080B4CA6: masks 0x1F / 0x0F / 0x07 -> 1 HP every 32 / 16 / 8 ticks.

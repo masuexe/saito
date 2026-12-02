@@ -19,6 +19,7 @@ local looks = require("@exelib/looks")
 local navi_ctrl = require("@exelib/navi_chips/controller")
 local panels = require("@exelib/panels")
 local regions = require("@exelib/regions")
+local rules_api = require("../../rules/api")
 local sparks = require("../../lib/sparks")
 
 local helpers = {}
@@ -464,7 +465,11 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
                 dimming.dim_screen(me)
             elseif a == ANTI_NAVI then
                 if in_block then
+                    local prev_action, prev_side = me.action, me.alliance
                     navi_ctrl.anti_navi(me, true)
+                    if me.action ~= prev_action and me.alliance ~= prev_side then
+                        rules_api.suppress_navrcycl()
+                    end
                 else
                     me:set_action(NAME)
                 end

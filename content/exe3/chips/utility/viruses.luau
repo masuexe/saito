@@ -49,7 +49,7 @@ local FX = {
     long_slash = new.effect { sprite = asset.sprite("sword-slash"), anim = 1, palette = 0, steps = 15 }, -- EffectObj[0] 0x28 (0c-0c anim 1)
     heat_blast = new.effect { sprite = asset.sprite("heat-blast"), anim = 0, palette = 0, steps = 36 }, -- EffectObj[0] 0x10 (0c-15 anim 0)
     spore = new.effect { sprite = asset.sprite("spice-powder"), anim = 0, palette = 0, steps = 15 }, -- EffectObj[0] 0x37 (10-11 anim 0)
-    eleball_beam = new.effect { sprite = asset.sprite("scuttlst-beam"), anim = 0, palette = 0, steps = 18 }, -- 10-47 anim 0
+    eleball_beam = new.effect { sprite = asset.sprite("scuttlst-beam"), anim = 0, palette = 0, steps = 50 }, -- 10-47 anim 0 (50t)
 }
 
 local SFX = {
@@ -67,15 +67,15 @@ local SFX = {
 }
 
 -- ROM 0x080C6FE0 (read in reverse index 6..0 at 0x080C6F6C..0x080C6F90):
--- clockwise 7-panel ring around Mushy starting from top-back (-1, -1).
+-- clockwise 7-panel ring around Mushy starting from top-back (-1, -1), skipping MegaMan's (-1, 0).
 local MUSHY_SWEEP: { { number } } = {
     { -1, -1 },
-    { -1, 0 },
-    { -1, 1 },
-    { 0, 1 },
-    { 1, 1 },
-    { 1, 0 },
+    { 0, -1 },
     { 1, -1 },
+    { 1, 0 },
+    { 1, 1 },
+    { 0, 1 },
+    { -1, 1 },
 }
 
 -- ROM 0x080E6BD4: Scuttlst (Eleball) 5-panel sequential beam trigger ticks.
@@ -250,7 +250,7 @@ local BUNNY_ZAPRING_KIND = new.kind {
                 return
             end
             local p = me.pos
-            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x0A_0000), p.y, p.z)
+            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x08_0000), p.y, p.z)
             me:set_panel_from_coordinates()
             if not field.valid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
@@ -296,7 +296,7 @@ local SPIKEY_FIREBALL_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.fire)
+            me.collision:set_hit_effect(nil)
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
@@ -449,15 +449,15 @@ JELLY_WAVE_KIND = new.kind {
 --    Sprite `10-46` anim 0, `shadow = "with_sprite"`, `set_flip(alliance)` (`0x080E6C8A`),
 --    `z = 16px`, propagates 1 panel forward on frame `f2` (`[0x01]`, 2 ticks),
 --    Elec `piercing_break`, `hit_mod = 0`, `paralyze_90`, disarms on first hit,
---    stays visible until parent controller's 64t firing window expires.
+--    and gives each segment its own `64t` timer (`0x080E6D8C`).
 -- =============================================================================
-type KillrBeamState = { prop_wait: number }
+type KillrBeamState = { prop_wait: number, life: number }
 
 local KILLREYE_BEAM_KIND: Kind
 KILLREYE_BEAM_KIND = new.kind {
     id = "utility/virus-killreye-beam",
     pool = "attack",
-    state = { prop_wait = "u8" },
+    state = { prop_wait = "u8", life = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -476,6 +476,7 @@ KILLREYE_BEAM_KIND = new.kind {
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
             me.element = 3 -- elec
             s.prop_wait = 2
+            s.life = 64
             if not me:create_collision() then
                 me:free()
                 return
@@ -495,13 +496,7 @@ KILLREYE_BEAM_KIND = new.kind {
             if c.hit_flags ~= 0 then
                 c:set_region(nil)
             end
-            local ctrl = me.related1
-            local keep_alive = not battle.over()
-                and ctrl ~= nil
-                and ctrl.active
-                and ctrl.lifecycle == "update"
-                and (ctrl.state :: VirusState).firing > 0
-            if not keep_alive then
+            if battle.over() then
                 c:set_region(nil)
                 me.visible = false
                 c:present()
@@ -518,11 +513,19 @@ KILLREYE_BEAM_KIND = new.kind {
                         if seg then
                             seg.panel_x, seg.panel_y = nx, me.panel_y
                             seg.alliance, seg.flip = me.alliance, me.flip
-                            seg.related1 = ctrl
                             seg.run_while_dimmed = true
                             seg:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                         end
                     end
+                end
+            else
+                s.life -= 1
+                if s.life <= 0 then
+                    c:set_region(nil)
+                    me.visible = false
+                    c:present()
+                    me:set_lifecycle("destroy")
+                    return
                 end
             end
             me:update_sprite_while_dimmed()
@@ -537,10 +540,6 @@ local function restore_user(me: Object)
     me.visible = false
     local s = me.state :: VirusState
     s.firing = 0
-    local user = me.related1 or battle.player(me.alliance)
-    if user then
-        dimming.show_user(user)
-    end
 end
 
 local function finish_summon(obj: Object)
@@ -550,15 +549,6 @@ end
 
 local function set_virus_anim(obj: Object, anim: number)
     obj.anim, obj.anim_loaded = anim, 0xFF
-end
-
-local function any_summon_projectiles(alliance: number): boolean
-    for _, o in field.all_objects() do
-        if o.active and o.alliance == alliance and o.pool == "attack" and o.run_while_dimmed then
-            return true
-        end
-    end
-    return false
 end
 
 local VIRUS_CTRL = new.kind {
@@ -587,7 +577,6 @@ local VIRUS_CTRL = new.kind {
                     local user = obj.related1 or battle.player(obj.alliance)
                     local ux, uy = obj.panel_x, obj.panel_y
                     if user then
-                        dimming.hide_user(user)
                         ux, uy = user.panel_x, user.panel_y
                     end
                     local sx, sy = ux + obj.facing, uy
@@ -603,7 +592,8 @@ local VIRUS_CTRL = new.kind {
                     sp:load(SPR[vk] or SPR[1])
                     -- ROM `0x080BF942` (Spikey) & `0x080C01E6` (Swordy) use `"with_sprite"`; all other 7 use `"ground"`!
                     sp.shadow = if vk == 3 or vk == 4 then "with_sprite" else "ground"
-                    sp.palette = 0
+                    -- ROM `0x080D04E0[0] = 4`: Tier 0 Scuttlst uses palette 4 (Null Scuttler).
+                    sp.palette = if vk == 9 then 4 else 0
                     sp:set_flip(bit32.bxor(obj.alliance, 1))
                     obj:set_coordinates_from_panel()
                     obj.pos = Vec3.new(obj.pos.x, obj.pos.y, 0)
@@ -635,7 +625,7 @@ local VIRUS_CTRL = new.kind {
                 if s.stage == 99 then
                     s.sub_tick += 1
                     if s.sub_tick >= 16 then
-                        if obj.visible then
+                        if obj.visible and vk ~= 4 then
                             local fx = if vk == 3 then FX.spikey_out else FX.warp_out
                             local rz = if vk == 3 then 0x20_0000 elseif vk == 2 then 0x10_0000 else 0x0A_0000
                             dim_effect(Vec3.new(obj.pos.x, obj.pos.y, rz), fx)
@@ -684,7 +674,7 @@ local VIRUS_CTRL = new.kind {
                             s.sub_tick = 0
                         end
                     elseif s.stage == 3 then
-                        if s.wave_done and not any_summon_projectiles(obj.alliance) then
+                        if s.wave_done then
                             dim_effect(Vec3.new(obj.pos.x, obj.pos.y, 0x0A_0000), FX.warp_out)
                             s.stage = 4
                             s.sub_tick = 0
@@ -732,7 +722,7 @@ local VIRUS_CTRL = new.kind {
                         end
                     elseif s.stage == 3 then
                         s.sub_tick += 1
-                        if s.sub_tick >= 20 and not any_summon_projectiles(obj.alliance) then
+                        if s.sub_tick >= 20 then
                             dim_effect(Vec3.new(obj.pos.x, obj.pos.y, 0x0A_0000), FX.warp_out)
                             s.stage = 4
                             s.sub_tick = 0
@@ -778,7 +768,7 @@ local VIRUS_CTRL = new.kind {
                         end
                     elseif s.stage == 3 then
                         s.sub_tick += 1
-                        if s.sub_tick >= 20 and not any_summon_projectiles(obj.alliance) then
+                        if s.sub_tick >= 20 then
                             dim_effect(Vec3.new(obj.pos.x, obj.pos.y, 0x0A_0000), FX.warp_out)
                             s.stage = 4
                             s.sub_tick = 0
@@ -876,9 +866,9 @@ local VIRUS_CTRL = new.kind {
                             s.sub_tick = 0
                         end
                     else
-                        -- 44t (`0x2C`) wait (`0x080CBC2A`) + wait for active waves to finish
+                        -- 44t (`0x2C`) wait (`0x080CBC2A`)
                         s.sub_tick += 1
-                        if s.sub_tick >= 44 and not any_summon_projectiles(obj.alliance) then
+                        if s.sub_tick >= 44 then
                             finish_summon(obj)
                             return
                         end
@@ -1072,6 +1062,7 @@ local VIRUS_CTRL = new.kind {
                             set_virus_anim(obj, 2)
                         elseif s.sub_tick >= 52 then
                             battle.play_sound(SFX.nobeam) -- ROM `0x080E6B4C`: `SFX 0x97`
+                            dim_effect(Vec3.new(obj.pos.x, obj.pos.y, 0), FX.eleball_beam, bit32.bxor(obj.alliance, 1))
                             s.stage = 2
                             s.sub_tick = 0
                             s.step_idx = 0
@@ -1084,8 +1075,6 @@ local VIRUS_CTRL = new.kind {
                             local tx = obj.panel_x + s.step_idx * obj.facing
                             local ty = obj.panel_y
                             if field.valid(tx, ty) then
-                                local cx, cy = field.center(tx, ty)
-                                dim_effect(Vec3.new(cx, cy, 0x10_0000), FX.eleball_beam, bit32.bxor(obj.alliance, 1))
                                 dim_hitbox(obj, {
                                     panel_x = tx,
                                     panel_y = ty,

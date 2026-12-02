@@ -11,7 +11,7 @@ local statuses = require("../rules/status")
 local HIT_SPARKS = asset.sprite("hit-sparks")
 local SENSOR_SPRITE = asset.sprite("sensor")
 local SENSOR_BEAM_SPRITE = asset.sprite("sensor-beam")
-local SENSOR_GLINT_SPRITE = asset.sprite("blindness") -- A6BE `14-1b` anim 0 radar glint (`0x080F0460`)
+local SENSOR_RADAR_SPRITE = asset.sprite("sensor-radar") -- A6BE `10-45` anim 0 radar pulse (`0x080F0360`)
 local PLASMA_SPRITE = asset.sprite("plasma")
 local PLASMA_SPARK_SPRITE = asset.sprite("plasma-spark")
 local IMMOBILIZED_SPRITE = asset.sprite("immobilized")
@@ -23,6 +23,7 @@ local PLASMA_IN_FX = new.effect { sprite = IMMOBILIZED_SPRITE, anim = 5, palette
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 27 }
 local APPEAR_SOUND = asset.sound("appear")
 local SENSOR_BEAM_SOUND = asset.sound("sensor-beam")
+local MAGNUM_TICK_SOUND = asset.sound("magnum-tick") -- A6BE 0xEC (`0x080F03D0`)
 local PLASMA_SPARK_SOUND = asset.sound("plasma-spark")
 local BLAST_SOUND = asset.sound("hit-bomb")
 
@@ -52,28 +53,82 @@ end
 -- =============================================================================
 local SENSOR_HP: { number } = { 40, 60, 80 }
 
-local SENSOR_GLINT_FX: { [number]: Effect } = {
-    [0] = new.effect { sprite = SENSOR_GLINT_SPRITE, anim = 0, palette = 0, steps = 31 },
-    [1] = new.effect { sprite = SENSOR_GLINT_SPRITE, anim = 0, palette = 1, steps = 31 },
-    [2] = new.effect { sprite = SENSOR_GLINT_SPRITE, anim = 0, palette = 2, steps = 31 },
+type SensorRadarState = { dy: number, timer: number }
+
+local SENSOR_RADAR_KIND = new.kind {
+    id = "elec/sensor-radar",
+    pool = "effect",
+    state = { dy = "i8", timer = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            local s = me.state :: SensorRadarState
+            me.visible = true
+            local sprite = me.sprite
+            sprite:load(SENSOR_RADAR_SPRITE)
+            sprite.shadow = "with_sprite"
+            sprite.palette = 0
+            sprite:set_flip(me.alliance)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            battle.play_sound(MAGNUM_TICK_SOUND)
+            -- ROM 0x080F03DA..0x080F03E8: initializes timer=4 then immediately ticks once on spawn frame.
+            s.timer = 3
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            if battle.over() then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if battle.dimmed() then
+                return
+            end
+            local s = me.state :: SensorRadarState
+            s.timer -= 1
+            if s.timer == 0 then
+                s.timer = 4
+                local nx, ny = me.panel_x + me.facing, me.panel_y + s.dy
+                if not field.valid(nx, ny) then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                me.panel_x, me.panel_y = nx, ny
+                me:set_coordinates_from_panel()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            end
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
 }
 
 local function sensor_mode_info(tier: number, py: number): (number, number, number, number, number, number)
     -- Returns: dy, idle_anim, fire_anim, fire_ticks, beam_anim, glint_pal
+    -- ROM 0x080E7823 (`[8, 7, 9]`): `04-16` anims 7/8/9 are all 5t (`[1, 3, 1]`).
     if tier >= 2 then
         if py == 1 then
-            return 1, 5, 6, 16, 2, 2
+            return 1, 5, 9, 5, 2, 2
         elseif py == 3 then
-            return -1, 2, 3, 16, 1, 1
+            return -1, 2, 8, 5, 1, 1
         end
     end
-    return 0, 0, 1, 15, 0, 0
+    return 0, 0, 7, 5, 0, 0
 end
 
 type SensorBeamSegState = {
     dy: number,
     beam_anim: number,
     prop_wait: number,
+    life: number,
 }
 
 type SensorState = {
@@ -94,7 +149,7 @@ local SENSOR_BEAM_SEG_KIND: Kind
 SENSOR_BEAM_SEG_KIND = new.kind {
     id = "elec/sensor-beam",
     pool = "attack",
-    state = { dy = "i8", beam_anim = "u8", prop_wait = "u8" },
+    state = { dy = "i8", beam_anim = "u8", prop_wait = "u8", life = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -116,6 +171,8 @@ SENSOR_BEAM_SEG_KIND = new.kind {
             me.element = 3 -- elec
             -- ROM 0x080E6D4E (`tst r0, #0x81`): `10-46` frame `f2` carries flag `0x01`, spawning next panel on update #2!
             s.prop_wait = 2
+            -- ROM 0x080E6D7A / 0x080E6D8C: independent 64t segment timer decoupled from turret lifetime.
+            s.life = 64
             if not me:create_collision() then
                 me:free()
                 return
@@ -131,18 +188,12 @@ SENSOR_BEAM_SEG_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
+            me:hit_spark()
             -- ROM 0x080E6D0A..0x080E6D10: disarm collision immediately after hitting once!
             if c.hit_flags ~= 0 then
                 c:set_region(nil)
             end
-            local turret = me.related1
-            local keep_alive = not battle.over()
-                and not battle.dimmed()
-                and turret ~= nil
-                and turret.active
-                and turret.lifecycle == "update"
-                and (turret.state :: SensorState).firing > 0
-            if not keep_alive then
+            if battle.over() then
                 c:set_region(nil)
                 me.visible = false
                 c:present()
@@ -150,26 +201,35 @@ SENSOR_BEAM_SEG_KIND = new.kind {
                 return
             end
             local s = me.state :: SensorBeamSegState
-            if s.prop_wait > 0 then
-                s.prop_wait -= 1
-                if s.prop_wait == 0 then
-                    local nx, ny = me.panel_x + me.facing, me.panel_y + s.dy
-                    if field.valid(nx, ny) then
-                        local seg = battle.spawn(SENSOR_BEAM_SEG_KIND)
-                        if seg then
-                            seg.panel_x, seg.panel_y = nx, ny
-                            seg.alliance, seg.flip = me.alliance, me.flip
-                            seg.element = 3
-                            seg.related1 = turret
-                            seg:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                            local ns = seg.state :: SensorBeamSegState
-                            ns.dy = s.dy
-                            ns.beam_anim = s.beam_anim
+            if not battle.dimmed() then
+                s.life -= 1
+                if s.life <= 0 then
+                    c:set_region(nil)
+                    me.visible = false
+                    c:present()
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                if s.prop_wait > 0 then
+                    s.prop_wait -= 1
+                    if s.prop_wait == 0 then
+                        local nx, ny = me.panel_x + me.facing, me.panel_y + s.dy
+                        if field.valid(nx, ny) then
+                            local seg = battle.spawn(SENSOR_BEAM_SEG_KIND)
+                            if seg then
+                                seg.panel_x, seg.panel_y = nx, ny
+                                seg.alliance, seg.flip = me.alliance, me.flip
+                                seg.element = 3
+                                seg:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                                local ns = seg.state :: SensorBeamSegState
+                                ns.dy = s.dy
+                                ns.beam_anim = s.beam_anim
+                            end
                         end
                     end
                 end
+                me:update_sprite()
             end
-            me:update_sprite()
             c:present()
         else
             me:destroy()
@@ -213,7 +273,7 @@ local SENSOR_ACTIONS: { [number]: (Object) -> () } = {
     [2] = sensor_destroy,
     [3] = obstacle.flinch,
     [4] = obstacle.paralyzed,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
@@ -232,26 +292,26 @@ local SENSOR_ACTIONS: { [number]: (Object) -> () } = {
             return
         end
         if battle.dimmed() then
-            -- ROM 0x080E6E38: screen dim immediately ends an active beam, advancing turret to 60t cooldown.
-            if s.phase == 3 and s.firing > 0 then
-                s.firing = 0
-                me.anim = s.idle_anim
-                s.phase = 4
-                s.wait = 60
-            end
+            -- ROM 0x080E6E38 checks IsBattleOver (`0x0801493A`); dimming merely pauses beam & cooldown.
             return
         end
         if s.phase == 1 then
-            -- Scanning (`0x080E77D8`): radar glint every 24t + ray scan along `(facing, dy)`.
+            -- Scanning (`0x080E77D8`): radar pulse `10-45` every 24t + ray scan along `(facing, dy)`.
             s.wait -= 1
             if s.wait <= 0 then
                 s.wait = 24
-                local glint = SENSOR_GLINT_FX[s.glint_pal]
-                if glint then
-                    battle.effect(Vec3.new(me.pos.x, me.pos.y, 0), glint)
+                local rx, ry = me.panel_x + me.facing, me.panel_y + s.dy
+                if field.valid(rx, ry) then
+                    local radar = battle.spawn(SENSOR_RADAR_KIND)
+                    if radar then
+                        radar.panel_x, radar.panel_y = rx, ry
+                        radar.alliance, radar.flip = me.alliance, me.flip
+                        ;(radar.state :: SensorRadarState).dy = s.dy
+                    end
                 end
             end
-            local enemy_mask = if me.alliance == 0 then 0x15000000 else 0x2A000000
+            -- ROM 0x080CC040: `0x1A000000` / `0x2C000000` includes neutral obstacles (`0x00800000`).
+            local enemy_mask = if me.alliance == 0 then 0x15800000 else 0x2A800000
             local opp_side = bit32.bxor(me.alliance, 1)
             local triggered = false
             local sx, sy = me.panel_x + me.facing, me.panel_y + s.dy
@@ -291,7 +351,6 @@ local SENSOR_ACTIONS: { [number]: (Object) -> () } = {
                         seg.panel_x, seg.panel_y = bx, by
                         seg.alliance, seg.flip = me.alliance, me.flip
                         seg.element = 3
-                        seg.related1 = me
                         seg:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                         local bs = seg.state :: SensorBeamSegState
                         bs.dy = s.dy
@@ -419,12 +478,12 @@ local SENSOR_KIND = new.kind {
     end,
 }
 
-type SensorCtrlState = { tier: number, tx: number, ty: number }
+type SensorCtrlState = { tier: number, tx: number, ty: number, bonus: number }
 
 local SENSOR_CTRL = new.kind {
     id = "elec/sensor-controller",
     pool = "effect",
-    state = { tier = "u8", tx = "i8", ty = "i8" },
+    state = { tier = "u8", tx = "i8", ty = "i8", bonus = "u16" },
     update = dimming_chips.phases {
         name = "Sensor",
         effect = function(me: Object)
@@ -459,7 +518,7 @@ local SENSOR_CTRL = new.kind {
                         o.alliance, o.flip = me.alliance, 0
                         o.element = 3
                         o.run_while_dimmed = true
-                        o:set_damage_word(dimming_chips.damage_plus(me, 0))
+                        o:set_damage_word(dimming_chips.damage_plus(me, s.bonus))
                         ;(o.state :: SensorState).tier = s.tier
                         obstacle.register(o, me.alliance, 1)
                     end
@@ -487,6 +546,7 @@ local function sensor_hook(tier: number): (user: Object, spec: DimmingChipSpec) 
         if o then
             local st = o.state :: SensorCtrlState
             st.tier = tier
+            st.bonus = spec.bonus
         end
         return o
     end
@@ -610,7 +670,7 @@ end
 
 local PLASMA_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.valid(me.panel_x, me.panel_y) or not field.check(me.panel_x, me.panel_y, 0, OCCUPIED_PANEL) then
             me:set_action(2)
             return
         end
@@ -622,11 +682,11 @@ local PLASMA_ACTIONS: { [number]: (Object) -> () } = {
     [2] = plasma_destroy,
     [3] = obstacle.flinch,
     [4] = obstacle.paralyzed,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
-        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+        if battle.over() then
             me:set_action(2)
             return
         end
@@ -664,7 +724,7 @@ local PLASMA_KIND = new.kind {
                 me:free()
                 return
             end
-            if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if not field.check(me.panel_x, me.panel_y, 0, OCCUPIED_PANEL) then
                 me:set_coordinates_from_panel()
                 battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x1E_0000), PLASMA_OUT_FX)
                 obstacle.unregister(me)
@@ -814,7 +874,7 @@ local plasma1: Chip = {
     mb = 14,
     damage = 30,
     hit_param = 0,
-    lockout = 0,
+    lockout = 32,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -828,7 +888,7 @@ local plasma2: Chip = {
     mb = 26,
     damage = 60,
     hit_param = 0,
-    lockout = 0,
+    lockout = 32,
     flags = { "has_damage", "standard_library", "library" },
 }
 
@@ -842,7 +902,7 @@ local plasma3: Chip = {
     mb = 34,
     damage = 90,
     hit_param = 0,
-    lockout = 0,
+    lockout = 32,
     flags = { "has_damage", "standard_library", "library" },
 }
 

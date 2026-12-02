@@ -21,10 +21,10 @@ export type State = {
 
 local WAIT = 0x78
 
--- `sub_80E3470`: the mine (of `mine`), then 121 ticks.
-local function effect(me: Object, mine: Kind)
+-- `sub_80E3470`: the mine (of `mine`), then WAIT + post_arm_hold ticks.
+local function effect(me: Object, mine: Kind, wait: number)
     if me.phase_init == 0 then
-        me.timer = WAIT
+        me.timer = wait
         local s = me.state :: State
         land_mine.spawn(mine, me.alliance, dimming_chips.damage_plus(me, s.bonus))
         me.phase_init = 4
@@ -37,7 +37,8 @@ local function effect(me: Object, mine: Kind)
 end
 
 -- A game's controller: its kind's key, and its mine's kind.
-function controller.make(spec: { id: string, mine: Kind }): { kind: Kind, hook: (user: Object, chip: DimmingChipSpec) -> Object? }
+function controller.make(spec: { id: string, mine: Kind, post_arm_hold: number? }): { kind: Kind, hook: (user: Object, chip: DimmingChipSpec) -> Object? }
+    local wait = WAIT + (spec.post_arm_hold or 0)
     local kind = new.kind {
         id = spec.id,
         pool = "effect",
@@ -46,7 +47,7 @@ function controller.make(spec: { id: string, mine: Kind }): { kind: Kind, hook: 
         update = dimming_chips.phases {
             name = "Mine",
             effect = function(me: Object)
-                effect(me, spec.mine)
+                effect(me, spec.mine, wait)
             end,
         },
     }

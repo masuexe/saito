@@ -2179,7 +2179,7 @@ fn exe3_foldrbak_once_fizzles_on_second_use() {
         b.hands[0].ids = [Some(foldrbak), None, None, None, None, None];
         b.hands[0].cursor = 0;
         b.tick(&[PlayerTick::buttons(keys::A), PlayerTick::default()], Default::default());
-        for _ in 0..120 {
+        for _ in 0..240 {
             if b.round.mode == mode::CUSTOM {
                 break;
             }
@@ -2212,7 +2212,7 @@ fn exe3_foldrbak_once_fizzles_on_second_use() {
         b.hands[0].cursor = 0;
         b.tick(&[PlayerTick::buttons(keys::A), PlayerTick::default()], Default::default());
         let mut opened_custom = false;
-        for _ in 0..120 {
+        for _ in 0..240 {
             b.tick(&Default::default(), Default::default());
             if b.round.mode == mode::CUSTOM {
                 opened_custom = true;

@@ -68,6 +68,7 @@ pub(crate) fn counter(b: &mut Battle, r: ObjectRef) {
     } else {
         b.triggered_linked[side].take().unwrap_or(b.linked[side])
     };
+    let anti_dmg_variant = b.game_rules().intake.anti_traps.anti_damage_chip_variant;
     let a = &mut ai_mut(b, r).attack;
     a.damage = rec.damage as u16;
     a.hit_param = (rec.damage >> 16) as u16;
@@ -75,7 +76,11 @@ pub(crate) fn counter(b: &mut Battle, r: ObjectRef) {
     a.chip = rec.chip;
     a.element = 0;
     a.lockout = 0;
-    a.variant = 0;
+    a.variant = if requests & request::ANTI_DAMAGE_TRIGGERED != 0 && rec.chip.is_some() {
+        anti_dmg_variant
+    } else {
+        0
+    };
     let action = counter_action(b, requests, true);
     set_attack(b, r, action, 0);
     // The other player's console shows the trap chip's name (sub_801EB18;

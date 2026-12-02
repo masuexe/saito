@@ -5,17 +5,51 @@ local controller = require("@self/controller")
 
 local quake = controller.quake
 
+local SOLID_PANEL = 0x10
+local OCCUPIED_PANEL = 0x3F880080
+
+-- A6BE 0x0800B412 / Geddon1: crack any solid non-cracked panel (including Metal),
+-- or break an already cracked panel only if unoccupied (`0x3F880080`).
+local function geddon1_apply(x: number, y: number): boolean
+    local p = field.panel(x, y)
+    if not p or not field.solid(x, y) then
+        return false
+    end
+    if p.kind == "cracked" then
+        if field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+            field.set_type(x, y, "broken")
+            return true
+        end
+        return false
+    end
+    field.set_type(x, y, "cracked")
+    return true
+end
+
+-- A6BE Geddon2: break unoccupied non-Metal solid panels; crack occupied or Metal non-cracked solid panels.
+local function geddon2_apply(x: number, y: number): boolean
+    local p = field.panel(x, y)
+    if not p or not field.solid(x, y) then
+        return false
+    end
+    if p.kind ~= "metal" and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+        field.set_type(x, y, "broken")
+        return true
+    end
+    if p.kind ~= "cracked" then
+        field.set_type(x, y, "cracked")
+        return true
+    end
+    return false
+end
+
 local CRACK = quake.change {
-    apply = function(x: number, y: number): boolean
-        return field.crack(x, y)
-    end,
+    apply = geddon1_apply,
     show = quake.puff,
 }
 
 local BREAK = quake.change {
-    apply = function(x: number, y: number): boolean
-        return field.break_panel(x, y)
-    end,
+    apply = geddon2_apply,
     show = quake.puff,
 }
 

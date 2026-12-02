@@ -8,26 +8,40 @@
 --     `palette = 1`, and upgrades the gust into a 50-damage projectile (`collision.attack`, `sparks.roll`).
 
 local collision = require("../rules/collision")
-local element = require("@exelib/element")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 
 local AIR_GUST_SPRITE = asset.sprite("air-gust") -- A6BE 10-0f
-local WIND_ELEMENT = element.byte("null", { "wind" })
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x0F880080
+local WIND_ELEMENT = 5 -- A6BE 0x080D9118 / 0x03007060: element 5 bypasses Guard without stripping Barriers!
 local GUST_SPEED = 0x0A_0000 -- 10 px/tick (`0x080D90F0`)
 local SANDSTORM_DAMAGE = 50
+local OBSTACLE_HIT_MASK = 0x30800000
 
 export type GustState = {
     pulls: boolean,
     sandstorm: boolean,
-    last_pushed_px: number,
 }
+
+local function maybe_upgrade_sandstorm(me: Object, s: GustState)
+    if s.sandstorm then
+        return
+    end
+    local cur = field.panel(me.panel_x, me.panel_y)
+    if cur and cur.kind == "sand" then
+        field.overwrite(me.panel_x, me.panel_y, "normal")
+        s.sandstorm = true
+        me.sprite.palette = 1
+        me.element = 0
+        me:set_damage_word(SANDSTORM_DAMAGE)
+        me:reset_collision_types(collision.attack, collision.hits_navis, 0)
+        me.collision:set_hit_effect(sparks.roll)
+    end
+end
 
 local AIR_GUST_KIND = new.kind {
     id = "wind/air-gust",
     pool = "attack",
-    state = { pulls = "bool", sandstorm = "bool", last_pushed_px = "u8" },
+    state = { pulls = "bool", sandstorm = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -50,14 +64,15 @@ local AIR_GUST_KIND = new.kind {
             me.vel = Vec3.new(move_dir * GUST_SPEED, 0, 0)
             me.element = WIND_ELEMENT
             s.sandstorm = false
-            s.last_pushed_px = 0
             if not me:create_collision() then
                 me:free()
                 return
             end
-            me:setup_collision(collision.wind_strip, collision.hits_navis, 0)
+            -- ROM 0x080D9134: row 0x4A (`pushing`, Wind) / row 0x4B (`push_back`, Fan) with `element = 5` (NO wind_strip!).
+            local self_coll = if s.pulls then collision.push_back else collision.pushing
+            me:setup_collision(self_coll, collision.hits_navis, 0)
+            maybe_upgrade_sandstorm(me, s)
             me.collision:set_region(regions.single)
-            me.collision.hits_while_dimmed = true
             me.collision:present()
             me:set_lifecycle("update")
             me:update_sprite()
@@ -65,7 +80,8 @@ local AIR_GUST_KIND = new.kind {
             local c = me.collision
             c:remove()
             local s = me.state :: GustState
-            if battle.over() or (s.sandstorm and c.hit_flags ~= 0) then
+            local hit_obstacle = bit32.btest(c.hit_flags, OBSTACLE_HIT_MASK)
+            if battle.over() or hit_obstacle or (s.sandstorm and c.hit_flags ~= 0) then
                 if s.sandstorm and c.hit_flags ~= 0 then
                     me:hit_spark()
                 end
@@ -75,44 +91,7 @@ local AIR_GUST_KIND = new.kind {
                 return
             end
             -- ROM 0x080D9206..0x080D9268: Sand panel upgrades gust into 50-damage sandstorm!
-            if not s.sandstorm then
-                local cur = field.panel(me.panel_x, me.panel_y)
-                if cur and cur.kind == "sand" then
-                    field.overwrite(me.panel_x, me.panel_y, "normal")
-                    s.sandstorm = true
-                    me.sprite.palette = 1
-                    me.element = 0
-                    me:set_damage_word(SANDSTORM_DAMAGE)
-                    me:reset_collision_types(collision.attack, collision.hits_navis, 0)
-                    c:set_hit_effect(sparks.roll)
-                    c.hits_while_dimmed = true
-                end
-            end
-            -- Push (Wind) or pull (Fan) enemy actor standing on this panel by 1 solid unoccupied enemy panel.
-            if not s.sandstorm and s.last_pushed_px ~= me.panel_x then
-                local opp_side = bit32.bxor(me.alliance, 1)
-                for _, opp in battle.alive_actors(opp_side) do
-                    if opp.panel_x == me.panel_x and opp.panel_y == me.panel_y then
-                        s.last_pushed_px = me.panel_x
-                        local step_dx = if s.pulls then -me.facing else me.facing
-                        local nx = opp.panel_x + step_dx
-                        local ny = opp.panel_y
-                        if field.valid(nx, ny) then
-                            local np = field.panel(nx, ny)
-                            if
-                                np
-                                and np.alliance == opp_side
-                                and field.check(nx, ny, SOLID_PANEL, OCCUPIED_PANEL)
-                                and opp:can_move()
-                            then
-                                opp.panel_x = nx
-                                opp.future_panel_x, opp.future_panel_y = nx, ny
-                                opp:set_coordinates_from_panel()
-                            end
-                        end
-                    end
-                end
-            end
+            maybe_upgrade_sandstorm(me, s)
             local p = me.pos
             me.pos = Vec3.new(int.i32(p.x + me.vel.x), p.y, 0)
             me:set_panel_from_coordinates()
@@ -122,14 +101,12 @@ local AIR_GUST_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            if not s.sandstorm then
-                local pnl = field.panel(me.panel_x, me.panel_y)
-                if not pnl or pnl.alliance == me.alliance then
-                    c:set_region(nil)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
-                end
+            local pnl = field.panel(me.panel_x, me.panel_y)
+            if not pnl or pnl.alliance == me.alliance then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
             end
             me:update_collision_panels()
             c:present()

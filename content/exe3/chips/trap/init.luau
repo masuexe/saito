@@ -13,6 +13,7 @@ local element = require("@exelib/element")
 local guard = require("../lib/guard")
 local hitbox = require("../lib/hitbox")
 local land_mine = require("@exelib/mine/land_mine")
+local math_tables = require("../rules/math")
 local mine_ctrl = require("@exelib/mine/controller")
 local panel_changer = require("@exelib/panel_changer")
 local panel_chips = require("@exelib/panel_chips/controller")
@@ -30,7 +31,6 @@ local CHESS_SPRITE = asset.sprite("chess")
 local SHOCKWAVE_SPRITE = asset.sprite("shockwave")
 local SNAKE_SPRITE = asset.sprite("snake-obj")
 local DARKHOLE_SPRITE = asset.sprite("dark-hole")
-local HIT_SPARKS = asset.sprite("hit-sparks")
 local SMALL_PUFF_SPRITE = asset.sprite("small-puff")
 
 -- Verified A6BE Effect[0x00] (`0x080EDB88`) & sprite archive durations:
@@ -39,8 +39,9 @@ local MINE_BLAST_FX = new.effect { sprite = asset.sprite("ground-crack"), anim =
 local PUFF_FX = new.effect { sprite = SMALL_PUFF_SPRITE, anim = 1, palette = 0, steps = 16 } -- 14-02 anim 1 (16t)
 local APPEAR_FLASH_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 1, palette = 0, steps = 4 } -- 14-09 anim 1 (4t)
 local VANISH_FLASH_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 0, palette = 0, steps = 4 } -- 14-09 anim 0 (4t)
+local SNAKE_ARRIVE_FX = new.effect { sprite = asset.sprite("immobilized"), anim = 4, palette = 0, steps = 4 } -- 14-09 anim 4 (4t)
 local SLASH_FX = new.effect { sprite = asset.sprite("sword-slash"), anim = 1, palette = 0, steps = 15 } -- 0c-0c anim 1 (15t)
-local WOOD_FX = new.effect { sprite = HIT_SPARKS, anim = 5, palette = 0, steps = 16 } -- 14-05 anim 5 (16t)
+local PRISM_SPARK = new.spark { sprite = asset.sprite("prism-spark"), anim = 0, palette = 0, steps = 16 } -- 0c-30 anim 0
 
 local APPEAR_SOUND = asset.sound("appear")
 local FADE_SOUND = asset.sound("fade")
@@ -110,11 +111,14 @@ local TIMEBOMB_ACTIONS: { [number]: (Object) -> () } = {
     [2] = timebomb_destroy,
     [3] = obstacle.flinch,
     [4] = obstacle.paralyzed,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
         if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            if battle.over() then
+                me.hp = 0
+            end
             me:set_action(2)
             return
         end
@@ -139,7 +143,7 @@ local TIMEBOMB_ACTIONS: { [number]: (Object) -> () } = {
             me.sprite.hidden_parts = 0x1C000000
             battle.play_sound(TIMEBOMB_LAST_SOUND)
         else
-            -- ROM 0x080DAFD2..0x080DB024: blast whichever side's area TimeBomb is currently standing on!
+            -- ROM 0x080DAFD2..0x080DB024: blast whichever side's area TimeBomb is currently standing on (`sparks.shock`)!
             local cur_panel = field.panel(me.panel_x, me.panel_y)
             local target_side = if cur_panel then cur_panel.alliance else bit32.bxor(me.alliance, 1)
             local attacker_side = bit32.bxor(target_side, 1)
@@ -151,7 +155,7 @@ local TIMEBOMB_ACTIONS: { [number]: (Object) -> () } = {
                 element = 0,
                 z = 0,
                 region = area,
-                hit_effect = sparks.blast,
+                hit_effect = sparks.shock,
                 target = collision.hits_navis,
                 self_type = collision.attack,
                 damage = me.damage,
@@ -210,7 +214,7 @@ local TIMEBOMB_KIND = new.kind {
             obstacle.take_hits(me)
             me:hit_spark()
             if not battle.time_up() then
-                local a = obstacle.react(me, "destroys")
+                local a = obstacle.react(me, "breaks")
                 if a then
                     local fn = TIMEBOMB_ACTIONS[a]
                     if fn then
@@ -250,23 +254,23 @@ local function random_enemy_free_panel(side: number): (number?, number?)
     return bit32.band(pick, 7), bit32.rshift(pick, 4)
 end
 
+type BonusCtrlState = { bonus: number }
+
 local TIMEBOMB_CTRL = new.kind {
     id = "trap/timebomb-controller",
     pool = "effect",
+    state = { bonus = "u16" },
     update = dimming_chips.phases {
         name = "TimeBomb",
         effect = function(me: Object)
             if me.phase_init == 0 then
                 local rx, ry = random_enemy_free_panel(me.alliance)
                 if rx and ry then
-                    battle.play_sound(APPEAR_SOUND)
-                    local cx, cy = field.center(rx, ry)
-                    battle.effect(Vec3.new(cx, cy, 0x10_0000), APPEAR_FLASH_FX)
                     local o = battle.spawn(TIMEBOMB_KIND)
                     if o then
                         o.panel_x, o.panel_y = rx, ry
                         o.alliance, o.flip = me.alliance, 0
-                        o:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                        o:set_damage_word(dimming_chips.damage_plus(me, (me.state :: BonusCtrlState).bonus))
                         o.run_while_dimmed = true
                         obstacle.register(o, me.alliance, 1)
                     end
@@ -285,8 +289,8 @@ local TIMEBOMB_CTRL = new.kind {
 
 -- =============================================================================
 -- 2. Mine (0x064): Dimming 19 (0x080F9C20) -> AtkObj 0x35 (0x080DC5B4).
---    Visible banner, 120t hopping animation on random enemy panels (SFX 0xB1),
---    6000t armed invisible mine (0c-24), 300 piercing/breaking dmg + `14-10` blast (22t) on step.
+--    Visible banner, 120t hopping animation on random enemy panels (SFX 0xB1, 60t post-arm hold),
+--    6000t armed invisible mine (0c-24), 300 piercing/thrown dmg (NO break!) + `14-10` blast (22t) on step.
 -- =============================================================================
 local MINE_KIND = land_mine.make_kind {
     id = "trap/mine",
@@ -296,11 +300,14 @@ local MINE_KIND = land_mine.make_kind {
     blast_sound = BLAST_SOUND,
     self_type = collision.mine,
     target = collision.hits_both_sides,
+    forbid_mask = 0x3F08_0080,
+    clear_dimmed_on_arm = true,
 }
 
 local MINE_CTRL = mine_ctrl.make {
     id = "trap/mine-controller",
     mine = MINE_KIND,
+    post_arm_hold = 60,
 }
 
 -- =============================================================================
@@ -342,6 +349,7 @@ local BLKBOMB_THROW_KIND = new.kind {
         local l = me.lifecycle
         if l == "init" then
             if battle.over() then
+                obstacle.unregister(me)
                 me:free()
                 return
             end
@@ -360,6 +368,7 @@ local BLKBOMB_THROW_KIND = new.kind {
         elseif l == "update" then
             if battle.over() or battle.dimmed() then
                 if battle.over() then
+                    obstacle.unregister(me)
                     me.visible = false
                     me:set_lifecycle("destroy")
                 end
@@ -378,21 +387,42 @@ local BLKBOMB_THROW_KIND = new.kind {
                     return
                 end
             end
+            obstacle.unregister(me)
             local tx, ty = s.target_px, s.target_py
             local end_x = (40 * tx - 140) * 0x10000
             local end_y = (24 * ty - 20) * 0x10000
             me.pos = Vec3.new(end_x, end_y, 0)
-            if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
-                local o = battle.spawn(BLKBOMB_KIND)
-                if o then
-                    o.panel_x, o.panel_y = tx, ty
-                    o.alliance, o.flip = me.alliance, me.flip
-                    o.element = 0
-                    o:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                    obstacle.register(o, me.alliance, 1)
+            if field.valid(tx, ty) and field.solid(tx, ty) then
+                if field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                    local o = battle.spawn(BLKBOMB_KIND)
+                    if o then
+                        o.panel_x, o.panel_y = tx, ty
+                        o.alliance, o.flip = me.alliance, me.flip
+                        o.element = 0
+                        o.run_while_dimmed = true
+                        o:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                        obstacle.register(o, me.alliance, 1)
+                    end
+                    battle.play_sound(CRACK_SHOT_SOUND)
+                    battle.shake_camera(1, 15)
+                else
+                    -- ROM 0x080DE152: occupied solid panel takes Breaking contact damage (120/170/220) + blast!
+                    battle.hitbox(me, {
+                        panel_x = tx,
+                        panel_y = ty,
+                        element = 0,
+                        z = 0,
+                        region = regions.single,
+                        hit_effect = sparks.breaking,
+                        target = collision.hits_navis,
+                        self_type = collision.breaking,
+                        damage = me.damage,
+                        stamina = me.stamina,
+                        hit_mod = 3,
+                    })
+                    battle.effect(Vec3.new(end_x, end_y, 0), BLAST_FX)
+                    battle.play_sound(BLAST_SOUND)
                 end
-                battle.play_sound(CRACK_SHOT_SOUND)
-                battle.shake_camera(1, 15)
             else
                 battle.effect(Vec3.new(end_x, end_y, 0), PUFF_FX)
             end
@@ -433,6 +463,7 @@ local function make_blkbomb_action(id: string): Action
                     o:set_damage_word(damage)
                     local st = o.state :: ThrowArcState
                     st.target_px, st.target_py = me.panel_x + me.facing * 3, me.panel_y
+                    obstacle.register(o, me.alliance, 1)
                 end
             elseif s.timer >= 22 then
                 me:exit_attack()
@@ -462,6 +493,25 @@ local function prism_destroy(me: Object)
     me.visible = false
     me:set_lifecycle("destroy")
 end
+
+local PRISM_ACTIONS: { [number]: (Object) -> () } = {
+    [0] = function(me: Object)
+        me.collision:set_region(regions.single)
+        me:set_action(obstacle.action_byte(me, 8))
+    end,
+    [1] = obstacle.return_to_idle,
+    [2] = prism_destroy,
+    [3] = obstacle.flinch,
+    [4] = obstacle.paralyzed,
+    [5] = obstacle.knocked_back,
+    [6] = obstacle.frozen,
+    [7] = obstacle.bubbled,
+    [8] = function(me: Object)
+        if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+            me:set_action(2)
+        end
+    end,
+}
 
 local PRISM_KIND = new.kind {
     id = "trap/prism",
@@ -522,11 +572,25 @@ local PRISM_KIND = new.kind {
                     end
                     me.pos = Vec3.new(p.x, p.y, 0)
                     if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+                        -- ROM 0x080DFB50 / 0x080DFC16: landing on occupied solid panel deals 100 Breaking damage & explodes!
+                        battle.hitbox(me, {
+                            panel_x = me.panel_x,
+                            panel_y = me.panel_y,
+                            element = BREAK_ELEM,
+                            z = 0,
+                            region = regions.single,
+                            hit_effect = sparks.breaking,
+                            target = collision.hits_navis,
+                            self_type = collision.breaking,
+                            damage = 100,
+                            hit_mod = 3,
+                        })
                         prism_destroy(me)
                         return
                     end
                     s.settled = true
                     me.collision:set_region(regions.single)
+                    me:set_action(obstacle.action_byte(me, 8))
                     battle.play_sound(CRACK_SHOT_SOUND)
                     battle.shake_camera(1, 15)
                 end
@@ -536,46 +600,44 @@ local PRISM_KIND = new.kind {
                 end
                 return
             end
-            if me.has_collision then
-                local c = me.collision
-                c:remove()
-                local total = 0
-                for e = 0, 4 do
-                    total += c:element_damage(e)
-                end
-                if total == 0 then
-                    total = c.final_damage
-                end
-                -- Always keep Prism indestructible; swallow damage accumulators and refract to 8 neighbors.
-                me:take_damage(0)
-                me.hp = 0xFFFF
-                if total > 0 then
-                    me.sprite.white = true
-                    local splash_dmg = math.min(0xFFFF, total)
-                    local box = hitbox.spawn(me, {
-                        panel_x = me.panel_x,
-                        panel_y = me.panel_y,
-                        element = 0,
-                        z = 0,
-                        region = regions.ring,
-                        hit_effect = sparks.charged,
-                        target = collision.hits_navis,
-                        self_type = if battle.dimmed() then collision.piercing else collision.attack,
-                        damage = splash_dmg,
-                        hit_mod = 3,
-                    })
-                    if box and battle.dimmed() then
-                        box.run_while_dimmed = true
-                    end
-                end
-                c:present()
-            end
+            -- ROM 0x080DFBAA: `ObstacleTakeHits_Break` applies Grass/Ice/Lava multipliers (`final_damage`),
+            -- breaks on Breaking hits/eviction (`hp == 0`), supports 1-panel push (`Action 5`), and refracts
+            -- ONLY onto enemy actor bodies (`0x05000000` / `0x0A000000`) with `0c-30` spark at `z = 16px`!
+            obstacle.take_hits(me, "keeps_damage")
+            local total = if me.has_collision then me.collision.final_damage else 0
             if not battle.dimmed() then
                 obstacle.tick_lifetime(me)
             end
-            if me.timer == 0 or obstacle.current(me) == 2 then
+            local a = obstacle.react(me, "breaks")
+            if me.hp == 0 or a == 2 or me.timer == 0 then
                 prism_destroy(me)
                 return
+            end
+            me.hp = 0xFFFF
+            if total > 0 then
+                me.sprite.white = true
+                local splash_dmg = math.min(0xFFFF, total)
+                hitbox.spawn(me, {
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
+                    element = 0,
+                    z = 0x10_0000,
+                    region = regions.ring,
+                    hit_effect = PRISM_SPARK,
+                    target = collision.hits_enemy_actors_only,
+                    self_type = collision.attack,
+                    damage = splash_dmg,
+                    hit_mod = 3,
+                }, battle.dimmed())
+            end
+            if a then
+                local fn = PRISM_ACTIONS[a]
+                if fn then
+                    fn(me)
+                end
+            end
+            if me.has_collision then
+                me.collision:present()
             end
             me:update_sprite()
         else
@@ -603,6 +665,7 @@ local PRISM_THROW_KIND = new.kind {
         local l = me.lifecycle
         if l == "init" then
             if battle.over() then
+                obstacle.unregister(me)
                 me:free()
                 return
             end
@@ -640,15 +703,19 @@ local PRISM_THROW_KIND = new.kind {
             local end_x = (40 * tx - 140) * 0x10000
             local end_y = (24 * ty - 20) * 0x10000
             me.pos = Vec3.new(end_x, end_y, 0)
-            if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
-                local o = battle.spawn(PRISM_KIND)
-                if o then
-                    o.panel_x, o.panel_y = tx, ty
-                    o.alliance, o.flip = me.alliance, me.flip
-                    obstacle.register(o, me.alliance, 1)
+            if field.valid(tx, ty) then
+                if not field.solid(tx, ty) then
+                    battle.play_sound(BLAST_SOUND)
+                    battle.effect(Vec3.new(end_x, end_y, 0x10_0000), BLAST_FX)
+                else
+                    local o = battle.spawn(PRISM_KIND)
+                    if o then
+                        o.panel_x, o.panel_y = tx, ty
+                        o.alliance, o.flip = me.alliance, me.flip
+                        o.run_while_dimmed = true
+                        obstacle.register(o, me.alliance, 1)
+                    end
                 end
-            elseif field.valid(tx, ty) then
-                battle.effect(Vec3.new(end_x, end_y, 0x08_0000), PUFF_FX)
             end
             me.visible = false
             me:set_lifecycle("destroy")
@@ -713,13 +780,13 @@ local function chess_destroy(me: Object)
     me:set_lifecycle("destroy")
 end
 
-type ChessCtrlState = { tx: number, ty: number }
+type ChessCtrlState = { tx: number, ty: number, bonus: number }
 
 local function make_chess_ctrl(id: string, name: string, piece_kind: Kind): Kind
     return new.kind {
         id = id,
         pool = "effect",
-        state = { tx = "i8", ty = "i8" },
+        state = { tx = "i8", ty = "i8", bonus = "u16" },
         update = dimming_chips.phases {
             name = name,
             effect = function(me: Object)
@@ -751,9 +818,9 @@ local function make_chess_ctrl(id: string, name: string, piece_kind: Kind): Kind
                         if o then
                             o.panel_x, o.panel_y = tx, ty
                             o.alliance, o.flip = me.alliance, 0
-                            o:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                            o:set_damage_word(dimming_chips.damage_plus(me, s.bonus))
                             o.run_while_dimmed = true
-                            obstacle.register(o, me.alliance, 1)
+                            obstacle.register(o, me.alliance, 0)
                         end
                     elseif field.valid(tx, ty) then
                         local cx, cy = field.center(tx, ty)
@@ -787,7 +854,7 @@ local ROOK_ACTIONS: { [number]: (Object) -> () } = {
     [2] = chess_destroy,
     [3] = obstacle.flinch,
     [4] = obstacle.paralyzed,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
@@ -827,7 +894,7 @@ local ROOK_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me:setup_collision(collision.poison_mask, collision.hit_by_other_side, 3)
             me:set_status("guard", true)
             me.collision:set_hit_effect(sparks.guard)
             me.collision:set_region(nil)
@@ -837,10 +904,10 @@ local ROOK_KIND = new.kind {
         elseif l == "update" then
             me.visible = true
             me.sprite.white = false
-            obstacle.take_hits(me)
+            obstacle.take_hits(me, "keeps_damage")
             me:hit_spark()
             obstacle.tick_lifetime(me)
-            local a = obstacle.react(me, "destroys")
+            local a = obstacle.react(me, "spares_breaking")
             if a then
                 local fn = ROOK_ACTIONS[a]
                 if fn then
@@ -860,7 +927,7 @@ local ROOK_KIND = new.kind {
 local ROOK_CTRL = make_chess_ctrl("trap/rook-controller", "Rook", ROOK_KIND)
 
 -- Pawn (`0x080E5340..0x080E53C0`): 10 HP, 1200t life, guard status; on owner A-press plays 8t `anim 1` windup
--- -> 90t `anim 2` LongSwrd (`regions.long`, `z = 8px`, `hit_mod = 3`) + single `0c-0c` anim 1 slash FX!
+-- -> 90t `anim 2` LongSwrd (`regions.long`, `z = 8px`, `hit_mod = 3`, `sparks.shock`) + single `0c-0c` anim 1 slash FX!
 type PawnState = { sub: number, timer: number }
 
 local PAWN_ACTIONS: { [number]: (Object) -> () } = {
@@ -877,7 +944,7 @@ local PAWN_ACTIONS: { [number]: (Object) -> () } = {
     [2] = chess_destroy,
     [3] = obstacle.flinch,
     [4] = obstacle.paralyzed,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
@@ -907,7 +974,7 @@ local PAWN_ACTIONS: { [number]: (Object) -> () } = {
                         element = 0,
                         z = 0x08_0000,
                         region = regions.long,
-                        hit_effect = sparks.plain,
+                        hit_effect = sparks.shock,
                         target = collision.hits_navis,
                         self_type = collision.slash,
                         damage = me.damage,
@@ -964,7 +1031,7 @@ local PAWN_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me:setup_collision(collision.poison_mask, collision.hit_by_other_side, 3)
             me:set_status("guard", true)
             me.collision:set_hit_effect(sparks.guard)
             me.collision:set_region(nil)
@@ -974,10 +1041,10 @@ local PAWN_KIND = new.kind {
         elseif l == "update" then
             me.visible = true
             me.sprite.white = false
-            obstacle.take_hits(me)
+            obstacle.take_hits(me, "keeps_damage")
             me:hit_spark()
             obstacle.tick_lifetime(me)
-            local a = obstacle.react(me, "destroys")
+            local a = obstacle.react(me, "breaks")
             if a then
                 local fn = PAWN_ACTIONS[a]
                 if fn then
@@ -997,8 +1064,8 @@ local PAWN_KIND = new.kind {
 local PAWN_CTRL = make_chess_ctrl("trap/pawn-controller", "Pawn", PAWN_KIND)
 
 -- Knight (`0x080E53C2..0x080E54C2`): 300 HP, 6000t life, guard status; 40t initial ground wait (`0x080E5304`),
--- then continuous 50t 1-panel hops (`vel.x = facing * 0xCCCC`) tracking opponent `panel_y` (`±1` row) with
--- `64px` half-sine Z arc (`0x40_0000`), slamming each landing panel for 150 Breaking dmg + `field.crack`!
+-- then continuous 50t 1-panel hops tracking **owner's** `panel_y` (`0x080E5532`) with deterministic integer sine
+-- arc (`64px` peak `0x40_0000`), slamming each landing panel for 150 Thrown Null dmg + `field.crack`!
 type KnightState = {
     hopping: boolean,
     wait: number,
@@ -1010,19 +1077,13 @@ type KnightState = {
 }
 
 local function start_knight_hop(me: Object, s: KnightState): boolean
-    local opp = battle.player(bit32.bxor(me.alliance, 1))
+    -- ROM 0x080E5532: jumps directly to OWNER's row (`battle.player(me.alliance)`), even +/-2 rows, and hops off-grid from front edge.
+    local owner = battle.player(me.alliance)
     local ny = me.panel_y
-    if opp and not opp:status("dead") then
-        if opp.panel_y > ny and ny < 3 then
-            ny += 1
-        elseif opp.panel_y < ny and ny > 1 then
-            ny -= 1
-        end
+    if owner and not owner:status("dead") and owner.panel_y >= 1 and owner.panel_y <= 3 then
+        ny = owner.panel_y
     end
     local nx = me.panel_x + me.facing
-    if not field.valid(nx, ny) then
-        return false
-    end
     local cx, cy = field.center(me.panel_x, me.panel_y)
     s.start_x, s.start_y = cx, cy
     s.target_px, s.target_py = nx, ny
@@ -1045,7 +1106,7 @@ local KNIGHT_ACTIONS: { [number]: (Object) -> () } = {
     [2] = chess_destroy,
     [3] = obstacle.flinch,
     [4] = obstacle.paralyzed,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
@@ -1064,17 +1125,16 @@ local KNIGHT_ACTIONS: { [number]: (Object) -> () } = {
                 return
             end
             me.collision:set_region(nil)
-            if not start_knight_hop(me, s) then
-                me:set_action(2)
-            end
+            start_knight_hop(me, s)
         else
             s.elapsed += 1
             local dur = 50
             local end_x, end_y = field.center(s.target_px, s.target_py)
-            local frac = math.min(1, s.elapsed / dur)
-            local px = int.i32(s.start_x + math.floor((end_x - s.start_x) * frac))
-            local py = int.i32(s.start_y + math.floor((end_y - s.start_y) * frac))
-            local arc_z = int.i32(math.floor(math.sin(frac * math.pi) * 0x40_0000))
+            local px = int.i32(s.start_x + (end_x - s.start_x) * s.elapsed // dur)
+            local py = int.i32(s.start_y + (end_y - s.start_y) * s.elapsed // dur)
+            -- ROM 0x080E542C..0x080E5446: integer sine table (`0x00028F5D` rad step -> `64px` peak `0x40_0000`, no math.sin!).
+            local sin_idx = bit32.band(bit32.rshift(s.elapsed * 0x00028F5D, 16), 0xFF) + 1
+            local arc_z = math.max(0, (math_tables.sine[sin_idx] or 0) * 0x4000)
             me.pos = Vec3.new(px, py, arc_z)
             me:set_panel_from_coordinates()
             me:update_collision_panels()
@@ -1084,32 +1144,29 @@ local KNIGHT_ACTIONS: { [number]: (Object) -> () } = {
                 me:set_coordinates_from_panel()
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
                 me:update_collision_panels()
-                -- Slam impact (`0x080E546A..0x080E54AC`): 150 Breaking damage (`z = 0`, `sparks.heavy`) + crack landing panel!
+                -- ROM 0x080E5474..0x080E54AE: checks `valid & solid` BEFORE `CrackPanel`; slam uses `collision.thrown` Null (`0`)!
+                if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                    me:set_action(2)
+                    return
+                end
                 battle.hitbox(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
-                    element = BREAK_ELEM,
+                    element = 0,
                     z = 0,
                     region = regions.single,
                     hit_effect = sparks.heavy,
                     target = collision.hits_navis,
-                    self_type = collision.breaking,
+                    self_type = collision.thrown,
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
-                if not field.solid(me.panel_x, me.panel_y) then
-                    me:set_action(2)
-                    return
-                end
                 field.crack(me.panel_x, me.panel_y)
                 battle.play_sound(CRACK_SOUND)
                 battle.play_sound(THROW_HEAVY_SOUND)
                 battle.shake_camera(0, 20)
-                if not field.solid(me.panel_x, me.panel_y) or not start_knight_hop(me, s) then
-                    me:set_action(2)
-                    return
-                end
+                start_knight_hop(me, s)
             end
         end
     end,
@@ -1124,8 +1181,8 @@ local KNIGHT_KIND = new.kind {
         elapsed = "u8",
         start_x = "i32",
         start_y = "i32",
-        target_px = "u8",
-        target_py = "u8",
+        target_px = "i8",
+        target_py = "i8",
     },
     update = function(me: Object)
         local l = me.lifecycle
@@ -1156,7 +1213,7 @@ local KNIGHT_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me:setup_collision(collision.poison_mask, collision.hit_by_other_side, 3)
             me:set_status("guard", true)
             me.collision:set_hit_effect(sparks.guard)
             me.collision:set_region(nil)
@@ -1166,10 +1223,10 @@ local KNIGHT_KIND = new.kind {
         elseif l == "update" then
             me.visible = true
             me.sprite.white = false
-            obstacle.take_hits(me)
+            obstacle.take_hits(me, "keeps_damage")
             me:hit_spark()
             obstacle.tick_lifetime(me)
-            local a = obstacle.react(me, "destroys")
+            local a = obstacle.react(me, "breaks")
             if a then
                 local fn = KNIGHT_ACTIONS[a]
                 if fn then
@@ -1193,12 +1250,13 @@ local KNIGHT_CTRL = make_chess_ctrl("trap/knight-controller", "Knight", KNIGHT_K
 --    On block, sets `counter_lockout = 60` (`0x080B1446`) and fires ground-bound ShockWav (`10-00` anim 2,
 --    `flip = alliance ^ 1`, persistent `Pool::Attack` collision, 10t/panel, SFX 0x7A, stops at holes!).
 -- =============================================================================
-type GuardWaveState = { tick: number }
+type GuardWaveState = { life: number, step_tick: number, spawned_child: boolean }
 
-local GUARD_WAVE = new.kind {
+local GUARD_WAVE: Kind
+GUARD_WAVE = new.kind {
     id = "trap/guard-wave",
     pool = "attack",
-    state = { tick = "u8" },
+    state = { life = "u8", step_tick = "u8", spawned_child = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1216,55 +1274,69 @@ local GUARD_WAVE = new.kind {
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.element = 0
-            ;(me.state :: GuardWaveState).tick = 0
+            local s = me.state :: GuardWaveState
+            s.life = 14
+            s.step_tick = 10
+            s.spawned_child = false
             if not me:create_collision() then
                 me:free()
                 return
             end
+            -- ROM 0x080D69AC: `sparks.shock` (`2`), `hit_mod = 3`.
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.plain)
+            me.collision:set_hit_effect(sparks.shock)
             me.collision:set_region(regions.single)
             me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
             battle.play_sound(SHOCKWAVE_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
             local c = me.collision
             c:remove()
+            me:hit_spark()
+            -- ROM 0x080D69DA / 0x080D6A38: hitting only disarms this segment without blocking child propagation!
             if c.hit_flags ~= 0 then
-                me:hit_spark()
+                c:set_region(nil)
+            end
+            if battle.over() then
                 c:set_region(nil)
                 me.visible = false
+                c:present()
                 me:set_lifecycle("destroy")
                 return
             end
-            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
+            local s = me.state :: GuardWaveState
             if not battle.dimmed() then
-                local s = me.state :: GuardWaveState
-                s.tick += 1
-                if s.tick >= 10 then
-                    s.tick = 0
-                    local nx = me.panel_x + me.facing
-                    if not field.valid(nx, me.panel_y) or not field.solid(nx, me.panel_y) then
-                        c:set_region(nil)
-                        me.visible = false
-                        me:set_lifecycle("destroy")
-                        return
-                    end
-                    me.panel_x = nx
-                    me:set_coordinates_from_panel()
-                    me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                    me:update_collision_panels()
-                    battle.play_sound(SHOCKWAVE_SOUND)
+                s.life -= 1
+                if s.life <= 0 then
+                    c:set_region(nil)
+                    me.visible = false
+                    c:present()
+                    me:set_lifecycle("destroy")
+                    return
                 end
+                if not s.spawned_child and s.step_tick > 0 then
+                    s.step_tick -= 1
+                    if s.step_tick == 0 then
+                        s.spawned_child = true
+                        local nx = me.panel_x + me.facing
+                        if field.valid(nx, me.panel_y) and field.solid(nx, me.panel_y) then
+                            local child = battle.spawn(GUARD_WAVE)
+                            if child then
+                                child.panel_x, child.panel_y = nx, me.panel_y
+                                child.alliance, child.flip = me.alliance, me.flip
+                                child:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                            end
+                        end
+                    end
+                end
+                me:update_sprite()
+            end
+            if c.region ~= nil then
+                field.highlight(me.panel_x, me.panel_y)
             end
             c:present()
-            me:update_sprite()
         else
             me:destroy()
         end
@@ -1274,15 +1346,16 @@ local GUARD_WAVE = new.kind {
 local GUARD_ACTION = guard.action {
     id = "guard/action",
     ticks = 26,
-    counter_lockout = 60,
     shield = shield.look { anim = 0, fade_anim = 1 },
-    counter = function(me: Object, x: number, y: number, damage: number)
+    counter = function(me: Object, x: number, y: number, _damage: number)
+        -- ROM 0x080B1438..0x080B1446: only spawns wave & sets 60t lockout when `(x+dir, y)` is valid & solid; hardcoded 40 dmg!
         if field.valid(x, y) and field.solid(x, y) then
+            me.attack_lockout = 60
             local o = battle.spawn(GUARD_WAVE)
             if o then
                 o.panel_x, o.panel_y = x, y
                 o.alliance, o.flip = me.alliance, me.flip
-                o:set_damage_word(damage)
+                o:set_damage_word(40)
             end
         end
     end,
@@ -1290,10 +1363,24 @@ local GUARD_ACTION = guard.action {
 
 -- =============================================================================
 -- 7. Snake (0x083): Dimming 23 (0x080FA094) -> AtkObj 0x3F (`0x080DD978`) -> AtkObj 0x3E (`0x080DD75C`).
---    0 holes on own side = 0 snakes (30t wait, NO sound!).
---    Each unoccupied own-side hole spawns a rising/flying Wood snake (`10-24`, `shadow = "with_sprite"`,
---    `flip = alliance`, SFX `0xD2` emerge -> 5t rise + 48t hold + 9t `anim 1` + SFX `0xB0` -> 16 px/t flight, `hit_mod = 1`).
+--    30t pre-spawn wait (`0x080FA13A`); 0 holes on own side = 0 snakes (30t wait, NO sound!).
+--    Each unoccupied own-side hole spawns up to 3 waves at a time (`active_mask == 0` between waves):
+--    Wood snake (`10-24`, `shadow = "with_sprite"`, `flip = alliance`, SFX `0xD2` emerge -> 5t rise z 0..10px
+--    at +2px/t + 48t hold + 9t `anim 1` + SFX `0xB0` -> 16 px/t flight, `collision.attack`, `hit_mod = 1`, `z = 8px`).
 -- =============================================================================
+local function isqrt(n: number): number
+    if n <= 0 then
+        return 0
+    end
+    local x = n
+    local y = (x + 1) // 2
+    while y < x do
+        x = y
+        y = (x + n // x) // 2
+    end
+    return x
+end
+
 type SnakeProjState = {
     phase: number,
     timer: number,
@@ -1302,6 +1389,7 @@ type SnakeProjState = {
     target_px: number,
     target_py: number,
     flight_ticks: number,
+    has_target: boolean,
     holder: Object?,
     slot: number,
 }
@@ -1326,6 +1414,7 @@ local SNAKE_PROJ_KIND = new.kind {
         target_px = "u8",
         target_py = "u8",
         flight_ticks = "u8",
+        has_target = "bool",
         holder = "object",
         slot = "u8",
     },
@@ -1346,9 +1435,10 @@ local SNAKE_PROJ_KIND = new.kind {
             me.anim, me.anim_loaded = 0, 0
             sprite:set_animation(0)
             local cx, cy = field.center(me.panel_x, me.panel_y)
-            me.pos = Vec3.new(cx, cy, -0x14_0000)
+            me.pos = Vec3.new(cx, cy, 0)
             s.phase = 0
             s.timer = 5
+            s.has_target = false
             battle.play_sound(SNAKE_SOUND)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
@@ -1360,13 +1450,13 @@ local SNAKE_PROJ_KIND = new.kind {
             end
             local s = me.state :: SnakeProjState
             if s.phase == 0 then
-                -- Rise 5 ticks from z = -20px to z = 0 at +4 px/tick (`0x080DD9E8`).
+                -- Rise 5 ticks from z = 0 to z = 10px at +2 px/tick (`0x080DD814..0x080DD830`).
                 local p = me.pos
-                local nz = int.i32(p.z + 0x04_0000)
-                me.pos = Vec3.new(p.x, p.y, math.min(0, nz))
+                local nz = int.i32(p.z + 0x02_0000)
+                me.pos = Vec3.new(p.x, p.y, math.min(0x0A_0000, nz))
                 s.timer -= 1
                 if s.timer <= 0 then
-                    me.pos = Vec3.new(p.x, p.y, 0)
+                    me.pos = Vec3.new(p.x, p.y, 0x0A_0000)
                     s.phase = 1
                     s.timer = 48
                 end
@@ -1383,48 +1473,64 @@ local SNAKE_PROJ_KIND = new.kind {
                 if s.timer <= 0 then
                     battle.play_sound(ZAPRING_SOUND)
                     local opp = battle.player(bit32.bxor(me.alliance, 1))
-                    local tx = if opp and not opp:status("dead")
-                        then opp.panel_x
-                        else (if me.alliance == 0 then 5 else 2)
-                    local ty = if opp and not opp:status("dead") then opp.panel_y else me.panel_y
-                    s.target_px, s.target_py = tx, ty
-                    local end_x, end_y = field.center(tx, ty)
                     local p = me.pos
-                    local dx_px = (end_x - p.x) / 0x10000
-                    local dy_px = (end_y - p.y) / 0x10000
-                    local dist = math.sqrt(dx_px * dx_px + dy_px * dy_px)
-                    local dur = math.max(1, math.ceil(dist / 16))
-                    s.flight_ticks = dur
-                    s.vx = int.i32(math.floor((end_x - p.x) / dur))
-                    s.vy = int.i32(math.floor((end_y - p.y) / dur))
-                    me.pos = Vec3.new(p.x, p.y, 0x10_0000)
+                    if opp and not opp:status("dead") and (opp.panel_x - me.panel_x) * me.facing > 0 then
+                        local tx, ty = opp.panel_x, opp.panel_y
+                        s.has_target = true
+                        s.target_px, s.target_py = tx, ty
+                        local end_x, end_y = field.center(tx, ty)
+                        local dx_px = (end_x - p.x) // 0x10000
+                        local dy_px = (end_y - p.y) // 0x10000
+                        local dist = isqrt(dx_px * dx_px + dy_px * dy_px)
+                        local dur = math.max(1, (dist + 15) // 16)
+                        s.flight_ticks = dur
+                        s.vx = int.i32((end_x - p.x) // dur)
+                        s.vy = int.i32((end_y - p.y) // dur)
+                    else
+                        -- ROM 0x080DDBD4 / 0x080DD916: no opponent strictly ahead -> fly straight off-screen with 0 damage.
+                        s.has_target = false
+                        s.vx = me.facing * 0x10_0000
+                        s.vy = 0
+                        s.flight_ticks = 20
+                    end
+                    me.pos = Vec3.new(p.x, p.y, 0x08_0000)
                     s.phase = 3
                 end
             else
                 local p = me.pos
                 s.flight_ticks -= 1
                 if s.flight_ticks > 0 then
-                    me.pos = Vec3.new(int.i32(p.x + s.vx), int.i32(p.y + s.vy), 0x10_0000)
-                else
-                    local tx, ty = s.target_px, s.target_py
-                    local end_x, end_y = field.center(tx, ty)
-                    local box = battle.hitbox(me, {
-                        panel_x = tx,
-                        panel_y = ty,
-                        element = 4, -- wood
-                        z = 0x10_0000,
-                        region = regions.single,
-                        hit_effect = sparks.wood,
-                        target = collision.hits_navis,
-                        self_type = collision.piercing,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 1,
-                    })
-                    if box then
-                        box.run_while_dimmed = true
+                    local nx = int.i32(p.x + s.vx)
+                    local ny = int.i32(p.y + s.vy)
+                    me.pos = Vec3.new(nx, ny, 0x08_0000)
+                    if not s.has_target and (nx < -0x28_0000 or nx > 0x128_0000) then
+                        snake_gone(me)
+                        me.visible = false
+                        me:set_lifecycle("destroy")
+                        return
                     end
-                    battle.effect(Vec3.new(end_x, end_y, 0x10_0000), WOOD_FX)
+                else
+                    if s.has_target then
+                        local tx, ty = s.target_px, s.target_py
+                        local end_x, end_y = field.center(tx, ty)
+                        local box = battle.hitbox(me, {
+                            panel_x = tx,
+                            panel_y = ty,
+                            element = 4, -- wood
+                            z = 0x08_0000,
+                            region = regions.single,
+                            hit_effect = sparks.wood,
+                            target = collision.hits_navis,
+                            self_type = collision.attack,
+                            damage = me.damage,
+                            stamina = me.stamina,
+                            hit_mod = 1,
+                        })
+                        if box then
+                            box.run_while_dimmed = true
+                        end
+                        battle.effect(Vec3.new(end_x, end_y, 0x08_0000), SNAKE_ARRIVE_FX)
+                    end
                     snake_gone(me)
                     me.visible = false
                     me:set_lifecycle("destroy")
@@ -1442,6 +1548,7 @@ type SnakeCtrlState = {
     count: number,
     idx: number,
     wait: number,
+    bonus: number,
     active_mask: number,
     holes: { number },
 }
@@ -1449,7 +1556,7 @@ type SnakeCtrlState = {
 local SNAKE_CTRL = new.kind {
     id = "trap/snake-controller",
     pool = "effect",
-    state = { count = "u8", idx = "u8", wait = "u8", active_mask = "u32", holes = "u8[18]" },
+    state = { count = "u8", idx = "u8", wait = "u8", bonus = "u16", active_mask = "u32", holes = "u8[18]" },
     update = dimming_chips.phases {
         name = "Snake",
         effect = function(me: Object)
@@ -1483,31 +1590,43 @@ local SNAKE_CTRL = new.kind {
                     me.phase_init = 8
                     return
                 end
-                me.phase_init = 4
+                -- ROM 0x080FA13A: 30t pre-spawn wait before launching first wave of snakes!
+                s.wait = 30
+                me.phase_init = 2
+                return
+            end
+            if me.phase_init == 2 then
+                s.wait -= 1
+                if s.wait <= 0 then
+                    me.phase_init = 4
+                end
+                return
             end
             if me.phase_init == 4 then
-                local spawned = 0
-                while s.idx < s.count and spawned < 3 do
-                    local slot_idx = s.idx
-                    s.idx += 1
-                    spawned += 1
-                    local packed = s.holes[s.idx]
-                    local hx = bit32.band(packed, 0x0F)
-                    local hy = bit32.rshift(packed, 4)
-                    local o = battle.spawn(SNAKE_PROJ_KIND)
-                    if o then
-                        o.panel_x, o.panel_y = hx, hy
-                        o.alliance, o.flip = me.alliance, me.flip
-                        o.element = 4
-                        o.run_while_dimmed = true
-                        o:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
-                        local ps = o.state :: SnakeProjState
-                        ps.holder = me
-                        ps.slot = slot_idx
-                        s.active_mask = bit32.bor(s.active_mask, bit32.lshift(1, slot_idx))
+                if s.active_mask == 0 and s.idx < s.count then
+                    local dmg_word = dimming_chips.damage_plus(me, s.bonus)
+                    local spawned = 0
+                    while s.idx < s.count and spawned < 3 do
+                        local slot_idx = s.idx
+                        s.idx += 1
+                        spawned += 1
+                        local packed = s.holes[s.idx]
+                        local hx = bit32.band(packed, 0x0F)
+                        local hy = bit32.rshift(packed, 4)
+                        local o = battle.spawn(SNAKE_PROJ_KIND)
+                        if o then
+                            o.panel_x, o.panel_y = hx, hy
+                            o.alliance, o.flip = me.alliance, me.flip
+                            o.element = 4
+                            o.run_while_dimmed = true
+                            o:set_damage_word(dmg_word)
+                            local ps = o.state :: SnakeProjState
+                            ps.holder = me
+                            ps.slot = slot_idx
+                            s.active_mask = bit32.bor(s.active_mask, bit32.lshift(1, slot_idx))
+                        end
                     end
-                end
-                if s.idx >= s.count and s.active_mask == 0 then
+                elseif s.idx >= s.count and s.active_mask == 0 then
                     s.wait = 30
                     me.phase_init = 8
                 end
@@ -1554,6 +1673,7 @@ local DARKHOLE_ACTIONS: { [number]: (Object) -> () } = {
         if me.sprite.steps < 23 then
             return
         end
+        me:reserve_panel(me.panel_x, me.panel_y)
         local s = me.state :: DarkHoleState
         s.phase = 0
         s.ticks = 300
@@ -1563,7 +1683,7 @@ local DARKHOLE_ACTIONS: { [number]: (Object) -> () } = {
     [2] = darkhole_destroy,
     [3] = obstacle.flinch,
     [4] = obstacle.paralyzed,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = obstacle.frozen,
     [7] = obstacle.bubbled,
     [8] = function(me: Object)
@@ -1574,6 +1694,9 @@ local DARKHOLE_ACTIONS: { [number]: (Object) -> () } = {
         local s = me.state :: DarkHoleState
         if s.phase == 1 then
             api.set_dark_hole(me.alliance, 2)
+        end
+        if battle.dimmed() then
+            return
         end
         s.ticks -= 1
         if s.ticks > 0 then
@@ -1637,12 +1760,19 @@ local DARKHOLE_KIND = new.kind {
         elseif l == "update" then
             me.visible = true
             me.sprite.white = false
-            local a = obstacle.current(me)
-            local fn = DARKHOLE_ACTIONS[a]
-            if fn then
-                fn(me)
+            obstacle.take_hits(me, "ignored")
+            local a = obstacle.react(me, "destroys")
+            if a then
+                local fn = DARKHOLE_ACTIONS[a]
+                if fn then
+                    fn(me)
+                end
             end
-            me:update_sprite()
+            if battle.dimmed() then
+                me:update_sprite_while_dimmed()
+            else
+                me:update_sprite()
+            end
             if me.has_collision then
                 me.collision:present()
             end
@@ -1749,7 +1879,11 @@ local timebomb: Chip = {
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
     dimming = function(user: Object, spec: DimmingChipSpec): Object?
-        return dimming_chips.spawn(TIMEBOMB_CTRL, user, spec)
+        local o = dimming_chips.spawn(TIMEBOMB_CTRL, user, spec)
+        if o then
+            (o.state :: BonusCtrlState).bonus = spec.bonus
+        end
+        return o
     end,
 }
 
@@ -1851,7 +1985,11 @@ local pawn: Chip = {
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
     dimming = function(user: Object, spec: DimmingChipSpec): Object?
-        return dimming_chips.spawn(PAWN_CTRL, user, spec)
+        local o = dimming_chips.spawn(PAWN_CTRL, user, spec)
+        if o then
+            (o.state :: ChessCtrlState).bonus = spec.bonus
+        end
+        return o
     end,
 }
 
@@ -1867,7 +2005,11 @@ local knight: Chip = {
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
     dimming = function(user: Object, spec: DimmingChipSpec): Object?
-        return dimming_chips.spawn(KNIGHT_CTRL, user, spec)
+        local o = dimming_chips.spawn(KNIGHT_CTRL, user, spec)
+        if o then
+            (o.state :: ChessCtrlState).bonus = spec.bonus
+        end
+        return o
     end,
 }
 
@@ -1882,7 +2024,7 @@ local guard_chip: Chip = {
     damage = 40,
     hit_param = 0,
     lockout = 0,
-    flags = { "has_damage", "standard_library", "library" },
+    flags = { "standard_library", "library" },
 }
 
 local snake: Chip = {
@@ -1897,7 +2039,11 @@ local snake: Chip = {
     lockout = 0,
     flags = { "dimming", "has_damage", "standard_library", "library" },
     dimming = function(user: Object, spec: DimmingChipSpec): Object?
-        return dimming_chips.spawn(SNAKE_CTRL, user, spec)
+        local o = dimming_chips.spawn(SNAKE_CTRL, user, spec)
+        if o then
+            (o.state :: SnakeCtrlState).bonus = spec.bonus
+        end
+        return o
     end,
 }
 

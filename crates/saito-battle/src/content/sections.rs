@@ -111,6 +111,8 @@ struct PanelsSection {
     any_side_step: StepSection,
     reservations: super::rules::Reservations,
     type_mask: u32,
+    #[serde(default = "default_occupied_mask")]
+    occupied_mask: u32,
     #[serde(default)]
     cycle: Option<u32>,
     #[serde(default)]
@@ -337,6 +339,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_occupied_mask() -> u32 {
+    crate::field::pflags::OCCUPIED
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct StatusSection {
@@ -345,6 +351,8 @@ struct StatusSection {
     form_tick: bool,
     form_keeps_back_special: bool,
     flash_hides_on_clear: bool,
+    #[serde(default)]
+    invis_hides_from_opponent: bool,
     #[serde(default)]
     mercy_white_flash_ticks: u16,
     #[serde(default = "default_true")]
@@ -363,6 +371,10 @@ struct StatusSection {
     chip_destruction: super::rules::ChipDestruction,
     #[serde(default)]
     navi_status_immune_effect: Option<u32>,
+    #[serde(default = "default_true")]
+    pierce_ends_flash: bool,
+    #[serde(default = "default_true")]
+    hit_ends_submerged: bool,
     emotion: super::rules::EmotionRules,
     #[serde(default = "default_true")]
     counter_hits: bool,
@@ -481,6 +493,7 @@ impl Stated {
                 form_tick: r.form_tick,
                 form_keeps_back_special: r.form_keeps_back_special,
                 flash_hides_on_clear: r.flash_hides_on_clear,
+                invis_hides_from_opponent: r.invis_hides_from_opponent,
                 mercy_white_flash_ticks: r.mercy_white_flash_ticks,
                 flinch_restarts: r.flinch_restarts,
                 missing_collision_status: r.missing_collision_status.0,
@@ -495,6 +508,8 @@ impl Stated {
                 anti_traps: r.intake.anti_traps,
                 chip_destruction: r.intake.chip_destruction,
                 navi_status_immune_effect: r.intake.navi_status_immune_effect,
+                pierce_ends_flash: r.intake.pierce_ends_flash,
+                hit_ends_submerged: r.intake.hit_ends_submerged,
                 emotion: r.emotion.clone(),
                 counter_hits: r.counter_hits,
                 form_break: r.form_break,
@@ -547,6 +562,7 @@ impl Stated {
             form_tick: status.form_tick,
             form_keeps_back_special: status.form_keeps_back_special,
             flash_hides_on_clear: status.flash_hides_on_clear,
+            invis_hides_from_opponent: status.invis_hides_from_opponent,
             mercy_white_flash_ticks: status.mercy_white_flash_ticks,
             flinch_restarts: status.flinch_restarts,
             missing_collision_status: super::rules::MissingCollisionStatus(status.missing_collision_status),
@@ -572,6 +588,8 @@ impl Stated {
                 anti_traps: status.anti_traps,
                 chip_destruction: status.chip_destruction,
                 navi_status_immune_effect: status.navi_status_immune_effect,
+                pierce_ends_flash: status.pierce_ends_flash,
+                hit_ends_submerged: status.hit_ends_submerged,
             },
             empty_hand: buster.empty_hand,
             buster_recovery: buster.recovery,
@@ -773,6 +791,7 @@ fn section(stated: &mut Stated, name: &str, spec: &Data, at: &str, r: &SpecReade
                     mend_in_battle_mode_1: s.mend.battle_mode_1,
                     reservations: s.reservations,
                     type_mask: s.type_mask,
+                    occupied_mask: s.occupied_mask,
                     drawn: s.drawn,
                 });
             }

@@ -694,13 +694,16 @@ impl Battle {
             return;
         }
         // Guard.
-        if rd.f1 & f1::GUARD != 0 {
+        if rd.f1 & f1::GUARD != 0 && !(test.element_5_bypasses_guard && hd.element == 5) {
             let brk = if hs & 0x4000 != 0 { 0x1002 } else { test.guard_breaks_to };
             if hs & brk == 0 {
                 let hm = self.collision.get_mut(h);
                 hm.acc.hit_flags |= 1;
                 hm.acc.hit_flags_by_flip[rd.flip as usize & 1] |= 1;
                 let mut flags = hs & !0x10;
+                if let Some(bits) = self.content.rules().push_reading.collision_pushes {
+                    flags &= !(bits.right | bits.left);
+                }
                 // (EXE5's mask is 0x0C004000: the same here, where its
                 // guard has broken to every type with 0x1000.)
                 if flags & 0x0C00_5000 == 0 {
@@ -873,7 +876,7 @@ impl Battle {
             return;
         }
         let s = self.collision.get(id);
-        if s.self_flags & 0x0C00_0000 != 0 {
+        if s.self_flags == 0 || s.self_flags & 0x0C00_0000 != 0 {
             return;
         }
         let e = s.element;
@@ -1226,5 +1229,61 @@ mod tests {
         assert_eq!(b.collision.get(r).acc.hit_flags & 0x40, 0);
         assert_eq!(b.collision.get(r).acc.counter, 0);
         assert_eq!(b.collision.get(r).acc.mood_damage, 0);
+    }
+
+    #[test]
+    fn element_5_bypasses_guard_only_when_rule_enabled() {
+        let check = |bypass: bool| {
+            let (mut b, [h, r]) = fight(HitTest { element_5_bypasses_guard: bypass, ..tests()[0] });
+            b.collision.get_mut(r).f1 |= f1::GUARD;
+            b.collision.get_mut(h).self_flags = 0x8000_0000;
+            b.collision.get_mut(h).element = 5;
+            b.collision.get_mut(h).self_damage = 40;
+            b.collision.get_mut(h).f1 = 0;
+            b.resolve_hit(r, h);
+            b.collision.get(r).acc.hit_flags & 0x2_0000 != 0
+        };
+        assert!(check(false), "guard blocks element 5 by default (EXE4-6)");
+        assert!(!check(true), "element_5_bypasses_guard skips guard for element 5 (EXE3)");
+    }
+
+    #[test]
+    fn convert_panel_skips_nothing_collision() {
+        let (mut b, [h, r]) = fight(tests()[0]);
+        let p = b.collision.get(r).panel;
+        let grass = crate::content::testing::panel("grass");
+        b.set_panel_type(p.x, p.y, grass);
+        b.collision.get_mut(h).self_flags = 0;
+        b.collision.get_mut(h).element = 1; // fire
+        b.collision.get_mut(h).panel = p;
+        b.convert_panel(p.x, p.y, h);
+        assert_eq!(b.field.panel(p.x, p.y).unwrap().kind, grass, "self_flags == 0 must not erase Grass");
+
+        b.collision.get_mut(h).self_flags = 0x8000_0000;
+        b.convert_panel(p.x, p.y, h);
+        assert_ne!(b.field.panel(p.x, p.y).unwrap().kind, grass, "attack Fire hitbox must convert Grass");
+    }
+
+    #[test]
+    fn guard_strips_collision_pushes_except_element_5_bypass() {
+        let setup = |element: u8| {
+            let (mut b, [h, r]) = fight(HitTest { element_5_bypasses_guard: true, ..tests()[0] });
+            let mut c = (*b.content).clone();
+            c.rules_mut().push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800 });
+            b.content = Arc::new(c);
+            b.collision.get_mut(r).f1 |= f1::GUARD;
+            b.collision.get_mut(h).self_flags = 0x8000_0400;
+            b.collision.get_mut(h).element = element;
+            b.collision.get_mut(h).f1 = 0;
+            b.resolve_hit(r, h);
+            (b.collision.get(r).guard_dirs, b.collision.get(r).acc.hit_flags)
+        };
+        let (gd0, hf0) = setup(0);
+        assert_ne!(gd0, 0, "element 0 push blocked by Guard");
+        assert_eq!(hf0 & 0x0400, 0, "Guard strips collision_pushes bit when blocking");
+
+        let (gd5, hf5) = setup(5);
+        assert_eq!(gd5, 0, "element 5 bypasses Guard");
+        assert_eq!(hf5 & 0x0400, 0x0400, "element 5 preserves collision_pushes bit through Guard");
     }
 }

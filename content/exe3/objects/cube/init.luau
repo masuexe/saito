@@ -21,8 +21,8 @@ local DEBRIS = common_debris.make_kind("rockcube/debris", DEBRIS_SPRITE, DUST_FX
 local LIFETIME = 6000
 local RISE_STEPS = 13
 local SLIDE_DAMAGE = 200
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x0F880080
-local SLIDE_OBSTACLE_BLOCK = 0x30800000 -- other obstacles block slide; actors (`0x0C000000`) get smashed (`0x080AFF24`)!
+local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x3F880080
+local SLIDE_OBSTACLE_BLOCK = 0x00800000 -- neutral objects block slide; actors (`0x0C000000`) & own_objects (`0x30000000`) get smashed (`0x080AFF24`)!
 local CRUSHING_BITS = 0x0C800002
 
 type CubeSpec = {
@@ -31,7 +31,7 @@ type CubeSpec = {
     hp: number,
     element: number,
     debris_palette: number,
-    break_sound: SoundAsset,
+    break_sound: Sound,
 }
 
 type CubeState = {
@@ -130,6 +130,7 @@ local function make_cube_kind(spec: CubeSpec): Kind
                     s.target_x = next_x
                     s.step_ticks = 4
                     me.future_panel_x = next_x
+                    me:reserve_panel(next_x, me.panel_y)
                 else
                     s.slide_dir = 0
                 end
@@ -142,28 +143,29 @@ local function make_cube_kind(spec: CubeSpec): Kind
         me.sprite.white = false
         local s = me.state :: CubeState
         local prev_hp = me.hp
-        obstacle.take_hits(me)
+        obstacle.take_hits(me, "ignored")
         local raw_hits = if me.has_collision then me.collision.hit_flags else 0
-        local push_bits = bit32.band(raw_hits, 0x0300)
-        local pushed_only = (push_bits == 0x0100 or push_bits == 0x0200) and not bit32.btest(raw_hits, CRUSHING_BITS)
+        local push_bits = bit32.band(raw_hits, 0x0C00)
+        local pushed_only = (push_bits == 0x0400 or push_bits == 0x0800) and not bit32.btest(raw_hits, CRUSHING_BITS)
         if pushed_only and prev_hp > 0 then
             -- ROM 0x080AFC48..0x080AFC8A (`ForgetsDamage`): pushing hits deal 0 damage and launch full-row slide!
             me.hp = prev_hp
             me.sprite.white = false
             if s.slide_dir == 0 and me.action == obstacle.action_byte(me, 8) then
-                local dir = if push_bits == 0x0100 then 1 else -1
+                local dir = if push_bits == 0x0400 then 1 else -1
                 local next_x = me.panel_x + dir
                 if can_cube_slide_to(next_x, me.panel_y) then
                     s.slide_dir = dir
                     s.target_x = next_x
                     s.step_ticks = 4
                     me.future_panel_x = next_x
+                    me:reserve_panel(next_x, me.panel_y)
                 end
             end
         end
         me:hit_spark()
         obstacle.tick_lifetime(me)
-        local a = obstacle.react(me, "destroys")
+        local a = obstacle.react(me, "breaks")
         if a then
             local fn = actions[a]
             if fn then
@@ -237,6 +239,7 @@ local function make_cube_kind(spec: CubeSpec): Kind
             o.alliance = side
             o:set_damage_word(SLIDE_DAMAGE)
             o.run_while_paused = true
+            o.run_while_dimmed = true
             obstacle.register(o, side, 0)
             return o
         end,

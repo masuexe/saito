@@ -1657,7 +1657,7 @@ export type PlaceSpec = {
 -- original's test).
 export type AbsorbedLook = { sprite: SpriteAsset, keeps_parts: boolean?, own_facing: boolean? }
 
-export type ObstacleCrush = "breaks" | "destroys" | "spares_bodies" | "ignores" | "destroys_sparing_bodies"
+export type ObstacleCrush = "breaks" | "destroys" | "spares_bodies" | "ignores" | "destroys_sparing_bodies" | "spares_breaking"
 -- Subtypes 8, 17, 18 (Wind, Anubis, Otenko) and the obstacle framework:
 export type ObstacleHold = "after_appearing" | "always"
 export type ObstaclePush = "forgets_damage" | "keeps_damage" | "any_hit" | "ignored"

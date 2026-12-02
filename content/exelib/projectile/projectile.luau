@@ -39,6 +39,7 @@ local WAIT = 1
 export type Look = {
     id: string,
     wait: number?,
+    steps_on_init: boolean?,
     burst_sound: Sound?,
     burst_effect: Effect?,
     burst_target: CollisionType?,
@@ -167,6 +168,10 @@ end
 -- panel. (The game overwrites its link to its owner with its record's
 -- address, so the owner is forgotten.)
 local function init(me: Object, look: Look)
+    if look.steps_on_init == false and (battle.over() or not field.valid(me.panel_x, me.panel_y)) then
+        me:free()
+        return
+    end
     local v = (me.state :: State).variant
     me.related1 = nil
     local sprite = v.sprite
@@ -198,7 +203,9 @@ local function init(me: Object, look: Look)
     end
     c:present()
     me:set_lifecycle("update")
-    tick(me, look)
+    if look.steps_on_init ~= false then
+        tick(me, look)
+    end
 end
 
 -- A game's projectile kind.

@@ -41,6 +41,8 @@ export type Look = {
     blast_sound: Sound,
     self_type: CollisionType,
     target: CollisionType,
+    forbid_mask: number?,
+    clear_dimmed_on_arm: boolean?,
 }
 
 -- It stays this long (`Timer`, which nothing counts down).
@@ -95,6 +97,9 @@ local function hopping(me: Object, look: Look)
     end
     me.collision:set_region(regions.single)
     me.visible = false
+    if look.clear_dimmed_on_arm then
+        me.run_while_dimmed = false
+    end
     me.action, me.phase, me.phase_init = obstacle.action_byte(me, ARMED), 0, 0
 end
 
@@ -159,10 +164,13 @@ end
 
 -- `sub_80CDF18`: the enemy's free panels, shuffled; the first one (nil:
 -- none).
-local function first_panel(me: Object): (number?, number?)
+local function first_panel(me: Object, look: Look): (number?, number?)
     local cond = TARGETS[me.alliance]
+    local req = cond.require
+    local base_forbid = look.forbid_mask or 0x0F8C_0080
+    local forbid = if me.alliance == 1 then bit32.bor(base_forbid, 0x20) else base_forbid
     -- (Shuffled from its side's order: docs/engine/side-symmetry.md.)
-    local list = panels.filtered_except(me, cond.require, cond.forbid, bit32.band(me.alliance, 1))
+    local list = panels.filtered_except(me, req, forbid, bit32.band(me.alliance, 1))
     local n = #list
     if n == 0 then
         return nil, nil
@@ -201,7 +209,7 @@ local function init(me: Object, look: Look)
     local s = me.state :: State
     s.hop_ticks = HOP_TICKS
     me.hp, me.max_hp = 1, 1
-    local x, y = first_panel(me)
+    local x, y = first_panel(me, look)
     if not x or not y then
         fail(me)
         return

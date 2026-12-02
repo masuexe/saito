@@ -14,26 +14,6 @@ local sparks = require("../lib/sparks")
 local SHOOTER_LOOK = attachment.look { sprite = asset.sprite("air-shooter"), palette = 0 }
 local FIRE_SOUND = asset.sound("cannon") -- A6BE 0x080B25B8 = 0x74
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x0F880080
-
-local function push_back_on_hit(proj: Object, tx: number, ty: number)
-    local opp_side = bit32.bxor(proj.alliance, 1)
-    for _, opp in battle.alive_actors(opp_side) do
-        if opp.panel_x == tx and opp.panel_y == ty and not opp:status("dead") then
-            local nx = opp.panel_x + proj.facing
-            if field.valid(nx, ty) then
-                local p = field.panel(nx, ty)
-                if p and p.alliance == opp.alliance and field.check(nx, ty, SOLID_PANEL, OCCUPIED_PANEL) and opp:can_move() then
-                    opp.panel_x = nx
-                    opp.future_panel_x, opp.future_panel_y = nx, ty
-                    opp:set_coordinates_from_panel()
-                end
-            end
-        end
-    end
-end
-
 local AIRSHOT_PROJ_KIND = new.kind {
     id = "airshot/projectile",
     pool = "attack",
@@ -66,7 +46,6 @@ local AIRSHOT_PROJ_KIND = new.kind {
                 return
             end
             if c.hit_flags ~= 0 then
-                push_back_on_hit(me, me.panel_x, me.panel_y)
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return

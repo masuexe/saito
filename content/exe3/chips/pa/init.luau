@@ -229,7 +229,7 @@ local TIMEBOM_PLUS_ACTIONS: { [number]: (Object) -> () } = {
     end,
     [1] = obstacle.return_to_idle,
     [2] = timebom_plus_destroy,
-    [5] = obstacle.slide,
+    [5] = obstacle.knocked_back,
     [6] = function(me: Object)
         if battle.over() or not field.solid(me.panel_x, me.panel_y) then
             me:set_action(2)
@@ -331,7 +331,7 @@ local TIMEBOM_OBJ = new.kind {
             obstacle.take_hits(me)
             me:hit_spark()
             if not battle.time_up() then
-                local a = obstacle.react(me, "destroys")
+                local a = obstacle.react(me, "breaks")
                 if a then
                     local fn = TIMEBOM_PLUS_ACTIONS[a]
                     if fn then

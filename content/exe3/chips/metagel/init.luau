@@ -28,9 +28,9 @@ local POST_WAIT = 120
 
 local function stays(x: number, y: number, side: number): boolean
     if side == 0 then
-        return field.check(x, y, 0x30, 0x0F88_0080)
+        return field.check(x, y, 0x30, 0x3F88_0080)
     end
-    return field.check(x, y, 0x10, 0x0F88_00A0)
+    return field.check(x, y, 0x10, 0x3F88_00A0)
 end
 
 local function may_take(x: number, y: number, side: number): boolean
@@ -39,9 +39,9 @@ local function may_take(x: number, y: number, side: number): boolean
         return false
     end
     if side == 0 then
-        return field.check(x, y, 0x20, 0x0F88_0080)
+        return field.check(x, y, 0x20, 0x3F88_0080)
     end
-    return field.check(x, y, 0x00, 0x0F88_00A0)
+    return field.check(x, y, 0x00, 0x3F88_00A0)
 end
 
 type GelState = { palette: number }

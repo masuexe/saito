@@ -163,6 +163,8 @@ local copydmg: Chip = {
                     local damage = int.u32(me.attack_damage + me.hit_param * 0x10000)
                     spawn_mark(me, sx, me.panel_y, damage)
                     me.attack_count = projectile.recovery(me, sx, me.panel_y, battle.navi(me.alliance).rapid)
+                    me.step, me.step_init = 4, 0
+                    return
                 end
                 s.timer += 1
                 if s.timer >= 5 then

@@ -11,8 +11,8 @@ return {
             { flinch = false, flash = false },
             -- 1: flinch without mercy flash (multi-hit / light flinch)
             { flinch = true, flash = false },
-            -- 2: mercy flash without flinch
-            { flinch = false, flash = true },
+            -- 2: mercy flash without flinch (A6BE 0x080AF3B6: Lv2 = flinch + mercy flash in PvP)
+            { flinch = true, flash = true },
             -- 3: flinch + mercy flash (Cannon, Sword, Bombs)
             { flinch = true, flash = true },
             -- 4: flinch ignoring SuperArmor (heavy stagger)
@@ -35,6 +35,7 @@ return {
             { dx = 0, dy = 0, panels = 0 },
         },
         obstacle_move_end = true,
+        collision_pushes = { right = 0x0400, left = 0x0800 },
     },
     hit_test = {
         float_shoe_needs_self_bit = false,
@@ -43,6 +44,7 @@ return {
         guard_breaks_to = 0x1002,
         guard_before_untouchable = true,
         guard_marks_direction = false,
+        element_5_bypasses_guard = true,
     },
     move_direction = "by_side",
     obstacle_slide_bounds = false,

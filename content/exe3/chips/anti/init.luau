@@ -69,7 +69,7 @@ local antinavi: Chip = {
     damage = 0,
     hit_param = 0,
     lockout = 0,
-    flags = { "dimming", "standard_library", "library" },
+    flags = { "dimming", "has_damage", "standard_library", "library" },
     trap = "anti_navi",
     dimming = trap_hook,
 }
@@ -114,7 +114,7 @@ local antirecv: Chip = {
     damage = 0,
     hit_param = 0,
     lockout = 0,
-    flags = { "dimming", "standard_library", "library" },
+    flags = { "dimming", "has_damage", "standard_library", "library" },
     trap = "anti_recovery",
     dimming = trap_hook,
 }

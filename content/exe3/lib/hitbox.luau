@@ -76,7 +76,7 @@ function hitbox.spawn(owner: Object, spec: HitboxSpec, while_dimmed: boolean?): 
             region = region,
             hit_effect = nil,
             target = collision.nothing,
-            self_type = collision.nothing,
+            self_type = collision.attack,
             damage = 0,
         }, while_dimmed)
     end

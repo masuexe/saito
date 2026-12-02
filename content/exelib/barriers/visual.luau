@@ -47,6 +47,8 @@ export type Spec = {
     steps_paused: boolean?,
     -- Its spawn takes its navi's side alone, not its facing (EXE4's 0x080E2622).
     side_only: boolean?,
+    -- Mirror its owner's per-console visibility (EXE3 `0x080EE184`: hides during Invis/Mole/mercy blink).
+    mirror_owner_visibility: boolean?,
 }
 
 export type Visual = {
@@ -82,9 +84,12 @@ end
 
 -- Seen unless the viewer is blind to its side, shown with its navi, and (`field_check`) its navi on the field;
 -- `hide_only`: only the hiding half (the update's second pass).
-local function show(me: Object, owner: Object, hide_only: boolean, field_check: boolean)
+local function show(me: Object, owner: Object, hide_only: boolean, field_check: boolean, mirror_owner: boolean)
     if not hide_only then
         me.visible = true
+    end
+    if mirror_owner then
+        visibility.copy(me, owner)
     end
     visibility.hide_from_blind(me)
     if not (me.state :: State).shown then
@@ -142,11 +147,12 @@ end
 function visual.make(spec: Spec): Visual
     local blows = spec.blows
     local field_check = spec.hides_off_field ~= false
+    local mirror_owner = spec.mirror_owner_visibility == true
 
     -- `sub_80E0C74`: up while the navi links it and its barrier holds HP; down when it doesn't; (EXE6's) blown away
     -- when popped.
     local function up(me: Object, owner: Object)
-        if owner.barrier_visual == nil then
+        if owner.barrier_visual ~= me then
             return go(me, DOWN)
         end
         local c = owner.collision
@@ -173,7 +179,7 @@ function visual.make(spec: Spec): Visual
                 battle.play_sound(b.down_sound)
                 me.phase_init = 4
             end
-            if c.barrier ~= "none" then
+            if owner.barrier_visual == me and c.barrier ~= "none" then
                 if c.barrier_hp ~= 0 and not (blows and owner:status("bubbled")) then
                     me.visible = true
                     battle.play_sound(b.sound)
@@ -183,7 +189,9 @@ function visual.make(spec: Spec): Visual
                 end
                 return
             end
-            unlink(me)
+            if owner.barrier_visual == me then
+                unlink(me)
+            end
             me:free()
             return
         end
@@ -198,7 +206,7 @@ function visual.make(spec: Spec): Visual
         local last_frame = if me.sprite.animation == look.anim + 1
             then me.sprite.steps >= look.down_steps
             else (me.sprite.steps > 0 and me.sprite.steps % look.up_steps == 0)
-        if c.barrier ~= "none" then
+        if owner.barrier_visual == me and c.barrier ~= "none" then
             if c.barrier_hp ~= 0 and not (blows and owner:status("bubbled")) then
                 me.anim = me.anim - 1
                 me.visible = true
@@ -210,7 +218,9 @@ function visual.make(spec: Spec): Visual
             return
         end
         if last_frame then
-            unlink(me)
+            if owner.barrier_visual == me then
+                unlink(me)
+            end
             me:free()
         end
     end
@@ -219,7 +229,7 @@ function visual.make(spec: Spec): Visual
     -- pixels up the field and lower; its action; visibility's hiding half again.
     local function tick(me: Object)
         local owner = owner_of(me)
-        show(me, owner, false, field_check)
+        show(me, owner, false, field_check, mirror_owner)
         if spec.stops_running_paused_in_fight and battle.fighting() then
             me.run_while_paused = false
         end
@@ -248,7 +258,7 @@ function visual.make(spec: Spec): Visual
             error(string.format("a barrier's visual's action %#x reads past off_80E0C68", a))
         end
         if me.active and field_check then
-            show(me, owner, true, field_check)
+            show(me, owner, true, field_check, mirror_owner)
         end
     end
 
