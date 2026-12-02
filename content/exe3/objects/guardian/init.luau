@@ -128,7 +128,7 @@ GUARDIAN_STATUE_KIND = new.kind {
                         end
                     end
                     puff_statue()
-                    rising_bubble.spawn(rising_bubble.kind, me.pos, 0)
+                    rising_bubble.spawn(me.pos, 0)
                     leave_statue()
                 end
 

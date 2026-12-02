@@ -18,8 +18,8 @@ local SIDE_REQ: { [number]: number } = { [0] = 0x0000_0010, [1] = 0x0000_0030 }
 local SIDE_FORBID: { [number]: number } = { [0] = 0x0F88_00A0, [1] = 0x0F88_0080 }
 
 local function has_guardian_on_side(side: number): boolean
-    for _, obj in field.all_objects() do
-        if obj.active and obj.kind_id == "mega/guardian-statue" and obj.alliance == side then
+    for _, obj in battle.objects_of(guardian.kind) do
+        if obj.active and obj.alliance == side then
             return true
         end
     end

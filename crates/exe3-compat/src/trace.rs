@@ -5715,7 +5715,30 @@ mod tests {
         let b_bomb = make_on_stage("heavy-25");
         assert_eq!(count_kind(&b_bomb, "trap/blkbomb"), 2, "heavy-25 spawns 2 BlkBombs");
 
-        let b_guard = make_on_stage("heavy-27");
-        assert_eq!(count_kind(&b_guard, "mega/guardian-statue"), 2, "heavy-27 spawns 2 Guardians");
+        let mut b_guard = make_on_stage("heavy-31");
+        assert_eq!(count_kind(&b_guard, "mega/guardian-statue"), 2, "heavy-31 starts with 2 Guardians");
+        for _ in 0..60 {
+            step(&mut b_guard, 0, 0);
+        }
+        assert_eq!(count_kind(&b_guard, "mega/guardian-statue"), 2, "TurnGuardian must not evict existing Guardians on Turn 1");
+        // Using a Guardian chip on side 0 evicts the existing stage Guardian via destroy_statue() -> rising_bubble.spawn().
+        let guard_chip = chip("guardian");
+        b_guard.hands[0].ids = [None; 6];
+        b_guard.hands[0].ids[0] = Some(guard_chip);
+        b_guard.hands[0].damage[0] = 200;
+        b_guard.hands[0].cursor = 0;
+        for t in 0..160 {
+            step(&mut b_guard, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(count_kind(&b_guard, "mega/guardian-statue"), 2, "Guardian chip eviction must run cleanly without error");
+
+        // 4. Smoke-test ALL 106 EXE3 NetBattle stages through Custom Screen OK -> 120 ticks of Fighting!
+        for &stage_h in &content.rules().link_pick.match_stages {
+            let key = saito_match::ids::local(&content.defs.stage(stage_h).key);
+            let mut b = make_on_stage(key);
+            for _ in 0..120 {
+                step(&mut b, 0, 0);
+            }
+        }
     }
 }
