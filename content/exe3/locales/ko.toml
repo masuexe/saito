@@ -141,6 +141,8 @@ language = "ko"
 "mstrstyl" = { name = "마스터스타일", description = "4속성 원소 검기로\n연속 참격!" }
 "invalid" = { name = " ", description = "" }
 "zeroed" = { name = "", description = "" }
+"punisher" = { name = "천벌", description = "" }
+"restock" = { name = "장치 보충", description = "" }
 "airshot2" = { name = "에어슛2", description = "명중한 적을 뒤로\n1칸 밀어낸다!" }
 "airshot3" = { name = "에어슛3", description = "명중한 적을 뒤로\n1칸 밀어낸다!" }
 "lavacan1" = { name = "마그마캐논1", description = "명중한 패널을\n용암으로 바꾼다!" }

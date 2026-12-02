@@ -78,7 +78,6 @@ local FX = {
     explosion = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 18 },
     puff = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 },
     blank_puff = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 0, steps = 10 },
-    arrival_flash = new.effect { sprite = asset.sprite("pink-flash"), anim = 0, palette = 0, steps = 12 },
     gaia_wide = new.effect { sprite = SPR.sword_slash, anim = 0, palette = 8, steps = 15 },
     gaia_long = new.effect { sprite = SPR.sword_slash, anim = 1, palette = 8, steps = 15 },
 }
@@ -183,6 +182,7 @@ local GUARDIAN_CTRL_KIND = new.kind {
                         o.alliance, o.flip = me.alliance, me.flip
                         o.element = 3
                         o:set_damage_word(dimming_chips.damage_plus(me, bonus))
+                        o.run_while_dimmed = true
                         obstacle.register(o, me.alliance, 1)
                     end
                 end
