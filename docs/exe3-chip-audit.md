@@ -1,7 +1,7 @@
 # EXE3 战斗芯片全量 ROM 对照审计报告（Standard / Mega / Giga / Program Advance）
 
 > **审计日期**：2026-11-29  
-> **审计范围**：`/home/harp/projects/saito/content/exe3/chips/`（全部 36 个子目录）、`content/exe3/lib/`、`content/exe3/compat/chips.toml`、`content/exe3/compat/assets.toml`  
+> **审计范围**：`content/exe3/chips/`（全部 36 个子目录）、`content/exe3/lib/`、`content/exe3/compat/chips.toml`、`content/exe3/compat/assets.toml`  
 > **对照基准 ROM**：`bn3.gba`（`A6BE` White US，主对照）与 `bn3b.gba`（`A3XE` Blue US，Blue 版独占 Giga 芯片对照）；所有结论均经 Thumb-1 实际反汇编与 ROM 数据表核验，未修改任何项目源码。
 
 ---
@@ -146,7 +146,7 @@
 ### 5.1 Group 1：基础投射、炸弹、拳击、冲击波与破格（36 张）
 
 **Scope**: Basic Projectiles, Bombs, Punches, Waves, PanlOut (7 chip modules, 36 chips + shared helpers)
-**ROM Reference**: `/home/harp/projects/gba/roms/bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`)
+**ROM Reference**: `bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`)
 **Audit Date**: 2026-11-28 (read-only audit; no workspace files modified)
 
 ---
@@ -374,8 +374,8 @@
 
 ### 5.2 Group 2：剑系、电击/火焰/龙卷、悠悠/回旋镖、传感器与麦格农（50 张）
 
-- **Target ROM**: `/home/harp/projects/gba/roms/bn3.gba` (Mega Man Battle Network 3 White US — `A6BE`)
-- **Codebase Audited**: `/home/harp/projects/saito` (read-only audit)
+- **Target ROM**: `bn3.gba` (Mega Man Battle Network 3 White US — `A6BE`)
+- **Codebase Audited**: `saito` (read-only audit)
 - **Modules Covered (50 chips total)**:
   1. `content/exe3/chips/sword/init.luau` + `varswrd.luau` + `content/exe3/lib/swords.luau` (14 chips)
   2. `content/exe3/chips/zapring/init.luau` (8 chips)
@@ -685,7 +685,7 @@
 > *注：原属 `content/exe3/chips/utility/init.luau` 的 7 张芯片（`CrsShld1..3`、`GrabBack`、`GrabRvng`、`Team1`、`Team2`）已归并至 5.4 节，本节明细表共涵盖 69 张可用芯片 + 2 张内部占位（`invalid`/`zeroed`）。*
 
 
-**ROM Reference**: `/home/harp/projects/gba/roms/bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`)  
+**ROM Reference**: `bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`)  
 **Scope**: 78 chips across 17 files (`trap`, `utility` assigned subset, `anti`, `barrier`, `stealth`, `invis`, `poison`, `wind`, `rockcube`, `metagel`, `grab`, `stage`, `geddon`, `recov`, `gauge`, `plus`, `copydmg`, `invalid`, `zeroed`) + shared helpers (`lib/guard.luau`, `lib/barriers.luau`, `lib/grab.luau`, `lib/gauge_speed.luau`, `lib/plus.luau`, `rules/init.luau`).  
 **Mode**: Read-only audit. No workspace files modified.
 
@@ -835,8 +835,8 @@ A pervasive port artifact from EXE5/6 `@exelib` controllers is flagging BN3 **no
 
 ### 5.4 Group 4：`utility/init.luau` 综合置物、条件攻击与 9 张病毒芯片（52 张）
 
-- **Target Module**: `/home/harp/projects/saito/content/exe3/chips/utility/init.luau` (52 chips, lines 1–1979)
-- **Reference ROM**: `/home/harp/projects/gba/roms/bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`)
+- **Target Module**: `content/exe3/chips/utility/init.luau` (52 chips, lines 1–1979)
+- **Reference ROM**: `bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`)
 - **Audit Scope**: All 52 chips defined in `utility/init.luau` (note: `nobeam1..3`, `repair`, and `hole` are not defined in this file).
 
 #### Executive Summary
@@ -1159,7 +1159,7 @@ A pervasive port artifact from EXE5/6 `@exelib` controllers is flagging BN3 **no
 
 ### 5.6 Group 6：领航员芯片 Part 1（43 张：FlashMan / PlantMan / ProtoMan / BowlMan / MistMan / Roll / GutsMan / BeastMan / BubblMan）
 
-- **ROM Audited**: `/home/harp/projects/gba/roms/bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`; cross-checked Roll heal & BubblMan shot count against `bn3b.gba` `A3XE`, `exe3.gba`, `exe3b.gba`).
+- **ROM Audited**: `bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`; cross-checked Roll heal & BubblMan shot count against `bn3b.gba` `A3XE`, `exe3.gba`, `exe3b.gba`).
 - **Assigned Files**:
   - `content/exe3/chips/navis/init.luau`
   - `content/exe3/chips/navis/helpers.luau`
@@ -1290,7 +1290,7 @@ A pervasive port artifact from EXE5/6 `@exelib` controllers is flagging BN3 **no
 
 ### 5.7 Group 7：领航员芯片 Part 2（36 张：DesrtMan / FlamMan / DrillMan / MetalMan / Punk / KingMan / DarkMan / JapanMan）
 
-**ROM Audited**: `/home/harp/projects/gba/roms/bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`)  
+**ROM Audited**: `bn3.gba` (Mega Man Battle Network 3 White US, `A6BE`)  
 **Modules Audited**:
 - `content/exe3/chips/navis/helpers.luau`
 - `content/exe3/chips/navis/part2.luau` (36 chips across 8 Navi families)
@@ -1455,8 +1455,8 @@ Decoded directly from `0x080AF074` (`table[row*2 + side]`):
 
 ### 5.8 Group 8：Program Advance 程序强化（全部 32 张，含配方表校验）
 
-- **ROM Audited**: `/home/harp/projects/gba/roms/bn3.gba` (Mega Man Battle Network 3 White US — `A6BE`)
-- **Target Code**: `/home/harp/projects/saito/content/exe3/chips/pa/init.luau` (plus `compat/assets.toml`, `compat/chips.toml`, `lib/anims.luau`, `lib/swords.luau`, `lib/barriers.luau`, `objects/shuriken/init.luau`, `objects/bullet/init.luau`)
+- **ROM Audited**: `bn3.gba` (Mega Man Battle Network 3 White US — `A6BE`)
+- **Target Code**: `content/exe3/chips/pa/init.luau` (plus `compat/assets.toml`, `compat/chips.toml`, `lib/anims.luau`, `lib/swords.luau`, `lib/barriers.luau`, `objects/shuriken/init.luau`, `objects/bullet/init.luau`)
 - **Scope**: All **32 Program Advances** (`0x140` `Z-Canon1` through `0x15F` `MstrStyl`) + ROM PA Recipe Tables (`0x0800D564..0x0800D758`).
   - *(Note: `bassgs` `0x138` also resides at the bottom of `pa/init.luau` lines 1926–1981, but is a Giga chip outside the 32 PA IDs `0x140..0x15F`.)*
 

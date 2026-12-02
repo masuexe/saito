@@ -595,10 +595,15 @@ fn decode_swav(buf: &[u8]) -> Result<Wave, Error> {
 mod tests {
     use super::*;
     use crate::{Driver, SongId};
-    use std::path::Path;
+    use std::path::PathBuf;
     use std::sync::Arc;
 
-    const LOCAL_EXE5DS_ROM: &str = "/home/harp/projects/nds/roms/exe5ds.nds";
+    fn env_exe5ds_rom_path() -> Option<PathBuf> {
+        std::env::var_os("SAITO_EXE5DS_ROM")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.exists())
+    }
 
     fn extract_nitrofs_file<'a>(rom: &'a [u8], path: &str) -> Option<&'a [u8]> {
         let fnt_off = u32::from_le_bytes(rom[0x40..0x44].try_into().ok()?) as usize;
@@ -648,11 +653,10 @@ mod tests {
 
     #[test]
     fn parses_and_renders_real_exe5ds_battle_tracks() {
-        let path = Path::new(LOCAL_EXE5DS_ROM);
-        if !path.exists() {
+        let Some(path) = env_exe5ds_rom_path() else {
             return;
-        }
-        let rom = std::fs::read(path).expect("read exe5ds.nds");
+        };
+        let rom = std::fs::read(&path).expect("read exe5ds.nds");
         let sdat_bytes = extract_nitrofs_file(&rom, "data/rom/ds/sound_data.sdat").expect("sound_data.sdat");
         let seq_ids: [u16; 10] = [21, 22, 23, 14, 34, 37, 38, 39, 40, 41];
         let bank = Arc::new(extract_sdat(sdat_bytes, &seq_ids).expect("parse sdat"));
@@ -679,11 +683,10 @@ mod tests {
 
     #[test]
     fn parses_and_renders_real_exe5ds_voices() {
-        let path = Path::new(LOCAL_EXE5DS_ROM);
-        if !path.exists() {
+        let Some(path) = env_exe5ds_rom_path() else {
             return;
-        }
-        let rom = std::fs::read(path).expect("read exe5ds.nds");
+        };
+        let rom = std::fs::read(&path).expect("read exe5ds.nds");
         let sdat_bytes = extract_nitrofs_file(&rom, "data/rom/ds/sound_data.sdat").expect("sound_data.sdat");
         let voices = Arc::new(extract_ssar_voices(sdat_bytes).expect("extract ssar voices"));
         assert!(voices.len() > 250, "expected >250 voice clips, got {}", voices.len());
