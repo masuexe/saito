@@ -73,6 +73,8 @@ struct Rooms {
     max_spectators: usize,
     /// Grace window before a disconnected invite joiner's place is freed.
     join_grace: Option<Duration>,
+    /// When true, spectate endpoints ignore `"ping"` frames (used to test pong timeouts).
+    ignore_spectate_pings: bool,
 }
 
 struct DelayedChunk {
@@ -94,6 +96,7 @@ struct SpectateSet {
     header_b64: String,
     release_at: Instant,
     released: bool,
+    next_expected_tick: u32,
     checkpoints: Vec<DelayedCheckpoint>,
     chunks: Vec<DelayedChunk>,
     ended: bool,
@@ -458,6 +461,41 @@ impl Server {
     pub fn set_join_grace(&self, grace: Duration) {
         self.rooms.lock().unwrap().join_grace = Some(grace);
     }
+
+    /// Close the WebSocket of a spectate room's host without deleting the room.
+    pub fn kick_spectate_host(&self, code: &str) {
+        let rooms = self.rooms.lock().unwrap();
+        if let Some((_, tx)) = rooms.spectate.get(&code.to_ascii_uppercase()).and_then(|r| r.host_socket.as_ref()) {
+            let _ = tx.send(Out::Close);
+        }
+    }
+
+    /// Close a specific spectate watcher's WebSocket without deleting the room.
+    pub fn kick_spectate_watcher(&self, code: &str, peer: &str) {
+        let rooms = self.rooms.lock().unwrap();
+        if let Some((_, tx)) = rooms.spectate.get(&code.to_ascii_uppercase()).and_then(|r| r.watchers.get(peer)) {
+            let _ = tx.send(Out::Close);
+        }
+    }
+
+    /// Drop a spectate room immediately (simulating server restart or expiry while sockets are open).
+    pub fn drop_spectate_room(&self, code: &str) {
+        let mut rooms = self.rooms.lock().unwrap();
+        if let Some(room) = rooms.spectate.remove(&code.to_ascii_uppercase()) {
+            if let Some((_, tx)) = room.host_socket {
+                let _ = tx.send(Out::Close);
+            }
+            for (_, tx) in room.watchers.into_values() {
+                let _ = tx.send(Out::Close);
+            }
+            rooms.broadcast_public_list();
+        }
+    }
+
+    /// Toggle whether spectate endpoints drop `"ping"` keepalives without answering `"pong"`.
+    pub fn set_spectate_ignore_pings(&self, ignore: bool) {
+        self.rooms.lock().unwrap().ignore_spectate_pings = ignore;
+    }
 }
 
 fn serve(stream: TcpStream, version: u32, rooms: &Mutex<Rooms>, relayed: &AtomicU64) {
@@ -715,7 +753,15 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
         if let Some((_, old)) = room.host_socket.replace((id, tx)) {
             let _ = old.send(Out::Close);
         }
-        let welcome = ServerToHost::Welcome { code: room.code.clone(), spectators: room.watchers.len() as u32 };
+        let welcome = {
+            let active = room.current_set.as_ref().filter(|s| !s.ended);
+            ServerToHost::Welcome {
+                code: room.code.clone(),
+                spectators: room.watchers.len() as u32,
+                set_id: Some(active.map_or(0, |s| s.set_id)),
+                next_tick: Some(active.map_or(0, |s| s.next_expected_tick)),
+            }
+        };
         let _ = ws.send(Message::text(serde_json::to_string(&welcome).expect("JSON")));
         id
     };
@@ -736,7 +782,9 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
         }
         match ws.read() {
             Ok(Message::Text(text)) if text.as_str() == PING => {
-                let _ = ws.send(Message::text(PONG));
+                if !rooms.lock().unwrap().ignore_spectate_pings {
+                    let _ = ws.send(Message::text(PONG));
+                }
             }
             Ok(Message::Text(text)) => match serde_json::from_str::<HostToServer>(&text) {
                 Ok(HostToServer::Config { meta }) => {
@@ -761,6 +809,9 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                 Ok(HostToServer::SetStart { set_id, header_b64 }) => {
                     let mut all = rooms.lock().unwrap();
                     let Some(room) = all.spectate.get_mut(code) else { break };
+                    if room.current_set.as_ref().is_some_and(|s| s.set_id == set_id && !s.ended) {
+                        continue;
+                    }
                     let now = Instant::now();
                     let delay = Duration::from_secs(room.meta.delay_secs as u64);
                     if let Some(prev) = room.current_set.as_mut()
@@ -777,6 +828,7 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                         header_b64: header_b64.clone(),
                         release_at: now + delay,
                         released,
+                        next_expected_tick: 0,
                         checkpoints: Vec::new(),
                         chunks: Vec::new(),
                         ended: false,
@@ -797,6 +849,9 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                     if set.set_id != set_id || set.ended {
                         continue;
                     }
+                    if set.checkpoints.iter().any(|c| c.checkpoint.from_tick == checkpoint.from_tick) {
+                        continue;
+                    }
                     let released = delay.is_zero() && set.released;
                     set.checkpoints.push(DelayedCheckpoint { checkpoint, release_at: now + delay, released });
                 }
@@ -806,9 +861,20 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                     let delay = Duration::from_secs(room.meta.delay_secs as u64);
                     let now = Instant::now();
                     let Some(set) = room.current_set.as_mut() else { continue };
-                    if set.set_id != set_id || set.ended {
+                    if set.set_id != set_id || set.ended || count == 0 {
                         continue;
                     }
+                    if from_tick.saturating_add(count) <= set.next_expected_tick {
+                        continue;
+                    }
+                    if from_tick != set.next_expected_tick {
+                        if from_tick > set.next_expected_tick {
+                            let resync = ServerToHost::Resync { set_id, from_tick: set.next_expected_tick };
+                            let _ = ws.send(Message::text(serde_json::to_string(&resync).expect("JSON")));
+                        }
+                        continue;
+                    }
+                    set.next_expected_tick = from_tick.saturating_add(count);
                     let released = delay.is_zero() && set.released;
                     set.chunks.push(DelayedChunk { from_tick, count, data_b64: data_b64.clone(), release_at: now + delay, released });
                     if released {
@@ -916,7 +982,9 @@ fn serve_spectate_watch(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, cod
         }
         match ws.read() {
             Ok(Message::Text(text)) if text.as_str() == PING => {
-                let _ = ws.send(Message::text(PONG));
+                if !rooms.lock().unwrap().ignore_spectate_pings {
+                    let _ = ws.send(Message::text(PONG));
+                }
             }
             Ok(Message::Close(_)) => break,
             Ok(_) => {}

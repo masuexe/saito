@@ -287,6 +287,12 @@ msgstr "실시간 관전 (지연 없음)"
 msgid "Catching up…"
 msgstr "동기화 중…"
 
+msgid "Buffering…"
+msgstr "버퍼링 중…"
+
+msgid "Reconnecting…"
+msgstr "재연결 중…"
+
 msgid "DELAY {}s"
 msgstr "지연 {}초"
 

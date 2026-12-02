@@ -305,7 +305,8 @@ export global PlayView {
     in property <int> watch-spectators;
     in property <int> watch-delay;
     in property <bool> watch-in-battle;
-    in property <bool> watch-catching-up;
+    // Live playback indicator: 0 = live/delay, 1 = catching up, 2 = buffering, 3 = reconnecting.
+    in property <int> watch-live-state;
     // 0 = P1, 1 = P2, 2 = Both consoles.
     in property <int> watch-view;
     in property <string> watch-problem;
@@ -2234,8 +2235,8 @@ export component PlayScreen inherits Page {
                     y: Theme.phone ? 4px : 0px;
                     width: Theme.phone ? 76px : 104px;
                     height: Theme.phone ? 36px : parent.height;
-                    text: PlayView.watch-catching-up ? @tr("Catching up…") : PlayView.watch-delay > 0 ? @tr("DELAY {}s", PlayView.watch-delay) : @tr("LIVE");
-                    color: PlayView.watch-catching-up ? Theme.cursor : Theme.good;
+                    text: PlayView.watch-live-state == 3 ? @tr("Reconnecting…") : PlayView.watch-live-state == 1 ? @tr("Catching up…") : PlayView.watch-live-state == 2 ? @tr("Buffering…") : PlayView.watch-delay > 0 ? @tr("DELAY {}s", PlayView.watch-delay) : @tr("LIVE");
+                    color: PlayView.watch-live-state == 3 ? Theme.bad : PlayView.watch-live-state > 0 ? Theme.cursor : Theme.good;
                 }
 
                 Note {
