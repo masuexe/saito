@@ -43,7 +43,7 @@ local FREEZE_SOUND = asset.sound("freeze")
 local HEAT_BURST_SOUND = asset.sound("heat-burst")
 local LIGHTNING_SOUND = asset.sound("lightning")
 local BUBBLE_WRAP_SOUND = asset.sound("bubble-wrap")
-local GUARD_SOUND = asset.sound("guard")
+local HIT_SOUND = asset.sound("hit") -- AE2E `Atk1C` (`0x080A8A9C`): SFX `0x6F`
 local PRISM_LAND_SOUND = asset.sound("prism-land")
 local PRISM_SOUND = asset.sound("hit-bomb") -- AE2E `Atk86` (`0x080B7790`): SFX `0x76`
 
@@ -1084,7 +1084,7 @@ local ELEMBALL_KIND = new.kind {
                 s.counter = math.min(999, s.counter + absorbed)
                 me:set_damage_word(int.u32(s.counter + me.stamina * 0x10000))
                 me.sprite.white = true
-                battle.play_sound(GUARD_SOUND)
+                battle.play_sound(HIT_SOUND)
             end
 
             -- Contact check (`0x080A8B96`): touching any actor/obstacle blasts the 9-panel turf under the ball!

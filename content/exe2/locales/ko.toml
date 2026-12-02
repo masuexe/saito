@@ -9,68 +9,127 @@ language = "ko"
 [chips]
 "invalid" = { name = " ", description = "" }
 "zeroed" = { name = "", description = "" }
-"cannon" = { name = "캐논", description = "전방의 적 1기를\n공격하는 캐논포" }
-"hicannon" = { name = "하이캐논", description = "전방의 적 1기를\n공격하는 하이캐논" }
-"m-cannon" = { name = "메가캐논", description = "전방의 적 1기를\n공격하는 메가캐논" }
-"shotgun" = { name = "샷건", description = "명중 시 뒤쪽 1칸\n까지 폭발!" }
-"v-gun" = { name = "브이건", description = "명중 시 대각선 뒤\n2칸까지 폭발!" }
-"spreader" = { name = "스프레드건", description = "명중 시 주위 1칸\n전체에 폭발!" }
-"bubbler" = { name = "버블샷", description = "명중 시 뒤 1칸에\n물 폭발!" }
-"bub-v" = { name = "버블브이", description = "명중 시 대각선 뒤\n2칸에 물 폭발!" }
-"bubsprd" = { name = "버블스프레드", description = "300 위력 물속성\n3×3 대폭발!" }
-"heatshot" = { name = "히트샷", description = "명중 시 뒤 1칸에\n불꽃 폭발!" }
-"heat-v" = { name = "히트브이", description = "명중 시 대각선 뒤\n2칸에 불꽃 폭발!" }
-"heatsprd" = { name = "히트스프레드", description = "300 위력 불속성\n3×3 대폭발!" }
-"minibomb" = { name = "미니봄", description = "3칸 앞에 떨어지는\n폭탄을 던진다" }
-"sword" = { name = "소드", description = "눈앞 1칸의 적을\n베어낸다!" }
-"wideswrd" = { name = "와이드소드", description = "눈앞 세로 3칸을\n베어낸다!" }
-"longswrd" = { name = "롱소드", description = "눈앞 가로 2칸을\n베어낸다!" }
-"fireswrd" = { name = "파이어소드", description = "불꽃 칼날로 세로\n3칸을 베어낸다!" }
-"aquaswrd" = { name = "아쿠아소드", description = "물의 칼날로 세로\n3칸을 베어낸다!" }
-"elecswrd" = { name = "일렉소드", description = "전기 칼날로 세로\n3칸을 베어낸다!" }
-"stepswrd" = { name = "스텝소드", description = "앞으로 2칸 진입해\n세로 3칸을 벤다!" }
-"muramasa" = { name = "무라마사", description = "잃은 HP만큼의\n대미지를 준다!" }
-"custswrd" = { name = "커스텀소드", description = "커스텀 게이지가\n찰수록 위력 상승!" }
-"slasher" = { name = "이아이폼", description = "A를 유지해 진입한\n적을 단칼에 벤다!" }
-"shockwav" = { name = "쇼크웨이브", description = "지면을 타고 나아가는\n충격파 공격!" }
-"sonicwav" = { name = "소닉웨이브", description = "빠른 충격파로\n가로 1열을 공격!" }
-"dynawave" = { name = "다이나웨이브", description = "초고속 충격파로\n가로 1열을 공격!" }
-"gutpunch" = { name = "거츠펀치", description = "눈앞을 강타해 적과\n장애물을 날린다!" }
-"atk-30" = { name = "어택+30", description = "앞선 공격 칩의\n위력을 +30" }
-"navi-40" = { name = "내비+40", description = "앞선 내비 칩의\n위력을 +40" }
-"dashatk" = { name = "대시어택", description = "가로 1열을 관통하며\n돌진 공격!" }
-"cannball" = { name = "캐논볼", description = "3칸 앞에 중량\n캐논볼을 던진다!" }
-"ratton1" = { name = "래튼1", description = "적의 열에서 꺾이는\n추적 쥐 미사일!" }
-"ratton2" = { name = "래튼2", description = "빠른 추적 쥐 미사일이\n적을 쫓는다!" }
-"ratton3" = { name = "래튼3", description = "초고속 추적 쥐\n미사일이 적을 폭파!" }
-"tornado" = { name = "토네이도", description = "2칸 앞에 8연타\n회오리를 일으킨다!" }
-"burner" = { name = "버너", description = "자신 주위 8칸을\n불꽃으로 태운다!" }
-"zapring1" = { name = "재프링1", description = "적을 마비시키는\n전격 링 발사!" }
-"zapring2" = { name = "재프링2", description = "빠른 전격 링으로\n적을 마비!" }
-"zapring3" = { name = "재프링3", description = "고압 전격 링으로\n적을 마비!" }
-"spice1" = { name = "스파이스1", description = "모든 풀숲 패널에서\n대폭발을 일으킨다!" }
-"spice2" = { name = "스파이스2", description = "모든 풀숲 패널에서\n강력한 폭발!" }
-"spice3" = { name = "스파이스3", description = "모든 풀숲 패널에서\n초강력 폭발!" }
-"yo-yo1" = { name = "요요1", description = "3칸 앞에서 회전하며\n연속 타격!" }
-"yo-yo2" = { name = "요요2", description = "강력한 요요가 3칸\n앞에서 연속 타격!" }
-"yo-yo3" = { name = "요요3", description = "초강력 요요가 3칸\n앞에서 연속 타격!" }
-"hammer" = { name = "해머", description = "눈앞의 장애물을\n일격에 분쇄한다!" }
-"crsshld1" = { name = "크로스실드1", description = "공격을 막으면 십자\n브레이크 반격!" }
-"crsshld2" = { name = "크로스실드2", description = "공격을 막고 강력한\n십자 브레이크 반격!" }
-"crsshld3" = { name = "크로스실드3", description = "공격을 막고 초강력\n십자 브레이크 반격!" }
-"mine" = { name = "마인", description = "적진에 보이지 않는\n300 대미지 지뢰 설치!" }
-"geyser" = { name = "가이저", description = "3칸 앞에 3x3\n간헐천이 솟구친다!" }
-"godstone" = { name = "갓스톤", description = "구멍에 석상을 소환해\n운석을 연사한다!" }
-"oldwood" = { name = "올드우드", description = "구멍에 고목을 소환해\n나무 탄막을 퍼붓는다!" }
-"poismask" = { name = "포이즌마스크", description = "전방 3칸에 독안개를\n뿜어낸다!" }
-"poisface" = { name = "포이즌페이스", description = "넓은 범위에 독안개를\n뿜어낸다!" }
-"guard" = { name = "가드", description = "공격을 막고 40 대미지\n충격파로 반격!" }
-"barrier" = { name = "배리어", description = "HP 10의 배리어로\n공격을 막는다" }
-"panlout1" = { name = "패널아웃1", description = "눈앞의 1칸을\n파괴한다" }
-"panlout3" = { name = "패널아웃3", description = "눈앞의 세로 3칸을\n파괴한다" }
-"lance" = { name = "랜스", description = "적 최후열에서 죽창이\n튀어나와 공격!" }
-"zeushamr" = { name = "제우스해머", description = "지상의 모든 대상에\n250 브레이크 타격!" }
-"varswrd" = { name = "배리어블소드", description = "A를 누르고 커맨드로\n다양한 검기 발동!" }
+"cannon" = { name = "캐논", description = "전방의 적 1체를\n공격하는 캐논포" }
+"hicannon" = { name = "하이캐논", description = "전방의 적 1체를\n공격하는 캐논포" }
+"m-cannon" = { name = "메가캐논", description = "전방의 적 1체를\n공격하는 캐논포" }
+"shotgun" = { name = "샷건", description = "명중 시 뒤쪽 1칸에\n유폭을 일으킨다" }
+"v-gun" = { name = "브이건", description = "명중 시 대각선 뒤\n2칸에 유폭을 일으킨다" }
+"crossgun" = { name = "크로스건", description = "명중 시 대각선\n4칸에 유폭을 일으킨다" }
+"spreader" = { name = "스프레드건", description = "명중 시 주위 1칸에\n유폭하는 광범위 공격" }
+"bubbler" = { name = "버블샷", description = "명중 시 뒤쪽 1칸에\n물 유폭을 일으킨다" }
+"bub-v" = { name = "버블브이", description = "명중 시 대각선 뒤\n2칸에 물 유폭!" }
+"bubcross" = { name = "버블크로스", description = "명중 시 대각선\n4칸에 물 유폭!" }
+"bubsprd" = { name = "버블스프레드", description = "명중 시 주위 1칸에\n유폭하는 광범위 물 공격" }
+"heatshot" = { name = "히트샷", description = "명중 시 뒤쪽 1칸에\n화염 유폭을 일으킨다" }
+"heat-v" = { name = "히트브이", description = "명중 시 대각선 뒤\n2칸에 화염 유폭!" }
+"heatcros" = { name = "히트크로스", description = "명중 시 대각선\n4칸에 화염 유폭!" }
+"heatsprd" = { name = "히트스프레드", description = "명중 시 주위 1칸에\n유폭하는 광범위 화염 공격" }
+"minibomb" = { name = "미니봄", description = "3칸 앞을 겨냥해\n폭탄을 던진다" }
+"lilbomb" = { name = "스몰봄", description = "3칸 앞에 세로 3칸\n폭풍 폭탄을 던진다" }
+"crosbomb" = { name = "크로스봄", description = "3칸 앞에 십자형\n폭풍 폭탄을 던진다" }
+"bigbomb" = { name = "빅봄", description = "3칸 앞에 주위 9칸\n폭풍 폭탄을 던진다" }
+"treebom1" = { name = "트리봄1", description = "3칸 앞에 나무 씨앗 투척!\n물에 맞으면 위력 상승" }
+"treebom2" = { name = "트리봄2", description = "3칸 앞에 나무 씨앗 투척!\n물에 맞으면 위력 상승" }
+"treebom3" = { name = "트리봄3", description = "3칸 앞에 나무 씨앗 투척!\n물에 맞으면 위력 상승" }
+"sword" = { name = "소드", description = "눈앞의 적을 벤다!\n공격 범위 1칸" }
+"wideswrd" = { name = "와이드소드", description = "눈앞의 적을 벤다!\n공격 범위 세로 3칸" }
+"longswrd" = { name = "롱소드", description = "눈앞의 적을 벤다!\n공격 범위 가로 2칸" }
+"fireswrd" = { name = "파이어소드", description = "세로 3칸을 베어내는\n화염의 검" }
+"aquaswrd" = { name = "아쿠아소드", description = "세로 3칸을 베어내는\n물의 검" }
+"elecswrd" = { name = "일렉소드", description = "세로 3칸을 베어내는\n전기의 검" }
+"fireblde" = { name = "파이어블레이드", description = "눈앞 가로 2칸을 베는\n화염의 장검" }
+"aquablde" = { name = "아쿠아블레이드", description = "눈앞 가로 2칸을 베는\n물의 장검" }
+"elecblde" = { name = "일렉블레이드", description = "눈앞 가로 2칸을 베는\n전기의 장검" }
+"stepswrd" = { name = "스텝소드", description = "2칸 앞으로 파고들어\n와이드소드를 휘두른다!" }
+"muramasa" = { name = "무라마사", description = "감소한 HP만큼이\n공격력이 되는 요도" }
+"custswrd" = { name = "커스텀소드", description = "커스텀 게이지가 가득\n찰수록 공격력이 상승!" }
+"kunai1" = { name = "양수쿠나이1", description = "3회 히트하는 쿠나이를\n1칸 앞 상하로 투척" }
+"kunai2" = { name = "양수쿠나이2", description = "3회 히트하는 쿠나이를\n2칸 앞 상하로 투척" }
+"kunai3" = { name = "양수쿠나이3", description = "3회 히트하는 쿠나이를\n3칸 앞 상하로 투척" }
+"slasher" = { name = "이아이폼", description = "Ⓐ를 누르는 동안 침입한\n적을 베어낸다!" }
+"shockwav" = { name = "쇼크웨이브", description = "지면을 따라 전진하는\n관통 충격파 공격" }
+"sonicwav" = { name = "소닉웨이브", description = "지면을 따라 빠르게\n전진하는 관통 충격파" }
+"dynawave" = { name = "다이나웨이브", description = "지면을 따라 초고속으로\n전진하는 관통 충격파" }
+"quake1" = { name = "어스퀘이크1", description = "3칸 앞에 분동을 던져\n공격하고 패널에 금을 낸다" }
+"quake2" = { name = "어스퀘이크2", description = "3칸 앞에 분동을 던져\n공격하고 패널에 금을 낸다" }
+"quake3" = { name = "어스퀘이크3", description = "3칸 앞에 분동을 던져\n공격하고 패널에 금을 낸다" }
+"gutpunch" = { name = "거츠펀치", description = "눈앞 1칸에 주먹 공격\n대상을 뒤로 밀쳐낸다" }
+"coldpnch" = { name = "콜드펀치", description = "눈앞 1칸에 얼음 주먹 공격\n대상을 뒤로 밀쳐낸다" }
+"atk-20" = { name = "어택+20", description = "공격 칩 뒤에 선택하면\n공격력 +20" }
+"atk-30" = { name = "어택+30", description = "공격 칩 뒤에 선택하면\n공격력 +30" }
+"navi-40" = { name = "내비+40", description = "내비 칩 뒤에 선택하면\n공격력 +40!" }
+"dashatk" = { name = "대시어택", description = "적을 관통하며\n돌진 공격!" }
+"wrecker" = { name = "아이언볼", description = "3칸 앞에 철구를 던져\n패널을 파괴한다" }
+"cannball" = { name = "캐논볼", description = "3칸 앞에 포탄을 던져\n패널을 파괴한다" }
+"doubndl" = { name = "더블니들", description = "2연발 바늘을 발사!" }
+"tripndl" = { name = "트리플니들", description = "3연발 바늘을 발사!" }
+"quadndl" = { name = "쿼드니들", description = "4연발 바늘을 발사!" }
+"trident" = { name = "트라이던트", description = "3연발 창을 발사!" }
+"ratton1" = { name = "래튼1", description = "지면을 달리는 쥐 미사일\n1번 꺾어 추적한다" }
+"ratton2" = { name = "래튼2", description = "지면을 달리는 쥐 미사일\n1번 꺾어 추적한다" }
+"ratton3" = { name = "래튼3", description = "지면을 달리는 쥐 미사일\n1번 꺾어 추적한다" }
+"firerat" = { name = "래튼폭죽", description = "화염 공격을 받으면\n돌진하는 슈퍼 래튼" }
+"tornado" = { name = "토네이도", description = "2칸 앞에 8히트하는\n회오리를 일으킨다" }
+"twister" = { name = "목가을바람", description = "2칸 앞에 8히트하는\n나무 회오리를 일으킨다" }
+"blower" = { name = "열풍", description = "2칸 앞에 8히트하는\n화염 회오리를 일으킨다" }
+"burner" = { name = "버닝보디", description = "자신과 상하좌우 1칸을\n불바다로 만든다" }
+"zapring1" = { name = "래빗링1", description = "전격 링 공격! 명중한\n상대를 잠시 마비시킨다" }
+"zapring2" = { name = "래빗링2", description = "전격 링 공격! 명중한\n상대를 잠시 마비시킨다" }
+"zapring3" = { name = "래빗링3", description = "전격 링 공격! 명중한\n상대를 잠시 마비시킨다" }
+"spice1" = { name = "사탄스파이스1", description = "모든 풀숲 패널 위에\n해로운 가루를 퍼뜨린다" }
+"spice2" = { name = "사탄스파이스2", description = "모든 풀숲 패널 위에\n해로운 가루를 퍼뜨린다" }
+"spice3" = { name = "사탄스파이스3", description = "모든 풀숲 패널 위에\n해로운 가루를 퍼뜨린다" }
+"satelit1" = { name = "새틀라이트1", description = "흔들리며 나는 위성 공격\n장애물 주위를 회전한다" }
+"satelit2" = { name = "새틀라이트2", description = "흔들리며 나는 위성 공격\n장애물 주위를 회전한다" }
+"satelit3" = { name = "새틀라이트3", description = "흔들리며 나는 위성 공격\n장애물 주위를 회전한다" }
+"yo-yo1" = { name = "요요1", description = "3칸 앞까지 날아가는\n요요 공격!" }
+"yo-yo2" = { name = "요요2", description = "3칸 앞까지 날아가는\n요요 공격!" }
+"yo-yo3" = { name = "요요3", description = "3칸 앞까지 날아가는\n요요 공격!" }
+"magbomb1" = { name = "마그봄1", description = "자력 폭탄을 던져 적의\n이동을 잠시 멈춘다!" }
+"magbomb2" = { name = "마그봄2", description = "자력 폭탄을 던져 적의\n이동을 잠시 멈춘다!" }
+"magbomb3" = { name = "마그봄3", description = "자력 폭탄을 던져 적의\n이동을 잠시 멈춘다!" }
+"meteor9" = { name = "메테오9", description = "운석 9발을 떨어뜨리는\n마법 지팡이를 설치" }
+"meteor12" = { name = "메테오12", description = "운석 12발을 떨어뜨리는\n마법 지팡이를 설치" }
+"meteor15" = { name = "메테오15", description = "운석 15발을 떨어뜨리는\n마법 지팡이를 설치" }
+"meteor18" = { name = "메테오18", description = "운석 18발을 떨어뜨리는\n마법 지팡이를 설치" }
+"hammer" = { name = "브레이크해머", description = "눈앞을 해머로 강타!\n장애물을 파괴할 수 있다" }
+"crsshld1" = { name = "커스실드1", description = "타이밍 맞춰 방어하면\n전방의 적을 물어뜯는다" }
+"crsshld2" = { name = "커스실드2", description = "타이밍 맞춰 방어하면\n전방의 적을 물어뜯는다" }
+"crsshld3" = { name = "커스실드3", description = "타이밍 맞춰 방어하면\n전방의 적을 물어뜯는다" }
+"timebom1" = { name = "타임봄1", description = "적 에어리어에 시한폭탄\n설치! 에어리어 전체 폭발" }
+"timebom2" = { name = "타임봄2", description = "적 에어리어에 시한폭탄\n설치! 에어리어 전체 폭발" }
+"timebom3" = { name = "타임봄3", description = "적 에어리어에 시한폭탄\n설치! 에어리어 전체 폭발" }
+"lilcloud" = { name = "클라우드", description = "비구름을 띄워 세로로\n왕복하며 비를 내린다" }
+"medcloud" = { name = "모어클라우드", description = "비구름을 띄워 세로로\n왕복하며 비를 내린다" }
+"bigcloud" = { name = "모스트클라우드", description = "비구름을 띄워 세로로\n왕복하며 비를 내린다" }
+"mine" = { name = "스텔스마인", description = "적 에어리어 어딘가에\n보이지 않는 지뢰를 설치" }
+"frntsnsr" = { name = "프론트센서", description = "정면에 적이 오면\n자동 폭발하는 센서 폭탄" }
+"dblsnsr" = { name = "더블센서", description = "대각선 앞에 적이 오면\n자동 폭발하는 센서 폭탄" }
+"remobit1" = { name = "리모트폭탄1", description = "눈앞에 장치 설치 후\n적진에 번개 북을 보낸다" }
+"remobit2" = { name = "리모트폭탄2", description = "눈앞에 장치 설치 후\n적진에 번개 북을 보낸다" }
+"remobit3" = { name = "리모트폭탄3", description = "눈앞에 장치 설치 후\n적진에 번개 북을 보낸다" }
+"aquaball" = { name = "아쿠아벌룬", description = "물체에 닿으면 적진 폭발!\n받은 피해만큼 위력 증가" }
+"elecball" = { name = "일렉벌룬", description = "물체에 닿으면 적진 폭발!\n받은 피해만큼 위력 증가" }
+"heatball" = { name = "히트벌룬", description = "물체에 닿으면 적진 폭발!\n받은 피해만큼 위력 증가" }
+"geyser" = { name = "가이저", description = "3칸 앞의 구멍 패널에\n던지면 물기둥이 분출!" }
+"lavadrag" = { name = "마그마드래곤", description = "눈앞의 구멍에서\n마그마드래곤을 소환!" }
+"godstone" = { name = "갓스톤", description = "눈앞의 구멍에서\n갓스톤을 소환!" }
+"oldwood" = { name = "올드우드", description = "눈앞의 구멍에서\n올드우드를 소환!" }
+"poismask" = { name = "포이즌마스크", description = "Ⓐ를 눌러 방패를 펼치고\n정면 1칸에 독을 뿌린다!" }
+"poisface" = { name = "포이즌페이스", description = "Ⓐ를 눌러 방패를 펼치고\n주위에 독을 뿌린다!" }
+"whirlpl" = { name = "소용돌이", description = "소용돌이를 발생시켜\n빠진 바이러스를 즉사!" }
+"blckhole" = { name = "블랙홀", description = "블랙홀을 발생시켜\n빠진 바이러스를 즉사!" }
+"guard" = { name = "가드", description = "타이밍 맞춰 적의 공격을\n막고 충격파로 되돌린다" }
+"barrier" = { name = "배리어", description = "1회 한정으로\n대미지를 무효화한다!" }
+"panlout1" = { name = "패널아웃1", description = "지면 파괴 공격!\n눈앞의 1칸을 없앤다" }
+"panlout3" = { name = "패널아웃3", description = "지면 파괴 공격!\n눈앞의 세로 3칸을 없앤다" }
+"lineout" = { name = "라인아웃", description = "상대 에어리어 가로 1열의\n패널을 파괴한다!" }
+"lance" = { name = "대나무창", description = "적 에어리어 최후열에서\n갑자기 죽창이 찌른다!" }
+"zeushamr" = { name = "제우스해머", description = "패널 위에 서 있는 모든\n대상에 거대한 대미지!" }
+"brnzfist" = { name = "브론즈피스트", description = "신의 나라에서 전해지는\n필살권!" }
+"silvfist" = { name = "실버피스트", description = "신의 나라에서 전해지는\n필살권!" }
+"goldfist" = { name = "골드피스트", description = "신의 나라에서 전해지는\n필살권!" }
+"varswrd" = { name = "배리어블소드", description = "변화무쌍한 테크닉 소드" }
 "recov10" = { name = "리커버리10", description = "HP를 10 회복" }
 "recov30" = { name = "리커버리30", description = "HP를 30 회복" }
 "recov50" = { name = "리커버리50", description = "HP를 50 회복" }
@@ -79,58 +138,175 @@ language = "ko"
 "recov150" = { name = "리커버리150", description = "HP를 150 회복" }
 "recov200" = { name = "리커버리200", description = "HP를 200 회복" }
 "recov300" = { name = "리커버리300", description = "HP를 300 회복" }
-"panlgrab" = { name = "패널스틸", description = "전방 적 에어리어\n1칸을 빼앗는다" }
-"areagrab" = { name = "에어리어스틸", description = "적 에어리어 앞쪽\n1열을 빼앗는다" }
-"grabrvng" = { name = "그랩리벤지", description = "빼앗긴 칸×80 대미지\n및 에어리어 탈환!" }
-"geddon1" = { name = "데스매치1", description = "모든 패널에\n금을 가게 한다!" }
-"geddon2" = { name = "데스매치2", description = "빈 패널을 모두\n구멍으로 만든다!" }
-"geddon3" = { name = "데스매치3", description = "모든 패널을\n독늪으로 바꾼다!" }
-"airshoes" = { name = "에어슈즈", description = "구멍 패널 위에서도\n이동할 수 있게 된다!" }
-"repair" = { name = "리페어", description = "아군 에어리어의 구멍과\n금을 모두 수복!" }
-"rockcube" = { name = "스톤큐브", description = "눈앞에 HP 200의\n돌 큐브를 설치!" }
-"prism" = { name = "프리즘", description = "받은 공격을 주위\n8칸으로 확산!" }
-"guardian" = { name = "가디언", description = "공격받으면 적에게\n200 대미지 천벌!" }
-"wind" = { name = "돌풍", description = "적을 밀어내고\n배리어를 날린다!" }
-"fan" = { name = "흡입", description = "적을 앞쪽으로\n끌어당긴다!" }
-"anubis" = { name = "아누비스", description = "석상이 적의 HP를\n지속 흡수한다!" }
-"slogauge" = { name = "헤비게이지", description = "커스텀 게이지의\n속도를 늦춘다" }
-"fstgauge" = { name = "퀵게이지", description = "커스텀 게이지의\n속도를 높인다" }
-"fullcust" = { name = "풀커스텀", description = "커스텀 게이지를\n즉시 가득 채운다!" }
-"lavastge" = { name = "마그마스테이지", description = "필드 전체를 용암\n패널로 바꾼다!" }
-"icestage" = { name = "아이스스테이지", description = "필드 전체를 얼음\n패널로 바꾼다!" }
-"grassstg" = { name = "풀숲스테이지", description = "필드 전체를 풀숲\n패널로 바꾼다!" }
-"holypanl" = { name = "홀리패널", description = "눈앞 1칸을 홀리\n패널로 바꾼다!" }
-"antidmg" = { name = "카와리미", description = "함정: 공격을 피하고\n수리검으로 반격!" }
-"antiswrd" = { name = "안티소드", description = "함정: 검 공격을\n3연참으로 반격!" }
-"antinavi" = { name = "내비스카우트", description = "함정: 상대의 내비\n칩을 빼앗는다!" }
-"antirecv" = { name = "안티리커버리", description = "함정: 상대의 회복을\n응징한다!" }
-"atk-10" = { name = "어택+10", description = "앞선 공격 칩의\n위력을 +10" }
-"navi-20" = { name = "내비+20", description = "앞선 내비 칩의\n위력을 +20" }
-"roll" = { name = "롤", description = "적을 3연타하고\nHP를 60 회복!" }
-"rollv2" = { name = "롤V2", description = "적을 3연타하고\nHP를 100 회복!" }
-"rollv3" = { name = "롤V3", description = "적을 3연타하고\nHP를 140 회복!" }
-"gutsman" = { name = "거츠맨", description = "땅을 내리쳐 적\n패널에 금을 낸다!" }
-"gutsmanv2" = { name = "거츠맨V2", description = "땅을 내리쳐 적\n패널에 금을 낸다!" }
-"gutsmanv3" = { name = "거츠맨V3", description = "땅을 내리쳐 적\n패널에 금을 낸다!" }
-"protoman" = { name = "블루스", description = "적 앞으로 이동해\n와이드소드 참격!" }
-"protomnv2" = { name = "블루스V2", description = "적 앞으로 이동해\n와이드소드 참격!" }
-"protomnv3" = { name = "블루스V3", description = "적 앞으로 이동해\n와이드소드 참격!" }
-"bass" = { name = "포르테", description = "적 에어리어에\n기관총 탄막 발사!" }
-"gaiaswrd" = { name = "가이아소드", description = "뒤따른 칩 위력을\n흡수하는 와이드소드!" }
-"heroswrd" = { name = "히어로소드", description = "전방 가로 3칸을\n베어내는 명검!" }
-"meteors" = { name = "메테오스", description = "화염 운석우가 적\n에어리어에 쏟아진다!" }
-"poltrgst" = { name = "폴터가이스트", description = "필드의 모든 장애물을\n적에게 투척(각 150)!" }
-"snctuary" = { name = "생츄어리", description = "아군 에어리어 전체를\n홀리 패널로!" }
-"z-canon1" = { name = "제타캐논1", description = "무적 상태로 캐논을\n연사한다!" }
-"z-canon2" = { name = "제타캐논2", description = "무적 상태로 하이\n캐논을 연사한다!" }
-"z-canon3" = { name = "제타캐논3", description = "무적 상태로 메가\n캐논을 연사한다!" }
-"h-burst" = { name = "하이퍼버스트", description = "100 대미지 5연속\n광역 대폭발 공격!" }
-"timebom" = { name = "타임봄+", description = "적 에어리어를 폭파하는\n500 대미지 시한폭탄!" }
-"poisphar" = { name = "포이즌파라오", description = "파라오가 적 HP를\n초고속 흡수!" }
-"gtsshoot" = { name = "거츠슛", description = "거츠맨이 던져 날리는\n300 브레이크 돌격!" }
-"bigheart" = { name = "빅하트", description = "HP 완전 회복 후\n롤의 6연속 공격!" }
-"bodygrd" = { name = "보디가드", description = "수리검 12발이 적을\n향해 쏟아진다!" }
-"2xhero" = { name = "더블히어로", description = "8연타 히어로 검무\n연속 참격!" }
+"panlgrab" = { name = "패널스틸", description = "전방 적 에어리어의\n1칸을 아군 칸으로 변환" }
+"areagrab" = { name = "에어리어스틸", description = "적 에어리어 앞쪽 1열을\n아군 칸으로 변환" }
+"grabrvng" = { name = "스틸제너시스", description = "빼앗긴 패널 수에 비례해\n상대에게 천벌을 내린다!" }
+"geddon1" = { name = "데스매치1", description = "모든 일반 패널을\n금 간 패널로 바꾼다!" }
+"geddon2" = { name = "데스매치2", description = "모든 빈 패널을\n구멍 패널로 바꾼다!" }
+"geddon3" = { name = "데스매치3", description = "모든 패널을\n독늪 패널로 바꾼다!" }
+"catcher" = { name = "캐처머신", description = "전방으로 칩을 빼앗는\nUFO를 날린다" }
+"mindbndr" = { name = "타인의의지", description = "명중한 상대의 이동을\n혼란 상태로 만든다" }
+"escape" = { name = "이스케이프", description = "배틀에서 도망친다!\n통하지 않는 상대도 있다" }
+"airshoes" = { name = "에어슈즈", description = "구멍 패널 위에도\n설 수 있게 된다" }
+"repair" = { name = "패널리턴", description = "아군 에어리어의 패널\n상태를 원래대로 복구" }
+"candle1" = { name = "원거리캔들1", description = "양초를 설치해 HP를\n서서히 회복한다" }
+"candle2" = { name = "원거리캔들2", description = "양초를 설치해 HP를\n서서히 회복한다" }
+"candle3" = { name = "원거리캔들3", description = "양초를 설치해 HP를\n서서히 회복한다" }
+"rockcube" = { name = "스톤큐브", description = "눈앞의 칸에\n돌 큐브를 설치한다" }
+"prism" = { name = "프리즘", description = "공격이 닿으면 주위로\n확산시켜 적을 타격한다" }
+"guardian" = { name = "오지조상", description = "파괴되면 천벌을 내리는\n석상을 눈앞에 설치" }
+"wind" = { name = "돌풍", description = "풍상자를 설치해 적진에\n바람을 일으켜 밀어낸다" }
+"fan" = { name = "환풍기", description = "흡입 팬을 설치해 적진의\n적을 앞쪽으로 끌어당긴다" }
+"anubis" = { name = "포이즌아누비스", description = "적진에 독을 퍼뜨리는\n아누비스 석상을 설치!" }
+"slogauge" = { name = "헤비게이지", description = "배틀 중 커스텀 게이지의\n속도를 늦춘다" }
+"fstgauge" = { name = "퀵게이지", description = "배틀 중 커스텀 게이지의\n속도를 높인다" }
+"fullcust" = { name = "풀커스텀", description = "커스텀 게이지를\n순식간에 가득 채운다!" }
+"invis1" = { name = "인비저블1", description = "일정 시간 투명해져\n공격을 받지 않는다" }
+"invis2" = { name = "인비저블2", description = "일정 시간 투명해져\n공격을 받지 않는다" }
+"invis3" = { name = "인비저블3", description = "일정 시간 투명해져\n공격을 받지 않는다" }
+"dropdown" = { name = "천장속", description = "칩으로 공격할 때까지\n은신 상태를 유지!" }
+"popup" = { name = "땅속", description = "일정 시간 은신하며 칩\n공격 시에만 모습을 드러낸다" }
+"stonebod" = { name = "스톤보디", description = "일정 시간 돌이 되어\n대미지를 1로 줄인다" }
+"shadow1" = { name = "섀도분신1", description = "일정 시간 소드 계열\n이외의 공격을 무효화" }
+"shadow2" = { name = "섀도분신2", description = "일정 시간 소드 계열\n이외의 공격을 무효화" }
+"shadow3" = { name = "섀도분신3", description = "일정 시간 소드 계열\n이외의 공격을 무효화" }
+"undersht" = { name = "언더셔츠", description = "치명적인 공격을 받아도\nHP 1로 버텨낸다!" }
+"bblwrap" = { name = "버블랩", description = "물속성 배리어! 깨져도\n잠시 후 다시 재생된다" }
+"leafshld" = { name = "리프실드", description = "1회 받은 대미지를\nHP 회복으로 흡수한다" }
+"aquaaura" = { name = "아쿠아오라", description = "10 미만의 공격 무효화\n전기 속성 공격에 약하다" }
+"fireaura" = { name = "파이어오라", description = "40 미만의 공격 무효화\n물 속성 공격에 약하다" }
+"woodaura" = { name = "우드오라", description = "80 미만의 공격 무효화\n불 속성 공격에 약하다" }
+"elecaura" = { name = "일렉오라", description = "100 미만의 공격 무효화\n나무 속성 공격에 약하다" }
+"lifeaur1" = { name = "드림오라1", description = "100 미만의 공격 무효화\n약점 속성이 없다" }
+"lifeaur2" = { name = "드림오라2", description = "150 미만의 공격 무효화\n약점 속성이 없다" }
+"lifeaur3" = { name = "드림오라3", description = "200 미만의 공격 무효화\n약점 속성이 없다" }
+"magline" = { name = "마그넷라인", description = "자신이 서 있는 세로 1열을\n자석 패널로 바꾼다" }
+"lavaline" = { name = "마그마라인", description = "자신이 서 있는 세로 1열을\n용암 패널로 바꾼다" }
+"iceline" = { name = "아이스라인", description = "자신이 서 있는 세로 1열을\n얼음 패널로 바꾼다" }
+"grasslne" = { name = "쿠사무라라인", description = "자신이 서 있는 세로 1열을\n풀숲 패널로 바꾼다" }
+"lavastge" = { name = "마그마스테이지", description = "필드의 모든 패널을\n용암 패널로 바꾼다" }
+"icestage" = { name = "아이스스테이지", description = "필드의 모든 패널을\n얼음 패널로 바꾼다" }
+"grassstg" = { name = "쿠사무라스테이지", description = "필드의 모든 패널을\n풀숲 패널로 바꾼다" }
+"holypanl" = { name = "홀리패널", description = "눈앞의 칸을 피해가 반감되는\n성스러운 패널로 바꾼다" }
+"jealosy" = { name = "젤러시", description = "칩을 들고 있는 적에게\n칩 매수에 비례한 대미지" }
+"antifire" = { name = "화기엄금", description = "함정 설치: 상대가 불속성\n공격 시 강제 대미지!" }
+"antielec" = { name = "피뢰침", description = "함정 설치: 상대가 전기속성\n공격 시 강제 대미지!" }
+"antiwatr" = { name = "대홍수", description = "함정 설치: 상대가 물속성\n공격 시 강제 대미지!" }
+"antidmg" = { name = "카와리미", description = "함정 설치: 공격을 피하고\n수리검으로 반격한다!" }
+"antiswrd" = { name = "안티소드", description = "함정 설치: 소드 공격을\n받으면 검기로 반격!" }
+"antinavi" = { name = "내비스카우트", description = "함정 설치: 상대가 부른\n내비를 빼앗아 반격한다" }
+"antirecv" = { name = "불량약품", description = "함정 설치: 상대가 회복할\n때 대미지를 입힌다!" }
+"atk-10" = { name = "어택+10", description = "공격 칩 뒤에 선택하면\n공격력 +10" }
+"fire-40" = { name = "파이어+40", description = "불속성 공격 칩 뒤에\n선택하면 공격력 +40!" }
+"aqua-40" = { name = "아쿠아+40", description = "물속성 공격 칩 뒤에\n선택하면 공격력 +40!" }
+"wood-40" = { name = "우드+40", description = "나무속성 공격 칩 뒤에\n선택하면 공격력 +40!" }
+"elec-40" = { name = "일렉+40", description = "전기속성 공격 칩 뒤에\n선택하면 공격력 +40!" }
+"navi-20" = { name = "내비+20", description = "내비 칩 뒤에 선택하면\n공격력 +20!" }
+"roll" = { name = "롤", description = "적 1체를 공격하고\n하트로 HP를 회복한다" }
+"rollv2" = { name = "롤V2", description = "적 1체를 공격하고\n하트로 HP를 회복한다" }
+"rollv3" = { name = "롤V3", description = "적 1체를 공격하고\n하트로 HP를 회복한다" }
+"gutsman" = { name = "거츠맨", description = "전방 지면에 충격파 공격!\n패널에 금을 낸다!" }
+"gutsmanv2" = { name = "거츠맨V2", description = "전방 지면에 충격파 공격!\n패널에 금을 낸다!" }
+"gutsmanv3" = { name = "거츠맨V3", description = "전방 지면에 충격파 공격!\n패널에 금을 낸다!" }
+"protoman" = { name = "블루스", description = "적의 눈앞으로 이동해\n차례차례 베어낸다!" }
+"protomnv2" = { name = "블루스V2", description = "적의 눈앞으로 이동해\n차례차례 베어낸다!" }
+"protomnv3" = { name = "블루스V3", description = "적의 눈앞으로 이동해\n차례차례 베어낸다!" }
+"airman" = { name = "에어맨", description = "눈앞 세로 1열에 관통하는\n회오리 탄환을 날린다!" }
+"airmanv2" = { name = "에어맨V2", description = "눈앞 세로 1열에 관통하는\n회오리 탄환을 날린다!" }
+"airmanv3" = { name = "에어맨V3", description = "눈앞 세로 1열에 관통하는\n회오리 탄환을 날린다!" }
+"quickman" = { name = "퀵맨", description = "가로 1열을 왕복하며\n관통하는 부메랑 공격!" }
+"quickmnv2" = { name = "퀵맨V2", description = "가로 1열을 왕복하며\n관통하는 부메랑 공격!" }
+"quickmnv3" = { name = "퀵맨V3", description = "가로 1열을 왕복하며\n관통하는 부메랑 공격!" }
+"cutman" = { name = "컷맨", description = "눈앞 1칸에\n커터 공격!" }
+"cutmanv2" = { name = "컷맨V2", description = "눈앞 1칸에\n커터 공격!" }
+"cutmanv3" = { name = "컷맨V3", description = "눈앞 1칸에\n커터 공격!" }
+"shadoman" = { name = "섀도맨", description = "분신하여 3연발\n수리검 공격!" }
+"shadomnv2" = { name = "섀도맨V2", description = "분신하여 3연발\n수리검 공격!" }
+"shadomnv3" = { name = "섀도맨V3", description = "분신하여 3연발\n수리검 공격!" }
+"knightmn" = { name = "나이트맨", description = "자신의 주위 1바퀴를\n회전하는 철구 공격!" }
+"knghtmnv2" = { name = "나이트맨V2", description = "자신의 주위 1바퀴를\n회전하는 철구 공격!" }
+"knghtmnv3" = { name = "나이트맨V3", description = "자신의 주위 1바퀴를\n회전하는 철구 공격!" }
+"magnetmn" = { name = "마그넷맨", description = "전방의 적 1체에게\n필살 NS 태클 공격!" }
+"magntmnv2" = { name = "마그넷맨V2", description = "전방의 적 1체에게\n필살 NS 태클 공격!" }
+"magntmnv3" = { name = "마그넷맨V3", description = "전방의 적 1체에게\n필살 NS 태클 공격!" }
+"freezemn" = { name = "프리즈맨", description = "적이 있는 곳 주위에\n고드름 비를 내린다" }
+"frzmanv2" = { name = "프리즈맨V2", description = "적이 있는 곳 주위에\n고드름 비를 내린다" }
+"frzmanv3" = { name = "프리즈맨V3", description = "적이 있는 곳 주위에\n고드름 비를 내린다" }
+"heatman" = { name = "히트맨", description = "전방 3칸에 방사형\n광범위 화염 공격!" }
+"heatmanv2" = { name = "히트맨V2", description = "전방 3칸에 방사형\n광범위 화염 공격!" }
+"heatmanv3" = { name = "히트맨V3", description = "전방 3칸에 방사형\n광범위 화염 공격!" }
+"toadman" = { name = "토드맨", description = "적을 추적하는 쇼킹 멜로디\n명중 시 마비 효과!" }
+"toadmanv2" = { name = "토드맨V2", description = "적을 추적하는 쇼킹 멜로디\n명중 시 마비 효과!" }
+"toadmanv3" = { name = "토드맨V3", description = "적을 추적하는 쇼킹 멜로디\n명중 시 마비 효과!" }
+"thunman" = { name = "선더맨", description = "3칸 앞 세로 1열에\n낙뢰 공격!" }
+"thunmanv2" = { name = "선더맨V2", description = "3칸 앞 세로 1열에\n낙뢰 공격!" }
+"thunmanv3" = { name = "선더맨V3", description = "3칸 앞 세로 1열에\n낙뢰 공격!" }
+"snakeman" = { name = "스네이크맨", description = "본체 사격과 구멍 패널에서\n튀어나오는 뱀의 협공!" }
+"snakemnv2" = { name = "스네이크맨V2", description = "본체 사격과 구멍 패널에서\n튀어나오는 뱀의 협공!" }
+"snakemnv3" = { name = "스네이크맨V3", description = "본체 사격과 구멍 패널에서\n튀어나오는 뱀의 협공!" }
+"gateman" = { name = "게이트맨", description = "3명의 병사가 일직선으로\n전진하며 몸통박치기!" }
+"gatemanv2" = { name = "게이트맨V2", description = "4명의 병사가 일직선으로\n전진하며 몸통박치기!" }
+"gatemanv3" = { name = "게이트맨V3", description = "5명의 병사가 일직선으로\n전진하며 몸통박치기!" }
+"planetmn" = { name = "플래닛맨", description = "적 1체를 향해 행성을\n날려보내는 공격!" }
+"plnetmnv2" = { name = "플래닛맨V2", description = "적 1체를 향해 행성을\n날려보내는 공격!" }
+"plnetmnv3" = { name = "플래닛맨V3", description = "적 1체를 향해 행성을\n날려보내는 공격!" }
+"napalmmn" = { name = "네이팜맨", description = "주위 9칸을 초토화하는\n대형 네이팜탄 투하!" }
+"naplmmnv2" = { name = "네이팜맨V2", description = "주위 9칸을 초토화하는\n대형 네이팜탄 투하!" }
+"naplmmnv3" = { name = "네이팜맨V3", description = "주위 9칸을 초토화하는\n대형 네이팜탄 투하!" }
+"pharoman" = { name = "파라오맨", description = "관에서 관통 레이저 발사!\n가끔 다른 것도 나온다" }
+"pharomnv2" = { name = "파라오맨V2", description = "관에서 관통 레이저 발사!\n가끔 다른 것도 나온다" }
+"pharomnv3" = { name = "파라오맨V3", description = "관에서 관통 레이저 발사!\n가끔 다른 것도 나온다" }
+"bass" = { name = "포르테", description = "모든 가로열을 휩쓰는\n초연사 에어버스트 공격!" }
+"bassv2" = { name = "포르테V2", description = "모든 가로열을 휩쓰는\n초연사 에어버스트 공격!" }
+"bassv3" = { name = "포르테V3", description = "모든 가로열을 휩쓰는\n초연사 에어버스트 공격!" }
+"bgredwav" = { name = "빅레드웨이브", description = "불속성 전용 칩! 3열로\n밀려오는 용암 해일 공격!" }
+"freezbom" = { name = "프리즈봄", description = "물속성 전용 칩! 3칸 앞에\n적을 얼리는 폭탄 투척!" }
+"sparker" = { name = "스파커", description = "전기속성 전용 칩! Ⓐ를\n길게 눌러 스파크 방출!" }
+"gaiaswrd" = { name = "가이아소드", description = "나무속성 전용 칩! 뒤따른\n칩들의 공격력을 흡수!" }
+"blkbomb" = { name = "블랙봄", description = "불 공격을 받으면 대폭발하는\n불발탄을 3칸 앞에 투척!" }
+"ftrsword" = { name = "파이터소드", description = "무속성 전용 칩! 3칸 앞까지\n뻗어 나가는 전설의 검!" }
+"kngtswrd" = { name = "나이트소드", description = "무속성 전용 칩! 3칸 앞까지\n뻗어 나가는 전설의 검!" }
+"heroswrd" = { name = "히어로소드", description = "무속성 전용 칩! 3칸 앞까지\n뻗어 나가는 전설의 검!" }
+"meteors" = { name = "메테오스", description = "적 에어리어에 무수한\n유성우를 쏟아붓는다!" }
+"poltrgst" = { name = "폴터가이스트", description = "필드의 모든 장애물을 띄워\n적을 향해 투척한다!" }
+"firegspl" = { name = "파이어고스펠", description = "고스펠 브레스!\n화염 숨결로 적을 태운다!" }
+"aquagspl" = { name = "아쿠아고스펠", description = "고스펠 브레스!\n물의 숨결로 적을 얼린다!" }
+"elecgspl" = { name = "일렉고스펠", description = "고스펠 브레스!\n전격 숨결로 적을 감전!" }
+"woodgspl" = { name = "우드고스펠", description = "고스펠 브레스!\n나뭇잎 숨결로 적을 벤다!" }
+"gatesp" = { name = "게이트맨SP", description = "전방의 적 1체에게 이차원\n병기 게이트캐논 발사!" }
+"snctuary" = { name = "생츄어리", description = "아군 에어리어의 모든 칸을\n홀리 패널로 바꾼다!" }
+"z-canon1" = { name = "제타캐논1", description = "5초간 은신 상태가 되어\n마음껏 캐논을 연사!" }
+"z-canon2" = { name = "제타캐논2", description = "5초간 은신 상태가 되어\n마음껏 하이캐논 연사!" }
+"z-canon3" = { name = "제타캐논3", description = "5초간 은신 상태가 되어\n마음껏 메가캐논 연사!" }
+"h-burst" = { name = "하이퍼버스트", description = "명중 후 주위로 확산\n폭발하는 강력한 연사!" }
+"z-ball" = { name = "제타볼", description = "5초간 은신 상태가 되어\n마음껏 캐논볼 투척!" }
+"z-raton1" = { name = "제타래튼1", description = "5초간 은신 상태가 되어\n마음껏 래튼을 발사!" }
+"z-raton2" = { name = "제타래튼2", description = "5초간 은신 상태가 되어\n마음껏 래튼을 발사!" }
+"z-raton3" = { name = "제타래튼3", description = "5초간 은신 상태가 되어\n마음껏 래튼을 발사!" }
+"o-canon1" = { name = "오메가캐논1", description = "10초간 은신 상태가 되어\n마음껏 캐논을 연사!" }
+"o-canon2" = { name = "오메가캐논2", description = "10초간 은신 상태가 되어\n마음껏 하이캐논 연사!" }
+"o-canon3" = { name = "오메가캐논3", description = "10초간 은신 상태가 되어\n마음껏 메가캐논 연사!" }
+"m-burst" = { name = "메가데스버스트", description = "명중 후 주위로 대확산\n폭발하는 초강력 연사!" }
+"o-ball" = { name = "오메가볼", description = "10초간 은신 상태가 되어\n마음껏 캐논볼 투척!" }
+"o-raton1" = { name = "오메가래튼1", description = "10초간 은신 상태가 되어\n마음껏 래튼을 발사!" }
+"o-raton2" = { name = "오메가래튼2", description = "10초간 은신 상태가 되어\n마음껏 래튼을 발사!" }
+"o-raton3" = { name = "오메가래튼3", description = "10초간 은신 상태가 되어\n마음껏 래튼을 발사!" }
+"arrows" = { name = "스트림애로우", description = "노도처럼 몰아치는\n10연발 화살 공격!" }
+"ultrabmb" = { name = "울트라봄", description = "최강의 폭탄! 9칸으로\n확산하며 지면에 금을 낸다!" }
+"lifesrd1" = { name = "드림소드1", description = "가로 2칸 세로 3칸을 베는\n거대한 검!" }
+"lifesrd2" = { name = "드림소드2", description = "가로 2칸 세로 3칸을 베는\n거대한 검!" }
+"lifesrd3" = { name = "드림소드3", description = "가로 2칸 세로 3칸을 베는\n거대한 검!" }
+"punch" = { name = "머신건펀치", description = "전방을 향해 기관총처럼\n주먹을 연타한다!" }
+"curse" = { name = "앵그리커스", description = "적의 공격을 방어한 뒤\n3열에 저주 방패를 전개!" }
+"timebom" = { name = "기가타임봄", description = "거대 시한폭탄! 카운트가\n0이 되면 적진 대폭발!" }
+"hvystamp" = { name = "헤비스탬프", description = "적 1체에게 중량급\n짓밟기 공격!" }
+"poisphar" = { name = "포이즌파라오", description = "아누비스보다 더욱 무서운\n독을 뿜는 파라오 설치" }
+"gater" = { name = "게이트매직", description = "게이트맨의 문에서\n온갖 물체를 발사한다!" }
+"gtsshoot" = { name = "거츠슛", description = "거츠맨이 록맨을 던져\n적 1체에게 격돌!" }
+"bigheart" = { name = "빅하트", description = "롤의 공격 후 거대한 하트로\nHP를 최대로 회복!" }
+"bodygrd" = { name = "보디가드", description = "천장에서 섀도맨이 나타나\n호위의 수리검 세례!" }
+"2xhero" = { name = "더블히어로", description = "록맨과 블루스 꿈의 협연!\n더블 연속 공격!" }
+"darkness" = { name = "다크메시아", description = "어둠의 세계 최강의 콤비!\n더블 연속 공격!" }
 
 [backgrounds]
 "comp" = { name = "전뇌" }

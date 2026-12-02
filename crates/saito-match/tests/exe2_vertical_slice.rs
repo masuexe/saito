@@ -2956,3 +2956,96 @@ fn exe2_batch4_standard_chips_and_varswrd_rom_fidelity() {
         assert!(para_left > 0 && para_left <= 90, "ZapRing1 must inflict 90f Paralyze (got {para_left})!");
     }
 }
+
+#[test]
+fn exe2_locales_sound_roles_and_areagrab_regression() {
+    use saito_battle::content::SoundRole;
+    use saito_battle::content::strings::Table;
+
+    let content = exe2();
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+    let packs = ["exe2".to_string()];
+
+    // 1. All 4 locales (`ja`, `en`, `zh-Hans`, `ko`) cover all 300 EXE2 chip keys:
+    let ja = &content.strings;
+    assert_eq!(ja.chips.len(), 300, "EXE2 ja.toml must define all 300 chip entries");
+    let en = saito_content::locale::load_for(dir, &packs, "en").unwrap().expect("en.toml");
+    let zh = saito_content::locale::load_for(dir, &packs, "zh-Hans").unwrap().expect("zh-Hans.toml");
+    let ko = saito_content::locale::load_for(dir, &packs, "ko").unwrap().expect("ko.toml");
+
+    for (lang, table) in [("en", &en), ("zh-Hans", &zh), ("ko", &ko)] {
+        assert_eq!(table.chips.len(), ja.chips.len(), "{lang} must cover all {} EXE2 chips", ja.chips.len());
+        for (key, ja_entry) in &ja.chips {
+            let entry = table.chips.get(key).unwrap_or_else(|| panic!("{lang} missing chip `{key}`"));
+            if ja_entry.name.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+                assert!(
+                    entry.name.as_deref().is_some_and(|s| !s.trim().is_empty()),
+                    "{lang} chip `{key}` has empty name"
+                );
+            }
+            if ja_entry.description.as_deref().is_some_and(|s| !s.trim().is_empty()) {
+                assert!(
+                    entry.description.as_deref().is_some_and(|s| !s.trim().is_empty()),
+                    "{lang} chip `{key}` has empty description"
+                );
+            }
+        }
+    }
+
+    // Spot-check official Capcom Legacy Collection Vol. 1 `zh-Hans` names & AE2E `DAMAGE ANALYSIS!` banner:
+    for (key, expected) in [
+        ("shotgun", "散弹枪"),
+        ("treebom1", "丛林炸弹1"),
+        ("poltrgst", "骚灵"),
+        ("firegspl", "火戈斯巴鲁"),
+        ("snctuary", "圣殿"),
+        ("gater", "闸门魔术"),
+        ("darkness", "黑暗救世主"),
+    ] {
+        assert_eq!(zh.chips[key].name.as_deref(), Some(expected), "zh-Hans `{key}` official name");
+    }
+    let Some(Table::Text(en_lettering)) = en.tables.get("lettering") else {
+        panic!("en.toml must contain [lettering] text table");
+    };
+    assert_eq!(en_lettering["banner.hit-damage"].text(), "DAMAGE ANALYSIS!");
+
+    // 2. Calibrated EXE2 sound roles (`AE2E` / `AE2J` `gSongTable`):
+    let roles = &content.defs.roles;
+    assert_eq!(roles.try_sound(SoundRole::Telop), None, "EXE2 plays no SFX on dimming-chip telops");
+    let hit = roles.sound(SoundRole::Hit);
+    let deleted = roles.sound(SoundRole::Deleted);
+    let own_hit = roles.sound(SoundRole::OwnHit);
+    let charge = roles.sound(SoundRole::BusterCharge);
+    let guard = roles.sound(SoundRole::Guard);
+    let freeze = roles.sound(SoundRole::Freeze);
+    let pa_part = roles.sound(SoundRole::ProgramAdvancePart);
+    let pa_done = roles.sound(SoundRole::ProgramAdvance);
+    let _ = roles.sound(SoundRole::Encounter);
+    let _ = roles.sound(SoundRole::TrapMark);
+    assert_ne!(hit, guard, "enemy hit intake (0x6F) must differ from guard clang (0x112)");
+    assert_ne!(hit, deleted, "enemy hit intake (0x6F) must differ from actor deleted explosion (0x70)");
+    assert_ne!(own_hit, charge, "MegaMan hurt (0x71) must differ from buster charge (0xB5)");
+    assert_ne!(deleted, freeze, "actor deleted (0x70) must differ from ice encase (0x124)");
+    assert_ne!(pa_part, pa_done, "PA roll tick (0xCA) must differ from PA formed fanfare (0xCC)");
+
+    // 3. `AreaGrab` (`Atk09` `summon-seed` + `0x78` fall + `0x79` land) steals column 4 cleanly:
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let mut p0 = builds.new_build(&content, "").unwrap();
+    let p1 = p0.clone();
+    p0.set_folder(&content, &make_folder(&content, &[("areagrab", '*'); 5], ("cannon", 'A'), Some(0)))
+        .unwrap();
+    let (mut b, _, _) = start_fight_with_picks(&content, &p0, &p1, &[ScreenChoice::Pick(0)], 1);
+    let idle = PlayerTick::default();
+    let p1_obj = b.player(1).unwrap();
+    for _ in 0..14 {
+        b.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default());
+    }
+    assert_eq!(b.objects.get(p1_obj).panel.x, 6);
+    b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+    for _ in 0..120 {
+        b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+    }
+    for y in 1..=3 {
+        assert_eq!(b.field.panel(4, y).unwrap().alliance, 0, "AreaGrab must steal column 4 row {y}");
+    }
+}

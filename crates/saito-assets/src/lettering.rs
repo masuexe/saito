@@ -128,6 +128,21 @@ impl Hud {
     pub fn has_language(&self, lang: &str) -> bool {
         self.languages().contains(&lang)
     }
+
+    /// Swap battle banners and their extracted letter metrics to `lang`'s
+    /// lettering while keeping `self.language` unchanged (so non-ROM CJK
+    /// locales like `zh*` and `ko` use Japanese Rockman EXE banner layouts
+    /// such as `TURN {n} START!`, `ROCKMAN DELETED`, and `HIT DAMAGE JUDGE!`
+    /// while still drawing HUD/chatbox text with `PixelText`).
+    fn use_banners_from(&mut self, lang: &str) {
+        let Some((_, l)) = self.languages.iter_mut().find(|(l, _)| l == lang) else { return };
+        for (b, own) in self.banners.iter_mut().zip(l.banners.iter_mut()) {
+            if let Some(own) = own {
+                std::mem::swap(b, own);
+            }
+        }
+        std::mem::swap(&mut self.letters.words.banners, &mut l.letters.banners);
+    }
 }
 
 impl CustomScreen {
@@ -210,6 +225,9 @@ impl Bundle {
         if self.hud.has_language(lang) {
             self.in_language(lang).expect("a language the HUD has")
         } else {
+            if lang.starts_with("zh") || lang.starts_with("ko") {
+                self.hud.use_banners_from("ja");
+            }
             if lang.starts_with("zh") {
                 self.custom.use_button_picture_from("ja", "scrap");
             }
@@ -384,5 +402,35 @@ mod tests {
         assert_eq!(en.clone().for_language("en").custom.button("scrap").unwrap().picture.tiles, tiles(7, 42));
         let en_only = en.without_language("ja");
         assert_eq!(en_only.for_language("zh-Hans").custom.button("scrap").unwrap().picture.tiles, tiles(7, 42));
+    }
+
+    #[test]
+    fn chinese_and_korean_use_japanese_banners() {
+        let hud = Hud {
+            font: tiles(1, 2),
+            banners: vec![
+                BannerLayout { x: 60, glyphs: tiles(1, 2), ..Default::default() },
+                BannerLayout { x: 56, glyphs: tiles(1, 4), number_at: Some((152, 64)), ..Default::default() },
+            ],
+            languages: vec![(
+                "ja".into(),
+                HudLettering {
+                    font: tiles(2, 2),
+                    banners: vec![None, Some(BannerLayout { x: 60, glyphs: tiles(2, 4), number_at: Some((104, 64)), ..Default::default() })],
+                    ..Default::default()
+                },
+            )],
+            ..Hud::default()
+        };
+        let en = Bundle { hud, ..Bundle::default() };
+
+        for lang in ["zh-Hans", "ko"] {
+            let cjk = en.clone().for_language(lang);
+            assert_eq!(cjk.hud.language(), "en", "{lang} keeps base HUD language so PixelText stays active");
+            assert_eq!(cjk.hud.font, tiles(1, 2), "{lang} keeps base font");
+            assert_eq!(cjk.hud.banners[0].glyphs, tiles(1, 2), "unchanged banners stay as base");
+            assert_eq!((cjk.hud.banners[1].x, cjk.hud.banners[1].number_at), (60, Some((104, 64))), "{lang} swaps Japanese banner layout");
+        }
+        assert_eq!(en.clone().for_language("fr").hud.banners[1].number_at, Some((152, 64)), "non-CJK fallback keeps US banner layout");
     }
 }

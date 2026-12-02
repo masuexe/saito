@@ -113,7 +113,7 @@ helpers.SFX = {
     appear = asset.sound("appear"), -- 0x73
     fade = asset.sound("fade"), -- 0x93
     warp = asset.sound("warp"), -- 0xA8
-    hit = asset.sound("hit"), -- 0x70
+    deleted = asset.sound("deleted"), -- 0x70
     sword = asset.sound("sword-swing"), -- 0x75
     big_sword = asset.sound("big-sword-swing"), -- 0xD6
     blast = asset.sound("hit-bomb"), -- 0x76
@@ -149,7 +149,7 @@ helpers.SFX = {
     icicle_shatter = asset.sound("icicle-shatter"), -- 0xF4
     toad_melody = asset.sound("toad-melody"), -- 0xF6
     aura_strip = asset.sound("aura-strip"), -- 0x113
-    own_hit = asset.sound("own-hit"), -- 0x124
+    ice_encase = asset.sound("ice-encase"), -- 0x124
     throw = asset.sound("minibomb-throw"), -- 0x77
     bubble = asset.sound("bubble"), -- 0xAC
 }

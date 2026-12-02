@@ -250,7 +250,7 @@ local GATEMAN_SOLDIER_KIND = new.kind {
             me:hit_spark()
             if battle.over() or c.hit_flags ~= 0 then
                 if c.hit_flags ~= 0 then
-                    battle.play_sound(SFX.hit)
+                    battle.play_sound(SFX.deleted)
                 end
                 c:set_region(nil)
                 me.visible = false

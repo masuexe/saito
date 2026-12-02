@@ -125,6 +125,10 @@ local GAUGE_TILE_ORDER = {
 local HUD_TILES = pointer_in_each({ 0x0800_53AC, 0x0800_53A8 }) -- 0x300 B -> 0x0600A000 (first_tile 0x100)
 local HUD_BYTES = 0x300
 local HUD_FIRST_TILE = 0x100
+-- `HudHpTiles` uses index 1 (`#5ab473` green) for the HP-box frame while `saito-render` draws 8x16 HUD text (active chip
+-- name, `TIME UP!`, `COUNTER HIT!`) with `{1 = face, 2 = outline}` in `hp_palettes`. Remap HP-box nibble `1 -> 7` (unused
+-- across both `HudHpTiles` and `DamageDigits`) so `hp_palettes[1..3][2]` holds `#ffffff` white ink (`[7]`).
+local HUD_TILES_NIBBLE_MAP: { [number]: number } = { [1] = 7 }
 
 local HP_PALETTES = pointer_in_each({ 0x0800_D7A8, 0x0800_D654 }) -- 3 x 0x20 B (normal, heal, low)
 local HP_BOX = pointer_in_each({ 0x0800_D7B0, 0x0800_D65C }) -- 6x2 map entries
@@ -282,7 +286,7 @@ local function drawn(rom: Rom, h: Hud)
     local font_at = at(rom, FONT)
     local times_id = at(rom, TIMES_GLYPH_ID)
     h.tiles = gba.join({
-        gba.tiles(rom, at(rom, HUD_TILES), HUD_BYTES),
+        remap_tiles(rom, at(rom, HUD_TILES), HUD_BYTES, HUD_TILES_NIBBLE_MAP),
         gba.tiles(rom, dmg_at, 0x40 * 10), -- 0..9 (DAMAGE_DIGIT = 12)
         gba.tiles(rom, dmg_at + 0x40 * 11, 0x40), -- '?' (HIDDEN_GLYPH = 22)
         gba.tiles(rom, dmg_at + 0x40 * 10, 0x40), -- '+' (PLUS_GLYPH = 23)
@@ -298,12 +302,13 @@ local function drawn(rom: Rom, h: Hud)
     for i = 0, 2 do
         table.insert(hp_pals, hud.palette(rom, at(rom, HP_PALETTES) + 0x20 * i))
     end
+    local hud_text_ink = hp_pals[1][7] -- `#ffffff` pure white ink (`0x086CC554`, matching EXE3 `HP_PALETTES[0][2]`)
+    for _, p in hp_pals do
+        p[8] = p[2] -- relocate `#5ab473` HP-box green border to unused GBA index 7
+        p[2] = hud_text_ink -- GBA index 1 = 8x16 HUD font & PixelText face ink
+    end
     h.hp_palettes = hp_pals
-    -- Index 1 (`gauge_pal[2]`) is unused by both `GaugeTiles` and `DamageDigits`; populate it with `hp_pals[1][4]`
-    -- (`#e0e0a8` cream-white) so remapped 8x16 HUD font text (`{1 = face, 2 = outline}`) draws with cream ink.
-    local gauge_pal = clone_palette(hp_pals[1])
-    gauge_pal[2] = hp_pals[1][4]
-    h.gauge_palette = gauge_pal
+    h.gauge_palette = clone_palette(hp_pals[1])
 
     h.hp_box = gba.map(rom, at(rom, HP_BOX), 12)
     h.gauge_frame = remap_gauge_frame(rom, at(rom, GAUGE_FRAME))

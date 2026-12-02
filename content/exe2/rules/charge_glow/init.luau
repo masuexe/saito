@@ -7,7 +7,6 @@ local glow = {}
 
 local B_GLOW = asset.sprite("charge-glow")
 local CHARGING = asset.sound("buster-charge")
-local CHARGED = asset.sound("buster-charged")
 
 export type State = {
     source: number,
@@ -30,12 +29,7 @@ local function tick(me: Object)
     if navi.charge_source ~= state.source or navi.charge_level == 0 then
         return finish(me, navi)
     end
-    local before = me.anim
-    local anim = if navi.charge_level == 2 then 2 else 0
-    me.anim = anim
-    if anim ~= before and anim == 2 then
-        battle.play_sound(CHARGED)
-    end
+    me.anim = if navi.charge_level == 2 then 2 else 0
     me.pos = navi.pos
     me:update_sprite()
 end

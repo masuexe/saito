@@ -1283,7 +1283,7 @@ local PACK1_CTRL = new.kind {
                     me.timer = 18
                 else
                     me.anim, me.anim_loaded = 3, 0xFF
-                    battle.play_sound(SFX.own_hit)
+                    battle.play_sound(SFX.ice_encase)
                     h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), FX.freeze_aura, side)
                     me.timer = 24
                 end
