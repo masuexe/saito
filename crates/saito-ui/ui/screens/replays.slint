@@ -331,7 +331,7 @@ export global ReplaysView {
         return mode == 0 ? @tr("Dimming: Timing Guard") : mode == 1 ? @tr("Dimming: Cut-In") : @tr("Dimming: Guard + Cut-In");
     }
     pure public function stage-weight-class-word(mode: int) -> string {
-        return mode == 1 ? @tr("Weight: Light") : mode == 2 ? @tr("Weight: Middle") : mode == 3 ? @tr("Weight: Heavy") : mode == 4 ? @tr("Weight: All") : @tr("Weight: Tri-Battle");
+        return mode == 1 ? @tr("Weight: Light") : mode == 2 ? @tr("Weight: Middle") : mode == 3 ? @tr("Weight: Heavy") : mode == 4 ? @tr("Weight: All") : @tr("Weight: Tri-Battle (L→M→H)");
     }
     pure public function sun-word(sun: bool) -> string {
         return sun ? @tr("Sunlight: Outdoor") : @tr("Sunlight: Indoor");

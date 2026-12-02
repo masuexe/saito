@@ -641,8 +641,8 @@ msgstr "{} を書き出しました"
 msgid "Weight: {}"
 msgstr "階級: {}"
 
-msgid "Tri-Battle"
-msgstr "トリプル"
+msgid "Tri-Battle (L→M→H)"
+msgstr "トリプル (軽→中→重)"
 
 msgid "Light"
 msgstr "軽量級"

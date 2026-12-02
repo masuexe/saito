@@ -420,8 +420,8 @@ msgstr "暗转应对：暗转打断"
 msgid "Dimming: Guard + Cut-In"
 msgstr "暗转应对：防御 + 打断"
 
-msgid "Weight: Tri-Battle"
-msgstr "量级：三连战"
+msgid "Weight: Tri-Battle (L→M→H)"
+msgstr "量级：三连战 (轻→中→重)"
 
 msgid "Weight: Light"
 msgstr "量级：轻量级"

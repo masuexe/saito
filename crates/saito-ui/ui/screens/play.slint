@@ -1645,7 +1645,7 @@ component LobbyBody inherits Rectangle {
                 enabled: parent.show-weight-class && PlayView.host;
                 nav: parent.show-weight-class && PlayView.host ? "lobby.weight-class" : "";
                 kind: PlayView.stage-weight-class != 0 ? ButtonKind.normal : ButtonKind.ghost;
-                text: @tr("Weight: {}", PlayView.stage-weight-class == 1 ? @tr("Light") : PlayView.stage-weight-class == 2 ? @tr("Middle") : PlayView.stage-weight-class == 3 ? @tr("Heavy") : PlayView.stage-weight-class == 4 ? @tr("All") : @tr("Tri-Battle"));
+                text: @tr("Weight: {}", PlayView.stage-weight-class == 1 ? @tr("Light") : PlayView.stage-weight-class == 2 ? @tr("Middle") : PlayView.stage-weight-class == 3 ? @tr("Heavy") : PlayView.stage-weight-class == 4 ? @tr("All") : @tr("Tri-Battle (L→M→H)"));
             }
 
             sun-btn := Button {

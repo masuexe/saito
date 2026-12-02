@@ -641,8 +641,8 @@ msgstr "{} 내보내기 완료"
 msgid "Weight: {}"
 msgstr "체급: {}"
 
-msgid "Tri-Battle"
-msgstr "트리플"
+msgid "Tri-Battle (L→M→H)"
+msgstr "트리플 (경→중→헤비)"
 
 msgid "Light"
 msgstr "경량급"
