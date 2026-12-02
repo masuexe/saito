@@ -2971,7 +2971,7 @@ mod tests {
         let mut saw_white_during_invis = false;
         let mut saw_hidden_during_invis = false;
         let hp0_before = b.objects.get(p0).hp;
-        for t in 0..95 {
+        for t in 0..98 {
             // Opponent fires buster shots while P0 is invisible (at t=15) and after invis ends (at t=88).
             let p1_in = if t == 15 || t == 88 {
                 PlayerTick { held: keys::B, ..Default::default() }
@@ -3780,6 +3780,12 @@ mod tests {
         let ov_rw = Checked::of(&content, "exe3", &rush_wins).overview(&content, &rush_wins).unwrap();
         assert!(ov_rw.bugs.is_empty(), "BugStop cancels support conflict bug: {:?}", ov_rw.bugs);
         assert!(has_ability(&ov_rw, rush) && !has_ability(&ov_rw, beat), "rightmost Rush must be the sole active support");
+        let b_rw = crate::check::set_up(&content, &Match { sides: [rush_wins, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(
+            b_rw.stats[0].support,
+            Some(saito_battle::setup::Supports { rush: true, beat: false, tango: false }),
+            "rightmost Rush must compile into stats.support"
+        );
 
         let mut beat_wins = base.clone();
         set_navicust(
@@ -3795,6 +3801,12 @@ mod tests {
         let ov_bw = Checked::of(&content, "exe3", &beat_wins).overview(&content, &beat_wins).unwrap();
         assert!(ov_bw.bugs.is_empty(), "BugStop cancels support conflict bug: {:?}", ov_bw.bugs);
         assert!(has_ability(&ov_bw, beat) && !has_ability(&ov_bw, rush), "rightmost Beat must be the sole active support");
+        let b_bw = crate::check::set_up(&content, &Match { sides: [beat_wins, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(
+            b_bw.stats[0].support,
+            Some(saito_battle::setup::Supports { rush: false, beat: true, tango: false }),
+            "rightmost Beat must compile into stats.support"
+        );
 
         // 3. Inherent self-bugs (`0x0803B740`): GigFldr1 (`panel_trail`) & DarkLcns (`custom_down`),
         //    cancelled by BugStop and preserved under Bug Style.

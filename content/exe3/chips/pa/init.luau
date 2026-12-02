@@ -2369,6 +2369,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 0, code_run = { chip = cannons.cannon, count = 3 } },
         },
@@ -2385,6 +2386,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 1, code_run = { chip = cannons.hicannon, count = 3 } },
         },
@@ -2401,6 +2403,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 2, code_run = { chip = cannons["m-cannon"], count = 3 } },
         },
@@ -2417,6 +2420,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 32, code_run = { chip = punches.gutpunch, count = 3 } },
         },
@@ -2433,6 +2437,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 33, code_run = { chip = punches.gutstrgt, count = 3 } },
         },
@@ -2449,6 +2454,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 34, code_run = { chip = punches.gutimpct, count = 3 } },
         },
@@ -2465,6 +2471,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 3, code_run = { chip = blades.varswrd, count = 3 } },
         },
@@ -2481,6 +2488,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 35, code_run = { chip = yoyos["yo-yo1"], count = 3 } },
         },
@@ -2497,6 +2505,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 36, code_run = { chip = yoyos["yo-yo2"], count = 3 } },
         },
@@ -2513,6 +2522,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 37, code_run = { chip = yoyos["yo-yo3"], count = 3 } },
         },
@@ -2529,6 +2539,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 4, code_run = { chip = blades.stepswrd, count = 3 } },
         },
@@ -2545,6 +2556,7 @@ local chips: { [string]: Chip } = {
         hit_param = 0,
         lockout = 0,
         flags = { "has_damage" },
+        extra_flags = { "rush_cancels" },
         program_advances = {
             { order = 5, code_run = { chip = blades.stepcros, count = 3 } },
         },

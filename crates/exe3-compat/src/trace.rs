@@ -1617,7 +1617,7 @@ mod tests {
                 step(&mut b, &mut layers, 0, if t == 2 { keys::UP } else { 0 });
             }
             load_hand(&mut b, 0, &["blkbomb1", "heatshot"]);
-            for t in 0..240 {
+            for t in 0..340 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             let bb = b.objects.get(find_obj(&b, "trap/blkbomb").expect("BlkBomb1 must stay intact without Fire past 200t"));
@@ -1979,7 +1979,7 @@ mod tests {
         {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["protoman"]);
-            for t in 0..260 {
+            for t in 0..380 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 840, "ProtoMan V1 deals 160 piercing slash dmg");
@@ -1987,7 +1987,7 @@ mod tests {
             let (mut b2, mut layers2) = new_fight();
             make_hole(&mut b2, 4, 2);
             load_hand(&mut b2, 0, &["protoman"]);
-            for t in 0..260 {
+            for t in 0..380 {
                 step(&mut b2, &mut layers2, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "ProtoMan must abort if landing panel is hole");
@@ -5175,7 +5175,7 @@ mod tests {
             let (mut b2, mut l2) = new_fight();
             load_hand(&mut b2, 0, &["antirecv"]);
             load_hand(&mut b2, 1, &["recov80"]);
-            for t in 0..240 {
+            for t in 0..340 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, if t == 150 { keys::A } else { 0 });
             }
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 840, "AntiRecv must punish Recov80 for 2x80 = 160 damage");
@@ -5371,7 +5371,7 @@ mod tests {
             let (mut b6, mut l6) = new_fight();
             load_hand(&mut b6, 0, &["evercrse"]);
             load_hand(&mut b6, 1, &["cannon"]);
-            for t in 0..240 {
+            for t in 0..340 {
                 let p0 = if (2..=28).contains(&t) { keys::A } else { 0 };
                 let p1 = if t == 8 { keys::A } else { 0 };
                 step(&mut b6, &mut l6, p0, p1);
@@ -5478,7 +5478,7 @@ mod tests {
             load_hand(&mut b, 0, &["protoman"]);
             load_hand(&mut b, 1, &[]);
             let mut found = None;
-            for t in 0..260 {
+            for t in 0..380 {
                 step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
                 if b.objects.get(b.player(1).unwrap()).hp < 1000 {
                     assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 840, "unmodified ProtoMan deals 160");
@@ -6309,7 +6309,7 @@ mod tests {
             b.objects.get_mut(b.player(1).unwrap()).hp = 4;
             h.load_hand(&mut b, 0, &["balance"]);
             let mut saw_storm = false;
-            for t in 0..240 {
+            for t in 0..340 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
                 saw_storm |= h.count_kind(&b, "giga/balance-storm") > 0;
             }
@@ -6363,7 +6363,7 @@ mod tests {
         {
             let (mut b, mut l) = h.fight();
             h.load_hand(&mut b, 0, &["protoman"]);
-            for t in 0..260 {
+            for t in 0..380 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert!(!b.is_dimmed(), "ProtoMan must finish dimming");
@@ -6492,7 +6492,7 @@ mod tests {
             let (mut b, mut l) = h.fight();
             h.load_hand(&mut b, 0, &["flamman"]);
             let (mut saw_candle, mut saw_breath) = (false, false);
-            for t in 0..240 {
+            for t in 0..340 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
                 saw_candle |= h.count_kind(&b, "navis/synced-overlay") > 0;
                 saw_breath |= h.count_kind(&b, "navis/flamman-breath") > 0;
@@ -6680,7 +6680,7 @@ mod tests {
             assert_eq!(h.count_kind(&b, "utility/instrument-obstacle"), 1, "fanfare totem must be active");
 
             h.load_hand(&mut b, 0, &[virus]);
-            for t in 0..240 {
+            for t in 0..340 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
                 let p0 = b.objects.get(b.player(0).unwrap());
                 assert_ne!(p0.flags & obj_flags::VISIBLE, 0, "{virus} must keep MegaMan visible");
@@ -6908,7 +6908,7 @@ mod tests {
             }
             assert!(h.status_timer(&b, 1, timer::FLASH) > 0, "Invis must set flash timer");
             h.load_hand(&mut b, 0, &["flashman"]);
-            for t in 0..260 {
+            for t in 0..380 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 900, "Piercing FlashMan V1 (50 Elec x2 vs Aqua) must damage Invis target");
@@ -7106,7 +7106,7 @@ mod tests {
             let (mut b, mut l) = h.fight();
             h.load_hand(&mut b, 0, &["team1"]);
             let mut shot_hp = None;
-            for t in 0..240 {
+            for t in 0..340 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
                 if let Some(sr) = h.first_kind(&b, "utility/team-shot") {
                     shot_hp = Some(b.objects.get(sr).max_hp);
@@ -7415,6 +7415,420 @@ mod tests {
             assert!(has_sfx(&cues3, "fade") && has_sfx(&cues3, "shield"), "Lv3 must play `fade` (0x93) + `shield` (0x8C)");
             assert!(saw_spice && !spice_left, "Lv3 must attach and detach `0c-17`");
             assert_eq!(b3.objects.get(b3.player(1).unwrap()).hp, 1000, "Lv3 taunt must deal 0 damage");
+        }
+    }
+
+    #[test]
+    fn exe3_board_bugs_s201_s203_s204_s205_s206_regressions() {
+        use saito_battle::collision::timer;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags;
+        use saito_battle::setup::Supports;
+        use saito_battle::sound::{SoundCue, SoundId};
+        use saito_content_api::AssetKind;
+
+        let h = Exe3Harness::new();
+        let sound_id = |name: &str| {
+            SoundId(
+                h.content
+                    .assets
+                    .handle(AssetKind::Sound, name)
+                    .unwrap_or_else(|| panic!("missing EXE3 sound {name}")),
+            )
+        };
+        let has_sfx = |cues: &[SoundCue], name: &str| {
+            let sid = sound_id(name);
+            cues.iter().any(|&c| c == SoundCue::Effect(sid))
+        };
+        let base_setup = || {
+            let setup_line = build_setup_line(h.compat);
+            let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+            setup_of(&setup, &h.content, h.compat).unwrap()
+        };
+        let start_battle_with = |round_setup: saito_battle::setup::RoundSetup, configure: &dyn Fn(&mut Battle)| {
+            let mut b = Battle::new(round_setup, h.content.clone());
+            configure(&mut b);
+            let mut layers = saito_battle::custom::Lockstep::new(&b);
+            for t in 0..400 {
+                let mut raw = [PlayerTick::default(); 2];
+                if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                    if t % 8 == 0 {
+                        raw[0].held = keys::START;
+                        raw[1].held = keys::START;
+                    } else if t % 8 == 4 {
+                        raw[0].held = keys::A;
+                        raw[1].held = keys::A;
+                    }
+                }
+                let input = layers.input(&b, &raw);
+                b.tick(&input, TickEvents::default());
+                layers.follow(&b);
+                if b.round.mode == saito_battle::battle::mode::FIGHTING
+                    && b.fight.state == saito_battle::battle::fight::FIGHTING
+                {
+                    break;
+                }
+            }
+            assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+            (b, layers)
+        };
+
+        // 1. S-201: Poison panel trail emits SFX `0xB6` (`arrive`), NOT `0x10F` (`panel-poison`).
+        {
+            let mut setup = base_setup();
+            setup.navi_stats[0].bugs.panel_trail_kind = 4;
+            setup.navi_stats[1].first_barrier = None;
+            let (mut b, mut l) = start_battle_with(setup, &|_| {});
+            let poison = h.panel("poison");
+            let mut cues = Vec::new();
+            for t in 0..20 {
+                Exe3Harness::step(&mut b, &mut l, if t < 6 { keys::RIGHT } else { 0 }, 0);
+                cues.extend_from_slice(b.sound_cues());
+            }
+            assert_eq!(b.field.panel(2, 2).unwrap().kind, poison, "panel stepped off must turn Poison");
+            assert!(has_sfx(&cues, "arrive"), "poison panel trail must play `arrive` (0xB6): {cues:?}");
+            assert!(!has_sfx(&cues, "panel-poison"), "poison panel trail must NOT play `panel-poison` (0x10F)");
+        }
+
+        // 2. S-203: Rush Support intercepts Shadow / Invis / Mole1 / Z-Canon1, uses uncuttable dimming + telop,
+        //    consumes opponent hand cursor, does NOT warp MegaMan, paralyzes 190t (even through existing Shadow).
+        for chip_name in ["shadow", "invis", "mole1", "z-canon1"] {
+            let mut setup = base_setup();
+            setup.navi_stats[1].support = Some(Supports { rush: true, ..Default::default() });
+            setup.navi_stats[0].first_barrier = None;
+            setup.navi_stats[1].first_barrier = None;
+            let (mut b, mut l) = start_battle_with(setup, &|_| {});
+            h.load_hand(&mut b, 0, &[chip_name, "cannon"]);
+            let p1 = b.player(1).unwrap();
+            let p1_start_panel = b.objects.get(p1).panel;
+            let mut cues = Vec::new();
+            let mut saw_ctrl = false;
+            let mut saw_rush = false;
+            let mut saw_no_cut_in = false;
+            let mut telop_ok = false;
+            let mut max_para = 0u16;
+            let mut p1_stayed_visible_on_panel = true;
+            for t in 0..380 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                cues.extend_from_slice(b.sound_cues());
+                if let Some(ctrl) = h.first_kind(&b, "support/controller") {
+                    saw_ctrl = true;
+                    saw_no_cut_in |= b.dimming[1].no_cut_in;
+                    telop_ok |= b.objects.get(ctrl).telop_chip.and_then(|tc| tc.chip) == Some(h.chip("rush"));
+                    let o1 = b.objects.get(p1);
+                    if o1.panel != p1_start_panel || o1.flags & flags::VISIBLE == 0 {
+                        p1_stayed_visible_on_panel = false;
+                    }
+                }
+                if h.count_kind(&b, "rush") > 0 {
+                    saw_rush = true;
+                }
+                max_para = max_para.max(h.status_timer(&b, 0, timer::PARALYZE));
+            }
+            assert!(!b.is_dimmed(), "Rush dimming must finish for {chip_name}");
+            assert!(saw_ctrl && saw_rush, "Rush must spawn controller + actor for {chip_name}");
+            assert!(saw_no_cut_in && telop_ok, "Rush dimming must be no_cut_in with Rush telop for {chip_name}");
+            assert!(p1_stayed_visible_on_panel, "EXE3 Rush must NOT warp MegaMan out for {chip_name}");
+            assert_eq!(b.hands[0].cursor, 1, "Rush must consume {chip_name} from P0 hand");
+            assert_eq!(b.hands[0].next_chip(), Some(h.chip("cannon")));
+            assert_eq!(h.status_timer(&b, 0, timer::FLASH), 0, "P0 must not gain invis from {chip_name}");
+            assert_eq!(h.status_timer(&b, 0, timer::SUBMERGED), 0, "P0 must not gain mole from {chip_name}");
+            assert!((180..=190).contains(&max_para), "Rush must inflict 190t paralysis for {chip_name} (got {max_para})");
+            assert!(has_sfx(&cues, "fade") && has_sfx(&cues, "crsshld-bite"), "Rush must play fade (0x93) & crsshld-bite (0x111)");
+            assert_eq!(b.stats[1].support, Some(Supports::default()), "Rush must be consumed after triggering");
+        }
+        // Rush also bites & clears an opponent who already has Shadow active when using Invis!
+        {
+            let mut setup = base_setup();
+            setup.navi_stats[1].support = Some(Supports { rush: true, ..Default::default() });
+            setup.navi_stats[0].first_barrier = None;
+            let (mut b, mut l) = start_battle_with(setup, &|_| {});
+            // P0 activates Shadow before P1 gets Rush armed? Wait: arm Rush AFTER Shadow is active so we test piercing Shadow.
+            b.stats[1].support = None;
+            h.load_hand(&mut b, 0, &["shadow", "invis"]);
+            for t in 0..160 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed());
+            assert!(h.status_timer(&b, 0, timer::FLASH) == 0);
+            let p0 = b.player(0).unwrap();
+            let p0_coll = b.objects.get(p0).collision.unwrap();
+            assert!(
+                b.collision.get(p0_coll).f1 & saito_battle::collision::f1::SHADOW != 0,
+                "P0 must currently have Shadow active"
+            );
+            b.stats[1].support = Some(Supports { rush: true, ..Default::default() });
+            let mut max_para = 0u16;
+            for t in 0..380 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                max_para = max_para.max(h.status_timer(&b, 0, timer::PARALYZE));
+            }
+            assert!(!b.is_dimmed());
+            assert!(max_para >= 180, "Rush bite must pierce existing Shadow to paralyze (max_para={max_para})");
+            assert!(
+                b.collision.get(p0_coll).f1 & saito_battle::collision::f1::SHADOW == 0,
+                "Rush paralysis must clear active Shadow"
+            );
+        }
+
+        // 3. S-204: Beat Support intercepts Mega (`fullcust`) and Program Advance (`lifeswrd`), consumes hand, no warp.
+        for chip_name in ["fullcust", "lifeswrd"] {
+            let mut setup = base_setup();
+            setup.navi_stats[1].support = Some(Supports { beat: true, ..Default::default() });
+            let (mut b, mut l) = start_battle_with(setup, &|_| {});
+            h.load_hand(&mut b, 0, &[chip_name, "cannon"]);
+            let p1 = b.player(1).unwrap();
+            let p1_start_panel = b.objects.get(p1).panel;
+            let mut cues = Vec::new();
+            let mut saw_ctrl = false;
+            let mut saw_beat = false;
+            let mut telop_ok = false;
+            let mut no_cut_in = false;
+            let mut stayed = true;
+            for t in 0..340 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                cues.extend_from_slice(b.sound_cues());
+                if let Some(ctrl) = h.first_kind(&b, "support/controller") {
+                    saw_ctrl = true;
+                    no_cut_in |= b.dimming[1].no_cut_in;
+                    telop_ok |= b.objects.get(ctrl).telop_chip.and_then(|tc| tc.chip) == Some(h.chip("beat"));
+                    let o1 = b.objects.get(p1);
+                    if o1.panel != p1_start_panel || o1.flags & flags::VISIBLE == 0 {
+                        stayed = false;
+                    }
+                }
+                if h.count_kind(&b, "beat") > 0 {
+                    saw_beat = true;
+                }
+            }
+            assert!(!b.is_dimmed(), "Beat dimming must finish for {chip_name}");
+            assert!(saw_ctrl && saw_beat && no_cut_in && telop_ok, "Beat dimming + actor + telop must run for {chip_name}");
+            assert!(stayed, "EXE3 Beat must NOT warp MegaMan out");
+            assert_eq!(b.hands[0].cursor, 1, "Beat must consume {chip_name} from P0 hand");
+            assert_eq!(b.hands[0].next_chip(), Some(h.chip("cannon")));
+            assert!(has_sfx(&cues, "claw") && has_sfx(&cues, "momogra-claw"), "Beat must play claw (0xBD) & momogra-claw (0x10B)");
+            assert_eq!(b.stats[1].support, Some(Supports::default()), "Beat must be consumed");
+        }
+
+        // 4. S-205 (Tango part): activates at HP <= max_hp/4 with dimming + telop + sprites 0c-26/10-27,
+        //    heals +300 HP, raises Barrier 100 when unshielded, and preserves an existing Aura!
+        {
+            let mut setup = base_setup();
+            setup.navi_stats[0].support = Some(Supports { tango: true, ..Default::default() });
+            setup.navi_stats[0].first_barrier = None;
+            let (mut b, mut l) = start_battle_with(setup, &|_| {});
+            let p0 = b.player(0).unwrap();
+            let c0 = b.objects.get(p0).collision.unwrap();
+            b.objects.get_mut(p0).hp = 220;
+            let mut cues = Vec::new();
+            let mut saw_ctrl = false;
+            let mut saw_tango = false;
+            let mut saw_heal = false;
+            let mut telop_ok = false;
+            let mut no_cut_in = false;
+            for _ in 0..420 {
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+                cues.extend_from_slice(b.sound_cues());
+                if let Some(ctrl) = h.first_kind(&b, "support/controller") {
+                    saw_ctrl = true;
+                    no_cut_in |= b.dimming[0].no_cut_in;
+                    telop_ok |= b.objects.get(ctrl).telop_chip.and_then(|tc| tc.chip) == Some(h.chip("tango"));
+                }
+                for r in b.objects.in_order() {
+                    if Exe3Harness::sprite_key(&b, r) == Some("tango") {
+                        saw_tango = true;
+                    }
+                    if Exe3Harness::sprite_key(&b, r) == Some("tango-heal") {
+                        saw_heal = true;
+                    }
+                }
+            }
+            assert!(!b.is_dimmed(), "Tango dimming must finish");
+            assert!(saw_ctrl && no_cut_in && telop_ok, "Tango must run uncuttable dimming with Tango telop");
+            assert!(saw_tango && saw_heal, "Tango (0c-26) and tango-heal (10-27) must spawn");
+            assert_eq!(b.objects.get(p0).hp, 520, "Tango must heal +300 HP (220 -> 520)");
+            assert_eq!(b.collision.get(c0).barrier, 2, "Tango must raise Barr100 (id 2)");
+            assert_eq!(b.collision.get(c0).barrier_hp, 100);
+            assert!(b.actors.get(b.objects.get(p0).actor.unwrap()).barrier_visual.is_some());
+            assert!(has_sfx(&cues, "minibomb-throw") && has_sfx(&cues, "sfx-recover"));
+            assert_eq!(b.stats[0].support, Some(Supports::default()), "Tango must be consumed");
+
+            // Existing Aura must be preserved while still healing +300 HP.
+            let mut setup2 = base_setup();
+            setup2.navi_stats[0].support = Some(Supports { tango: true, ..Default::default() });
+            setup2.navi_stats[0].first_barrier = Some(h.content.defs.record("barrier/aura").unwrap());
+            let (mut b2, mut l2) = start_battle_with(setup2, &|_| {});
+            let p0_2 = b2.player(0).unwrap();
+            let c0_2 = b2.objects.get(p0_2).collision.unwrap();
+            assert_eq!(b2.collision.get(c0_2).barrier, 6, "Aura id 6 must start active");
+            b2.objects.get_mut(p0_2).hp = 200;
+            for _ in 0..420 {
+                Exe3Harness::step(&mut b2, &mut l2, 0, 0);
+            }
+            assert!(!b2.is_dimmed());
+            assert_eq!(b2.objects.get(p0_2).hp, 500, "Tango still heals +300 HP with existing barrier");
+            assert_eq!(b2.collision.get(c0_2).barrier, 6, "Tango must NOT overwrite existing Aura (id 6)");
+        }
+
+        // 5. S-206: MegaBuster animation (arm raised during HOLD), rapid chain without dropping to idle,
+        //    no mid-recovery buffering, 10t HOLD chip lockout, blank recovery, obstacle scan mask, B-charge preservation.
+        {
+            // (a) Rapid-fire keeps `0x0C + style` without ever dropping to idle, then lowers arm after 10 idle HOLD ticks.
+            let mut setup = base_setup();
+            setup.navi_stats[0].rapid = 4; // Lv5 Rapid: 6 open panels -> 12t recovery
+            let (mut b, mut l) = start_battle_with(setup, &|_| {});
+            let p0 = b.player(0).unwrap();
+            let idle_anim = b.objects.get(p0).anim;
+            let shoot_anim = 0x0C + idle_anim;
+            // Shot 1 at t=0..1, release at t=2; fire again right as HOLD starts (~t=19)!
+            let mut anims_between = Vec::new();
+            let mut buster_cues = 0usize;
+            for t in 0..55 {
+                let p0_key = match t {
+                    0 | 1 | 19 | 20 => keys::B,
+                    _ => 0,
+                };
+                Exe3Harness::step(&mut b, &mut l, p0_key, 0);
+                buster_cues += b
+                    .sound_cues()
+                    .iter()
+                    .filter(|&&c| c == SoundCue::Effect(sound_id("buster-shot")))
+                    .count();
+                if (4..=24).contains(&t) {
+                    anims_between.push(b.objects.get(p0).anim);
+                }
+            }
+            assert_eq!(buster_cues, 2, "chained rapid shots during HOLD must fire cleanly twice");
+            assert!(
+                anims_between.iter().all(|&a| a == shoot_anim),
+                "rapid buster chain across SHOOT/RECOVER/HOLD must keep arm raised (anim {shoot_anim:#x}), got {anims_between:?}"
+            );
+            assert_eq!(b.objects.get(p0).anim, idle_anim, "after 10 idle HOLD ticks arm must return to idle anim {idle_anim:#x}");
+
+            // (b) No mid-recovery B buffering and A chip blocked during RECOVER + 10t HOLD (5 open panels -> 24t recovery).
+            let mut setup_buf = base_setup();
+            setup_buf.navi_stats[0].rapid = 0; // Lv1 Rapid: 5+ open panels -> 24t recovery!
+            let (mut b2, mut l2) = start_battle_with(setup_buf, &|_| {});
+            h.warp(&mut b2, 0, 1, 2);
+            h.warp(&mut b2, 1, 5, 1);
+            h.load_hand(&mut b2, 0, &["cannon"]);
+            let p0_2 = b2.player(0).unwrap();
+            let shoot_anim_2 = 0x0C + b2.objects.get(p0_2).anim;
+            let mut shot_cues = 0usize;
+            for t in 0..42 {
+                // Fire at t=2 (shot fires t=5 -> RECOVER 24t t=6..29 -> HOLD 10t t=30..39 -> IDLE t=40).
+                // Press+release B mid-recovery at t=10..12 AND press A at t=34 (inside 10t HOLD window).
+                let p0_key = match t {
+                    1 | 10 => keys::B,
+                    34 => keys::A,
+                    _ => 0,
+                };
+                Exe3Harness::step(&mut b2, &mut l2, p0_key, 0);
+                shot_cues += b2
+                    .sound_cues()
+                    .iter()
+                    .filter(|&&c| c == SoundCue::Effect(sound_id("buster-shot")))
+                    .count();
+                if t == 36 {
+                    assert_eq!(b2.hands[0].cursor, 0, "A pressed during 10t HOLD must be ignored");
+                    assert_eq!(b2.objects.get(p0_2).anim, shoot_anim_2, "arm remains raised during 10t HOLD");
+                }
+            }
+            assert_eq!(shot_cues, 1, "mid-recovery B tap must NOT buffer a second shot");
+            assert_eq!(b2.hands[0].cursor, 0, "mid-HOLD chip press must remain unconsumed");
+            // On t=42 (back in Idle), A fires Cannon cleanly:
+            Exe3Harness::step(&mut b2, &mut l2, keys::A, 0);
+            Exe3Harness::step(&mut b2, &mut l2, 0, 0);
+            assert_eq!(b2.hands[0].cursor, 1, "after 10t HOLD ends, A uses Cannon immediately");
+
+            // (c) Open-panel scan mask (`0x15800000` / `0x2A800000`): RockCube obstacle 1 panel ahead cuts recovery to 0 open (4t at Rapid 1).
+            let mut setup_obs = base_setup();
+            setup_obs.navi_stats[0].rapid = 0; // Rapid 1 row: {4, 8, 12, 16, 20, 24}
+            setup_obs.navi_stats[0].first_barrier = None;
+            setup_obs.navi_stats[1].first_barrier = None;
+            let (mut bo, mut lo) = start_battle_with(setup_obs, &|_| {});
+            h.warp(&mut bo, 0, 3, 2);
+            h.warp(&mut bo, 1, 5, 2);
+            h.load_hand(&mut bo, 1, &["rockcube"]);
+            // RockCube lands 1 panel ahead of P1 at (4, 2), right in front of P0 at (3, 2) -> 0 open panels!
+            for t in 0..190 {
+                Exe3Harness::step(&mut bo, &mut lo, 0, if t == 2 { keys::A } else { 0 });
+            }
+            assert!(!bo.is_dimmed());
+            assert!(h.first_kind(&bo, "rockcube/rock").is_some(), "RockCube must be on field at (4,2)");
+            let p0_o = bo.player(0).unwrap();
+            let idle_o = bo.objects.get(p0_o).anim;
+            let mut idle_at = None;
+            for t in 0..35 {
+                Exe3Harness::step(&mut bo, &mut lo, if t == 1 { keys::B } else { 0 }, 0);
+                if t > 5 && bo.objects.get(p0_o).anim == idle_o && idle_at.is_none() {
+                    idle_at = Some(t);
+                }
+            }
+            // Release at t=2 -> SHOOT t=2..4 -> RECOVER 4t (t=5..8) -> HOLD 10t (t=9..18) -> Idle t=19 (well under unblocked t=39!).
+            let idle_tick = idle_at.expect("buster must return to idle well before unblocked 24t+10t");
+            assert!(
+                idle_tick <= 21,
+                "enemy obstacle at (4,2) must cap recovery to 0-open-panel 4t (+3t shoot +10t hold -> idle <=21, got {idle_tick})"
+            );
+
+            // (d) Blank shot (`buster_blanks = 16`) plays `buster-blank` (`0xA5`), sets anim `0x14 + style`, and enforces open-panel recovery.
+            let mut setup_blank = base_setup();
+            setup_blank.navi_stats[0].rapid = 0; // 24t recovery on clear row
+            setup_blank.navi_stats[0].bugs.buster_blanks = 16;
+            let (mut bb, mut lb) = start_battle_with(setup_blank, &|_| {});
+            h.warp(&mut bb, 0, 1, 2);
+            h.warp(&mut bb, 1, 5, 1);
+            let p0_b = bb.player(0).unwrap();
+            let idle_b = bb.objects.get(p0_b).anim;
+            let blank_anim = 0x14 + idle_b;
+            let mut blank_cues = 0usize;
+            let mut saw_blank_anim = false;
+            let mut idle_blank_at = None;
+            for t in 0..50 {
+                Exe3Harness::step(&mut bb, &mut lb, if t == 1 { keys::B } else { 0 }, 0);
+                blank_cues += bb
+                    .sound_cues()
+                    .iter()
+                    .filter(|&&c| c == SoundCue::Effect(sound_id("buster-blank")))
+                    .count();
+                let a = bb.objects.get(p0_b).anim;
+                if a == blank_anim {
+                    saw_blank_anim = true;
+                }
+                if t > 6 && a == idle_b && idle_blank_at.is_none() {
+                    idle_blank_at = Some(t);
+                }
+            }
+            assert_eq!(blank_cues, 1, "blank shot must play buster-blank (0xA5)");
+            assert!(saw_blank_anim, "blank shot must use anim {blank_anim:#x}");
+            assert!(
+                idle_blank_at.is_some_and(|t| t >= 35),
+                "blank shot must wait full 24t recovery + 10t HOLD (idle at {idle_blank_at:?})"
+            );
+
+            // (e) Holding B during HOLD accumulates charge and preserves it across exit to Idle.
+            let mut setup_chg = base_setup();
+            setup_chg.navi_stats[0].rapid = 4; // 12t recovery
+            let (mut bc, mut lc) = start_battle_with(setup_chg, &|_| {});
+            let p0_c = bc.player(0).unwrap();
+            let ai_c = bc.objects.get(p0_c).actor.unwrap();
+            let mut hold_charge = 0u16;
+            for t in 0..35 {
+                // Tap B t=1 (release t=2 -> shot fires t=4, RECOVER t=5..16, HOLD t=17..26 -> Idle t=27).
+                // Hold B again starting t=18 through IDLE boundary!
+                let p0_key = if t == 1 || t >= 18 { keys::B } else { 0 };
+                Exe3Harness::step(&mut bc, &mut lc, p0_key, 0);
+                if t == 25 {
+                    hold_charge = bc.actors.get(ai_c).charge_counter;
+                    assert!(hold_charge > 0, "charge must start accumulating during HOLD");
+                }
+            }
+            let after_hold_charge = bc.actors.get(ai_c).charge_counter;
+            assert!(
+                after_hold_charge > hold_charge,
+                "B charge must NOT be wiped when HOLD expires into Idle (hold={hold_charge}, after={after_hold_charge})"
+            );
         }
     }
 }

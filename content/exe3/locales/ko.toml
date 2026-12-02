@@ -354,6 +354,9 @@ language = "ko"
 "deuxhero" = { name = "더블히어로", description = "록맨과 블루스의\n8×70 히어로 콤보!" }
 "momquake" = { name = "마더퀘이크", description = "3×200 브레이크 지진으로\n적 패널에 금을 낸다!" }
 "prixpowr" = { name = "그랑프리파워", description = "N1 내비들이 3×300\n연속 총공격을 펼친다!" }
+"rush" = { name = "러시서포트", description = "" }
+"beat" = { name = "비트서포트", description = "" }
+"tango" = { name = "탱고서포트", description = "" }
 
 [navis]
 "megaman" = { name = "록맨", run_message = "열투, 지금은 도망칠\n때가 아니야!" }

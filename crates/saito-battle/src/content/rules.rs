@@ -229,6 +229,11 @@ pub struct ChipUseRules {
     /// (0x0800C86C tests the record's flag 0x20) takes a Mega or Giga chip
     /// only if it isn't dark; EXE6's `sub_80106C0` and EXE5's take any.
     pub beat_spares_dark: bool,
+    /// The opponent's NaviCust support Beat also snatches Program Advances
+    /// (EXE3 A6BE `0x080B48AE`: `ChipDataTable[chip]+0x13 & 0x80` is set on
+    /// all Mega, Giga, and Program Advance chips; EXE4–6 set it on Mega/Giga only).
+    #[serde(default)]
+    pub beat_takes_pa: bool,
     /// What hides a navi's chip window hides it on every console: EXE4's
     /// navi idle (0x080EEB38: its chips not enabled, 0x080EEB72; an attack
     /// started, 0x080EEBC4 on; a chip used, 0x080EED3E) and dimming start

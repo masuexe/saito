@@ -354,6 +354,9 @@ language = "en"
 "deuxhero" = { name = "DeuxHero", description = "MegaMan & ProtoMan\n8x70 Hero combo!" }
 "momquake" = { name = "MomQuake", description = "3x200 breaking quake\ncracks enemy area!" }
 "prixpowr" = { name = "PrixPowr", description = "N1 Grand Prix Navis\n3x300 combo assault!" }
+"rush" = { name = "Rush", description = "" }
+"beat" = { name = "Beat", description = "" }
+"tango" = { name = "Tango", description = "" }
 
 [navis]
 "megaman" = { name = "MegaMan", run_message = "Lan, this is no time\nto run away!" }

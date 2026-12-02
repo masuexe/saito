@@ -354,6 +354,9 @@ language = "ja"
 "deuxhero" = { name = "ダプルヒーロー", description = "ロックマンとブルースの\n8れん70ヒーローコンボ!" }
 "momquake" = { name = "マザーズクエイク", description = "3×200のブレイクじしんで\nてきパネルをひびわれ!" }
 "prixpowr" = { name = "グランプリパワー", description = "N1ナビたちが3×300で\nれんぞくこうげき!" }
+"rush" = { name = "ラッシュサポート", description = "" }
+"beat" = { name = "ビートサポート", description = "" }
+"tango" = { name = "タンゴサポート", description = "" }
 
 [navis]
 "megaman" = { name = "ロックマン", run_message = "熱斗くん、にげてるばあいじゃ\nないよ!" }
