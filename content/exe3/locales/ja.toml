@@ -123,7 +123,7 @@ language = "ja"
 "bowlmanv3" = { name = "ボウルマンV3", description = "ボウリングのピンが\n全3れつをなぎはらう!" }
 "bowlmanv4" = { name = "ボウルマンV4", description = "ボウリングのピンが\n全3れつをなぎはらう!" }
 "navrcycl" = { name = "ナビリサイクル", description = "さいごにつかった\nナビチップをさいど使用!" }
-"foldrbak" = { name = "フォルダリターン", description = "フォルダのチップを\nすべてふっかつ&回復!" }
+"foldrbak" = { name = "フォルダリターン", description = "フォルダのチップを\nすべてふっかつ!" }
 "bass" = { name = "フォルテ", description = "てきエリアに\nシューティングバスター!" }
 "bass-137" = { name = "フォルテアナザー", description = "アースブレイカーで\nパネルをうちくだく!" }
 "serenade" = { name = "セレナード", description = "ホーリーショックの\nしょうげきはで攻撃!" }

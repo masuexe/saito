@@ -89,7 +89,7 @@ barriers.aura = barrier {
     behavior = "plain",
     hp = 1,
     threshold = 100,
-    timer = 1800,
+    timer = 3000,
     look = { sprite = AURA, anim = 0, palette = 0, attach_point = 0, hidden_parts = 0x03B00000, up_steps = 9, down_steps = 19 },
     sound = SOUND,
 }
@@ -100,7 +100,7 @@ barriers.life_aura = barrier {
     behavior = "plain",
     hp = 1,
     threshold = 200,
-    timer = 1800,
+    timer = 3000,
     look = { sprite = AURA, anim = 0, palette = 1, attach_point = 0, hidden_parts = 0x03D00000, up_steps = 9, down_steps = 19 },
     sound = SOUND,
 }

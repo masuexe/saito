@@ -339,6 +339,7 @@ local muramasa: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "has_damage", "damage_shown_variable", "library", "variable_damage" },
+    traits = { "no_plus_modifier" },
 }
 
 -- HeroSwrd (0x0CF): Mega sword cutting 3 panels ahead for 180, SFX `0x75`!

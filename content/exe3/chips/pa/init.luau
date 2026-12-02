@@ -59,6 +59,7 @@ local SPR = {
     boulder = asset.sprite("drill-boulder"), -- 10-35
     bowl_ball = asset.sprite("mistman"), -- 10-44
     bass_vanish = asset.sprite("bass-vanish"), -- 10-54
+    bass_vanish_beam = asset.sprite("bass-vanish-beam"), -- 10-55
     shield_look = attachment.look { sprite = asset.sprite("reflector-shield"), palette = 0 },
 }
 
@@ -1446,7 +1447,7 @@ local POISPHAR_CTRL = new.kind {
                     local tx = user.panel_x + user.facing
                     local ty = user.panel_y
                     if field.valid(tx, ty) then
-                        poison_statue.spawn(user, tx, ty, 300, 1, 0)
+                        poison_statue.spawn(user, tx, ty, 300, 1, 1, 0)
                     end
                 end
                 me.timer = 90
@@ -2152,31 +2153,31 @@ local MSTRSTYL_KIND = new.kind {
 }
 
 -- =============================================================================
--- 26. BassGS (0x138, `0x080FD918` -> `0x080D2DD8..0x080D2E50` -> `0x080EA0C6..0x080EA5B6`):
---     Vanishing World (NO DarkHole check, NO solid-panel abort since Bass floats!):
---     Warps MegaMan out, summons Bass (`08-12`, 49t blue shader + alpha fade-in), spawns `10-54`
---     (`bass-vanish`) at `(x+facing, y)`, fires 8-panel diamond `collision.piercing` at `t=15`
---     (`700 + bonus` Null, SFX `0xD3`), then at `t=30` plays SFX `0xED`, cracks all 8 hit panels
---     (`0x080EA53C` -> `field.crack`), shakes camera `60t`, and cycles explosions every `5t`!
+-- 26. BassGS (0x138, `0x080FD918` -> `0x080D2D9E..0x080D2E50` -> `0x080EA0C6..0x080EA5B6`):
+--     Vanishing World (NO DarkHole check; DOES check `user_panel_solid` at `0x080D2D9E`!):
+--     Warps MegaMan out, summons Bass (`08-12`, 49t blue shader + alpha fade-in) + `Eff[0x26]` cloak overlay,
+--     spawns `10-54` (`bass-vanish`: `anim 0` 31t + `SFX 0x93` -> `anim 1` 20t -> spawns `10-55` & holds `anim 2` 120t -> `anim 3` 17t),
+--     spawns `10-55` (`bass-vanish-beam` at `bass_cx + facing*86px`): white/`anim 0` -> at `t=15` clears white + `anim 1` +
+--     `SFX 0xD3` + palette flash + 8-panel diamond `THROWN_PIERCING_BREAK` (ROM row `0x22`), -> at `t=30` `anim 2`, hides at `t=38`!
 -- =============================================================================
-type BassBeamState = { tick: number }
+type BassBeamState = { tick: number, origin_x: number, origin_y: number }
 
 local BASSGS_BEAM_KIND = new.kind {
     id = "pa/bassgs-beam",
     pool = "effect",
-    state = { tick = "u8" },
+    state = { tick = "u8", origin_x = "u8", origin_y = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
             me.visible = true
             local sp = me.sprite
-            sp:load(SPR.bass_vanish)
+            sp:load(SPR.bass_vanish_beam) -- `10-55`
             sp.shadow = "with_sprite"
+            sp.white = true
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
-            me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             ;(me.state :: BassBeamState).tick = 0
+            battle.play_sound(SFX.vanish) -- SFX `0xD3`
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
@@ -2188,7 +2189,22 @@ local BASSGS_BEAM_KIND = new.kind {
             local s = me.state :: BassBeamState
             s.tick += 1
             if s.tick == 15 then
+                me.sprite.white = false
                 me.anim, me.anim_loaded = 1, 0xFF
+                dim_hitbox(me, {
+                    panel_x = s.origin_x,
+                    panel_y = s.origin_y,
+                    element = 0,
+                    z = 0,
+                    region = VANISHING_WORLD_REGION,
+                    hit_effect = sparks.plain,
+                    target = collision.hits_navis,
+                    self_type = navi_helpers.THROWN_PIERCING_BREAK, -- ROM `col 0x22/0x23`: Invis-piercing + Breaking + Mole!
+                    damage = me.damage,
+                    stamina = me.stamina,
+                    hit_mod = 3,
+                })
+                battle.palette_flash(1, 2, true, true)
             elseif s.tick == 30 then
                 me.anim, me.anim_loaded = 2, 0xFF
             elseif s.tick >= 38 then
@@ -2203,52 +2219,108 @@ local BASSGS_BEAM_KIND = new.kind {
     end,
 }
 
-type BassGsState = { panels: { number }, count: number, idx: number }
+type BassOrbState = { tick: number, origin_x: number, origin_y: number }
+
+local BASSGS_ORB_KIND = new.kind {
+    id = "pa/bassgs-orb",
+    pool = "effect",
+    state = { tick = "u8", origin_x = "u8", origin_y = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.bass_vanish) -- `10-54`
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            ;(me.state :: BassOrbState).tick = 0
+            battle.play_sound(SFX.fade) -- SFX `0x93`
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            if battle.over() then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: BassOrbState
+            s.tick += 1
+            if s.tick == 31 then
+                me.anim, me.anim_loaded = 1, 0xFF
+            elseif s.tick == 51 then
+                me.anim, me.anim_loaded = 2, 0xFF
+                local ocx, ocy = field.center(s.origin_x, s.origin_y)
+                local dir = if me.alliance == 0 then 1 else -1
+                local bx = int.i32(ocx + dir * 0x56_0000)
+                local beam = battle.spawn(BASSGS_BEAM_KIND, Vec3.new(bx, ocy, 0))
+                if beam then
+                    beam.panel_x, beam.panel_y = s.origin_x, s.origin_y
+                    beam.alliance, beam.flip = me.alliance, me.flip
+                    beam.run_while_dimmed = true
+                    beam:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                    local bs = beam.state :: BassBeamState
+                    bs.origin_x, bs.origin_y = s.origin_x, s.origin_y
+                end
+            elseif s.tick == 171 then
+                me.anim, me.anim_loaded = 3, 0xFF
+            elseif s.tick >= 188 then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:free()
+        end
+    end,
+}
+
+type BassGsState = { panels: { number }, count: number, idx: number, orb: Object? }
 
 local BASSGS_KIND = new.kind {
     id = "pa/bassgs-controller",
     pool = "effect",
-    state = { panels = "u8[8]", count = "u8", idx = "u8" },
+    state = { panels = "u8[8]", count = "u8", idx = "u8", orb = "object" },
     update = navi_helpers.navi_phases {
         name = "BassGS",
-        appear = navi_helpers.appear_shader(SPR.bass, 10, 6, 11, 32, nil, false),
+        appear = navi_helpers.appear_shader(SPR.bass, 10, 6, 11, 32, function(me: Object, t: number)
+            if t == 0 then
+                navi_helpers.spawn_synced_overlay(me, SPR.bass, 14, { flip = bit32.bxor(me.alliance, 1) })
+            end
+        end, false),
         effect = function(me: Object)
             local s = me.state :: BassGsState
             if me.phase_init == 0 then
-                navi_helpers.set_navi_anim(me, 0x0D)
-                local bx = me.panel_x + me.facing
-                if bx >= 1 and bx <= 6 then
-                    local beam = battle.spawn(BASSGS_BEAM_KIND)
-                    if beam then
-                        beam.panel_x, beam.panel_y = bx, me.panel_y
-                        beam.alliance, beam.flip = me.alliance, me.flip
-                        beam.run_while_dimmed = true
-                    end
+                -- ROM `A6BE 0x080D2D9E`: hole check after fade-in -> jump straight to `LEAVE` on hole!
+                if not navi_helpers.user_panel_solid(me) then
+                    navi_helpers.end_navi(me)
+                    return
                 end
+                navi_helpers.set_navi_anim(me, 0x0D)
                 s.count = 0
                 s.idx = 0
+                s.orb = nil
+                local bx = me.panel_x + me.facing
+                if bx >= 1 and bx <= 6 then
+                    local orb = battle.spawn(BASSGS_ORB_KIND)
+                    if orb then
+                        orb.panel_x, orb.panel_y = bx, me.panel_y
+                        orb.alliance, orb.flip = me.alliance, me.flip
+                        orb.run_while_dimmed = true
+                        orb:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
+                        local os = orb.state :: BassOrbState
+                        os.origin_x, os.origin_y = me.panel_x, me.panel_y
+                        s.orb = orb
+                    end
+                end
                 me.timer = 0
                 me.phase_init = 4
             end
-            if me.timer == 15 then
-                -- ROM 0x080EA380..0x080EA494: SFX 0xD3 + 8-panel piercing (non-breaking for sub=0) + white flash!
-                battle.play_sound(SFX.vanish)
-                dim_hitbox(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 0,
-                    z = 0,
-                    region = VANISHING_WORLD_REGION,
-                    hit_effect = sparks.plain,
-                    target = collision.hits_navis,
-                    self_type = collision.piercing,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.palette_flash(1, 2, true, true)
-            elseif me.timer == 30 then
-                -- ROM 0x080EA3AE..0x080EA59E: SFX 0xED + crack all non-hole panels in the 8-panel diamond!
+            if me.timer == 81 then
+                -- `51t` orb charge + `30t` beam expand (`t=81`): SFX `0xED` + crack all non-hole panels in diamond!
                 battle.play_sound(SFX.bonus)
                 battle.shake_camera(3, 60)
                 local n = 0
@@ -2264,7 +2336,7 @@ local BASSGS_KIND = new.kind {
                 s.count = n
                 s.idx = 0
             end
-            if me.timer >= 30 and me.timer < 90 and (me.timer - 30) % 5 == 0 and s.count > 0 then
+            if me.timer >= 81 and me.timer < 141 and (me.timer - 81) % 5 == 0 and s.count > 0 then
                 s.idx = (s.idx % s.count) + 1
                 local packed = s.panels[s.idx]
                 local px, py = bit32.band(packed, 7), bit32.rshift(packed, 4)
@@ -2276,7 +2348,8 @@ local BASSGS_KIND = new.kind {
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            if me.timer >= 110 then
+            local orb = s.orb
+            if me.timer >= 188 and (orb == nil or not orb.active) then
                 navi_helpers.end_navi(me)
             end
         end,

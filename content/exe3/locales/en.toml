@@ -123,7 +123,7 @@ language = "en"
 "bowlmanv3" = { name = "BowlMnV3", description = "Bowling pins sweep\nall 3 rows!" }
 "bowlmanv4" = { name = "BowlMnV4", description = "Bowling pins sweep\nall 3 rows!" }
 "navrcycl" = { name = "NavRcycl", description = "Replays the last\nNavi/Mega chip!" }
-"foldrbak" = { name = "FoldrBak", description = "Restores all chips\nto folder & heals!" }
+"foldrbak" = { name = "FoldrBak", description = "Restores all\nchips in\nyour folder!" }
 "bass" = { name = "Bass", description = "Fires machine-gun\nbarrage at enemy!" }
 "bass-137" = { name = "Bass+", description = "EarthBreaker smash\nshatters panels!" }
 "serenade" = { name = "Serenade", description = "HolyShock waves\nblast enemy area!" }

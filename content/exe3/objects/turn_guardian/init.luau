@@ -81,7 +81,7 @@ local SPAWN_CTRL_KIND = new.kind {
                         o.panel_x, o.panel_y = px, py
                         o.future_panel_x, o.future_panel_y = px, py
                         o.alliance, o.flip = side, 0
-                        o.element = 3
+                        o.element = 0
                         o:set_damage_word(GUARDIAN_DAMAGE)
                         o.run_while_dimmed = true
                         obstacle.register(o, side, 1)

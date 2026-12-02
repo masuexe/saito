@@ -9,5 +9,5 @@ return {
     beat_spares_dark = false,
     window_hides_every_console = true,
     charged_null_alt_routine = false,
-    refused_keeps_chip = true,
+    refused_keeps_chip = false,
 }

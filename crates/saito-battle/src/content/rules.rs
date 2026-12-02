@@ -1382,6 +1382,9 @@ pub struct BarrierTick {
     /// runs whenever its navi does: in the intro's pause, until the navi
     /// takes control (`status.paused_navi`), its timer counts.
     pub stops_while_paused: bool,
+    /// Wait/tick behavior: in EXE3, barriers continue ticking during chip dim/freeze (`stops_while_paused = true, ticks_while_dimmed = true`).
+    #[serde(default)]
+    pub ticks_while_dimmed: bool,
     /// What wind does to it.
     pub wind: BarrierWind,
     /// A `regrowing` barrier (EXE4's type 4): worn down, it stays up with

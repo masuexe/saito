@@ -12,6 +12,7 @@ local machine_gun = require("../navis/megaman/weapons/machine_gun")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("./status")
+local underground_hole = require("../objects/underground_hole")
 local zeroed = require("../chips/zeroed").zeroed
 local blindness_sprite = asset.sprite("blindness")
 local bubble_sprite = asset.sprite("bubble")
@@ -62,6 +63,7 @@ local roles: RolesSpec = {
     kinds = {
         charge_glow = charge_glow.kind,
         anti_recovery = anti_counters.anti_recovery,
+        dive_ripple = underground_hole.kind,
     },
     sounds = {
         appear = asset.sound("appear"),
