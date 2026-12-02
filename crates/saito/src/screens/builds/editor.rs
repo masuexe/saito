@@ -542,7 +542,7 @@ pub fn over(shell: &Shell, ids: &[&str], (x, y): (f32, f32)) -> bool {
 /// search, its sort and its rows: let go there, what it holds is taken out, as Del does ("drag it back to where it
 /// came from"). Never on a phone, whose library is a sheet, shut while a row is dragged.
 pub fn over_library(shell: &Shell, at: i32) -> bool {
-    !shell.scale.phone && over(shell, &["lib.search", "lib.search-fuzzy", "lib.search-desc", "lib.sort", "lib.direction", "lib.rows"], pointer_at(at))
+    !shell.scale.phone && over(shell, &["lib.search", "lib.search-fuzzy", "lib.search-desc", "lib.filter", "lib.filter-clear", "lib.sort", "lib.direction", "lib.rows"], pointer_at(at))
 }
 
 /// The row of list `id` (a `ListView`) under `(x, y)`, of the first `rows` of its rows: past the last, the last;

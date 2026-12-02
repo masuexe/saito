@@ -844,8 +844,8 @@ msgid "Dark Chip · Dark use / Light Chaos Unison"
 msgstr "ダークチップ・悪使用/善カオスユニゾン"
 
 msgctxt "filter"
-msgid "All"
-msgstr "すべて"
+msgid "Reset"
+msgstr "リセット"
 
 msgctxt "filter"
 msgid "S"
@@ -862,6 +862,10 @@ msgstr "G"
 msgctxt "filter"
 msgid "Navi"
 msgstr "ナビ"
+
+msgctxt "filter"
+msgid "Neutral"
+msgstr "中立"
 
 msgctxt "filter"
 msgid "Light"
