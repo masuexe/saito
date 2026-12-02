@@ -1,14 +1,14 @@
 --!strict
--- EXE2 PanlGrab (Chip 128) & AreaGrab (Chip 129) dimming controller & GrabShot (`0c-0e` `cannon`, `0:8L` -> `1:20E`).
+-- EXE2 PanlGrab (Chip 130) & AreaGrab (Chip 131) dimming controller & GrabShot (`0c-0e` `summon-seed`, `0:8L` -> `1:20E`).
 
 local collision = require("../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local regions = require("@exelib/regions")
 local sparks = require("./sparks")
 
-local GRAB_SHOT_SPRITE = asset.sprite("cannon")
-local FALL_SOUND = asset.sound("areagrab-fall")
-local LAND_SOUND = asset.sound("panel-crack")
+local GRAB_SHOT_SPRITE = asset.sprite("summon-seed")
+local FALL_SOUND = asset.sound("summon-seed") -- AE2E `Atk09` (`0x080A68A0`): SFX `0x78`
+local LAND_SOUND = asset.sound("panlout-swing") -- AE2E `Atk09` (`0x080A6900`): SFX `0x79`
 
 local START_Z, FALL_SPEED = 0x100_0000, 0x8_0000
 local STOLEN_TICKS = 0x708

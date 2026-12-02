@@ -22,6 +22,14 @@ fn full_sets_pass_the_content_audit() {
         }
         let found = saito_tools::content_audit::audit(&loaded.content, (*loaded.graphics).clone(), &loaded.numbers, Some(&loaded.sound), &languages);
         assert!(found.problems.is_empty(), "{game}: {:#?}", found.problems);
+        if game == "exe2" {
+            assert_eq!(loaded.graphics.hud.hp_palettes[0][1], 0x7fff, "EXE2 HUD text ink (index 1) must be white");
+            assert_eq!(loaded.graphics.hud.hp_palettes[0][7], 0x3acb, "EXE2 HP-box green border relocated to index 7");
+            assert_eq!(loaded.graphics.custom.advance_name_colors.len(), 3, "EXE2 Program Advance cycling name palettes");
+            let zh = (*loaded.graphics).clone().for_language("zh-Hans");
+            assert_eq!(zh.hud.language(), "en", "zh-Hans keeps English PixelText");
+            assert_eq!(zh.hud.banners[3].number_at, Some((104, 64)), "zh-Hans uses AE2J centered TURN {{n}} START! layout");
+        }
     }
 }
 

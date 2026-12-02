@@ -63,6 +63,9 @@ local CURSOR_TABLE = pointer_in_each({ 0x0800_CC18, 0x0800_CAD0 })
 -- Regular chip animated frame (`2 x 0x100` B = two 4x2 frames at `[0x0800CCDC]` US / `[0x0800CB94]` JP):
 local REGULAR = pointer_in_each({ 0x0800_CCDC, 0x0800_CB94 })
 
+-- Program Advance flashing text palette block (`0x086D2150` US / `0x086D2DB0` JP -> `0x020091B0` BG9..10):
+local PA_PALETTES = pointer_in_each({ 0x0801_1D28, 0x0801_1BB4 })
+
 -- Chip window preview pictures (`ChipTable[0x130..0x132]`, 8x7 tiles = 56 tiles = 0x700 bytes each):
 local PICTURE_BYTES = 0x700
 custom.OK = {
@@ -346,6 +349,16 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
     cursor_pal[6] = obj11_pal[13] -- index 5: `#f08800`
 
     local regular_addr = at(rom, REGULAR)
+    local pa_pal_addr = at(rom, PA_PALETTES)
+    local pa_pal0 = palette(rom, pa_pal_addr)
+    local pa_pal1 = palette(rom, pa_pal_addr + 0x20)
+    -- Three 4-color PA text flash sets (`{0, face, outline, 0}`): `#ffffff` white, `#83ff52` lime green, `#f66a00` orange
+    -- over `#313939` dark charcoal outline (`0x086D2150` US / `0x086D2DB0` JP).
+    local advance_name_colors: { { number } } = {
+        { 0, pa_pal0[7], pa_pal0[6], 0 },
+        { 0, pa_pal1[2], pa_pal0[6], 0 },
+        { 0, pa_pal0[8], pa_pal0[6], 0 },
+    }
 
     return {
         layout = {
@@ -401,6 +414,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
         cursor = custom.tiles(rom, CURSOR),
         cursor_palette = cursor_pal,
         regular = gba.join({ regular_frame(rom, regular_addr), regular_frame(rom, regular_addr + 0x100) }),
+        advance_name_colors = advance_name_colors,
         window_emblem = window_emblem(rom, aux_addr),
     }
 end
