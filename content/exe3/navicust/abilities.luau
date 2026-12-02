@@ -144,7 +144,7 @@ local gigfldr1: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "custom",
+    bug = "panel_trail",
     effects = { programs.giga_folder(1) },
 }
 
@@ -312,7 +312,7 @@ local fstgauge: NaviCustProgram = {
         "...#...",
         ".......",
     },
-    bug = "custom",
+    bug = "gauge",
     effects = { programs.fast_gauge() },
 }
 
@@ -664,7 +664,7 @@ local brakchrg: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "buster",
+    bug = "weapon",
     effects = { programs.brake_charge() },
 }
 
@@ -688,7 +688,7 @@ local shdwshoe: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "panel",
+    bug = "move",
     effects = { programs.shadow_shoes() },
 }
 
@@ -737,7 +737,7 @@ local collect: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "custom",
+    bug = "result",
     effects = { programs.outside("collect") },
 }
 
@@ -761,7 +761,7 @@ local oilbody: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "move",
+    bug = "encounter",
     effects = { programs.outside("oil-body") },
 }
 
@@ -785,7 +785,7 @@ local fish: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "move",
+    bug = "encounter",
     effects = { programs.outside("fish") },
 }
 
@@ -809,7 +809,7 @@ local battery: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "move",
+    bug = "encounter",
     effects = { programs.outside("battery") },
 }
 
@@ -833,7 +833,7 @@ local jungle: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "move",
+    bug = "encounter",
     effects = { programs.outside("jungle") },
 }
 
@@ -857,7 +857,7 @@ local sneakrun: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "move",
+    bug = "encounter",
     effects = { programs.outside("sneak-run") },
 }
 
@@ -881,7 +881,7 @@ local press: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "move",
+    bug = "hp",
     effects = { programs.outside("press") },
 }
 
@@ -905,7 +905,7 @@ local engychng: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "custom",
+    bug = "hp",
     effects = { programs.outside("energy-change") },
 }
 
@@ -977,7 +977,7 @@ local darklcns: NaviCustProgram = {
         ".......",
         ".......",
     },
-    bug = "hp",
+    bug = "custom_down",
     effects = { programs.dark_license() },
 }
 

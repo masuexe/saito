@@ -3695,5 +3695,360 @@ mod tests {
         assert!(ticks_stop.is_empty(), "BugStop must not auto-fire any chips: {ticks_stop:?}");
         assert_eq!(dmg_stop, 0, "BugStop must not deal chip damage with no inputs (dealt={dmg_stop})");
     }
+
+    /// Full ROM-authentic EXE3 NaviCust compiler verification (`bn3.gba` `A6BE`):
+    /// - Mutual-exclusion conflict groups (`0x0803B4C0`): multiple supports (`Beat + Rush`),
+    ///   multiple stage setters (`SetGreen + SetIce`), multiple B+Left guards (`Block + Shield`).
+    /// - Left-to-right Command Line execution (`0x0803B528` / `0x0803C75E`): rightmost single-slot
+    ///   program wins when BugStop cancels the conflict bug; `overview` omits disabled/overridden entries.
+    /// - All 4 inherent self-bugs (`0x0803B740`): `GigFldr1` (`panel_trail`), `DarkLcns` (`custom_down`),
+    ///   cancelled by BugStop and preserved across Bug Style battle-start roll.
+    /// - Reassigned EXE3 bug behaviors (`0x0803C3E8`): `panel` (own-cracked Lv1 / own-poison Lv2+),
+    ///   `gauge` (`SlowGauge`), `weapon` (RockCube / Bubble / Taunt charge-shot override), `move` (`ShdwShoe`),
+    ///   `encounter` (`SneakRun`), and `result` (`Collect`).
+    #[test]
+    fn exe3_navicust_conflict_groups_inherent_bugs_and_all_bug_types() {
+        use crate::testing::{PlacedProgram, program_colors, set_navicust};
+        use saito_battle::battle::{Battle, TickEvents};
+        use saito_battle::field::PanelType;
+        use saito_battle::input::{PlayerTick, ScreenChoice, keys};
+        use saito_battle::object::Pool;
+        use saito_battle::setup::GaugeSpeed;
+
+        let content = crate::testing::exe3_content();
+        let builds = Builds::of(&content, "exe3").unwrap();
+        let base = builds.new_build(&content, "white").unwrap();
+
+        let prog = |k: &str| ids::entry(&content, "exe3", "navicust_programs", k).unwrap();
+        let col = |p, name: &str| program_colors(&content, p).iter().position(|c| *c == name).unwrap() as u8;
+        let panel_id = |name: &str| {
+            PanelType(content.rules().panels.names.iter().position(|n| n == name).unwrap() as u8)
+        };
+        let has_bug = |ov: &Overview, k: &str, min_lv: u8| {
+            ov.bugs.iter().any(|b| matches!(b, Bug::Named { key, extent: Extent::Level(lv) } if key == k && *lv >= min_lv))
+        };
+        let has_ability = |ov: &Overview, p| ov.abilities.iter().any(|s| matches!(s, Source::Entry(e) if *e == p));
+
+        let beat = prog("beat");
+        let rush = prog("rush");
+        let bugstop = prog("bugstop");
+        let gigfldr1 = prog("gigfldr1");
+        let darklcns = prog("darklcns");
+        let setgreen = prog("setgreen");
+        let setice = prog("setice");
+        let fstgauge = prog("fstgauge");
+        let brakchrg = prog("brakchrg");
+        let weaplv_1 = prog("weaplv-1");
+        let block = prog("block");
+        let shield = prog("shield");
+        let shdwshoe = prog("shdwshoe");
+        let collect = prog("collect");
+        let sneakrun = prog("sneakrun");
+
+        // 1. Multiple supports (`Beat` + `Rush`) without BugStop -> conflict group 16 (`support` bug Lv 2):
+        //    BOTH supports disabled in battle and omitted from NC overview.
+        //    (Playable 5x5 board is x=1..5, y=1..5 with Command Line at y=3.)
+        let mut multi_sup = base.clone();
+        set_navicust(
+            &content,
+            &mut multi_sup,
+            &[
+                PlacedProgram { program: beat, color: col(beat, "white"), x: 2, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: rush, color: col(rush, "yellow"), x: 5, y: 3, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ov_sup = Checked::of(&content, "exe3", &multi_sup).overview(&content, &multi_sup).unwrap();
+        assert!(has_bug(&ov_sup, "support", 2), "Beat + Rush must trigger support bug Lv2+: {:?}", ov_sup.bugs);
+        assert!(!has_ability(&ov_sup, beat) && !has_ability(&ov_sup, rush), "disabled supports must be omitted from overview");
+        let b_sup = crate::check::set_up(&content, &Match { sides: [multi_sup, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert!(b_sup.stats[0].support.is_none(), "support bug must keep all supports disabled");
+
+        // 2. Multiple supports WITH BugStop -> support bug cancelled, rightmost support on Command Line wins.
+        let mut rush_wins = base.clone();
+        set_navicust(
+            &content,
+            &mut rush_wins,
+            &[
+                PlacedProgram { program: bugstop, color: col(bugstop, "white"), x: 2, y: 4, rotation: 0, compressed: true },
+                PlacedProgram { program: beat, color: col(beat, "white"), x: 3, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: rush, color: col(rush, "yellow"), x: 5, y: 3, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ov_rw = Checked::of(&content, "exe3", &rush_wins).overview(&content, &rush_wins).unwrap();
+        assert!(ov_rw.bugs.is_empty(), "BugStop cancels support conflict bug: {:?}", ov_rw.bugs);
+        assert!(has_ability(&ov_rw, rush) && !has_ability(&ov_rw, beat), "rightmost Rush must be the sole active support");
+
+        let mut beat_wins = base.clone();
+        set_navicust(
+            &content,
+            &mut beat_wins,
+            &[
+                PlacedProgram { program: bugstop, color: col(bugstop, "white"), x: 2, y: 4, rotation: 0, compressed: true },
+                PlacedProgram { program: rush, color: col(rush, "yellow"), x: 2, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: beat, color: col(beat, "white"), x: 4, y: 3, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ov_bw = Checked::of(&content, "exe3", &beat_wins).overview(&content, &beat_wins).unwrap();
+        assert!(ov_bw.bugs.is_empty(), "BugStop cancels support conflict bug: {:?}", ov_bw.bugs);
+        assert!(has_ability(&ov_bw, beat) && !has_ability(&ov_bw, rush), "rightmost Beat must be the sole active support");
+
+        // 3. Inherent self-bugs (`0x0803B740`): GigFldr1 (`panel_trail`) & DarkLcns (`custom_down`),
+        //    cancelled by BugStop and preserved under Bug Style.
+        let mut giga_side = base.clone();
+        builds.take_preset(&content, &mut giga_side, "style_type", "bug").unwrap();
+        set_navicust(
+            &content,
+            &mut giga_side,
+            &[PlacedProgram { program: gigfldr1, color: col(gigfldr1, "purple"), x: 3, y: 3, rotation: 0, compressed: true }],
+            0,
+        );
+        let ov_giga = Checked::of(&content, "exe3", &giga_side).overview(&content, &giga_side).unwrap();
+        assert!(has_bug(&ov_giga, "panel_trail", 1), "GigFldr1 must emit inherent panel_trail bug: {:?}", ov_giga.bugs);
+        let mut b_giga = crate::check::set_up(&content, &Match { sides: [giga_side.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        b_giga.tick(&Default::default(), Default::default());
+        assert_eq!(b_giga.stats[0].bugs.panel_trail_kind, 4, "GigFldr1 sets poison panel trail (4) even under Bug Style");
+
+        set_navicust(
+            &content,
+            &mut giga_side,
+            &[
+                PlacedProgram { program: gigfldr1, color: col(gigfldr1, "purple"), x: 3, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: bugstop, color: col(bugstop, "white"), x: 2, y: 4, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ov_giga_stop = Checked::of(&content, "exe3", &giga_side).overview(&content, &giga_side).unwrap();
+        assert!(ov_giga_stop.bugs.is_empty(), "BugStop must cancel GigFldr1 inherent bug: {:?}", ov_giga_stop.bugs);
+        let stats_giga_stop = crate::check::round_stats(&content, &Match { sides: [giga_side, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(stats_giga_stop[0].bugs.panel_trail_kind, 0xFF, "BugStop clears GigFldr1 poison trail");
+
+        let mut dark_side = base.clone();
+        builds.take_preset(&content, &mut dark_side, "style_type", "bug").unwrap();
+        set_navicust(
+            &content,
+            &mut dark_side,
+            &[PlacedProgram { program: darklcns, color: col(darklcns, "dark"), x: 3, y: 3, rotation: 0, compressed: true }],
+            0,
+        );
+        let ov_dark = Checked::of(&content, "exe3", &dark_side).overview(&content, &dark_side).unwrap();
+        assert!(has_bug(&ov_dark, "custom_down", 1), "DarkLcns must emit inherent custom_down bug: {:?}", ov_dark.bugs);
+        let mut b_dark = crate::check::set_up(&content, &Match { sides: [dark_side.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        b_dark.tick(&Default::default(), Default::default());
+        assert_eq!(b_dark.stats[0].custom_level, 4, "DarkLcns reduces custom_level by 1 even under Bug Style");
+
+        set_navicust(
+            &content,
+            &mut dark_side,
+            &[
+                PlacedProgram { program: darklcns, color: col(darklcns, "dark"), x: 3, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: bugstop, color: col(bugstop, "white"), x: 2, y: 4, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ov_dark_stop = Checked::of(&content, "exe3", &dark_side).overview(&content, &dark_side).unwrap();
+        assert!(ov_dark_stop.bugs.is_empty(), "BugStop must cancel DarkLcns inherent bug: {:?}", ov_dark_stop.bugs);
+        let stats_dark_stop = crate::check::round_stats(&content, &Match { sides: [dark_side, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(stats_dark_stop[0].custom_level, 5, "BugStop restores custom_level to 5");
+
+        // 4. Panel bug (`0x0803C554`): Lv 1 cracks own 9 panels; Lv 2+ poisons own 9 panels;
+        //    with BugStop, rightmost Set* wins across the whole field.
+        let mut set_lv1 = base.clone();
+        builds.take_preset(&content, &mut set_lv1, "style_type", "team").unwrap();
+        set_navicust(
+            &content,
+            &mut set_lv1,
+            &[PlacedProgram { program: setgreen, color: col(setgreen, "green"), x: 2, y: 1, rotation: 1, compressed: true }],
+            0,
+        );
+        let ov_p1 = Checked::of(&content, "exe3", &set_lv1).overview(&content, &set_lv1).unwrap();
+        assert!(has_bug(&ov_p1, "panel", 1) && !has_ability(&ov_p1, setgreen), "misplaced SetGreen triggers panel Lv1: {:?}", ov_p1.bugs);
+        let mut b_p1 = crate::check::set_up(&content, &Match { sides: [set_lv1, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        b_p1.tick(&Default::default(), Default::default());
+        assert_eq!(b_p1.field.panel(1, 1).unwrap().kind, panel_id("cracked"), "panel bug Lv1 cracks own panels");
+        assert_eq!(b_p1.field.panel(4, 1).unwrap().kind, panel_id("normal"), "panel bug Lv1 leaves opponent panels normal");
+
+        let mut set_lv2 = base.clone();
+        builds.take_preset(&content, &mut set_lv2, "style_type", "team").unwrap();
+        set_navicust(
+            &content,
+            &mut set_lv2,
+            &[
+                PlacedProgram { program: setgreen, color: col(setgreen, "green"), x: 2, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: setice, color: col(setice, "green"), x: 4, y: 3, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ov_p2 = Checked::of(&content, "exe3", &set_lv2).overview(&content, &set_lv2).unwrap();
+        assert!(has_bug(&ov_p2, "panel", 2) && !has_ability(&ov_p2, setgreen) && !has_ability(&ov_p2, setice));
+        let mut b_p2 = crate::check::set_up(&content, &Match { sides: [set_lv2, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        b_p2.tick(&Default::default(), Default::default());
+        assert_eq!(b_p2.field.panel(1, 1).unwrap().kind, panel_id("poison"), "panel bug Lv2+ poisons own panels");
+        assert_eq!(b_p2.field.panel(4, 1).unwrap().kind, panel_id("normal"), "panel bug Lv2+ leaves opponent panels normal");
+
+        let mut set_stop = base.clone();
+        builds.take_preset(&content, &mut set_stop, "style_type", "team").unwrap();
+        set_navicust(
+            &content,
+            &mut set_stop,
+            &[
+                PlacedProgram { program: bugstop, color: col(bugstop, "white"), x: 2, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: setgreen, color: col(setgreen, "green"), x: 2, y: 2, rotation: 0, compressed: true },
+                PlacedProgram { program: setice, color: col(setice, "green"), x: 4, y: 3, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ov_ps = Checked::of(&content, "exe3", &set_stop).overview(&content, &set_stop).unwrap();
+        assert!(ov_ps.bugs.is_empty() && has_ability(&ov_ps, setice) && !has_ability(&ov_ps, setgreen));
+        let mut b_ps = crate::check::set_up(&content, &Match { sides: [set_stop, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        b_ps.tick(&Default::default(), Default::default());
+        assert_eq!(b_ps.field.panel(1, 1).unwrap().kind, panel_id("ice"), "rightmost SetIce wins with BugStop");
+        assert_eq!(b_ps.field.panel(4, 1).unwrap().kind, panel_id("ice"), "SetIce applies to full field");
+
+        // 5. FstGauge bug (`0x0803C57C`): slows Custom Gauge to SlowGauge and omits FstGauge from overview.
+        let mut gauge_side = base.clone();
+        set_navicust(
+            &content,
+            &mut gauge_side,
+            &[PlacedProgram { program: fstgauge, color: col(fstgauge, "pink"), x: 3, y: 1, rotation: 1, compressed: true }],
+            0,
+        );
+        let ov_g = Checked::of(&content, "exe3", &gauge_side).overview(&content, &gauge_side).unwrap();
+        assert!(has_bug(&ov_g, "gauge", 1) && !has_ability(&ov_g, fstgauge), "misplaced FstGauge triggers gauge bug: {:?}", ov_g.bugs);
+        let stats_g = crate::check::round_stats(&content, &Match { sides: [gauge_side, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(stats_g[0].gauge_speed, GaugeSpeed::Slow, "gauge bug forces SlowGauge");
+
+        // 6. Weapon bug (`0x0803C624` / `0x080B5544`): Lv1 RockCube, Lv2 Bubble, Lv3 Taunt, overriding elemental Style charge.
+        let mut wbug1 = base.clone();
+        builds.take_preset(&content, &mut wbug1, "style_type", "guts").unwrap();
+        builds.take_preset(&content, &mut wbug1, "style_element", "heat").unwrap();
+        set_navicust(
+            &content,
+            &mut wbug1,
+            &[PlacedProgram { program: brakchrg, color: col(brakchrg, "orange"), x: 2, y: 1, rotation: 1, compressed: true }],
+            0,
+        );
+        let ov_w1 = Checked::of(&content, "exe3", &wbug1).overview(&content, &wbug1).unwrap();
+        assert!(has_bug(&ov_w1, "weapon", 1), "misplaced BrakChrg triggers weapon Lv1: {:?}", ov_w1.bugs);
+        let stats_w1 = crate::check::round_stats(&content, &Match { sides: [wbug1.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(content.defs.weapon(stats_w1[0].weapons.charge_shot.unwrap()).key, "megaman/charged-shot/bug-rock-cube");
+
+        // Verify Lv1 weapon bug actually spawns a RockCube in battle when charged and released!
+        let m_cube = Match { sides: [wbug1, base.clone()], ..Match::empty(&content, "exe3").unwrap() };
+        let mut b_cube = Battle::new(m_cube.round(&content, 1), content.clone());
+        let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+        for _ in 0..400 {
+            b_cube.tick(&[ok.clone(), ok.clone()], TickEvents::default());
+            if !b_cube.paused && b_cube.round.battle_time > 15 {
+                break;
+            }
+        }
+        let hold_b = PlayerTick { held: keys::B, ..Default::default() };
+        for _ in 0..210 {
+            b_cube.tick(&[hold_b.clone(), PlayerTick::default()], TickEvents::default());
+        }
+        for _ in 0..20 {
+            b_cube.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents::default());
+        }
+        let spawned_cube = b_cube
+            .objects
+            .in_order()
+            .any(|r| r.pool == Pool::Attack && b_cube.local_kind_key(r) == "rockcube/rock");
+        assert!(spawned_cube, "weapon bug Lv1 charged shot must spawn a RockCube obstacle in battle");
+
+        let mut wbug2 = base.clone();
+        set_navicust(
+            &content,
+            &mut wbug2,
+            &[
+                PlacedProgram { program: brakchrg, color: col(brakchrg, "orange"), x: 2, y: 1, rotation: 1, compressed: true },
+                PlacedProgram { program: weaplv_1, color: col(weaplv_1, "white"), x: 2, y: 3, rotation: 0, compressed: false },
+            ],
+            0,
+        );
+        let stats_w2 = crate::check::round_stats(&content, &Match { sides: [wbug2.clone(), base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(content.defs.weapon(stats_w2[0].weapons.charge_shot.unwrap()).key, "megaman/charged-shot/bug-bubble");
+
+        // Verify Lv2 weapon bug (Bubble) executes cleanly in battle when charged and released.
+        let m_bub = Match { sides: [wbug2, base.clone()], ..Match::empty(&content, "exe3").unwrap() };
+        let mut b_bub = Battle::new(m_bub.round(&content, 1), content.clone());
+        for _ in 0..400 {
+            b_bub.tick(&[ok.clone(), ok.clone()], TickEvents::default());
+            if !b_bub.paused && b_bub.round.battle_time > 15 {
+                break;
+            }
+        }
+        for _ in 0..115 {
+            b_bub.tick(&[hold_b.clone(), PlayerTick::default()], TickEvents::default());
+        }
+        for _ in 0..20 {
+            b_bub.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents::default());
+        }
+
+        let mut wbug3 = base.clone();
+        set_navicust(
+            &content,
+            &mut wbug3,
+            &[
+                PlacedProgram { program: weaplv_1, color: col(weaplv_1, "white"), x: 2, y: 3, rotation: 0, compressed: false },
+                PlacedProgram { program: weaplv_1, color: col(weaplv_1, "white"), x: 2, y: 2, rotation: 0, compressed: false },
+            ],
+            0,
+        );
+        let stats_w3 = crate::check::round_stats(&content, &Match { sides: [wbug3, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
+        assert_eq!(content.defs.weapon(stats_w3[0].weapons.charge_shot.unwrap()).key, "megaman/charged-shot/bug-taunt");
+
+        // 7. Block + Shield conflict (group 5 -> move bug), ShdwShoe (`move`), SneakRun (`encounter`), Collect (`result`).
+        let mut guards_conflict = base.clone();
+        builds.take_preset(&content, &mut guards_conflict, "style_type", "custom").unwrap();
+        set_navicust(
+            &content,
+            &mut guards_conflict,
+            &[
+                PlacedProgram { program: block, color: col(block, "blue"), x: 2, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: shield, color: col(shield, "blue"), x: 5, y: 3, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ov_gc = Checked::of(&content, "exe3", &guards_conflict).overview(&content, &guards_conflict).unwrap();
+        assert!(has_bug(&ov_gc, "move", 2), "Block + Shield must trigger conflict group 5 move bug Lv2+: {:?}", ov_gc.bugs);
+        assert!(has_ability(&ov_gc, shield) && !has_ability(&ov_gc, block), "rightmost Shield wins back_special slot");
+
+        let mut shdw_side = base.clone();
+        builds.take_preset(&content, &mut shdw_side, "style_type", "guts").unwrap();
+        set_navicust(
+            &content,
+            &mut shdw_side,
+            &[PlacedProgram { program: shdwshoe, color: col(shdwshoe, "red"), x: 2, y: 2, rotation: 0, compressed: true }],
+            0,
+        );
+        let ov_shdw = Checked::of(&content, "exe3", &shdw_side).overview(&content, &shdw_side).unwrap();
+        assert!(has_bug(&ov_shdw, "move", 1) && !has_bug(&ov_shdw, "panel", 1), "ShdwShoe bug must be move, not panel: {:?}", ov_shdw.bugs);
+
+        let mut enc_side = base.clone();
+        set_navicust(
+            &content,
+            &mut enc_side,
+            &[PlacedProgram { program: sneakrun, color: col(sneakrun, "yellow"), x: 2, y: 2, rotation: 0, compressed: true }],
+            0,
+        );
+        let ov_enc = Checked::of(&content, "exe3", &enc_side).overview(&content, &enc_side).unwrap();
+        assert!(has_bug(&ov_enc, "encounter", 1), "SneakRun bug must be encounter: {:?}", ov_enc.bugs);
+
+        let mut res_side = base.clone();
+        set_navicust(
+            &content,
+            &mut res_side,
+            &[
+                PlacedProgram { program: collect, color: col(collect, "pink"), x: 3, y: 3, rotation: 0, compressed: true },
+                PlacedProgram { program: weaplv_1, color: col(weaplv_1, "pink"), x: 3, y: 1, rotation: 0, compressed: false },
+            ],
+            0,
+        );
+        let ov_res = Checked::of(&content, "exe3", &res_side).overview(&content, &res_side).unwrap();
+        assert!(has_bug(&ov_res, "result", 1), "Collect same-color adjacency must trigger result bug: {:?}", ov_res.bugs);
+    }
 }
 

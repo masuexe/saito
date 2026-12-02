@@ -98,6 +98,19 @@ function styles.select_charge_shot(side: number)
     if stats.navi.forms == nil then
         return
     end
+    -- A6BE 0x080B5546..0x080B5554: NaviCust weapon bug (stat 0x0C = 1/2/3 from BrakChrg / WeapLV+1)
+    -- takes priority over Shadow / Style elemental charge shots.
+    local wbug: number = stats.weapon_bug or 0
+    if wbug == 1 then
+        stats.charge_shot_weapon = charged_shot.bug_rock_cube
+        return
+    elseif wbug == 2 then
+        stats.charge_shot_weapon = charged_shot.bug_bubble
+        return
+    elseif wbug >= 3 then
+        stats.charge_shot_weapon = charged_shot.bug_taunt
+        return
+    end
     local setup = rules.setup()
     local st: string = setup.style_type or "normal"
     local el: string = if st == "normal" then "null" else (setup.style_element or "null")
