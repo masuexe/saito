@@ -11,7 +11,7 @@
 import { Theme, Audit, I18n } from "../../theme.slint";
 import { Nav, Focusable, Drag } from "../../nav.slint";
 import { Shell, Hint, PadButton } from "../../shell.slint";
-import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, ScrollPage, Refusal, ProblemNote, WordButton } from "../../widgets.slint";
+import { Cut, PanelBack, Label, Field, Select, Button, ButtonKind, ListView, RowTouch, ScrollPage, Refusal, ProblemNote, WordButton, SearchModeBar } from "../../widgets.slint";
 import { Tween, Flash, Shake, Count } from "../../motion.slint";
 import { ChipCell, ChipKind, ChipRow, VersionMark } from "../../build.slint";
 import { ChipDetail, LibraryRow, LibraryHead, DropGap, LiftedRow, RemoveTarget, AbdProfileBar } from "folder.slint";
@@ -347,6 +347,7 @@ component AutoLibraryRowView inherits Rectangle {
 
 // The library: its title, the search field, the sort and its direction, and its rows.
 component ChipsPane inherits Rectangle {
+    property <length> mode-extra: Theme.handheld ? 32px : 28px;
     shake := Shake {
         seq: AutoBattleView.refused-seq;
     }
@@ -362,11 +363,21 @@ component ChipsPane inherits Rectangle {
         descending: AutoBattleView.descending;
     }
 
+    SearchModeBar {
+        x: Theme.phone ? 0px : 4px;
+        y: 46px;
+        width: parent.width - self.x;
+        fuzzy: Shell.search-fuzzy-multilang;
+        desc: Shell.search-match-description;
+        fuzzy-nav: "lib.search-fuzzy";
+        desc-nav: "lib.search-desc";
+    }
+
     list := ListView {
         x: Theme.phone ? 0px : 4px;
-        y: 52px;
+        y: 52px + root.mode-extra;
         width: parent.width - self.x;
-        height: parent.height - 52px;
+        height: parent.height - self.y;
         nav: "lib.rows";
         count: AutoBattleView.chips.length;
         row-height: Theme.list-row;

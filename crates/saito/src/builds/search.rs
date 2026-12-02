@@ -19,6 +19,26 @@ use std::sync::Arc;
 /// Chinese pinyin and English names).
 pub const MAX_QUERY_LEN: usize = 48;
 
+/// User-configurable search matching options (`S-197`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SearchOptions {
+    /// Whether to match against descriptions and card effect lines (Tiers 3 & 4).
+    /// Defaults to `false` so name searches do not mix in unrelated items whose
+    /// descriptions happen to contain the keyword.
+    pub match_description: bool,
+    /// Whether to enable fuzzy & cross-language matching (pinyin, romaji, English
+    /// GBA abbreviations, CJK/kana subsequences, and other locales' names/keys).
+    /// When `false`, only direct normalized substrings of the active UI language
+    /// are matched.
+    pub fuzzy_multilang: bool,
+}
+
+impl Default for SearchOptions {
+    fn default() -> Self {
+        Self { match_description: false, fuzzy_multilang: true }
+    }
+}
+
 /// Match quality tier: lower values sort earlier while preserving the chosen
 /// library sort order inside each tier.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -34,16 +54,19 @@ pub enum Tier {
     /// matching.
     OtherLanguage = 2,
     /// Match against the active UI language's description or card effect lines
-    /// (direct substring, pinyin, or romaji).
+    /// (direct substring, plus pinyin/romaji when `fuzzy_multilang` is enabled).
     Description = 3,
     /// Match against another locale's description or card effect lines (direct
-    /// substring, pinyin, or romaji).
+    /// substring, pinyin, or romaji; requires both `match_description` and
+    /// `fuzzy_multilang`).
     OtherDescription = 4,
 }
 
 /// A parsed search query, reused across every row of a library listing.
 #[derive(Clone, Debug)]
 pub struct Query {
+    /// Matching options controlling fuzzy/cross-language & description matching.
+    opts: SearchOptions,
     /// Normalized query (fullwidth→halfwidth, katakana→hiragana, circled
     /// button glyphs→ASCII, lowercased, trimmed).
     norm: String,
@@ -68,8 +91,14 @@ pub struct Query {
 }
 
 impl Query {
-    /// Parse `raw` into a reusable query.
+    /// Parse `raw` into a reusable query using default [`SearchOptions`].
+    #[cfg(test)]
     pub fn new(raw: &str) -> Self {
+        Self::with_options(raw, SearchOptions::default())
+    }
+
+    /// Parse `raw` into a reusable query with explicit [`SearchOptions`].
+    pub fn with_options(raw: &str, opts: SearchOptions) -> Self {
         let norm = normalize_text(raw.trim());
         let compact = strip_separators(&norm);
         let compact_chars = compact.chars().count();
@@ -84,7 +113,7 @@ impl Query {
         let english_folded = ascii_alnum.as_deref().map(fold_english_stems);
         let english_skeleton = english_folded.as_deref().map(consonant_skeleton).filter(|s| s.len() >= 4);
 
-        Self { norm, compact, ascii_alnum, pinyin_q, romaji_q, english_folded, english_skeleton, has_non_ascii, compact_chars }
+        Self { opts, norm, compact, ascii_alnum, pinyin_q, romaji_q, english_folded, english_skeleton, has_non_ascii, compact_chars }
     }
 
     /// Whether the query is empty (matches everything without re-ordering).
@@ -92,10 +121,13 @@ impl Query {
         self.compact.is_empty()
     }
 
-    /// Whether this query is long enough to check other locales' descriptions
-    /// (≥ 2 non-ASCII chars, or ≥ 3 ASCII chars to avoid 2-letter cross-language
-    /// description noise).
+    /// Whether this query is allowed and long enough to check other locales'
+    /// descriptions (requires both `match_description` and `fuzzy_multilang`,
+    /// and ≥ 2 non-ASCII chars or ≥ 3 ASCII chars to avoid 2-letter noise).
     pub fn can_match_other_description(&self) -> bool {
+        if !self.opts.match_description || !self.opts.fuzzy_multilang {
+            return false;
+        }
         if self.has_non_ascii { self.compact_chars >= 2 } else { self.compact_chars >= 3 }
     }
 
@@ -112,26 +144,30 @@ impl Query {
             return Some(Tier::DisplayName);
         }
 
-        // Tier 1: Phonetic (pinyin / romaji), English GBA abbreviations, or
-        // CJK/kana subsequence on active display name.
-        if self.matches_fuzzy_name(display_name) {
-            return Some(Tier::DisplayFuzzy);
+        if self.opts.fuzzy_multilang {
+            // Tier 1: Phonetic (pinyin / romaji), English GBA abbreviations, or
+            // CJK/kana subsequence on active display name.
+            if self.matches_fuzzy_name(display_name) {
+                return Some(Tier::DisplayFuzzy);
+            }
+
+            // Tier 2: Any other locale's name (or internal key), using full direct
+            // + phonetic (pinyin / romaji) + GBA-abbreviation + subsequence match.
+            for &candidate in other_names {
+                if candidate.is_empty() || candidate == display_name {
+                    continue;
+                }
+                if self.matches_direct(candidate) || self.matches_fuzzy_name(candidate) {
+                    return Some(Tier::OtherLanguage);
+                }
+            }
         }
 
-        // Tier 2: Any other locale's name (or internal key), using full direct
-        // + phonetic (pinyin / romaji) + GBA-abbreviation + subsequence match.
-        for &candidate in other_names {
-            if candidate.is_empty() || candidate == display_name {
-                continue;
-            }
-            if self.matches_direct(candidate) || self.matches_fuzzy_name(candidate) {
-                return Some(Tier::OtherLanguage);
-            }
-        }
-
-        // Tier 3: Active UI language description / effect text (require ≥ 2
-        // chars so single-character queries stay focused on names).
-        if self.compact_chars >= 2
+        // Tier 3: Active UI language description / effect text (opt-in via
+        // `match_description`; require ≥ 2 chars so single-character queries stay
+        // focused on names).
+        if self.opts.match_description
+            && self.compact_chars >= 2
             && let Some(desc) = description
             && !desc.is_empty()
             && self.matches_description_text(desc)
@@ -339,7 +375,10 @@ impl Query {
     fn matches_description_text(&self, desc: &str) -> bool {
         let desc_norm = normalize_text(desc);
         let desc_compact = strip_separators(&desc_norm);
-        if desc_norm.contains(&self.norm) || desc_compact.contains(&self.compact) || self.matches_pinyin(desc) || self.matches_romaji(&desc_norm) {
+        if desc_norm.contains(&self.norm) || desc_compact.contains(&self.compact) {
+            return true;
+        }
+        if self.opts.fuzzy_multilang && (self.matches_pinyin(desc) || self.matches_romaji(&desc_norm)) {
             return true;
         }
         if let Some(q_alnum) = &self.ascii_alnum {
@@ -1019,18 +1058,24 @@ mod tests {
         for q in ["kawarimi", "かわりみ", "tishen", "替身"] {
             assert_eq!(Query::new(q).match_item("AntiDmg", &["カワリミ", "替身", "antidmg"], None, &[]), Some(Tier::OtherLanguage), "en UI query={q}");
         }
-        // Cross-language description search: Japanese UI typing Chinese `喇喇叭叭`/`llbb` finds `ファンファーレ`,
+        // Cross-language description search (opt-in via `match_description: true`):
+        // Japanese UI typing Chinese `喇喇叭叭`/`llbb` finds `ファンファーレ`,
         // and Chinese UI typing Japanese `しゅりけん`/`syuriken` finds `替身`.
+        let with_desc = SearchOptions { match_description: true, fuzzy_multilang: true };
         assert_eq!(
             Query::new("喇喇叭叭").match_item("ファンファーレ", &["加油歌", "fanfare"], Some("ラッパをおき無敵になる"), &["放置喇喇叭叭 演奏中 自身转为无敌状态!"]),
+            None
+        );
+        assert_eq!(
+            Query::with_options("喇喇叭叭", with_desc).match_item("ファンファーレ", &["加油歌", "fanfare"], Some("ラッパをおき無敵になる"), &["放置喇喇叭叭 演奏中 自身转为无敌状态!"]),
             Some(Tier::OtherDescription)
         );
         assert_eq!(
-            Query::new("llbb").match_item("ファンファーレ", &["加油歌", "fanfare"], Some("ラッパをおき無敵になる"), &["放置喇喇叭叭 演奏中 自身转为无敌状态!"]),
+            Query::with_options("llbb", with_desc).match_item("ファンファーレ", &["加油歌", "fanfare"], Some("ラッパをおき無敵になる"), &["放置喇喇叭叭 演奏中 自身转为无敌状态!"]),
             Some(Tier::OtherDescription)
         );
         assert_eq!(
-            Query::new("syuriken").match_item("替身", &["カワリミ", "antidmg"], Some("向敌方设置陷阱"), &["てきにワナをはる 攻撃にあたると しゅりけん攻撃!"]),
+            Query::with_options("syuriken", with_desc).match_item("替身", &["カワリミ", "antidmg"], Some("向敌方设置陷阱"), &["てきにワナをはる 攻撃にあたると しゅりけん攻撃!"]),
             Some(Tier::OtherDescription)
         );
     }
@@ -1075,19 +1120,44 @@ mod tests {
 
     #[test]
     fn description_matches_at_lowest_tier_and_avoids_single_char_noise() {
+        let with_desc = SearchOptions { match_description: true, fuzzy_multilang: true };
         let fanfare_desc = "放置喇喇叭叭 演奏中 自身转为无敌状态!";
-        assert_eq!(Query::new("喇喇叭叭").match_item("加油歌", &["ファンファーレ", "fanfare"], Some(fanfare_desc), &[]), Some(Tier::Description));
-        assert_eq!(Query::new("llbb").match_item("加油歌", &["ファンファーレ", "fanfare"], Some(fanfare_desc), &[]), Some(Tier::Description));
-        assert_eq!(Query::new("无敌").match_item("加油歌", &["ファンファーレ", "fanfare"], Some(fanfare_desc), &[]), Some(Tier::Description));
+        // Default (`match_description: false`) does not match description text.
+        assert_eq!(Query::new("喇喇叭叭").match_item("加油歌", &["ファンファーレ", "fanfare"], Some(fanfare_desc), &[]), None);
+        assert_eq!(Query::new("变化").match_item("神圣地面", &["ホーリーパネル", "HolyPanl", "holypanl"], Some("把面前的地面 变化成神圣地面"), &[]), None);
+        assert_eq!(Query::new("变化").match_item("变化剑", &["バリアブルソード", "VarSwrd", "varswrd"], Some("变幻自在的技术剑"), &[]), Some(Tier::DisplayName));
+
+        // Enabling `match_description` matches active description at Tier::Description.
+        assert_eq!(Query::with_options("喇喇叭叭", with_desc).match_item("加油歌", &["ファンファーレ", "fanfare"], Some(fanfare_desc), &[]), Some(Tier::Description));
+        assert_eq!(Query::with_options("llbb", with_desc).match_item("加油歌", &["ファンファーレ", "fanfare"], Some(fanfare_desc), &[]), Some(Tier::Description));
+        assert_eq!(Query::with_options("无敌", with_desc).match_item("加油歌", &["ファンファーレ", "fanfare"], Some(fanfare_desc), &[]), Some(Tier::Description));
         // Name match ranks ahead of description match.
-        let name_tier = Query::new("无敌").match_item("无敌", &["インビジブル", "invis"], Some("一段时间内无敌"), &[]).unwrap();
-        let desc_tier = Query::new("无敌").match_item("加油歌", &["ファンファーレ", "fanfare"], Some(fanfare_desc), &[]).unwrap();
+        let name_tier = Query::with_options("无敌", with_desc).match_item("无敌", &["インビジブル", "invis"], Some("一段时间内无敌"), &[]).unwrap();
+        let desc_tier = Query::with_options("无敌", with_desc).match_item("加油歌", &["ファンファーレ", "fanfare"], Some(fanfare_desc), &[]).unwrap();
         assert!(name_tier < desc_tier);
         // Single-character query does not pull in unrelated descriptions.
-        assert_eq!(Query::new("剑").match_item("空手夺白刃", &["シラハドリ", "antiswrd"], Some("受到剑攻击时架开并反击!"), &[]), None);
-        assert_eq!(Query::new("剑").match_item("电力剑", &["エレキソード", "elecswrd"], Some("向前方纵向3格使出斩击!"), &[]), Some(Tier::DisplayName));
+        assert_eq!(Query::with_options("剑", with_desc).match_item("空手夺白刃", &["シラハドリ", "antiswrd"], Some("受到剑攻击时架开并反击!"), &[]), None);
+        assert_eq!(Query::with_options("剑", with_desc).match_item("电力剑", &["エレキソード", "elecswrd"], Some("向前方纵向3格使出斩击!"), &[]), Some(Tier::DisplayName));
         // Circled button glyphs normalize cleanly (`Ⓑ+左` ↔ `b+左`).
-        assert_eq!(Query::new("b+左").match_item("替身魔术", &["カワリミマジック", "antidmg"], Some("Ⓑ+左能够假装受到攻击"), &[]), Some(Tier::Description));
+        assert_eq!(Query::with_options("b+左", with_desc).match_item("替身魔术", &["カワリミマジック", "antidmg"], Some("Ⓑ+左能够假装受到攻击"), &[]), Some(Tier::Description));
+    }
+
+    #[test]
+    fn search_options_control_fuzzy_and_description_tiers() {
+        let strict_name = SearchOptions { match_description: false, fuzzy_multilang: false };
+        let strict_desc = SearchOptions { match_description: true, fuzzy_multilang: false };
+
+        // Strict mode disables pinyin, CJK subsequence, and other-language names.
+        assert_eq!(Query::with_options("电力", strict_name).match_item("电力剑", &["エレキソード", "ElecSwrd", "elecswrd"], Some("垂直方向3格 斩击攻击"), &["vertical slash"]), Some(Tier::DisplayName));
+        assert_eq!(Query::with_options("dlj", strict_name).match_item("电力剑", &["エレキソード", "ElecSwrd", "elecswrd"], None, &[]), None);
+        assert_eq!(Query::with_options("电剑", strict_name).match_item("电力剑", &["エレキソード", "ElecSwrd", "elecswrd"], None, &[]), None);
+        assert_eq!(Query::with_options("ElecSwrd", strict_name).match_item("电力剑", &["エレキソード", "ElecSwrd", "elecswrd"], None, &[]), None);
+        assert_eq!(Query::with_options("斩击", strict_name).match_item("电力剑", &["エレキソード", "ElecSwrd", "elecswrd"], Some("垂直方向3格 斩击攻击"), &["vertical slash"]), None);
+
+        // Strict + descriptions matches active-language description directly, but not pinyin or other-language descriptions.
+        assert_eq!(Query::with_options("斩击", strict_desc).match_item("电力剑", &["エレキソード", "ElecSwrd", "elecswrd"], Some("垂直方向3格 斩击攻击"), &["vertical slash"]), Some(Tier::Description));
+        assert_eq!(Query::with_options("zhanji", strict_desc).match_item("电力剑", &["エレキソード", "ElecSwrd", "elecswrd"], Some("垂直方向3格 斩击攻击"), &["vertical slash"]), None);
+        assert_eq!(Query::with_options("slash", strict_desc).match_item("电力剑", &["エレキソード", "ElecSwrd", "elecswrd"], Some("垂直方向3格 斩击攻击"), &["vertical slash"]), None);
     }
 
     #[test]
@@ -1111,7 +1181,8 @@ mod tests {
         let fanfare = find_chip("fanfare");
 
         // Under zh-Hans UI, `kawarimi` / `カワリミ` / `AntiDamage` match `替身`,
-        // `AntiSword` / `shirahadori` match `空手夺白刃`, and `喇喇叭叭` / `llbb` match `加油歌`.
+        // `AntiSword` / `shirahadori` match `空手夺白刃`; description matching (`喇喇叭叭` / `llbb`) requires opt-in.
+        let with_desc = SearchOptions { match_description: true, fuzzy_multilang: true };
         let zh_names = Names { content: &content, strings: Some(zh.as_ref()) };
         assert_eq!(zh_names.chip(antidmg), "替身");
         assert_eq!(Query::new("kawarimi").match_chip(&zh_names, &extra, antidmg), Some(Tier::OtherLanguage));
@@ -1119,17 +1190,53 @@ mod tests {
         assert_eq!(Query::new("AntiDamage").match_chip(&zh_names, &extra, antidmg), Some(Tier::OtherLanguage));
         assert_eq!(Query::new("AntiSword").match_chip(&zh_names, &extra, antiswrd), Some(Tier::OtherLanguage));
         assert_eq!(Query::new("shirahadori").match_chip(&zh_names, &extra, antiswrd), Some(Tier::OtherLanguage));
-        assert_eq!(Query::new("喇喇叭叭").match_chip(&zh_names, &extra, fanfare), Some(Tier::Description));
-        assert_eq!(Query::new("llbb").match_chip(&zh_names, &extra, fanfare), Some(Tier::Description));
+        assert_eq!(Query::new("喇喇叭叭").match_chip(&zh_names, &extra, fanfare), None);
+        assert_eq!(Query::with_options("喇喇叭叭", with_desc).match_chip(&zh_names, &extra, fanfare), Some(Tier::Description));
+        assert_eq!(Query::with_options("llbb", with_desc).match_chip(&zh_names, &extra, fanfare), Some(Tier::Description));
 
         // Under ja UI, Chinese `替身` / `tishen` / `ts` match `カワリミ`,
-        // and Chinese description `喇喇叭叭` / `llbb` match `ファンファーレ`.
+        // and Chinese description `喇喇叭叭` / `llbb` match `ファンファーレ` only when `match_description` is enabled.
         let ja_names = Names { content: &content, strings: None };
         assert_eq!(ja_names.chip(antidmg), "カワリミ");
         assert_eq!(Query::new("kawarimi").match_chip(&ja_names, &extra, antidmg), Some(Tier::DisplayFuzzy));
         assert_eq!(Query::new("替身").match_chip(&ja_names, &extra, antidmg), Some(Tier::OtherLanguage));
         assert_eq!(Query::new("tishen").match_chip(&ja_names, &extra, antidmg), Some(Tier::OtherLanguage));
-        assert_eq!(Query::new("喇喇叭叭").match_chip(&ja_names, &extra, fanfare), Some(Tier::OtherDescription));
-        assert_eq!(Query::new("llbb").match_chip(&ja_names, &extra, fanfare), Some(Tier::OtherDescription));
+        assert_eq!(Query::new("喇喇叭叭").match_chip(&ja_names, &extra, fanfare), None);
+        assert_eq!(Query::with_options("喇喇叭叭", with_desc).match_chip(&ja_names, &extra, fanfare), Some(Tier::OtherDescription));
+        assert_eq!(Query::with_options("llbb", with_desc).match_chip(&ja_names, &extra, fanfare), Some(Tier::OtherDescription));
+    }
+
+    #[test]
+    fn exe3_search_bianhua_excludes_stage_chips_by_default_and_includes_with_desc_toggle() {
+        let content = saito_match::testing::exe3_content();
+        let zh_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/exe3/locales/zh-Hans.toml");
+        let zh = Arc::new(saito_content::locale::parse(&std::fs::read_to_string(&zh_path).unwrap(), "zh-Hans.toml").unwrap());
+        let extra = vec![zh.clone()];
+        let find_chip = |id: &str| {
+            content
+                .defs
+                .chips
+                .iter()
+                .enumerate()
+                .find(|(_, d)| saito_match::ids::local(&d.key) == id)
+                .map(|(i, _)| ChipHandle(i as u16))
+                .expect(id)
+        };
+        let varswrd = find_chip("varswrd");
+        let holypanl = find_chip("holypanl");
+        let lavastge = find_chip("lavastge");
+        let zh_names = Names { content: &content, strings: Some(zh.as_ref()) };
+
+        // S-197 default: searching "变化" matches `变化剑` but NOT `神圣地面` / `岩浆战场`.
+        let q_default = Query::new("变化");
+        assert_eq!(q_default.match_chip(&zh_names, &extra, varswrd), Some(Tier::DisplayName));
+        assert_eq!(q_default.match_chip(&zh_names, &extra, holypanl), None);
+        assert_eq!(q_default.match_chip(&zh_names, &extra, lavastge), None);
+
+        // When user enables `match_description`, `神圣地面` / `岩浆战场` match at Tier::Description.
+        let q_desc = Query::with_options("变化", SearchOptions { match_description: true, fuzzy_multilang: true });
+        assert_eq!(q_desc.match_chip(&zh_names, &extra, varswrd), Some(Tier::DisplayName));
+        assert_eq!(q_desc.match_chip(&zh_names, &extra, holypanl), Some(Tier::Description));
+        assert_eq!(q_desc.match_chip(&zh_names, &extra, lavastge), Some(Tier::Description));
     }
 }

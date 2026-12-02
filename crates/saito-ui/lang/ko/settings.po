@@ -581,3 +581,16 @@ msgstr "연결 배경"
 
 msgid "None (Unbound)"
 msgstr "없음 (미설정)"
+
+# Library search matching options (S-197).
+msgid "Fuzzy & cross-language search"
+msgstr "유사 및 다국어 검색"
+
+msgid "Match pinyin, romaji, abbreviations, and names in other languages."
+msgstr "병음, 로마자, 영문 약어 및 다른 언어 이름도 함께 검색합니다. 끄면 현재 언어 이름만 정확히 일치시킵니다."
+
+msgid "Search descriptions"
+msgstr "설명 및 효과 검색"
+
+msgid "Also match chip, program, and patch card descriptions."
+msgstr "칩, 프로그램, 개조 카드의 설명과 효과 문구도 함께 검색합니다."

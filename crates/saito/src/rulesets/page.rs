@@ -459,7 +459,7 @@ impl Page {
             Registry::Navi => items.sort_by_key(|i| !content.navi(NaviHandle(i.def)).changes_form()),
             _ => {}
         }
-        let query = Query::new(&self.search);
+        let query = Query::with_options(&self.search, shell.settings.search_options());
         let extra = if query.is_empty() { &[] } else { kit.extra_locales() };
         // (A card's variant by its card's name and its version's: "Bass-Cross MegaMan (Gregar)".)
         let shown = |i: &Item| {
@@ -572,7 +572,7 @@ impl Page {
         };
         // (The keys a version's, by the versions' order; those of none last; navis each in the game's order, by their
         // actor records' numbers.)
-        let query = Query::new(&self.search);
+        let query = Query::with_options(&self.search, shell.settings.search_options());
         let extra = if query.is_empty() { &[] } else { kit.extra_locales() };
         let groups = &rulesets.groups;
         let content = kit.content();
@@ -918,6 +918,22 @@ impl Page {
                 let category = self.category().clone();
                 let all = id == "rules.all";
                 self.change(shell, |r, _| r.allow_only(&category, if all { &category.items } else { &[] }))
+            }
+            "rules.search-fuzzy" | "rules.search-desc" => {
+                if id == "rules.search-fuzzy" {
+                    shell.set_search_fuzzy_multilang(!shell.settings.search_fuzzy_multilang);
+                } else {
+                    shell.set_search_match_description(!shell.settings.search_match_description);
+                }
+                shell.sound.play(Cue::Pick);
+                let ui = shell.ui();
+                let graphics = self.kit.ready.graphics(shell.i18n.code);
+                let kit = self.kit.clone();
+                let names = Names::of(kit.content(), &graphics);
+                self.show_items(shell, &names);
+                shell.nav.page_to_top(&ui, "rules.items");
+                shell.nav.page_to_top(&ui, "rules.pair");
+                Outcome::Nothing
             }
             "rules.set" => {
                 let category = self.category().clone();

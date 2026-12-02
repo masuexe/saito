@@ -377,7 +377,7 @@ impl Navicust {
             self.ex_rows.clear();
             return;
         };
-        let query = Query::new(&self.ex_search);
+        let query = Query::with_options(&self.ex_search, shell.settings.search_options());
         let filter = self.ex_filter;
         let matches_filter = |h: u16| -> bool {
             let bug = d.ex_codes.get(&h).and_then(|info| info.ex_bug.as_deref());
@@ -425,7 +425,7 @@ impl Navicust {
     /// The list's rows: the programs matched by the search (name, pinyin/romaji, English/key, or description),
     /// ranked by match tier while preserving library order within each tier.
     fn search_list(&mut self, shell: &Shell, draft: &Draft) {
-        let query = Query::new(&self.search);
+        let query = Query::with_options(&self.search, shell.settings.search_options());
         self.rows = draft.with_words(shell, |words| {
             let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
             let mut matched: Vec<(Tier, u16)> = self
@@ -1583,6 +1583,30 @@ impl Tab for Navicust {
                 shell.sound.play(Cue::Cursor);
                 let ui = shell.ui();
                 shell.nav.list_to_top(&ui, "ex.list");
+            }
+            "ex.search-fuzzy" | "ex.search-desc" => {
+                if id == "ex.search-fuzzy" {
+                    shell.set_search_fuzzy_multilang(!shell.settings.search_fuzzy_multilang);
+                } else {
+                    shell.set_search_match_description(!shell.settings.search_match_description);
+                }
+                self.search_ex_list(shell, draft);
+                self.show_ex_list(shell, draft);
+                shell.sound.play(Cue::Pick);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, "ex.list");
+            }
+            "programs.search-fuzzy" | "programs.search-desc" => {
+                if id == "programs.search-fuzzy" {
+                    shell.set_search_fuzzy_multilang(!shell.settings.search_fuzzy_multilang);
+                } else {
+                    shell.set_search_match_description(!shell.settings.search_match_description);
+                }
+                self.search_list(shell, draft);
+                self.show_list(shell, draft);
+                shell.sound.play(Cue::Pick);
+                let ui = shell.ui();
+                shell.nav.list_to_top(&ui, "programs");
             }
             "ex.list" => self.pick_ex_code(shell, draft, index.max(0) as usize),
             "open-style" => self.open_style_sheet(shell, draft),

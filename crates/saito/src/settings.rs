@@ -374,6 +374,10 @@ pub struct Settings {
     pub reduce_motion: Option<bool>,
     /// An installed app asks saito's GitHub releases at start whether a newer one is out (saito-updater).
     pub check_updates: bool,
+    /// Match item descriptions and card effect text in build/ruleset library searches (default `false`, `S-197`).
+    pub search_match_description: bool,
+    /// Enable fuzzy (pinyin, romaji, GBA abbreviations, CJK subsequence) and cross-language matching in library searches (default `true`, `S-197`).
+    pub search_fuzzy_multilang: bool,
     /// The graphics enhancements battles are drawn with (`Enhancements`), each on or off; all off, as the game
     /// draws them. Sharp text: the strings in a font at the window's resolution.
     pub sharp_text: bool,
@@ -476,6 +480,8 @@ impl Default for Settings {
             keyboard_only_custom: false,
             reduce_motion: None,
             check_updates: true,
+            search_match_description: false,
+            search_fuzzy_multilang: true,
             sharp_text: true,
             sharp_hud: true,
             smooth_motion: true,
@@ -516,6 +522,14 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// Current library search matching options (`S-197`).
+    pub fn search_options(&self) -> crate::builds::search::SearchOptions {
+        crate::builds::search::SearchOptions {
+            match_description: self.search_match_description,
+            fuzzy_multilang: self.search_fuzzy_multilang,
+        }
+    }
+
     /// All deduplicated Legacy Collection folders configured by the player (`legacy_collection` plus any
     /// additional folders in `legacy_collections`).
     pub fn legacy_collection_paths(&self) -> Vec<std::path::PathBuf> {
@@ -930,6 +944,30 @@ mod tests {
         let decoded: Settings = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded, off);
         assert!(!decoded.exe4_cut_in_sfx);
+    }
+
+    #[test]
+    fn search_matching_options_default_and_roundtrip() {
+        let legacy: Settings = toml::from_str("music = 70\n").unwrap();
+        assert!(!legacy.search_match_description, "description search defaults off (S-197)");
+        assert!(legacy.search_fuzzy_multilang, "fuzzy & cross-language search defaults on (S-197)");
+        assert_eq!(
+            legacy.search_options(),
+            crate::builds::search::SearchOptions { match_description: false, fuzzy_multilang: true }
+        );
+
+        let custom = Settings {
+            search_match_description: true,
+            search_fuzzy_multilang: false,
+            ..Settings::default()
+        };
+        let encoded = toml::to_string(&custom).unwrap();
+        let decoded: Settings = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded, custom);
+        assert_eq!(
+            decoded.search_options(),
+            crate::builds::search::SearchOptions { match_description: true, fuzzy_multilang: false }
+        );
     }
 
     #[test]
