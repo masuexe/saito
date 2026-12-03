@@ -226,12 +226,13 @@ pub fn letters_with(p: &Picture, ground: impl Fn(u8) -> bool, capitals: Capitals
 }
 
 /// A banner's bar's colors, read off its picture: the colors of its first
-/// cell (8 columns), where that cell is a bar's end, every row of it with
-/// pixels unbroken from them to the bar's last color on the row (letters
-/// stand on the bar, so nothing between is clear); none for a picture with
-/// no bar (the Japanese Program Advance's words, whose first cell is a
-/// letter's). Its letters are what stands on them; saito-extract draws the
-/// bar itself as shapes (`saito_assets::BannerLayout::bar`).
+/// cell (8 columns), where that cell is a bar's end, every interior row of
+/// it with pixels unbroken from them to the bar's last color on the row
+/// (letters stand on the bar, so nothing between is clear; a bar's top or
+/// bottom border row may have tile-boundary gaps, as in EXE2); none for a
+/// picture with no bar (the Japanese Program Advance's words, whose first
+/// cell is a letter's). Its letters are what stands on them; saito-extract
+/// draws the bar itself as shapes (`saito_assets::BannerLayout::bar`).
 pub fn bar_colors(p: &Picture) -> Option<Vec<u8>> {
     let mut colors: Vec<u8> = Vec::new();
     for y in 0..p.h as i32 {
@@ -247,9 +248,11 @@ pub fn bar_colors(p: &Picture) -> Option<Vec<u8>> {
         return None;
     }
     let of_bar = |x: i32, y: i32| p.at(x, y).is_some_and(|v| colors.contains(&v));
-    let rows: Vec<i32> = (0..p.h as i32).filter(|&y| (0..8).any(|x| of_bar(x, y))).collect();
-    let (top, bottom) = (*rows.first()?, *rows.last()?);
-    for y in top..=bottom {
+    let (top, bottom) = bar_rows(p, &colors)?;
+    if bottom - top < 2 {
+        return None;
+    }
+    for y in (top + 1)..bottom {
         let first = (0..p.w as i32).find(|&x| of_bar(x, y))?;
         let last = (0..p.w as i32).rev().find(|&x| of_bar(x, y))?;
         if (first..=last).any(|x| p.at(x, y) == Some(0)) {
@@ -257,6 +260,51 @@ pub fn bar_colors(p: &Picture) -> Option<Vec<u8>> {
         }
     }
     Some(colors)
+}
+
+/// The first and last rows of a banner's bar in its first cell (8 columns).
+pub fn bar_rows(p: &Picture, colors: &[u8]) -> Option<(i32, i32)> {
+    let of_bar = |x: i32, y: i32| p.at(x, y).is_some_and(|v| colors.contains(&v));
+    let rows: Vec<i32> = (0..p.h as i32).filter(|&y| (0..8).any(|x| of_bar(x, y))).collect();
+    Some((*rows.first()?, *rows.last()?))
+}
+
+/// Colors in `colors` (a banner's bar) that also appear outside `top..=bottom`,
+/// i.e. shared between the bar's border and the letters' outline (EXE2's dark
+/// purple border/rim).
+pub fn bar_shared_rim(p: &Picture, colors: &[u8], top: i32, bottom: i32) -> Vec<u8> {
+    colors
+        .iter()
+        .copied()
+        .filter(|&c| {
+            (0..p.h as i32)
+                .filter(|&y| y < top || y > bottom)
+                .any(|y| (0..p.w as i32).any(|x| p.at(x, y) == Some(c)))
+        })
+        .collect()
+}
+
+/// A banner's picture with its bar stripped to 0, keeping any shared
+/// bar-border/letter-rim pixels that touch a letter face pixel.
+fn banner_without_bar(p: &Picture, colors: &[u8]) -> Picture {
+    let shared = bar_rows(p, colors).map(|(top, bottom)| bar_shared_rim(p, colors, top, bottom)).unwrap_or_default();
+    let is_face = |x: i32, y: i32| p.at(x, y).is_some_and(|v| v != 0 && !colors.contains(&v));
+    let mut pixels = vec![0u8; p.pixels.len()];
+    for y in 0..p.h as i32 {
+        for x in 0..p.w as i32 {
+            let idx = y as usize * p.w + x as usize;
+            let v = p.pixels[idx];
+            if v == 0 {
+                continue;
+            }
+            if !colors.contains(&v) {
+                pixels[idx] = v;
+            } else if shared.contains(&v) && (-1..=1).any(|dy| (-1..=1).any(|dx| is_face(x + dx, y + dy))) {
+                pixels[idx] = v;
+            }
+        }
+    }
+    Picture { w: p.w, h: p.h, pixels }
 }
 
 /// The lines of a picture's lettering, top to bottom: runs of rows with
@@ -725,9 +773,12 @@ fn banner_letters(layout: &saito_assets::BannerLayout) -> Option<BannerLetters> 
     if layout.glyphs.is_empty() {
         return None;
     }
-    let picture = Picture::glyphs(&layout.glyphs, 0, layout.glyphs.len() / 2);
-    let bar_colors = bar_colors(&picture).unwrap_or_default();
-    let ground = |v: u8| v == 0 || bar_colors.contains(&v);
+    let raw = Picture::glyphs(&layout.glyphs, 0, layout.glyphs.len() / 2);
+    let picture = match bar_colors(&raw) {
+        Some(colors) => banner_without_bar(&raw, &colors),
+        None => raw,
+    };
+    let ground = |v: u8| v == 0;
     let found = letters(&picture, ground, Capitals::First)?;
     // The letters' columns in the picture's columns `from..to`, where it
     // has letters there.
@@ -2185,6 +2236,40 @@ mod tests {
     fn no_bar_without_a_bars_end() {
         let p = picture(&["..6666....6666..", ".661166..661166.", ".611116..611116.", ".666666..666666."]);
         assert!(bar_colors(&p).is_none());
+    }
+
+    /// EXE2's banner bar shares its dark border color (2) with the letters'
+    /// rim and has tile-boundary gaps on its bottom border row: the bar is
+    /// still detected, its interior colors stay out of the letters' face, and
+    /// the letters keep their rim and exact horizontal span (excluding caps).
+    #[test]
+    fn a_bars_shared_rim_and_border_gaps_keep_letters_clean() {
+        let p = picture(&[
+            "........................................",
+            "........22222222........22222222........",
+            "........23333332........23333332........",
+            "...22222233223322222222223322332222222..",
+            "...2aa2a23322332aaaaaaaa23322332aaa2aa2.",
+            "...2a12123322332111111112332233211121a2.",
+            "..2a12112332233211111111233223321121a2..",
+            "..2a12112332233211111111233223321121a2..",
+            ".2a12111233223321111111123322332121a2...",
+            ".2a12111233223321111111123322332121a2...",
+            "2a12111123322332111111112332233221a2....",
+            "2a1211112332233211111122233223322aa2....",
+            "2222222223333332222222..233333322222....",
+            "........23333332........23333332........",
+            "........22222222........22222222........",
+            "........................................",
+        ]);
+        let colors = bar_colors(&p).expect("EXE2 bar detected despite bottom-row gaps");
+        assert!(colors.contains(&1) && colors.contains(&2) && colors.contains(&10), "{colors:?}");
+        let layout = saito_assets::BannerLayout { x: 40, y: 64, glyphs: p.to_glyphs(), ..Default::default() };
+        let found = banner_letters(&layout).expect("banner letters");
+        assert_eq!((found.letters.rim, found.letters.shadow), (Some(2), None));
+        assert_eq!((found.letters.top, found.letters.cap), (2, 12));
+        assert!(found.letters.fill.iter().all(|&c| c == 3), "pure face color without bar leak: {:?}", found.letters.fill);
+        assert_eq!(found.letters.span, [8, 32], "span covers letters + rim only, excluding bar caps");
     }
 
     #[test]

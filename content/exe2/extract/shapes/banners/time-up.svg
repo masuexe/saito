@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="576" height="128" viewBox="0 0 72 16">
+<!-- EXE2 slanted banner bar (72x16): dark purple rim, light blue top/side highlight, blue body, and diagonal end-cap stripes. -->
+<path d="M6 3 L71 3 L71 5 L68 11 L68 13 L3 13 L3 11 L6 5 Z" fill="#604870" data-color="2"/>
+<path d="M7 4 L70 4 L70 5 L67 11 L67 12 L4 12 L4 11 L7 5 Z" fill="#7078c8" data-color="10"/>
+<path d="M8 5 L69 5 L66 11 L66 12 L5 12 L5 11 Z" fill="#3848b8" data-color="1"/>
+<path d="M9 4 L10 4 L10 5 L7 11 L7 12 L6 12 L6 11 L9 5 Z" fill="#604870" data-color="2"/>
+<path d="M67 4 L68 4 L68 5 L65 11 L65 12 L64 12 L64 11 L67 5 Z" fill="#604870" data-color="2"/>
+</svg>
