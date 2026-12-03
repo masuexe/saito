@@ -64,7 +64,7 @@ use crate::battle::{BattleEvent, BattleStart, Play as Played};
 use crate::builds::{self, overview, shelf, words};
 use crate::rulesets::page::{self as rules_page, Outcome, Page as RulesPage};
 use crate::rulesets::{self, Pickable};
-use list::Naming;
+use list::{MenuAction, Naming};
 use crate::errors::UserError;
 use crate::games::Names;
 use i_slint_backend_winit::winit::event::MouseButton;
@@ -364,6 +364,8 @@ pub struct Play {
     /// The dialog for a build's name open (`list`), and what the last import made, where that is worth saying
     /// (quietly, in the space beside JOIN).
     naming: Option<Naming>,
+    /// Actions of the currently open build menu (`⋯` overflow on upright phone, or row right-click on desktop).
+    menu_actions: Vec<MenuAction>,
     notice: String,
     /// The code typed (its characters alone), and what the reserved line under the row says.
     code: String,
@@ -451,6 +453,7 @@ impl Default for Play {
             builds_of: None,
             chosen: 0,
             naming: None,
+            menu_actions: Vec::new(),
             notice: String::new(),
             code: String::new(),
             problem: None,
@@ -3120,6 +3123,10 @@ impl Screen for Play {
             "name.save" => {
                 self.close_dialog(shell);
                 self.import_chosen_files(shell);
+            }
+            "name.folder" => {
+                self.close_dialog(shell);
+                self.pick_saves_folder(shell);
             }
             // (Enter on the versions takes the other one.)
             "name.version" => self.step(shell, id, index, 1),

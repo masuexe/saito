@@ -10,6 +10,9 @@ msgstr ""
 msgid "+ New build"
 msgstr "+ 새 빌드"
 
+msgid "+ New / Import build"
+msgstr "+ 새 빌드 / 가져오기"
+
 msgctxt "title"
 msgid "New build"
 msgstr "새 빌드"
