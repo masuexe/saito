@@ -69,6 +69,34 @@ export struct LibraryRow {
     align: ChipAlign,
 }
 
+// One ingredient chip inside a P.A. recipe variant row.
+export struct PaIngredient {
+    name: string,
+    code: string,
+    kind: ChipKind,
+    owned: bool,
+}
+
+// One Program Advance entry in the Folder P.A. recipe importer.
+export struct PaRow {
+    order: string,
+    icon: image,
+    name: string,
+    attack: string,
+    version: VersionTag,
+    variant-text: string,
+    has-variants: bool,
+    ingredients: [PaIngredient],
+    status: string,
+    // 0 = none, 1 = partial (cyan), 2 = ready (green), 3 = warning (amber), 4 = error (red).
+    status-tone: int,
+    action-text: string,
+    // 0 = normal cyan, 1 = warning amber (allowed with warning), 2 = disabled.
+    action-tone: int,
+    hint: string,
+    hint-bad: bool,
+}
+
 // Quick class / alignment / dark chip filter pill in the Folder library (S-178, S-198).
 export struct AlignFilterOption {
     label: string,
@@ -162,6 +190,18 @@ export global FolderView {
     in property <bool> has-align-hints;
     // Maximum number of legal codes on any chip in the active game (keeps desktop library columns aligned).
     in property <int> most-codes: 1;
+    // Program Advance (P.A.) recipe importer state.
+    in property <bool> has-pa;
+    in property <bool> pa-mode;
+    in property <bool> pa-fill-full;
+    in property <string> pa-rule-text;
+    // 0 = unlimited (green), 1 = once per PA (gold), 2 = once total (red).
+    in property <int> pa-rule-tone;
+    in property <string> pa-folder-summary;
+    in property <bool> pa-folder-warn;
+    in property <[PaRow]> pa-rows;
+    in property <int> pa-refused: -1;
+    in property <int> pa-refused-seq;
     public pure function filter-standard() -> string {
         return @tr("filter" => "S");
     }
@@ -185,6 +225,87 @@ export global FolderView {
     }
     public pure function filter-dark-chip() -> string {
         return @tr("filter" => "Dark Chips");
+    }
+    public pure function pa-rule-once-each() -> string {
+        return @tr("pa" => "Rule: 1 use per P.A.");
+    }
+    public pure function pa-rule-once-total() -> string {
+        return @tr("pa" => "Rule: 1 P.A. total per battle");
+    }
+    public pure function pa-rule-unlimited() -> string {
+        return @tr("pa" => "Rule: Unlimited P.A. uses");
+    }
+    public pure function pa-summary-ready(n: int) -> string {
+        return @tr("pa" => "P.A. ready: {}", n);
+    }
+    public pure function pa-summary-over(n: int) -> string {
+        return @tr("pa" => "P.A. ready: {} (1 max)", n);
+    }
+    public pure function pa-status-ready-once(n: int) -> string {
+        return @tr("pa" => "Ready ×{} (1 max)", n);
+    }
+    public pure function pa-status-ready(n: int) -> string {
+        return @tr("pa" => "Ready ×{}", n);
+    }
+    public pure function pa-status-partial(have: int, total: int) -> string {
+        return @tr("pa" => "{}/{} in folder", have, total);
+    }
+    public pure function pa-status-other-exists() -> string {
+        return @tr("pa" => "Other P.A. ready (1 max)");
+    }
+    public pure function pa-action-fill(n: int) -> string {
+        return @tr("pa" => "Fill +{}", n);
+    }
+    public pure function pa-action-import(n: int) -> string {
+        return @tr("pa" => "Import +{}", n);
+    }
+    public pure function pa-action-ready-once() -> string {
+        return @tr("pa" => "Ready (1 max)");
+    }
+    public pure function pa-action-in-folder() -> string {
+        return @tr("pa" => "In folder");
+    }
+    public pure function pa-action-blocked() -> string {
+        return @tr("pa" => "Can't import");
+    }
+    public pure function pa-hint-already-once() -> string {
+        return @tr("pa" => "Already complete (1 use max; switch to Full set for extra copies)");
+    }
+    public pure function pa-hint-warn-total() -> string {
+        return @tr("pa" => "Rule allows 1 P.A. total per battle; folder already has another P.A.");
+    }
+    public pure function pa-hint-warn-extra() -> string {
+        return @tr("pa" => "Rule allows 1 use per battle; extra set only improves draw odds");
+    }
+    public pure function pa-err-slots(need: int, free: int) -> string {
+        return @tr("pa" => "Need {} empty slots ({} free)", need, free);
+    }
+    public pure function pa-err-mega(need: int, used: int, limit: int) -> string {
+        return @tr("pa" => "Mega limit (+{}, {}/{})", need, used, limit);
+    }
+    public pure function pa-err-giga(need: int, used: int, limit: int) -> string {
+        return @tr("pa" => "Giga limit (+{}, {}/{})", need, used, limit);
+    }
+    public pure function pa-err-dark(need: int, used: int, limit: int) -> string {
+        return @tr("pa" => "Dark limit (+{}, {}/{})", need, used, limit);
+    }
+    public pure function pa-err-copies(chip: string, after: int, limit: int) -> string {
+        return @tr("pa" => "{}: {} exceeds limit {}", chip, after, limit);
+    }
+    public pure function pa-err-not-allowed(chip: string) -> string {
+        return @tr("pa" => "{}: not allowed by ruleset", chip);
+    }
+    public pure function pa-detail-recipe(text: string) -> string {
+        return @tr("pa" => "Recipe: {}", text);
+    }
+    public pure function pa-detail-kind-run() -> string {
+        return @tr("pa" => "Code-run P.A.");
+    }
+    public pure function pa-detail-kind-seq() -> string {
+        return @tr("pa" => "Sequence P.A.");
+    }
+    public pure function pa-detail-variant(cur: int, total: int) -> string {
+        return @tr("pa" => "Recipe {}/{}", cur, total);
     }
 }
 
@@ -1028,21 +1149,350 @@ component AlignFilterBar inherits Rectangle {
     }
 }
 
+// One Program Advance recipe card inside the Folder P.A. importer list.
+// Uses a single TouchArea with coordinate hit-testing for the ◀/▶ variant stepper vs card/import click.
+component PaRowView inherits Rectangle {
+    in property <PaRow> pa;
+    in property <int> nav-index;
+    in property <length> dx;
+    property <bool> row-focused: Nav.id == "lib.pa" && Nav.index == root.nav-index;
+    property <color> pa-gold: #ffd452;
+    property <length> mid-y: Theme.handheld ? 30px : 28px;
+    property <length> mid-h: Theme.handheld ? 28px : 24px;
+    property <length> step-w: Theme.handheld ? 26px : 22px;
+    property <length> step-idx-w: Theme.handheld ? 30px : 26px;
+    property <length> step-total-w: root.step-w * 2 + root.step-idx-w + 6px;
+    property <length> btn-w: Theme.handheld ? 92px : 84px;
+    property <color> status-color: root.pa.status-tone == 2 ? Theme.good : root.pa.status-tone == 3 ? Theme.warn : root.pa.status-tone == 4 ? Theme.bad : Theme.cursor;
+    changed nav-index => {
+        if touch.has-hover {
+            Nav.hover("lib.pa", root.nav-index, true);
+        }
+    }
+
+    Rectangle {
+        x: root.dx;
+        width: parent.width;
+        height: parent.height;
+        border-radius: 4px;
+        border-width: 1px;
+        border-color: root.row-focused ? root.pa-gold : (touch.has-hover ? Theme.line.with-alpha(0.45) : Theme.line.with-alpha(0.2));
+        background: root.row-focused ? @linear-gradient(90deg, #ffd45222 0%, Theme.raised 65%) : (touch.has-hover ? Theme.raised.with-alpha(0.85) : Theme.panel.with-alpha(0.75));
+        opacity: root.pa.action-tone == 2 ? 0.8 : 1;
+    }
+
+    Rectangle {
+        visible: root.row-focused;
+        x: root.dx;
+        y: 1px;
+        width: 3px;
+        height: parent.height - 2px;
+        background: root.pa-gold;
+    }
+
+    // ---- Top line: #order, icon, PA name, optional version tag, ATK, and completion status badge.
+    Text {
+        x: 8px + root.dx;
+        y: 5px;
+        width: 24px;
+        height: 20px;
+        text: root.pa.order;
+        color: Theme.dim;
+        font-family: Theme.mono;
+        font-size: 11px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+
+    Image {
+        x: 34px + root.dx;
+        y: 7px;
+        width: 16px;
+        height: 16px;
+        source: root.pa.icon;
+        image-rendering: pixelated;
+    }
+
+    property <length> status-w: root.pa.status == "" ? 0px : min(176px, status-lbl.preferred-width + 14px);
+    property <length> atk-w: root.pa.attack == "" ? 0px : atk-lbl.preferred-width + 12px;
+    property <length> top-right-x: self.width - 8px - (root.status-w > 0px ? root.status-w + 6px : 0px) - (root.atk-w > 0px ? root.atk-w + 6px : 0px);
+    property <length> name-room: max(0px, root.top-right-x - 56px);
+
+    pa-name := Text {
+        x: 56px + root.dx;
+        y: 5px;
+        width: max(0px, root.name-room - (ver.width > 0px ? ver.width + 6px : 0px));
+        height: 20px;
+        text: root.pa.name;
+        color: root.pa-gold;
+        font-family: Theme.body;
+        font-size: Theme.handheld ? 14px : 13px;
+        font-weight: 700;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    ver := VersionMark {
+        x: pa-name.x + min(pa-name.width, pa-name.preferred-width) + 6px;
+        y: 5px + (20px - self.height) / 2;
+        tag: root.pa.version;
+        short: pa-name.preferred-width + 6px + self.natural-width > root.name-room;
+    }
+
+    Rectangle {
+        visible: root.pa.attack != "";
+        x: parent.width - 8px - (root.status-w > 0px ? root.status-w + 6px : 0px) - root.atk-w + root.dx;
+        y: 6px;
+        width: root.atk-w;
+        height: 18px;
+        border-radius: 3px;
+        background: Theme.inset;
+        border-width: 1px;
+        border-color: Theme.line.with-alpha(0.24);
+        atk-lbl := Text {
+            text: root.pa.attack;
+            color: Theme.text;
+            font-family: Theme.mono;
+            font-size: 11px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Rectangle {
+        visible: root.pa.status != "";
+        x: parent.width - 8px - root.status-w + root.dx;
+        y: 6px;
+        width: root.status-w;
+        height: 18px;
+        border-radius: 3px;
+        background: root.status-color.with-alpha(0.14);
+        border-width: 1px;
+        border-color: root.status-color.with-alpha(0.5);
+        status-lbl := Text {
+            x: 6px;
+            width: max(0px, parent.width - 12px);
+            height: parent.height;
+            text: root.pa.status;
+            color: root.status-color;
+            font-family: Theme.body;
+            font-size: 10.5px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    // ---- Middle line: [◀ 1/N ▶] variant stepper, ingredient pills, and Import button.
+    Rectangle {
+        x: 8px + root.dx;
+        y: root.mid-y;
+        width: root.step-w;
+        height: root.mid-h;
+        border-radius: 3px;
+        background: Theme.inset;
+        border-width: 1px;
+        border-color: root.pa.has-variants ? Theme.line.with-alpha(0.42) : Theme.line.with-alpha(0.16);
+        opacity: root.pa.has-variants ? 1 : 0.35;
+        Text {
+            text: "◀";
+            color: Theme.text;
+            font-size: 10px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Text {
+        x: 8px + root.step-w + 3px + root.dx;
+        y: root.mid-y;
+        width: root.step-idx-w;
+        height: root.mid-h;
+        text: root.pa.variant-text;
+        color: Theme.muted;
+        font-family: Theme.mono;
+        font-size: 10.5px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    Rectangle {
+        x: 8px + root.step-w + 3px + root.step-idx-w + 3px + root.dx;
+        y: root.mid-y;
+        width: root.step-w;
+        height: root.mid-h;
+        border-radius: 3px;
+        background: Theme.inset;
+        border-width: 1px;
+        border-color: root.pa.has-variants ? Theme.line.with-alpha(0.42) : Theme.line.with-alpha(0.16);
+        opacity: root.pa.has-variants ? 1 : 0.35;
+        Text {
+            text: "▶";
+            color: Theme.text;
+            font-size: 10px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Ingredient pills strip (up to 4 chips, evenly constrained inside the middle zone).
+    Rectangle {
+        x: 8px + root.step-total-w + 6px + root.dx;
+        y: root.mid-y;
+        width: max(0px, parent.width - self.x - root.btn-w - 14px);
+        height: root.mid-h;
+        clip: true;
+
+        HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            spacing: 4px;
+            alignment: start;
+
+            for ing[i] in root.pa.ingredients: Rectangle {
+                height: parent.height;
+                horizontal-stretch: 1;
+                max-width: ing-name.preferred-width + ing-code.preferred-width + (ing.owned ? 26px : 16px);
+                border-radius: 3px;
+                border-width: 1px;
+                background: ing.owned ? Theme.good.with-alpha(0.12) : Theme.inset;
+                border-color: ing.owned ? Theme.good.with-alpha(0.55) : Theme.line.with-alpha(0.24);
+
+                ing-name := Text {
+                    x: 5px;
+                    width: max(0px, parent.width - ing-code.preferred-width - (ing.owned ? 21px : 11px));
+                    height: parent.height;
+                    text: ing.name;
+                    color: ing.kind == ChipKind.mega ? Theme.mega : ing.kind == ChipKind.giga ? Theme.giga : Theme.text;
+                    font-family: Theme.body;
+                    font-size: Theme.handheld ? 11.5px : 11px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                ing-code := Text {
+                    x: parent.width - (ing.owned ? 14px : 4px) - self.preferred-width;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    text: ing.code;
+                    color: Theme.code;
+                    font-family: Theme.mono;
+                    font-size: 11.5px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    visible: ing.owned;
+                    x: parent.width - 12px;
+                    width: 10px;
+                    height: parent.height;
+                    text: "✓";
+                    color: Theme.good;
+                    font-size: 10px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Right action button (Fill +N / Import +N / Ready / Blocked).
+    Rectangle {
+        x: parent.width - 8px - root.btn-w + root.dx;
+        y: root.mid-y;
+        width: root.btn-w;
+        height: root.mid-h;
+        border-radius: 4px;
+        border-width: 1px;
+        background: root.pa.action-tone == 0 ? @linear-gradient(180deg, Theme.active-top 0%, Theme.active-bot 100%) : root.pa.action-tone == 1 ? @linear-gradient(180deg, #ffd478 0%, #e69d2c 100%) : Theme.inset;
+        border-color: root.pa.action-tone == 0 ? Theme.active-border : root.pa.action-tone == 1 ? #fff2c4 : Theme.line.with-alpha(0.22);
+        Text {
+            x: 4px;
+            width: parent.width - 8px;
+            height: parent.height;
+            text: root.pa.action-text;
+            color: root.pa.action-tone == 2 ? Theme.dim : Theme.action-ink;
+            font-family: Theme.body;
+            font-size: Theme.handheld ? 11.5px : 11px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    // ---- Bottom line: optional warning (amber) or refusal reason (red).
+    Text {
+        visible: root.pa.hint != "";
+        x: 8px + root.dx;
+        y: root.mid-y + root.mid-h + 3px;
+        width: parent.width - 16px;
+        height: 15px;
+        text: root.pa.hint;
+        color: root.pa.hint-bad ? Theme.bad : Theme.warn;
+        font-family: Theme.body;
+        font-size: 10.5px;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        changed has-hover => {
+            Nav.hover("lib.pa", root.nav-index, self.has-hover);
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Nav.point("lib.pa", root.nav-index);
+            }
+        }
+        clicked => {
+            if root.pa.has-variants && self.mouse-y >= root.mid-y - 4px && self.mouse-y <= root.mid-y + root.mid-h + 4px {
+                if self.mouse-x >= 6px && self.mouse-x <= 8px + root.step-w + 2px {
+                    Nav.choose("pa-step", root.nav-index, -1);
+                    return;
+                }
+                if self.mouse-x >= 8px + root.step-w + root.step-idx-w + 4px && self.mouse-x <= 8px + root.step-total-w + 4px {
+                    Nav.choose("pa-step", root.nav-index, 1);
+                    return;
+                }
+            }
+            Nav.activate("lib.pa", root.nav-index);
+        }
+    }
+}
+
 // The library: its title, the search field, the sort and its direction, optional alignment filter pills (EXE3–EXE5),
-// and under them its rows, fifteen showing. (A phone's sheet has no room for the two titles.) Its rows start
-// `list-top` down: under the head, or under what a pane puts between (a phone's sideways: the sheet's buttons).
+// a Chips / P.A. Recipes switcher, and under them its rows. Its rows start `list-top` down: under the head, or under
+// what a pane puts between (a phone's sideways: the sheet's buttons).
 component LibraryPane inherits Rectangle {
     in property <length> filter-y: 46px;
     in property <length> list-top: 52px;
     property <length> mode-extra: Theme.handheld ? 32px : 28px;
-    property <bool> has-filters: FolderView.align-filters.length > 0;
-    property <length> filter-extra: root.has-filters ? (Theme.handheld ? 34px : 28px) : 0px;
+    property <bool> has-filters: !FolderView.pa-mode && FolderView.align-filters.length > 0;
+    property <length> filter-extra: FolderView.pa-mode ? (Theme.handheld ? 30px : 26px) : (root.has-filters ? (Theme.handheld ? 34px : 28px) : 0px);
     property <length> effective-list-top: root.list-top + root.mode-extra + root.filter-extra;
+    property <length> mode-bar-h: Theme.handheld ? 26px : 22px;
+    property <length> mode-switch-w: FolderView.has-pa ? (mode-chips-lbl.preferred-width + mode-pa-lbl.preferred-width + 34px) : 0px;
+    property <length> mode-switch-gap: FolderView.has-pa ? 8px : 0px;
     shake := Shake {
         seq: FolderView.refused-seq;
     }
 
-    LibraryHead {
+    pa-shake := Shake {
+        seq: FolderView.pa-refused-seq;
+    }
+
+    if !FolderView.pa-mode: LibraryHead {
         x: 0;
         y: 0;
         width: parent.width;
@@ -1053,17 +1503,184 @@ component LibraryPane inherits Rectangle {
         descending: FolderView.descending;
     }
 
-    SearchModeBar {
+    if FolderView.pa-mode: Rectangle {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: 40px;
+        pa-title := Label {
+            x: 0;
+            y: 0;
+            width: self.preferred-width;
+            height: 40px;
+            visible: !Theme.handheld;
+            text: I18n.upper(@tr("pa" => "P.A. Recipes"));
+            color: FolderView.in-library ? #ffd452 : Theme.muted;
+        }
+
+        Field {
+            x: Theme.handheld ? 0px : pa-title.preferred-width + 12px;
+            y: 0;
+            width: parent.width - self.x;
+            nav: "lib.search";
+            text: FolderView.search;
+            placeholder: @tr("pa" => "Search P.A. or ingredient");
+        }
+    }
+
+    // ---- Row below head: [Chips | P.A.] switcher (fixed position in both modes) + SearchModeBar / PA Fill Mode.
+    Rectangle {
+        visible: FolderView.has-pa;
         x: Theme.phone ? 0px : 4px;
         y: root.filter-y;
-        width: parent.width - self.x;
+        width: root.mode-switch-w;
+        height: root.mode-bar-h;
+        border-radius: 4px;
+        background: Theme.inset;
+        border-width: 1px;
+        border-color: Theme.line.with-alpha(0.35);
+
+        Rectangle {
+            x: 2px;
+            y: 2px;
+            width: mode-chips-lbl.preferred-width + 14px;
+            height: parent.height - 4px;
+            border-radius: 3px;
+            background: !FolderView.pa-mode ? Theme.cursor : (mode-chips-hit.has-hover ? Theme.tint-hover : transparent);
+            mode-chips-lbl := Text {
+                x: 7px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: @tr("pa" => "Chips");
+                color: !FolderView.pa-mode ? Theme.action-ink : Theme.muted;
+                font-family: Theme.body;
+                font-size: Theme.handheld ? 11.5px : 10.5px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Reach {
+                box-width: parent.width;
+                box-height: parent.height;
+                nav: FolderView.has-pa ? "lib.mode-chips" : "";
+            }
+
+            mode-chips-hit := Focusable {
+                nav: FolderView.has-pa ? "lib.mode-chips" : "";
+            }
+        }
+
+        Rectangle {
+            x: 2px + mode-chips-lbl.preferred-width + 14px + 2px;
+            y: 2px;
+            width: mode-pa-lbl.preferred-width + 14px;
+            height: parent.height - 4px;
+            border-radius: 3px;
+            background: FolderView.pa-mode ? #ffd452 : (mode-pa-hit.has-hover ? Theme.tint-hover : transparent);
+            mode-pa-lbl := Text {
+                x: 7px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: @tr("pa" => "★ P.A.");
+                color: FolderView.pa-mode ? Theme.action-ink : #ffd452;
+                font-family: Theme.body;
+                font-size: Theme.handheld ? 11.5px : 10.5px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+
+            Reach {
+                box-width: parent.width;
+                box-height: parent.height;
+                nav: FolderView.has-pa ? "lib.mode-pa" : "";
+            }
+
+            mode-pa-hit := Focusable {
+                nav: FolderView.has-pa ? "lib.mode-pa" : "";
+            }
+        }
+    }
+
+    if !FolderView.pa-mode: SearchModeBar {
+        x: (Theme.phone ? 0px : 4px) + root.mode-switch-w + root.mode-switch-gap;
+        y: root.filter-y;
+        width: max(0px, parent.width - self.x);
         fuzzy: Shell.search-fuzzy-multilang;
         desc: Shell.search-match-description;
         fuzzy-nav: "lib.search-fuzzy";
         desc-nav: "lib.search-desc";
     }
 
-    AlignFilterBar {
+    if FolderView.pa-mode: HorizontalLayout {
+        x: (Theme.phone ? 0px : 4px) + root.mode-switch-w + root.mode-switch-gap;
+        y: root.filter-y;
+        width: max(0px, parent.width - self.x);
+        height: root.mode-bar-h;
+        spacing: 6px;
+        alignment: start;
+
+        Rectangle {
+            width: fill-miss-lbl.preferred-width + 16px;
+            height: parent.height;
+            border-radius: 4px;
+            background: !FolderView.pa-fill-full ? Theme.cursor.with-alpha(0.16) : (fill-miss-hit.has-hover ? Theme.tint-hover : Theme.inset);
+            border-width: 1px;
+            border-color: !FolderView.pa-fill-full ? Theme.cursor : Theme.line.with-alpha(0.35);
+            fill-miss-lbl := Text {
+                x: 8px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: @tr("pa" => "Fill missing");
+                color: !FolderView.pa-fill-full ? Theme.cursor : Theme.muted;
+                font-family: Theme.body;
+                font-size: Theme.handheld ? 11.5px : 10.5px;
+                font-weight: !FolderView.pa-fill-full ? 700 : 600;
+                vertical-alignment: center;
+            }
+
+            Reach {
+                box-width: parent.width;
+                box-height: parent.height;
+                nav: FolderView.pa-mode ? "lib.pa-fill-missing" : "";
+            }
+
+            fill-miss-hit := Focusable {
+                nav: FolderView.pa-mode ? "lib.pa-fill-missing" : "";
+            }
+        }
+
+        Rectangle {
+            width: fill-full-lbl.preferred-width + 16px;
+            height: parent.height;
+            border-radius: 4px;
+            background: FolderView.pa-fill-full ? Theme.cursor.with-alpha(0.16) : (fill-full-hit.has-hover ? Theme.tint-hover : Theme.inset);
+            border-width: 1px;
+            border-color: FolderView.pa-fill-full ? Theme.cursor : Theme.line.with-alpha(0.35);
+            fill-full-lbl := Text {
+                x: 8px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: @tr("pa" => "Full set");
+                color: FolderView.pa-fill-full ? Theme.cursor : Theme.muted;
+                font-family: Theme.body;
+                font-size: Theme.handheld ? 11.5px : 10.5px;
+                font-weight: FolderView.pa-fill-full ? 700 : 600;
+                vertical-alignment: center;
+            }
+
+            Reach {
+                box-width: parent.width;
+                box-height: parent.height;
+                nav: FolderView.pa-mode ? "lib.pa-fill-full" : "";
+            }
+
+            fill-full-hit := Focusable {
+                nav: FolderView.pa-mode ? "lib.pa-fill-full" : "";
+            }
+        }
+    }
+
+    if !FolderView.pa-mode: AlignFilterBar {
         x: Theme.phone ? 0px : 4px;
         y: root.filter-y + root.mode-extra;
         width: parent.width - self.x;
@@ -1071,12 +1688,70 @@ component LibraryPane inherits Rectangle {
         has-active: FolderView.has-active-filters;
     }
 
+    // Active P.A. rule strip (OnceEach / OnceTotal / Unlimited + ready count).
+    if FolderView.pa-mode: Rectangle {
+        x: Theme.phone ? 0px : 4px;
+        y: root.filter-y + root.mode-extra;
+        width: parent.width - self.x;
+        height: Theme.handheld ? 26px : 22px;
+        border-radius: 4px;
+        background: Theme.inset.with-alpha(0.78);
+        border-width: 1px;
+        border-color: FolderView.pa-rule-tone == 2 ? Theme.bad.with-alpha(0.45) : FolderView.pa-rule-tone == 1 ? #ffd45255 : Theme.good.with-alpha(0.4);
+
+        Rectangle {
+            x: 8px;
+            y: (parent.height - 7px) / 2;
+            width: 7px;
+            height: 7px;
+            border-radius: 3.5px;
+            background: FolderView.pa-rule-tone == 2 ? Theme.bad : FolderView.pa-rule-tone == 1 ? #ffd452 : Theme.good;
+        }
+
+        Text {
+            x: 21px;
+            width: max(0px, parent.width - 29px - (FolderView.pa-folder-summary == "" ? 0px : pa-sum-box.width + 8px));
+            height: parent.height;
+            text: FolderView.pa-rule-text;
+            color: Theme.muted;
+            font-family: Theme.body;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        pa-sum-box := Rectangle {
+            visible: FolderView.pa-folder-summary != "";
+            x: parent.width - 4px - self.width;
+            y: 2px;
+            width: pa-sum-lbl.preferred-width + 12px;
+            height: parent.height - 4px;
+            border-radius: 3px;
+            background: FolderView.pa-folder-warn ? Theme.bad.with-alpha(0.18) : #ffd45222;
+            border-width: 1px;
+            border-color: FolderView.pa-folder-warn ? Theme.bad.with-alpha(0.6) : #ffd45266;
+            pa-sum-lbl := Text {
+                x: 6px;
+                width: self.preferred-width;
+                height: parent.height;
+                text: FolderView.pa-folder-summary;
+                color: FolderView.pa-folder-warn ? Theme.bad : #ffd452;
+                font-family: Theme.body;
+                font-size: 10.5px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+        }
+    }
+
     list := ListView {
+        visible: !FolderView.pa-mode;
         x: Theme.phone ? 0px : 4px;
         y: root.effective-list-top;
         width: parent.width - self.x;
         height: parent.height - root.effective-list-top;
-        nav: "lib.rows";
+        nav: FolderView.pa-mode ? "" : "lib.rows";
         count: FolderView.rows.length;
         row-height: Theme.handheld ? 62px : Theme.chip-row;
         chosen: self.focused-row;
@@ -1090,6 +1765,31 @@ component LibraryPane inherits Rectangle {
             line: FolderView.rows[self.at];
             nav-index: self.at;
             dx: self.at == FolderView.refused ? shake.dx : 0px;
+
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+    }
+
+    pa-list := ListView {
+        visible: FolderView.pa-mode;
+        x: Theme.phone ? 0px : 4px;
+        y: root.effective-list-top;
+        width: parent.width - self.x;
+        height: parent.height - root.effective-list-top;
+        nav: FolderView.pa-mode ? "lib.pa" : "";
+        count: FolderView.pa-rows.length;
+        row-height: Theme.handheld ? 88px : 74px;
+        gap: 6px;
+        chosen: self.focused-row;
+        mouse-pan: Theme.phone;
+        for slot in pa-list.shown: PaRowView {
+            property <int> at: pa-list.first + slot;
+            y: self.at * pa-list.pitch;
+            width: pa-list.row-width;
+            height: pa-list.row-height;
+            pa: FolderView.pa-rows[self.at];
+            nav-index: self.at;
+            dx: self.at == FolderView.pa-refused ? pa-shake.dx : 0px;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }

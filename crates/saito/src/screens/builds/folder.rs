@@ -32,18 +32,24 @@ use crate::builds::search::{MAX_QUERY_LEN, Query, Tier};
 use crate::builds::words::{Words, kind};
 use crate::input::{Action, KeyPress};
 use crate::screens::builds::editor::{self, Draft, Tab};
+use crate::screens::builds::pa_recipes::{
+    self, EffectivePaLimit, ImportBlock, ImportWarn, PaEntry, PaFillMode, VariantKind,
+};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_battle::Content;
 use saito_battle::content::{ChipClass, ChipCode, ChipFlags, PlayerFact, Recipe};
 use saito_battle::custom::FolderChip;
+use saito_battle::setup::PaLimit;
 use saito_content_api::{ChipHandle, Registry};
 use saito_match::build::{self, ChipInfo, Sort};
 use saito_match::check::Problem;
 use saito_match::folders::{self, View};
 use saito_match::ruleset::Item;
 use saito_match::{Folder as Chips, Wrong};
-use saito_ui::{AlignFilterOption, ChipAlign, ChipCell, ChipDetail, ChipMark, CodePill, EditorTab, FolderCounts, FolderView, LibraryRow};
+use saito_ui::{
+    AlignFilterOption, ChipAlign, ChipCell, ChipDetail, ChipMark, CodePill, EditorTab, FolderCounts, FolderView, LibraryRow, PaIngredient, PaRow,
+};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::collections::{HashMap, HashSet};
@@ -298,6 +304,15 @@ pub struct Folder {
     refused: i32,
     /// The library's chip being dragged into the folder, as its ghost shows it.
     ghost: Option<FolderChip>,
+    /// Program Advance (P.A.) recipe importer state.
+    pa_mode: bool,
+    pa_fill_mode: PaFillMode,
+    pa_catalog: Vec<PaEntry>,
+    pa_catalog_allow_ds: Option<bool>,
+    pa_filtered: Vec<usize>,
+    pa_row: usize,
+    pa_variants: HashMap<ChipHandle, usize>,
+    pa_refused: i32,
 }
 
 impl Default for Folder {
@@ -327,6 +342,14 @@ impl Default for Folder {
             landed: 0,
             refused: 0,
             ghost: None,
+            pa_mode: false,
+            pa_fill_mode: PaFillMode::Missing,
+            pa_catalog: Vec::new(),
+            pa_catalog_allow_ds: None,
+            pa_filtered: Vec::new(),
+            pa_row: 0,
+            pa_variants: HashMap::new(),
+            pa_refused: 0,
         }
     }
 }
@@ -343,6 +366,7 @@ fn next_empty_slot<T>(slots: &[Option<T>], current: usize) -> Option<usize> {
 enum Described {
     Slot(usize),
     Row(usize),
+    Pa(usize),
 }
 
 /// A chip's description in the language shown, on one line; none where the strings have none.
@@ -409,6 +433,11 @@ impl Folder {
             self.chips = build::library(content, &kit.game, view, &|key| kit.order.chip_rank(key));
             self.code_run_chips = code_run_pa_chips(content);
         }
+        let allow_ds = draft.allow_ds();
+        if self.pa_catalog_allow_ds != Some(allow_ds) {
+            self.pa_catalog = pa_recipes::catalog(content, &|key| kit.order.chip_rank(key), &|id, code| draft.chip_code_allowed(id, code));
+            self.pa_catalog_allow_ds = Some(allow_ds);
+        }
         let filters = AlignFilter::for_game(&kit.game);
         self.active_filters.retain(|f| filters.contains(f));
         draft.with_words(shell, |words| {
@@ -441,7 +470,273 @@ impl Folder {
                 rows.sort_by_key(|r| tiers.get(&r.id).copied().unwrap_or(Tier::OtherDescription));
             }
             self.rows = rows;
+            // Filter P.A. recipes by either the P.A. name or any ingredient chip name.
+            self.pa_filtered = if query.is_empty() {
+                (0..self.pa_catalog.len()).collect()
+            } else {
+                let mut matches: Vec<(Tier, usize)> = self
+                    .pa_catalog
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, entry)| {
+                        let best = query.match_chip(words.names, extra, entry.result).or_else(|| {
+                            entry
+                                .variants
+                                .iter()
+                                .flat_map(|v| v.items.iter())
+                                .filter_map(|c| query.match_chip(words.names, extra, c.id))
+                                .min()
+                        });
+                        best.map(|tier| (tier, i))
+                    })
+                    .collect();
+                matches.sort_by_key(|&(tier, _)| tier);
+                matches.into_iter().map(|(_, i)| i).collect()
+            };
         });
+    }
+
+    fn effective_pa_limit(&self, draft: &Draft) -> EffectivePaLimit {
+        let pa_limit = draft.under().map_or(PaLimit::Default, |p| p.ruleset.pa_limit);
+        pa_recipes::effective_pa_limit(draft.content(), &draft.kit.game, pa_limit)
+    }
+
+    fn pa_entry(&self, pa_row: usize) -> Option<&PaEntry> {
+        self.pa_filtered.get(pa_row).and_then(|&i| self.pa_catalog.get(i))
+    }
+
+    fn pa_variant_index(&self, entry: &PaEntry) -> usize {
+        self.pa_variants.get(&entry.result).copied().unwrap_or(0) % entry.variants.len().max(1)
+    }
+
+    fn pa_block_text(&self, view: &FolderView<'_>, words: &Words, block: &ImportBlock) -> String {
+        match block {
+            ImportBlock::AlreadyCompleteOnce => view.invoke_pa_hint_already_once().to_string(),
+            ImportBlock::AlreadyInFolder => view.invoke_pa_action_in_folder().to_string(),
+            ImportBlock::NotAllowed(chip) => view.invoke_pa_err_not_allowed(words.names.chip(*chip).into()).to_string(),
+            ImportBlock::NoEmptySlots { need, free } => view.invoke_pa_err_slots(*need as i32, *free as i32).to_string(),
+            ImportBlock::MegaLimit { need, used, limit } => view.invoke_pa_err_mega(*need as i32, *used as i32, *limit as i32).to_string(),
+            ImportBlock::GigaLimit { need, used, limit } => view.invoke_pa_err_giga(*need as i32, *used as i32, *limit as i32).to_string(),
+            ImportBlock::DarkLimit { need, used, limit } => view.invoke_pa_err_dark(*need as i32, *used as i32, *limit as i32).to_string(),
+            ImportBlock::CopyLimit { chip, after, limit } => {
+                view.invoke_pa_err_copies(words.names.chip(*chip).into(), *after as i32, *limit as i32).to_string()
+            }
+            ImportBlock::RuleRefusal(chip, wrong) => format!("{}: {}", words.names.chip(*chip), words.refusal(*chip, wrong)),
+        }
+    }
+
+    fn step_pa_variant(&mut self, shell: &mut Shell, draft: &Draft, pa_row: usize, by: i32) {
+        let Some(entry) = self.pa_entry(pa_row) else { return };
+        if entry.variants.len() <= 1 {
+            return;
+        }
+        let len = entry.variants.len() as i32;
+        let cur = self.pa_variant_index(entry) as i32;
+        let next = (cur + by).rem_euclid(len) as usize;
+        self.pa_variants.insert(entry.result, next);
+        shell.sound.play(Cue::Pick);
+        self.notice = None;
+        self.show_pa_library(shell, draft);
+        self.show_detail(shell, draft);
+    }
+
+    fn show_pa_library(&self, shell: &Shell, draft: &Draft) {
+        let content = draft.content();
+        let kit = &draft.kit;
+        let folder = draft.side().folder(content);
+        let fact = content.defs.fact_name(PlayerFact::Folder).unwrap_or_default();
+        let limits = draft.under().map(|p| &p.ruleset.limits);
+        let pa_limit = self.effective_pa_limit(draft);
+        let (completed_map, completed_distinct) = pa_recipes::completed_pas(&folder, &self.pa_catalog);
+        let ui = shell.ui();
+        let view = ui.global::<FolderView>();
+        let has_pa = !self.pa_catalog.is_empty();
+        view.set_has_pa(has_pa);
+        view.set_pa_mode(self.pa_mode && has_pa);
+        view.set_pa_fill_full(self.pa_fill_mode == PaFillMode::Full);
+        let (rule_text, rule_tone) = match pa_limit {
+            EffectivePaLimit::Unlimited => (view.invoke_pa_rule_unlimited(), 0),
+            EffectivePaLimit::OnceEach => (view.invoke_pa_rule_once_each(), 1),
+            EffectivePaLimit::OnceTotal => (view.invoke_pa_rule_once_total(), 2),
+        };
+        view.set_pa_rule_text(rule_text);
+        view.set_pa_rule_tone(rule_tone);
+        let (summary, summary_warn) = if completed_distinct == 0 {
+            (Default::default(), false)
+        } else if pa_limit == EffectivePaLimit::OnceTotal && completed_distinct > 1 {
+            (view.invoke_pa_summary_over(completed_distinct as i32), true)
+        } else {
+            (view.invoke_pa_summary_ready(completed_distinct as i32), false)
+        };
+        view.set_pa_folder_summary(summary);
+        view.set_pa_folder_warn(summary_warn);
+
+        let pa_rows: Vec<PaRow> = draft.with_words(shell, |words| {
+            self.pa_filtered
+                .iter()
+                .filter_map(|&cat_idx| {
+                    let entry = self.pa_catalog.get(cat_idx)?;
+                    let v_idx = self.pa_variant_index(entry);
+                    let variant = &entry.variants[v_idx];
+                    let plan = pa_recipes::plan_import(
+                        content,
+                        &kit.game,
+                        &folder,
+                        self.held.as_ref(),
+                        limits,
+                        entry,
+                        variant,
+                        self.pa_fill_mode,
+                        pa_limit,
+                        &completed_map,
+                        completed_distinct,
+                        &|id| draft.allows(fact, id.0),
+                    );
+                    let record = content.chip(entry.result);
+                    let version = variant
+                        .items
+                        .iter()
+                        .map(|item| kit.version_tag_of(words.names, Registry::Chip, &Item::of(item.id.0)))
+                        .find(|tag| !tag.text.is_empty())
+                        .unwrap_or_default();
+                    let ingredients: Vec<PaIngredient> = plan
+                        .items
+                        .iter()
+                        .map(|&(fc, owned)| PaIngredient {
+                            name: words.names.chip(fc.id).into(),
+                            code: fc.code.letter().to_string().into(),
+                            kind: kind(content.chip(fc.id).class),
+                            owned,
+                        })
+                        .collect();
+                    let (status, status_tone) = if plan.self_sets > 0 {
+                        let s = match pa_limit {
+                            EffectivePaLimit::Unlimited => view.invoke_pa_status_ready(plan.self_sets as i32),
+                            EffectivePaLimit::OnceEach | EffectivePaLimit::OnceTotal => view.invoke_pa_status_ready_once(plan.self_sets as i32),
+                        };
+                        (s, 2)
+                    } else if plan.warn == ImportWarn::OnceTotalOtherExists {
+                        (view.invoke_pa_status_other_exists(), 3)
+                    } else if plan.owned_count > 0 {
+                        (view.invoke_pa_status_partial(plan.owned_count as i32, plan.items.len() as i32), 1)
+                    } else {
+                        (Default::default(), 0)
+                    };
+                    let (action_text, action_tone) = match &plan.block {
+                        Some(ImportBlock::AlreadyCompleteOnce) => (view.invoke_pa_action_ready_once(), 2),
+                        Some(ImportBlock::AlreadyInFolder) => (view.invoke_pa_action_in_folder(), 2),
+                        Some(_) => (view.invoke_pa_action_blocked(), 2),
+                        None => {
+                            let label = if self.pa_fill_mode == PaFillMode::Missing && plan.owned_count > 0 {
+                                view.invoke_pa_action_fill(plan.to_add.len() as i32)
+                            } else {
+                                view.invoke_pa_action_import(plan.to_add.len() as i32)
+                            };
+                            let tone = if plan.warn != ImportWarn::None { 1 } else { 0 };
+                            (label, tone)
+                        }
+                    };
+                    let (hint, hint_bad) = match &plan.block {
+                        Some(ImportBlock::AlreadyCompleteOnce) => (view.invoke_pa_hint_already_once(), false),
+                        Some(ImportBlock::AlreadyInFolder) => (Default::default(), false),
+                        Some(block) => (self.pa_block_text(&view, words, block).into(), true),
+                        None => match plan.warn {
+                            ImportWarn::None => (Default::default(), false),
+                            ImportWarn::OnceTotalOtherExists => (view.invoke_pa_hint_warn_total(), false),
+                            ImportWarn::ExtraSetUnderOnceLimit => (view.invoke_pa_hint_warn_extra(), false),
+                        },
+                    };
+                    Some(PaRow {
+                        order: format!("#{:02}", cat_idx + 1).into(),
+                        icon: kit.pictures.icon(entry.result),
+                        name: words.names.chip(entry.result).into(),
+                        attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
+                        version,
+                        variant_text: format!("{}/{}", v_idx + 1, entry.variants.len()).into(),
+                        has_variants: entry.variants.len() > 1,
+                        ingredients: ModelRc::new(VecModel::from(ingredients)),
+                        status,
+                        status_tone,
+                        action_text,
+                        action_tone,
+                        hint,
+                        hint_bad,
+                    })
+                })
+                .collect()
+        });
+        view.set_pa_rows(ModelRc::new(VecModel::from(pa_rows)));
+    }
+
+    /// Import the selected variant of P.A. row `pa_row` into the folder as one atomic edit.
+    fn import_pa(&mut self, shell: &mut Shell, draft: &mut Draft, pa_row: usize) {
+        let Some(entry) = self.pa_entry(pa_row).cloned() else { return };
+        let v_idx = self.pa_variant_index(&entry);
+        let variant = entry.variants[v_idx].clone();
+        let content = draft.content().clone();
+        let before = draft.side().folder(&content);
+        let fact = content.defs.fact_name(PlayerFact::Folder).unwrap_or_default();
+        let limits = draft.under().map(|p| p.ruleset.limits.clone());
+        let pa_limit = self.effective_pa_limit(draft);
+        let (completed_map, completed_distinct) = pa_recipes::completed_pas(&before, &self.pa_catalog);
+        let plan = pa_recipes::plan_import(
+            &content,
+            &draft.kit.game,
+            &before,
+            self.held.as_ref(),
+            limits.as_ref(),
+            &entry,
+            &variant,
+            self.pa_fill_mode,
+            pa_limit,
+            &completed_map,
+            completed_distinct,
+            &|id| draft.allows(fact, id.0),
+        );
+        let ui = shell.ui();
+        let view = ui.global::<FolderView>();
+        if let Some(block) = &plan.block {
+            shell.sound.play(Cue::Refused);
+            self.pa_refused += 1;
+            view.set_pa_refused(pa_row as i32);
+            view.set_pa_refused_seq(self.pa_refused);
+            self.notice = Some(draft.with_words(shell, |words| self.pa_block_text(&view, words, block)));
+            self.show_detail(shell, draft);
+            return;
+        }
+        let Some((after, placed)) = pa_recipes::apply_import(&before, &plan.to_add) else {
+            shell.sound.play(Cue::Refused);
+            return;
+        };
+        // Authoritative check against the game's folder rules before committing.
+        if let Some(after_view) = draft.checked.folder_view(&content, &after) {
+            let new_problem = after_view.problems.iter().find(|p| {
+                p.entry.is_some_and(|e| placed.contains(&e))
+                    && matches!(p.what, Wrong::Copies { .. } | Wrong::Class { .. } | Wrong::Dark(_) | Wrong::ChipNotAllowed { .. })
+            });
+            if let Some(problem) = new_problem {
+                shell.sound.play(Cue::Refused);
+                self.pa_refused += 1;
+                view.set_pa_refused(pa_row as i32);
+                view.set_pa_refused_seq(self.pa_refused);
+                self.notice = Some(draft.with_words(shell, |words| words.problem(problem)));
+                self.show_detail(shell, draft);
+                return;
+            }
+        }
+        if !draft.edit(|content, side| side.set_folder(content, &after).is_ok()) {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        shell.sound.play(Cue::Pick);
+        if let Some(&last_slot) = placed.last() {
+            self.landed += 1;
+            view.set_landed(last_slot as i32);
+            view.set_landed_seq(self.landed);
+            self.slot = next_empty_slot(&after.chips, last_slot);
+        }
+        self.notice = None;
+        self.changed(shell, draft);
     }
 
     /// The code currently chosen for `entry` in the library (`*` by default when legal, else its first legal code).
@@ -618,6 +913,7 @@ impl Folder {
         view.set_sort(self.sort as i32);
         view.set_descending(self.descending);
         view.set_in_library(self.in_library);
+        self.show_pa_library(shell, draft);
     }
 
     /// The strip: the chip under the cursor, an entry's or a row's; while the pointer is on one, that one.
@@ -631,9 +927,50 @@ impl Folder {
         let hovered = self.hovered.filter(|h| match *h {
             Described::Slot(i) => i < folder.chips.len(),
             Described::Row(r) => r < self.rows.len(),
+            Described::Pa(p) => p < self.pa_filtered.len(),
         });
         // (Why the last mark wasn't made is the focused entry's.)
         let notice = if hovered.is_some_and(|h| Some(h) != self.described) { None } else { self.notice.clone() };
+        if let Some(Described::Pa(pa_row)) = hovered.or(self.described)
+            && let Some(entry) = self.pa_entry(pa_row)
+        {
+            let v_idx = self.pa_variant_index(entry);
+            let variant = &entry.variants[v_idx];
+            let record = content.chip(entry.result);
+            let detail = draft.with_words(shell, |words| {
+                let recipe_text: String = variant
+                    .items
+                    .iter()
+                    .map(|c| format!("{} {}", words.names.chip(c.id), c.code.letter()))
+                    .collect::<Vec<_>>()
+                    .join(" + ");
+                let mut facts = vec![view.invoke_pa_detail_recipe(recipe_text.into())];
+                if entry.variants.len() > 1 {
+                    facts.push(view.invoke_pa_detail_variant((v_idx + 1) as i32, entry.variants.len() as i32));
+                }
+                if record.damage > 0 {
+                    facts.push(say.invoke_attack(record.damage as i32));
+                }
+                let kind_label = match variant.kind {
+                    VariantKind::CodeRun => view.invoke_pa_detail_kind_run(),
+                    VariantKind::Sequence => view.invoke_pa_detail_kind_seq(),
+                };
+                ChipDetail {
+                    there: true,
+                    art: kit.pictures.art(entry.result, shell.settings.hd_chip_art),
+                    name: words.names.chip(entry.result).into(),
+                    kind: kind(record.class),
+                    code: kind_label,
+                    description: description(words, entry.result).into(),
+                    element: kit.pictures.chip_element(entry.result, shell.settings.hd_chip_art),
+                    facts: ModelRc::new(VecModel::from(facts)),
+                    problem: notice.unwrap_or_default().into(),
+                    ..Default::default()
+                }
+            });
+            view.set_detail(detail);
+            return;
+        }
         let chip = match hovered.or(self.described) {
             Some(Described::Slot(i)) => folder.chips.get(i).copied().flatten(),
             Some(Described::Row(r)) => self.rows.get(r).map(|entry| {
@@ -647,7 +984,7 @@ impl Folder {
                 };
                 FolderChip::new(entry.id, code)
             }),
-            None => None,
+            Some(Described::Pa(_)) | None => None,
         };
         // (What the build's problems have against the entry described, the ruleset's among them, and after them what is
         // against the folder and said by none of its entries or counts: said where nothing was refused,
@@ -1169,8 +1506,17 @@ impl Tab for Folder {
                 self.in_library = true;
                 view.set_in_library(true);
                 // (Its row is the one the cursor was last on there; with no rows, the search that left none.)
-                let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
-                let to = if self.rows.is_empty() { crate::nav::Key::new("lib.search", 0) } else { crate::nav::Key::new("lib.rows", row) };
+                let to = if self.pa_mode && !self.pa_catalog.is_empty() {
+                    if self.pa_filtered.is_empty() {
+                        crate::nav::Key::new("lib.search", 0)
+                    } else {
+                        let pa_row = self.pa_row.min(self.pa_filtered.len().saturating_sub(1)) as i32;
+                        crate::nav::Key::new("lib.pa", pa_row)
+                    }
+                } else {
+                    let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
+                    if self.rows.is_empty() { crate::nav::Key::new("lib.search", 0) } else { crate::nav::Key::new("lib.rows", row) }
+                };
                 if shell.scale.phone {
                     view.set_sheet(true);
                     shell.nav.open("lib.", to);
@@ -1179,6 +1525,59 @@ impl Tab for Folder {
                 }
             }
             "lib.rows" => self.put(shell, draft, index.max(0) as usize),
+            "lib.pa" => self.import_pa(shell, draft, index.max(0) as usize),
+            "lib.mode-chips" => {
+                if self.pa_mode {
+                    self.pa_mode = false;
+                    self.notice = None;
+                    self.hovered = None;
+                    self.hovered_code = None;
+                    shell.sound.play(Cue::Pick);
+                    self.show_library(shell, draft);
+                    self.show_detail(shell, draft);
+                    if !self.rows.is_empty() {
+                        let row = self.row.min(self.rows.len().saturating_sub(1)) as i32;
+                        shell.nav.focus("lib.rows", row);
+                    }
+                }
+            }
+            "lib.mode-pa" => {
+                if !self.pa_mode && !self.pa_catalog.is_empty() {
+                    self.pa_mode = true;
+                    self.notice = None;
+                    self.hovered = None;
+                    self.hovered_code = None;
+                    shell.sound.play(Cue::Pick);
+                    self.show_library(shell, draft);
+                    if !self.pa_filtered.is_empty() {
+                        let row = self.pa_row.min(self.pa_filtered.len().saturating_sub(1));
+                        self.pa_row = row;
+                        self.described = Some(Described::Pa(row));
+                        self.show_detail(shell, draft);
+                        shell.nav.focus("lib.pa", row as i32);
+                    } else {
+                        self.show_detail(shell, draft);
+                    }
+                }
+            }
+            "lib.pa-fill-missing" => {
+                if self.pa_fill_mode != PaFillMode::Missing {
+                    self.pa_fill_mode = PaFillMode::Missing;
+                    self.notice = None;
+                    shell.sound.play(Cue::Pick);
+                    self.show_pa_library(shell, draft);
+                    self.show_detail(shell, draft);
+                }
+            }
+            "lib.pa-fill-full" => {
+                if self.pa_fill_mode != PaFillMode::Full {
+                    self.pa_fill_mode = PaFillMode::Full;
+                    self.notice = None;
+                    shell.sound.play(Cue::Pick);
+                    self.show_pa_library(shell, draft);
+                    self.show_detail(shell, draft);
+                }
+            }
             "lib.sort" => {
                 let options = view.get_sorts().iter().map(|s| s.to_string()).collect();
                 shell.pick(id, 0, options, self.sort);
@@ -1315,6 +1714,7 @@ impl Tab for Folder {
                     self.show_detail(shell, draft);
                 }
             }
+            "pa-step" if index >= 0 && choice != 0 => self.step_pa_variant(shell, draft, index as usize, choice),
             // An entry dragged: where it would land; let go there, it moves (over the library, its chip is taken
             // out; elsewhere off the folder, it goes back).
             "drag-over" if editor::over_library(shell, choice) => editor::show_remove(shell),
@@ -1351,9 +1751,14 @@ impl Tab for Folder {
         self.search = text.chars().filter(|c| !c.is_control()).take(SEARCH_LENGTH).collect();
         self.list(shell, draft);
         self.show_library(shell, draft);
+        self.show_detail(shell, draft);
         // (What the search finds is shown from its top.)
         let ui = shell.ui();
-        shell.nav.list_to_top(&ui, "lib.rows");
+        if self.pa_mode {
+            shell.nav.list_to_top(&ui, "lib.pa");
+        } else {
+            shell.nav.list_to_top(&ui, "lib.rows");
+        }
     }
 
     /// The pointer on an entry or a row of the library: the strip describes its chip.
@@ -1361,9 +1766,10 @@ impl Tab for Folder {
         let what = match id {
             "slot" => Described::Slot(index.max(0) as usize),
             "lib.rows" => Described::Row(index.max(0) as usize),
+            "lib.pa" => Described::Pa(index.max(0) as usize),
             _ => return,
         };
-        if !on || matches!(what, Described::Slot(_)) {
+        if !on || !matches!(what, Described::Row(_)) {
             self.hovered_code = None;
         }
         if editor::hover(&mut self.hovered, what, on) {
@@ -1372,12 +1778,29 @@ impl Tab for Folder {
     }
 
     /// Left and Right on a focused library row cycle through that chip's legal code pills
-    /// (`*` first, then `A..Z`). Past the first pill, Left falls through so navigation returns
-    /// to the folder pane.
+    /// (`*` first, then `A..Z`), or on a focused P.A. row cycle through recipe/code variants.
+    /// Past the first pill/variant, Left falls through so navigation returns to the folder pane.
     fn route(&mut self, shell: &mut Shell, draft: &mut Draft, action: Action) -> bool {
-        let Some(row) = shell.nav.focused().filter(|k| k.id == "lib.rows").map(|k| k.index.max(0) as usize) else {
+        let Some(focused) = shell.nav.focused() else { return false };
+        if focused.id == "lib.pa" {
+            let pa_row = focused.index.max(0) as usize;
+            let Some(entry) = self.pa_entry(pa_row) else { return false };
+            if entry.variants.len() <= 1 {
+                return false;
+            }
+            let pos = self.pa_variant_index(entry);
+            let step = match action {
+                Action::Left if pos > 0 => -1,
+                Action::Right if pos + 1 < entry.variants.len() => 1,
+                _ => return false,
+            };
+            self.step_pa_variant(shell, draft, pa_row, step);
+            return true;
+        }
+        if focused.id != "lib.rows" {
             return false;
-        };
+        }
+        let row = focused.index.max(0) as usize;
         let Some(entry) = self.rows.get(row) else { return false };
         let pos = self.active_code_index(entry);
         let to = match action {
@@ -1392,7 +1815,7 @@ impl Tab for Folder {
 
     /// (The strip follows the focus, the last thing moved, until the pointer goes onto another row.)
     fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
-        if self.hovered.take().is_some() && !matches!(id, "slot" | "lib.rows") {
+        if self.hovered.take().is_some() && !matches!(id, "slot" | "lib.rows" | "lib.pa") {
             self.hovered_code = None;
             self.show_detail(shell, draft);
         }
@@ -1410,6 +1833,14 @@ impl Tab for Folder {
                 self.in_library = true;
                 self.row = index.max(0) as usize;
                 self.described = Some(Described::Row(self.row));
+                self.notice = None;
+                view.set_in_library(true);
+                self.show_detail(shell, draft);
+            }
+            "lib.pa" => {
+                self.in_library = true;
+                self.pa_row = index.max(0) as usize;
+                self.described = Some(Described::Pa(self.pa_row));
                 self.notice = None;
                 view.set_in_library(true);
                 self.show_detail(shell, draft);

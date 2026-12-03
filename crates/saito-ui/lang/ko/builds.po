@@ -1201,3 +1201,137 @@ msgstr "{}개는 이미 동일함"
 
 msgid "{} failed"
 msgstr "{}개 실패"
+
+# ---- Folder P.A. recipe importer.
+
+msgctxt "pa"
+msgid "P.A. Recipes"
+msgstr "P.A. 레시피"
+
+msgctxt "pa"
+msgid "Search P.A. or ingredient"
+msgstr "P.A. 또는 재료 칩 검색"
+
+msgctxt "pa"
+msgid "Chips"
+msgstr "칩 목록"
+
+msgctxt "pa"
+msgid "★ P.A."
+msgstr "★ P.A."
+
+msgctxt "pa"
+msgid "Fill missing"
+msgstr "부족분만"
+
+msgctxt "pa"
+msgid "Full set"
+msgstr "전체 세트"
+
+msgctxt "pa"
+msgid "Rule: 1 use per P.A."
+msgstr "규칙: P.A.별 배틀당 1회"
+
+msgctxt "pa"
+msgid "Rule: 1 P.A. total per battle"
+msgstr "규칙: 배틀당 전체 P.A. 1회"
+
+msgctxt "pa"
+msgid "Rule: Unlimited P.A. uses"
+msgstr "규칙: P.A. 횟수 제한 없음"
+
+msgctxt "pa"
+msgid "P.A. ready: {}"
+msgstr "완성 P.A.: {}"
+
+msgctxt "pa"
+msgid "P.A. ready: {} (1 max)"
+msgstr "완성 P.A.: {} (최대 1)"
+
+msgctxt "pa"
+msgid "Ready ×{} (1 max)"
+msgstr "완성 ×{} (최대 1)"
+
+msgctxt "pa"
+msgid "Ready ×{}"
+msgstr "완성 ×{}"
+
+msgctxt "pa"
+msgid "{}/{} in folder"
+msgstr "보유 {}/{}"
+
+msgctxt "pa"
+msgid "Other P.A. ready (1 max)"
+msgstr "다른 P.A. 보유 (최대 1)"
+
+msgctxt "pa"
+msgid "Fill +{}"
+msgstr "보충 +{}"
+
+msgctxt "pa"
+msgid "Import +{}"
+msgstr "가져오기 +{}"
+
+msgctxt "pa"
+msgid "Ready (1 max)"
+msgstr "완성됨 (최대 1)"
+
+msgctxt "pa"
+msgid "In folder"
+msgstr "보유 중"
+
+msgctxt "pa"
+msgid "Can't import"
+msgstr "가져오기 불가"
+
+msgctxt "pa"
+msgid "Already complete (1 use max; switch to Full set for extra copies)"
+msgstr "이미 1세트 완성됨(배틀당 1회 제한, 추가 세트는 '전체 세트' 전환)"
+
+msgctxt "pa"
+msgid "Rule allows 1 P.A. total per battle; folder already has another P.A."
+msgstr "배틀당 전체 1회 규칙입니다. 폴더에 다른 P.A.가 이미 있습니다"
+
+msgctxt "pa"
+msgid "Rule allows 1 use per battle; extra set only improves draw odds"
+msgstr "배틀당 1회 제한 규칙입니다. 추가 세트는 드로우 확률만 높입니다"
+
+msgctxt "pa"
+msgid "Need {} empty slots ({} free)"
+msgstr "빈 슬롯 부족 ({}칸 필요, {}칸 남음)"
+
+msgctxt "pa"
+msgid "Mega limit (+{}, {}/{})"
+msgstr "메가 한도 초과 (+{}, {}/{})"
+
+msgctxt "pa"
+msgid "Giga limit (+{}, {}/{})"
+msgstr "기가 한도 초과 (+{}, {}/{})"
+
+msgctxt "pa"
+msgid "Dark limit (+{}, {}/{})"
+msgstr "다크 한도 초과 (+{}, {}/{})"
+
+msgctxt "pa"
+msgid "{}: {} exceeds limit {}"
+msgstr "{}: {}장은 한도 {}장 초과"
+
+msgctxt "pa"
+msgid "{}: not allowed by ruleset"
+msgstr "{}: 규칙에서 금지됨"
+
+msgctxt "pa"
+msgid "Recipe: {}"
+msgstr "레시피: {}"
+
+msgctxt "pa"
+msgid "Code-run P.A."
+msgstr "연속 코드 P.A."
+
+msgctxt "pa"
+msgid "Sequence P.A."
+msgstr "동일 코드 P.A."
+
+msgctxt "pa"
+msgid "Recipe {}/{}"
+msgstr "레시피 {}/{}"
