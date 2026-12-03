@@ -30,6 +30,7 @@ function lettering.hud(set: Set, base: Hud, names: AssetNames): HudLettering
     local font, font_chars = hud.font(rom, cell, dialogue)
     local dialogue_font = hud.dialogue_font(rom, cell, dialogue)
     local texts = hud.texts(font_chars)
+    local waiting, waiting_palette = hud.waiting(rom)
     local own_banners = base.banners or {}
     local banners: { [number]: BannerLayout, n: number } = { n = #own_banners }
     for i, own in own_banners do
@@ -45,6 +46,8 @@ function lettering.hud(set: Set, base: Hud, names: AssetNames): HudLettering
         texts = texts,
         banners = banners,
         banner_palette = base.banner_palette,
+        waiting = waiting,
+        waiting_palette = waiting_palette,
         gauge_tiles = base.gauge_tiles,
     }
 end

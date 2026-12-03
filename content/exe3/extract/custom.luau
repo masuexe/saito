@@ -58,6 +58,10 @@ local CURSOR_TABLE = pointer(0x0800_F3C0, 0x0800_F33C)
 local REGULAR_0: Block = { place = pointer(0x0800_F488, 0x0800_F404), len = 0x180 }
 local REGULAR_1: Block = { place = pointer(0x0800_F48C, 0x0800_F408), len = 0x180 }
 
+-- Program Advance name cycling palettes (`[0x0800E768]` US / `[0x0800E6E4]` JP DMA -> BG9..11, 3 x 0x20 bytes):
+-- BG9 white (`#f0f8f8`), BG10 lime green (`#80f850`), BG11 coral (`#f86850`) over `#282828` charcoal outline.
+local PA_PALETTES = pointer(0x0800_E768, 0x0800_E6E4)
+
 -- Chip window pictures (8x7 tiles = 56 tiles = 0x700 bytes each):
 -- Stored in the chip table at dummy IDs 0x172 (OK / NO DATA SELECTED), 0x173 (OK_PICKED / CHIP DATA TRANSMISSION),
 -- and 0x174 (ADD / ADDITIONAL CHIP DATA) (+0x18 gfx, +0x1C palette).
@@ -266,6 +270,13 @@ function custom.custom(set: Set, names: AssetNames, chip_versions: { [number]: s
         gray_palette = palette(rom_blue, at(rom_blue, ICON_PALETTE) + 0x20),
     }
 
+    local pa_pal_addr = at(rom, PA_PALETTES)
+    local advance_name_colors: { { number } } = {}
+    for i = 0, 2 do
+        local p = palette(rom, pa_pal_addr + 0x20 * i)
+        table.insert(advance_name_colors, { 0, p[2], p[3], p[4] })
+    end
+
     return {
         layout = {
             column_cells = 0xC2,
@@ -327,6 +338,7 @@ function custom.custom(set: Set, names: AssetNames, chip_versions: { [number]: s
         -- is the bright magenta/pink cursor palette (`0x086B0188` in A6BE).
         cursor_palette = palette(rom, at(rom, CURSOR_PALETTE) + 0x20),
         regular = gba.join({ custom.tiles(rom, REGULAR_0), blank4, custom.tiles(rom, REGULAR_1), blank4 }),
+        advance_name_colors = advance_name_colors,
         window_emblem = window_emblem(rom),
     }
 end

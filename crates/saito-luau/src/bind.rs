@@ -3338,7 +3338,12 @@ pub fn hook_args(lua: &Lua, call: HookCall, bound: &Bound) -> mlua::Result<mlua:
         HookCall::Panel(PanelCall::Stand { body } | PanelCall::Rest { body } | PanelCall::MoveEnd { body }) => vec![obj(body)?],
         HookCall::Panel(PanelCall::Slide { body, how }) => vec![obj(body)?, LuaValue::String(lua.create_string(how.name())?)],
         HookCall::Panel(PanelCall::Hit { body, element }) => vec![obj(body)?, LuaValue::Integer(mlua::Integer::from(element))],
-        HookCall::Panel(PanelCall::Tick { x, y } | PanelCall::Changed { x, y } | PanelCall::Start { x, y }) => {
+        HookCall::Panel(
+            PanelCall::Tick { x, y }
+            | PanelCall::Changed { x, y }
+            | PanelCall::Start { x, y }
+            | PanelCall::Trail { x, y },
+        ) => {
             vec![LuaValue::Integer(mlua::Integer::from(x)), LuaValue::Integer(mlua::Integer::from(y))]
         }
         HookCall::Given { side, chip } => {

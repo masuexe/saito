@@ -235,11 +235,15 @@ pub enum PanelHook {
     /// (EXE4's 0x08009120: a stage's pitfall waits, armed). Its result is
     /// unused.
     Start,
+    /// `trail(x, y)`: a NaviCust panel trail stepped off `(x, y)` into the
+    /// type (`movement::panel_trail`, e.g. EXE3's `0x080B0CBC` Poison Trail
+    /// SFX `0xB6` + purple `Effect_RisingPuff`). Its result is unused.
+    Trail,
 }
 
 impl PanelHook {
     /// Every hook, in order.
-    pub const ALL: [PanelHook; 9] = [
+    pub const ALL: [PanelHook; 10] = [
         PanelHook::Burn,
         PanelHook::Stand,
         PanelHook::Rest,
@@ -249,6 +253,7 @@ impl PanelHook {
         PanelHook::Tick,
         PanelHook::Changed,
         PanelHook::Start,
+        PanelHook::Trail,
     ];
 
     /// The hook's name in a panel type's table.
@@ -263,6 +268,7 @@ impl PanelHook {
             PanelHook::Tick => "tick",
             PanelHook::Changed => "changed",
             PanelHook::Start => "start",
+            PanelHook::Trail => "trail",
         }
     }
 }
@@ -280,6 +286,7 @@ pub enum PanelCall {
     Tick { x: u8, y: u8 },
     Changed { x: u8, y: u8 },
     Start { x: u8, y: u8 },
+    Trail { x: u8, y: u8 },
 }
 
 impl PanelCall {
@@ -295,6 +302,7 @@ impl PanelCall {
             PanelCall::Tick { .. } => PanelHook::Tick,
             PanelCall::Changed { .. } => PanelHook::Changed,
             PanelCall::Start { .. } => PanelHook::Start,
+            PanelCall::Trail { .. } => PanelHook::Trail,
         }
     }
 }

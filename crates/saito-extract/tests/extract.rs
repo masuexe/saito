@@ -118,3 +118,38 @@ fn an_extraction_reports_how_far_it_is() {
     assert!(said.iter().all(|f| (0.0..=1.0).contains(f)), "{said:?}");
     assert_eq!(said.last(), Some(&1.0), "{said:?}");
 }
+
+/// EXE3 extracts its Program Advance cycling text palettes (BG9 white / BG10 lime green / BG11 coral),
+/// its NetBattle "Customizing" / "カスタム中…" waiting label + palette + parsed letters (so sharp HUD
+/// renders localized "改装中…" after confirming / PA), and its real 5x2 "PAUSE" graphic.
+#[test]
+#[ignore = "requires the original ROMs: $SAITO_ROMS, else the Legacy Collection installed through Steam"]
+fn exe3_pa_colors_waiting_and_pause_extract() {
+    use saito_frontend::game::Game;
+    let loaded = Game::load(&roms(), Some(&content()), "exe3", &[]).unwrap_or_else(|e| panic!("exe3: {e}\n{}", e.report));
+    assert!(!loaded.report.has_errors(), "exe3: {}", loaded.report);
+
+    let pa_colors = &loaded.graphics.custom.advance_name_colors;
+    assert_eq!(pa_colors.len(), 3, "EXE3 PA cycling name palettes (BG9/10/11)");
+    assert_ne!(pa_colors[0][1], pa_colors[1][1], "PA palette 0 (white) and 1 (green) must differ");
+    assert_ne!(pa_colors[1][1], pa_colors[2][1], "PA palette 1 (green) and 2 (coral) must differ");
+    assert_ne!(pa_colors[0][1], pa_colors[2][1], "PA palette 0 (white) and 2 (coral) must differ");
+    assert_eq!(pa_colors[0][2], pa_colors[1][2], "PA text charcoal outline is shared across BG9/10/11");
+
+    let hud = &loaded.graphics.hud;
+    assert_eq!(hud.waiting.len(), 20, "EXE3 US waiting label ('Customizing') is 10x2 = 20 tiles");
+    assert!(hud.letters.words.waiting.is_some(), "EXE3 waiting label letters must parse for sharp HUD");
+    assert_ne!(hud.waiting_palette[1], 0, "EXE3 waiting palette ink must be non-zero");
+    assert_ne!(hud.waiting_palette[6], 0, "EXE3 waiting palette shadow must be non-zero");
+
+    assert_eq!(hud.pause.len(), 10, "EXE3 PAUSE is 5x2 = 10 tiles");
+    assert_eq!(hud.layout.pause, (100, 72), "EXE3 PAUSE OAM position at (100, 72)");
+    assert!(hud.letters.pause.is_some(), "EXE3 PAUSE letters must parse for sharp HUD");
+
+    let ja = (*loaded.graphics).clone().for_language("ja");
+    assert_eq!(ja.hud.waiting.len(), 14, "EXE3 JP waiting label ('カスタム中…') is 7x2 = 14 tiles");
+    assert!(ja.hud.letters.words.waiting.is_some(), "EXE3 JP waiting label letters must parse");
+
+    let zh = (*loaded.graphics).clone().for_language("zh-Hans");
+    assert!(zh.hud.letters.words.waiting.is_some(), "EXE3 zh-Hans keeps waiting label letters for '改装中…'");
+}

@@ -104,8 +104,16 @@ local GAUGE_FRAME = stated({ 0x0801_0BE0, 0x0801_0BE0, 0x0801_0B44, 0x0801_0B44 
 -- Battle HUD OBJ chip icon palette (DMA[4] -> 0x020090E0, index 9 = #000000 black border; distinct from the
 -- Custom Screen BG icon palette at 0x0800_EBE8/0x0800_EB64 whose index 9 is #7b9cde blue).
 local ICON_PALETTE = pointer(0x0800_6010, 0x0800_5FA4)
-local PAUSE = pointer(0x0801_0A14, 0x0801_0978)
-local PAUSE_BYTES = 0x280
+-- "PAUSE" (5x2 glyphs = 10 tiles = 0x140 B at `HUD_OBJ_TILES + 0x280`, tiles 0x394..0x39D; `0x08010294` draws an
+-- 8x16 'P' at (100, 72) and a 32x16 'AUSE' at (108, 72), so column-major pairs are {0,1, 2,6, 3,7, 4,8, 5,9}).
+local PAUSE_OFFSET = 0x280
+local PAUSE_BYTES = 0x140
+local PAUSE_TILE_ORDER = { 0, 1, 2, 6, 3, 7, 4, 8, 5, 9 }
+local PAUSE_AT = { 100, 72 }
+
+-- NetBattle "Customizing" / "カスタム中…" waiting label DMA list (`0x08010A14` US / `0x08010978` JP:
+-- +0x00 tiles src, +0x08 word count -> 0x280 B (10x2) US / 0x1C0 B (7x2) JP, +0x0C BG9 palette src).
+local WAITING_DMA = stated({ 0x0801_0A14, 0x0801_0A14, 0x0801_0978, 0x0801_0978 })
 
 -- 13 battle banners: 0xFF-terminated glyph index strings indexing u16 byte offsets into banner font (0x40 B/glyph),
 -- with `(center_x, y)` pairs at `BANNER_COORDS` (`0x080107A4` US / `0x08010714` JP; `0x08010032` draws from
@@ -192,7 +200,12 @@ function hud.banner(rom: Rom, id: number): BannerLayout
 end
 
 function hud.pause(rom: Rom): Tiles
-    return gba.tiles(rom, at(rom, PAUSE), PAUSE_BYTES)
+    return gba.tiles(rom, at(rom, HUD_OBJ_TILES) + PAUSE_OFFSET, PAUSE_BYTES):pick(PAUSE_TILE_ORDER)
+end
+
+function hud.waiting(rom: Rom): (Tiles, Palette)
+    local dma = at(rom, WAITING_DMA)
+    return gba.tiles(rom, rom:u32(dma), rom:u32(dma + 8) * 4), hud.palette(rom, rom:u32(dma + 12))
 end
 
 local function chip_icons(
@@ -286,6 +299,7 @@ local function drawn(rom: Rom, h: Hud)
     h.enemy_palette = hud.palette(rom, at(rom, ENEMY_PALETTE))
     h.icon_palette = hud.palette(rom, at(rom, ICON_PALETTE))
     h.pause = hud.pause(rom)
+    h.waiting, h.waiting_palette = hud.waiting(rom)
     -- EXE3's `BANNER_DIGITS` holds 10 glyphs (0..9); append a blank 8x16 glyph as index 10 for single-digit numbers.
     h.banner_digits = gba.join({
         gba.tiles(rom, at(rom, BANNER_DIGITS), 0x40 * 10),
@@ -366,6 +380,7 @@ function hud.hud(set: Set, names: AssetNames, chip_versions: { [number]: string 
     h.chip_icons = chip_icons(set, names, chip_versions)
     local rom = set.A6BE
     h.layout = {
+        pause = PAUSE_AT,
         -- EXE3 draws enemy/navi HP above the head: y = projected_y - entity_table[id].height
         -- (A6BE `0x0800FCE2`, MegaMan entry `0x08019618+2` / A6BJ `0x0801957C+2` = 0x32 = 50).
         navi_hp_dy = -50,
