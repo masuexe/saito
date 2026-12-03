@@ -8348,4 +8348,98 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn exe3_poisphar_antidmg_and_mole_areagrab_rom_fixes() {
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::input::keys;
+        use saito_battle::object::flags;
+
+        let h = Exe3Harness::new();
+
+        // 1. PoisPhar (element = 5 drain) must NOT trigger AntiDmg (A6BE 0x0300705E..0x0300706E strips
+        //    0xFE000000 for element == 5 before 0x080B4FFA), whereas a 1-dmg Buster hit MUST trigger AntiDmg.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["poisphar"]);
+            h.load_hand(&mut b, 1, &["antidmg"]);
+            let p1 = b.player(1).unwrap();
+            // Side 1 arms AntiDmg first, then Side 0 summons PoisPhar.
+            for t in 0..160 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            assert!(b.linked[1].chip.is_some(), "P1 AntiDmg trap must be armed");
+            let hp_before = b.objects.get(p1).hp;
+            for t in 0..280 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(
+                b.objects.get(p1).hp < hp_before,
+                "PoisPhar must drain P1 HP ({} -> {})",
+                hp_before,
+                b.objects.get(p1).hp
+            );
+            assert!(
+                b.linked[1].chip.is_some(),
+                "PoisPhar drain must NOT trigger or consume P1 AntiDmg trap"
+            );
+            assert!(
+                h.first_kind(&b, "anti/shuriken").is_none(),
+                "PoisPhar drain must NOT spawn AntiDmg shuriken"
+            );
+            // Now a 1-dmg Buster shot from P0 MUST still trigger P1's armed AntiDmg!
+            for t in 0..40 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::B } else { 0 }, 0);
+            }
+            assert!(
+                b.linked[1].chip.is_none(),
+                "1-dmg Buster hit must still trigger P1 AntiDmg in EXE3"
+            );
+        }
+
+        // 2. Mole1 + AreaGrab (A6BE 0x080D6B60 CMT[0x18]=0x80000084 thrown+dimmed; 0x080B4D1A IsTimeFreeze skips flinch):
+        //    AreaGrab hits submerged MegaMan for 10 dmg during dimming, does NOT flinch or knock him out of Mole
+        //    (he stays underground in the mole hole), and does NOT steal the panel he occupies.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["areagrab"]);
+            h.load_hand(&mut b, 1, &["mole1"]);
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            // Move P1 to front column x=4 (column AreaGrab targets) before diving with Mole1.
+            for t in 0..16 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t < 6 { keys::RIGHT } else { 0 });
+            }
+            assert_eq!(b.objects.get(p1).panel.x, 4, "P1 must stand in front column x=4");
+            let p1_y = b.objects.get(p1).panel.y;
+            for t in 0..200 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            assert!(b.collision.get(c1).f1 & f1::SUBMERGED != 0, "P1 must be submerged under Mole1");
+            let hp_before = b.objects.get(p1).hp;
+
+            let mut stayed_underground = true;
+            for t in 0..160 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if b.collision.get(c1).f1 & f1::SUBMERGED == 0 || b.objects.get(p1).flags & flags::VISIBLE != 0 {
+                    stayed_underground = false;
+                }
+            }
+            assert_eq!(
+                b.objects.get(p1).hp,
+                hp_before - 10,
+                "AreaGrab (thrown) must deal 10 damage to Mole-submerged MegaMan"
+            );
+            assert!(stayed_underground, "Dimmed AreaGrab must NOT flinch or knock MegaMan out of Mole");
+            assert!(
+                b.collision.get(c1).status_timers[timer::SUBMERGED] > 0,
+                "AreaGrab must NOT cancel Mole timer"
+            );
+            assert_eq!(
+                b.field.panel(4, p1_y).unwrap().alliance,
+                1,
+                "AreaGrab must NOT steal the panel occupied by Mole-submerged MegaMan"
+            );
+        }
+    }
 }

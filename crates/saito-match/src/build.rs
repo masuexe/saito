@@ -4126,5 +4126,44 @@ mod tests {
         let ov_res = Checked::of(&content, "exe3", &res_side).overview(&content, &res_side).unwrap();
         assert!(has_bug(&ov_res, "result", 1), "Collect same-color adjacency must trigger result bug: {:?}", ov_res.bugs);
     }
+
+    /// S-210: EXE3 NaviCust `Reg+5` (`reg-5`, A6BE 0x0803CBB8..0x0803CBD8) adds +5 MB on top of
+    /// 50 MB base regular memory (capped at 99 MB, not 50 MB) and allows a 55 MB regular chip.
+    #[test]
+    fn exe3_navicust_reg5_raises_regular_memory_above_50() {
+        use crate::testing::{PlacedProgram, program_colors, set_navicust};
+        let content = crate::testing::exe3_content();
+        let builds = Builds::of(&content, "exe3").unwrap();
+        let base = builds.new_build(&content, "white").unwrap();
+        let reg5 = ids::entry(&content, "exe3", "navicust_programs", "reg-5").unwrap();
+        let col = |name: &str| program_colors(&content, reg5).iter().position(|c| *c == name).unwrap() as u8;
+
+        // 1x Reg+5 off the Command Line (plus part, y=1 on 5x5 board x=1..5, y=1..5): 50 + 5 = 55 MB.
+        let mut one = base.clone();
+        set_navicust(
+            &content,
+            &mut one,
+            &[PlacedProgram { program: reg5, color: col("white"), x: 3, y: 1, rotation: 0, compressed: false }],
+            0,
+        );
+        let mut checked_one = Checked::of(&content, "exe3", &one);
+        assert!(checked_one.problems.is_empty(), "Reg+5 off command line must validate cleanly: {:?}", checked_one.problems);
+        let ov_one = checked_one.overview(&content, &one).unwrap();
+        assert_eq!(ov_one.regular_memory, Stat { base: 50, value: 55 }, "1x Reg+5 must raise regular memory to 55 MB");
+
+        // 2x Reg+5 off the Command Line (different colors): 50 + 10 = 60 MB.
+        let mut two = base.clone();
+        set_navicust(
+            &content,
+            &mut two,
+            &[
+                PlacedProgram { program: reg5, color: col("white"), x: 3, y: 1, rotation: 0, compressed: false },
+                PlacedProgram { program: reg5, color: col("pink"), x: 3, y: 2, rotation: 0, compressed: false },
+            ],
+            0,
+        );
+        let ov_two = Checked::of(&content, "exe3", &two).overview(&content, &two).unwrap();
+        assert_eq!(ov_two.regular_memory, Stat { base: 50, value: 60 }, "2x Reg+5 must stack to 60 MB");
+    }
 }
 
