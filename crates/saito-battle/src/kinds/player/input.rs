@@ -442,9 +442,10 @@ fn accumulate_per_button(b: &mut Battle, r: ObjectRef) {
     // (0x0800BBB2: in a form that ignores B, the dark soul, nothing counts;
     // the level follows what the count holds all the same, 0x0800BB50: what
     // its AI writes there as it dodges.)
+    let start = b.game_rules().effects.charge_start_tick;
     if form_of(b, r).traits.has(crate::content::FormTraits::IGNORES_B) {
         let source = ai(b, r).charge_source;
-        let level = if source == 0 { 0 } else { charge_level(ai(b, r).charge_counter, charge_threshold(b, r, source)) };
+        let level = if source == 0 { 0 } else { charge_level(ai(b, r).charge_counter, charge_threshold(b, r, source), start) };
         ai_mut(b, r).charge_level = level;
         return;
     }
@@ -477,15 +478,15 @@ fn accumulate_per_button(b: &mut Battle, r: ObjectRef) {
     };
     let threshold = charge_threshold(b, r, next);
     let a = ai_mut(b, r);
-    a.charge_level = charge_level(a.charge_counter, threshold);
+    a.charge_level = charge_level(a.charge_counter, threshold, start);
 }
 
 /// 0x0800BB50: a charge's level by its count: full at the source's
-/// threshold, else charging from 10 ticks.
-fn charge_level(counter: u16, threshold: u16) -> u8 {
+/// threshold, else charging from `start` ticks (default 10; 11 in EXE2).
+fn charge_level(counter: u16, threshold: u16, start: u16) -> u8 {
     if counter >= threshold {
         2
-    } else if counter >= 10 {
+    } else if counter >= start {
         1
     } else {
         0

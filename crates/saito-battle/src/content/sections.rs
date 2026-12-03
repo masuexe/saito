@@ -148,6 +148,8 @@ struct ReactionsSection {
     idle_entry_counter: bool,
     dead_player: super::rules::DeadPlayer,
     attack_end_lockout: super::rules::AttackEndLockout,
+    #[serde(default)]
+    idle_action_priority: super::rules::IdleActionPriority,
     request_clears: super::rules::RequestClears,
     status_end: super::rules::StatusEnd,
 }
@@ -481,6 +483,7 @@ impl Stated {
                 idle_entry_counter: r.idle_entry_counter,
                 dead_player: r.dead_player,
                 attack_end_lockout: r.attack_end_lockout,
+                idle_action_priority: r.idle_action_priority,
                 request_clears: r.request_clears,
                 status_end: r.status_end,
             }),
@@ -617,6 +620,7 @@ impl Stated {
             idle_entry_counter: reactions.idle_entry_counter,
             dead_player: reactions.dead_player,
             attack_end_lockout: reactions.attack_end_lockout,
+            idle_action_priority: reactions.idle_action_priority,
             request_clears: reactions.request_clears,
             status_end: reactions.status_end,
             bubble_bob: reactions.bubble_bob,

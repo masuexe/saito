@@ -33,6 +33,8 @@ return {
     },
     charge_glow = "with_charge",
     charge = "per_button",
+    -- AE2E `BusterChargeAndFireCheck` (`0x08085A02`): 10f startup (`0..9`), glow & charge start on frame 11.
+    charge_start_tick = 11,
     steps = {
         keys = { "right", "left", "up", "down" },
         confused = { up = "down", down = "up", left = "right", right = "left" },

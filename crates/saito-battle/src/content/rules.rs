@@ -345,6 +345,11 @@ pub struct EffectsRules {
     /// How a navi's buttons charge, and ask for the buster, the charged
     /// shot and chips.
     pub charge: ChargeControls,
+    /// Minimum charge counter tick at which charge level transitions from 0
+    /// to 1 (charging glow appears). Defaults to `10` (EXE4–6); EXE2 uses `11`
+    /// (`0x08085A02` counts `0..=9` for 10 startup frames and starts on frame 11).
+    #[serde(default = "default_charge_start_tick")]
+    pub charge_start_tick: u16,
     /// How a navi's held direction keys pick its step.
     pub steps: StepControls,
     /// When a screen fade toward clear ends (`Fade::step`).
@@ -2281,6 +2286,9 @@ pub struct Rules {
     /// section's): see [`AttackEndLockout`]. (An end a navi's action asks to
     /// keep the lockout, EXE4's 0x0800CA28, hands none on.)
     pub attack_end_lockout: AttackEndLockout,
+    /// Relative dispatch priority when multiple idle action requests arrive on
+    /// the same tick (the reactions section's): see [`IdleActionPriority`].
+    pub idle_action_priority: IdleActionPriority,
     /// What the ends of a navi's actions clear of its requests (the
     /// reactions section's).
     pub request_clears: RequestClears,
@@ -2467,6 +2475,27 @@ pub enum AttackEndLockout {
     /// EXE4's (0x0800C9FC, its chips' and weapons' end): to the chip
     /// lockout (AIData +0x3A) whatever the kind, a 0 clearing it.
     ChipLockout,
+    /// Monotonic floor (`lockout = max(lockout, attack.lockout)`), matching
+    /// `MegaManSetMinChipLockout` (`AE2E 0x0808626C`) so shorter weapon ends
+    /// never erase a longer remaining chip lockout.
+    MaxChipLockout,
+}
+
+/// Dispatch priority among simultaneous idle action requests (`kinds::player::idle`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IdleActionPriority {
+    /// Default (`sub_80F0354`): Buster > ChargedShot > BackSpecial > Chip.
+    #[default]
+    BusterFirst,
+    /// Gen-1 dispatch (`AE2E 0x08089254`): ChargedShot > Chip > BackSpecial > Buster.
+    /// Ensures `B` release + `Back` press on the same tick fires Shield Guard
+    /// rather than an uncharged Buster shot.
+    ChargeChipGuardBuster,
+}
+
+fn default_charge_start_tick() -> u16 {
+    10
 }
 
 /// A drag's pose and its end (the status section's `drag`).

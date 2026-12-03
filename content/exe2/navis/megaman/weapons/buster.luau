@@ -62,7 +62,9 @@ local function recover(me: Object, s: State)
     s.timer -= 1
     if s.timer <= 0 then
         me.related1 = nil
-        me:exit_attack(true)
+        -- AE2E `ChipAct01_MegaBuster` (`0x080865B4`): natural recovery end sets `MegaManSetMinChipLockout(10)`!
+        me.attack_lockout = 10
+        me:exit_attack()
     end
 end
 

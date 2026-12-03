@@ -18,6 +18,19 @@ local BURN = panel_types.burn {
     spark = sparks.fire,
 }
 
+-- EXE2's Ice panels (`AE2E` `0x0808311C` / `AE2J` `0x08082F54`):
+-- Aqua Style does NOT resist Ice sliding in EXE2 (Aqua Ice-slide immunity was introduced in EXE3).
+local function exe2_ice_slides(me: Object)
+    if not me:status("float_shoe") and not me:status("submerged") and me:status("affected_by_ice") then
+        me:set_request("slide", true)
+        me.slide_type = "rows"
+    end
+end
+
+local function exe2_ice_slide(_me: Object, _how: SlideHow): SlideAnswer?
+    return "on"
+end
+
 return {
     types = {
         missing = { flags = 0x00018000 },
@@ -33,8 +46,8 @@ return {
         ice = {
             flags = 0x00010810,
             doubles = "elec",
-            move_end = panel_types.ice_slides,
-            slide = panel_types.ice,
+            move_end = exe2_ice_slides,
+            slide = exe2_ice_slide,
         },
         lava = { flags = 0x00011010, burn = BURN, cleared_by = "aqua" },
         holy = { flags = 0x00012010, damage_shift = 1 },
