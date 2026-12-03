@@ -63,6 +63,7 @@ const EXE2: GameCapabilities = GameCapabilities {
     all_guard_toggle: false,
     dark_cut_in_fix: false,
     dimming_counter_toggle: false,
+    stage_weight_class: false,
     foldrbak_once_toggle: false,
     pa_limit_toggle: false,
     ruleset_sub_modes: false,

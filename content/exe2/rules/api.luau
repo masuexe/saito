@@ -114,9 +114,12 @@ function api.set_shadow(side: number, ticks: number)
     local s = api.state(side)
     local t = math.clamp(ticks, 0, 0xFFFF)
     s.shadow_ticks = t
+    local navi = battle.player(side)
+    if navi then
+        navi:set_status("shadow", t > 0)
+    end
     if t > 0 and s.stone_ticks > 0 then
         s.stone_ticks = 0
-        local navi = battle.player(side)
         if navi and navi:status_timer("immobilize") == 0 then
             navi:set_status("immobilized", false)
         end
@@ -135,6 +138,7 @@ function api.set_stone_body(side: number, ticks: number)
     if t > 0 then
         s.shadow_ticks = 0
         if navi then
+            navi:set_status("shadow", false)
             navi:set_status("immobilized", true)
         end
     elseif had_stone and navi and navi:status_timer("immobilize") == 0 then
