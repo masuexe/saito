@@ -5105,13 +5105,22 @@ mod tests {
             warp_player(&mut b2, 1, 4, 2);
             load_hand(&mut b2, 0, &["rope1"]);
             let c1 = b2.objects.get(b2.player(1).unwrap()).collision.unwrap();
-            let mut max_immob = 0u16;
+            let mut max_bind = 0u16;
+            let mut saw_vine_flag = false;
+            let mut saw_vine_visual = false;
             for t in 0..70 {
                 step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
-                max_immob = max_immob.max(b2.collision.get(c1).status_timers[timer::IMMOBILIZE]);
+                let c = b2.collision.get(c1);
+                if c.f1 & saito_battle::collision::f1::VINE_BOUND != 0 {
+                    saw_vine_flag = true;
+                    max_bind = max_bind.max(c.status_timers[timer::PARALYZE]);
+                }
+                saw_vine_visual |= find_obj(&b2, "vine-visual").is_some();
             }
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 950, "Rope1 deals 50 Wood damage");
-            assert!(max_immob > 100 && max_immob <= 120, "Rope1 inflicts 120-tick Immobilize (got {max_immob})");
+            assert!(saw_vine_flag, "Rope1 must set VINE_BOUND (0x30, A6BE 0x080B4EF8)");
+            assert!(saw_vine_visual, "Rope1 must spawn wood-vines overlay (EffectObj 0x16)");
+            assert!(max_bind > 100 && max_bind <= 120, "Rope1 inflicts 120-tick Vine Bind (got {max_bind})");
         }
 
         // 4. Boomer1 (`Shadow::Ground`, continuous perimeter sweep) & Lance (0t spawn + 64px slide-in)!
@@ -8107,6 +8116,192 @@ mod tests {
                 b.objects.get(b.player(1).unwrap()).hp,
                 800,
                 "RockCube pushed across Sand (2,2)->(4,2) must slide full row into P1 at (5,2) for 200 dmg"
+            );
+        }
+    }
+
+    #[test]
+    fn exe3_plantman_flashman_foldrbak_mole_barrier_rom_fixes() {
+        use saito_battle::battle::mode;
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::content::ChipFlags;
+        use saito_battle::dimming::DimmingState;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags;
+
+        let h = Exe3Harness::new();
+
+        // 1. PlantMan inflicts Vine Bind (`VINE_BOUND`, immediate `vine-visual` `14-17` while dimmed,
+        //    green `0x03E0` blink — never yellow `0x03FF` — and 4f/tick button mashing).
+        {
+            let (mut b, mut l) = h.fight();
+            h.warp(&mut b, 0, 2, 2);
+            h.warp(&mut b, 1, 5, 2);
+            h.load_hand(&mut b, 0, &["plantman"]);
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            let mut saw_vine_while_dimmed = false;
+            let mut saw_vine_after_undim = false;
+            let mut saw_green_shader = false;
+            let mut saw_yellow_shader = false;
+            let mut left_dim = false;
+            for t in 0..460 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                let has_vine = h.count_kind(&b, "vine-visual") > 0;
+                if b.is_dimmed() && has_vine && b.collision.get(c1).f1 & f1::VINE_BOUND != 0 {
+                    saw_vine_while_dimmed = true;
+                }
+                if saw_vine_while_dimmed && !b.is_dimmed() {
+                    left_dim = true;
+                    saw_vine_after_undim |= has_vine;
+                    let shader = b.objects.sprite(p1).look.color_shader;
+                    if shader == 0x03E0 {
+                        saw_green_shader = true;
+                    }
+                    if shader == 0x03FF {
+                        saw_yellow_shader = true;
+                    }
+                    if saw_green_shader {
+                        break;
+                    }
+                }
+            }
+            assert!(saw_vine_while_dimmed, "PlantMan hit 3 must spawn wood-vines overlay immediately while dimmed");
+            assert!(
+                left_dim && saw_vine_after_undim,
+                "wood-vines overlay must persist after PlantMan undims (left_dim={left_dim}, saw_vine_after_undim={saw_vine_after_undim})"
+            );
+            assert!(saw_green_shader, "Vine Bind must blink green shader 0x03E0 (A6BE 0x080AD7AC)");
+            assert!(!saw_yellow_shader, "Vine Bind must NOT blink yellow Paralyze shader 0x03FF");
+
+            // Verify 4f/tick button mashing (1 normal + 3 extra on button press, A6BE 0x080B5420).
+            let before = b.collision.get(c1).status_timers[timer::PARALYZE];
+            assert!(before > 20, "P1 must still have Vine Bind timer remaining (got {before})");
+            Exe3Harness::step(&mut b, &mut l, 0, keys::B);
+            let after = b.collision.get(c1).status_timers[timer::PARALYZE];
+            assert_eq!(
+                before - after,
+                4,
+                "Vine Bind button mash must decrement timer by 4f/tick (before={before}, after={after})"
+            );
+        }
+
+        // 2. FlashMan hits opponent Navi anywhere on field, and NEVER damages obstacles
+        //    (`discord` = own_body, `rook` = own_object/poison_mask, `rockcube` = neutral_object).
+        {
+            let (mut b, mut l) = h.fight();
+            h.warp(&mut b, 0, 2, 2);
+            h.warp(&mut b, 1, 5, 2);
+            // P1 places Discord (`own_body`, 40 HP) at (4,2), Rook (`poison_mask`, 500 HP) at (4,1),
+            // and RockCube (`neutral_object`, 200 HP) at (4,3).
+            h.load_hand(&mut b, 1, &["discord", "rook", "rockcube"]);
+            h.load_hand(&mut b, 0, &["flashman"]);
+            for t in 0..220 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            h.warp(&mut b, 1, 5, 1);
+            for t in 0..220 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            h.warp(&mut b, 1, 5, 3);
+            for t in 0..220 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            let discord = h.first_kind(&b, "utility/instrument-obstacle").expect("Discord must be on field");
+            let rook = h.first_kind(&b, "trap/rook-obstacle").expect("Rook must be on field");
+            let cube = h.first_kind(&b, "rockcube/rock").expect("RockCube must be on field");
+            let discord_hp = b.objects.get(discord).hp;
+            let rook_hp = b.objects.get(rook).hp;
+            let cube_hp = b.objects.get(cube).hp;
+            assert!(discord_hp > 0 && rook_hp > 0 && cube_hp > 0);
+
+            let p1_hp_before = b.objects.get(b.player(1).unwrap()).hp;
+            for t in 0..320 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed());
+            assert!(
+                b.objects.get(b.player(1).unwrap()).hp <= p1_hp_before - 50,
+                "FlashMan must damage P1 (before={p1_hp_before}, after={})",
+                b.objects.get(b.player(1).unwrap()).hp
+            );
+            assert_eq!(b.objects.get(discord).hp, discord_hp, "FlashMan must NOT damage Discord (own_body obstacle)");
+            assert_eq!(b.objects.get(rook).hp, rook_hp, "FlashMan must NOT damage Rook (own_object obstacle)");
+            assert_eq!(b.objects.get(cube).hp, cube_hp, "FlashMan must NOT damage RockCube (neutral_object obstacle)");
+        }
+
+        // 3. FoldrBak is a non-dimming chip (`!ChipFlags::DIMMING`, no dark screen fade, no dimming telop,
+        //    no DimmingRecord/cut-in) that freezes battle time during its 70t white flash + 20t wait,
+        //    restores all 30 chips, fills gauge, and opens Custom Screen.
+        {
+            let foldrbak = h.chip("foldrbak");
+            assert!(
+                !h.content.chip(foldrbak).flags.has(ChipFlags::DIMMING),
+                "FoldrBak (A3XE ChipDataTable+0x0B = 0x02) must NOT have ChipFlags::DIMMING"
+            );
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["foldrbak"]);
+            let mut saw_freeze = false;
+            let mut saw_fade = false;
+            let mut saw_telop = false;
+            let mut saw_dimming_record = false;
+            for t in 0..140 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_freeze |= b.is_dimmed();
+                saw_fade |= b.fade.active();
+                saw_telop |= b.banner.telop.is_some();
+                saw_dimming_record |= b.dimming[0].state != DimmingState::Idle;
+                if b.round.mode == mode::CUSTOM {
+                    break;
+                }
+            }
+            assert!(saw_freeze, "FoldrBak must freeze battle time during its 90t white-flash sequence");
+            assert!(!saw_fade, "FoldrBak must NOT dim the screen dark");
+            assert!(!saw_telop, "FoldrBak must NOT show a dimming chip telop banner");
+            assert!(!saw_dimming_record, "FoldrBak must NOT enter DimmingRecord / cut-in flow");
+            assert_eq!(
+                b.round.mode,
+                mode::CUSTOM,
+                "FoldrBak must open Custom Screen immediately after its 90t sequence"
+            );
+            assert_eq!(
+                b.custom.sides[0].folder.chips.iter().filter(|c| c.is_some()).count(),
+                30,
+                "FoldrBak must restore all 30 folder chips"
+            );
+        }
+
+        // 4. Mole + Barrier/Aura: while submerged underground, MegaMan hides and underground-hole spawns,
+        //    but Barrier/Aura visual stays visible above the hole on both consoles (A6BE 0x080B5328 / 0x080EE184).
+        for barrier_chip in ["barrier", "lifeaura"] {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &[barrier_chip, "mole1"]);
+            let p0 = b.player(0).unwrap();
+            let c0 = b.objects.get(p0).collision.unwrap();
+            // Activate barrier/aura (non-dimming instant action).
+            for t in 0..10 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(h.first_kind(&b, "barrier-visual").is_some(), "{barrier_chip} must spawn barrier-visual");
+            // Activate Mole1 and let dimming finish so MegaMan submerges.
+            for t in 0..200 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed());
+            assert!(
+                b.collision.get(c0).f1 & f1::SUBMERGED != 0,
+                "P0 must be submerged under Mole1 with {barrier_chip}"
+            );
+            assert_eq!(
+                b.objects.get(p0).flags & flags::VISIBLE,
+                0,
+                "P0 MegaMan body must be hidden while submerged under Mole1"
+            );
+            assert!(h.first_kind(&b, "underground-hole").is_some(), "underground-hole must be visible");
+            let bv = h.first_kind(&b, "barrier-visual").expect("barrier-visual must still exist under Mole1");
+            assert!(
+                b.visible_to(bv, 0) && b.visible_to(bv, 1),
+                "{barrier_chip} visual must stay visible on both consoles while submerged under Mole1"
             );
         }
     }

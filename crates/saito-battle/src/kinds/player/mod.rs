@@ -1028,9 +1028,13 @@ fn set_invulnerable(b: &mut Battle, r: ObjectRef, ticks: u16) {
 /// bubble).
 pub(crate) fn clear_statuses(b: &mut Battle, r: ObjectRef) {
     let end = b.game_rules().status_end;
-    clear_flag1(b, r, end.flags.0);
-    clear_flag2(b, r, end.requests);
+    let clears_para = end.flags.0 & f1::PARALYZED != 0;
+    clear_flag1(b, r, end.flags.0 | if clears_para { f1::VINE_BOUND } else { 0 });
+    clear_flag2(b, r, end.requests | if clears_para { F2_VINE_BIND } else { 0 });
     let c = coll_mut(b, r);
+    if clears_para {
+        c.vine_visual = None;
+    }
     for (t, timer) in c.status_timers.iter_mut().enumerate() {
         if end.timers.0 & (1 << t) != 0 {
             *timer = 0;
@@ -1050,11 +1054,17 @@ fn cancel_submerged(b: &mut Battle, r: ObjectRef) {
     clear_flag1(b, r, f1::SUBMERGED);
 }
 
-/// `sub_801A284`: end paralysis.
+/// Request bit (`flag2`) distinguishing EXE3 Vine Bind (`0x30`..=`0x32`,
+/// A6BE `0x080B4EF8`) from standard Paralyze (`0x10`..=`0x12`).
+pub(super) const F2_VINE_BIND: u32 = 0x0004_0000;
+
+/// `sub_801A284`: end paralysis (and EXE3 Vine Bind).
 fn clear_paralysis(b: &mut Battle, r: ObjectRef) {
-    clear_flag1(b, r, f1::PARALYZED);
-    clear_flag2(b, r, 0x8);
-    coll_mut(b, r).status_timers[timer::PARALYZE] = 0;
+    clear_flag1(b, r, f1::PARALYZED | f1::VINE_BOUND);
+    clear_flag2(b, r, 0x8 | F2_VINE_BIND);
+    let c = coll_mut(b, r);
+    c.status_timers[timer::PARALYZE] = 0;
+    c.vine_visual = None;
 }
 
 /// `sub_801A29A`: thaw.

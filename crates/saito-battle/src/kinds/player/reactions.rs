@@ -351,15 +351,22 @@ pub(super) fn flinch(b: &mut Battle, r: ObjectRef) {
 
 // ---- Paralysis, freeze, bubble (actions 4, 6, 7) ------------------------------------
 
-/// Mashing buttons takes an extra tick off a status timer; returns true
-/// once the status flag is gone.
+/// Mashing buttons takes extra ticks off a status timer (1 extra tick for
+/// standard statuses; 3 extra ticks = 4/frame total for EXE3 Vine Bind,
+/// A6BE `0x080B5420`); returns true once the status flag is gone.
 fn mash(b: &mut Battle, r: ObjectRef, t: usize, flag: u32) -> bool {
     if ai(b, r).pad.pressed != 0 {
+        let extra = if flag == f1::PARALYZED && flag1(b, r) & f1::VINE_BOUND != 0 { 3 } else { 1 };
         let c = coll_mut(b, r);
-        let v = c.status_timers[t] as i16 as i32 - 1;
+        let v = c.status_timers[t] as i16 as i32 - extra;
         c.status_timers[t] = if v > 0 { v as u16 } else { 0 };
         if v <= 0 {
-            clear_flag1(b, r, flag);
+            if flag == f1::PARALYZED {
+                clear_flag1(b, r, f1::PARALYZED | f1::VINE_BOUND);
+                coll_mut(b, r).vine_visual = None;
+            } else {
+                clear_flag1(b, r, flag);
+            }
         }
     }
     flag1(b, r) & flag == 0
@@ -571,7 +578,8 @@ fn recover_from_drag(b: &mut Battle, r: ObjectRef) {
         set_action(b, r, NaviAction::Paralysis);
         return;
     }
-    clear_flag1(b, r, f1::USING_ACTION | f1::DRAG | f1::SLIDING | f1::PARALYZED);
+    clear_flag1(b, r, f1::USING_ACTION | f1::DRAG | f1::SLIDING | f1::PARALYZED | f1::VINE_BOUND);
+    coll_mut(b, r).vine_visual = None;
     // (EXE6's 0x1000043F, EXE5's 0x1843F: the reactions section's.)
     let clears = b.game_rules().request_clears.drag.0;
     let a = ai_mut(b, r);

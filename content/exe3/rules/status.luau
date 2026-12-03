@@ -41,6 +41,26 @@ local status = {
         duration = 240,
         timer = "paralyze",
     },
+    -- EXE3 Vine Bind (`0x30`/`0x31`/`0x32`, A6BE `0x080B4EF8`, `obj+0x2E` bit `0x0800`):
+    -- stunned like paralysis, blinks green `0x03E0`, mashes out at 4f/tick, spawns `14-17` `wood-vines`.
+    vine_bind_120 = new.status {
+        id = "vine-bind-120",
+        requests = 0x00040008,
+        duration = 120,
+        timer = "paralyze",
+    },
+    vine_bind_180 = new.status {
+        id = "vine-bind-180",
+        requests = 0x00040008,
+        duration = 180,
+        timer = "paralyze",
+    },
+    vine_bind_240 = new.status {
+        id = "vine-bind-240",
+        requests = 0x00040008,
+        duration = 240,
+        timer = "paralyze",
+    },
     freeze = new.status {
         id = "freeze",
         requests = 0x00000010,

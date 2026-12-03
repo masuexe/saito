@@ -997,9 +997,10 @@ local ALPHARMSG_KIND = new.kind {
 }
 
 -- =============================================================================
--- BLUE GIGA 1: FoldrBak (0x12F, A3XE `DimEff 0x34` `0x080FC50C`)
--- Proper dimming controller: 70t flash + shake + `SFX 0x120` -> fill gauge,
--- restore folder, mark used -> 20t wait -> request Custom Screen -> undim!
+-- BLUE GIGA 1: FoldrBak (0x12F, A3XE `ChipDataTable+0x0B = 0x02`, `DimEff 0x34` `0x080FC50C`)
+-- Non-dimming chip (no screen dim, no dimming banner, no cut-in) whose effect freezes
+-- battle time (`IsTimeFreeze = 1`) for a 70t white flash + camera shake `(3, 70)` + `SFX 0x120`
+-- -> fill gauge, restore folder, mark used -> 20t wait -> request Custom Screen -> unfreeze!
 -- =============================================================================
 type FoldrBakState = { stage: number, ticks: number }
 
@@ -1007,17 +1008,25 @@ local FOLDRBAK_KIND = new.kind {
     id = "giga/foldrbak-controller",
     pool = "effect",
     state = { stage = "u8", ticks = "u8" },
-    update = dimming_chips.phases {
-        name = "FoldrBak",
-        effect = function(me: Object)
-            local s = me.state :: FoldrBakState
-            if me.phase_init == 0 then
-                battle.play_sound(SFX.foldrbak)
-                battle.shake_camera(3, 70)
-                battle.palette_flash(0, 70, true, false)
-                s.stage = 0
-                s.ticks = 70
-                me.phase_init = 4
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: FoldrBakState
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            battle.set_dimmed(true)
+            battle.play_sound(SFX.foldrbak)
+            battle.shake_camera(3, 70)
+            battle.palette_flash(0, 70, true, false)
+            s.stage = 0
+            s.ticks = 70
+            me:set_lifecycle("update")
+        elseif l == "update" then
+            if battle.over() then
+                battle.set_dimmed(false)
+                me:free()
                 return
             end
             s.ticks -= 1
@@ -1032,10 +1041,27 @@ local FOLDRBAK_KIND = new.kind {
                 s.ticks = 20
             else
                 battle.request_custom_screen()
-                dimming_chips.done(me)
+                battle.set_dimmed(false)
+                me:free()
             end
-        end,
-    },
+        else
+            battle.set_dimmed(false)
+            me:free()
+        end
+    end,
+}
+
+local FOLDRBAK_ACTION = new.action {
+    id = "giga/foldrbak-action",
+    update = function(me: Object)
+        local ctrl = battle.spawn(FOLDRBAK_KIND, Vec3.zero)
+        if ctrl then
+            ctrl.alliance = me.alliance
+            ctrl.related1 = me
+            ctrl.run_while_dimmed = true
+        end
+        me:exit_attack()
+    end,
 }
 
 -- =============================================================================
@@ -1742,8 +1768,8 @@ local chips: { [string]: Chip } = {
         damage = 0,
         hit_param = 0,
         lockout = 0,
-        flags = { "dimming", "library" },
-        dimming = dim_hook(FOLDRBAK_KIND),
+        flags = { "library" },
+        action = FOLDRBAK_ACTION,
     },
     deltaray = {
         version = "blue",

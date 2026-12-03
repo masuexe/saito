@@ -15,6 +15,7 @@ local statuses = require("./status")
 local support_chips = require("../chips/supports")
 local support_ctrl = require("../lib/supports/controller")
 local underground_hole = require("../objects/underground_hole")
+local vine_visual = require("../objects/vine_visual")
 local zeroed = require("../chips/zeroed").zeroed
 local blindness_sprite = asset.sprite("blindness")
 local bubble_sprite = asset.sprite("bubble")
@@ -70,6 +71,7 @@ local roles: RolesSpec = {
         support = support_ctrl.kind,
         anti_recovery = anti_counters.anti_recovery,
         dive_ripple = underground_hole.kind,
+        vine_visual = vine_visual.kind,
     },
     sounds = {
         appear = asset.sound("appear"),

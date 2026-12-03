@@ -152,20 +152,8 @@ local ROPE_OFFSETS: { { number } } = {
     { -1, 1 },  { 0, 1 },  { 1, 1 },
 }
 
--- ROM `0x080E23BC` (`0x30, 0x31, 0x32`) -> `0x080B4EF8` + `0x080B5A1A`: Immobilize `120 / 180 / 240` ticks!
-local ROPE_IMMOB_180 = new.status {
-    id = "rope/immobilize-180",
-    requests = 0x00000040,
-    duration = 180,
-    timer = "immobilize",
-}
-local ROPE_IMMOB_240 = new.status {
-    id = "rope/immobilize-240",
-    requests = 0x00000040,
-    duration = 240,
-    timer = "immobilize",
-}
-local ROPE_STATUS = { statuses.immobilize, ROPE_IMMOB_180, ROPE_IMMOB_240 }
+-- ROM `0x080E23BC` (`0x30, 0x31, 0x32`) -> `0x080B4EF8` + `0x080B5A1A`: Vine Bind `120 / 180 / 240` ticks!
+local ROPE_STATUS = { statuses.vine_bind_120, statuses.vine_bind_180, statuses.vine_bind_240 }
 
 type RopeVineState = { tick: number, tier: number, armed: boolean, hit_done: boolean }
 
@@ -201,7 +189,7 @@ local ROPE_VINE_KIND = new.kind {
             -- initialized with `c:set_region(nil)` until `anim 0` `[0x01]` at Tick 27!
             me:setup_collision(collision.thrown_break_object, collision.hit_by_other_side, 0)
             me.collision:set_hit_effect(sparks.wood)
-            me.collision.status_base = ROPE_STATUS[s.tier] or statuses.immobilize
+            me.collision.status_base = ROPE_STATUS[s.tier] or statuses.vine_bind_120
             me.collision:set_region(nil)
             me.collision:present()
             battle.play_sound(VINES_SOUND)

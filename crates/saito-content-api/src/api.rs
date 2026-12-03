@@ -770,6 +770,10 @@ named_flags! {
         /// Shadow form (0x00800000): collides only with Sword (0x2000) and
         /// anti-shadow / guard-breaking (0x1000) attacks (EXE3 Shadow chip).
         Shadow = "shadow",
+        /// EXE3 Vine Bind (0x10000000; A6BE `0x080B4EF8`, `obj+0x2E` bit `0x0800`):
+        /// stunned like paralysis, green `0x03E0` blink, 4f/tick button mashing,
+        /// and `wood-vines` (`14-17`) overlay.
+        VineBound = "vine_bound",
     }
 }
 

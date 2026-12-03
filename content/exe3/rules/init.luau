@@ -245,6 +245,7 @@ local rules: Rules = {
                     and (
                         bit32.btest(c.hit_flags, SLASH_BIT)
                         or navi:status("paralyzed")
+                        or navi:status("vine_bound")
                         or navi:status("frozen")
                         or navi:status("bubbled")
                         or navi:status("confused")
