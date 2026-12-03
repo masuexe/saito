@@ -1338,11 +1338,15 @@ component PaRowView inherits Rectangle {
         }
     }
 
-    // Ingredient pills strip (up to 4 chips, evenly constrained inside the middle zone).
+    // Ingredient pills strip (up to 4 chips, sized to natural width and clamped evenly inside the middle zone).
+    property <length> ing-zone-x: 8px + root.step-total-w + 6px;
+    property <length> ing-zone-w: max(0px, self.width - root.ing-zone-x - root.btn-w - 14px);
+    property <int> ing-count: max(1, root.pa.ingredients.length);
+    property <length> ing-slot-max-w: max(0px, (root.ing-zone-w - (root.ing-count - 1) * 4px) / root.ing-count);
     Rectangle {
-        x: 8px + root.step-total-w + 6px + root.dx;
+        x: root.ing-zone-x + root.dx;
         y: root.mid-y;
-        width: max(0px, parent.width - self.x - root.btn-w - 14px);
+        width: root.ing-zone-w;
         height: root.mid-h;
         clip: true;
 
@@ -1355,9 +1359,9 @@ component PaRowView inherits Rectangle {
             alignment: start;
 
             for ing[i] in root.pa.ingredients: Rectangle {
+                property <length> natural-w: ing-name.preferred-width + ing-code.preferred-width + (ing.owned ? 24px : 15px);
+                width: min(root.ing-slot-max-w, self.natural-w);
                 height: parent.height;
-                horizontal-stretch: 1;
-                max-width: ing-name.preferred-width + ing-code.preferred-width + (ing.owned ? 26px : 16px);
                 border-radius: 3px;
                 border-width: 1px;
                 background: ing.owned ? Theme.good.with-alpha(0.12) : Theme.inset;
@@ -1365,7 +1369,7 @@ component PaRowView inherits Rectangle {
 
                 ing-name := Text {
                     x: 5px;
-                    width: max(0px, parent.width - ing-code.preferred-width - (ing.owned ? 21px : 11px));
+                    width: max(0px, parent.width - ing-code.preferred-width - (ing.owned ? 24px : 15px));
                     height: parent.height;
                     text: ing.name;
                     color: ing.kind == ChipKind.mega ? Theme.mega : ing.kind == ChipKind.giga ? Theme.giga : Theme.text;
@@ -1377,7 +1381,7 @@ component PaRowView inherits Rectangle {
                 }
 
                 ing-code := Text {
-                    x: parent.width - (ing.owned ? 14px : 4px) - self.preferred-width;
+                    x: parent.width - (ing.owned ? 15px : 5px) - self.preferred-width;
                     width: self.preferred-width;
                     height: parent.height;
                     text: ing.code;
@@ -1390,7 +1394,7 @@ component PaRowView inherits Rectangle {
 
                 Text {
                     visible: ing.owned;
-                    x: parent.width - 12px;
+                    x: parent.width - 13px;
                     width: 10px;
                     height: parent.height;
                     text: "✓";
