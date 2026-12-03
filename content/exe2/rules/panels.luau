@@ -68,22 +68,22 @@ return {
     },
     step = {
         grounded = {
-            { require = 0x00000010, forbid = 0x0b8800a0 },
-            { require = 0x00000030, forbid = 0x07880080 },
+            { require = 0x00000010, forbid = 0x3b8800a0 },
+            { require = 0x00000030, forbid = 0x37880080 },
         },
         floor_free = {
-            { require = 0x00000000, forbid = 0x0b8800a0 },
-            { require = 0x00000020, forbid = 0x07880080 },
+            { require = 0x00000000, forbid = 0x3b8800a0 },
+            { require = 0x00000020, forbid = 0x37880080 },
         },
     },
     dash_step = {
         grounded = {
-            { require = 0x00000010, forbid = 0x0f8800a0 },
-            { require = 0x00000030, forbid = 0x0f880080 },
+            { require = 0x00000010, forbid = 0x3f8800a0 },
+            { require = 0x00000030, forbid = 0x3f880080 },
         },
         floor_free = {
-            { require = 0x00000000, forbid = 0x0f8800a0 },
-            { require = 0x00000020, forbid = 0x0f880080 },
+            { require = 0x00000000, forbid = 0x3f8800a0 },
+            { require = 0x00000020, forbid = 0x3f880080 },
         },
     },
     any_side_step = {
@@ -100,5 +100,6 @@ return {
     mend = { normal = 1800, battle_mode_1 = 1800 },
     reservations = "unmarked",
     type_mask = 0x00023F5F,
+    occupied_mask = 0x3F880080,
     drawn = "own_tables",
 }
