@@ -367,9 +367,10 @@ fn copy_limit_of(game: &str, record: &ChipData, limits: Option<&Limits>) -> u32 
     if record.flags.has(ChipFlags::DARK) {
         return 1;
     }
+    let caps = saito_match::capabilities::for_game(game);
     match record.class {
         ChipClass::Standard => {
-            if saito_match::capabilities::for_game(game).mb_tier_copy_limits {
+            if caps.mb_tier_copy_limits {
                 match Limits::mb_tier(record.mb) {
                     0 => 5,
                     1 => 4,
@@ -378,10 +379,11 @@ fn copy_limit_of(game: &str, record: &ChipData, limits: Option<&Limits>) -> u32 
                     _ => 1,
                 }
             } else {
-                4
+                caps.default_standard_copies
             }
         }
-        ChipClass::Mega | ChipClass::Giga => 1,
+        ChipClass::Mega => caps.default_mega_copies,
+        ChipClass::Giga => caps.default_giga_copies,
         _ => 1,
     }
 }
@@ -700,5 +702,37 @@ mod tests {
         let other_warn = plan_import(&exe6, "exe6", &after, None, None, lifesrd, ls_var, PaFillMode::Missing, EffectivePaLimit::OnceTotal, &comp2, dist2, &|_| true);
         assert!(other_warn.block.is_none());
         assert_eq!(other_warn.warn, ImportWarn::OnceTotalOtherExists);
+    }
+
+    #[test]
+    fn exe2_omega_five_card_and_gater_pa_imports_respect_exe2_limits() {
+        let exe2 = saito_match::testing::exe2_content();
+        let leg2 = Legality::of(&exe2, "exe2");
+        let cat2 = catalog(&exe2, &|_| None, &|id, code| leg2.chip_code_allowed(id, code, false));
+        assert_eq!(effective_pa_limit(&exe2, "exe2", PaLimit::Default), EffectivePaLimit::Unlimited);
+
+        // O-Canon1 requires 5 copies of Cannon (A..E), which is legal under EXE2's 5-copy standard limit.
+        let ocanon1_id = saito_match::ids::chip(&exe2, "exe2", "o-canon1").unwrap();
+        let ocanon1 = cat2.iter().find(|p| p.result == ocanon1_id).expect("EXE2 O-Canon1");
+        assert_eq!(ocanon1.variants.len(), 1);
+        let codes: Vec<char> = ocanon1.variants[0].items.iter().map(|c| c.code.letter()).collect();
+        assert_eq!(codes, vec!['A', 'B', 'C', 'D', 'E']);
+        let (comp, dist) = completed_pas(&Folder::EMPTY, &cat2);
+        let plan = plan_import(
+            &exe2,
+            "exe2",
+            &Folder::EMPTY,
+            None,
+            None,
+            ocanon1,
+            &ocanon1.variants[0],
+            PaFillMode::Missing,
+            EffectivePaLimit::Unlimited,
+            &comp,
+            dist,
+            &|_| true,
+        );
+        assert_eq!(plan.block, None, "EXE2 O-Canon1 (5x Cannon) must not be blocked by CopyLimit(4)");
+        assert_eq!(plan.to_add.len(), 5);
     }
 }
