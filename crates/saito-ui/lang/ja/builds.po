@@ -1220,3 +1220,137 @@ msgstr "{} 件は変更なし"
 
 msgid "{} failed"
 msgstr "{} 件失敗"
+
+# ---- Folder P.A. recipe importer.
+
+msgctxt "pa"
+msgid "P.A. Recipes"
+msgstr "P.A. レシピ"
+
+msgctxt "pa"
+msgid "Search P.A. or ingredient"
+msgstr "P.A.・素材チップを検索"
+
+msgctxt "pa"
+msgid "Chips"
+msgstr "チップ"
+
+msgctxt "pa"
+msgid "★ P.A."
+msgstr "★ P.A."
+
+msgctxt "pa"
+msgid "Fill missing"
+msgstr "不足分のみ"
+
+msgctxt "pa"
+msgid "Full set"
+msgstr "一式追加"
+
+msgctxt "pa"
+msgid "Rule: 1 use per P.A."
+msgstr "ルール：各 P.A. は 1 戦 1 回まで"
+
+msgctxt "pa"
+msgid "Rule: 1 P.A. total per battle"
+msgstr "ルール：P.A. は 1 戦合計 1 回まで"
+
+msgctxt "pa"
+msgid "Rule: Unlimited P.A. uses"
+msgstr "ルール：P.A. 回数制限なし"
+
+msgctxt "pa"
+msgid "P.A. ready: {}"
+msgstr "成立 P.A.：{}"
+
+msgctxt "pa"
+msgid "P.A. ready: {} (1 max)"
+msgstr "成立 P.A.：{}（上限 1）"
+
+msgctxt "pa"
+msgid "Ready ×{} (1 max)"
+msgstr "成立 ×{}（上限 1）"
+
+msgctxt "pa"
+msgid "Ready ×{}"
+msgstr "成立 ×{}"
+
+msgctxt "pa"
+msgid "{}/{} in folder"
+msgstr "所持 {}/{}"
+
+msgctxt "pa"
+msgid "Other P.A. ready (1 max)"
+msgstr "他の P.A. あり（上限 1）"
+
+msgctxt "pa"
+msgid "Fill +{}"
+msgstr "補完 +{}"
+
+msgctxt "pa"
+msgid "Import +{}"
+msgstr "追加 +{}"
+
+msgctxt "pa"
+msgid "Ready (1 max)"
+msgstr "成立済（上限 1）"
+
+msgctxt "pa"
+msgid "In folder"
+msgstr "投入済"
+
+msgctxt "pa"
+msgid "Can't import"
+msgstr "投入不可"
+
+msgctxt "pa"
+msgid "Already complete (1 use max; switch to Full set for extra copies)"
+msgstr "1 セット成立済（上限 1 回。確率上げは「一式追加」へ）"
+
+msgctxt "pa"
+msgid "Rule allows 1 P.A. total per battle; folder already has another P.A."
+msgstr "1 戦合計 1 回のルールです。フォルダに別の P.A. があります"
+
+msgctxt "pa"
+msgid "Rule allows 1 use per battle; extra set only improves draw odds"
+msgstr "1 戦 1 回のルールです。追加セットは引きやすさ向上のみです"
+
+msgctxt "pa"
+msgid "Need {} empty slots ({} free)"
+msgstr "空き枠不足（{} 枠必要／残り {} 枠）"
+
+msgctxt "pa"
+msgid "Mega limit (+{}, {}/{})"
+msgstr "メガ上限超過（+{}、現在 {}/{}）"
+
+msgctxt "pa"
+msgid "Giga limit (+{}, {}/{})"
+msgstr "ギガ上限超過（+{}、現在 {}/{}）"
+
+msgctxt "pa"
+msgid "Dark limit (+{}, {}/{})"
+msgstr "ダーク上限超過（+{}、現在 {}/{}）"
+
+msgctxt "pa"
+msgid "{}: {} exceeds limit {}"
+msgstr "{}：{} 枚は上限 {} を超過"
+
+msgctxt "pa"
+msgid "{}: not allowed by ruleset"
+msgstr "{}：ルールセットで禁止"
+
+msgctxt "pa"
+msgid "Recipe: {}"
+msgstr "レシピ：{}"
+
+msgctxt "pa"
+msgid "Code-run P.A."
+msgstr "連番 P.A."
+
+msgctxt "pa"
+msgid "Sequence P.A."
+msgstr "同コード P.A."
+
+msgctxt "pa"
+msgid "Recipe {}/{}"
+msgstr "レシピ {}/{}"

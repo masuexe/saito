@@ -25,6 +25,7 @@ pub mod editor;
 pub mod folder;
 pub mod navi;
 pub mod navicust;
+pub mod pa_recipes;
 pub mod party;
 pub mod patch_cards;
 

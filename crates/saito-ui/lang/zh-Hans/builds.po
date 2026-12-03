@@ -1218,3 +1218,137 @@ msgstr "{} 个原本已一致"
 
 msgid "{} failed"
 msgstr "{} 个写入失败"
+
+# ---- Folder P.A. recipe importer.
+
+msgctxt "pa"
+msgid "P.A. Recipes"
+msgstr "P.A. 配方"
+
+msgctxt "pa"
+msgid "Search P.A. or ingredient"
+msgstr "搜索 P.A. 或素材芯片"
+
+msgctxt "pa"
+msgid "Chips"
+msgstr "芯片库"
+
+msgctxt "pa"
+msgid "★ P.A."
+msgstr "★ P.A."
+
+msgctxt "pa"
+msgid "Fill missing"
+msgstr "仅补缺"
+
+msgctxt "pa"
+msgid "Full set"
+msgstr "导入整套"
+
+msgctxt "pa"
+msgid "Rule: 1 use per P.A."
+msgstr "规则：每种 P.A. 限用 1 次"
+
+msgctxt "pa"
+msgid "Rule: 1 P.A. total per battle"
+msgstr "规则：整局仅限 1 次 P.A."
+
+msgctxt "pa"
+msgid "Rule: Unlimited P.A. uses"
+msgstr "规则：P.A. 次数无限制"
+
+msgctxt "pa"
+msgid "P.A. ready: {}"
+msgstr "已齐 P.A.：{}"
+
+msgctxt "pa"
+msgid "P.A. ready: {} (1 max)"
+msgstr "已齐 P.A.：{}（限 1 次）"
+
+msgctxt "pa"
+msgid "Ready ×{} (1 max)"
+msgstr "已齐 ×{}（限 1 次）"
+
+msgctxt "pa"
+msgid "Ready ×{}"
+msgstr "已齐 ×{}"
+
+msgctxt "pa"
+msgid "{}/{} in folder"
+msgstr "已有 {}/{}"
+
+msgctxt "pa"
+msgid "Other P.A. ready (1 max)"
+msgstr "已有其他 P.A.（限 1 次）"
+
+msgctxt "pa"
+msgid "Fill +{}"
+msgstr "补齐 +{}"
+
+msgctxt "pa"
+msgid "Import +{}"
+msgstr "导入 +{}"
+
+msgctxt "pa"
+msgid "Ready (1 max)"
+msgstr "已齐（限 1 次）"
+
+msgctxt "pa"
+msgid "In folder"
+msgstr "已在卡组"
+
+msgctxt "pa"
+msgid "Can't import"
+msgstr "无法导入"
+
+msgctxt "pa"
+msgid "Already complete (1 use max; switch to Full set for extra copies)"
+msgstr "已齐 1 套（每局限用 1 次；如需加厚抽率请切「导入整套」）"
+
+msgctxt "pa"
+msgid "Rule allows 1 P.A. total per battle; folder already has another P.A."
+msgstr "当前规则整局仅限 1 次 P.A.，卡组已有其他完整 P.A."
+
+msgctxt "pa"
+msgid "Rule allows 1 use per battle; extra set only improves draw odds"
+msgstr "当前规则每局限用 1 次，导入额外整套仅用于提高上手抽率"
+
+msgctxt "pa"
+msgid "Need {} empty slots ({} free)"
+msgstr "空槽不足（需 {} 格，仅剩 {} 格）"
+
+msgctxt "pa"
+msgid "Mega limit (+{}, {}/{})"
+msgstr "超出百万上限（需 +{}，已有 {}/{}）"
+
+msgctxt "pa"
+msgid "Giga limit (+{}, {}/{})"
+msgstr "超出千兆上限（需 +{}，已有 {}/{}）"
+
+msgctxt "pa"
+msgid "Dark limit (+{}, {}/{})"
+msgstr "超出暗芯片上限（需 +{}，已有 {}/{}）"
+
+msgctxt "pa"
+msgid "{}: {} exceeds limit {}"
+msgstr "{}：{} 张超出上限 {}"
+
+msgctxt "pa"
+msgid "{}: not allowed by ruleset"
+msgstr "{}：当前规则集禁止使用"
+
+msgctxt "pa"
+msgid "Recipe: {}"
+msgstr "配方：{}"
+
+msgctxt "pa"
+msgid "Code-run P.A."
+msgstr "连码 P.A."
+
+msgctxt "pa"
+msgid "Sequence P.A."
+msgstr "同码 P.A."
+
+msgctxt "pa"
+msgid "Recipe {}/{}"
+msgstr "配方 {}/{}"
