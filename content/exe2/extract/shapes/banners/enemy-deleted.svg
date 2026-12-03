@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="128" viewBox="0 0 120 16">
+<!-- EXE2 straight banner bar (120x16): dark purple rim, light blue top/side highlight, blue body, and vertical end-cap stripes. -->
+<path d="M2 3 L118 3 L118 13 L2 13 Z" fill="#604870" data-color="2"/>
+<path d="M3 4 L117 4 L117 12 L3 12 Z" fill="#7078c8" data-color="10"/>
+<path d="M4 5 L116 5 L116 12 L4 12 Z" fill="#3848b8" data-color="1"/>
+<path d="M5 4 L6 4 L6 12 L5 12 Z" fill="#604870" data-color="2"/>
+<path d="M114 4 L115 4 L115 12 L114 12 Z" fill="#604870" data-color="2"/>
+</svg>

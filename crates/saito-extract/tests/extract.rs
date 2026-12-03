@@ -29,6 +29,16 @@ fn full_sets_pass_the_content_audit() {
             let zh = (*loaded.graphics).clone().for_language("zh-Hans");
             assert_eq!(zh.hud.language(), "en", "zh-Hans keeps English PixelText");
             assert_eq!(zh.hud.banners[3].number_at, Some((104, 64)), "zh-Hans uses AE2J centered TURN {{n}} START! layout");
+            for (i, b) in zh.hud.banners.iter().enumerate() {
+                if i == 7 {
+                    continue; // program-advance logo has no bar
+                }
+                assert!(b.bar.is_some(), "EXE2 banner {i} must have an extracted SVG bar");
+                let bl = zh.hud.letters.words.banners[i].as_ref().expect("EXE2 banner letters");
+                assert_eq!(bl.letters.rim, Some(2), "EXE2 banner {i} keeps dark purple rim");
+                let want_face = if i == 8 { 4 } else { 3 };
+                assert!(bl.letters.fill.iter().all(|&c| c == want_face), "EXE2 banner {i} fill must not leak bar colors: {:?}", bl.letters.fill);
+            }
         }
     }
 }

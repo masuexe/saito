@@ -533,14 +533,36 @@ pub fn view(bundle: &Bundle, name: &str, p: u8, k: u8) -> u16 {
 /// where its picture has none): its picture with its letters off, each
 /// letter pixel the bar's color nearest it on its row.
 fn banner_grid(b: &saito_assets::BannerLayout) -> Option<Grid> {
-    use crate::letters::{Picture, bar_colors, erased};
+    use crate::letters::{Picture, bar_colors, bar_rows, bar_shared_rim, erased};
     if b.glyphs.is_empty() {
         return None;
     }
     let cells = b.glyphs.len() / 2;
     let picture = Picture::glyphs(&b.glyphs, 0, cells);
     let colors = bar_colors(&picture)?;
-    let bar = erased(&picture, |v| v == 0 || colors.contains(&v));
+    let (top, bottom) = bar_rows(&picture, &colors)?;
+    let shared = bar_shared_rim(&picture, &colors, top, bottom);
+    let bar = if shared.is_empty() {
+        erased(&picture, |v| v == 0 || colors.contains(&v))
+    } else {
+        // When the bar's border color is shared with the letters' rim (EXE2),
+        // clear rows outside the bar and erase interior letter rims alongside
+        // letter faces so only the bar remains.
+        let is_face = |x: i32, y: i32| picture.at(x, y).is_some_and(|v| v != 0 && !colors.contains(&v));
+        let mut stripped = picture.clone();
+        for y in 0..picture.h as i32 {
+            for x in 0..picture.w as i32 {
+                let idx = y as usize * picture.w + x as usize;
+                let v = picture.pixels[idx];
+                if y < top || y > bottom {
+                    stripped.pixels[idx] = 0;
+                } else if y > top && y < bottom && shared.contains(&v) && (-1..=1).any(|dy| (-1..=1).any(|dx| is_face(x + dx, y + dy))) {
+                    stripped.pixels[idx] = 0xFF;
+                }
+            }
+        }
+        erased(&stripped, |v| v == 0 || colors.contains(&v))
+    };
     let mut c = Canvas::new(bar.w, bar.h, Label::Clear);
     for (i, &v) in bar.pixels.iter().enumerate() {
         c.cells[i] = if v != 0 && colors.contains(&v) { Label::Color(0, v) } else { Label::Clear };
