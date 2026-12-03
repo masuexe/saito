@@ -144,6 +144,8 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     // ABD Battle Preview & Inspect dummy, Music Library bound backgrounds, and UI/rendering fixes (S-140..S-168).
     // 0.10 -> 0.11 launches playable EXE3 NetBattle (ROM-verified chips/styles/NaviCust/rulesets/Timing Guard/cut-in SFX),
     // EXE4/EXE5 battle & ABD fixes, build editor improvements, and smooth live spectating (S-157, S-164..S-180).
+    // 0.11 -> 0.12 completes EXE3 weight-class terrains, ROM-audited Standard/Mega/Giga chips, NaviCust/Supports/Buster,
+    // tournament intros, spectate resync, tactic/GBA save export, merged code pills, and P.A. recipe importer (S-155..S-207).
     saito_replay::SimEpoch { line: "0.1", game: Some("exe5"), version: 1 },
     saito_replay::SimEpoch { line: "0.2", game: Some("exe5"), version: 2 },
     saito_replay::SimEpoch { line: "0.3", game: Some("exe5"), version: 3 },
@@ -160,6 +162,7 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     saito_replay::SimEpoch { line: "0.9", game: None, version: 9 },
     saito_replay::SimEpoch { line: "0.10", game: None, version: 10 },
     saito_replay::SimEpoch { line: "0.11", game: None, version: 11 },
+    saito_replay::SimEpoch { line: "0.12", game: None, version: 12 },
 ];
 
 /// Whether two engine versions share identical simulation behavior for `game`.
@@ -264,5 +267,11 @@ mod tests {
         assert!(!same_sim("0.10.0", "0.11.0", "exe6"));
         assert!(same_sim("0.11.0", "0.11.1", "exe3"));
         assert!(same_sim("0.11.0", "0.11.1", "exe5"));
+        assert!(!same_sim("0.11.0", "0.12.0", "exe3"));
+        assert!(!same_sim("0.11.0", "0.12.0", "exe4"));
+        assert!(!same_sim("0.11.0", "0.12.0", "exe5"));
+        assert!(!same_sim("0.11.0", "0.12.0", "exe6"));
+        assert!(same_sim("0.12.0", "0.12.1", "exe3"));
+        assert!(same_sim("0.12.0", "0.12.1", "exe6"));
     }
 }
