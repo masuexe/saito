@@ -10,6 +10,9 @@ msgstr ""
 msgid "+ New build"
 msgstr "+ 新建构筑"
 
+msgid "+ New / Import build"
+msgstr "+ 新建 / 导入构筑"
+
 msgctxt "title"
 msgid "New build"
 msgstr "新建构筑"

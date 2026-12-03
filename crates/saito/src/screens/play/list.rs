@@ -47,14 +47,39 @@ fn keep(kit: &Kit, build: &Build) -> Result<(), UserError> {
 }
 
 /// What the build's menu does, in its order: PRACTICE first, DELETE last, set apart.
-#[derive(Clone, Copy, PartialEq)]
-enum MenuAction {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MenuAction {
     Practice,
     Duplicate,
     ExportTactic,
     ExportSav,
     ShowFile,
     Delete,
+}
+
+/// Build the ordered action list for a build's popup menu.
+///
+/// When `overflow` is true (opened from the upright phone's `⋯` button alongside inline EDIT, PRACTICE and
+/// DUPLICATE), only the overflow actions (EXPORT and DELETE / SHOW FILE) are included. When `overflow` is false
+/// (desktop row context menu), PRACTICE and DUPLICATE are included too.
+fn build_menu_actions(exists: bool, usable: bool, external: bool, supports_sav: bool, overflow: bool) -> Vec<MenuAction> {
+    if !exists {
+        return Vec::new();
+    }
+    if !usable {
+        return if external { Vec::new() } else { vec![MenuAction::Delete] };
+    }
+    let mut actions = Vec::new();
+    if !overflow {
+        actions.push(MenuAction::Practice);
+        actions.push(MenuAction::Duplicate);
+    }
+    actions.push(MenuAction::ExportTactic);
+    if supports_sav {
+        actions.push(MenuAction::ExportSav);
+    }
+    actions.push(if external { MenuAction::ShowFile } else { MenuAction::Delete });
+    actions
 }
 
 /// The dialog open: a new build's name and version.
@@ -81,37 +106,20 @@ impl Play {
         self.builds_of.as_deref().is_some_and(builds::export::supports_sav)
     }
 
-    /// What the build's menu offers: for a local build that reads, PRACTICE, DUPLICATE, EXPORT (.saitotactic / .sav)
-    /// and DELETE; for a local one whose file doesn't read, DELETE alone; for an external read-only build, PRACTICE,
-    /// DUPLICATE, EXPORT and SHOW FILE; with none, nothing.
-    fn menu_actions(&self) -> Vec<MenuAction> {
-        let sav = self.supports_sav_export();
-        match (self.build(), self.chosen_build()) {
-            (Some(entry), Some(_)) if entry.is_external() => {
-                let mut actions = vec![MenuAction::Practice, MenuAction::Duplicate, MenuAction::ExportTactic];
-                if sav {
-                    actions.push(MenuAction::ExportSav);
-                }
-                actions.push(MenuAction::ShowFile);
-                actions
-            }
-            (_, Some(_)) => {
-                let mut actions = vec![MenuAction::Practice, MenuAction::Duplicate, MenuAction::ExportTactic];
-                if sav {
-                    actions.push(MenuAction::ExportSav);
-                }
-                actions.push(MenuAction::Delete);
-                actions
-            }
-            (Some(entry), None) if !entry.is_external() => vec![MenuAction::Delete],
-            _ => Vec::new(),
-        }
+    /// What the build's menu offers: for a local build that reads, EXPORT (.saitotactic / .sav) and DELETE (plus
+    /// PRACTICE and DUPLICATE when opened from a desktop row context menu); for a local one whose file doesn't read,
+    /// DELETE alone; for an external read-only build, SHOW FILE instead of DELETE; with none, nothing.
+    fn menu_actions(&self, overflow: bool) -> Vec<MenuAction> {
+        let Some(entry) = self.build() else {
+            return Vec::new();
+        };
+        build_menu_actions(true, self.chosen_build().is_some(), entry.is_external(), self.supports_sav_export(), overflow)
     }
 
-    /// The build's menu, by the control `at` (⋯, or the row a right click was on): its choice is heard as
-    /// `more`'s (`menu_chosen`).
+    /// The build's menu, by the control `at` (⋯ on upright phone, or the row a right click was on): its choice is
+    /// heard as `more`'s (`menu_chosen`).
     pub(super) fn open_menu(&mut self, shell: &mut Shell, at: &Key) {
-        let actions = self.menu_actions();
+        let actions = self.menu_actions(at.id == "more");
         if actions.is_empty() {
             return shell.sound.play(Cue::Refused);
         }
@@ -130,13 +138,14 @@ impl Play {
             .map(|w| w.to_string())
             .collect();
         let apart = actions.iter().position(|a| *a == MenuAction::Delete);
+        self.menu_actions = actions;
         shell.pick_menu("more", 0, at, words, apart);
     }
 
     /// A choice of the build's menu, by its place in it.
     pub(super) fn menu_chosen(&mut self, shell: &mut Shell, choice: i32) {
-        let actions = self.menu_actions();
-        match usize::try_from(choice).ok().and_then(|at| actions.get(at)) {
+        let action = usize::try_from(choice).ok().and_then(|at| self.menu_actions.get(at).copied());
+        match action {
             Some(MenuAction::Practice) => self.practice(shell),
             Some(MenuAction::Duplicate) => self.duplicate(shell),
             Some(MenuAction::ExportTactic) => self.export_tactic(shell),
@@ -308,11 +317,18 @@ impl Play {
         self.show_dialog(shell);
     }
 
-    /// Open the dialog for a name, `naming`, its field ready to type in.
+    /// Open the dialog for a name, `naming`. On desktop its field starts ready to type in; on mobile / handheld
+    /// the dialog opens without entering edit mode so the soft keyboard doesn't pop up over the version picker
+    /// and import buttons.
     fn open_dialog(&mut self, shell: &mut Shell, naming: Naming) {
         self.naming = Some(naming);
         self.show_dialog(shell);
-        shell.nav.open_editing("name.", Key::new("name.name", 0));
+        let key = Key::new("name.name", 0);
+        if shell.scale.handheld() || shell.ui().global::<saito_ui::Theme>().get_phone_app() {
+            shell.nav.open("name.", key);
+        } else {
+            shell.nav.open_editing("name.", key);
+        }
     }
 
     /// NEW BUILD: a name not taken, and the game's first version.
@@ -682,6 +698,8 @@ impl Play {
 
 #[cfg(test)]
 mod tests {
+    use super::{MenuAction, build_menu_actions};
+
     /// S-113: New builds in EXE4, EXE5, and EXE6 always default to Masters (`preset:masters`), never inheriting
     /// whatever custom/fun ruleset was last selected on another build.
     #[test]
@@ -690,5 +708,26 @@ mod tests {
             let r = saito_match::testing::rulesets(game);
             assert_eq!(r.first().name, saito_match::ruleset::Name::Preset("masters".into()), "{game}");
         }
+    }
+
+    #[test]
+    fn phone_overflow_menu_omits_inline_actions_while_row_menu_keeps_all() {
+        assert_eq!(
+            build_menu_actions(true, true, false, true, true),
+            vec![MenuAction::ExportTactic, MenuAction::ExportSav, MenuAction::Delete]
+        );
+        assert_eq!(
+            build_menu_actions(true, true, false, false, true),
+            vec![MenuAction::ExportTactic, MenuAction::Delete]
+        );
+        assert_eq!(
+            build_menu_actions(true, true, true, true, true),
+            vec![MenuAction::ExportTactic, MenuAction::ExportSav, MenuAction::ShowFile]
+        );
+        assert_eq!(build_menu_actions(true, false, false, true, true), vec![MenuAction::Delete]);
+        assert_eq!(
+            build_menu_actions(true, true, false, true, false),
+            vec![MenuAction::Practice, MenuAction::Duplicate, MenuAction::ExportTactic, MenuAction::ExportSav, MenuAction::Delete]
+        );
     }
 }

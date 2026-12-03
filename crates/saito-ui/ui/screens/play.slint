@@ -1798,22 +1798,10 @@ export component PlayScreen inherits Page {
             Button {
                 x: Theme.sideways ? 12px : 0px;
                 y: Theme.sideways ? 12px : 0px;
-                width: Theme.phone ? (root.body-width - 8px) / 2 : self.natural-width;
+                width: Theme.phone ? root.body-width : self.natural-width;
                 nav: "new";
-                text: I18n.upper(@tr("+ New build"));
+                text: Theme.phone ? I18n.upper(@tr("+ New / Import build")) : I18n.upper(@tr("+ New build"));
                 kind: root.none ? ButtonKind.main : ButtonKind.normal;
-            }
-
-            // On upright phones, place Import folder… beside + New build so vertical phone offsets stay intact.
-            Button {
-                x: (root.body-width + 8px) / 2;
-                y: 0px;
-                width: (root.body-width - 8px) / 2;
-                visible: Theme.phone;
-                enabled: Theme.phone;
-                nav: "folder.pick";
-                text: I18n.upper(@tr("Import folder…"));
-                kind: ButtonKind.normal;
             }
 
             list := ListView {
@@ -1912,12 +1900,14 @@ export component PlayScreen inherits Page {
         }
 
         // The chosen build: its overview (the wide sheet) with EDIT, PRACTICE, DUPLICATE, EXPORT and DELETE in its
-        // header's right; on a phone, no overview, and the five in a row under the box. A build whose file doesn't read
-        // has an empty frame, with only DELETE available. With no build none are shown.
+        // header's right; on an upright phone, no overview, and 4 actions under the box (EDIT, PRACTICE, DUPLICATE
+        // and ⋯ for export & delete). A build whose file doesn't read has an empty frame, with only DELETE available
+        // (via ⋯ on upright phone). With no build none are shown.
         Arrive {
             order: 1;
-            property <length> phone-action-w: (root.body-width - 24px) / 5;
             property <length> action-gap: Theme.phone ? 6px : 8px;
+            property <length> phone-more-w: 52px;
+            property <length> phone-action-w: (root.body-width - self.phone-more-w - 3 * self.action-gap) / 3;
             PanelBack {
                 x: root.side-x;
                 y: 0;
@@ -1999,28 +1989,38 @@ export component PlayScreen inherits Page {
             }
 
             export-btn := Button {
-                x: Theme.phone ? 3 * (parent.phone-action-w + parent.action-gap) : delete-btn.x - parent.action-gap - self.width;
+                x: delete-btn.x - parent.action-gap - self.width;
                 y: edit.y;
-                width: Theme.phone ? parent.phone-action-w : self.natural-width;
+                width: self.natural-width;
                 compact: true;
-                tight: Theme.phone;
-                visible: !root.none;
+                visible: !Theme.phone && !root.none;
                 nav: "export";
                 text: PlayView.export-word;
-                enabled: root.usable;
+                enabled: !Theme.phone && root.usable;
             }
 
             delete-btn := Button {
-                x: Theme.phone ? 4 * (parent.phone-action-w + parent.action-gap) : root.body-width - (Theme.sideways ? 12px : 16px) - self.width;
+                x: root.body-width - (Theme.sideways ? 12px : 16px) - self.width;
                 y: edit.y;
-                width: Theme.phone ? parent.phone-action-w : self.natural-width;
+                width: self.natural-width;
                 compact: true;
-                tight: Theme.phone;
                 danger: !PlayView.chosen-external;
-                visible: !root.none;
+                visible: !Theme.phone && !root.none;
                 nav: "delete";
                 text: PlayView.chosen-external ? PlayView.locate-word : PlayView.delete-word;
-                enabled: !root.none && PlayView.chosen >= 0 && (!PlayView.chosen-external || !Theme.web);
+                enabled: !Theme.phone && !root.none && PlayView.chosen >= 0 && (!PlayView.chosen-external || !Theme.web);
+            }
+
+            more-btn := Button {
+                x: root.body-width - parent.phone-more-w;
+                y: edit.y;
+                width: parent.phone-more-w;
+                compact: true;
+                tight: true;
+                visible: Theme.phone && !root.none;
+                nav: "more";
+                text: "⋯";
+                enabled: Theme.phone && !root.none && PlayView.chosen >= 0;
             }
         }
 
@@ -3100,14 +3100,17 @@ export component MatchResult inherits Rectangle {
 component NameDialog inherits DialogFrame {
     // (Its name, its version and the version's note, each under its label, then the buttons. On a phone held
     // sideways, too short for FROM A SAVE FILE… under a line, it is a little wider than the desktop's with that at
-    // the buttons' left.)
+    // the buttons' left. On an upright phone, IMPORT FOLDER… sits beside FROM A SAVE FILE… — stacking into two
+    // rows if a locale's labels exceed the dialog's inner width.)
     property <length> version-y: 100px;
     property <length> note-y: root.version-y + Theme.control + 8px;
     property <length> buttons-y: root.note-y + 38px + 16px;
+    property <bool> show-folder-import: Theme.phone;
+    property <bool> stack-imports: root.show-folder-import && (save-btn.natural-width + 8px + folder-btn.natural-width > root.inner-width);
     title: I18n.upper(@tr("title" => "New build"));
     wide: true;
     panel-width: Theme.sideways ? 600px : 540px;
-    content-height: root.buttons-y + (Theme.sideways ? 40px : 120px);
+    content-height: root.buttons-y + (Theme.sideways ? 40px : root.stack-imports ? 168px : 120px);
     Label {
         x: 0;
         y: 0;
@@ -3176,11 +3179,25 @@ component NameDialog inherits DialogFrame {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
-    Button {
+    save-btn := Button {
         x: 0;
         y: root.buttons-y + (Theme.sideways ? 0px : 80px);
+        width: !root.show-folder-import ? self.natural-width : root.stack-imports ? root.inner-width : (root.inner-width - 8px) / 2;
+        tight: root.show-folder-import;
         nav: "name.save";
         text: I18n.upper(@tr("From a save file…"));
+        kind: ButtonKind.ghost;
+    }
+
+    folder-btn := Button {
+        x: root.stack-imports ? 0px : (root.inner-width + 8px) / 2;
+        y: root.buttons-y + (root.stack-imports ? 128px : 80px);
+        width: root.stack-imports ? root.inner-width : (root.inner-width - 8px) / 2;
+        tight: true;
+        visible: root.show-folder-import;
+        enabled: root.show-folder-import;
+        nav: "name.folder";
+        text: I18n.upper(@tr("Import folder…"));
         kind: ButtonKind.ghost;
     }
 }
