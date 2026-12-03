@@ -379,13 +379,16 @@ fn exe2_v3_elemental_charged_shots_and_shadow_stepswrd_override() {
             b.tick(&hold_b, TickEvents::default());
         }
         let hp_after_press = b.objects.get(p1).hp;
-        for _ in 0..35 {
+        for _ in 0..45 {
             b.tick(&idle, TickEvents::default());
         }
         assert_eq!(hp_after_press - b.objects.get(p1).hp, expected_dmg, "{elem} V3 Charge Shot damage");
         if check_paralyze {
             let c1 = b.objects.get(p1).collision.unwrap();
-            assert!(b.collision.get(c1).status_timers[timer::PARALYZE] > 0, "Elec Charge Shot must paralyze");
+            assert!(
+                b.collision.get(c1).status_timers[timer::PARALYZE] > 50,
+                "Elec Charge Shot must inflict 90f paralyze (remaining after 45 ticks > 50)"
+            );
         }
     }
 
@@ -3047,5 +3050,306 @@ fn exe2_locales_sound_roles_and_areagrab_regression() {
     }
     for y in 1..=3 {
         assert_eq!(b.field.panel(4, y).unwrap().alliance, 0, "AreaGrab must steal column 4 row {y}");
+    }
+}
+
+#[test]
+fn exe2_style_rom_fidelity_audit_regressions() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let make_style = |st: &str, elem: Option<&str>| {
+        let mut s = builds.new_build(&content, "").unwrap();
+        builds.take_preset(&content, &mut s, "style_type", st).unwrap();
+        if let Some(el) = elem {
+            builds.take_preset(&content, &mut s, "style_element", el).unwrap();
+        }
+        s
+    };
+    let normal = make_style("normal", None);
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    // 1. Charge glow start tick = 11 (`AE2E 0x08085A02`, mGBA oracle: start=11, Null Lv5 full=71).
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &normal, &normal, &[], 201);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        let hold_b = [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()];
+        for tick in 1..=71 {
+            b.tick(&hold_b, TickEvents::default());
+            let lv = b.actors.get(a0).charge_level;
+            if tick <= 10 {
+                assert_eq!(lv, 0, "charge_level must stay 0 through tick {tick} (starts on tick 11)");
+            } else if tick < 71 {
+                assert_eq!(lv, 1, "charge_level must be 1 on tick {tick}");
+            } else {
+                assert_eq!(lv, 2, "Normal Charge Lv.5 must reach full charge on exact tick 71");
+            }
+        }
+    }
+
+    // 2. Aqua Style still slides on Ice panels in EXE2 (`AE2E 0x0808311C`, mGBA oracle: AquaStyle d1..d4 = 1).
+    {
+        let aqua = make_style("custom", Some("aqua"));
+        let (mut b, _, _) = start_fight_with_picks(&content, &aqua, &normal, &[], 202);
+        let ice = content.rules().panels.named("ice").unwrap();
+        for x in 1..=3u8 {
+            b.set_panel_type(x, 2, ice);
+        }
+        let p0 = b.player(0).unwrap();
+        // Start at (2, 2); step left to (1, 2) -> Wait: step right from (1, 2) across Ice (2, 2) to (3, 2)!
+        for _ in 0..12 {
+            b.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p0).panel.x, 1, "Aqua Style steps to (1, 2)");
+        // Tap Right once onto Ice (2, 2), then release: Aqua Style MUST slide all the way to (3, 2)!
+        b.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..30 {
+            b.tick(&idle, TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p0).panel.x, 3, "EXE2 Aqua Style must still slide on Ice panels to (3, 2)");
+    }
+
+    // 3. Elec Style ZapRing Charge Shot: 90f paralyze (`0x0808309C`, mGBA oracle: timer=90), 8 px/f, 0f A-lockout.
+    {
+        let elec = make_style("custom", Some("elec"));
+        let (mut b, _, _) = start_fight_with_picks(&content, &elec, &normal, &[], 203);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        let c1 = b.objects.get(p1).collision.unwrap();
+        let hold_b = [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()];
+        for _ in 0..95 {
+            b.tick(&hold_b, TickEvents::default());
+        }
+        let mut max_paralyze = 0u16;
+        let mut hit_tick = None;
+        for t in 1..=35 {
+            b.tick(&idle, TickEvents::default());
+            let pt = b.collision.get(c1).status_timers[timer::PARALYZE];
+            if pt > max_paralyze {
+                max_paralyze = pt;
+            }
+            if b.objects.get(p1).hp < 1000 && hit_tick.is_none() {
+                hit_tick = Some(t);
+            }
+        }
+        assert!(hit_tick.is_some(), "Elec ZapRing must hit p1");
+        assert!(max_paralyze >= 88 && max_paralyze <= 90, "Elec ZapRing must inflict 90f paralyze, got {max_paralyze}");
+        assert_eq!(b.actors.get(a0).lockout, 0, "Elec ZapRing leaves 0f A-button chip lockout");
+    }
+
+    // 4. Wood Style Twister Charge Shot: hit_mod=1 flinches Normal (without mercy flash) for 160 dmg,
+    //    does NOT flinch GutsStyle (SuperArmor), and applies 8f A-button chip lockout (`0x08087E54`).
+    {
+        let wood = make_style("custom", Some("wood"));
+        let guts = make_style("guts", Some("heat"));
+        for (target_build, expect_flinch, label) in [(&normal, true, "Normal"), (&guts, false, "Guts(SuperArmor)")] {
+            let (mut b, _, _) = start_fight_with_picks(&content, &wood, target_build, &[], 204);
+            let p0 = b.player(0).unwrap();
+            let p1 = b.player(1).unwrap();
+            let a0 = b.objects.get(p0).actor.unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            for _ in 0..12 {
+                b.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+            }
+            assert_eq!(b.objects.get(p0).panel.x, 3);
+            for _ in 0..70 {
+                b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+            }
+            let mut saw_flinch = false;
+            let mut saw_mercy_flash = false;
+            let mut saw_end_lockout = 0u8;
+            let mut was_twister = false;
+            for _ in 0..65 {
+                b.tick(&idle, TickEvents::default());
+                if b.objects.get(p1).anim == 1 {
+                    saw_flinch = true;
+                }
+                if b.collision.get(c1).status_timers[timer::FLASH] > 0 {
+                    saw_mercy_flash = true;
+                }
+                let in_twister = running_content_action(&b, p0).is_some_and(|h| content.defs.action(h).key.contains("wood"));
+                if was_twister && !in_twister {
+                    saw_end_lockout = b.actors.get(a0).lockout;
+                }
+                was_twister = in_twister;
+            }
+            assert_eq!(1000 - b.objects.get(p1).hp, 160, "Wood V3 Twister deals all 8x20=160 hits vs {label}");
+            assert_eq!(saw_flinch, expect_flinch, "Wood Twister hit_mod=1 flinch vs {label}");
+            assert!(!saw_mercy_flash, "Wood Twister hit_mod=1 must NOT trigger mercy flash vs {label}");
+            // `tick_cooldowns` decrements once at the end of the exit tick (same as `actions/tests.rs:1797`),
+            // so an 8f lockout reads 7 at end-of-tick and unlocks A after 7 more ticks.
+            assert_eq!(saw_end_lockout, 7, "Wood Twister must set 8f A-button chip lockout (7 after exit-tick decay)");
+        }
+    }
+
+    // 5. Heat Style Flamethrower: 6f per-segment hitbox delay (panel 3 not hit at tick 30, hits by tick 40)
+    //    and 30f A-button chip lockout (`0x08087130`).
+    {
+        let heat = make_style("custom", Some("heat"));
+        let (mut b, _, _) = start_fight_with_picks(&content, &heat, &normal, &[], 205);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        for _ in 0..70 {
+            b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        }
+        let mut saw_end_lockout = 0u8;
+        let mut was_flame = false;
+        for t in 1..=50 {
+            b.tick(&idle, TickEvents::default());
+            if t == 30 {
+                assert_eq!(b.objects.get(p1).hp, 1000, "Heat Flamethrower panel 3 must NOT hit early at tick 30");
+            }
+            let in_flame = running_content_action(&b, p0).is_some_and(|h| content.defs.action(h).key.contains("heat"));
+            if was_flame && !in_flame {
+                saw_end_lockout = b.actors.get(a0).lockout;
+            }
+            was_flame = in_flame;
+        }
+        assert_eq!(1000 - b.objects.get(p1).hp, 100, "Heat V3 Flamethrower deals 100 Fire");
+        assert_eq!(saw_end_lockout, 29, "Heat Flamethrower must set 30f A-button chip lockout (29 after exit-tick decay)");
+    }
+
+    // 6. Shield / HubStyle `B + Back` Guard:
+    //    - Tap B (f1), release B + press Back (f2) -> Guard WINS over uncharged Buster (`Guard+Buster(0x09) -> Guard`)!
+    //    - Immediately unlocks movement after 26 active guard frames (0f extra movement lockout, `0x08087520`).
+    {
+        let shield = make_style("shield", Some("wood"));
+        let (mut b, _, _) = start_fight_with_picks(&content, &shield, &normal, &[], 206);
+        let p0 = b.player(0).unwrap();
+        // f1: press B
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        // f2: release B AND press Back (keys::LEFT) simultaneously
+        b.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        let act_f2 = running_content_action(&b, p0).map(|h| content.defs.action(h).key.clone());
+        assert_eq!(
+            act_f2.as_deref(),
+            Some("megaman/shield/action"),
+            "Releasing B + pressing Back on f2 must trigger Shield Guard, not Buster!"
+        );
+        // 1 init tick (`step_init == 0`) + 26 active guard ticks (`0x1A`) = 27 ticks; on tick 27 it must
+        // immediately return to idle (0f extra recovery lock, vs 33 ticks when `RECOVERY_TICKS = 6`).
+        for _ in 0..26 {
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(running_content_action(&b, p0).is_some(), "Shield Guard must remain active through all 26 guard ticks");
+        b.tick(&idle, TickEvents::default());
+        assert!(running_content_action(&b, p0).is_none(), "Shield Guard must return to idle immediately after 26f (0f recovery)");
+        b.tick(&[PlayerTick { held: keys::UP, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..10 {
+            b.tick(&idle, TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p0).panel.y, 1, "Player must be able to move immediately after 26f Shield Guard");
+    }
+
+    // 7. Buster natural recovery applies 10f A-lockout (`0x080865B4`) with `max_chip_lockout` floor,
+    //    while movement-canceling recovery does NOT add 10f lockout; Aqua Bubbler applies 15f A-lockout (`0x0808677A`).
+    {
+        let aqua = make_style("custom", Some("aqua"));
+        let (mut b, _, _) = start_fight_with_picks(&content, &aqua, &normal, &[], 207);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        // Aqua V3 Charge Shot -> 15f A-lockout
+        for _ in 0..50 {
+            b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        }
+        let mut aqua_lockout = 0u8;
+        let mut was_aqua = false;
+        for _ in 0..25 {
+            b.tick(&idle, TickEvents::default());
+            let in_aqua = running_content_action(&b, p0).is_some_and(|h| content.defs.action(h).key.contains("aqua"));
+            if was_aqua && !in_aqua {
+                aqua_lockout = b.actors.get(a0).lockout;
+            }
+            was_aqua = in_aqua;
+        }
+        assert_eq!(aqua_lockout, 14, "Aqua Bubbler Charge Shot must apply 15f A-button chip lockout (14 after exit-tick decay)");
+
+        // Wait for lockout to drain, then fire uncharged Buster and let recovery finish naturally -> 10f lockout!
+        for _ in 0..20 {
+            b.tick(&idle, TickEvents::default());
+        }
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        let mut buster_lockout = 0u8;
+        let mut was_buster = false;
+        for _ in 0..25 {
+            b.tick(&idle, TickEvents::default());
+            let in_buster = running_content_action(&b, p0).is_some_and(|h| content.defs.action(h).key.contains("buster"));
+            if was_buster && !in_buster {
+                buster_lockout = b.actors.get(a0).lockout;
+            }
+            was_buster = in_buster;
+        }
+        assert_eq!(buster_lockout, 9, "MegaBuster natural recovery end must apply 10f A-button chip lockout (9 after exit-tick decay)");
+
+        // Wait for lockout to drain, fire uncharged Buster, and cancel recovery with UP -> 0f lockout!
+        for _ in 0..15 {
+            b.tick(&idle, TickEvents::default());
+        }
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        b.tick(&idle, TickEvents::default()); // fires buster on release
+        let mut cancel_lockout = 255u8;
+        let mut was_buster2 = true;
+        for _ in 0..20 {
+            b.tick(&[PlayerTick { held: keys::UP, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+            let in_buster = running_content_action(&b, p0).is_some_and(|h| content.defs.action(h).key.contains("buster"));
+            if was_buster2 && !in_buster {
+                cancel_lockout = b.actors.get(a0).lockout;
+                break;
+            }
+            was_buster2 = in_buster;
+        }
+        assert_eq!(cancel_lockout, 0, "Movement-canceling MegaBuster recovery must NOT apply 10f A-lockout");
+    }
+
+    // 8. `hit_modifier.table` index 2 (`AE2E 0x0808438E`): Normal Style flinches AND receives mercy flash,
+    //    whereas GutsStyle (SuperArmor) suppresses flinch while still receiving mercy flash.
+    {
+        let guts = make_style("guts", Some("heat"));
+        let mut cannon_side = normal.clone();
+        cannon_side
+            .set_folder(&content, &make_folder(&content, &[("cannon", 'A')], ("recov300", 'R'), Some(0)))
+            .unwrap();
+        for (target_build, expect_flinch, label) in [(&normal, true, "Normal"), (&guts, false, "Guts(SuperArmor)")] {
+            let (mut b, _, _) =
+                start_fight_with_picks(&content, &cannon_side, target_build, &[ScreenChoice::Pick(0)], 208);
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            // Press A to fire Cannon (hit_mod = 2 in EXE2)
+            b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+            let mut saw_flinch = false;
+            let mut saw_flash = false;
+            for _ in 0..25 {
+                b.tick(&idle, TickEvents::default());
+                if b.objects.get(p1).anim == 1 {
+                    saw_flinch = true;
+                }
+                if b.collision.get(c1).status_timers[timer::FLASH] > 0 {
+                    saw_flash = true;
+                }
+            }
+            assert_eq!(1000 - b.objects.get(p1).hp, 40, "Cannon deals 40 dmg vs {label}");
+            assert_eq!(saw_flinch, expect_flinch, "hit_mod=2 flinch vs {label}");
+            assert!(saw_flash, "hit_mod=2 must grant mercy flash vs {label}");
+        }
+    }
+
+    // 8. GutsStyle B-mashing has NO Guts MachineGun in EXE2: forced Rapid Lv.1 recovery, 10 dmg per shot.
+    {
+        let guts = make_style("guts", Some("heat"));
+        let (mut b, _, _) = start_fight_with_picks(&content, &guts, &normal, &[], 208);
+        let p1 = b.player(1).unwrap();
+        // Rapidly mash B (1f press, 1f release) for 20 ticks: with Rapid Lv.1 (12f recovery at 2 open panels),
+        // at most 2 shots can fire in 20 ticks (no rapid machinegun burst).
+        for t in 0..20 {
+            let held = if t % 2 == 0 { keys::B } else { 0 };
+            b.tick(&[PlayerTick { held, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        }
+        for _ in 0..10 {
+            b.tick(&idle, TickEvents::default());
+        }
+        let dmg = 1000 - b.objects.get(p1).hp;
+        assert!(dmg == 10 || dmg == 20, "GutsStyle B-mash must follow Rapid Lv.1 (10 or 20 dmg in 20f), got {dmg}");
     }
 }

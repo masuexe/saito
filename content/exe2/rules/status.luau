@@ -1,6 +1,6 @@
 --!strict
 -- EXE2's battle statuses and status rules (`AE2E` `0x08083060..0x08083110`, `0x080852EE`, `0x080855DA`):
---   - Paralyze = 90f (`paralyze_60` = 60f for Elec Style ZapRing Charge Shot), Freeze = 240f,
+--   - Paralyze = 90f (including Elec Style ZapRing Charge Shot, `0x0808309C`), Freeze = 240f,
 --     Bubble = 180f, Blind = 300f, Confuse = 180f, MagBomb Immobilize = 300f.
 --   - All 10 Barriers & Auras (`0x04..=0x28` step `4`) have `wind_pops = false` (Wind/Fan/Tornado/Twister
 --     NEVER strip Barriers or Auras in EXE2!).

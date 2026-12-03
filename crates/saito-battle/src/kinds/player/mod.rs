@@ -972,6 +972,7 @@ fn end_attack_with(b: &mut Battle, r: ObjectRef, hands_on: bool) {
         match (rule, kind) {
             (_, _) if !hands_on => {}
             (AttackEndLockout::ChipLockout, _) | (AttackEndLockout::ByKind, 2) => a.lockout = a.attack.lockout,
+            (AttackEndLockout::MaxChipLockout, _) => a.lockout = a.lockout.max(a.attack.lockout),
             (AttackEndLockout::ByKind, 3) => a.back_special_cooldown = a.attack.lockout,
             // (EXE5's 0x0800F2D0 drops its Chaos Unison charge at the end
             // of its failure, slot 6: the failure's revert dropped it with

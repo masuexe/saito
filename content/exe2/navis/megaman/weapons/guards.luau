@@ -1,6 +1,7 @@
 --!strict
 -- EXE2 Shield Style & HubStyle `B + Back` Guard (`AE2E` `0x08089230` & `0x080873FA`):
---   26 active guard frames (`0x1A`) + 6 recovery frames (`0x06`), pure Guard (NO shockwave, NO heal).
+--   26 active guard frames (`0x1A`), then clears guard, spawns fade visual, and immediately unlocks
+--   movement/action/charge (`0x08087520: action_gate |= 0x07`) — pure Guard (NO shockwave, NO heal).
 
 local guard = require("../../../lib/guard")
 local shield = require("../../../objects/shield")
@@ -8,7 +9,7 @@ local shield = require("../../../objects/shield")
 local guards = {}
 
 local TICKS = 26
-local RECOVERY_TICKS = 6
+local RECOVERY_TICKS = 0
 local CHARGE = { 60, 60, 60, 60, 60, 60 }
 
 local SHIELD = guard.action {

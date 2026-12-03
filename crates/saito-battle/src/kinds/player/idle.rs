@@ -169,40 +169,75 @@ fn decide(b: &mut Battle, r: ObjectRef) {
         let shot = super::role_action(b, crate::content::ActionRole::ForcedChargedShot);
         return set_attack(b, r, shot, 1);
     }
-    if f & request::BUSTER != 0 {
-        leave_idle(b, r);
-        let action = buster_routine(b, r);
-        return set_attack(b, r, action, 1);
-    }
-    if f & request::CHARGED_SHOT != 0 {
-        leave_idle(b, r);
-        let routine = ai(b, r).charge_shot;
-        let action = weapon_slot_routine(b, r, routine);
-        let sticky = ai(b, r).charge_shot.is_some_and(|w| b.content.weapon(w).sticky);
-        let kind = if sticky { 2 } else { 1 };
-        return set_attack(b, r, action, kind);
-    }
-    // The rules' own B charge released (EXE5's Chaos Unison releases,
-    // 0x080F034E and 0x080F0382): the navi leaves idle, and its side's
-    // rules start what it does (`release_taken`).
-    if f & request::RULES_RELEASE != 0 {
-        leave_idle(b, r);
-        let side = b.objects.get(r).alliance;
-        b.rules_release_taken(side, r);
-        return;
-    }
-    if ai(b, r).requests & request::BACK_SPECIAL != 0 {
-        leave_idle(b, r);
-        let action = weapon_slot_routine(b, r, ai(b, r).back_special);
-        return set_attack(b, r, action, 3);
-    }
-    if ai(b, r).requests & request::MODE9_A != 0 {
-        leave_idle(b, r);
-        let action = weapon_slot_routine(b, r, ai(b, r).mode9_a);
-        return set_attack(b, r, action, 1);
-    }
-    if let Some(chip) = super::chip_use::use_chip(b, r) {
-        return after_chip(b, r, chip);
+    if b.game_rules().idle_action_priority == crate::content::IdleActionPriority::ChargeChipGuardBuster {
+        if f & request::CHARGED_SHOT != 0 {
+            leave_idle(b, r);
+            let routine = ai(b, r).charge_shot;
+            let action = weapon_slot_routine(b, r, routine);
+            let sticky = ai(b, r).charge_shot.is_some_and(|w| b.content.weapon(w).sticky);
+            let kind = if sticky { 2 } else { 1 };
+            return set_attack(b, r, action, kind);
+        }
+        if f & request::RULES_RELEASE != 0 {
+            leave_idle(b, r);
+            let side = b.objects.get(r).alliance;
+            b.rules_release_taken(side, r);
+            return;
+        }
+        if let Some(chip) = super::chip_use::use_chip(b, r) {
+            return after_chip(b, r, chip);
+        }
+        if ai(b, r).requests & request::BACK_SPECIAL != 0 {
+            leave_idle(b, r);
+            let action = weapon_slot_routine(b, r, ai(b, r).back_special);
+            return set_attack(b, r, action, 3);
+        }
+        if ai(b, r).requests & request::MODE9_A != 0 {
+            leave_idle(b, r);
+            let action = weapon_slot_routine(b, r, ai(b, r).mode9_a);
+            return set_attack(b, r, action, 1);
+        }
+        if f & request::BUSTER != 0 {
+            leave_idle(b, r);
+            let action = buster_routine(b, r);
+            return set_attack(b, r, action, 1);
+        }
+    } else {
+        if f & request::BUSTER != 0 {
+            leave_idle(b, r);
+            let action = buster_routine(b, r);
+            return set_attack(b, r, action, 1);
+        }
+        if f & request::CHARGED_SHOT != 0 {
+            leave_idle(b, r);
+            let routine = ai(b, r).charge_shot;
+            let action = weapon_slot_routine(b, r, routine);
+            let sticky = ai(b, r).charge_shot.is_some_and(|w| b.content.weapon(w).sticky);
+            let kind = if sticky { 2 } else { 1 };
+            return set_attack(b, r, action, kind);
+        }
+        // The rules' own B charge released (EXE5's Chaos Unison releases,
+        // 0x080F034E and 0x080F0382): the navi leaves idle, and its side's
+        // rules start what it does (`release_taken`).
+        if f & request::RULES_RELEASE != 0 {
+            leave_idle(b, r);
+            let side = b.objects.get(r).alliance;
+            b.rules_release_taken(side, r);
+            return;
+        }
+        if ai(b, r).requests & request::BACK_SPECIAL != 0 {
+            leave_idle(b, r);
+            let action = weapon_slot_routine(b, r, ai(b, r).back_special);
+            return set_attack(b, r, action, 3);
+        }
+        if ai(b, r).requests & request::MODE9_A != 0 {
+            leave_idle(b, r);
+            let action = weapon_slot_routine(b, r, ai(b, r).mode9_a);
+            return set_attack(b, r, action, 1);
+        }
+        if let Some(chip) = super::chip_use::use_chip(b, r) {
+            return after_chip(b, r, chip);
+        }
     }
     // Where the rules say so (`idle_asks_controller`), the side's rules
     // take the step the navi would take: EXE5's no-charge drive

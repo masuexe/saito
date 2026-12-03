@@ -6,12 +6,12 @@ return {
         mode = "max_index_table",
         read_pushes = false,
         table = {
-            -- 0: no flinch, no mercy flash (buster, Twister)
+            -- 0: no flinch, no mercy flash (buster, ZapRing)
             { flinch = false, flash = false },
-            -- 1: flinch without mercy flash (multi-hit / light flinch)
+            -- 1: flinch without mercy flash (Twister / Tornado multi-hit, AE2E `0x0808438E[1] = 0x01`)
             { flinch = true, flash = false },
-            -- 2: mercy flash without actor flinch
-            { flinch = false, flash = true },
+            -- 2: flinch + mercy flash (Cannon, AE2E `0x0808438E[2] = 0x03`)
+            { flinch = true, flash = true },
             -- 3: standard flinch + mercy flash (Cannon, Sword, Bombs, Charge Shots)
             { flinch = true, flash = true },
             -- 4: heavy stagger / knockback without mercy flash (SuperArmor resists in EXE2, `0x08085C20`)
@@ -85,5 +85,8 @@ return {
     trap_counter = "next_tick",
     idle_entry_counter = false,
     dead_player = "freed",
-    attack_end_lockout = "chip_lockout",
+    -- AE2E `MegaManSetMinChipLockout` (`0x0808626C`): `lockout = max(lockout, attack.lockout)`.
+    attack_end_lockout = "max_chip_lockout",
+    -- AE2E `MegaManFireWeaponDispatch` (`0x08089254`): Charge > Chip > B+Back Guard > Buster.
+    idle_action_priority = "charge_chip_guard_buster",
 }

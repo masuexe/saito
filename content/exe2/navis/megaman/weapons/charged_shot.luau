@@ -1,12 +1,12 @@
 --!strict
--- MegaMan's authentic EXE2 Charge Shots, verified against `AE2E` (`0x08089254` & `0x08089380`):
+-- MegaMan's authentic EXE2 Charge Shots, verified against `AE2E` (`0x08089254` & `0x08089380`) & `AE2J` + mGBA oracle:
 --   - `Shadow` override (`0x08089266`): when `shadow_ticks > 0`, ANY Style's Charge Shot fires `StepSwrd` for `80` Null!
---   - Null (`Normal` & `HubStyle`, `0x08085A98`): `5x` uncharged Buster (`5..25` Normal, `10..50` HubStyle);
---     disabled when `buster_charge == 1` (`stats.charge == 0`, handled in `rules/styles/init.luau`).
---   - `elec`: `ZapRing` (`0x08087244`) -> `10 / 20 / 30` Elec + `60f` paralyze (`statuses.paralyze_60`).
---   - `heat`: Flamethrower (`0x08087058`) -> `50 / 70 / 100` Fire (`3` panels ahead piercing, `30f` lock).
---   - `aqua`: `Bubbler` (`0x080866C0`) -> `30 / 40 / 50` Aqua (`regions.long` splashes `1` panel behind hit, no crack).
---   - `wood`: `Twister` (`0x08087D1A`) -> `10 / 15 / 20` × `8` hits Wood (`2` panels ahead, every `4f`, non-flinching).
+--   - Null (`Normal` & `HubStyle`, `0x08085A98`, `0x0808651C`, `0x080865B4`): `5x` uncharged Buster (`5..25` Normal, `10..50` HubStyle),
+--     SFX `0x6E` (`buster-shot`), `10`f A-button chip lockout on natural recovery; disabled when `buster_charge == 1` (`stats.charge == 0`).
+--   - `elec`: `ZapRing` (`0x08087244`, `Atk16` `0x080A7D14`) -> `10 / 20 / 30` Elec, `8` px/f (`sub=0`), `1`f startup, `90`f paralyze (`0x0808309C`), `0`f lockout.
+--   - `heat`: Flamethrower (`0x08087058`, `Atk0C` `0x080A6D10`) -> `50 / 70 / 100` Fire (`3` panels ahead piercing, `6`f per-segment spawn delay, `30`f lock + `30`f A-lockout).
+--   - `aqua`: `Bubbler` (`0x080866C0`) -> `30 / 40 / 50` Aqua (`regions.long` splashes `1` panel behind hit, no crack, `15`f recovery + `15`f A-lockout).
+--   - `wood`: `Twister` (`0x08087D1A`, `Atk49` `0x080AE8D8`) -> `10 / 15 / 20` × `8` hits Wood (`2` panels ahead, every `4`f, `hit_mod = 1` flinch without mercy, `8`f A-lockout).
 
 local anims = require("../../../lib/anims")
 local api = require("../../../rules/api")
@@ -39,21 +39,22 @@ local HEAT_DAMAGE: { number } = { 50, 70, 100 }
 local AQUA_DAMAGE: { number } = { 30, 40, 50 }
 local WOOD_DAMAGE: { number } = { 10, 15, 20 }
 
-local CHARGE_SHOT_SOUND = asset.sound("charge-shot") -- ROM 0x7F
+local CHARGE_SHOT_SOUND = asset.sound("buster-shot") -- AE2E `0x0808651C`: SFX `0x6E` (both uncharged & charged MegaBuster)
 local BUBBLER_FIRE_SOUND = asset.sound("spreader") -- ROM 0x7D
 local BUBBLER_SPLASH_SOUND = asset.sound("freeze") -- ROM 0xAE
 local FLAME_SOUND = asset.sound("flamethrower") -- ROM 0x82
 local ZAPRING_SOUND = asset.sound("zapring") -- ROM 0xB0
 local TWISTER_SOUND = asset.sound("twister") -- ROM 0xC9
 
+local FLAME_ARM = attachment.look { sprite = asset.sprite("flamethrower-arm"), palette = 0 } -- AE2E `0x0808708E`: `0c-24` (anim 0 windup, anim 1 hold)
 local FLAME_SPRITE = asset.sprite("flamethrower") -- `0c-25` (1 anim: `0:6L`)
-local ZAPRING_ARM = attachment.look { sprite = asset.sprite("zapring-arm"), palette = 0 } -- `0c-26` (2 anims)
-local ZAPRING_SPRITE = asset.sprite("zapring") -- `10-07` (1 anim)
-local TWISTER_ARM = attachment.look { sprite = asset.sprite("twister"), palette = 0 } -- `0c-2e` (1 anim: `0:6L`)
-local TORNADO_SPRITE = asset.sprite("tornado") -- `0c-2f` (5 anims, pal 3 = Wood green)
+local ZAPRING_ARM = attachment.look { sprite = asset.sprite("yoyo-arm"), palette = 0 } -- AE2E `0x08087284`: `0c-2b` shared ZapRing/Yo-Yo arm
+local ZAPRING_SPRITE = asset.sprite("zapring-ring") -- AE2E `0x080A7D40`: `10-06` ZapRing projectile
+local TWISTER_ARM = attachment.look { sprite = asset.sprite("twister"), palette = 0 } -- AE2E `0x08087D5C`: `0c-18` (anims 0..3)
+local TORNADO_SPRITE = asset.sprite("tornado") -- AE2E `0x080AE91C`: `0c-2e` (anim 0, pal 3 = Wood green)
 
 local MUZZLE_FLASH = new.effect { sprite = asset.sprite("spreader-burst"), anim = 1, palette = 0, steps = 9 }
-local AQUA_SPLASH_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
+local AQUA_SPLASH_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 16 }
 
 local SWORD_NULL_BYTE = element.byte("null", { "sword" })
 
@@ -175,7 +176,8 @@ FLAME_KIND = new.kind {
             local c = me.collision
             c.element = 1 -- fire
             c:set_hit_effect(sparks.fire)
-            c:set_region(regions.single)
+            -- AE2E `Atk0C_Flamethrower` (`0x080A6D96` -> `0x080A6E1C..30`): hitbox starts DISABLED until 6f spawn anim finishes!
+            c:set_region(nil)
             c:present()
             s.ticks = 0
             s.chained = false
@@ -196,6 +198,7 @@ FLAME_KIND = new.kind {
             end
             if not s.chained and s.ticks >= 6 then
                 s.chained = true
+                c:set_region(regions.single)
                 if s.remain > 1 then
                     spawn_flame_segment(me, me.panel_x + me.facing, me.panel_y, me.damage, s.remain - 1, s.duration)
                 end
@@ -211,11 +214,11 @@ FLAME_KIND = new.kind {
 }
 
 -- =============================================================================
--- Elec Style: ZapRing (`AE2E` `0x08087244`: 10 / 20 / 30 Elec + 60f paralyze)
+-- Elec Style: ZapRing (`AE2E` `0x08087244`, `Atk16` `0x080A7D14`: 10/20/30 Elec, `sub=0` = 8 px/f, 90f paralyze)
 -- =============================================================================
 type ZapState = { vx: number }
 
-local ZAPRING_SPEED = 10 * 0x1_0000
+local ZAPRING_SPEED = 8 * 0x1_0000
 
 local ZAPRING_KIND = new.kind {
     id = "megaman/charged-shot/zapring",
@@ -248,7 +251,7 @@ local ZAPRING_KIND = new.kind {
             local c = me.collision
             c.element = 3 -- elec
             c:set_hit_effect(sparks.elec)
-            c.status_base = statuses.paralyze_60 -- AE2E `0x08085C16`: 60f paralyze!
+            c.status_base = statuses.paralyze -- AE2E `Atk16` `0x080A7D82` -> `0x0808309C`: 90f paralyze!
             c:set_region(regions.single)
             c:present()
             me:set_lifecycle("update")
@@ -317,8 +320,8 @@ local TWISTER_KIND = new.kind {
             local sprite = me.sprite
             sprite:load(TORNADO_SPRITE)
             sprite.shadow = "with_sprite"
-            sprite.palette = 3 -- Wood green tornado
-            me.anim, me.anim_loaded = 1, 0xFF -- `0c-2f` anim 1 = 36t loop
+            sprite.palette = 3 -- Wood green tornado (`0x080AE97C[1]`)
+            me.anim, me.anim_loaded = 0, 0xFF -- AE2E `0x080AE930`: `0c-2e` anim 0
             sprite:set_flip(bit32.bxor(me.alliance, me.flip))
             me:set_coordinates_from_panel()
             local p = me.pos
@@ -327,8 +330,8 @@ local TWISTER_KIND = new.kind {
                 me:free()
                 return
             end
-            -- `hit_mod = 0`: non-flinching, no mercy flash (`8` rapid hits over `32`f).
-            me:setup_collision(collision.attack, collision.hits_navis, 0)
+            -- AE2E `Atk49_TornadoVortex` (`0x080AE956`): `hit_mod = 1` (flinch without mercy invincibility, 8 hits over 32f)!
+            me:setup_collision(collision.attack, collision.hits_navis, 1)
             me.collision.element = 4 -- wood
             me.collision:set_hit_effect(sparks.wood)
             me.collision:set_region(nil)
@@ -352,7 +355,7 @@ local TWISTER_KIND = new.kind {
             end
             if s.tick % 4 == 0 and s.hits_done < 8 then
                 s.hits_done += 1
-                me:reset_collision_types(collision.attack, collision.hits_navis, 0)
+                me:reset_collision_types(collision.attack, collision.hits_navis, 1)
                 c.element = 4
                 c:set_hit_effect(sparks.wood)
                 c:set_region(regions.single)
@@ -431,7 +434,9 @@ local NULL_ACTION = new.action {
             s.timer -= 1
             if s.timer <= 0 then
                 me.related1 = nil
-                me:exit_attack(true)
+                -- AE2E `ChipAct01_MegaBuster` (`0x080865B4`): natural recovery end sets `MegaManSetMinChipLockout(10)`!
+                me.attack_lockout = 10
+                me:exit_attack()
             end
         else
             error(string.format("charged shot phase %#x out of range", step))
@@ -448,6 +453,7 @@ local HEAT_ACTION = new.action {
             if me.step_init == 0 then
                 me:set_animation(anims.FLAMETHROWER)
                 me.anim_loaded = 0xFF
+                attachment.attach(me, FLAME_ARM, "related", 0)
                 me:set_status("using_action", true)
                 s.timer = 0
                 me.step_init = 4
@@ -460,6 +466,7 @@ local HEAT_ACTION = new.action {
             if me.step_init == 0 then
                 me:set_animation(anims.FLAMETHROWER_HOLD)
                 me.anim_loaded = 0xFF
+                attachment.attach(me, FLAME_ARM, "related", 1)
                 spawn_flame_segment(me, me.panel_x + me.facing, me.panel_y, me.attack_damage, 3, 30)
                 s.timer = 0
                 me.step_init = 4
@@ -470,6 +477,8 @@ local HEAT_ACTION = new.action {
             s.timer += 1
             if s.timer >= 30 then
                 me.related1 = nil
+                -- AE2E `Action_Flamethrower` (`0x08087130`): `MegaManSetMinChipLockout(30)`!
+                me.attack_lockout = 30
                 me:exit_attack()
             end
         else
@@ -507,7 +516,9 @@ local AQUA_ACTION = new.action {
             s.timer -= 1
             if s.timer <= 0 then
                 me.related1 = nil
-                me:exit_attack(true)
+                -- AE2E `ChipAct03_Spreader` (`0x0808677A`): `MegaManSetMinChipLockout(15)`!
+                me.attack_lockout = 15
+                me:exit_attack()
             end
         else
             error(string.format("Aqua Bubbler phase %#x out of range", step))
@@ -529,7 +540,8 @@ local ELEC_ACTION = new.action {
                 s.timer = 0
                 me.step_init = 4
             end
-            if s.timer == 2 then
+            -- AE2E `ChipAct17_ZapRing` (`0x0808726C` -> `0x080872BA`): fires immediately on frame 1 (next tick after init)!
+            if s.timer == 1 then
                 spawn_zapring(me, me.attack_damage)
                 battle.play_sound(ZAPRING_SOUND)
                 me.step, me.step_init = RECOVER, 0
@@ -574,6 +586,7 @@ local WOOD_ACTION = new.action {
             if me.step_init == 0 then
                 me:set_animation(anims.TWISTER_OPEN)
                 me.anim_loaded = 0xFF
+                attachment.attach(me, TWISTER_ARM, "related", 1)
                 s.timer = 0
                 me.step_init = 4
             end
@@ -585,6 +598,7 @@ local WOOD_ACTION = new.action {
             if me.step_init == 0 then
                 me:set_animation(anims.TWISTER_HOLD)
                 me.anim_loaded = 0xFF
+                attachment.attach(me, TWISTER_ARM, "related", 2)
                 spawn_twister(me, me.attack_damage)
                 battle.play_sound(TWISTER_SOUND)
                 s.timer = 0
@@ -598,12 +612,15 @@ local WOOD_ACTION = new.action {
             if me.step_init == 0 then
                 me:set_animation(anims.TWISTER_CLOSE)
                 me.anim_loaded = 0xFF
+                attachment.attach(me, TWISTER_ARM, "related", 3)
                 s.timer = 0
                 me.step_init = 4
             end
             s.timer += 1
             if s.timer >= 5 then
                 me.related1 = nil
+                -- AE2E `ChipAct30_Tornado` (`0x08087E54`): `MegaManSetMinChipLockout(8)`!
+                me.attack_lockout = 8
                 me:exit_attack()
             end
         else
