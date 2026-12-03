@@ -79,10 +79,10 @@ pub(crate) fn drop_statuses(b: &mut Battle, r: ObjectRef) {
     clear_flag1(
         b,
         r,
-        f1::BUBBLED | f1::DRAG | f1::FROZEN | f1::SLIDING | f1::PARALYZED | f1::FLINCHING | f1::MOVING,
+        f1::BUBBLED | f1::DRAG | f1::FROZEN | f1::SLIDING | f1::PARALYZED | f1::VINE_BOUND | f1::FLINCHING | f1::MOVING,
     );
     // The slide request.
-    clear_flag2(b, r, 0x10);
+    clear_flag2(b, r, 0x10 | super::super::F2_VINE_BIND);
     b.objects.get_mut(r).slide_state = 0;
     ai_mut(b, r).status &= !(status::HEAT_TRAP | status::TRAP_ARMED);
     let c = coll_mut(b, r);
@@ -91,6 +91,7 @@ pub(crate) fn drop_statuses(b: &mut Battle, r: ObjectRef) {
     c.status_timers[timer::BUBBLE] = 0;
     c.links[link::FREEZE] = None;
     c.links[link::BUBBLE] = None;
+    c.vine_visual = None;
 }
 
 // ---- Reverting ---------------------------------------------------------------

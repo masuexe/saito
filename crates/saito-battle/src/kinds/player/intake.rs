@@ -715,6 +715,42 @@ pub(crate) fn take_status(b: &mut Battle, r: ObjectRef, s: saito_content_api::St
     };
     c.status_timers[t] = e.duration;
     set_flag2(b, r, e.requests);
+    if t == timer::PARALYZE {
+        if e.requests & super::F2_VINE_BIND != 0 {
+            // EXE3 Vine Bind (A6BE 0x080B4EF8): set VINE_BOUND immediately, clear Invis/Flash/Mole
+            // (0x080B5832), and spawn EffectObj 0x16 wood-vines (0x080ADAC2) even while dimmed.
+            super::set_flag1(b, r, f1::VINE_BOUND);
+            coll_mut(b, r).status_timers[timer::FLASH] = 0;
+            super::clear_flag1(b, r, f1::INVISIBLE | f1::FLASHING);
+            super::cancel_submerged(b, r);
+            if let Some(old) = coll_mut(b, r).vine_visual.take() {
+                let o = b.objects.get_mut(old);
+                if o.flags & crate::object::flags::ACTIVE != 0 {
+                    o.state = crate::object::state::DESTROY;
+                    o.action = 0;
+                    o.phase = 0;
+                    o.phase_init = 4;
+                }
+            }
+            if let Some(kind) = b.roles().try_kind(crate::content::KindRole::VineVisual) {
+                let (pos, alliance) = {
+                    let o = b.objects.get(r);
+                    (o.pos, o.alliance)
+                };
+                if let Some(v) = crate::kinds::spawn(b, kind, saito_content_api::SpawnAt::AfterCurrent, pos, [0; 4]) {
+                    let o = b.objects.get_mut(v);
+                    o.alliance = alliance;
+                    o.related[0] = Some(r);
+                    o.flags |= crate::object::flags::RUN_WHILE_DIMMED;
+                    coll_mut(b, r).vine_visual = Some(v);
+                }
+            }
+        } else {
+            super::clear_flag1(b, r, f1::VINE_BOUND);
+            clear_flag2(b, r, super::F2_VINE_BIND);
+            coll_mut(b, r).vine_visual = None;
+        }
+    }
     if e.cancels_flinch {
         clear_flag2(b, r, 0x6);
     }

@@ -154,10 +154,13 @@ pub enum KindRole {
     /// engine gives it the navi as its first related and its side, links it
     /// (`charge_glow`) and shows it (its state's `shown`).
     ChargeGlow,
+    /// EXE3 Vine Bind overlay (`EffectObj 0x16` `0x080EF5BC`, sprite `14-17`
+    /// `wood-vines`), spawned immediately on Vine Bind intake (`0x080B4F18`).
+    VineVisual,
 }
 
 impl KindRole {
-    pub const ALL: [KindRole; 8] = [
+    pub const ALL: [KindRole; 9] = [
         KindRole::AbsorbedObstacle,
         KindRole::FallingRock,
         KindRole::Support,
@@ -166,7 +169,13 @@ impl KindRole {
         KindRole::Mode9Actor,
         KindRole::DiveRipple,
         KindRole::ChargeGlow,
+        KindRole::VineVisual,
     ];
+
+    /// Whether a game pack may leave this kind role unfilled without warning.
+    pub fn optional(self) -> bool {
+        matches!(self, KindRole::VineVisual)
+    }
 
     /// Its name in `rules/roles.luau`'s `kinds`.
     pub fn name(self) -> &'static str {
@@ -179,6 +188,7 @@ impl KindRole {
             KindRole::AntiRecovery => "anti_recovery",
             KindRole::DiveRipple => "dive_ripple",
             KindRole::ChargeGlow => "charge_glow",
+            KindRole::VineVisual => "vine_visual",
         }
     }
 

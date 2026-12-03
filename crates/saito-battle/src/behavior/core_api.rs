@@ -77,6 +77,7 @@ fn status_bit(flag: StatusFlag) -> u32 {
         StatusFlag::Carried => kinds::obstacle::obstacle_f1::CARRIED,
         StatusFlag::Untouchable => f1::UNTOUCHABLE,
         StatusFlag::Shadow => f1::SHADOW,
+        StatusFlag::VineBound => f1::VINE_BOUND,
     }
 }
 

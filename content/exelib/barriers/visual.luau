@@ -47,7 +47,8 @@ export type Spec = {
     steps_paused: boolean?,
     -- Its spawn takes its navi's side alone, not its facing (EXE4's 0x080E2622).
     side_only: boolean?,
-    -- Mirror its owner's per-console visibility (EXE3 `0x080EE184`: hides during Invis/Mole/mercy blink).
+    -- Mirror its owner's per-console visibility (EXE3 `0x080EE184`: hides during Invis/mercy blink,
+    -- but NOT during Mole `submerged` because `0x080B5328` hides MegaMan via `hidden_parts`, not `visible`).
     mirror_owner_visibility: boolean?,
 }
 
@@ -88,7 +89,7 @@ local function show(me: Object, owner: Object, hide_only: boolean, field_check: 
     if not hide_only then
         me.visible = true
     end
-    if mirror_owner then
+    if mirror_owner and not (owner.has_collision and owner:status("submerged")) then
         visibility.copy(me, owner)
     end
     visibility.hide_from_blind(me)

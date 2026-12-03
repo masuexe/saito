@@ -25,9 +25,21 @@ local FLASH_PARALYZE: { Status } = {
 
 type TierState = { tier: number }
 
+-- A6BE 0x080B6944 (`r4 = 0x1F130385/84`): regions `0x85`/`0x84` (`0x080AF4FC`/`0x080AF4F4`)
+-- place hitboxes ONLY on panels occupied by an opponent Navi/Actor (`0x04000000` for side 1,
+-- `0x08000000` for side 0), never on obstacle-only panels (`own_body`, `own_object`, `neutral_object`).
+local FLASHMAN_REGION_SIDE0 = new.region {
+    id = "navis/flashman-enemy-side1",
+    field = { require = 0x04000000, forbid = 0 },
+}
+local FLASHMAN_REGION_SIDE1 = new.region {
+    id = "navis/flashman-enemy-side0",
+    field = { require = 0x08000000, forbid = 0 },
+}
+
 local FLASHMAN_TARGET = new.collision {
-    side0 = 0x05000000,
-    side1 = 0x0a000000,
+    side0 = 0x04000000,
+    side1 = 0x08000000,
     row_offset = 0x0,
 }
 
@@ -53,12 +65,13 @@ local FLASHMAN_KIND = new.kind {
                 battle.play_sound(h.FLASHMAN_FLASH_SOUND)
                 local para = FLASH_PARALYZE[s.tier] or statuses.paralyze_90
                 -- ROM 0x080B6944: regions 0x85/0x84 hit every opponent actor anywhere on field, hit_mod=0!
+                local target_region = if me.alliance == 0 then FLASHMAN_REGION_SIDE0 else FLASHMAN_REGION_SIDE1
                 h.dim_hitbox(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 3,
                     z = 0,
-                    region = regions.field,
+                    region = target_region,
                     hit_effect = sparks.elec,
                     target = FLASHMAN_TARGET,
                     self_type = collision.piercing_break,
@@ -102,14 +115,15 @@ end
 --    Checks user solid panel, strikes ALL solid enemy-area panels 3 times
 --    every 15f (`t = 39, 54, 69`) with `THROWN_PIERCING_BREAK` (`row 0x1A`) & `hit_mod = 0`
 --    (NO mercy flash -> 3x combo!), `10-2e` (`rope-vine`) wrap on enemy bodies at `t = 24`
---    + SFX `0xFF`, and tier-scaled Paralyze (`120 / 180 / 240 / 240 / 240f`) on hit 3.
+--    + SFX `0xFF`, and tier-scaled Vine Bind (`120 / 180 / 240 / 240 / 240f`,
+--    `0x30..0x32`: green blink, 4f/t mash, `14-17` `wood-vines` overlay) on hit 3.
 -- =============================================================================
 local PLANT_BIND: { Status } = {
-    statuses.paralyze,
-    statuses.paralyze_180,
-    statuses.paralyze_240,
-    statuses.paralyze_240,
-    statuses.paralyze_240,
+    statuses.vine_bind_120,
+    statuses.vine_bind_180,
+    statuses.vine_bind_240,
+    statuses.vine_bind_240,
+    statuses.vine_bind_240,
 }
 
 type PlantVineState = { phase: number }
@@ -152,73 +166,6 @@ local PLANT_VINE_WRAP_KIND = new.kind {
                 end
             end
             me:update_sprite_while_dimmed()
-        else
-            me:free()
-        end
-    end,
-}
-
-type PlantBindVisualState = { phase: number, tick: number }
-local WOOD_VINES_SPRITE = asset.sprite("wood-vines")
-
-local PLANT_WRAP_KIND = new.kind {
-    id = "navis/plantman-wood-vines",
-    pool = "effect",
-    state = { phase = "u8", tick = "u8" },
-    update = function(me: Object)
-        local l = me.lifecycle
-        local target = me.related1
-        local bound = target ~= nil and target.active and target.has_collision and target:status("paralyzed")
-        if l == "init" then
-            if battle.over() or not bound then
-                me:free()
-                return
-            end
-            local sp = me.sprite
-            sp:load(WOOD_VINES_SPRITE)
-            sp.shadow = "with_sprite"
-            sp:set_flip(0)
-            me.anim, me.anim_loaded = 0, 0xFF
-            me.pos = (target :: Object).pos
-            me.visible = true
-            local s = me.state :: PlantBindVisualState
-            s.phase = 0
-            s.tick = 0
-            me:set_lifecycle("update")
-            me:update_sprite()
-        elseif l == "update" then
-            if battle.over() or target == nil or not target.active then
-                me.visible = false
-                me:free()
-                return
-            end
-            local s = me.state :: PlantBindVisualState
-            me.pos = target.pos
-            s.tick += 1
-            if s.phase == 0 then
-                if not target.has_collision or not target:status("paralyzed") then
-                    s.phase = 2
-                    s.tick = 0
-                    me.anim, me.anim_loaded = 2, 0xFF
-                elseif s.tick >= 27 then
-                    s.phase = 1
-                    s.tick = 0
-                    me.anim, me.anim_loaded = 1, 0xFF
-                end
-            elseif s.phase == 1 then
-                if not target.has_collision or not target:status("paralyzed") then
-                    s.phase = 2
-                    s.tick = 0
-                    me.anim, me.anim_loaded = 2, 0xFF
-                end
-            else
-                if s.tick >= 19 then
-                    me.visible = false
-                    me:free()
-                    return
-                end
-            end
-            me:update_sprite()
         else
             me:free()
         end
@@ -270,30 +217,6 @@ local PLANTMAN_KIND = new.kind {
                     battle.play_sound(h.VINES_SOUND)
                 end
             end
-            if t == 70 then
-                local opp_side = bit32.bxor(me.alliance, 1)
-                local wrapped: { [Object]: boolean } = {}
-                for _, actor in battle.alive_actors(opp_side) do
-                    if not wrapped[actor] and actor.has_collision and actor:status("paralyzed") then
-                        wrapped[actor] = true
-                        local w = battle.spawn(PLANT_WRAP_KIND, actor.pos)
-                        if w then
-                            w.related1 = actor
-                            w.alliance = me.alliance
-                            w.run_while_dimmed = true
-                        end
-                    end
-                end
-                local opp_p = battle.player(opp_side)
-                if opp_p and not wrapped[opp_p] and opp_p.has_collision and opp_p:status("paralyzed") then
-                    local w = battle.spawn(PLANT_WRAP_KIND, opp_p.pos)
-                    if w then
-                        w.related1 = opp_p
-                        w.alliance = me.alliance
-                        w.run_while_dimmed = true
-                    end
-                end
-            end
             if (t == 39 or t == 54 or t == 69) and s.hits < 3 then
                 s.hits += 1
                 local last = s.hits == 3
@@ -312,7 +235,7 @@ local PLANTMAN_KIND = new.kind {
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 0,
-                    status = if last then (PLANT_BIND[s.tier] or statuses.paralyze) else nil,
+                    status = if last then (PLANT_BIND[s.tier] or statuses.vine_bind_120) else nil,
                 })
             end
             me:update_sprite_while_dimmed()

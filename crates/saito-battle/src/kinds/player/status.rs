@@ -933,15 +933,16 @@ fn tick_statuses(b: &mut Battle, r: ObjectRef) {
     tick_minor_statuses(b, r, f2);
 }
 
-/// Paralysis: a request stops the other statuses and enters action 4.
+/// Paralysis (and EXE3 Vine Bind): a request stops the other statuses and enters action 4.
 fn tick_paralysis(b: &mut Battle, r: ObjectRef, f2: u32) {
     if !count_down(b, r, timer::PARALYZE) {
-        clear_flag1(b, r, f1::PARALYZED);
-        clear_flag2(b, r, 0x8);
+        clear_flag1(b, r, f1::PARALYZED | f1::VINE_BOUND);
+        clear_flag2(b, r, 0x8 | super::F2_VINE_BIND);
+        coll_mut(b, r).vine_visual = None;
         return;
     }
     if f2 & 0x8 != 0 {
-        clear_flag2(b, r, 0x88);
+        clear_flag2(b, r, 0x88 | super::F2_VINE_BIND);
         enter_status_action(b, r, NaviAction::Paralysis);
         let c = coll_mut(b, r);
         c.status_timers[timer::CONFUSE] = 0;
@@ -964,14 +965,15 @@ fn tick_freeze(b: &mut Battle, r: ObjectRef, f2: u32) -> bool {
         return false;
     }
     if f2 & 0x1_0000 != 0 {
-        clear_flag2(b, r, 0x3_0080);
+        clear_flag2(b, r, 0x3_0080 | super::F2_VINE_BIND);
         enter_status_action(b, r, NaviAction::Freeze);
         let c = coll_mut(b, r);
         c.status_timers[timer::CONFUSE] = 0;
         c.status_timers[timer::PARALYZE] = 0;
         c.status_timers[timer::BUBBLE] = 0;
+        c.vine_visual = None;
     }
-    clear_flag1(b, r, f1::BUBBLED | f1::CONFUSED);
+    clear_flag1(b, r, f1::BUBBLED | f1::CONFUSED | f1::VINE_BOUND);
     if flag1(b, r) & f1::FROZEN != 0 {
         return false;
     }
@@ -988,14 +990,15 @@ fn tick_freeze(b: &mut Battle, r: ObjectRef, f2: u32) -> bool {
 /// makes the game jump into the confusion's active branch.
 fn bubble_active(b: &mut Battle, r: ObjectRef, f2: u32) -> bool {
     if f2 & 0x2_0000 != 0 {
-        clear_flag2(b, r, 0x2_0080);
+        clear_flag2(b, r, 0x2_0080 | super::F2_VINE_BIND);
         enter_status_action(b, r, NaviAction::Bubble);
         let c = coll_mut(b, r);
         c.status_timers[timer::CONFUSE] = 0;
         c.status_timers[timer::PARALYZE] = 0;
         c.status_timers[timer::FREEZE] = 0;
+        c.vine_visual = None;
     }
-    clear_flag1(b, r, f1::CONFUSED);
+    clear_flag1(b, r, f1::CONFUSED | f1::VINE_BOUND);
     if flag1(b, r) & f1::BUBBLED != 0 {
         return true;
     }
@@ -1011,14 +1014,15 @@ fn bubble_active(b: &mut Battle, r: ObjectRef, f2: u32) -> bool {
 /// The confusion's active branch.
 fn confusion_active(b: &mut Battle, r: ObjectRef, f2: u32) {
     if f2 & 0x80 != 0 {
-        clear_flag2(b, r, 0x3_0088);
+        clear_flag2(b, r, 0x3_0088 | super::F2_VINE_BIND);
         let c = coll_mut(b, r);
         c.status_timers[timer::PARALYZE] = 0;
         c.status_timers[timer::FREEZE] = 0;
         c.status_timers[timer::BUBBLE] = 0;
+        c.vine_visual = None;
     }
     set_flag1(b, r, f1::CONFUSED);
-    clear_flag1(b, r, f1::BUBBLED | f1::FROZEN | f1::PARALYZED);
+    clear_flag1(b, r, f1::BUBBLED | f1::FROZEN | f1::PARALYZED | f1::VINE_BOUND);
     if coll(b, r).links[link::CONFUSE].is_none() {
         crate::kinds::status_visual::spawn(b, r, crate::kinds::status_visual::Status::Confusion);
     }
@@ -1264,7 +1268,9 @@ fn status_shader(b: &mut Battle, r: ObjectRef) {
         shader = (PLUS_TINT[(tint & 7) as usize] as u16) << 5;
     }
     if f & f1::PARALYZED != 0 {
-        shader = blink(0x03FF);
+        // EXE3 Vine Bind (`0x080AD7AC`) blinks green `0x03E0`; standard Paralyze (`0x080AD7A0`) blinks yellow `0x03FF`.
+        let color = if f & f1::VINE_BOUND != 0 { 0x03E0 } else { 0x03FF };
+        shader = blink(color);
     }
     if f & f1::FROZEN != 0 {
         shader = 0x7E94;

@@ -61,6 +61,10 @@ pub mod f1 {
     /// `sub_3007218` drops non-sword / non-0x1000 pairs so projectiles pass
     /// through without touching barriers, hit sparks, or status effects.
     pub const SHADOW: u32 = 0x0080_0000;
+    /// EXE3 Vine Bind (`0x30`..=`0x32`, A6BE `0x080B4EF8`, `obj+0x2E` bit `0x0800`):
+    /// stunned like paralysis, blinks green `0x03E0`, mashes out at 4f/tick,
+    /// and carries the `wood-vines` (`14-17`) overlay.
+    pub const VINE_BOUND: u32 = 0x1000_0000;
     /// Hits still reach it while the battle is dimmed (`sub_3007218`; else
     /// only hitters set up while dimmed do): ElemTrap's trap sets it.
     pub const HIT_WHILE_DIMMED: u32 = 0x0100_0000;
@@ -188,6 +192,8 @@ pub struct CollisionData {
     /// while it dives on a panel that submerges: 0x08017030).
     pub dive_timer: u16,
     pub links: [Option<ObjectRef>; 5],
+    /// EXE3 Vine Bind overlay (`[obj+0x84]`, EffectObj `0x16` `14-17`).
+    pub vine_visual: Option<ObjectRef>,
     pub acc: Accumulators,
 }
 
@@ -233,6 +239,7 @@ impl std::hash::Hash for CollisionData {
             bit,
             dive_timer,
             links,
+            vine_visual,
             acc,
         } = self;
         enabled.hash(h);
@@ -277,6 +284,10 @@ impl std::hash::Hash for CollisionData {
             1u8.hash(h);
             status_base2.hash(h);
             status_final2.hash(h);
+        }
+        if vine_visual.is_some() {
+            2u8.hash(h);
+            vine_visual.hash(h);
         }
     }
 }

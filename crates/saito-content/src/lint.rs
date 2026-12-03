@@ -30,7 +30,7 @@ pub fn definitions(c: &Content, r: &mut Report) {
             }
         }
         for role in KindRole::ALL {
-            if !roles.kinds.contains_key(&role) {
+            if !role.optional() && !roles.kinds.contains_key(&role) {
                 r.warn(&file, format!("the role kinds.{} is not filled", role.name()));
             }
         }
