@@ -36,8 +36,19 @@ export struct ChipDetail {
     align: ChipAlign,
 }
 
-// A chip in one of its codes, as the library lists it. `note` is how many the folder holds, or with `refused`
-// why it can't go in (or with `warn`, a non-blocking warning such as illegal ABD data).
+// One legal code pill inside a merged Folder library row (`*` first, then A–Z).
+// `subordinate` is true for letter codes on a non-CodeRun-PA chip that also has a legal `*` code,
+// so `*` stands out visually while every legal letter code remains directly clickable.
+export struct CodePill {
+    text: string,
+    star: bool,
+    subordinate: bool,
+}
+
+// A chip as the library lists it. In the Folder tab, same-name chips are merged into one row with
+// inline `codes` pills (`*` first) and `active-code` marking the code picked by Confirm / row click.
+// `note` is how many copies the folder holds, or with `refused` why it can't go in (or with `warn`,
+// a non-blocking warning such as illegal ABD data).
 export struct LibraryRow {
     icon: image,
     name: string,
@@ -49,6 +60,9 @@ export struct LibraryRow {
     attack: string,
     element: image,
     code: string,
+    codes: [CodePill],
+    active-code: int,
+    code-run-pa: bool,
     // The version its chip is one's own (a Giga chip's), marked after its name.
     version: VersionTag,
     // Alignment / dark usage restriction (EXE3–EXE5 Folder editor only).
@@ -146,6 +160,8 @@ export global FolderView {
     in property <bool> has-active-filters;
     // Whether the active game has alignment/dark badges on rows (EXE3–EXE5), reserving the desktop align column.
     in property <bool> has-align-hints;
+    // Maximum number of legal codes on any chip in the active game (keeps desktop library columns aligned).
+    in property <int> most-codes: 1;
     public pure function filter-standard() -> string {
         return @tr("filter" => "S");
     }
@@ -416,17 +432,30 @@ export component RemoveTarget inherits Rectangle {
     }
 }
 
-// A row of the library: the chip's icon and name, a note (how many the folder holds; or why it can't go in, in
-// the error red, the row greyed), its MB and its attack, its optional alignment badge, its element, its code. `dx` shakes it.
+// A merged chip row of the Folder library: the chip's icon, name, optional version / PA badge,
+// a note (copies in folder, or why it can't go in), its MB and attack, optional alignment badge,
+// element icon, and all of its legal codes as inline pills (`*` first). On handheld the row uses
+// two compact lines so code pills have comfortable tap targets. `dx` shakes it.
 component LibraryRowView inherits Rectangle {
     in property <LibraryRow> line;
     in property <int> nav-index;
     in property <length> dx;
-    property <length> code-x: self.width - 8px - 18px;
-    property <length> element-x: root.code-x - 8px - 16px;
-    // On handheld, place a compact MB column right before the element icon so chip capacity stays aligned across
-    // rows, and place any alignment badge to its left (reclaiming unused width per row).
-    // On desktop, keep [MB] [Attack] [Align] [Element] [Code] with a consistent align column when alignment hints exist.
+    property <bool> row-focused: Nav.id == "lib.rows" && Nav.index == root.nav-index;
+    property <int> hover-code: -1;
+    property <length> top-y: Theme.handheld ? 4px : 0px;
+    property <length> top-h: Theme.handheld ? 26px : self.height;
+    property <length> pill-w: Theme.handheld ? 34px : 20px;
+    property <length> pill-h: Theme.handheld ? 24px : 20px;
+    property <length> pill-gap: Theme.handheld ? 6px : 3px;
+    property <length> pill-pitch: root.pill-w + root.pill-gap;
+    property <length> codes-col-w: max(1, FolderView.most-codes) * root.pill-pitch - root.pill-gap;
+    property <length> codes-used-w: root.line.codes.length > 0 ? root.line.codes.length * root.pill-pitch - root.pill-gap : 0px;
+    property <length> codes-x: Theme.handheld ? 32px : self.width - 8px - root.codes-col-w;
+    property <length> codes-y: Theme.handheld ? 33px : (self.height - root.pill-h) / 2;
+    property <length> element-x: Theme.handheld ? self.width - 8px - 16px : root.codes-x - 8px - 16px;
+    // On handheld, place a compact MB column right before the element icon on the top line, and
+    // place any alignment badge to its left (reclaiming unused width per row).
+    // On desktop, keep [MB] [Attack] [Align] [Element] [Code pills] aligned across rows.
     property <length> handheld-mb-width: root.line.megabytes != "" ? 42px : 0px;
     property <length> handheld-mb-x: root.element-x - (root.handheld-mb-width > 0px ? 6px + root.handheld-mb-width : 0px);
     property <length> align-right-x: Theme.handheld ? root.handheld-mb-x : root.element-x;
@@ -434,15 +463,45 @@ component LibraryRowView inherits Rectangle {
     property <length> align-gap: root.align-col > 0px ? 6px : 0px;
     property <length> before-align-x: root.align-right-x - root.align-col - root.align-gap;
     // (A phone's sheet has no room for the attack column, nor a phone's pane sideways.)
-    property <length> attack-x: Theme.handheld ? root.before-align-x : root.before-align-x - 8px - 40px;
-    property <length> megabytes-x: Theme.handheld ? root.handheld-mb-x : root.attack-x - 8px - 56px;
-    property <length> megabytes-width: Theme.handheld ? root.handheld-mb-width : 56px;
+    property <length> attack-x: Theme.handheld ? root.before-align-x : root.before-align-x - 6px - 36px;
+    property <length> megabytes-x: Theme.handheld ? root.handheld-mb-x : root.attack-x - 6px - 48px;
+    property <length> megabytes-width: Theme.handheld ? root.handheld-mb-width : 48px;
     property <length> note-right-x: Theme.handheld ? root.before-align-x : root.megabytes-x;
-    property <length> note-width: Theme.handheld ? 88px : 140px;
-    property <length> note-x: root.note-right-x - 8px - root.note-width;
+    property <length> note-width: Theme.handheld ? 88px : 116px;
+    property <length> note-x: root.note-right-x - 6px - root.note-width;
     property <color> align-bar-color: root.line.align == ChipAlign.light ? Theme.align-light-border : root.line.align == ChipAlign.dark ? Theme.align-dark-border : root.line.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border : root.line.align == ChipAlign.dark-chip ? Theme.align-dark-chip-border : transparent;
+    pure function pill-at(mx: length, my: length) -> int {
+        if root.line.codes.length <= 0 {
+            return -1;
+        }
+        if Theme.handheld && my < root.codes-y - 3px {
+            return -1;
+        }
+        if mx < root.codes-x - 2px || mx >= root.codes-x + root.codes-used-w + 2px {
+            return -1;
+        }
+        return max(0, min(root.line.codes.length - 1, floor((mx - root.codes-x + 2px) / root.pill-pitch)));
+    }
+    changed nav-index => {
+        if touch.has-hover {
+            root.hover-code = root.pill-at(touch.mouse-x, touch.mouse-y);
+            Nav.hover("lib.rows", root.nav-index, true);
+            if root.hover-code >= 0 {
+                Nav.choose("code-hover", root.nav-index, root.hover-code);
+            }
+        }
+    }
     Rectangle {
         background: !Theme.handheld && touch.has-hover ? @linear-gradient(90deg, Theme.tint-hover 0%, Theme.clear 85%) : transparent;
+    }
+
+    Rectangle {
+        visible: Theme.handheld;
+        x: 4px;
+        y: parent.height - 1px;
+        width: parent.width - 8px;
+        height: 1px;
+        background: Theme.line.with-alpha(0.1);
     }
 
     Rectangle {
@@ -455,7 +514,7 @@ component LibraryRowView inherits Rectangle {
 
     Image {
         x: 8px + root.dx;
-        y: (parent.height - 16px) / 2;
+        y: root.top-y + (root.top-h - 16px) / 2;
         width: 16px;
         height: 16px;
         source: root.line.icon;
@@ -463,11 +522,14 @@ component LibraryRowView inherits Rectangle {
         opacity: root.line.refused ? 0.5 : 1;
     }
 
-    // (The chip's version's mark follows its name: a square of its color where the two don't fit; reclaim empty note width.)
-    property <length> note-used: root.line.note == "" ? 0px : min(root.note-width, note-text.preferred-width) + 8px;
-    property <length> name-room: max(0px, root.note-right-x - 8px - root.note-used - 32px);
+    // (The chip's version's mark and optional CodeRun PA badge follow its name; reclaim empty note width.)
+    property <length> note-used: root.line.note == "" ? 0px : min(root.note-width, note-text.preferred-width) + 6px;
+    property <length> pa-room: root.line.code-run-pa ? 26px : 0px;
+    property <length> name-room: max(0px, root.note-right-x - 6px - root.note-used - 32px - root.pa-room);
     name := Text {
         x: 32px + root.dx;
+        y: root.top-y;
+        height: root.top-h;
         width: max(0px, root.name-room - (version.width > 0 ? version.width + 6px : 0px));
         text: root.line.name;
         color: root.line.kind == ChipKind.mega ? Theme.mega : root.line.kind == ChipKind.giga ? Theme.giga : (root.line.refused ? Theme.dim : Theme.text);
@@ -481,14 +543,38 @@ component LibraryRowView inherits Rectangle {
 
     version := VersionMark {
         x: name.x + min(name.width, name.preferred-width) + 6px;
-        y: (parent.height - self.height) / 2;
+        y: root.top-y + (root.top-h - self.height) / 2;
         tag: root.line.version;
         short: name.preferred-width + 6px + self.natural-width > root.name-room;
         opacity: root.line.refused ? 0.5 : 1;
     }
 
+    Rectangle {
+        visible: root.line.code-run-pa;
+        x: (version.width > 0 ? version.x + version.width : name.x + min(name.width, name.preferred-width)) + 5px;
+        y: root.top-y + (root.top-h - self.height) / 2;
+        width: 21px;
+        height: 15px;
+        border-radius: 2px;
+        background: Theme.warn.with-alpha(0.14);
+        border-width: 1px;
+        border-color: Theme.warn.with-alpha(0.55);
+        opacity: root.line.refused ? 0.5 : 1;
+        Text {
+            text: "PA";
+            color: Theme.warn;
+            font-family: Theme.mono;
+            font-size: 9px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
     note-text := Text {
         x: root.note-x + root.dx;
+        y: root.top-y;
+        height: root.top-h;
         width: root.note-width;
         text: root.line.note;
         color: root.line.refused ? Theme.bad : root.line.warn ? Theme.warn : Theme.muted;
@@ -502,6 +588,8 @@ component LibraryRowView inherits Rectangle {
 
     Text {
         x: root.megabytes-x;
+        y: root.top-y;
+        height: root.top-h;
         width: root.megabytes-width;
         visible: root.megabytes-width > 0px && root.line.megabytes != "";
         text: root.line.megabytes;
@@ -516,7 +604,9 @@ component LibraryRowView inherits Rectangle {
 
     Text {
         x: root.attack-x;
-        width: 40px;
+        y: root.top-y;
+        height: root.top-h;
+        width: 36px;
         visible: !Theme.handheld;
         text: root.line.attack;
         color: Theme.muted;
@@ -529,14 +619,14 @@ component LibraryRowView inherits Rectangle {
 
     align-mark := AlignMark {
         x: root.align-right-x - 6px - self.width;
-        y: (parent.height - self.height) / 2;
+        y: root.top-y + (root.top-h - self.height) / 2;
         align: root.line.align;
         opacity: root.line.refused ? 0.5 : 1;
     }
 
     Image {
         x: root.element-x;
-        y: (parent.height - 16px) / 2;
+        y: root.top-y + (root.top-h - 16px) / 2;
         width: 16px;
         height: 16px;
         source: root.line.element;
@@ -544,24 +634,69 @@ component LibraryRowView inherits Rectangle {
         opacity: root.line.refused ? 0.5 : 1;
     }
 
-    Text {
-        x: root.code-x;
-        width: 18px;
-        text: root.line.code;
-        color: Theme.code;
-        font-family: Theme.mono;
-        font-size: 13px;
-        font-weight: 700;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    for c[i] in root.line.codes: Rectangle {
+        property <bool> active: root.row-focused && i == root.line.active-code;
+        property <bool> chosen: !root.row-focused && i == root.line.active-code && root.line.codes.length > 1;
+        property <bool> hovered: !Theme.handheld && root.hover-code == i;
+        x: root.codes-x + i * root.pill-pitch + root.dx;
+        y: root.codes-y;
+        width: root.pill-w;
+        height: root.pill-h;
+        border-radius: Theme.handheld ? 4px : 3px;
+        border-width: 1px;
+        opacity: root.line.refused ? 0.5 : 1;
+        background: self.active ? Theme.code : self.hovered ? Theme.code.with-alpha(0.28) : c.star ? Theme.code.with-alpha(0.16) : c.subordinate ? Theme.inset.with-alpha(0.65) : Theme.inset;
+        border-color: self.active ? #fff3b0 : self.hovered ? Theme.code : self.chosen ? Theme.code.with-alpha(0.85) : c.star ? Theme.code.with-alpha(0.72) : c.subordinate ? Theme.muted.with-alpha(0.26) : Theme.code.with-alpha(0.38);
+        Text {
+            text: c.text;
+            color: parent.active ? Theme.action-ink : parent.hovered ? #fff6cc : c.star ? Theme.code : c.subordinate ? Theme.muted : Theme.code.with-alpha(0.88);
+            font-family: Theme.mono;
+            font-size: Theme.handheld ? 13px : 12px;
+            font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
 
-    // (Dragged into the folder beside it, on a desktop: a phone's library is a sheet over the folder.)
-    touch := RowTouch {
-        nav: "lib.rows";
-        nav-index: root.nav-index;
-        drag: Theme.phone ? "" : "lib.rows";
-        describes: true;
+    // (Single touch area handles hover per pill, click-to-insert on pill or row body, and desktop drag-in.)
+    touch := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        changed has-hover => {
+            if !self.has-hover {
+                root.hover-code = -1;
+                Nav.hover("lib.rows", root.nav-index, false);
+            } else {
+                root.hover-code = root.pill-at(self.mouse-x, self.mouse-y);
+                Nav.hover("lib.rows", root.nav-index, true);
+                if root.hover-code >= 0 {
+                    Nav.choose("code-hover", root.nav-index, root.hover-code);
+                }
+            }
+        }
+        clicked => {
+            Drag.clicked(Theme.phone ? "" : "lib.rows", "lib.rows", root.nav-index);
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                Nav.point("lib.rows", root.nav-index);
+                if e.button == PointerEventButton.left {
+                    if root.pill-at(self.mouse-x, self.mouse-y) >= 0 {
+                        Nav.choose("code-select", root.nav-index, root.pill-at(self.mouse-x, self.mouse-y));
+                    }
+                }
+            }
+            Drag.pointer(Theme.phone ? "" : "lib.rows", root.nav-index, e, self.absolute-position, self.mouse-x, self.mouse-y, false);
+        }
+        moved => {
+            if self.pressed {
+                Drag.move(Theme.phone ? "" : "lib.rows", self.absolute-position, self.mouse-x, self.mouse-y);
+            } else if !Theme.handheld && self.has-hover && !Drag.on {
+                if root.pill-at(self.mouse-x, self.mouse-y) != root.hover-code {
+                    root.hover-code = root.pill-at(self.mouse-x, self.mouse-y);
+                    Nav.choose("code-hover", root.nav-index, root.hover-code);
+                }
+            }
+        }
     }
 }
 
@@ -943,7 +1078,7 @@ component LibraryPane inherits Rectangle {
         height: parent.height - root.effective-list-top;
         nav: "lib.rows";
         count: FolderView.rows.length;
-        row-height: Theme.list-row;
+        row-height: Theme.handheld ? 62px : Theme.chip-row;
         chosen: self.focused-row;
         // (A mouse's drag on a row takes its chip into the folder: the wheel scrolls.)
         mouse-pan: Theme.phone;
