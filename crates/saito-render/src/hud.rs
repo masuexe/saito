@@ -1010,7 +1010,9 @@ pub fn draw<'a>(
     let marks_hidden = b.message.is_some() || b.hud_hidden.defensive_marks || result_started(b);
     if !open && !hide_boxes && !crate::custom::gauge_held(b, local) && !marks_hidden {
         let pal = hud_hp_palette(hud, version, 0);
-        for (side, column, anchor) in [(local, 6, Anchor::TOP_LEFT), (local ^ 1, 26, Anchor::TOP_RIGHT)] {
+        // Without an emotion window (EXE2/EXE3, A6BE `0x0801049E`), local "????" sits flush at column 0 under the HP box.
+        let local_column = if b.game_rules().emotion.enabled { 6 } else { 0 };
+        for (side, column, anchor) in [(local, local_column, Anchor::TOP_LEFT), (local ^ 1, 26, Anchor::TOP_RIGHT)] {
             if b.linked[side as usize & 1].chip.is_none() || (side != local && !seat.draws_other()) {
                 continue;
             }
@@ -4098,5 +4100,61 @@ mod tests {
         let bar = pointed_banner_bar(136).expect("pointed banner bar SVG parses");
         assert_eq!(bar.size, [136, 16]);
         assert_eq!(bar.colors, vec![(0, 3), (0, 5), (0, 4)]);
+    }
+
+    #[test]
+    fn defensive_marks_flush_left_without_emotion_window() {
+        for (emotion_enabled, expected_x) in [(false, 0usize), (true, 6 * 8)] {
+            let mut c = testing::build();
+            c.rules_mut().emotion.enabled = emotion_enabled;
+            let c = std::sync::Arc::new(c);
+            let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::stats(100));
+            setup.content = c.hash();
+            let mut b = Battle::new(setup, c);
+            b.round.mode = mode::FIGHTING;
+            b.fight.state = fight::FIGHTING;
+            b.linked[0].chip = Some(saito_content_api::ChipHandle(1));
+
+            let mut h = hud();
+            h.hp_palettes[0] = [0, 0x7FFF, 0x1084, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+            let numbers = testing::asset_numbers(&b.content);
+            let assets = saito_assets::Bundle { hud: h, ..saito_assets::Bundle::default() };
+            let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+            let state = HudState::default();
+            let seat = Seat::alone(0);
+            let mut layer = Layer::new(1, 3);
+            let mut scratch = Layer::new(1, 3);
+            let mut list = SpriteList::default();
+            let mut text = TextSink::original();
+            let mut problems = Problems::default();
+            let shared = shared_glyphs(&b, &assets, &graphics, &state, seat, &text, &mut problems);
+            let view = crate::render::Renderer::view(&b);
+            draw(
+                &b,
+                &assets,
+                &graphics,
+                &state,
+                &shared,
+                (seat, &view, None, 0),
+                false,
+                Smooth::default(),
+                (&mut layer, &mut scratch),
+                &mut list,
+                &mut text,
+                &mut problems,
+            );
+            let row = 16 * crate::compose::WIDTH;
+            assert_eq!(
+                layer.pixels[row + expected_x],
+                0x7FFF,
+                "emotion_enabled={emotion_enabled}: local ???? must draw at x={expected_x}"
+            );
+            let other_x = if expected_x == 0 { 6 * 8 } else { 0 };
+            assert_eq!(
+                layer.pixels[row + other_x],
+                0x8000,
+                "emotion_enabled={emotion_enabled}: local ???? must NOT draw at x={other_x}"
+            );
+        }
     }
 }

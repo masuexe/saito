@@ -140,7 +140,8 @@ local function apply(stats: Navi, e: NaviCustEffect, work: Work)
     elseif k == "fast_gauge" then
         stats.gauge = "fast"
     elseif k == "reg_up" then
-        stats.regular_memory = clamp_add(stats.regular_memory, n, 50)
+        -- A6BE 0x0803CBB8..0x0803CBD8: Reg+5 adds +5 on top of base RegUP (max 50), capped at 99 (0x63).
+        stats.regular_memory = clamp_add(stats.regular_memory, n, 99)
     elseif k == "attack" then
         stats.attack = clamp_add(stats.attack, n, 4)
     elseif k == "rapid" then

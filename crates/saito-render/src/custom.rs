@@ -2161,7 +2161,7 @@ impl Window {
     /// before it goes with that one. Each part but the labels and the chip
     /// window goes where what it draws mirrors (`ink`), as the frame about
     /// it, mirrored pixel by pixel, has it.
-    fn upright(&self, v: &View, place: Placement) -> Vec<crate::seat::Block> {
+    fn upright(&self, assets: &CustomScreen, place: Placement) -> Vec<crate::seat::Block> {
         let l = &self.layout;
         // (Where the cells are as the window slides: its columns past the
         // screen's left edge left of it, not wrapped as the layer wraps
@@ -2176,14 +2176,36 @@ impl Window {
             let r = rect(cells);
             crate::seat::Block::whole(self.ink(cells).map_or(r, |[a, b]| Rect::new(r.x + a, r.y, b - a, r.h)))
         };
+        let chip_window_rows = || -> Option<[usize; 2]> {
+            if l.name < l.slots {
+                let [_, r0, _, r1] = tiles_box(l.name..l.slots)?;
+                return Some([r0, r1]);
+            }
+            // EXE2/EXE3 lay out element/digits before `l.slots` and code/name/art after it, so `l.name..l.slots` is empty.
+            let ranges = [
+                l.name..l.name.saturating_add(2 * NAME_CELLS as u16),
+                l.art..l.art.saturating_add(self.picture_tiles),
+                l.code..l.code.saturating_add(2),
+                l.element..l.element.saturating_add(4),
+                l.digits..l.digits.saturating_add(6),
+            ];
+            let (mut r0, mut r1) = (usize::MAX, 0usize);
+            for range in ranges {
+                if let Some([_, a, _, b]) = tiles_box(range) {
+                    r0 = r0.min(a);
+                    r1 = r1.max(b);
+                }
+            }
+            (r0 < r1).then_some([r0, r1])
+        };
         if self.form_list.is_some() {
             let [x0, y0] = l.form_names_at.map(usize::from);
             let bars = [x0, y0, x0 + CustomScreen::FORM_NAME_COLUMNS, y0 + 2 * saito_battle::custom::screen::FORM_LIST_ENTRIES];
             out.push(inked(bars));
-        } else if let Some([_, r0, _, r1]) = tiles_box(l.name..l.slots) {
+        } else if let Some([r0, r1]) = chip_window_rows() {
             // (The row under it, but where a label stands there: EXE6's
             // CROSSSELECT tab, whose arrow mirrors with the frame.)
-            let labelled = v.assets.labels.iter().filter_map(|label| tiles_box(label.first..label.last + 1)).any(|[_, row, _, _]| row == r1);
+            let labelled = assets.labels.iter().filter_map(|label| tiles_box(label.first..label.last + 1)).any(|[_, row, _, _]| row == r1);
             let (r0, r1, right) = (r0.saturating_sub(1), (r1 + usize::from(!labelled)).min(ROWS), l.column_columns[0] as usize);
             out.push(crate::seat::Block { area: rect([1, r0, right, r1]), frame: rect([0, r0, right, r1]) });
         }
@@ -2193,10 +2215,10 @@ impl Window {
         boxes.push(inked([x0, y0, x1 + 2, y1 + 3]));
         boxes.extend(self.buttons.iter().filter_map(|&(first, n)| tiles_box(first..first + n as u16)).map(inked));
         boxes.push(inked(cursor_cells(&l.ok_cursor)));
-        for (k, label) in v.assets.labels.iter().enumerate() {
+        for (k, label) in assets.labels.iter().enumerate() {
             let Some(cells) = tiles_box(label.first..label.last + 1) else { continue };
             let r = rect(cells);
-            boxes.push(crate::seat::Block::whole(match v.assets.letters.labels.get(k).and_then(Option::as_ref) {
+            boxes.push(crate::seat::Block::whole(match assets.letters.labels.get(k).and_then(Option::as_ref) {
                 Some(found) if cells[3] - cells[1] == 1 => {
                     let [from, to] = found.letters.span.map(i32::from);
                     Rect::new(r.x + from, r.y, to - from, r.h)
@@ -2205,7 +2227,7 @@ impl Window {
             }));
         }
         boxes.extend(tiles_box(l.column_icons..l.column_icons + 4 * 5).map(inked));
-        if let Some(e) = &v.assets.window_emblem {
+        if let Some(e) = &assets.window_emblem {
             boxes.push(inked([e.x as usize, e.y as usize, e.x as usize + e.width as usize, e.y as usize + e.height as usize]));
         }
         for b in boxes {
@@ -3517,12 +3539,12 @@ pub fn draw<'a>(
         // The window as its console draws it, put in the right half: the
         // layers' pixels, the sprites (each as one; the items of a sprite
         // drawn as shapes with it), the text items.
-        let mut blocks = w.upright(&v, place);
+        let mut blocks = w.upright(v.assets, place);
         if let Some((r, p)) = &panel {
             // (The window's but where the panel covers them, after the
             // panel's, down with it, where it shows.)
             let window = blocks.into_iter().flat_map(|b| r.outside(b.area).into_iter().map(move |area| crate::seat::Block { area, frame: b.frame }));
-            let risen = p.upright(&v, place).into_iter().filter_map(|b| {
+            let risen = p.upright(v.assets, place).into_iter().filter_map(|b| {
                 let area = b.area.offset(0, r.top).intersect(r.rect);
                 (!area.is_empty()).then_some(crate::seat::Block { area, frame: b.frame.offset(0, r.top) })
             });
@@ -3709,5 +3731,78 @@ mod tests {
         let past_end = LAYER_TILES as u16 + 16;
         tiles.put(past_end, &Tiles { pixels: vec![3; Tiles::TILE] });
         tiles.fill(past_end, 4, 5);
+    }
+
+    #[test]
+    fn exe3_mirrored_chip_window_keeps_code_element_digits_upright() {
+        // EXE3 places element/digits (0x15C..0x166) before slots (0x166) and code/name/art (0x1B6..0x200) after.
+        // Previously `tiles_box(l.name..l.slots)` was empty, omitting the chip window from `upright()` and mirroring
+        // the chip art and `[code, element, digits]` bar in spectator view.
+        let layout = saito_assets::CustomLayout {
+            element: 0x15C,
+            digits: 0x160,
+            slots: 0x166,
+            column_icons: 0x1A2,
+            code: 0x1B6,
+            name: 0x1B8,
+            art: 0x1C8,
+            column_columns: [11, 14],
+            ..Default::default()
+        };
+        let mut map = [MapEntry::default(); COLUMNS * ROWS];
+        let mut put_box = |c0: usize, r0: usize, w: usize, h: usize, first: u16| {
+            for r in 0..h {
+                for c in 0..w {
+                    map[(r0 + r) * COLUMNS + (c0 + c)].tile = first + (r * w + c) as u16;
+                }
+            }
+        };
+        put_box(1, 1, 8, 2, layout.name);
+        put_box(1, 3, 8, 7, layout.art);
+        put_box(1, 10, 1, 2, layout.code);
+        put_box(3, 10, 2, 2, layout.element);
+        put_box(6, 10, 3, 2, layout.digits);
+        put_box(1, 12, 7, 1, 0x0F); // CHIP SELECT label on row 12
+        put_box(1, 13, 10, 6, layout.slots);
+
+        let w = Window {
+            map,
+            tiles: LayerTiles::new(),
+            palettes: [[0; 16]; 16],
+            picture_known: None,
+            picture_mark: None,
+            record_mark: None,
+            name: None,
+            advance_names: Vec::new(),
+            help: None,
+            help_lines: Vec::new(),
+            hd_art: None,
+            hd_element: None,
+            hd_form_names: Vec::new(),
+            damage: None,
+            labels: Vec::new(),
+            codes: Vec::new(),
+            form_name_tiles: Vec::new(),
+            layout,
+            picture_tiles: 56,
+            shapes: Vec::new(),
+            drawn_cells: vec![false; COLUMNS * ROWS],
+            empty_icons: Vec::new(),
+            blank_plates: Vec::new(),
+            buttons_laid: Vec::new(),
+            buttons: Vec::new(),
+            element_framed: None,
+            form_list: None,
+        };
+        let mut assets = CustomScreen::default();
+        assets.labels.push(saito_assets::WindowLabel { name: "chip-select".into(), first: 0x0F, last: 0x15, top: 3, bottom: 6, letters: vec![4] });
+        let blocks = w.upright(&assets, Placement::IN);
+        let chip_block = blocks.first().expect("EXE3 chip window must be an upright block");
+        assert_eq!(chip_block.area, Rect::new(8, 0, 80, 96), "chip preview block must cover cols 1..11, rows 0..12");
+        // Verify code (col 1, x=8) stays to the LEFT of digits (col 6, x=48) after Mirror!
+        let mirror = crate::seat::Mirror::new(blocks);
+        let code_m = mirror.item(TextItem::new("F", Role::Cell, Rect::new(8, 80, 8, 16), 1, None));
+        let dmg_m = mirror.item(TextItem::new("50", Role::Cell, Rect::new(48, 80, 24, 16), 1, None));
+        assert!(code_m[0].rect.x < dmg_m[0].rect.x, "mirrored chip window must keep code left of power: code={:?} dmg={:?}", code_m[0].rect, dmg_m[0].rect);
     }
 }
