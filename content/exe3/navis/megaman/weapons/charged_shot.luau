@@ -26,9 +26,6 @@ local charged_shot = {}
 
 local SHOOT, RECOVER = 0x0, 0x4
 local SHOT_Z = 0x18_0000
--- EXE3's `pink-flash` (14-04) bakes a -16px vertical OAM offset (`y_mid = -16.5`), so subtracting 0x10_0000
--- keeps the charged shot burst centered on the target's torso (-24.5px).
-local CHARGED_SHOT_Z = 0x08_0000
 
 -- Authentic charge thresholds derived from A6BE `0x080B5980` (`0x8000 / rate` across Charge Lv 1..5).
 local NORMAL_CHARGE_TICKS: { number } = { 100, 85, 70, 55, 40, 40 }
@@ -82,12 +79,13 @@ local NULL_SHOT = shot.variant {
     spark = sparks.charged,
 }
 
+-- A6BE `0x080D5CF4` (`AtkObj01_ShotParamTable[4]`): `00 0A 00 1B` (breaking collision, charged hit spark `0x0A`).
 local NULL_BREAK_SHOT = shot.variant {
     id = "megaman/charged-shot/null-break",
     collision = { is = collision.breaking, hits = collision.hits_navis },
     hit_mod = 0,
     element = "null",
-    spark = sparks.breaking,
+    spark = sparks.charged,
 }
 
 -- Aqua Bubbler bullet (A6BE 0x080D5FEA): hits target panel + 1 panel behind (`regions.long`),
@@ -619,10 +617,10 @@ local function make_buster_action(id: string, fire_fn: (me: Object, breaking: bo
     }
 end
 
+-- A6BE `0x080B0F9C`: both uncharged and charged buster spawn at `z = 0x18_0000`.
 local NULL_ACTION = make_buster_action("megaman/charged-shot/action", function(me, breaking)
     local v = if breaking then NULL_BREAK_SHOT else NULL_SHOT
-    local z = if breaking then SHOT_Z else CHARGED_SHOT_Z
-    return projectile.fire(me, { variant = v, damage = me.attack_damage, z = z })
+    return projectile.fire(me, { variant = v, damage = me.attack_damage, z = SHOT_Z })
 end)
 
 local GROUND_ACTION = make_buster_action("megaman/charged-shot/ground-action", function(me, breaking)

@@ -22,12 +22,13 @@ local SHOT = shot.variant {
     spark = sparks.plain,
 }
 
+-- A6BE `0x080D5CF0` (`AtkObj01_ShotParamTable[3]`): `00 01 00 1B` (breaking collision, plain hit spark `0x01`).
 local BREAK_SHOT = shot.variant {
     id = "megaman/buster/break-shot",
     collision = { is = collision.breaking, hits = collision.hits_navis },
     hit_mod = 0,
     element = "null",
-    spark = sparks.breaking,
+    spark = sparks.plain,
 }
 
 local SHOT_SOUND = asset.sound("buster-shot")
