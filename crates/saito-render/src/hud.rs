@@ -976,10 +976,10 @@ pub fn draw<'a>(
     // round to go on, each blinking in its own time, and two would trade
     // sides as they blink.
     if seat.draws_shared() && waiting_ticks(b, local).is_some_and(|n| (n / 32) % 2 == 0) {
-        // (Up to the right edge: from column 22, eight columns in English.)
+        // (Up to the right edge: from column 22 for 7-8 columns, or pulled left for wider labels such as EXE3's 10-column "Customizing".)
         keep_to(seat, Anchor::TOP_RIGHT, (&mut *layer, &mut *scratch), list, text);
         let columns = (hud.waiting.len() / 2).max(1);
-        let x = seat.x(22 * 8, 8 * columns as i32);
+        let x = seat.x((30 - columns as i32).min(22) * 8, 8 * columns as i32);
         // With the sharp HUD its words in the lettering font, in its look.
         let words = lettered_word(b, text, "waiting", hud.letters.words.waiting.as_ref(), &hud.waiting_palette, Lettering::display, problems);
         let lettered = words.is_some();

@@ -4,7 +4,10 @@
 -- grass (6), ice (7), lava (8), holy (9), sand (10).
 
 local panel_types = require("@exelib/panel_types")
+local rising_bubble = require("../objects/rising_bubble")
 local sparks = require("../lib/sparks")
+
+local ARRIVE_SOUND = asset.sound("arrive")
 
 local BURN = panel_types.burn {
     damage = 50,
@@ -77,14 +80,22 @@ local function sand_slide(me: Object, how: SlideHow): SlideAnswer?
     return "stop"
 end
 
+-- A6BE 0x080B0CBC..0x080B0CEE (`BattleMegaMan_ApplyPoisonTrail`):
+-- `Geddon3_SetPoisonPanel` (`0x0800B73C`) returns 1 for any solid panel (including already-Poison),
+-- playing SFX `0xB6` (`arrive`) and spawning purple `Effect_RisingPuff` (`14-02` anim 1, palette 1, +2 px/t).
+local function poison_trail(x: number, y: number)
+    battle.play_sound(ARRIVE_SOUND)
+    local cx, cy = field.center(x, y)
+    rising_bubble.spawn(Vec3.new(cx, cy, 0), 1)
+end
+
 return {
     types = {
         missing = { flags = 0x00018000 },
         broken = { flags = 0x00014000 },
         normal = { flags = 0x00010010 },
         cracked = { flags = 0x00010050 },
-        -- A6BE 0x080B0CD4..0x080B0CD6: poison panel trail plays SFX 0xB6 (`arrive`), NOT 0x10F (`panel-poison`).
-        poison = { flags = 0x00010110, trail_sound = asset.sound("arrive"), stand = panel_types.poison },
+        poison = { flags = 0x00010110, stand = panel_types.poison, trail = poison_trail },
         metal = { flags = 0x00030010, unbreakable = true },
         grass = { flags = 0x00010410, doubles = "fire", stand = panel_types.grass(nil), cleared_by = "fire" },
         ice = {

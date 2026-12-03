@@ -7482,7 +7482,9 @@ mod tests {
             (b, layers)
         };
 
-        // 1. S-201: Poison panel trail emits SFX `0xB6` (`arrive`), NOT `0x10F` (`panel-poison`).
+        // 1. S-201: Poison panel trail emits SFX `0xB6` (`arrive`), NOT `0x10F` (`panel-poison`),
+        //    and spawns purple `Effect_RisingPuff` (`rising-bubble`: `small-puff`, anim 1, palette 1, rising z)
+        //    on every solid panel stepped off (including already-Poison panels).
         {
             let mut setup = base_setup();
             setup.navi_stats[0].bugs.panel_trail_kind = 4;
@@ -7490,13 +7492,54 @@ mod tests {
             let (mut b, mut l) = start_battle_with(setup, &|_| {});
             let poison = h.panel("poison");
             let mut cues = Vec::new();
+            let mut saw_puff = false;
+            let mut puff_rose = false;
+            let p0 = b.player(0).unwrap();
+            let (p22_x, p22_y) = (b.objects.get(p0).pos.x, b.objects.get(p0).pos.y);
             for t in 0..20 {
                 Exe3Harness::step(&mut b, &mut l, if t < 6 { keys::RIGHT } else { 0 }, 0);
                 cues.extend_from_slice(b.sound_cues());
+                if let Some(r) = h.first_kind(&b, "rising-bubble") {
+                    let o = b.objects.get(r);
+                    if o.pos.x == p22_x && o.pos.y == p22_y {
+                        saw_puff = true;
+                        let spr = b.objects.sprite(r);
+                        assert_eq!(spr.anim, 1, "poison trail puff must use small-puff anim 1");
+                        assert_eq!(spr.look.palette, 1, "poison trail puff must use purple palette 1");
+                        if o.pos.z > 0 {
+                            puff_rose = true;
+                        }
+                    }
+                }
             }
             assert_eq!(b.field.panel(2, 2).unwrap().kind, poison, "panel stepped off must turn Poison");
             assert!(has_sfx(&cues, "arrive"), "poison panel trail must play `arrive` (0xB6): {cues:?}");
             assert!(!has_sfx(&cues, "panel-poison"), "poison panel trail must NOT play `panel-poison` (0x10F)");
+            assert!(saw_puff, "poison panel trail must spawn `rising-bubble` puff at stepped-off panel (2,2)");
+            assert!(puff_rose, "poison panel trail `rising-bubble` must rise in +z");
+
+            // Stepping back onto already-Poison (2,2) and stepping off again still triggers puff + SFX 0xB6.
+            for t in 0..16 {
+                Exe3Harness::step(&mut b, &mut l, if t < 6 { keys::LEFT } else { 0 }, 0);
+            }
+            // Wait for any previous puffs to finish.
+            for _ in 0..20 {
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+            }
+            let mut second_cues = Vec::new();
+            let mut second_puff = false;
+            for t in 0..16 {
+                Exe3Harness::step(&mut b, &mut l, if t < 6 { keys::RIGHT } else { 0 }, 0);
+                second_cues.extend_from_slice(b.sound_cues());
+                if let Some(r) = h.first_kind(&b, "rising-bubble") {
+                    let o = b.objects.get(r);
+                    if o.pos.x == p22_x && o.pos.y == p22_y {
+                        second_puff = true;
+                    }
+                }
+            }
+            assert!(has_sfx(&second_cues, "arrive"), "stepping off already-Poison panel must still play `arrive`");
+            assert!(second_puff, "stepping off already-Poison panel must still spawn purple `rising-bubble`");
         }
 
         // 2. S-203: Rush Support intercepts Shadow / Invis / Mole1 / Z-Canon1, uses uncuttable dimming + telop,

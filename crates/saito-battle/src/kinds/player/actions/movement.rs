@@ -373,6 +373,7 @@ pub(crate) fn panel_trail(b: &mut Battle, r: ObjectRef, from: PanelPos) {
             {
                 b.play_sound(sound);
             }
+            b.call_panel(t, saito_content_api::PanelCall::Trail { x: from.x, y: from.y });
         }
     }
 }
