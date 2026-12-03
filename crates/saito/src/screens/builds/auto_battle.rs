@@ -533,6 +533,9 @@ impl AutoBattle {
                         attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
                         element: draft.kit.pictures.chip_element(chip, shell.settings.hd_chip_art),
                         code: Default::default(),
+                        codes: Default::default(),
+                        active_code: 0,
+                        code_run_pa: false,
                         version: draft.kit.version_tag_of(words.names, Registry::Chip, &Item::of(chip.0)),
                         // ABD ignores MegaMan's Light/Dark alignment restriction.
                         align: saito_ui::ChipAlign::None,

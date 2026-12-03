@@ -35,7 +35,7 @@ use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_battle::Content;
-use saito_battle::content::{ChipClass, ChipFlags, PlayerFact};
+use saito_battle::content::{ChipClass, ChipCode, ChipFlags, PlayerFact, Recipe};
 use saito_battle::custom::FolderChip;
 use saito_content_api::{ChipHandle, Registry};
 use saito_match::build::{self, ChipInfo, Sort};
@@ -43,10 +43,10 @@ use saito_match::check::Problem;
 use saito_match::folders::{self, View};
 use saito_match::ruleset::Item;
 use saito_match::{Folder as Chips, Wrong};
-use saito_ui::{AlignFilterOption, ChipAlign, ChipCell, ChipDetail, ChipMark, EditorTab, FolderCounts, FolderView, LibraryRow};
+use saito_ui::{AlignFilterOption, ChipAlign, ChipCell, ChipDetail, ChipMark, CodePill, EditorTab, FolderCounts, FolderView, LibraryRow};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The sorts, in the order the library's select lists them (the UI's `FolderView.sorts`).
 const SORTS: [Sort; 6] = [Sort::Library, Sort::Name, Sort::Code, Sort::Mb, Sort::Element, Sort::Attack];
@@ -190,6 +190,76 @@ impl AlignFilter {
     }
 }
 
+/// One merged chip row in the Folder library: all of the chip's legally pickable codes ordered
+/// with `*` first, then `A..Z`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LibraryChip {
+    id: ChipHandle,
+    codes: Vec<ChipCode>,
+    /// True when this chip is referenced by a consecutive-code (`code_run`) Program Advance,
+    /// where at most one `*` can substitute so letter codes stay functionally essential.
+    code_run_pa: bool,
+}
+
+/// Code ordering within a merged library row and for `Sort::Code`: `*` always comes first, then `A..Z`.
+fn code_rank(code: ChipCode) -> u8 {
+    if code == ChipCode::ASTERISK { 0 } else { code.0.saturating_add(1) }
+}
+
+/// Chips that participate in a consecutive-code (`code_run`) Program Advance in `content`.
+fn code_run_pa_chips(content: &Content) -> HashSet<ChipHandle> {
+    content
+        .program_advances()
+        .iter()
+        .filter_map(|pa| match pa.recipe {
+            Recipe::CodeRun { chip, .. } => Some(chip),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Merge per-code library entries into one `LibraryChip` row per chip while preserving chip order.
+/// Each chip's allowed codes are sorted with `*` first, then `A..Z`. For `Sort::Code`, rows are
+/// ordered by their primary code (`*` first, then `A..Z`, reversed if `descending`), keeping ties
+/// in their incoming library order.
+fn merge_library_rows(
+    sorted: &[FolderChip],
+    sort: Sort,
+    descending: bool,
+    code_run: &HashSet<ChipHandle>,
+    allow: impl Fn(ChipHandle, ChipCode) -> bool,
+) -> Vec<LibraryChip> {
+    let mut order: Vec<ChipHandle> = Vec::new();
+    let mut by_chip: HashMap<ChipHandle, Vec<ChipCode>> = HashMap::new();
+    for &fc in sorted {
+        if !allow(fc.id, fc.code) {
+            continue;
+        }
+        let codes = by_chip.entry(fc.id).or_insert_with(|| {
+            order.push(fc.id);
+            Vec::new()
+        });
+        if !codes.contains(&fc.code) {
+            codes.push(fc.code);
+        }
+    }
+    let mut merged: Vec<LibraryChip> = order
+        .into_iter()
+        .filter_map(|id| {
+            let mut codes = by_chip.remove(&id)?;
+            codes.sort_by_key(|&c| code_rank(c));
+            Some(LibraryChip { id, codes, code_run_pa: code_run.contains(&id) })
+        })
+        .collect();
+    if sort == Sort::Code {
+        merged.sort_by(|a, b| {
+            let ord = code_rank(a.codes[0]).cmp(&code_rank(b.codes[0]));
+            if descending { ord.reverse() } else { ord }
+        });
+    }
+    merged
+}
+
 pub struct Folder {
     /// The entry being filled: the one the cursor was last on, or `None` once the folder is completely full (`S-169`).
     slot: Option<usize>,
@@ -205,9 +275,12 @@ pub struct Folder {
     descending: bool,
     /// Active multi-selected filters (empty = show all chips).
     active_filters: Vec<AlignFilter>,
-    /// The library's chips, and its rows as sorted and searched.
+    /// The library's chips, its `code_run` PA materials, and its merged rows as sorted and searched.
     chips: Vec<ChipInfo>,
-    rows: Vec<FolderChip>,
+    code_run_chips: HashSet<ChipHandle>,
+    rows: Vec<LibraryChip>,
+    /// The code currently chosen per chip in the library (defaults to `*` when legal, else the first legal code).
+    chosen_codes: HashMap<ChipHandle, ChipCode>,
     /// The folder's rules' view of the folder as it stands, and of it without the entry being filled (what a
     /// row's reason is read from).
     held: Option<View>,
@@ -217,9 +290,10 @@ pub struct Folder {
     /// Why the last mark wasn't made, until the cursor moves.
     notice: Option<String>,
     /// The chip the strip describes: an entry's, or a row's; and the entry or row the pointer is on, which it
-    /// describes in its place (`editor::hover`).
+    /// describes in its place (`editor::hover`), plus any code pill hovered on that library row.
     described: Option<Described>,
     hovered: Option<Described>,
+    hovered_code: Option<(usize, usize)>,
     landed: i32,
     refused: i32,
     /// The library's chip being dragged into the folder, as its ghost shows it.
@@ -240,13 +314,16 @@ impl Default for Folder {
             descending: false,
             active_filters: Vec::new(),
             chips: Vec::new(),
+            code_run_chips: HashSet::new(),
             rows: Vec::new(),
+            chosen_codes: HashMap::new(),
             held: None,
             offered: None,
             tagging: None,
             notice: None,
             described: None,
             hovered: None,
+            hovered_code: None,
             landed: 0,
             refused: 0,
             ghost: None,
@@ -322,7 +399,7 @@ impl Folder {
         self.offered = draft.checked.folder_view(&content, &without);
     }
 
-    /// The library's rows, as sorted and searched.
+    /// The library's merged rows, as sorted and searched.
     fn list(&mut self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
         let kit = &draft.kit;
@@ -330,6 +407,7 @@ impl Folder {
             && let Some(view) = &self.held
         {
             self.chips = build::library(content, &kit.game, view, &|key| kit.order.chip_rank(key));
+            self.code_run_chips = code_run_pa_chips(content);
         }
         let filters = AlignFilter::for_game(&kit.game);
         self.active_filters.retain(|f| filters.contains(f));
@@ -353,15 +431,51 @@ impl Folder {
                 })
                 .cloned()
                 .collect();
-            let mut rows: Vec<FolderChip> = build::sorted(content, &found, SORTS[self.sort.min(SORTS.len() - 1)], self.descending, &|chip| words.names.chip(chip))
-                .into_iter()
-                .filter(|r| draft.chip_code_allowed(r.id, r.code))
-                .collect();
+            let sort = SORTS[self.sort.min(SORTS.len() - 1)];
+            // For `Sort::Code`, gather chips in library order first so ties keep library order after
+            // sorting by each merged row's primary code (`*` first, then `A..Z`).
+            let (base_sort, base_desc) = if sort == Sort::Code { (Sort::Library, false) } else { (sort, self.descending) };
+            let flat = build::sorted(content, &found, base_sort, base_desc, &|chip| words.names.chip(chip));
+            let mut rows = merge_library_rows(&flat, sort, self.descending, &self.code_run_chips, |id, code| draft.chip_code_allowed(id, code));
             if !query.is_empty() {
                 rows.sort_by_key(|r| tiers.get(&r.id).copied().unwrap_or(Tier::OtherDescription));
             }
             self.rows = rows;
         });
+    }
+
+    /// The code currently chosen for `entry` in the library (`*` by default when legal, else its first legal code).
+    fn active_code(&self, entry: &LibraryChip) -> ChipCode {
+        self.chosen_codes.get(&entry.id).copied().filter(|c| entry.codes.contains(c)).unwrap_or(entry.codes[0])
+    }
+
+    /// Index of the active code pill within `entry.codes`.
+    fn active_code_index(&self, entry: &LibraryChip) -> usize {
+        let code = self.active_code(entry);
+        entry.codes.iter().position(|&c| c == code).unwrap_or(0)
+    }
+
+    /// The chip and active code represented by library row `row`.
+    fn row_chip(&self, row: usize) -> Option<FolderChip> {
+        self.rows.get(row).map(|entry| FolderChip::new(entry.id, self.active_code(entry)))
+    }
+
+    /// Select code pill `code_idx` on library row `row`, updating that row in-place and refreshing the detail strip.
+    fn select_code(&mut self, shell: &Shell, draft: &Draft, row: usize, code_idx: usize) {
+        let Some(entry) = self.rows.get(row) else { return };
+        let Some(&code) = entry.codes.get(code_idx) else { return };
+        if self.active_code(entry) == code {
+            return;
+        }
+        self.chosen_codes.insert(entry.id, code);
+        let ui = shell.ui();
+        let rows = ui.global::<FolderView>().get_rows();
+        if let Some(mut line) = rows.row_data(row) {
+            line.active_code = code_idx as i32;
+            line.code = code.letter().to_string().into();
+            rows.set_row_data(row, line);
+        }
+        self.show_detail(shell, draft);
     }
 
     /// The folder's pane: its entries, each marked where the build's problems are about it, its counts (one past its
@@ -420,61 +534,76 @@ impl Folder {
         }
     }
 
-    /// The library's pane: each row with "Not allowed" where the build's ruleset holds its chip back, else
-    /// why its chip can't go in (the game's rules'), greyed either way; else how many the folder holds.
+    /// The library's pane: one merged row per chip with inline code pills (`*` first), with "Not allowed"
+    /// where the build's ruleset holds its chip back, else why its chip can't go in (the game's rules'),
+    /// greyed either way; else how many copies the folder holds.
     fn show_library(&self, shell: &Shell, draft: &Draft) {
         let content = draft.content();
         let kit = &draft.kit;
         let folder = draft.side().folder(content);
         let fact = content.defs.fact_name(PlayerFact::Folder).unwrap_or_default();
-        let mut copies: HashMap<FolderChip, i32> = HashMap::new();
+        let mut copies: HashMap<ChipHandle, i32> = HashMap::new();
         for chip in folder.chips() {
-            *copies.entry(chip).or_default() += 1;
+            *copies.entry(chip.id).or_default() += 1;
         }
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         let say = ui.global::<saito_ui::BuildWords>();
         let rows: Vec<LibraryRow> = draft.with_words(shell, |words| {
-            // (What a row shows of its chip is the same in each of its codes: made once a chip.)
-            let mut parts: HashMap<ChipHandle, LibraryRow> = HashMap::new();
             self.rows
                 .iter()
-                .map(|row| {
-                    let part = parts.entry(row.id).or_insert_with(|| {
-                        let record = content.chip(row.id);
-                        let refusal = self.offered.as_ref().and_then(|v| v.refusal(row.id));
-                        let banned = !draft.allows(fact, row.id.0);
-                        LibraryRow {
-                            icon: kit.pictures.icon(row.id),
-                            name: words.names.chip(row.id).into(),
-                            kind: kind(record.class),
-                            note: match refusal {
-                                _ if banned => say.invoke_not_allowed_here(),
-                                Some(wrong) => words.refusal(row.id, wrong).into(),
-                                None => Default::default(),
-                            },
-                            refused: banned || refusal.is_some(),
-                            warn: false,
-                            megabytes: if record.mb > 0 { say.invoke_megabytes(record.mb as i32) } else { Default::default() },
-                            attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
-                            element: kit.pictures.chip_element(row.id, shell.settings.hd_chip_art),
-                            code: Default::default(),
-                            version: kit.version_tag_of(words.names, Registry::Chip, &Item::of(row.id.0)),
-                            align: chip_align(content, &kit.game, row.id),
-                        }
-                    });
-                    let mut line = part.clone();
-                    line.code = row.code.letter().to_string().into();
-                    if !line.refused
-                        && line.note.is_empty()
-                        && let Some(&n) = copies.get(row)
-                    {
-                        line.note = say.invoke_in_folder(n);
+                .map(|entry| {
+                    let record = content.chip(entry.id);
+                    let refusal = self.offered.as_ref().and_then(|v| v.refusal(entry.id));
+                    let banned = !draft.allows(fact, entry.id.0);
+                    let refused = banned || refusal.is_some();
+                    let note = match refusal {
+                        _ if banned => say.invoke_not_allowed_here(),
+                        Some(wrong) => words.refusal(entry.id, wrong).into(),
+                        None => copies.get(&entry.id).map_or_else(Default::default, |&n| say.invoke_in_folder(n)),
+                    };
+                    let has_star = entry.codes.contains(&ChipCode::ASTERISK);
+                    let active_idx = self.active_code_index(entry);
+                    let active_code = entry.codes[active_idx];
+                    let pills: Vec<CodePill> = entry
+                        .codes
+                        .iter()
+                        .map(|&code| {
+                            let star = code == ChipCode::ASTERISK;
+                            CodePill {
+                                text: code.letter().to_string().into(),
+                                star,
+                                subordinate: has_star && !star && !entry.code_run_pa,
+                            }
+                        })
+                        .collect();
+                    LibraryRow {
+                        icon: kit.pictures.icon(entry.id),
+                        name: words.names.chip(entry.id).into(),
+                        kind: kind(record.class),
+                        note,
+                        refused,
+                        warn: false,
+                        megabytes: if record.mb > 0 { say.invoke_megabytes(record.mb as i32) } else { Default::default() },
+                        attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
+                        element: kit.pictures.chip_element(entry.id, shell.settings.hd_chip_art),
+                        code: active_code.letter().to_string().into(),
+                        codes: ModelRc::new(VecModel::from(pills)),
+                        active_code: active_idx as i32,
+                        code_run_pa: entry.code_run_pa && has_star,
+                        version: kit.version_tag_of(words.names, Registry::Chip, &Item::of(entry.id.0)),
+                        align: chip_align(content, &kit.game, entry.id),
                     }
-                    line
                 })
                 .collect()
         });
+        let most_codes = self
+            .chips
+            .iter()
+            .map(|c| c.codes.iter().filter(|&&code| draft.chip_code_allowed(c.chip, code)).count())
+            .max()
+            .unwrap_or(1)
+            .max(1) as i32;
         let filters = AlignFilter::for_game(&kit.game);
         let filter_options: Vec<AlignFilterOption> = filters
             .iter()
@@ -483,6 +612,7 @@ impl Folder {
         view.set_align_filters(ModelRc::new(VecModel::from(filter_options)));
         view.set_has_active_filters(!self.active_filters.is_empty());
         view.set_has_align_hints(AlignFilter::has_align_hints(&kit.game));
+        view.set_most_codes(most_codes);
         view.set_rows(ModelRc::new(VecModel::from(rows)));
         view.set_search(self.search.as_str().into());
         view.set_sort(self.sort as i32);
@@ -506,7 +636,17 @@ impl Folder {
         let notice = if hovered.is_some_and(|h| Some(h) != self.described) { None } else { self.notice.clone() };
         let chip = match hovered.or(self.described) {
             Some(Described::Slot(i)) => folder.chips.get(i).copied().flatten(),
-            Some(Described::Row(r)) => self.rows.get(r).copied(),
+            Some(Described::Row(r)) => self.rows.get(r).map(|entry| {
+                let code = if hovered == Some(Described::Row(r)) {
+                    self.hovered_code
+                        .filter(|&(hr, _)| hr == r)
+                        .and_then(|(_, idx)| entry.codes.get(idx).copied())
+                        .unwrap_or_else(|| self.active_code(entry))
+                } else {
+                    self.active_code(entry)
+                };
+                FolderChip::new(entry.id, code)
+            }),
             None => None,
         };
         // (What the build's problems have against the entry described, the ruleset's among them, and after them what is
@@ -524,7 +664,7 @@ impl Folder {
             let problem = notice.unwrap_or_default();
             let Some(chip) = chip else { return ChipDetail { problem: problem.into(), fault: fault.into(), ..Default::default() } };
             let record = content.chip(chip.id);
-            let held = folder.chips().filter(|c| *c == chip).count() as i32;
+            let held = folder.chips().filter(|c| c.id == chip.id).count() as i32;
             let dark = record.flags.has(saito_battle::content::ChipFlags::DARK);
             let mut facts = vec![say.invoke_class(kind(record.class), dark), say.invoke_megabytes(record.mb as i32)];
             if record.damage > 0 {
@@ -635,7 +775,7 @@ impl Folder {
     /// Put row `row`'s chip in the entry being filled: whether it went in. A chip the rules keep out, or the build's
     /// ruleset, isn't put: its row shakes, and the strip says why.
     fn put_in(&mut self, shell: &mut Shell, draft: &mut Draft, row: usize) -> bool {
-        let Some(&chip) = self.rows.get(row) else { return false };
+        let Some(chip) = self.row_chip(row) else { return false };
         let Some(slot) = self.slot else { return false };
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
@@ -684,7 +824,7 @@ impl Folder {
 
     /// The ghost of row `row`'s chip, dragged into the folder: as an entry would show it.
     fn show_ghost(&mut self, shell: &Shell, draft: &Draft, row: usize) {
-        let Some(&chip) = self.rows.get(row) else { return };
+        let Some(chip) = self.row_chip(row) else { return };
         if self.ghost == Some(chip) {
             return;
         }
@@ -1011,6 +1151,7 @@ impl Tab for Folder {
         self.tagging = None;
         self.notice = None;
         self.hovered = None;
+        self.hovered_code = None;
         let ui = shell.ui();
         if ui.global::<FolderView>().get_sheet() {
             ui.global::<FolderView>().set_sheet(false);
@@ -1166,6 +1307,14 @@ impl Tab for Folder {
         match id {
             "lib.sort" => self.sort_by(shell, draft, choice.max(0) as usize),
             "folder.sort" => self.sort_folder(shell, draft, choice.max(0) as usize),
+            "code-select" if index >= 0 && choice >= 0 => self.select_code(shell, draft, index as usize, choice as usize),
+            "code-hover" if index >= 0 => {
+                let next = (choice >= 0).then_some((index as usize, choice as usize));
+                if self.hovered_code != next {
+                    self.hovered_code = next;
+                    self.show_detail(shell, draft);
+                }
+            }
             // An entry dragged: where it would land; let go there, it moves (over the library, its chip is taken
             // out; elsewhere off the folder, it goes back).
             "drag-over" if editor::over_library(shell, choice) => editor::show_remove(shell),
@@ -1214,14 +1363,37 @@ impl Tab for Folder {
             "lib.rows" => Described::Row(index.max(0) as usize),
             _ => return,
         };
+        if !on || matches!(what, Described::Slot(_)) {
+            self.hovered_code = None;
+        }
         if editor::hover(&mut self.hovered, what, on) {
             self.show_detail(shell, draft);
         }
     }
 
+    /// Left and Right on a focused library row cycle through that chip's legal code pills
+    /// (`*` first, then `A..Z`). Past the first pill, Left falls through so navigation returns
+    /// to the folder pane.
+    fn route(&mut self, shell: &mut Shell, draft: &mut Draft, action: Action) -> bool {
+        let Some(row) = shell.nav.focused().filter(|k| k.id == "lib.rows").map(|k| k.index.max(0) as usize) else {
+            return false;
+        };
+        let Some(entry) = self.rows.get(row) else { return false };
+        let pos = self.active_code_index(entry);
+        let to = match action {
+            Action::Left => pos.checked_sub(1),
+            Action::Right => Some(pos + 1),
+            _ => None,
+        };
+        let Some(to) = to.filter(|&c| c < entry.codes.len()) else { return false };
+        self.select_code(shell, draft, row, to);
+        true
+    }
+
     /// (The strip follows the focus, the last thing moved, until the pointer goes onto another row.)
     fn focused(&mut self, shell: &mut Shell, draft: &mut Draft, id: &str, index: i32) {
         if self.hovered.take().is_some() && !matches!(id, "slot" | "lib.rows") {
+            self.hovered_code = None;
             self.show_detail(shell, draft);
         }
         let ui = shell.ui();
@@ -1512,5 +1684,92 @@ mod tests {
         assert!(AlignFilter::matches_all(&[AlignFilter::Standard, AlignFilter::Giga], &exe6, "exe6", e6_cannon));
         assert!(!AlignFilter::matches_all(&[AlignFilter::Standard, AlignFilter::Giga], &exe6, "exe6", e6_tenguman));
         assert!(AlignFilter::matches_all(&[AlignFilter::Standard, AlignFilter::Giga], &exe6, "exe6", e6_bass));
+    }
+
+    #[test]
+    fn merge_library_rows_puts_asterisk_first_and_handles_code_sort() {
+        use super::{code_rank, merge_library_rows};
+        use saito_battle::content::ChipCode;
+        use saito_battle::custom::FolderChip;
+        use saito_content_api::ChipHandle;
+        use saito_match::build::Sort;
+        use std::collections::HashSet;
+
+        let a = ChipCode::from_letter('A').unwrap();
+        let b = ChipCode::from_letter('B').unwrap();
+        let c = ChipCode::from_letter('C').unwrap();
+        let s = ChipCode::from_letter('S').unwrap();
+        let star = ChipCode::ASTERISK;
+        assert!(code_rank(star) < code_rank(a));
+        assert!(code_rank(a) < code_rank(s));
+
+        let chip_pa = ChipHandle(1);
+        let chip_grab = ChipHandle(2);
+        let chip_sword = ChipHandle(3);
+        let chip_blocked = ChipHandle(4);
+
+        let flat = vec![
+            FolderChip::new(chip_pa, a),
+            FolderChip::new(chip_pa, b),
+            FolderChip::new(chip_pa, c),
+            FolderChip::new(chip_pa, star),
+            FolderChip::new(chip_sword, s),
+            FolderChip::new(chip_sword, b),
+            FolderChip::new(chip_grab, b),
+            FolderChip::new(chip_grab, s),
+            FolderChip::new(chip_grab, star),
+            FolderChip::new(chip_blocked, star),
+        ];
+        let code_run: HashSet<ChipHandle> = [chip_pa].into_iter().collect();
+
+        // Library order: one row per allowed chip, `*` placed first, disallowed chip omitted.
+        let merged = merge_library_rows(&flat, Sort::Library, false, &code_run, |id, code| !(id == chip_blocked && code == star));
+        assert_eq!(merged.len(), 3);
+        assert_eq!(merged[0].id, chip_pa);
+        assert_eq!(merged[0].codes, vec![star, a, b, c]);
+        assert!(merged[0].code_run_pa);
+        assert_eq!(merged[1].id, chip_sword);
+        assert_eq!(merged[1].codes, vec![b, s]);
+        assert!(!merged[1].code_run_pa);
+        assert_eq!(merged[2].id, chip_grab);
+        assert_eq!(merged[2].codes, vec![star, b, s]);
+        assert!(!merged[2].code_run_pa);
+
+        // Sort::Code ascending puts `*`-first chips before letter-only chips, preserving library order on ties.
+        let by_code_asc = merge_library_rows(&flat, Sort::Code, false, &code_run, |id, _| id != chip_blocked);
+        let asc_ids: Vec<ChipHandle> = by_code_asc.iter().map(|r| r.id).collect();
+        assert_eq!(asc_ids, vec![chip_pa, chip_grab, chip_sword]);
+
+        // Sort::Code descending puts higher primary code first while keeping `*` ties in library order.
+        let by_code_desc = merge_library_rows(&flat, Sort::Code, true, &code_run, |id, _| id != chip_blocked);
+        let desc_ids: Vec<ChipHandle> = by_code_desc.iter().map(|r| r.id).collect();
+        assert_eq!(desc_ids, vec![chip_sword, chip_pa, chip_grab]);
+
+        // Disallowing `*` on a single chip leaves its legal letter codes sorted A..Z.
+        let no_star_grab = merge_library_rows(&flat, Sort::Library, false, &code_run, |id, code| id != chip_blocked && !(id == chip_grab && code == star));
+        assert_eq!(no_star_grab[2].codes, vec![b, s]);
+    }
+
+    #[test]
+    fn code_run_pa_chips_detects_real_exe_materials() {
+        use super::code_run_pa_chips;
+
+        let exe6 = saito_match::testing::exe6_content();
+        let e6_pa = code_run_pa_chips(&exe6);
+        assert!(e6_pa.contains(&saito_match::ids::chip(&exe6, "exe6", "cannon").unwrap()));
+        assert!(e6_pa.contains(&saito_match::ids::chip(&exe6, "exe6", "hicannon").unwrap()));
+        assert!(e6_pa.contains(&saito_match::ids::chip(&exe6, "exe6", "m-cannon").unwrap()));
+        assert!(!e6_pa.contains(&saito_match::ids::chip(&exe6, "exe6", "areagrab").unwrap()));
+
+        let exe4 = saito_match::testing::exe4_content();
+        let e4_pa = code_run_pa_chips(&exe4);
+        assert!(e4_pa.contains(&saito_match::ids::chip(&exe4, "exe4", "airhoc1").unwrap()));
+        assert!(!e4_pa.contains(&saito_match::ids::chip(&exe4, "exe4", "areagrab").unwrap()));
+
+        let exe3 = saito_match::testing::exe3_content();
+        let e3_pa = code_run_pa_chips(&exe3);
+        assert!(e3_pa.contains(&saito_match::ids::chip(&exe3, "exe3", "cannon").unwrap()));
+        assert!(e3_pa.contains(&saito_match::ids::chip(&exe3, "exe3", "spreader").unwrap()));
+        assert!(!e3_pa.contains(&saito_match::ids::chip(&exe3, "exe3", "areagrab").unwrap()));
     }
 }
