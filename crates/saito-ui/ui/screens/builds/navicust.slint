@@ -2692,7 +2692,7 @@ export component NavicustExOverlay inherits Rectangle {
         }
 
         // EX Code list
-        ListView {
+        ex-list := ListView {
             x: 12px;
             y: (root.has-warn ? 164px : 122px) + (Theme.handheld ? 32px : 28px);
             width: parent.width - 24px;
@@ -2704,7 +2704,7 @@ export component NavicustExOverlay inherits Rectangle {
             for ex[i] in NavicustView.ex-rows: Rectangle {
                 x: 0;
                 y: i * (Theme.handheld ? 50px : 42px);
-                width: parent.width;
+                width: ex-list.row-width;
                 height: Theme.handheld ? 48px : 40px;
                 background: ex.selected ? #5af4ff1a : (ex-touch.has-hover ? Theme.tint-hover : transparent);
                 border-width: ex.selected ? 1px : 0px;
