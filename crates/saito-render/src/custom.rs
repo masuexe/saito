@@ -2176,38 +2176,54 @@ impl Window {
             let r = rect(cells);
             crate::seat::Block::whole(self.ink(cells).map_or(r, |[a, b]| Rect::new(r.x + a, r.y, b - a, r.h)))
         };
-        let chip_window_rows = || -> Option<[usize; 2]> {
-            if l.name < l.slots {
+        let chip_window_block = || -> Option<crate::seat::Block> {
+            let (cols, r0, r1) = if l.name < l.slots {
                 let [_, r0, _, r1] = tiles_box(l.name..l.slots)?;
-                return Some([r0, r1]);
-            }
-            // EXE2/EXE3 lay out element/digits before `l.slots` and code/name/art after it, so `l.name..l.slots` is empty.
-            let ranges = [
-                l.name..l.name.saturating_add(2 * NAME_CELLS as u16),
-                l.art..l.art.saturating_add(self.picture_tiles),
-                l.code..l.code.saturating_add(2),
-                l.element..l.element.saturating_add(4),
-                l.digits..l.digits.saturating_add(6),
-            ];
-            let (mut r0, mut r1) = (usize::MAX, 0usize);
-            for range in ranges {
-                if let Some([_, a, _, b]) = tiles_box(range) {
-                    r0 = r0.min(a);
-                    r1 = r1.max(b);
+                (None, r0, r1)
+            } else {
+                // EXE2/EXE3 lay out element/digits before `l.slots` and code/name/art after it, so `l.name..l.slots` is empty.
+                // Their 8-column chip card (`cols 1..9`, borders in `col 0` and `col 9`) is left of the `col 10` panel margin
+                // rather than centered in `0..column_columns[0]`, so only `c0..c1` moves upright while `col 0`/`col 9`/`col 10`
+                // mirror symmetrically around `x = 162..238` to match row 12's bottom card border.
+                let ranges = [
+                    l.name..l.name.saturating_add(2 * NAME_CELLS as u16),
+                    l.art..l.art.saturating_add(self.picture_tiles),
+                    l.code..l.code.saturating_add(2),
+                    l.element..l.element.saturating_add(4),
+                    l.digits..l.digits.saturating_add(6),
+                ];
+                let (mut c0, mut r0, mut c1, mut r1) = (usize::MAX, usize::MAX, 0usize, 0usize);
+                for range in ranges {
+                    if let Some([a0, b0, a1, b1]) = tiles_box(range) {
+                        c0 = c0.min(a0);
+                        r0 = r0.min(b0);
+                        c1 = c1.max(a1);
+                        r1 = r1.max(b1);
+                    }
                 }
-            }
-            (r0 < r1).then_some([r0, r1])
+                if !(c0 < c1 && r0 < r1) {
+                    return None;
+                }
+                (Some([c0, c1]), r0, r1)
+            };
+            // (The row under it, but where a label stands there: EXE6's
+            // CROSSSELECT tab, whose arrow mirrors with the frame.)
+            let labelled = assets.labels.iter().filter_map(|label| tiles_box(label.first..label.last + 1)).any(|[_, row, _, _]| row == r1);
+            let (r0, r1) = (r0.saturating_sub(1), (r1 + usize::from(!labelled)).min(ROWS));
+            Some(match cols {
+                Some([c0, c1]) => crate::seat::Block::whole(rect([c0, r0, c1, r1])),
+                None => {
+                    let right = l.column_columns[0] as usize;
+                    crate::seat::Block { area: rect([1, r0, right, r1]), frame: rect([0, r0, right, r1]) }
+                }
+            })
         };
         if self.form_list.is_some() {
             let [x0, y0] = l.form_names_at.map(usize::from);
             let bars = [x0, y0, x0 + CustomScreen::FORM_NAME_COLUMNS, y0 + 2 * saito_battle::custom::screen::FORM_LIST_ENTRIES];
             out.push(inked(bars));
-        } else if let Some([r0, r1]) = chip_window_rows() {
-            // (The row under it, but where a label stands there: EXE6's
-            // CROSSSELECT tab, whose arrow mirrors with the frame.)
-            let labelled = assets.labels.iter().filter_map(|label| tiles_box(label.first..label.last + 1)).any(|[_, row, _, _]| row == r1);
-            let (r0, r1, right) = (r0.saturating_sub(1), (r1 + usize::from(!labelled)).min(ROWS), l.column_columns[0] as usize);
-            out.push(crate::seat::Block { area: rect([1, r0, right, r1]), frame: rect([0, r0, right, r1]) });
+        } else if let Some(block) = chip_window_block() {
+            out.push(block);
         }
         let mut boxes: Vec<crate::seat::Block> = Vec::new();
         let (x0, y0) = slot_cell(0);
@@ -3798,11 +3814,75 @@ mod tests {
         assets.labels.push(saito_assets::WindowLabel { name: "chip-select".into(), first: 0x0F, last: 0x15, top: 3, bottom: 6, letters: vec![4] });
         let blocks = w.upright(&assets, Placement::IN);
         let chip_block = blocks.first().expect("EXE3 chip window must be an upright block");
-        assert_eq!(chip_block.area, Rect::new(8, 0, 80, 96), "chip preview block must cover cols 1..11, rows 0..12");
-        // Verify code (col 1, x=8) stays to the LEFT of digits (col 6, x=48) after Mirror!
+        assert_eq!(chip_block.area, Rect::new(8, 0, 64, 96), "EXE3 chip preview block must cover cols 1..9, rows 0..12");
+        assert_eq!(chip_block.frame, chip_block.area, "EXE3 chip preview block must shift by +160 to align with col 0/9 borders");
+        // Verify code (col 1, x=8), element (cols 3..5, x=24), digits (cols 6..9, x=48) stay upright at x=168..232.
         let mirror = crate::seat::Mirror::new(blocks);
         let code_m = mirror.item(TextItem::new("F", Role::Cell, Rect::new(8, 80, 8, 16), 1, None));
+        let elem_m = mirror.item(TextItem::new("E", Role::Cell, Rect::new(24, 80, 16, 16), 1, None));
         let dmg_m = mirror.item(TextItem::new("50", Role::Cell, Rect::new(48, 80, 24, 16), 1, None));
-        assert!(code_m[0].rect.x < dmg_m[0].rect.x, "mirrored chip window must keep code left of power: code={:?} dmg={:?}", code_m[0].rect, dmg_m[0].rect);
+        assert_eq!(code_m[0].rect.x, 168);
+        assert_eq!(elem_m[0].rect.x, 184);
+        assert_eq!(dmg_m[0].rect.x, 208);
+
+        // Verify pixel-level mirroring on Layer:
+        // - Pixel art (`x=8..72`) stays upright at `x=168..232` (not horizontally flipped).
+        // - Col 9 right border (`x=72..78`) mirrors to left border `x=162..168`, col 0 left border (`x=2..8`) mirrors
+        //   to right border `x=232..238`, matching row 12's bottom card border (`x=2..78` -> `x=162..238`) with no seam.
+        let mut src = Layer::new(0, 0);
+        let mut dst = Layer::new(0, 0);
+        src.drawn = true;
+        dst.drawn = true;
+        const WHITE: u16 = 0x7FFF;
+        const BLACK: u16 = 0x1084;
+        const PINK: u16 = 0x733F;
+        const ART_L: u16 = 0x001F;
+        const ART_R: u16 = 0x03E0;
+        const RIM: u16 = 0x624E;
+        let put = |layer: &mut Layer, x: usize, y: usize, color: u16| {
+            layer.put_pixel(x, y, (color, false, Anchor::TOP_LEFT));
+        };
+        // Row y=30 (middle of chip art): white(0..2), black(2), pink(3..8), art(8..72), pink(72..77), black(77), white(78..86), rim(86..88).
+        for x in 0..88 {
+            let c = match x {
+                0..2 | 78..86 => WHITE,
+                2 | 77 => BLACK,
+                3..8 | 72..77 => PINK,
+                8 => ART_L,
+                71 => ART_R,
+                9..71 => 0x0421,
+                _ => RIM,
+            };
+            put(&mut src, x, 30, c);
+        }
+        // Row y=97 (row 12 bottom black border of card: x=2..78).
+        for x in 2..78 {
+            put(&mut src, x, 97, BLACK);
+        }
+        mirror.layer(&src, &mut dst);
+        let at = |x: usize, y: usize| dst.pixels[y * dst.width + x];
+        // Outer rim & white panel from col 10 + col 9 mirror cleanly on the left (`152..162`).
+        assert_eq!(at(152, 30), RIM);
+        assert_eq!(at(160, 30), WHITE);
+        assert_eq!(at(161, 30), WHITE);
+        // Left card border (`162` black, `163..168` pink) mirrored from col 9.
+        assert_eq!(at(162, 30), BLACK);
+        for x in 163..168 {
+            assert_eq!(at(x, 30), PINK, "left pink margin at x={x}");
+        }
+        // Pixel chip art stays upright (`ART_L` on left at 168, `ART_R` on right at 231).
+        assert_eq!(at(168, 30), ART_L);
+        assert_eq!(at(231, 30), ART_R);
+        // Right card border (`232..237` pink, `237` black, `238..240` white) mirrored from col 0, no double border.
+        for x in 232..237 {
+            assert_eq!(at(x, 30), PINK, "right pink margin at x={x}");
+        }
+        assert_eq!(at(237, 30), BLACK);
+        assert_eq!(at(238, 30), WHITE);
+        // Row 12 bottom card border aligns pixel-exact with the left (`162`) and right (`237`) edges.
+        assert_eq!(at(161, 97), crate::compose::CLEAR);
+        assert_eq!(at(162, 97), BLACK);
+        assert_eq!(at(237, 97), BLACK);
+        assert_eq!(at(238, 97), crate::compose::CLEAR);
     }
 }
