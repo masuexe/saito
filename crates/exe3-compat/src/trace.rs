@@ -8857,4 +8857,57 @@ mod tests {
             let _ = Value::Nil;
         }
     }
+
+    #[test]
+    fn invis_protects_barrier_from_non_piercing_attacks_and_nrthwind() {
+        use saito_battle::input::keys;
+        let h = Exe3Harness::new();
+        let (mut b, mut l) = h.fight();
+
+        // P1 raises Barr100 (100 HP) and activates Invis (360t).
+        h.load_hand(&mut b, 1, &["barr100", "invis"]);
+        for t in 0..30 {
+            Exe3Harness::step(&mut b, &mut l, 0, if t == 2 || t == 12 { keys::A } else { 0 });
+        }
+        let c1 = b.objects.get(b.player(1).unwrap()).collision.unwrap();
+        assert!(b.collision.get(c1).barrier > 0, "P1 must have Barr100 active");
+        assert_eq!(b.collision.get(c1).barrier_hp, 100, "P1 Barr100 must start at 100 HP");
+        assert_ne!(
+            b.collision.get(c1).f1 & saito_battle::collision::f1::INVISIBLE,
+            0,
+            "P1 must be Invisible"
+        );
+
+        // 1. Non-piercing Cannon (40 dmg) passes through Invis without damaging Barrier.
+        h.load_hand(&mut b, 0, &["cannon"]);
+        for t in 0..45 {
+            Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert!(b.collision.get(c1).barrier > 0, "Non-piercing Cannon must not remove Barrier while Invis");
+        assert_eq!(b.collision.get(c1).barrier_hp, 100, "Non-piercing Cannon must not damage Barrier while Invis");
+
+        // 2. Non-piercing NrthWind does not strip Barrier while Invis.
+        h.load_hand(&mut b, 0, &["nrthwind"]);
+        for t in 0..280 {
+            Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert!(!b.is_dimmed(), "NrthWind must finish dimming");
+        assert!(b.collision.get(c1).barrier > 0, "Non-piercing NrthWind must not strip Barrier while Invis");
+        assert_eq!(b.collision.get(c1).barrier_hp, 100, "Barrier HP must remain 100 after NrthWind while Invis");
+
+        // 3. Piercing FlashMan (50 dmg) still hits through Invis and wears down Barrier.
+        assert_ne!(
+            b.collision.get(c1).f1 & saito_battle::collision::f1::INVISIBLE,
+            0,
+            "P1 must still be Invisible before FlashMan"
+        );
+        h.load_hand(&mut b, 0, &["flashman"]);
+        for t in 0..450 {
+            Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert!(!b.is_dimmed(), "FlashMan must finish dimming");
+        assert!(b.collision.get(c1).barrier > 0, "100-HP Barrier must survive 50-dmg FlashMan");
+        assert_eq!(b.collision.get(c1).barrier_hp, 50, "Piercing FlashMan must deal 50 damage to Barrier while Invis");
+        assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "Barrier must absorb FlashMan damage");
+    }
 }
