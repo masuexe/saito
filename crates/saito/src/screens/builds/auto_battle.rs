@@ -416,10 +416,10 @@ impl AutoBattle {
             let rank = |key: &str| kit.order.chip_rank(key);
             let chips = match holds {
                 // (A list the rules hold to one class: the game's chips of it, whether a folder holds them or not.)
-                Holds::Chips(class) => Some(auto::of_class(&content, &kit.game, class).into_iter().map(|c| build::chip_info(&content, c, &rank)).collect()),
+                Holds::Chips(class) => Some(auto::of_class(&content, &kit.game, class).into_iter().map(|c| build::chip_info(&content, draft.checked.given(), c, &rank)).collect()),
                 _ => {
                     let folder = draft.side().folder(&content);
-                    draft.checked.folder_view(&content, &folder).map(|view| build::library(&content, &kit.game, &view, &rank))
+                    draft.checked.folder_view(&content, &folder).map(|view| build::library(&content, &kit.game, &view, draft.checked.given(), &rank))
                 }
             };
             // (A row a chip: in its first code alone, and a chip of no code, some Program Advances, in one. No
@@ -530,7 +530,7 @@ impl AutoBattle {
                         refused,
                         warn,
                         megabytes: if record.mb > 0 { say.invoke_megabytes(record.mb as i32) } else { Default::default() },
-                        attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
+                        attack: build::chip_attack(&content, draft.checked.given(), chip).display().unwrap_or_default().into(),
                         element: draft.kit.pictures.chip_element(chip, shell.settings.hd_chip_art),
                         code: Default::default(),
                         codes: Default::default(),
@@ -589,8 +589,8 @@ impl AutoBattle {
             let record = content.chip(chip);
             let dark = record.flags.has(saito_battle::content::ChipFlags::DARK);
             let mut facts = vec![say.invoke_class(kind(record.class), dark), say.invoke_megabytes(record.mb as i32)];
-            if record.damage > 0 {
-                facts.push(say.invoke_attack(record.damage as i32));
+            if let Some(attack) = build::chip_attack(content, draft.checked.given(), chip).display() {
+                facts.push(say.invoke_attack(attack.into()));
             }
             let key = &content.defs.chip(chip).key;
             let get = |s: &saito_battle::content::strings::Strings| s.chip(key).and_then(|c| c.description.clone());

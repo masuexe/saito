@@ -410,8 +410,8 @@ export global BuildWords {
         }
         return @tr("Standard");
     }
-    public pure function attack(n: int) -> string {
-        return @tr("{} attack", n);
+    public pure function attack(value: string) -> string {
+        return @tr("{} attack", value);
     }
     public pure function in-folder(n: int) -> string {
         return @tr("{} in folder", n);
