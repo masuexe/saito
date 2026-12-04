@@ -166,3 +166,15 @@ msgstr "총 1회"
 
 msgid "*-code chips total limit"
 msgstr "*코드 칩 총합 제한"
+
+msgid "Dark chip max copies"
+msgstr "다크 칩 단일 최대 매수"
+
+msgid "Dark chips total limit"
+msgstr "다크 칩 총합 제한"
+
+msgid "Regular chip max MB"
+msgstr "레귤러 칩 최대 MB"
+
+msgid "Tag chips combined max MB"
+msgstr "태그 칩 합계 최대 MB"

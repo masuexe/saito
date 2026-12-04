@@ -170,3 +170,15 @@ msgstr "合計1回まで"
 
 msgid "*-code chips total limit"
 msgstr "*コードチップ合計上限"
+
+msgid "Dark chip max copies"
+msgstr "ダークチップ同名上限"
+
+msgid "Dark chips total limit"
+msgstr "ダークチップ合計上限"
+
+msgid "Regular chip max MB"
+msgstr "レギュラーチップ最大MB"
+
+msgid "Tag chips combined max MB"
+msgstr "タッグチップ合計最大MB"

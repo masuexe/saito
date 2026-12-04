@@ -648,7 +648,7 @@ impl Settings {
             w.put(&0x30u8);
             let l = &self.ruleset.limits;
             let mut mask = 0u16;
-            let fields: [Option<u32>; 12] = [
+            let fields: [Option<u32>; 16] = [
                 l.standard_copies,
                 l.mb_tier_copies[0],
                 l.mb_tier_copies[1],
@@ -661,6 +661,10 @@ impl Settings {
                 l.giga_total,
                 l.patch_card_mb,
                 l.star_total,
+                l.regular_mb,
+                l.tag_mb,
+                l.dark_copies,
+                l.dark_total,
             ];
             for (bit, val) in fields.iter().enumerate() {
                 if val.is_some() {
@@ -820,6 +824,10 @@ impl Settings {
                     giga_total: read_opt(9)?,
                     patch_card_mb: read_opt(10)?,
                     star_total: read_opt(11)?,
+                    regular_mb: read_opt(12)?,
+                    tag_mb: read_opt(13)?,
+                    dark_copies: read_opt(14)?,
+                    dark_total: read_opt(15)?,
                 };
             } else if v == 0x40 {
                 if !saito_match::capabilities::for_game(&game).all_guard_toggle {
@@ -4276,5 +4284,30 @@ mod tests {
         let agreed = [0, 1].map(|i| started(&mut lobbies[i], now));
         assert_eq!(agreed[0].m.tournament_intro, TournamentIntroMode::On);
         assert_eq!(agreed[1].m.tournament_intro, TournamentIntroMode::On);
+    }
+
+    /// S-213 & S-222: lobby wire codec round-trips custom Regular MB, EXE6 Tag MB, and EXE5 Dark chip limits.
+    #[test]
+    fn custom_limits_regular_tag_and_dark_roundtrip_over_wire() {
+        let exe5 = saito_match::testing::exe5_content();
+        let rules5 = Rulesets::of(&exe5, "exe5").unwrap();
+        let mut s5 = Settings::new("exe5", TRIPLE_BATTLE, rules5.presets[0].clone());
+        s5.ruleset.name = saito_match::ruleset::Name::Theirs;
+        s5.ruleset.limits.regular_mb = Some(32);
+        s5.ruleset.limits.dark_copies = Some(2);
+        s5.ruleset.limits.dark_total = Some(5);
+        let bytes5 = s5.to_bytes(&exe5);
+        let decoded5 = Settings::from_bytes(&exe5, &rules5, &bytes5).unwrap();
+        assert_eq!(decoded5.ruleset.limits, s5.ruleset.limits);
+
+        let exe6 = saito_match::testing::exe6_content();
+        let rules6 = Rulesets::of(&exe6, "exe6").unwrap();
+        let mut s6 = Settings::new("exe6", TRIPLE_BATTLE, rules6.presets[0].clone());
+        s6.ruleset.name = saito_match::ruleset::Name::Theirs;
+        s6.ruleset.limits.regular_mb = Some(99);
+        s6.ruleset.limits.tag_mb = Some(120);
+        let bytes6 = s6.to_bytes(&exe6);
+        let decoded6 = Settings::from_bytes(&exe6, &rules6, &bytes6).unwrap();
+        assert_eq!(decoded6.ruleset.limits, s6.ruleset.limits);
     }
 }

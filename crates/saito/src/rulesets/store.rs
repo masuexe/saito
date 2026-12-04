@@ -296,6 +296,10 @@ mod tests {
         own.limits.giga_copies = Some(2);
         own.limits.giga_total = Some(2);
         own.limits.patch_card_mb = Some(100);
+        own.limits.regular_mb = Some(35);
+        own.limits.tag_mb = Some(90);
+        own.limits.dark_copies = Some(2);
+        own.limits.dark_total = Some(5);
         let saved = text(&content, "exe6", &own);
         assert!(saved.contains("\"limits\""), "{saved}");
         assert_eq!(read(&r, &content, &saved), Ok(own));
