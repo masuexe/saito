@@ -98,7 +98,7 @@ usage: saito-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sca
                    none in a video
   --round N        the trace round to start with (default 1; later rounds
                    follow); with --mp4, the round shown alone
-  --match FILE     the match this file sets up (docs/frontend.md §6): its
+  --match FILE     the match this file sets up: its
                    setup said on the terminal (the folders with
                    --show-folders), its frames rendered with --headless; with
                    --audit-content, the game whose content is audited.
@@ -107,7 +107,7 @@ usage: saito-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sca
                    file, to play again
   --show-folders   say both players' folders with the setup
   --record FILE    with --match --headless: write the set played to FILE as
-                   a replay (docs/frontend.md §8)
+                   a replay
   --replay FILE    a replay: played to its end and checked against the
                    digests it kept (what happened, and whether it
                    reproduced; exits 1 where it doesn't); with --headless F,
@@ -194,8 +194,8 @@ usage: saito-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sca
   --lookups FILE   with --audit: write each trace's lookups to FILE (a line
                    each: the trace, a tab, the lookup), for the trace cover;
                    with --audit-content, its own (as the trace \"content\")
-  --text E         the graphics enhancements the battle is drawn with
-                   (docs/frontend.md §3): enhanced (default; `font` says the
+  --text E         the graphics enhancements the battle is drawn with:
+                   enhanced (default; `font` says the
                    same) for all of them, original for none (the original's
                    picture exactly, what the frame comparison uses), or some
                    of these joined by commas: text (the names, the telop,

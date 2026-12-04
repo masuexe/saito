@@ -1,6 +1,6 @@
 # training/
 
-The learned opponent's trainer (docs/design/training-ai.md §7–§11): recurrent PPO by self-play in a league,
+The learned opponent's trainer: recurrent PPO by self-play in a league,
 written in PyTorch, never built with the app. The app runs the exported network with a Rust forward pass
 (MODEL.md describes it exactly).
 
@@ -52,8 +52,7 @@ uv run --no-sync python -m saito_ai.bench --variants base --loop 8   # and the l
 ```
 
 Training overlaps collection with the update: a collector thread plays the next rollout with a copy of the
-learner's weights (one update behind) while the learner updates on the last one (docs/design/training-ai.md
-§8). There is no other way it runs.
+learner's weights (one update behind) while the learner updates on the last one. There is no other way it runs.
 
 Training writes `RUN_DIR/tb` (TensorBoard), `RUN_DIR/checkpoints` (each with the config, the git commit and the
 observation spec; `--resume` continues the latest) and `RUN_DIR/snapshots` (the league's frozen versions).
@@ -78,7 +77,7 @@ builds and favors them in evaluation builds.
 3. Start a run: `saito/training/cloud/run.sh first --config configs/cloud.toml` (tmux session `train-first`,
    TensorBoard on the machine's localhost:6006; `ssh -L 6006:localhost:6006 HOST` to see it).
 4. Locally, fetch checkpoints and logs: `training/cloud/sync.sh HOST saito first`.
-5. Publish the best checkpoint (by evaluate's Elo) for the app as a release of github.com/masuexe/saito-ai
-   (docs/design/training-ai.md §10.5): `uv run python -m saito_ai.publish runs/first/checkpoints/ckpt_NNNNNNN.pt
+5. Publish the best checkpoint (by evaluate's Elo) for the app as a release of github.com/masuexe/saito-ai:
+   `uv run python -m saito_ai.publish runs/first/checkpoints/ckpt_NNNNNNN.pt
    --release` (the GitHub CLI signed in); the repository's Pages workflow puts it on the site the app reads.
    (`SAITO_AI_WEIGHTS=<file>` plays an exported file in the app without publishing it.)

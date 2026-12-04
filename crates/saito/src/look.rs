@@ -1,4 +1,4 @@
-//! The selected game's look (docs/app.md §10; docs/design/ui-themes.md): the theme's colors, PET/terminal
+//! The selected game's look (`docs/ui-themes.md`): the theme's colors, PET/terminal
 //! style flag, optional custom backdrop/fonts, and the ground behind the menus.
 //!
 //! Driven by the active theme (`crate::themes::ResolvedTheme`: built-in `pet-hd`, built-in `terminal` which

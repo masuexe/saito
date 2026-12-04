@@ -806,7 +806,7 @@ impl Settings {
             saito_files::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         }
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
-        saito_files::write(&path, format!("# saito's settings (docs/app.md §9).\n\n{text}")).map_err(|e| format!("{}: {e}", path.display()))
+        saito_files::write(&path, format!("# saito's settings.\n\n{text}")).map_err(|e| format!("{}: {e}", path.display()))
     }
 
     /// The battle's buttons as bound: the defaults, with what the file binds otherwise.

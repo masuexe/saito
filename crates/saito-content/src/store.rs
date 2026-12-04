@@ -154,7 +154,7 @@ impl Store {
     fn write_record(&self, id: BundleId, record: &Record) -> Result<(), String> {
         let path = self.record_file(id);
         let text = format!(
-            "# A bundle of the store (docs/design/content-deployment.md §5): what it is, and what it plays.\n{}",
+            "# A bundle of the store: what it is, and what it plays.\n{}",
             toml::to_string(record).map_err(|e| e.to_string())?
         );
         fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))

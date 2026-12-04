@@ -11,7 +11,7 @@ This document specifies saito's built-in **HD Vector PET (`pet-hd`)** theme, the
 1. **Presentation-only isolation.** Themes and plugins alter colors, surface geometry parameters, backdrop patterns/images, and optional fonts. Nothing in a theme touches `saito-battle`, rollback simulation, netplay protocol, or replay digests.
 2. **Zero external ROM dependency.** Both built-in themes (`pet-hd` and `terminal`) are 100% vector-drawn in Slint so desktop, mobile, web, and first-launch screens render identically without requiring any Legacy Collection archive.
 3. **Layout stability.** Themes do not change fixed control dimensions, row heights, touch target bounds (`Reach` 44px minimum), or focus geometry. Keyboard/gamepad navigation and CJK text-clipping audits remain intact across all themes.
-4. **Slint build-cost discipline.** Multi-style rendering uses shared static layers driven by theme colors and numeric parameters rather than duplicating component subtrees behind `if` conditionals (`docs/app.md §14`).
+4. **Slint build-cost discipline.** Multi-style rendering uses shared static layers driven by theme colors and numeric parameters rather than duplicating component subtrees behind `if` conditionals.
 
 ---
 
@@ -121,9 +121,9 @@ cursor = "#C49BFF"
 frame_stroke = "#4B249E"
 
 [games.exe5.colors]
-ground_top = "#0B4A5E"
-ground_bottom = "#06212C"
-line = "#59F7D6"
-cursor = "#59F7D6"
-frame_stroke = "#0A6368"
+ground_top = "#3E4036"
+ground_bottom = "#21231D"
+line = "#92D628"
+cursor = "#92D628"
+frame_stroke = "#4A6E14"
 ```

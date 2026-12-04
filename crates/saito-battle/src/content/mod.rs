@@ -321,7 +321,7 @@ impl Content {
         self.scripts.check_packs().map_err(saito_content_api::ContentError::new)?;
         if let [_, _, ..] = self.scripts.games()[..] {
             return Err(saito_content_api::ContentError::new(format!(
-                "content holds one game, and these are {} (docs/design/content-model-v2.md §4.0: a match plays one game)",
+                "content holds one game, and these are {} (a match plays one game)",
                 self.scripts.games().join(" and ")
             )));
         }

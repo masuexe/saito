@@ -441,7 +441,7 @@ pub fn game_of(text: &str) -> Result<String, String> {
 pub fn write(content: &Content, m: &Match) -> String {
     let file = to_file(content, m);
     let body = toml::to_string_pretty(&file).expect("a match file serializes");
-    format!("# A saito match (docs/frontend.md §6): play it from saito's matches folder, or render it with `saito-tool --match FILE --headless F`.\n\n{}", tidy(&body, &[("left", &file.left), ("right", &file.right)]))
+    format!("# A saito match: play it from saito's matches folder, or render it with `saito-tool --match FILE --headless F`.\n\n{}", tidy(&body, &[("left", &file.left), ("right", &file.right)]))
 }
 
 /// A side alone as TOML, under the table `key` (`[side]`), laid out as a
