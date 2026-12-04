@@ -1864,7 +1864,7 @@ export component NavicustTab inherits Rectangle {
         Rectangle {
             x: 56px;
             y: 4px;
-            width: max(96px, min(168px, style-val.preferred-width + 30px));
+            width: max(84px, min(168px, min(style-val.preferred-width + 30px, allowed-row.x - 64px)));
             height: parent.height - 8px;
             background: style-touch.has-hover ? Theme.raised-hover : Theme.raised;
             border-width: 1px;
@@ -1906,9 +1906,10 @@ export component NavicustTab inherits Rectangle {
                 }
             }
         }
-        HorizontalLayout {
-            x: parent.width - self.preferred-width - 10px;
+        allowed-row := HorizontalLayout {
+            x: parent.width - self.width - 10px;
             y: (parent.height - 16px) / 2;
+            width: self.preferred-width;
             height: 16px;
             spacing: 5px;
             alignment: end;
@@ -2118,8 +2119,9 @@ export component NavicustTab inherits Rectangle {
             y: (parent.height - self.height) / 2;
         }
         HorizontalLayout {
-            x: parent.width - self.preferred-width - 8px;
+            x: parent.width - self.width - 8px;
             y: (parent.height - 10px) / 2;
+            width: self.preferred-width;
             height: 10px;
             spacing: 6px;
             for ac in NavicustView.allowed-colors: Rectangle {
