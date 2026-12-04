@@ -55,6 +55,7 @@ export struct CardRow {
     // Per-card two-column detail (left: parameters, right: abilities & bugs; `S-153`).
     parameters: [CardLine],
     abilities: [CardLine],
+    tip: string,
     expanded: bool,
 }
 
@@ -72,6 +73,7 @@ export struct CardDetail {
     first: [CardLine],
     second-title: string,
     second: [CardLine],
+    tip: string,
 }
 
 // What the build's cards hold: how many cards, their MB against the most (`budget`: the game's cards cost MB); in a
@@ -167,6 +169,12 @@ export global PatchCardsView {
     public pure function slot-word(name: string) -> string {
         return @tr("Slot {}", name);
     }
+    public pure function card-tip(key: string) -> string {
+        if key == "exe5:piranha" {
+            return @tr("card-tip" => "Equipping this patch card while triggering a Support Bug in NaviCust grants both Rush and Beat support.");
+        }
+        return "";
+    }
     public pure function filter-label(key: string) -> string {
         if key == "hp" { return @tr("card-filter" => "HP"); }
         if key == "attack" { return @tr("card-filter" => "Attack"); }
@@ -230,13 +238,49 @@ global CardDrag {
     }
 }
 
+// Orange explanatory tip banner for patch cards with non-obvious mechanics (`S-212`).
+component CardTipBanner inherits Rectangle {
+    in property <string> text;
+    in property <color> fill: Theme.inset;
+    out property <length> natural-height: self.text == "" ? 0px : tip-text.preferred-height + 10px;
+    height: self.natural-height;
+    visible: self.text != "";
+    background: root.fill;
+    border-radius: 3px;
+    border-width: 1px;
+    border-color: Theme.warn.with-alpha(0.32);
+    clip: true;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: 3px;
+        height: parent.height;
+        background: Theme.warn;
+    }
+
+    tip-text := Text {
+        x: 10px;
+        y: 5px;
+        width: max(0px, parent.width - 16px);
+        text: root.text;
+        color: Theme.warn;
+        font-family: Theme.body;
+        font-size: 11px;
+        font-weight: 500;
+        wrap: word-wrap;
+    }
+}
+
 // Two-column Mod Card detail drawer (`S-153`): left = Parameter (参数), right = Ability & Bugs (能力).
 component CardDetailDrawer inherits Rectangle {
     in property <[CardLine]> parameters;
     in property <[CardLine]> abilities;
+    in property <string> tip;
     in property <bool> bad;
     property <length> col-w: max(40px, (self.width - 25px) / 2);
-    height: max(param-col.preferred-height, abil-col.preferred-height) + 14px;
+    property <length> cols-h: max(param-col.preferred-height, abil-col.preferred-height);
+    height: root.cols-h + 14px + (root.tip != "" ? tip-banner.height + 6px : 0px);
     background: Theme.inset;
     border-width: 1px;
     border-color: root.bad ? Theme.bad.with-alpha(0.5) : Theme.line;
@@ -289,7 +333,7 @@ component CardDetailDrawer inherits Rectangle {
         x: 8px + root.col-w + 4px;
         y: 7px;
         width: 1px;
-        height: max(0px, parent.height - 14px);
+        height: root.cols-h;
         background: Theme.line;
     }
 
@@ -327,6 +371,14 @@ component CardDetailDrawer inherits Rectangle {
             font-weight: 600;
             wrap: word-wrap;
         }
+    }
+
+    tip-banner := CardTipBanner {
+        x: 8px;
+        y: 7px + root.cols-h + 6px;
+        width: max(0px, parent.width - 14px);
+        text: root.tip;
+        fill: Theme.warn.with-alpha(0.09);
     }
 }
 
@@ -764,6 +816,7 @@ component CardLibraryDetailRowView inherits Rectangle {
         width: max(0px, parent.width - 12px);
         parameters: root.card.parameters;
         abilities: root.card.abilities;
+        tip: root.card.tip;
         bad: root.card.bad;
     }
 }
@@ -991,6 +1044,7 @@ component CardsLibraryPane inherits Rectangle {
             width: parent.width;
             parameters: PatchCardsView.library-detail.first;
             abilities: PatchCardsView.library-detail.second;
+            tip: PatchCardsView.library-detail.tip;
             bad: PatchCardsView.library-detail.problem != "" || PatchCardsView.library-detail.fault != "";
         }
     }
@@ -1235,6 +1289,16 @@ export component PatchCardsTab inherits Rectangle {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
+    CardTipBanner {
+        property <bool> has-refusal: PatchCardsView.detail.problem != "" || PatchCardsView.detail.fault != "";
+        x: 256px + 2 * (root.group-width + 24px);
+        y: self.has-refusal ? root.top + 42px : root.top + 14px;
+        width: root.group-width;
+        height: min(self.natural-height, self.has-refusal ? 56px : 78px);
+        visible: !Theme.handheld && PatchCardsView.detail.there && PatchCardsView.detail.tip != "";
+        text: PatchCardsView.detail.tip;
+    }
+
     // ---- The build's cards, framed: the title and the counts, the cards, what they add up to.
     PanelBack {
         x: 0;
@@ -1406,6 +1470,7 @@ export component PatchCardsTab inherits Rectangle {
                     visible: parent.open;
                     parameters: card.parameters;
                     abilities: card.abilities;
+                    tip: card.tip;
                     bad: card.bad;
                 }
             }
