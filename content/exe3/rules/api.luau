@@ -30,6 +30,8 @@ export type RulesState = {
     evercrse_ticks: number,
     evercrse_damage: number,
     guts_mg_armor: number,
+    b_full_charge: boolean,
+    chip_b_full_charge: boolean,
     initial_folder: { FolderEntry },
 }
 

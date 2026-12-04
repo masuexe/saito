@@ -2685,7 +2685,7 @@ local PUNK_ROLLER_KIND = new.kind {
 }
 
 type PunkState = {
-    move_id: number, -- 1=perimeter(180), 2=sine(360), 3=giantball(400), 4=rollers+slash(100/200)
+    move_id: number, -- 1=perimeter(180), 2=sine(360), 3=giantball(400), 4=rollers+slash(100/200), 5=standalone slash(200x2)
     b_win: number,
     df_win: number,
     df_step: number,
@@ -2780,6 +2780,41 @@ local function punk_spawn_afterimage(me: Object)
     })
 end
 
+local function punk_teleport_target(me: Object): number?
+    -- A6BE `0x080CA388..0x080CA498`: locate opponent actor (`OPP_BODY_MASK`, NOT panel alliance!)
+    -- across cols 2..6 (side 0) or 5..1 (side 1), step 1 col back, then scan backward to `back_col`
+    -- along row 2 stopping immediately on non-solid panels and skipping obstacles (`0x30800000`)
+    -- or enemy bodies. Never forbids opponent-owned panels so Punk can warp onto enemy territory.
+    local dir = if me.alliance == 0 then 1 else -1
+    local back_col = if me.alliance == 0 then 1 else 6
+    local far_col = if me.alliance == 0 then 6 else 1
+    local opp_body = h.OPP_BODY_MASK[me.alliance]
+    local found_col: number? = nil
+    for col = (if me.alliance == 0 then 2 else 5), far_col, dir do
+        for r = 1, 3 do
+            if bit32.btest(field.flags(col, r), opp_body) then
+                found_col = col
+                break
+            end
+        end
+        if found_col ~= nil then
+            break
+        end
+    end
+    if found_col == nil then
+        return nil
+    end
+    for col = found_col - dir, back_col, -dir do
+        if not field.valid(col, 2) or not field.solid(col, 2) then
+            return nil
+        end
+        if field.check(col, 2, h.SOLID_PANEL, 0x30800000) and not bit32.btest(field.flags(col, 2), opp_body) then
+            return col
+        end
+    end
+    return nil
+end
+
 local function punk_roll_step_hit(me: Object, s: PunkState, nx: number, ny: number, dmg: number, highlight: boolean): boolean
     local px, py = field.panel_at(nx, ny, me.alliance)
     if not field.valid(px, py) or not field.solid(px, py) then
@@ -2846,12 +2881,23 @@ local PUNK_KIND = new.kind {
                 s.home_x, s.home_y = me.panel_x, me.panel_y
                 s.last_px, s.last_py = me.panel_x, me.panel_y
                 s.trail_cd = 0
+                -- A6BE `0x080CA528` 5-move priority (competitive PvP assumes Key Item `0x39` WrstBand owned):
+                --   1. WrstBand && back_center && full_charge && Cmd2 (`↓→↓→`) -> Move 4 (Dual Rollers + Teleport 2x Wide Slash)
+                --   2. Cmd1 (`B -> Back`)                                      -> Move 3 (Giant Ball, 400+b)
+                --   3. back_center && full_charge (no command needed)          -> Move 5 (Action 0x10: Teleport 2x Wide Slash, 200+b x 2)
+                --   4. WrstBand (true in PvP) || hp <= max_hp / 4              -> Move 2 (Sine-Wave Roll, 360+b)
+                --   5. Fallback (no WrstBand & hp > 25%)                       -> Move 1 (Perimeter Roll, 180+b)
+                local back_col = if me.alliance == 0 then 1 else 6
+                local back_center = me.panel_x == back_col and me.panel_y == 2
+                local full_charge = api.state(me.alliance).chip_b_full_charge
+                if s.move_id == 4 and not (back_center and full_charge) then
+                    s.move_id = 0
+                end
                 if s.move_id == 0 then
-                    local owner = battle.player(me.alliance)
-                    if owner and owner.max_hp > 0 and owner.hp <= (owner.max_hp // 4) then
-                        s.move_id = 2 -- Sine-Wave Roll (`360 + bonus`)
+                    if back_center and full_charge then
+                        s.move_id = 5 -- Standalone Teleport + 2x Wide Slash (`200 + bonus` x 2)
                     else
-                        s.move_id = 1 -- Default Perimeter Roll (`180 + bonus`)
+                        s.move_id = 2 -- PvP WrstBand default: Sine-Wave Roll (`360 + bonus`)
                     end
                 end
                 if s.move_id == 3 then
@@ -2874,6 +2920,22 @@ local PUNK_KIND = new.kind {
                     end
                     s.stage = 0
                     s.timer = 80
+                elseif s.move_id == 5 then
+                    local stand_x = punk_teleport_target(me)
+                    if not stand_x then
+                        h.end_navi(me)
+                        return
+                    end
+                    local dir_init = if me.alliance == 0 then 1 else -1
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), h.WARP_OUT_FX)
+                    s.target_col = math.clamp(stand_x + dir_init, 1, 6)
+                    s.target_row = 2
+                    h.move_navi(me, stand_x, 2, 0)
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), h.WARP_IN_FX)
+                    me.visible = true
+                    h.set_navi_anim(me, 4)
+                    s.stage = 1
+                    s.timer = 10
                 else
                     h.set_navi_anim(me, 6)
                     s.stage = 0
@@ -2918,35 +2980,11 @@ local PUNK_KIND = new.kind {
                         return
                     end
                 end
-            elseif s.move_id == 4 then
+            elseif s.move_id == 4 or s.move_id == 5 then
                 if s.stage == 0 then
                     s.timer -= 1
                     if s.timer == 0 then
-                        local back_col = if me.alliance == 0 then 1 else 6
-                        local far_col = if me.alliance == 0 then 6 else 1
-                        local opp_side = bit32.bxor(me.alliance, 1)
-                        local start_scan = far_col
-                        for col = (if me.alliance == 0 then 2 else 5), far_col, dir do
-                            local has_opp_panel = false
-                            for r = 1, 3 do
-                                local p = field.panel(col, r)
-                                if p and p.alliance == opp_side then
-                                    has_opp_panel = true
-                                    break
-                                end
-                            end
-                            if has_opp_panel then
-                                start_scan = col - dir
-                                break
-                            end
-                        end
-                        local stand_x: number? = nil
-                        for col = start_scan, back_col, -dir do
-                            if field.check(col, 2, h.SOLID_PANEL, 0x3F800000) then
-                                stand_x = col
-                                break
-                            end
-                        end
+                        local stand_x = punk_teleport_target(me)
                         if not stand_x then
                             h.end_navi(me)
                             return
