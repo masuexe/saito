@@ -1786,9 +1786,10 @@ impl Window {
             }
         }
         let slot = cw.slot.min(SPECIAL_SLOT);
+        let name_blank = if self.layout.name_uses_dialogue_font { v.hud.dialogue_font.ground() } else { BLANK_8 };
         let blank_details = |w: &mut Window, picture: &Picture| {
             // sub_80287D2: the name's cells and the window's colors.
-            w.tiles.fill(w.layout.name, 2 * NAME_CELLS, BLANK_8);
+            w.tiles.fill(w.layout.name, 2 * NAME_CELLS, name_blank);
             w.palettes[9] = v.frame_palettes().first().copied().unwrap_or([0; 16]);
             w.put_picture(picture);
             w.palettes[10] = picture.palette;
@@ -1802,7 +1803,7 @@ impl Window {
         if cw.empty {
             let standard = v.frame_palettes().first().copied().unwrap_or([0; 16]);
             let len = if a.pictures.ok.tiles.is_empty() { a.picture_tiles() * Tiles::TILE } else { a.pictures.ok.tiles.pixels.len() };
-            let ground = Picture { tiles: Tiles { pixels: vec![BLANK_8; len] }, palette: standard };
+            let ground = Picture { tiles: Tiles { pixels: vec![name_blank; len] }, palette: standard };
             blank_details(self, &ground);
             return;
         }
@@ -1966,14 +1967,24 @@ impl Window {
         let c = chip;
         let data = v.b.content.chip(c);
         let name = text.strings.chip_name(&v.b.content, c);
-        let glyphs = crate::lookups::chip_name(v.hud, &v.b.content, c, name, problems);
-        if text.takes(name, Role::FittedCell) {
-            // The name's cells in the window's color, the words on the
-            // text layer in all eight of them (nothing follows the name).
-            self.tiles.put(self.layout.name, &fonts::cell_text(v.hud, &[], NAME_CELLS, NAME_SHIFT));
-            self.name = Some((name.to_string(), NAME_CELLS));
+        if self.layout.name_uses_dialogue_font {
+            let glyphs = crate::lookups::dialogue_chip_name(v.hud, &v.b.content, c, name, problems);
+            if text.takes(name, Role::FittedDialogue) {
+                self.tiles.fill(self.layout.name, 2 * NAME_CELLS, v.hud.dialogue_font.ground());
+                self.name = Some((name.to_string(), NAME_CELLS));
+            } else {
+                self.tiles.put(self.layout.name, &fonts::dialogue_cell_text(v.hud, &glyphs, NAME_CELLS));
+            }
         } else {
-            self.tiles.put(self.layout.name, &fonts::cell_text(v.hud, &glyphs, NAME_CELLS, NAME_SHIFT));
+            let glyphs = crate::lookups::chip_name(v.hud, &v.b.content, c, name, problems);
+            if text.takes(name, Role::FittedCell) {
+                // The name's cells in the window's color, the words on the
+                // text layer in all eight of them (nothing follows the name).
+                self.tiles.put(self.layout.name, &fonts::cell_text(v.hud, &[], NAME_CELLS, NAME_SHIFT));
+                self.name = Some((name.to_string(), NAME_CELLS));
+            } else {
+                self.tiles.put(self.layout.name, &fonts::cell_text(v.hud, &glyphs, NAME_CELLS, NAME_SHIFT));
+            }
         }
         // (The button chip's picture is its button's: EXE6's BeastOut's, the
         // Beast's the navi goes into.)
@@ -2464,14 +2475,13 @@ impl Window {
 
     /// The chip window's name on the text layer (the sharp text): over the
     /// name's cells where the window's map puts them, in their palette's
-    /// colors from 8 (`NAME_SHIFT`), cut to the window's columns on the
-    /// layer.
-    fn name_item(&self, text: &mut TextSink, place: Placement) {
+    /// dialogue ink (when `name_uses_dialogue_font`) or colors from 8
+    /// (`NAME_SHIFT`), cut to the window's columns on the layer.
+    fn name_item(&self, hud: &Hud, text: &mut TextSink, place: Placement) {
         let Some((name, cells)) = &self.name else { return };
         let Some(i) = self.map.iter().position(|e| e.tile == self.layout.name) else { return };
         let (col, row) = (i % COLUMNS, i / COLUMNS);
         let palette = &self.palettes[self.map[i].palette as usize & 15];
-        let shift = NAME_SHIFT as usize;
         // The cells the window shows, and where: the string sits where its
         // last shown cell puts it (sliding in, its first cells are still
         // past the screen's left edge, which the layer wraps to its right).
@@ -2481,7 +2491,14 @@ impl Window {
         let x = last_x - 8 * (last - col) as i32;
         let along: Vec<i32> = shown.iter().filter(|&&(c, px)| px == x + 8 * (c - col) as i32).map(|&(_, px)| px).collect();
         let (Some(&x0), Some(&x1)) = (along.first(), along.last()) else { return };
-        let item = TextItem::new(name.as_str(), Role::FittedCell, Rect::new(x, 8 * row as i32, 8 * *cells as i32, 16), palette[1 + shift], Some(palette[2 + shift]));
+        let rect = Rect::new(x, 8 * row as i32, 8 * *cells as i32, 16);
+        let item = if self.layout.name_uses_dialogue_font {
+            let ink = palette[hud.dialogue_font.ink() as usize & 15];
+            TextItem::new(name.as_str(), Role::FittedDialogue, rect, ink, None)
+        } else {
+            let shift = NAME_SHIFT as usize;
+            fonts::cell_item(hud, name.as_str(), Role::FittedCell, rect, palette[1 + shift], palette[2 + shift])
+        };
         let clip = Rect::new(x0, 0, x1 + 8 - x0, crate::compose::HEIGHT as i32);
         let past_ranged = self.map[i].palette & 15 >= 14;
         text.push(Plane::Hud, TextItem { clip, past_ranged, ..item });
@@ -3378,7 +3395,7 @@ pub fn draw<'a>(
     w.mark_icons(&v, place, problems);
     let items = text.mark();
     w.shape_items(text, place);
-    w.name_item(text, place);
+    w.name_item(v.hud, text, place);
     w.help_items(text, place);
     w.hd_art_item(text, place);
     w.hd_element_item(text, place);
@@ -3394,7 +3411,7 @@ pub fn draw<'a>(
         });
         let items = text.mark();
         p.shape_items(text, place);
-        p.name_item(text, place);
+        p.name_item(v.hud, text, place);
         p.help_items(text, place);
         p.hd_art_item(text, place);
         p.hd_element_item(text, place);
@@ -3421,10 +3438,10 @@ pub fn draw<'a>(
             let colors = &w.palettes[palette as usize & 15];
             let at = |c: i32, n: usize| Rect::new(layer_x(col + c, place.scroll), 8 * row, 8 * n as i32, 16);
             let past_ranged = palette & 15 >= 14;
-            text.push(Plane::Hud, TextItem { past_ranged, ..TextItem::new(name.as_str(), Role::Cell, at(0, *cells), colors[1], Some(colors[2])) });
+            text.push(Plane::Hud, TextItem { past_ranged, ..fonts::cell_item(v.hud, name.as_str(), Role::Cell, at(0, *cells), colors[1], colors[2]) });
             if let Some(code) = code {
                 let last = ADVANCE_NAME_CELLS as i32 - 1;
-                text.push(Plane::Hud, TextItem { past_ranged, ..TextItem::new(code.as_str(), Role::Cell, at(last, 1), colors[1], Some(colors[2])) });
+                text.push(Plane::Hud, TextItem { past_ranged, ..fonts::cell_item(v.hud, code.as_str(), Role::Cell, at(last, 1), colors[1], colors[2]) });
             }
         }
     }
@@ -3884,5 +3901,62 @@ mod tests {
         assert_eq!(at(162, 97), BLACK);
         assert_eq!(at(237, 97), BLACK);
         assert_eq!(at(238, 97), crate::compose::CLEAR);
+    }
+
+    #[test]
+    fn name_item_uses_fitted_dialogue_without_shadow_when_layout_uses_dialogue_font() {
+        let n = saito_assets::DialogueFont::TILED_WIDTH * saito_assets::DialogueFont::TILED_HEIGHT;
+        let mut g1 = vec![1u8; n]; // ground = 1
+        g1[3 * 8 + 2] = 3; // ink = 3
+        let mut hud = Hud {
+            dialogue_font: saito_assets::DialogueFont { pixels: g1, advances: vec![8], chars: vec!["A".into()] },
+            ..Hud::default()
+        };
+        hud.layout.font_outlined = true;
+        let mut map = [MapEntry::default(); COLUMNS * ROWS];
+        map[COLUMNS + 1] = MapEntry { tile: 0x1B8, hflip: false, vflip: false, palette: 9 };
+        let mut palettes = [[0u16; 16]; 16];
+        palettes[9][1] = 0x67BE; // cream plate
+        palettes[9][2] = 0x56B5; // corner AA silver
+        palettes[9][3] = 0x14A5; // charcoal ink
+        let w = Window {
+            tiles: LayerTiles::new(),
+            map,
+            palettes,
+            layout: saito_assets::CustomLayout { name: 0x1B8, name_uses_dialogue_font: true, ..saito_assets::CustomLayout::default() },
+            name: Some(("BigBomb".into(), NAME_CELLS)),
+            help: None,
+            help_lines: Vec::new(),
+            advance_names: Vec::new(),
+            damage: None,
+            labels: Vec::new(),
+            codes: Vec::new(),
+            form_name_tiles: Vec::new(),
+            record_mark: None,
+            picture_mark: None,
+            picture_known: None,
+            hd_art: None,
+            hd_element: None,
+            hd_form_names: Vec::new(),
+            picture_tiles: 56,
+            shapes: Vec::new(),
+            drawn_cells: vec![false; COLUMNS * ROWS],
+            empty_icons: Vec::new(),
+            blank_plates: Vec::new(),
+            buttons_laid: Vec::new(),
+            buttons: Vec::new(),
+            element_framed: None,
+            form_list: None,
+        };
+        let vf = crate::vfont::VectorFont::bundled();
+        let mut sink = TextSink::new(crate::textlayer::Enhancements::ALL, Some(&vf));
+        w.name_item(&hud, &mut sink, Placement::IN);
+        let items = sink.into_items();
+        assert_eq!(items.len(), 1);
+        let (_, item) = &items[0];
+        assert_eq!(item.role, Role::FittedDialogue);
+        assert_eq!(item.face, 0x14A5);
+        assert_eq!(item.shadow, None);
+        assert!(item.ink.is_none(), "EXE2 chip name uses thin DialogueFont, not outlined HudFont8x16");
     }
 }

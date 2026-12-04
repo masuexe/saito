@@ -166,6 +166,11 @@ pub enum Role {
     /// shorter, so that the descenders take one row and their shadow the
     /// next, the cells' last, as the original's do.
     FittedCell,
+    /// An 8x16 chip-window name drawn in the regular-weight dialogue font
+    /// (EXE2 `0x0800C5FC`: thin dark ink on the warm cream plate, no drop
+    /// shadow or outer stroke), sitting on the 8x16 cell baseline with short
+    /// descenders so it never clips into the chip art below.
+    FittedDialogue,
     /// The dialogue font's (the chatbox): lines 12 rows high whose
     /// capitals, digits and kana take rows 1 to 10 (the Japanese font's;
     /// the US font's capitals rows 0 to 10).
@@ -289,6 +294,7 @@ impl Role {
             // A g, some 3 pixels deep at this size, is drawn 1 deep
             // (the test `a_fitted_cells_descenders_end_in_its_cells`).
             Role::FittedCell => Style { descender: Some(1.0), ..plain },
+            Role::FittedDialogue => Style { weight: 400.0, descender: Some(1.0), ..plain },
             // (The chatbox's lines are cut where its sprites end, which
             // leaves a third line's descenders room: `chatbox::draw`.)
             Role::Dialogue => Style { cap: 9.0, baseline: 10.5, weight: 300.0, margin: 0.0, rows: 12.0, ..plain },
@@ -1300,9 +1306,16 @@ impl TextRenderer {
             place.y + (bottom * s).ceil() as i32,
         );
         // Short descenders: how far under the text's baseline its ink may
-        // reach (the box's bottom, less the shadow's offset at its most),
+        // reach (the box's bottom, less the bottom decoration's overhang:
+        // rim width when outlined, `SHADOW_MOST` when shadowed, 0 otherwise),
         // in frame pixels.
-        let floor = (item.rect.y + item.rect.h) as f32 - (item.rect.y as f32 + st.baseline) - SHADOW_MOST;
+        let bottom_pad = item
+            .ink
+            .as_ref()
+            .and_then(|i| i.rim.map(|_| i.rim_width))
+            .or(item.shadow.map(|_| SHADOW_MOST))
+            .unwrap_or(0.0);
+        let floor = (item.rect.y + item.rect.h) as f32 - (item.rect.y as f32 + st.baseline) - bottom_pad;
         let at = Laid { x0, baseline, k, floor, shown: item.shown.unwrap_or(usize::MAX) };
         let offset = (SHADOW * s).round().max(1.0) as i32;
         if let Some(f) = &item.fitted {
@@ -1478,9 +1491,11 @@ impl TextRenderer {
                 Some(c) => {
                     let mut grown = Mask::new(area);
                     self.paint_layout_grown(layout, st, at, place, area, ink.rim_width * s, &mut grown);
-                    // (An outline wider than a pixel fills what the letters
-                    // close in, as the pictures' do: ロ's inside.)
-                    if ink.rim_width > RIM {
+                    // (An outline wider than a pixel on display lettering fills what
+                    // the letters close in, as banner pictures do: ロ's inside.
+                    // Keep counters open on `Role::Cell` / `Role::FittedCell` so dense
+                    // CJK glyphs remain legible.)
+                    if matches!(item.role, Role::Lettering(_)) && ink.rim_width > RIM {
                         grown.fill_enclosed();
                     }
                     Some((color(c), grown))
@@ -2358,5 +2373,63 @@ mod tests {
         let mut faded_out = vec![0u32; w * h];
         crate::present::present(&faded_frame, Some(&mut r), &mut faded_out, w, h);
         assert_eq!(faded_out[24 * w + 20], fade_rgb(0xF05028, Fade::Black(8)));
+    }
+
+    #[test]
+    fn outlined_cell_draws_all_around_rim_behind_fill_without_plugging_counters() {
+        let mut r = renderer();
+        let (face, rim) = (0x7FFF, 0x001F); // white face, pure red rim for clear inspection
+        let item = TextItem {
+            ink: Some(crate::textlayer::Ink { fill: vec![face], rim: Some(rim), rim_width: 1.1, stepped: true }),
+            ..TextItem::new("O", Role::Cell, Rect::new(16, 16, 16, 16), face, None)
+        };
+        let frame = crate::render::Frame {
+            pixels: vec![0; WIDTH * HEIGHT],
+            depth: vec![u32::MAX; WIDTH * HEIGHT],
+            text: vec![item],
+            glide: None,
+            ..crate::render::Frame::default()
+        };
+        let scale = 4;
+        let (w, h) = (WIDTH * scale, HEIGHT * scale);
+        let mut out = vec![0u32; w * h];
+        crate::present::present(&frame, Some(&mut r), &mut out, w, h);
+        let (face_rgb, rim_rgb) = (to_rgb(face), to_rgb(rim));
+        let face_pts: Vec<(usize, usize)> = (0..w * h).filter(|&i| out[i] == face_rgb).map(|i| (i % w, i / w)).collect();
+        let rim_pts: Vec<(usize, usize)> = (0..w * h).filter(|&i| out[i] == rim_rgb).map(|i| (i % w, i / w)).collect();
+        assert!(!face_pts.is_empty() && !rim_pts.is_empty());
+        let (fx0, fy0) = (face_pts.iter().map(|p| p.0).min().unwrap(), face_pts.iter().map(|p| p.1).min().unwrap());
+        let (fx1, fy1) = (face_pts.iter().map(|p| p.0).max().unwrap(), face_pts.iter().map(|p| p.1).max().unwrap());
+        // Rim must extend beyond face on all four sides (left, right, top, bottom).
+        assert!(rim_pts.iter().any(|&(x, _)| x < fx0), "missing rim on left");
+        assert!(rim_pts.iter().any(|&(x, _)| x > fx1), "missing rim on right");
+        assert!(rim_pts.iter().any(|&(_, y)| y < fy0), "missing rim on top");
+        assert!(rim_pts.iter().any(|&(_, y)| y > fy1), "missing rim on bottom");
+        // Center of 'O' must stay transparent (black background 0), proving fill_enclosed did not plug counters.
+        let (cx, cy) = ((fx0 + fx1) / 2, (fy0 + fy1) / 2);
+        assert_eq!(out[cy * w + cx], 0, "counter of 'O' must stay open");
+    }
+
+    #[test]
+    fn fitted_dialogue_uses_regular_weight_and_stays_inside_cell_height() {
+        let mut r = renderer();
+        let st = Role::FittedDialogue.style();
+        assert_eq!(st.weight, 400.0);
+        assert_eq!(st.baseline, Role::FittedCell.style().baseline);
+        let item = TextItem::new("BigBomb", Role::FittedDialogue, Rect::new(8, 8, 64, 16), 0x7FFF, None);
+        let frame = crate::render::Frame {
+            pixels: vec![0; WIDTH * HEIGHT],
+            depth: vec![u32::MAX; WIDTH * HEIGHT],
+            text: vec![item],
+            glide: None,
+            ..crate::render::Frame::default()
+        };
+        let scale = 4;
+        let (w, h) = (WIDTH * scale, HEIGHT * scale);
+        let mut out = vec![0u32; w * h];
+        crate::present::present(&frame, Some(&mut r), &mut out, w, h);
+        // Every lit pixel must stay inside rows [8*4, 24*4) — never spilling into chip art below.
+        let max_y = (0..w * h).filter(|&i| out[i] != 0).map(|i| i / w).max().unwrap();
+        assert!(max_y < (8 + 16) * scale, "descender spilled past 16px box: max_y={max_y}");
     }
 }

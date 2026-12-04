@@ -15,9 +15,50 @@
 //! box the original's glyphs take.
 
 use crate::compose::Layer;
-use crate::textlayer::{Align, Plane, Rect, TextItem, TextSink};
+use crate::textlayer::{Align, Ink, Plane, Rect, TextItem, TextSink};
 use crate::vfont::Role;
 use saito_assets::{DialogueFont, Hud, Palette, Tiles};
+
+/// Outer stroke width (in frame pixels) for games whose 8x16 HUD font wraps
+/// bold glyphs in an all-around dark outline (`HudLayout::font_outlined`:
+/// EXE2's `HudFont8x16`).
+pub const CELL_OUTLINE_RIM: f32 = 1.1;
+
+/// Build a [`TextItem`] for an 8x16 HUD-font string: an all-around outer
+/// stroke (`Ink::rim`) when `hud.layout.font_outlined` is set, or a
+/// directional drop shadow otherwise.
+pub fn cell_item(hud: &Hud, text: impl Into<String>, role: Role, rect: Rect, face: u16, edge: u16) -> TextItem {
+    if hud.layout.font_outlined {
+        TextItem {
+            ink: Some(Ink { fill: vec![face], rim: Some(edge), rim_width: CELL_OUTLINE_RIM, stepped: true }),
+            ..TextItem::new(text, role, rect, face, None)
+        }
+    } else {
+        TextItem::new(text, role, rect, face, Some(edge))
+    }
+}
+
+/// A string in an 8x16 tiled [`DialogueFont`], packed into column-paired 8x8
+/// GBA tiles (top, then bottom) for `cells` cells at palette shift 0, padded
+/// with glyph 0 (the font's ground plate). Used by EXE2's Custom Screen chip
+/// name (`0x0800C5FC` US / `0x0800C4B4` JP).
+pub fn dialogue_cell_text(hud: &Hud, glyphs: &[u16], cells: usize) -> Tiles {
+    let font = &hud.dialogue_font;
+    let ground = font.ground();
+    let (gw, gh) = font.glyph_size();
+    let mut out = Tiles { pixels: Vec::with_capacity(cells * 2 * Tiles::TILE) };
+    for k in 0..cells {
+        let g = glyphs.get(k).copied().unwrap_or(0) as usize;
+        match font.glyph(g) {
+            Some(px) if gw == DialogueFont::TILED_WIDTH && gh == DialogueFont::TILED_HEIGHT => {
+                out.pixels.extend_from_slice(&px[..Tiles::TILE]);
+                out.pixels.extend_from_slice(&px[Tiles::TILE..2 * Tiles::TILE]);
+            }
+            _ => out.pixels.extend(std::iter::repeat_n(ground, 2 * Tiles::TILE)),
+        }
+    }
+    out
+}
 
 /// A string in the 8x16 font, laid into tiles as `renderTextGfx_8045F8C`
 /// does: `cells` glyph cells of two tiles each (top, then bottom), the
@@ -93,7 +134,7 @@ pub fn layer_text(
 ) {
     if sink.takes(text, role) {
         let n = box_cells(sink, text, glyphs.len().min(cells), role) as i32;
-        let item = TextItem::new(text, role, Rect::new(x, y, 8 * n, 16), palette[1], Some(palette[2]));
+        let item = cell_item(hud, text, role, Rect::new(x, y, 8 * n, 16), palette[1], palette[2]);
         sink.push(plane, TextItem { align, ..item });
     } else {
         draw_cell_text(layer, hud, glyphs, cells, palette, x, y);
@@ -111,7 +152,7 @@ pub fn layer_line(sink: &mut TextSink, plane: Plane, layer: &mut Layer, hud: &Hu
     let text = words[lead..used].concat();
     if !text.is_empty() && sink.takes(&text, Role::Cell) {
         let rect = Rect::new(x + 8 * lead as i32, y, 8 * (used - lead) as i32, 16);
-        sink.push(plane, TextItem::new(text, Role::Cell, rect, palette[1], Some(palette[2])));
+        sink.push(plane, cell_item(hud, text, Role::Cell, rect, palette[1], palette[2]));
     } else {
         draw_cell_text(layer, hud, glyphs, glyphs.len(), palette, x, y);
     }
@@ -233,5 +274,43 @@ mod tests {
         assert_eq!(&image[0..8], &[1; 8]);
         assert_eq!(&image[8..16], &[0; 8]);
         assert_eq!(&image[15 * 16..15 * 16 + 8], &[2; 8]);
+    }
+
+    #[test]
+    fn cell_item_switches_between_drop_shadow_and_all_around_outline() {
+        let mut hud = Hud::default();
+        let rect = Rect::new(8, 16, 48, 16);
+        let shadowed = cell_item(&hud, "Canon", Role::Cell, rect, 0x7FFF, 0x18C6);
+        assert_eq!(shadowed.shadow, Some(0x18C6));
+        assert!(shadowed.ink.is_none());
+
+        hud.layout.font_outlined = true;
+        let outlined = cell_item(&hud, "Canon", Role::Cell, rect, 0x7FFF, 0x18C6);
+        assert_eq!(outlined.shadow, None);
+        let ink = outlined.ink.as_ref().expect("outlined HUD font emits Ink rim");
+        assert_eq!(ink.fill, vec![0x7FFF]);
+        assert_eq!(ink.rim, Some(0x18C6));
+        assert_eq!(ink.rim_width, CELL_OUTLINE_RIM);
+        assert!(outlined.is_string());
+    }
+
+    #[test]
+    fn dialogue_cell_text_packs_8x16_tiles_and_pads_with_ground() {
+        let n = DialogueFont::TILED_WIDTH * DialogueFont::TILED_HEIGHT;
+        // Glyph 0 (space): all ground (1). Glyph 1 ('A'): top half 3, bottom half 2.
+        let mut pixels = vec![1u8; n];
+        let mut g1 = vec![3u8; Tiles::TILE];
+        g1.extend(std::iter::repeat_n(2u8, Tiles::TILE));
+        pixels.extend(g1);
+        let hud = Hud {
+            dialogue_font: DialogueFont { pixels, advances: vec![8, 8], chars: vec![" ".into(), "A".into()] },
+            ..Hud::default()
+        };
+        let tiles = dialogue_cell_text(&hud, &[1], 2);
+        assert_eq!(tiles.len(), 4);
+        assert!(tiles.get(0).unwrap().iter().all(|&v| v == 3), "top tile of glyph 1");
+        assert!(tiles.get(1).unwrap().iter().all(|&v| v == 2), "bottom tile of glyph 1");
+        assert!(tiles.get(2).unwrap().iter().all(|&v| v == 1), "padded cell top = ground");
+        assert!(tiles.get(3).unwrap().iter().all(|&v| v == 1), "padded cell bottom = ground");
     }
 }

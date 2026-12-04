@@ -1023,7 +1023,7 @@ pub fn draw<'a>(
             // shadow (the user: "the ???? trap font should use the telop
             // font").
             if text.takes("????", Role::Cell) {
-                text.push(Plane::Hud, TextItem::new("????", Role::Cell, Rect::new(x, 16, 32, 16), pal[1], Some(pal[2])));
+                text.push(Plane::Hud, fonts::cell_item(hud, "????", Role::Cell, Rect::new(x, 16, 32, 16), pal[1], pal[2]));
                 continue;
             }
             for i in 0..8i32 {
@@ -2876,7 +2876,7 @@ fn name_parts<'a>(
     }
     let mut items: Vec<TextItem> = font
         .then(|| {
-            let item = TextItem::new(words, Role::Cell, Rect::new(x, y, 8 * cells as i32, 16), pal[1], Some(pal[2]));
+            let item = fonts::cell_item(hud, words, Role::Cell, Rect::new(x, y, 8 * cells as i32, 16), pal[1], pal[2]);
             TextItem { align: Align::Center, vscale, ..item }
         })
         .into_iter()

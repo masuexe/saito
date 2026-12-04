@@ -38,8 +38,12 @@ use swash::{CacheKey, FontRef, GlyphId};
 const SIZE: f32 = 12.0;
 
 /// Where a glyph's shadow falls from each of its pixels: right, below, and
-/// both (the 8x16 font's own shadow).
+/// both (the 8x16 font's directional drop shadow in EXE3–6).
 const SHADOW: [(i32, i32); 3] = [(1, 0), (0, 1), (1, 1)];
+
+/// 8-connected 3x3 structuring element for morphological dilation of an
+/// all-around pixel outline (EXE2's `HudFont8x16`).
+const OUTLINE: [(i32, i32); 8] = [(-1, -1), (0, -1), (1, -1), (-1, 0), (1, 0), (-1, 1), (0, 1), (1, 1)];
 
 /// Whether `c` is of the Private Use Area: a mark of the game's, which the
 /// pack draws.
@@ -184,7 +188,7 @@ impl PixelText {
     /// Whether `role`'s font draws every character of `text`, and the
     /// game's graphics every mark of the game's in it (spaces always).
     pub fn covers(&self, text: &str, role: Role) -> bool {
-        let own = if role == Role::Dialogue { &self.own.dialogue } else { &self.own.cells };
+        let own = if matches!(role, Role::Dialogue | Role::FittedDialogue) { &self.own.dialogue } else { &self.own.cells };
         let font = self.face(role).font();
         text.chars().all(|c| match private(c) {
             true => own.contains_key(&c),
@@ -223,13 +227,14 @@ impl PixelText {
 
     fn lay(&mut self, text: &str, role: Role) -> Laid {
         let cells = role != Role::Dialogue;
+        let use_dialogue_own = matches!(role, Role::Dialogue | Role::FittedDialogue);
         // The baseline, down from the box's top: the hanzi's ink ends on the
         // row the role's capitals end on (the row above its baseline).
         let baseline = role.baseline().ceil() as i32 + self.face(role).bottom.round() as i32;
         let mut pen = 0;
         let mut pieces = Vec::new();
         for c in text.chars() {
-            let own = if cells { &self.own.cells } else { &self.own.dialogue };
+            let own = if use_dialogue_own { &self.own.dialogue } else { &self.own.cells };
             if let Some(g) = own.get(&c) {
                 pieces.push(Piece { x: pen, y: g.top, glyph: Some(g.clone()), shadowed: false });
                 pen += g.advance;
@@ -285,7 +290,13 @@ impl PixelText {
         }) else {
             return;
         };
-        let (cw, ch) = ((cx1 - cx + 1) as usize, (cy1 - cy + 1) as usize);
+        let rim = item.ink.as_ref().and_then(|i| i.rim);
+        let edge = rim.or(item.shadow);
+        // Expand canvas by 1px on all 4 sides for an all-around outline, or
+        // +1px right and down for a directional drop shadow.
+        let (pad_lt, pad_rb) = if rim.is_some() { (1, 1) } else { (0, 1) };
+        let (cx, cy) = (cx - pad_lt, cy - pad_lt);
+        let (cw, ch) = ((cx1 - cx + pad_rb) as usize, (cy1 - cy + pad_rb) as usize);
         let mut canvas = vec![0u8; cw * ch];
         let at = |x: i32, y: i32| (y - cy) as usize * cw + (x - cx) as usize;
         for p in &shown {
@@ -298,12 +309,19 @@ impl PixelText {
                 }
             }
         }
-        if item.shadow.is_some() {
+        let footprint: &[(i32, i32)] = if rim.is_some() {
+            &OUTLINE
+        } else if item.shadow.is_some() {
+            &SHADOW
+        } else {
+            &[]
+        };
+        if !footprint.is_empty() {
             for p in shown.iter().filter(|p| p.shadowed) {
                 let Some(g) = &p.glyph else { continue };
                 for (k, _) in g.px.iter().enumerate().filter(|&(_, &v)| v == 1) {
                     let (x, y) = (x0 + p.x + g.left + (k % g.w) as i32, r.y + p.y + (k / g.w) as i32);
-                    for (dx, dy) in SHADOW {
+                    for &(dx, dy) in footprint {
                         let c = &mut canvas[at(x + dx, y + dy)];
                         if *c == 0 {
                             *c = 2;
@@ -315,9 +333,9 @@ impl PixelText {
         let width = frame.width();
         let clip = item.clip.intersect(Rect::new(0, 0, width as i32, frame.height() as i32));
         let fade = |c: u16| apply_fade(apply_fade(c, item.fades[0]), item.fades[1]);
-        let colors = [0, fade(item.face), item.shadow.map_or(0, fade)];
+        let colors = [0, fade(item.face), edge.map_or(0, fade)];
         let mut put = |x: i32, y: i32, v: u8| {
-            if v == 0 || (v == 2 && item.shadow.is_none()) || x < clip.x || x >= clip.x + clip.w || y < clip.y || y >= clip.y + clip.h {
+            if v == 0 || (v == 2 && edge.is_none()) || x < clip.x || x >= clip.x + clip.w || y < clip.y || y >= clip.y + clip.h {
                 return;
             }
             let i = y as usize * width + x as usize;
@@ -439,5 +457,69 @@ mod tests {
         let two = drawn(TextItem { shown: Some(2), ..item.clone() }, u32::MAX);
         let width = p.width("进行", Role::Dialogue);
         assert!(!two.is_empty() && two.iter().all(|&i| ((i % WIDTH) as i32) < 40 + width + 1) && two.len() < whole.len());
+    }
+
+    /// Outlined items dilate all 8 neighbors around every face pixel (including
+    /// top and left edges without clipping) and keep face pixels on top.
+    #[test]
+    fn outlined_item_dilates_all_eight_neighbors_without_clipping() {
+        use crate::textlayer::Ink;
+        let (face, rim) = (0x7FFF, 0x18C6);
+        let item = TextItem {
+            ink: Some(Ink { fill: vec![face], rim: Some(rim), rim_width: 1.0, stepped: true }),
+            ..TextItem::new("大", Role::Cell, Rect::new(20, 20, 16, 16), face, None)
+        };
+        let mut f = frame(vec![item]);
+        let mut p = PixelText::new(Cut::Simplified).unwrap();
+        p.draw(&mut f);
+        let face_px: Vec<(usize, usize)> = (0..WIDTH * HEIGHT)
+            .filter(|&i| f.pixels[i] == face)
+            .map(|i| (i % WIDTH, i / WIDTH))
+            .collect();
+        assert!(!face_px.is_empty());
+        // Every 8-neighbor of a face pixel that is not itself a face pixel must be rim.
+        let mut had_above = false;
+        let mut had_left = false;
+        for &(x, y) in &face_px {
+            for &(dx, dy) in &OUTLINE {
+                let (nx, ny) = ((x as i32 + dx) as usize, (y as i32 + dy) as usize);
+                let px = f.pixels[ny * WIDTH + nx];
+                assert!(px == face || px == rim, "neighbor ({nx},{ny}) of face ({x},{y}) got {px:#x}");
+                if px == rim && dy < 0 {
+                    had_above = true;
+                }
+                if px == rim && dx < 0 {
+                    had_left = true;
+                }
+            }
+        }
+        assert!(had_above && had_left, "outline must wrap above and left, not just drop shadow");
+    }
+
+    /// `Role::FittedDialogue` uses the pack's dialogue font for plain ASCII/marks
+    /// alongside MuzaiPixel for CJK so mixed chip names stay thin and consistent.
+    #[test]
+    fn fitted_dialogue_uses_dialogue_own_glyphs_for_ascii() {
+        use saito_assets::{DialogueFont, Tiles};
+        let n = DialogueFont::TILED_WIDTH * DialogueFont::TILED_HEIGHT;
+        let mut g_v = vec![1u8; n];
+        // Put a single thin stroke (ink = 3) in the dialogue font's 'V'.
+        g_v[5 * 8 + 3] = 3;
+        let mut hud_font = Tiles { pixels: vec![0; 2 * Tiles::TILE] };
+        hud_font.pixels.fill(1);
+        let hud = Hud {
+            font: hud_font,
+            font_chars: vec!["V".into()],
+            dialogue_font: DialogueFont { pixels: g_v, advances: vec![8], chars: vec!["V".into()] },
+            ..Hud::default()
+        };
+        let mut p = PixelText::new(Cut::Simplified).unwrap();
+        p.use_pack(&hud);
+        let ink = 0x14A5;
+        let mut f = frame(vec![TextItem::new("V", Role::FittedDialogue, Rect::new(16, 8, 16, 16), ink, None)]);
+        p.draw(&mut f);
+        let lit: Vec<usize> = (0..WIDTH * HEIGHT).filter(|&i| f.pixels[i] == ink).collect();
+        assert_eq!(lit.len(), 1, "must draw the 1-pixel dialogue glyph, not the filled HUD font glyph");
+        assert_eq!(lit[0], (8 + 5) * WIDTH + (16 + 3));
     }
 }

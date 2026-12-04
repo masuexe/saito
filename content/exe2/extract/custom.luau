@@ -9,9 +9,9 @@
 --   2. `WINDOW_TILES` has 33 tiles (0x01..0x21); append the 9 `OK` button tiles (`AUX + 0x5A0`) as tiles 0x22..0x2A
 --      and stamp them onto `WINDOW_MAP` cols 11..13, rows 14..16 (matching `0x0800C788`), plus `0x9010` at col 5,
 --      rows 10..11 so no battlefield pixels show between the element icon and the 3 power digits.
---   3. `FRAME_PALETTES` has 1 window frame palette (slot 0 -> BG9, shared by Standard/Mega/Giga chips), with unused
---      BG9 indices 7 and 13 hosting the OK/Emblem crimson/red accents so indices 8..10 (`NAME_SHIFT = 8`) provide the
---      chip-name plate (`#67be`), charcoal ink (`#14a5`), and silver shadow (`#4651`).
+--   3. `FRAME_PALETTES` has 1 unmodified window frame palette (slot 0 -> BG9, shared by Standard/Mega/Giga chips):
+--      `0x0800C5FC` US / `0x0800C4B4` JP renders the chip name with `DialogueFont` at shift 0 (indices 1..3 = cream
+--      plate `#f0e8c8`, corner-AA silver `#b0a8a8`, charcoal ink `#282828`), leaving indices 8..9 intact for OK/Emblem.
 --   4. `CODES` joins 27 glyphs ('A'..'Z', '*') + 1 blank glyph = 28 glyphs; `detail_blank = 7` in `IconPal` (BG11).
 --   5. `REGULAR` (`0x0800CCC4` at x=2, y=100) stores 2 frames of 4x2 tiles and vertically flips row 0 for row 2;
 --      build canonical 4x4 frames (`row 0`, `row 1`, V-flipped `row 0`, 4 blank tiles) sharing `cursor_palette`.
@@ -82,8 +82,7 @@ custom.ADD_PICTURE = {
 } :: Details
 custom.ADD_BUTTON = "add"
 
--- Nibble remappings so BG9 (`FramePal[0]`), BG11 (`IconPal[0]`), and OBJ12 (`cursor_palette`) have zero index collisions:
-local BG9_REMAP: { [number]: number } = { [8] = 7, [9] = 13 }
+-- Nibble remappings so BG11 (`IconPal[0]`) and OBJ12 (`cursor_palette`) have zero index collisions:
 local ELEM_REMAP: { [number]: number } = { [3] = 7, [4] = 8, [7] = 9, [8] = 11, [9] = 12, [12] = 13 }
 local WOOD_ELEM_REMAP: { [number]: number } = { [3] = 7, [4] = 8, [7] = 9, [8] = 11, [9] = 12, [12] = 13, [13] = 11 }
 local CODES_REMAP: { [number]: number } = { [3] = 7, [4] = 8 }
@@ -183,17 +182,13 @@ local function window_emblem(rom: Rom, aux_addr: number): WindowEmblem
     for i = 0, EMBLEM_STEP_COUNT - 1 do
         steps[i] = rom:u8(steps_ptr + i)
     end
-    local emblem_aux = gba.join({
-        gba.tiles(rom, aux_addr, 0x900),
-        remap_tiles(rom, aux_addr + 0x900, 0x240, BG9_REMAP),
-    })
     return {
         x = 12,
         y = 0,
         width = EMBLEM_WIDTH,
         height = EMBLEM_HEIGHT,
         first_tile = 0x80,
-        tiles = emblem_aux,
+        tiles = gba.tiles(rom, aux_addr, AUX_TILES.len),
         frames = frames,
         steps = steps,
     }
@@ -229,19 +224,12 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
     local add_corners = exe2_corners(rom, rom:u32(cursor_tbl + 8))
 
     local raw_frame_pal = palette(rom, at(rom, FRAME_PALETTES))
-    local frame_pal = clone_palette(raw_frame_pal)
-    -- Relocate OK/Emblem accents from BG9 indices 8, 9 to unused indices 7, 13 so `NAME_SHIFT = 8` (indices 8, 9, 10)
-    -- renders chip names with the light ice-blue plate (`[2]`), charcoal ink (`[4]`), and silver shadow (`[11]`).
-    frame_pal[8] = raw_frame_pal[9]
-    frame_pal[14] = raw_frame_pal[10]
-    frame_pal[9] = raw_frame_pal[2]
-    frame_pal[10] = raw_frame_pal[4]
 
     local aux_addr = at(rom, AUX_TILES.place)
-    -- Append the 9 remapped `OK` button tiles (`AUX + 0x5A0`) after the 33 window tiles (`0x01..0x21`) as `0x22..0x2A`.
+    -- Append the 9 `OK` button tiles (`AUX + 0x5A0`) after the 33 window tiles (`0x01..0x21`) as `0x22..0x2A`.
     local window_tiles = gba.join({
         custom.tiles(rom, WINDOW_TILES),
-        remap_tiles(rom, aux_addr + 0x5A0, 0x120, BG9_REMAP),
+        gba.tiles(rom, aux_addr + 0x5A0, 0x120),
     })
     -- Picked column border cells (`AUX + 0x840`, tiles 0xC2..0xC5: 2 empty + 2 filled).
     local column_cells = gba.tiles(rom, aux_addr + 0x840, 0x80)
@@ -383,6 +371,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
             column_columns = { 11, 14 },
             column_row = 3,
             form_names_at = { 1, 1 },
+            name_uses_dialogue_font = true,
         },
         -- "CHIP SELECT" label over the dealt slots (row 12 cols 5..9: tiles 0x14..0x18, color 5 on plate).
         labels = { { name = "chip-select", first = 0x14, last = 0x18, top = 3, bottom = 6, letters = { 5 } } },
@@ -391,7 +380,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
         window_maps = { window_map },
         window_patches = window_patches,
         column_cells = column_cells,
-        frame_palettes = { frame_pal },
+        frame_palettes = { raw_frame_pal },
         icon_palette = icon_pal,
         gray_palette = palette(rom, at(rom, ICON_PALETTE) + 0x20),
         chip_art = chip_arts,

@@ -225,6 +225,16 @@ pub fn chip_name(hud: &Hud, c: &Content, chip: ChipHandle, name: &str, problems:
     glyphs
 }
 
+/// A chip's name (`name`, its display text) in the dialogue font's glyphs
+/// (EXE2's Custom Screen chip name, `0x0800C5FC` US / `0x0800C4B4` JP).
+pub fn dialogue_chip_name(hud: &Hud, c: &Content, chip: ChipHandle, name: &str, problems: &mut Problems) -> Vec<u16> {
+    let (glyphs, missing) = crate::fonts::dialogue_glyphs(&hud.dialogue_font, name);
+    if problems.lookup(Lookup::ChipName(chip)) && !missing.is_empty() {
+        problems.note(format!("chip {:?} is named {name:?}, but the game's dialogue font has no glyph for {missing:?}", key(c, chip)));
+    }
+    glyphs
+}
+
 /// What the chip window shows of a chip besides its name and picture: its
 /// frame's colors (`frame_palettes`, by class: a dark chip's dark), its
 /// element's icon and colors, its code's glyph. Returns the frame's

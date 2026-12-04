@@ -383,6 +383,7 @@ function hud.hud(set: Set, names: AssetNames): Hud
         -- `ActorInfoTable` (`[0x08015150]` US / `[0x08014FDC]` JP): MegaMan entry[0] byte +2 = 0x32 (50 px).
         navi_hp_dy = -50,
         timer_uses_banner_digits = true,
+        font_outlined = true,
         chatbox_text = CHATBOX_TEXT,
         chatbox_arrows = { CHATBOX_ARROW_AT, CHATBOX_ARROW_AT },
         telop = telop(rom),

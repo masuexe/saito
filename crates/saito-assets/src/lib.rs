@@ -609,6 +609,10 @@ pub struct HudLayout {
     /// (EXE3's `0x080102E0`); also suppresses the top-row "TIME UP!" text
     /// during `fight::JUDGE` (EXE3 plays `BannerRole::TimeUp` instead).
     pub timer_uses_banner_digits: bool,
+    /// The 8x16 HUD font wraps each glyph's face in a full all-around dark
+    /// outline (`HudFont8x16` in EXE2) rather than a directional drop shadow
+    /// right and down (EXE3–6).
+    pub font_outlined: bool,
     /// Where the chatbox's text starts (its sprites' top left:
     /// `chatbox_runScript`'s text place, EXE6's (0x33, 0x6C); EXE4's
     /// 0x0804E3B4: (0x3F, 0x6D) in the US games, which a language's
@@ -635,6 +639,7 @@ impl Default for HudLayout {
             message: (7, 2, 17),
             judge_from_hold: false,
             timer_uses_banner_digits: false,
+            font_outlined: false,
             chatbox_text: (0x33, 0x6C),
             chatbox_arrows: [(0xE2, 0x8D), (0xCA, 0x8D)],
             telop: None,

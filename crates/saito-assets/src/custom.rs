@@ -206,6 +206,10 @@ pub struct CustomLayout {
     /// Where it lays the form list window's names (EXE6's `sub_802794A`):
     /// the first's column and row, each 9x2, one under another.
     pub form_names_at: [u8; 2],
+    /// The chip window's name renders with the 8x16 `DialogueFont` at palette
+    /// shift 0 (EXE2 `0x0800C5FC` US / `0x0800C4B4` JP: thin charcoal ink on
+    /// the warm cream plate in BG9) rather than `Hud::font` at `NAME_SHIFT = 8`.
+    pub name_uses_dialogue_font: bool,
 }
 
 /// Where the cursor's corners go over a slot (`sub_8028820`): the slot's
