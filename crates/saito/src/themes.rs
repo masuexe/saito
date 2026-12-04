@@ -1,4 +1,4 @@
-//! UI theme engine and `.saitotheme` plugin loader (`docs/design/ui-themes.md`).
+//! UI theme engine and `.saitotheme` plugin loader (`docs/ui-themes.md`).
 //!
 //! Provides two built-in themes — `pet-hd` (HD Vector PET, default) and `terminal` (classic dark network
 //! terminal driven by `content/<game>/look.toml`) — plus user-installed themes in `crate::paths::themes()`

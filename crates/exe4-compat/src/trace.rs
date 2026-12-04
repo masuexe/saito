@@ -747,7 +747,7 @@ impl Round {
             let slots: Vec<Option<u8>> = unhex(&c.on)?.into_iter().map(|n| (n != 0xFF).then_some(n)).collect();
             let (facts, waiting) = crate::setup::patch_cards(content, compat, &slots)?;
             if let Some(n) = waiting.first() {
-                return Err(format!("side {side}'s patch card {n}: not ported yet (docs/design/exe4-map.md §18)"));
+                return Err(format!("side {side}'s patch card {n}: not ported yet"));
             }
             cards[side] = facts;
         }

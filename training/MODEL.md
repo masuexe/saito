@@ -27,7 +27,7 @@ order, counts `C`, widths `W` and id counts `I` come from its `spec`.
   - `git_commit`, `git_dirty`, `update`, `decisions`: provenance only.
 - The pointer set is `model.pointer_set` (`"slots"`). Its tokens, in order, are screen actions `0 .. slots-1`;
   screen actions `slots ..` are the entries of the rules' form list (EXE6's Crosses), which the navigator chooses
-  in the list (docs/design/training-ai.md §4.2).
+  in the list.
 
 ## Inputs
 

@@ -2,25 +2,35 @@
 
 <h1 align="center">彩斗 saito</h1>
 
-<p align="center">Rollback netplay for Mega Man Battle Network 4, 5 and 6 · <b>EXESSR Hub</b> community fork (<code>top.exessrhub.saito</code>).</p>
+<p align="center">Rollback netplay for Mega Man Battle Network (EXE) · <b>EXESSR Hub</b> community fork (<code>top.exessrhub.saito</code>).</p>
 
 <p align="center">
   <a href="https://github.com/masuexe/saito/releases"><b>Releases</b></a> ·
   <a href="https://github.com/masuexe/saito">Repository</a>
 </p>
 
-**彩斗 saito** is a community-maintained rollback netplay client for Battle Network 4, 5 and 6 by **EXESSR Hub**, forked from the upstream project (`v0.26.1`) under MPL-2.0 with:
+**彩斗 saito** is a community-maintained rollback netplay client for the Mega Man Battle Network (Rockman EXE) series by **EXESSR Hub**, forked from the upstream project (`v0.26.1`) under MPL-2.0 with:
 
 - **Strict isolation from upstream services & formats:** upstream endpoints are removed, builds/rulesets/replays use dedicated `.saitotactic` / `.saitoruleset` / `.saitoreplay` formats (`STRP`), and netplay/nearby protocols are isolated so legacy `saito` formats and peers are rejected even if renamed.
-- **Bundled offline CJK game content:** self-contained `content/` tables for EXE4, EXE5, and EXE6 without remote catalog fetching.
+- **Bundled offline CJK game content:** self-contained `content/` tables without remote catalog fetching (EXE3, EXE4, EXE5, and EXE6 playable; EXE2 in active development).
 - **CJK-only localization:** 简体中文 (`zh-Hans`), 日本語 (`ja`), and 한국어 (`ko`, with Japanese battle-text fallback).
 - **Online & Direct Connect:** make a room with a friend (with your own signaling server URL or direct IP:port), choose your input delay, reconnect dropped matches seamlessly.
-- **Builds & Practice:** pick a navi, customize your folder, NaviCust, patch cards, souls/Crosses, Beast Out, or fight an AI/second-pad practice dummy.
+- **Builds & Practice:** pick a navi, customize your folder, NaviCust, Style/Souls/Crosses, Beast Out, patch cards, or fight an AI/second-pad practice dummy.
 - **Replays:** every online match is recorded to `.saitoreplay`, playable frame-by-frame or exportable to MP4.
+
+## Roadmap
+
+### Mainline 1v1 Battles
+- **Playable:** `EXE6` · `EXE5` · `EXE4` · `EXE3` *(ongoing ROM accuracy polish)*
+- **Planned order:** `EXE3` → `EXE2` *(in progress)* → `EXE1 + OSS` → `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
+
+### Multiplayer Arena / Party Modes
+1. **OSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after `EXE1 + OSS`, reusing OSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
+2. **SSR2 — Sky-Hi Colosseum (高空竞技场, 2–8 players):** planned after `OSS Star Colosseum`, reusing the multiplayer arena framework and adding the 1-turn SSR2 3×5 Wave Battle sub-engine.
 
 ## Playing
 
-1. Own [Mega Man Battle Network Legacy Collection Vol. 2](https://store.steampowered.com/app/1798020/) on Steam.
+1. Own [Mega Man Battle Network Legacy Collection Vol. 1](https://store.steampowered.com/app/1798010/) (for EXE3/EXE2) and/or [Vol. 2](https://store.steampowered.com/app/1798020/) (for EXE4/EXE5/EXE6) on Steam.
    **saito** extracts graphics and sound directly from your legal copy at launch. No game ROMs or copyrighted assets are included.
 2. Download a build from [masuexe/saito Releases](https://github.com/masuexe/saito/releases), or build from source below.
 3. Point **saito** to your `exe` folder when prompted (or drag-and-drop it onto the window).
@@ -40,7 +50,7 @@ Esc opens the menu during a battle. Everything can be rebound in Settings.
 
 ## Building from source
 
-You need Rust (stable, edition 2024), CMake (for SDL), and Legacy Collection Vol. 2.
+You need Rust (stable, edition 2024), CMake (for SDL), and Legacy Collection Vol. 1 / Vol. 2.
 
 ```sh
 git clone https://github.com/masuexe/saito.git
@@ -76,7 +86,7 @@ SAITO_SIGNAL=ws://127.0.0.1:8787 cargo run --release -p saito --bin saito
 
 ### In a browser
 
-`bash packaging/web/build.sh` builds the WebAssembly bundle and `python3 packaging/web/serve.py` serves it at `http://localhost:8000/`. It requires nightly Rust, `wasm-bindgen-cli`, and the WASI SDK; see [docs/app.md](docs/app.md) §6.
+`bash packaging/web/build.sh` builds the WebAssembly bundle and `python3 packaging/web/serve.py` serves it at `http://localhost:8000/`. It requires nightly Rust, `wasm-bindgen-cli`, and the WASI SDK.
 
 ## Repository layout
 
@@ -87,7 +97,7 @@ SAITO_SIGNAL=ws://127.0.0.1:8787 cargo run --release -p saito --bin saito
 | `crates/saito-content`, `saito-content-check` | Loading content into the engine; type-checking and publishing it |
 | `crates/saito-match` | Match files and builds, checked against a game's content |
 | `crates/saito-extract`, `saito-assets` | Asset extraction from the ROMs, and the graphics in typed form |
-| `crates/saito-render`, `saito-audio`, `m4a` | Drawing a battle into frames; sound through the M4A driver |
+| `crates/saito-render`, `saito-audio`, `m4a`, `sdat` | Drawing a battle into frames; GBA M4A and NDS SDAT audio drivers |
 | `crates/saito-frontend` | Plays battles for a host app: live, online or from a replay (no window) |
 | `crates/saito-netplay`, `saito-rtc`, `saito-signaling` | Rollback netplay, its WebRTC transport, and the isolated signaling client |
 | `crates/saito-replay`, `saito-video` | The `.saitoreplay` (`STRP`) format; replays exported as MP4 |
@@ -96,11 +106,11 @@ SAITO_SIGNAL=ws://127.0.0.1:8787 cargo run --release -p saito --bin saito
 | `crates/saito-updater` | App updates from `masuexe/saito` GitHub releases |
 | `crates/saito-tools` | `saito-tool`, the command line |
 | `crates/saito-training`, `training/` | AI opponent crate and trainer |
-| `crates/exe4-compat`, `exe5-compat`, `exe6-compat` | Original IDs, save import and trace formats |
-| `content/` | Bundled game content definitions (`exe4`, `exe5`, `exe6`, `exelib`) |
+| `crates/exe2-compat` .. `exe6-compat` | Original IDs, save import and trace formats |
+| `content/` | Bundled game content definitions (`exe2`, `exe3`, `exe4`, `exe5`, `exe6`, `exelib`) |
 | `signaling/` | Matchmaking server (Cloudflare Worker) |
 | `packaging/` | Installers and release packages (`top.exessrhub.saito`) |
-| `docs/` | Documentation |
+| `docs/` | Logo assets and `.saitotheme` plugin specification ([ui-themes.md](docs/ui-themes.md)) |
 
 ## License
 

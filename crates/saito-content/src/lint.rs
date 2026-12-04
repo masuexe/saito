@@ -89,14 +89,14 @@ pub fn definitions(c: &Content, r: &mut Report) {
         r.warn(
             format!("{module}.luau"),
             format!(
-                "collision type {key} tests 0x80, the self bit {required}'s objects carry: one of {required}'s modules handed it as a target would reach objects its own game's word doesn't (docs/design/exe5-map.md §15.3 item 9)"
+                "collision type {key} tests 0x80, the self bit {required}'s objects carry: one of {required}'s modules handed it as a target would reach objects its own game's word doesn't"
             ),
         );
     }
     for (kind, owners) in single_owner_kinds(c) {
         r.warn(
             format!("{kind}"),
-            format!("only {owners} uses this kind: move it into {owners}'s folder (docs/design/content-model-v2.md §4)"),
+            format!("only {owners} uses this kind: move it into {owners}'s folder"),
         );
     }
 }

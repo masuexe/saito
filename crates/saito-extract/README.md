@@ -1,8 +1,8 @@
 # saito-extract
 
 A library that extracts a game's battle assets (its graphics, its sound and the index of their names) from the
-player's Battle Network Legacy Collection ROMs, in memory, by the game's extraction recipe
-(docs/design/extraction-recipes.md): Luau in the game's content repository (`<game>/extract/`, with the code the
+player's Battle Network Legacy Collection ROMs, in memory, by the game's extraction recipe:
+Luau in the game's content directory (`<game>/extract/`, with the code the
 games share in exelib's `extract/`), whose `extract/init.luau` returns the ROMs it reads (`roms`, by their header
 codes) and the function that reads them (`extract`). The game's root gives that module as its `extract`
 (`require("@self/extract")`), so the recipe loads with the content: a recipe is made of a defined content
@@ -13,7 +13,7 @@ animations, the dialogue font) and returns the asset model. The host here finish
 exelib's, `shapes::Drawings`), the sound bank and the songs each version has its own of (`SongVersions`), and the
 asset index. The crate names no game: EXE4, EXE5 and EXE6 are their content's. It has no command of its own, and
 writes nothing: a frontend extracts a game's assets each time it loads the game (saito-frontend's `game`), and
-`saito-content check <game>` holds them to the game's content (docs/tools.md).
+`saito-content check <game>` holds them to the game's content.
 
 ```rust,no_run
 use saito_extract::RomSource;

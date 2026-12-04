@@ -166,7 +166,7 @@ fn main() {
         })
         .collect();
 
-    let mut rs = String::from("// Written by build.rs: the software the app is made of (docs/app.md §18).\n\n");
+    let mut rs = String::from("// Written by build.rs: the software the app is made of.\n\n");
     let write_list = |rs: &mut String, name: &str, list: &[Package]| {
         writeln!(rs, "pub static {name}: &[Software] = &[").unwrap();
         for p in list {
