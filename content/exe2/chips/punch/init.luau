@@ -25,7 +25,7 @@ local HAMMER_LOOK = attachment.look { sprite = HAMMER_SPRITE, palette = 0 }
 local ZEUS_HAMMER_LOOK = attachment.look { sprite = ZEUS_HAMMER_SPRITE, palette = 0 }
 local DASH_AURA_LOOK = attachment.look { sprite = DASH_AURA_SPRITE, palette = 0 }
 
-local CANNON_SPARK_FX = new.effect { sprite = asset.sprite("cannon-spark"), anim = 0, palette = 0, steps = 16 }
+local CANNON_SPARK_FX = new.effect { sprite = asset.sprite("cannon-spark"), anim = 0, palette = 0, steps = 26 }
 
 local PUNCH_SOUND = asset.sound("charge-shot") -- SFX `0x7F`
 local CMD_CHIME_SOUND = asset.sound("custom-ok") -- AE2E `0x08088B38`: SFX `0x6D`
@@ -151,7 +151,7 @@ local ROCKET_FIST_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(BOXING_GLOVE_SPRITE)
-            sprite.shadow = "ground"
+            sprite.shadow = "with_sprite"
             sprite.palette = s.rocket_pal
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 2, 0xFF
@@ -591,7 +591,7 @@ local LANCE_SPEAR_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(LANCE_SPRITE)
-            sp.shadow = "hidden"
+            sp.shadow = "ground"
             sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()

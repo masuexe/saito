@@ -29,20 +29,21 @@ local RAIN_CLOUD_SPRITE = asset.sprite("rain-cloud") -- `"10-02"`
 local METEOR_ROD_SPRITE = asset.sprite("zapring-arm") -- `"0c-26"`
 local METEOR_SPRITE = asset.sprite("zapring") -- `"10-07"`
 local SUMMON_SEED_SPRITE = asset.sprite("summon-seed") -- `"0c-0e"`
-local LAVADRAG_SPRITE = asset.sprite("bass") -- `"08-12"`
+local LAVADRAG_SPRITE = asset.sprite("lavadrag") -- `"04-27"` (`Act[0x58]` `0x080A4F24`)
 local GODSTONE_SPRITE = asset.sprite("godstone") -- `"0c-39"`
 local GODSTONE_ROCK_SPRITE = asset.sprite("godstone-rock") -- `"0c-3b"`
 local OLDWOOD_SPRITE = asset.sprite("oldwood") -- `"0c-3c"`
 local VORTEX_SPRITE = asset.sprite("vortex") -- `"10-35"`
 
-local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 24 }
+local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
-local PARA_FX = new.effect { sprite = asset.sprite("paralyze-fx"), anim = 0, palette = 0, steps = 8 }
-local SENSOR_BEAM_FX = new.effect { sprite = asset.sprite("sensor-beam"), anim = 0, palette = 0, steps = 12 }
-local GEYSER_FX = new.effect { sprite = asset.sprite("bomb-cube-arm"), anim = 0, palette = 0, steps = 24 }
-local HEAT_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 0, palette = 0, steps = 24 }
-local OLDWOOD_TOWER_FX = new.effect { sprite = asset.sprite("oldwood-tower"), anim = 0, palette = 0, steps = 24 }
-local REMOBIT_BOLT_FX = new.effect { sprite = asset.sprite("thunderman-bolt"), anim = 0, palette = 0, steps = 16 }
+local PARA_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 6, palette = 0, steps = 17 }
+local SENSOR_BEAM_FX = new.effect { sprite = asset.sprite("sensor-pulse"), anim = 0, palette = 0, steps = 12 }
+local GEYSER_FX = new.effect { sprite = asset.sprite("bomb-cube-arm"), anim = 0, palette = 0, steps = 20 }
+local HEAT_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 1, palette = 0, steps = 24 }
+local OLDWOOD_TOWER_FX = new.effect { sprite = asset.sprite("oldwood-tower"), anim = 0, palette = 0, steps = 11 }
+local REMOBIT_BOLT_FX = new.effect { sprite = asset.sprite("thunderman-bolt"), anim = 0, palette = 0, steps = 8 }
+local MINE_BLAST_FX = new.effect { sprite = asset.sprite("mine-blast"), anim = 0, palette = 0, steps = 22 }
 local SUMMON_SEED_FX = new.effect { sprite = SUMMON_SEED_SPRITE, anim = 0, palette = 0, steps = 16 }
 local LAVADRAG_SUMMON_FX = new.effect { sprite = LAVADRAG_SPRITE, anim = 0, palette = 0, steps = 36 }
 local GODSTONE_SUMMON_FX = new.effect { sprite = GODSTONE_SPRITE, anim = 0, palette = 0, steps = 36 }
@@ -61,7 +62,7 @@ local LINEOUT_HOP_SOUND = asset.sound("lineout-hop") -- SFX `0xF3`
 local TICK_SOUND = asset.sound("timebomb-tick") -- SFX `0x8A`
 local LAST_TICK_SOUND = asset.sound("timebomb-last") -- SFX `0x8B`
 local MINE_ARM_SOUND = asset.sound("mine-arm") -- SFX `0xB1`
-local TRANSFORM_SOUND = asset.sound("style-transform") -- SFX `0x92`
+local TRANSFORM_SOUND = asset.sound("appear") -- SFX `0x92`
 local FADE_SOUND = asset.sound("fade") -- SFX `0x93`
 local LIGHTNING_SOUND = asset.sound("lightning") -- SFX `0xBB`
 local CLOUD_SPAWN_SOUND = asset.sound("cloud-spawn") -- SFX `0x9A`
@@ -74,6 +75,7 @@ local GUARD_CLANG_SOUND = asset.sound("guard-clang") -- SFX `0x112` (summon hole
 local NAVI_APPEAR_SOUND = asset.sound("navi-appear") -- SFX `0xDE`
 local SWOOP_SOUND = asset.sound("bass-swoop") -- SFX `0xE1`
 local HEAT_PILLAR_SOUND = asset.sound("heat-pillar") -- SFX `0x80`
+local FLAME_SOUND = asset.sound("flamethrower") -- AE2E Act58_LavaDrag: SFX `0x82`
 local VORTEX_OPEN_SOUND = asset.sound("vortex-open") -- SFX `0x11B`
 local THROW_SOUND = asset.sound("minibomb-throw") -- SFX `0x77`
 
@@ -245,7 +247,7 @@ local LINEOUT_OBJ = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(LINEOUT_SPRITE)
-            sp.shadow = "ground"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -600,7 +602,7 @@ local MINE_OBJ = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(MINE_SPRITE)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             me.anim, me.anim_loaded = 0, 0xFF
             me.hp, me.max_hp = 1, 1
             me:set_coordinates_from_panel()
@@ -651,7 +653,7 @@ local MINE_OBJ = new.kind {
                         stamina = me.stamina,
                         hit_mod = 3,
                     })
-                    battle.effect(me.pos, BLAST_FX)
+                    battle.effect(me.pos, MINE_BLAST_FX)
                     battle.play_sound(BLAST_SOUND)
                     obstacle.unregister(me)
                     me.visible = false
@@ -913,7 +915,7 @@ local SATELIT_OBJ = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SATELLITE_SPRITE)
-            sp.shadow = "ground"
+            sp.shadow = "with_sprite"
             sp.palette = (tier - 1) * 2
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -1313,7 +1315,7 @@ local METEOR_FALL_KIND = new.kind {
             me.run_while_dimmed = s.run_dim
             local sp = me.sprite
             sp:load(METEOR_SPRITE)
-            sp.shadow = "ground"
+            sp.shadow = "with_sprite"
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(int.i32(me.pos.x - me.facing * 0x30_0000), me.pos.y, 0x60_0000)
@@ -1744,7 +1746,7 @@ local HOLE_SUMMON_CTRL = new.kind {
                         hit_mod = 3,
                     })
                     battle.region_effects(front_x, 2, regions.wide, me.alliance, HEAT_PILLAR_FX, 0)
-                    battle.play_sound(HEAT_PILLAR_SOUND)
+                    battle.play_sound(FLAME_SOUND)
                     s.stage = 2
                     me.timer = 20
                 elseif s.mode == 2 then
@@ -2051,7 +2053,7 @@ local VORTEX_PIT_KIND = new.kind {
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
                 local sp = me.sprite
                 sp:load(VORTEX_SPRITE)
-                sp.shadow = "hidden"
+                sp.shadow = "with_sprite"
                 sp.palette = if s.strong then 1 else 0
                 me.anim, me.anim_loaded = 0, 0xFF
                 me.hp, me.max_hp = 32000, 32000

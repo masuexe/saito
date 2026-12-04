@@ -18,11 +18,11 @@ local bubble_sprite = asset.sprite("bubble-status")
 local charge_glow_sprite = asset.sprite("charge-glow")
 local confuse_fx_sprite = asset.sprite("confuse-fx")
 local cube_sprite = asset.sprite("cube")
-local exclamation_sprite = asset.sprite("exclamation")
-local explosion_sprite = asset.sprite("explosion")
+local deletion_sprite = asset.sprite("deletion")
 local heal_sprite = asset.sprite("heal")
+local hit_marker_sprite = asset.sprite("hit-marker")
 local hit_spark_sprite = asset.sprite("hit-spark")
-local paralyze_fx_sprite = asset.sprite("paralyze-fx")
+local magbomb_field_sprite = asset.sprite("magbomb-field")
 local small_puff_sprite = asset.sprite("small-puff")
 
 local roles: RolesSpec = {
@@ -79,7 +79,7 @@ local roles: RolesSpec = {
         custom_ok = asset.sound("custom-ok"),
         custom_open = asset.sound("sfx-custom-open"),
         custom_pick = asset.sound("custom-pick"),
-        damage = asset.sound("heat-pillar"),
+        damage = asset.sound("hit"),
         damage_bonus = asset.sound("big-explosion"),
         deleted = asset.sound("deleted"),
         encounter = asset.sound("encounter"),
@@ -103,9 +103,9 @@ local roles: RolesSpec = {
     },
     effects = {
         recovery = new.effect { sprite = heal_sprite, anim = 0, palette = 0, steps = 16 },
-        cut_in_flash = new.effect { sprite = exclamation_sprite, anim = 0, palette = 0, steps = 12 },
+        cut_in_flash = new.effect { sprite = hit_marker_sprite, anim = 0, palette = 0, steps = 18 },
         trap_mark = new.effect { sprite = hit_spark_sprite, anim = 7, palette = 0, steps = 24 },
-        deletion = new.effect { sprite = explosion_sprite, anim = 0, palette = 0, steps = 29 },
+        deletion = new.effect { sprite = deletion_sprite, anim = 0, palette = 0, steps = 22 },
         encased = new.effect { sprite = small_puff_sprite, anim = 0, palette = 0, steps = 16 },
         burst = new.effect { sprite = small_puff_sprite, anim = 1, palette = 0, steps = 16 },
     },
@@ -123,10 +123,10 @@ local roles: RolesSpec = {
         full_synchro_aura = charge_glow_sprite,
         confusion = confuse_fx_sprite,
         blindness = blind_fx_sprite,
-        immobilized = paralyze_fx_sprite,
+        immobilized = magbomb_field_sprite,
         ice = cube_sprite,
         bubble = bubble_sprite,
-        hit_marker = exclamation_sprite,
+        hit_marker = hit_marker_sprite,
         target_marker = hit_spark_sprite,
     },
     music = {

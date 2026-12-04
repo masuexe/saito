@@ -17,13 +17,14 @@ local sonic_boom = require("../objects/sonic_boom")
 
 local counters = {}
 
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
+local DECOY_FX = new.effect { sprite = asset.sprite("gater-5"), anim = 0, palette = 0, steps = 51 } -- AE2E Eff00[0x4B]: `14-09` decoy doll
+local WARP_DEPART_FX = new.effect { sprite = asset.sprite("navi-warp-beam"), anim = 2, palette = 0, steps = 4 } -- AE2E Eff00[0x16]
 local CURSE_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 7, palette = 0, steps = 24 }
 local SWORD_BLADE = attachment.look { sprite = asset.sprite("sword"), palette = 0 }
 
 local FAKE_HIT_SOUND = asset.sound("areagrab-blocked") -- ROM 0xB6 (`0x08088F78`)
 local SWORD_SOUND = asset.sound("sword-swing") -- ROM 0x75 (`0x0808912A`)
-local ANTISWRD_SOUND = asset.sound("guard-clang") -- ROM 0x112
+local ANTISWRD_SOUND = asset.sound("slasher-hold") -- ROM 0x109 (`0x08089108`)
 local TRAP_MARK_SOUND = asset.sound("dim-chime") -- ROM 0x127
 
 type AntiDmgState = { timer: number, shots: number }
@@ -53,7 +54,7 @@ local function make_shuriken_counter(id: string, default_shots: number): Action
                 if s.timer > 0 then
                     return
                 end
-                battle.effect(me.pos, PUFF_FX)
+                battle.effect(me.pos, DECOY_FX)
                 s.timer = 8
                 me.step, me.step_init = 4, 0
             elseif step == 4 then
@@ -107,7 +108,7 @@ local function make_shuriken_counter(id: string, default_shots: number): Action
                     return
                 end
                 local p = me.pos
-                battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), PUFF_FX)
+                battle.effect(Vec3.new(p.x, p.y, p.z + 0x10_0000), WARP_DEPART_FX)
                 me.pos = Vec3.new(p.x, p.y, 0)
                 me.visible = true
                 me:set_animation(anims.MOVE_ARRIVE)

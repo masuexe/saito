@@ -23,6 +23,7 @@ local zeta = {}
 
 local CANNON_SPRITE = asset.sprite("cannon")
 local BOMB_SPRITE = asset.sprite("bomb")
+local IRON_BALL_SPRITE = asset.sprite("spreader-burst") -- AE2E `Atk05`: `"10-09"`
 local RATTON_SPRITE = asset.sprite("ratton")
 
 local CANNON_ARMS = {
@@ -43,10 +44,10 @@ local ZAPRING_SOUND = asset.sound("zapring")
 local BLAST_SOUND = asset.sound("hit-bomb")
 local INVIS_SOUND = asset.sound("invisible")
 
-local MUZZLE_FX = new.effect { sprite = CANNON_SPRITE, anim = 1, palette = 0, steps = 12 }
-local CANNON_SPARK_FX = new.effect { sprite = asset.sprite("cannon-spark"), anim = 0, palette = 0, steps = 14 }
-local BALL_LAND_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 1, palette = 0, steps = 14 }
-local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 20 }
+local MUZZLE_FX = new.effect { sprite = CANNON_SPRITE, anim = 1, palette = 0, steps = 28 }
+local CANNON_SPARK_FX = new.effect { sprite = asset.sprite("cannon-spark"), anim = 0, palette = 0, steps = 26 }
+local BALL_LAND_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 1, palette = 0, steps = 11 }
+local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 
 -- =============================================================================
 -- 1. `Atk 0x15` (`0x080A7BAC`): Z-Canon1..3 / O-Canon1..3 3-Hit Burst Shot
@@ -204,10 +205,10 @@ local Z_BALL_KIND = new.kind {
             end
             me.visible = true
             local sp = me.sprite
-            sp:load(BOMB_SPRITE)
+            sp:load(IRON_BALL_SPRITE)
             sp.shadow = "ground"
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 1, 0xFF
+            me.anim, me.anim_loaded = 0, 0xFF
             local s = me.state :: ZBallState
             local end_x = (40 * s.land_px - 140) * 0x10000
             local end_y = (24 * s.land_py - 20) * 0x10000

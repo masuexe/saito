@@ -51,6 +51,7 @@ local SPR = {
     darkness_pillar = asset.sprite("darkness-pillar"),
     gateman = asset.sprite("gateman"),
     roll = asset.sprite("roll"),
+    bigheart = asset.sprite("bigheart"),
     sword = asset.sprite("sword"),
     lifeswrd_slash = asset.sprite("lifeswrd-slash"),
     fist_arm = asset.sprite("ratton-arm"),
@@ -91,31 +92,31 @@ local LOOKS = {
 }
 
 local FX = {
-    blast = new.effect { sprite = SPR.explosion, anim = 0, palette = 0, steps = 24 },
-    napalm_blast = new.effect { sprite = SPR.napalm_explosion, anim = 0, palette = 0, steps = 20 },
-    puff = new.effect { sprite = SPR.puff, anim = 1, palette = 0, steps = 14 },
-    warp = new.effect { sprite = SPR.puff, anim = 0, palette = 0, steps = 8 },
-    spreader_muzzle = new.effect { sprite = SPR.spreader_muzzle, anim = 0, palette = 0, steps = 10 },
-    burst_wave = new.effect { sprite = SPR.spreader_burst_fx, anim = 2, palette = 0, steps = 12 },
-    burst_spark = new.effect { sprite = SPR.spreader_burst_fx, anim = 1, palette = 0, steps = 10 },
-    gater_blast = new.effect { sprite = SPR.hit_spark, anim = 8, palette = 0, steps = 14 },
+    blast = new.effect { sprite = SPR.explosion, anim = 0, palette = 0, steps = 29 },
+    napalm_blast = new.effect { sprite = SPR.napalm_explosion, anim = 0, palette = 0, steps = 19 },
+    puff = new.effect { sprite = SPR.puff, anim = 1, palette = 0, steps = 16 },
+    warp = new.effect { sprite = SPR.puff, anim = 0, palette = 0, steps = 16 },
+    spreader_muzzle = new.effect { sprite = SPR.spreader_muzzle, anim = 0, palette = 0, steps = 7 },
+    burst_wave = new.effect { sprite = SPR.spreader_burst_fx, anim = 2, palette = 0, steps = 7 },
+    burst_spark = new.effect { sprite = SPR.spreader_burst_fx, anim = 1, palette = 0, steps = 12 },
+    gater_blast = new.effect { sprite = SPR.hit_spark, anim = 8, palette = 0, steps = 5 },
     life_slash = new.effect { sprite = SPR.lifeswrd_slash, anim = 0, palette = 0, steps = 15 },
-    hero_slash = new.effect { sprite = SPR.dash, anim = 0, palette = 0, steps = 12 },
-    shuriken = new.effect { sprite = SPR.shadow_shuriken, anim = 0, palette = 0, steps = 18 },
+    hero_slash = new.effect { sprite = SPR.dash, anim = 0, palette = 0, steps = 15 },
+    shuriken = new.effect { sprite = SPR.shadow_shuriken, anim = 0, palette = 0, steps = 15 },
     countdown_3 = new.effect { sprite = SPR.charge_glow, anim = 0, palette = 0, steps = 20 },
     countdown_2 = new.effect { sprite = SPR.charge_glow, anim = 1, palette = 0, steps = 20 },
     countdown_1 = new.effect { sprite = SPR.charge_glow, anim = 2, palette = 0, steps = 25 },
-    darkness_breath = new.effect { sprite = SPR.gospel_breath, anim = 0, palette = 4, steps = 28 },
-    darkness_pillar = new.effect { sprite = SPR.darkness_pillar, anim = 0, palette = 0, steps = 24 },
+    darkness_breath = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 4, steps = 28 },
+    darkness_pillar = new.effect { sprite = SPR.darkness_pillar, anim = 0, palette = 0, steps = 12 },
     hvystamp_boot = new.effect { sprite = SPR.hvystamp_boot, anim = 0, palette = 0, steps = 20 },
     gtsshoot_trail = new.effect { sprite = SPR.gtsshoot_trail, anim = 0, palette = 0, steps = 10 },
-    heal = new.effect { sprite = SPR.heal, anim = 0, palette = 0, steps = 24 },
+    heal = new.effect { sprite = SPR.heal, anim = 0, palette = 0, steps = 16 },
 }
 
 local SFX = {
     buster = asset.sound("buster-shot"), -- 0x6E
     recover = asset.sound("sfx-recover"), -- 0x72
-    appear = asset.sound("appear"), -- 0x73
+    appear = asset.sound("appear"), -- 0x92
     cannon = asset.sound("cannon"), -- 0x74
     sword = asset.sound("sword-swing"), -- 0x75
     blast = asset.sound("hit-bomb"), -- 0x76
@@ -1661,6 +1662,40 @@ local GTSSHOOT_CTRL = new.kind {
 --     - Bypasses `AntiNavi` (`0x080C3D0E`); Roll (`10-2d`) deals `1 x 300` Null `collision.attack` (`Mask 0x09`),
 --       then restores 100% Max HP via `AddActorHP` (`check_trap = false`, NEVER triggers `AntiRecv`!).
 -- =============================================================================
+local BIGHEART_DROP_KIND = new.kind {
+    id = "pa/bigheart-drop",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.bigheart)
+            sp.shadow = "with_sprite"
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
+            me.timer = 16
+            me.run_while_dimmed = true
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            local p = me.pos
+            local nz = math.max(0, int.i32(p.z - 0x0A_0000))
+            me.pos = Vec3.new(p.x, p.y, nz)
+            me.timer -= 1
+            if me.timer <= 0 then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
 type BigHeartState = { stage: number }
 
 local BIGHEART_CTRL = new.kind {
@@ -1704,6 +1739,12 @@ local BIGHEART_CTRL = new.kind {
                 local user = me.related1 or battle.player(me.alliance)
                 if user and not user:status("dead") then
                     navi_helpers.move_navi(me, user.panel_x, user.panel_y, 0)
+                    local heart = battle.spawn(BIGHEART_DROP_KIND)
+                    if heart then
+                        heart.panel_x, heart.panel_y = user.panel_x, user.panel_y
+                        heart.alliance = me.alliance
+                        heart.run_while_dimmed = true
+                    end
                     user:heal(user.max_hp, false)
                     navi_helpers.dim_effect(user.pos, FX.heal, me.alliance)
                     battle.play_sound(SFX.recover)

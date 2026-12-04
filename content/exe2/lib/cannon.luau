@@ -15,7 +15,7 @@ local cannon = {}
 cannon.STATE = common.STATE
 
 local FIRE_SOUND = asset.sound("cannon")
-local MUZZLE_FLASH = new.effect { sprite = asset.sprite("cannon"), anim = 1, palette = 0, steps = 20 }
+local MUZZLE_FLASH = new.effect { sprite = asset.sprite("cannon"), anim = 1, palette = 0, steps = 28 }
 
 type CannonActionState = {
     phase: number,

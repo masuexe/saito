@@ -13,11 +13,11 @@ local dimming_chips = require("@exelib/dimming")
 local plus = require("../lib/plus")
 local spawners = require("../lib/spawners")
 
-local INVIS_SOUND = asset.sound("invisible") -- SFX `0x91` (`UnderSht`, `Anti*`)
-local VANISH_SOUND = asset.sound("body-vanish") -- SFX `0x86` (`Invis1..3`, `DropDown`, `PopUp`, `Shadow1..3`)
-local FADE_SOUND = asset.sound("fade") -- SFX `0x93` (`StoneBod`)
-local HEAL_FX = new.effect { sprite = asset.sprite("heal"), anim = 0, palette = 0, steps = 16 }
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 12 }
+local INVIS_SOUND = asset.sound("invisible") -- AE2E `0x080876A0`: SFX `0x91` (`Invis1..3`, `DropDown`, `PopUp`, `Shadow1..3`, `UnderSht`, `Anti*`)
+local VANISH_SOUND = INVIS_SOUND
+local STONE_BODY_SOUND = asset.sound("stone-body") -- AE2E `DimChip1B_StoneBody`: SFX `0xD0`
+local INVIS_FLASH_FX = new.effect { sprite = asset.sprite("invis-flash"), anim = 0, palette = 0, steps = 12 } -- AE2E `Eff00[0x2F]`: `0c-22`
+local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 
 -- =============================================================================
 -- 1. Invis1..3 (Chips 153..155): Non-dimming 180 / 300 / 420f Invis!
@@ -36,7 +36,7 @@ local function make_invis_action(id: string, ticks: number): Action
                 api.set_shadow(me.alliance, 0)
                 me:set_status_timer("flash", ticks)
                 me:set_status("invisible", true)
-                battle.effect(me.pos, HEAL_FX, me.alliance)
+                battle.effect(me.pos, INVIS_FLASH_FX, me.alliance)
                 battle.play_sound(VANISH_SOUND)
                 s.timer = 10
                 me.step = 4
@@ -79,7 +79,7 @@ local BODY_CTRL = new.kind {
                     battle.play_sound(VANISH_SOUND)
                 elseif s.mode == 3 then
                     api.set_stone_body(side, s.ticks)
-                    battle.play_sound(FADE_SOUND)
+                    battle.play_sound(STONE_BODY_SOUND)
                 elseif s.mode == 4 then
                     if user then
                         user:set_status_timer("flash", 0)

@@ -21,7 +21,9 @@ return {
         run_while_paused = true,
     },
     afterimages_wear_overlays = false,
-    load_sets_part_palette = false,
+    -- AE2E `SpriteStep` (`0x0800212C`) applies part 0's palette nibble immediately when animations initialize
+    -- (e.g. `14-02` elemental hit sparks, `14-08` charge glow, `10-0e` cubes, `10-4c` planets, `0c-03` guard shield).
+    load_sets_part_palette = true,
     dimmed_update_steps_on_load = false,
     immobilized_blinks = false,
     obstacle_actions = "own_from_6",

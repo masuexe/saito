@@ -29,10 +29,10 @@ local ANUBIS_SPRITE = asset.sprite("anubis")
 local HEAL_SPRITE = asset.sprite("heal")
 local CATCHER_UFO_SPRITE = asset.sprite("catcher-ufo") -- AE2E `Atk67`: `"04-24"`
 
-local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 24 }
+local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local HEAL_FX = new.effect { sprite = HEAL_SPRITE, anim = 0, palette = 0, steps = 16 }
-local PARA_FX = new.effect { sprite = asset.sprite("paralyze-fx"), anim = 0, palette = 0, steps = 10 }
+local PARA_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 6, palette = 0, steps = 17 }
 local TRAP_MARK_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 7, palette = 0, steps = 24 }
 
 local APPEAR_SOUND = asset.sound("appear")
@@ -655,7 +655,7 @@ local AIR_GUST_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(AIR_GUST_SPRITE)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(if s.step_dx < 0 then 1 else 0)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -746,7 +746,7 @@ local WINDBOX_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(WINDBOX_SPRITE)
-            sp.shadow = "ground"
+            sp.shadow = "with_sprite"
             sp.palette = if s.pulls then 1 else 0
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 1, 0xFF

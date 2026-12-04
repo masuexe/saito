@@ -15,8 +15,8 @@ local HEAT_BURST_SOUND = asset.sound("heat-burst")
 
 local MUZZLE_FLASH = new.effect { sprite = asset.sprite("spreader-muzzle"), anim = 0, palette = 0, steps = 7 }
 local NULL_BURST_FX = new.effect { sprite = asset.sprite("spreader-burst-fx"), anim = 0, palette = 0, steps = 12 }
-local AQUA_BURST_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 16 }
-local HEAT_BURST_FX = new.effect { sprite = asset.sprite("treebom-pillar"), anim = 0, palette = 0, steps = 20 }
+local AQUA_BURST_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 26 }
+local HEAT_BURST_FX = new.effect { sprite = asset.sprite("treebom-pillar"), anim = 0, palette = 0, steps = 36 }
 
 type ProberState = { variant: BulletVariant }
 

@@ -53,8 +53,9 @@ local ZAPRING_SPRITE = asset.sprite("zapring-ring") -- AE2E `0x080A7D40`: `10-06
 local TWISTER_ARM = attachment.look { sprite = asset.sprite("twister"), palette = 0 } -- AE2E `0x08087D5C`: `0c-18` (anims 0..3)
 local TORNADO_SPRITE = asset.sprite("tornado") -- AE2E `0x080AE91C`: `0c-2e` (anim 0, pal 3 = Wood green)
 
-local MUZZLE_FLASH = new.effect { sprite = asset.sprite("spreader-burst"), anim = 1, palette = 0, steps = 9 }
-local AQUA_SPLASH_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 16 }
+local MUZZLE_FLASH = new.effect { sprite = asset.sprite("spreader-muzzle"), anim = 0, palette = 0, steps = 7 }
+local AQUA_SPLASH_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 26 }
+local WIDE_SLASH_FX = new.effect { sprite = asset.sprite("dash"), anim = 0, palette = 0, steps = 15 }
 
 local SWORD_NULL_BYTE = element.byte("null", { "sword" })
 
@@ -68,6 +69,7 @@ local SHADOW_STEPSWRD_ACTION = swords.step_slash {
         collision = { is = collision.slash, hits = collision.hits_navis },
         hit_mod = 3,
     },
+    effect = WIDE_SLASH_FX,
 }
 
 local function check_shadow_override(navi: Object): Action?

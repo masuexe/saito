@@ -117,7 +117,7 @@ local SNAKE_HOLE_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.snakeman_snake)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -300,7 +300,7 @@ local GATESP_BALL_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.gateman_portal)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
@@ -461,7 +461,7 @@ local NAPALM_SHELL_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.napalm_shell)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             local sx, sy = field.center(me.panel_x, me.panel_y)
@@ -731,7 +731,7 @@ local BASS_WAVE_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.bass_explosion)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
@@ -785,15 +785,24 @@ local BASS_WAVE_KIND = new.kind {
     end,
 }
 
-local BASS_CHARGE_FX = new.effect { sprite = SPR.bass_charge, anim = 1, palette = 0, steps = 60 }
+local BASS_CHARGE_FX = new.effect { sprite = SPR.bass_charge, anim = 0, palette = 0, steps = 60 }
 local COFFIN_FX = new.effect { sprite = SPR.pharaoh_coffin, anim = 1, palette = 0, steps = 54 }
 local LASER_FX = new.effect { sprite = SPR.pharaoh_laser, anim = 0, palette = 0, steps = 18 }
 
+-- AE2E `Atk96_GospelBreath` (`0x080B95A8`): `10-60` `anim 1` (looping beam), pal 0=Fire, 1=Aqua, 2=Elec, 3=Wood.
 local GOSPEL_BREATH_FX: { [number]: Effect } = {
-    [1] = new.effect { sprite = SPR.gospel_breath, anim = 2, palette = 0, steps = 36 },
-    [2] = new.effect { sprite = SPR.gospel_breath, anim = 2, palette = 1, steps = 36 },
-    [3] = new.effect { sprite = SPR.gospel_breath, anim = 2, palette = 2, steps = 36 },
-    [4] = new.effect { sprite = SPR.gospel_breath, anim = 2, palette = 3, steps = 36 },
+    [1] = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 0, steps = 36 },
+    [2] = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 1, steps = 36 },
+    [3] = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 2, steps = 36 },
+    [4] = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 3, steps = 36 },
+}
+
+-- AE2E `Act57_Gospel` (`0x080A4C60`): RGB555 color shaders for Fire / Aqua / Elec / Wood Gospel.
+local GOSPEL_SHADERS: { [number]: number } = {
+    [1] = 0x0008,
+    [2] = 0x2000,
+    [3] = 0x0108,
+    [4] = 0x0100,
 }
 
 -- =============================================================================
@@ -817,9 +826,10 @@ local GOSPEL_CTRL = new.kind {
             if me.phase_init == 0 then
                 local side = me.alliance
                 local gx = if side == 0 then 2 else 5
-                h.begin_navi(me, SPR.gospel, false, "hidden", SFX.navi_appear)
+                h.begin_navi(me, SPR.gospel, false, "with_sprite", SFX.navi_appear)
                 h.move_navi(me, gx, 2)
-                me.sprite.palette = math.max(0, (s.elem - 1) * 6)
+                me.sprite.palette = 0
+                me.sprite.color_shader = GOSPEL_SHADERS[s.elem] or 0
                 battle.shake_camera(1, 20)
                 me.timer = 0
                 me.phase_init = 4
@@ -962,7 +972,7 @@ local PACK2_CTRL = new.kind {
             local s = me.state :: Pack2State
             local sp = PACK2_SPRITES[s.mode] or SPR.gateman
             if me.phase_init == 0 then
-                local shd: "ground" | "hidden" = if s.mode == 4 then "hidden" else "ground"
+                local shd: "ground" | "with_sprite" = if s.mode == 4 then "with_sprite" else "ground"
                 h.begin_navi(me, sp, false, shd, SFX.navi_appear)
                 h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), FX.warp, me.alliance)
                 me.timer = 0

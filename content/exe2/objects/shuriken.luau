@@ -7,7 +7,7 @@ local sparks = require("../lib/sparks")
 
 local shuriken = {}
 
-local SPRITE = asset.sprite("spreader-shot")
+local SPRITE = asset.sprite("shadow-shuriken")
 local LAND_SOUND = asset.sound("panel-crack")
 local THROW_SOUND = asset.sound("minibomb-throw")
 

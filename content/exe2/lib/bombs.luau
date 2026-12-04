@@ -21,7 +21,7 @@ local made = bomb.make {
     hit_sound = asset.sound("hit-bomb"),
     splash = new.effect { sprite = small_puff_sprite, anim = 1, palette = 0, steps = 16 },
     explosion = new.effect { sprite = explosion_sprite, anim = 0, palette = 0, steps = 29 },
-    puff = new.effect { sprite = small_puff_sprite, anim = 0, palette = 0, steps = 8 },
+    puff = new.effect { sprite = small_puff_sprite, anim = 0, palette = 0, steps = 16 },
     no_shadow = true,
 }
 
