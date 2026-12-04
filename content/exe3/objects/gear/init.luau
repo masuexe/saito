@@ -2,8 +2,9 @@
 -- EXE3 rolling stage gear (AtkObj 0x38, A6BE 0x080DCB88, stage actor type 0x0B at 0x08005C10):
 --   - Sprite `10-26` (`gear`, `shadow = "with_sprite"`), 80 HP (`b0 * 2`), 20 contact damage.
 --   - Rolls horizontally at `±0x8000` (0.5 px/tick) across its starting panel's side, reversing at field edge,
---     holes, obstacles (`0x0800_0000`), or enemy-owned panels; faces its travel direction (`vel.x > 0 -> flip 1`).
---   - Takes damage (`0x080ADC0C`), flashes white + plays `hit` (`0x6F`); on 0 HP plays `deleted` (`0x70`) and goes.
+--     holes, neutral obstacles (`0x0080_0000`, GBA `0x0800_0000`), or enemy-owned panels; faces its travel direction (`vel.x > 0 -> flip 1`).
+--   - Guarded (`0x080DCC4C`: `StatusFlag::Guard`), blocking non-breaking hits with clang FX + SFX `0x112`;
+--     takes breaking damage (`0x080ADC0C`), flashes white + plays `hit` (`0x6F`); on 0 HP plays `deleted` (`0x70`) and goes (no explosion).
 
 local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
@@ -11,12 +12,15 @@ local regions = require("@exelib/regions")
 local SPRITE = asset.sprite("gear") -- A6BE 10-26
 local DAMAGE_SFX = asset.sound("hit") -- A6BE 0x6F
 local BROKEN_SFX = asset.sound("deleted") -- A6BE 0x70
+local GUARD_SFX = asset.sound("guard") -- A6BE 0x112
+local GUARD_FX = new.effect { sprite = asset.sprite("hit"), anim = 0, palette = 0, steps = 10 }
 local DEFAULT_HP = 80
 local DAMAGE = 20
 local SPEED = 0x8000 -- 0.5 px/tick (16.16 fixed point)
 local HIT_MOD = 3
 local SIDE_1 = 0x20
-local SOLID, OBSTACLE_BIT = 0x10, 0x08000000
+-- GBA neutral obstacle bit `0x0800_0000` maps to Saito `0x0080_0000` (`0x0800_0000` in Saito is `BODY_SIDE0`).
+local SOLID, OBSTACLE_BIT = 0x10, 0x00800000
 
 type GearState = {
     travel: number,
@@ -79,6 +83,11 @@ local function tick(me: Object)
     end
     if battle.fighting() then
         me.run_while_paused = false
+        if me.collision.guard_dirs ~= 0 then
+            battle.play_sound(GUARD_SFX)
+            battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x18_0000), GUARD_FX)
+        end
+        me:hit_spark()
         if take_damage(me) < 0 then
             battle.play_sound(BROKEN_SFX)
             return leave(me)
@@ -115,6 +124,8 @@ local function init(me: Object)
         return
     end
     me:setup_collision(collision.neutral_object, collision.everything, HIT_MOD)
+    -- ROM 0x080DCC4C: Gear sets Guard status bit (`0x04`), clanging off non-breaking attacks.
+    me:set_status("guard", true)
     me.collision:set_region(regions.single)
     me.collision:present()
     me.lifecycle = "update"
