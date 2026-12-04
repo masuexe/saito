@@ -3539,9 +3539,9 @@ impl Screen for Play {
         }
     }
 
-    fn edit(&mut self, shell: &mut Shell, id: &str, _index: i32, text: &str, done: bool) {
+    fn edit(&mut self, shell: &mut Shell, id: &str, index: i32, text: &str, done: bool) {
         if RulesPage::owns(id) {
-            let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.edit(shell, id, text, done));
+            let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.edit(shell, id, index, text, done));
             return self.ruleset_outcome(shell, outcome);
         }
         let ui = shell.ui();
@@ -3642,6 +3642,9 @@ impl Screen for Play {
     /// In the code's boxes, a character typed goes into the box the focus is on, and the focus to the next. Over
     /// the match's menu Tab shows the builds while it is held, as in the match (`Keys::tab`), and moves no focus.
     fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
+        if let Some(page) = self.rules.as_mut() {
+            return page.key(shell, key);
+        }
         if self.binding.key(shell, key) {
             self.show_match(shell);
             return true;

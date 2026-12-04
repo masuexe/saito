@@ -76,10 +76,12 @@ export struct RulesetProgram {
     note: string,
 }
 
-// A row of the Limits category ("限制调整"): one numeric limit with its label, shown value, and whether it differs from default.
+// A row of the Limits category ("限制调整"): one numeric limit with its label, shown value, inline numeric draft text, and whether it differs from default.
 export struct RulesetLimitRow {
     label: string,
     value: string,
+    edit-text: string,
+    editable: bool,
     custom: bool,
 }
 
@@ -961,6 +963,8 @@ export component RulesetPage inherits Page {
                     nav: "rules.limits.row";
                     nav-index: i;
                     value: row.value;
+                    edit-text: row.edit-text;
+                    editable: RulesetView.editable && row.editable;
                     value-width: Theme.phone ? 96px : 124px;
                     enabled: RulesetView.editable;
                 }
