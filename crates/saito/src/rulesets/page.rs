@@ -84,11 +84,32 @@ pub struct Page {
     /// The quick choices' rows, changed in place where their count stays (their controls made again would drop the
     /// focus a press on one left there).
     choices: Rc<VecModel<RulesetChoice>>,
+    /// The limit-adjustment rows, updated in place so stepping one row only animates that row's Stepper.
+    limits: Rc<VecModel<RulesetLimitRow>>,
     /// Paired: the keys' rows shown (None the row of every key, first), the key chosen (None: every key's), the inner
     /// category's items shown, in order.
     keys: Vec<Option<u16>>,
     key: Option<u16>,
     programs: Vec<Item>,
+}
+
+/// Update limit rows in place when row count is unchanged so stepping one row only updates that row
+/// and does not remount sibling `Stepper` controls (preventing spurious slide-in animations, S-211).
+/// Returns the updated row indices when updated in place, or `None` when the model was replaced wholesale.
+fn sync_limits_model(model: &VecModel<RulesetLimitRow>, rows: Vec<RulesetLimitRow>) -> Option<Vec<usize>> {
+    if model.row_count() == rows.len() {
+        let mut updated = Vec::new();
+        for (i, row) in rows.into_iter().enumerate() {
+            if model.row_data(i).as_ref() != Some(&row) {
+                model.set_row_data(i, row);
+                updated.push(i);
+            }
+        }
+        Some(updated)
+    } else {
+        model.set_vec(rows);
+        None
+    }
 }
 
 /// A name as it is typed: one line, no room at its start, [`NAME_LENGTH`] letters at most.
@@ -104,6 +125,7 @@ impl Page {
     pub fn open(shell: &mut Shell, kit: Rc<Kit>, shown: Pickable, viewed: bool, back: &str) -> Option<Page> {
         let rulesets = kit.rulesets()?;
         let choices = Rc::new(VecModel::default());
+        let limits = Rc::new(VecModel::default());
         let mut page = Page {
             kit,
             rulesets,
@@ -114,6 +136,7 @@ impl Page {
             rows: Vec::new(),
             row_sections: Vec::new(),
             choices: choices.clone(),
+            limits: limits.clone(),
             keys: Vec::new(),
             key: None,
             programs: Vec::new(),
@@ -121,6 +144,7 @@ impl Page {
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
         view.set_choices(ModelRc::from(choices));
+        view.set_limits(ModelRc::from(limits));
         view.set_back(back.into());
         view.set_search(Default::default());
         page.show(shell);
@@ -298,7 +322,7 @@ impl Page {
         view.set_limits_shown(true);
         view.set_paired(false);
         view.set_limits_custom(ruleset.limits_badge_count(game) > 0);
-        view.set_limits(ModelRc::new(VecModel::from(rows)));
+        sync_limits_model(&self.limits, rows);
         self.rows.clear();
         self.keys.clear();
         self.programs.clear();
@@ -1107,5 +1131,35 @@ impl Page {
         }
         self.close(shell);
         Ok(Outcome::Deleted)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// S-211: stepping a single limit row must update only that changed index in place without resetting the model.
+    #[test]
+    fn sync_limits_model_updates_only_changed_row_in_place() {
+        let model = VecModel::from(vec![
+            RulesetLimitRow { label: "A".into(), value: "1".into(), custom: false },
+            RulesetLimitRow { label: "B".into(), value: "80 MB".into(), custom: false },
+            RulesetLimitRow { label: "C".into(), value: "Default".into(), custom: false },
+        ]);
+
+        let updated = sync_limits_model(
+            &model,
+            vec![
+                RulesetLimitRow { label: "A".into(), value: "1".into(), custom: false },
+                RulesetLimitRow { label: "B".into(), value: "85 MB".into(), custom: true },
+                RulesetLimitRow { label: "C".into(), value: "Default".into(), custom: false },
+            ],
+        );
+
+        assert_eq!(updated, Some(vec![1]), "only the stepped row must be written via set_row_data");
+        assert_eq!(model.row_data(1).unwrap().value.as_str(), "85 MB");
+        assert!(model.row_data(1).unwrap().custom);
+        assert_eq!(model.row_data(0).unwrap().value.as_str(), "1");
+        assert_eq!(model.row_data(2).unwrap().value.as_str(), "Default");
     }
 }
