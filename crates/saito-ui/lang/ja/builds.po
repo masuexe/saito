@@ -1360,3 +1360,7 @@ msgstr "同コード P.A."
 msgctxt "pa"
 msgid "Recipe {}/{}"
 msgstr "レシピ {}/{}"
+
+msgctxt "card-tip"
+msgid "Equipping this patch card while triggering a Support Bug in NaviCust grants both Rush and Beat support."
+msgstr "この改造カードを装備しつつ、ナビカスでサポートバグを発生させると、ラッシュとビートの両方のサポートが発動します"

@@ -329,21 +329,35 @@ impl PatchCards {
         (param, abil)
     }
 
+    /// Stable lookup key (`<game>:<local-id>`) for localized patch card tip banners (`S-212`).
+    fn card_tip_key(content: &saito_battle::Content, game: &str, h: EntryHandle) -> String {
+        let local = saito_match::ids::local(content.defs.entry(h).id());
+        format!("{game}:{local}")
+    }
+
+    /// Localized orange explanatory tip banner for patch card `h` (`S-212`), empty when none applies.
+    fn card_tip(view: &PatchCardsView, content: &saito_battle::Content, game: &str, h: EntryHandle) -> slint::SharedString {
+        view.invoke_card_tip(PatchCards::card_tip_key(content, game, h).into())
+    }
+
     /// A card as a row shows it (none: an empty row or slot). `with_columns` populates full per-card two-column details.
     fn row_of(&self, shell: &Shell, draft: &Draft, card: Option<&Card>, slot: Option<usize>, budget: Option<&Budget>, with_columns: bool) -> CardRow {
         let content = draft.content();
         let slots = draft.kit.builds.slots.as_ref().filter(|s| s.field == FIELD);
         let slot_name = |n: usize| slots.and_then(|s| s.name(n)).unwrap_or_default().to_string();
         let ui = shell.ui();
+        let view = ui.global::<PatchCardsView>();
         let say = ui.global::<BuildWords>();
         let Some(card) = card else { return CardRow { slot: slot.map(slot_name).unwrap_or_default().into(), ..Default::default() } };
         let h = card.0;
         draft.with_words(shell, |words| {
             let own = slots.and_then(|s| s.own(content, h));
-            let (parameters, abilities) = if with_columns {
-                PatchCards::card_columns(words, card)
+            let (parameters, abilities, tip) = if with_columns {
+                let (p, a) = PatchCards::card_columns(words, card);
+                let tip = PatchCards::card_tip(&view, content, &words.kit.game, h);
+                (p, a, tip)
             } else {
-                (Vec::new(), Vec::new())
+                (Vec::new(), Vec::new(), slint::SharedString::default())
             };
             CardRow {
                 there: true,
@@ -355,6 +369,7 @@ impl PatchCards {
                 slot: slot.or(own).map(slot_name).unwrap_or_default().into(),
                 parameters: ModelRc::new(VecModel::from(parameters)),
                 abilities: ModelRc::new(VecModel::from(abilities)),
+                tip,
                 ..Default::default()
             }
         })
@@ -554,6 +569,7 @@ impl PatchCards {
                 first: ModelRc::new(VecModel::from(fit(params))),
                 second_title: titles.1.into(),
                 second: ModelRc::new(VecModel::from(fit(abilities))),
+                tip: PatchCards::card_tip(&view, content, &words.kit.game, h),
             }
         });
         view.set_detail(detail);
@@ -589,6 +605,7 @@ impl PatchCards {
                 first: ModelRc::new(VecModel::from(params)),
                 second_title: titles.1.into(),
                 second: ModelRc::new(VecModel::from(abilities)),
+                tip: PatchCards::card_tip(&view, content, &words.kit.game, h),
                 ..Default::default()
             }
         });
@@ -1293,5 +1310,21 @@ mod tests {
                 assert_eq!(texts, want, "{game} {version}");
             }
         }
+    }
+
+    /// EXE5 Piranha resolves to the `exe5:piranha` tip key while other cards and games keep distinct keys (`S-212`).
+    #[test]
+    fn card_tip_key_identifies_exe5_piranha() {
+        let exe5 = saito_match::testing::exe5_content();
+        let collection5 = collection_of(&exe5, FIELD).unwrap();
+        let piranha = saito_match::ids::entry(&exe5, "exe5", &collection5, "piranha").unwrap();
+        let bass5 = saito_match::ids::entry(&exe5, "exe5", &collection5, "bass-cross-megaman").unwrap();
+        assert_eq!(PatchCards::card_tip_key(&exe5, "exe5", piranha), "exe5:piranha");
+        assert_eq!(PatchCards::card_tip_key(&exe5, "exe5", bass5), "exe5:bass-cross-megaman");
+
+        let exe6 = saito_match::testing::exe6_content();
+        let collection6 = collection_of(&exe6, FIELD).unwrap();
+        let airman6 = saito_match::ids::entry(&exe6, "exe6", &collection6, "airman").unwrap();
+        assert_eq!(PatchCards::card_tip_key(&exe6, "exe6", airman6), "exe6:airman");
     }
 }
