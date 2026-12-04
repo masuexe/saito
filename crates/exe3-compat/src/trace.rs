@@ -2320,15 +2320,15 @@ mod tests {
             assert!(b.objects.get(b.player(0).unwrap()).hp < 1000, "AntiSwrd SonicBoom counter must damage P0");
         }
 
-        // 17. Punk: default Perimeter Roll (180), low-HP Sine-Wave Roll (360), and B+Left Giant Ball (400)!
+        // 17. Punk: PvP WrstBand default Sine-Wave Roll (360) and B+Left Giant Ball (400)!
         {
-            // Default Perimeter Loop Roll -> 180 dmg
+            // PvP WrstBand default Sine-Wave Roll -> 360 dmg
             let (mut b1, mut l1) = new_fight();
             load_hand(&mut b1, 0, &["punk"]);
             for t in 0..300 {
                 step(&mut b1, &mut l1, if t == 2 { keys::A } else { 0 }, 0);
             }
-            assert_eq!(b1.objects.get(b1.player(1).unwrap()).hp, 820, "Punk default Perimeter Roll deals 180 dmg");
+            assert_eq!(b1.objects.get(b1.player(1).unwrap()).hp, 640, "Punk PvP WrstBand default Sine-Wave Roll deals 360 dmg");
 
             // Low-HP (<= 25%) Sine-Wave Roll -> 360 dmg
             let (mut b2, mut l2) = new_fight();
@@ -6019,10 +6019,23 @@ mod tests {
         }
 
         fn fight(&self) -> (Battle, saito_battle::custom::Lockstep) {
+            self.fight_on_stage_opt(None)
+        }
+
+        fn fight_on_stage(&self, stage_key: &str) -> (Battle, saito_battle::custom::Lockstep) {
+            self.fight_on_stage_opt(Some(stage_key))
+        }
+
+        fn fight_on_stage_opt(&self, stage_key: Option<&str>) -> (Battle, saito_battle::custom::Lockstep) {
             use saito_battle::input::keys;
             let setup_line = build_setup_line(self.compat);
             let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
-            let round_setup = setup_of(&setup, &self.content, self.compat).unwrap();
+            let mut round_setup = setup_of(&setup, &self.content, self.compat).unwrap();
+            if let Some(key) = stage_key {
+                round_setup.settings.stage = self.content.defs.stage_by_key(&format!("exe3/{key}"))
+                    .or_else(|| self.content.defs.stage_by_key(key))
+                    .unwrap_or_else(|| panic!("missing stage {key}"));
+            }
             let mut b = Battle::new(round_setup, self.content.clone());
             let mut layers = saito_battle::custom::Lockstep::new(&b);
             for t in 0..400 {
@@ -8440,6 +8453,408 @@ mod tests {
                 1,
                 "AreaGrab must NOT steal the panel occupied by Mole-submerged MegaMan"
             );
+        }
+    }
+
+    /// Regression tests for EXE3 board bugs S-214 (charge times & Elec ZapRing 90t paralyze),
+    /// S-217 (HeatArm Flamethrower panel highlights), S-218 (StageWind back-column push),
+    /// S-220 (Punk 5-move dispatch & opponent-side teleport), and S-221 (Stage Gear crush & Guard).
+    #[test]
+    fn exe3_board_bugs_s214_s217_s218_s220_s221_regressions() {
+        use saito_battle::collision::timer;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags;
+        use saito_content_api::Value;
+
+        let h = Exe3Harness::new();
+
+        // 1. S-214: Exact ROM charge thresholds (`10 + ceil(0xFFFF / rate)`), `charge_start_tick = 11`,
+        //    and Elec Style ZapRing 90-tick paralyze (`0x080D7190[0]` = `0x10`, not 120t).
+        {
+            let measure_full_ticks = |weapon_key: &str, charge_lv: u8| -> u16 {
+                let (mut b, mut l) = h.fight();
+                let w = h.content.defs.weapon_by_key(weapon_key);
+                b.stats[0].charge = charge_lv;
+                b.stats[0].weapons.charge_shot = w;
+                let p0 = b.player(0).unwrap();
+                let ai0 = b.objects.get(p0).actor.unwrap();
+                b.actors.get_mut(ai0).charge_shot = w;
+                // Step 2 idle ticks so `CONTROLLABLE` is active before holding B.
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+                let mut start_tick = 0u16;
+                let mut full_tick = 0u16;
+                for t in 1..=350u16 {
+                    Exe3Harness::step(&mut b, &mut l, keys::B, 0);
+                    let lvl = b.actors.get(ai0).charge_level;
+                    if lvl >= 1 && start_tick == 0 {
+                        start_tick = t;
+                    }
+                    if lvl == 2 {
+                        full_tick = t;
+                        break;
+                    }
+                }
+                assert_eq!(start_tick, 11, "EXE3 charge glow must begin on tick 11 (10 startup hold ticks)");
+                full_tick
+            };
+            assert_eq!(measure_full_ticks("megaman/charged-shot", 0), 211, "Normal Lv1 charge");
+            assert_eq!(measure_full_ticks("megaman/charged-shot", 4), 91, "Normal Lv5 charge");
+            assert_eq!(measure_full_ticks("megaman/charged-shot/aqua", 4), 91, "Aqua Lv5 charge");
+            assert_eq!(measure_full_ticks("megaman/charged-shot/heat", 0), 271, "Heat Lv1 charge");
+            assert_eq!(measure_full_ticks("megaman/charged-shot/heat", 4), 111, "Heat Lv5 charge");
+            assert_eq!(measure_full_ticks("megaman/charged-shot/wood", 4), 111, "Wood Lv5 charge");
+            assert_eq!(measure_full_ticks("megaman/charged-shot/elec", 0), 311, "Elec Lv1 charge");
+            assert_eq!(measure_full_ticks("megaman/charged-shot/elec", 4), 141, "Elec Lv5 charge");
+
+            // Elec Style ZapRing paralyze must be 90 ticks (0x10), never 120 ticks.
+            let (mut b, mut l) = h.fight();
+            let elec_w = h.content.defs.weapon_by_key("megaman/charged-shot/elec");
+            b.stats[0].charge = 4; // Lv5 -> 141t charge
+            b.stats[0].weapons.charge_shot = elec_w;
+            let p0 = b.player(0).unwrap();
+            let ai0 = b.objects.get(p0).actor.unwrap();
+            b.actors.get_mut(ai0).charge_shot = elec_w;
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            for _ in 0..145 {
+                Exe3Harness::step(&mut b, &mut l, keys::B, 0);
+            }
+            let mut peak_paralyze = 0u16;
+            for _ in 0..60 {
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+                peak_paralyze = peak_paralyze.max(b.collision.get(c1).status_timers[timer::PARALYZE]);
+            }
+            assert!(
+                (85..=90).contains(&peak_paralyze),
+                "Elec Style ZapRing must inflict 90t paralyze (got {peak_paralyze})"
+            );
+        }
+
+        // 2. S-217: HeatArm Flamethrower highlights each active flame tile progressively as segments chain forward.
+        {
+            let (mut b, mut l) = h.fight();
+            let heat_w = h.content.defs.weapon_by_key("megaman/charged-shot/heat");
+            b.stats[0].charge = 4; // Lv5 -> 111t
+            b.stats[0].weapons.charge_shot = heat_w;
+            let p0 = b.player(0).unwrap();
+            let ai0 = b.objects.get(p0).actor.unwrap();
+            b.actors.get_mut(ai0).charge_shot = heat_w;
+            // Move P1 to row 1 so flame stream runs across all 3 tiles (3,2), (4,2), (5,2) without hitting early.
+            for t in 0..16 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t < 4 { keys::UP } else { 0 });
+            }
+            for _ in 0..115 {
+                Exe3Harness::step(&mut b, &mut l, keys::B, 0);
+            }
+            let mut first_lit = [None::<u32>; 3];
+            for t in 0..60u32 {
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+                for (i, col) in [3u8, 4, 5].into_iter().enumerate() {
+                    if b.field.panel(col, 2).unwrap().highlight != 0 && first_lit[i].is_none() {
+                        first_lit[i] = Some(t);
+                    }
+                }
+            }
+            let (t0, t1, t2) = (
+                first_lit[0].expect("HeatArm must highlight panel (3,2)"),
+                first_lit[1].expect("HeatArm must highlight panel (4,2)"),
+                first_lit[2].expect("HeatArm must highlight panel (5,2)"),
+            );
+            assert!(
+                t0 < t1 && t1 < t2,
+                "HeatArm highlights must progress tile-by-tile (got {t0}, {t1}, {t2})"
+            );
+        }
+
+        // 3. S-218 Part B: StageWind blows Side 0 MegaMan forward even from back column x=1.
+        {
+            let (mut b, mut l) = h.fight_on_stage("heavy-1");
+            let p0 = b.player(0).unwrap();
+            // Step P0 left onto back column x=1 first.
+            for t in 0..12 {
+                Exe3Harness::step(&mut b, &mut l, if t < 4 { keys::LEFT } else { 0 }, 0);
+            }
+            assert_eq!(b.objects.get(p0).panel.x, 1, "P0 must stand on back column x=1");
+            let mut blown_forward = false;
+            for _ in 0..80 {
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+                if b.objects.get(p0).panel.x > 1 {
+                    blown_forward = true;
+                    break;
+                }
+            }
+            assert!(blown_forward, "StageWind must blow Side 0 MegaMan forward off back column x=1");
+        }
+
+        // 4. S-220: Punk back-center + full B charge triggers Action 0x10 (standalone 2x Wide Slash)
+        //    and with ↓→↓→ triggers Action 0x14 (Dual Rollers + 2x Wide Slash), warping onto opponent's side (4,2)!
+        {
+            // (a) Back-center (1,2) + full B charge, NO command -> standalone 2x Wide Slash (no rollers),
+            //     warping onto enemy panel (4,2) in front of P1 at (5,2) and dealing 200x2 = 400 (or 200 if mercy)!
+            let (mut b, mut l) = h.fight();
+            let norm_w = h.content.defs.weapon_by_key("megaman/charged-shot");
+            b.stats[0].charge = 4; // Normal Lv5 = 91t
+            b.stats[0].weapons.charge_shot = norm_w;
+            let p0 = b.player(0).unwrap();
+            let ai0 = b.objects.get(p0).actor.unwrap();
+            b.actors.get_mut(ai0).charge_shot = norm_w;
+            h.load_hand(&mut b, 0, &["punk"]);
+            // Move P0 to back-center (1,2).
+            for t in 0..14 {
+                Exe3Harness::step(&mut b, &mut l, if t < 4 { keys::LEFT } else { 0 }, 0);
+            }
+            assert_eq!((b.objects.get(b.player(0).unwrap()).panel.x, b.objects.get(b.player(0).unwrap()).panel.y), (1, 2));
+            // Hold B until full charge (91t), then press A while charged.
+            for _ in 0..95 {
+                Exe3Harness::step(&mut b, &mut l, keys::B, 0);
+            }
+            let mut saw_rollers = false;
+            let mut saw_punk_on_col4 = false;
+            for t in 0..160 {
+                Exe3Harness::step(&mut b, &mut l, if t == 0 { keys::B | keys::A } else { 0 }, 0);
+                saw_rollers |= h.count_kind(&b, "navis/punk-roller") > 0;
+                for r in b.objects.in_order() {
+                    let o = b.objects.get(r);
+                    if saito_match::ids::local(&h.content.defs.kind(o.kind).key) == "navis/punk-controller"
+                        && (o.flags & flags::VISIBLE != 0)
+                        && o.panel.x == 4
+                    {
+                        saw_punk_on_col4 = true;
+                    }
+                }
+            }
+            assert!(!saw_rollers, "Action 0x10 (no command) must NOT spawn punk-rollers");
+            assert!(saw_punk_on_col4, "Punk must teleport onto opponent panel (4,2) in front of P1 at (5,2)");
+            assert!(
+                b.objects.get(b.player(1).unwrap()).hp <= 800,
+                "Punk standalone 2x Wide Slash must hit P1 at (5,2) (hp={})",
+                b.objects.get(b.player(1).unwrap()).hp
+            );
+
+            // (b) Back-center (1,2) + full B charge + ↓→↓→ -> Action 0x14 (Dual Rollers + Teleport Slash onto col 4).
+            let (mut b2, mut l2) = h.fight();
+            b2.stats[0].charge = 4;
+            b2.stats[0].weapons.charge_shot = norm_w;
+            let p0_2 = b2.player(0).unwrap();
+            let ai0_2 = b2.objects.get(p0_2).actor.unwrap();
+            b2.actors.get_mut(ai0_2).charge_shot = norm_w;
+            h.load_hand(&mut b2, 0, &["punk"]);
+            for t in 0..14 {
+                Exe3Harness::step(&mut b2, &mut l2, if t < 4 { keys::LEFT } else { 0 }, 0);
+            }
+            for _ in 0..95 {
+                Exe3Harness::step(&mut b2, &mut l2, keys::B, 0);
+            }
+            let mut saw_rollers2 = false;
+            let mut saw_punk_on_col4_2 = false;
+            let mut cmd_t = 0u32;
+            for t in 0..240 {
+                let punk_vis = b2.objects.in_order().into_iter().any(|r| {
+                    let o = b2.objects.get(r);
+                    saito_match::ids::local(&h.content.defs.kind(o.kind).key) == "navis/punk-controller"
+                        && (o.flags & flags::VISIBLE != 0)
+                });
+                let p0_in = if t == 0 {
+                    keys::B | keys::A
+                } else if punk_vis && !saw_rollers2 {
+                    cmd_t += 1;
+                    match cmd_t {
+                        2 => keys::DOWN,
+                        4 => keys::RIGHT,
+                        6 => keys::DOWN,
+                        8 => keys::RIGHT,
+                        _ => 0,
+                    }
+                } else {
+                    0
+                };
+                Exe3Harness::step(&mut b2, &mut l2, p0_in, 0);
+                saw_rollers2 |= h.count_kind(&b2, "navis/punk-roller") > 0;
+                for r in b2.objects.in_order() {
+                    let o = b2.objects.get(r);
+                    if saito_match::ids::local(&h.content.defs.kind(o.kind).key) == "navis/punk-controller"
+                        && (o.flags & flags::VISIBLE != 0)
+                        && o.panel.x == 4
+                    {
+                        saw_punk_on_col4_2 = true;
+                    }
+                }
+            }
+            assert!(saw_rollers2, "Back-center + full charge + ↓→↓→ must spawn Dual Rollers");
+            assert!(saw_punk_on_col4_2, "Action 0x14 must also teleport onto opponent panel (4,2)");
+
+            // (c) Back-center (1,2) + ↓→↓→ WITHOUT full B charge -> must NOT spawn rollers (falls back to Sine-Wave).
+            let (mut b3, mut l3) = h.fight();
+            h.load_hand(&mut b3, 0, &["punk"]);
+            for t in 0..14 {
+                Exe3Harness::step(&mut b3, &mut l3, if t < 4 { keys::LEFT } else { 0 }, 0);
+            }
+            let mut saw_rollers3 = false;
+            let mut cmd_t3 = 0u32;
+            for t in 0..220 {
+                let punk_vis = b3.objects.in_order().into_iter().any(|r| {
+                    let o = b3.objects.get(r);
+                    saito_match::ids::local(&h.content.defs.kind(o.kind).key) == "navis/punk-controller"
+                        && (o.flags & flags::VISIBLE != 0)
+                });
+                let p0_in = if t == 2 {
+                    keys::A
+                } else if punk_vis {
+                    cmd_t3 += 1;
+                    match cmd_t3 {
+                        2 => keys::DOWN,
+                        4 => keys::RIGHT,
+                        6 => keys::DOWN,
+                        8 => keys::RIGHT,
+                        _ => 0,
+                    }
+                } else {
+                    0
+                };
+                Exe3Harness::step(&mut b3, &mut l3, p0_in, 0);
+                saw_rollers3 |= h.count_kind(&b3, "navis/punk-roller") > 0;
+            }
+            assert!(!saw_rollers3, "Cmd2 without full B charge must NOT spawn rollers");
+            assert_eq!(b3.objects.get(b3.player(1).unwrap()).hp, 640, "Uncharged Punk falls back to 360-dmg Sine-Wave Roll");
+        }
+
+        // 5. S-221: Stage Gear crushes Side 0 MegaMan for 20 dmg (keeps rolling), guards non-breaking hits
+        //    (e.g. Sword/VarSwrd -> 0 dmg + guard SFX 0x112), and breaks on 80+ breaking dmg with NO explosion dmg.
+        {
+            // (a) Side 0 Gear rolls into P0 on row 1 (or move P0 onto Gear's row) and crushes P0 for 20 dmg.
+            let (mut b, mut l) = h.fight_on_stage("heavy-29");
+            let p0 = b.player(0).unwrap();
+            let gear0 = b
+                .objects
+                .in_order()
+                .into_iter()
+                .find(|&r| {
+                    let o = b.objects.get(r);
+                    saito_match::ids::local(&h.content.defs.kind(o.kind).key) == "gear" && o.panel.x <= 3
+                })
+                .expect("heavy-29 must have a side-0 Gear");
+            let gear_y = b.objects.get(gear0).panel.y;
+            let move_key = if gear_y < b.objects.get(p0).panel.y {
+                keys::UP
+            } else if gear_y > b.objects.get(p0).panel.y {
+                keys::DOWN
+            } else {
+                0
+            };
+            // Wait out TurnGuardian opening dim, then move P0 onto gear_y so Gear rolls across P0.
+            let mut moved = false;
+            let mut p0_crushed = false;
+            for _ in 0..260 {
+                let inp = if !moved && !b.is_dimmed() && b.objects.get(p0).panel.y != gear_y {
+                    move_key
+                } else {
+                    if b.objects.get(p0).panel.y == gear_y {
+                        moved = true;
+                    }
+                    0
+                };
+                Exe3Harness::step(&mut b, &mut l, inp, 0);
+                if b.objects.get(p0).hp == 980 {
+                    p0_crushed = true;
+                    break;
+                }
+            }
+            assert!(p0_crushed, "Side 0 Stage Gear must crush Side 0 MegaMan for 20 dmg (hp={})", b.objects.get(p0).hp);
+            assert!(
+                b.objects.get(gear0).flags & flags::ACTIVE != 0,
+                "Gear must keep rolling after crushing MegaMan (not explode)"
+            );
+
+            // (b) Non-breaking Sword clangs off Gear's Guard (0 dmg + guard SFX), whereas Breaking Hammer destroys it
+            //     with NO explosion damage to MegaMan!
+            let (mut b2, mut l2) = h.fight_on_stage("heavy-29");
+            let p0_2 = b2.player(0).unwrap();
+            let gear0_2 = b2
+                .objects
+                .in_order()
+                .into_iter()
+                .find(|&r| {
+                    let o = b2.objects.get(r);
+                    saito_match::ids::local(&h.content.defs.kind(o.kind).key) == "gear" && o.panel.x <= 3
+                })
+                .expect("side-0 Gear");
+            // Wait out TurnGuardian dim completely (at least 10t into fight and not dimmed).
+            for _ in 0..160 {
+                Exe3Harness::step(&mut b2, &mut l2, 0, 0);
+                if b2.round.battle_time > 10 && !b2.is_dimmed() {
+                    break;
+                }
+            }
+            assert!(!b2.is_dimmed(), "TurnGuardian dim must have finished");
+            // Place P0 at (1, gear_y) and Gear right in front at (2, gear_y) with 80 HP.
+            let gy = b2.objects.get(gear0_2).panel.y;
+            let p0_cx = (40 * 1i32 - 140) << 16;
+            let p0_cy = (24 * gy as i32 - 20) << 16;
+            {
+                let o = b2.objects.get_mut(p0_2);
+                o.panel = saito_battle::object::PanelPos { x: 1, y: gy };
+                o.pos = saito_battle::object::Vec3 { x: p0_cx, y: p0_cy, z: 0 };
+            }
+            if let Some(c) = b2.objects.get(p0_2).collision {
+                b2.collision.get_mut(c).panel = saito_battle::object::PanelPos { x: 1, y: gy };
+            }
+            let g_cx = (40 * 2i32 - 140) << 16;
+            {
+                let g = b2.objects.get_mut(gear0_2);
+                g.panel = saito_battle::object::PanelPos { x: 2, y: gy };
+                g.pos = saito_battle::object::Vec3 { x: g_cx, y: p0_cy, z: 0 };
+                g.hp = 80;
+            }
+            if let Some(c) = b2.objects.get(gear0_2).collision {
+                b2.collision.get_mut(c).panel = saito_battle::object::PanelPos { x: 2, y: gy };
+            }
+            // Step 1 idle tick so relocated collisions present on (1, gy) and (2, gy).
+            Exe3Harness::step(&mut b2, &mut l2, 0, 0);
+            h.load_hand(&mut b2, 0, &["sword", "hammer"]);
+            let mut saw_guard_sfx = false;
+            for t in 0..35 {
+                Exe3Harness::step(&mut b2, &mut l2, if t == 1 { keys::A } else { 0 }, 0);
+                for cue in b2.sound_cues() {
+                    if let saito_battle::sound::SoundCue::Effect(sid) = cue
+                        && let Some(name) = h.content.assets.sounds.get(sid.0 as usize)
+                        && saito_match::ids::local(name) == "guard"
+                    {
+                        saw_guard_sfx = true;
+                    }
+                }
+            }
+            assert_eq!(b2.objects.get(gear0_2).hp, 80, "Non-breaking Sword must deal 0 damage to Guarded Gear");
+            assert!(
+                saw_guard_sfx,
+                "Non-breaking Sword against Gear must play Guard clang SFX 0x112 (gear_panel={:?}, p0_panel={:?}, hand_cursor={})",
+                b2.objects.get(gear0_2).panel,
+                b2.objects.get(p0_2).panel,
+                b2.hands[0].cursor
+            );
+
+            // Now strike with Breaking Hammer (100 dmg): Gear breaks at 0 HP with NO explosion damage to P0!
+            let p0_hp_before = b2.objects.get(p0_2).hp;
+            {
+                let g = b2.objects.get_mut(gear0_2);
+                g.panel = saito_battle::object::PanelPos { x: 2, y: gy };
+                g.pos = saito_battle::object::Vec3 { x: g_cx, y: p0_cy, z: 0 };
+            }
+            if let Some(c) = b2.objects.get(gear0_2).collision {
+                b2.collision.get_mut(c).panel = saito_battle::object::PanelPos { x: 2, y: gy };
+            }
+            Exe3Harness::step(&mut b2, &mut l2, 0, 0);
+            for t in 0..45 {
+                Exe3Harness::step(&mut b2, &mut l2, if t == 1 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(
+                h.count_kind(&b2, "gear"),
+                1,
+                "100-dmg Breaking Hammer must destroy side-0 80-HP Gear (hp={})",
+                b2.objects.get(gear0_2).hp
+            );
+            assert_eq!(b2.objects.get(p0_2).hp, p0_hp_before, "Destroyed Gear must NOT deal explosion damage");
+            let _ = Value::Nil;
         }
     }
 }

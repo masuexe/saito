@@ -80,6 +80,8 @@ local state: StateSchema = {
     evercrse_ticks = "u16",
     evercrse_damage = "u16",
     guts_mg_armor = "u8",
+    b_full_charge = "bool",
+    chip_b_full_charge = "bool",
     initial_folder = schema.list({ chip = "chip", code = "code" }, 30),
 }
 
@@ -233,6 +235,14 @@ local rules: Rules = {
             end
         end,
         navi_intake = function(side: number, navi: Object)
+            -- A6BE 0x080B46FE..0x080B4702: snapshot live B-buster full charge (`[player_sub+0x26] -> +0x28`)
+            -- when A is pressed to use a chip (read by Punk for its back-center full-charge moves).
+            local rs = api.state(side)
+            local full_b = navi.charge_source == 2 and navi.charge_level == 2
+            if navi:pressed("a") or navi:dimmed_pressed("a") then
+                rs.chip_b_full_charge = rs.b_full_charge or full_b
+            end
+            rs.b_full_charge = full_b
             if navi.has_collision then
                 local c = navi.collision
                 if c.panel_x ~= navi.panel_x or c.panel_y ~= navi.panel_y then
