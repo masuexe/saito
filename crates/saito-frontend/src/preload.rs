@@ -504,7 +504,7 @@ impl Preload {
         // the hand, and as a telop) and of its description.
         if let Some(t) = self.text.as_mut().filter(|_| sharp) {
             let name = text.chip_name(c, chip);
-            t.prepare(name, Role::FittedCell);
+            t.prepare(name, if a.layout.name_uses_dialogue_font { Role::FittedDialogue } else { Role::FittedCell });
             t.prepare(name, Role::Cell);
             if let Some(said) = text.chip_description(c, chip) {
                 t.prepare(said.text, Role::Dialogue);

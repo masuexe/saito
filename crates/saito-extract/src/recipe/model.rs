@@ -604,6 +604,7 @@ fn hud_layout(v: &Value, path: &str) -> R<HudLayout> {
         })?;
         f.set("judge_from_hold", &mut l.judge_from_hold, boolean)?;
         f.set("timer_uses_banner_digits", &mut l.timer_uses_banner_digits, boolean)?;
+        f.set("font_outlined", &mut l.font_outlined, boolean)?;
         f.set("chatbox_text", &mut l.chatbox_text, place)?;
         f.set("chatbox_arrows", &mut l.chatbox_arrows, |v, p| array(v, p, place))?;
         f.opt("telop", &mut l.telop, |v, p| {
@@ -677,7 +678,8 @@ fn custom_layout(v: &Value, path: &str) -> R<CustomLayout> {
         f.set("regular", &mut l.regular, |v, p| pair(v, p, int, int))?;
         f.set("column_columns", &mut l.column_columns, |v, p| array(v, p, int))?;
         f.set("column_row", &mut l.column_row, int)?;
-        f.set("form_names_at", &mut l.form_names_at, |v, p| array(v, p, int))
+        f.set("form_names_at", &mut l.form_names_at, |v, p| array(v, p, int))?;
+        f.set("name_uses_dialogue_font", &mut l.name_uses_dialogue_font, boolean)
     })
 }
 

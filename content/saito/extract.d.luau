@@ -174,6 +174,7 @@ export type HudLayout = {
     message: { number }?,
     judge_from_hold: boolean?,
     timer_uses_banner_digits: boolean?,
+    font_outlined: boolean?,
     chatbox_text: { number }?,
     chatbox_arrows: { { number } }?,
     telop: TelopLook?,
@@ -265,6 +266,7 @@ export type CustomLayout = {
     column_columns: { number }?,
     column_row: number?,
     form_names_at: { number }?,
+    name_uses_dialogue_font: boolean?,
 }
 
 export type Picture = { tiles: Tiles?, palette: Palette? }
