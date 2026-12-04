@@ -35,6 +35,8 @@ return {
     },
     charge_glow = "with_charge",
     charge = "per_button",
+    -- A6BE 0x080B4AF2: 10 startup hold ticks return early; tick 11 spawns glow (`0x080EDFDE`) + SFX `0xB5`.
+    charge_start_tick = 11,
     steps = {
         keys = { "right", "left", "up", "down" },
         confused = { up = "down", down = "up", left = "right", right = "left" },

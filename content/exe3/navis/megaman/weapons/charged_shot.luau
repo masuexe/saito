@@ -7,7 +7,7 @@
 --   - Wood   (0x080B1D6E / 0x080D72E4): Twister (`0c-19` arm + `0c-1a` pal 3 green tornado at z=0, SFX 0xC9, 8x 10/15/20)
 --   - Shadow (0x080B1FB6, [r5+0x61]=1): Invis (`0x50`=80t, effect 0x13 puff, SFX 0x91, 10t action wait, fixed 0x02D8 charge)
 --   - Ground (fallback when un-elemented): CrackShot cracking panels ahead
--- Charge times from A6BE `0x080B5980` (`0x8000 / rate`) and `0x080B55B0[0]` (`0x02D8` -> 10+91=101t fixed for Shadow);
+-- Charge times from A6BE `0x080B5980` (`10 + ceil(0xFFFF / rate)`) and `0x080B55B0[0]` (`0x02D8` -> 10+91=101t fixed for Shadow);
 -- honors BrakChrg (`stats.brake_charge`) and WeapLV+1 (`stats.weapon_level`).
 
 local anims = require("../../../lib/anims")
@@ -27,10 +27,10 @@ local charged_shot = {}
 local SHOOT, RECOVER = 0x0, 0x4
 local SHOT_Z = 0x18_0000
 
--- Authentic charge thresholds derived from A6BE `0x080B5980` (`0x8000 / rate` across Charge Lv 1..5).
-local NORMAL_CHARGE_TICKS: { number } = { 100, 85, 70, 55, 40, 40 }
-local HEAT_WOOD_CHARGE_TICKS: { number } = { 130, 110, 90, 70, 50, 50 }
-local ELEC_CHARGE_TICKS: { number } = { 150, 125, 105, 85, 65, 65 }
+-- Authentic charge thresholds from A6BE `0x080B5980` (`10 + ceil(0xFFFF / rate)` across Charge Lv 1..5).
+local NORMAL_CHARGE_TICKS: { number } = { 211, 181, 151, 121, 91, 91 }
+local HEAT_WOOD_CHARGE_TICKS: { number } = { 271, 231, 191, 151, 111, 111 }
+local ELEC_CHARGE_TICKS: { number } = { 311, 261, 221, 181, 141, 141 }
 -- A6BE 0x080B5570 / 0x080B55B0[0] = 0x02D8 (728/tick to 0xFFFF = 91t + 10t hold delay = 101t):
 -- fixed charge time independent of Charge+1 NCPs, matching ROM so 80t Invis cannot be infinitely looped.
 local SHADOW_CHARGE_TICKS: { number } = { 101, 101, 101, 101, 101, 101 }
@@ -201,6 +201,7 @@ FLAME_KIND = new.kind {
             c:set_hit_effect(sparks.fire)
             c:set_region(regions.single)
             c:present()
+            field.highlight(me.panel_x, me.panel_y)
             s.ticks = 0
             s.chained = false
             me:set_lifecycle("update")
@@ -244,6 +245,10 @@ FLAME_KIND = new.kind {
             end
             s.ticks += 1
             s.duration -= 1
+            -- A6BE 0x080D70B4..0x080D70C2: highlight each segment's panel while its collision is active.
+            if c.region ~= nil then
+                field.highlight(me.panel_x, me.panel_y)
+            end
             me:update_sprite()
             c:present()
         else
@@ -294,7 +299,8 @@ local ZAPRING_KIND = new.kind {
             local c = me.collision
             c.element = 3 -- elec
             c:set_hit_effect(sparks.elec)
-            c.status_base = statuses.paralyze
+            -- A6BE 0x080D7190[0] / [3..6]: status 0x10 = 90-tick paralyze (`0x080B5A0C[0]`).
+            c.status_base = statuses.paralyze_90
             c:set_region(regions.single)
             c:present()
             me:set_lifecycle("update")
