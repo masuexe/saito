@@ -46,6 +46,10 @@ enum LimitKind {
     MegaTotal,
     GigaCopies,
     GigaTotal,
+    DarkCopies,
+    DarkTotal,
+    RegularMb,
+    TagMb,
     PatchCardMb,
     FoldrBakOnce,
     PaLimit,
@@ -215,6 +219,16 @@ impl Page {
             LimitKind::GigaCopies,
             LimitKind::GigaTotal,
         ]);
+        if caps.dark_chip_limits {
+            kinds.push(LimitKind::DarkCopies);
+            kinds.push(LimitKind::DarkTotal);
+        }
+        if caps.regular_mb_limit {
+            kinds.push(LimitKind::RegularMb);
+        }
+        if caps.tag_mb_limit {
+            kinds.push(LimitKind::TagMb);
+        }
         if caps.patch_card_mb_limit {
             kinds.push(LimitKind::PatchCardMb);
         }
@@ -289,6 +303,37 @@ impl Page {
                     };
                     RulesetLimitRow { label: view.get_limit_giga_total(), value, custom }
                 }
+                LimitKind::DarkCopies => {
+                    let v = limits.dark_copies.unwrap_or(Limits::DEFAULT_DARK_COPIES);
+                    RulesetLimitRow {
+                        label: view.get_limit_dark_copies(),
+                        value: v.to_string().into(),
+                        custom: limits.dark_copies.is_some(),
+                    }
+                }
+                LimitKind::DarkTotal => {
+                    let v = limits.dark_total.unwrap_or(Limits::DEFAULT_DARK_TOTAL);
+                    RulesetLimitRow {
+                        label: view.get_limit_dark_total(),
+                        value: v.to_string().into(),
+                        custom: limits.dark_total.is_some(),
+                    }
+                }
+                LimitKind::RegularMb => {
+                    let (value, custom) = match limits.regular_mb {
+                        Some(v) => (say.invoke_megabytes(v as i32), true),
+                        None => (view.get_default_word(), false),
+                    };
+                    RulesetLimitRow { label: view.get_limit_regular_mb(), value, custom }
+                }
+                LimitKind::TagMb => {
+                    let v = limits.tag_mb.unwrap_or(Limits::DEFAULT_TAG_MB);
+                    RulesetLimitRow {
+                        label: view.get_limit_tag_mb(),
+                        value: say.invoke_megabytes(v as i32),
+                        custom: limits.tag_mb.is_some(),
+                    }
+                }
                 LimitKind::PatchCardMb => {
                     let v = limits.patch_card_mb.unwrap_or(Limits::DEFAULT_PATCH_CARD_MB);
                     RulesetLimitRow { label: view.get_limit_patch_mb(), value: say.invoke_megabytes(v as i32), custom: limits.patch_card_mb.is_some() }
@@ -358,6 +403,10 @@ impl Page {
             LimitKind::GigaCopies if mb_tiered => step_opt(&mut r.limits.giga_copies, 1, 30),
             LimitKind::GigaCopies => step_fixed(&mut r.limits.giga_copies, caps.default_giga_copies, 1, 30),
             LimitKind::GigaTotal => step_opt(&mut r.limits.giga_total, 1, 30),
+            LimitKind::DarkCopies => step_fixed(&mut r.limits.dark_copies, Limits::DEFAULT_DARK_COPIES, 1, 30),
+            LimitKind::DarkTotal => step_fixed(&mut r.limits.dark_total, Limits::DEFAULT_DARK_TOTAL, 1, 30),
+            LimitKind::RegularMb => step_opt(&mut r.limits.regular_mb, Limits::DEFAULT_REGULAR_MB as i32, 99),
+            LimitKind::TagMb => step_fixed(&mut r.limits.tag_mb, Limits::DEFAULT_TAG_MB, 1, 198),
             LimitKind::PatchCardMb => step_fixed(&mut r.limits.patch_card_mb, Limits::DEFAULT_PATCH_CARD_MB, 5, 500),
             LimitKind::FoldrBakOnce => r.foldrbak_once = !r.foldrbak_once,
             LimitKind::PaLimit => {

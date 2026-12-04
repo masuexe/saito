@@ -908,11 +908,18 @@ impl Checked {
         let limits = self.limits.clone();
         let game = self.game.clone();
         let folder = side.folder(content);
+        let caps = crate::capabilities::for_game(&game);
+        let dark_total_override = limits.dark_total.filter(|_| caps.dark_chip_limits);
+        let reg_override = limits.regular_mb.filter(|_| caps.regular_mb_limit);
+        let tag_override = limits.tag_mb.filter(|_| caps.tag_mb_limit);
         // Filter out base-game problems whose limits are overridden by the ruleset.
         self.problems.retain(|p| match (&p.field, &p.what) {
             (Some(f), Wrong::Copies { chip, .. }) if f == "folder" => limits.effective_copies(&game, content.chip(*chip)).is_none(),
             (Some(f), Wrong::Class { class: ChipClass::Mega, .. }) if f == "folder" => limits.mega_total.is_none(),
             (Some(f), Wrong::Class { class: ChipClass::Giga, .. }) if f == "folder" => limits.giga_total.is_none(),
+            (Some(f), Wrong::Dark(_)) if f == "folder" => dark_total_override.is_none(),
+            (Some(f), Wrong::RegularMemory { .. }) if f == "folder" => reg_override.is_none(),
+            (Some(f), Wrong::TagMemory(_)) if f == "folder" => tag_override.is_none(),
             (Some(f), Wrong::Budget(_)) if f == crate::facts::PATCH_CARDS => limits.patch_card_mb.is_none(),
             _ => true,
         });
@@ -971,8 +978,24 @@ impl Checked {
                 });
             }
         }
+        if let Some(limit) = dark_total_override {
+            let used = folder
+                .chips()
+                .filter(|fc| content.chip(fc.id).flags.has(ChipFlags::DARK))
+                .count() as u32;
+            if used > limit {
+                self.problems.push(Problem {
+                    side: Some(0),
+                    field: Some("folder".into()),
+                    entry: None,
+                    what: Wrong::Dark(Count { used, limit }),
+                    text: format!("folder holds {used} dark chips, limit {limit}"),
+                });
+            }
+        }
+        folders::push_mark_limit_problems(content, &game, &folder, &limits, &mut self.problems);
         if let Some(limit) = limits.patch_card_mb
-            && crate::capabilities::for_game(&game).patch_card_mb_limit
+            && caps.patch_card_mb_limit
             && let Some(overview) = self.overview(content, side)
             && let Some(list) = overview.lists.iter().find(|l| l.field == crate::facts::PATCH_CARDS)
             && list.count.used > limit
@@ -1039,7 +1062,11 @@ impl Checked {
     /// ([`folders::mark_problems`]): a folder editor asks it of the folder
     /// with a mark as it would be.
     pub fn mark_problems(&mut self, folder: &Folder) -> Vec<Problem> {
-        self.battle.as_mut().map(|b| folders::mark_problems(b, 0, folder)).unwrap_or_default()
+        let Some(b) = self.battle.as_mut() else { return Vec::new() };
+        let content = b.content.clone();
+        let mut out = folders::mark_problems(b, 0, folder);
+        folders::apply_mark_limits(&content, &self.game, folder, &self.limits, &mut out);
+        out
     }
 
     /// The face the build's navi starts its round with (the round's first

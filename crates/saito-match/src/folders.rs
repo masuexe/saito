@@ -207,11 +207,24 @@ impl View {
         if limits.is_empty() {
             return;
         }
+        let caps = crate::capabilities::for_game(game);
         if let Some(limit) = limits.mega_total {
             self.mega.limit = limit;
         }
         if let Some(limit) = limits.giga_total {
             self.giga.limit = limit;
+        }
+        let dark_total_override = limits.dark_total.filter(|_| caps.dark_chip_limits);
+        if let (Some(dark), Some(limit)) = (&mut self.dark, dark_total_override) {
+            dark.limit = limit;
+        }
+        let reg_override = limits.regular_mb.filter(|_| caps.regular_mb_limit);
+        if let Some(limit) = reg_override {
+            self.regular_memory = limit;
+        }
+        let tag_override = limits.tag_mb.filter(|_| caps.tag_mb_limit);
+        if let (Some(tm), Some(limit)) = (&mut self.tag_memory, tag_override) {
+            *tm = limit;
         }
         let mut counts: HashMap<ChipHandle, u32> = HashMap::new();
         for fc in folder.chips() {
@@ -222,6 +235,9 @@ impl View {
             Wrong::Copies { chip, .. } => limits.effective_copies(game, content.chip(chip)).is_none(),
             Wrong::Class { class: ChipClass::Mega, .. } => limits.mega_total.is_none(),
             Wrong::Class { class: ChipClass::Giga, .. } => limits.giga_total.is_none(),
+            Wrong::Dark(_) => dark_total_override.is_none(),
+            Wrong::RegularMemory { .. } => reg_override.is_none(),
+            Wrong::TagMemory(_) => tag_override.is_none(),
             _ => true,
         });
         if limits.has_copy_overrides(game) {
@@ -261,8 +277,20 @@ impl View {
                 text: format!("folder holds {} Giga chips, limit {limit}", self.giga.used),
             });
         }
+        if let (Some(dark), Some(limit)) = (self.dark, dark_total_override)
+            && dark.used > limit
+        {
+            self.problems.push(Problem {
+                side: Some(0),
+                field: Some("folder".into()),
+                entry: None,
+                what: Wrong::Dark(Count { used: dark.used, limit }),
+                text: format!("folder holds {} dark chips, limit {limit}", dark.used),
+            });
+        }
+        push_mark_limit_problems(content, game, folder, limits, &mut self.problems);
         let star_used = folder.chips().filter(|fc| fc.code == ChipCode::ASTERISK).count() as u32;
-        let star_limit = limits.star_total.filter(|_| crate::capabilities::for_game(game).star_code_limit);
+        let star_limit = limits.star_total.filter(|_| caps.star_code_limit);
         if let Some(limit) = star_limit
             && star_used > limit
         {
@@ -274,7 +302,7 @@ impl View {
                 text: format!("folder holds {star_used} *-code chips, limit {limit}"),
             });
         }
-        // Recompute per-chip refusals for chips whose copy/class limit is overridden.
+        // Recompute per-chip refusals for chips whose copy/class/dark limit is overridden.
         let full = self.chips >= self.size;
         for id in (0..content.defs.chips.len() as u16).map(ChipHandle) {
             if !crate::ids::in_game(content, game, &content.defs.chip(id).key) {
@@ -284,20 +312,22 @@ impl View {
                 continue;
             }
             let record = content.chip(id);
+            let is_dark = record.flags.has(ChipFlags::DARK);
             let copy_overridden = limits.effective_copies(game, record);
             let class_overridden = match record.class {
-                ChipClass::Mega if !record.flags.has(ChipFlags::DARK) => limits.mega_total.is_some(),
-                ChipClass::Giga if !record.flags.has(ChipFlags::DARK) => limits.giga_total.is_some(),
+                ChipClass::Mega if !is_dark => limits.mega_total.is_some(),
+                ChipClass::Giga if !is_dark => limits.giga_total.is_some(),
                 _ => false,
             };
+            let dark_overridden = is_dark && dark_total_override.is_some();
             let only_star = !record.codes.is_empty() && record.codes.iter().all(|&c| c == ChipCode::ASTERISK);
             let star_overridden = star_limit.is_some() && only_star;
-            if copy_overridden.is_none() && !class_overridden && !star_overridden {
+            if copy_overridden.is_none() && !class_overridden && !dark_overridden && !star_overridden {
                 continue;
             }
             // Clear stale refusal of the overridden kind, then re-check in priority order.
             let keep_other = match self.refused.get(&id) {
-                Some(Wrong::Dark(_)) => true,
+                Some(Wrong::Dark(_)) => !dark_overridden,
                 Some(Wrong::Copies { .. }) if copy_overridden.is_none() => true,
                 Some(Wrong::Class { class: ChipClass::Mega, .. }) if limits.mega_total.is_none() => true,
                 Some(Wrong::Class { class: ChipClass::Giga, .. }) if limits.giga_total.is_none() => true,
@@ -316,6 +346,12 @@ impl View {
             {
                 self.refused.insert(id, Wrong::Copies { chip: id, count: Count { used, limit } });
                 continue;
+            }
+            if is_dark
+                && let Some(dark) = self.dark
+                && dark.used >= dark.limit
+            {
+                self.refused.entry(id).or_insert(Wrong::Dark(dark));
             }
             if class_overridden {
                 match record.class {
@@ -403,6 +439,74 @@ pub fn about_entry(content: &Content, folder: &Folder, entry: usize, problem: &P
         (Wrong::TagMemory(_) | Wrong::TagEntries | Wrong::TagRegular | Wrong::NoTags, None) => tagged,
         _ => false,
     }
+}
+
+/// Push custom ruleset `regular_mb` / `tag_mb` violations for `folder` onto `out` (S-213).
+pub(crate) fn push_mark_limit_problems(
+    content: &Content,
+    game: &str,
+    folder: &Folder,
+    limits: &crate::ruleset::Limits,
+    out: &mut Vec<Problem>,
+) {
+    let caps = crate::capabilities::for_game(game);
+    if let Some(limit) = limits.regular_mb
+        && caps.regular_mb_limit
+        && let Some(reg_idx) = folder.regular
+        && let Some(fc) = folder.chips.get(reg_idx as usize).copied().flatten()
+    {
+        let used = content.chip(fc.id).mb as u32;
+        if used > limit {
+            out.push(Problem {
+                side: Some(0),
+                field: Some("folder".into()),
+                entry: Some(reg_idx as usize),
+                what: Wrong::RegularMemory { chip: fc.id, count: Count { used, limit } },
+                text: format!("Regular chip {} is {used} MB, limit {limit}", content.defs.chip(fc.id).key),
+            });
+        }
+    }
+    if let Some(limit) = limits.tag_mb
+        && caps.tag_mb_limit
+        && let Some((a, b)) = folder.tags
+        && let (Some(fa), Some(fb)) = (
+            folder.chips.get(a as usize).copied().flatten(),
+            folder.chips.get(b as usize).copied().flatten(),
+        )
+    {
+        let used = content.chip(fa.id).mb as u32 + content.chip(fb.id).mb as u32;
+        if used > limit {
+            out.push(Problem {
+                side: Some(0),
+                field: Some("folder".into()),
+                entry: None,
+                what: Wrong::TagMemory(Count { used, limit }),
+                text: format!("tag chips total {used} MB, limit {limit}"),
+            });
+        }
+    }
+}
+
+/// Apply custom ruleset `regular_mb` / `tag_mb` overrides to mark problems (S-213).
+pub(crate) fn apply_mark_limits(
+    content: &Content,
+    game: &str,
+    folder: &Folder,
+    limits: &crate::ruleset::Limits,
+    out: &mut Vec<Problem>,
+) {
+    let caps = crate::capabilities::for_game(game);
+    let reg_overridden = caps.regular_mb_limit && limits.regular_mb.is_some();
+    let tag_overridden = caps.tag_mb_limit && limits.tag_mb.is_some();
+    if !reg_overridden && !tag_overridden {
+        return;
+    }
+    out.retain(|p| match p.what {
+        Wrong::RegularMemory { .. } => !reg_overridden,
+        Wrong::TagMemory(_) => !tag_overridden,
+        _ => true,
+    });
+    push_mark_limit_problems(content, game, folder, limits, out);
 }
 
 /// What side `side`'s rules say of `folder`'s Regular and tag chips alone

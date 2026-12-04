@@ -231,6 +231,18 @@ pub struct Limits {
     /// EXE2 max total `*`-code chips in a folder (`None` = unlimited).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub star_total: Option<u32>,
+    /// Regular chip max MB override (`None` = navi's Regular Memory, typically 50 MB; S-213).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regular_mb: Option<u32>,
+    /// EXE6 Tag chip pair combined max MB override (`None` = game default 60 MB; S-213).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag_mb: Option<u32>,
+    /// EXE5 max copies of a single Dark chip (`None` = game default 1; S-222).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark_copies: Option<u32>,
+    /// EXE5 max total Dark chips in a folder (`None` = game default 3; S-222).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dark_total: Option<u32>,
 }
 
 impl Limits {
@@ -239,6 +251,10 @@ impl Limits {
     pub const DEFAULT_MEGA_COPIES: u32 = 1;
     pub const DEFAULT_GIGA_COPIES: u32 = 1;
     pub const DEFAULT_PATCH_CARD_MB: u32 = 80;
+    pub const DEFAULT_REGULAR_MB: u32 = 50;
+    pub const DEFAULT_TAG_MB: u32 = 60;
+    pub const DEFAULT_DARK_COPIES: u32 = 1;
+    pub const DEFAULT_DARK_TOTAL: u32 = 3;
 
     pub fn is_empty(&self) -> bool {
         self.standard_copies.is_none()
@@ -249,6 +265,10 @@ impl Limits {
             && self.giga_total.is_none()
             && self.patch_card_mb.is_none()
             && self.star_total.is_none()
+            && self.regular_mb.is_none()
+            && self.tag_mb.is_none()
+            && self.dark_copies.is_none()
+            && self.dark_total.is_none()
     }
 
     /// Number of overridden limits relevant to `game`.
@@ -273,6 +293,18 @@ impl Limits {
         if self.giga_total.is_some() {
             n += 1;
         }
+        if caps.dark_chip_limits && self.dark_copies.is_some() {
+            n += 1;
+        }
+        if caps.dark_chip_limits && self.dark_total.is_some() {
+            n += 1;
+        }
+        if caps.regular_mb_limit && self.regular_mb.is_some() {
+            n += 1;
+        }
+        if caps.tag_mb_limit && self.tag_mb.is_some() {
+            n += 1;
+        }
         if caps.patch_card_mb_limit && self.patch_card_mb.is_some() {
             n += 1;
         }
@@ -294,10 +326,11 @@ impl Limits {
 
     /// Overridden per-chip copy limit for `record` in `game`, or `None` if the game's default applies.
     pub fn effective_copies(&self, game: &str, record: &ChipData) -> Option<u32> {
+        let caps = crate::capabilities::for_game(game);
         if record.flags.has(ChipFlags::DARK) {
-            return None;
+            return caps.dark_chip_limits.then_some(self.dark_copies).flatten();
         }
-        let mb_tiered = crate::capabilities::for_game(game).mb_tier_copy_limits;
+        let mb_tiered = caps.mb_tier_copy_limits;
         match record.class {
             ChipClass::Standard => {
                 if let Some(v) = self.mb_tier_copies[Self::mb_tier(record.mb)] {
@@ -320,13 +353,16 @@ impl Limits {
 
     /// Whether any per-chip copy limit override applies in `game`.
     pub fn has_copy_overrides(&self, game: &str) -> bool {
-        if crate::capabilities::for_game(game).mb_tier_copy_limits {
-            self.mb_tier_copies.iter().any(Option::is_some) || self.mega_copies.is_some() || self.giga_copies.is_some()
+        let caps = crate::capabilities::for_game(game);
+        let dark = caps.dark_chip_limits && self.dark_copies.is_some();
+        if caps.mb_tier_copy_limits {
+            self.mb_tier_copies.iter().any(Option::is_some) || self.mega_copies.is_some() || self.giga_copies.is_some() || dark
         } else {
             self.mb_tier_copies.iter().any(Option::is_some)
                 || self.standard_copies.is_some()
                 || self.mega_copies.is_some()
                 || self.giga_copies.is_some()
+                || dark
         }
     }
 }
@@ -1271,6 +1307,10 @@ impl Rulesets {
                 ruleset.limits.giga_total = opt_u32("giga_total")?;
                 ruleset.limits.patch_card_mb = opt_u32("patch_card_mb")?;
                 ruleset.limits.star_total = opt_u32("star_total")?;
+                ruleset.limits.regular_mb = opt_u32("regular_mb")?;
+                ruleset.limits.tag_mb = opt_u32("tag_mb")?;
+                ruleset.limits.dark_copies = opt_u32("dark_copies")?;
+                ruleset.limits.dark_total = opt_u32("dark_total")?;
                 if let Data::List(tiers) = lim.field("mb_tier_copies") {
                     if tiers.len() != 5 {
                         return Err(format!("{module}: preset {id}: limits.mb_tier_copies must have 5 entries"));
@@ -2017,6 +2057,156 @@ mod tests {
         custom6.limits.mb_tier_copies[0] = Some(2);
         let checked6 = Checked::under(&content6, "exe6", &side6, &r6, &custom6);
         assert!(checked6.problems.iter().any(|p| matches!(p.what, Wrong::Copies { chip, count } if chip == cannon6 && count.limit == 2)));
+    }
+
+    /// S-213 & S-222: custom Regular chip MB cap (EXE2–EXE6), EXE6 Tag pair combined MB cap,
+    /// and EXE5-only Dark chip per-chip copies + total count caps.
+    #[test]
+    fn custom_limits_regular_tag_mb_and_exe5_dark_chips() {
+        use crate::build::Checked;
+        use saito_battle::custom::FolderChip;
+
+        // Capability gating: Dark chip limits are EXE5-only; Tag MB limit is EXE6-only; Regular MB is EXE2–EXE6.
+        assert!(!crate::capabilities::for_game("exe4").dark_chip_limits);
+        assert!(crate::capabilities::for_game("exe5").dark_chip_limits);
+        assert!(!crate::capabilities::for_game("exe6").dark_chip_limits);
+        assert!(!crate::capabilities::for_game("exe5").tag_mb_limit);
+        assert!(crate::capabilities::for_game("exe6").tag_mb_limit);
+        assert!(crate::capabilities::for_game("exe3").regular_mb_limit);
+        assert!(crate::capabilities::for_game("exe6").regular_mb_limit);
+
+        // --- S-213: EXE6 Regular chip MB & Tag pair combined MB ---
+        let content6 = exe6_content();
+        let r6 = Rulesets::of(&content6, "exe6").unwrap();
+        let mut side6 = Builds::of(&content6, "exe6").unwrap().new_build(&content6, "gregar").unwrap();
+        // Find one 31..=50 MB standard chip (legal under base 50 MB, illegal under 30 MB) and one >50 MB standard/mega chip.
+        let mut mid_chip = None;
+        let mut big_chip = None;
+        for id in (0..content6.defs.chips.len() as u16).map(ChipHandle) {
+            if !crate::ids::in_game(&content6, "exe6", &content6.defs.chip(id).key) {
+                continue;
+            }
+            let rec = content6.chip(id);
+            if !rec.flags.has(ChipFlags::LIBRARY) || rec.codes.is_empty() {
+                continue;
+            }
+            if rec.class == ChipClass::Standard && (31..=50).contains(&rec.mb) && mid_chip.is_none() {
+                mid_chip = Some(id);
+            }
+            if matches!(rec.class, ChipClass::Standard | ChipClass::Mega) && rec.mb > 50 && rec.mb <= 90 && big_chip.is_none() {
+                big_chip = Some(id);
+            }
+        }
+        let mid = mid_chip.expect("EXE6 31..=50 MB standard chip");
+        let big = big_chip.expect("EXE6 51..=90 MB chip");
+        let mid_mb = content6.chip(mid).mb as u32;
+        let big_mb = content6.chip(big).mb as u32;
+
+        let mut folder6 = side6.folder(&content6);
+        folder6.chips[0] = Some(FolderChip::new(mid, content6.chip(mid).codes[0]));
+        folder6.chips[1] = Some(FolderChip::new(big, content6.chip(big).codes[0]));
+        folder6.regular = Some(0);
+        side6.set_folder(&content6, &folder6).unwrap();
+
+        // Lowering Regular MB to 30 rejects mid_chip (31..=50 MB) in Checked::under, folder_view, and mark_problems.
+        let mut tight_reg = Ruleset::open(Name::Own("TightReg".into()));
+        tight_reg.limits.regular_mb = Some(30);
+        let mut checked_tight = Checked::under(&content6, "exe6", &side6, &r6, &tight_reg);
+        assert!(
+            checked_tight.problems.iter().any(|p| matches!(p.what, Wrong::RegularMemory { chip, count } if chip == mid && count.limit == 30)),
+            "30 MB cap must reject {mid_mb} MB Regular chip: {:?}",
+            checked_tight.problems
+        );
+        assert_eq!(checked_tight.folder_view(&content6, &folder6).unwrap().regular_memory, 30);
+        assert!(checked_tight.mark_problems(&folder6).iter().any(|p| matches!(p.what, Wrong::RegularMemory { count, .. } if count.limit == 30)));
+
+        // Raising Regular MB to 90 accepts big_chip (>50 MB) where base rules reject it.
+        folder6.regular = Some(1);
+        side6.set_folder(&content6, &folder6).unwrap();
+        let base6 = Ruleset::open(Name::Own("Base".into()));
+        assert!(Checked::under(&content6, "exe6", &side6, &r6, &base6).problems.iter().any(|p| matches!(p.what, Wrong::RegularMemory { chip, .. } if chip == big)));
+        let mut wide_reg = Ruleset::open(Name::Own("WideReg".into()));
+        wide_reg.limits.regular_mb = Some(90);
+        let mut checked_wide = Checked::under(&content6, "exe6", &side6, &r6, &wide_reg);
+        assert!(!checked_wide.problems.iter().any(|p| matches!(p.what, Wrong::RegularMemory { .. })), "{:?}", checked_wide.problems);
+        assert_eq!(checked_wide.folder_view(&content6, &folder6).unwrap().regular_memory, 90);
+        assert!(checked_wide.mark_problems(&folder6).is_empty());
+
+        // Tag pair combined MB: mid + big > 60 MB -> rejected under base 60 MB, accepted under tag_mb = 150, rejected under tag_mb = 20.
+        folder6.regular = None;
+        folder6.tags = Some((0, 1));
+        side6.set_folder(&content6, &folder6).unwrap();
+        let tag_sum = mid_mb + big_mb;
+        assert!(tag_sum > 60, "expected tag_sum > 60, got {tag_sum}");
+        assert!(Checked::under(&content6, "exe6", &side6, &r6, &base6).problems.iter().any(|p| matches!(p.what, Wrong::TagMemory(_))));
+        let mut wide_tag = Ruleset::open(Name::Own("WideTag".into()));
+        wide_tag.limits.tag_mb = Some(150);
+        let mut checked_wide_tag = Checked::under(&content6, "exe6", &side6, &r6, &wide_tag);
+        assert!(!checked_wide_tag.problems.iter().any(|p| matches!(p.what, Wrong::TagMemory(_))), "{:?}", checked_wide_tag.problems);
+        assert_eq!(checked_wide_tag.folder_view(&content6, &folder6).unwrap().tag_memory, Some(150));
+        assert!(checked_wide_tag.mark_problems(&folder6).is_empty());
+
+        let mut tight_tag = Ruleset::open(Name::Own("TightTag".into()));
+        tight_tag.limits.tag_mb = Some(20);
+        let mut checked_tight_tag = Checked::under(&content6, "exe6", &side6, &r6, &tight_tag);
+        assert!(checked_tight_tag.problems.iter().any(|p| matches!(p.what, Wrong::TagMemory(c) if c.used == tag_sum && c.limit == 20)));
+        assert!(checked_tight_tag.mark_problems(&folder6).iter().any(|p| matches!(p.what, Wrong::TagMemory(c) if c.limit == 20)));
+
+        // --- S-222: EXE5 Dark chip copies & total limit ---
+        let content5 = exe5_content();
+        let r5 = Rulesets::of(&content5, "exe5").unwrap();
+        let mut side5 = Builds::of(&content5, "exe5").unwrap().new_build(&content5, "protoman").unwrap();
+        let dark_chips: Vec<ChipHandle> = (0..content5.defs.chips.len() as u16)
+            .map(ChipHandle)
+            .filter(|&id| {
+                crate::ids::in_game(&content5, "exe5", &content5.defs.chip(id).key)
+                    && content5.chip(id).flags.has(ChipFlags::DARK)
+                    && !content5.chip(id).codes.is_empty()
+            })
+            .take(2)
+            .collect();
+        assert_eq!(dark_chips.len(), 2, "EXE5 must have at least 2 dark chips");
+        let (d0, d1) = (dark_chips[0], dark_chips[1]);
+        let mut folder5 = side5.folder(&content5);
+        // 2 copies of d0 + 2 copies of d1 = 4 dark chips total (breaks both base dark_copies=1 and dark_total=3).
+        folder5.chips[0] = Some(FolderChip::new(d0, content5.chip(d0).codes[0]));
+        folder5.chips[1] = Some(FolderChip::new(d0, content5.chip(d0).codes[0]));
+        folder5.chips[2] = Some(FolderChip::new(d1, content5.chip(d1).codes[0]));
+        folder5.chips[3] = Some(FolderChip::new(d1, content5.chip(d1).codes[0]));
+        side5.set_folder(&content5, &folder5).unwrap();
+
+        let base5 = Ruleset::open(Name::Own("Base5".into()));
+        let checked_base5 = Checked::under(&content5, "exe5", &side5, &r5, &base5);
+        assert!(checked_base5.problems.iter().any(|p| matches!(p.what, Wrong::Copies { chip, .. } if chip == d0)));
+        assert!(checked_base5.problems.iter().any(|p| matches!(p.what, Wrong::Dark(c) if c.used == 4 && c.limit == 3)));
+
+        // Raising dark_copies=2 and dark_total=5 accepts all 4 dark chips and allows adding another in folder_view.
+        let mut wide_dark = Ruleset::open(Name::Own("WideDark".into()));
+        wide_dark.limits.dark_copies = Some(2);
+        wide_dark.limits.dark_total = Some(5);
+        let mut checked_wide_dark = Checked::under(&content5, "exe5", &side5, &r5, &wide_dark);
+        assert!(!checked_wide_dark.problems.iter().any(|p| matches!(p.what, Wrong::Copies { .. } | Wrong::Dark(_))), "{:?}", checked_wide_dark.problems);
+        // Drop one chip so folder isn't full, verify view shows dark limit 5 and d0 (at 2 copies) refused by Copies(2/2) while d1 (at 1) is allowed.
+        let mut partial5 = folder5.clone();
+        partial5.chips[3] = None;
+        let view5 = checked_wide_dark.folder_view(&content5, &partial5).unwrap();
+        assert_eq!(view5.dark, Some(crate::Count { used: 3, limit: 5 }));
+        assert!(matches!(view5.refusal(d0), Some(Wrong::Copies { count, .. }) if count.limit == 2));
+        assert!(view5.refusal(d1).is_none(), "d1 has 1/2 copies and 3/5 dark total so editor must allow adding a 2nd copy");
+
+        // Setting dark_total = 0 bans all dark chips in Checked::under and folder_view.
+        let mut no_dark = Ruleset::open(Name::Own("NoDark".into()));
+        no_dark.limits.dark_total = Some(0);
+        let mut checked_no_dark = Checked::under(&content5, "exe5", &side5, &r5, &no_dark);
+        assert!(checked_no_dark.problems.iter().any(|p| matches!(p.what, Wrong::Dark(c) if c.used == 4 && c.limit == 0)));
+        let empty5 = side5.folder(&content5);
+        let mut clear5 = empty5.clone();
+        clear5.chips[0] = None;
+        clear5.chips[1] = None;
+        clear5.chips[2] = None;
+        clear5.chips[3] = None;
+        let view_no_dark = checked_no_dark.folder_view(&content5, &clear5).unwrap();
+        assert!(matches!(view_no_dark.refusal(d0), Some(Wrong::Dark(c)) if c.limit == 0));
     }
 
     /// S-109: EXE5 Masters/Senior (including 5DS) restrict main navi to MegaMan, and switching a ProtoMan-default

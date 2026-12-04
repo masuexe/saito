@@ -168,3 +168,15 @@ msgstr "全局限1次"
 
 msgid "*-code chips total limit"
 msgstr "*码芯片总计上限"
+
+msgid "Dark chip max copies"
+msgstr "黑暗芯片单张上限"
+
+msgid "Dark chips total limit"
+msgstr "黑暗芯片总计上限"
+
+msgid "Regular chip max MB"
+msgstr "常规芯片最大 MB 限制"
+
+msgid "Tag chips combined max MB"
+msgstr "配组芯片总计 MB 上限"
