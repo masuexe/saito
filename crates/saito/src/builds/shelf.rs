@@ -118,15 +118,8 @@ impl Shelved {
         } else {
             &build.side
         };
-        let mut problems = if has_override {
-            Checked::of(kit.content(), &kit.game, side).problems
-        } else {
-            self.rules.clone()
-        };
         let own = self.made_for.as_ref().map(|(rulesets, made)| Under { rulesets, ruleset: &made.pick.ruleset });
-        if let Some(u) = under.or(own) {
-            problems.extend(u.ruleset.problems(u.rulesets, kit.content(), side));
-        }
+        let problems = check_problems(kit.content(), &kit.game, side, &self.rules, has_override, under.or(own));
         let navi = words.names.navi(side.navi(kit.content()));
         let (status, bad) = words.status(&navi, &problems);
         let (ruleset, missing) = self.made_for.as_ref().map(|(_, made)| made.shown(words.names)).unwrap_or_default();
@@ -151,6 +144,30 @@ impl Shelved {
             *made = MadeFor { pick: to.clone(), missing: None };
         }
     }
+}
+
+fn check_problems(
+    content: &Arc<saito_battle::content::Content>,
+    game: &str,
+    side: &Side,
+    base_rules: &[Problem],
+    has_override: bool,
+    effective: Option<Under>,
+) -> Vec<Problem> {
+    if let Some(u) = effective
+        && !u.ruleset.limits.is_empty()
+    {
+        return Checked::under(content, game, side, u.rulesets, u.ruleset).problems;
+    }
+    let mut problems = if has_override {
+        Checked::of(content, game, side).problems
+    } else {
+        base_rules.to_vec()
+    };
+    if let Some(u) = effective {
+        problems.extend(u.ruleset.problems(u.rulesets, content, side));
+    }
+    problems
 }
 
 /// `build` (the file `listed`'s) as a list has it, made for its ruleset among `own`'s (none: the game has no
@@ -214,4 +231,57 @@ pub fn load(shell: &Shell, kit: &Kit) -> Vec<Shelved> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use saito_battle::custom::FolderChip;
+    use saito_match::Wrong;
+    use saito_match::build::Builds;
+    use saito_match::ruleset::{Name, Ruleset, Rulesets};
+
+    /// S-219: `Shelved::check_under_abd` must evaluate builds via `Checked::under` whenever the effective ruleset
+    /// overrides numeric limits (`patch_card_mb`, `mb_tier_copies`, etc.), rather than cloning base-game problems.
+    #[test]
+    fn custom_ruleset_limits_clear_base_game_budget_and_copy_problems() {
+        let content = saito_match::testing::exe6_content();
+        let rulesets = Rulesets::of(&content, "exe6").expect("exe6 rulesets");
+        let mut side = Builds::of(&content, "exe6").unwrap().new_build(&content, "gregar").unwrap();
+
+        // Put 2 copies of a >=50 MB Mega chip (`roll`, 50 MB) and 6 copies of a <=19 MB chip (`cannon`) in the folder.
+        let cannon = saito_match::ids::chip(&content, "exe6", "cannon").unwrap();
+        let cannon_code = content.defs.chip(cannon).record.codes[0];
+        let mut folder = side.folder(&content);
+        for slot in &mut folder.chips[..6] {
+            *slot = Some(FolderChip::new(cannon, cannon_code));
+        }
+        side.set_folder(&content, &folder).unwrap();
+
+        // Base-game check rejects 6 copies of Cannon (base <=19 MB limit is 5).
+        let base_rules = Checked::of(&content, "exe6", &side).problems;
+        assert!(
+            base_rules.iter().any(|p| matches!(p.what, Wrong::Copies { chip, .. } if chip == cannon)),
+            "base rules must reject 6 copies of Cannon: {base_rules:?}"
+        );
+
+        // Under a custom ruleset raising `mb_tier_copies` to `[6, 5, 4, 3, 2]` and `patch_card_mb = 160`,
+        // shelf validation must invoke `Checked::under` and clear the overridden copy limit problem.
+        let mut custom = Ruleset::open(Name::Own("Custom".into()));
+        custom.one_per_build = false;
+        custom.limits.patch_card_mb = Some(160);
+        custom.limits.mb_tier_copies = [Some(6), Some(5), Some(4), Some(3), Some(2)];
+        let problems = check_problems(
+            &content,
+            "exe6",
+            &side,
+            &base_rules,
+            false,
+            Some(Under { rulesets: &rulesets, ruleset: &custom }),
+        );
+        assert!(
+            !problems.iter().any(|p| matches!(p.what, Wrong::Copies { chip, .. } if chip == cannon)),
+            "custom ruleset with mb_tier_copies[0]=6 must accept 6 copies of Cannon, got: {problems:?}"
+        );
+    }
 }
