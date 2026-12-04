@@ -4,7 +4,8 @@
 --     panels (`side = 0`), one blowing across side 1's panels (`side = 1`).
 --   - Every 12 frames (while fighting and not dimmed/over), advances `row_cycle = (row_cycle + 1) % 4`
 --     (initialized to 1), scans rows y = 1..3 from that side's back column inward (`x = 1..6` for side 0,
---     `x = 6..1` for side 1) for the first panel belonging to `side` without `0x0800_0000` (obstacle bit):
+--     `x = 6..1` for side 1) for the first panel belonging to `side` without neutral obstacle (`0x0080_0000`,
+--     GBA `0x0800_0000`):
 --     if `y == row_cycle` it picks `(x, y)` immediately; otherwise collects candidates and picks one via RNG2.
 --   - Calls `0x080D926C` to spawn `AttackObj[0x1E]` (`wind/air-gust`, `10-0f`, `alliance = side ^ 1`,
 --     `param = b0 ^ 1 = 1` / `pulls = true`), blowing forward from the back column toward the center
@@ -14,9 +15,10 @@ local air_gust = require("./air_gust")
 
 local INTERVAL = 12
 
--- ROM 0x080EE99C: side 0 (`req=0, forbid=0x0800_0020`), side 1 (`req=0x20, forbid=0x0800_0000`).
+-- ROM 0x080EE99C: side 0 (`req=0, forbid=neutral_object | SIDE_1`), side 1 (`req=SIDE_1, forbid=neutral_object`).
+-- GBA neutral obstacle bit `0x0800_0000` maps to Saito `0x0080_0000` (`0x0800_0000` in Saito is `BODY_SIDE0`).
 local SIDE_REQ: { [number]: number } = { [0] = 0x0000_0000, [1] = 0x0000_0020 }
-local SIDE_FORBID: { [number]: number } = { [0] = 0x0800_0020, [1] = 0x0800_0000 }
+local SIDE_FORBID: { [number]: number } = { [0] = 0x0080_0020, [1] = 0x0080_0000 }
 
 local function pick_target_panel(side: number, row_cycle: number): (number?, number?)
     local req = SIDE_REQ[side]
