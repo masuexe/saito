@@ -1260,7 +1260,7 @@ impl Renderer {
             let color = |c: u16| compose::apply_fade(compose::apply_fade(compose::apply_fade(c, bg_black), fades.stage), fades.screen);
             let (ox, oy) = self.background.origin();
             let width = size.width + 1;
-            let pixels = scene.draw_background_wide((-ox, -oy), (width, size.height + 1), backdrop, color);
+            let pixels = scene.draw_background_wide((-ox, -oy), (width, size.height + 1), scene.palettes[0][0], color);
             Glide { pixels, width, sub: scene.background_sub(), depth: compose::layer_depth(&self.background) }
         });
         let drawings = (!Vec::is_empty(&text)).then(|| self.drawings.clone());
@@ -1967,6 +1967,94 @@ mod tests {
                     && (back.g as i16 - preset.g as i16).abs() <= 3
                     && (back.b as i16 - preset.b as i16).abs() <= 3,
                 "HSV roundtrip drifted for {preset:?} -> ({h}, {s}, {v}) -> {back:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn tournament_bg_fade_in_does_not_double_fade_glide_backdrop() {
+        use saito_assets::{Background, MapEntry, Tiles};
+        use saito_battle::kinds::intro::{TournamentIntro, TournamentPhase};
+
+        let mut c: saito_battle::content::Content = testing::build();
+        c.define().unwrap_or_else(|e| panic!("{e}"));
+        let content = Arc::new(c);
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&content));
+        testing::on(&mut setup, &content);
+        setup.settings.effects |= saito_battle::setup::effects::TOURNAMENT_INTRO;
+        let mut b = Battle::new(setup, Arc::clone(&content));
+        b.round.intro_bits = 0x13;
+
+        // A scrolling background whose tile pixels are mostly transparent (index 0 -> backdrop 0x0320)
+        // with an opaque stripe (index 1 -> 0x27FF), matching backgrounds like EXE3 yoka-net-2.
+        let mut tile = vec![0u8; Tiles::TILE];
+        tile[..8].fill(1);
+        let mut palette = [0u16; 16];
+        palette[0] = 0x0320;
+        palette[1] = 0x27FF;
+        let bg = Background {
+            tiles: Tiles { pixels: tile },
+            first_tile: 0,
+            map: vec![MapEntry { tile: 0, hflip: false, vflip: false, palette: 0 }; 32 * 32],
+            map_width: 32,
+            map_height: 32,
+            palette: Some(palette),
+            scroll: (-8, -4),
+            ..Background::default()
+        };
+        let own = content.stage_background().expect("test content stage background");
+        let numbers = testing::asset_numbers(&content);
+        let bg_slot = numbers.number(saito_content_api::AssetKind::Background, own.0).expect("background number") as usize;
+        let mut backgrounds = vec![None; bg_slot + 1];
+        backgrounds[bg_slot] = Some(bg);
+        let assets = Arc::new(Bundle { backgrounds, ..Bundle::default() });
+        b.setup.settings.background = own;
+
+        let mut renderer = Renderer::with_graphics(GameGraphics::new(assets).with_numbers(Arc::new(numbers)));
+        renderer.set_enhancements(Enhancements { motion: true, ..Enhancements::NONE }, None);
+
+        for bg_fade in [0xF0u16, 0xC0, 0x80, 0x40] {
+            let level = (bg_fade >> 4) as u8;
+            let want_backdrop = compose::apply_fade(0x0320, Fade::Black(level));
+            let want_tile = compose::apply_fade(0x27FF, Fade::Black(level));
+            b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::BgFadeIn, tick: 0, bg_fade, seed: 42 });
+
+            // Sub-pixel scroll frame (`sub != (0, 0)`): `glide` is active.
+            b.round.frames = 1;
+            let f_glide = renderer.render(&b, [None; 2]);
+            let glide = f_glide.glide.as_ref().expect("sub-pixel scroll frame should emit glide");
+            let mut saw_backdrop = false;
+            let mut saw_tile = false;
+            for y in 0..40 {
+                for x in 0..f_glide.width() {
+                    let d = f_glide.depth[y * f_glide.width() + x];
+                    let fp = f_glide.pixels[y * f_glide.width() + x];
+                    let gp = glide.pixels[y * glide.width + x];
+                    if d == compose::BACKDROP_DEPTH {
+                        assert_eq!(fp, want_backdrop, "frame backdrop mismatch at level {level}");
+                        assert_eq!(gp, want_backdrop, "glide backdrop double-faded at level {level}");
+                        saw_backdrop = true;
+                    } else if d == glide.depth {
+                        assert_eq!(fp, want_tile, "frame tile mismatch at level {level}");
+                        assert_eq!(gp, want_tile, "glide tile mismatch at level {level}");
+                        saw_tile = true;
+                    }
+                }
+            }
+            assert!(saw_backdrop && saw_tile, "test frame must contain both backdrop and opaque background pixels");
+
+            // Integer-pixel scroll frame (`sub == (0, 0)`): `glide` is None, backdrop matches glide frames.
+            // (`head_start` is 1 on round 0, so `frames = 3` gives `clock.background = 4`, `sub = (0, 0)`.)
+            b.round.frames = 3;
+            let f_plain = renderer.render(&b, [None; 2]);
+            assert!(f_plain.glide.is_none());
+            assert!(
+                f_plain
+                    .pixels
+                    .iter()
+                    .zip(&f_plain.depth)
+                    .any(|(&p, &d)| d == compose::BACKDROP_DEPTH && p == want_backdrop),
+                "non-glide backdrop must match glide backdrop at level {level}"
             );
         }
     }
