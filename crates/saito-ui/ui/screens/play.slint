@@ -256,6 +256,9 @@ export global PlayView {
         }
         return "\{cap}";
     }
+    pure public function random-battle-word(rank: int) -> string {
+        @tr("Random Battle: {}", rank == 1 ? @tr("Rank 1") : rank == 2 ? @tr("Rank 2") : rank == 3 ? @tr("Rank 3") : @tr("Off"))
+    }
     // EXE5 / EXE6 per-effect ChargeShot Addition probability fix settings and dialog state.
     in property <bool> cs-prob-supported: false;
     in property <int> cs-prob-count: 0;

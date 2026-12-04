@@ -4236,7 +4236,12 @@ impl Play {
         };
         let p1 = shell.settings.name.clone();
         let p2 = if self.live.their_present { self.live.their_name.clone() } else { String::new() };
-        let rules = shell.ui().global::<PlayView>().get_ruleset().to_string();
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        let rules = match self.live.random_battle {
+            Some(rank) => view.invoke_random_battle_word(rank.as_u8() as i32).to_string(),
+            None => view.get_ruleset().to_string(),
+        };
         let meta = RoomMeta {
             visibility: host.visibility(),
             delay_secs: host.delay_secs(),
@@ -4250,8 +4255,6 @@ impl Play {
         };
         host.poll(now, meta);
         let count = host.spectators() as i32;
-        let ui = shell.ui();
-        let view = ui.global::<PlayView>();
         if view.get_spectators() != count {
             view.set_spectators(count);
         }
