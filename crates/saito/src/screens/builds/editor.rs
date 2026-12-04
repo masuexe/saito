@@ -1705,7 +1705,7 @@ impl Editor {
             return;
         }
         if RulesPage::owns(id) {
-            let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.edit(shell, id, text, done));
+            let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.edit(shell, id, index, text, done));
             return self.ruleset_outcome(shell, outcome);
         }
         if id == "name" {
@@ -1759,7 +1759,10 @@ impl Editor {
     }
 
     pub fn key(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
-        if self.rules.is_some() || self.copy_dialog.is_some() {
+        if let Some(page) = self.rules.as_mut() {
+            return page.key(shell, key);
+        }
+        if self.copy_dialog.is_some() {
             return false;
         }
         let before_cursor = self.tabs[self.at].cursor();

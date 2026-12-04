@@ -56,6 +56,97 @@ enum LimitKind {
     StarTotal,
 }
 
+const MAX_LIMIT_DIGITS: usize = 3;
+
+/// Filter inline numeric limit input to ASCII digits (up to [`MAX_LIMIT_DIGITS`]) (`S-211`).
+fn sanitize_limit_digits(text: &str) -> String {
+    text.chars().filter(|c| c.is_ascii_digit()).take(MAX_LIMIT_DIGITS).collect()
+}
+
+impl LimitKind {
+    const fn is_numeric(self) -> bool {
+        !matches!(self, LimitKind::FoldrBakOnce | LimitKind::PaLimit)
+    }
+
+    /// Initial digits placed into the inline numeric input when editing begins (`""` for unset optional defaults).
+    fn edit_text(self, limits: &Limits, caps: saito_match::capabilities::GameCapabilities) -> String {
+        let mb_tiered = caps.mb_tier_copy_limits;
+        match self {
+            LimitKind::StandardCopies => limits.standard_copies.unwrap_or(caps.default_standard_copies).to_string(),
+            LimitKind::MbTier(t) => {
+                let default = if mb_tiered { Limits::EXE6_MB_DEFAULTS[t] } else { Limits::DEFAULT_STANDARD_COPIES };
+                limits.mb_tier_copies[t].unwrap_or(default).to_string()
+            }
+            LimitKind::MegaCopies => match limits.mega_copies {
+                Some(v) => v.to_string(),
+                None if mb_tiered => String::new(),
+                None => caps.default_mega_copies.to_string(),
+            },
+            LimitKind::MegaTotal => limits.mega_total.map_or_else(String::new, |v| v.to_string()),
+            LimitKind::GigaCopies => match limits.giga_copies {
+                Some(v) => v.to_string(),
+                None if mb_tiered => String::new(),
+                None => caps.default_giga_copies.to_string(),
+            },
+            LimitKind::GigaTotal => limits.giga_total.map_or_else(String::new, |v| v.to_string()),
+            LimitKind::DarkCopies => limits.dark_copies.unwrap_or(Limits::DEFAULT_DARK_COPIES).to_string(),
+            LimitKind::DarkTotal => limits.dark_total.unwrap_or(Limits::DEFAULT_DARK_TOTAL).to_string(),
+            LimitKind::RegularMb => limits.regular_mb.map_or_else(String::new, |v| v.to_string()),
+            LimitKind::TagMb => limits.tag_mb.unwrap_or(Limits::DEFAULT_TAG_MB).to_string(),
+            LimitKind::PatchCardMb => limits.patch_card_mb.unwrap_or(Limits::DEFAULT_PATCH_CARD_MB).to_string(),
+            LimitKind::StarTotal => limits.star_total.map_or_else(String::new, |v| v.to_string()),
+            LimitKind::FoldrBakOnce | LimitKind::PaLimit => String::new(),
+        }
+    }
+
+    /// Apply keyboard-typed numeric input to `limits`, clamping to valid bounds (`""` resets to default).
+    /// Returns the slide direction (`+1` or `-1`) if the stored limit changed.
+    fn apply_numeric_input(self, limits: &mut Limits, caps: saito_match::capabilities::GameCapabilities, raw: &str) -> Option<i32> {
+        if !self.is_numeric() {
+            return None;
+        }
+        let digits = sanitize_limit_digits(raw);
+        let parsed = if digits.is_empty() { None } else { digits.parse::<u32>().ok() };
+        let mb_tiered = caps.mb_tier_copy_limits;
+        let set_fixed = |slot: &mut Option<u32>, default: u32, max: u32| -> Option<i32> {
+            let before = slot.unwrap_or(default);
+            let next = parsed.map_or(default, |v| v.min(max));
+            *slot = (next != default).then_some(next);
+            (next != before).then_some(if next > before { 1 } else { -1 })
+        };
+        let set_opt = |slot: &mut Option<u32>, max: u32| -> Option<i32> {
+            let before = *slot;
+            let next = parsed.map(|v| v.min(max));
+            *slot = next;
+            (next != before).then_some(match (before, next) {
+                (Some(a), Some(b)) if b < a => -1,
+                (Some(_), None) => -1,
+                _ => 1,
+            })
+        };
+        match self {
+            LimitKind::StandardCopies => set_fixed(&mut limits.standard_copies, caps.default_standard_copies, 30),
+            LimitKind::MbTier(t) => {
+                let default = if mb_tiered { Limits::EXE6_MB_DEFAULTS[t] } else { Limits::DEFAULT_STANDARD_COPIES };
+                set_fixed(&mut limits.mb_tier_copies[t], default, 30)
+            }
+            LimitKind::MegaCopies if mb_tiered => set_opt(&mut limits.mega_copies, 30),
+            LimitKind::MegaCopies => set_fixed(&mut limits.mega_copies, caps.default_mega_copies, 30),
+            LimitKind::MegaTotal => set_opt(&mut limits.mega_total, 30),
+            LimitKind::GigaCopies if mb_tiered => set_opt(&mut limits.giga_copies, 30),
+            LimitKind::GigaCopies => set_fixed(&mut limits.giga_copies, caps.default_giga_copies, 30),
+            LimitKind::GigaTotal => set_opt(&mut limits.giga_total, 30),
+            LimitKind::DarkCopies => set_fixed(&mut limits.dark_copies, Limits::DEFAULT_DARK_COPIES, 30),
+            LimitKind::DarkTotal => set_fixed(&mut limits.dark_total, Limits::DEFAULT_DARK_TOTAL, 30),
+            LimitKind::RegularMb => set_opt(&mut limits.regular_mb, 99),
+            LimitKind::TagMb => set_fixed(&mut limits.tag_mb, Limits::DEFAULT_TAG_MB, 198),
+            LimitKind::PatchCardMb => set_fixed(&mut limits.patch_card_mb, Limits::DEFAULT_PATCH_CARD_MB, 500),
+            LimitKind::StarTotal => set_opt(&mut limits.star_total, 30),
+            LimitKind::FoldrBakOnce | LimitKind::PaLimit => None,
+        }
+    }
+}
+
 /// What the page did that the screen that opened it hears of.
 #[derive(Debug)]
 pub enum Outcome {
@@ -256,111 +347,104 @@ impl Page {
         let rows: Vec<RulesetLimitRow> = self
             .limit_kinds()
             .into_iter()
-            .map(|kind| match kind {
-                LimitKind::StandardCopies => {
-                    let v = limits.standard_copies.unwrap_or(caps.default_standard_copies);
-                    RulesetLimitRow { label: view.get_limit_standard_copies(), value: v.to_string().into(), custom: limits.standard_copies.is_some() }
-                }
-                LimitKind::MbTier(t) => {
-                    let label = match t {
-                        0 => view.get_limit_mb_0(),
-                        1 => view.get_limit_mb_1(),
-                        2 => view.get_limit_mb_2(),
-                        3 => view.get_limit_mb_3(),
-                        _ => view.get_limit_mb_4(),
-                    };
-                    let default = if mb_tiered { Limits::EXE6_MB_DEFAULTS[t] } else { Limits::DEFAULT_STANDARD_COPIES };
-                    let v = limits.mb_tier_copies[t].unwrap_or(default);
-                    RulesetLimitRow { label, value: v.to_string().into(), custom: limits.mb_tier_copies[t].is_some() }
-                }
-                LimitKind::MegaCopies => {
-                    let (value, custom) = match limits.mega_copies {
-                        Some(v) => (v.to_string().into(), true),
-                        None if mb_tiered => (view.get_default_word(), false),
-                        None => (caps.default_mega_copies.to_string().into(), false),
-                    };
-                    RulesetLimitRow { label: view.get_limit_mega_copies(), value, custom }
-                }
-                LimitKind::MegaTotal => {
-                    let (value, custom) = match limits.mega_total {
-                        Some(v) => (v.to_string().into(), true),
-                        None => (view.get_default_word(), false),
-                    };
-                    RulesetLimitRow { label: view.get_limit_mega_total(), value, custom }
-                }
-                LimitKind::GigaCopies => {
-                    let (value, custom) = match limits.giga_copies {
-                        Some(v) => (v.to_string().into(), true),
-                        None if mb_tiered => (view.get_default_word(), false),
-                        None => (caps.default_giga_copies.to_string().into(), false),
-                    };
-                    RulesetLimitRow { label: view.get_limit_giga_copies(), value, custom }
-                }
-                LimitKind::GigaTotal => {
-                    let (value, custom) = match limits.giga_total {
-                        Some(v) => (v.to_string().into(), true),
-                        None => (view.get_default_word(), false),
-                    };
-                    RulesetLimitRow { label: view.get_limit_giga_total(), value, custom }
-                }
-                LimitKind::DarkCopies => {
-                    let v = limits.dark_copies.unwrap_or(Limits::DEFAULT_DARK_COPIES);
-                    RulesetLimitRow {
-                        label: view.get_limit_dark_copies(),
-                        value: v.to_string().into(),
-                        custom: limits.dark_copies.is_some(),
+            .map(|kind| {
+                let (label, value, custom) = match kind {
+                    LimitKind::StandardCopies => {
+                        let v = limits.standard_copies.unwrap_or(caps.default_standard_copies);
+                        (view.get_limit_standard_copies(), v.to_string().into(), limits.standard_copies.is_some())
                     }
-                }
-                LimitKind::DarkTotal => {
-                    let v = limits.dark_total.unwrap_or(Limits::DEFAULT_DARK_TOTAL);
-                    RulesetLimitRow {
-                        label: view.get_limit_dark_total(),
-                        value: v.to_string().into(),
-                        custom: limits.dark_total.is_some(),
+                    LimitKind::MbTier(t) => {
+                        let label = match t {
+                            0 => view.get_limit_mb_0(),
+                            1 => view.get_limit_mb_1(),
+                            2 => view.get_limit_mb_2(),
+                            3 => view.get_limit_mb_3(),
+                            _ => view.get_limit_mb_4(),
+                        };
+                        let default = if mb_tiered { Limits::EXE6_MB_DEFAULTS[t] } else { Limits::DEFAULT_STANDARD_COPIES };
+                        let v = limits.mb_tier_copies[t].unwrap_or(default);
+                        (label, v.to_string().into(), limits.mb_tier_copies[t].is_some())
                     }
-                }
-                LimitKind::RegularMb => {
-                    let (value, custom) = match limits.regular_mb {
-                        Some(v) => (say.invoke_megabytes(v as i32), true),
-                        None => (view.get_default_word(), false),
-                    };
-                    RulesetLimitRow { label: view.get_limit_regular_mb(), value, custom }
-                }
-                LimitKind::TagMb => {
-                    let v = limits.tag_mb.unwrap_or(Limits::DEFAULT_TAG_MB);
-                    RulesetLimitRow {
-                        label: view.get_limit_tag_mb(),
-                        value: say.invoke_megabytes(v as i32),
-                        custom: limits.tag_mb.is_some(),
+                    LimitKind::MegaCopies => {
+                        let (value, custom) = match limits.mega_copies {
+                            Some(v) => (v.to_string().into(), true),
+                            None if mb_tiered => (view.get_default_word(), false),
+                            None => (caps.default_mega_copies.to_string().into(), false),
+                        };
+                        (view.get_limit_mega_copies(), value, custom)
                     }
-                }
-                LimitKind::PatchCardMb => {
-                    let v = limits.patch_card_mb.unwrap_or(Limits::DEFAULT_PATCH_CARD_MB);
-                    RulesetLimitRow { label: view.get_limit_patch_mb(), value: say.invoke_megabytes(v as i32), custom: limits.patch_card_mb.is_some() }
-                }
-                LimitKind::FoldrBakOnce => RulesetLimitRow {
-                    label: view.get_limit_foldrbak_once(),
-                    value: if ruleset.foldrbak_once { view.get_limit_once() } else { view.get_limit_unlimited() },
-                    custom: ruleset.foldrbak_once,
-                },
-                LimitKind::PaLimit => {
-                    let value = match ruleset.pa_limit {
-                        saito_battle::setup::PaLimit::Default => view.get_limit_unlimited(),
-                        saito_battle::setup::PaLimit::OnceEach => view.get_limit_pa_once_each(),
-                        saito_battle::setup::PaLimit::OnceTotal => view.get_limit_pa_once_total(),
-                    };
-                    RulesetLimitRow {
-                        label: view.get_limit_pa(),
-                        value,
-                        custom: ruleset.pa_limit != saito_battle::setup::PaLimit::Default,
+                    LimitKind::MegaTotal => {
+                        let (value, custom) = match limits.mega_total {
+                            Some(v) => (v.to_string().into(), true),
+                            None => (view.get_default_word(), false),
+                        };
+                        (view.get_limit_mega_total(), value, custom)
                     }
-                }
-                LimitKind::StarTotal => {
-                    let (value, custom) = match limits.star_total {
-                        Some(v) => (v.to_string().into(), true),
-                        None => (view.get_default_word(), false),
-                    };
-                    RulesetLimitRow { label: view.get_limit_star_total(), value, custom }
+                    LimitKind::GigaCopies => {
+                        let (value, custom) = match limits.giga_copies {
+                            Some(v) => (v.to_string().into(), true),
+                            None if mb_tiered => (view.get_default_word(), false),
+                            None => (caps.default_giga_copies.to_string().into(), false),
+                        };
+                        (view.get_limit_giga_copies(), value, custom)
+                    }
+                    LimitKind::GigaTotal => {
+                        let (value, custom) = match limits.giga_total {
+                            Some(v) => (v.to_string().into(), true),
+                            None => (view.get_default_word(), false),
+                        };
+                        (view.get_limit_giga_total(), value, custom)
+                    }
+                    LimitKind::DarkCopies => {
+                        let v = limits.dark_copies.unwrap_or(Limits::DEFAULT_DARK_COPIES);
+                        (view.get_limit_dark_copies(), v.to_string().into(), limits.dark_copies.is_some())
+                    }
+                    LimitKind::DarkTotal => {
+                        let v = limits.dark_total.unwrap_or(Limits::DEFAULT_DARK_TOTAL);
+                        (view.get_limit_dark_total(), v.to_string().into(), limits.dark_total.is_some())
+                    }
+                    LimitKind::RegularMb => {
+                        let (value, custom) = match limits.regular_mb {
+                            Some(v) => (say.invoke_megabytes(v as i32), true),
+                            None => (view.get_default_word(), false),
+                        };
+                        (view.get_limit_regular_mb(), value, custom)
+                    }
+                    LimitKind::TagMb => {
+                        let v = limits.tag_mb.unwrap_or(Limits::DEFAULT_TAG_MB);
+                        (view.get_limit_tag_mb(), say.invoke_megabytes(v as i32), limits.tag_mb.is_some())
+                    }
+                    LimitKind::PatchCardMb => {
+                        let v = limits.patch_card_mb.unwrap_or(Limits::DEFAULT_PATCH_CARD_MB);
+                        (view.get_limit_patch_mb(), say.invoke_megabytes(v as i32), limits.patch_card_mb.is_some())
+                    }
+                    LimitKind::FoldrBakOnce => (
+                        view.get_limit_foldrbak_once(),
+                        if ruleset.foldrbak_once { view.get_limit_once() } else { view.get_limit_unlimited() },
+                        ruleset.foldrbak_once,
+                    ),
+                    LimitKind::PaLimit => {
+                        let value = match ruleset.pa_limit {
+                            saito_battle::setup::PaLimit::Default => view.get_limit_unlimited(),
+                            saito_battle::setup::PaLimit::OnceEach => view.get_limit_pa_once_each(),
+                            saito_battle::setup::PaLimit::OnceTotal => view.get_limit_pa_once_total(),
+                        };
+                        (view.get_limit_pa(), value, ruleset.pa_limit != saito_battle::setup::PaLimit::Default)
+                    }
+                    LimitKind::StarTotal => {
+                        let (value, custom) = match limits.star_total {
+                            Some(v) => (v.to_string().into(), true),
+                            None => (view.get_default_word(), false),
+                        };
+                        (view.get_limit_star_total(), value, custom)
+                    }
+                };
+                RulesetLimitRow {
+                    label,
+                    value,
+                    edit_text: kind.edit_text(limits, caps).into(),
+                    editable: kind.is_numeric(),
+                    custom,
                 }
             })
             .collect();
@@ -941,6 +1025,17 @@ impl Page {
                 r.foldrbak_once = false;
                 r.pa_limit = saito_battle::setup::PaLimit::Default;
             }),
+            "rules.limits.row" => {
+                if !self.editable() {
+                    return self.refuse(shell);
+                }
+                if self.limit_kinds().get(index.max(0) as usize).is_some_and(|k| k.is_numeric()) {
+                    let ui = shell.ui();
+                    shell.nav.focus("rules.limits.row", index);
+                    shell.nav.begin_edit(&ui, "");
+                }
+                Outcome::Nothing
+            }
             "rules.category" => {
                 let ui = shell.ui();
                 let names: Vec<String> = ui.global::<RulesetView>().get_categories().iter().map(|c| c.name.to_string()).collect();
@@ -1091,12 +1186,62 @@ impl Page {
         }
     }
 
+    /// Typing an ASCII digit while focused on a numeric limit row starts editing it directly (`S-211`).
+    pub fn key(&mut self, shell: &mut Shell, key: &crate::input::KeyPress) -> bool {
+        if !self.editable() || !self.is_limits() {
+            return false;
+        }
+        let Some(focused) = shell.nav.focused() else { return false };
+        if focused.id != "rules.limits.row" {
+            return false;
+        }
+        let Some(text) = key.text.as_deref().filter(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())) else {
+            return false;
+        };
+        if self.limit_kinds().get(focused.index.max(0) as usize).is_some_and(|k| k.is_numeric()) {
+            let ui = shell.ui();
+            shell.nav.begin_edit(&ui, text);
+            return true;
+        }
+        false
+    }
+
     /// A field's text: the name, the header's title (saved when it is confirmed, a name another of the player's own
-    /// has taken numbered), the search (each change).
-    pub fn edit(&mut self, shell: &mut Shell, id: &str, text: &str, done: bool) -> Outcome {
+    /// has taken numbered), the search (each change), or an inline numeric limit stepper (`S-211`).
+    pub fn edit(&mut self, shell: &mut Shell, id: &str, index: i32, text: &str, done: bool) -> Outcome {
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
         match id {
+            "rules.limits.row" if self.editable() => {
+                let row_idx = index.max(0) as usize;
+                let Some(&kind) = self.limit_kinds().get(row_idx) else { return Outcome::Nothing };
+                if !kind.is_numeric() {
+                    return Outcome::Nothing;
+                }
+                let digits = sanitize_limit_digits(text);
+                if !done {
+                    if let Some(mut row) = self.limits.row_data(row_idx)
+                        && row.edit_text.as_str() != digits
+                    {
+                        row.edit_text = digits.into();
+                        self.limits.set_row_data(row_idx, row);
+                    }
+                    return Outcome::Nothing;
+                }
+                let caps = saito_match::capabilities::for_game(self.rulesets.game());
+                let mut slide_dir = None;
+                let outcome = self.change(shell, |r, _| {
+                    slide_dir = kind.apply_numeric_input(&mut r.limits, caps, &digits);
+                    if let Some(dir) = slide_dir {
+                        ui.global::<saito_ui::Nav>().set_step_dir(dir);
+                    }
+                });
+                if matches!(outcome, Outcome::Nothing) {
+                    // Resync edit_text in case Esc or unchanged input left a temporary draft in the row.
+                    self.show_limits(shell);
+                }
+                outcome
+            }
             "rules.search" => {
                 self.search = text.chars().filter(|c| !c.is_control()).take(MAX_QUERY_LEN).collect();
                 view.set_search(self.search.as_str().into());
@@ -1191,17 +1336,17 @@ mod tests {
     #[test]
     fn sync_limits_model_updates_only_changed_row_in_place() {
         let model = VecModel::from(vec![
-            RulesetLimitRow { label: "A".into(), value: "1".into(), custom: false },
-            RulesetLimitRow { label: "B".into(), value: "80 MB".into(), custom: false },
-            RulesetLimitRow { label: "C".into(), value: "Default".into(), custom: false },
+            RulesetLimitRow { label: "A".into(), value: "1".into(), edit_text: "1".into(), editable: true, custom: false },
+            RulesetLimitRow { label: "B".into(), value: "80 MB".into(), edit_text: "80".into(), editable: true, custom: false },
+            RulesetLimitRow { label: "C".into(), value: "Default".into(), edit_text: "".into(), editable: true, custom: false },
         ]);
 
         let updated = sync_limits_model(
             &model,
             vec![
-                RulesetLimitRow { label: "A".into(), value: "1".into(), custom: false },
-                RulesetLimitRow { label: "B".into(), value: "85 MB".into(), custom: true },
-                RulesetLimitRow { label: "C".into(), value: "Default".into(), custom: false },
+                RulesetLimitRow { label: "A".into(), value: "1".into(), edit_text: "1".into(), editable: true, custom: false },
+                RulesetLimitRow { label: "B".into(), value: "85 MB".into(), edit_text: "85".into(), editable: true, custom: true },
+                RulesetLimitRow { label: "C".into(), value: "Default".into(), edit_text: "".into(), editable: true, custom: false },
             ],
         );
 
@@ -1210,5 +1355,46 @@ mod tests {
         assert!(model.row_data(1).unwrap().custom);
         assert_eq!(model.row_data(0).unwrap().value.as_str(), "1");
         assert_eq!(model.row_data(2).unwrap().value.as_str(), "Default");
+    }
+
+    /// S-211: keyboard numeric limit input sanitizes non-digits, clamps to each limit's bounds, and resets on empty.
+    #[test]
+    fn numeric_limit_keyboard_input_sanitizes_clamps_and_resets() {
+        assert_eq!(sanitize_limit_digits("12a34"), "123");
+        assert_eq!(sanitize_limit_digits(" 80 MB "), "80");
+        assert_eq!(sanitize_limit_digits("abc"), "");
+
+        let caps5 = saito_match::capabilities::for_game("exe5");
+        let caps6 = saito_match::capabilities::for_game("exe6");
+        let mut limits = Limits::default();
+
+        // Fixed-default limit (PatchCardMb: default 80, max 500)
+        assert_eq!(LimitKind::PatchCardMb.edit_text(&limits, caps5), "80");
+        assert_eq!(LimitKind::PatchCardMb.apply_numeric_input(&mut limits, caps5, "120"), Some(1));
+        assert_eq!(limits.patch_card_mb, Some(120));
+        assert_eq!(LimitKind::PatchCardMb.apply_numeric_input(&mut limits, caps5, "999"), Some(1));
+        assert_eq!(limits.patch_card_mb, Some(500));
+        assert_eq!(LimitKind::PatchCardMb.apply_numeric_input(&mut limits, caps5, "80"), Some(-1));
+        assert_eq!(limits.patch_card_mb, None, "typing the default value clears the override");
+        assert_eq!(LimitKind::PatchCardMb.apply_numeric_input(&mut limits, caps5, "150"), Some(1));
+        assert_eq!(LimitKind::PatchCardMb.apply_numeric_input(&mut limits, caps5, ""), Some(-1));
+        assert_eq!(limits.patch_card_mb, None, "empty input resets fixed-default limit to default");
+
+        // Optional limit (RegularMb: None = Default, max 99)
+        assert_eq!(LimitKind::RegularMb.edit_text(&limits, caps5), "");
+        assert_eq!(LimitKind::RegularMb.apply_numeric_input(&mut limits, caps5, "45"), Some(1));
+        assert_eq!(limits.regular_mb, Some(45));
+        assert_eq!(LimitKind::RegularMb.edit_text(&limits, caps5), "45");
+        assert_eq!(LimitKind::RegularMb.apply_numeric_input(&mut limits, caps5, "250"), Some(1));
+        assert_eq!(limits.regular_mb, Some(99));
+        assert_eq!(LimitKind::RegularMb.apply_numeric_input(&mut limits, caps5, ""), Some(-1));
+        assert_eq!(limits.regular_mb, None, "empty input resets optional limit to Default");
+
+        // EXE6 TagMb (default 60, max 198) and non-numeric enum rows
+        assert_eq!(LimitKind::TagMb.apply_numeric_input(&mut limits, caps6, "150"), Some(1));
+        assert_eq!(limits.tag_mb, Some(150));
+        assert!(!LimitKind::FoldrBakOnce.is_numeric());
+        assert!(!LimitKind::PaLimit.is_numeric());
+        assert_eq!(LimitKind::PaLimit.apply_numeric_input(&mut limits, caps6, "2"), None);
     }
 }

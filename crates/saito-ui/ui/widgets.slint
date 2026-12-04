@@ -575,6 +575,9 @@ export component Stepper inherits Rectangle {
     in property <string> nav;
     in property <int> nav-index;
     in property <string> value;
+    in property <string> edit-text;
+    // Allow clicking/tapping the center value to type digits via keyboard (`S-211`).
+    in property <bool> editable;
     in property <length> value-width: 84px;
     // Fixed-width digits (a number).
     in property <bool> numeric;
@@ -584,6 +587,9 @@ export component Stepper inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> focusable: true;
     out property <bool> focused: hit.focused;
+    out property <bool> editing: root.editable && root.enabled && !root.locked && hit.focused && Nav.editing;
+    property <int> seq: Nav.edit-seq;
+    property <int> heard: Nav.edit-heard;
     // The value before this one, and the way it left.
     property <string> last;
     property <string> old;
@@ -683,37 +689,90 @@ export component Stepper inherits Rectangle {
     Rectangle {
         x: 36px;
         width: root.value-width;
-        clip: true;
-        Text {
-            x: (1 - slide.t) * root.dir * 18px;
+        background: root.editable && root.enabled && !root.locked ? Theme.inset : transparent;
+        border-width: root.editable && root.enabled && !root.locked ? 1px : 0px;
+        border-color: root.editing ? Theme.cursor : (val-touch.has-hover ? Theme.muted : Theme.line.with-alpha(0.35));
+        drop-shadow-blur: root.editing ? 8px : 0px;
+        drop-shadow-color: root.editing ? Theme.glow : transparent;
+
+        Rectangle {
             width: parent.width;
-            text: root.value;
-            color: root.enabled ? Theme.text : Theme.dim;
-            font-family: root.family;
-            font-size: root.two-lines ? root.smallest : root.size;
-            font-weight: root.weight;
-            letter-spacing: root.spacing;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-            wrap: root.two-lines ? word-wrap : no-wrap;
-            overflow: elide;
-            opacity: slide.t;
+            height: parent.height;
+            clip: true;
+
+            Text {
+                x: (1 - slide.t) * root.dir * 18px;
+                width: parent.width;
+                visible: !root.editing;
+                text: root.value;
+                color: root.enabled ? Theme.text : Theme.dim;
+                font-family: root.family;
+                font-size: root.two-lines ? root.smallest : root.size;
+                font-weight: root.weight;
+                letter-spacing: root.spacing;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: root.two-lines ? word-wrap : no-wrap;
+                overflow: elide;
+                opacity: slide.t;
+            }
+
+            Text {
+                x: -slide.t * root.dir * 18px;
+                width: parent.width;
+                visible: !root.editing;
+                text: slide.linear < 1 ? root.old : "";
+                color: root.enabled ? Theme.text : Theme.dim;
+                font-family: root.family;
+                font-size: root.old-two-lines ? root.smallest : root.old-size;
+                font-weight: root.weight;
+                letter-spacing: root.spacing;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                wrap: root.old-two-lines ? word-wrap : no-wrap;
+                overflow: elide;
+                opacity: 1 - slide.t;
+            }
         }
 
-        Text {
-            x: -slide.t * root.dir * 18px;
-            width: parent.width;
-            text: slide.linear < 1 ? root.old : "";
-            color: root.enabled ? Theme.text : Theme.dim;
-            font-family: root.family;
-            font-size: root.old-two-lines ? root.smallest : root.old-size;
+        val-touch := TouchArea {
+            visible: root.editable && root.enabled && !root.locked && !root.editing;
+            enabled: root.editable && root.enabled && !root.locked && !root.editing;
+            mouse-cursor: MouseCursor.text;
+            clicked => {
+                Nav.point(root.nav, root.nav-index);
+                Nav.activate(root.nav, root.nav-index);
+            }
+        }
+
+        input := TextInput {
+            x: 4px;
+            y: 0px;
+            width: max(0px, parent.width - 8px);
+            height: parent.height;
+            visible: root.editing && !Theme.web;
+            enabled: root.editing && !Theme.web;
+            input-type: InputType.number;
+            color: Theme.text;
+            font-family: Theme.mono;
+            font-size: root.face;
             font-weight: root.weight;
-            letter-spacing: root.spacing;
             horizontal-alignment: center;
             vertical-alignment: center;
-            wrap: root.old-two-lines ? word-wrap : no-wrap;
-            overflow: elide;
-            opacity: 1 - slide.t;
+            single-line: true;
+            text-cursor-width: 2px;
+            selection-background-color: Theme.cursor;
+            selection-foreground-color: Theme.action-ink;
+            edited => {
+                Nav.edited(root.nav, root.nav-index, self.text);
+                if self.text != root.edit-text {
+                    self.text = root.edit-text;
+                    self.set-selection-offsets(100000, 100000);
+                }
+            }
+            accepted => {
+                Nav.edit-done(root.nav, root.nav-index, self.text);
+            }
         }
     }
 
@@ -760,6 +819,36 @@ export component Stepper inherits Rectangle {
         root.last-two-lines = root.two-lines;
         root.dir = Nav.step-dir;
         root.changes += 1;
+    }
+    changed seq => {
+        if root.editable && root.enabled && !root.locked && hit.focused && Nav.editing {
+            Nav.edit-began(root.nav, root.nav-index, root.edit-text);
+            input.text = Nav.edit-seed == "" ? root.edit-text : Nav.edit-seed;
+            if !Theme.web {
+                input.focus();
+            }
+            if Nav.edit-seed == "" {
+                input.select-all();
+            } else {
+                input.set-selection-offsets(100000, 100000);
+            }
+        }
+    }
+    changed editing => {
+        if !root.editing {
+            input.clear-focus();
+        }
+    }
+    changed edit-text => {
+        if root.editing && input.text != root.edit-text {
+            input.text = root.edit-text;
+            input.set-selection-offsets(100000, 100000);
+        }
+    }
+    changed heard => {
+        if root.editing && Theme.web {
+            Nav.edit-kept(root.edit-text);
+        }
     }
     changed over => {
         if over {

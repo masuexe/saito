@@ -1982,7 +1982,13 @@ impl App {
                 let did = self.shell.nav.clicked(&ui, &id, index);
                 self.did(did);
             }
-            NavInput::Step(id, index, by) => self.did(Did::Step(Key::new(&id, index), by)),
+            NavInput::Step(id, index, by) => {
+                if self.shell.nav.editing() {
+                    let did = self.shell.nav.end_edit(true);
+                    self.did(did);
+                }
+                self.did(Did::Step(Key::new(&id, index), by));
+            }
             NavInput::Choose(id, index, choice) => {
                 let hearer = self.hearer_of(&id);
                 self.call(hearer, |s, shell| s.choose(shell, &id, index, choice));
