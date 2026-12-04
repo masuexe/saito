@@ -1242,6 +1242,13 @@ pub struct HitTest {
     /// Element 5 hits pass through a guarding target (`A6BE 0x03007060`).
     #[serde(default)]
     pub element_5_bypasses_guard: bool,
+    /// Only hits that pass `resolve_hit` feed the barrier (`raw`) channel:
+    /// EXE3 (`IwramCollisionHitRegister` `0x03007020`) has a single hit
+    /// channel gated by Flash/Invis (`0x030070C8`), Shadow (`0x030070EA`),
+    /// Mole (`0x0300710C`), and Guard (`0x03007076`) rather than EXE4–6's
+    /// separate unfiltered `accumulate_raw` (`sub_3007692`).
+    #[serde(default)]
+    pub filtered_barrier_channel: bool,
 }
 
 /// How often a NaviCust bug drains a point of HP (the status section's

@@ -662,17 +662,20 @@ impl Battle {
     /// `sub_3007650`: `r` reacts to `h` if it targets what `h` is.
     fn react(&mut self, r: CollisionId, h: CollisionId) {
         if self.collision.get(r).target_flags & self.collision.get(h).self_flags != 0 {
-            self.resolve_hit(r, h);
-            self.accumulate_raw(r, h);
+            let hit = self.resolve_hit(r, h);
+            if hit || !self.content.rules().hit_test.filtered_barrier_channel {
+                self.accumulate_raw(r, h);
+            }
         }
     }
 
-    /// `sub_3007218`: receiver `r` is hit by `h`.
-    fn resolve_hit(&mut self, r: CollisionId, h: CollisionId) {
+    /// `sub_3007218`: receiver `r` is hit by `h`. Returns `true` when the hit
+    /// passes all body-state, guard, air/ground, and invulnerability gates.
+    fn resolve_hit(&mut self, r: CollisionId, h: CollisionId) -> bool {
         let hd = *self.collision.get(h);
         let rd = *self.collision.get(r);
         if self.is_dimmed() && !(rd.f1 & f1::HIT_WHILE_DIMMED != 0 || hd.self_flags & 0x1_0000 != 0) {
-            return;
+            return false;
         }
         // (The game's hit test, the reactions section's `hit_test`: EXE5's,
         // 0x0801691C, counts a bubbled body as submerged, elec reaching
@@ -690,7 +693,7 @@ impl Battle {
             || f & f1::UNTOUCHABLE != 0
             || (self_bit && f & 0x20 != 0 && rs & 0x80 == 0)
         {
-            return;
+            return false;
         }
         // The receiver's state against the hitter's type (EXE4's leaves its
         // untouchable state to the invulnerable test, after the guard).
@@ -702,7 +705,7 @@ impl Battle {
             || (!test.guard_before_untouchable && f & f1::UNTOUCHABLE != 0)
             || (self_bit && f & 0x20 != 0 && hs & 0x80 == 0)
         {
-            return;
+            return false;
         }
         // Guard.
         if rd.f1 & f1::GUARD != 0 && !(test.element_5_bypasses_guard && hd.element == 5) {
@@ -725,15 +728,15 @@ impl Battle {
                 let rm = self.collision.get_mut(r);
                 rm.acc.hit_flags |= flags;
                 rm.acc.hit_flags_by_flip[hd.flip as usize & 1] |= flags;
-                return;
+                return false;
             }
         }
         // Air/ground.
         if (rs & 0x0010_0000 != 0 && hs & 0x8000 != 0) || (rs & 0x8000 != 0 && hs & 0x0010_0000 != 0) {
-            return;
+            return false;
         }
         if rd.f1 & f1::INVULNERABLE != 0 || (test.guard_before_untouchable && rd.f1 & f1::UNTOUCHABLE != 0) {
-            return;
+            return false;
         }
         let rm = self.collision.get_mut(r);
         rm.acc.hit_by |= hd.bit;
@@ -847,6 +850,7 @@ impl Battle {
                 crate::kinds::thaw(self, p);
             }
         }
+        true
     }
 
     /// Whether a hit of `hd`'s counts once more as null damage on `rd`'s
@@ -1296,5 +1300,39 @@ mod tests {
         let (gd5, hf5) = setup(5);
         assert_eq!(gd5, 0, "element 5 bypasses Guard");
         assert_eq!(hf5 & 0x0400, 0x0400, "element 5 preserves collision_pushes bit through Guard");
+    }
+
+    #[test]
+    fn filtered_barrier_channel_gates_raw_damage_and_flags() {
+        let run = |filtered: bool, recv_f1: u32, hit_flags: u32| {
+            let (mut b, [h, r]) = fight(HitTest { filtered_barrier_channel: filtered, ..tests()[1] });
+            b.collision.get_mut(r).target_flags = 0x8000_0000;
+            b.collision.get_mut(r).f1 = recv_f1;
+            b.collision.get_mut(h).self_flags = hit_flags;
+            b.collision.get_mut(h).self_damage = 60;
+            b.collision.get_mut(h).f1 = 0;
+            b.react(r, h);
+            let acc = b.collision.get(r).acc;
+            (acc.raw_element_damage[0], acc.raw_hit_flags)
+        };
+
+        // Default (EXE4-6): unfiltered raw channel feeds barriers even while Invis.
+        assert_eq!(run(false, f1::INVISIBLE, 0x8000_0000), (60, 0x8000_0000));
+        assert_eq!(run(false, f1::INVISIBLE, 0x8000_0020), (60, 0x8000_0020));
+
+        // EXE3 (`filtered_barrier_channel = true`): non-piercing hits never reach raw barrier channel.
+        assert_eq!(run(true, f1::INVISIBLE, 0x8000_0000), (0, 0), "non-piercing hit while Invis must not feed raw");
+        assert_eq!(run(true, f1::INVISIBLE, 0x8000_0020), (0, 0), "non-piercing Wind while Invis must not feed raw");
+        assert_eq!(run(true, f1::FLASHING, 0x8000_0000), (0, 0), "non-piercing hit while Flashing must not feed raw");
+        assert_eq!(run(true, f1::INVISIBLE, 0x8000_0004), (60, 0x8000_0004), "piercing hit while Invis feeds raw");
+
+        assert_eq!(run(true, f1::SHADOW, 0x8000_0000), (0, 0), "non-sword hit while Shadow must not feed raw");
+        assert_eq!(run(true, f1::SHADOW, 0x8000_2000), (60, 0x8000_2000), "sword hit while Shadow feeds raw");
+
+        assert_eq!(run(true, f1::SUBMERGED, 0x8000_0000), (0, 0), "non-thrown hit while Mole must not feed raw");
+        assert_eq!(run(true, f1::SUBMERGED, 0x8000_0008), (60, 0x8000_0008), "thrown hit while Mole feeds raw");
+
+        assert_eq!(run(true, f1::GUARD, 0x8000_0000), (0, 0), "non-breaking hit into Guard must not feed raw");
+        assert_eq!(run(true, f1::GUARD, 0x8000_0002), (60, 0x8000_0002), "breaking hit into Guard feeds raw");
     }
 }
