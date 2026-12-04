@@ -27,6 +27,13 @@ pub(super) fn deletion(b: &mut Battle, r: ObjectRef) {
         0 => begin_deletion(b, r),
         4 => explode(b, r),
         8 => {
+            debug_assert!(
+                !super::status::arena_submerges(b)
+                    || (flag1(b, r) & f1::BUBBLED == 0
+                        && coll(b, r).dive_timer == 0
+                        && coll(b, r).links[crate::collision::link::RIPPLE].is_none()),
+                "sea-dive state and dive_ripple must be cleared after explode (BRBE 0x0800DFC0)"
+            );
             // sub_80174AA
             let o = b.objects.get_mut(r);
             o.timer = o.timer.wrapping_sub(1);
@@ -107,6 +114,13 @@ fn explode(b: &mut Battle, r: ObjectRef) {
     crate::kinds::effect::spawn_after_spawn(b, pos.z, look, 0, 0, 0);
     let o = b.objects.get_mut(r);
     o.timer = 0x15;
+    // EXE5's 0x080140D4 (`bl 0x0800DFC0`): clear sea-dive (`dive_timer` and
+    // `f1::BUBBLED`) so the dying navi surfaces for its deletion animation
+    // and `dive_ripple` is despawned on the next tick.
+    if super::status::arena_submerges(b) {
+        super::clear_sea_dive(b, r);
+    }
+    let o = b.objects.get_mut(r);
     o.phase = 8;
     o.phase_init = 0;
 }
@@ -1107,5 +1121,293 @@ mod tests {
         assert_eq!(o.drag_step, DragStep::Recover);
         assert_eq!(o.panel, fp);
         assert_eq!((o.pos.x, o.pos.y), (tx, ty));
+    }
+
+    /// Build a fight configured with EXE5's sea-dive rules (`submerges`,
+    /// `bubbled_as_submerged`, `elec_reaches_submerged`, `FlashTimerFirst`) and
+    /// a `DiveRipple` kind so `dive_ripple()` spawns a real companion entity.
+    fn exe5_sea_fight() -> (Battle, [ObjectRef; 2], crate::field::PanelType) {
+        let mut c: Content = testing::build();
+        c.define().unwrap_or_else(|e| panic!("{e}"));
+        {
+            let rules = c.rules_mut();
+            rules.reactions = crate::content::Reactions::FlashTimerFirst;
+            rules.hit_test.bubbled_as_submerged = true;
+            rules.hit_test.elec_reaches_submerged = true;
+        }
+        // Bind `KindRole::DiveRipple` to an existing test kind so `dive_ripple`
+        // spawns and tracks a real companion object in `links[link::RIPPLE]`.
+        let ripple_kind = c.defs.roles.kind(crate::content::KindRole::FallingRock);
+        c.defs.roles.kinds.insert(crate::content::KindRole::DiveRipple, ripple_kind);
+        let c = Arc::new(c);
+        let mut stats = testing::megaman_on(&c);
+        stats.hp = 500;
+        stats.max_hp = 500;
+        stats.max_base_hp = 500;
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, stats);
+        crate::content::testing::on(&mut setup, &c);
+        let mut b = Battle::new(setup, c);
+        b.spawn_actors();
+        b.run_objects();
+        b.round.flags |= battle_flags::FIGHTING;
+        let players = [b.player(0).unwrap(), b.player(1).unwrap()];
+        for r in players {
+            ai_mut(&mut b, r).status &= !ai_status::UNINTERRUPTIBLE;
+            clear_flag1(&mut b, r, f1::USING_ACTION | f1::INVULNERABLE);
+            set_action(&mut b, r, NaviAction::Idle);
+        }
+        let sea = crate::field::PanelType(
+            b.game_rules()
+                .panels
+                .types
+                .iter()
+                .position(|t| t.submerges)
+                .expect("test content defines a sea panel") as u8,
+        );
+        (b, players, sea)
+    }
+
+    /// Submerge `r` on a sea panel via `tick_dive` + `dive_ripple` and return
+    /// the spawned ripple entity.
+    fn submerge_on_sea(b: &mut Battle, r: ObjectRef, sea: crate::field::PanelType) -> ObjectRef {
+        let p = b.objects.get(r).panel;
+        b.set_panel_type(p.x, p.y, sea);
+        ai_mut(b, r).status |= ai_status::DIVES;
+        super::super::status::update(b, r);
+        assert_ne!(flag1(b, r) & f1::BUBBLED, 0, "diving navi on sea sets f1::BUBBLED");
+        assert_eq!(coll(b, r).dive_timer, 0xFFFF, "diving navi on sea holds dive_timer at 0xFFFF");
+        assert!(!b.objects.get(r).flags & crate::object::flags::VISIBLE != 0, "submerged navi is hidden under sea");
+        coll(b, r).links[crate::collision::link::RIPPLE].expect("dive_ripple companion spawned")
+    }
+
+    /// BRBE `0x0801409E -> 0x080140D4 (bl 0x0800DFC0)`: dying while submerged
+    /// under a sea panel leaves `f1::BUBBLED` intact through `begin_deletion`
+    /// (phase 0), clears `dive_timer` and `f1::BUBBLED` during `explode`
+    /// (phase 4), and on the next tick surfaces the navi (`visible == true`)
+    /// and despawns `dive_ripple` (`state::DESTROY`).
+    #[test]
+    fn sea_dive_deletion_clears_dive_and_despawns_ripple_at_explode() {
+        let (mut b, [p0, _], sea) = exe5_sea_fight();
+        let ripple = submerge_on_sea(&mut b, p0, sea);
+
+        // Trigger lethal deletion request (as final_damage does at 0 HP).
+        b.objects.get_mut(p0).hp = 0;
+        super::super::set_flag2(&mut b, p0, 1);
+
+        // Tick 1: `begin_deletion` (phase 0 -> 4) does NOT clear sea-dive early.
+        super::super::status::update(&mut b, p0);
+        assert_ne!(flag1(&b, p0) & f1::DEAD, 0);
+        assert_eq!(b.objects.get(p0).phase, 4);
+        assert_ne!(flag1(&b, p0) & f1::BUBBLED, 0, "BRBE 0x0801404C keeps sea-dive until explode");
+        assert_eq!(coll(&b, p0).dive_timer, 0xFFFF);
+
+        // Tick 2: `explode` (phase 4 -> 8) calls `clear_sea_dive` (BRBE 0x0800DFC0).
+        super::super::status::update(&mut b, p0);
+        assert_eq!(b.objects.get(p0).phase, 8);
+        assert_eq!(flag1(&b, p0) & f1::BUBBLED, 0, "explode must clear f1::BUBBLED");
+        assert_eq!(coll(&b, p0).dive_timer, 0, "explode must zero dive_timer");
+
+        // Tick 3: `tail()` runs `update_visibility` + `dive_ripple`, surfacing
+        // the navi for its deletion pose and marking `dive_ripple` DESTROY.
+        super::super::status::update(&mut b, p0);
+        assert!(b.objects.get(p0).flags & crate::object::flags::VISIBLE != 0, "dying navi must surface during deletion wait");
+        assert!(b.objects.sprite(p0).look.white, "dying navi flashes white");
+        assert_eq!(coll(&b, p0).links[crate::collision::link::RIPPLE], None);
+        assert_eq!(b.objects.get(ripple).state, state::DESTROY, "dive_ripple must be despawned");
+
+        // Run through the rest of deletion (21-tick wait + 32-tick fade_out)
+        // verifying debug invariants never trip.
+        for _ in 0..60 {
+            super::super::status::update(&mut b, p0);
+        }
+        assert_eq!(b.objects.get(p0).state, state::DESTROY);
+    }
+
+    /// BRBE `0x080140A0`: if killed while dimmed, `explode` waits until undim
+    /// before clearing sea-dive, then surfaces the navi and despawns the ripple.
+    #[test]
+    fn sea_dive_deletion_while_dimmed_waits_for_undim_before_clearing() {
+        let (mut b, [p0, _], sea) = exe5_sea_fight();
+        let ripple = submerge_on_sea(&mut b, p0, sea);
+
+        b.round.flags |= battle_flags::DIMMED;
+        b.objects.get_mut(p0).hp = 0;
+        super::super::set_flag2(&mut b, p0, 1);
+
+        // Phase 0 -> 4 runs even while dimmed.
+        super::super::status::update(&mut b, p0);
+        assert_eq!(b.objects.get(p0).phase, 4);
+
+        // While dimmed, `explode` returns early: sea-dive and ripple remain.
+        for _ in 0..3 {
+            super::super::status::update(&mut b, p0);
+            assert_eq!(b.objects.get(p0).phase, 4);
+            assert_ne!(flag1(&b, p0) & f1::BUBBLED, 0);
+            assert_eq!(coll(&b, p0).dive_timer, 0xFFFF);
+            assert_eq!(coll(&b, p0).links[crate::collision::link::RIPPLE], Some(ripple));
+        }
+
+        // First undimmed tick fires `explode` and clears sea-dive; next tick
+        // surfaces the navi and destroys `dive_ripple`.
+        b.round.flags &= !battle_flags::DIMMED;
+        super::super::status::update(&mut b, p0);
+        assert_eq!(b.objects.get(p0).phase, 8);
+        assert_eq!(flag1(&b, p0) & f1::BUBBLED, 0);
+        assert_eq!(coll(&b, p0).dive_timer, 0);
+
+        super::super::status::update(&mut b, p0);
+        assert!(b.objects.get(p0).flags & crate::object::flags::VISIBLE != 0);
+        assert_eq!(coll(&b, p0).links[crate::collision::link::RIPPLE], None);
+        assert_eq!(b.objects.get(ripple).state, state::DESTROY);
+    }
+
+    /// BRBE `0x08013DC4 (bl 0x0800DFC0)`: AI navi deletion (`ai_navi::flash_out`)
+    /// clears `dive_timer` (`CollisionData+0x2C`) as well as `f1::BUBBLED`.
+    #[test]
+    fn ai_navi_deletion_clears_sea_dive_timer_and_flag() {
+        let (mut b, [p0, _], sea) = exe5_sea_fight();
+        submerge_on_sea(&mut b, p0, sea);
+
+        b.objects.get_mut(p0).phase = 0;
+        b.objects.get_mut(p0).phase_init = 0;
+        super::super::ai_navi::deletion(&mut b, p0);
+        assert_eq!(b.objects.get(p0).phase, 4);
+
+        super::super::ai_navi::deletion(&mut b, p0);
+        assert_eq!(coll(&b, p0).dive_timer, 0, "ai_navi flash_out must zero dive_timer (0x0800DFC0)");
+        assert_eq!(flag1(&b, p0) & f1::BUBBLED, 0, "ai_navi flash_out must clear f1::BUBBLED");
+    }
+
+    /// 2-way combinatorial teardown matrix:
+    /// `{sea_dive, timed_submerged, invisible, paralyzed, frozen}` ×
+    /// `{normal_deletion, dimmed_deletion, flinch}` in EXE5 sea-dive arena.
+    #[test]
+    fn status_by_transition_combinatorial_teardown() {
+        #[derive(Clone, Copy, Debug)]
+        enum InitialStatus {
+            SeaDive,
+            TimedSubmerged,
+            Invisible,
+            Paralyzed,
+            Frozen,
+        }
+        #[derive(Clone, Copy, Debug)]
+        enum Transition {
+            NormalDeletion,
+            DimmedDeletion,
+            Flinch,
+        }
+
+        let statuses = [
+            InitialStatus::SeaDive,
+            InitialStatus::TimedSubmerged,
+            InitialStatus::Invisible,
+            InitialStatus::Paralyzed,
+            InitialStatus::Frozen,
+        ];
+        let transitions = [
+            Transition::NormalDeletion,
+            Transition::DimmedDeletion,
+            Transition::Flinch,
+        ];
+
+        for st in statuses {
+            for tr in transitions {
+                let (mut b, [p0, _], sea) = exe5_sea_fight();
+                let mut ripple = None;
+                match st {
+                    InitialStatus::SeaDive => {
+                        ripple = Some(submerge_on_sea(&mut b, p0, sea));
+                    }
+                    InitialStatus::TimedSubmerged => {
+                        coll_mut(&mut b, p0).status_timers[timer::SUBMERGED] = 120;
+                        super::super::status::update(&mut b, p0);
+                        ripple = coll(&b, p0).links[crate::collision::link::RIPPLE];
+                        assert!(ripple.is_some());
+                    }
+                    InitialStatus::Invisible => {
+                        coll_mut(&mut b, p0).status_timers[timer::FLASH] = 120;
+                        set_flag1(&mut b, p0, f1::INVISIBLE);
+                        super::super::status::update(&mut b, p0);
+                    }
+                    InitialStatus::Paralyzed => {
+                        coll_mut(&mut b, p0).status_timers[timer::PARALYZE] = 90;
+                        super::super::set_flag2(&mut b, p0, 0x8);
+                        super::super::status::update(&mut b, p0);
+                    }
+                    InitialStatus::Frozen => {
+                        coll_mut(&mut b, p0).status_timers[timer::FREEZE] = 90;
+                        super::super::set_flag2(&mut b, p0, 0x1_0000);
+                        super::super::status::update(&mut b, p0);
+                    }
+                }
+
+                match tr {
+                    Transition::NormalDeletion => {
+                        b.objects.get_mut(p0).hp = 0;
+                        super::super::set_flag2(&mut b, p0, 1);
+                        // phase 0 -> 4, phase 4 -> 8 (explode), then phase 8 tick 1.
+                        for _ in 0..3 {
+                            super::super::status::update(&mut b, p0);
+                        }
+                        assert_eq!(b.objects.get(p0).phase, 8, "{st:?} × {tr:?}");
+                        assert!(b.objects.get(p0).flags & crate::object::flags::VISIBLE != 0, "{st:?} × {tr:?}: must be visible in deletion");
+                        assert_eq!(flag1(&b, p0) & (f1::BUBBLED | f1::SUBMERGED), 0, "{st:?} × {tr:?}");
+                        assert_eq!(coll(&b, p0).dive_timer, 0, "{st:?} × {tr:?}");
+                        assert_eq!(coll(&b, p0).links[crate::collision::link::RIPPLE], None, "{st:?} × {tr:?}");
+                        if let Some(rip) = ripple {
+                            assert_eq!(b.objects.get(rip).state, state::DESTROY, "{st:?} × {tr:?}");
+                        }
+                    }
+                    Transition::DimmedDeletion => {
+                        b.round.flags |= battle_flags::DIMMED;
+                        b.objects.get_mut(p0).hp = 0;
+                        super::super::set_flag2(&mut b, p0, 1);
+                        super::super::status::update(&mut b, p0);
+                        super::super::status::update(&mut b, p0);
+                        b.round.flags &= !battle_flags::DIMMED;
+                        super::super::status::update(&mut b, p0); // explode
+                        super::super::status::update(&mut b, p0); // phase 8 tick 1
+                        assert_eq!(b.objects.get(p0).phase, 8, "{st:?} × {tr:?}");
+                        assert!(b.objects.get(p0).flags & crate::object::flags::VISIBLE != 0, "{st:?} × {tr:?}: must be visible after undim");
+                        assert_eq!(flag1(&b, p0) & (f1::BUBBLED | f1::SUBMERGED), 0, "{st:?} × {tr:?}");
+                        assert_eq!(coll(&b, p0).dive_timer, 0, "{st:?} × {tr:?}");
+                        assert_eq!(coll(&b, p0).links[crate::collision::link::RIPPLE], None, "{st:?} × {tr:?}");
+                        if let Some(rip) = ripple {
+                            assert_eq!(b.objects.get(rip).state, state::DESTROY, "{st:?} × {tr:?}");
+                        }
+                    }
+                    Transition::Flinch => {
+                        super::super::set_flag2(&mut b, p0, 4);
+                        // Tick 1 enters flinch (`flinch()` sets `f1::FLINCHING`);
+                        // tick 2 sees `f1::FLINCHING` in `tick_dive`/`dive_ripple`.
+                        super::super::status::update(&mut b, p0);
+                        super::super::status::update(&mut b, p0);
+                        if matches!(st, InitialStatus::SeaDive) {
+                            assert_eq!(flag1(&b, p0) & f1::BUBBLED, 0, "flinching must surface sea-dive");
+                            assert_eq!(coll(&b, p0).links[crate::collision::link::RIPPLE], None);
+                            assert_eq!(b.objects.get(ripple.unwrap()).state, state::DESTROY);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Negative control for EXE6 (`BR6E 0x0801746E`): arenas without a
+    /// submerging panel do not run EXE5's `clear_sea_dive` in `explode`.
+    #[test]
+    fn non_submerging_arena_does_not_clear_bubble_in_explode() {
+        let (mut b, [p0, _]) = fight_with(|r| {
+            for t in &mut r.panels.types {
+                t.submerges = false;
+            }
+        });
+        set_flag1(&mut b, p0, f1::BUBBLED);
+        coll_mut(&mut b, p0).dive_timer = 0x1234;
+        b.objects.get_mut(p0).phase = 4;
+        explode(&mut b, p0);
+        assert_ne!(flag1(&b, p0) & f1::BUBBLED, 0);
+        assert_eq!(coll(&b, p0).dive_timer, 0x1234);
     }
 }

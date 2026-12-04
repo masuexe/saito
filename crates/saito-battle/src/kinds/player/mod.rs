@@ -1055,6 +1055,13 @@ fn cancel_submerged(b: &mut Battle, r: ObjectRef) {
     clear_flag1(b, r, f1::SUBMERGED);
 }
 
+/// EXE5's `0x0800DFC0`: end the sea-dive state (zeroes `dive_timer` at
+/// `CollisionData+0x2C` and clears `f1::BUBBLED`, bit `0x80000000`).
+pub(super) fn clear_sea_dive(b: &mut Battle, r: ObjectRef) {
+    coll_mut(b, r).dive_timer = 0;
+    clear_flag1(b, r, f1::BUBBLED);
+}
+
 /// Request bit (`flag2`) distinguishing EXE3 Vine Bind (`0x30`..=`0x32`,
 /// A6BE `0x080B4EF8`) from standard Paralyze (`0x10`..=`0x12`).
 pub(super) const F2_VINE_BIND: u32 = 0x0004_0000;

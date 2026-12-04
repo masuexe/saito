@@ -1076,7 +1076,7 @@ fn tick_submerged(b: &mut Battle, r: ObjectRef) {
 }
 
 /// Whether the arena has a panel that submerges (EXE5's sea).
-fn arena_submerges(b: &Battle) -> bool {
+pub(super) fn arena_submerges(b: &Battle) -> bool {
     b.game_rules().panels.types.iter().any(|t| t.submerges)
 }
 

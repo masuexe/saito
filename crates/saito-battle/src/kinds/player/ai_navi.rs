@@ -304,9 +304,14 @@ fn flash_out(b: &mut Battle, r: ObjectRef) {
             b.objects.get_mut(e).timer = 90;
         }
         b.objects.get_mut(r).timer = 90;
-        // 0x0800DFC0: no bubble.
-        super::coll_mut(b, r).status_timers[crate::collision::timer::BUBBLE] = 0;
-        super::clear_flag1(b, r, crate::collision::f1::BUBBLED);
+        // EXE5's 0x08013DC4 (`bl 0x0800DFC0`): clear sea-dive (`dive_timer`
+        // at CollisionData+0x2C and `f1::BUBBLED`).
+        if super::status::arena_submerges(b) {
+            super::clear_sea_dive(b, r);
+        } else {
+            super::coll_mut(b, r).status_timers[crate::collision::timer::BUBBLE] = 0;
+            super::clear_flag1(b, r, crate::collision::f1::BUBBLED);
+        }
         b.objects.get_mut(r).phase_init = 4;
     }
     let o = b.objects.get_mut(r);
