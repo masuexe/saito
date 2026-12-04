@@ -595,3 +595,44 @@ msgstr "説明文も検索"
 
 msgid "Also match chip, program, and patch card descriptions."
 msgstr "チップ・プログラム・改造カードの説明や効果文も検索対象に含めます。"
+
+# Tournament intro color picker (S-224).
+msgid "Tournament intro color"
+msgstr "トーナメント演出カラー"
+
+msgid "Preset or custom color for the hologram grid, scanlines, and Navi silhouettes in the tournament intro."
+msgstr "トーナメント演出のホログラムグリッド、スキャンライン、ナビシルエットの色をプリセットまたはカスタム色で設定します。"
+
+msgid "Saturation"
+msgstr "彩度"
+
+msgid "Brightness"
+msgstr "明度"
+
+msgctxt "tcolor"
+msgid "Green"
+msgstr "グリーン"
+
+msgctxt "tcolor"
+msgid "Red"
+msgstr "レッド"
+
+msgctxt "tcolor"
+msgid "Yellow"
+msgstr "イエロー"
+
+msgctxt "tcolor"
+msgid "Blue"
+msgstr "ブルー"
+
+msgctxt "tcolor"
+msgid "Cyan"
+msgstr "シアン"
+
+msgctxt "tcolor"
+msgid "Magenta"
+msgstr "マゼンタ"
+
+msgctxt "tcolor"
+msgid "White"
+msgstr "ホワイト"

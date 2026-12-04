@@ -231,6 +231,42 @@ impl OpponentHpPositionPref {
     }
 }
 
+/// Tournament hologram intro color preference (`Settings::tournament_intro_color`, `S-224`).
+///
+/// Serializes cleanly as a preset name (`"red"`, `"yellow"`, `"blue"`, ...) or `"#RRGGBB"`,
+/// and omits itself from `settings.toml` when set to the default EXE4 green.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TournamentIntroColorPref(pub saito_frontend::game::TournamentIntroColor);
+
+impl TournamentIntroColorPref {
+    pub const DEFAULT: Self = Self(saito_frontend::game::TournamentIntroColor::GREEN);
+
+    pub fn is_default(&self) -> bool {
+        self.0.is_default()
+    }
+
+    pub fn to_render(self) -> saito_frontend::game::TournamentIntroColor {
+        self.0
+    }
+
+    pub fn from_render(color: saito_frontend::game::TournamentIntroColor) -> Self {
+        Self(color.sanitized())
+    }
+}
+
+impl Serialize for TournamentIntroColorPref {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0.to_config_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for TournamentIntroColorPref {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(deserializer)?;
+        Ok(Self(saito_frontend::game::TournamentIntroColor::parse(&s).unwrap_or_default()))
+    }
+}
+
 /// Battle favorite BGM rotation mode (`Settings::favorite_battle_bgm`, `S-135`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -400,6 +436,9 @@ pub struct Settings {
     /// Opponent navi HP position (`original` per game, always `above`, or always `below`).
     #[serde(skip_serializing_if = "OpponentHpPositionPref::is_original")]
     pub opponent_hp_position: OpponentHpPositionPref,
+    /// Color for EXE4's tournament hologram intro (preset name or `#RRGGBB`, `S-224`).
+    #[serde(skip_serializing_if = "TournamentIntroColorPref::is_default")]
+    pub tournament_intro_color: TournamentIntroColorPref,
     /// Use Legacy Collection high-resolution chip artwork when available.
     pub hd_chip_art: bool,
     /// 0 to 100.
@@ -491,6 +530,7 @@ impl Default for Settings {
             sync_dark_buster_arm: false,
             exe3_hud_style: Exe3HudStylePref::Auto,
             opponent_hp_position: OpponentHpPositionPref::Original,
+            tournament_intro_color: TournamentIntroColorPref::DEFAULT,
             hd_chip_art: false,
             music: 80,
             effects: 100,
@@ -570,6 +610,7 @@ impl Settings {
             hd_chip_art: self.hd_chip_art,
             exe3_hud_style: self.exe3_hud_style.to_render(),
             opponent_hp_position: self.opponent_hp_position.to_render(),
+            tournament_intro_color: self.tournament_intro_color.to_render(),
         }
     }
 
@@ -578,6 +619,7 @@ impl Settings {
             (e.text, e.hud, e.motion, e.fill, e.reduce_flashes, e.hide_aura_number, e.sync_dark_buster_arm, e.hd_chip_art);
         self.exe3_hud_style = Exe3HudStylePref::from_render(e.exe3_hud_style);
         self.opponent_hp_position = OpponentHpPositionPref::from_render(e.opponent_hp_position);
+        self.tournament_intro_color = TournamentIntroColorPref::from_render(e.tournament_intro_color);
     }
 
     /// Step netplay's input delay across `Auto` (`-1`) and fixed `0..=MAX_INPUT_DELAY`.
@@ -835,12 +877,15 @@ mod tests {
         assert!(!other.sync_dark_buster_arm, "default EXE5 dark buster arm sync off");
         assert_eq!(other.exe3_hud_style, Exe3HudStylePref::Auto, "default EXE3 HUD style is Auto");
         assert_eq!(other.opponent_hp_position, OpponentHpPositionPref::Original, "default opponent HP position is Original");
+        assert_eq!(other.tournament_intro_color, TournamentIntroColorPref::DEFAULT, "default tournament intro color is Green");
         assert!(!other.hd_chip_art, "default HD chip art off");
+        let custom_tcolor = TournamentIntroColorPref::from_render(saito_frontend::game::TournamentIntroColor::from_rgb(0xFF, 0x80, 0x20));
         let mut toggled = Settings {
             hide_aura_number: true,
             sync_dark_buster_arm: true,
             exe3_hud_style: Exe3HudStylePref::Black,
             opponent_hp_position: OpponentHpPositionPref::Above,
+            tournament_intro_color: custom_tcolor,
             hd_chip_art: true,
             ..Settings::default()
         };
@@ -848,14 +893,21 @@ mod tests {
         assert!(toggled.enhancements().sync_dark_buster_arm);
         assert_eq!(toggled.enhancements().exe3_hud_style, saito_frontend::game::Exe3HudStyle::Black);
         assert_eq!(toggled.enhancements().opponent_hp_position, saito_frontend::game::OpponentHpPosition::Above);
+        assert_eq!(toggled.enhancements().tournament_intro_color, custom_tcolor.to_render());
         assert!(toggled.enhancements().hd_chip_art);
         let toggled_toml = toml::to_string(&toggled).unwrap();
+        assert!(toggled_toml.contains("tournament_intro_color = \"#FF8020\""));
         assert_eq!(toml::from_str::<Settings>(&toggled_toml).unwrap(), toggled);
+        let preset_red: Settings = toml::from_str("tournament_intro_color = \"red\"\n").unwrap();
+        assert_eq!(preset_red.tournament_intro_color.to_render(), saito_frontend::game::TournamentIntroColor::RED);
+        let invalid_tcolor: Settings = toml::from_str("tournament_intro_color = \"bogus\"\n").unwrap();
+        assert_eq!(invalid_tcolor.tournament_intro_color, TournamentIntroColorPref::DEFAULT);
         toggled.set_enhancements(saito_frontend::game::Enhancements::NONE);
         assert!(!toggled.hide_aura_number);
         assert!(!toggled.sync_dark_buster_arm);
         assert_eq!(toggled.exe3_hud_style, Exe3HudStylePref::Auto);
         assert_eq!(toggled.opponent_hp_position, OpponentHpPositionPref::Original);
+        assert_eq!(toggled.tournament_intro_color, TournamentIntroColorPref::DEFAULT);
         assert!(!toggled.hd_chip_art);
         assert_eq!(other.signaling_server, "");
         assert_eq!(Settings::default().input_delay, 4, "the input delay is 4 until the player sets another");

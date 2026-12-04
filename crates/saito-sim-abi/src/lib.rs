@@ -107,6 +107,9 @@ pub struct EnhancementsConfig {
     pub exe3_hud_style: Exe3HudStyleConfig,
     #[serde(default)]
     pub opponent_hp_position: OpponentHpPositionConfig,
+    /// Optional custom/preset sRGB color `[r, g, b]` for EXE4's tournament hologram intro (`None` = original green).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tournament_intro_color: Option<[u8; 3]>,
 }
 
 /// Request to render a 240×160 still frame from a replay (`saito_sim_still`).

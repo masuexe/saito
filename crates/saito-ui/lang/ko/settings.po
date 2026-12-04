@@ -594,3 +594,44 @@ msgstr "설명 및 효과 검색"
 
 msgid "Also match chip, program, and patch card descriptions."
 msgstr "칩, 프로그램, 개조 카드의 설명과 효과 문구도 함께 검색합니다."
+
+# Tournament intro color picker (S-224).
+msgid "Tournament intro color"
+msgstr "토너먼트 연출 색상"
+
+msgid "Preset or custom color for the hologram grid, scanlines, and Navi silhouettes in the tournament intro."
+msgstr "토너먼트 입장 연출의 홀로그램 격자, 스캔라인, 내비 실루엣 색상을 프리셋 또는 사용자 지정 색상으로 설정합니다."
+
+msgid "Saturation"
+msgstr "채도"
+
+msgid "Brightness"
+msgstr "명도"
+
+msgctxt "tcolor"
+msgid "Green"
+msgstr "그린"
+
+msgctxt "tcolor"
+msgid "Red"
+msgstr "레드"
+
+msgctxt "tcolor"
+msgid "Yellow"
+msgstr "옐로"
+
+msgctxt "tcolor"
+msgid "Blue"
+msgstr "블루"
+
+msgctxt "tcolor"
+msgid "Cyan"
+msgstr "시안"
+
+msgctxt "tcolor"
+msgid "Magenta"
+msgstr "마젠타"
+
+msgctxt "tcolor"
+msgid "White"
+msgstr "화이트"

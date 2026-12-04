@@ -78,7 +78,7 @@ fn mark_group(shell: &Shell, id: &str) {
 fn group_of(id: &str) -> Option<i32> {
     Some(match id {
         "set.name" | "set.language" | "set.updates" | "set.check-now" | "set.search-fuzzy" | "set.search-desc" => 0,
-        "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
+        "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.tournament-intro-color" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
         "set.music" | "set.effects" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
         "set.delay" | "set.server" | "set.auto-upload" => 3,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.landscape-pad" | "set.touch-layout" => 4,
@@ -126,6 +126,212 @@ pub fn set_opponent_hp_position(shell: &mut Shell, pos: OpponentHpPositionPref) 
     let mut e = shell.settings.enhancements();
     e.opponent_hp_position = pos.to_render();
     shell.set_enhancements(e);
+}
+
+/// Live editing state while `TournamentColorDialog` is open (`S-224`).
+/// Keeps HSV separately so dragging saturation to 0% (white/gray) does not lose the current hue.
+#[derive(Clone, Debug)]
+pub(crate) struct TournamentColorDialogState {
+    hue: u16,
+    sat: u8,
+    val: u8,
+    hex_draft: String,
+    hex_invalid: bool,
+    dirty: bool,
+}
+
+/// Sync the current tournament intro color (and open dialog state, if any) into `SettingsView`.
+pub fn sync_tournament_intro_color_view(shell: &Shell) {
+    let ui = shell.ui();
+    let view = ui.global::<SettingsView>();
+    let color = shell.settings.tournament_intro_color.to_render();
+    let (hue, sat, val, hex_draft, hex_invalid) = match shell.tournament_color_dialog.as_ref() {
+        Some(st) => (st.hue, st.sat, st.val, st.hex_draft.as_str(), st.hex_invalid),
+        None => {
+            let (h, s, v) = color.to_hsv();
+            (if s == 0 { 120 } else { h }, s, v.max(25), "", false)
+        }
+    };
+    let hue_color = saito_frontend::game::TournamentIntroColor::from_hsv(hue, 100, 100);
+    let hex = color.to_hex();
+    view.set_tournament_intro_swatch(slint::Color::from_rgb_u8(color.r, color.g, color.b));
+    view.set_tournament_intro_hue_color(slint::Color::from_rgb_u8(hue_color.r, hue_color.g, hue_color.b));
+    view.set_tournament_intro_preset(color.preset_index().map_or(-1, |i| i as i32));
+    view.set_tournament_intro_hex(hex.as_str().into());
+    view.set_tournament_intro_hex_draft(if hex_draft.is_empty() && shell.tournament_color_dialog.is_none() {
+        hex.as_str().into()
+    } else {
+        hex_draft.into()
+    });
+    view.set_tournament_intro_hex_invalid(hex_invalid);
+    view.set_tournament_intro_hue(hue as i32);
+    view.set_tournament_intro_sat(sat as i32);
+    view.set_tournament_intro_val(val as i32);
+    view.set_tournament_color_dialog(shell.tournament_color_dialog.is_some());
+}
+
+/// Apply a new tournament intro color to settings and any active renderer (`S-224`).
+pub fn set_tournament_intro_color(shell: &mut Shell, color: saito_frontend::game::TournamentIntroColor, save: bool) {
+    let color = color.sanitized();
+    let mut e = shell.settings.enhancements();
+    if e.tournament_intro_color != color || save {
+        e.tournament_intro_color = color;
+        shell.apply_enhancements(e, save);
+    }
+    sync_tournament_intro_color_view(shell);
+}
+
+/// Open the shared tournament intro color picker dialog over the current screen or battle menu.
+pub fn open_tournament_color_dialog(shell: &mut Shell) {
+    if shell.tournament_color_dialog.is_some() {
+        return;
+    }
+    let color = shell.settings.tournament_intro_color.to_render();
+    let (h, s, v) = color.to_hsv();
+    shell.tournament_color_dialog = Some(TournamentColorDialogState {
+        hue: if s == 0 { 120 } else { h },
+        sat: s,
+        val: v.max(25),
+        hex_draft: color.to_hex(),
+        hex_invalid: false,
+        dirty: false,
+    });
+    let focus_preset = color.preset_index().unwrap_or(0) as i32;
+    shell.nav.open("tcolor.", crate::nav::Key::new("tcolor.preset", focus_preset));
+    sync_tournament_intro_color_view(shell);
+}
+
+/// Close the tournament intro color picker dialog if open, flushing any pending drag edit to disk.
+pub fn close_tournament_color_dialog(shell: &mut Shell) -> bool {
+    let Some(state) = shell.tournament_color_dialog.take() else {
+        return false;
+    };
+    if state.dirty {
+        shell.save_settings();
+    }
+    shell.nav.close("tcolor.");
+    sync_tournament_intro_color_view(shell);
+    true
+}
+
+fn apply_dialog_hsv(shell: &mut Shell, save: bool) {
+    let Some(st) = shell.tournament_color_dialog.as_mut() else { return };
+    let color = saito_frontend::game::TournamentIntroColor::from_hsv(st.hue, st.sat, st.val);
+    st.hex_draft = color.to_hex();
+    st.hex_invalid = false;
+    st.dirty = !save;
+    set_tournament_intro_color(shell, color, save);
+}
+
+pub(crate) fn activate_tournament_color(shell: &mut Shell, id: &str, index: i32) {
+    match id {
+        "tcolor.preset" => {
+            let color = saito_frontend::game::TournamentIntroColor::from_preset_index(index);
+            if let Some(st) = shell.tournament_color_dialog.as_mut() {
+                let (h, s, v) = color.to_hsv();
+                if s > 0 {
+                    st.hue = h;
+                }
+                st.sat = s;
+                st.val = v.max(25);
+                st.hex_draft = color.to_hex();
+                st.hex_invalid = false;
+                st.dirty = false;
+            }
+            set_tournament_intro_color(shell, color, true);
+        }
+        "tcolor.reset" => {
+            let color = saito_frontend::game::TournamentIntroColor::GREEN;
+            if let Some(st) = shell.tournament_color_dialog.as_mut() {
+                st.hue = 120;
+                st.sat = 100;
+                st.val = 100;
+                st.hex_draft = color.to_hex();
+                st.hex_invalid = false;
+                st.dirty = false;
+            }
+            set_tournament_intro_color(shell, color, true);
+        }
+        "tcolor.close" => {
+            close_tournament_color_dialog(shell);
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn choose_tournament_color(shell: &mut Shell, id: &str, index: i32, choice: i32) {
+    let Some(st) = shell.tournament_color_dialog.as_mut() else { return };
+    match id {
+        "tcolor.sv" => {
+            st.sat = index.clamp(0, 100) as u8;
+            st.val = choice.clamp(25, 100) as u8;
+        }
+        "tcolor.hue" => {
+            st.hue = choice.rem_euclid(360) as u16;
+        }
+        "tcolor.sat" => {
+            st.sat = choice.clamp(0, 100) as u8;
+        }
+        "tcolor.val" => {
+            st.val = choice.clamp(25, 100) as u8;
+        }
+        _ => return,
+    }
+    apply_dialog_hsv(shell, false);
+}
+
+pub(crate) fn step_tournament_color(shell: &mut Shell, id: &str, by: i32) {
+    let Some(st) = shell.tournament_color_dialog.as_mut() else { return };
+    match id {
+        "tcolor.hue" => {
+            st.hue = (st.hue as i32 + by * 10).rem_euclid(360) as u16;
+        }
+        "tcolor.sat" => {
+            st.sat = (st.sat as i32 + by * 5).clamp(0, 100) as u8;
+        }
+        "tcolor.val" => {
+            st.val = (st.val as i32 + by * 5).clamp(25, 100) as u8;
+        }
+        _ => return,
+    }
+    apply_dialog_hsv(shell, true);
+}
+
+pub(crate) fn edit_tournament_color(shell: &mut Shell, id: &str, text: &str, done: bool) {
+    if id != "tcolor.hex" {
+        return;
+    }
+    let cleaned: String = text
+        .chars()
+        .filter(|c| *c == '#' || c.is_ascii_hexdigit())
+        .take(7)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    if let Some(color) = saito_frontend::game::TournamentIntroColor::parse(&cleaned) {
+        if let Some(st) = shell.tournament_color_dialog.as_mut() {
+            let (h, s, v) = color.to_hsv();
+            if s > 0 {
+                st.hue = h;
+            }
+            st.sat = s;
+            st.val = v.max(25);
+            st.hex_draft = if done { color.to_hex() } else { cleaned };
+            st.hex_invalid = false;
+            st.dirty = false;
+        }
+        set_tournament_intro_color(shell, color, true);
+    } else {
+        if let Some(st) = shell.tournament_color_dialog.as_mut() {
+            if done {
+                st.hex_draft = shell.settings.tournament_intro_color.to_render().to_hex();
+                st.hex_invalid = false;
+            } else {
+                st.hex_draft = cleaned;
+                st.hex_invalid = !st.hex_draft.is_empty() && st.hex_draft != "#";
+            }
+        }
+        sync_tournament_intro_color_view(shell);
+    }
 }
 
 /// A picture size as the list of sizes says it (1 to [`SIZES`]).
@@ -197,6 +403,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_show_exe3_settings(crate::contents::exe3_enabled());
     view.set_exe3_hud_style(s.exe3_hud_style.as_index() as i32);
     view.set_opponent_hp_position(s.opponent_hp_position.as_index() as i32);
+    sync_tournament_intro_color_view(shell);
     view.set_check_updates(s.check_updates);
     let ui_shell = ui.global::<saito_ui::Shell>();
     ui_shell.set_search_fuzzy_multilang(s.search_fuzzy_multilang);
@@ -796,6 +1003,7 @@ impl Screen for Settings {
                 set_opponent_hp_position(shell, next);
                 self.show(shell);
             }
+            "set.tournament-intro-color" => open_tournament_color_dialog(shell),
             "set.hd-chip-art-import" => {
                 if self.importing_hd_art.is_none() {
                     shell.choose_files("vol1.dat / vol2.dat / exe6.dat / exe6f.dat", &["dat"], "hd-art");

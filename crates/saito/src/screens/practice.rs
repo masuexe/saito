@@ -400,7 +400,7 @@ struct Session {
 /// does in [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while
 /// that is Fights alone, and its build and EDIT in a session of Practice's own ([`shown_rows`]). A row of two
 /// columns ([`paired`]) is under the Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 28] = [
+pub(crate) const ROWS: [PracticeOption; 29] = [
     PracticeOption::Dummy,
     // (Who the dummy is, then what it does: the user, "add Dummy's build to its DUMMY group".)
     PracticeOption::DummysBuild,
@@ -433,6 +433,7 @@ pub(crate) const ROWS: [PracticeOption; 28] = [
     PracticeOption::DsShoutMode,
     PracticeOption::SeaStepCry,
     PracticeOption::TournamentIntro,
+    PracticeOption::TournamentIntroColor,
     PracticeOption::InputDisplay,
     // (Netplay's input delay, the one setting: the user, "practice mode should have the same input delay as netplay
     // and adjusting it should adjust the netplay delay".)
@@ -492,7 +493,7 @@ fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: u
         PracticeOption::AbdMode => abd_modes,
         PracticeOption::AbdCap => 10,
         PracticeOption::InputDelay => MAX_INPUT_DELAY as usize + 1,
-        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo => 0,
+        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo | PracticeOption::TournamentIntroColor => 0,
     }
 }
 
@@ -540,7 +541,7 @@ fn value(
         PracticeOption::InputDisplay => inputs as usize,
         // (The setting's, not the session's: `row`.)
         PracticeOption::InputDelay => 0,
-        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo => 0,
+        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo | PracticeOption::TournamentIntroColor => 0,
     };
     [one, 0]
 }
@@ -1767,6 +1768,7 @@ impl Practice {
                 shell.pick("menu.rows.option", index, labels, 0);
             }
             Some(PracticeOption::CsProbFix) => open_cs_prob_dialog(shell),
+            Some(PracticeOption::TournamentIntroColor) => crate::screens::settings::open_tournament_color_dialog(shell),
             _ => self.change_option(shell, index, side, Change::By(1)),
         }
     }
@@ -2067,7 +2069,7 @@ impl Practice {
                 }
                 // (Above.)
                 PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::InputDelay => {}
-                PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo => {}
+                PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo | PracticeOption::TournamentIntroColor => {}
             }
             // (At once, on the battle as it stands behind the menu, the dummy's AI with it.)
             if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) {

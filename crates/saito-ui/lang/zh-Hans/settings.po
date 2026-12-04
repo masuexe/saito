@@ -594,3 +594,44 @@ msgstr "搜索描述与效果"
 
 msgid "Also match chip, program, and patch card descriptions."
 msgstr "搜索时一并匹配芯片、程序和改造卡的描述与效果。"
+
+# Tournament intro color picker (S-224).
+msgid "Tournament intro color"
+msgstr "锦标赛入场配色"
+
+msgid "Preset or custom color for the hologram grid, scanlines, and Navi silhouettes in the tournament intro."
+msgstr "为锦标赛入场特效的全息网格、扫描线和领航员剪影选择预设或自定义颜色。"
+
+msgid "Saturation"
+msgstr "饱和度"
+
+msgid "Brightness"
+msgstr "亮度"
+
+msgctxt "tcolor"
+msgid "Green"
+msgstr "原版绿"
+
+msgctxt "tcolor"
+msgid "Red"
+msgstr "红色"
+
+msgctxt "tcolor"
+msgid "Yellow"
+msgstr "黄色"
+
+msgctxt "tcolor"
+msgid "Blue"
+msgstr "蓝色"
+
+msgctxt "tcolor"
+msgid "Cyan"
+msgstr "青色"
+
+msgctxt "tcolor"
+msgid "Magenta"
+msgstr "洋红"
+
+msgctxt "tcolor"
+msgid "White"
+msgstr "白色"
