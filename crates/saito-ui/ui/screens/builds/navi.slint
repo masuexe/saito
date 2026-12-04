@@ -329,6 +329,10 @@ component ChoiceSeg inherits Rectangle {
         overflow: elide;
     }
 
+    property <color> frame-line: Theme.pet ? Theme.line.with-alpha(0.28) : Theme.line.with-alpha(0.72);
+    property <color> inner-line: Theme.pet ? Theme.line.with-alpha(0.22) : Theme.line.with-alpha(0.55);
+    property <color> active-frame: Theme.pet ? Theme.active-border : Theme.cursor;
+
     if !root.grid: Rectangle {
         x: 0;
         y: root.label-h;
@@ -337,7 +341,7 @@ component ChoiceSeg inherits Rectangle {
         Rectangle {
             background: Theme.inset;
             border-width: 1px;
-            border-color: Theme.line;
+            border-color: root.frame-line;
         }
 
         Focusable {
@@ -351,25 +355,29 @@ component ChoiceSeg inherits Rectangle {
                 property <bool> chosen: i == root.choice.chosen;
                 min-width: max(Theme.row, word.preferred-width + 24px);
                 horizontal-stretch: 0;
-                background: self.chosen ? Theme.tint : touch.has-hover ? Theme.tint-hover : transparent;
-                // (The line between it and the one before.)
+                background: self.chosen ? Theme.cursor.with-alpha(0.24) : touch.has-hover ? Theme.tint-hover : transparent;
+                border-width: self.chosen ? 1.5px : 0px;
+                border-color: root.active-frame;
+                // (The line between it and the one before, suppressed along the chosen segment's bright frame.)
                 Rectangle {
                     x: 0;
                     width: 1px;
-                    visible: i > 0;
-                    background: Theme.line;
+                    visible: i > 0 && !parent.chosen && (i - 1) != root.choice.chosen;
+                    background: root.inner-line;
                 }
 
                 Rectangle {
-                    y: parent.height - 2px;
-                    height: 2px;
+                    x: 1px;
+                    y: parent.height - 3px;
+                    width: max(0px, parent.width - 2px);
+                    height: 3px;
                     visible: parent.chosen;
                     background: Theme.cursor;
                 }
 
                 word := Text {
                     text: I18n.upper(preset);
-                    color: parent.chosen ? Theme.cursor : Theme.muted;
+                    color: parent.chosen ? Theme.text : Theme.muted.with-alpha(0.75);
                     font-family: Theme.display;
                     font-size: 13px;
                     font-weight: Theme.display-bold;
@@ -398,7 +406,7 @@ component ChoiceSeg inherits Rectangle {
         Rectangle {
             background: Theme.inset;
             border-width: 1px;
-            border-color: Theme.line;
+            border-color: root.frame-line;
         }
 
         Focusable {
@@ -415,33 +423,26 @@ component ChoiceSeg inherits Rectangle {
             y: self.grid-row * root.row-h;
             width: parent.cell-w;
             height: root.row-h;
-            background: self.chosen ? Theme.tint : grid-touch.has-hover ? Theme.tint-hover : transparent;
+            background: self.chosen ? Theme.cursor.with-alpha(0.24) : grid-touch.has-hover ? Theme.tint-hover : transparent;
             Rectangle {
                 x: 0;
                 width: 1px;
                 visible: parent.grid-col > 0;
-                background: Theme.line;
+                background: root.inner-line;
             }
 
             Rectangle {
                 y: 0;
                 height: 1px;
                 visible: parent.grid-row > 0;
-                background: Theme.line;
-            }
-
-            Rectangle {
-                y: parent.height - 2px;
-                height: 2px;
-                visible: parent.chosen;
-                background: Theme.cursor;
+                background: root.inner-line;
             }
 
             Text {
                 x: 4px;
                 width: max(0px, parent.width - 8px);
                 text: I18n.upper(preset);
-                color: parent.chosen ? Theme.cursor : Theme.muted;
+                color: parent.chosen ? Theme.text : Theme.muted.with-alpha(0.75);
                 font-family: Theme.display;
                 font-size: 12px;
                 font-weight: Theme.display-bold;
@@ -457,6 +458,26 @@ component ChoiceSeg inherits Rectangle {
                     Nav.point("choice", root.choice.index);
                     Nav.choose("choice", root.choice.index, i);
                 }
+            }
+        }
+
+        // Dedicated chosen-cell bright frame + 3px bottom accent bar painted above all grid dividers (`S-216`).
+        if root.choice.chosen >= 0 && root.choice.chosen < root.choice.presets.length: Rectangle {
+            property <int> c-col: mod(root.choice.chosen, root.cols);
+            property <int> c-row: floor(root.choice.chosen / root.cols);
+            x: self.c-col * parent.cell-w;
+            y: self.c-row * root.row-h;
+            width: parent.cell-w;
+            height: root.row-h;
+            border-width: 1.5px;
+            border-color: root.active-frame;
+
+            Rectangle {
+                x: 1px;
+                y: parent.height - 3px;
+                width: max(0px, parent.width - 2px);
+                height: 3px;
+                background: Theme.cursor;
             }
         }
     }
