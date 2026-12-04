@@ -1505,11 +1505,12 @@ component LobbyBody inherits Rectangle {
             property <length> x7: self.fit7 ? self.end6 + self.gap : 0px;
             property <length> end7: self.show-shout-mode ? self.x7 + shout-mode-btn.width : self.end6;
 
-            // 7b: intro-btn (EXE4 tournament intro: Off / Auto / On, available in all games)
-            property <bool> fit7b: self.end7 + self.gap + intro-btn.width <= self.max-w;
+            // 7b: intro-btn + intro-color-btn (kept paired; color swatch stays enabled for guests since it is a local visual setting)
+            property <length> intro-pair-w: intro-btn.width + 4px + intro-color-btn.width;
+            property <bool> fit7b: self.end7 + self.gap + self.intro-pair-w <= self.max-w;
             property <int> r7b: self.fit7b ? self.r7 : self.r7 + 1;
             property <length> x7b: self.fit7b ? self.end7 + self.gap : 0px;
-            property <length> end7b: self.x7b + intro-btn.width;
+            property <length> end7b: self.x7b + self.intro-pair-w;
 
             // 8: spec-vis (kept together with spec-delay on a fresh row when the pair fits in max-w)
             property <length> spec-pair-w: spec-vis.width + self.gap + spec-delay.width;
@@ -1684,6 +1685,35 @@ component LobbyBody inherits Rectangle {
                 nav: PlayView.host ? "lobby.tournament-intro" : "";
                 kind: PlayView.tournament-intro != 0 ? ButtonKind.normal : ButtonKind.ghost;
                 text: @tr("Tournament Intro: {}", PlayView.tournament-intro == 1 ? @tr("Auto") : PlayView.tournament-intro == 2 ? @tr("On") : @tr("Off"));
+            }
+
+            intro-color-btn := Rectangle {
+                x: intro-btn.x + intro-btn.width + 4px;
+                y: intro-btn.y;
+                width: Theme.sideways ? 28px : 32px;
+                height: intro-btn.height;
+
+                Button {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    compact: true;
+                    tight: true;
+                    nav: "lobby.tournament-intro-color";
+                    kind: PlayView.tournament-intro != 0 ? ButtonKind.normal : ButtonKind.ghost;
+                    text: "";
+                }
+
+                Rectangle {
+                    x: (parent.width - 14px) / 2;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    background: SettingsView.tournament-intro-swatch;
+                    border-width: 1px;
+                    border-color: #00000080;
+                }
             }
 
             spec-vis := Button {
@@ -2492,7 +2522,7 @@ export component MatchMenu inherits MenuOverlay {
             width: root.inner-width + 12px;
             height: max(0px, root.inner-height - 52px);
             nav: "menu.set.";
-            content-height: ((PlayView.watch-menu ? 14 : 16) + settings-page.exe3-off) * settings-page.pitch;
+            content-height: ((PlayView.watch-menu ? 15 : 17) + settings-page.exe3-off) * settings-page.pitch;
             for label[i] in [@tr("Language"), @tr("Picture size"), @tr("Full screen"), @tr("Reduce flashes")]: Value {
                 x: 0;
                 y: i * settings-page.pitch;
@@ -2509,7 +2539,7 @@ export component MatchMenu inherits MenuOverlay {
                 text: @tr("HUD & Custom style (EXE3)");
             }
 
-            for label[i] in [@tr("Opponent HP position"), @tr("Hide aura number (EXE4-5)"), @tr("Dark buster arm (EXE5)"), @tr("Sharp text"), @tr("Sharp HUD"), @tr("Smooth motion"), @tr("Fill the window"), @tr("HD chip art"), @tr("Music"), @tr("Sound effects")]: Value {
+            for label[i] in [@tr("Opponent HP position"), @tr("Hide aura number (EXE4-5)"), @tr("Dark buster arm (EXE5)"), @tr("Tournament intro color"), @tr("Sharp text"), @tr("Sharp HUD"), @tr("Smooth motion"), @tr("Fill the window"), @tr("HD chip art"), @tr("Music"), @tr("Sound effects")]: Value {
                 x: 0;
                 y: (4 + settings-page.exe3-off + i) * settings-page.pitch;
                 width: settings-page.label-width;
@@ -2519,7 +2549,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Value {
                 x: 0;
-                y: (14 + settings-page.exe3-off) * settings-page.pitch;
+                y: (15 + settings-page.exe3-off) * settings-page.pitch;
                 width: settings-page.label-width;
                 height: settings-page.label-height;
                 visible: !PlayView.watch-menu;
@@ -2528,7 +2558,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Value {
                 x: 0;
-                y: (15 + settings-page.exe3-off) * settings-page.pitch;
+                y: (16 + settings-page.exe3-off) * settings-page.pitch;
                 width: settings-page.label-width;
                 height: settings-page.label-height;
                 visible: !PlayView.watch-menu;
@@ -2607,9 +2637,19 @@ export component MatchMenu inherits MenuOverlay {
                 chosen: SettingsView.sync-dark-buster-arm ? 1 : 0;
             }
 
+            Select {
+                x: settings-page.control-x;
+                y: (7 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 2px;
+                width: settings-page.control-width;
+                nav: "menu.set.tournament-intro-color";
+                swatch: true;
+                swatch-color: SettingsView.tournament-intro-swatch;
+                value: SettingsView.tournament-color-name(SettingsView.tournament-intro-preset, SettingsView.tournament-intro-hex);
+            }
+
             Seg {
                 x: settings-page.control-x;
-                y: (7 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                y: (8 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
                 nav: "menu.set.text";
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
@@ -2618,7 +2658,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Seg {
                 x: settings-page.control-x;
-                y: (8 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                y: (9 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
                 nav: "menu.set.hud";
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
@@ -2627,7 +2667,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Seg {
                 x: settings-page.control-x;
-                y: (9 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                y: (10 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
                 nav: "menu.set.smooth";
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
@@ -2636,7 +2676,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Seg {
                 x: settings-page.control-x;
-                y: (10 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                y: (11 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
                 nav: "menu.set.fill";
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
@@ -2645,7 +2685,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Seg {
                 x: settings-page.control-x;
-                y: (11 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                y: (12 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
                 nav: "menu.set.hd-chip-art";
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
@@ -2654,7 +2694,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Slider {
                 x: settings-page.control-x;
-                y: (12 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 2px;
+                y: (13 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
                 nav: "menu.set.music";
                 value: PlayView.music;
@@ -2662,7 +2702,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Slider {
                 x: settings-page.control-x;
-                y: (13 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 2px;
+                y: (14 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
                 nav: "menu.set.effects";
                 value: PlayView.effects;
@@ -2670,7 +2710,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Stepper {
                 x: Theme.phone ? 0px : root.inner-width - self.width;
-                y: (14 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                y: (15 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
                 visible: !PlayView.watch-menu;
                 enabled: !PlayView.watch-menu;
                 nav: "menu.set.delay";
@@ -2681,7 +2721,7 @@ export component MatchMenu inherits MenuOverlay {
 
             Seg {
                 x: settings-page.control-x;
-                y: (15 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                y: (16 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
                 visible: !PlayView.watch-menu;
                 enabled: !PlayView.watch-menu;
                 nav: "menu.set.keyboard-only";

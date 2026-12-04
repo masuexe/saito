@@ -3079,7 +3079,7 @@ impl Screen for Play {
             "builds" | "build" | "new" | "edit" | "practice" | "duplicate" | "export" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
             "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
-            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
+            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.tournament-intro-color" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
             _ if id.starts_with("abd-guide.") => self.abd_guide_dialog,
             _ if id.starts_with("stage.") => self.stage_dialog,
             _ if id.starts_with("cs-prob.") => self.cs_prob_dialog,
@@ -3275,6 +3275,7 @@ impl Screen for Play {
             "lobby.sun" => self.toggle_sun_enabled(shell),
             "lobby.shout-mode" => self.toggle_ds_shout_max_only(shell),
             "lobby.tournament-intro" => self.cycle_tournament_intro(shell),
+            "lobby.tournament-intro-color" => settings::open_tournament_color_dialog(shell),
             "lobby.cs-prob" => self.open_cs_prob_dialog(shell),
             "cs-prob.none" => self.set_cs_prob_fix(shell, saito_match::CsProbFix::NONE),
             "cs-prob.recommended" => {
@@ -3423,6 +3424,7 @@ impl Screen for Play {
                 let next = crate::settings::OpponentHpPositionPref::from_index(shell.settings.opponent_hp_position.as_index() as i32 + 1);
                 self.set_opponent_hp_position(shell, next);
             }
+            "menu.set.tournament-intro-color" => settings::open_tournament_color_dialog(shell),
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, !shell.settings.keyboard_only_custom),
             "menu.keys.key" | "menu.keys.button" => self.binding.ask(shell, index, id == "menu.keys.button"),
             "menu.reset" => {

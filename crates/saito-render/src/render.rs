@@ -103,6 +103,193 @@ impl OpponentHpPosition {
     }
 }
 
+/// Color used for EXE4's tournament hologram-grid battle intro (grid lines,
+/// HBlank scanline laser bar, and hologram Navi silhouettes).
+///
+/// Stored as 24-bit sRGB and quantized to GBA BGR555 when rendering.
+/// Defaults to EXE4's original neon green (`#00FF00` -> BGR555 `0x03E0`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TournamentIntroColor {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+}
+
+impl Default for TournamentIntroColor {
+    fn default() -> Self {
+        Self::GREEN
+    }
+}
+
+impl TournamentIntroColor {
+    /// Minimum peak channel value (out of 255) so hologram lines remain visible on black.
+    pub const MIN_BRIGHTNESS: u8 = 64;
+    /// Original EXE4 neon green (`#00FF00` -> `0x03E0`).
+    pub const GREEN: Self = Self { r: 0x00, g: 0xFF, b: 0x00 };
+    /// Neon red preset (`#FF0000` -> `0x001F`).
+    pub const RED: Self = Self { r: 0xFF, g: 0x00, b: 0x00 };
+    /// Neon yellow preset (`#FFFF00` -> `0x03FF`).
+    pub const YELLOW: Self = Self { r: 0xFF, g: 0xFF, b: 0x00 };
+    /// Electric hologram blue preset (`#0088FF` -> `0x7E20`).
+    pub const BLUE: Self = Self { r: 0x00, g: 0x88, b: 0xFF };
+    /// Cyber cyan preset (`#00FFFF` -> `0x7FE0`).
+    pub const CYAN: Self = Self { r: 0x00, g: 0xFF, b: 0xFF };
+    /// Neon magenta preset (`#FF00FF` -> `0x7C1F`).
+    pub const MAGENTA: Self = Self { r: 0xFF, g: 0x00, b: 0xFF };
+    /// Crisp white preset (`#FFFFFF` -> `0x7FFF`).
+    pub const WHITE: Self = Self { r: 0xFF, g: 0xFF, b: 0xFF };
+
+    /// Built-in quick presets in display order.
+    pub const PRESETS: [(&'static str, Self); 7] = [
+        ("green", Self::GREEN),
+        ("red", Self::RED),
+        ("yellow", Self::YELLOW),
+        ("blue", Self::BLUE),
+        ("cyan", Self::CYAN),
+        ("magenta", Self::MAGENTA),
+        ("white", Self::WHITE),
+    ];
+
+    /// Construct from 8-bit sRGB channels, clamping away pitch black.
+    pub fn from_rgb(r: u8, g: u8, b: u8) -> Self {
+        Self { r, g, b }.sanitized()
+    }
+
+    /// Ensure the color is bright enough to remain visible over the black intro backdrop.
+    pub fn sanitized(self) -> Self {
+        let peak = self.r.max(self.g).max(self.b);
+        if peak == 0 {
+            return Self::GREEN;
+        }
+        if peak >= Self::MIN_BRIGHTNESS {
+            return self;
+        }
+        let scale = |c: u8| ((c as u32 * Self::MIN_BRIGHTNESS as u32 + (peak as u32 / 2)) / peak as u32).min(255) as u8;
+        Self { r: scale(self.r), g: scale(self.g), b: scale(self.b) }
+    }
+
+    /// Convert to 8-bit RGB array `[r, g, b]`.
+    pub const fn to_rgb(self) -> [u8; 3] {
+        [self.r, self.g, self.b]
+    }
+
+    /// Convert to GBA BGR555 (`0x03E0` fallback if quantized color would be black).
+    pub const fn to_bgr555(self) -> u16 {
+        let r5 = ((self.r as u16 * 31 + 127) / 255) & 31;
+        let g5 = ((self.g as u16 * 31 + 127) / 255) & 31;
+        let b5 = ((self.b as u16 * 31 + 127) / 255) & 31;
+        let packed = r5 | (g5 << 5) | (b5 << 10);
+        if packed == 0 { TOURNAMENT_GREEN } else { packed }
+    }
+
+    /// 16-entry BGR555 sprite palette mapping every non-transparent pixel to this color.
+    pub const fn to_palette(self) -> [u16; 16] {
+        let c = self.to_bgr555();
+        [0x0000, c, c, c, c, c, c, c, c, c, c, c, c, c, c, c]
+    }
+
+    /// Matching built-in preset index, or `None` for a custom color.
+    pub fn preset_index(self) -> Option<usize> {
+        Self::PRESETS.iter().position(|(_, c)| *c == self)
+    }
+
+    /// Return the preset at `index` (wrapping modulo `PRESETS.len()`).
+    pub fn from_preset_index(index: i32) -> Self {
+        Self::PRESETS[index.rem_euclid(Self::PRESETS.len() as i32) as usize].1
+    }
+
+    /// Whether this is the original EXE4 green default.
+    pub fn is_default(self) -> bool {
+        self == Self::GREEN
+    }
+
+    /// Uppercase `#RRGGBB` hex string.
+    pub fn to_hex(self) -> String {
+        format!("#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
+    }
+
+    /// Canonical config / CLI string: preset name if exact match, else `#RRGGBB`.
+    pub fn to_config_str(self) -> String {
+        if let Some(idx) = self.preset_index() {
+            Self::PRESETS[idx].0.to_string()
+        } else {
+            self.to_hex()
+        }
+    }
+
+    /// Parse a preset name (`green`, `red`, `yellow`, `blue`, `cyan`, `magenta`, `white`)
+    /// or a 6-digit hex color (`#RRGGBB` or `RRGGBB`).
+    pub fn parse(s: &str) -> Option<Self> {
+        let trimmed = s.trim();
+        let lower = trimmed.to_ascii_lowercase();
+        match lower.as_str() {
+            "green" | "original" | "default" => return Some(Self::GREEN),
+            "red" => return Some(Self::RED),
+            "yellow" => return Some(Self::YELLOW),
+            "blue" => return Some(Self::BLUE),
+            "cyan" => return Some(Self::CYAN),
+            "magenta" | "purple" => return Some(Self::MAGENTA),
+            "white" => return Some(Self::WHITE),
+            _ => {}
+        }
+        let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+        if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        let r = u8::from_str_radix(&hex[0..2], 16).ok()?;
+        let g = u8::from_str_radix(&hex[2..4], 16).ok()?;
+        let b = u8::from_str_radix(&hex[4..6], 16).ok()?;
+        Some(Self::from_rgb(r, g, b))
+    }
+
+    /// Convert to HSV `(hue 0..=359, saturation 0..=100, value 0..=100)`.
+    pub fn to_hsv(self) -> (u16, u8, u8) {
+        let r = self.r as f32 / 255.0;
+        let g = self.g as f32 / 255.0;
+        let b = self.b as f32 / 255.0;
+        let max = r.max(g).max(b);
+        let min = r.min(g).min(b);
+        let delta = max - min;
+        let h = if delta <= 1e-6 {
+            0.0
+        } else if (max - r).abs() <= 1e-6 {
+            60.0 * (((g - b) / delta).rem_euclid(6.0))
+        } else if (max - g).abs() <= 1e-6 {
+            60.0 * (((b - r) / delta) + 2.0)
+        } else {
+            60.0 * (((r - g) / delta) + 4.0)
+        };
+        let s = if max <= 1e-6 { 0.0 } else { (delta / max) * 100.0 };
+        let v = max * 100.0;
+        ((h.round() as u16) % 360, s.round().clamp(0.0, 100.0) as u8, v.round().clamp(0.0, 100.0) as u8)
+    }
+
+    /// Construct from HSV (`hue 0..360`, `saturation 0..=100`, `value 25..=100`).
+    pub fn from_hsv(hue: u16, sat: u8, val: u8) -> Self {
+        let h = (hue % 360) as f32;
+        let s = (sat.min(100) as f32) / 100.0;
+        let v = (val.clamp(25, 100) as f32) / 100.0;
+        let c = v * s;
+        let x = c * (1.0 - (((h / 60.0) % 2.0) - 1.0).abs());
+        let m = v - c;
+        let (r1, g1, b1) = if h < 60.0 {
+            (c, x, 0.0)
+        } else if h < 120.0 {
+            (x, c, 0.0)
+        } else if h < 180.0 {
+            (0.0, c, x)
+        } else if h < 240.0 {
+            (0.0, x, c)
+        } else if h < 300.0 {
+            (x, 0.0, c)
+        } else {
+            (c, 0.0, x)
+        };
+        let ch = |u: f32| ((u + m) * 255.0).round().clamp(0.0, 255.0) as u8;
+        Self::from_rgb(ch(r1), ch(g1), ch(b1))
+    }
+}
+
 /// Which of the graphics enhancements a battle is drawn with (the app's
 /// "Graphics enhancements"). Each draws something the original draws more
 /// finely, and each can be on or off alone; with none of them
@@ -141,13 +328,15 @@ pub struct Enhancements {
     pub exe3_hud_style: Exe3HudStyle,
     /// Opponent navi HP number position (Original per game, always Above, or always Below).
     pub opponent_hp_position: OpponentHpPosition,
+    /// Color for EXE4's tournament hologram-grid battle intro (default original neon green).
+    pub tournament_intro_color: TournamentIntroColor,
 }
 
 impl Enhancements {
     /// The original's picture exactly.
-    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original };
+    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// Every enhancement.
-    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original };
+    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// The enhancements by name, as `FromStr` reads them.
     pub const NAMES: [&str; 4] = ["text", "hud", "motion", "fill"];
 
@@ -194,6 +383,11 @@ impl std::str::FromStr for Enhancements {
                 "hp-pos=original" | "opponent-hp-position=original" | "opponent_hp_position=original" => e.opponent_hp_position = OpponentHpPosition::Original,
                 "hp-pos=above" | "opponent-hp-position=above" | "opponent_hp_position=above" => e.opponent_hp_position = OpponentHpPosition::Above,
                 "hp-pos=below" | "opponent-hp-position=below" | "opponent_hp_position=below" => e.opponent_hp_position = OpponentHpPosition::Below,
+                s if s.starts_with("tournament-color=") || s.starts_with("tournament_intro_color=") => {
+                    let val = s.split_once('=').map(|(_, v)| v).unwrap_or("");
+                    e.tournament_intro_color = TournamentIntroColor::parse(val)
+                        .ok_or_else(|| format!("invalid tournament intro color {val:?}"))?;
+                }
                 _ => return Err(format!("no graphics enhancement {name:?} (original, enhanced, or some of {} joined by commas)", Enhancements::NAMES.join(", "))),
             }
         }
@@ -896,13 +1090,15 @@ impl Renderer {
         let (mut parts, tags, fines) = list.into_placed_parts();
         if tournament.is_some_and(|t| t.green_hologram_sprites()) {
             // EXE4 tournament intro (`B4WE 0x0800FD80` + `0x080E1C30`): render
-            // Navis and stage objects as pure neon-green hologram silhouettes
-            // without ground shadows (`priority >= 3`).
+            // Navis and stage objects as solid hologram silhouettes (default
+            // pure neon green, or the configured preset/custom color) without
+            // ground shadows (`priority >= 3`).
+            let hologram_palette = self.enhancements.tournament_intro_color.to_palette();
             for p in &mut parts {
                 if p.priority >= 3 {
                     p.height = 0;
                 } else {
-                    p.palette = TOURNAMENT_GREEN_PALETTE;
+                    p.palette = hologram_palette;
                     p.alpha = None;
                     p.fade = None;
                 }
@@ -1016,7 +1212,8 @@ impl Renderer {
             compose::compose_sized(size, backdrop, &layers, &kept, fades)
         };
         if let Some(ti) = tournament {
-            apply_tournament_overlay(&mut self.tournament_schedule, ti, size, &mut pixels);
+            let color = self.enhancements.tournament_intro_color.to_bgr555();
+            apply_tournament_overlay(&mut self.tournament_schedule, ti, color, size, &mut pixels);
         }
         let overlays = overlays.into_iter().map(|(_, o)| o).collect();
         // Each item's depth and fades: its layer's (the HUD layer's moved
@@ -1087,6 +1284,7 @@ impl Renderer {
 fn apply_tournament_overlay(
     cache: &mut Option<(u32, saito_battle::kinds::intro::ScanlineSchedule)>,
     ti: saito_battle::kinds::intro::TournamentIntro,
+    color: u16,
     size: compose::Size,
     pixels: &mut [u16],
 ) {
@@ -1096,14 +1294,14 @@ fn apply_tournament_overlay(
     let w = size.width as i32;
     let h = size.height as i32;
 
-    // 1. Wireframe green grid (`BG3`, priority 0): 5 horizontal panel rows
+    // 1. Wireframe hologram grid (`BG3`, priority 0): 5 horizontal panel rows
     //    spanning the viewport width + 5 vertical panel column dividers.
     if ti.grid_visible() {
         for &orig_y in &GRID_H_ROWS {
             let fy = oy + orig_y;
             if (0..h).contains(&fy) {
                 let row_start = (fy as usize) * size.width;
-                pixels[row_start..row_start + size.width].fill(TOURNAMENT_GREEN);
+                pixels[row_start..row_start + size.width].fill(color);
             }
         }
         for (col_idx, &(orig_x, _, _)) in GRID_V_COLS.iter().enumerate() {
@@ -1116,7 +1314,7 @@ fn apply_tournament_overlay(
             // viewport edges while tile rows 0 or 19 are lit during `Grid`.
             if ti.phase == TournamentPhase::Grid && ti.vertical_tile_lit(col_idx, 0) && oy > 0 {
                 for fy in 0..oy.min(h) {
-                    pixels[(fy as usize) * size.width + fx_u] = TOURNAMENT_GREEN;
+                    pixels[(fy as usize) * size.width + fx_u] = color;
                 }
             }
             for tile_row in 0..20 {
@@ -1127,13 +1325,13 @@ fn apply_tournament_overlay(
                 for dy in 0..8 {
                     let fy = y0 + dy;
                     if (0..h).contains(&fy) {
-                        pixels[(fy as usize) * size.width + fx_u] = TOURNAMENT_GREEN;
+                        pixels[(fy as usize) * size.width + fx_u] = color;
                     }
                 }
             }
             if ti.phase == TournamentPhase::Grid && ti.vertical_tile_lit(col_idx, 19) && oy + 160 < h {
                 for fy in (oy + 160).max(0)..h {
-                    pixels[(fy as usize) * size.width + fx_u] = TOURNAMENT_GREEN;
+                    pixels[(fy as usize) * size.width + fx_u] = color;
                 }
             }
         }
@@ -1159,7 +1357,7 @@ fn apply_tournament_overlay(
                     for (fx, px) in row.iter_mut().enumerate() {
                         let x = fx as i32;
                         if x >= bar_start && x < bar_end {
-                            *px = TOURNAMENT_GREEN;
+                            *px = color;
                         } else if !(x >= revealed_start && x < revealed_end) {
                             *px = 0x0000;
                         }
@@ -1173,15 +1371,6 @@ fn apply_tournament_overlay(
 /// Pure neon-green BGR555 color (`0x03E0` = RGB(0, 31, 0)) used by EXE4's
 /// tournament hologram-grid battle intro (`B4WE 0x080E1C30`).
 const TOURNAMENT_GREEN: u16 = 0x03E0;
-
-/// 16-entry BGR555 sprite palette turning every non-transparent pixel into
-/// solid [`TOURNAMENT_GREEN`] for hologram Navi silhouettes (`B4WE 0x0800FD80`).
-const TOURNAMENT_GREEN_PALETTE: [u16; 16] = [
-    0x0000, TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN,
-    TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN,
-    TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN,
-    TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN, TOURNAMENT_GREEN,
-];
 
 /// Note what the frame asked of the player's language's strings table that
 /// it doesn't have.
@@ -1706,5 +1895,79 @@ mod tests {
         let y72 = (oy + 72) as usize;
         assert_eq!(f_wide.pixels[y72 * 320], TOURNAMENT_GREEN, "widescreen grid reaches left edge");
         assert_eq!(f_wide.pixels[y72 * 320 + 319], TOURNAMENT_GREEN, "widescreen grid reaches right edge");
+
+        // 6. Custom & preset tournament intro colors recolor both scanlines and wireframe grid.
+        let red_bgr = TournamentIntroColor::RED.to_bgr555();
+        assert_eq!(red_bgr, 0x001F);
+        renderer.set_enhancements(
+            Enhancements { tournament_intro_color: TournamentIntroColor::RED, ..Enhancements::NONE },
+            None,
+        );
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Scanlines, tick: 25, bg_fade: 0x100, seed: 42 });
+        let f_scan_red = renderer.render(&b, [None; 2]);
+        assert!(f_scan_red.pixels.contains(&red_bgr), "Scanlines use configured red color");
+        assert!(!f_scan_red.pixels.contains(&TOURNAMENT_GREEN), "No leftover green scanlines when red is selected");
+
+        let custom = TournamentIntroColor::from_rgb(0xFF, 0x80, 0x20);
+        let custom_bgr = custom.to_bgr555();
+        renderer.set_enhancements(
+            Enhancements { tournament_intro_color: custom, ..Enhancements::NONE },
+            None,
+        );
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Grid, tick: 29, bg_fade: 0x100, seed: 42 });
+        let f_grid_custom = renderer.render(&b, [None; 2]);
+        for &y in &GRID_H_ROWS {
+            assert_eq!(f_grid_custom.pixels[y as usize * 240 + 10], custom_bgr, "horizontal row {y} uses custom color");
+        }
+        for &(x, _, _) in &GRID_V_COLS {
+            assert_eq!(f_grid_custom.pixels[100 * 240 + x as usize], custom_bgr, "vertical col {x} uses custom color");
+        }
+    }
+
+    #[test]
+    fn tournament_intro_color_presets_parsing_sanitizing_and_hsv_roundtrip() {
+        assert_eq!(TournamentIntroColor::default(), TournamentIntroColor::GREEN);
+        assert_eq!(TournamentIntroColor::GREEN.to_bgr555(), TOURNAMENT_GREEN);
+        assert_eq!(TournamentIntroColor::RED.to_bgr555(), 0x001F);
+        assert_eq!(TournamentIntroColor::YELLOW.to_bgr555(), 0x03FF);
+        assert_eq!(TournamentIntroColor::CYAN.to_bgr555(), 0x7FE0);
+        assert_eq!(TournamentIntroColor::WHITE.to_bgr555(), 0x7FFF);
+
+        // Pitch black falls back to default green; very dark colors lift to MIN_BRIGHTNESS.
+        assert_eq!(TournamentIntroColor::from_rgb(0, 0, 0), TournamentIntroColor::GREEN);
+        let lifted = TournamentIntroColor::from_rgb(16, 8, 0);
+        assert!(lifted.r >= TournamentIntroColor::MIN_BRIGHTNESS);
+        assert_ne!(lifted.to_bgr555(), 0);
+
+        // Parsing presets and hex strings.
+        assert_eq!(TournamentIntroColor::parse("green"), Some(TournamentIntroColor::GREEN));
+        assert_eq!(TournamentIntroColor::parse("RED"), Some(TournamentIntroColor::RED));
+        assert_eq!(TournamentIntroColor::parse("yellow"), Some(TournamentIntroColor::YELLOW));
+        assert_eq!(TournamentIntroColor::parse("blue"), Some(TournamentIntroColor::BLUE));
+        assert_eq!(TournamentIntroColor::parse("#ff8040"), Some(TournamentIntroColor::from_rgb(0xFF, 0x80, 0x40)));
+        assert_eq!(TournamentIntroColor::parse("00ff00"), Some(TournamentIntroColor::GREEN));
+        assert_eq!(TournamentIntroColor::parse("not-a-color"), None);
+
+        // Enhancements::from_str supports preset and hex colors.
+        assert_eq!(
+            "text,tournament-color=blue".parse::<Enhancements>(),
+            Ok(Enhancements { text: true, tournament_intro_color: TournamentIntroColor::BLUE, ..Enhancements::NONE })
+        );
+        assert_eq!(
+            "tournament-color=#ff8800".parse::<Enhancements>(),
+            Ok(Enhancements { tournament_intro_color: TournamentIntroColor::from_rgb(0xFF, 0x88, 0x00), ..Enhancements::NONE })
+        );
+
+        // HSV roundtrip for all presets.
+        for (_, preset) in TournamentIntroColor::PRESETS {
+            let (h, s, v) = preset.to_hsv();
+            let back = TournamentIntroColor::from_hsv(h, s, v);
+            assert!(
+                (back.r as i16 - preset.r as i16).abs() <= 3
+                    && (back.g as i16 - preset.g as i16).abs() <= 3
+                    && (back.b as i16 - preset.b as i16).abs() <= 3,
+                "HSV roundtrip drifted for {preset:?} -> ({h}, {s}, {v}) -> {back:?}"
+            );
+        }
     }
 }

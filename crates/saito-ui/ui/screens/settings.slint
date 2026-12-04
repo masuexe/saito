@@ -55,6 +55,42 @@ export global SettingsView {
     in property <int> exe3-hud-style: 0;
     // Opponent navi HP position: 0 = Original, 1 = Above, 2 = Below.
     in property <int> opponent-hp-position: 0;
+    // Tournament hologram intro color (`S-224`).
+    in property <color> tournament-intro-swatch: #00ff00;
+    in property <color> tournament-intro-hue-color: #00ff00;
+    // 0..=6 for built-in presets, -1 for custom color.
+    in property <int> tournament-intro-preset: 0;
+    in property <string> tournament-intro-hex: "#00FF00";
+    in property <string> tournament-intro-hex-draft: "#00FF00";
+    in property <bool> tournament-intro-hex-invalid: false;
+    in property <int> tournament-intro-hue: 120;
+    in property <int> tournament-intro-sat: 100;
+    in property <int> tournament-intro-val: 100;
+    in property <bool> tournament-color-dialog: false;
+    pure public function tournament-color-name(preset: int, hex: string) -> string {
+        if preset == 0 {
+            return @tr("tcolor" => "Green");
+        }
+        if preset == 1 {
+            return @tr("tcolor" => "Red");
+        }
+        if preset == 2 {
+            return @tr("tcolor" => "Yellow");
+        }
+        if preset == 3 {
+            return @tr("tcolor" => "Blue");
+        }
+        if preset == 4 {
+            return @tr("tcolor" => "Cyan");
+        }
+        if preset == 5 {
+            return @tr("tcolor" => "Magenta");
+        }
+        if preset == 6 {
+            return @tr("tcolor" => "White");
+        }
+        return hex;
+    }
     in property <bool> check-updates;
     in property <bool> can-update;
     in property <string> update-note;
@@ -681,6 +717,26 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.sync-dark-buster-arm ? 1 : 0;
+                    }
+                }
+
+                Rectangle {
+                    height: tournament-color-row.height;
+                    tournament-color-row := SettingLabel {
+                        label: @tr("Tournament intro color");
+                        note: @tr("Preset or custom color for the hologram grid, scanlines, and Navi silhouettes in the tournament intro.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Select {
+                        x: root.control-x;
+                        y: 4px;
+                        width: root.control-width;
+                        nav: "set.tournament-intro-color";
+                        swatch: true;
+                        swatch-color: SettingsView.tournament-intro-swatch;
+                        value: SettingsView.tournament-color-name(SettingsView.tournament-intro-preset, SettingsView.tournament-intro-hex);
                     }
                 }
                 }

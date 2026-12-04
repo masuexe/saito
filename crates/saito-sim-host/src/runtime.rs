@@ -34,6 +34,7 @@ fn enhancements_config(e: Enhancements) -> EnhancementsConfig {
             OpponentHpPosition::Above => OpponentHpPositionConfig::Above,
             OpponentHpPosition::Below => OpponentHpPositionConfig::Below,
         },
+        tournament_intro_color: (!e.tournament_intro_color.is_default()).then(|| e.tournament_intro_color.to_rgb()),
     }
 }
 

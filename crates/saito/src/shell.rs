@@ -273,6 +273,7 @@ pub struct Shell {
     asks: Vec<Ask>,
     pub(crate) dialog: Option<Asked>,
     picking: Option<Picking>,
+    pub(crate) tournament_color_dialog: Option<crate::screens::settings::TournamentColorDialogState>,
     pub battle: Option<Battle>,
     pub(crate) loading: Option<Loading>,
     /// The practice session on, if one is: any screen may start one (`crate::screens::practice::start`).
@@ -701,8 +702,16 @@ impl Shell {
     /// frame (its text by the game's font, or the frames' own), its picture fitted again (its size and density
     /// are theirs: `stage::fit`); one being made ready is made with them.
     pub fn set_enhancements(&mut self, enhancements: Enhancements) {
+        self.apply_enhancements(enhancements, true);
+    }
+
+    /// Update rendering enhancements on settings and any active battle renderer,
+    /// optionally deferring disk persistence during continuous color-picker drags.
+    pub fn apply_enhancements(&mut self, enhancements: Enhancements, save: bool) {
         self.settings.set_enhancements(enhancements);
-        self.save_settings();
+        if save {
+            self.save_settings();
+        }
         if let Some(b) = &mut self.battle
             && let Some(ready) = self.games.ready(&b.game)
         {
@@ -1479,6 +1488,7 @@ impl App {
             asks: Vec::new(),
             dialog: None,
             picking: None,
+            tournament_color_dialog: None,
             battle: None,
             loading: None,
             practice: Default::default(),
@@ -1548,6 +1558,7 @@ impl App {
             self.shell.updates.check();
         }
         ui.global::<saito_ui::SettingsView>().set_custom_themes_allowed(self.shell.custom_themes_allowed);
+        crate::screens::settings::sync_tournament_intro_color_view(&self.shell);
         if !self.shell.still {
             let persist = !self.shell.keep_nothing;
             let _ = slint::spawn_local(async move {
@@ -1648,6 +1659,7 @@ impl App {
         self.shell.finish_swap();
         self.call(from, |s, shell| s.hide(shell));
         self.shell.close_picker();
+        crate::screens::settings::close_tournament_color_dialog(&mut self.shell);
         // (What was shown this frame is the screen before's.)
         self.shell.showing.reset();
         self.shell.screen = to;
@@ -1705,6 +1717,9 @@ impl App {
                     "pad.toggle" => self.shell.set_landscape_touch_pad(!self.shell.settings.landscape_touch_pad),
                     CHOOSE_SOURCE | "set.collection" => self.choose_source(),
                     "game" | "" => {}
+                    id if id.starts_with("tcolor.") => {
+                        crate::screens::settings::activate_tournament_color(&mut self.shell, id, key.index);
+                    }
                     id => {
                         let hearer = self.hearer_of(id);
                         self.call(hearer, |s, shell| s.activate(shell, id, key.index));
@@ -1717,14 +1732,20 @@ impl App {
                 self.shell.ui().global::<saito_ui::Nav>().set_step_dir(by.signum());
                 if key.id == "game" {
                     self.shell.step_game(by);
+                } else if key.id.starts_with("tcolor.") {
+                    crate::screens::settings::step_tournament_color(&mut self.shell, &key.id, by);
                 } else {
                     let hearer = self.hearer_of(&key.id);
                     self.call(hearer, |s, shell| s.step(shell, &key.id, key.index, by));
                 }
             }
             Did::Edit { key, text, done } => {
-                let hearer = self.hearer_of(&key.id);
-                self.call(hearer, |s, shell| s.edit(shell, &key.id, key.index, &text, done));
+                if key.id.starts_with("tcolor.") {
+                    crate::screens::settings::edit_tournament_color(&mut self.shell, &key.id, &text, done);
+                } else {
+                    let hearer = self.hearer_of(&key.id);
+                    self.call(hearer, |s, shell| s.edit(shell, &key.id, key.index, &text, done));
+                }
             }
         }
         self.settle();
@@ -1806,6 +1827,9 @@ impl App {
             self.picked(None);
         } else if let Some(cancel) = self.shell.dialog.as_ref().map(|d| d.cancel) {
             self.answer(cancel);
+        } else if self.shell.tournament_color_dialog.is_some() {
+            crate::screens::settings::close_tournament_color_dialog(&mut self.shell);
+            self.shell.sound.play(Cue::Back);
         } else if self.shell.battle.as_ref().is_some_and(Battle::menu_open) {
             if !crate::screens::practice::close_cs_prob_dialog(&mut self.shell) {
                 self.shell.close_menu();
@@ -1830,6 +1854,7 @@ impl App {
         self.shell.finish_swap();
         let has_overlay = self.shell.picking.is_some()
             || self.shell.dialog.is_some()
+            || self.shell.tournament_color_dialog.is_some()
             || self.shell.nav.editing()
             || self.shell.nav.grabbed()
             || self.shell.battle.as_ref().is_some_and(Battle::menu_open);
@@ -1888,7 +1913,9 @@ impl App {
             }
         }
         let ui = self.shell.ui();
-        let over = self.shell.dialog.is_some() || self.shell.picking.is_some();
+        let over = self.shell.dialog.is_some()
+            || self.shell.picking.is_some()
+            || self.shell.tournament_color_dialog.is_some();
         // (A view whose keys are its own takes them first: `Screen::claim`.)
         if !over && !self.shell.nav.grabbed() {
             let hearer = self.hearer();
@@ -1990,8 +2017,12 @@ impl App {
                 self.did(Did::Step(Key::new(&id, index), by));
             }
             NavInput::Choose(id, index, choice) => {
-                let hearer = self.hearer_of(&id);
-                self.call(hearer, |s, shell| s.choose(shell, &id, index, choice));
+                if id.starts_with("tcolor.") {
+                    crate::screens::settings::choose_tournament_color(&mut self.shell, &id, index, choice);
+                } else {
+                    let hearer = self.hearer_of(&id);
+                    self.call(hearer, |s, shell| s.choose(shell, &id, index, choice));
+                }
             }
             NavInput::Point(id, index) => {
                 self.shell.nav.used_pointer();
@@ -2022,7 +2053,9 @@ impl App {
                 let entered = if let Did::Edit { key, .. } = &did { Some(key.clone()) } else { None };
                 self.did(did);
                 // (Enter, which is what ends an edit here: the field's purpose follows.)
-                if let Some(key) = entered {
+                if let Some(key) = entered
+                    && !key.id.starts_with("tcolor.")
+                {
                     let hearer = self.hearer_of(&key.id);
                     self.call(hearer, |s, shell| s.submitted(shell, &key.id, key.index));
                     self.settle();
@@ -2451,7 +2484,9 @@ impl App {
             self.shell.nav.used_keys(false);
             return true;
         }
-        let over = self.shell.dialog.is_some() || self.shell.picking.is_some();
+        let over = self.shell.dialog.is_some()
+            || self.shell.picking.is_some()
+            || self.shell.tournament_color_dialog.is_some();
         if self.shell.chord {
             if press.primary && !over {
                 let hearer = self.hearer();
@@ -2698,7 +2733,9 @@ impl App {
             self.settle();
             return;
         }
-        let over = self.shell.dialog.is_some() || self.shell.picking.is_some();
+        let over = self.shell.dialog.is_some()
+            || self.shell.picking.is_some()
+            || self.shell.tournament_color_dialog.is_some();
         let mut taken = false;
         if !over && !self.shell.nav.editing() {
             for button in &events.buttons {
@@ -2724,7 +2761,9 @@ impl App {
         if self.shell.battle_has_keys() && !self.shell.keys_kept() {
             return;
         }
-        let over = self.shell.dialog.is_some() || self.shell.picking.is_some();
+        let over = self.shell.dialog.is_some()
+            || self.shell.picking.is_some()
+            || self.shell.tournament_color_dialog.is_some();
         let hearer = self.hearer();
         let mine = if over { None } else { self.call(hearer, |s, shell| s.scroll_view(shell, by)).flatten() };
         let moved = mine.unwrap_or_else(|| {

@@ -10,7 +10,7 @@ import { Shell, Screen, BattleKind, Backdrop, Cursor, DialogLayer, PickerLayer, 
 import { Pulse } from "motion.slint";
 import { LoadingScreen } from "screens/loading.slint";
 import { MenuScreen } from "screens/menu.slint";
-import { SettingsScreen, SettingsOverlay } from "screens/settings.slint";
+import { SettingsScreen, SettingsOverlay, SettingsView } from "screens/settings.slint";
 import { VersusScreen } from "screens/versus.slint";
 import { BattleScreen } from "screens/battle.slint";
 import { PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView } from "screens/play.slint";
@@ -19,6 +19,7 @@ import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
 import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slint";
 import { RulesetPage, RulesetView } from "ruleset.slint";
 import { CsProbDialog, CsProbEntry } from "cs_prob.slint";
+import { TournamentColorDialog } from "tournament_color.slint";
 
 export { Theme, Audit, Nav, NavKind }
 export { Drag } from "nav.slint";
@@ -171,6 +172,9 @@ export component AppWindow inherits Window {
         }
         // (How the match went, once its set is over.)
         if Shell.battle == BattleKind.online && PlayView.result-shown: MatchResult {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if SettingsView.tournament-color-dialog: TournamentColorDialog {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         if Shell.picker: PickerLayer {

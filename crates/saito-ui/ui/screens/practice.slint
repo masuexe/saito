@@ -15,6 +15,7 @@ import { Button, ButtonKind, Select, Stepper, MenuItem, GroupTitle, Label, Scrol
 import { MenuOverlay } from "battle.slint";
 import { InputDisplay } from "../inputs.slint";
 import { CsProbEntry } from "../cs_prob.slint";
+import { SettingsView } from "settings.slint";
 
 // What a row of the practice menu is.
 export enum PracticeOption {
@@ -73,6 +74,8 @@ export enum PracticeOption {
     sea-step-cry,
     // EXE4 tournament hologram-grid battle intro across all games (Off / Auto on tournament venues / On).
     tournament-intro,
+    // Local visual color for the tournament hologram intro (`S-224`).
+    tournament-intro-color,
     input-display,
     // Netplay's input delay, in frames (the one setting: changed here, it is changed for netplay too).
     input-delay,
@@ -221,6 +224,9 @@ export global PracticeView {
         if option == PracticeOption.tournament-intro {
             return @tr("Tournament Intro");
         }
+        if option == PracticeOption.tournament-intro-color {
+            return @tr("Tournament intro color");
+        }
         if option == PracticeOption.input-display {
             return @tr("Input display");
         }
@@ -321,11 +327,13 @@ component MenuRow inherits Rectangle {
     property <bool> option: !root.added && !root.title && !root.columns && !root.edit;
     property <bool> paired: root.entry.option == PracticeOption.hp || root.entry.option == PracticeOption.emotion;
     property <bool> pictured: root.entry.option == PracticeOption.arena || root.entry.option == PracticeOption.background;
-    property <bool> select: root.pictured || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.favorite-combo || root.entry.option == PracticeOption.dummys-build || root.entry.option == PracticeOption.cs-prob-fix;
+    property <bool> select: root.pictured || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.favorite-combo || root.entry.option == PracticeOption.dummys-build || root.entry.option == PracticeOption.cs-prob-fix || root.entry.option == PracticeOption.tournament-intro-color;
     property <string> label: PracticeView.label(root.entry.option);
     property <string> value: root.entry.option == PracticeOption.cs-prob-fix
         ? (root.entry.value == 0 ? @tr("Original") : root.entry.value == -1 ? @tr("Battle Default") : root.entry.value >= root.entry.dummys-value ? @tr("All Fixed") : @tr("Custom ({}/{})", root.entry.value, root.entry.dummys-value))
-        : (root.option && root.entry.text != "" ? root.entry.text : PracticeView.value(root.entry.option, root.entry.value));
+        : root.entry.option == PracticeOption.tournament-intro-color
+            ? SettingsView.tournament-color-name(SettingsView.tournament-intro-preset, SettingsView.tournament-intro-hex)
+            : (root.option && root.entry.text != "" ? root.entry.text : PracticeView.value(root.entry.option, root.entry.value));
     property <string> dummys-value: root.entry.dummys-text != "" ? root.entry.dummys-text : PracticeView.value(root.entry.option, root.entry.dummys-value);
     // The value's box: sized for the longest value in the longest language (a longer one the stepper fits to it,
     // and tells the pass if it can't); the stepper and the select are as wide as it and their arrows (`box`), and
@@ -488,6 +496,8 @@ component MenuRow inherits Rectangle {
             pictured: root.pictured;
             picture: root.entry.picture;
             random: root.pictured && root.entry.text == "";
+            swatch: root.entry.option == PracticeOption.tournament-intro-color;
+            swatch-color: SettingsView.tournament-intro-swatch;
         }
 
     }

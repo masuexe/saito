@@ -124,6 +124,9 @@ fn enhancements_of(cfg: EnhancementsConfig) -> Enhancements {
             saito_sim_abi::OpponentHpPositionConfig::Above => saito_frontend::game::OpponentHpPosition::Above,
             saito_sim_abi::OpponentHpPositionConfig::Below => saito_frontend::game::OpponentHpPosition::Below,
         },
+        tournament_intro_color: cfg
+            .tournament_intro_color
+            .map_or(saito_frontend::game::TournamentIntroColor::GREEN, |[r, g, b]| saito_frontend::game::TournamentIntroColor::from_rgb(r, g, b)),
     }
 }
 
@@ -170,7 +173,7 @@ fn load_game(
         game.to_string(),
         content_dir.to_string(),
         format!(
-            "{roms_key}|{lang}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{want_sound}",
+            "{roms_key}|{lang}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{want_sound}",
             enhancements.text,
             enhancements.hud,
             enhancements.motion,
@@ -179,7 +182,8 @@ fn load_game(
             enhancements.hide_aura_number,
             enhancements.sync_dark_buster_arm,
             enhancements.exe3_hud_style.as_str(),
-            enhancements.opponent_hp_position.as_str()
+            enhancements.opponent_hp_position.as_str(),
+            enhancements.tournament_intro_color.to_hex()
         ),
     );
     if let Some(cached) = STATE.with(|s| s.borrow().game_cache.get(&cache_key).cloned()) {

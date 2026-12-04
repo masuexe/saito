@@ -1105,6 +1105,8 @@ export component Select inherits Rectangle {
     in property <bool> pictured;
     in property <image> picture;
     in property <bool> random;
+    in property <bool> swatch;
+    in property <color> swatch-color: transparent;
     out property <bool> focused: hit.focused;
     property <length> thumb-height: root.height - 12px;
     property <length> thumb-width: root.pictured ? root.thumb-height * 15 / 7 : 0px;
@@ -1155,8 +1157,19 @@ export component Select inherits Rectangle {
         }
     }
 
+    Rectangle {
+        x: 10px;
+        y: (parent.height - 16px) / 2;
+        width: 16px;
+        height: 16px;
+        visible: root.swatch && !root.pictured;
+        background: root.swatch-color;
+        border-width: 1px;
+        border-color: #00000090;
+    }
+
     value := Value {
-        x: root.pictured ? root.thumb-width + 14px : 12px;
+        x: root.pictured ? root.thumb-width + 14px : root.swatch ? 34px : 12px;
         width: root.note == "" ? parent.width - self.x - 32px : min(self.preferred-width, parent.width - self.x - 32px - noted.preferred-width - 6px);
         text: root.value;
         color: root.enabled ? Theme.text : Theme.dim;
