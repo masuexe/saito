@@ -225,6 +225,9 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     // EXE4/EXE5 battle & ABD fixes, build editor improvements, and smooth live spectating (S-157, S-164..S-180).
     // 0.11 -> 0.12 completes EXE3 weight-class terrains, ROM-audited Standard/Mega/Giga chips, NaviCust/Supports/Buster,
     // tournament intros, spectate resync, tactic/GBA save export, merged code pills, and P.A. recipe importer (S-155..S-207).
+    // 0.12 -> 0.13 polishes EXE2/EXE3 ROM battle & rendering fidelity (Punk, ZapRing, HeatArm, Gear/Wind stages, Vine Bind,
+    // DialogueFont/HudFont8x16), adds custom tournament intro colors & Reg/Tag/Dark ruleset limits, and fixes tournament
+    // backdrop glide fade-in flicker (S-209..S-225).
     saito_replay::SimEpoch { line: "0.1", game: Some("exe5"), version: 1 },
     saito_replay::SimEpoch { line: "0.2", game: Some("exe5"), version: 2 },
     saito_replay::SimEpoch { line: "0.3", game: Some("exe5"), version: 3 },
@@ -242,6 +245,7 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     saito_replay::SimEpoch { line: "0.10", game: None, version: 10 },
     saito_replay::SimEpoch { line: "0.11", game: None, version: 11 },
     saito_replay::SimEpoch { line: "0.12", game: None, version: 12 },
+    saito_replay::SimEpoch { line: "0.13", game: None, version: 13 },
 ];
 
 /// Whether two engine versions share identical simulation behavior for `game`.
@@ -362,5 +366,11 @@ mod tests {
         assert!(!same_sim("0.11.0", "0.12.0", "exe6"));
         assert!(same_sim("0.12.0", "0.12.1", "exe3"));
         assert!(same_sim("0.12.0", "0.12.1", "exe6"));
+        assert!(!same_sim("0.12.0", "0.13.0", "exe3"));
+        assert!(!same_sim("0.12.0", "0.13.0", "exe4"));
+        assert!(!same_sim("0.12.0", "0.13.0", "exe5"));
+        assert!(!same_sim("0.12.0", "0.13.0", "exe6"));
+        assert!(same_sim("0.13.0", "0.13.1", "exe3"));
+        assert!(same_sim("0.13.0", "0.13.1", "exe6"));
     }
 }
