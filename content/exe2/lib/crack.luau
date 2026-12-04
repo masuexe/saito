@@ -1,5 +1,7 @@
 --!strict
--- EXE2's PanlOut1 and PanlOut3 (AE2E `em00atk[9]` `0x08086DF0`).
+-- EXE2's PanlOut1 and PanlOut3 (AE2E `ChipAct0B` `0x08086DC6`):
+--   - Attaches `"0c-06"` (pickaxe `anim 0` swing -> `anim 1` retract, `0x08086E10` / `0x08086EC8`).
+--   - Strikes with `Eff00[0x0D]` (`14-02:a8`), breaks unoccupied solid panels with `Eff00[0x02]` (`14-01:a1`) + SFX `0x7B`.
 
 local anims = require("./anims")
 local attachment = require("../objects/attachment")
@@ -7,10 +9,9 @@ local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
 local sparks = require("./sparks")
 
-local panlout_tool = attachment.look { sprite = asset.sprite("sword"), palette = 0 } -- AE2E `0x08086DC6`: `"0c-00"`
-local BREAK_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 0, steps = 16 }
-local SWING_SOUND = asset.sound("panlout-swing") -- SFX `0x79`
-local BREAK_SOUND = asset.sound("stone-break") -- SFX `0x95`
+local panlout_tool = attachment.look { sprite = asset.sprite("life-sword"), palette = 0 } -- AE2E `0x08086E10`: `"0c-06"` pickaxe
+local BREAK_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 } -- AE2E `0x08086E7C`: `Eff00[0x02]`
+local BREAK_SOUND = asset.sound("panel-crack") -- AE2E `0x08086E8E`: SFX `0x7B`
 
 local crack = {}
 
@@ -42,7 +43,6 @@ function crack.action(spec: CrackSpec): Action
                     me:set_animation(anims.PANLOUT)
                     me:open_counter_window()
                     attachment.attach(me, panlout_tool, "related", 0)
-                    battle.play_sound(SWING_SOUND)
                     me:set_status("using_action", true)
                     s.timer = 0
                     me.step_init = 4
@@ -64,7 +64,7 @@ function crack.action(spec: CrackSpec): Action
                                 element = me.attack_element,
                                 z = 0,
                                 region = regions.single,
-                                hit_effect = sparks.heavy,
+                                hit_effect = sparks.breaking,
                                 target = collision.hits_navis,
                                 self_type = collision.breaking,
                                 damage = damage,
@@ -91,10 +91,7 @@ function crack.action(spec: CrackSpec): Action
                 s.timer += 1
                 if s.timer >= HOLD_TICKS then
                     me:set_animation(anims.PANLOUT_END)
-                    local tool = me.related1
-                    if tool then
-                        tool.anim = 1
-                    end
+                    attachment.attach(me, panlout_tool, "related", 1)
                     me.step, me.step_init = RETRACT, 0
                 end
             elseif step == RETRACT then

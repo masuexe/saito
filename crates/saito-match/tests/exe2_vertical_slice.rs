@@ -3526,4 +3526,58 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
         }
         assert!(found, "could not draw firegspl in 60 seeds");
     }
+
+    // (d) Normal Charged MegaBuster -> `spreader-burst-fx` (`14-03` anim 1, `Eff00[0x05]`), NEVER Elec `hit-spark` anim 4!
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 303);
+        let p1 = b.player(1).unwrap();
+        let mut saw_charged_burst = false;
+        // Hold B for 80 ticks (Charge Lv.5 takes 71f), then release to fire Charged Buster.
+        for _ in 0..80 {
+            b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        }
+        for _ in 0..20 {
+            b.tick(&idle, TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if sprite_name(sp) == Some("hit-spark") {
+                    assert_ne!(b.objects.get(r).anim, 4, "Charged Buster must NOT spawn Elec hit-spark (14-02:a4)");
+                }
+                if sprite_name(sp) == Some("spreader-burst-fx") && b.objects.get(r).anim == 1 {
+                    saw_charged_burst = true;
+                }
+            }
+        }
+        assert!(b.objects.get(p1).hp < 1000, "Charged Buster must hit opponent");
+        assert!(saw_charged_burst, "Charged Buster must spawn spreader-burst-fx (14-03:a1)");
+    }
+
+    // (e) PanlOut1 -> attaches `life-sword` (`0c-06` pickaxe), NEVER `sword` (`0c-00`), plays `panel-crack` (`0x7B`)!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("panlout1", 'B')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 304);
+        let mut saw_pickaxe = false;
+        let mut saw_crack_sfx = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..40 {
+            for cue in b.sound_cues() {
+                if sound_name(cue) == Some("panel-crack") {
+                    saw_crack_sfx = true;
+                }
+            }
+            for r in b.objects.in_order() {
+                let name = sprite_name(b.objects.sprite(r));
+                assert_ne!(name, Some("sword"), "PanlOut1 must NOT attach sword (0c-00)");
+                if name == Some("life-sword") {
+                    saw_pickaxe = true;
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_pickaxe, "PanlOut1 must attach 0c-06 pickaxe");
+        assert!(saw_crack_sfx, "PanlOut1 must play panel-crack (0x7B) SFX");
+    }
 }
