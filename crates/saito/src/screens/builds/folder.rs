@@ -430,7 +430,7 @@ impl Folder {
         if self.chips.is_empty()
             && let Some(view) = &self.held
         {
-            self.chips = build::library(content, &kit.game, view, &|key| kit.order.chip_rank(key));
+            self.chips = build::library(content, &kit.game, view, draft.checked.given(), &|key| kit.order.chip_rank(key));
             self.code_run_chips = code_run_pa_chips(content);
         }
         let allow_ds = draft.allow_ds();
@@ -592,7 +592,6 @@ impl Folder {
                         completed_distinct,
                         &|id| draft.allows(fact, id.0),
                     );
-                    let record = content.chip(entry.result);
                     let version = variant
                         .items
                         .iter()
@@ -650,7 +649,7 @@ impl Folder {
                         order: format!("#{:02}", cat_idx + 1).into(),
                         icon: kit.pictures.icon(entry.result),
                         name: words.names.chip(entry.result).into(),
-                        attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
+                        attack: build::chip_attack(content, draft.checked.given(), entry.result).display().unwrap_or_default().into(),
                         version,
                         variant_text: format!("{}/{}", v_idx + 1, entry.variants.len()).into(),
                         has_variants: entry.variants.len() > 1,
@@ -880,7 +879,7 @@ impl Folder {
                         refused,
                         warn: false,
                         megabytes: if record.mb > 0 { say.invoke_megabytes(record.mb as i32) } else { Default::default() },
-                        attack: if record.damage > 0 { record.damage.to_string().into() } else { Default::default() },
+                        attack: build::chip_attack(content, draft.checked.given(), entry.id).display().unwrap_or_default().into(),
                         element: kit.pictures.chip_element(entry.id, shell.settings.hd_chip_art),
                         code: active_code.letter().to_string().into(),
                         codes: ModelRc::new(VecModel::from(pills)),
@@ -948,8 +947,8 @@ impl Folder {
                 if entry.variants.len() > 1 {
                     facts.push(view.invoke_pa_detail_variant((v_idx + 1) as i32, entry.variants.len() as i32));
                 }
-                if record.damage > 0 {
-                    facts.push(say.invoke_attack(record.damage as i32));
+                if let Some(attack) = build::chip_attack(content, draft.checked.given(), entry.result).display() {
+                    facts.push(say.invoke_attack(attack.into()));
                 }
                 let kind_label = match variant.kind {
                     VariantKind::CodeRun => view.invoke_pa_detail_kind_run(),
@@ -1004,8 +1003,8 @@ impl Folder {
             let held = folder.chips().filter(|c| c.id == chip.id).count() as i32;
             let dark = record.flags.has(saito_battle::content::ChipFlags::DARK);
             let mut facts = vec![say.invoke_class(kind(record.class), dark), say.invoke_megabytes(record.mb as i32)];
-            if record.damage > 0 {
-                facts.push(say.invoke_attack(record.damage as i32));
+            if let Some(attack) = build::chip_attack(content, draft.checked.given(), chip.id).display() {
+                facts.push(say.invoke_attack(attack.into()));
             }
             if held > 0 {
                 facts.push(say.invoke_in_folder(held));
@@ -1375,7 +1374,7 @@ impl Folder {
                 FolderSort::Id => lib_key(a.id).cmp(&lib_key(b.id)),
                 FolderSort::Code => a.code.0.cmp(&b.code.0),
                 FolderSort::Name => names[&a.id].cmp(&names[&b.id]),
-                FolderSort::Attack => content.chip(b.id).damage.cmp(&content.chip(a.id).damage),
+                FolderSort::Attack => build::chip_attack(&content, draft.checked.given(), b.id).cmp(&build::chip_attack(&content, draft.checked.given(), a.id)),
                 FolderSort::Element => content.chip(a.id).family.cmp(&content.chip(b.id).family),
                 FolderSort::Mb => content.chip(a.id).mb.cmp(&content.chip(b.id).mb),
                 FolderSort::Count => counts[&b.id].cmp(&counts[&a.id]),

@@ -2346,8 +2346,8 @@ impl Play {
                 let graphics = kit.ready.graphics(shell.i18n.code);
                 let names = Names::of(content, &graphics);
                 let rec = content.chip(c.id);
-                if rec.damage > 0 {
-                    format!("{} {} · {} MB · ATK {}", names.chip(c.id), c.code.letter(), rec.mb, rec.damage)
+                if let Some(attack) = saito_match::build::chip_attack(content, None, c.id).display() {
+                    format!("{} {} · {} MB · ATK {}", names.chip(c.id), c.code.letter(), rec.mb, attack)
                 } else {
                     format!("{} {} · {} MB", names.chip(c.id), c.code.letter(), rec.mb)
                 }

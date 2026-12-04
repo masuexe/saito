@@ -1069,6 +1069,13 @@ impl Checked {
         out
     }
 
+    /// What the content gave each side for the round (including setup-resolved
+    /// chip damages such as SP navis and EXE4's RedSun / BlueMoon). None: the
+    /// round doesn't start.
+    pub fn given(&self) -> Option<&saito_battle::given::Given> {
+        self.battle.as_ref().map(|b| &b.given)
+    }
+
     /// The face the build's navi starts its round with (the round's first
     /// tick puts the navi on the field, whose start sets its mood: a dark
     /// MegaMan's is his dark face). None: the round doesn't start, or no
@@ -1419,10 +1426,82 @@ pub fn mark(folder: &Folder, entry: usize) -> Option<Mark> {
     }
 }
 
+/// How a chip's attack power is presented outside battle (a folder/library
+/// list, detail strip, or attack sort).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum ChipAttack {
+    /// No attack power shown.
+    None,
+    /// Varies dynamically during battle (`???`).
+    Variable,
+    /// A fixed or setup-resolved numeric value (fixed chips, SP navis at
+    /// their fastest deletion time, etc.).
+    Fixed(u16),
+}
+
+impl ChipAttack {
+    /// Display text for a chip's attack power: digits for [`ChipAttack::Fixed`],
+    /// `"???"` for [`ChipAttack::Variable`], or `None` for [`ChipAttack::None`].
+    pub fn display(self) -> Option<String> {
+        match self {
+            ChipAttack::None => None,
+            ChipAttack::Variable => Some("???".to_string()),
+            ChipAttack::Fixed(n) => Some(n.to_string()),
+        }
+    }
+}
+
+/// Fallback max SP damage from the chip's `sp` extension table when no
+/// started [`saito_battle::given::Given`] is available: EXE4 stores a flat
+/// list (`sp = { ... }`), EXE5/EXE6 store `{ by_time = { ... } }`.
+fn sp_max_damage(content: &Content, chip: ChipHandle) -> Option<u16> {
+    let key = &content.defs.chip(chip).key;
+    let sp = content.defs.extension(Registry::Chip, key, "sp")?;
+    let list = match sp {
+        Data::List(items) => items.as_slice(),
+        Data::Map(_) => match sp.field("by_time") {
+            Data::List(items) => items.as_slice(),
+            _ => return None,
+        },
+        _ => return None,
+    };
+    list.iter().filter_map(Data::int).filter(|&v| v > 0).max().and_then(|v| u16::try_from(v).ok())
+}
+
+/// What attack power a list or detail strip shows for `chip`.
+///
+/// - Static positive `record.damage` → [`ChipAttack::Fixed`].
+/// - Setup-resolved [`DamageFormula::Given`](saito_battle::content::DamageFormula::Given)
+///   (SP navis, EXE4 RedSun/BlueMoon, EXE2 Darkness PA) → [`ChipAttack::Fixed`]
+///   from `given` (or the chip's `sp` max table when `given` is unavailable).
+/// - Turn-count scaling ([`Counted::TurnsBefore`](saito_battle::content::Counted::TurnsBefore),
+///   EXE5 DjangoSP) → [`ChipAttack::Fixed`] with the maximum value in `by_count`.
+/// - Any other battle-time formula (EXE4/5 DS navis, EXE5 RollSP, Muramasa,
+///   CustSwrd, NumbrBl, CusVolt, EXE3 OldWood, etc.) → [`ChipAttack::Variable`].
+/// - Otherwise → [`ChipAttack::None`].
+pub fn chip_attack(content: &Content, given: Option<&saito_battle::given::Given>, chip: ChipHandle) -> ChipAttack {
+    use saito_battle::content::{Counted, DamageFormula};
+    let record = content.chip(chip);
+    if record.damage > 0 {
+        return ChipAttack::Fixed(record.damage);
+    }
+    match record.formula.as_ref() {
+        None => ChipAttack::None,
+        Some(DamageFormula::Given(_)) => match given.and_then(|g| g.damage(chip, 0)).filter(|&d| d > 0).or_else(|| sp_max_damage(content, chip)) {
+            Some(d) => ChipAttack::Fixed(d),
+            None => ChipAttack::Variable,
+        },
+        Some(DamageFormula::Count { of: Counted::TurnsBefore, by_count, .. }) => {
+            by_count.iter().copied().max().filter(|&d| d > 0).map_or(ChipAttack::Variable, ChipAttack::Fixed)
+        }
+        Some(_) => ChipAttack::Variable,
+    }
+}
+
 /// What a list shows of a chip: its family (the one whose icon the game
 /// shows as the chip's element: its number, by which the game's icons are,
 /// and its name in the game's rules), its element, its class and whether it
-/// is a dark chip, its MB, its attack (0: none, or one the chip works out),
+/// is a dark chip, its MB, its attack ([`ChipAttack`]),
 /// the codes it comes in, and its place in the game's library's order (the
 /// section and the place in it; none: no library lists it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1434,7 +1513,7 @@ pub struct ChipInfo {
     pub class: ChipClass,
     pub dark: bool,
     pub mb: u8,
-    pub attack: u16,
+    pub attack: ChipAttack,
     pub codes: Vec<ChipCode>,
     pub library: Option<(usize, usize)>,
 }
@@ -1444,7 +1523,7 @@ pub struct ChipInfo {
 pub type LibraryRank<'a> = &'a dyn Fn(&str) -> Option<(usize, usize)>;
 
 /// What a list shows of `chip`.
-pub fn chip_info(content: &Content, chip: ChipHandle, rank: LibraryRank) -> ChipInfo {
+pub fn chip_info(content: &Content, given: Option<&saito_battle::given::Given>, chip: ChipHandle, rank: LibraryRank) -> ChipInfo {
     let record = content.chip(chip);
     ChipInfo {
         chip,
@@ -1454,7 +1533,7 @@ pub fn chip_info(content: &Content, chip: ChipHandle, rank: LibraryRank) -> Chip
         class: record.class,
         dark: record.flags.has(ChipFlags::DARK),
         mb: record.mb,
-        attack: record.damage,
+        attack: chip_attack(content, given, chip),
         codes: record.codes.clone(),
         library: rank(ids::local(&content.defs.chip(chip).key)),
     }
@@ -1463,11 +1542,11 @@ pub fn chip_info(content: &Content, chip: ChipHandle, rank: LibraryRank) -> Chip
 /// The chips a folder's library lists for a side (`view`: every chip of the
 /// game but those no folder holds; another version's is listed, and
 /// refused), in the library's order, those no library lists after, by key.
-pub fn library(content: &Content, game: &str, view: &View, rank: LibraryRank) -> Vec<ChipInfo> {
+pub fn library(content: &Content, game: &str, view: &View, given: Option<&saito_battle::given::Given>, rank: LibraryRank) -> Vec<ChipInfo> {
     let mut out: Vec<ChipInfo> = (0..content.defs.chips.len() as u16)
         .map(ChipHandle)
         .filter(|&id| ids::in_game(content, game, &content.defs.chip(id).key) && view.lists(id))
-        .map(|id| chip_info(content, id, rank))
+        .map(|id| chip_info(content, given, id, rank))
         .collect();
     out.sort_by(|a, b| by_library(content, a, b));
     out
@@ -2040,16 +2119,18 @@ mod tests {
         let content = exe6_content();
         let builds = Builds::of(&content, "exe6").unwrap();
         let side = builds.new_build(&content, "gregar").unwrap();
-        let view = Checked::of(&content, "exe6", &side).folder_view(&content, &side.folder(&content)).unwrap();
+        let mut checked = Checked::of(&content, "exe6", &side);
+        let view = checked.folder_view(&content, &side.folder(&content)).unwrap();
+        let given = checked.given();
         // (A library's order for the test: three chips' places, the rest
         // none.)
         let rank = |key: &str| ["cannon", "hicannon", "m-cannon"].iter().position(|k| *k == key).map(|i| (0, i));
         let chip = |key: &str| ids::chip(&content, "exe6", key).unwrap();
-        let cannon = chip_info(&content, chip("cannon"), &rank);
-        assert_eq!((cannon.family_name.as_deref(), cannon.class, cannon.dark, cannon.attack, cannon.library), (Some("null"), ChipClass::Standard, false, 40, Some((0, 0))));
+        let cannon = chip_info(&content, given, chip("cannon"), &rank);
+        assert_eq!((cannon.family_name.as_deref(), cannon.class, cannon.dark, cannon.attack, cannon.library), (Some("null"), ChipClass::Standard, false, ChipAttack::Fixed(40), Some((0, 0))));
         assert_eq!(cannon.codes.iter().map(|c| c.letter()).collect::<String>(), "ABC*");
-        assert_eq!(chip_info(&content, chip("firebrn1"), &rank).family_name.as_deref(), Some("fire"));
-        let chips = library(&content, "exe6", &view, &rank);
+        assert_eq!(chip_info(&content, given, chip("firebrn1"), &rank).family_name.as_deref(), Some("fire"));
+        let chips = library(&content, "exe6", &view, given, &rank);
         assert!(chips.len() > 250 && chips.iter().all(|c| view.lists(c.chip)));
         assert_eq!(chips[..3].iter().map(|c| c.chip).collect::<Vec<_>>(), [chip("cannon"), chip("hicannon"), chip("m-cannon")]);
         // The other version's Giga chips are listed (and a build may hold them).
@@ -2066,7 +2147,7 @@ mod tests {
         let mb = |c: &FolderChip| content.chip(c.id).mb;
         assert!(by(Sort::Mb, false).windows(2).all(|w| mb(&w[0]) <= mb(&w[1])));
         assert!(by(Sort::Mb, true).windows(2).all(|w| mb(&w[0]) >= mb(&w[1])));
-        assert!(by(Sort::Attack, true).windows(2).all(|w| content.chip(w[0].id).damage >= content.chip(w[1].id).damage));
+        assert!(by(Sort::Attack, true).windows(2).all(|w| chip_attack(&content, given, w[0].id) >= chip_attack(&content, given, w[1].id)));
         assert!(by(Sort::Code, false).windows(2).all(|w| w[0].code.0 <= w[1].code.0));
         assert!(by(Sort::Element, false).windows(2).all(|w| content.chip(w[0].id).family <= content.chip(w[1].id).family));
         assert!(by(Sort::Name, false).windows(2).all(|w| name(w[0].id).to_lowercase() <= name(w[1].id).to_lowercase()));
@@ -4191,6 +4272,99 @@ mod tests {
         );
         let ov_two = Checked::of(&content, "exe3", &two).overview(&content, &two).unwrap();
         assert_eq!(ov_two.regular_memory, Stat { base: 50, value: 60 }, "2x Reg+5 must stack to 60 MB");
+    }
+
+    /// S-225: SP navis (EXE4/5/6), EXE4 RedSun/BlueMoon, EXE5 DjangoSP, and
+    /// EXE2 Darkness resolve to their max/default attack power, while dynamic
+    /// in-battle variable-damage chips (EXE4/5 DS navis, EXE5 RollSP, Muramasa,
+    /// CustSwrd, NumbrBl, CusVolt, EXE3 OldWood) display as `???`.
+    #[test]
+    fn s225_chip_attack_resolves_sp_max_and_variable_question_marks() {
+        // EXE6: all 18 SP navis show max damage (with or without `Given`), variable chips show `???`.
+        {
+            let content = exe6_content();
+            let builds = Builds::of(&content, "exe6").unwrap();
+            let side = builds.new_build(&content, "gregar").unwrap();
+            let checked = Checked::of(&content, "exe6", &side);
+            let given = checked.given();
+            let chip = |key: &str| ids::chip(&content, "exe6", key).unwrap();
+
+            for (key, expected) in [("heatman-sp", 260), ("elecman-sp", 210), ("protomn-sp", 290), ("colonel-sp", 300), ("count-sp", 50)] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Fixed(expected), "exe6 {key} with given");
+                assert_eq!(chip_attack(&content, None, chip(key)), ChipAttack::Fixed(expected), "exe6 {key} fallback");
+            }
+            for key in ["muramasa", "numbrbl"] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Variable, "exe6 {key}");
+                assert_eq!(chip_attack(&content, given, chip(key)).display().as_deref(), Some("???"));
+            }
+            assert_eq!(chip_attack(&content, given, chip("invisibl")), ChipAttack::None);
+            assert_eq!(chip_attack(&content, given, chip("invisibl")).display(), None);
+        }
+
+        // EXE5: deletion-time SP navis + DjangoSP show max damage; RollSP, DS navis, and dynamic chips show `???`.
+        {
+            let content = exe5_content();
+            let builds = Builds::of(&content, "exe5").unwrap();
+            let side = builds.new_build(&content, "protoman").unwrap();
+            let checked = Checked::of(&content, "exe5", &side);
+            let given = checked.given();
+            let chip = |key: &str| ids::chip(&content, "exe5", key).unwrap();
+
+            for (key, expected) in [("protomn-sp", 250), ("colonel-sp", 300), ("knigtmn-sp", 320), ("django-sp", 250)] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Fixed(expected), "exe5 {key} with given");
+                assert_eq!(chip_attack(&content, None, chip(key)), ChipAttack::Fixed(expected), "exe5 {key} fallback");
+            }
+            for key in ["roll-sp", "roll-ds", "protomn-ds", "colonel-ds", "django-ds", "muramasa", "custswrd", "cusvolt1", "numbrbl"] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Variable, "exe5 {key}");
+            }
+        }
+
+        // EXE4: SP navis + RedSun/BlueMoon show max damage; DS navis and dynamic chips show `???`.
+        {
+            let content = exe4_content();
+            let builds = Builds::of(&content, "exe4").unwrap();
+            let side = builds.new_build(&content, "redsun").unwrap();
+            let checked = Checked::of(&content, "exe4", &side);
+            let given = checked.given();
+            let chip = |key: &str| ids::chip(&content, "exe4", key).unwrap();
+
+            for (key, expected) in [("protom-sp", 240), ("roll-sp", 80)] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Fixed(expected), "exe4 {key} with given");
+                assert_eq!(chip_attack(&content, None, chip(key)), ChipAttack::Fixed(expected), "exe4 {key} fallback");
+            }
+            assert_eq!(chip_attack(&content, given, chip("redsun")), ChipAttack::Fixed(500));
+            assert_eq!(chip_attack(&content, given, chip("bluemoon")), ChipAttack::Fixed(600));
+            for key in ["protom-ds", "roll-ds", "muramasa", "custswrd", "numbrbl1"] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Variable, "exe4 {key}");
+            }
+        }
+
+        // EXE3: OldWood, Muramasa, CustSwrd show `???`.
+        {
+            let content = crate::testing::exe3_content();
+            let chip = |key: &str| ids::chip(&content, "exe3", key).unwrap();
+            for key in ["oldwood", "muramasa", "custswrd"] {
+                assert_eq!(chip_attack(&content, None, chip(key)), ChipAttack::Variable, "exe3 {key}");
+            }
+        }
+
+        // EXE2: Darkness PA shows 3000 via `Given`, Muramasa & CustSwrd show `???`.
+        {
+            let content = crate::testing::exe2_content();
+            let side = Side::fresh(&content, "exe2").unwrap();
+            let checked = Checked::of(&content, "exe2", &side);
+            let given = checked.given();
+            let chip = |key: &str| ids::chip(&content, "exe2", key).unwrap();
+            assert_eq!(chip_attack(&content, given, chip("darkness")), ChipAttack::Fixed(3000));
+            for key in ["muramasa", "custswrd"] {
+                assert_eq!(chip_attack(&content, given, chip(key)), ChipAttack::Variable, "exe2 {key}");
+            }
+        }
+
+        // Ordering: Fixed (descending) > Variable (`???`) > None.
+        assert!(ChipAttack::Fixed(300) > ChipAttack::Fixed(260));
+        assert!(ChipAttack::Fixed(10) > ChipAttack::Variable);
+        assert!(ChipAttack::Variable > ChipAttack::None);
     }
 }
 
