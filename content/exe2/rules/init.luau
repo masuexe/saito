@@ -25,15 +25,15 @@ local BREAK_HIT_BIT = 0x00000002
 local SWORD_ELEM_BIT = 0x80
 local BREAK_ELEM_BIT = 0x10
 
-local APPEAR_SOUND = asset.sound("appear")
-local BODY_END_SOUND = asset.sound("style-transform") -- AE2E `0x08085FE0`: SFX `0x92`
-local FIRE_PUNISH_SOUND = asset.sound("burst")
-local ELEC_PUNISH_SOUND = asset.sound("lightning")
-local AQUA_PUNISH_SOUND = asset.sound("bubble-pop")
+local APPEAR_SOUND = asset.sound("appear") -- AE2E `0x0808510E`, `0x08085FE0`: SFX `0x92`
+local BODY_END_SOUND = APPEAR_SOUND
+local FIRE_PUNISH_SOUND = asset.sound("heat-burst") -- AE2E Dim3A (0x080C7A47): SFX 0xA9
+local ELEC_PUNISH_SOUND = asset.sound("lightning") -- AE2E Dim3A (0x080C7A48): SFX 0xBB
+local AQUA_PUNISH_SOUND = asset.sound("freeze") -- AE2E Dim3A (0x080C7A49): SFX 0xAE
 
 local EXPLOSION_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
-local ELEC_FX = new.effect { sprite = asset.sprite("paralyze-fx"), anim = 0, palette = 0, steps = 12 }
-local AQUA_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
+local ELEC_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 6, palette = 0, steps = 17 }
+local AQUA_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 26 }
 
 local FIRE_BYTE = element.byte("fire")
 local AQUA_BYTE = element.byte("aqua")

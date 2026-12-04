@@ -21,12 +21,12 @@ swords.fire_blade = attachment.look { sprite = asset.sprite("fire-sword"), palet
 swords.aqua_blade = attachment.look { sprite = asset.sprite("aqua-sword"), palette = 0 }
 swords.elec_blade = attachment.look { sprite = asset.sprite("elec-sword"), palette = 0 }
 swords.wood_blade = attachment.look { sprite = sword_sprite, palette = 0 }
-swords.life_blade = attachment.look { sprite = asset.sprite("life-sword"), palette = 0 }
+swords.life_blade = attachment.look { sprite = sword_sprite, palette = 0 }
 swords.swing = asset.sound("sword-swing")
 swords.big_swing = asset.sound("big-sword-swing")
 
-local STEP_DEPART_FX = new.effect { sprite = WARP_BEAM_SPRITE, anim = 2, palette = 0, steps = 8 }
-local STEP_ARRIVE_FX = new.effect { sprite = WARP_BEAM_SPRITE, anim = 3, palette = 0, steps = 8 }
+local STEP_DEPART_FX = new.effect { sprite = WARP_BEAM_SPRITE, anim = 2, palette = 0, steps = 4 }
+local STEP_ARRIVE_FX = new.effect { sprite = WARP_BEAM_SPRITE, anim = 3, palette = 0, steps = 4 }
 
 local STEP_REQUIRE = 0x00010000
 local STEP_FORBID = 0x38000000

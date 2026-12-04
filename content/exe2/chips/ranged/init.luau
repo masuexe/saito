@@ -29,17 +29,19 @@ local YOYO_ARM = attachment.look { sprite = asset.sprite("yoyo-arm"), palette = 
 local TWISTER_ARM = attachment.look { sprite = TWISTER_SPRITE, palette = 0 }
 local TRIDENT_BOW = attachment.look { sprite = TRIDENT_SPRITE, palette = 0 }
 
-local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 20 }
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 14 }
-local PARA_FX = new.effect { sprite = asset.sprite("paralyze-fx"), anim = 0, palette = 0, steps = 8 }
+local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
+local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
+local PARA_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 6, palette = 0, steps = 17 }
+local MAGBOMB_FIELD_FX = new.effect { sprite = asset.sprite("magbomb-field"), anim = 0, palette = 0, steps = 9 }
 local MUZZLE_FX = new.effect { sprite = asset.sprite("spreader-muzzle"), anim = 0, palette = 0, steps = 7 }
-local BURNER_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 0, palette = 0, steps = 20 }
-local SPICE_SPORE_FX = new.effect { sprite = asset.sprite("spice-spore"), anim = 0, palette = 0, steps = 18 }
+local BURNER_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 1, palette = 0, steps = 20 }
+local SPICE_SPORE_FX = new.effect { sprite = asset.sprite("spice-bloom"), anim = 0, palette = 0, steps = 15 }
 
 local SPREADER_SOUND = asset.sound("spreader") -- SFX `0x7D`
 local THROW_SOUND = asset.sound("minibomb-throw") -- SFX `0x77`
 local BLAST_SOUND = asset.sound("hit-bomb") -- SFX `0x76`
 local ZAPRING_SOUND = asset.sound("zapring") -- SFX `0xB0`
+local SPICE_BLOOM_SOUND = asset.sound("spice-bloom") -- AE2E `Atk4E_SpiceSpores`: SFX `0x10D`
 local YOYO_SOUND = asset.sound("yoyo-spin") -- SFX `0xBD`
 local MAGBOMB_LAND_SOUND = asset.sound("barrier") -- SFX `0x8F`
 local TWISTER_SOUND = asset.sound("twister") -- SFX `0xC9`
@@ -218,7 +220,7 @@ local FIRERAT_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(FIRERAT_SPRITE)
-            sprite.shadow = "ground"
+            sprite.shadow = "with_sprite"
             sprite.palette = 0
             sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
@@ -384,7 +386,7 @@ local NEEDLE_PROJ_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(if s.is_trident then TRIDENT_SPRITE else NEEDLE_SPRITE)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = if s.is_trident then 6 else 0, 0xFF
             me:set_coordinates_from_panel()
@@ -828,7 +830,7 @@ local MAGBOMB_KIND = new.kind {
                     status = IMMOBILIZE_300,
                 })
                 local cx, cy = field.center(lx, ly)
-                battle.effect(Vec3.new(cx, cy, 0), PARA_FX)
+                battle.effect(Vec3.new(cx, cy, 0), MAGBOMB_FIELD_FX)
                 battle.play_sound(MAGBOMB_LAND_SOUND)
             else
                 local cx, cy = field.center(math.clamp(lx, 1, 6), math.clamp(ly, 1, 3))
@@ -1109,7 +1111,7 @@ local SPICE_SWEEP_KIND = new.kind {
                     end
                 end
                 if any_col_grass then
-                    battle.play_sound(ZAPRING_SOUND)
+                    battle.play_sound(SPICE_BLOOM_SOUND)
                 end
             end
             s.tick += 1

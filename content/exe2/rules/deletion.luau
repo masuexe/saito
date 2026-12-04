@@ -6,8 +6,8 @@ local navi_status = require("@exelib/navi_status")
 
 local deletion = {}
 
-local DELETED = asset.sound("deleted")
-local EXPLOSION = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
+local DELETED = asset.sound("navi-deleted")
+local EXPLOSION = new.effect { sprite = asset.sprite("deletion"), anim = 0, palette = 0, steps = 22 }
 
 local START, EXPLODE, WAIT, FADE = 0x0, 0x4, 0x8, 0xC
 
@@ -39,9 +39,7 @@ local function explode(me: Object)
     me.prevent_anim = 0
     me.full_synchro_aura = nil
     battle.play_sound(DELETED)
-    local pos = me.pos
-    battle.effect(pos, EXPLOSION)
-    battle.effect_after_spawn(pos.z, EXPLOSION)
+    battle.effect(me.pos, EXPLOSION)
     me.timer = 21
     go(me, WAIT)
 end

@@ -17,7 +17,7 @@ local BOMB_SPRITE = asset.sprite("bomb") -- `"0c-02"` (`anim 0`)
 local KETTLE_SPRITE = asset.sprite("quake-kettle") -- `"04-11"` (`anim 4`, `pal 0/1/2`)
 local PICKAXE_TOOL = attachment.look { sprite = asset.sprite("life-sword"), palette = 0 } -- `"0c-06"` (`anim 0/1`)
 local EXPLOSION_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
-local DESPAWN_BEAM_FX = new.effect { sprite = asset.sprite("navi-warp-beam"), anim = 0, palette = 0, steps = 10 }
+local DESPAWN_BEAM_FX = new.effect { sprite = asset.sprite("navi-warp-beam"), anim = 0, palette = 0, steps = 4 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 
 local SHOCKWAVE_SOUND = asset.sound("shockwave") -- SFX `0x7A`
@@ -285,7 +285,7 @@ local QUAKE_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(BOMB_SPRITE)
-            sprite.shadow = "ground"
+            sprite.shadow = "with_sprite"
             sprite.palette = 0
             me.anim, me.anim_loaded = 0, 0xFF
             s.arc_ticks = QUAKE_ARC_TICKS

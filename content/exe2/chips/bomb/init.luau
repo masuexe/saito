@@ -29,10 +29,10 @@ local PUFF_WRECKER_FX = new.effect { sprite = asset.sprite("small-puff"), anim =
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local PRISM_SPARK_FX = new.effect { sprite = asset.sprite("prism-spark"), anim = 0, palette = 0, steps = 9 }
 local TREEBOM_PILLAR_FX = new.effect { sprite = asset.sprite("treebom-pillar"), anim = 0, palette = 0, steps = 36 }
-local FREEZBOM_FROST_FX = new.effect { sprite = asset.sprite("freezbom-pillar"), anim = 0, palette = 0, steps = 16 }
+local FREEZBOM_FROST_FX = new.effect { sprite = asset.sprite("freezbom-pillar"), anim = 0, palette = 0, steps = 13 }
 local FREEZBOM_PILLAR_FX = new.effect { sprite = asset.sprite("freezbom-pillar"), anim = 1, palette = 0, steps = 24 }
-local AQUABALL_BURST_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 16 }
-local ELECBALL_BURST_FX = new.effect { sprite = asset.sprite("thunderman-bolt"), anim = 0, palette = 0, steps = 16 }
+local AQUABALL_BURST_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 26 }
+local ELECBALL_BURST_FX = new.effect { sprite = asset.sprite("thunderman-bolt"), anim = 0, palette = 0, steps = 8 }
 
 local THROW_SOUND = asset.sound("minibomb-throw")
 local BLAST_SOUND = asset.sound("hit-bomb")
@@ -373,7 +373,7 @@ PRISM_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(PRISM_THROWN_SPRITE)
-            sprite.shadow = "ground"
+            sprite.shadow = "with_sprite"
             sprite.palette = 0
             me.anim, me.anim_loaded = 0, 0xFF
             s.ticks_left = PRISM_FLIGHT_TICKS
@@ -442,7 +442,7 @@ PRISM_KIND = new.kind {
                 me:set_coordinates_from_panel()
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
                 me.sprite:load(PRISM_SPRITE)
-                me.sprite.shadow = "ground"
+                me.sprite.shadow = "with_sprite"
                 me.sprite.palette = 0
                 me.anim, me.anim_loaded = 0, 0xFF
                 me.hp, me.max_hp = 32000, 32000
@@ -607,7 +607,7 @@ local TREEBOM_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(TREEBOM_SEED_SPRITE)
-            sprite.shadow = "ground"
+            sprite.shadow = "with_sprite"
             sprite.palette = 0
             me.anim, me.anim_loaded = 0, 0xFF
             s.ticks_left = TREEBOM_FLIGHT_TICKS

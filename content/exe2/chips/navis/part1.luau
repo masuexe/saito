@@ -25,7 +25,7 @@ local ROLL_HEART_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.roll_heart)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
@@ -440,7 +440,7 @@ local AIRMAN_TORNADO_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.airman_tornado)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -623,7 +623,7 @@ local SHADOW_SHURIKEN_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.shadow_shuriken)
-            sp.shadow = "hidden"
+            sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             local sx, sy = field.center(me.panel_x, me.panel_y)
@@ -1283,7 +1283,7 @@ local PACK1_CTRL = new.kind {
                     me.timer = 18
                 else
                     me.anim, me.anim_loaded = 3, 0xFF
-                    battle.play_sound(SFX.ice_encase)
+                    battle.play_sound(SFX.appear) -- AE2E Act43_FreezeMan: SFX 0x92
                     h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), FX.freeze_aura, side)
                     me.timer = 24
                 end

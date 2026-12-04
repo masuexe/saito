@@ -3353,3 +3353,177 @@ fn exe2_style_rom_fidelity_audit_regressions() {
         assert!(dmg == 10 || dmg == 20, "GutsStyle B-mash must follow Rapid Lv.1 (10 or 20 dmg in 20f), got {dmg}");
     }
 }
+
+#[test]
+fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
+    use saito_battle::object::sprite::Shadow;
+    use saito_battle::sound::SoundCue;
+
+    let content = exe2();
+    let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content/exe2"));
+
+    // 1. `content/exe2/compat/assets.toml` must NEVER reference overworld `1c-*` sprites or chatbox SFX `0x86`.
+    let assets_toml = std::fs::read_to_string(dir.join("compat/assets.toml")).unwrap();
+    for line in assets_toml.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with('#') {
+            continue;
+        }
+        assert!(
+            !trimmed.contains("\"1c-"),
+            "EXE2 battle assets.toml must not map overworld 1c-* sprite: {trimmed}"
+        );
+        assert!(
+            !trimmed.ends_with("= 0x86"),
+            "EXE2 battle assets.toml must not map chatbox SFX 0x86: {trimmed}"
+        );
+    }
+
+    // 2. `load_sets_part_palette` must be enabled (`AE2E 0x0800212C`), and zero runtime `shadow = "hidden"` sites may exist.
+    assert!(
+        content.rules().effects.load_sets_part_palette,
+        "EXE2 must enable load_sets_part_palette (AE2E 0x0800212C)"
+    );
+    fn check_no_hidden_shadow(root: &Path) {
+        for entry in std::fs::read_dir(root).unwrap() {
+            let p = entry.unwrap().path();
+            if p.is_dir() {
+                check_no_hidden_shadow(&p);
+            } else if p.extension().is_some_and(|e| e == "luau") {
+                let text = std::fs::read_to_string(&p).unwrap();
+                for (idx, line) in text.lines().enumerate() {
+                    let code = line.split("--").next().unwrap_or("");
+                    assert!(
+                        !code.contains(".shadow = \"hidden\"") && !code.contains(", \"hidden\""),
+                        "Runtime shadow=\"hidden\" strips Part 0 in {}:{}",
+                        p.display(),
+                        idx + 1
+                    );
+                }
+            }
+        }
+    }
+    check_no_hidden_shadow(dir);
+
+    let sprite_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let sound_name = |cue: &SoundCue| -> Option<&str> {
+        match cue {
+            SoundCue::Effect(id) => content.assets.sounds.get(id.0 as usize).map(String::as_str),
+            _ => None,
+        }
+    };
+
+    // 3. Live battle visual + audio assertions for high-blast-radius fixes:
+    //    - `Invis1` spawns `invis-flash` (`0c-22`) and plays `invisible` (`0x91`).
+    //    - `HeroSwrd` attaches `sword` (`0c-00`, never `life-sword` pickaxe `0c-06`).
+    //    - `FireGspl` spawns `gospel` (`08-07`) with `Shadow::WithSprite`, RGB555 `color_shader == 0x0008`,
+    //      and `gospel-breath` (`10-60`) playing looping `anim == 1`.
+    let mut base = Side::fresh(&content, "exe2").unwrap();
+    base.set_folder(&content, &make_folder(&content, &[], ("cannon", 'A'), None)).unwrap();
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    // (a) Invis1 -> `invis-flash` + `invisible` SFX
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("invis1", '*')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 301);
+        let mut saw_invis_flash = false;
+        let mut saw_invis_sfx = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..15 {
+            for cue in b.sound_cues() {
+                if sound_name(cue) == Some("invisible") {
+                    saw_invis_sfx = true;
+                }
+            }
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if sprite_name(sp) == Some("invis-flash") {
+                    saw_invis_flash = true;
+                    assert_eq!(sp.look.shadow, Shadow::WithSprite);
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_invis_flash, "Invis1 must spawn invis-flash (0c-22) effect");
+        assert!(saw_invis_sfx, "Invis1 must play invisible (0x91) SFX");
+    }
+
+    // (b) HeroSwrd -> attaches `sword` (`0c-00`), NEVER `life-sword` (`0c-06` pickaxe)
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("heroswrd", '*')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 302);
+        let mut saw_sword_blade = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..20 {
+            for r in b.objects.in_order() {
+                let name = sprite_name(b.objects.sprite(r));
+                assert_ne!(name, Some("life-sword"), "HeroSwrd must NOT attach 0c-06 pickaxe");
+                if name == Some("sword") {
+                    saw_sword_blade = true;
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_sword_blade, "HeroSwrd must attach sword (0c-00) blade");
+    }
+
+    // (c) FireGspl -> `gospel` (`Shadow::WithSprite`, `color_shader == 0x0008`) + `gospel-breath` (`anim == 1`)
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("firegspl", 'X'); 5], ("cannon", 'A'), None))
+            .unwrap();
+        let gspl_h = ids::chip(&content, "exe2", "firegspl").unwrap();
+        let mut found = false;
+        for seed in 1..=60u32 {
+            let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut probe = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                probe.tick(&idle, TickEvents::default());
+                if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            if let Some(slot) = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == gspl_h)) {
+                let (mut b, _, _) =
+                    start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(slot as u8)], seed);
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+                let mut saw_gospel = false;
+                let mut saw_breath_anim1 = false;
+                for _ in 0..200 {
+                    for r in b.objects.in_order() {
+                        let sp = b.objects.sprite(r);
+                        match sprite_name(sp) {
+                            Some("gospel") if b.visible_to(r, 0) => {
+                                saw_gospel = true;
+                                assert_eq!(sp.look.shadow, Shadow::WithSprite, "Gospel must use Shadow::WithSprite");
+                                assert_eq!(sp.look.color_shader, 0x0008, "FireGspl must apply Red RGB555 color_shader 0x0008");
+                            }
+                            Some("gospel-breath") => {
+                                assert_eq!(b.objects.get(r).anim, 1, "Gospel breath must use looping anim 1");
+                                saw_breath_anim1 = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    b.tick(&idle, TickEvents::default());
+                }
+                assert!(saw_gospel, "FireGspl must spawn gospel sprite");
+                assert!(saw_breath_anim1, "FireGspl must spawn gospel-breath anim 1");
+                found = true;
+                break;
+            }
+        }
+        assert!(found, "could not draw firegspl in 60 seeds");
+    }
+}

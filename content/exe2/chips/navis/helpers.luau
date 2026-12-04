@@ -24,6 +24,7 @@ helpers.SPR = {
     megaman = asset.sprite("megaman"),
     roll = asset.sprite("roll"),
     roll_heart = asset.sprite("roll-heart"),
+    bigheart = asset.sprite("bigheart"),
     gutsman = asset.sprite("gutsman"),
     shockwave = asset.sprite("shockwave"),
     protoman = asset.sprite("protoman"),
@@ -80,7 +81,7 @@ helpers.SPR = {
     explosion = asset.sprite("explosion"),
     puff = asset.sprite("small-puff"),
     heal = asset.sprite("heal"),
-    paralyze = asset.sprite("paralyze-fx"),
+    paralyze = asset.sprite("hit-spark"),
     tornado = asset.sprite("tornado"),
     flame = asset.sprite("flamethrower"),
     bubble = asset.sprite("bubble-status"),
@@ -88,29 +89,29 @@ helpers.SPR = {
 }
 
 helpers.FX = {
-    blast = new.effect { sprite = helpers.SPR.explosion, anim = 0, palette = 0, steps = 24 },
-    napalm_blast = new.effect { sprite = helpers.SPR.napalm_explosion, anim = 0, palette = 0, steps = 20 },
-    puff = new.effect { sprite = helpers.SPR.puff, anim = 1, palette = 0, steps = 14 },
-    small_puff = new.effect { sprite = helpers.SPR.puff, anim = 0, palette = 0, steps = 12 },
-    warp = new.effect { sprite = helpers.SPR.warp_beam, anim = 0, palette = 0, steps = 12 },
-    splash = new.effect { sprite = helpers.SPR.warp_beam, anim = 4, palette = 0, steps = 14 },
-    planet_in = new.effect { sprite = helpers.SPR.warp_beam, anim = 5, palette = 0, steps = 12 },
-    heal = new.effect { sprite = helpers.SPR.heal, anim = 0, palette = 0, steps = 30 },
-    slash = new.effect { sprite = helpers.SPR.dash, anim = 0, palette = 0, steps = 12 },
-    elec = new.effect { sprite = helpers.SPR.paralyze, anim = 0, palette = 0, steps = 8 },
+    blast = new.effect { sprite = helpers.SPR.explosion, anim = 0, palette = 0, steps = 29 },
+    napalm_blast = new.effect { sprite = helpers.SPR.napalm_explosion, anim = 0, palette = 0, steps = 19 },
+    puff = new.effect { sprite = helpers.SPR.puff, anim = 1, palette = 0, steps = 16 },
+    small_puff = new.effect { sprite = helpers.SPR.puff, anim = 0, palette = 0, steps = 16 },
+    warp = new.effect { sprite = helpers.SPR.warp_beam, anim = 0, palette = 0, steps = 4 },
+    splash = new.effect { sprite = helpers.SPR.warp_beam, anim = 4, palette = 0, steps = 4 },
+    planet_in = new.effect { sprite = helpers.SPR.warp_beam, anim = 5, palette = 0, steps = 4 },
+    heal = new.effect { sprite = helpers.SPR.heal, anim = 0, palette = 0, steps = 16 },
+    slash = new.effect { sprite = helpers.SPR.dash, anim = 0, palette = 0, steps = 15 },
+    elec = new.effect { sprite = helpers.SPR.paralyze, anim = 6, palette = 0, steps = 17 },
     aqua = new.effect { sprite = helpers.SPR.bubble, anim = 0, palette = 0, steps = 14 },
     wind = new.effect { sprite = helpers.SPR.tornado, anim = 0, palette = 0, steps = 16 },
     flame = new.effect { sprite = helpers.SPR.flame, anim = 0, palette = 0, steps = 16 },
-    heat_pillar = new.effect { sprite = helpers.SPR.heatman_pillar, anim = 0, palette = 0, steps = 18 },
+    heat_pillar = new.effect { sprite = helpers.SPR.heatman_pillar, anim = 1, palette = 0, steps = 18 },
     guts_wave = new.effect { sprite = helpers.SPR.shockwave, anim = 1, palette = 0, steps = 18 },
-    thunder_bolt = new.effect { sprite = helpers.SPR.thunderman_bolt, anim = 0, palette = 0, steps = 16 },
-    freeze_aura = new.effect { sprite = helpers.SPR.freeze_aura, anim = 0, palette = 0, steps = 30 },
-    lock_on = new.effect { sprite = helpers.SPR.hit_spark, anim = 6, palette = 0, steps = 18 },
+    thunder_bolt = new.effect { sprite = helpers.SPR.thunderman_bolt, anim = 0, palette = 0, steps = 8 },
+    freeze_aura = new.effect { sprite = helpers.SPR.freeze_aura, anim = 0, palette = 0, steps = 16 },
+    lock_on = new.effect { sprite = helpers.SPR.hit_spark, anim = 6, palette = 0, steps = 17 },
 }
 
 helpers.SFX = {
     navi_appear = asset.sound("navi-appear"), -- 0xDE
-    appear = asset.sound("appear"), -- 0x73
+    appear = asset.sound("appear"), -- 0x92
     fade = asset.sound("fade"), -- 0x93
     warp = asset.sound("warp"), -- 0xA8
     deleted = asset.sound("deleted"), -- 0x70
@@ -127,7 +128,7 @@ helpers.SFX = {
     flame = asset.sound("flamethrower"), -- 0x82
     snake_shot = asset.sound("snake-shot"), -- 0x89
     barrier = asset.sound("barrier"), -- 0x8F
-    style_transform = asset.sound("style-transform"), -- 0x92
+    style_transform = asset.sound("appear"), -- 0x92
     burst = asset.sound("burst"), -- 0x94
     stone_break = asset.sound("stone-break"), -- 0x95
     pharaoh_laser = asset.sound("pharaoh-laser"), -- 0x97
