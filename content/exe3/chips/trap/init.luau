@@ -485,6 +485,7 @@ type PrismState = { settled: boolean }
 
 local function prism_destroy(me: Object)
     if me.has_collision then
+        me.collision:remove()
         me.collision:set_region(nil)
     end
     me:unreserve_panel(me.future_panel_x, me.future_panel_y)
