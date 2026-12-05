@@ -17,4 +17,7 @@ return {
     -- A6BE 0x08006A00..0x08006A8A: `0x0800703C` (actor pad update) does NOT run during the
     -- turn-start banner; only once fighting unpauses, preserving B release across Custom Screen.
     banner_updates_inputs = false,
+    -- A6BE 0x08006BBE: Fight state 0xC (TimeFreeze/dimmed) only calls `0x080070A4` (dimmed pad),
+    -- never `0x0800703C`, so releasing B during opponent dimming fires the held charge on undim.
+    dimmed_updates_pad = false,
 }

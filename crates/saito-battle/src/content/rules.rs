@@ -97,6 +97,12 @@ pub struct FlowRules {
     /// preserving a held B charge's release edge across the Custom Screen).
     #[serde(default = "default_true")]
     pub banner_updates_inputs: bool,
+    /// Whether `apply_actor_inputs` updates the main actor button pad (`ad.pad`) while the battle
+    /// is dimmed (`true` in EXE4–6, `sub_8012DFC`, so releasing B during dimming cancels a held B
+    /// charge cleanly; `false` in EXE2–3, `A6BE 0x08006BBE` / `AE2E 0x0800634A`, where TimeFreeze
+    /// only updates `dimmed_pad`, preserving B's release edge until the first undimmed tick).
+    #[serde(default = "default_true")]
+    pub dimmed_updates_pad: bool,
 }
 
 /// Low-HP alarm cadence (`FlowRules::low_hp_sound`).

@@ -16,4 +16,5 @@ return {
     fight_cycles = { 11, 2 },
     final_turn = 10,
     banner_updates_inputs = false,
+    dimmed_updates_pad = false,
 }

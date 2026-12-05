@@ -2370,3 +2370,94 @@ fn exe3_cross_turn_charge_releases_on_turn_start() {
     assert_eq!(held_dmg, 0, "continuing to hold B across Custom Screen must NOT fire yet");
     assert_eq!(held_lvl_after, 2, "continuing to hold B must retain full charge level");
 }
+
+/// S-233: In EXE2/EXE3 (`A6BE 0x08006BBE`, `AE2E 0x0800634A`), Fight state 0xC (dimmed)
+/// updates only `dimmed_pad` and leaves `ad.pad` frozen, so releasing B during an opponent's
+/// dimming chip fires the held charge (Charged Shot or Buster) on the first undimmed tick.
+/// In EXE4–6 (`BR6E 0x08012DFC`), `ad.pad` keeps updating while dimmed, so releasing B during
+/// dimming cancels the charge cleanly with no shot or extra animation on undim.
+#[test]
+fn cross_dimming_charge_release_matches_rom_per_generation_s233() {
+    use saito_battle::input::{PlayerTick, keys};
+
+    let run_case = |content: &Arc<saito_battle::Content>, game: &str, charge_ticks: usize, hold_after_dim: bool| -> (u16, u8) {
+        let m = crate::pick::live(content, game, 7, None).unwrap();
+        let mut setup = m.round(content, 7);
+        setup.custom_screen_limit = Some(1);
+        let mut b = saito_battle::Battle::new(setup, content.clone());
+        fight(&mut b);
+
+        // Align P0 and P1 on the same row and give P1 an AreaGrab dimming chip.
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let row = b.objects.get(p0).panel.y;
+        b.objects.get_mut(p1).panel.y = row;
+        b.objects.get_mut(p1).future_panel.y = row;
+        let grab = crate::ids::chip(content, game, "areagrab").expect("areagrab chip");
+        b.hands[1].ids = [Some(grab), None, None, None, None, None];
+        b.hands[1].cursor = 0;
+        b.objects.get_mut(p1).chips_held = 1;
+        let hp_before = b.objects.get(p1).hp;
+
+        // P0 holds B to charge.
+        for _ in 0..charge_ticks {
+            b.tick(&[PlayerTick::buttons(keys::B), PlayerTick::default()], Default::default());
+        }
+
+        // P1 presses A to start dimming while P0 is still holding B.
+        b.tick(&[PlayerTick::buttons(keys::B), PlayerTick::buttons(keys::A)], Default::default());
+        let mut saw_dim = b.is_dimmed();
+        for _ in 0..20 {
+            if saw_dim {
+                break;
+            }
+            b.tick(&[PlayerTick::buttons(keys::B), PlayerTick::default()], Default::default());
+            saw_dim |= b.is_dimmed();
+        }
+        assert!(saw_dim, "{game}: opponent AreaGrab must enter dimming");
+
+        // During dimming, P0 either releases B (`hold_after_dim = false`) or keeps holding B.
+        let p0_dim_input = if hold_after_dim { PlayerTick::buttons(keys::B) } else { PlayerTick::default() };
+        let mut undimmed = false;
+        for _ in 0..300 {
+            b.tick(&[p0_dim_input, PlayerTick::default()], Default::default());
+            if !b.is_dimmed() {
+                undimmed = true;
+                break;
+            }
+        }
+        assert!(undimmed, "{game}: dimming must finish");
+
+        // Let any fired shot travel and land.
+        for _ in 0..30 {
+            b.tick(&[p0_dim_input, PlayerTick::default()], Default::default());
+        }
+        let dmg = hp_before.saturating_sub(b.objects.get(p1).hp);
+        let charge_level = b.actors.get(b.player_actor(0).unwrap()).charge_level;
+        (dmg, charge_level)
+    };
+
+    // EXE3: releasing B during dimming fires Charged Shot (full) or Buster (partial); holding B retains charge.
+    let exe3 = crate::testing::exe3_content();
+    let (e3_full, e3_full_lvl) = run_case(&exe3, "exe3", 250, false);
+    assert!(e3_full >= 10, "EXE3 full B charge released during dimming must fire Charged Shot (got dmg={e3_full})");
+    assert_eq!(e3_full_lvl, 0);
+    let (e3_partial, e3_partial_lvl) = run_case(&exe3, "exe3", 30, false);
+    assert!(e3_partial > 0 && e3_partial < e3_full, "EXE3 partial B charge released during dimming must fire plain Buster (partial={e3_partial}, full={e3_full})");
+    assert_eq!(e3_partial_lvl, 0);
+    let (e3_held, e3_held_lvl) = run_case(&exe3, "exe3", 250, true);
+    assert_eq!(e3_held, 0, "EXE3 keeping B held through dimming must NOT fire yet");
+    assert_eq!(e3_held_lvl, 2, "EXE3 keeping B held through dimming must retain full charge");
+
+    // EXE2: same ROM behavior as EXE3.
+    let exe2 = crate::testing::exe2_content();
+    let (e2_full, e2_full_lvl) = run_case(&exe2, "exe2", 250, false);
+    assert!(e2_full >= 10, "EXE2 full B charge released during dimming must fire Charged Shot (got dmg={e2_full})");
+    assert_eq!(e2_full_lvl, 0);
+
+    // EXE6 (EXE4–6): releasing B during dimming cancels charge cleanly with no shot on undim.
+    let exe6 = crate::testing::exe6_content();
+    let (e6_full, e6_full_lvl) = run_case(&exe6, "exe6", 250, false);
+    assert_eq!(e6_full, 0, "EXE6 releasing B during dimming must cancel charge without firing (got dmg={e6_full})");
+    assert_eq!(e6_full_lvl, 0);
+}
