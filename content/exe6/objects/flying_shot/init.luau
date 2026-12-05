@@ -11,6 +11,7 @@
 -- See docs/engine/objects-and-player.md §B8a.
 
 local element = require("@exelib/element")
+local looks = require("@exelib/looks")
 
 local flying_shot = {}
 
@@ -169,9 +170,10 @@ local function init(me: Object)
     me.anim = anim
     me.anim_loaded = 0xFF
     me.visible = true
-    if not keeps_facing then
-        -- (`sub_8002EAC` otherwise: its parts keep their own facing, and
-        -- the sprite itself is not flipped. Drawn only.)
+    if keeps_facing then
+        -- (`sub_8002EAC`: its parts keep their own facing on both consoles.)
+        looks.by_console(look, "hflip", false, true)
+    else
         look:set_flip(bit32.bxor(me.alliance, me.flip))
     end
     look.palette = s.palette

@@ -304,6 +304,7 @@ local TIMEBOM_OBJ = new.kind {
             sp.shadow = "ground"
             -- ROM 0x080DAE46: `0c-39` is never flipped so countdown digits read forwards on both sides.
             sp:set_flip(0)
+            looks.by_console(sp, "hflip", false, true)
             me.anim, me.anim_loaded = 0, 0
             sp:set_animation(0)
             me:set_coordinates_from_panel()
