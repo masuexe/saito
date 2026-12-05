@@ -303,7 +303,10 @@ function helpers.begin_navi(
     s.white = false
     s.alpha = nil
     s.color_shader = 0
-    s:set_flip(bit32.bxor(me.alliance, 1))
+    -- AE2E `SpriteSetFlip`: `08-*` boss Navis face left (`alliance ^ 1`), while `10-2d` Roll (`0x080AC97E`)
+    -- and `00-00` MegaMan (`0x08085024`, `0x080A1F3A`, `0x080B833C`) face right (`alliance`).
+    local faces_right = sprite == helpers.SPR.roll or sprite == helpers.SPR.megaman
+    s:set_flip(if faces_right then me.alliance else bit32.bxor(me.alliance, 1))
     me:set_coordinates_from_panel()
     me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
     me.visible = true

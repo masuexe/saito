@@ -153,7 +153,7 @@ local ROCKET_FIST_KIND = new.kind {
             sprite:load(BOXING_GLOVE_SPRITE)
             sprite.shadow = "with_sprite"
             sprite.palette = s.rocket_pal
-            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 2, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x14_0000)

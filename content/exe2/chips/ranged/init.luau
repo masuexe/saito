@@ -222,7 +222,7 @@ local FIRERAT_KIND = new.kind {
             sprite:load(FIRERAT_SPRITE)
             sprite.shadow = "with_sprite"
             sprite.palette = 0
-            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -387,7 +387,7 @@ local NEEDLE_PROJ_KIND = new.kind {
             local sp = me.sprite
             sp:load(if s.is_trident then TRIDENT_SPRITE else NEEDLE_SPRITE)
             sp.shadow = "with_sprite"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = if s.is_trident then 6 else 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x14_0000)
@@ -1255,7 +1255,7 @@ local CRSSHLD_BITE_KIND = new.kind {
             sprite:load(CRSSHLD_SPRITE)
             sprite.palette = (me.state :: CrsBiteState).pal
             sprite.shadow = "with_sprite"
-            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 3, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x0C_0000)
