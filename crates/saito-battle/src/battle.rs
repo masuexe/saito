@@ -2045,7 +2045,9 @@ impl Battle {
     }
 
     fn fight_start_banner(&mut self) {
-        self.apply_actor_inputs();
+        if self.game_rules().flow.banner_updates_inputs {
+            self.apply_actor_inputs();
+        }
         if self.fight.init == 0 {
             self.fight.timer = 0x1E;
             self.fight.init = 4;

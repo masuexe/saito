@@ -92,6 +92,11 @@ pub struct FlowRules {
     /// Low-HP alarm sound cadence & gates (`SoundRole::LowHp`).
     #[serde(default)]
     pub low_hp_sound: LowHpSound,
+    /// Whether `fight_start_banner` updates actor button pads while paused (`true` in EXE4–6,
+    /// `sub_8008064`; `false` in EXE2–3, where `0x0800703C` only runs once fighting resumes,
+    /// preserving a held B charge's release edge across the Custom Screen).
+    #[serde(default = "default_true")]
+    pub banner_updates_inputs: bool,
 }
 
 /// Low-HP alarm cadence (`FlowRules::low_hp_sound`).
