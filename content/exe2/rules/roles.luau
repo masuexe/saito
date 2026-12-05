@@ -79,6 +79,7 @@ local roles: RolesSpec = {
         custom_ok = asset.sound("custom-ok"),
         custom_open = asset.sound("sfx-custom-open"),
         custom_pick = asset.sound("custom-pick"),
+        cut_in = asset.sound("dim-chime"), -- Saito-added EXE2 cut-in plays dim-chime (SFX 0x127)
         damage = asset.sound("hit"),
         damage_bonus = asset.sound("big-explosion"),
         deleted = asset.sound("deleted"),

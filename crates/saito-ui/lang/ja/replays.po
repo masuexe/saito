@@ -441,3 +441,9 @@ msgstr "トーナメント演出: 自動"
 
 msgid "Tournament Intro: On"
 msgstr "トーナメント演出: オン"
+
+msgid "Cut-In: On"
+msgstr "カットイン：オン"
+
+msgid "Cut-In: Off"
+msgstr "カットイン：オフ"

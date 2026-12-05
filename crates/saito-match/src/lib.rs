@@ -266,6 +266,8 @@ pub struct Match {
     pub all_guard_disabled: bool,
     /// EXE5 Legacy Collection rule: consume a refused dimming dark chip cut-in after one trigger (`false` = Original GBA).
     pub dark_cut_in_fix: bool,
+    /// EXE2 screen-dimming Cut-In rule (`false` = Original EXE2 without Cut-In, `true` = EXE4/5/6-style Cut-In enabled).
+    pub cut_in_enabled: bool,
     /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
     pub dimming_counter: DimmingCounterMode,
     /// EXE3 NetBattle stage weight-class pool selection (`TriBattle` = Light/Middle/Heavy by round, or single pool / All).
@@ -474,6 +476,7 @@ impl Match {
             cs_prob_fix: CsProbFix::NONE,
             all_guard_disabled: false,
             dark_cut_in_fix: false,
+            cut_in_enabled: false,
             dimming_counter: DimmingCounterMode::TimingGuard,
             stage_weight_class: StageWeightClass::TriBattle,
             foldrbak_once: false,
@@ -582,6 +585,9 @@ impl Match {
             effects |= saito_battle::setup::effects::CONSUME_REFUSED_CUT_IN;
         }
         let caps = capabilities::for_game(&self.game);
+        if caps.cut_in_toggle && !self.cut_in_enabled {
+            effects |= saito_battle::setup::effects::NO_CUT_IN;
+        }
         if caps.dimming_counter_toggle {
             match self.dimming_counter {
                 DimmingCounterMode::TimingGuard => {
