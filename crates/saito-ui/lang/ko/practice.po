@@ -52,6 +52,10 @@ msgstr "가만히 있기"
 msgid "Moves around"
 msgstr "움직이기"
 
+# The dummy moves, shoots, picks and uses chips, and opens the custom screen on its own (like the title demo).
+msgid "Attacks at random"
+msgstr "자유 행동"
+
 # The dummy fights as a player would, as well as its Level lets it.
 msgid "Fights"
 msgstr "전투"

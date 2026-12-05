@@ -693,17 +693,17 @@ pub(crate) fn dummys_build(shell: &Shell) -> Option<usize> {
 /// The dummy's Actions, in the row's order (practice.slint words them by their place: `PracticeView.fights`
 /// says whether Fights is among them). EXE4 and EXE5 append `InFight::AbdInspect`; EXE5 also appends `InFight::DarkInvs`.
 #[cfg(feature = "ai")]
-const ACTIONS: [InFight; 4] = [InFight::StandsStill, InFight::MovesAround, InFight::Ai, InFight::SecondPad];
+const ACTIONS: [InFight; 5] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad];
 #[cfg(not(feature = "ai"))]
-const ACTIONS: [InFight; 3] = [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad];
+const ACTIONS: [InFight; 4] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad];
 #[cfg(feature = "ai")]
-const ABD_ACTIONS: [InFight; 5] = [InFight::StandsStill, InFight::MovesAround, InFight::Ai, InFight::SecondPad, InFight::AbdInspect];
+const ABD_ACTIONS: [InFight; 6] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad, InFight::AbdInspect];
 #[cfg(not(feature = "ai"))]
-const ABD_ACTIONS: [InFight; 4] = [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad, InFight::AbdInspect];
+const ABD_ACTIONS: [InFight; 5] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad, InFight::AbdInspect];
 #[cfg(feature = "ai")]
-const EXE5_ACTIONS: [InFight; 6] = [InFight::StandsStill, InFight::MovesAround, InFight::Ai, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
+const EXE5_ACTIONS: [InFight; 7] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
 #[cfg(not(feature = "ai"))]
-const EXE5_ACTIONS: [InFight; 5] = [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
+const EXE5_ACTIONS: [InFight; 6] = [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad, InFight::AbdInspect, InFight::DarkInvs];
 
 fn actions_for(game: &str) -> &'static [InFight] {
     if saito_match::capabilities::for_game(game).practice_dark_invs {
@@ -2389,11 +2389,12 @@ mod tests {
         assert_eq!(values(PracticeOption::InputDelay, &places), MAX_INPUT_DELAY as usize + 1, "0 to netplay's most");
         #[cfg(feature = "ai")]
         {
-            assert_eq!(ACTIONS, [InFight::StandsStill, InFight::MovesAround, InFight::Ai, InFight::SecondPad]);
-            assert_eq!(value(PracticeOption::Action, dummy(InFight::Ai), NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [2, 0]);
+            assert_eq!(ACTIONS, [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::Ai, InFight::SecondPad]);
+            assert_eq!(value(PracticeOption::Action, dummy(InFight::Ai), NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [3, 0]);
         }
         #[cfg(not(feature = "ai"))]
-        assert_eq!(ACTIONS, [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad], "no Fights without the AI");
+        assert_eq!(ACTIONS, [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad], "no Fights without the AI");
+        assert_eq!(value(PracticeOption::Action, dummy(InFight::AttacksAtRandom), NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [2, 0]);
         assert_eq!(value(PracticeOption::Action, dummy(InFight::SecondPad), NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [ACTIONS.len() - 1, 0]);
         assert_eq!(value(PracticeOption::Level, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [1, 0], "Normal at first");
         assert_eq!(value(PracticeOption::Hp, opponent, NORMAL, Options { refills: [false, true], ..options }, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [0, 1]);
@@ -2485,11 +2486,15 @@ mod tests {
         assert!(beside.contains(&PracticeOption::DummysBuild));
         assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
         assert_eq!(under(InFight::MovesAround), (none, Some(PracticeOption::Stage)));
+        assert_eq!(under(InFight::AttacksAtRandom), (none, Some(PracticeOption::Stage)));
         assert_eq!(under(InFight::Ai), (one, Some(PracticeOption::Level)));
         assert_eq!(under(InFight::SecondPad), (none, Some(PracticeOption::Stage)));
         assert_eq!(dummy(InFight::Ai).on_custom_screen, OnCustomScreen::Ai);
         assert_eq!(dummy(InFight::AbdInspect).on_custom_screen, OnCustomScreen::PicksNothing);
         assert_eq!(dummy(InFight::DarkInvs).on_custom_screen, OnCustomScreen::PicksNothing);
+        for game in ["exe2", "exe3", "exe4", "exe5", "exe6"] {
+            assert!(actions_for(game).contains(&InFight::AttacksAtRandom), "{game} offers autonomous AttacksAtRandom dummy");
+        }
         assert!(actions_for("exe4").contains(&InFight::AbdInspect), "EXE4 offers ABD Inspect dummy");
         assert!(!actions_for("exe4").contains(&InFight::DarkInvs), "EXE4 hides DarkInvs dummy");
         assert!(actions_for("exe5").contains(&InFight::AbdInspect), "EXE5 offers ABD Inspect dummy");
@@ -2498,7 +2503,7 @@ mod tests {
         assert!(!actions_for("exe6").contains(&InFight::DarkInvs), "EXE6 hides DarkInvs dummy");
         assert!(!actions_for("exe3").contains(&InFight::AbdInspect), "EXE3 hides ABD Inspect dummy");
         assert!(!actions_for("exe3").contains(&InFight::DarkInvs), "EXE3 hides DarkInvs dummy");
-        for in_fight in [InFight::StandsStill, InFight::MovesAround, InFight::SecondPad] {
+        for in_fight in [InFight::StandsStill, InFight::MovesAround, InFight::AttacksAtRandom, InFight::SecondPad] {
             assert_eq!(dummy(in_fight).on_custom_screen, OnCustomScreen::PicksFirst, "{in_fight:?}");
         }
         assert_eq!(dummy(InFight::StandsStill), Opponent::default());
