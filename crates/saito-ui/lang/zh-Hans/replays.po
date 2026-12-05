@@ -262,6 +262,10 @@ msgctxt "sides"
 msgid "Side by side"
 msgstr "并排"
 
+msgctxt "export-bgm"
+msgid "BGM"
+msgstr "背景音乐"
+
 msgid "Save as"
 msgstr "保存为"
 
