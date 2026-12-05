@@ -38,6 +38,8 @@ pub enum UserError {
     BuildUnusable { reason: Option<String> },
     /// There is no build of the game to play with.
     NoBuild,
+    /// A player, build, or ruleset name was rejected by moderation.
+    NameNotAllowed,
     /// The opponent's build breaks a rule.
     TheirBuildUnusable,
     /// The opponent left the lobby or the match.
@@ -108,6 +110,7 @@ impl UserError {
             UserError::BuildUnusable { reason: Some(reason) } => (ErrorKind::BuildUnusable, reason),
             UserError::BuildUnusable { reason: None } => (ErrorKind::BuildRefused, ""),
             UserError::NoBuild => (ErrorKind::NoBuild, ""),
+            UserError::NameNotAllowed => (ErrorKind::NameNotAllowed, ""),
             UserError::TheirBuildUnusable => (ErrorKind::TheirBuildUnusable, ""),
             UserError::OpponentLeft => (ErrorKind::OpponentLeft, ""),
             UserError::NoAnswer => (ErrorKind::NoAnswer, ""),

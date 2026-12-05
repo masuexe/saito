@@ -83,6 +83,7 @@ fn build_menu_actions(exists: bool, usable: bool, external: bool, supports_sav: 
 }
 
 /// The dialog open: a new build's name and version.
+#[derive(Clone)]
 pub(super) struct Naming {
     name: String,
     version: usize,
@@ -368,14 +369,36 @@ impl Play {
     /// The name dialog's main button: the build made. (With no name the dialog stays.)
     pub(super) fn confirm(&mut self, shell: &mut Shell) {
         let Some(kit) = builds::kit(shell) else { return };
-        match self.naming.take() {
-            Some(Naming { name, version }) if !name.trim().is_empty() => {
-                shell.nav.close("name.");
-                self.show_dialog(shell);
-                self.create(shell, &kit, name.trim_end(), version);
-            }
-            unnamed => self.naming = unnamed,
+        let Some(Naming { name, version }) = self.naming.clone() else { return };
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return;
         }
+        if crate::moderation::is_locally_blocked(trimmed) {
+            shell.fail(UserError::NameNotAllowed);
+            return;
+        }
+        let default_name = store::new_name(&shell.ui().global::<PlayView>().get_new_name(), &self.taken());
+        if trimmed == default_name {
+            self.naming = None;
+            shell.nav.close("name.");
+            self.show_dialog(shell);
+            self.create(shell, &kit, trimmed, version);
+            return;
+        }
+        let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
+            shell.fail(UserError::ServerUnreachable);
+            return;
+        };
+        let candidate = trimmed.to_string();
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot_bg = slot.clone();
+        let candidate_bg = candidate.clone();
+        self.pending_create = Some((candidate, version, slot));
+        let _ = slint::spawn_local(async move {
+            let outcome = crate::moderation::check_text_online(&base, &candidate_bg, "build").await;
+            *slot_bg.borrow_mut() = Some(outcome);
+        });
     }
 
     /// Show the game's builds read anew, the one named `name` chosen (and remembered); the cursor on it, or with
@@ -412,7 +435,7 @@ impl Play {
     /// A new build from the game's `version`th group (its version's forms), named `name`, made for the game's default
     /// preset ([`made_for_new`]), opened in Builds' editor (the user: "after creating a new build, it
     /// should go directly into the editor"), whose Back comes back here with it chosen.
-    fn create(&mut self, shell: &mut Shell, kit: &Kit, name: &str, version: usize) {
+    pub(super) fn create(&mut self, shell: &mut Shell, kit: &Kit, name: &str, version: usize) {
         let group = if kit.builds.groups.is_empty() {
             ""
         } else {

@@ -425,6 +425,7 @@ export enum ErrorKind {
     build-refused,
     // There is no build of the game to play with.
     no-build,
+    name-not-allowed,
     their-build-unusable,
     opponent-left,
     no-answer,
@@ -564,6 +565,9 @@ export global Errors {
         if kind == ErrorKind.no-build {
             return @tr("Make a build first.");
         }
+        if kind == ErrorKind.name-not-allowed {
+            return @tr("That name is not allowed.");
+        }
         if kind == ErrorKind.their-build-unusable {
             return @tr("Your opponent's build can't be used.");
         }
@@ -681,6 +685,9 @@ export global Errors {
         if kind == ErrorKind.no-build {
             return @tr("No build");
         }
+        if kind == ErrorKind.name-not-allowed {
+            return @tr("Name not allowed");
+        }
         if kind == ErrorKind.their-build-unusable {
             return @tr("Your opponent's build can't be used");
         }
@@ -782,6 +789,9 @@ export global Errors {
         }
         if kind == ErrorKind.no-build {
             return @tr("Make a build first.");
+        }
+        if kind == ErrorKind.name-not-allowed {
+            return @tr("Please choose a different name.");
         }
         if kind == ErrorKind.their-build-unusable {
             return "";
