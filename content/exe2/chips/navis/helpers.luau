@@ -127,6 +127,7 @@ helpers.SFX = {
     flame = asset.sound("flamethrower"), -- 0x82
     snake_shot = asset.sound("snake-shot"), -- 0x89
     barrier = asset.sound("barrier"), -- 0x8F
+    invisible = asset.sound("invisible"), -- 0x91
     style_transform = asset.sound("appear"), -- 0x92
     burst = asset.sound("burst"), -- 0x94
     stone_break = asset.sound("stone-break"), -- 0x95
@@ -375,6 +376,126 @@ end
 
 function helpers.end_navi(me: Object)
     me:set_action(LEAVE)
+end
+
+-- Unified synced companion sprite for multi-part Navis (HeatMan `10-17`, ToadMan `10-28`,
+-- SnakeMan `10-21`, ThunderMan `10-44`, Bass `10-46`, Gospel `10-58..5a`).
+helpers.COMPANION = {
+    HEATMAN_BACK = 1,
+    TOADMAN_LILYPAD = 2,
+    SNAKEMAN_POT = 3,
+    THUNDERMAN_CLOUD = 4,
+    BASS_CAPE = 5,
+    GOSPEL_BODY_1 = 6,
+    GOSPEL_BODY_2 = 7,
+    GOSPEL_BODY_3 = 8,
+}
+
+type CompanionSpec = {
+    sprite: SpriteAsset,
+    shadow: "ground" | "with_sprite",
+    faces_right: boolean,
+    dy: number,
+    dz: number,
+    sync_anim: boolean,
+    sync_shader: boolean,
+}
+
+local COMPANION_SPECS: { [number]: CompanionSpec } = {
+    [1] = { sprite = helpers.SPR.heatman_back, shadow = "with_sprite", faces_right = false, dy = 0, dz = 0, sync_anim = true, sync_shader = false },
+    [2] = { sprite = helpers.SPR.toadman_lilypad, shadow = "with_sprite", faces_right = true, dy = -1, dz = -1, sync_anim = false, sync_shader = false },
+    [3] = { sprite = helpers.SPR.snakeman_pot, shadow = "ground", faces_right = false, dy = -1, dz = 0, sync_anim = false, sync_shader = false },
+    [4] = { sprite = helpers.SPR.thunderman_cloud, shadow = "with_sprite", faces_right = false, dy = -1, dz = -1, sync_anim = true, sync_shader = false },
+    [5] = { sprite = helpers.SPR.bass_cape, shadow = "with_sprite", faces_right = false, dy = 0, dz = 0, sync_anim = true, sync_shader = false },
+    [6] = { sprite = helpers.SPR.gospel_body_1, shadow = "with_sprite", faces_right = false, dy = -2, dz = -2, sync_anim = true, sync_shader = true },
+    [7] = { sprite = helpers.SPR.gospel_body_2, shadow = "with_sprite", faces_right = false, dy = -3, dz = -3, sync_anim = true, sync_shader = true },
+    [8] = { sprite = helpers.SPR.gospel_body_3, shadow = "with_sprite", faces_right = false, dy = -4, dz = -4, sync_anim = true, sync_shader = true },
+}
+
+type CompanionState = { comp_id: number, owner_tag: number }
+
+local function sync_companion_from_owner(me: Object, owner: Object, spec: CompanionSpec)
+    local p = owner.pos
+    me.pos = Vec3.new(p.x, int.i32(p.y + spec.dy * 0x10000), int.i32(p.z + spec.dz * 0x10000))
+    me.visible = owner.visible
+    me.sprite.alpha = owner.sprite.alpha
+    if spec.sync_shader then
+        me.sprite.palette = owner.sprite.palette
+        me.sprite.color_shader = owner.sprite.color_shader
+    end
+    if spec.sync_anim and me.anim ~= owner.anim then
+        me.anim, me.anim_loaded = owner.anim, 0xFF
+    end
+end
+
+local NAVI_COMPANION_KIND = new.kind {
+    id = "navis/companion",
+    pool = "effect",
+    state = { comp_id = "u8", owner_tag = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: CompanionState
+        local spec = COMPANION_SPECS[s.comp_id]
+        if l == "init" then
+            local owner = me.related1
+            if not owner or not spec or battle.over() then
+                me:free()
+                return
+            end
+            local sp = me.sprite
+            sp:load(spec.sprite)
+            sp.shadow = spec.shadow
+            sp.palette = 0
+            sp:set_flip(if spec.faces_right then owner.alliance else bit32.bxor(owner.alliance, 1))
+            me.anim, me.anim_loaded = if spec.sync_anim then owner.anim else 0, 0xFF
+            sync_companion_from_owner(me, owner, spec)
+            me.run_while_dimmed = true
+            me:set_lifecycle("update")
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+        elseif l == "update" then
+            local owner = me.related1
+            if
+                not owner
+                or not spec
+                or battle.over()
+                or owner.lifecycle == "destroy"
+                or owner.action >= POST_WAIT
+                or (s.owner_tag ~= 0 and owner.element ~= s.owner_tag)
+            then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            sync_companion_from_owner(me, owner, spec)
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+function helpers.spawn_companion(owner: Object, comp_id: number, owner_tag: number?): Object?
+    local comp = battle.spawn(NAVI_COMPANION_KIND)
+    if comp then
+        comp.related1 = owner
+        comp.panel_x, comp.panel_y = owner.panel_x, owner.panel_y
+        comp.alliance = owner.alliance
+        comp.run_while_dimmed = true
+        local cs = comp.state :: CompanionState
+        cs.comp_id = comp_id
+        cs.owner_tag = owner_tag or 0
+    end
+    return comp
+end
+
+function helpers.spawn_gospel_bodies(owner: Object, owner_tag: number?)
+    helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_1, owner_tag)
+    helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_2, owner_tag)
+    helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_3, owner_tag)
 end
 
 local function anti_navi_waits(side: number): boolean

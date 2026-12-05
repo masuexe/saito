@@ -9,56 +9,9 @@ local SPR, FX, SFX = h.SPR, h.FX, h.SFX
 local collision, regions, sparks = h.collision, h.regions, h.sparks
 
 -- =============================================================================
--- 0. HeatMan Back Flame (`Atk 0x50` `0x080AF374`, `"10-17"`) & Flame Pillar (`Atk 0x53` `0x080AFA08`, `"10-18"`):
---    - Back flame: `SpriteNoShadow` (`with_sprite`), `flip = alliance ^ 1`, mirrors HeatMan `visible`, `pos`, `anim` (`0`/`3`).
---    - Flame pillar: `SpriteHasShadow` (`ground`), `flip = alliance ^ 1`, `anim 0` (3f rise) -> `anim 1` (50f burn) -> `anim 2` (3f shrink).
+-- 0. HeatMan Flame Pillar (`Atk 0x53` `0x080AFA08`, `"10-18"`):
+--    `SpriteHasShadow` (`ground`), `flip = alliance ^ 1`, `anim 0` (3f rise) -> `anim 1` (50f burn) -> `anim 2` (3f shrink).
 -- =============================================================================
-local HEATMAN_BACK_KIND = new.kind {
-    id = "navis/heatman-back",
-    pool = "effect",
-    update = function(me: Object)
-        local l = me.lifecycle
-        if l == "init" then
-            local owner = me.related1
-            if not owner or battle.over() then
-                me:free()
-                return
-            end
-            local sp = me.sprite
-            sp:load(SPR.heatman_back)
-            sp.shadow = "with_sprite"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.pos = owner.pos
-            me.visible = owner.visible
-            me.sprite.alpha = owner.sprite.alpha
-            me.anim, me.anim_loaded = owner.anim, 0xFF
-            me.run_while_dimmed = true
-            me:set_lifecycle("update")
-            if me.visible then
-                me:update_sprite_while_dimmed()
-            end
-        elseif l == "update" then
-            local owner = me.related1
-            if not owner or battle.over() or owner.lifecycle == "destroy" or owner.action >= 0x1C then
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
-            me.pos = owner.pos
-            me.visible = owner.visible
-            me.sprite.alpha = owner.sprite.alpha
-            if me.anim ~= owner.anim then
-                me.anim, me.anim_loaded = owner.anim, 0xFF
-            end
-            if me.visible then
-                me:update_sprite_while_dimmed()
-            end
-        else
-            me:destroy()
-        end
-    end,
-}
-
 type HeatPillarState = { phase: number, tick: number }
 
 local HEATMAN_PILLAR_KIND = new.kind {
@@ -980,6 +933,7 @@ local GOSPEL_CTRL = new.kind {
                 h.move_navi(me, gx, 2)
                 me.sprite.palette = 0
                 me.sprite.color_shader = GOSPEL_SHADERS[s.elem] or 0
+                h.spawn_gospel_bodies(me)
                 battle.shake_camera(1, 20)
                 me.timer = 0
                 me.phase_init = 4
@@ -1063,6 +1017,7 @@ local GOSPEL_CTRL = new.kind {
                     me.timer = 3
                 end
             else
+                me.anim, me.anim_loaded = 0, 0xFF
                 h.end_navi(me)
                 return
             end
@@ -1125,24 +1080,34 @@ local PACK2_CTRL = new.kind {
                 local shd: "ground" | "with_sprite" = if s.mode == 4 then "with_sprite" else "ground"
                 h.begin_navi(me, sp, false, shd, SFX.navi_appear)
                 if s.mode == 1 then
-                    -- AE2E `Act30_HeatMan` (`0x08098D84`): spawn `Atk50` (`10-17` back flame) synced to HeatMan
-                    local back = battle.spawn(HEATMAN_BACK_KIND)
-                    if back then
-                        back.related1 = me
-                        back.panel_x, back.panel_y = me.panel_x, me.panel_y
-                        back.alliance = me.alliance
-                        back.run_while_dimmed = true
-                        me.related2 = back
-                    end
+                    h.spawn_companion(me, h.COMPANION.HEATMAN_BACK)
+                elseif s.mode == 2 then
+                    h.spawn_companion(me, h.COMPANION.TOADMAN_LILYPAD)
+                    me.anim, me.anim_loaded = 4, 0xFF
+                elseif s.mode == 3 then
+                    h.spawn_companion(me, h.COMPANION.THUNDERMAN_CLOUD)
+                elseif s.mode == 4 then
+                    h.spawn_companion(me, h.COMPANION.SNAKEMAN_POT)
+                    me.anim, me.anim_loaded = 4, 0xFF
                 elseif s.mode == 5 or s.mode == 6 then
                     -- AE2E `Act4C` (`0x080A17EA`) / `Act4D` (`0x080A1A4A`): GateMan warp-in `anim 4` (5f) -> `anim 0` (idle)
+                    me.anim, me.anim_loaded = 4, 0xFF
+                elseif s.mode == 8 then
+                    me.anim, me.anim_loaded = 4, 0xFF
+                elseif s.mode == 10 then
+                    h.spawn_companion(me, h.COMPANION.BASS_CAPE)
                     me.anim, me.anim_loaded = 4, 0xFF
                 end
                 h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), FX.warp, me.alliance)
                 me.timer = 0
                 me.phase_init = 4
             end
-            if (s.mode == 5 or s.mode == 6) and me.timer == 5 then
+            if
+                (s.mode == 2 and me.timer == 3)
+                or (s.mode == 4 and me.timer == 6)
+                or ((s.mode == 5 or s.mode == 6 or s.mode == 8) and me.timer == 5)
+                or (s.mode == 10 and me.timer == 4)
+            then
                 me.anim, me.anim_loaded = 0, 0xFF
             end
             me:update_sprite_while_dimmed()
@@ -1169,18 +1134,21 @@ local PACK2_CTRL = new.kind {
                     s.max_steps = 3
                     me.timer = 1
                 elseif s.mode == 2 then
+                    -- AE2E `Act22_ToadMan` (`0x08093EFA`): `anim 7` (9f windup) -> `anim 8` (singing loop) -> `anim 9` (8f end)
+                    me.anim, me.anim_loaded = 7, 0xFF
                     s.max_steps = 1
-                    me.timer = 10
+                    me.timer = 9
                 elseif s.mode == 3 then
-                    -- ThunMan: aborts if `x + 3*dir` is off-grid!
+                    -- ThunMan (`Act38` `0x0809B5C4`): aborts if `x + 3*dir` is off-grid; `anim 3` (5f) -> `anim 4` (cast) -> `anim 5` (5f)
                     local tx = me.panel_x + 3 * dir
                     if tx < 1 or tx > 6 then
                         h.end_navi(me)
                         return
                     end
+                    me.anim, me.anim_loaded = 3, 0xFF
                     s.a1 = tx
                     s.max_steps = 3
-                    me.timer = 10
+                    me.timer = 5
                 elseif s.mode == 4 then
                     -- SnakeMan Phase 1: collect unoccupied Broken/Missing holes on user's OWN territory!
                     local holes: { number } = {}
@@ -1260,7 +1228,9 @@ local PACK2_CTRL = new.kind {
                     s.a3 = cands[3] or 0
                     s.a4 = cands[4] or 0
                     s.a5 = cands[5] or 0
-                    me.timer = 8
+                    -- AE2E `Act54_NapalmMan` (`0x080A3574`): `anim 7` (20f aim) -> `anim 8` (fire per shell)
+                    me.anim, me.anim_loaded = 7, 0xFF
+                    me.timer = 20
                 elseif s.mode == 9 then
                     -- PharaohMan: coffin at `(x + dir, y)` fizzles if off-grid, hole, or occupied!
                     local cx, cy = me.panel_x + dir, me.panel_y
@@ -1291,7 +1261,8 @@ local PACK2_CTRL = new.kind {
                     end
                     me.timer = 18
                 else
-                    -- Bass V1/V2/V3: NO barrier/aura strip! 60f charge (`0x8F`) + 20 row waves (`0xE0`)!
+                    -- Bass V1/V2/V3 (`Act3F` `0x0809DAB2`): `anim 5` (charge) -> `anim 7` (15f) -> `anim 8` (20 waves)
+                    me.anim, me.anim_loaded = 5, 0xFF
                     h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), BASS_CHARGE_FX, bit32.bxor(side, 1))
                     battle.play_sound(SFX.barrier)
                     s.sub_phase = 0
@@ -1348,9 +1319,13 @@ local PACK2_CTRL = new.kind {
                 end
                 me.timer = 1
             elseif s.mode == 2 then
-                -- ToadMan: `45°` cone lock + homing `90`f Freeze note!
+                -- ToadMan (`Act22` `0x08093F10`): `anim 8` singing -> spawn `45°` cone homing note -> `anim 9` end
                 if s.step_n == 0 then
                     s.step_n = 1
+                    me.anim, me.anim_loaded = 8, 0xFF
+                    me.timer = 10
+                elseif s.step_n == 1 then
+                    s.step_n = 2
                     local sx = me.panel_x + dir
                     if field.valid(sx, me.panel_y) then
                         local best_idx = 0
@@ -1387,43 +1362,61 @@ local PACK2_CTRL = new.kind {
                             ns.lock_slot = best_idx
                         end
                     end
-                    me.timer = 52
+                    me.timer = 40
+                elseif s.step_n == 2 then
+                    s.step_n = 3
+                    me.anim, me.anim_loaded = 9, 0xFF
+                    me.timer = 8
                 else
+                    me.anim, me.anim_loaded = 0, 0xFF
                     h.end_navi(me)
                     return
                 end
             elseif s.mode == 3 then
-                -- ThunMan: 3 `"14-14"` bolts (`20`f apart) at `(x + 3*dir, 1..3)` + `Bubble 180f` + `break_empty`!
-                s.step_n += 1
-                if s.step_n <= 3 then
-                    local tx = s.a1
-                    local py = s.step_n
-                    field.highlight(tx, py)
-                    local wx, wy = field.center(tx, py)
-                    h.dim_effect(Vec3.new(wx, wy, 0), FX.thunder_bolt, side)
-                    h.dim_hitbox(me, {
-                        panel_x = tx,
-                        panel_y = py,
-                        element = 3, -- Elec
-                        z = 0,
-                        region = regions.single,
-                        hit_effect = sparks.elec,
-                        target = collision.hits_navis,
-                        self_type = collision.attack,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                        status = statuses.bubble,
-                    })
-                    field.break_empty(tx, py)
-                    battle.play_sound(SFX.lightning)
-                    me.timer = 20
+                -- ThunMan (`Act38` `0x0809B5D6`): `anim 4` lightning cast (3 bolts, 20f apart) -> `anim 5` (5f recover)
+                if s.sub_phase == 0 then
+                    s.sub_phase = 1
+                    me.anim, me.anim_loaded = 4, 0xFF
+                end
+                if s.sub_phase == 1 then
+                    s.step_n += 1
+                    if s.step_n <= 3 then
+                        local tx = s.a1
+                        local py = s.step_n
+                        field.highlight(tx, py)
+                        local wx, wy = field.center(tx, py)
+                        h.dim_effect(Vec3.new(wx, wy, 0), FX.thunder_bolt, side)
+                        h.dim_hitbox(me, {
+                            panel_x = tx,
+                            panel_y = py,
+                            element = 3, -- Elec
+                            z = 0,
+                            region = regions.single,
+                            hit_effect = sparks.elec,
+                            target = collision.hits_navis,
+                            self_type = collision.attack,
+                            damage = me.damage,
+                            stamina = me.stamina,
+                            hit_mod = 3,
+                            status = statuses.bubble,
+                        })
+                        field.break_empty(tx, py)
+                        battle.play_sound(SFX.lightning)
+                        me.timer = 20
+                    else
+                        s.sub_phase = 2
+                        me.anim, me.anim_loaded = 5, 0xFF
+                        me.timer = 5
+                    end
                 else
+                    me.anim, me.anim_loaded = 0, 0xFF
                     h.end_navi(me)
                     return
                 end
             elseif s.mode == 4 then
-                -- SnakeMan: Phase 1 (`sub_phase == 0`) own-hole snakes -> Phase 2 (`sub_phase == 1`) 3-shot gatling!
+                -- SnakeMan (`Act2A` `0x080967AE..0x08096808`):
+                --   sub_phase 0: own-hole snakes -> duck (`anim 3`) & warp pot -> emerge (`anim 8`, 5f)
+                --   sub_phase 1: gatling (`anim 9`) 3-shot burst -> retract (`anim 10`, 5f)
                 if s.sub_phase == 0 then
                     if s.step_n < s.max_steps then
                         local wave = 0
@@ -1473,14 +1466,16 @@ local PACK2_CTRL = new.kind {
                         return
                     end
                     h.move_navi(me, px, py)
+                    me.anim, me.anim_loaded = 8, 0xFF
                     battle.play_sound(SFX.warp)
                     s.sub_phase = 1
                     s.step_n = 0
-                    me.timer = 10
-                else
+                    me.timer = 5
+                elseif s.sub_phase == 1 then
                     s.step_n += 1
                     if s.step_n <= 3 then
                         if s.step_n == 1 then
+                            me.anim, me.anim_loaded = 9, 0xFF
                             battle.play_sound(SFX.snake_shot)
                         end
                         local sx = me.panel_x + s.step_n * dir
@@ -1502,9 +1497,13 @@ local PACK2_CTRL = new.kind {
                         end
                         me.timer = if s.step_n == 3 then 18 else 4
                     else
-                        h.end_navi(me)
-                        return
+                        me.anim, me.anim_loaded = 10, 0xFF
+                        s.sub_phase = 2
+                        me.timer = 5
                     end
+                else
+                    h.end_navi(me)
+                    return
                 end
             elseif s.mode == 5 then
                 -- GateMan V1..V3 (`Act4C` `0x080A1878..0x080A18FE`):
@@ -1594,9 +1593,10 @@ local PACK2_CTRL = new.kind {
                     return
                 end
             elseif s.mode == 8 then
-                -- NapalmMan: up to 5 arcing `Heat` shells (`10`f apart)!
+                -- NapalmMan (`Act54` `0x080A35A2`): up to 5 arcing `Heat` shells (`10`f apart, `anim 8` recoil)!
                 s.step_n += 1
                 if s.step_n <= s.max_steps then
+                    me.anim, me.anim_loaded = 8, 0xFF
                     local pk = if s.step_n == 1
                         then s.a1
                         elseif s.step_n == 2 then s.a2
@@ -1616,6 +1616,7 @@ local PACK2_CTRL = new.kind {
                     end
                     me.timer = if s.step_n >= s.max_steps then 42 else 10
                 else
+                    me.anim, me.anim_loaded = 0, 0xFF
                     h.end_navi(me)
                     return
                 end
@@ -1688,12 +1689,20 @@ local PACK2_CTRL = new.kind {
                     end
                 end
             else
-                -- Bass: 60f charge (`sub_phase == 0`), then 20 `"10-47"` row waves (`8` or `12`f apart)!
+                -- Bass (`Act3F` `0x0809DAC8..0x0809DB70`): 60f charge (`anim 5`) -> 15f windup (`anim 7`) -> 20 row waves (`anim 8`)!
                 if s.sub_phase == 0 then
                     s.sub_phase = 1
                     battle.play_sound(SFX.barrier)
                     me.timer = 26
+                elseif s.sub_phase == 1 then
+                    s.sub_phase = 2
+                    me.anim, me.anim_loaded = 7, 0xFF
+                    me.timer = 15
                 else
+                    if s.sub_phase == 2 then
+                        s.sub_phase = 3
+                        me.anim, me.anim_loaded = 8, 0xFF
+                    end
                     s.step_n += 1
                     if s.step_n <= 20 then
                         battle.shake_camera(1, 10)
@@ -1712,6 +1721,7 @@ local PACK2_CTRL = new.kind {
                         local dly = if bit32.btest(battle.rng_positive(), 2) then 12 else 8
                         me.timer = if s.step_n >= 20 then 42 else dly
                     else
+                        me.anim, me.anim_loaded = 0, 0xFF
                         h.end_navi(me)
                         return
                     end
