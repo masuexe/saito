@@ -979,7 +979,9 @@ impl Page {
             };
             // (A file that names none is named for itself.)
             let stem = path.file_stem().map(|s| clean_name(&s.to_string_lossy())).unwrap_or_default();
-            let name = crate::builds::store::new_name(Some(own.trim_end()).filter(|n| !n.is_empty()).unwrap_or(stem.trim_end()), &taken);
+            let raw_name = Some(own.trim_end()).filter(|n| !n.is_empty()).unwrap_or(stem.trim_end());
+            let safe_base = if crate::moderation::is_locally_blocked(raw_name) { "Custom" } else { raw_name };
+            let name = crate::builds::store::new_name(safe_base, &taken);
             ruleset.name = Name::Own(name.clone());
             let path = store::new_path(&kit.game, &name);
             if let Err(why) = store::write(&path, kit.content(), &kit.game, &ruleset) {
@@ -1261,6 +1263,11 @@ impl Page {
                 }
                 let name = name.trim_end();
                 if name.is_empty() {
+                    self.show(shell);
+                    return Outcome::Nothing;
+                }
+                if crate::moderation::is_locally_blocked(name) {
+                    shell.fail(crate::errors::UserError::NameNotAllowed);
                     self.show(shell);
                     return Outcome::Nothing;
                 }

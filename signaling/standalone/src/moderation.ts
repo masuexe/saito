@@ -16,6 +16,7 @@ import type http from "node:http";
 
 export const DEFAULT_PLAYER_NAME = "Player";
 const MAX_NAME_LEN = 16;
+const MAX_ENTITY_NAME_LEN = 32;
 const MAX_RULES_LEN = 64;
 const CACHE_MAX_ENTRIES = 4096;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -24,6 +25,35 @@ const RATE_WINDOW_MS = 60 * 1000;
 const TMS_TIMEOUT_MS = 4000;
 
 const BUILTIN_CUSTOM_WORDS = ["weenie", "nettai", "bigfarts"];
+
+/** Substrings avoided when randomly generating 6-char invite room codes. */
+const AVOIDED_ROOM_CODE_SUBSTRINGS = [
+	"8964",
+	"6489",
+	"4698",
+	"FUCK",
+	"CUNT",
+	"COCK",
+	"DICK",
+	"PORN",
+	"NAZI",
+	"RAPE",
+	"CNM",
+	"TMD",
+	"SB",
+	"2B",
+];
+
+/** True if a randomly generated room code avoids sensitive number/letter combinations. */
+export function isRoomCodeSafe(code: string): boolean {
+	const upper = code.toUpperCase();
+	for (const bad of AVOIDED_ROOM_CODE_SUBSTRINGS) {
+		if (upper.includes(bad)) {
+			return false;
+		}
+	}
+	return true;
+}
 
 const INVISIBLE_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
 const COMBINING_RE = /\p{Mn}/gu;
@@ -156,7 +186,7 @@ async function callTencentTms(
 	region: string,
 	bizType: string | undefined,
 	text: string,
-): Promise<"pass" | "block"> {
+): Promise<{ verdict: "pass" | "block"; label: string }> {
 	const host = "tms.tencentcloudapi.com";
 	const service = "tms";
 	const action = "TextModeration";
@@ -220,6 +250,7 @@ async function callTencentTms(
 	const json = (await resp.json()) as {
 		Response?: {
 			Suggestion?: string;
+			Label?: string;
 			Error?: { Code?: string; Message?: string };
 		};
 	};
@@ -227,11 +258,12 @@ async function callTencentTms(
 		throw new Error(`TMS error ${json.Response.Error.Code}: ${json.Response.Error.Message}`);
 	}
 	const suggestion = json.Response?.Suggestion;
+	const label = json.Response?.Label ?? "Unknown";
 	if (suggestion === "Pass") {
-		return "pass";
+		return { verdict: "pass", label };
 	}
 	if (suggestion === "Block" || suggestion === "Review") {
-		return "block";
+		return { verdict: "block", label };
 	}
 	throw new Error(`TMS unexpected suggestion: ${String(suggestion)}`);
 }
@@ -414,9 +446,10 @@ export class NameModerator {
 	async checkText(
 		raw: string,
 		ip: string,
-		options?: { maxLen?: number; bypassRateLimit?: boolean; allowEmpty?: boolean },
+		options?: { maxLen?: number; bypassRateLimit?: boolean; allowEmpty?: boolean; kind?: string },
 	): Promise<ModerationOutcome> {
 		const maxLen = options?.maxLen ?? MAX_NAME_LEN;
+		const kind = options?.kind ?? "name";
 		const cleaned = cleanDisplayText(raw, maxLen);
 
 		if (!cleaned) {
@@ -437,7 +470,7 @@ export class NameModerator {
 		}
 		for (const word of this.rules.blockCompact) {
 			if (compact.includes(word)) {
-				console.log(`[moderation] blocked hash=${shortHash(compact)} source=custom`);
+				console.log(`[moderation] blocked ip=${ip} kind=${kind} source=custom label=Custom hash=${shortHash(compact)}`);
 				return { status: "blocked", reason: "blocked", fallback: DEFAULT_PLAYER_NAME };
 			}
 		}
@@ -445,6 +478,9 @@ export class NameModerator {
 		// 2. LRU cache lookup (0 cost).
 		const cached = this.getCached(compact);
 		if (cached) {
+			if (!cached.allowed) {
+				console.log(`[moderation] blocked ip=${ip} kind=${kind} source=cache hash=${shortHash(compact)}`);
+			}
 			return cached.allowed
 				? { status: "allowed", name: cleaned }
 				: { status: "blocked", reason: "blocked", fallback: DEFAULT_PLAYER_NAME };
@@ -464,7 +500,7 @@ export class NameModerator {
 					: { status: "allowed", name: cleaned };
 			}
 			try {
-				const verdict = await callTencentTms(
+				const { verdict, label } = await callTencentTms(
 					this.config.tmsSecretId,
 					this.config.tmsSecretKey,
 					this.config.tmsRegion,
@@ -474,12 +510,12 @@ export class NameModerator {
 				const allowed = verdict === "pass";
 				this.setCached(compact, allowed);
 				if (!allowed) {
-					console.log(`[moderation] blocked hash=${shortHash(compact)} source=tms`);
+					console.log(`[moderation] blocked ip=${ip} kind=${kind} source=tms label=${label} hash=${shortHash(compact)}`);
 					return { status: "blocked", reason: "blocked", fallback: DEFAULT_PLAYER_NAME };
 				}
 				return { status: "allowed", name: cleaned };
 			} catch (err) {
-				console.error(`[moderation] Tencent TMS error hash=${shortHash(compact)}:`, err);
+				console.error(`[moderation] Tencent TMS error ip=${ip} kind=${kind} hash=${shortHash(compact)}:`, err);
 				return this.config.tmsFailClosed
 					? { status: "unavailable", reason: "unavailable" }
 					: { status: "allowed", name: cleaned };
@@ -541,7 +577,10 @@ export class NameModerator {
 			return true;
 		}
 		const rawName = (parsed as { name: string }).name;
-		const outcome = await this.checkText(rawName, ip, { maxLen: MAX_NAME_LEN });
+		const rawKind = (parsed as { kind?: unknown }).kind;
+		const kind = rawKind === "build" || rawKind === "ruleset" ? rawKind : "name";
+		const maxLen = kind === "name" ? MAX_NAME_LEN : MAX_ENTITY_NAME_LEN;
+		const outcome = await this.checkText(rawName, ip, { maxLen, kind });
 		switch (outcome.status) {
 			case "allowed":
 				sendJson(res, 200, { allowed: true, name: outcome.name });

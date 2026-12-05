@@ -464,3 +464,9 @@ msgstr "该文件不是有效的主题包。详情请查看日志文件。"
 
 msgid "Invalid theme"
 msgstr "无效的主题包"
+
+msgid "Name not allowed"
+msgstr "名称不可用"
+
+msgid "Please choose a different name."
+msgstr "请更换其他名称。"

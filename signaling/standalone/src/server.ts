@@ -1,7 +1,7 @@
 import http from "node:http";
 import crypto from "node:crypto";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
-import { NameModerator } from "./moderation.js";
+import { NameModerator, isRoomCodeSafe } from "./moderation.js";
 import { ReplayStore } from "./replays.js";
 
 /**
@@ -198,6 +198,21 @@ function other(role: Role): Role {
 }
 
 function newCode(): string {
+	for (let attempt = 0; attempt < 32; attempt++) {
+		let code = "";
+		while (code.length < CODE_LENGTH) {
+			const bytes = crypto.randomBytes(2 * CODE_LENGTH);
+			for (const b of bytes) {
+				if (b < 248 && code.length < CODE_LENGTH) {
+					code += ALPHABET[b % ALPHABET.length];
+				}
+			}
+		}
+		if (isRoomCodeSafe(code)) {
+			return code;
+		}
+	}
+	// Fallback if all attempts somehow collided (astronomically unlikely).
 	let code = "";
 	while (code.length < CODE_LENGTH) {
 		const bytes = crypto.randomBytes(2 * CODE_LENGTH);
