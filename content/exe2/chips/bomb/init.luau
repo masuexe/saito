@@ -386,6 +386,7 @@ PRISM_KIND = new.kind {
         elseif l == "update" then
             if battle.over() then
                 if me.has_collision then
+                    me.collision:remove()
                     me.collision:set_region(nil)
                 end
                 obstacle.unregister(me)
@@ -623,6 +624,7 @@ local TREEBOM_KIND = new.kind {
         elseif l == "update" then
             if battle.over() then
                 if me.has_collision then
+                    me.collision:remove()
                     me.collision:set_region(nil)
                 end
                 me.visible = false
@@ -870,6 +872,7 @@ local BLKBOMB_KIND = new.kind {
         elseif l == "update" then
             if battle.over() or me.hp == 0 then
                 if me.has_collision then
+                    me.collision:remove()
                     me.collision:set_region(nil)
                 end
                 obstacle.unregister(me)

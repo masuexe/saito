@@ -9032,4 +9032,96 @@ mod tests {
         let moved_or_broken = h.first_kind(&b2, "rockcube/rock").is_none_or(|r| b2.objects.get(r).panel.x > 4);
         assert!(moved_or_broken, "AirShot physical push must still slide RockCube forward");
     }
+
+    #[test]
+    fn exe3_poltrgst_and_prism_clear_panel_collision_masks_s229() {
+        use saito_battle::input::keys;
+
+        let h = Exe3Harness::new();
+
+        // 1. S-229: Poltrgst throws RockCube at (3,2); its panel collision mask must be cleared
+        //    so a subsequent AreaGrab steals the entire front column (3,1..=3) cleanly.
+        let (mut b, mut l) = h.fight();
+        h.warp(&mut b, 0, 2, 2);
+        h.warp(&mut b, 1, 5, 1);
+        h.load_hand(&mut b, 0, &["rockcube", "poltrgst"]);
+        for t in 0..180 {
+            Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        let cube_ref = h.first_kind(&b, "rockcube/rock").expect("RockCube must spawn at (3,2)");
+        let cube_obj = b.objects.get(cube_ref);
+        assert_eq!((cube_obj.panel.x, cube_obj.panel.y), (3, 2), "RockCube must spawn at (3,2)");
+        assert_ne!(
+            b.field.panel(3, 2).unwrap().flags & 0x0080_0000,
+            0,
+            "settled RockCube must register neutral obstacle flag on (3,2) (dimmed={} action={} flags={:#x} mask={:#x})",
+            b.is_dimmed(),
+            cube_obj.action,
+            b.field.panel(3, 2).unwrap().flags,
+            b.collision.masks[2 * 8 + 3],
+        );
+
+        // Move P0 away from column 3 so (3,1..=3) are completely empty once the cube is thrown.
+        h.warp(&mut b, 0, 1, 1);
+        for t in 0..240 {
+            Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert!(!b.is_dimmed(), "Poltrgst dimming must finish");
+        assert!(h.first_kind(&b, "rockcube/rock").is_none(), "Poltrgst must consume RockCube");
+        assert_eq!(
+            b.field.panel(3, 2).unwrap().flags & 0x0080_0000,
+            0,
+            "Poltrgst must remove obstacle collision flag from (3,2)"
+        );
+        assert_eq!(
+            b.collision.masks[2 * 8 + 3],
+            0,
+            "no stale collision slot bits may remain on empty panel (3,2)"
+        );
+
+        h.load_hand(&mut b, 1, &["areagrab"]);
+        for t in 0..180 {
+            Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+        }
+        for y in 1..=3 {
+            assert_eq!(
+                b.field.panel(3, y).unwrap().alliance,
+                1,
+                "AreaGrab must steal empty panel (3,{y}) after Poltrgst"
+            );
+        }
+
+        // 2. Prism destroyed by panel turning into a hole must also clear its collision mask.
+        let (mut b2, mut l2) = h.fight();
+        h.warp(&mut b2, 0, 1, 2);
+        h.warp(&mut b2, 1, 6, 1);
+        h.load_hand(&mut b2, 0, &["prism"]);
+        for t in 0..60 {
+            Exe3Harness::step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert!(h.first_kind(&b2, "trap/prism").is_some(), "Prism must settle at (4,2)");
+        assert_ne!(
+            b2.field.panel(4, 2).unwrap().flags & 0x0080_0000,
+            0,
+            "settled Prism must register neutral obstacle flag on (4,2)"
+        );
+
+        let missing = saito_battle::field::PanelType(
+            h.content.rules().panels.names.iter().position(|n| n == "missing").unwrap() as u8,
+        );
+        let p = b2.field.panel_mut(4, 2).unwrap();
+        p.kind = missing;
+        p.display_kind = missing;
+        p.flags &= !0x10;
+        for _ in 0..8 {
+            Exe3Harness::step(&mut b2, &mut l2, 0, 0);
+        }
+        assert!(h.first_kind(&b2, "trap/prism").is_none(), "Prism must break over hole");
+        assert_eq!(
+            b2.field.panel(4, 2).unwrap().flags & 0x0080_0000,
+            0,
+            "broken Prism must clear its collision flag on (4,2)"
+        );
+        assert_eq!(b2.collision.masks[2 * 8 + 4], 0, "no stale collision bits may remain on (4,2)");
+    }
 }

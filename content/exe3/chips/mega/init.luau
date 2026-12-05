@@ -1325,7 +1325,12 @@ local POLTRGST_KIND = new.kind {
                             ps.flip_val = if obj.sprite.hflip then 1 else 0
                             ps.shadow_ground = sh_ground
                         end
+                        if obj.has_collision then
+                            obj.collision:remove()
+                            obj.collision:set_region(nil)
+                        end
                         obj:unreserve_panel(obj.future_panel_x, obj.future_panel_y)
+                        obstacle.release_tracking(obj)
                         obstacle.unregister(obj)
                         obj.hp = 0
                         obj.visible = false
