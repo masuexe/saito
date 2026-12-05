@@ -4141,4 +4141,240 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
         }
         assert!(tested_ld, "must test LavaDrag within 60 seeds");
     }
+
+    // (q) Wave 2 remaining Navi & PA animations and companion sprites:
+    //     ToadMan (`08-0a` anim 4/7/8/9 + `10-28` lilypad `hflip == false`),
+    //     ThunMan (`08-0b` anim 3/4/5 + `10-44` cloud `hflip == true`),
+    //     SnakeMan (`08-08` anim 4/8/9 + `10-21` pot `hflip == true`),
+    //     NapalmMn (`08-10` anim 4/7/8),
+    //     Bass (`08-12` anim 4/5/7/8 + `10-46` cape `hflip == true`),
+    //     Gospel (`08-07` + `10-58/59/5a` body parts `hflip == true`, synced `color_shader`).
+    for (chip_key, code, main_spr, req_anims, comp_spr, comp_hflip) in [
+        ("toadman", 'T', "toadman", &[4u8, 7, 8][..], Some("toadman-lilypad"), false),
+        ("thunman", 'T', "thunderman", &[3u8, 4, 5][..], Some("thunderman-cloud"), true),
+        ("snakeman", 'S', "snakeman", &[4u8, 8, 9][..], Some("snakeman-pot"), true),
+        ("napalmmn", 'N', "napalmman", &[4u8, 7, 8][..], None, true),
+        ("bass", 'F', "bass", &[4u8, 5, 7, 8][..], Some("bass-cape"), true),
+    ] {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[(chip_key, code)], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 315);
+        let mut seen_anims = std::collections::BTreeSet::new();
+        let mut saw_comp = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..380 {
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                let name = sprite_name(sp);
+                if name == Some(main_spr) {
+                    seen_anims.insert(b.objects.get(r).anim);
+                }
+                if comp_spr.is_some() && name == comp_spr {
+                    assert_eq!(
+                        sp.look.hflip, comp_hflip,
+                        "side-0 {chip_key} companion {comp_spr:?} hflip mismatch"
+                    );
+                    saw_comp = true;
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        for &a in req_anims {
+            assert!(
+                seen_anims.contains(&a),
+                "{chip_key} ({main_spr}) must play ROM anim {a} (saw {seen_anims:?})"
+            );
+        }
+        if let Some(cs) = comp_spr {
+            assert!(saw_comp, "{chip_key} must spawn companion sprite {cs}");
+        }
+    }
+
+    // Gospel (`FireGspl`) must spawn all 3 body parts (`10-58/59/5a`) with synced `hflip == true` and `color_shader == 0x0008`!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("firegspl", 'X')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 316);
+        let mut saw_parts = [false; 3];
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..220 {
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                for (idx, part_name) in ["gospel-body-1", "gospel-body-2", "gospel-body-3"].iter().enumerate() {
+                    if sprite_name(sp) == Some(*part_name) {
+                        assert!(sp.look.hflip, "side-0 {part_name} must be hflipped");
+                        assert_eq!(sp.look.color_shader, 0x0008, "FireGspl {part_name} must mirror Fire shader 0x0008");
+                        saw_parts[idx] = true;
+                    }
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(
+            saw_parts.iter().all(|&x| x),
+            "FireGspl must spawn all 3 gospel-body-1..3 companion sprites (saw {saw_parts:?})"
+        );
+    }
+
+    // BodyGrd PA (`Act4A`): ShadowMan plays `anim 4` (appear) and `anim 3` (vanish to ceiling),
+    // and shuriken (`10-1c`) has `hflip == true` and `pos.z == 0`!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(
+                &content,
+                &make_folder(
+                    &content,
+                    &[
+                        ("dropdown", '*'), ("dropdown", '*'), ("dropdown", '*'), ("dropdown", '*'), ("dropdown", '*'),
+                        ("antidmg", '*'), ("antidmg", '*'), ("antidmg", '*'), ("antidmg", '*'), ("antidmg", '*'),
+                        ("shadoman", 'S'), ("shadoman", 'S'), ("shadoman", 'S'), ("shadoman", 'S'), ("shadoman", 'S'),
+                    ],
+                    ("cannon", 'A'),
+                    None,
+                ),
+            )
+            .unwrap();
+        let dd_h = ids::chip(&content, "exe2", "dropdown").unwrap();
+        let ad_h = ids::chip(&content, "exe2", "antidmg").unwrap();
+        let sm_h = ids::chip(&content, "exe2", "shadoman").unwrap();
+        let mut tested_bg = false;
+        for seed in 1..=80u32 {
+            let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut probe = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                probe.tick(&idle, TickEvents::default());
+                if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            let dd = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == dd_h));
+            let ad = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == ad_h));
+            let sm = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == sm_h));
+            if let (Some(dd), Some(ad), Some(sm)) = (dd, ad, sm) {
+                let (mut b, _, _) = start_fight_with_picks(
+                    &content,
+                    &p0_side,
+                    &base,
+                    &[ScreenChoice::Pick(dd as u8), ScreenChoice::Pick(ad as u8), ScreenChoice::Pick(sm as u8)],
+                    seed,
+                );
+                let mut saw_a4 = false;
+                let mut saw_a3 = false;
+                let mut saw_shur = false;
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+                for _ in 0..220 {
+                    for r in b.objects.in_order() {
+                        let sp = b.objects.sprite(r);
+                        match sprite_name(sp) {
+                            Some("shadoman") => {
+                                let a = b.objects.get(r).anim;
+                                if a == 4 { saw_a4 = true; }
+                                if a == 3 { saw_a3 = true; }
+                            }
+                            Some("shadow-shuriken") => {
+                                assert!(sp.look.hflip, "side-0 BodyGrd shuriken must be hflipped");
+                                assert_eq!(b.objects.get(r).pos.z, 0, "BodyGrd shuriken must be at z=0");
+                                saw_shur = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    b.tick(&idle, TickEvents::default());
+                }
+                assert!(saw_a4 && saw_a3, "BodyGrd ShadowMan must play anim 4 (appear) and anim 3 (vanish)");
+                assert!(saw_shur, "BodyGrd must spawn shadow-shuriken");
+                tested_bg = true;
+                break;
+            }
+        }
+        assert!(tested_bg, "must test BodyGrd PA within 80 seeds");
+    }
+
+    // Darkness PA (`Act57` + `Act59`): Gospel spawns `gospel-body-1..3` and plays `anim 3`;
+    // Bass spawns `bass-cape` (`10-46`) and plays `anim 4` and `anim 11`!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(
+                &content,
+                &make_folder(
+                    &content,
+                    &[
+                        ("bassv3", 'X'), ("bassv3", 'X'), ("bassv3", 'X'), ("bassv3", 'X'), ("bassv3", 'X'),
+                        ("antinavi", '*'), ("antinavi", '*'), ("antinavi", '*'), ("antinavi", '*'), ("antinavi", '*'),
+                        ("firegspl", 'X'), ("firegspl", 'X'), ("firegspl", 'X'), ("firegspl", 'X'), ("firegspl", 'X'),
+                    ],
+                    ("cannon", 'A'),
+                    None,
+                ),
+            )
+            .unwrap();
+        let bs_h = ids::chip(&content, "exe2", "bassv3").unwrap();
+        let an_h = ids::chip(&content, "exe2", "antinavi").unwrap();
+        let fg_h = ids::chip(&content, "exe2", "firegspl").unwrap();
+        let mut tested_dk = false;
+        for seed in 1..=80u32 {
+            let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut probe = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                probe.tick(&idle, TickEvents::default());
+                if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            let bs = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == bs_h));
+            let an = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == an_h));
+            let fg = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == fg_h));
+            if let (Some(bs), Some(an), Some(fg)) = (bs, an, fg) {
+                let (mut b, _, _) = start_fight_with_picks(
+                    &content,
+                    &p0_side,
+                    &base,
+                    &[ScreenChoice::Pick(bs as u8), ScreenChoice::Pick(an as u8), ScreenChoice::Pick(fg as u8)],
+                    seed,
+                );
+                // Keep p1 alive past Gospel's 3000 breath so Darkness transitions into Bass's swoop!
+                let p1 = b.player(1).unwrap();
+                b.objects.get_mut(p1).hp = 9999;
+                b.objects.get_mut(p1).max_hp = 9999;
+                let mut saw_g_a3 = false;
+                let mut saw_g_body = false;
+                let mut saw_b_a4 = false;
+                let mut saw_b_a11 = false;
+                let mut saw_b_cape = false;
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+                for _ in 0..240 {
+                    for r in b.objects.in_order() {
+                        let sp = b.objects.sprite(r);
+                        match sprite_name(sp) {
+                            Some("gospel") if b.objects.get(r).anim == 3 => saw_g_a3 = true,
+                            Some("gospel-body-1") => saw_g_body = true,
+                            Some("bass") => {
+                                let a = b.objects.get(r).anim;
+                                if a == 4 { saw_b_a4 = true; }
+                                if a == 11 { saw_b_a11 = true; }
+                            }
+                            Some("bass-cape") => saw_b_cape = true,
+                            _ => {}
+                        }
+                    }
+                    b.tick(&idle, TickEvents::default());
+                }
+                assert!(saw_g_a3 && saw_g_body, "Darkness Gospel must play anim 3 and spawn gospel-body-1..3");
+                assert!(saw_b_a4 && saw_b_a11 && saw_b_cape, "Darkness Bass must play anim 4/11 and spawn bass-cape");
+                tested_dk = true;
+                break;
+            }
+        }
+        assert!(tested_dk, "must test Darkness PA within 80 seeds");
+    }
 }

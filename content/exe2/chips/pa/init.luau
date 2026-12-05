@@ -131,6 +131,7 @@ local SFX = {
     tick = asset.sound("timebomb-tick"), -- 0x8A
     tick_last = asset.sound("timebomb-last"), -- 0x8B
     shield = asset.sound("shield"), -- 0x8C
+    invisible = asset.sound("invisible"), -- 0x91
     fade = asset.sound("fade"), -- 0x93
     burst = asset.sound("burst"), -- 0x94
     warp = asset.sound("warp"), -- 0xA8
@@ -1924,27 +1925,51 @@ local function lowest_hp_enemy_target(side: number): (number?, number?)
     return nil, nil
 end
 
-type BodyGrdState = { hits: number }
-
 local BODYGRD_CTRL = new.kind {
     id = "pa/bodygrd-controller",
     pool = "effect",
-    state = { hits = "u8" },
+    state = { hits = "u8", vanished = "bool" },
     update = navi_helpers.navi_phases {
         name = "BodyGrd",
         no_anti_navi = true,
-        appear = navi_helpers.appear_standard(SPR.shadoman, false),
-        effect = function(me: Object)
-            local s = me.state :: BodyGrdState
+        appear = function(me: Object): boolean
             if me.phase_init == 0 then
-                s.hits = 0
+                navi_helpers.begin_navi(me, SPR.shadoman, false, "ground", SFX.appear)
+                -- AE2E `Act4A` (`0x080A0C7A`): appear `anim 4` (6f) -> `anim 0`
+                me.anim, me.anim_loaded = 4, 0xFF
                 me.timer = 0
                 me.phase_init = 4
             end
-            if me.timer > 0 then
-                me.timer -= 1
+            if me.timer == 6 then
+                me.anim, me.anim_loaded = 0, 0xFF
+            end
+            me:update_sprite_while_dimmed()
+            me.timer += 1
+            return me.timer >= 20
+        end,
+        effect = function(me: Object)
+            local s = me.state :: { hits: number, vanished: boolean }
+            if me.phase_init == 0 then
+                -- AE2E `Act4A` (`0x080A0CFE`): vanish to ceiling `anim 3` (6f, SFX `0x91`), then rain 18 shurikens
+                s.hits = 0
+                s.vanished = false
+                me.anim, me.anim_loaded = 3, 0xFF
+                battle.play_sound(SFX.invisible)
+                me.timer = 6
+                me.phase_init = 4
                 me:update_sprite_while_dimmed()
                 return
+            end
+            if me.timer > 0 then
+                me.timer -= 1
+                if me.visible then
+                    me:update_sprite_while_dimmed()
+                end
+                return
+            end
+            if not s.vanished then
+                s.vanished = true
+                me.visible = false
             end
             local tx, ty = lowest_hp_enemy_target(me.alliance)
             if not tx or not ty then
@@ -1974,7 +1999,6 @@ local BODYGRD_CTRL = new.kind {
             else
                 me.timer = 19
             end
-            me:update_sprite_while_dimmed()
         end,
         leave = navi_helpers.leave_standard(),
     },
@@ -2120,10 +2144,11 @@ local DARKNESS_CTRL = new.kind {
             if me.phase_init == 0 then
                 local side = me.alliance
                 local gx = if side == 0 then 2 else 5
-                navi_helpers.begin_navi(me, SPR.gospel, false)
+                navi_helpers.begin_navi(me, SPR.gospel, false, "with_sprite", SFX.appear)
                 me.sprite.palette = 4
+                me.element = 1
                 navi_helpers.move_navi(me, gx, 2, 0)
-                battle.play_sound(SFX.appear)
+                navi_helpers.spawn_gospel_bodies(me, 1)
                 me.timer = 0
                 me.phase_init = 4
             end
@@ -2138,6 +2163,7 @@ local DARKNESS_CTRL = new.kind {
             local dmg = if me.damage > 0 then me.damage else 3000
             if me.phase_init == 0 then
                 s.stage = 0
+                me.anim, me.anim_loaded = 3, 0xFF
                 me.timer = 0
                 me.phase_init = 4
             end
@@ -2155,25 +2181,31 @@ local DARKNESS_CTRL = new.kind {
                 end
                 s.stage = 2
                 me.timer = 0
+                me.element = 2
                 local tx, ty = navi_helpers.enemy_target(side)
                 local dir = if side == 0 then 1 else -1
                 local bx = math.clamp(tx - dir, 1, 6)
                 me.sprite:load(SPR.bass)
                 me.sprite.palette = 0
-                me.sprite.shadow = "with_sprite"
+                me.sprite.shadow = "ground"
                 me.sprite:set_flip(bit32.bxor(side, 1))
-                me.anim, me.anim_loaded = 0, 0xFF
+                -- AE2E `Act59_DarknessBass` (`0x080A536A`): `anim 4` (appear) -> `anim 0` -> `anim 11` (swoop strike)
+                me.anim, me.anim_loaded = 4, 0xFF
                 navi_helpers.move_navi(me, bx, ty, 0x28_0000)
+                navi_helpers.spawn_companion(me, navi_helpers.COMPANION.BASS_CAPE, 2)
                 battle.play_sound(SFX.bass_countdown)
                 navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x50_0000), FX.countdown_3, 0)
             elseif s.stage == 2 then
-                if me.timer == 12 then
+                if me.timer == 4 then
+                    me.anim, me.anim_loaded = 0, 0xFF
+                elseif me.timer == 12 then
                     navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x50_0000), FX.countdown_2, 0)
                 elseif me.timer == 24 then
                     navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x50_0000), FX.countdown_1, 0)
                 elseif me.timer == 36 then
                     s.stage = 3
                     me.timer = 0
+                    me.anim, me.anim_loaded = 11, 0xFF
                     battle.play_sound(SFX.bass_swoop)
                     local tx, ty = navi_helpers.enemy_target(side)
                     local dir = if side == 0 then 1 else -1
