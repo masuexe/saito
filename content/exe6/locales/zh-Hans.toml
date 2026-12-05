@@ -122,7 +122,7 @@ language = "zh-Hans"
 "dolthdr1" = { name = "人偶雷电1", description = "向前方施展\n贯穿的雷电攻击!" }
 "dolthdr2" = { name = "人偶雷电2", description = "向前方施展\n贯穿的雷电攻击!" }
 "dolthdr3" = { name = "人偶雷电3", description = "向前方施展\n贯穿的雷电攻击!" }
-"drilarm" = { name = "钻椎臂", description = "向前方2格范围\n进行电钻攻击!\n将敌人推远!" }
+"drilarm" = { name = "钻锥臂", description = "向前方2格范围\n进行电钻攻击!\n将敌人推远!" }
 "dripshwr" = { name = "水柱花洒", description = "向前方前进3格\n使用旋转花洒\n对周围8格进行攻击" }
 "drkrecov" = { name = "黑暗回复", description = "\n\n" }
 "drksword" = { name = "黑暗剑", description = "\n\n" }
@@ -653,7 +653,7 @@ language = "zh-Hans"
 "charged_shot.patch-cards/darkman/charge" = "Ⓑ集气稻草人"
 "charged_shot.patch-cards/diveman/charge" = "Ⓑ集气广域射击"
 "charged_shot.patch-cards/django/charge" = "Ⓑ集气太阳枪"
-"charged_shot.patch-cards/grndman/charge" = "Ⓑ集气钻椎臂"
+"charged_shot.patch-cards/grndman/charge" = "Ⓑ集气钻锥臂"
 "charged_shot.patch-cards/gunner/charge" = "Ⓑ集气气力机枪"
 "charged_shot.patch-cards/handy/charge" = "Ⓑ集气定时炸弹"
 "charged_shot.patch-cards/iceman/charge" = "Ⓑ集气冰之种子"

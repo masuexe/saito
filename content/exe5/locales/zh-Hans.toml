@@ -129,9 +129,9 @@ language = "zh-Hans"
 "django" = { name = "强戈", description = "将前方敌人\n关进棺材里\n并用太阳光攻击！" }
 "django-ds" = { name = "强戈\uE008", description = "将前方敌人\n关进棺材里\n并用太阳光攻击！" }
 "django-sp" = { name = "强戈\uE003", description = "将前方敌人\n关进棺材里\n并用太阳光攻击！" }
-"drilarm1" = { name = "钻椎臂1", description = "向前方2格范围\n进行电钻攻击！\n将敌人推远！" }
-"drilarm2" = { name = "钻椎臂2", description = "向前方2格范围\n进行电钻攻击！\n将敌人推远！" }
-"drilarm3" = { name = "钻椎臂3", description = "向前方2格范围\n进行电钻攻击！\n将敌人推远！" }
+"drilarm1" = { name = "钻锥臂1", description = "向前方2格范围\n进行电钻攻击！\n将敌人推远！" }
+"drilarm2" = { name = "钻锥臂2", description = "向前方2格范围\n进行电钻攻击！\n将敌人推远！" }
+"drilarm3" = { name = "钻锥臂3", description = "向前方2格范围\n进行电钻攻击！\n将敌人推远！" }
 "drilmode" = { name = "钻锥模式", description = "未定" }
 "drklance" = { name = "黑暗枪", description = "从背后袭击\n松懈下来的\n敌人吧" }
 "drkrecov" = { name = "黑暗回复", description = "有着惊人的\n回复能力・・・" }
@@ -678,7 +678,7 @@ language = "zh-Hans"
 "charged_shot.megaman/cannball" = "Ⓑ集气炮丸"
 "charged_shot.megaman/card-shield" = "Ⓑ集气盾"
 "charged_shot.megaman/circgun" = "Ⓑ集气旋转枪"
-"charged_shot.megaman/drilarm1" = "Ⓑ集气钻椎臂"
+"charged_shot.megaman/drilarm1" = "Ⓑ集气钻锥臂"
 "charged_shot.megaman/drksword" = "Ⓑ集气黑暗剑"
 "charged_shot.megaman/fire-arm" = "Ⓑ集气火焰臂"
 "charged_shot.megaman/heat-shot" = "Ⓑ集气热焰散弹"
