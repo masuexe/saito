@@ -513,8 +513,8 @@ local LANCE_KIND = new.kind {
                 me:free()
                 return
             end
-            -- ROM 0x080DE5DC..0x080DE5F4: `collision.push_back` (ColRow 0x4B), `hit_mod = 0`, armed immediately!
-            me:setup_collision(collision.push_back, collision.hits_navis, 0)
+            -- ROM 0x080DE5DC..0x080DE5F4: `collision.wind_pull` (ColRow 0x4B, actor-only pull), `hit_mod = 0`, armed immediately!
+            me:setup_collision(collision.wind_pull, collision.hits_navis, 0)
             me.collision:set_hit_effect(sparks.wood)
             me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
             me.collision:set_region(regions.single)
