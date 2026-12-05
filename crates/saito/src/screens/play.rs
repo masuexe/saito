@@ -731,7 +731,8 @@ impl Play {
     // ---- Making a link -----------------------------------------------------------------------------------
 
     /// Make a link `way`, with the chosen build. What keeps it from being made is the control's problem.
-    /// Runs a moderation gate on the player's name and chosen build name before opening/joining an online room.
+    /// Runs a moderation gate on the player's name, chosen build name, and (when hosting) custom ruleset name
+    /// before opening/joining an online room.
     fn connect(&mut self, shell: &mut Shell, way: Way) -> Result<(), UserError> {
         self.pending_connect = None;
         self.drop_session(shell);
@@ -745,31 +746,54 @@ impl Play {
         if crate::moderation::is_locally_blocked(&build_name) {
             return Err(UserError::NameNotAllowed);
         }
+        let ruleset_name = if matches!(way, Way::Invite) {
+            self.opening_settings(shell).and_then(|s| match s.ruleset.name {
+                saito_match::ruleset::Name::Own(own) => {
+                    let trimmed = own.trim();
+                    (!trimmed.is_empty()).then(|| trimmed.to_string())
+                }
+                _ => None,
+            })
+        } else {
+            None
+        };
+        if let Some(name) = &ruleset_name
+            && crate::moderation::is_locally_blocked(name)
+        {
+            return Err(UserError::NameNotAllowed);
+        }
 
         let online_room = matches!(way, Way::Invite | Way::Code(_));
-        let check_player = online_room && !crate::moderation::is_safe_default(&shell.settings.name);
-        let check_build = online_room && !build_name.trim().is_empty();
-        if check_player || check_build {
+        let mut checks: Vec<(String, &'static str)> = Vec::new();
+        if online_room {
+            if !crate::moderation::is_safe_default(&shell.settings.name) {
+                checks.push((shell.settings.name.clone(), "name"));
+            }
+            if !build_name.trim().is_empty() {
+                checks.push((build_name, "build"));
+            }
+            if let Some(name) = ruleset_name {
+                checks.push((name, "ruleset"));
+            }
+        }
+        if !checks.is_empty() {
             let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
                 return Err(UserError::ServerUnreachable);
             };
-            let player_name = shell.settings.name.clone();
             let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
             let slot_bg = slot.clone();
             self.pending_connect = Some((way, slot));
             let _ = slint::spawn_local(async move {
-                let outcome = if check_player {
-                    let first = crate::moderation::check_name_online(&base, &player_name).await;
-                    match first {
-                        crate::moderation::NameCheckOutcome::Allowed(_) if check_build => {
-                            crate::moderation::check_text_online(&base, &build_name, "build").await
-                        }
-                        other => other,
+                let mut final_outcome = crate::moderation::NameCheckOutcome::Allowed(String::new());
+                for (text, kind) in checks {
+                    let outcome = crate::moderation::check_text_online(&base, &text, kind).await;
+                    if !matches!(outcome, crate::moderation::NameCheckOutcome::Allowed(_)) {
+                        final_outcome = outcome;
+                        break;
                     }
-                } else {
-                    crate::moderation::check_text_online(&base, &build_name, "build").await
-                };
-                *slot_bg.borrow_mut() = Some(outcome);
+                    final_outcome = outcome;
+                }
+                *slot_bg.borrow_mut() = Some(final_outcome);
             });
             return Ok(());
         }
@@ -4100,6 +4124,11 @@ impl Screen for Play {
                     shell.fail(UserError::ServerUnreachable);
                 }
             }
+        }
+        if let Some(outcome) = self.rules.as_mut().map(|p| p.frame(shell))
+            && !matches!(outcome, Outcome::Nothing)
+        {
+            self.ruleset_outcome(shell, outcome);
         }
         if self.spectate_dir.is_open() && self.spectate_dir.poll(now) {
             self.show_room_browser(shell);

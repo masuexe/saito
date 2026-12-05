@@ -1021,6 +1021,11 @@ impl Editor {
                 }
             }
         }
+        if let Some(outcome) = self.rules.as_mut().map(|p| p.frame(shell))
+            && !matches!(outcome, Outcome::Nothing)
+        {
+            self.ruleset_outcome(shell, outcome);
+        }
     }
 
     /// After a tab's call: record an undo step, save the build if it changed, and refresh the frame.

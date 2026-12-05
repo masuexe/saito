@@ -199,13 +199,31 @@ fn played(view: &ReplaysView, when: u64) -> Played {
     }
 }
 
+/// Sanitize a player name embedded in replay metadata against the local blocklist,
+/// preserving empty strings so callers can substitute a role label or leave blank.
+fn replay_display_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        String::new()
+    } else if crate::moderation::is_locally_blocked(trimmed) {
+        crate::moderation::DEFAULT_PLAYER_NAME.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn name_or_role(view: &ReplaysView, raw: &str, side: u8) -> String {
+    let shown = replay_display_name(raw);
+    if shown.is_empty() {
+        if side == 0 { view.get_p1().into() } else { view.get_p2().into() }
+    } else {
+        shown
+    }
+}
+
 /// A side's player as shown: their name, or which player they were where the replay has none.
 fn name(view: &ReplaysView, info: &Info, side: u8) -> String {
-    match info.names[side.min(1) as usize].trim() {
-        "" if side == 0 => view.get_p1().into(),
-        "" => view.get_p2().into(),
-        name => name.to_string(),
-    }
+    name_or_role(view, &info.names[side.min(1) as usize], side)
 }
 
 /// How a set went for `side`: 1 won, 2 lost, 3 drawn, 0 not finished; and the rounds it won and lost.
@@ -947,8 +965,8 @@ impl Replays {
         let mut rows = Vec::with_capacity(self.feed.items.len());
         for item in &self.feed.items {
             let when = played(&view, item.played_at);
-            let p1 = if item.names[0].trim().is_empty() { view.get_p1().to_string() } else { item.names[0].clone() };
-            let p2 = if item.names[1].trim().is_empty() { view.get_p2().to_string() } else { item.names[1].clone() };
+            let p1 = name_or_role(&view, &item.names[0], 0);
+            let p2 = name_or_role(&view, &item.names[1], 1);
             let versus = view.invoke_versus(p1.into(), p2.into());
             let score_text = if item.score[0] > 0 || item.score[1] > 0 {
                 format!("{}–{}", item.score[0], item.score[1])
@@ -1080,8 +1098,8 @@ impl Replays {
                 return;
             };
             let when = played(&view, item.played_at);
-            let p1 = if item.names[0].trim().is_empty() { view.get_p1().to_string() } else { item.names[0].clone() };
-            let p2 = if item.names[1].trim().is_empty() { view.get_p2().to_string() } else { item.names[1].clone() };
+            let p1 = name_or_role(&view, &item.names[0], 0);
+            let p2 = name_or_role(&view, &item.names[1], 1);
             view.set_selected(true);
             view.set_playable(true);
             view.set_still(false);
@@ -1309,7 +1327,7 @@ impl Replays {
             self.sides = replay.info.open_setups.then(|| saito_match::binary::read_match(ready.content(), &replay.match_bytes).ok()).flatten().map(|m| (Box::new(m.sides), m.random_battle));
             let ui = shell.ui();
             let view = ui.global::<ReplaysView>();
-            let card = |of: u8| VersusCard { role: if of == 0 { view.get_p1() } else { view.get_p2() }, name: replay.info.names[of as usize].as_str().into(), ..VersusCard::default() };
+            let card = |of: u8| VersusCard { role: if of == 0 { view.get_p1() } else { view.get_p2() }, name: replay_display_name(&replay.info.names[of as usize]).into(), ..VersusCard::default() };
             let cards = [card(side), card(side ^ 1)];
             self.close_sheet(shell);
             self.opening = Some(path.to_path_buf());
@@ -1345,7 +1363,7 @@ impl Replays {
         let view = ui.global::<ReplaysView>();
         // (The console shown has its side at the left. A card says who played, and nothing of what they
         // brought.)
-        let card = |of: u8| VersusCard { role: if of == 0 { view.get_p1() } else { view.get_p2() }, name: replay.info.names[of as usize].as_str().into(), ..VersusCard::default() };
+        let card = |of: u8| VersusCard { role: if of == 0 { view.get_p1() } else { view.get_p2() }, name: replay_display_name(&replay.info.names[of as usize]).into(), ..VersusCard::default() };
         let cards = [card(side), card(side ^ 1)];
         self.close_sheet(shell);
         self.opening = Some(path.to_path_buf());
@@ -2549,5 +2567,15 @@ mod tests {
         assert_eq!(score(&won, 1), (2, 1, 2));
         assert_eq!(score(&outcome(&[Some(1), None], Some(BattleResult::Drawn)), 1), (3, 1, 0));
         assert_eq!(score(&outcome(&[Some(1)], None), 0), (0, 0, 1));
+    }
+
+    #[test]
+    fn replay_display_name_sanitizes_blocked_and_preserves_empty_or_clean() {
+        assert_eq!(replay_display_name(""), "");
+        assert_eq!(replay_display_name("   "), "");
+        assert_eq!(replay_display_name("  Lan  "), "Lan");
+        assert_eq!(replay_display_name("Player"), "Player");
+        assert_eq!(replay_display_name("nettai"), crate::moderation::DEFAULT_PLAYER_NAME);
+        assert_eq!(replay_display_name("n_e_t_t_a_i"), crate::moderation::DEFAULT_PLAYER_NAME);
     }
 }

@@ -186,6 +186,8 @@ pub struct Page {
     keys: Vec<Option<u16>>,
     key: Option<u16>,
     programs: Vec<Item>,
+    /// In-flight online moderation check for a custom ruleset rename: `(candidate_name, outcome_slot)`.
+    pending_rename: Option<(String, Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
 }
 
 /// Update limit rows in place when row count is unchanged so stepping one row only updates that row
@@ -235,6 +237,7 @@ impl Page {
             keys: Vec::new(),
             key: None,
             programs: Vec::new(),
+            pending_rename: None,
         };
         let ui = shell.ui();
         let view = ui.global::<RulesetView>();
@@ -915,6 +918,7 @@ impl Page {
         copy.name = Name::Own(name.clone());
         self.shown = Pickable { ruleset: copy, path: Some(store::new_path(&self.kit.game, &name)) };
         self.viewed = false;
+        self.pending_rename = None;
         self.save(shell);
         self.show(shell);
         shell.sound.play(Cue::Pick);
@@ -996,6 +1000,7 @@ impl Page {
             Some(made) => {
                 self.shown = made;
                 self.viewed = false;
+                self.pending_rename = None;
                 self.show(shell);
                 shell.sound.play(Cue::Pick);
                 Outcome::Changed(self.shown.clone())
@@ -1262,31 +1267,78 @@ impl Page {
                     return Outcome::Nothing;
                 }
                 let name = name.trim_end();
-                if name.is_empty() {
+                let unchanged = matches!(&self.shown.ruleset.name, Name::Own(own) if own == name);
+                if name.is_empty() || unchanged {
+                    self.pending_rename = None;
                     self.show(shell);
                     return Outcome::Nothing;
                 }
                 if crate::moderation::is_locally_blocked(name) {
+                    self.pending_rename = None;
                     shell.fail(crate::errors::UserError::NameNotAllowed);
                     self.show(shell);
                     return Outcome::Nothing;
                 }
-                let name = crate::builds::store::new_name(name, &self.taken());
-                let from = self.shown.ruleset.name.clone();
-                match self.change(shell, |r, _| r.name = Name::Own(name)) {
-                    Outcome::Changed(to) => {
-                        crate::rulesets::rename(shell, &self.kit, &from, &to.ruleset.name);
-                        Outcome::Renamed { from, to }
-                    }
-                    // (The same name, or Esc: the header's field shows it as it is kept.)
-                    outcome => {
-                        self.show(shell);
-                        outcome
-                    }
-                }
+                let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
+                    self.pending_rename = None;
+                    shell.fail(crate::errors::UserError::ServerUnreachable);
+                    self.show(shell);
+                    return Outcome::Nothing;
+                };
+                let candidate = name.to_string();
+                let slot = Rc::new(std::cell::RefCell::new(None));
+                let slot_bg = slot.clone();
+                let candidate_bg = candidate.clone();
+                self.pending_rename = Some((candidate, slot));
+                let _ = slint::spawn_local(async move {
+                    let outcome = crate::moderation::check_text_online(&base, &candidate_bg, "ruleset").await;
+                    *slot_bg.borrow_mut() = Some(outcome);
+                });
+                Outcome::Nothing
             }
             _ => Outcome::Nothing,
         }
+    }
+
+    fn apply_rename(&mut self, shell: &mut Shell, name: &str) -> Outcome {
+        let name = crate::builds::store::new_name(name, &self.taken());
+        let from = self.shown.ruleset.name.clone();
+        match self.change(shell, |r, _| r.name = Name::Own(name)) {
+            Outcome::Changed(to) => {
+                crate::rulesets::rename(shell, &self.kit, &from, &to.ruleset.name);
+                Outcome::Renamed { from, to }
+            }
+            // (The same name, or Esc: the header's field shows it as it is kept.)
+            outcome => {
+                self.show(shell);
+                outcome
+            }
+        }
+    }
+
+    /// Poll any pending online moderation check for a custom ruleset rename.
+    pub fn frame(&mut self, shell: &mut Shell) -> Outcome {
+        let arrived = self.pending_rename.as_ref().and_then(|(_, slot)| slot.borrow_mut().take());
+        if let Some(outcome) = arrived {
+            let (candidate, _) = self.pending_rename.take().unwrap();
+            return match outcome {
+                crate::moderation::NameCheckOutcome::Allowed(clean) => {
+                    let final_name = if clean.is_empty() { candidate } else { clean };
+                    self.apply_rename(shell, &final_name)
+                }
+                crate::moderation::NameCheckOutcome::Blocked => {
+                    shell.fail(crate::errors::UserError::NameNotAllowed);
+                    self.show(shell);
+                    Outcome::Nothing
+                }
+                crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
+                    shell.fail(crate::errors::UserError::ServerUnreachable);
+                    self.show(shell);
+                    Outcome::Nothing
+                }
+            };
+        }
+        Outcome::Nothing
     }
 
     /// The focus moved: along the categories, the category under it is shown.
