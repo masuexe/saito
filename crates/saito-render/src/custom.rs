@@ -1424,8 +1424,9 @@ impl Window {
             return;
         }
         let a = v.assets;
+        let slot_face = slot_code_face(&a.letters.slot_codes);
         for (first, count, code, slot, glyph) in std::mem::take(&mut self.codes) {
-            let face = if slot { crate::numbers::Face::SlotCodes } else { crate::numbers::Face::ChipCodes };
+            let face = if slot { slot_face } else { crate::numbers::Face::ChipCodes };
             if !face.font().covers(&code.to_string()) {
                 continue;
             }
@@ -2666,6 +2667,23 @@ pub(crate) fn align_of(a: saito_assets::letters::TextAlign) -> Align {
 
 /// A chip code's letter: A to Z, then `*` (none for the special codes past
 /// it).
+/// Pick the slot-code vector font matching the ROM's extracted glyph widths:
+/// slim 4x5 1px-stroke letters (median width <= 5, e.g. EXE2) use
+/// `Face::ThinSlotCodes`, while bold 6x5 2px-stroke letters (EXE3-EXE6) use
+/// `Face::SlotCodes`.
+fn slot_code_face(set: &saito_assets::letters::GlyphLetters) -> crate::numbers::Face {
+    let mut widths: Vec<u8> = set.glyphs.iter().flatten().map(|g| g.face[2]).collect();
+    if widths.is_empty() {
+        return crate::numbers::Face::SlotCodes;
+    }
+    widths.sort_unstable();
+    if widths[widths.len() / 2] <= 5 {
+        crate::numbers::Face::ThinSlotCodes
+    } else {
+        crate::numbers::Face::SlotCodes
+    }
+}
+
 fn code_letter(code: u8) -> Option<char> {
     match code {
         0..26 => Some(char::from(b'A' + code)),
@@ -3958,5 +3976,29 @@ mod tests {
         assert_eq!(item.face, 0x14A5);
         assert_eq!(item.shadow, None);
         assert!(item.ink.is_none(), "EXE2 chip name uses thin DialogueFont, not outlined HudFont8x16");
+    }
+
+    #[test]
+    fn slot_code_face_selects_thin_font_for_narrow_rom_glyphs() {
+        let cell = |w: u8| {
+            Some(saito_assets::letters::CellLetter {
+                face: [6, 1, w, 5],
+                fill: vec![4; 5],
+                rim: None,
+                shadow: None,
+            })
+        };
+        // EXE2-like 4x5 glyphs (median width 4) -> ThinSlotCodes
+        let mut narrow = saito_assets::letters::GlyphLetters::default();
+        narrow.glyphs = vec![cell(4), cell(4), cell(4), cell(1), cell(5)];
+        assert_eq!(slot_code_face(&narrow), crate::numbers::Face::ThinSlotCodes);
+
+        // EXE3-EXE6-like 6x5 glyphs (median width 6) -> SlotCodes
+        let mut wide = saito_assets::letters::GlyphLetters::default();
+        wide.glyphs = vec![cell(6), cell(6), cell(6), cell(2), cell(7)];
+        assert_eq!(slot_code_face(&wide), crate::numbers::Face::SlotCodes);
+
+        // Empty fallback -> SlotCodes
+        assert_eq!(slot_code_face(&saito_assets::letters::GlyphLetters::default()), crate::numbers::Face::SlotCodes);
     }
 }

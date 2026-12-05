@@ -532,6 +532,9 @@ struct Placed {
     unit: usize,
     /// The font whose glyph it is.
     font: FontId,
+    /// Whether this glyph came from a CJK run (`cjk(ch)`): CJK ideographs
+    /// have no Latin descenders and must not be squeezed at the Latin baseline.
+    cjk: bool,
 }
 
 /// A button mark's ring, in frame pixels as `Placed`: its center and outer
@@ -588,7 +591,11 @@ impl GlyphKey {
             font: g.font,
             width: g.width.map_or(0, |w| (w * 16.0).round() as i32),
             weight: g.weight.map_or(0, |w| (w * 16.0).round() as i32),
-            shorten: shorten.map(|f| Shorten { factor: (f * 1024.0).round() as i32, baseline: texels(-g.y * k), floor: texels(-g.y * k - floor) }),
+            shorten: shorten.map(|f| Shorten {
+                factor: if g.cjk { 1024 } else { (f * 1024.0).round() as i32 },
+                baseline: texels(-g.y * k),
+                floor: texels(-g.y * k - floor),
+            }),
             spread: 0,
         }
     }
@@ -622,7 +629,9 @@ impl Shorten {
                 p.y = baseline + (p.y - baseline) * k;
             }
         };
-        squeeze(points, self.factor as f32 / 1024.0);
+        if self.factor < 1024 {
+            squeeze(points, self.factor as f32 / 1024.0);
+        }
         // (The outline's points bound its curves.)
         let lowest = points.iter().map(|p| p.y).fold(f32::INFINITY, f32::min);
         if lowest < floor && floor < baseline {
@@ -745,7 +754,8 @@ impl TextRenderer {
             return;
         }
         let shorten = self.shorten(role);
-        let floor = st.rows - st.baseline - SHADOW_MOST;
+        let bottom_pad = if matches!(role, Role::FittedDialogue) { 0.0 } else { SHADOW_MOST };
+        let floor = st.rows - st.baseline - bottom_pad;
         for line in text.lines() {
             // (Fitted to no box: narrowing makes no other glyphs.)
             let layout = self.fit(line, role, f32::INFINITY);
@@ -979,7 +989,7 @@ impl TextRenderer {
                     let (x, y) = (pen + gap + ring / 2.0, cap * size / 2.0);
                     for (id, gx, gy) in glyphs {
                         let (gx, gy) = (x - advance / 2.0 + gx, y - cap * small / 2.0 + gy);
-                        out.glyphs.push(Placed { id, x: gx, y: gy, size: small, width, weight, stretch: 1.0, unit: i, font: lettering });
+                        out.glyphs.push(Placed { id, x: gx, y: gy, size: small, width, weight, stretch: 1.0, unit: i, font: lettering, cjk: false });
                     }
                     out.rings.push(Ring { x, y, radius: ring / 2.0, unit: i });
                     pen += ring + 2.0 * gap;
@@ -998,7 +1008,7 @@ impl TextRenderer {
                     for (glyphs, w, y) in [(top, top_w, letter_cap + between), (bottom, bottom_w, 0.0)] {
                         for (id, gx, gy) in glyphs {
                             let gx = x0 + (cell - w) / 2.0 + gx * STACK_STRETCH;
-                            out.glyphs.push(Placed { id, x: gx, y: y + gy, size: small, width, weight: heavier, stretch: STACK_STRETCH, unit: i, font: lettering });
+                            out.glyphs.push(Placed { id, x: gx, y: y + gy, size: small, width, weight: heavier, stretch: STACK_STRETCH, unit: i, font: lettering, cjk: false });
                         }
                     }
                     pen = x0 + cell + gap;
@@ -1021,7 +1031,7 @@ impl TextRenderer {
                         let at = start + c.source.start as usize;
                         let unit = chars.partition_point(|&(k, _)| k <= at).saturating_sub(1);
                         for g in c.glyphs {
-                            out.glyphs.push(Placed { id: g.id, x: pen + g.x, y: rise + g.y, size, width, weight, stretch: 1.0, unit, font: lettering });
+                            out.glyphs.push(Placed { id: g.id, x: pen + g.x, y: rise + g.y, size, width, weight, stretch: 1.0, unit, font: lettering, cjk: kana });
                             pen += g.advance;
                         }
                     });
@@ -2431,5 +2441,38 @@ mod tests {
         // Every lit pixel must stay inside rows [8*4, 24*4) — never spilling into chip art below.
         let max_y = (0..w * h).filter(|&i| out[i] != 0).map(|i| i / w).max().unwrap();
         assert!(max_y < (8 + 16) * scale, "descender spilled past 16px box: max_y={max_y}");
+    }
+
+    #[test]
+    fn fitted_cjk_glyphs_keep_full_bottom_strokes_without_latin_descender_squeeze() {
+        let mut r = TextRenderer::new(bundled_font(Cut::Simplified).clone());
+        let scale = 5;
+        let (w, h) = (WIDTH * scale, HEIGHT * scale);
+        let render = |r: &mut TextRenderer, role: Role| {
+            let item = TextItem::new("隐身1", role, Rect::new(8, 8, 64, 16), 0x7FFF, None);
+            let frame = crate::render::Frame {
+                pixels: vec![0; WIDTH * HEIGHT],
+                depth: vec![u32::MAX; WIDTH * HEIGHT],
+                text: vec![item],
+                glide: None,
+                ..crate::render::Frame::default()
+            };
+            let mut out = vec![0u32; w * h];
+            crate::present::present(&frame, Some(r), &mut out, w, h);
+            out
+        };
+        let cell_out = render(&mut r, Role::Cell);
+        let fitted_out = render(&mut r, Role::FittedDialogue);
+        let max_y = |buf: &[u32]| (0..w * h).filter(|&i| buf[i] != 0).map(|i| i / w).max().unwrap();
+        let baseline_y = (8 + 14) * scale;
+        let box_bottom_y = (8 + 16) * scale;
+        let fitted_max = max_y(&fitted_out);
+        let cell_max = max_y(&cell_out);
+        // Hanzi like 隐/身 extend naturally below the katakana-aligned baseline (~1 frame px)
+        // and must not be squashed flat onto the baseline line by Latin descender shortening.
+        assert!(fitted_max > baseline_y + 2, "CJK bottom strokes were squashed at baseline: fitted_max={fitted_max}, baseline_y={baseline_y}");
+        assert!(fitted_max < box_bottom_y, "CJK glyph spilled past 16px box: fitted_max={fitted_max}, box_bottom_y={box_bottom_y}");
+        // Bottom extent should closely match unshortened Cell weight (within 2 output pixels).
+        assert!((fitted_max as i32 - cell_max as i32).abs() <= 2, "fitted_max={fitted_max} diverged from cell_max={cell_max}");
     }
 }
