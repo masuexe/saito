@@ -9124,4 +9124,65 @@ mod tests {
         );
         assert_eq!(b2.collision.masks[2 * 8 + 4], 0, "no stale collision bits may remain on (4,2)");
     }
+
+    #[test]
+    fn exe3_gelrain_rom_targeting_and_column_advance() {
+        use saito_battle::input::keys;
+
+        let h = Exe3Harness::new();
+
+        // 1. Enemy standing on (5,2) with column 4 empty:
+        //    Drops 1..3 steal (4,1..=3), then dynamic rescan advances to column 5,
+        //    stealing (5,1) and (5,3) while hitting the enemy on (5,2) for 150 Aqua dmg.
+        {
+            let (mut b, mut l) = h.fight();
+            h.warp(&mut b, 0, 2, 2);
+            h.warp(&mut b, 1, 5, 2);
+            h.load_hand(&mut b, 0, &["gelrain"]);
+            for t in 0..400 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed(), "GelRain must finish dimming");
+            for y in 1..=3 {
+                assert_eq!(b.field.panel(4, y).unwrap().alliance, 0, "GelRain must steal (4,{y})");
+            }
+            assert_eq!(b.field.panel(5, 1).unwrap().alliance, 0, "GelRain must advance and steal (5,1)");
+            assert_eq!(b.field.panel(5, 2).unwrap().alliance, 1, "GelRain must not steal enemy-occupied (5,2)");
+            assert_eq!(b.field.panel(5, 3).unwrap().alliance, 0, "GelRain must advance and steal (5,3)");
+            assert_eq!(
+                b.objects.get(b.player(1).unwrap()).hp,
+                850,
+                "GelRain must drop onto enemy-occupied (5,2) for 150 Aqua dmg (not skip occupied panels)"
+            );
+        }
+
+        // 2. Enemy standing on (4,2):
+        //    Drops 1..3 steal (4,1) and (4,3) and hit (4,2) once (150);
+        //    column rescan finds (4,2) still enemy-owned and drops remaining 3 gels on (4,2) too (4x150 = 600 dmg).
+        {
+            let (mut b, mut l) = h.fight();
+            h.warp(&mut b, 0, 2, 2);
+            h.warp(&mut b, 1, 4, 2);
+            h.load_hand(&mut b, 0, &["gelrain"]);
+            for t in 0..400 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed(), "GelRain must finish dimming");
+            assert_eq!(b.field.panel(4, 1).unwrap().alliance, 0, "GelRain must steal (4,1)");
+            assert_eq!(b.field.panel(4, 2).unwrap().alliance, 1, "GelRain must not steal enemy-occupied (4,2)");
+            assert_eq!(b.field.panel(4, 3).unwrap().alliance, 0, "GelRain must steal (4,3)");
+            for y in 1..=3 {
+                assert_eq!(
+                    b.field.panel(5, y).unwrap().alliance,
+                    1,
+                    "GelRain must keep targeting uncaptured (4,2) instead of advancing to col 5"
+                );
+            }
+            assert_eq!(
+                b.objects.get(b.player(1).unwrap()).hp,
+                400,
+                "GelRain must hit enemy on (4,2) 4 times (600 total Aqua dmg)"
+            );
+        }
+    }
 }
