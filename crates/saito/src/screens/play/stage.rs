@@ -936,18 +936,7 @@ fn available_themes_named(games: &Games, ready: &Ready) -> Vec<(String, String, 
 }
 
 fn resolve_theme(games: &Games, ready: &Ready, game: &str, song: &str) -> Option<SoundParts> {
-    if let Some(parts) = music::sound(games, ready, &Music::Theme { game: game.to_string(), song: song.to_string() }) {
-        // Note: `music::sound` returns game's own sound when `games.read(game)` is None; prefer `ready` directly if same game.
-        if games.read(game).is_some() {
-            return Some(parts);
-        }
-    }
-    if game == ready.content().game()
-        && let (Some(sound), Some(theme)) = (ready.loaded.sound.as_ref(), ready.loaded.theme(song))
-    {
-        return Some(sound.parts(ready.content(), Some(&theme)));
-    }
-    None
+    music::resolve_theme(games, ready, game, song)
 }
 
 fn theme_for_game(games: &Games, ready: &Ready, song: &str) -> Option<SoundParts> {
@@ -1500,5 +1489,68 @@ mod tests {
         );
         assert!(empty_pres.is_none());
         assert!(empty_rec.is_empty());
+    }
+
+    /// S-228: Audio-only Vol. 1 BGM tracks (`exe1` / `exe2` in `games.extra_sound`, not in
+    /// `games.read`) must resolve properly in `StageMode::Custom` and decoded replay
+    /// presentations (`v1|custom|...`), instead of falling back to the battle game's own default BGM.
+    #[test]
+    fn custom_and_replay_presentation_resolve_vol1_extra_bgm_tracks() {
+        let mut games = all_games();
+        let ready = games.read("exe6").unwrap();
+        let content = ready.content();
+        let default_bg = content.stage_background().unwrap();
+
+        let template_bank = ready.loaded.sound.as_ref().unwrap().bank.clone();
+        let mut looping_song = template_bank.songs[0].clone().unwrap();
+        looping_song.tracks = vec![saito_audio::m4a::bank::Track {
+            commands: vec![saito_audio::m4a::bank::Command::Goto(0)],
+        }];
+        let mut extra_bank = (*template_bank).clone();
+        extra_bank.songs = vec![Some(looping_song); 0x26];
+        let extra_bank = Arc::new(extra_bank);
+        games.insert_extra_sound("exe1", extra_bank.clone());
+        games.insert_extra_sound("exe2", extra_bank);
+
+        let favs = vec![
+            "exe1/electrical-crisis".to_string(),
+            "exe6/boss-battle".to_string(),
+            "exe2/magnetic-airplane".to_string(),
+        ];
+        let mut bound = BTreeMap::new();
+        bound.insert("exe1/electrical-crisis".to_string(), "exe6:graveyard".to_string());
+        bound.insert("exe6/boss-battle".to_string(), "exe6:comp".to_string());
+        bound.insert("exe2/magnetic-airplane".to_string(), "exe6:acdc-area".to_string());
+
+        music::reset_favorite_cursor();
+        let fav_stage = StageConfig { mode: StageMode::Favorites, rounds: vec![] };
+        let (_live_pres, recorded) = fav_stage.resolve_presentation_with_favorites(
+            &games,
+            &ready,
+            123,
+            2,
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: Some(&bound) },
+        );
+        assert_eq!(
+            recorded,
+            "v1|custom|exe6:graveyard|exe1/electrical-crisis;exe6:comp|exe6/boss-battle;exe6:acdc-area|exe2/magnetic-airplane"
+        );
+
+        let decoded = StageConfig::decode_presentation(&recorded).expect("decode recorded custom");
+        let mut replay_pres = decoded.build_presentation(&games, &ready, 123, 2);
+        let r0 = (replay_pres.resolver)(RoundContext { round: 0, wins: 0, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
+        let r1 = (replay_pres.resolver)(RoundContext { round: 1, wins: 1, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
+        let r2 = (replay_pres.resolver)(RoundContext { round: 2, wins: 1, losses: 1, max_rounds: 3, first_to: 2, default_background: default_bg });
+
+        let exe1_song = saito_extract::gba_bgm_track("exe1", "electrical-crisis").unwrap().song_id;
+        let exe6_song = song_num(&games, "exe6", "boss-battle");
+        let exe2_song = saito_extract::gba_bgm_track("exe2", "magnetic-airplane").unwrap().song_id;
+
+        assert_eq!(content.background_of(r0.background.unwrap()), Some(("exe6", "graveyard")));
+        assert_eq!(resolved_song(&r0.sound, content), Some((1, exe1_song)));
+        assert_eq!(content.background_of(r1.background.unwrap()), Some(("exe6", "comp")));
+        assert_eq!(resolved_song(&r1.sound, content), Some((0, exe6_song)));
+        assert_eq!(content.background_of(r2.background.unwrap()), Some(("exe6", "acdc-area")));
+        assert_eq!(resolved_song(&r2.sound, content), Some((1, exe2_song)));
     }
 }

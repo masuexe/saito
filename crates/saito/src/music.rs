@@ -516,23 +516,29 @@ pub fn reset_favorite_cursor() {
     FAVORITE_SEQ_CURSOR.store(0, Ordering::Relaxed);
 }
 
+/// Resolve an explicit `(game, song)` theme into [`SoundParts`] for a battle of `ready`,
+/// checking loaded playable games (`games.read`), `ready` itself, and audio-only Vol. 1
+/// extra sound banks (`games.extra_sound`, e.g. `exe1`/`exe2`). Returns `None` if neither
+/// a playable game nor an extra bank provides `(game, song)`.
+pub fn resolve_theme(games: &Games, ready: &Ready, game: &str, song: &str) -> Option<SoundParts> {
+    let sound = ready.loaded.sound.as_ref()?;
+    let content = ready.content();
+    let theme = games
+        .read(game)
+        .and_then(|of| of.loaded.theme(song))
+        .or_else(|| (game == content.game()).then(|| ready.loaded.theme(song)).flatten())
+        .or_else(|| resolve_extra_theme(games, game, song))?;
+    Some(sound.parts(content, Some(&theme)))
+}
+
 /// Resolve all currently available, looping favorite tracks as `(game, song, SoundParts)` in
 /// the player's saved favorite order. Unavailable games or non-looping entries are silently skipped.
 pub fn resolve_favorites(games: &Games, ready: &Ready, favorites: &[String]) -> Vec<(String, String, SoundParts)> {
-    let Some(sound) = ready.loaded.sound.as_ref() else {
-        return Vec::new();
-    };
-    let content = ready.content();
     let mut out = Vec::new();
     for key in favorites {
         let Some((game, song)) = parse_track_key(key) else { continue };
-        let theme = games
-            .read(game)
-            .and_then(|of| of.loaded.theme(song))
-            .or_else(|| (game == content.game()).then(|| ready.loaded.theme(song)).flatten())
-            .or_else(|| resolve_extra_theme(games, game, song));
-        if let Some(theme) = theme {
-            out.push((game.to_string(), song.to_string(), sound.parts(content, Some(&theme))));
+        if let Some(parts) = resolve_theme(games, ready, game, song) {
+            out.push((game.to_string(), song.to_string(), parts));
         }
     }
     out
