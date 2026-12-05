@@ -1315,7 +1315,7 @@ fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
                 b_gp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
                 b_gp.tick(&[idle.clone(), idle.clone()], TickEvents::default());
                 assert!(b_gp.is_dimmed(), "Gater (Chip 298) MUST be a screen-dimming PA in AE2E!");
-                for _ in 0..240 {
+                for _ in 0..340 {
                     b_gp.tick(&[idle.clone(), idle.clone()], TickEvents::default());
                 }
                 assert!(!b_gp.is_dimmed(), "Gater dimming must finish cleanly");
@@ -1336,7 +1336,7 @@ fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
                     b_gm.tick(&[idle.clone(), idle.clone()], TickEvents::default());
                 }
                 b_gm.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-                for _ in 0..240 {
+                for _ in 0..340 {
                     b_gm.tick(&[idle.clone(), idle.clone()], TickEvents::default());
                 }
                 assert_eq!(b_gm.objects.get(p1).hp, 800, "GateMan V3 (5 x 40) + Prism must relay 200 Null damage!");
@@ -2458,7 +2458,7 @@ fn exe2_batch3_program_advances_rom_fidelity() {
         b_gt.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
         settle(&mut b_gt, 25);
         b_gt.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_gt, 300, "Gater");
+        run_until_undim(&mut b_gt, 360, "Gater");
         assert_eq!(b_gt.objects.get(p1_gt).hp, 1000, "Gater must NOT strip LifeAur3 (100 < 200 threshold)!");
 
         // `Darkness` vs `LifeAur3` (`200`): Gospel's `3000` breath shatters `LifeAur3`, then Bass's `3000` Earthbreaker deletes `p1` AND breaks `(5, 1)` & `(5, 3)`!
@@ -3689,5 +3689,129 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
             b2.tick(&idle, TickEvents::default());
         }
         assert!(saw_aura, "LifeAur1 chip must spawn barrier-aura visual");
+    }
+
+    // (i) GateMan (`Act4C` + `Atk82`): plays open-chest `anim 5` & close-chest `anim 7`;
+    //     soldiers (`10-55`, `hflip == true` on side 0) play 32f `anim 0` (`WithSprite`) before `anim 1` (`Ground`).
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("gateman", 'G')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 308);
+        let mut saw_gate_open = false;
+        let mut saw_gate_close = false;
+        let mut saw_sol_anim0 = false;
+        let mut saw_sol_anim1 = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..280 {
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                match sprite_name(sp) {
+                    Some("gateman") => {
+                        let a = b.objects.get(r).anim;
+                        if a == 5 {
+                            saw_gate_open = true;
+                        } else if a == 7 {
+                            saw_gate_close = true;
+                        }
+                    }
+                    Some("gater-1") => {
+                        assert!(sp.look.hflip, "side-0 GateMan soldier (10-55) must be hflipped (AE2E 0x080B6B60)");
+                        let a = b.objects.get(r).anim;
+                        if a == 0 {
+                            assert_eq!(sp.look.shadow, Shadow::WithSprite);
+                            saw_sol_anim0 = true;
+                        } else if a == 1 {
+                            assert_eq!(sp.look.shadow, Shadow::Ground);
+                            saw_sol_anim1 = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_gate_open && saw_gate_close, "GateMan must play anim 5 (open) and anim 7 (close)");
+        assert!(saw_sol_anim0 && saw_sol_anim1, "GateMan soldier must play anim 0 (jump-out) then anim 1 (march)");
+    }
+
+    // (j) Gater PA (`Act4E` + `Act4F` + `Atk88`): GateMan plays `anim 5`/`anim 7` (NEVER `anim 6`),
+    //     partner MegaMan plays `anim 40` push pose, and 3-wave sequence finishes cleanly.
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(
+                &content,
+                &make_folder(
+                    &content,
+                    &[
+                        ("wind", '*'), ("wind", '*'), ("wind", '*'), ("wind", '*'), ("wind", '*'),
+                        ("fan", '*'), ("fan", '*'), ("fan", '*'), ("fan", '*'), ("fan", '*'),
+                        ("gateman", 'G'), ("gateman", 'G'), ("gateman", 'G'), ("gateman", 'G'), ("gateman", 'G'),
+                    ],
+                    ("cannon", 'A'),
+                    Some(0),
+                ),
+            )
+            .unwrap();
+        let wind_h = ids::chip(&content, "exe2", "wind").unwrap();
+        let fan_h = ids::chip(&content, "exe2", "fan").unwrap();
+        let gate_h = ids::chip(&content, "exe2", "gateman").unwrap();
+        let mut tested_gater_anim = false;
+        for seed in 1..=60u32 {
+            let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut probe = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                probe.tick(&idle, TickEvents::default());
+                if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            let w = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == wind_h));
+            let f = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == fan_h));
+            let g = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == gate_h));
+            if let (Some(w), Some(f), Some(g)) = (w, f, g) {
+                let (mut b, _, _) = start_fight_with_picks(
+                    &content,
+                    &p0_side,
+                    &base,
+                    &[ScreenChoice::Pick(w as u8), ScreenChoice::Pick(f as u8), ScreenChoice::Pick(g as u8)],
+                    seed,
+                );
+                let mut saw_gater_open = false;
+                let mut saw_gater_close = false;
+                let mut saw_mm_push = false;
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+                for _ in 0..320 {
+                    for r in b.objects.in_order() {
+                        let sp = b.objects.sprite(r);
+                        match sprite_name(sp) {
+                            Some("gateman") => {
+                                let a = b.objects.get(r).anim;
+                                assert_ne!(a, 6, "Gater GateMan must NOT use boss cannon anim 6");
+                                if a == 5 {
+                                    saw_gater_open = true;
+                                } else if a == 7 {
+                                    saw_gater_close = true;
+                                }
+                            }
+                            Some("megaman") if b.objects.get(r).anim == 40 => {
+                                saw_mm_push = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    b.tick(&idle, TickEvents::default());
+                }
+                assert!(saw_gater_open && saw_gater_close, "Gater GateMan must cycle anim 5 (open) and anim 7 (close)");
+                assert!(saw_mm_push, "Gater partner MegaMan must play anim 40 push pose");
+                tested_gater_anim = true;
+                break;
+            }
+        }
+        assert!(tested_gater_anim, "must test Gater animation sequence within 60 seeds");
     }
 }
