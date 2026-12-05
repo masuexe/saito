@@ -71,6 +71,7 @@ export struct LibraryRow {
 
 // One ingredient chip inside a P.A. recipe variant row.
 export struct PaIngredient {
+    icon: image,
     name: string,
     code: string,
     kind: ChipKind,
@@ -1339,10 +1340,12 @@ component PaRowView inherits Rectangle {
     }
 
     // Ingredient pills strip (up to 4 chips, sized to natural width and clamped evenly inside the middle zone).
+    // When horizontal room is tight (e.g. narrow portrait screens), fall back to chip icon + code so recipes stay legible instead of eliding to `...`.
     property <length> ing-zone-x: 8px + root.step-total-w + 6px;
     property <length> ing-zone-w: max(0px, self.width - root.ing-zone-x - root.btn-w - 14px);
     property <int> ing-count: max(1, root.pa.ingredients.length);
-    property <length> ing-slot-max-w: max(0px, (root.ing-zone-w - (root.ing-count - 1) * 4px) / root.ing-count);
+    property <length> ing-gap: root.ing-zone-w < root.ing-count * 72px ? 3px : 4px;
+    property <length> ing-slot-max-w: max(0px, (root.ing-zone-w - (root.ing-count - 1) * root.ing-gap) / root.ing-count);
     Rectangle {
         x: root.ing-zone-x + root.dx;
         y: root.mid-y;
@@ -1355,19 +1358,34 @@ component PaRowView inherits Rectangle {
             y: 0;
             width: parent.width;
             height: parent.height;
-            spacing: 4px;
+            spacing: root.ing-gap;
             alignment: start;
 
             for ing[i] in root.pa.ingredients: Rectangle {
-                property <length> natural-w: ing-name.preferred-width + ing-code.preferred-width + (ing.owned ? 24px : 15px);
-                width: min(root.ing-slot-max-w, self.natural-w);
+                property <length> text-overhead: ing-code.preferred-width + (ing.owned ? 24px : 15px);
+                property <length> text-natural-w: ing-name.preferred-width + self.text-overhead;
+                property <bool> use-icon: ing.icon.width > 0 && (root.ing-slot-max-w < 68px || (root.ing-slot-max-w < self.text-natural-w && root.ing-slot-max-w - self.text-overhead < 36px));
+                property <bool> show-check: ing.owned && (!self.use-icon || root.ing-slot-max-w >= 38px);
+                property <length> icon-natural-w: 14px + ing-code.preferred-width + (self.show-check ? 21px : 11px);
+                width: min(root.ing-slot-max-w, self.use-icon ? self.icon-natural-w : self.text-natural-w);
                 height: parent.height;
                 border-radius: 3px;
                 border-width: 1px;
                 background: ing.owned ? Theme.good.with-alpha(0.12) : Theme.inset;
-                border-color: ing.owned ? Theme.good.with-alpha(0.55) : Theme.line.with-alpha(0.24);
+                border-color: ing.owned ? Theme.good.with-alpha(0.55) : (self.use-icon && ing.kind == ChipKind.mega ? Theme.mega.with-alpha(0.55) : self.use-icon && ing.kind == ChipKind.giga ? Theme.giga.with-alpha(0.55) : Theme.line.with-alpha(0.24));
+
+                Image {
+                    visible: parent.use-icon;
+                    x: 4px;
+                    y: (parent.height - 14px) / 2;
+                    width: 14px;
+                    height: 14px;
+                    source: ing.icon;
+                    image-rendering: pixelated;
+                }
 
                 ing-name := Text {
+                    visible: !parent.use-icon;
                     x: 5px;
                     width: max(0px, parent.width - ing-code.preferred-width - (ing.owned ? 24px : 15px));
                     height: parent.height;
@@ -1381,7 +1399,7 @@ component PaRowView inherits Rectangle {
                 }
 
                 ing-code := Text {
-                    x: parent.width - (ing.owned ? 15px : 5px) - self.preferred-width;
+                    x: parent.width - (parent.show-check ? 15px : 4px) - self.preferred-width;
                     width: self.preferred-width;
                     height: parent.height;
                     text: ing.code;
@@ -1393,7 +1411,7 @@ component PaRowView inherits Rectangle {
                 }
 
                 Text {
-                    visible: ing.owned;
+                    visible: parent.show-check;
                     x: parent.width - 13px;
                     width: 10px;
                     height: parent.height;

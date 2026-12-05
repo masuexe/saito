@@ -602,6 +602,7 @@ impl Folder {
                         .items
                         .iter()
                         .map(|&(fc, owned)| PaIngredient {
+                            icon: kit.pictures.icon(fc.id),
                             name: words.names.chip(fc.id).into(),
                             code: fc.code.letter().to_string().into(),
                             kind: kind(content.chip(fc.id).class),
