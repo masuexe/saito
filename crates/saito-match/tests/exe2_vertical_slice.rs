@@ -3857,4 +3857,178 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
         assert!(saw_wind_lines, "WindBox must spawn 10-2c wind-lines effect (AE2E Eff 0x1C)");
         assert_eq!(b.objects.get(p0).hp, 500, "WindBox must NEVER heal its owner via drain_hits (0x100)");
     }
+
+    // (l) HeatMan (`Act30` + `Atk50` `10-17` + `Atk53` `10-18`):
+    //     plays attack `anim 3` (`86`t), spawns synced `heatman-back` (`10-17`, `WithSprite`, `hflip == true` on side 0),
+    //     and spawns `heatman-pillar` (`10-18`, `Ground`, `hflip == true` on side 0) cycling `anim 0 -> 1 -> 2`!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("heatman", 'H')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 310);
+        let p1 = b.player(1).unwrap();
+        let mut saw_heat_anim3 = false;
+        let mut saw_back_anim0 = false;
+        let mut saw_back_anim3 = false;
+        let mut saw_pillar_a0 = false;
+        let mut saw_pillar_a1 = false;
+        let mut saw_pillar_a2 = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..260 {
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                let obj = b.objects.get(r);
+                match sprite_name(sp) {
+                    Some("heatman") => {
+                        if obj.anim == 3 {
+                            saw_heat_anim3 = true;
+                        }
+                    }
+                    Some("heatman-back") => {
+                        assert!(sp.look.hflip, "side-0 heatman-back (10-17) must be hflipped (AE2E 0x080AF3D8)");
+                        assert_eq!(sp.look.shadow, Shadow::WithSprite);
+                        if obj.anim == 0 {
+                            saw_back_anim0 = true;
+                        } else if obj.anim == 3 {
+                            saw_back_anim3 = true;
+                        }
+                    }
+                    Some("heatman-pillar") => {
+                        assert!(sp.look.hflip, "side-0 heatman-pillar (10-18) must be hflipped (AE2E 0x080AFA7A)");
+                        assert_eq!(sp.look.shadow, Shadow::Ground);
+                        match obj.anim {
+                            0 => saw_pillar_a0 = true,
+                            1 => saw_pillar_a1 = true,
+                            2 => saw_pillar_a2 = true,
+                            _ => {}
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_heat_anim3, "HeatMan (08-09) must play attack anim 3 (AE2E 0x08098E62)");
+        assert!(saw_back_anim0 && saw_back_anim3, "HeatMan back flame (10-17) must sync anim 0 -> anim 3 (AE2E Atk50)");
+        assert!(
+            saw_pillar_a0 && saw_pillar_a1 && saw_pillar_a2,
+            "HeatMan pillar (10-18) must cycle anim 0 (rise) -> anim 1 (burn) -> anim 2 (shrink) (AE2E Atk53)"
+        );
+        assert_eq!(b.objects.get(p1).hp, 900, "HeatMan V1 must deal 100 Fire to p1 at (5, 2)");
+    }
+
+    // (m) GutsMan (`Act1C` + `Atk39` `10-00`):
+    //     plays `anim 4` (appear) -> `anim 5` (punch) -> `anim 6` (post-punch),
+    //     and spawns `shockwave` (`10-00` `anim 1`) with `hflip == true` on side 0 (AE2E `0x080ACDA4`: `alliance ^ 1`)!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("gutsman", 'G')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 311);
+        let p1 = b.player(1).unwrap();
+        let mut saw_guts_a4 = false;
+        let mut saw_guts_a5 = false;
+        let mut saw_guts_a6 = false;
+        let mut saw_wave = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..260 {
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                let obj = b.objects.get(r);
+                match sprite_name(sp) {
+                    Some("gutsman") => match obj.anim {
+                        4 => saw_guts_a4 = true,
+                        5 => saw_guts_a5 = true,
+                        6 => saw_guts_a6 = true,
+                        _ => {}
+                    },
+                    Some("shockwave") => {
+                        assert!(sp.look.hflip, "side-0 GutsMan shockwave (10-00) must be hflipped (AE2E 0x080ACDAA)");
+                        saw_wave = true;
+                    }
+                    _ => {}
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_guts_a4 && saw_guts_a5 && saw_guts_a6, "GutsMan must play anim 4 -> anim 5 -> anim 6 (AE2E Act1C)");
+        assert!(saw_wave, "GutsMan must spawn visible shockwave (10-00) effects");
+        assert_eq!(b.objects.get(p1).hp, 950, "GutsMan V1 must deal 50 Null to p1 at (5, 2)");
+    }
+
+    // (n) ShadowMan (`Act20` + `Atk3D` `10-1c`):
+    //     clones play `anim 4` (appear) -> `anim 0` -> `anim 5` (throw);
+    //     `shadow-shuriken` (`10-1c`) spawns AT target panel `(5, 2)` with `z == 0` (NEVER at clone's `(1, y, z=48)`!)
+    //     and `hflip == true` on side 0 (AE2E `0x080AD5CE`, `0x080AD4D8`).
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("shadoman", 'S')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 312);
+        let p1 = b.player(1).unwrap();
+        let mut saw_clone_a4 = false;
+        let mut saw_clone_a5 = false;
+        let mut saw_shuriken = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..240 {
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                let obj = b.objects.get(r);
+                match sprite_name(sp) {
+                    Some("shadoman") => {
+                        if obj.anim == 4 {
+                            saw_clone_a4 = true;
+                        } else if obj.anim == 5 {
+                            saw_clone_a5 = true;
+                        }
+                    }
+                    Some("shadow-shuriken") => {
+                        assert!(sp.look.hflip, "side-0 shadow-shuriken (10-1c) must be hflipped (AE2E 0x080AD4DE)");
+                        assert_eq!(obj.pos.z, 0, "Atk3D shadow-shuriken (10-1c) must stay at z=0 on target panel (AE2E 0x080AD5F6)");
+                        assert_eq!((obj.panel.x, obj.panel.y), (5, 2), "Atk3D shadow-shuriken must anchor at target panel (5, 2)");
+                        saw_shuriken = true;
+                    }
+                    _ => {}
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_clone_a4 && saw_clone_a5, "ShadowMan clones must play anim 4 (appear) and anim 5 (throw)");
+        assert!(saw_shuriken, "ShadowMan must spawn visible shadow-shuriken (10-1c) at target panel");
+        assert_eq!(b.objects.get(p1).hp, 820, "ShadoMan V1 hits single p1 3x for 180 Null (AE2E DimChip13)");
+    }
+
+    // (o) Sibling Navi/PA left-facing `10-*` flip parity (`alliance ^ 1` -> `hflip == true` on side 0):
+    //     `FireGspl` (`10-60`), `PharoMan` (`10-3d`), `Bass` (`10-45`), `FreezeMn` (`10-49`).
+    for (chip_key, code, expected_spr) in [
+        ("firegspl", 'X', "gospel-breath"),
+        ("pharoman", 'P', "pharaoh-coffin"),
+        ("bass", 'F', "bass-charge"),
+        ("freezemn", 'F', "freeze-icicle"),
+    ] {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[(chip_key, code)], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 313);
+        let mut saw = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..240 {
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if sprite_name(sp) == Some(expected_spr) {
+                    assert!(
+                        sp.look.hflip,
+                        "side-0 {chip_key} sprite {expected_spr} must be hflipped (ROM flip = alliance ^ 1)"
+                    );
+                    saw = true;
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw, "{chip_key} must spawn {expected_spr}");
+    }
 }

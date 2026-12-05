@@ -1967,7 +1967,7 @@ local BODYGRD_CTRL = new.kind {
                 hit_mod = 1,
             })
             local cx, cy = field.center(tx, ty)
-            navi_helpers.dim_effect(Vec3.new(cx, cy, 0x0C_0000), FX.shuriken, me.alliance)
+            navi_helpers.dim_effect(Vec3.new(cx, cy, 0), FX.shuriken, bit32.bxor(me.alliance, 1))
             battle.play_sound(SFX.crack)
             if s.hits >= 18 then
                 navi_helpers.end_navi(me)
@@ -2103,7 +2103,7 @@ local function spawn_darkness_cone(me: Object, side: number, dmg: number)
                 hit_mod = 3,
             })
             local cx, cy = field.center(pt.x, pt.y)
-            navi_helpers.dim_effect(Vec3.new(cx, cy, 0x08_0000), FX.darkness_breath, side)
+            navi_helpers.dim_effect(Vec3.new(cx, cy, 0x08_0000), FX.darkness_breath, bit32.bxor(side, 1))
         end
     end
 end
