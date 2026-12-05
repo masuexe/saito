@@ -442,6 +442,10 @@ pub struct Play {
     their_name_verdicts: std::collections::HashMap<String, bool>,
     /// In-flight online moderation check for the current opponent's P2P name.
     their_name_check: Option<(String, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
+    /// In-flight pre-room moderation gate `(way, result_slot)` before Host/Join opens a room.
+    pending_connect: Option<(Way, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
+    /// In-flight moderation gate `(name, version, result_slot)` before creating a custom-named build.
+    pending_create: Option<(String, usize, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
 }
 
 /// Local UI state during EXE6 Random Battle pre-battle prep.
@@ -503,6 +507,8 @@ impl Default for Play {
             recorded_replay: None,
             their_name_verdicts: std::collections::HashMap::new(),
             their_name_check: None,
+            pending_connect: None,
+            pending_create: None,
         }
     }
 }
@@ -725,10 +731,53 @@ impl Play {
     // ---- Making a link -----------------------------------------------------------------------------------
 
     /// Make a link `way`, with the chosen build. What keeps it from being made is the control's problem.
+    /// Runs a moderation gate on the player's name and chosen build name before opening/joining an online room.
     fn connect(&mut self, shell: &mut Shell, way: Way) -> Result<(), UserError> {
+        self.pending_connect = None;
         self.drop_session(shell);
         self.notice.clear();
         self.side(shell, matches!(way, Way::Code(_) | Way::Address(_)))?;
+
+        if crate::moderation::is_locally_blocked(&shell.settings.name) {
+            return Err(UserError::NameNotAllowed);
+        }
+        let build_name = self.build().map(|b| b.name().to_string()).unwrap_or_default();
+        if crate::moderation::is_locally_blocked(&build_name) {
+            return Err(UserError::NameNotAllowed);
+        }
+
+        let online_room = matches!(way, Way::Invite | Way::Code(_));
+        let check_player = online_room && !crate::moderation::is_safe_default(&shell.settings.name);
+        let check_build = online_room && !build_name.trim().is_empty();
+        if check_player || check_build {
+            let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
+                return Err(UserError::ServerUnreachable);
+            };
+            let player_name = shell.settings.name.clone();
+            let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let slot_bg = slot.clone();
+            self.pending_connect = Some((way, slot));
+            let _ = slint::spawn_local(async move {
+                let outcome = if check_player {
+                    let first = crate::moderation::check_name_online(&base, &player_name).await;
+                    match first {
+                        crate::moderation::NameCheckOutcome::Allowed(_) if check_build => {
+                            crate::moderation::check_text_online(&base, &build_name, "build").await
+                        }
+                        other => other,
+                    }
+                } else {
+                    crate::moderation::check_text_online(&base, &build_name, "build").await
+                };
+                *slot_bg.borrow_mut() = Some(outcome);
+            });
+            return Ok(());
+        }
+
+        self.open_session(shell, way)
+    }
+
+    fn open_session(&mut self, shell: &mut Shell, way: Way) -> Result<(), UserError> {
         let doing = match &way {
             Way::Invite => "making an invite",
             Way::Code(_) => "joining by a code",
@@ -3995,6 +4044,49 @@ impl Screen for Play {
     /// The loop's first half: what the link brought, to the lobby.
     fn frame(&mut self, shell: &mut Shell, now: Instant, _shown: bool) {
         tour::frame(shell, now);
+        let connect_arrived = self.pending_connect.as_ref().and_then(|(_, slot)| slot.borrow_mut().take());
+        if let Some(outcome) = connect_arrived {
+            let (way, _) = self.pending_connect.take().unwrap();
+            match outcome {
+                crate::moderation::NameCheckOutcome::Allowed(_) => {
+                    if let Err(err) = self.open_session(shell, way) {
+                        self.problem = Some(err);
+                        self.refuse_or_show(shell);
+                    } else {
+                        self.show(shell);
+                    }
+                }
+                crate::moderation::NameCheckOutcome::Blocked => {
+                    self.problem = Some(UserError::NameNotAllowed);
+                    self.refuse_or_show(shell);
+                }
+                crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
+                    self.problem = Some(UserError::ServerUnreachable);
+                    self.refuse_or_show(shell);
+                }
+            }
+        }
+        let create_arrived = self.pending_create.as_ref().and_then(|(_, _, slot)| slot.borrow_mut().take());
+        if let Some(outcome) = create_arrived {
+            let (name, version, _) = self.pending_create.take().unwrap();
+            match outcome {
+                crate::moderation::NameCheckOutcome::Allowed(clean) => {
+                    if let Some(kit) = builds::kit(shell) {
+                        let final_name = if clean.is_empty() { name } else { clean };
+                        self.naming = None;
+                        shell.nav.close("name.");
+                        self.show_dialog(shell);
+                        self.create(shell, &kit, &final_name, version);
+                    }
+                }
+                crate::moderation::NameCheckOutcome::Blocked => {
+                    shell.fail(UserError::NameNotAllowed);
+                }
+                crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
+                    shell.fail(UserError::ServerUnreachable);
+                }
+            }
+        }
         if self.spectate_dir.is_open() && self.spectate_dir.poll(now) {
             self.show_room_browser(shell);
         }

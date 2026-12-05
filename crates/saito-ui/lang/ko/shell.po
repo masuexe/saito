@@ -490,3 +490,9 @@ msgstr "올바른 테마 파일이 아닙니다. 자세한 내용은 로그 파�
 
 msgid "Invalid theme"
 msgstr "잘못된 테마"
+
+msgid "Name not allowed"
+msgstr "사용할 수 없는 이름"
+
+msgid "Please choose a different name."
+msgstr "다른 이름을 입력해 주세요."

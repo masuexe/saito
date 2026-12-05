@@ -213,4 +213,10 @@ impl Screen for Builds {
             editor.answered(shell, tag, choice);
         }
     }
+
+    fn frame(&mut self, shell: &mut Shell, _now: web_time::Instant, _shown: bool) {
+        if let Some(editor) = &mut self.editor {
+            editor.frame(shell);
+        }
+    }
 }

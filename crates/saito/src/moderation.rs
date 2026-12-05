@@ -121,6 +121,7 @@ pub enum NameCheckOutcome {
 #[derive(Serialize)]
 struct CheckNameRequest<'a> {
     name: &'a str,
+    kind: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -134,12 +135,19 @@ struct CheckNameResponse {
 
 /// Verify a candidate player name against the signaling server's `/api/check-name` endpoint.
 pub async fn check_name_online(server_base: &str, candidate: &str) -> NameCheckOutcome {
-    let cleaned = crate::settings::clean_name(candidate);
+    check_text_online(server_base, candidate, "name").await
+}
+
+/// Verify a candidate player, build, or ruleset name (`kind`: `"name"`, `"build"`, or `"ruleset"`)
+/// against the signaling server's `/api/check-name` endpoint.
+pub async fn check_text_online(server_base: &str, candidate: &str, kind: &str) -> NameCheckOutcome {
+    let max_len = if kind == "name" { crate::settings::NAME_LENGTH } else { crate::builds::store::NAME_LENGTH };
+    let cleaned: String = candidate.chars().filter(|c| !is_invisible_or_control(*c)).take(max_len).collect();
     let trimmed = cleaned.trim();
     if trimmed.is_empty() {
-        return NameCheckOutcome::Allowed(DEFAULT_PLAYER_NAME.to_string());
+        return NameCheckOutcome::Allowed(if kind == "name" { DEFAULT_PLAYER_NAME.to_string() } else { String::new() });
     }
-    if trimmed.eq_ignore_ascii_case(DEFAULT_PLAYER_NAME) {
+    if kind == "name" && trimmed.eq_ignore_ascii_case(DEFAULT_PLAYER_NAME) {
         return NameCheckOutcome::Allowed(DEFAULT_PLAYER_NAME.to_string());
     }
     if is_locally_blocked(trimmed) {
@@ -147,7 +155,7 @@ pub async fn check_name_online(server_base: &str, candidate: &str) -> NameCheckO
     }
 
     let url = format!("{}/api/check-name", server_base.trim_end_matches('/'));
-    let body = match serde_json::to_vec(&CheckNameRequest { name: trimmed }) {
+    let body = match serde_json::to_vec(&CheckNameRequest { name: trimmed, kind }) {
         Ok(b) => b,
         Err(e) => return NameCheckOutcome::Unavailable(e.to_string()),
     };
@@ -155,9 +163,14 @@ pub async fn check_name_online(server_base: &str, candidate: &str) -> NameCheckO
     match crate::http::post_json_status(&url, body, MAX_CHECK_RESPONSE_BYTES).await {
         Ok((200, bytes)) => match serde_json::from_slice::<CheckNameResponse>(&bytes) {
             Ok(resp) if resp.allowed => {
-                let kept = crate::settings::clean_name(if resp.name.trim().is_empty() { trimmed } else { resp.name.trim() });
+                let raw_kept = if resp.name.trim().is_empty() { trimmed } else { resp.name.trim() };
+                let kept: String = raw_kept.chars().filter(|c| !is_invisible_or_control(*c)).take(max_len).collect();
                 let kept = kept.trim();
-                NameCheckOutcome::Allowed(if kept.is_empty() { DEFAULT_PLAYER_NAME.to_string() } else { kept.to_string() })
+                NameCheckOutcome::Allowed(if kept.is_empty() && kind == "name" {
+                    DEFAULT_PLAYER_NAME.to_string()
+                } else {
+                    kept.to_string()
+                })
             }
             Ok(resp) if resp.reason == "rate-limited" => NameCheckOutcome::RateLimited,
             Ok(resp) if resp.reason == "unavailable" => NameCheckOutcome::Unavailable("moderation service unavailable".into()),

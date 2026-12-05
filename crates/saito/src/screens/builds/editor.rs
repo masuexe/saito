@@ -808,6 +808,8 @@ pub struct Editor {
     copy_dialog: Option<CopyDialogState>,
     /// The row a drag was let go over, which the pointer rests on (`hovered`).
     rest: Option<crate::nav::Key>,
+    /// In-flight strict moderation check for a build rename `(candidate, result_slot)`.
+    pending_rename: Option<(String, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
 }
 
 impl Editor {
@@ -824,7 +826,7 @@ impl Editor {
         let tabs: Vec<Box<dyn Tab>> = all().into_iter().filter(|t| has(&content, t.as_ref())).collect();
         let history = History::new(build.clone());
         let draft = Draft { kit, build, abd_mode, active_side, checked, ruleset, path, navi_only, changed: settled };
-        let mut editor = Editor { draft, tabs, at: 0, history, rules: None, copy_dialog: None, rest: None };
+        let mut editor = Editor { draft, tabs, at: 0, history, rules: None, copy_dialog: None, rest: None, pending_rename: None };
         editor.save(shell);
         editor
     }
@@ -944,6 +946,36 @@ impl Editor {
             return;
         }
         let name = name.trim_end();
+        let from = self.draft.build.name.clone();
+        if name.is_empty() || name == from {
+            self.pending_rename = None;
+            self.show_frame(shell);
+            return;
+        }
+        if crate::moderation::is_locally_blocked(name) {
+            self.pending_rename = None;
+            shell.fail(UserError::NameNotAllowed);
+            self.show_frame(shell);
+            return;
+        }
+        let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
+            self.pending_rename = None;
+            shell.fail(UserError::ServerUnreachable);
+            self.show_frame(shell);
+            return;
+        };
+        let candidate = name.to_string();
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot_bg = slot.clone();
+        let candidate_bg = candidate.clone();
+        self.pending_rename = Some((candidate, slot));
+        let _ = slint::spawn_local(async move {
+            let outcome = crate::moderation::check_text_online(&base, &candidate_bg, "build").await;
+            *slot_bg.borrow_mut() = Some(outcome);
+        });
+    }
+
+    fn apply_rename(&mut self, shell: &mut Shell, name: &str) {
         let game = self.draft.kit.game.clone();
         let from = self.draft.build.name.clone();
         if !name.is_empty() && name != from {
@@ -968,6 +1000,27 @@ impl Editor {
             }
         }
         self.show_frame(shell);
+    }
+
+    pub fn frame(&mut self, shell: &mut Shell) {
+        let arrived = self.pending_rename.as_ref().and_then(|(_, slot)| slot.borrow_mut().take());
+        if let Some(outcome) = arrived {
+            let (candidate, _) = self.pending_rename.take().unwrap();
+            match outcome {
+                crate::moderation::NameCheckOutcome::Allowed(clean) => {
+                    let final_name = if clean.is_empty() { candidate } else { clean };
+                    self.apply_rename(shell, &final_name);
+                }
+                crate::moderation::NameCheckOutcome::Blocked => {
+                    shell.fail(UserError::NameNotAllowed);
+                    self.show_frame(shell);
+                }
+                crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
+                    shell.fail(UserError::ServerUnreachable);
+                    self.show_frame(shell);
+                }
+            }
+        }
     }
 
     /// After a tab's call: record an undo step, save the build if it changed, and refresh the frame.

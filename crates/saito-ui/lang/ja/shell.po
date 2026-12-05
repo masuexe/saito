@@ -464,3 +464,9 @@ msgstr "有効なテーマファイルではありません。詳細はログフ
 
 msgid "Invalid theme"
 msgstr "無効なテーマ"
+
+msgid "Name not allowed"
+msgstr "使用できない名前"
+
+msgid "Please choose a different name."
+msgstr "別の名前を入力してください。"
