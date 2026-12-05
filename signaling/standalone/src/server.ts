@@ -92,6 +92,7 @@ interface SpectateRoom {
 	hostWs?: WebSocket;
 	hostGraceTimer?: NodeJS.Timeout;
 	meta: RoomMeta;
+	metaVersion: number;
 	watchers: Map<string, WebSocket>;
 	currentSet?: SpectateSet;
 	lastSet?: SpectateSet;
@@ -171,6 +172,7 @@ const replayStore = new ReplayStore({
 	maxBytes: REPLAYS_MAX_BYTES,
 	uploadLimitPerMinute: REPLAYS_UPLOAD_LIMIT_PER_MINUTE,
 	moderateName: (raw, ip) => moderator.moderatePublicName(raw, ip),
+	moderateRules: (raw, ip) => moderator.moderatePublicRules(raw, ip),
 });
 
 const rooms = new Map<string, RoomState>();
@@ -734,6 +736,7 @@ function handleSpectateHostUpgrade(
 			code,
 			hostPeer: peer,
 			meta: defaultMeta(),
+			metaVersion: 0,
 			watchers: new Map(),
 		};
 		spectateRooms.set(code, room);
@@ -791,6 +794,16 @@ function handleSpectateHostUpgrade(
 
 			if (msg.type === "config") {
 				const prevVisibility = targetRoom.meta.visibility;
+				const rawMeta = msg.meta && typeof msg.meta === "object" ? (msg.meta as Record<string, unknown>) : undefined;
+				const rawNames: [string, string] =
+					rawMeta && Array.isArray(rawMeta.names) && rawMeta.names.length === 2
+						? [
+								typeof rawMeta.names[0] === "string" ? rawMeta.names[0] : "",
+								typeof rawMeta.names[1] === "string" ? rawMeta.names[1] : "",
+							]
+						: ["", ""];
+				const rawRules = rawMeta && typeof rawMeta.rules === "string" ? rawMeta.rules : "";
+				const version = ++targetRoom.metaVersion;
 				targetRoom.meta = sanitizeMeta(msg.meta);
 				if (targetRoom.meta.visibility === "off") {
 					if (targetRoom.watchers.size > 0) {
@@ -803,25 +816,23 @@ function handleSpectateHostUpgrade(
 				if (prevVisibility === "public" || targetRoom.meta.visibility === "public") {
 					broadcastPublicList();
 				}
-				const snapNames: [string, string] = [targetRoom.meta.names[0], targetRoom.meta.names[1]];
-				const snapRules = targetRoom.meta.rules;
 				const ip = clientIp(req);
 				void Promise.all([
-					moderator.moderatePublicName(snapNames[0], ip),
-					moderator.moderatePublicName(snapNames[1], ip),
-					moderator.moderatePublicRules(snapRules, ip),
+					moderator.moderatePublicName(rawNames[0], ip),
+					moderator.moderatePublicName(rawNames[1], ip),
+					moderator.moderatePublicRules(rawRules, ip),
 				]).then(([n0, n1, r]) => {
-					if (spectateRooms.get(code) !== targetRoom) return;
+					if (spectateRooms.get(code) !== targetRoom || targetRoom.metaVersion !== version) return;
 					let changed = false;
-					if (targetRoom.meta.names[0] === snapNames[0] && n0 !== snapNames[0]) {
+					if (targetRoom.meta.names[0] !== n0) {
 						targetRoom.meta.names[0] = n0;
 						changed = true;
 					}
-					if (targetRoom.meta.names[1] === snapNames[1] && n1 !== snapNames[1]) {
+					if (targetRoom.meta.names[1] !== n1) {
 						targetRoom.meta.names[1] = n1;
 						changed = true;
 					}
-					if (targetRoom.meta.rules === snapRules && r !== snapRules) {
+					if (targetRoom.meta.rules !== r) {
 						targetRoom.meta.rules = r;
 						changed = true;
 					}

@@ -352,9 +352,18 @@ export class NameModerator {
 	sanitizeSync(raw: string, maxLen = MAX_NAME_LEN, fallback = DEFAULT_PLAYER_NAME): string {
 		const cleaned = cleanDisplayText(raw, maxLen);
 		if (!cleaned) return "";
+		const compact = normalizeCompact(cleaned);
+		if (!compact || compact === "player") return cleaned;
+		this.reloadRules(false);
+		if (this.rules.allowCompact.has(compact)) return cleaned;
 		if (this.isLocallyBlocked(cleaned)) return fallback;
-		const cached = this.getCached(normalizeCompact(cleaned));
-		if (cached && !cached.allowed) return fallback;
+		const cached = this.getCached(compact);
+		if (cached) {
+			return cached.allowed ? cleaned : fallback;
+		}
+		if (this.hasCloudProvider() || this.config.requireCloud) {
+			return fallback;
+		}
 		return cleaned;
 	}
 
@@ -508,7 +517,9 @@ export class NameModerator {
 		const outcome = await this.checkText(cleaned, ip, { maxLen: MAX_NAME_LEN, bypassRateLimit: true, allowEmpty: true });
 		if (outcome.status === "allowed") return outcome.name;
 		if (outcome.status === "blocked") return fallback;
-		// If cloud is temporarily unavailable for background public list sanitization, still keep custom-filtered text.
+		if ((this.hasCloudProvider() && this.config.tmsFailClosed) || this.config.requireCloud) {
+			return fallback;
+		}
 		return this.isLocallyBlocked(cleaned) ? fallback : cleaned;
 	}
 
@@ -516,9 +527,17 @@ export class NameModerator {
 	async moderatePublicRules(raw: string, ip: string): Promise<string> {
 		const cleaned = cleanDisplayText(raw, MAX_RULES_LEN);
 		if (!cleaned) return "";
-		const outcome = await this.checkText(cleaned, ip, { maxLen: MAX_RULES_LEN, bypassRateLimit: true, allowEmpty: true });
+		const outcome = await this.checkText(cleaned, ip, {
+			maxLen: MAX_RULES_LEN,
+			bypassRateLimit: true,
+			allowEmpty: true,
+			kind: "ruleset",
+		});
 		if (outcome.status === "allowed") return outcome.name;
 		if (outcome.status === "blocked") return "Custom";
+		if ((this.hasCloudProvider() && this.config.tmsFailClosed) || this.config.requireCloud) {
+			return "Custom";
+		}
 		return this.isLocallyBlocked(cleaned) ? "Custom" : cleaned;
 	}
 
