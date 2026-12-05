@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "check": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test test/room-code.test.ts"
+    "test": "node --experimental-strip-types --test test/room-code.test.ts test/moderation.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261029.1",

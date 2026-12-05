@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type http from "node:http";
+import { extractReplayInfoText, rewriteReplayInfoText } from "./replay-sanitize.js";
 
 export type ReplayResult = "p1" | "p2" | "draw" | "unfinished";
 
@@ -27,6 +28,7 @@ export interface ReplayStoreConfig {
 	maxBytes: number;
 	uploadLimitPerMinute: number;
 	moderateName?: (raw: string, client: string) => Promise<string>;
+	moderateRules?: (raw: string, client: string) => Promise<string>;
 }
 
 const REPLAY_ID = /^[0-9a-f]{16,64}$/;
@@ -339,7 +341,7 @@ export class ReplayStore {
 				sendJson(res, 400, { error: "missing data_b64" });
 				return true;
 			}
-			const bytes = Buffer.from(dataB64, "base64");
+			let bytes = Buffer.from(dataB64, "base64");
 			if (bytes.length < REPLAY_MAGIC.length + 12 || bytes.length > this.config.maxBytes) {
 				sendJson(res, bytes.length > this.config.maxBytes ? 413 : 400, {
 					error: `replay size out of bounds (${bytes.length} bytes)`,
@@ -348,6 +350,12 @@ export class ReplayStore {
 			}
 			if (!bytes.subarray(0, REPLAY_MAGIC.length).equals(REPLAY_MAGIC)) {
 				sendJson(res, 400, { error: "invalid replay file header" });
+				return true;
+			}
+
+			const info = extractReplayInfoText(bytes);
+			if (!info) {
+				sendJson(res, 400, { error: "invalid replay info section" });
 				return true;
 			}
 
@@ -373,12 +381,32 @@ export class ReplayStore {
 				Array.isArray(payload.names) && payload.names.length === 2
 					? [cleanStr(payload.names[0], 48), cleanStr(payload.names[1], 48)]
 					: ["", ""];
+			const effectiveNames: [string, string] = [
+				rawNames[0] || cleanStr(info.names[0], 48),
+				rawNames[1] || cleanStr(info.names[1], 48),
+			];
 			const names: [string, string] = this.config.moderateName
 				? [
-						await this.config.moderateName(rawNames[0], client),
-						await this.config.moderateName(rawNames[1], client),
+						await this.config.moderateName(effectiveNames[0], client),
+						await this.config.moderateName(effectiveNames[1], client),
 					]
-				: rawNames;
+				: effectiveNames;
+			const moderatedRuleset =
+				info.ruleset && this.config.moderateRules
+					? await this.config.moderateRules(info.ruleset, client)
+					: undefined;
+			bytes = Buffer.from(
+				rewriteReplayInfoText(bytes, {
+					names,
+					...(moderatedRuleset !== undefined ? { ruleset: moderatedRuleset } : {}),
+				}),
+			);
+			if (bytes.length > this.config.maxBytes) {
+				sendJson(res, 413, {
+					error: `replay size out of bounds (${bytes.length} bytes)`,
+				});
+				return true;
+			}
 			const score: [number, number] =
 				Array.isArray(payload.score) && payload.score.length === 2
 					? [clampInt(payload.score[0], 0, 99, 0), clampInt(payload.score[1], 0, 99, 0)]
