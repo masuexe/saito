@@ -26,6 +26,7 @@
 -- puff only when broken (`reads_no_removal`), and its own obstacle rows
 -- (`actions`: no frozen, bubbled or blink-away ones).
 
+local looks = require("../looks")
 local panel_bursts = require("../panel_bursts")
 local regions = require("../regions")
 
@@ -308,7 +309,8 @@ function countdown.make_kind(id: string, look: CountdownLook): Kind
         me.anim, me.anim_loaded = v.appear_anim, v.appear_anim
         sprite:set_animation(v.appear_anim)
         sprite.shadow = "ground"
-        -- (sub_8002EAC sets a drawing flag of the sprite's.)
+        -- Keep the countdown bomb's digits (3, 2, 1) unflipped on both consoles (`sub_8002EAC`, `view.mirror XOR look.hflip = false`).
+        looks.by_console(sprite, "hflip", false, true)
         me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
         me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
         battle.play_sound(PLACE_SOUND)

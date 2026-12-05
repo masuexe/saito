@@ -2226,3 +2226,69 @@ fn exe3_foldrbak_once_fizzles_on_second_use() {
     assert_eq!(run_twice(false), (30, true), "Unlimited: second FoldrBak must still restore all 30 chips");
     assert_eq!(run_twice(true), (20, false), "FOLDRBAK_ONCE: second FoldrBak must fizzle and NOT restore folder");
 }
+
+/// S-232: Countdown bombs (`TimeBom1-3` / `TimeBom+` in EXE4/5/6, `TimeBomb` in EXE3)
+/// display countdown digits (`3`, `2`, `1`) on their sprite. `look.hflip` must equal
+/// each console's `view.mirror` (`false` for viewer 0, `true` for viewer 1) so
+/// `look.hflip ^ view.mirror == false` on both screens regardless of caster or `local_side`.
+#[test]
+fn timebom_digits_stay_unflipped_on_both_consoles() {
+    use saito_battle::input::{PlayerTick, keys};
+
+    let cases: [(&str, fn() -> std::sync::Arc<saito_battle::Content>, &str, &str); 4] = [
+        ("exe6", crate::testing::exe6_content, "timebom1", "timebom/countdown"),
+        ("exe5", crate::testing::exe5_content, "timebom1", "timebom/countdown"),
+        ("exe4", crate::testing::exe4_content, "timebomb", "timebomb/countdown"),
+        ("exe3", crate::testing::exe3_content, "timebomb", "trap/timebomb"),
+    ];
+    for (game, load_content, chip_key, kind_key) in cases {
+        let content = load_content();
+        let chip = crate::ids::chip(&content, game, chip_key).unwrap();
+        for caster in [0usize, 1usize] {
+            for local_side in [0u8, 1u8] {
+                let m = crate::pick::live(&content, game, 7, None).unwrap();
+                let mut setup = m.round(&content, 0x5EED);
+                setup.local_side = local_side;
+                setup.custom_screen_limit = Some(1);
+                let mut b = saito_battle::Battle::new(setup, content.clone());
+                fight(&mut b);
+
+                b.hands[caster].ids = [Some(chip), None, None, None, None, None];
+                b.hands[caster].cursor = 0;
+
+                let mut press = [PlayerTick::default(); 2];
+                press[caster] = PlayerTick::buttons(keys::A);
+                b.tick(&press, Default::default());
+
+                let mut checked = false;
+                for _ in 0..80 {
+                    b.tick(&Default::default(), Default::default());
+                    if let Some(r) = b
+                        .objects
+                        .in_order()
+                        .find(|&r| b.local_kind_key(r) == kind_key && b.objects.sprite(r).id.is_some())
+                    {
+                        for viewer in [0u8, 1u8] {
+                            let view_mirror = viewer == 1;
+                            let look = b.look_for(r, viewer);
+                            let rendered_hflip = look.hflip ^ view_mirror;
+                            assert!(
+                                !rendered_hflip,
+                                "{game}/{chip_key} caster={caster} local_side={local_side} viewer={viewer}: \
+                                 expected unflipped digits (look.hflip={}, view.mirror={view_mirror})",
+                                look.hflip
+                            );
+                            assert!(
+                                !look.vflip,
+                                "{game}/{chip_key} caster={caster} local_side={local_side} viewer={viewer}: vflip must be false"
+                            );
+                        }
+                        checked = true;
+                        break;
+                    }
+                }
+                assert!(checked, "{game}/{chip_key} caster={caster} local_side={local_side}: bomb never spawned");
+            }
+        }
+    }
+}

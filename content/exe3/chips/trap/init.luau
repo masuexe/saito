@@ -13,6 +13,7 @@ local element = require("@exelib/element")
 local guard = require("../lib/guard")
 local hitbox = require("../lib/hitbox")
 local land_mine = require("@exelib/mine/land_mine")
+local looks = require("@exelib/looks")
 local math_tables = require("../rules/math")
 local mine_ctrl = require("@exelib/mine/controller")
 local panel_changer = require("@exelib/panel_changer")
@@ -187,6 +188,8 @@ local TIMEBOMB_KIND = new.kind {
             sprite:load(TIMEBOMB_SPRITE)
             sprite.shadow = "ground"
             sprite:set_flip(0)
+            -- Keep TimeBomb's countdown digits unflipped on both consoles (`view.mirror XOR look.hflip = false`).
+            looks.by_console(sprite, "hflip", false, true)
             me.anim, me.anim_loaded = 0, 0
             sprite:set_animation(0)
             me:set_coordinates_from_panel()

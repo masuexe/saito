@@ -148,7 +148,9 @@ function looks.wear_absorbed(me: Object, identity: Identity): boolean
     sprite:set_animation(anim)
     sprite.palette = look.palette or 0
     -- (The time bombs' looks keep their own flip, and the original sets a drawing bit instead: presentation.)
-    if not look.keeps_flip then
+    if look.keeps_flip then
+        looks.by_console(sprite, "hflip", false, true)
+    else
         sprite:set_flip(me.alliance)
     end
     return true
