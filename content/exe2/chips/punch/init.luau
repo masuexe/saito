@@ -592,7 +592,7 @@ local LANCE_SPEAR_KIND = new.kind {
             local sp = me.sprite
             sp:load(LANCE_SPRITE)
             sp.shadow = "ground"
-            sp:set_flip(me.alliance)
+            sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(int.i32(me.pos.x + me.facing * 0x40_0000), me.pos.y, 0x10_0000)

@@ -38,16 +38,16 @@ local VORTEX_SPRITE = asset.sprite("vortex") -- `"10-35"`
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local PARA_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 6, palette = 0, steps = 17 }
-local SENSOR_BEAM_FX = new.effect { sprite = asset.sprite("sensor-pulse"), anim = 0, palette = 0, steps = 12 }
+local SENSOR_BEAM_FX = new.effect { sprite = asset.sprite("sensor-pulse"), anim = 0, palette = 0, steps = 30 }
 local GEYSER_FX = new.effect { sprite = asset.sprite("bomb-cube-arm"), anim = 0, palette = 0, steps = 20 }
 local HEAT_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 1, palette = 0, steps = 24 }
 local OLDWOOD_TOWER_FX = new.effect { sprite = asset.sprite("oldwood-tower"), anim = 0, palette = 0, steps = 11 }
 local REMOBIT_BOLT_FX = new.effect { sprite = asset.sprite("thunderman-bolt"), anim = 0, palette = 0, steps = 8 }
 local MINE_BLAST_FX = new.effect { sprite = asset.sprite("mine-blast"), anim = 0, palette = 0, steps = 22 }
 local SUMMON_SEED_FX = new.effect { sprite = SUMMON_SEED_SPRITE, anim = 0, palette = 0, steps = 16 }
-local LAVADRAG_SUMMON_FX = new.effect { sprite = LAVADRAG_SPRITE, anim = 0, palette = 0, steps = 36 }
+local LAVADRAG_SUMMON_FX = new.effect { sprite = LAVADRAG_SPRITE, anim = 6, palette = 0, steps = 35 }
 local GODSTONE_SUMMON_FX = new.effect { sprite = GODSTONE_SPRITE, anim = 0, palette = 0, steps = 36 }
-local OLDWOOD_SUMMON_FX = new.effect { sprite = OLDWOOD_SPRITE, anim = 0, palette = 0, steps = 36 }
+local OLDWOOD_SUMMON_FX = new.effect { sprite = OLDWOOD_SPRITE, anim = 0, palette = 0, steps = 44 }
 local GODSTONE_ROCK_FX = new.effect { sprite = GODSTONE_ROCK_SPRITE, anim = 0, palette = 0, steps = 16 }
 
 local SHOCKWAVE_SOUND = asset.sound("shockwave") -- SFX `0x7A`
@@ -916,6 +916,7 @@ local SATELIT_OBJ = new.kind {
             local sp = me.sprite
             sp:load(SATELLITE_SPRITE)
             sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
             sp.palette = (tier - 1) * 2
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -1110,6 +1111,7 @@ local REMOBIT_BOX_OBJ = new.kind {
             local sp = me.sprite
             sp:load(REMOBIT_SPRITE)
             sp.shadow = "ground"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
             sp.palette = 0
             me.anim, me.anim_loaded = 4, 0xFF
             me:set_coordinates_from_panel()
@@ -1208,6 +1210,7 @@ local CLOUD_OBJ = new.kind {
             local sp = me.sprite
             sp:load(RAIN_CLOUD_SPRITE)
             sp.shadow = "ground"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
             sp.palette = math.clamp(s.tier - 1, 0, 2)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
@@ -1316,6 +1319,7 @@ local METEOR_FALL_KIND = new.kind {
             local sp = me.sprite
             sp:load(METEOR_SPRITE)
             sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(int.i32(me.pos.x - me.facing * 0x30_0000), me.pos.y, 0x60_0000)
@@ -1708,7 +1712,7 @@ local HOLE_SUMMON_CTRL = new.kind {
                 s.stage = 1
                 local cx, cy = field.center(s.tx, s.ty)
                 local sum_fx = if s.mode == 1 then LAVADRAG_SUMMON_FX elseif s.mode == 2 then GODSTONE_SUMMON_FX else OLDWOOD_SUMMON_FX
-                local fx = battle.effect(Vec3.new(cx, cy, 0), sum_fx, me.alliance)
+                local fx = battle.effect(Vec3.new(cx, cy, 0), sum_fx, bit32.bxor(me.alliance, 1))
                 if fx then
                     fx.run_while_dimmed = true
                 end
@@ -1745,7 +1749,16 @@ local HOLE_SUMMON_CTRL = new.kind {
                         stamina = stam,
                         hit_mod = 3,
                     })
-                    battle.region_effects(front_x, 2, regions.wide, me.alliance, HEAT_PILLAR_FX, 0)
+                    local flip = bit32.bxor(me.alliance, 1)
+                    for py = 1, 3 do
+                        if field.valid(front_x, py) then
+                            local fx_x, fx_y = field.center(front_x, py)
+                            local fx = battle.effect(Vec3.new(fx_x, fx_y, 0), HEAT_PILLAR_FX, flip)
+                            if fx then
+                                fx.run_while_dimmed = true
+                            end
+                        end
+                    end
                     battle.play_sound(FLAME_SOUND)
                     s.stage = 2
                     me.timer = 20

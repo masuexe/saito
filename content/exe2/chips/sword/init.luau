@@ -95,7 +95,7 @@ local function make_kunai_action(id: string, col_offset: number): Action
                             hit_mod = 1,
                         })
                         local cx, cy = field.center(tx, ty)
-                        battle.effect(Vec3.new(cx, cy, 0x10_0000), KUNAI_FX, me.alliance)
+                        battle.effect(Vec3.new(cx, cy, 0x10_0000), KUNAI_FX, bit32.bxor(me.alliance, 1))
                     end
                 end
             elseif s.timer == 18 then

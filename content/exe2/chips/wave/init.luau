@@ -336,6 +336,7 @@ local QUAKE_KIND = new.kind {
                 local sp = me.sprite
                 sp:load(KETTLE_SPRITE)
                 sp.shadow = "ground"
+                sp:set_flip(bit32.bxor(me.alliance, 1))
                 sp.palette = math.clamp(s.tier - 1, 0, 2)
                 me.anim, me.anim_loaded = 4, 0xFF
                 s.dropping = true
