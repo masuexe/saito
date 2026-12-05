@@ -228,7 +228,7 @@ local GATEMAN_SOLDIER_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.gateman_soldier)
             sp.shadow = "ground"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -301,7 +301,7 @@ local GATESP_BALL_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.gateman_portal)
             sp.shadow = "with_sprite"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -462,7 +462,7 @@ local NAPALM_SHELL_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.napalm_shell)
             sp.shadow = "with_sprite"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             local sx, sy = field.center(me.panel_x, me.panel_y)
             local ex, ey = field.center(s.tx, s.ty)
@@ -537,7 +537,7 @@ local MUMMY_RATTON_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.pharaoh_ratton)
             sp.shadow = "ground"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -732,7 +732,7 @@ local BASS_WAVE_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.bass_explosion)
             sp.shadow = "with_sprite"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x0A_0000)

@@ -743,7 +743,7 @@ local SENSOR_OBJ = new.kind {
             local sp = me.sprite
             sp:load(SENSOR_SPRITE)
             sp.shadow = "ground"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)

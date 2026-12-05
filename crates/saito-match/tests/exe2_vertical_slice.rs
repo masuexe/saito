@@ -3619,4 +3619,75 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
             "SoundRole::ProgramAdvancePart must resolve to program-advance-part"
         );
     }
+
+    // (g) Roll (`10-2d`) faces RIGHT by default (`flip = alliance`, `hflip == false` on side 0),
+    // while `08-*` boss Navis like GutsMan face LEFT by default (`flip = alliance ^ 1`, `hflip == true` on side 0).
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("roll", 'R')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 305);
+        let mut saw_roll = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..160 {
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if sprite_name(sp) == Some("roll") && b.visible_to(r, 0) {
+                    saw_roll = true;
+                    assert!(!sp.look.hflip, "side-0 Roll (10-2d) must NOT be hflipped (AE2E 0x080AC97E)");
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_roll, "Roll chip must spawn visible roll sprite");
+    }
+
+    // (h) Barrier (`0c-04`) draws in front of MegaMan (`y = owner.y, z = owner.z`),
+    // while Auras (`0c-1a`) draw behind MegaMan (`y = owner.y - 1px, z = owner.z - 3px`) per AE2E `0x080BD7AA..0x080BD7D2`.
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("barrier", 'B')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 306);
+        let p0 = b.player(0).unwrap();
+        let mut saw_barrier = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..20 {
+            let mp = b.objects.get(p0).pos;
+            for r in b.objects.in_order() {
+                if sprite_name(b.objects.sprite(r)) == Some("barrier") {
+                    let bp = b.objects.get(r).pos;
+                    assert_eq!(bp.y, mp.y, "Barrier (0c-04) must match owner Y (drawn in front of MegaMan)");
+                    assert_eq!(bp.z, mp.z, "Barrier (0c-04) must match owner Z");
+                    saw_barrier = true;
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_barrier, "Barrier chip must spawn barrier visual");
+
+        let mut p0_aura = base.clone();
+        p0_aura
+            .set_folder(&content, &make_folder(&content, &[("lifeaur1", 'B')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b2, _, _) = start_fight_with_picks(&content, &p0_aura, &base, &[ScreenChoice::Pick(0)], 307);
+        let p0_2 = b2.player(0).unwrap();
+        let mut saw_aura = false;
+        b2.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..20 {
+            let mp = b2.objects.get(p0_2).pos;
+            for r in b2.objects.in_order() {
+                if sprite_name(b2.objects.sprite(r)) == Some("barrier-aura") {
+                    let bp = b2.objects.get(r).pos;
+                    assert_eq!(bp.y, mp.y - 0x1_0000, "Aura (0c-1a) must sit 1px behind owner Y");
+                    assert_eq!(bp.z, mp.z - 0x3_0000, "Aura (0c-1a) must sit at owner Z - 3px");
+                    saw_aura = true;
+                }
+            }
+            b2.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_aura, "LifeAur1 chip must spawn barrier-aura visual");
+    }
 }

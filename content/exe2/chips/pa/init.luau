@@ -779,7 +779,7 @@ local CURSE_BITE_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.crsshld)
             sp.shadow = "with_sprite"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = 3, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x0C_0000)
@@ -1557,7 +1557,7 @@ local GTSSHOOT_PROJ_KIND = new.kind {
             sp:load(SPR.megaman)
             sp.shadow = "with_sprite"
             sp.palette = (me.state :: GtsShootProjState).pal
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = anims.GTSSHOOT_FLY, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
@@ -1717,7 +1717,9 @@ local BIGHEART_CTRL = new.kind {
             if s.stage == 0 and me.timer == 6 then
                 s.stage = 1
                 local tx, ty = navi_helpers.enemy_target(me.alliance)
-                navi_helpers.move_navi(me, tx, ty, 0)
+                local dir = if me.alliance == 0 then 1 else -1
+                local stand_x = if field.valid(tx - dir, ty) then tx - dir else tx
+                navi_helpers.move_navi(me, stand_x, ty, 0)
                 navi_helpers.dim_hitbox(me, {
                     panel_x = tx,
                     panel_y = ty,
