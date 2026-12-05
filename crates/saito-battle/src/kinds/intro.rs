@@ -26,6 +26,16 @@ pub const GRID_TICKS: u16 = 30;
 pub const FLASH_TICKS: u16 = 17;
 pub const FLASH_GRID_CLEAR_TICK: u16 = 8;
 
+/// Extra ticks added by EXE4's tournament intro (`Scanlines` 59 + `Grid` 30 +
+/// `Flash` 17 = 106) over a standard 1v1 netbattle intro's remote fade-in
+/// (1 enqueue tick + 16 × 2-tick mosaic steps = 33 ticks): `106 - 33 = 73` ticks.
+///
+/// Pausing `tick_flash` for these exact 73 ticks during `mode::INTRO` in games
+/// whose flash timer runs during intro (`EXE5`: `FlashTimerFirst` with
+/// `!status_timers_while_paused`) keeps opening StatusBug Invis duration
+/// identical to a standard intro with 0-tick deviation (`S-235`).
+pub const EXTRA_INTRO_TICKS: u16 = (SCANLINE_TICKS + GRID_TICKS + FLASH_TICKS) - 33;
+
 /// Scanline laser bar widths and speed (`B4WE 0x080E1CB8`, `0x080E1CD2`).
 pub const BAR_WIDTH_WIDE: i32 = 120;
 pub const BAR_WIDTH_NARROW: i32 = 40;
@@ -142,9 +152,20 @@ impl TournamentIntro {
         !matches!(self.phase, TournamentPhase::BgFadeIn)
     }
 
-    /// Whether sprites (Navis & stage objects) should render as neon-green hologram silhouettes.
+    /// Whether sprites (Navis & stage objects) should render as monochrome hologram silhouettes.
     pub const fn green_hologram_sprites(self) -> bool {
         matches!(self.phase, TournamentPhase::FadeIn | TournamentPhase::Scanlines | TournamentPhase::Grid)
+    }
+
+    /// Whether `tick_flash` should pause during this tick so the tournament intro's
+    /// extra 73 ticks (`Scanlines` 59 + first 14 of `Grid`) do not drain opening
+    /// StatusBug Invis duration faster than a standard 1v1 intro (`S-235`).
+    pub const fn pauses_intro_flash_timer(self) -> bool {
+        match self.phase {
+            TournamentPhase::Scanlines => true,
+            TournamentPhase::Grid => self.tick <= EXTRA_INTRO_TICKS - SCANLINE_TICKS,
+            TournamentPhase::FadeIn | TournamentPhase::Flash | TournamentPhase::BgFadeIn => false,
+        }
     }
 
     /// Whether the neon-green wireframe grid is currently drawn.
@@ -571,6 +592,74 @@ mod tests {
             setup.settings.effects |= effects::TOURNAMENT_INTRO_AUTO;
             let b = Battle::new(setup, Arc::clone(&content));
             assert_eq!(b.tournament_intro_enabled(), want, "{game}:{name}");
+        }
+    }
+
+    #[test]
+    fn tournament_intro_preserves_exact_exe5_opening_invis_duration_and_sound() {
+        use crate::collision::{f1, timer};
+        use crate::content::Reactions;
+
+        let mut c = testing::build();
+        c.define().unwrap();
+        c.rules_mut().reactions = Reactions::FlashTimerFirst;
+        c.rules_mut().status_timers_while_paused = false;
+        c.rules_mut().flash_hides_on_clear = true;
+        let content = Arc::new(c);
+        let invis_sound = content.defs.roles().sound(SoundRole::Invisible);
+
+        for (bug_variant, expected_start) in [(1u8, 300u16), (5u8, 600u16)] {
+            let make = |extra_fx: u32| {
+                let mut stats = testing::megaman_on(&content);
+                stats.hp = 300;
+                stats.max_hp = 300;
+                stats.max_base_hp = 300;
+                stats.bugs.battle_start = bug_variant;
+                let mut setup = testing::round_setup(testing::LINK_BATTLE, stats);
+                testing::on(&mut setup, &content);
+                setup.rng = 0x2468_ACE0;
+                setup.settings.effects |= extra_fx;
+                Battle::new(setup, Arc::clone(&content))
+            };
+
+            let run_to_custom = |b: &mut Battle| {
+                let idle = [PlayerTick::default(); 2];
+                let mut heard_invis = 0usize;
+                for _ in 0..400 {
+                    b.tick(&idle, Default::default());
+                    heard_invis += b.sound_cues().iter().filter(|&&c| c == SoundCue::from(invis_sound)).count();
+                    if b.round.mode == mode::CUSTOM {
+                        break;
+                    }
+                }
+                assert_eq!(b.round.mode, mode::CUSTOM);
+                let rem = [0u8, 1].map(|side| {
+                    let p = b.player(side).unwrap();
+                    let cid = b.objects.get(p).collision.unwrap();
+                    let col = b.collision.get(cid);
+                    assert_ne!(col.f1 & f1::INVISIBLE, 0, "side {side} stays invisible until Round 1 starts");
+                    assert!(b.visible_to(p, 0) && b.visible_to(p, 1), "side {side} stays visible on Turn 1 custom screen");
+                    col.status_timers[timer::FLASH]
+                });
+                (rem, heard_invis)
+            };
+
+            let mut normal = make(0);
+            let mut tourney = make(effects::TOURNAMENT_INTRO);
+            let (normal_rem, normal_sfx) = run_to_custom(&mut normal);
+            let (tourney_rem, tourney_sfx) = run_to_custom(&mut tourney);
+
+            assert_eq!(normal_sfx, 2, "both sides play opening Invis sound in normal intro");
+            assert_eq!(tourney_sfx, 2, "opening Invis sound must be preserved in tournament intro");
+            assert!(
+                normal_rem[0] < expected_start,
+                "EXE5 FlashTimerFirst ticks during normal intro: normal={normal_rem:?}, tourney={tourney_rem:?}, reactions={:?}",
+                normal.game_rules().reactions
+            );
+            assert_eq!(
+                tourney_rem, normal_rem,
+                "tournament intro must match normal EXE5 opening Invis remaining ticks with 0-tick delta (variant {bug_variant})"
+            );
         }
     }
 }

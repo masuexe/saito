@@ -554,14 +554,39 @@ pub fn queue_objects<'a>(
 ) -> SpriteDrawn {
     let game_id = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game).map(|p| p.id.as_str());
     let allow_hide_aura_number = hide_aura_number && !matches!(game_id, Some("exe1" | "exe2" | "exe3"));
+    let hologram_phase = b.tournament_intro.is_some_and(|t| t.green_hologram_sprites());
+    let pre_fight_tourney = b.tournament_intro_enabled() && b.round.battle_time == 0;
     let mut draw = SpriteDraw::new(b.game_rules().effects.sprite_budget, b.round.mode_copy);
     for pool in Pool::ALL {
         for r in draw_order(b, pool) {
             let o = b.objects.get(r);
-            // Objects whose sprite doesn't animate are culled to nothing
-            // (`sub_30061E8` gives them a one-point mask).
-            if !viewers.iter().any(|&v| b.visible_to(r, v)) || o.flags & flags::NO_SPRITE_UPDATE != 0 {
-                continue;
+            let is_combatant = b.round.alive_actors.iter().flatten().any(|slot| *slot == Some(r));
+            // EXE4 tournament intro (`B4WE 0x0800FCFC` + `0x0800FD80`): during the
+            // monochrome hologram phase (`intro_bits & 1 == 0`), only the combatant
+            // Navis' frozen frame-0 silhouettes are shown — barriers, auras, shadows,
+            // and other overlays are hidden, and Invis blinking is ignored.
+            if hologram_phase {
+                if !is_combatant || o.flags & flags::NO_SPRITE_UPDATE != 0 {
+                    continue;
+                }
+            } else {
+                // S-235: With tournament intro enabled, keep both combatant Navis
+                // solidly visible until Round 1 enters real-time fighting (`battle_time > 0`)
+                // so opening StatusBug Invis cannot leak which side is invisible.
+                let suppress_pre_fight_invis = pre_fight_tourney
+                    && is_combatant
+                    && o.collision.is_some_and(|c| {
+                        let f1 = b.collision.get(c).f1;
+                        f1 & saito_battle::collision::f1::INVISIBLE != 0
+                            && f1 & saito_battle::collision::f1::DEAD == 0
+                    });
+                // Objects whose sprite doesn't animate are culled to nothing
+                // (`sub_30061E8` gives them a one-point mask).
+                if (!suppress_pre_fight_invis && !viewers.iter().any(|&v| b.visible_to(r, v)))
+                    || o.flags & flags::NO_SPRITE_UPDATE != 0
+                {
+                    continue;
+                }
             }
             // An effect the game spawns without a position (the second
             // explosion of a deletion) has memory addresses for X and Y:
@@ -581,7 +606,8 @@ pub fn queue_objects<'a>(
                 let Some(frames) = crate::lookups::animation(sheet, &b.content, id, s.anim, &kind, problems) else { continue };
                 (sheet, frames)
             };
-            let Some(frame) = frames.get(sheet.frame_index(s.anim, s.steps, s.started)).or(frames.last()) else { continue };
+            let frame_idx = if hologram_phase { 0 } else { sheet.frame_index(s.anim, s.steps, s.started) };
+            let Some(frame) = frames.get(frame_idx).or(frames.last()) else { continue };
             let Some((parts, tiles, set)) = crate::lookups::frame_parts(sheet, frame) else { continue };
             let look = b.look_for(r, view.side());
             // The palette offset the sprite holds: the first part's of the
@@ -675,7 +701,7 @@ pub fn queue_objects<'a>(
             let mut group = Vec::new();
             for (i, part) in parts.iter().take(32).enumerate() {
                 let shadow = i == 0;
-                if shadow && look.shadow == Shadow::Hidden {
+                if shadow && (look.shadow == Shadow::Hidden || hologram_phase) {
                     continue;
                 }
                 if mask & (0x8000_0000 >> i) == 0 {
