@@ -1325,11 +1325,11 @@ msgstr "空槽不足（需 {} 格，仅剩 {} 格）"
 
 msgctxt "pa"
 msgid "Mega limit (+{}, {}/{})"
-msgstr "超出百万上限（需 +{}，已有 {}/{}）"
+msgstr "超出 MEGA 上限（需 +{}，已有 {}/{}）"
 
 msgctxt "pa"
 msgid "Giga limit (+{}, {}/{})"
-msgstr "超出千兆上限（需 +{}，已有 {}/{}）"
+msgstr "超出 GIGA 上限（需 +{}，已有 {}/{}）"
 
 msgctxt "pa"
 msgid "Dark limit (+{}, {}/{})"
