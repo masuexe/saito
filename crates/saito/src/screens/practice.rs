@@ -2327,13 +2327,15 @@ impl Screen for Practice {
     fn frame_end(&mut self, shell: &mut Shell, _now: Instant) {
         #[cfg(feature = "ai")]
         ai::watch(shell);
+        let global_inputs = shell.battle_input_display_active();
         let Some(b) = shell.battle.as_ref().filter(|b| b.owner == ScreenId::Practice) else { return };
         let Some(session) = shell.practice.session.as_mut() else { return };
         let battle = b.stage.player.battle();
         // (The round's number is counted as the round opens: before its first tick it is the one before.)
         let round = battle.round.round.max(1);
         // (Under the menu the battle takes no button, and the dummy's go nowhere: nothing is shown held.)
-        let held = if session.inputs && !b.menu_open() { [0, 1].map(|side| battle.inputs[side].held & 0x3FF) } else { [0; 2] };
+        let show_inputs = session.inputs || global_inputs;
+        let held = if show_inputs && !b.menu_open() { [0, 1].map(|side| battle.inputs[side].held & 0x3FF) } else { [0; 2] };
         let (new_round, pressed) = (session.round != Some(round), session.held != held);
         if !new_round && !pressed {
             return;

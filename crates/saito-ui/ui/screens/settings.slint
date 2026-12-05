@@ -101,6 +101,8 @@ export global SettingsView {
     in property <bool> can-update;
     in property <string> update-note;
     in property <bool> keyboard-only-custom;
+    // 0 = Off, 1 = Pad (auto when using gamepad), 2 = On (always).
+    in property <int> input-display;
     in property <bool> landscape-touch-pad: true;
     // The graphics enhancements, each on or off.
     in property <bool> sharp-text;
@@ -1396,6 +1398,26 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.keyboard-only-custom ? 1 : 0;
+                    }
+                }
+
+                Rectangle {
+                    height: input-display-row.height;
+                    input-display-row := SettingLabel {
+                        label: @tr("Input display");
+                        note: @tr("Show live button presses and command input history during battle.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.input-display";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("Pad"));
+                        third: I18n.upper(@tr("On"));
+                        chosen: SettingsView.input-display;
                     }
                 }
 

@@ -42,6 +42,13 @@ export enum PadButton {
     select,
 }
 
+// A single row in the live battle command-input history (`S-236`): 8-way direction glyph, held buttons, and frame count.
+export struct InputHistoryItem {
+    dir: string,
+    buttons: string,
+    frames: int,
+}
+
 // A key hint: the key's cap (and a second one), the pad's button, and what they do.
 export struct Hint {
     key: string,
@@ -277,6 +284,12 @@ export global Shell {
     in property <bool> battle-menu;
     // What the battle is, in a few words of its owner's (Practice · Round 1): the line beside MENU on a phone.
     in property <string> battle-note;
+    // Live battle input display & command-input history (`S-236`): enabled globally by Settings -> Controls ->
+    // Input display (Off / Pad / On). In Online matches shows only the local player's inputs; in Practice also
+    // unlocks the input display and command history beneath the two-row live indicator.
+    in property <bool> battle-inputs-shown;
+    in property <int> battle-held;
+    in property <[InputHistoryItem]> battle-input-history;
     // The battle's music a player picks (Practice): its list's first choice, each round's background's music; the
     // rest are the games' battle themes, which the content names.
     out property <string> background-music: @tr("By background");

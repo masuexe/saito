@@ -694,6 +694,9 @@ pub struct Pad {
     /// The second pad is practice's dummy's (its Action "a second pad"): its buttons aren't the player's, and
     /// its presses don't reach the menus.
     pub apart: bool,
+    /// Whether the player has actively used a non-dummy gamepad (cleared if all player pads disconnect or
+    /// the player switches back to keyboard/touch in battle, `S-236`).
+    active: bool,
     /// The direction held in the menus.
     repeat: Held<Action>,
 }
@@ -719,6 +722,16 @@ impl Pad {
     /// The GBA buttons the player's pads hold, as `bindings` has them; the left stick moves whatever is bound.
     pub fn held(&self, bindings: &Bindings) -> u16 {
         self.held_by(bindings, |id| !self.dummys(id))
+    }
+
+    /// Whether a player gamepad is currently active (used recently and still connected).
+    pub fn active(&self) -> bool {
+        self.active
+    }
+
+    /// Mark the player as no longer using a gamepad (e.g. switched back to keyboard/touch during battle).
+    pub fn deactivate(&mut self) {
+        self.active = false;
     }
 
     /// How fast the player's pads' right sticks scroll, in units a second (down positive; the one tilted
@@ -752,6 +765,7 @@ impl Pad {
                     if dummys {
                         continue;
                     }
+                    self.active = true;
                     out.at.get_or_insert(now);
                     out.buttons.push(button);
                     out.pressed |= bindings.of_pad(button);
@@ -767,10 +781,15 @@ impl Pad {
                         self.repeat.stop();
                     }
                 }
-                EventKind::AxisMotion { axis: Axis::RightY, value } => match self.tilts.iter_mut().find(|(of, _)| *of == id) {
-                    Some((_, at)) => *at = value,
-                    None => self.tilts.push((id, value)),
-                },
+                EventKind::AxisMotion { axis: Axis::RightY, value } => {
+                    if !dummys && value.abs() > TILT_DEAD {
+                        self.active = true;
+                    }
+                    match self.tilts.iter_mut().find(|(of, _)| *of == id) {
+                        Some((_, at)) => *at = value,
+                        None => self.tilts.push((id, value)),
+                    }
+                }
                 EventKind::AxisMotion { axis, value } => {
                     let at = match self.sticks.iter().position(|(of, ..)| *of == id) {
                         Some(at) => at,
@@ -799,6 +818,9 @@ impl Pad {
                     if dummys {
                         continue;
                     }
+                    if now_held != 0 {
+                        self.active = true;
+                    }
                     if fresh != 0 {
                         out.at.get_or_insert(now);
                         out.pressed |= fresh;
@@ -821,6 +843,9 @@ impl Pad {
                     self.pads.retain(|of| *of != id);
                     if !dummys {
                         self.repeat.stop();
+                    }
+                    if self.pads.iter().all(|&of| self.dummys(of)) {
+                        self.active = false;
                     }
                 }
                 EventKind::Connected => {}
@@ -1428,6 +1453,16 @@ mod tests {
         assert_eq!(pad.scroll_speed(), Some(TILT_SPEED));
         pad.apart = true;
         assert_eq!(pad.scroll_speed(), None, "the dummy's");
+    }
+
+    #[test]
+    fn pad_active_tracks_usage_and_deactivates() {
+        let mut pad = Pad::default();
+        assert!(!pad.active());
+        pad.active = true;
+        assert!(pad.active());
+        pad.deactivate();
+        assert!(!pad.active());
     }
 
     #[test]

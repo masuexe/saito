@@ -15,6 +15,7 @@ import { VersusScreen } from "screens/versus.slint";
 import { BattleScreen } from "screens/battle.slint";
 import { PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView } from "screens/play.slint";
 import { PracticeMenu, PracticeInputs, PracticeGettingReady, PracticeView } from "screens/practice.slint";
+import { BattleInputs } from "inputs.slint";
 import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
 import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slint";
 import { RulesetPage, RulesetView } from "ruleset.slint";
@@ -24,7 +25,7 @@ import { TournamentColorDialog } from "tournament_color.slint";
 export { Theme, Audit, Nav, NavKind }
 export { Drag } from "nav.slint";
 export { Look, PatternKind, I18n } from "theme.slint";
-export { Shell, Screen, BattleKind, DialogButton, PickMark, VersusCard, LinkFigures, PadButton, PadControlPos, PadLayout, ErrorKind, Errors, UpdateWords, NearbyState, NearbyWords, Fx, Ground, PatternPaths } from "shell.slint";
+export { Shell, Screen, BattleKind, DialogButton, PickMark, VersusCard, LinkFigures, InputHistoryItem, PadButton, PadControlPos, PadLayout, ErrorKind, Errors, UpdateWords, NearbyState, NearbyWords, Fx, Ground, PatternPaths } from "shell.slint";
 export { ButtonKind } from "widgets.slint";
 // What any screen shows of a build, and its words (`crate::builds`).
 export { BuildWords } from "build.slint";
@@ -143,7 +144,13 @@ export component AppWindow inherits Window {
         // (Practice's input display: over its battle's picture, wherever that is shown. It is there throughout and
         // shown when it is on: an `if` would be a component for it.)
         PracticeInputs {
-            visible: Shell.battle == BattleKind.practice && PracticeView.inputs;
+            visible: Shell.battle == BattleKind.practice && (PracticeView.inputs || Shell.battle-inputs-shown);
+
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        // (Online match local input display + command history when enabled via Settings -> Controls -> Input display.)
+        BattleInputs {
+            visible: Shell.battle == BattleKind.online && Shell.battle-inputs-shown;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }

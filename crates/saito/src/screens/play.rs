@@ -1870,6 +1870,11 @@ impl Play {
         self.show_match(shell);
     }
 
+    fn set_input_display(&mut self, shell: &mut Shell, pref: crate::settings::InputDisplayPref) {
+        settings::set_input_display(shell, pref);
+        self.show_match(shell);
+    }
+
     fn set_levels(&mut self, shell: &mut Shell, music: u32, effects: u32) {
         (shell.settings.music, shell.settings.effects) = (music.min(100), effects.min(100));
         shell.set_sound_levels(shell.settings.music, shell.settings.effects);
@@ -3550,6 +3555,10 @@ impl Screen for Play {
             }
             "menu.set.tournament-intro-color" => settings::open_tournament_color_dialog(shell),
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, !shell.settings.keyboard_only_custom),
+            "menu.set.input-display" => {
+                let next = crate::settings::InputDisplayPref::from_index(shell.settings.input_display.as_index() as i32 + 1);
+                self.set_input_display(shell, next);
+            }
             "menu.keys.key" | "menu.keys.button" => self.binding.ask(shell, index, id == "menu.keys.button"),
             "menu.reset" => {
                 self.binding.reset(shell);
@@ -3612,6 +3621,10 @@ impl Screen for Play {
                 self.set_opponent_hp_position(shell, next);
             }
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, by > 0),
+            "menu.set.input-display" => {
+                let next = crate::settings::InputDisplayPref::from_index(shell.settings.input_display.as_index() as i32 + by);
+                self.set_input_display(shell, next);
+            }
             "name.version" => self.step_version(shell, by),
             _ => {}
         }
@@ -3661,6 +3674,7 @@ impl Screen for Play {
                 self.set_opponent_hp_position(shell, crate::settings::OpponentHpPositionPref::from_index(choice));
             }
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, choice == 1),
+            "menu.set.input-display" => self.set_input_display(shell, crate::settings::InputDisplayPref::from_index(choice)),
             _ => {}
         }
     }

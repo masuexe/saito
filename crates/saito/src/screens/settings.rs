@@ -81,7 +81,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.tournament-intro-color" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
         "set.music" | "set.effects" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
         "set.delay" | "set.server" | "set.auto-upload" => 3,
-        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.landscape-pad" | "set.touch-layout" => 4,
+        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.landscape-pad" | "set.touch-layout" => 4,
         "set.folder" | "set.abd-format" | "set.abd-export" | "set.nearby" | "set.nearby.send" | "set.about" => 5,
         _ => return None,
     })
@@ -409,6 +409,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     ui_shell.set_search_match_description(s.search_match_description);
     view.set_can_update(saito_updater::supported());
     view.set_keyboard_only_custom(s.keyboard_only_custom);
+    view.set_input_display(s.input_display.as_index() as i32);
     view.set_landscape_touch_pad(s.landscape_touch_pad);
     view.set_sharp_text(s.sharp_text);
     view.set_sharp_hud(s.sharp_hud);
@@ -541,6 +542,12 @@ pub fn set_keyboard_only_custom(shell: &mut Shell, on: bool) {
         s.set_screen_pointer(false);
         s.set_picture_hand(false);
     }
+}
+
+pub fn set_input_display(shell: &mut Shell, pref: crate::settings::InputDisplayPref) {
+    shell.settings.input_display = pref;
+    shell.save_settings();
+    shell.ui().global::<SettingsView>().set_input_display(pref.as_index() as i32);
 }
 
 /// The controls' bindings being changed: the button whose key or pad button is asked for, its box saying so. Enter
@@ -1064,6 +1071,11 @@ impl Screen for Settings {
                 set_keyboard_only_custom(shell, !shell.settings.keyboard_only_custom);
                 self.show(shell);
             }
+            "set.input-display" => {
+                let next = crate::settings::InputDisplayPref::from_index(shell.settings.input_display.as_index() as i32 + 1);
+                set_input_display(shell, next);
+                self.show(shell);
+            }
             "set.landscape-pad" => {
                 shell.set_landscape_touch_pad(!shell.settings.landscape_touch_pad);
                 self.show(shell);
@@ -1180,6 +1192,11 @@ impl Screen for Settings {
                 set_keyboard_only_custom(shell, by > 0);
                 self.show(shell);
             }
+            "set.input-display" => {
+                let next = crate::settings::InputDisplayPref::from_index(shell.settings.input_display.as_index() as i32 + by);
+                set_input_display(shell, next);
+                self.show(shell);
+            }
             "set.landscape-pad" => {
                 shell.set_landscape_touch_pad(by > 0);
                 self.show(shell);
@@ -1270,6 +1287,10 @@ impl Screen for Settings {
             "set.quick-shout-tier" => self.set_quick_shout_tier(shell, (choice + 1).clamp(1, 3) as u8),
             "set.keyboard-only" => {
                 set_keyboard_only_custom(shell, choice == 1);
+                self.show(shell);
+            }
+            "set.input-display" => {
+                set_input_display(shell, crate::settings::InputDisplayPref::from_index(choice));
                 self.show(shell);
             }
             "set.landscape-pad" => {
