@@ -429,3 +429,9 @@ msgstr "토너먼트 연출: 자동"
 
 msgid "Tournament Intro: On"
 msgstr "토너먼트 연출: 켜짐"
+
+msgid "Cut-In: On"
+msgstr "컷인: 켜기"
+
+msgid "Cut-In: Off"
+msgstr "컷인: 끄기"

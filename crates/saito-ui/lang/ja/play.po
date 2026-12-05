@@ -661,3 +661,9 @@ msgstr "すべて"
 
 msgid "Tournament Intro: {}"
 msgstr "トーナメント演出: {}"
+
+msgid "Cut-In: {}"
+msgstr "カットイン：{}"
+
+msgid "Off (Original)"
+msgstr "オフ（原作）"

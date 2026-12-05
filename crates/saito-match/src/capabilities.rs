@@ -32,6 +32,8 @@ pub struct GameCapabilities {
     pub all_guard_toggle: bool,
     /// Supports the Legacy Collection refused dimming dark-chip cut-in fix (EXE5).
     pub dark_cut_in_fix: bool,
+    /// Supports the 2-way screen-dimming Cut-In toggle (`false` = Original no cut-in, `true` = Cut-In enabled, EXE2).
+    pub cut_in_toggle: bool,
     /// Supports the 3-way dimming counter mode toggle (Timing Guard / Cut-In / Both, EXE3).
     pub dimming_counter_toggle: bool,
     /// Supports weight-class NetBattle stage pools (Tri-Battle / Light / Middle / Heavy / All, EXE3).
@@ -71,6 +73,7 @@ const EXE2: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    cut_in_toggle: true,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -95,6 +98,7 @@ const EXE3: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    cut_in_toggle: false,
     dimming_counter_toggle: true,
     stage_weight_class: true,
     foldrbak_once_toggle: true,
@@ -119,6 +123,7 @@ const EXE4: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: true,
     dark_cut_in_fix: false,
+    cut_in_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -143,6 +148,7 @@ const EXE5: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: true,
     all_guard_toggle: false,
     dark_cut_in_fix: true,
+    cut_in_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -167,6 +173,7 @@ const EXE6: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: true,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    cut_in_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -191,6 +198,7 @@ const UNKNOWN: GameCapabilities = GameCapabilities {
     patch_card_mb_limit: false,
     all_guard_toggle: false,
     dark_cut_in_fix: false,
+    cut_in_toggle: false,
     dimming_counter_toggle: false,
     stage_weight_class: false,
     foldrbak_once_toggle: false,
@@ -278,6 +286,7 @@ mod tests {
         assert_eq!(e2.default_giga_copies, 5);
         assert!(e2.star_code_limit);
         assert!(!e2.mb_tier_copy_limits);
+        assert!(e2.cut_in_toggle);
         assert!(!e2.dimming_counter_toggle);
 
         let e3 = for_game("exe3");
@@ -286,6 +295,7 @@ mod tests {
         assert!(!e3.patch_card_mb_limit);
         assert!(!e3.all_guard_toggle);
         assert!(!e3.dark_cut_in_fix);
+        assert!(!e3.cut_in_toggle);
         assert!(e3.dimming_counter_toggle);
         assert!(!e3.ruleset_sub_modes);
         assert!(!e3.random_battle);
@@ -299,6 +309,7 @@ mod tests {
         assert!(!e4.patch_card_mb_limit);
         assert!(e4.all_guard_toggle);
         assert!(!e4.dark_cut_in_fix);
+        assert!(!e4.cut_in_toggle);
         assert!(!e4.dimming_counter_toggle);
         assert!(!e4.ruleset_sub_modes);
         assert!(!e4.random_battle);
@@ -310,6 +321,7 @@ mod tests {
         assert!(e5.patch_card_mb_limit);
         assert!(!e5.all_guard_toggle);
         assert!(e5.dark_cut_in_fix);
+        assert!(!e5.cut_in_toggle);
         assert!(!e5.dimming_counter_toggle);
         assert!(e5.ruleset_sub_modes);
         assert!(!e5.random_battle);
@@ -321,6 +333,7 @@ mod tests {
         assert!(e6.patch_card_mb_limit);
         assert!(!e6.all_guard_toggle);
         assert!(!e6.dark_cut_in_fix);
+        assert!(!e6.cut_in_toggle);
         assert!(!e6.dimming_counter_toggle);
         assert!(!e6.ruleset_sub_modes);
         assert!(e6.random_battle);

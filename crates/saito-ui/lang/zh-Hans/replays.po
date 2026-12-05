@@ -440,3 +440,9 @@ msgstr "锦标赛入场: 自动"
 
 msgid "Tournament Intro: On"
 msgstr "锦标赛入场: 开"
+
+msgid "Cut-In: On"
+msgstr "暗转打断：开启"
+
+msgid "Cut-In: Off"
+msgstr "暗转打断：关闭"

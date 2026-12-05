@@ -205,6 +205,10 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
         out.push(b'D');
         out.push(1);
     }
+    if m.cut_in_enabled && crate::capabilities::for_game(&m.game).cut_in_toggle {
+        out.push(b'U');
+        out.push(1);
+    }
     if m.dimming_counter != crate::DimmingCounterMode::TimingGuard
         && crate::capabilities::for_game(&m.game).dimming_counter_toggle
     {
@@ -275,6 +279,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut cs_prob_fix = crate::CsProbFix::NONE;
     let mut all_guard_disabled = false;
     let mut dark_cut_in_fix = false;
+    let mut cut_in_enabled = false;
     let mut dimming_counter = crate::DimmingCounterMode::TimingGuard;
     let mut stage_weight_class = crate::StageWeightClass::TriBattle;
     let mut foldrbak_once = false;
@@ -289,6 +294,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut seen_cs_prob_fix = false;
     let mut seen_all_guard = false;
     let mut seen_dark_cut_in = false;
+    let mut seen_cut_in = false;
     let mut seen_dimming_counter = false;
     let mut seen_stage_weight_class = false;
     let mut seen_foldrbak_once = false;
@@ -347,6 +353,14 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
                 }
                 dark_cut_in_fix = bytes[at + 1] != 0;
                 seen_dark_cut_in = true;
+                at += 2;
+            }
+            b'U' if !seen_cut_in => {
+                if !crate::capabilities::for_game(content.game()).cut_in_toggle {
+                    return Err(format!("cut-in option is not supported for {}", content.game()));
+                }
+                cut_in_enabled = bytes[at + 1] != 0;
+                seen_cut_in = true;
                 at += 2;
             }
             b'T' if !seen_dimming_counter => {
@@ -412,7 +426,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
         }
     }
     finished(bytes, at)?;
-    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only, tournament_intro })
+    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only, tournament_intro })
 }
 
 
@@ -816,6 +830,49 @@ mod tests {
         let mut bad = match_bytes(&exe6, &live6).unwrap();
         bad.extend_from_slice(&[b'T', 1]);
         assert!(read_match(&exe6, &bad).is_err(), "EXE6 must reject dimming counter tag");
+    }
+
+    #[test]
+    fn exe2_cut_in_toggle_roundtrip_and_effects() {
+        use saito_battle::setup::effects;
+
+        let exe2 = crate::testing::exe2_content();
+        let live2 = crate::pick::live(&exe2, "exe2", 19, None).unwrap();
+        assert!(!live2.cut_in_enabled, "EXE2 defaults to Original (no Cut-In)");
+
+        let base_bytes = match_bytes(&exe2, &live2).unwrap();
+        let back_off = read_match(&exe2, &base_bytes).unwrap();
+        assert!(!back_off.cut_in_enabled);
+        assert_ne!(
+            back_off.round(&exe2, 19).settings.effects & effects::NO_CUT_IN,
+            0,
+            "EXE2 Original sets NO_CUT_IN"
+        );
+
+        let mut on = live2.clone();
+        on.cut_in_enabled = true;
+        let on_bytes = match_bytes(&exe2, &on).unwrap();
+        assert_eq!(on_bytes.len(), base_bytes.len() + 2, "cut_in_enabled appends b'U' + 1");
+        let back_on = read_match(&exe2, &on_bytes).unwrap();
+        assert!(back_on.cut_in_enabled);
+        assert_eq!(
+            back_on.round(&exe2, 19).settings.effects & effects::NO_CUT_IN,
+            0,
+            "EXE2 Cut-In clears NO_CUT_IN"
+        );
+
+        // Non-EXE2 games reject the `b'U'` cut-in trailer tag.
+        let exe6 = crate::testing::exe6_content();
+        let live6 = crate::pick::live(&exe6, "exe6", 5, None).unwrap();
+        let mut bad6 = match_bytes(&exe6, &live6).unwrap();
+        bad6.extend_from_slice(&[b'U', 1]);
+        assert!(read_match(&exe6, &bad6).is_err(), "EXE6 must reject cut-in tag");
+
+        let exe3 = crate::testing::exe3_content();
+        let live3 = crate::pick::live(&exe3, "exe3", 23, None).unwrap();
+        let mut bad3 = match_bytes(&exe3, &live3).unwrap();
+        bad3.extend_from_slice(&[b'U', 1]);
+        assert!(read_match(&exe3, &bad3).is_err(), "EXE3 must reject EXE2 cut-in tag");
     }
 
     #[test]

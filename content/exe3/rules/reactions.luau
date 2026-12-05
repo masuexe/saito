@@ -54,7 +54,7 @@ return {
         paralysis = { "anti_sword_triggered" },
         flinch = { "anti_sword_triggered" },
         drag = { "anti_sword_triggered" },
-        cut_in = {},
+        cut_in = { "chip", "charged_chip" },
     },
     status_end = {
         flags = { "paralyzed", "blind", "immobilized", "confused" },

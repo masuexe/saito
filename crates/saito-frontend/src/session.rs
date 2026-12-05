@@ -565,4 +565,82 @@ mod tests {
 
         set_exe4_cut_in_sfx(prev);
     }
+
+    #[test]
+    fn exe2_cut_in_toggle_flash_sfx_and_request_clears() {
+        use saito_battle::actor::request;
+        use saito_battle::battle::{Battle, fight, mode};
+        use saito_battle::content::{EffectRole, SoundRole};
+        use saito_battle::input::{PlayerTick, keys};
+        use saito_battle::sound::SoundCue;
+
+        let exe2 = saito_match::testing::exe2_content();
+        let exe3 = saito_match::testing::exe3_content();
+        let exe4 = saito_match::testing::exe4_content();
+
+        // EXE2 & EXE3 use EXE5/6-style cut-in request clears; EXE4 stays unchanged.
+        let want_clears = request::CHIP | request::CHARGED_CHIP;
+        assert_eq!(exe2.rules().request_clears.cut_in.0, want_clears, "EXE2 clears chip/charged_chip on cut-in");
+        assert_eq!(exe3.rules().request_clears.cut_in.0, want_clears, "EXE3 clears chip/charged_chip on cut-in");
+        assert_eq!(exe4.rules().request_clears.cut_in.0, 0, "EXE4 keeps GBA request_clears.cut_in = {{}}");
+
+        // EXE2 binds SoundRole::CutIn directly to dim-chime (SFX 0x127, matching TrapMark) and EffectRole::CutInFlash (`!!`).
+        let exe2_cut_in = exe2.defs.roles.try_sound(SoundRole::CutIn).expect("EXE2 defines CutIn SFX");
+        assert_eq!(Some(exe2_cut_in), exe2.defs.roles.try_sound(SoundRole::TrapMark));
+        let flash_look = exe2.defs.roles.effect(EffectRole::CutInFlash);
+
+        let run_exe2 = |cut_in_enabled: bool| -> (Battle, bool) {
+            let mut m = saito_match::pick::live(&exe2, "exe2", 0xCAFE, None).unwrap();
+            m.cut_in_enabled = cut_in_enabled;
+            let mut b = Battle::new(m.round(&exe2, 0xCAFE), exe2.clone());
+            let mut last = [None; 2];
+            for _ in 0..3000 {
+                if b.round.mode == mode::FIGHTING && b.fight.state == fight::FIGHTING {
+                    break;
+                }
+                let input = [0, 1].map(|side| {
+                    last[side] = saito_battle::scenario::custom_choice(&b, side, last[side]);
+                    PlayerTick::buttons(0).with_choice(last[side])
+                });
+                b.tick(&input, Default::default());
+            }
+            let grab = saito_match::ids::chip(&exe2, "exe2", "areagrab").unwrap();
+            for side in 0..2 {
+                b.hands[side].ids = [Some(grab), None, None, None, None, None];
+                b.hands[side].cursor = 0;
+            }
+            let mut tried = false;
+            for t in 0..80 {
+                let p0 = if t == 2 { keys::A } else { 0 };
+                let p1 = if !tried && b.dimming[0].state == saito_battle::dimming::DimmingState::ShowingName {
+                    tried = true;
+                    keys::A
+                } else {
+                    0
+                };
+                b.tick(&[PlayerTick::buttons(p0), PlayerTick::buttons(p1)], Default::default());
+                if b.hands[1].cursor == 1 {
+                    return (b, true);
+                }
+            }
+            assert!(tried, "side 0 dimming never entered ShowingName");
+            (b, false)
+        };
+
+        // Original (default off): cut-in is blocked by NO_CUT_IN.
+        let (b_off, cut_off) = run_exe2(false);
+        assert!(!cut_off, "EXE2 Original must block cut-in");
+        assert_eq!(b_off.hands[1].cursor, 0);
+
+        // Cut-In enabled: side 1 cuts in, spawns `!!` CutInFlash effect, and plays native SoundRole::CutIn SFX.
+        let (b_on, cut_on) = run_exe2(true);
+        assert!(cut_on, "EXE2 Cut-In must allow opponent cut-in");
+        assert!(!b_on.silent_cut_in(), "EXE2 cut-in plays SoundRole::CutIn natively");
+        assert!(b_on.sound_cues_for(0).contains(&SoundCue::Effect(exe2_cut_in)));
+        assert!(b_on.sound_cues_for(1).contains(&SoundCue::Effect(exe2_cut_in)));
+        let has_flash = b_on.objects.in_order().any(|r| {
+            matches!(&b_on.objects.get(r).vars, saito_battle::kinds::Vars::Effect(v) if v.look == Some(flash_look))
+        });
+        assert!(has_flash, "EXE2 cut-in must spawn the !! CutInFlash effect");
+    }
 }

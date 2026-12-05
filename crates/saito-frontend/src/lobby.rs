@@ -468,6 +468,8 @@ pub struct Settings {
     pub all_guard_disabled: bool,
     /// EXE5 Legacy Collection rule: consume a refused dimming dark chip cut-in after one trigger.
     pub dark_cut_in_fix: bool,
+    /// EXE2 screen-dimming Cut-In rule (`false` = Original EXE2 without Cut-In, `true` = Cut-In enabled).
+    pub cut_in_enabled: bool,
     /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
     pub dimming_counter: saito_match::DimmingCounterMode,
     /// EXE3 NetBattle stage weight-class pool (`TriBattle` / `Light` / `Middle` / `Heavy` / `All`).
@@ -507,6 +509,7 @@ impl Settings {
             cs_prob_fix: saito_match::CsProbFix::NONE,
             all_guard_disabled: false,
             dark_cut_in_fix: false,
+            cut_in_enabled: false,
             dimming_counter: saito_match::DimmingCounterMode::TimingGuard,
             stage_weight_class: saito_match::StageWeightClass::TriBattle,
             sun_enabled: true,
@@ -543,6 +546,7 @@ impl Settings {
             cs_prob_fix: m.cs_prob_fix,
             all_guard_disabled: m.all_guard_disabled,
             dark_cut_in_fix: m.dark_cut_in_fix,
+            cut_in_enabled: m.cut_in_enabled,
             dimming_counter: m.dimming_counter,
             stage_weight_class: m.stage_weight_class,
             sun_enabled: m.sun_enabled,
@@ -625,6 +629,9 @@ impl Settings {
         }
         if self.dark_cut_in_fix && caps.dark_cut_in_fix {
             w.put(&0x41u8);
+        }
+        if self.cut_in_enabled && caps.cut_in_toggle {
+            w.put(&0x4Bu8);
         }
         if !self.sun_enabled && caps.ds_sun_toggle {
             w.put(&0x43u8);
@@ -777,6 +784,7 @@ impl Settings {
         let mut cs_prob_fix = saito_match::CsProbFix::NONE;
         let mut all_guard_disabled = false;
         let mut dark_cut_in_fix = false;
+        let mut cut_in_enabled = false;
         let mut dimming_counter = saito_match::DimmingCounterMode::TimingGuard;
         let mut stage_weight_class = saito_match::StageWeightClass::TriBattle;
         let mut sun_enabled = true;
@@ -839,6 +847,11 @@ impl Settings {
                     return Err(format!("dark cut-in option is not supported for {game}"));
                 }
                 dark_cut_in_fix = true;
+            } else if v == 0x4B {
+                if !saito_match::capabilities::for_game(&game).cut_in_toggle {
+                    return Err(format!("cut-in option is not supported for {game}"));
+                }
+                cut_in_enabled = true;
             } else if v & 0xF0 == 0x50 {
                 let cap = v & 0x0F;
                 if !saito_match::abd_mode::chip_cap_allowed(&game, Some(cap)) {
@@ -929,7 +942,7 @@ impl Settings {
         if let Some(problem) = saito_match::check::check_rounds(content, &game, &rounds).into_iter().next() {
             return Err(problem);
         }
-        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro })
+        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro })
     }
 
     /// The settings' hash, of their bytes.
@@ -1576,6 +1589,14 @@ impl Lobby {
             return false;
         }
         self.propose(Settings { dark_cut_in_fix, ..self.mine.clone() })
+    }
+
+    /// Change whether EXE2 screen-dimming Cut-In is enabled (`false` = Original, `true` = Cut-In), the host alone.
+    pub fn set_cut_in_enabled(&mut self, cut_in_enabled: bool) -> bool {
+        if !saito_match::capabilities::for_game(&self.mine.game).cut_in_toggle {
+            return false;
+        }
+        self.propose(Settings { cut_in_enabled, ..self.mine.clone() })
     }
 
     /// Change the EXE3 screen-dimming counter rule (`TimingGuard`, `CutIn`, or `Both`), the host alone.
@@ -4138,6 +4159,58 @@ mod tests {
         let fx = start0.setup.settings.effects;
         assert_ne!(fx & effects::TIMING_GUARD, 0);
         assert_eq!(fx & effects::NO_CUT_IN, 0);
+    }
+
+    #[test]
+    fn exe2_cut_in_syncs_in_lobby_and_propagates_effects() {
+        use saito_battle::setup::effects;
+
+        let exe2 = saito_match::testing::exe2_content();
+        let exe6 = saito_match::testing::exe6_content();
+        let rules2 = Rulesets::of(&exe2, "exe2").unwrap();
+        let rules6 = Rulesets::of(&exe6, "exe6").unwrap();
+
+        let base2 = Settings::new("exe2", TRIPLE_BATTLE, rules2.presets[0].clone());
+        assert!(!base2.cut_in_enabled, "EXE2 defaults to Original (Cut-In off)");
+        let base2_bytes = base2.to_bytes(&exe2);
+        assert_eq!(Settings::from_bytes(&exe2, &rules2, &base2_bytes).unwrap(), base2);
+
+        let mut enabled2 = base2.clone();
+        enabled2.cut_in_enabled = true;
+        let on_bytes = enabled2.to_bytes(&exe2);
+        assert_eq!(on_bytes.len(), base2_bytes.len() + 1, "0x4B trailer");
+        assert_eq!(Settings::from_bytes(&exe2, &rules2, &on_bytes).unwrap(), enabled2);
+
+        // EXE6 rejects raw 0x4B tag.
+        let mut tampered6 = Settings::new("exe6", TRIPLE_BATTLE, rules6.presets[0].clone()).to_bytes(&exe6);
+        tampered6.push(0x4B);
+        assert!(Settings::from_bytes(&exe6, &rules6, &tampered6).is_err(), "exe6 must reject tag 0x4B");
+
+        // Host proposes Cut-In on -> joiner adopts -> joiner cannot change -> agreed match clears NO_CUT_IN.
+        let now = Instant::now();
+        let rules2 = Arc::new(rules2);
+        let builds2 = saito_match::build::Builds::of(&exe2, "exe2").unwrap();
+        let side2 = builds2.new_build(&exe2, "").unwrap();
+        let mut lobbies = [
+            Lobby::new(Role::Host, &exe2, rules2.clone(), enabled2, side2.clone(), 111, Duration::from_secs(10)),
+            Lobby::new(Role::Join, &exe2, rules2.clone(), base2.clone(), side2.clone(), 222, Duration::from_secs(10)),
+        ];
+        run(&mut lobbies, now, 4, &mut |_, _| {});
+        assert!(lobbies[1].settings().cut_in_enabled, "joiner adopts cut_in_enabled");
+        assert!(!lobbies[1].set_cut_in_enabled(false), "joiner cannot change cut_in_enabled");
+        assert!(lobbies[0].set_ready(true));
+        assert!(lobbies[1].set_ready(true));
+        run(&mut lobbies, now, 20, &mut |_, _| {});
+        load(&mut lobbies, now);
+        let agreed = [0, 1].map(|i| started(&mut lobbies[i], now));
+        assert!(agreed[0].m.cut_in_enabled && agreed[1].m.cut_in_enabled);
+        let fx_on = agreed[0].set.start().setup.settings.effects;
+        assert_eq!(fx_on & effects::NO_CUT_IN, 0);
+
+        // Default (Original) sets NO_CUT_IN.
+        let (set_off, m_off) = crate::netplay::netplay_setup(&exe2, 42, &base2, [side2.clone(), side2]).unwrap();
+        assert!(!m_off.cut_in_enabled);
+        assert_ne!(set_off.start().setup.settings.effects & effects::NO_CUT_IN, 0);
     }
 
     #[test]

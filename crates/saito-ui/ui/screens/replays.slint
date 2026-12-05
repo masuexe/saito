@@ -327,6 +327,9 @@ export global ReplaysView {
     pure public function dark-cut-in-word(fix: bool) -> string {
         return fix ? @tr("Dark Cut-In: LC") : @tr("Dark Cut-In: Original");
     }
+    pure public function cut-in-word(enabled: bool) -> string {
+        return enabled ? @tr("Cut-In: On") : @tr("Cut-In: Off");
+    }
     pure public function dimming-counter-word(mode: int) -> string {
         return mode == 0 ? @tr("Dimming: Timing Guard") : mode == 1 ? @tr("Dimming: Cut-In") : @tr("Dimming: Guard + Cut-In");
     }
