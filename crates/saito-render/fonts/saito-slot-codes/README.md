@@ -9,4 +9,6 @@ pixels. A glyph pixel is 100 units, each glyph in an 8-pixel cell (advance 800).
 Built by saito-verify's `tools/digits/build_codes_otf.py` from EXE6's pack (EXE5's codes are the same; EXE4's
 own few are left out).
 
+`SaitoSlotCodesThin-Regular.otf` traces EXE2's narrower 4 by 5 (1px-stroke; 5 by 5 for `M`, `W`, `X`, `Q`, `*`, 1 by 5 for `I`) slot codes on the same 800-unit advance cell, selected automatically when a game's extracted slot code glyphs have median width <= 5.
+
 Part of saito, under the Mozilla Public License 2.0 (the repository's); the letters' design is the games' own.

@@ -109,16 +109,29 @@ pub fn slot_codes_font() -> &'static std::sync::Arc<crate::vfont::VectorFont> {
     &FONT_PARSED
 }
 
+/// Saito Slot Codes Thin: the narrow 4 by 5 (1px-stroke) slot codes used by
+/// games whose slot-code plates carry slim letters (EXE2, `0x086CD820`).
+pub const THIN_SLOT_CODES_FONT: &[u8] = include_bytes!("../fonts/saito-slot-codes/SaitoSlotCodesThin-Regular.otf");
+
+/// The narrow slot codes' font, parsed once.
+pub fn thin_slot_codes_font() -> &'static std::sync::Arc<crate::vfont::VectorFont> {
+    static FONT_PARSED: std::sync::LazyLock<std::sync::Arc<crate::vfont::VectorFont>> = std::sync::LazyLock::new(|| {
+        std::sync::Arc::new(crate::vfont::VectorFont::from_bytes(THIN_SLOT_CODES_FONT, "Saito Slot Codes Thin (bundled)").expect("the bundled thin slot codes font parses"))
+    });
+    &FONT_PARSED
+}
+
 /// Which font a [`Fitted`] is drawn in, each a font of the game's own
 /// glyphs: the numbers' (Saito Digits), the banners' numbers' (Saito
-/// Banner Digits), the chip window's codes' (Saito Chip Codes) or the
-/// slots' (Saito Slot Codes).
+/// Banner Digits), the chip window's codes' (Saito Chip Codes), or the
+/// slots' (Saito Slot Codes / Saito Slot Codes Thin).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Face {
     Digits,
     BannerDigits,
     ChipCodes,
     SlotCodes,
+    ThinSlotCodes,
 }
 
 impl Face {
@@ -128,6 +141,7 @@ impl Face {
             Face::BannerDigits => banner_digits_font(),
             Face::ChipCodes => chip_codes_font(),
             Face::SlotCodes => slot_codes_font(),
+            Face::ThinSlotCodes => thin_slot_codes_font(),
         }
     }
 
@@ -135,7 +149,7 @@ impl Face {
     fn chars(self) -> &'static str {
         match self {
             Face::Digits | Face::BannerDigits => "0123456789",
-            Face::ChipCodes | Face::SlotCodes => CODES,
+            Face::ChipCodes | Face::SlotCodes | Face::ThinSlotCodes => CODES,
         }
     }
 
@@ -144,7 +158,7 @@ impl Face {
     /// at its own rows), rather than each centered down it (the digits, all
     /// one height but the signs).
     pub fn rows_as_drawn(self) -> bool {
-        matches!(self, Face::ChipCodes | Face::SlotCodes)
+        matches!(self, Face::ChipCodes | Face::SlotCodes | Face::ThinSlotCodes)
     }
 
     /// The weight its glyphs are drawn at in a face box `height` frame pixels
@@ -168,11 +182,13 @@ impl Face {
         static BANNER: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::BannerDigits));
         static CHIP: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::ChipCodes));
         static SLOT: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::SlotCodes));
+        static THIN_SLOT: std::sync::LazyLock<GameMetrics> = std::sync::LazyLock::new(|| GameMetrics::of(Face::ThinSlotCodes));
         match self {
             Face::Digits => *DIGITS,
             Face::BannerDigits => *BANNER,
             Face::ChipCodes => *CHIP,
             Face::SlotCodes => *SLOT,
+            Face::ThinSlotCodes => *THIN_SLOT,
         }
     }
 }
@@ -460,7 +476,7 @@ mod tests {
         let d = Face::Digits;
         assert_eq!([8.0, 10.0, 11.0, 14.0].map(|h| d.weight(h)), [Some(700.0), Some(400.0), Some(400.0), Some(400.0)]);
         assert!((d.weight(9.0).unwrap() - (400.0 + 600.0 * (2.0 / 0.9 - 2.0))).abs() < 1e-3);
-        for face in [Face::BannerDigits, Face::ChipCodes, Face::SlotCodes] {
+        for face in [Face::BannerDigits, Face::ChipCodes, Face::SlotCodes, Face::ThinSlotCodes] {
             assert_eq!(face.weight(8.0), None, "{face:?}");
         }
         let m = d.game();
@@ -486,7 +502,7 @@ mod tests {
     /// edge); each on the baseline, '*' within its letters' rows.
     #[test]
     fn codes_are_a_cell_apart() {
-        for (face, left, tall) in [(Face::ChipCodes, 0.5, 11.0), (Face::SlotCodes, 1.0, 5.0)] {
+        for (face, left, tall) in [(Face::ChipCodes, 0.5, 11.0), (Face::SlotCodes, 1.0, 5.0), (Face::ThinSlotCodes, 1.0, 5.0)] {
             let shaped = shaped(face, CODES, None);
             let m = face.game();
             let cells: Vec<f32> = shaped.iter().map(|g| g.3 * m.across).collect();
