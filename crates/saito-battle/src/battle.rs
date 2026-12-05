@@ -1989,6 +1989,7 @@ impl Battle {
             let berserk = self.form(side as usize).traits.has(crate::content::FormTraits::CONTROLLED);
             let held = self.inputs[side as usize].held;
             let dimmed = self.is_dimmed();
+            let dimmed_updates_pad = self.game_rules().flow.dimmed_updates_pad;
             let switch = self.switch_inputs[side as usize];
             let ad = self.actors.get_mut(a);
             if over {
@@ -1999,10 +2000,13 @@ impl Battle {
             if berserk {
                 continue;
             }
-            ad.pad.update(held);
             if !dimmed {
+                ad.pad.update(held);
                 ad.dimmed_pad = Default::default();
             } else {
+                if dimmed_updates_pad {
+                    ad.pad.update(held);
+                }
                 ad.dimmed_pad.update(held);
             }
         }
