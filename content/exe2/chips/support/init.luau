@@ -23,6 +23,7 @@ local CUBE_SPRITE = asset.sprite("cube")
 local CANDLE_SPRITE = asset.sprite("candle")
 local GUARDIAN_SPRITE = asset.sprite("guardian")
 local WINDBOX_SPRITE = asset.sprite("wind-box")
+local WIND_LINES_SPRITE = asset.sprite("wind-lines")
 local AIR_GUST_SPRITE = asset.sprite("air-gust")
 local POISMASK_SPRITE = asset.sprite("poismask")
 local ANUBIS_SPRITE = asset.sprite("anubis")
@@ -551,12 +552,12 @@ local function tick_cube(me: Object)
     local prev_hp = me.hp
     obstacle.take_hits(me)
     local raw_hits = if me.has_collision then me.collision.hit_flags else 0
-    local push_bits = bit32.band(raw_hits, 0x0300)
-    local pushed_only = (push_bits == 0x0100 or push_bits == 0x0200) and not bit32.btest(raw_hits, CRUSHING_BITS)
+    local push_bits = bit32.band(raw_hits, 0x0C00)
+    local pushed_only = (push_bits == 0x0400 or push_bits == 0x0800) and not bit32.btest(raw_hits, CRUSHING_BITS)
     if pushed_only and prev_hp > 0 then
         me.hp = prev_hp
         me.sprite.white = false
-        local dir = if push_bits == 0x0100 then 1 else -1
+        local dir = if push_bits == 0x0400 then 1 else -1
         local next_x = me.panel_x + dir
         if can_cube_slide_to(next_x, me.panel_y) then
             s.slide_dir = dir
@@ -656,12 +657,12 @@ local AIR_GUST_KIND = new.kind {
             local sp = me.sprite
             sp:load(AIR_GUST_SPRITE)
             sp.shadow = "with_sprite"
-            sp:set_flip(if s.step_dx < 0 then 1 else 0)
+            sp:set_flip(s.owner_side)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
-            -- `collision.pushing` has `side0 = 0x80000100` (+X push), `side1 = 0x40000200` (-X push):
-            -- set `me.alliance` by push direction so `RockCube` slides in `s.step_dx`!
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            -- `collision.pushing` has `side0 = 0x80000400` (+X push), `side1 = 0x40000800` (-X push):
+            -- set `me.alliance` by push direction so `RockCube` slides in `s.step_dx` without setting `drain_hits` (`0x100`)!
             me.alliance = if s.step_dx > 0 then 0 else 1
             me:set_damage_word(0)
             if not me:create_collision() then
@@ -728,6 +729,74 @@ local AIR_GUST_KIND = new.kind {
     end,
 }
 
+-- AE2E `Eff 0x1C` (`0x080BC64E`, `0x080BC648[1]` = `10-2c`): airflow cone attached to `Atk2D_WindBox`.
+local WIND_LINES_KIND = new.kind {
+    id = "support/wind-lines",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(WIND_LINES_SPRITE)
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local owner = me.related1
+            if battle.over() or not owner or not owner.active or owner.lifecycle == "destroy" then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            me.pos = owner.pos
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+-- AE2E `0x080AB068`: finds the enemy-side starting column for `Atk2A_AirGust` on `row_y`.
+-- `Wind` starts at the front-most enemy panel; `Fan` scans forward to the last unobstructed panel.
+local function find_gust_start_col(side: number, row_y: number, pulls: boolean): number?
+    local opp_side = bit32.bxor(side, 1)
+    local start_x = if side == 0 then 1 else 6
+    local step_x = if side == 0 then 1 else -1
+    local front_x: number? = nil
+    local x = start_x
+    for _ = 1, 6 do
+        local p = field.panel(x, row_y)
+        if p and p.alliance == opp_side then
+            front_x = x
+            break
+        end
+        x += step_x
+    end
+    if not front_x or bit32.btest(field.flags(front_x, row_y), 0x08000000) then
+        return nil
+    end
+    if not pulls then
+        return front_x
+    end
+    local cur = front_x
+    while true do
+        local nxt = cur + step_x
+        if nxt < 1 or nxt > 6 or bit32.btest(field.flags(nxt, row_y), 0x08000000) then
+            return cur
+        end
+        cur = nxt
+    end
+end
+
 type FanBoxState = { pulls: boolean, wait: number, row_cursor: number }
 
 local WINDBOX_KIND = new.kind {
@@ -749,13 +818,13 @@ local WINDBOX_KIND = new.kind {
             sp.shadow = "with_sprite"
             sp.palette = if s.pulls then 1 else 0
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 1, 0xFF
+            me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
             me.hp, me.max_hp = 80, 80
             me.timer = 6000
-            s.wait = 12
+            s.wait = 1
             s.row_cursor = 3
             if not me:create_collision() then
                 obstacle.unregister(me)
@@ -776,6 +845,12 @@ local WINDBOX_KIND = new.kind {
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
+                local lines = me.related1
+                if lines and lines.active then
+                    lines.visible = false
+                    lines:set_lifecycle("destroy")
+                end
+                me.related1 = nil
                 obstacle.unregister(me)
                 battle.effect(me.pos, BLAST_FX)
                 battle.play_sound(BLAST_SOUND)
@@ -790,24 +865,44 @@ local WINDBOX_KIND = new.kind {
             local s = me.state :: FanBoxState
             s.wait -= 1
             if s.wait == 0 then
+                if me.related1 == nil then
+                    local lines = battle.spawn(WIND_LINES_KIND)
+                    if lines then
+                        lines.panel_x, lines.panel_y = me.panel_x, me.panel_y
+                        lines.alliance, lines.flip = me.alliance, me.flip
+                        lines.related1 = me
+                        me.related1 = lines
+                    end
+                end
                 s.wait = 12
                 local gy = s.row_cursor
                 s.row_cursor = if gy <= 1 then 3 else gy - 1
                 local dir = if me.alliance == 0 then 1 else -1
                 local step_dx = if s.pulls then -dir else dir
-                local start_x = if step_dx > 0 then 1 else 6
-                local g = battle.spawn(AIR_GUST_KIND)
-                if g then
-                    g.panel_x, g.panel_y = start_x, gy
-                    local gs = g.state :: GustState
-                    gs.step_dx = step_dx
-                    gs.owner_side = me.alliance
-                    gs.pushed_mask = 0
+                local start_x = find_gust_start_col(me.alliance, gy, s.pulls)
+                if start_x then
+                    if me.anim ~= 1 then
+                        me.anim, me.anim_loaded = 1, 0xFF
+                    end
+                    local g = battle.spawn(AIR_GUST_KIND)
+                    if g then
+                        g.panel_x, g.panel_y = start_x, gy
+                        local gs = g.state :: GustState
+                        gs.step_dx = step_dx
+                        gs.owner_side = me.alliance
+                        gs.pushed_mask = 0
+                    end
                 end
             end
             me.timer -= 1
             if me.timer <= 0 then
                 c:set_region(nil)
+                local lines = me.related1
+                if lines and lines.active then
+                    lines.visible = false
+                    lines:set_lifecycle("destroy")
+                end
+                me.related1 = nil
                 obstacle.unregister(me)
                 me.visible = false
                 me:set_lifecycle("destroy")

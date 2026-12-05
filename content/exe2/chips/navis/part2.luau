@@ -236,7 +236,9 @@ local GATEMAN_SOLDIER_KIND = new.kind {
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            -- In AE2E, Pool 3 (`Atk82`) renders in front of Pool 1 (`Act4C_GateMan`); since `PACK2_CTRL`
+            -- is in Pool 4, offset `(y + 1px, z + 1px)` to sort in front of GateMan at identical screen Y.
+            me.pos = Vec3.new(me.pos.x, int.i32(me.pos.y + 0x1_0000), 0x1_0000)
             me.run_while_dimmed = true
             local s = me.state :: GateSoldierState
             s.phase = 0

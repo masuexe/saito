@@ -1578,7 +1578,13 @@ fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
             assert_eq!(b_ob.objects.get(p0).hp, 800, "Friendly-destroyed Guardian must punish striker's own area for 200 Elec!");
             assert_eq!(b_ob.objects.get(p1).hp, 1000, "Opponent area is spared when friendly side destroys Guardian");
 
-            // Now summon RockCube at (3, 2), step back to (1, 2), summon Wind at (2, 2): Wind gust slides RockCube into p1 for 200 Null!
+            // Step right to (3, 2), summon RockCube at enemy front panel (4, 2), step back to (2, 2),
+            // and summon Wind: AE2E `Atk2D_WindBox` (`0x080AB068`) spawns gusts on enemy panels starting at (4, 2),
+            // sliding the RockCube into p1 at (5, 2) for 200 Null (without sweeping p0's own side or triggering drain_heal)!
+            for _ in 0..10 {
+                b_ob.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+            }
+            assert_eq!(b_ob.objects.get(p0).panel.x, 3);
             b_ob.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
             for _ in 0..145 {
                 b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
@@ -1586,12 +1592,13 @@ fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
             for _ in 0..10 {
                 b_ob.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, idle.clone()], TickEvents::default());
             }
-            assert_eq!(b_ob.objects.get(p0).panel.x, 1);
+            assert_eq!(b_ob.objects.get(p0).panel.x, 2);
             b_ob.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
             for _ in 0..195 {
                 b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             }
             assert_eq!(b_ob.objects.get(p1).hp, 800, "Wind-pushed RockCube must deal 200 Null damage to p1 and shatter!");
+            assert_eq!(b_ob.objects.get(p0).hp, 800, "Wind must NOT heal p0 via false drain_hits (0x100)!");
             tested_guardian_and_cube = true;
             break;
         }
@@ -3737,7 +3744,7 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
     }
 
     // (j) Gater PA (`Act4E` + `Act4F` + `Atk88`): GateMan plays `anim 5`/`anim 7` (NEVER `anim 6`),
-    //     partner MegaMan plays `anim 40` push pose, and 3-wave sequence finishes cleanly.
+    //     partner MegaMan in HubStyle uses palette 51 (NEVER pink 17) and plays `anim 40` push pose.
     {
         let mut p0_side = base.clone();
         p0_side
@@ -3755,6 +3762,8 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                 ),
             )
             .unwrap();
+        let builds = saito_match::build::Builds::of(&content, "exe2").unwrap();
+        builds.take_preset(&content, &mut p0_side, "style_type", "hub").unwrap();
         let wind_h = ids::chip(&content, "exe2", "wind").unwrap();
         let fan_h = ids::chip(&content, "exe2", "fan").unwrap();
         let gate_h = ids::chip(&content, "exe2", "gateman").unwrap();
@@ -3799,6 +3808,10 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                                 }
                             }
                             Some("megaman") if b.objects.get(r).anim == 40 => {
+                                assert_eq!(
+                                    sp.look.palette, 51,
+                                    "Gater HubStyle partner MegaMan must use palette 51 (0x33), NEVER 17 (pink)"
+                                );
                                 saw_mm_push = true;
                             }
                             _ => {}
@@ -3813,5 +3826,35 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
             }
         }
         assert!(tested_gater_anim, "must test Gater animation sequence within 60 seeds");
+    }
+
+    // (k) Wind (`Atk2D_WindBox` + `Eff 0x1C` `10-2c` `wind-lines` + `Atk2A_AirGust`):
+    //     spawns `wind-lines` (`10-2c`), uses push bits `0x400`/`0x800` (NEVER `0x100` `drain_hits`),
+    //     and NEVER triggers false `sfx-recover` or `heal` (`0c-05`) beams!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("wind", '*')], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 309);
+        let p0 = b.player(0).unwrap();
+        b.objects.get_mut(p0).hp = 500;
+        let mut saw_wind_lines = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..140 {
+            for cue in b.sound_cues() {
+                assert_ne!(sound_name(cue), Some("sfx-recover"), "WindBox must NEVER trigger sfx-recover (0x72)");
+            }
+            for r in b.objects.in_order() {
+                let name = sprite_name(b.objects.sprite(r));
+                assert_ne!(name, Some("heal"), "WindBox must NEVER spawn heal (0c-05) beams");
+                if name == Some("wind-lines") {
+                    saw_wind_lines = true;
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_wind_lines, "WindBox must spawn 10-2c wind-lines effect (AE2E Eff 0x1C)");
+        assert_eq!(b.objects.get(p0).hp, 500, "WindBox must NEVER heal its owner via drain_hits (0x100)");
     }
 }
