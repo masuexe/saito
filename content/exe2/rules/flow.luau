@@ -15,4 +15,5 @@ return {
     custom_request = "joypads",
     fight_cycles = { 11, 2 },
     final_turn = 10,
+    banner_updates_inputs = false,
 }

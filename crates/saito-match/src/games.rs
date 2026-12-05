@@ -2292,3 +2292,81 @@ fn timebom_digits_stay_unflipped_on_both_consoles() {
         }
     }
 }
+
+/// S-231: In EXE3 (`A6BE` `0x08006A00..0x08006A8A`), actor pads (`0x0800703C`) are NOT updated
+/// during the paused Turn Start banner. When a player holds B into the Custom Screen and does NOT
+/// hold B as the next turn begins, the release edge fires immediately on frame 1 of fighting:
+/// - full charge -> immediately fires Charged Shot
+/// - partial charge -> immediately fires uncharged Buster
+/// - still holding B -> keeps full charge without firing
+#[test]
+fn exe3_cross_turn_charge_releases_on_turn_start() {
+    use saito_battle::battle::{battle_flags, mode};
+    use saito_battle::input::{PlayerTick, keys};
+
+    let content = crate::testing::exe3_content();
+
+    let run_case = |charge_ticks: usize, hold_b_on_turn2: bool| -> (u16, u8) {
+        let m = crate::pick::live(&content, "exe3", 7, None).unwrap();
+        let mut setup = m.round(&content, 7);
+        setup.custom_screen_limit = Some(1);
+        let mut b = saito_battle::Battle::new(setup, content.clone());
+        fight(&mut b);
+
+        // Align P0 and P1 on the same row with normal buster (no obstacle in front).
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let row = b.objects.get(p0).panel.y;
+        b.objects.get_mut(p1).panel.y = row;
+        b.objects.get_mut(p1).future_panel.y = row;
+        let hp_before = b.objects.get(p1).hp;
+
+        // Hold B for `charge_ticks` frames, then fill gauge and press L while STILL holding B.
+        for _ in 0..charge_ticks {
+            b.tick(&[PlayerTick::buttons(keys::B), PlayerTick::default()], Default::default());
+        }
+        b.set_flags(battle_flags::GAUGE_FULL);
+        b.tick(&[PlayerTick::buttons(keys::B | keys::L), PlayerTick::default()], Default::default());
+
+        // Wait for Custom Screen to open, then let custom_screen_limit close it with NO buttons held.
+        for _ in 0..120 {
+            if b.round.mode == mode::CUSTOM {
+                break;
+            }
+            b.tick(&[PlayerTick::buttons(keys::B), PlayerTick::default()], Default::default());
+        }
+        assert_eq!(b.round.mode, mode::CUSTOM, "must enter Custom Screen");
+
+        let turn2_input = if hold_b_on_turn2 { PlayerTick::buttons(keys::B) } else { PlayerTick::default() };
+        // Advance through Custom Screen close and Turn 2 Start Banner into active fighting.
+        let mut entered_turn2 = false;
+        for _ in 0..400 {
+            b.tick(&[turn2_input, PlayerTick::default()], Default::default());
+            if b.round.mode == mode::FIGHTING && b.fight.state == saito_battle::battle::fight::FIGHTING && !b.paused {
+                entered_turn2 = true;
+                break;
+            }
+        }
+        assert!(entered_turn2, "must return to fighting on Turn 2");
+
+        // Let the fired shot (if any) travel and land.
+        for _ in 0..30 {
+            b.tick(&[turn2_input, PlayerTick::default()], Default::default());
+        }
+        let dmg = hp_before.saturating_sub(b.objects.get(p1).hp);
+        let charge_level = b.actors.get(b.player_actor(0).unwrap()).charge_level;
+        (dmg, charge_level)
+    };
+
+    let (full_dmg, full_lvl_after) = run_case(250, false);
+    assert!(full_dmg >= 10, "full B charge across Custom Screen must immediately fire Charged Shot (got dmg={full_dmg})");
+    assert_eq!(full_lvl_after, 0, "charge must be consumed after firing");
+
+    let (partial_dmg, partial_lvl_after) = run_case(30, false);
+    assert!(partial_dmg > 0 && partial_dmg < full_dmg, "partial B charge across Custom Screen must fire plain Buster (got partial={partial_dmg}, full={full_dmg})");
+    assert_eq!(partial_lvl_after, 0);
+
+    let (held_dmg, held_lvl_after) = run_case(250, true);
+    assert_eq!(held_dmg, 0, "continuing to hold B across Custom Screen must NOT fire yet");
+    assert_eq!(held_lvl_after, 2, "continuing to hold B must retain full charge level");
+}

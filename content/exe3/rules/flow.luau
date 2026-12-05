@@ -14,4 +14,7 @@ return {
     sequencer_at_turn_start = false,
     custom_request = "joypads",
     fight_cycles = { 10, 2 },
+    -- A6BE 0x08006A00..0x08006A8A: `0x0800703C` (actor pad update) does NOT run during the
+    -- turn-start banner; only once fighting unpauses, preserving B release across Custom Screen.
+    banner_updates_inputs = false,
 }
