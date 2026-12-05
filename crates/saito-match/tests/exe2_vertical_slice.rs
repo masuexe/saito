@@ -3580,4 +3580,43 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
         assert!(saw_pickaxe, "PanlOut1 must attach 0c-06 pickaxe");
         assert!(saw_crack_sfx, "PanlOut1 must play panel-crack (0x7B) SFX");
     }
+
+    // (f) Program Advance SFX: `program-advance-part = 0xe3` (AE2E 0x0800B5AC) and
+    // `program-advance = 0xdf` (AE2E 0x0800B6A0), NEVER `0xcc` (Mystery/GetData fanfare).
+    {
+        let assets_toml = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/exe2/compat/assets.toml"),
+        )
+        .expect("read content/exe2/compat/assets.toml");
+        assert!(
+            assets_toml.lines().any(|l| l.trim() == "program-advance = 0xdf"),
+            "EXE2 program-advance SFX must be 0xdf (AE2E 0x0800B6A0 / AE2J 0x0800B55E)"
+        );
+        assert!(
+            assets_toml.lines().any(|l| l.trim() == "program-advance-part = 0xe3"),
+            "EXE2 program-advance-part SFX must be 0xe3 (AE2E 0x0800B5AC / AE2J 0x0800B46A)"
+        );
+        assert!(
+            !assets_toml.lines().any(|l| l.trim() == "program-advance = 0xcc"),
+            "0xcc is the GetData/Mystery Data fanfare, not Program Advance"
+        );
+        assert_eq!(
+            content
+                .assets
+                .sounds
+                .get(content.defs.roles().sound(saito_battle::content::SoundRole::ProgramAdvance).0 as usize)
+                .map(String::as_str),
+            Some("program-advance"),
+            "SoundRole::ProgramAdvance must resolve to program-advance"
+        );
+        assert_eq!(
+            content
+                .assets
+                .sounds
+                .get(content.defs.roles().sound(saito_battle::content::SoundRole::ProgramAdvancePart).0 as usize)
+                .map(String::as_str),
+            Some("program-advance-part"),
+            "SoundRole::ProgramAdvancePart must resolve to program-advance-part"
+        );
+    }
 }
