@@ -2527,7 +2527,7 @@ export component MatchMenu inherits MenuOverlay {
             width: root.inner-width + 12px;
             height: max(0px, root.inner-height - 52px);
             nav: "menu.set.";
-            content-height: ((PlayView.watch-menu ? 15 : 17) + settings-page.exe3-off) * settings-page.pitch;
+            content-height: ((PlayView.watch-menu ? 15 : 18) + settings-page.exe3-off) * settings-page.pitch;
             for label[i] in [@tr("Language"), @tr("Picture size"), @tr("Full screen"), @tr("Reduce flashes")]: Value {
                 x: 0;
                 y: i * settings-page.pitch;
@@ -2568,6 +2568,15 @@ export component MatchMenu inherits MenuOverlay {
                 height: settings-page.label-height;
                 visible: !PlayView.watch-menu;
                 text: @tr("Keyboard-only custom screen");
+            }
+
+            Value {
+                x: 0;
+                y: (17 + settings-page.exe3-off) * settings-page.pitch;
+                width: settings-page.label-width;
+                height: settings-page.label-height;
+                visible: !PlayView.watch-menu;
+                text: @tr("Input display");
             }
 
             Select {
@@ -2733,6 +2742,18 @@ export component MatchMenu inherits MenuOverlay {
                 first: I18n.upper(@tr("Off"));
                 second: I18n.upper(@tr("On"));
                 chosen: SettingsView.keyboard-only-custom ? 1 : 0;
+            }
+
+            Seg {
+                x: settings-page.control-x;
+                y: (17 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                visible: !PlayView.watch-menu;
+                enabled: !PlayView.watch-menu;
+                nav: "menu.set.input-display";
+                first: I18n.upper(@tr("Off"));
+                second: I18n.upper(@tr("Pad"));
+                third: I18n.upper(@tr("On"));
+                chosen: SettingsView.input-display;
             }
         }
 

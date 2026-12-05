@@ -304,6 +304,43 @@ impl FavoriteBgmMode {
     }
 }
 
+/// When to show the battle input display and command-input history (`Settings::input_display`, `S-236`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputDisplayPref {
+    /// Off by default (Practice's own menu toggle still works independently).
+    #[default]
+    Off,
+    /// Show automatically whenever a gamepad is being used.
+    Gamepad,
+    /// Always show during live battles (gamepad, keyboard, or touch).
+    On,
+}
+
+impl InputDisplayPref {
+    pub const COUNT: usize = 3;
+
+    pub fn as_index(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::Gamepad => 1,
+            Self::On => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Self {
+        match index.rem_euclid(Self::COUNT as i32) {
+            1 => Self::Gamepad,
+            2 => Self::On,
+            _ => Self::Off,
+        }
+    }
+
+    pub fn is_off(&self) -> bool {
+        *self == Self::Off
+    }
+}
+
 /// Mobile screen orientation preference (`Settings::screen_orientation`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -406,6 +443,9 @@ pub struct Settings {
     pub screen_orientation: ScreenOrientation,
     /// Pure keyboard mode on the custom screen: disables mouse/touch chip selection.
     pub keyboard_only_custom: bool,
+    /// When to show the live battle input display & command-input history (`S-236`).
+    #[serde(skip_serializing_if = "InputDisplayPref::is_off")]
+    pub input_display: InputDisplayPref,
     /// Motion turned down: everything is a cut. None: as the system asks.
     pub reduce_motion: Option<bool>,
     /// An installed app asks saito's GitHub releases at start whether a newer one is out (saito-updater).
@@ -517,6 +557,7 @@ impl Default for Settings {
             hide_landscape_status_bar: false,
             screen_orientation: ScreenOrientation::default(),
             keyboard_only_custom: false,
+            input_display: InputDisplayPref::Off,
             reduce_motion: None,
             check_updates: true,
             search_match_description: false,
@@ -853,6 +894,7 @@ mod tests {
             full_screen: true,
             hide_landscape_status_bar: true,
             keyboard_only_custom: true,
+            input_display: InputDisplayPref::Gamepad,
             input_delay: 2,
             signaling_server: "wss://signal.example.com".into(),
             legacy_collection: Some("Steam Library/Legacy Collection Vol. 2".into()),
@@ -867,6 +909,7 @@ mod tests {
         assert!(other.landscape_touch_pad, "default landscape touch pad on");
         assert!(!other.hide_landscape_status_bar, "default landscape status bar visible");
         assert!(!other.keyboard_only_custom, "default mouse custom selection enabled");
+        assert_eq!(other.input_display, InputDisplayPref::Off, "default battle input display off");
         assert!(!other.hide_aura_number, "default LifeAura number visible");
         assert!(!other.sync_dark_buster_arm, "default EXE5 dark buster arm sync off");
         assert_eq!(other.exe3_hud_style, Exe3HudStylePref::Auto, "default EXE3 HUD style is Auto");

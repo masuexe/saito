@@ -13,7 +13,7 @@ import { NavKind, Focusable } from "../nav.slint";
 import { Shell } from "../shell.slint";
 import { Button, ButtonKind, Select, Stepper, MenuItem, GroupTitle, Label, ScrollPage, Mono, Bar } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
-import { InputDisplay } from "../inputs.slint";
+import { InputDisplay, InputHistoryList } from "../inputs.slint";
 import { CsProbEntry } from "../cs_prob.slint";
 import { SettingsView } from "settings.slint";
 
@@ -587,12 +587,19 @@ export component PracticeMenu inherits MenuOverlay {
 // the battle's own text takes there (its top 20 rows); on a phone, where the picture is small, under MENU. It is
 // over the battle and under the menu, and takes no clicks.
 export component PracticeInputs inherits Rectangle {
-    InputDisplay {
-        visible: PracticeView.inputs;
+    live := InputDisplay {
+        visible: PracticeView.inputs || Shell.battle-inputs-shown;
         x: Theme.phone ? Theme.margin : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
         y: Theme.phone ? Shell.picture-room-y + Shell.picture-room-height + 68px : Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
         held-top: PracticeView.held-yours;
         held-bottom: PracticeView.held-dummys;
+    }
+
+    InputHistoryList {
+        visible: live.visible && Shell.battle-input-history.length > 0;
+        x: live.x;
+        y: live.y + live.height + 4px;
+        items: Shell.battle-input-history;
     }
 }
 

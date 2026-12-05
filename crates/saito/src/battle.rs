@@ -32,6 +32,7 @@ use slint::ComponentHandle;
 use std::time::Duration;
 use web_time::Instant;
 
+mod history;
 mod hold;
 pub(crate) mod link;
 pub(crate) mod party;
@@ -172,6 +173,12 @@ pub struct Battle {
     pub abd_log: Option<crate::abd_stats::AbdLogContext>,
     /// Recorded ABD high-class chip rounds for the current set (shown on MatchResult).
     pub abd_records: Vec<crate::abd_stats::AbdRoundRecord>,
+    /// Rolling local-player command input history (`S-236`).
+    input_history: history::InputHistory,
+    /// Last live-input display visibility pushed to `Shell.battle-inputs-shown`.
+    input_shown: bool,
+    /// Last live-input bitmask pushed to `Shell.battle-held`.
+    last_battle_held: u16,
 }
 
 /// The keys of a phone's pad held sideways that are over the custom screen's window, by bit: SELECT, the four
@@ -198,6 +205,8 @@ impl Battle {
         }
         self.mic.set_armed(false);
         self.shout_held = false;
+        self.input_history.clear();
+        self.last_battle_held = 0;
         self.flush_abd_rounds(false);
         self.abd_records.clear();
         self.hold.reset(&mut self.stage.player);
@@ -277,6 +286,9 @@ impl Shell {
         let shell = ui.global::<saito_ui::Shell>();
         shell.set_shout_available(false);
         shell.set_mic_listening(false);
+        shell.set_battle_inputs_shown(false);
+        shell.set_battle_held(0);
+        shell.set_battle_input_history(slint::ModelRc::default());
         if let Some([left, right]) = &start.cards {
             shell.set_versus_left(left.clone());
             shell.set_versus_right(right.clone());
@@ -300,6 +312,9 @@ impl Shell {
         let shell = ui.global::<saito_ui::Shell>();
         shell.set_shout_available(false);
         shell.set_mic_listening(false);
+        shell.set_battle_inputs_shown(false);
+        shell.set_battle_held(0);
+        shell.set_battle_input_history(slint::ModelRc::default());
         let [left, right] = cards;
         shell.set_versus_left(left);
         shell.set_versus_right(right);
@@ -514,8 +529,11 @@ impl Shell {
         shell.set_connection_open(false);
         shell.set_shout_available(false);
         shell.set_mic_listening(false);
+        shell.set_battle_inputs_shown(false);
+        shell.set_battle_held(0);
+        shell.set_battle_input_history(slint::ModelRc::default());
         self.keys.pressed.clear();
-        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, full: start.full, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, abd_log: start.abd_log, abd_records: Vec::new() });
+        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, full: start.full, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, abd_log: start.abd_log, abd_records: Vec::new(), input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0 });
         self.apply_orientation();
         Some((start.owner, BattleEvent::Started))
     }
@@ -571,6 +589,15 @@ impl Shell {
     /// Whether the battle has the keys now.
     pub fn battle_has_keys(&self) -> bool {
         self.battle.as_ref().is_some_and(Battle::playing) && self.dialog.is_none()
+    }
+
+    /// Whether the global battle input display (`Settings::input_display`) should show right now (`S-236`).
+    pub fn battle_input_display_active(&self) -> bool {
+        match self.settings.input_display {
+            crate::settings::InputDisplayPref::Off => false,
+            crate::settings::InputDisplayPref::Gamepad => self.pad.active(),
+            crate::settings::InputDisplayPref::On => true,
+        }
     }
 
     /// Open saito's menu over the battle. A battle that can stop (practice) is held under it from the next
@@ -652,6 +679,9 @@ impl Shell {
         shell.set_connection_open(false);
         shell.set_shout_available(false);
         shell.set_mic_listening(false);
+        shell.set_battle_inputs_shown(false);
+        shell.set_battle_held(0);
+        shell.set_battle_input_history(slint::ModelRc::default());
         shell.set_party(Default::default());
         self.keys.release();
         self.apply_orientation();
@@ -679,7 +709,11 @@ impl Shell {
         }
         let mouse_held = if custom_open { 0 } else { self.keys.mouse_held };
         let has_keys = b.playing() && !b.kept && self.dialog.is_none();
-        let held = if has_keys { self.keys.held | mouse_held | self.pad.held(&self.bindings) | self.touch.held() } else { 0 };
+        let pad_held = self.pad.held(&self.bindings);
+        if has_keys && pad_held == 0 && ((self.keys.held | self.touch.held()) & history::GBA_MASK != 0) {
+            self.pad.deactivate();
+        }
+        let held = if has_keys { self.keys.held | mouse_held | pad_held | self.touch.held() } else { 0 };
         // EXE5DS Crisis Shout (live play / practice ONLY; NEVER during replay playback).
         let live_play = b.kind != BattleKind::Replay && has_keys;
         let can_shout_before = live_play && b.stage.player.can_shout();
@@ -719,6 +753,25 @@ impl Shell {
         // The connection's corner, and the party beside the battle.
         let ui = self.ui();
         let shell = ui.global::<saito_ui::Shell>();
+        if matches!(b.kind, BattleKind::Practice | BattleKind::Online) {
+            let live_mask = if has_keys { buttons & history::GBA_MASK } else { 0 };
+            if ran > 0 {
+                b.input_history.push(live_mask, ran);
+            }
+            let show_inputs = self.battle_input_display_active();
+            if b.input_shown != show_inputs {
+                b.input_shown = show_inputs;
+                shell.set_battle_inputs_shown(show_inputs);
+            }
+            let shown_held = if show_inputs { live_mask } else { 0 };
+            if b.last_battle_held != shown_held {
+                b.last_battle_held = shown_held;
+                shell.set_battle_held(shown_held as i32);
+            }
+            if b.input_history.take_dirty() {
+                shell.set_battle_input_history(slint::ModelRc::new(slint::VecModel::from(b.input_history.ui_items())));
+            }
+        }
         let kit = self.games.ready(&b.game).and_then(|ready| crate::builds::kit_of(&b.game, &ready));
         let keys = [crate::input::SWITCH_LEFT, crate::input::SWITCH_RIGHT].map(|bit| saito_ui::Hint {
             key: crate::input::bind_cap(self.bindings.key(bit)).into(),
@@ -965,7 +1018,7 @@ mod tests {
         let m = short_set::of(&content, "exe6", 7);
         let driver = LivePlayer::new(Set::of(&content, &m, 7));
         let player = Player::with(graphics(&content, 0x7FFF).renderer(Enhancements::NONE, None), None, None, Box::new(driver));
-        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false };
+        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0 };
         let play_out = |b: &mut Battle| {
             while {
                 let input = short_set::shooter(b.stage.player.battle(), 0, b.stage.player.ticks() as u32);
@@ -1228,7 +1281,7 @@ mod tests {
         saito_frontend::testing::scrolling_background(&mut graphics);
         let audio = saito_frontend::testing::audio(content);
         let player = Player::with(graphics.renderer(Enhancements::NONE, None), None, Some(audio), Box::new(driver));
-        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false }
+        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0 }
     }
 
     /// A practice session of Practice's own, as the editor's PRACTICE starts one: the menu open before the battle's
