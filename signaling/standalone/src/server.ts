@@ -1,6 +1,7 @@
 import http from "node:http";
 import crypto from "node:crypto";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
+import { NameModerator } from "./moderation.js";
 import { ReplayStore } from "./replays.js";
 
 /**
@@ -162,12 +163,15 @@ const REPLAYS_MAX_COUNT = Number(process.env.REPLAYS_MAX_COUNT ?? "200");
 const REPLAYS_MAX_BYTES = Number(process.env.REPLAYS_MAX_BYTES ?? String(512 * 1024));
 const REPLAYS_UPLOAD_LIMIT_PER_MINUTE = Number(process.env.REPLAYS_UPLOAD_LIMIT_PER_MINUTE ?? "10");
 
+const moderator = NameModerator.fromEnv();
+
 const replayStore = new ReplayStore({
 	dir: REPLAYS_DIR,
 	maxAgeDays: REPLAYS_MAX_AGE_DAYS,
 	maxCount: REPLAYS_MAX_COUNT,
 	maxBytes: REPLAYS_MAX_BYTES,
 	uploadLimitPerMinute: REPLAYS_UPLOAD_LIMIT_PER_MINUTE,
+	moderateName: (raw, ip) => moderator.moderatePublicName(raw, ip),
 });
 
 const rooms = new Map<string, RoomState>();
@@ -410,11 +414,11 @@ function sanitizeMeta(raw: unknown): RoomMeta {
 	if (typeof m.game === "string") base.game = m.game.slice(0, 32);
 	if (typeof m.engine === "string") base.engine = m.engine.slice(0, 32);
 	if (typeof m.content_hash === "string") base.content_hash = m.content_hash.slice(0, 32);
-	if (typeof m.rules === "string") base.rules = m.rules.slice(0, 64);
+	if (typeof m.rules === "string") base.rules = moderator.sanitizeSync(m.rules, 64, "Custom");
 	if (Array.isArray(m.names) && m.names.length === 2) {
 		base.names = [
-			typeof m.names[0] === "string" ? m.names[0].slice(0, 48) : "",
-			typeof m.names[1] === "string" ? m.names[1].slice(0, 48) : "",
+			typeof m.names[0] === "string" ? moderator.sanitizeSync(m.names[0], 16) : "",
+			typeof m.names[1] === "string" ? moderator.sanitizeSync(m.names[1], 16) : "",
 		];
 	}
 	if (m.stage === "lobby" || m.stage === "loading" || m.stage === "playing") {
@@ -680,6 +684,9 @@ const server = http.createServer(async (req, res) => {
 		res.end(req.method === "HEAD" ? undefined : body);
 		return;
 	}
+	if (await moderator.handleHttp(req, res, url, clientIp(req))) {
+		return;
+	}
 	if (await replayStore.handleHttp(req, res, url, clientIp(req))) {
 		return;
 	}
@@ -810,6 +817,37 @@ function handleSpectateHostUpgrade(
 				if (prevVisibility === "public" || targetRoom.meta.visibility === "public") {
 					broadcastPublicList();
 				}
+				const snapNames: [string, string] = [targetRoom.meta.names[0], targetRoom.meta.names[1]];
+				const snapRules = targetRoom.meta.rules;
+				const ip = clientIp(req);
+				void Promise.all([
+					moderator.moderatePublicName(snapNames[0], ip),
+					moderator.moderatePublicName(snapNames[1], ip),
+					moderator.moderatePublicRules(snapRules, ip),
+				]).then(([n0, n1, r]) => {
+					if (spectateRooms.get(code) !== targetRoom) return;
+					let changed = false;
+					if (targetRoom.meta.names[0] === snapNames[0] && n0 !== snapNames[0]) {
+						targetRoom.meta.names[0] = n0;
+						changed = true;
+					}
+					if (targetRoom.meta.names[1] === snapNames[1] && n1 !== snapNames[1]) {
+						targetRoom.meta.names[1] = n1;
+						changed = true;
+					}
+					if (targetRoom.meta.rules === snapRules && r !== snapRules) {
+						targetRoom.meta.rules = r;
+						changed = true;
+					}
+					if (changed) {
+						if (targetRoom.meta.visibility !== "off") {
+							broadcastWatchers(targetRoom, JSON.stringify({ type: "room_update", room: roomSummary(targetRoom) }));
+						}
+						if (targetRoom.meta.visibility === "public") {
+							broadcastPublicList();
+						}
+					}
+				});
 			} else if (msg.type === "set_start") {
 				const setId = typeof msg.set_id === "number" ? Math.floor(msg.set_id) : 0;
 				const headerB64 = typeof msg.header_b64 === "string" ? msg.header_b64 : "";

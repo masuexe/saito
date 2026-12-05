@@ -689,6 +689,12 @@ pub struct Settings {
     test_last_tier: u8,
     /// Diagnostic error from probing/requesting microphone permission when enabling Danger mic.
     mic_probe_error: Option<String>,
+    /// In-flight strict online player-name moderation check `(candidate, result_slot)`.
+    name_check: Option<(String, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
+    /// Whether the Name field is currently showing an error border.
+    name_error: bool,
+    /// Transient status/error note under the Name field (empty shows the default note).
+    name_note: String,
 }
 
 impl Settings {
@@ -1286,9 +1292,68 @@ impl Screen for Settings {
             "set.name" => {
                 let name = clean_name(text);
                 view.set_name(name.as_str().into());
-                if done {
-                    shell.set_name(&name);
+                if !done {
+                    if self.name_error || !self.name_note.is_empty() {
+                        self.name_error = false;
+                        self.name_note.clear();
+                        view.set_name_error(false);
+                        view.set_name_note(Default::default());
+                    }
+                    return;
                 }
+                let trimmed = name.trim();
+                if crate::moderation::is_safe_default(trimmed) {
+                    self.name_check = None;
+                    self.name_error = false;
+                    self.name_note.clear();
+                    shell.set_name(crate::moderation::DEFAULT_PLAYER_NAME);
+                    view.set_name(shell.settings.name.as_str().into());
+                    view.set_name_error(false);
+                    view.set_name_note(Default::default());
+                    return;
+                }
+                if trimmed == shell.settings.name {
+                    self.name_check = None;
+                    self.name_error = false;
+                    self.name_note.clear();
+                    view.set_name(shell.settings.name.as_str().into());
+                    view.set_name_error(false);
+                    view.set_name_note(Default::default());
+                    return;
+                }
+                if crate::moderation::is_locally_blocked(trimmed) {
+                    self.name_check = None;
+                    self.name_error = true;
+                    self.name_note = view.get_name_blocked_text().to_string();
+                    view.set_name(shell.settings.name.as_str().into());
+                    view.set_name_error(true);
+                    view.set_name_note(self.name_note.as_str().into());
+                    shell.sound.play(Cue::Refused);
+                    return;
+                }
+                let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) else {
+                    self.name_check = None;
+                    self.name_error = true;
+                    self.name_note = view.get_name_offline_text().to_string();
+                    view.set_name(shell.settings.name.as_str().into());
+                    view.set_name_error(true);
+                    view.set_name_note(self.name_note.as_str().into());
+                    shell.sound.play(Cue::Refused);
+                    return;
+                };
+                self.name_error = false;
+                self.name_note = view.get_name_checking_text().to_string();
+                view.set_name_error(false);
+                view.set_name_note(self.name_note.as_str().into());
+                let candidate = trimmed.to_string();
+                let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+                let slot_bg = slot.clone();
+                let candidate_bg = candidate.clone();
+                self.name_check = Some((candidate, slot));
+                let _ = slint::spawn_local(async move {
+                    let outcome = crate::moderation::check_name_online(&base, &candidate_bg).await;
+                    *slot_bg.borrow_mut() = Some(outcome);
+                });
             }
             "set.server" => {
                 let server = if done { clean_signaling_server(text) } else { clean_signaling_server_draft(text) };
@@ -1510,6 +1575,50 @@ impl Screen for Settings {
     }
 
     fn frame(&mut self, shell: &mut Shell, _now: web_time::Instant, shown: bool) {
+        if let Some((_, slot)) = &self.name_check {
+            let arrived = slot.borrow_mut().take();
+            if let Some(outcome) = arrived {
+                self.name_check = None;
+                let ui = shell.ui();
+                let view = ui.global::<SettingsView>();
+                match outcome {
+                    crate::moderation::NameCheckOutcome::Allowed(clean) => {
+                        self.name_error = false;
+                        self.name_note.clear();
+                        shell.set_name(&clean);
+                        view.set_name(shell.settings.name.as_str().into());
+                        view.set_name_error(false);
+                        view.set_name_note(Default::default());
+                        shell.sound.play(Cue::Pick);
+                    }
+                    crate::moderation::NameCheckOutcome::Blocked => {
+                        self.name_error = true;
+                        self.name_note = view.get_name_blocked_text().to_string();
+                        view.set_name(shell.settings.name.as_str().into());
+                        view.set_name_error(true);
+                        view.set_name_note(self.name_note.as_str().into());
+                        shell.sound.play(Cue::Refused);
+                    }
+                    crate::moderation::NameCheckOutcome::RateLimited => {
+                        self.name_error = true;
+                        self.name_note = view.get_name_rate_limited_text().to_string();
+                        view.set_name(shell.settings.name.as_str().into());
+                        view.set_name_error(true);
+                        view.set_name_note(self.name_note.as_str().into());
+                        shell.sound.play(Cue::Refused);
+                    }
+                    crate::moderation::NameCheckOutcome::Unavailable(why) => {
+                        crate::errors::log("checking player name", &why);
+                        self.name_error = true;
+                        self.name_note = view.get_name_offline_text().to_string();
+                        view.set_name(shell.settings.name.as_str().into());
+                        view.set_name_error(true);
+                        view.set_name_note(self.name_note.as_str().into());
+                        shell.sound.play(Cue::Refused);
+                    }
+                }
+            }
+        }
         if shown && self.music.is_open() {
             self.music.frame(shell);
         }

@@ -438,6 +438,10 @@ pub struct Play {
     prep: RandomPrepUi,
     /// Local replay file currently being recorded for the active online set, plus its final outcome once finished.
     recorded_replay: Option<(std::path::PathBuf, Option<crate::replays::feed::UploadOutcome>)>,
+    /// Session cache of online moderation verdicts for incoming P2P opponent names.
+    their_name_verdicts: std::collections::HashMap<String, bool>,
+    /// In-flight online moderation check for the current opponent's P2P name.
+    their_name_check: Option<(String, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
 }
 
 /// Local UI state during EXE6 Random Battle pre-battle prep.
@@ -497,6 +501,8 @@ impl Default for Play {
             abd_guide_dialog: false,
             prep: RandomPrepUi::default(),
             recorded_replay: None,
+            their_name_verdicts: std::collections::HashMap::new(),
+            their_name_check: None,
         }
     }
 }
@@ -1106,10 +1112,11 @@ impl Play {
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         let mine = view.get_card();
+        let their_card_name = self.moderate_their_name(shell, &agreed.names[other]);
         let cards = [
             VersusCard { role: view.get_you(), name: shell.settings.name.as_str().into(), build: mine.name.clone(), navi: mine.navi.clone(), progress: 0.0 },
             // (The other player's card carries their name alone.)
-            VersusCard { role: view.get_opponent(), name: agreed.names[other].as_str().into(), ..VersusCard::default() },
+            VersusCard { role: view.get_opponent(), name: their_card_name.as_str().into(), ..VersusCard::default() },
         ];
         let gate = Rc::new(Gate::default());
         let (said, made) = (gate.clone(), gate.clone());
@@ -1826,6 +1833,59 @@ impl Play {
 
     // ---- What is shown -----------------------------------------------------------------------------------
 
+    /// Moderate an incoming P2P opponent name using the local custom blocklist plus a cached
+    /// online check against `/api/check-name`. Masks unverified or rejected names as `"Player"`.
+    fn moderate_their_name(&mut self, shell: &Shell, raw: &str) -> String {
+        if let Some((checked_name, slot)) = &self.their_name_check {
+            let arrived = slot.borrow_mut().take();
+            if let Some(outcome) = arrived {
+                let name = checked_name.clone();
+                self.their_name_check = None;
+                match outcome {
+                    crate::moderation::NameCheckOutcome::Allowed(_) => {
+                        self.their_name_verdicts.insert(name, true);
+                    }
+                    crate::moderation::NameCheckOutcome::Blocked => {
+                        self.their_name_verdicts.insert(name, false);
+                    }
+                    crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
+                        // Do not poison the cache on transient errors; fall back to local check below.
+                    }
+                }
+            }
+        }
+        let cleaned = crate::settings::clean_name(raw);
+        let trimmed = cleaned.trim();
+        if trimmed.is_empty() {
+            return String::new();
+        }
+        if crate::moderation::is_safe_default(trimmed) {
+            return crate::moderation::DEFAULT_PLAYER_NAME.to_string();
+        }
+        if crate::moderation::is_locally_blocked(trimmed) {
+            return crate::moderation::DEFAULT_PLAYER_NAME.to_string();
+        }
+        if let Some(&allowed) = self.their_name_verdicts.get(trimmed) {
+            return if allowed { trimmed.to_string() } else { crate::moderation::DEFAULT_PLAYER_NAME.to_string() };
+        }
+        if let Some(base) = crate::replays::feed::server_http_base(&shell.settings.signaling_server) {
+            let already_checking = self.their_name_check.as_ref().is_some_and(|(n, _)| n == trimmed);
+            if !already_checking {
+                let candidate = trimmed.to_string();
+                let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+                let slot_bg = slot.clone();
+                let candidate_bg = candidate.clone();
+                self.their_name_check = Some((candidate, slot));
+                let _ = slint::spawn_local(async move {
+                    let outcome = crate::moderation::check_name_online(&base, &candidate_bg).await;
+                    *slot_bg.borrow_mut() = Some(outcome);
+                });
+            }
+            return crate::moderation::DEFAULT_PLAYER_NAME.to_string();
+        }
+        trimmed.to_string()
+    }
+
     /// The lobby's own state, told to the UI where it changed: the lobby's, or while the host waits for the other
     /// player the settings it holds, and this player's build checked under them.
     fn show_live(&mut self, shell: &mut Shell) {
@@ -1860,9 +1920,10 @@ impl Play {
             (None, Some((settings, rulesets, problems))) => (settings, rulesets, problems, true, (false, false), None),
             (None, None) => return,
         };
+        let their_shown = their.as_deref().map(|n| self.moderate_their_name(shell, n));
         let live = Live {
             their_present: their.is_some(),
-            their_name: their.unwrap_or_default(),
+            their_name: their_shown.unwrap_or_default(),
             ready,
             their_ready,
             first_to: settings.first_to() as i32,

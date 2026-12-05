@@ -35,14 +35,23 @@ pub async fn get_direct_fast(url: &str, limit: u64) -> Result<Vec<u8>, String> {
 
 /// POST a JSON `body` to `url`, reading at most `limit` bytes of the response body.
 pub async fn post_json(url: &str, body: Vec<u8>, limit: u64) -> Result<Vec<u8>, String> {
+    let (status, bytes) = post_json_status(url, body, limit).await?;
+    if !(200..300).contains(&status) {
+        return Err(format!("{url}: {status}"));
+    }
+    Ok(bytes)
+}
+
+/// POST a JSON `body` to `url` and return `(status_code, body_bytes)` for any HTTP status.
+pub async fn post_json_status(url: &str, body: Vec<u8>, limit: u64) -> Result<(u16, Vec<u8>), String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let client = client(CONNECT_WAIT, READ_WAIT)?;
+    let client = client(Duration::from_secs(5), Duration::from_secs(8))?;
     #[cfg(target_arch = "wasm32")]
     let client = client()?;
     post_json_with(&client, url, body, limit).await
 }
 
-async fn post_json_with(client: &reqwest::Client, url: &str, body: Vec<u8>, limit: u64) -> Result<Vec<u8>, String> {
+async fn post_json_with(client: &reqwest::Client, url: &str, body: Vec<u8>, limit: u64) -> Result<(u16, Vec<u8>), String> {
     use futures_util::StreamExt;
     let said = |e: reqwest::Error| format!("{url}: {e}");
     let response = client
@@ -52,10 +61,7 @@ async fn post_json_with(client: &reqwest::Client, url: &str, body: Vec<u8>, limi
         .send()
         .await
         .map_err(said)?;
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!("{url}: {status}"));
-    }
+    let status = response.status().as_u16();
     if response.content_length().is_some_and(|n| n > limit) {
         return Err(format!("{url}: over {limit} bytes"));
     }
@@ -67,7 +73,7 @@ async fn post_json_with(client: &reqwest::Client, url: &str, body: Vec<u8>, limi
             return Err(format!("{url}: over {limit} bytes"));
         }
     }
-    Ok(out)
+    Ok((status, out))
 }
 
 /// [`get`], telling `progress` how many bytes of the body have come as they come (a download's bar).

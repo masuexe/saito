@@ -632,3 +632,15 @@ msgstr "洋红"
 msgctxt "tcolor"
 msgid "White"
 msgstr "白色"
+
+msgid "Checking name..."
+msgstr "正在验证昵称..."
+
+msgid "That name is not allowed."
+msgstr "该昵称不可使用。"
+
+msgid "Connect to the internet to change your name."
+msgstr "请联网后再修改昵称。"
+
+msgid "Too many attempts. Try again later."
+msgstr "尝试过于频繁，请稍后再试。"
