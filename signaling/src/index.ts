@@ -10,9 +10,10 @@
 // those times neither has a socket here. There are two kinds of room:
 //
 // - An invite room is where two players first meet. Its code is the
-//   server's to pick, never a client's: six characters of
-//   ABCDEFGHJKMNPQRSTUVWXYZ23456789 (no 0 or O, no 1, I or L: none reads as
-//   another). To make one, a client opens a WebSocket to /rooms?peer=ID&v=1:
+//   server's to pick, never a client's: newly generated codes alternate safe
+//   consonants and digits within ABCDEFGHJKMNPQRSTUVWXYZ23456789 (no 0 or O,
+//   no 1, I or L), while join validation accepts any 6-char protocol code.
+//   To make one, a client opens a WebSocket to /rooms?peer=ID&v=1:
 //   ID the client's own (1 to 64 of A-Z a-z 0-9 _ -), the same on every
 //   reconnection. The server makes a room under a code no room has, the
 //   client hosts it, and the welcome says the code. To join one, or to come
@@ -87,6 +88,7 @@
 // reconnect room; then it is forgotten.
 
 import { DurableObject } from "cloudflare:workers";
+import { generateRoomCode } from "./room-code.js";
 
 export interface Env {
 	ROOMS: DurableObjectNamespace<Room>;
@@ -148,9 +150,6 @@ interface Attachment {
 
 /** The protocol's version: a client that says another is refused. */
 const VERSION = "1";
-/** A code's characters: capitals and digits, without 0, O, 1, I and L. */
-const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const CODE_LENGTH = 6;
 const CODE = /^[A-HJKMNP-Z2-9]{6}$/;
 const RECONNECT_CODE = /^[0-9a-f]{32}$/;
 const PEER = /^[A-Za-z0-9_-]{1,64}$/;
@@ -160,7 +159,7 @@ const FORGET_AFTER_MS: Record<Kind, number> = { invite: 10 * 60 * 1000, reconnec
  * transient WebSocket reconnect before being freed for another player. */
 const JOIN_GRACE_MS = 10 * 1000;
 /** How many codes a new room tries before the server says it is busy (a
- * code in use is one in some 887 million a room). */
+ * code in use is one in 746,496: 2 * 18^3 * 4^3). */
 const CODE_TRIES = 8;
 
 interface JoinGone {
@@ -338,20 +337,6 @@ function other(role: Role): Role {
 	return role === "host" ? "join" : "host";
 }
 
-/** A code drawn evenly from the alphabet. */
-function newCode(): string {
-	let code = "";
-	// (A byte under 248, eight times the alphabet's 31, is even over it.)
-	while (code.length < CODE_LENGTH) {
-		for (const b of crypto.getRandomValues(new Uint8Array(2 * CODE_LENGTH))) {
-			if (b < 248 && code.length < CODE_LENGTH) {
-				code += ALPHABET[b % ALPHABET.length];
-			}
-		}
-	}
-	return code;
-}
-
 /** Say `text` on another client's socket, unless it has closed since (its
  * close is on its way to the room): what it misses no longer matters to it,
  * and the room's own work goes on. */
@@ -427,7 +412,7 @@ export default {
 		}
 		if (invite![1] === undefined || invite![1] === "") {
 			for (let i = 0; i < CODE_TRIES; i++) {
-				const made = await ask("make", newCode());
+				const made = await ask("make", generateRoomCode());
 				if (made.status !== 409) {
 					return made;
 				}

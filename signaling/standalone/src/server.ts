@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import { NameModerator } from "./moderation.js";
 import { ReplayStore } from "./replays.js";
+import { generateRoomCode } from "./room-code.js";
 
 /**
  * Standalone saito signaling server (v1), protocol-compatible with
@@ -113,8 +114,6 @@ interface RoomState {
 }
 
 const VERSION = "1";
-const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const CODE_LENGTH = 6;
 const CODE = /^[A-HJKMNP-Z2-9]{6}$/;
 const RECONNECT_CODE = /^[0-9a-f]{32}$/;
 const PEER = /^[A-Za-z0-9_-]{1,64}$/;
@@ -195,19 +194,6 @@ function warnSpectate(msg: string): void {
 
 function other(role: Role): Role {
 	return role === "host" ? "join" : "host";
-}
-
-function newCode(): string {
-	let code = "";
-	while (code.length < CODE_LENGTH) {
-		const bytes = crypto.randomBytes(2 * CODE_LENGTH);
-		for (const b of bytes) {
-			if (b < 248 && code.length < CODE_LENGTH) {
-				code += ALPHABET[b % ALPHABET.length];
-			}
-		}
-	}
-	return code;
 }
 
 function clientIp(req: http.IncomingMessage): string {
@@ -1199,7 +1185,7 @@ server.on("upgrade", (req, socket, head) => {
 		creatingInvite = true;
 		let picked: string | undefined;
 		for (let i = 0; i < CODE_TRIES; i++) {
-			const candidate = newCode();
+			const candidate = generateRoomCode();
 			if (!rooms.has(candidate)) {
 				picked = candidate;
 				break;
