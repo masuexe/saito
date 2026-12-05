@@ -507,7 +507,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
-            name: system_name(),
+            name: crate::moderation::DEFAULT_PLAYER_NAME.into(),
             language: None,
             ui_theme: crate::themes::DEFAULT_THEME.into(),
             game: None,
@@ -753,15 +753,9 @@ pub fn system_reduces_motion() -> bool {
     }
 }
 
-/// The name a player has before they choose one: their account's on this machine.
-fn system_name() -> String {
-    let name = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default();
-    clean_name(&name)
-}
-
-/// A name as it is kept: no control characters, 16 at most.
+/// A name as it is kept: no control or invisible formatting characters, 16 at most.
 pub fn clean_name(name: &str) -> String {
-    name.chars().filter(|c| !c.is_control()).take(NAME_LENGTH).collect()
+    name.chars().filter(|c| !crate::moderation::is_invisible_or_control(*c)).take(NAME_LENGTH).collect()
 }
 
 /// A signaling server URL while being typed: no control characters, [`SIGNAL_SERVER_LENGTH`] at most.
@@ -779,7 +773,7 @@ impl Settings {
     /// The settings as the file has them (the defaults where it isn't there or doesn't read).
     pub fn load() -> Settings {
         let mut s: Settings = saito_files::read_to_string(crate::paths::settings()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
-        s.name = clean_name(&s.name);
+        s.name = crate::moderation::sanitize_loaded_name(&s.name);
         s.music = s.music.min(100);
         s.effects = s.effects.min(100);
         s.input_delay = s.input_delay.min(MAX_INPUT_DELAY);

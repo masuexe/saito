@@ -24,6 +24,12 @@ export global SettingsView {
     in property <int> group;
     callback scrolled(length, length, length, [length]);
     in property <string> name;
+    in property <bool> name-error: false;
+    in property <string> name-note: "";
+    out property <string> name-checking-text: @tr("Checking name...");
+    out property <string> name-blocked-text: @tr("That name is not allowed.");
+    out property <string> name-offline-text: @tr("Connect to the internet to change your name.");
+    out property <string> name-rate-limited-text: @tr("Too many attempts. Try again later.");
     in property <string> language;
     in property <bool> custom-themes-allowed: false;
     in property <string> ui-theme;
@@ -385,7 +391,7 @@ component SettingsPage inherits Page {
                     height: row1.height;
                     row1 := SettingLabel {
                         label: @tr("Name");
-                        note: @tr("Shown to your opponent.");
+                        note: SettingsView.name-note != "" ? SettingsView.name-note : @tr("Shown to your opponent.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -396,6 +402,7 @@ component SettingsPage inherits Page {
                         width: root.control-width;
                         nav: "set.name";
                         text: SettingsView.name;
+                        error: SettingsView.name-error;
                     }
                 }
 

@@ -26,6 +26,7 @@ export interface ReplayStoreConfig {
 	maxCount: number;
 	maxBytes: number;
 	uploadLimitPerMinute: number;
+	moderateName?: (raw: string, client: string) => Promise<string>;
 }
 
 const REPLAY_ID = /^[0-9a-f]{16,64}$/;
@@ -368,10 +369,16 @@ export class ReplayStore {
 			}
 
 			const nowSec = Math.floor(Date.now() / 1000);
-			const names: [string, string] =
+			const rawNames: [string, string] =
 				Array.isArray(payload.names) && payload.names.length === 2
 					? [cleanStr(payload.names[0], 48), cleanStr(payload.names[1], 48)]
 					: ["", ""];
+			const names: [string, string] = this.config.moderateName
+				? [
+						await this.config.moderateName(rawNames[0], client),
+						await this.config.moderateName(rawNames[1], client),
+					]
+				: rawNames;
 			const score: [number, number] =
 				Array.isArray(payload.score) && payload.score.length === 2
 					? [clampInt(payload.score[0], 0, 99, 0), clampInt(payload.score[1], 0, 99, 0)]

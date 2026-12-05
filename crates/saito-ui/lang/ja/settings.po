@@ -633,3 +633,15 @@ msgstr "マゼンタ"
 msgctxt "tcolor"
 msgid "White"
 msgstr "ホワイト"
+
+msgid "Checking name..."
+msgstr "名前を確認中..."
+
+msgid "That name is not allowed."
+msgstr "この名前は使用できません。"
+
+msgid "Connect to the internet to change your name."
+msgstr "名前を変更するにはインターネットに接続してください。"
+
+msgid "Too many attempts. Try again later."
+msgstr "試行回数が多すぎます。しばらくしてからお試しください。"

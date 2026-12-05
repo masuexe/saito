@@ -30,6 +30,7 @@ mod lang;
 mod lifecycle;
 mod look;
 mod mic_permission;
+mod moderation;
 mod music;
 mod nav;
 mod nearby;
