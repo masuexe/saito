@@ -550,9 +550,6 @@ msgstr "内蔵スタイルや導入済みの .saitotheme プラグインを切�
 msgid "HD PET"
 msgstr "HD PET"
 
-msgid "Modern terminal"
-msgstr "モダン端末"
-
 msgid "Import theme"
 msgstr "テーマを読み込む"
 

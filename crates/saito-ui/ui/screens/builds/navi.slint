@@ -329,9 +329,9 @@ component ChoiceSeg inherits Rectangle {
         overflow: elide;
     }
 
-    property <color> frame-line: Theme.pet ? Theme.line.with-alpha(0.28) : Theme.line.with-alpha(0.72);
-    property <color> inner-line: Theme.pet ? Theme.line.with-alpha(0.22) : Theme.line.with-alpha(0.55);
-    property <color> active-frame: Theme.pet ? Theme.active-border : Theme.cursor;
+    property <color> frame-line: Theme.line.with-alpha(0.28);
+    property <color> inner-line: Theme.line.with-alpha(0.22);
+    property <color> active-frame: Theme.active-border;
 
     if !root.grid: Rectangle {
         x: 0;

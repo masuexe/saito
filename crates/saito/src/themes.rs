@@ -1,7 +1,6 @@
 //! UI theme engine and `.saitotheme` plugin loader (`docs/ui-themes.md`).
 //!
-//! Provides two built-in themes — `pet-hd` (HD Vector PET, default) and `terminal` (classic dark network
-//! terminal driven by `content/<game>/look.toml`) — plus user-installed themes in `crate::paths::themes()`
+//! Provides the built-in `pet-hd` (HD Vector PET) theme plus user-installed themes in `crate::paths::themes()`
 //! (either `<folder>/theme.toml` or `<name>.saitotheme` ZIP archives).
 //!
 //! Purely presentation-layer: nothing here touches `saito-battle`, rollback state, or replay digests.
@@ -16,8 +15,6 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Default built-in theme ID (HD Vector PET).
 pub const DEFAULT_THEME: &str = "pet-hd";
-/// Classic dark terminal built-in theme ID.
-pub const TERMINAL_THEME: &str = "terminal";
 /// Manifest filename inside a theme folder or `.saitotheme` archive.
 pub const MANIFEST_FILE: &str = "theme.toml";
 /// File extension for packaged theme archives.
@@ -55,7 +52,6 @@ pub struct ThemeAssets {
 #[derive(Clone, Debug)]
 pub struct ResolvedTheme {
     pub id: String,
-    pub pet: bool,
     pub default_look: Look,
     pub games: HashMap<String, Look>,
     pub assets: ThemeAssets,
@@ -108,13 +104,6 @@ impl<'de> Deserialize<'de> for ThemeRgb {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum StyleKind {
-    Pet,
-    Terminal,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
 enum BackdropPattern {
     PetGrid,
     Hexagons,
@@ -131,11 +120,6 @@ impl From<BackdropPattern> for PatternKind {
             BackdropPattern::Starfield => PatternKind::Starfield,
         }
     }
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-struct StylePatch {
-    kind: Option<StyleKind>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -201,10 +185,6 @@ struct Manifest {
     #[serde(default)]
     #[allow(dead_code)]
     version: String,
-    #[serde(default = "default_extends")]
-    extends: String,
-    #[serde(default)]
-    style: StylePatch,
     #[serde(default)]
     colors: ColorsPatch,
     #[serde(default)]
@@ -217,10 +197,6 @@ struct Manifest {
 
 fn default_schema() -> u32 {
     SCHEMA_VERSION
-}
-
-fn default_extends() -> String {
-    DEFAULT_THEME.to_string()
 }
 
 /// Source backing an installed user theme.
@@ -423,88 +399,6 @@ pub fn pet_hd_look(game: Option<&str>) -> Look {
     }
 }
 
-/// Convert a `saito_content::look::Look` (classic terminal) into a `saito_ui::Look`.
-pub fn terminal_look_from_content(look: &saito_content::look::Look) -> Look {
-    use saito_content::look::{PatternKind as Kind, Rgb, Strength};
-    let rgb = |c: Rgb| {
-        let [r, g, b] = c.channels();
-        Color::from_rgb_u8(r, g, b)
-    };
-    let with = |c: Rgb, s: Strength| rgb(c).with_alpha(s.0);
-    let line = rgb(look.line);
-    let inset = rgb(look.inset);
-    let cursor = rgb(look.cursor);
-    let action = rgb(look.action);
-    Look {
-        ground_top: rgb(look.ground_top),
-        ground_bottom: rgb(look.ground_bottom),
-        ground_glow: with(look.glow, look.glow_strength),
-        panel: rgb(look.panel),
-        raised: rgb(look.raised),
-        line,
-        inset,
-        text: rgb(look.text),
-        muted: rgb(look.muted),
-        dim: rgb(look.dim),
-        cursor,
-        action,
-        action_ink: rgb(look.action_ink),
-        pattern: match look.pattern.kind {
-            Kind::Hexagons => PatternKind::Hexagons,
-            Kind::IsometricGrid => PatternKind::IsometricGrid,
-            Kind::Starfield => PatternKind::Starfield,
-        },
-        pattern_color: rgb(look.pattern.color),
-        pattern_strength: look.pattern.strength.0,
-        frame_stroke: line,
-        btn_shadow: inset,
-        active_top: action,
-        active_bot: action,
-        active_border: cursor,
-        active_shadow: inset,
-        slot_bg: inset,
-        slot_border: line,
-        bar_start: cursor,
-        bar_end: cursor,
-    }
-}
-
-/// Default classic terminal look (BN6 night-blue) when no `look.toml` is available.
-pub fn terminal_default_look() -> Look {
-    let line = ThemeRgb::from_u32(0x27508F).color();
-    let inset = ThemeRgb::from_u32(0x040813).color();
-    let cursor = ThemeRgb::from_u32(0x66E0FF).color();
-    let action = ThemeRgb::from_u32(0xFFCC1A).color();
-    Look {
-        ground_top: ThemeRgb::from_u32(0x0A1330).color(),
-        ground_bottom: ThemeRgb::from_u32(0x050916).color(),
-        ground_glow: ThemeRgb::from_u32(0x286EFF).with_alpha(0.28),
-        panel: ThemeRgb::from_u32(0x0C1836).color(),
-        raised: ThemeRgb::from_u32(0x13254D).color(),
-        line,
-        inset,
-        text: ThemeRgb::from_u32(0xEAF3FF).color(),
-        muted: ThemeRgb::from_u32(0x8EA8D4).color(),
-        dim: ThemeRgb::from_u32(0x55698F).color(),
-        cursor,
-        action,
-        action_ink: ThemeRgb::from_u32(0x000000).color(),
-        pattern: PatternKind::Hexagons,
-        pattern_color: ThemeRgb::from_u32(0x62B4FF).color(),
-        pattern_strength: 0.078,
-        frame_stroke: line,
-        btn_shadow: inset,
-        active_top: action,
-        active_bot: action,
-        active_border: cursor,
-        active_shadow: inset,
-        slot_bg: inset,
-        slot_border: line,
-        bar_start: cursor,
-        bar_end: cursor,
-    }
-}
-
 fn apply_colors_patch(look: &mut Look, p: &ColorsPatch) {
     if let Some(c) = p.ground_top {
         look.ground_top = c.color();
@@ -682,13 +576,10 @@ fn register_theme_font(source: &Source, rel: &str) -> Result<String, String> {
     Ok(family_name)
 }
 
-/// Discover all available themes (built-ins first, then user themes in `dir`).
-pub fn discover_in(dir: &Path, pet_name: &str, terminal_name: &str) -> Vec<ThemeSummary> {
-    let mut list = vec![
-        ThemeSummary { id: DEFAULT_THEME.into(), name: pet_name.into(), author: "EXESSR Hub".into(), builtin: true },
-        ThemeSummary { id: TERMINAL_THEME.into(), name: terminal_name.into(), author: "saito".into(), builtin: true },
-    ];
-    let mut seen: HashSet<String> = [DEFAULT_THEME.to_string(), TERMINAL_THEME.to_string()].into_iter().collect();
+/// Discover all available themes (built-in `pet-hd` first, then user themes in `dir`).
+pub fn discover_in(dir: &Path, pet_name: &str) -> Vec<ThemeSummary> {
+    let mut list = vec![ThemeSummary { id: DEFAULT_THEME.into(), name: pet_name.into(), author: "EXESSR Hub".into(), builtin: true }];
+    let mut seen: HashSet<String> = [DEFAULT_THEME.to_string()].into_iter().collect();
     for (manifest, _) in scan_user_themes(dir) {
         if seen.insert(manifest.id.clone()) {
             list.push(ThemeSummary { id: manifest.id, name: manifest.name, author: manifest.author, builtin: false });
@@ -723,18 +614,15 @@ fn scan_user_themes(dir: &Path) -> Vec<(Manifest, Source)> {
     found
 }
 
-/// Resolve theme `id` against `terminal_games` (content's `look.toml` per game) and user themes in `dir`.
+/// Resolve theme `id` against user themes in `dir`.
 /// Unknown or broken themes fall back cleanly to `pet-hd`.
-pub fn resolve_in(dir: &Path, id: &str, terminal_games: &HashMap<String, Look>) -> ResolvedTheme {
-    if id == TERMINAL_THEME {
-        return build_terminal(terminal_games);
-    }
+pub fn resolve_in(dir: &Path, id: &str) -> ResolvedTheme {
     if id == DEFAULT_THEME || id.is_empty() {
         return build_pet_hd();
     }
     for (manifest, source) in scan_user_themes(dir) {
         if manifest.id == id {
-            return resolve_manifest(&manifest, &source, terminal_games);
+            return resolve_manifest(&manifest, &source);
         }
     }
     build_pet_hd()
@@ -745,31 +633,12 @@ fn build_pet_hd() -> ResolvedTheme {
     for g in ["exe3", "exe4", "exe5", "exe6"] {
         games.insert(g.to_string(), pet_hd_look(Some(g)));
     }
-    ResolvedTheme {
-        id: DEFAULT_THEME.into(),
-        pet: true,
-        default_look: pet_hd_look(None),
-        games,
-        assets: ThemeAssets::default(),
-    }
+    ResolvedTheme { id: DEFAULT_THEME.into(), default_look: pet_hd_look(None), games, assets: ThemeAssets::default() }
 }
 
-fn build_terminal(terminal_games: &HashMap<String, Look>) -> ResolvedTheme {
-    ResolvedTheme {
-        id: TERMINAL_THEME.into(),
-        pet: false,
-        default_look: terminal_default_look(),
-        games: terminal_games.clone(),
-        assets: ThemeAssets::default(),
-    }
-}
-
-fn resolve_manifest(m: &Manifest, source: &Source, terminal_games: &HashMap<String, Look>) -> ResolvedTheme {
-    let mut base = if m.extends == TERMINAL_THEME { build_terminal(terminal_games) } else { build_pet_hd() };
+fn resolve_manifest(m: &Manifest, source: &Source) -> ResolvedTheme {
+    let mut base = build_pet_hd();
     base.id = m.id.clone();
-    if let Some(kind) = m.style.kind {
-        base.pet = matches!(kind, StyleKind::Pet);
-    }
     apply_colors_patch(&mut base.default_look, &m.colors);
     apply_backdrop_patch(&mut base.default_look, &m.backdrop);
     for look in base.games.values_mut() {
@@ -809,7 +678,7 @@ fn resolve_manifest(m: &Manifest, source: &Source, terminal_games: &HashMap<Stri
 pub fn import_archive_into(source_file: &Path, dest_dir: &Path) -> Result<String, String> {
     let bytes = saito_files::read(source_file).map_err(|e| format!("reading {}: {e}", source_file.display()))?;
     let (_prefix, manifest) = find_zip_manifest(&bytes)?;
-    if manifest.id == DEFAULT_THEME || manifest.id == TERMINAL_THEME {
+    if manifest.id == DEFAULT_THEME {
         return Err(format!("theme id {:?} is reserved", manifest.id));
     }
     saito_files::create_dir_all(dest_dir).map_err(|e| format!("creating {}: {e}", dest_dir.display()))?;
@@ -848,12 +717,12 @@ ground_top = "#441166"
         )
         .unwrap();
 
-        let listed = discover_in(dir.path(), "HD PET", "Terminal");
-        assert_eq!(listed.len(), 3);
-        assert_eq!(listed[2].id, "crimson-pet");
+        let listed = discover_in(dir.path(), "HD PET");
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].id, DEFAULT_THEME);
+        assert_eq!(listed[1].id, "crimson-pet");
 
-        let resolved = resolve_in(dir.path(), "crimson-pet", &HashMap::new());
-        assert!(resolved.pet);
+        let resolved = resolve_in(dir.path(), "crimson-pet");
         assert_eq!(resolved.default_look.line, Color::from_rgb_u8(0xFF, 0x44, 0x66));
         assert_eq!(resolved.games["exe4"].ground_top, Color::from_rgb_u8(0x44, 0x11, 0x66));
         // Inherited exe5 ground_top stays PET-HD Colonel olive, while top-level line override applies.
@@ -880,10 +749,7 @@ ground_top = "#441166"
 schema = 1
 id = "zip-pet"
 name = "Zip PET"
-extends = "terminal"
-
-[style]
-kind = "pet"
+extends = "pet-hd"
 
 [colors]
 slot_border = "#123456"
@@ -894,17 +760,15 @@ slot_border = "#123456"
         }
         let id = import_archive_into(&archive_path, dest_dir.path()).unwrap();
         assert_eq!(id, "zip-pet");
-        let resolved = resolve_in(dest_dir.path(), "zip-pet", &HashMap::new());
-        assert!(resolved.pet);
+        let resolved = resolve_in(dest_dir.path(), "zip-pet");
         assert_eq!(resolved.default_look.slot_border, Color::from_rgb_u8(0x12, 0x34, 0x56));
     }
 
     #[test]
     fn unknown_theme_falls_back_to_pet_hd() {
         let dir = tempfile::tempdir().unwrap();
-        let resolved = resolve_in(dir.path(), "does-not-exist", &HashMap::new());
+        let resolved = resolve_in(dir.path(), "does-not-exist");
         assert_eq!(resolved.id, DEFAULT_THEME);
-        assert!(resolved.pet);
         assert_eq!(resolved.games["exe3"].ground_bottom, Color::from_rgb_u8(0x09, 0x09, 0x0B));
     }
 

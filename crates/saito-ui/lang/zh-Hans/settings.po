@@ -549,9 +549,6 @@ msgstr "切换内置风格或已安装的 .saitotheme 主题插件。"
 msgid "HD PET"
 msgstr "高清 PET"
 
-msgid "Modern terminal"
-msgstr "现代终端"
-
 msgid "Import theme"
 msgstr "导入主题"
 

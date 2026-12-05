@@ -391,7 +391,7 @@ pub struct Settings {
     pub name: String,
     /// The language, by its code (`ja`); none: the system's.
     pub language: Option<String>,
-    /// Active UI theme ID (`pet-hd`, `terminal`, or a user `.saitotheme` ID).
+    /// Active UI theme ID (`pet-hd` or a user `.saitotheme` ID).
     pub ui_theme: String,
     /// The game last used: the one the app opens on.
     pub game: Option<String>,

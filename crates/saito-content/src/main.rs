@@ -26,8 +26,8 @@ const USAGE: &str = "usage:
   saito-content check <game> [--content DIR] [--roms DIR]
                                                    define the game's content (default: $SAITO_CONTENT,
                                                    else a content/ beside the program, else this
-                                                   repository's) and check its definitions, strings,
-                                                   library order and look; then extract the game's
+                                                   repository's) and check its definitions, strings
+                                                   and library order; then extract the game's
                                                    assets from its ROMs by its recipe (the folder
                                                    given: the Legacy Collection's, or one of ROM
                                                    files; default: $SAITO_ROMS, else the collection
@@ -104,8 +104,6 @@ fn main() {
                     saito_content::locale::check_games(&a.content, &c, assets.as_ref().map(|e| &e.index), &mut r);
                     // The library order, against the definitions.
                     saito_content::library::check_games(&a.content, &c, &mut r);
-                    // The look the app draws the game's menus in.
-                    saito_content::look::check_games(&a.content, &c, &mut r);
                     if let Some(assets) = &assets {
                         check_assets(&c, assets, &mut r);
                     }

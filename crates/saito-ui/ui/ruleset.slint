@@ -272,14 +272,14 @@ component Check inherits Rectangle {
     in property <bool> inherited;
     width: 16px;
     height: 16px;
-    background: root.on ? Theme.cursor : root.inherited ? transparent : (Theme.pet ? Theme.slot-bg : Theme.inset);
+    background: root.on ? Theme.cursor : root.inherited ? transparent : Theme.slot-bg;
     border-width: root.inherited ? 0px : 1px;
-    border-color: root.on ? (Theme.pet ? Theme.slot-border : Theme.cursor) : (Theme.pet ? Theme.slot-border : Theme.line);
+    border-color: Theme.slot-border;
     Path {
         width: 10px;
         height: 8px;
         visible: root.on;
-        stroke: Theme.pet ? Theme.inset : Theme.action-ink;
+        stroke: Theme.inset;
         stroke-width: 2px;
         commands: "M 1 4 L 3.75 6.75 L 9 1.25";
     }

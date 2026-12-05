@@ -24,9 +24,9 @@ export enum PatternKind {
     pet-grid,
 }
 
-// A look: the colors everything is drawn in and the backdrop's pattern. Each game states its own (its content's
-// look.toml for `terminal`, or the active UI theme's palette in `themes.rs`), and the app sets the selected game's
-// (`look.rs`). Default values are the `pet-hd` EXE6 cyber-blue PET palette.
+// A look: the colors everything is drawn in and the backdrop's pattern. Each game uses the active UI theme's
+// palette (`themes.rs`), and the app sets the selected game's (`look.rs`). Default values are the `pet-hd`
+// EXE6 cyber-blue PET palette.
 export struct Look {
     // The ground, top to bottom, and the glow at its top right (its color and its opacity).
     ground-top: color,
@@ -49,7 +49,7 @@ export struct Look {
     pattern: PatternKind,
     pattern-color: color,
     pattern-strength: float,
-    // HD Vector PET structural tokens (blend across games; in `terminal` mode these derive from line/inset/action).
+    // HD Vector PET structural tokens (blend across games).
     frame-stroke: color,
     btn-shadow: color,
     active-top: color,
@@ -63,8 +63,6 @@ export struct Look {
 }
 
 export global Theme {
-    // Active visual style: `true` for HD Vector PET (`pet-hd` or PET-style `.saitotheme`), `false` for `terminal`.
-    in property <bool> pet: true;
     // Optional custom backdrop image provided by a `.saitotheme` plugin.
     in property <image> backdrop-image;
     in property <float> backdrop-image-opacity: 0;
