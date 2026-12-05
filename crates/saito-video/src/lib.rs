@@ -75,7 +75,7 @@
 //! ```ignore
 //! // On a thread of its own: the progress goes to the UI, which may cancel. `to` is the file (a dialog's).
 //! let titles = Titles { rounds: vec!["Round 1".into(), "Round 2".into()], sides: Default::default() };
-//! let options = Options { scale: 3, view: None, sides: Sides::One, part: Part::Round(2), titles };
+//! let options = Options { scale: 3, view: None, sides: Sides::One, part: Part::Round(2), titles, mute_bgm: false };
 //! let result = saito_video::export(&game, &replay, &options, to, &mut |p| {
 //!     tx.send(p).ok();
 //!     if canceled.load(Ordering::Relaxed) { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
@@ -201,6 +201,8 @@ pub struct Options {
     pub sides: Sides,
     pub part: Part,
     pub titles: Titles,
+    /// Silence background music in the exported audio track(s) while keeping sound effects and voices.
+    pub mute_bgm: bool,
 }
 
 /// What a video calls its chapters and its sound tracks, in its host's
@@ -389,7 +391,7 @@ pub(crate) trait Frames {
 /// sound and chapters, the sound made 48 kHz ([`resample`]: a track's carried on from frame to frame, and the last
 /// frame's with the rest of it).
 pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: OnProgress, open: impl FnOnce(Video, Option<Audio>, &Info) -> Result<F, Error>) -> Result<F, Error> {
-    let Options { scale, view, sides, ref part, ref titles } = *options;
+    let Options { scale, view, sides, ref part, ref titles, mute_bgm } = *options;
     if !(1..=MOST_SCALE).contains(&scale) {
         return Err(Error::Scale(scale));
     }
@@ -398,6 +400,9 @@ pub(crate) fn play<F: Frames>(viewer: &mut Viewer, options: &Options, progress: 
         viewer.set_view(view);
     }
     viewer.set_both(sides == Sides::Both);
+    if mute_bgm {
+        viewer.set_sound_levels(0.0, 1.0);
+    }
     let rounds = viewer.rounds().len() as u32;
     let mut at = Progress { written: 0, of: ticks.end - ticks.start, round: viewer.round_at(ticks.start), rounds };
     let mut tell = |at: Progress| if progress(at).is_break() { Err(Error::Canceled) } else { Ok(()) };
@@ -520,6 +525,7 @@ pub trait PixelViewer {
     fn stopped(&self) -> Option<&str>;
     fn set_view(&mut self, side: u8) -> bool;
     fn set_both(&mut self, both: bool);
+    fn set_sound_levels(&mut self, music: f32, effects: f32);
     fn set_paused(&mut self, paused: bool);
     fn set_speed(&mut self, speed: Speed);
     fn index(&mut self, ticks: u32) -> bool;
@@ -533,7 +539,7 @@ pub trait PixelViewer {
 
 /// Write a replay played through a [`PixelViewer`] (such as a WASM simulation kernel viewer) as an MP4.
 pub fn write_mp4_pixels<V: PixelViewer, W: Write>(viewer: &mut V, options: &Options, to: W, progress: OnProgress) -> Result<Made<W>, Error> {
-    let Options { scale, view, sides, ref part, ref titles } = *options;
+    let Options { scale, view, sides, ref part, ref titles, mute_bgm } = *options;
     if !(1..=MOST_SCALE).contains(&scale) {
         return Err(Error::Scale(scale));
     }
@@ -542,6 +548,9 @@ pub fn write_mp4_pixels<V: PixelViewer, W: Write>(viewer: &mut V, options: &Opti
         viewer.set_view(view);
     }
     viewer.set_both(sides == Sides::Both);
+    if mute_bgm {
+        viewer.set_sound_levels(0.0, 1.0);
+    }
     let rounds_count = viewer.rounds().len() as u32;
     let mut at = Progress { written: 0, of: ticks.end - ticks.start, round: viewer.round_at(ticks.start), rounds: rounds_count };
     let mut tell = |at: Progress| if progress(at).is_break() { Err(Error::Canceled) } else { Ok(()) };

@@ -20,7 +20,7 @@ fn go_on(_: Progress) -> ControlFlow<()> {
 /// A video's options: `part` from the viewer's side, the picture `scale`
 /// times the frame, the titles the library's own.
 pub(crate) fn options(scale: u32, sides: Sides, part: &Part) -> Options {
-    Options { scale, view: None, sides, part: part.clone(), titles: Titles::default() }
+    Options { scale, view: None, sides, part: part.clone(), titles: Titles::default(), mute_bgm: false }
 }
 
 /// What the codecs are given of a video, every platform's (what [`Mp4`]
@@ -383,4 +383,24 @@ fn what_cant_be_made_is_refused() {
     let renderer = graphics(&five, 0x7C1F).renderer(Enhancements::NONE, None);
     let other = Viewer::with(&five, &replay, None, renderer, None, None).map_err(Error::Replay).err().unwrap();
     assert_eq!(other.to_string(), "the replay isn't played: the replay is of exe6, not exe5");
+}
+
+/// Muting BGM during export (`mute_bgm: true`) silences music while keeping the audio track and sound effects.
+#[test]
+fn mute_bgm_silences_music_but_keeps_effects() {
+    let content = saito_match::testing::exe6_content();
+    let (replay, _) = recorded(&content, "exe6", 7);
+    let part = Part::Round(1);
+    let with_bgm = given(&mut viewer(&content, &replay, 0), &options(1, Sides::One, &part), &mut go_on).unwrap();
+    let mut muted_opts = options(1, Sides::One, &part);
+    muted_opts.mute_bgm = true;
+    let without_bgm = given(&mut viewer(&content, &replay, 0), &muted_opts, &mut go_on).unwrap();
+    assert_eq!(with_bgm.audio, without_bgm.audio, "audio track metadata is preserved");
+    assert_eq!(with_bgm.pictures(), without_bgm.pictures(), "video frames are identical");
+    let full = with_bgm.track(0);
+    let sfx_only = without_bgm.track(0);
+    assert_eq!(full.len(), sfx_only.len());
+    assert_ne!(full, sfx_only, "muting BGM changes the rendered waveform");
+    let peak = |samples: &[[f32; 2]]| samples.iter().flat_map(|s| s.iter().map(|v| v.abs())).fold(0.0f32, f32::max);
+    assert!(peak(&sfx_only) > 0.0, "sound effects remain audible when BGM is muted");
 }

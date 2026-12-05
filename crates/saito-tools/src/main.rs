@@ -74,13 +74,15 @@ struct Args {
     ticks: Option<String>,
     /// The video shows both consoles side by side (`--side`'s at the left).
     both_sides: bool,
+    /// Silence background music while keeping sound effects in the exported MP4.
+    no_bgm: bool,
 }
 
 const USAGE: &str = "\
 usage: saito-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-scale N]
        saito-tool [OPTIONS] --match FILE --headless FRAMES [--keys K] [--opponent O]
        saito-tool [OPTIONS] --replay FILE --headless FRAMES [--side SIDE|both[-left|-right]]
-       saito-tool [OPTIONS] --replay FILE --mp4 OUT [--scale N] [--both-sides] [--round N | --ticks A-B]
+       saito-tool [OPTIONS] --replay FILE --mp4 OUT [--scale N] [--both-sides] [--no-bgm] [--round N | --ticks A-B]
        saito-tool [OPTIONS] --match FILE [--show-folders] [--save-match FILE]
        saito-tool [OPTIONS] --replay FILE
        saito-tool [OPTIONS] --match FILE --audit-content
@@ -136,6 +138,8 @@ usage: saito-tool [OPTIONS] TRACE.jsonl --headless FRAMES [--out DIR] [--png-sca
                    picture twice as wide: --side's at the left (default: the
                    side that recorded it), each console's sound a track of
                    its own, the left one's first
+  --no-bgm         with --mp4: silence background music while keeping sound
+                   effects in the exported audio track(s)
   --headless F     render frames F (e.g. 150,300,600 or 100-120; trace frame
                    numbers, or ticks in live play) to frame_NNNNN.png files
                    in --out (default .)
@@ -246,6 +250,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         scale: 1,
         ticks: None,
         both_sides: false,
+        no_bgm: false,
     };
     while let Some(arg) = it.next() {
         let mut value = |name: &str| it.next().ok_or_else(|| format!("{name} needs a value"));
@@ -258,6 +263,7 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             "--scale" => a.scale = number(value("--scale")?, "--scale")? as u32,
             "--ticks" => a.ticks = Some(value("--ticks")?),
             "--both-sides" => a.both_sides = true,
+            "--no-bgm" => a.no_bgm = true,
             "--match" => a.match_file = Some(value("--match")?.into()),
             "--save-match" => a.save_match = Some(value("--save-match")?.into()),
             "--show-folders" => a.show_folders = true,
@@ -326,8 +332,8 @@ fn parse(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     if video && (a.replay.is_none() || a.headless.is_some()) {
         return Err("--mp4 OUT writes a replay as video (--replay FILE, no --headless)".into());
     }
-    if !video && (a.scale != 1 || a.ticks.is_some() || a.both_sides) {
-        return Err("--scale, --ticks and --both-sides go with --mp4".into());
+    if !video && (a.scale != 1 || a.ticks.is_some() || a.both_sides || a.no_bgm) {
+        return Err("--scale, --ticks, --both-sides and --no-bgm go with --mp4".into());
     }
     if video && a.round.is_some() && a.ticks.is_some() {
         return Err("a video shows a round (--round N) or a range of frames (--ticks A-B), not both".into());
@@ -616,7 +622,7 @@ fn write_video(args: &Args, mut viewer: saito_frontend::viewer::Viewer) -> ! {
         (false, Consoles::One) => Sides::One,
     };
     // (The chapters "Round N" and the tracks the players' names, in English.)
-    let options = Options { scale, view: None, sides, part, titles: Titles::default() };
+    let options = Options { scale, view: None, sides, part, titles: Titles::default(), mute_bgm: args.no_bgm };
     let to = args.mp4.as_deref().expect("--mp4's file");
     // (Its samples written as they are made, beside it; then the file, its head and they. Failed or canceled,
     // nothing is left.)
@@ -833,6 +839,7 @@ mod tests {
             vec!["--replay", "set.saitoreplay", "--mp4", "set.mp4", "--scale", "3", "--side", "right", "--round", "2"],
             vec!["--replay", "set.saitoreplay", "--mp4", "set.mp4", "--ticks", "1-600", "--mute"],
             vec!["--replay", "set.saitoreplay", "--mp4", "both.mp4", "--both-sides", "--side", "right", "--scale", "2"],
+            vec!["--replay", "set.saitoreplay", "--mp4", "sfx.mp4", "--no-bgm"],
         ] {
             assert!(args(&options).is_ok(), "{options:?}: {:?}", args(&options).err());
         }
@@ -876,8 +883,9 @@ mod tests {
             (vec!["--match", "m.toml", "--mp4", "o.mp4"], "--mp4 OUT writes a replay as video (--replay FILE, no --headless)"),
             (vec!["--replay", "r.saitoreplay", "--mp4", "o.mp4", "--headless", "1"], "--mp4 OUT writes a replay as video (--replay FILE, no --headless)"),
             (vec!["--replay", "r.saitoreplay", "--nut", "-"], "unknown option --nut (a window's options are saito's)"),
-            (vec!["--replay", "r.saitoreplay", "--scale", "2"], "--scale, --ticks and --both-sides go with --mp4"),
-            (vec!["--replay", "r.saitoreplay", "--both-sides"], "--scale, --ticks and --both-sides go with --mp4"),
+            (vec!["--replay", "r.saitoreplay", "--scale", "2"], "--scale, --ticks, --both-sides and --no-bgm go with --mp4"),
+            (vec!["--replay", "r.saitoreplay", "--both-sides"], "--scale, --ticks, --both-sides and --no-bgm go with --mp4"),
+            (vec!["--replay", "r.saitoreplay", "--no-bgm"], "--scale, --ticks, --both-sides and --no-bgm go with --mp4"),
             (vec!["--replay", "r.saitoreplay", "--mp4", "o.mp4", "--both-sides", "--side", "both"], "--side both shows both consoles on one screen, --both-sides side by side: one or the other"),
             (vec!["--match", "m.toml", "--side", "both"], "--side goes with --replay or a trace"),
             (vec!["--replay", "r.saitoreplay", "--mp4", "o.mp4", "--round", "1", "--ticks", "1-9"], "a video shows a round (--round N) or a range of frames (--ticks A-B), not both"),

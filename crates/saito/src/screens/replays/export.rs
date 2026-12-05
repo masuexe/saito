@@ -98,6 +98,8 @@ pub struct Export {
     /// or both side by side (`side`'s at the left, its sound the first track, the other's the second); by its place
     /// among [`SIDES`].
     sides: usize,
+    /// Silence background music while keeping sound effects in the exported video (`S-238`).
+    mute_bgm: bool,
     /// The ticks exported: the start before the end, both within the replay.
     range: Range<u32>,
     /// The last range of the player's own (no round, not the whole match), which the Range's list offers as Custom.
@@ -223,6 +225,7 @@ impl Export {
             size: FIRST_SIZE,
             side: side.min(1),
             sides: SIDES.iter().position(|&s| s == if both { Sides::Both } else { Sides::One }).unwrap_or(0),
+            mute_bgm: false,
             range: 0..summary.ticks.max(1),
             custom: None,
             to: PathBuf::new(),
@@ -370,6 +373,9 @@ impl Export {
             Sides::Both => stem.push_str(" both"),
             Sides::SideBySide => stem.push_str(" side by side"),
         }
+        if self.mute_bgm {
+            stem.push_str(" no bgm");
+        }
         self.to = (1..).map(|n| folder.join(if n == 1 { format!("{stem}.mp4") } else { format!("{stem} ({n}).mp4") })).find(|p| !saito_files::exists(p)).expect("some number is free");
     }
 
@@ -380,6 +386,7 @@ impl Export {
         view.set_export_size(Export::size_label(SIZES[self.size], SIDES[self.sides]).into());
         view.set_export_view(self.side as i32);
         view.set_export_sides(self.sides as i32);
+        view.set_export_mute_bgm(self.mute_bgm);
         view.set_export_part(self.label(&view, &self.range).into());
         let at = |tick: u32| clock(time_of(tick as u64), true);
         view.set_export_range(format!("{}–{}", at(self.range.start), at(self.range.end)).into());
@@ -419,6 +426,13 @@ impl Export {
         self.show(shell);
     }
 
+    /// Whether background music is silenced in the exported video.
+    fn set_mute_bgm(&mut self, shell: &mut Shell, mute: bool) {
+        self.mute_bgm = mute;
+        self.name(shell);
+        self.show(shell);
+    }
+
     /// Enter or a click on one of its controls (its name after `export.`). True: the export mode is to end.
     pub fn activate(&mut self, shell: &mut Shell, what: &str) -> bool {
         match what {
@@ -434,6 +448,7 @@ impl Export {
                 shell.pick("export.part", 0, options, chosen);
             }
             "sides" if self.open_to_change() => self.set_sides(shell, (self.sides + 1) % SIDES.len()),
+            "bgm" if self.open_to_change() => self.set_mute_bgm(shell, !self.mute_bgm),
             "path" if self.open_to_change() => {
                 let kind = shell.ui().global::<ReplaysView>().get_video_kind();
                 if let Some(mut to) = choose(&kind, &self.to) {
@@ -457,6 +472,7 @@ impl Export {
         match what {
             "size" => self.size = (self.size as i32 + by).clamp(0, SIZES.len() as i32 - 1) as usize,
             "sides" => return self.set_sides(shell, (self.sides as i32 + by.signum()).clamp(0, SIDES.len() as i32 - 1) as usize),
+            "bgm" => return self.set_mute_bgm(shell, by < 0),
             _ => {}
         }
         self.show(shell);
@@ -470,6 +486,7 @@ impl Export {
         match what {
             "size" => self.size = choice.clamp(0, SIZES.len() as i32 - 1) as usize,
             "sides" => return self.set_sides(shell, choice.max(0) as usize),
+            "bgm" => return self.set_mute_bgm(shell, choice == 0),
             "part" => return self.set_choice(shell, choice.max(0) as usize),
             _ => {}
         }
@@ -542,7 +559,7 @@ impl Export {
             Some(round) => Part::Round(round),
             None => Part::Ticks(self.range.clone()),
         };
-        let options = Options { scale: SIZES[self.size], view: Some(self.side), sides, part, titles };
+        let options = Options { scale: SIZES[self.size], view: Some(self.side), sides, part, titles, mute_bgm: self.mute_bgm };
         let (stop, shared) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Shared::default())));
         let (stopped, told) = (stop.clone(), shared.clone());
         let started = if let Some(ctx) = self.wasm.clone()
@@ -688,6 +705,7 @@ impl saito_video::PixelViewer for WasmPixelViewer {
     fn stopped(&self) -> Option<&str> { self.0.stopped() }
     fn set_view(&mut self, side: u8) -> bool { self.0.set_view(side) }
     fn set_both(&mut self, both: bool) { self.0.set_both(both) }
+    fn set_sound_levels(&mut self, music: f32, effects: f32) { self.0.set_sound_levels(music, effects) }
     fn set_paused(&mut self, paused: bool) { self.0.set_paused(paused) }
     fn set_speed(&mut self, speed: saito_frontend::viewer::Speed) { self.0.set_speed(speed) }
     fn index(&mut self, ticks: u32) -> bool { self.0.index(ticks) }

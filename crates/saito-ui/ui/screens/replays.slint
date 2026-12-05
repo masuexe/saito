@@ -161,6 +161,8 @@ export global ReplaysView {
     in property <int> export-view;
     // 0 the console of the view alone, 1 both on one screen, 2 both side by side.
     in property <int> export-sides;
+    // Silence BGM (export SFX only) when true.
+    in property <bool> export-mute-bgm;
     // The range as the Range's list says it (with its length), and its start and end as times.
     in property <string> export-part;
     in property <string> export-range;
@@ -1864,9 +1866,9 @@ component ExportOptions inherits Rectangle {
     property <bool> show-path: !Theme.web && !Theme.phone-app;
     property <length> edge: root.phone ? 10px : 16px;
     property <length> row-pitch: 46px;
-    property <length> label: root.phone ? max(48px, min(84px, max(size-label.preferred-width, view-label.preferred-width, sides-label.preferred-width) + 4px)) : size-label.preferred-width;
-    property <length> line-y: root.phone ? root.edge + (root.show-path ? 4 : 3) * root.row-pitch : 68px;
-    out property <length> natural-height: root.phone ? root.line-y + 34px : 108px;
+    property <length> label: root.phone ? max(48px, min(84px, max(size-label.preferred-width, view-label.preferred-width, sides-label.preferred-width, bgm-label.preferred-width) + 4px)) : size-label.preferred-width;
+    property <length> line-y: root.phone ? root.edge + (root.show-path ? 5 : 4) * root.row-pitch : root.edge + 2 * root.row-pitch + 6px;
+    out property <length> natural-height: root.line-y + 34px;
     PanelBack { }
 
     Flickable {
@@ -1934,11 +1936,29 @@ component ExportOptions inherits Rectangle {
             enabled: !root.busy;
         }
 
+        bgm-label := Value {
+            x: root.edge;
+            y: root.phone ? root.edge + 3 * root.row-pitch : root.edge + root.row-pitch;
+            width: root.phone ? root.label : self.preferred-width;
+            height: 40px;
+            text: @tr("export-bgm" => "BGM");
+        }
+
+        bgm := Seg {
+            x: bgm-label.x + bgm-label.width + (root.phone ? 10px : 12px);
+            y: bgm-label.y + 2px;
+            nav: "export.bgm";
+            first: I18n.upper(@tr("Off"));
+            second: I18n.upper(@tr("On"));
+            chosen: ReplaysView.export-mute-bgm ? 0 : 1;
+            enabled: !root.busy;
+        }
+
         // (Not in a browser, which asks where each time, nor on a phone, which hands the video over once made.)
         path-label := Value {
             visible: root.show-path;
-            x: root.phone ? root.edge : sides.x + sides.width + 24px;
-            y: root.phone ? root.edge + 3 * root.row-pitch : root.edge;
+            x: root.phone ? root.edge : bgm.x + bgm.width + 24px;
+            y: root.phone ? root.edge + 4 * root.row-pitch : root.edge + root.row-pitch;
             width: root.phone ? root.label : self.preferred-width;
             height: 40px;
             text: @tr("Save as");
@@ -2147,7 +2167,7 @@ component ViewerPage inherits Rectangle {
                 x: 0;
                 y: root.phone ? controls.y + controls.height + 8px : controls.y - 12px - self.height;
                 width: page.body-width;
-                height: root.phone ? min(self.natural-height, max(120px, page.body-height - (controls.y + controls.height + 8px))) : 108px;
+                height: root.phone ? min(self.natural-height, max(120px, page.body-height - (controls.y + controls.height + 8px))) : self.natural-height;
             }
             // (A touch under the transport: the pointer resting on it holds the page.)
             controls := TouchArea {

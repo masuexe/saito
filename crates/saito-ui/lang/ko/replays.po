@@ -252,6 +252,10 @@ msgctxt "sides"
 msgid "Side by side"
 msgstr "나란히"
 
+msgctxt "export-bgm"
+msgid "BGM"
+msgstr "BGM"
+
 msgid "Save as"
 msgstr "저장 위치"
 
