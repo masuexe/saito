@@ -205,12 +205,17 @@ local SNAKE_HOLE_KIND = new.kind {
 
 -- =============================================================================
 -- 3. GateMan Soldier (`Atk 0x82` `0x080B6B14`) & GateSP Cannonball (`Atk 0x0E` `0x080A7020`):
---    - Soldier: `"10-55"` `anim 1`, `4` px/f (`10`f/panel), `0x81`, `collision.attack`, puffs on holes or 1st hit!
---    - GateSP: `"10-57"` `anim 1`, `6`f/panel over holes, `0x74`/panel, `collision.attack` (NOT Break!), stops on 1st hit!
+--    - Soldier: `"10-55"`, `flip = alliance ^ 1` (`0x080B6B60`):
+--      Phase 0 (`0x080B6C78`, 32f): `shadow = "with_sprite"`, `anim 0` (jump out of chest), `SFX 0x81` at tick 16.
+--      Phase 1 (`0x080B6CD0`): `shadow = "ground"`, `anim 1` (march loop), `4` px/f straight march, puffs on holes or 1st hit.
+--    - GateSP: `"10-57"` `anim 1`, `flip = alliance ^ 1` (`0x080B7340`), `6`f/panel over holes, `0x74`/panel, stops on 1st hit.
 -- =============================================================================
+type GateSoldierState = { phase: number, tick: number }
+
 local GATEMAN_SOLDIER_KIND = new.kind {
     id = "navis/gateman-soldier",
     pool = "attack",
+    state = { phase = "u8", tick = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -227,12 +232,15 @@ local GATEMAN_SOLDIER_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.gateman_soldier)
-            sp.shadow = "ground"
-            sp:set_flip(me.alliance)
-            me.anim, me.anim_loaded = 1, 0xFF
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.run_while_dimmed = true
+            local s = me.state :: GateSoldierState
+            s.phase = 0
+            s.tick = 0
             if not me:create_collision() then
                 me:free()
                 return
@@ -241,7 +249,6 @@ local GATEMAN_SOLDIER_KIND = new.kind {
             me.collision:set_hit_effect(sparks.impact)
             me.collision:set_region(regions.single)
             me.collision:present()
-            battle.play_sound(SFX.soldier_spawn)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
@@ -257,21 +264,34 @@ local GATEMAN_SOLDIER_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            local p = me.pos
-            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, p.z)
-            me:set_panel_from_coordinates()
-            if not field.valid(me.panel_x, me.panel_y) then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
-            if not field.solid(me.panel_x, me.panel_y) then
-                c:set_region(nil)
-                h.dim_effect(me.pos, FX.small_puff, me.alliance)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
+            local s = me.state :: GateSoldierState
+            if s.phase == 0 then
+                s.tick += 1
+                if s.tick == 16 then
+                    battle.play_sound(SFX.soldier_spawn)
+                end
+                if s.tick >= 32 then
+                    s.phase = 1
+                    me.anim, me.anim_loaded = 1, 0xFF
+                    me.sprite.shadow = "ground"
+                end
+            else
+                local p = me.pos
+                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, p.z)
+                me:set_panel_from_coordinates()
+                if not field.valid(me.panel_x, me.panel_y) then
+                    c:set_region(nil)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                if not field.solid(me.panel_x, me.panel_y) then
+                    c:set_region(nil)
+                    h.dim_effect(me.pos, FX.small_puff, me.alliance)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
             end
             c.panel_x, c.panel_y = me.panel_x, me.panel_y
             c:present()
@@ -301,7 +321,7 @@ local GATESP_BALL_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.gateman_portal)
             sp.shadow = "with_sprite"
-            sp:set_flip(me.alliance)
+            sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -462,7 +482,7 @@ local NAPALM_SHELL_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.napalm_shell)
             sp.shadow = "with_sprite"
-            sp:set_flip(me.alliance)
+            sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             local sx, sy = field.center(me.panel_x, me.panel_y)
             local ex, ey = field.center(s.tx, s.ty)
@@ -537,7 +557,7 @@ local MUMMY_RATTON_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.pharaoh_ratton)
             sp.shadow = "ground"
-            sp:set_flip(me.alliance)
+            sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -732,7 +752,7 @@ local BASS_WAVE_KIND = new.kind {
             local sp = me.sprite
             sp:load(SPR.bass_explosion)
             sp.shadow = "with_sprite"
-            sp:set_flip(me.alliance)
+            sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x0A_0000)
@@ -974,9 +994,16 @@ local PACK2_CTRL = new.kind {
             if me.phase_init == 0 then
                 local shd: "ground" | "with_sprite" = if s.mode == 4 then "with_sprite" else "ground"
                 h.begin_navi(me, sp, false, shd, SFX.navi_appear)
+                if s.mode == 5 or s.mode == 6 then
+                    -- AE2E `Act4C` (`0x080A17EA`) / `Act4D` (`0x080A1A4A`): GateMan warp-in `anim 4` (5f) -> `anim 0` (idle)
+                    me.anim, me.anim_loaded = 4, 0xFF
+                end
                 h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), FX.warp, me.alliance)
                 me.timer = 0
                 me.phase_init = 4
+            end
+            if (s.mode == 5 or s.mode == 6) and me.timer == 5 then
+                me.anim, me.anim_loaded = 0, 0xFF
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
@@ -1036,16 +1063,19 @@ local PACK2_CTRL = new.kind {
                     s.a5 = holes[5] or 0
                     me.timer = 4
                 elseif s.mode == 5 then
-                    -- GateMan V1..V3: opens chest (`0x113`), dispatches 3 / 4 / 5 `"10-55"` soldiers!
+                    -- GateMan V1..V3 (`Act4C` `0x080A1850`): opens chest `anim 5` (`0x113`), waits 6f + 1f, dispatches 3/4/5 soldiers!
+                    me.anim, me.anim_loaded = 5, 0xFF
                     battle.play_sound(SFX.aura_strip)
                     s.max_steps = s.param
-                    me.timer = 6
+                    s.sub_phase = 0
+                    me.timer = 7
                 elseif s.mode == 6 then
-                    -- GateSP: opens chest (`0x113`), extends `"10-57"` `anim 0` barrel (`30`f), fires ball!
+                    -- GateSP (`Act4D` `0x080A1AB2`): opens chest `anim 5` (8f, `0x113`), extends `"10-57"` `anim 0` barrel (`30`f), fires ball!
+                    me.anim, me.anim_loaded = 5, 0xFF
                     battle.play_sound(SFX.aura_strip)
-                    h.dim_effect(me.pos, GATESP_BARREL_FX, side)
                     s.max_steps = 1
-                    me.timer = 30
+                    s.sub_phase = 0
+                    me.timer = 8
                 elseif s.mode == 7 then
                     -- PlanetMan: locks target center `(tx, ty)` (`0x98`)
                     local tx, ty = me.panel_x, me.panel_y
@@ -1335,9 +1365,12 @@ local PACK2_CTRL = new.kind {
                     end
                 end
             elseif s.mode == 5 then
-                -- GateMan V1..V3: `3 / 4 / 5` `"10-55"` soldiers (`20`f apart) from `(me.panel_x, me.panel_y)`!
-                s.step_n += 1
-                if s.step_n <= s.max_steps then
+                -- GateMan V1..V3 (`Act4C` `0x080A1878..0x080A18FE`):
+                --   sub_phase 0: spawn `3 / 4 / 5` `"10-55"` soldiers (`20`f apart) -> wait `30`f
+                --   sub_phase 1: close chest `anim 7` (8f) -> wait `30`f
+                --   sub_phase 2: leave
+                if s.sub_phase == 0 then
+                    s.step_n += 1
                     local sol = battle.spawn(GATEMAN_SOLDIER_KIND)
                     if sol then
                         sol.panel_x, sol.panel_y = me.panel_x, me.panel_y
@@ -1346,15 +1379,30 @@ local PACK2_CTRL = new.kind {
                         sol.run_while_dimmed = true
                         sol:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
                     end
-                    me.timer = if s.step_n >= s.max_steps then 60 else 20
+                    if s.step_n >= s.max_steps then
+                        s.sub_phase = 1
+                        me.timer = 30
+                    else
+                        me.timer = 20
+                    end
+                elseif s.sub_phase == 1 then
+                    me.anim, me.anim_loaded = 7, 0xFF
+                    s.sub_phase = 2
+                    me.timer = 30
                 else
                     h.end_navi(me)
                     return
                 end
             elseif s.mode == 6 then
-                -- GateSP: fires `"10-57"` `anim 1` cannonball (`6`f/panel over holes, non-Break)!
-                if s.step_n == 0 then
-                    s.step_n = 1
+                -- GateSP (`Act4D` `0x080A1AD4`):
+                --   sub_phase 0: spawn `"10-57"` `anim 0` barrel (40f, `flip = alliance ^ 1`), wait 30f
+                --   sub_phase 1: fire `"10-57"` `anim 1` cannonball (`6`f/panel over holes), wait 10f
+                --   sub_phase 2: close chest `anim 7` (8f), wait 20f -> leave
+                if s.sub_phase == 0 then
+                    h.dim_effect(me.pos, GATESP_BARREL_FX, bit32.bxor(side, 1))
+                    s.sub_phase = 1
+                    me.timer = 30
+                elseif s.sub_phase == 1 then
                     local sx = me.panel_x + dir
                     if field.valid(sx, me.panel_y) then
                         local ball = battle.spawn(GATESP_BALL_KIND)
@@ -1366,7 +1414,12 @@ local PACK2_CTRL = new.kind {
                             ball:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
                         end
                     end
-                    me.timer = 38
+                    s.sub_phase = 2
+                    me.timer = 10
+                elseif s.sub_phase == 2 then
+                    me.anim, me.anim_loaded = 7, 0xFF
+                    s.sub_phase = 3
+                    me.timer = 20
                 else
                     h.end_navi(me)
                     return
