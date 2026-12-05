@@ -866,6 +866,11 @@ fn tick_flash(b: &mut Battle, r: ObjectRef) {
     if b.round.flags & battle_flags::FIGHTING == 0 && b.game_rules().reactions == crate::content::Reactions::FlashTimerLast {
         return;
     }
+    if !b.game_rules().status_timers_while_paused
+        && b.tournament_intro.is_some_and(crate::kinds::intro::TournamentIntro::pauses_intro_flash_timer)
+    {
+        return;
+    }
     if coll(b, r).status_timers[timer::FLASH] == 0 && flag2(b, r) & 2 != 0 {
         coll_mut(b, r).status_timers[timer::FLASH] = 120;
     }

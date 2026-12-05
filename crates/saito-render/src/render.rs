@@ -1089,10 +1089,9 @@ impl Renderer {
         self.hud_right.priority = own_game.hud.layout.hud_priority;
         let (mut parts, tags, fines) = list.into_placed_parts();
         if tournament.is_some_and(|t| t.green_hologram_sprites()) {
-            // EXE4 tournament intro (`B4WE 0x0800FD80` + `0x080E1C30`): render
-            // Navis and stage objects as solid hologram silhouettes (default
-            // pure neon green, or the configured preset/custom color) without
-            // ground shadows (`priority >= 3`).
+            // EXE4 tournament intro (`B4WE 0x0800FCFC` + `0x0800FD80` + `0x080E1C30`):
+            // render combatant Navis as frozen solid hologram silhouettes (default pure
+            // neon green, or the configured preset/custom color) without ground shadows.
             let hologram_palette = self.enhancements.tournament_intro_color.to_palette();
             for p in &mut parts {
                 if p.priority >= 3 {
@@ -2057,5 +2056,138 @@ mod tests {
                 "non-glide backdrop must match glide backdrop at level {level}"
             );
         }
+    }
+
+    #[test]
+    fn tournament_intro_hologram_freezes_navis_hides_overlays_and_masks_pre_fight_invis() {
+        use saito_assets::{SpriteFrame, SpriteSheet, Tiles};
+        use saito_battle::collision::f1;
+        use saito_battle::kinds::intro::{TournamentIntro, TournamentPhase};
+        use saito_battle::object::Vec3;
+
+        let content = testing::content();
+        let numbers = testing::asset_numbers(&content);
+        let navi_sprite_id = testing::sprite_named(&content, "aura");
+        let barrier_sprite_id = testing::sprite_named(&content, "barrier");
+        let navi_num = testing::sprite_number(&content, navi_sprite_id);
+        let barrier_num = testing::sprite_number(&content, barrier_sprite_id);
+
+        // 2-frame Navi sprite: frame 0 has body part at x=11, frame 1 moves it to x=33.
+        // Part 0 is the ground shadow (`x=0`), part 1 is the body.
+        let navi_sheet = SpriteSheet {
+            category: navi_num.category,
+            index: navi_num.index,
+            tilesets: vec![Tiles { pixels: vec![1; 4 * Tiles::TILE] }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![
+                vec![
+                    saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() },
+                    saito_assets::SpritePart { x: 11, y: 0, width: 8, height: 8, ..Default::default() },
+                ],
+                vec![
+                    saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() },
+                    saito_assets::SpritePart { x: 33, y: 0, width: 8, height: 8, ..Default::default() },
+                ],
+            ],
+            animations: vec![vec![
+                SpriteFrame { parts: 0, duration: 1, ..Default::default() },
+                SpriteFrame { parts: 1, duration: 1, ..Default::default() },
+            ]],
+        };
+        // Barrier overlay sprite: part 0 is shadow placeholder, part 1 is body at x=66.
+        let barrier_sheet = SpriteSheet {
+            category: barrier_num.category,
+            index: barrier_num.index,
+            tilesets: vec![Tiles { pixels: vec![1; 4 * Tiles::TILE] }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![vec![
+                saito_assets::SpritePart { x: 0, y: 0, width: 8, height: 8, ..Default::default() },
+                saito_assets::SpritePart { x: 66, y: 0, width: 8, height: 8, ..Default::default() },
+            ]],
+            animations: vec![vec![SpriteFrame::default()]],
+        };
+        let mut sprites = vec![navi_sheet, barrier_sheet];
+        sprites.sort_by_key(|s| (s.category, s.index));
+        let assets = Arc::new(Bundle { sprites, ..Bundle::default() });
+        let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+
+        let mut stats = testing::megaman_on(&content);
+        stats.hp = 300;
+        stats.max_hp = 300;
+        stats.max_base_hp = 300;
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, stats);
+        testing::on(&mut setup, &content);
+        setup.settings.effects |= saito_battle::setup::effects::TOURNAMENT_INTRO;
+        let mut b = Battle::new(setup, Arc::clone(&content));
+        b.spawn_actors();
+
+        let p0 = b.player(0).expect("player 0 spawned");
+        let p1 = b.player(1).expect("player 1 spawned");
+        for p in [p0, p1] {
+            let o = b.objects.get_mut(p);
+            o.pos = Vec3::default();
+            o.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            o.set_visible(true);
+            let s = b.objects.sprite_mut(p);
+            s.id = Some(navi_sprite_id);
+            s.anim = 0;
+            s.steps = 2; // Frame 1 (x=33) if not frozen!
+            s.started = true;
+            s.look.hflip = false;
+            s.look.shadow = saito_battle::object::sprite::Shadow::Ground;
+        }
+        // Simulate opening StatusBug Invis blinking off on player 1.
+        b.create_collision(p1);
+        let c1 = b.objects.get(p1).collision.unwrap();
+        b.collision.get_mut(c1).f1 |= f1::INVISIBLE;
+        b.objects.get_mut(p1).set_visible(false);
+
+        // Spawn a non-combatant barrier overlay object (FirstBarrier visual).
+        let barrier_kind = (0..content.defs.kinds.len() as u16)
+            .map(saito_content_api::KindHandle)
+            .find(|&k| saito_content_api::keys::local(&content.defs.kind(k).key) == "barrier-visual")
+            .unwrap_or(saito_content_api::KindHandle(0));
+        let barrier = saito_battle::kinds::spawn(&mut b, barrier_kind, saito_content_api::SpawnAt::AfterCurrent, Vec3::default(), [0; 4]).unwrap();
+        {
+            let bo = b.objects.get_mut(barrier);
+            bo.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            bo.set_visible(true);
+        }
+        let bs = b.objects.sprite_mut(barrier);
+        bs.id = Some(barrier_sprite_id);
+        bs.started = true;
+
+        let collect_parts = |b: &Battle| {
+            let mut list = objects::SpriteList::default();
+            let mut problems = Problems::default();
+            objects::queue_objects(b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, false, false);
+            list.into_parts()
+        };
+
+        // 1. Hologram Grid phase: frozen at frame 0 (x = 120 + 11 = 131), never frame 1 (153),
+        //    ground shadow skipped, barrier overlay hidden (no x = 186), and Invis p1 stays solid.
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Grid, tick: 15, bg_fade: 0x100, seed: 42 });
+        b.round.battle_time = 0;
+        let holo = collect_parts(&b);
+        assert_eq!(holo.iter().filter(|p| p.x == 120 + 11).count(), 2, "both Navis render frozen frame 0");
+        assert!(!holo.iter().any(|p| p.x == 120 + 33), "Navis must not animate during hologram phase");
+        assert!(!holo.iter().any(|p| p.x == 120 + 66), "FirstBarrier/overlays must be hidden during hologram phase");
+
+        // 2. Flash phase (and pre-fight BANNER/CUSTOM while battle_time == 0):
+        //    real animated frame (x = 153) & barrier overlay (x = 186) appear, while Invis p1 stays solidly visible.
+        b.tournament_intro = Some(TournamentIntro { phase: TournamentPhase::Flash, tick: 4, bg_fade: 0x100, seed: 42 });
+        let flash = collect_parts(&b);
+        assert_eq!(flash.iter().filter(|p| p.x == 120 + 33).count(), 2, "Invis p1 stays solid during Flash");
+        assert!(flash.iter().any(|p| p.x == 120 + 66), "barrier overlay materializes during Flash");
+
+        b.tournament_intro = None;
+        b.round.battle_time = 0;
+        let pre_fight = collect_parts(&b);
+        assert_eq!(pre_fight.iter().filter(|p| p.x == 120 + 33).count(), 2, "Invis p1 stays solid before Round 1 fighting starts");
+
+        // 3. Once Round 1 real-time fighting starts (battle_time >= 1), Invis p1 hides normally on off-blink ticks.
+        b.round.battle_time = 1;
+        let fighting = collect_parts(&b);
+        assert_eq!(fighting.iter().filter(|p| p.x == 120 + 33).count(), 1, "Invis p1 hides normally once fighting begins");
     }
 }
