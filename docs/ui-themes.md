@@ -2,25 +2,24 @@
 
 **Status: v1 design (2026-11-28).**
 
-This document specifies saito's built-in **HD Vector PET (`pet-hd`)** theme, the preserved **Modern Terminal (`terminal`)** built-in theme, and the **`.saitotheme` UI theme plugin format** (schema v1).
+This document specifies saito's built-in **HD Vector PET (`pet-hd`)** theme and the **`.saitotheme` UI theme plugin format** (schema v1).
 
 ---
 
 ## 1. Design Principles
 
 1. **Presentation-only isolation.** Themes and plugins alter colors, surface geometry parameters, backdrop patterns/images, and optional fonts. Nothing in a theme touches `saito-battle`, rollback simulation, netplay protocol, or replay digests.
-2. **Zero external ROM dependency.** Both built-in themes (`pet-hd` and `terminal`) are 100% vector-drawn in Slint so desktop, mobile, web, and first-launch screens render identically without requiring any Legacy Collection archive.
+2. **Zero external ROM dependency.** The built-in `pet-hd` theme is 100% vector-drawn in Slint so desktop, mobile, web, and first-launch screens render identically without requiring any Legacy Collection archive.
 3. **Layout stability.** Themes do not change fixed control dimensions, row heights, touch target bounds (`Reach` 44px minimum), or focus geometry. Keyboard/gamepad navigation and CJK text-clipping audits remain intact across all themes.
 4. **Slint build-cost discipline.** Multi-style rendering uses shared static layers driven by theme colors and numeric parameters rather than duplicating component subtrees behind `if` conditionals.
 
 ---
 
-## 2. Built-in Themes
+## 2. Built-in Theme
 
 | Theme ID | Display Name (zh-Hans / ja / ko) | Description |
 | :--- | :--- | :--- |
-| `pet-hd` (default) | 高清 PET / HD PET / HD PET | HD vector PET aesthetic inspired by Battle Network Legacy Collection: dual-tone cyan/royal-blue geometric frames, chamfered 3-state buttons with hard drop-offset shadows, vibrant orange-gold active highlight, slanted progress/slider bars, and per-game EXE4/5/6 palettes. |
-| `terminal` | 现代终端 / モダン端末 / 모던 터미널 | The original dark network terminal look driven by `content/<game>/look.toml`. |
+| `pet-hd` (default) | 高清 PET / HD PET / HD PET | HD vector PET aesthetic inspired by Battle Network Legacy Collection: dual-tone cyan/royal-blue geometric frames, chamfered 3-state buttons with hard drop-offset shadows, vibrant orange-gold active highlight, slanted progress/slider bars, and per-game EXE3/4/5/6 palettes. |
 
 ### `pet-hd` Per-Game Palettes
 
@@ -58,7 +57,7 @@ This document specifies saito's built-in **HD Vector PET (`pet-hd`)** theme, the
 
 ### `theme.toml` Schema
 
-All fields under `[style]`, `[colors]`, `[backdrop]`, `[fonts]`, and `[games.<id>]` are **optional** and inherit from `extends` (default `"pet-hd"`). Colors accept either `0xRRGGBB` integers or `"#RRGGBB"` hex strings.
+All fields under `[colors]`, `[backdrop]`, `[fonts]`, and `[games.<id>]` are **optional** and inherit from `pet-hd`. Colors accept either `0xRRGGBB` integers or `"#RRGGBB"` hex strings.
 
 ```toml
 schema = 1
@@ -66,10 +65,6 @@ id = "my-custom-pet"
 name = "My Custom PET"
 author = "Author Name"
 version = "1.0.0"
-extends = "pet-hd" # "pet-hd" or "terminal"
-
-[style]
-kind = "pet" # "pet" or "terminal"
 
 [colors]
 ground_top = "#0B3C91"

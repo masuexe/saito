@@ -343,8 +343,7 @@ fn available_themes(shell: &Shell) -> Vec<crate::themes::ThemeSummary> {
     let ui = shell.ui();
     let view = ui.global::<SettingsView>();
     let pet_name: String = view.get_theme_pet_hd().into();
-    let term_name: String = view.get_theme_terminal().into();
-    crate::themes::discover_in(&crate::paths::themes(), &pet_name, &term_name)
+    crate::themes::discover_in(&crate::paths::themes(), &pet_name)
 }
 
 fn theme_label(shell: &Shell) -> String {

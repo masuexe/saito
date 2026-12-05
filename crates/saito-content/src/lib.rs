@@ -23,8 +23,6 @@
 //! - The library order: a game's `library.toml`, the order its library
 //!   screens list its chips in by category, and its NaviCust programs' and
 //!   patch cards' orders, which menus list things in ([`library`]).
-//! - The look: a game's `look.toml`, the colors the app's menus are drawn
-//!   in while it is selected and the pattern of their backdrop ([`look`]).
 //! - Bundles: a game's content as it is published, one deterministic tar
 //!   named by its SHA-256 ([`bundle`]), and an app's store of them,
 //!   unpacked ([`store`]; docs/design/content-deployment.md).
@@ -40,7 +38,6 @@ pub mod library;
 pub mod lint;
 pub mod load;
 pub mod locale;
-pub mod look;
 pub mod presentation;
 pub mod report;
 pub mod store;

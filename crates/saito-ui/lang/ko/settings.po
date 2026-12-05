@@ -549,9 +549,6 @@ msgstr "내장 스타일 또는 설치된 .saitotheme 플러그인을 전환합�
 msgid "HD PET"
 msgstr "HD PET"
 
-msgid "Modern terminal"
-msgstr "모던 터미널"
-
 msgid "Import theme"
 msgstr "테마 가져오기"
 

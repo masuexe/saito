@@ -1,16 +1,13 @@
-//! The selected game's look (`docs/ui-themes.md`): the theme's colors, PET/terminal
-//! style flag, optional custom backdrop/fonts, and the ground behind the menus.
+//! The selected game's look (`docs/ui-themes.md`): the theme's colors, optional custom
+//! backdrop/fonts, and the ground behind the menus.
 //!
-//! Driven by the active theme (`crate::themes::ResolvedTheme`: built-in `pet-hd`, built-in `terminal` which
-//! reads each game's `content/<game>/look.toml`, or any user `.saitotheme` plugin). Switching themes updates
-//! `Theme` immediately without restarting; switching games sweeps the new game's ground across the window and
-//! cross-fades the colors over `Theme.settle`.
+//! Driven by the active theme (`crate::themes::ResolvedTheme`: built-in `pet-hd` or any user `.saitotheme`
+//! plugin). Switching themes updates `Theme` immediately without restarting; switching games sweeps the new
+//! game's ground across the window and cross-fades the colors over `Theme.settle`.
 
 use saito_ui::{AppWindow, Ground, Look, PatternPaths, Theme};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, VecModel};
-use std::collections::HashMap;
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 use web_time::Instant;
@@ -24,8 +21,6 @@ const SWEPT: Duration = Duration::from_millis(60);
 
 /// The looks, active UI theme, and any game-change transition under way.
 pub struct Looks {
-    /// Content `look.toml` reads per game (for the built-in `terminal` theme and plugins extending it).
-    content_by_game: HashMap<String, (PathBuf, Option<Look>)>,
     /// The active resolved theme.
     active: crate::themes::ResolvedTheme,
     /// The look shown, or being changed to.
@@ -40,17 +35,9 @@ pub struct Looks {
 }
 
 impl Looks {
-    /// Load every game's content look and activate `theme_id` (defaulting to `pet-hd` if unknown).
-    pub fn new<'g>(ui: &AppWindow, games: impl IntoIterator<Item = &'g str>, theme_id: &str) -> Looks {
-        let mut content_by_game = HashMap::new();
-        for game in games {
-            if let Some(dir) = crate::contents::dir(game) {
-                let look = read_content(&dir, game);
-                content_by_game.insert(game.to_string(), (dir, look));
-            }
-        }
-        let terminal_games = terminal_map(&content_by_game);
-        let active = crate::themes::resolve_in(&crate::paths::themes(), theme_id, &terminal_games);
+    /// Activate `theme_id` (defaulting to `pet-hd` if unknown).
+    pub fn new(ui: &AppWindow, theme_id: &str) -> Looks {
+        let active = crate::themes::resolve_in(&crate::paths::themes(), theme_id);
         apply_theme_globals(ui, &active);
         let plain = active.default_look.clone();
         let theme = ui.global::<Theme>();
@@ -59,13 +46,12 @@ impl Looks {
         theme.set_fade(1.0);
         let grounds = Rc::new(VecModel::from(vec![Ground { look: plain.clone(), from: 0 }]));
         ui.global::<saito_ui::Shell>().set_grounds(ModelRc::from(grounds.clone()));
-        Looks { content_by_game, active, target: plain, fading: None, coming: None, grounds, came: vec![Instant::now()] }
+        Looks { active, target: plain, fading: None, coming: None, grounds, came: vec![Instant::now()] }
     }
 
     /// Hot-switch the active UI theme and immediately re-apply `current_game`'s look.
     pub fn set_theme(&mut self, ui: &AppWindow, theme_id: &str, current_game: Option<&str>) {
-        let terminal_games = terminal_map(&self.content_by_game);
-        self.active = crate::themes::resolve_in(&crate::paths::themes(), theme_id, &terminal_games);
+        self.active = crate::themes::resolve_in(&crate::paths::themes(), theme_id);
         apply_theme_globals(ui, &self.active);
         let look = self.look_of_opt(current_game);
         let theme = ui.global::<Theme>();
@@ -142,47 +128,21 @@ impl Looks {
         self.grounds.row_count()
     }
 
-    fn look_of_opt(&mut self, game: Option<&str>) -> Look {
+    fn look_of_opt(&self, game: Option<&str>) -> Look {
         let Some(game) = game else {
             return self.active.default_look.clone();
         };
-        // Refresh content `look.toml` if a game's content folder changed on disk.
-        if let Some(dir) = crate::contents::dir(game)
-            && self.content_by_game.get(game).is_none_or(|(read_from, _)| *read_from != dir)
-        {
-            let look = read_content(&dir, game);
-            self.content_by_game.insert(game.to_string(), (dir, look));
-            if self.active.id == crate::themes::TERMINAL_THEME {
-                let terminal_games = terminal_map(&self.content_by_game);
-                self.active = crate::themes::resolve_in(&crate::paths::themes(), &self.active.id, &terminal_games);
-            }
-        }
         self.active.games.get(game).cloned().unwrap_or_else(|| self.active.default_look.clone())
     }
 }
 
 fn apply_theme_globals(ui: &AppWindow, active: &crate::themes::ResolvedTheme) {
     let theme = ui.global::<Theme>();
-    theme.set_pet(active.pet);
     theme.set_backdrop_image(active.assets.backdrop_image.clone().unwrap_or_else(Image::default));
     theme.set_backdrop_image_opacity(if active.assets.backdrop_image.is_some() { active.assets.backdrop_image_opacity } else { 0.0 });
     theme.set_custom_display_font(active.assets.display_font.as_deref().unwrap_or("").into());
     theme.set_custom_body_font(active.assets.body_font.as_deref().unwrap_or("").into());
     theme.set_custom_mono_font(active.assets.mono_font.as_deref().unwrap_or("").into());
-}
-
-fn terminal_map(by_game: &HashMap<String, (PathBuf, Option<Look>)>) -> HashMap<String, Look> {
-    by_game.iter().filter_map(|(g, (_, l))| l.as_ref().map(|look| (g.clone(), look.clone()))).collect()
-}
-
-fn read_content(dir: &Path, game: &str) -> Option<Look> {
-    match saito_content::look::of(dir, game) {
-        Ok(look) => look.as_ref().map(crate::themes::terminal_look_from_content),
-        Err(why) => {
-            crate::errors::log(&format!("reading {game}'s look"), &why);
-            None
-        }
-    }
 }
 
 /// `new`'s colors `fade` of the way from `old`'s, as the theme blends them (`Theme.blend`); the rest is `new`'s.
@@ -342,14 +302,6 @@ mod tests {
             assert!(dots >= across * ((800.0 + STAR_TILE.1) / (STAR_TILE.1 / per_tile)).floor() as usize, "{dots} dots");
         }
         assert!(hexagons(1280, 800).starts_with("M0.00 36.38V12.12L21.00 0.00L42.00 12.12"));
-    }
-
-    #[test]
-    fn each_game_reads_its_look_from_its_content() {
-        for game in ["exe4", "exe5", "exe6"] {
-            let dir = crate::contents::dir(game).unwrap_or_else(|| panic!("{game} has no content"));
-            assert!(read_content(&dir, game).is_some(), "{game}'s look");
-        }
     }
 
     #[test]

@@ -27,7 +27,7 @@ export component Cut inherits Path {
     in property <length> cut: 12px;
     in property <brush> background: Theme.panel;
     in property <brush> line: Theme.line;
-    property <length> sw: Theme.pet ? 2px : 1px;
+    property <length> sw: 2px;
     // (The path is drawn inside the line's half width: its box is the element's less the line.)
     property <float> w: max(1, (self.width - self.sw) / 1px);
     property <float> h: max(1, (self.height - self.sw) / 1px);
@@ -83,14 +83,14 @@ export component ArrowRight inherits Path {
 export component ArrowDown inherits Path {
     width: 8px;
     height: 5px;
-    fill: Theme.pet ? Theme.line : Theme.muted;
+    fill: Theme.line;
     commands: "M 0 0 L 8 0 L 4 5 Z";
 }
 
 export component ArrowUp inherits Path {
     width: 8px;
     height: 5px;
-    fill: Theme.pet ? Theme.line : Theme.muted;
+    fill: Theme.line;
     commands: "M 0 5 L 8 5 L 4 0 Z";
 }
 
@@ -357,8 +357,8 @@ export component Button inherits Rectangle {
     // phone alone reads this for the desktop's).
     out property <length> natural-width: root.small || root.tight ? max(32px, label.preferred-width + 2 * root.inset) : max(120px, label.preferred-width + 32px);
     property <bool> over: Theme.audit && label.preferred-width > label.width + 0.5px;
-    property <bool> hover-lit: hit.has-hover && (!Theme.pet || !Theme.handheld);
-    property <brush> fill-main: Theme.pet ? (root.hover-lit ? @linear-gradient(180deg, Theme.active-top.brighter(8%) 0%, Theme.active-bot.brighter(8%) 100%) : @linear-gradient(180deg, Theme.active-top 0%, Theme.active-bot 100%)) : (hit.has-hover ? Theme.action.brighter(12%) : Theme.action);
+    property <bool> hover-lit: hit.has-hover && !Theme.handheld;
+    property <brush> fill-main: root.hover-lit ? @linear-gradient(180deg, Theme.active-top.brighter(8%) 0%, Theme.active-bot.brighter(8%) 100%) : @linear-gradient(180deg, Theme.active-top 0%, Theme.active-bot 100%);
     property <brush> fill-ghost: root.hover-lit && root.enabled ? Theme.tint : transparent;
     property <bool> bare: !root.enabled || root.kind == ButtonKind.ghost || root.kind == ButtonKind.text;
     property <brush> fill-normal: root.hover-lit ? Theme.raised-hover : Theme.raised;
@@ -379,7 +379,7 @@ export component Button inherits Rectangle {
     Cut {
         x: 0;
         y: 3px + root.dip;
-        visible: Theme.pet && !root.bare;
+        visible: !root.bare;
         cut: root.notch;
         background: root.kind == ButtonKind.main ? Theme.active-shadow : Theme.btn-shadow;
         line: transparent;
@@ -389,7 +389,7 @@ export component Button inherits Rectangle {
         y: root.dip;
         cut: root.notch;
         background: root.bare ? root.fill-ghost : (root.kind == ButtonKind.main ? root.fill-main : root.fill-normal);
-        line: root.kind == ButtonKind.text ? transparent : !root.enabled ? Theme.dim : (root.kind == ButtonKind.main ? (Theme.pet ? Theme.active-border : Theme.action) : Theme.line);
+        line: root.kind == ButtonKind.text ? transparent : !root.enabled ? Theme.dim : (root.kind == ButtonKind.main ? Theme.active-border : Theme.line);
     }
 
     // (The sheen is kept off the cut corner, where it fades to nothing anyway.)
@@ -412,7 +412,7 @@ export component Button inherits Rectangle {
         cut: root.notch;
         background: #ffffff;
         line: transparent;
-        opacity: press.v * (Theme.pet ? 0.16 : 0.38);
+        opacity: press.v * 0.16;
     }
 
     label := Text {
@@ -881,7 +881,7 @@ export component Seg inherits Rectangle {
     horizontal-stretch: 0;
     Rectangle {
         background: Theme.inset;
-        border-width: Theme.pet ? 2px : 1px;
+        border-width: 2px;
         border-color: Theme.line;
     }
 
@@ -894,11 +894,11 @@ export component Seg inherits Rectangle {
 
     // What marks the chosen part.
     Rectangle {
-        x: root.chosen == 0 ? (Theme.pet ? 2px : 0px) : root.chosen == 1 ? root.first-width + 1px : root.first-width + root.second-width + 2px;
-        y: Theme.pet ? 2px : 0px;
-        width: (root.chosen == 0 ? root.first-width : root.chosen == 1 ? root.second-width : root.third-width - 1px) - (Theme.pet && root.chosen == 0 ? 2px : Theme.pet && ((root.third == "" && root.chosen == 1) || root.chosen == 2) ? 2px : 0px);
-        height: parent.height - (Theme.pet ? 4px : 0px);
-        background: !root.enabled ? transparent : Theme.pet ? Theme.cursor.with-alpha(0.16) : Theme.tint;
+        x: root.chosen == 0 ? 2px : root.chosen == 1 ? root.first-width + 1px : root.first-width + root.second-width + 2px;
+        y: 2px;
+        width: (root.chosen == 0 ? root.first-width : root.chosen == 1 ? root.second-width : root.third-width - 1px) - (root.chosen == 0 || (root.third == "" && root.chosen == 1) || root.chosen == 2 ? 2px : 0px);
+        height: parent.height - 4px;
+        background: !root.enabled ? transparent : Theme.cursor.with-alpha(0.16);
         animate x, width {
             duration: Theme.brisk;
             easing: ease-out;
@@ -1029,20 +1029,20 @@ export component Slider inherits Rectangle {
 
     Rectangle {
         x: 0;
-        y: Theme.pet ? 15px : 18px;
+        y: 15px;
         width: root.track;
-        height: Theme.pet ? 10px : 4px;
-        background: Theme.pet ? Theme.inset : Theme.raised;
-        border-width: Theme.pet ? 1px : 0px;
+        height: 10px;
+        background: Theme.inset;
+        border-width: 1px;
         border-color: Theme.line;
     }
 
     Rectangle {
-        x: Theme.pet ? 1px : 0px;
-        y: Theme.pet ? 16px : 18px;
-        width: max(0px, root.filled - (Theme.pet ? 2px : 0px));
-        height: Theme.pet ? 8px : 4px;
-        background: Theme.pet ? @linear-gradient(90deg, Theme.bar-start 0%, Theme.bar-end 100%) : Theme.cursor;
+        x: 1px;
+        y: 16px;
+        width: max(0px, root.filled - 2px);
+        height: 8px;
+        background: @linear-gradient(90deg, Theme.bar-start 0%, Theme.bar-end 100%);
         drop-shadow-blur: 8px;
         drop-shadow-color: Theme.glow;
     }
@@ -1052,8 +1052,8 @@ export component Slider inherits Rectangle {
         y: 10px;
         width: 8px;
         height: 20px;
-        background: Theme.pet ? Theme.cursor : Theme.text;
-        border-width: Theme.pet ? 1px : 0px;
+        background: Theme.cursor;
+        border-width: 1px;
         border-color: Theme.inset;
     }
 
@@ -1114,14 +1114,13 @@ export component Select inherits Rectangle {
     Rectangle {
         x: 0;
         y: 2px;
-        visible: Theme.pet;
         background: Theme.btn-shadow;
     }
 
     Rectangle {
-        background: Theme.pet ? Theme.raised : Theme.inset;
-        border-width: Theme.pet ? 2px : 1px;
-        border-color: Theme.pet ? (hit.has-hover && !Theme.handheld ? Theme.active-border : Theme.line) : (hit.has-hover ? Theme.muted : Theme.line);
+        background: Theme.raised;
+        border-width: 2px;
+        border-color: hit.has-hover && !Theme.handheld ? Theme.active-border : Theme.line;
     }
 
     Rectangle {
@@ -1491,7 +1490,6 @@ export component MenuItem inherits Rectangle {
         y: 3px;
         width: parent.width;
         height: parent.height - 4px;
-        visible: Theme.pet;
         cut: root.big ? 14px : 8px;
         background: Theme.btn-shadow;
         line: transparent;
@@ -1502,7 +1500,6 @@ export component MenuItem inherits Rectangle {
         y: 0;
         width: parent.width;
         height: parent.height - 4px;
-        visible: Theme.pet;
         cut: root.big ? 14px : 8px;
         background: root.on ? Theme.inset : Theme.raised;
         line: root.on ? Theme.cursor : Theme.line;
@@ -1513,42 +1510,17 @@ export component MenuItem inherits Rectangle {
         y: root.big ? 10px : 8px;
         width: root.big ? 4px : 3px;
         height: parent.height - (root.big ? 24px : 20px);
-        visible: Theme.pet && root.on;
+        visible: root.on;
         background: Theme.cursor;
-    }
-
-    // Classic terminal sweep + left bar.
-    Rectangle {
-        visible: !Theme.pet;
-        x: 0;
-        width: root.on ? parent.width : 0px;
-        background: @linear-gradient(90deg, Theme.tint 0%, Theme.clear 100%);
-        opacity: root.on ? 1 : 0;
-        animate width, opacity {
-            duration: Theme.brisk;
-            easing: ease-out;
-        }
-    }
-
-    Rectangle {
-        visible: !Theme.pet;
-        x: 0;
-        width: 3px;
-        height: root.on ? parent.height : 0px;
-        background: Theme.cursor;
-        animate height {
-            duration: Theme.quick;
-            easing: ease-out;
-        }
     }
 
     label := Text {
-        x: Theme.pet && root.big ? 22px : (root.big && !Theme.handheld ? 24px : 16px);
+        x: root.big ? 22px : 16px;
         y: 0px;
         width: parent.width - self.x - 12px;
-        height: Theme.pet ? parent.height - 4px : parent.height;
+        height: parent.height - 4px;
         text: root.text;
-        color: root.danger ? Theme.bad : Theme.pet ? (root.on ? Theme.cursor : Theme.text) : (root.on || !root.big ? Theme.text : Theme.muted);
+        color: root.danger ? Theme.bad : (root.on ? Theme.cursor : Theme.text);
         font-family: Theme.display;
         font-size: !root.big ? 14px : Theme.menu-word;
         font-weight: Theme.display-bold;
@@ -1618,7 +1590,7 @@ component TabItem inherits Rectangle {
     Rectangle {
         y: 4px;
         height: parent.height - 6px;
-        visible: Theme.pet && root.chosen;
+        visible: root.chosen;
         background: Theme.cursor.with-alpha(0.16);
         border-width: 1px;
         border-color: Theme.line;
@@ -1631,7 +1603,7 @@ component TabItem inherits Rectangle {
 
     label := Text {
         text: root.upper ? I18n.upper(root.tab.text) : root.tab.text;
-        color: !root.tab.enabled ? Theme.dim : (root.chosen ? (Theme.pet ? Theme.cursor : Theme.text) : Theme.muted);
+        color: !root.tab.enabled ? Theme.dim : (root.chosen ? Theme.cursor : Theme.muted);
         font-family: Theme.display;
         font-size: Theme.handheld ? 11px : 13px;
         font-weight: Theme.display-bold;
@@ -1700,8 +1672,8 @@ export component TabBar inherits Rectangle {
         center-chosen();
     }
     Rectangle {
-        y: parent.height - (Theme.pet ? 2px : 1px);
-        height: Theme.pet ? 2px : 1px;
+        y: parent.height - 2px;
+        height: 2px;
         visible: !root.headed;
         background: Theme.line;
     }
@@ -1747,19 +1719,6 @@ export component TabBar inherits Rectangle {
                     }
 
                     Rectangle { }  // (Copied in: docs/app.md §14.)
-                }
-            }
-
-            Rectangle {
-                x: root.under-x;
-                y: parent.height - 3px;
-                width: root.under-width;
-                height: 3px;
-                visible: !Theme.pet;
-                background: Theme.cursor;
-                animate x, width {
-                    duration: Theme.brisk;
-                    easing: ease-out;
                 }
             }
         }
@@ -1813,10 +1772,10 @@ export component PanelBack inherits Rectangle {
     Rectangle {
         x: 0;
         y: 0;
-        width: (root.side != 0 ? parent.width : Theme.pet ? 84px : 72px) * draw.t;
-        height: Theme.pet ? 3px : 2px;
+        width: (root.side != 0 ? parent.width : 84px) * draw.t;
+        height: 3px;
         visible: root.accent || root.side != 0;
-        background: root.side == 1 ? Theme.p1 : root.side == 2 ? Theme.p2 : Theme.pet ? Theme.line : @linear-gradient(90deg, Theme.cursor 0%, Theme.clear 100%);
+        background: root.side == 1 ? Theme.p1 : root.side == 2 ? Theme.p2 : Theme.line;
     }
 
     // Clean flush bottom-center PET accent strip (never intrudes into panel content).
@@ -1825,7 +1784,7 @@ export component PanelBack inherits Rectangle {
         y: parent.height - 3px;
         width: min(64px, parent.width * 0.25) * draw.t;
         height: 3px;
-        visible: Theme.pet && root.accent && root.side == 0;
+        visible: root.accent && root.side == 0;
         background: Theme.line;
     }
 }
@@ -1880,19 +1839,19 @@ export component Bar inherits Rectangle {
     // export's) is shown as it is: a slide begun again each frame never gets anywhere.
     in property <bool> smooth: true;
     property <float> sweep: Theme.motion && root.value < 1 ? mod(animation-tick(), 1.1s) / 1.1s : 0;
-    height: Theme.pet ? 12px : 4px;
+    height: 12px;
     Rectangle {
-        background: Theme.pet ? Theme.inset : Theme.raised;
-        border-width: Theme.pet ? 1px : 0px;
+        background: Theme.inset;
+        border-width: 1px;
         border-color: Theme.line;
     }
 
     fill := Rectangle {
-        x: Theme.pet ? 1px : 0px;
-        y: Theme.pet ? 1px : 0px;
-        width: max(0px, (parent.width - (Theme.pet ? 2px : 0px)) * clamp(root.value, 0, 1));
-        height: parent.height - (Theme.pet ? 2px : 0px);
-        background: Theme.pet ? @linear-gradient(90deg, Theme.bar-start 0%, Theme.bar-end 100%) : Theme.cursor;
+        x: 1px;
+        y: 1px;
+        width: max(0px, (parent.width - 2px) * clamp(root.value, 0, 1));
+        height: parent.height - 2px;
+        background: @linear-gradient(90deg, Theme.bar-start 0%, Theme.bar-end 100%);
         drop-shadow-blur: 8px;
         drop-shadow-color: Theme.glow;
         clip: true;

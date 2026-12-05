@@ -718,9 +718,9 @@ export component ChipRow inherits Rectangle {
         width: 16px;
         height: 16px;
         opacity: root.locked ? 0.45 : 1;
-        background: !root.chip.there && Theme.pet ? Theme.slot-bg : transparent;
+        background: !root.chip.there ? Theme.slot-bg : transparent;
         border-width: root.chip.there ? 0px : 1px;
-        border-color: root.chip.flagged ? Theme.bad : (Theme.pet ? Theme.slot-border : Theme.line);
+        border-color: root.chip.flagged ? Theme.bad : Theme.slot-border;
         Image {
             source: root.chip.icon;
             image-rendering: pixelated;

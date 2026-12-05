@@ -659,7 +659,7 @@ impl Shell {
         self.show_language();
     }
 
-    /// Switch the active UI theme (`pet-hd`, `terminal`, or a user `.saitotheme` ID) live.
+    /// Switch the active UI theme (`pet-hd` or a user `.saitotheme` ID) live.
     pub fn set_ui_theme(&mut self, id: &str) {
         if !self.custom_themes_allowed {
             return;
@@ -684,6 +684,10 @@ impl Shell {
         if self.looks.theme_id() != target {
             let current = self.game.clone();
             self.looks.set_theme(&ui, target, current.as_deref());
+        }
+        if allowed && self.settings.ui_theme != self.looks.theme_id() {
+            self.settings.ui_theme = self.looks.theme_id().to_string();
+            self.save_settings();
         }
         if !allowed {
             if self.picking.as_ref().is_some_and(|p| p.key.id == "set.ui-theme") {
@@ -1447,7 +1451,7 @@ pub struct App {
 
 impl App {
     pub fn new(ui: &AppWindow, still: bool) -> App {
-        let settings = if still { Settings::default() } else { Settings::load() };
+        let mut settings = if still { Settings::default() } else { Settings::load() };
         let i18n = crate::lang::select(ui, crate::lang::initial(settings.language.as_deref()));
         let mut sound = if still { Sound::silent() } else { Sound::open() };
         sound.set_levels(settings.music, settings.effects);
@@ -1456,7 +1460,13 @@ impl App {
         let games = Games::find(&settings.legacy_collection_paths(), !still);
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
-        let looks = crate::look::Looks::new(ui, games.list.iter().map(|g| g.id.as_str()), initial_theme);
+        let looks = crate::look::Looks::new(ui, initial_theme);
+        if custom_themes_allowed && !still && settings.ui_theme != looks.theme_id() {
+            settings.ui_theme = looks.theme_id().to_string();
+            if let Err(why) = settings.save() {
+                crate::errors::log("keeping the settings", &why);
+            }
+        }
         let shell = Shell {
             ui: ui.as_weak(),
             games,

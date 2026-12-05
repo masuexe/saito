@@ -786,7 +786,7 @@ component LobbyCard inherits Rectangle {
 
         ArrowDown {
             x: parent.width - 18px;
-            fill: card-change-hit.pressed ? Theme.inset : (Theme.pet ? Theme.line : Theme.muted);
+            fill: card-change-hit.pressed ? Theme.inset : Theme.line;
         }
 
         card-change-hit := Focusable {
