@@ -24,8 +24,8 @@ collision.guard_breaking = new.collision { side0 = 0x80005000, side1 = 0x4000500
 collision.neutral_object = new.collision { side0 = 0x0081000a, side1 = 0x0081000a, row_offset = 0x278 }
 collision.everything = new.collision { side0 = 0xff800302, side1 = 0xff800302, row_offset = 0x78 }
 collision.hit_by_other_side = new.collision { side0 = 0x55800200, side1 = 0xaa800100, row_offset = 0xa0 }
-collision.pushing = new.collision { side0 = 0x80000100, side1 = 0x40000200, row_offset = 0x40 }
-collision.pushing_break = new.collision { side0 = 0x80000102, side1 = 0x40000202, row_offset = 0x298 }
+collision.pushing = new.collision { side0 = 0x80000400, side1 = 0x40000800, row_offset = 0x40 }
+collision.pushing_break = new.collision { side0 = 0x80000402, side1 = 0x40000802, row_offset = 0x298 }
 collision.mine = new.collision { side0 = 0xc004000e, side1 = 0xc004000e, row_offset = 0x198 }
 collision.hits_both_sides = new.collision { side0 = 0x3d800000, side1 = 0x3e800000, row_offset = 0x150 }
 collision.hits_all = collision.hits_both_sides

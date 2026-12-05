@@ -26,6 +26,7 @@ local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local spreaders = require("./spreader")
 local statuses = require("../rules/status")
+local styles = require("../rules/styles")
 local supports = require("./support")
 local swords = require("../lib/swords")
 local waves = require("./wave")
@@ -143,20 +144,12 @@ local SFX = {
     bass_countdown = asset.sound("bass-countdown"), -- 0x12B
 }
 
-local STYLE_PALETTE: { [string]: { [string]: number } } = {
-    normal = { null = 0 },
-    hub = { null = 17 },
-    guts = { heat = 1, aqua = 2, elec = 3, wood = 4 },
-    custom = { heat = 5, aqua = 6, elec = 7, wood = 8 },
-    team = { heat = 9, aqua = 10, elec = 11, wood = 12 },
-    shield = { heat = 13, aqua = 14, elec = 15, wood = 16 },
-}
-
 local function megaman_style_palette(side: number): number
-    local st = api.style_type(side)
-    local el = api.style_element(side)
-    local row = STYLE_PALETTE[st]
-    return if row and row[el] ~= nil then row[el] else 0
+    local p = battle.player(side)
+    if p then
+        return styles.navi_palette(side, p) or 0
+    end
+    return 0
 end
 
 local function dim_spawn(kind: Kind, user: Object, spec: DimmingChipSpec, side_only: boolean?): Object?
