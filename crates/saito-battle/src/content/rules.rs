@@ -1171,6 +1171,27 @@ pub struct PushReading {
 pub struct CollisionPushBits {
     pub right: u32,
     pub left: u32,
+    /// Optional actor-only push bits (e.g. EXE3 ColRows 0x4A/0x4B Wind/Fan/Lance)
+    /// that push navis/actors without pushing obstacles (`ObstacleTakeHits_Break`
+    /// 0x080AF9BE tests physical push bits 0x0300 only).
+    #[serde(default)]
+    pub actor_right: u32,
+    #[serde(default)]
+    pub actor_left: u32,
+}
+
+impl CollisionPushBits {
+    pub const fn actor_right_mask(self) -> u32 {
+        self.right | self.actor_right
+    }
+
+    pub const fn actor_left_mask(self) -> u32 {
+        self.left | self.actor_left
+    }
+
+    pub const fn all_mask(self) -> u32 {
+        self.right | self.left | self.actor_right | self.actor_left
+    }
 }
 
 /// Which hit modifier a push reads (`PushReading::reads`).

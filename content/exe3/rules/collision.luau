@@ -44,5 +44,8 @@ collision.thrown_piercing_break = new.collision { side0 = 0x8000000e, side1 = 0x
 collision.hits_enemy_actors_only = new.collision { side0 = 0x05000000, side1 = 0x0a000000, row_offset = 0x2c0 }
 -- Rush bite: thrown (0x08, hits Mole/Submerged) | piercing (0x04, hits Invis/Flash) | breaking (0x02) | shadow/guard bypass (0x1000).
 collision.rush_bite = new.collision { side0 = 0x8000100e, side1 = 0x4000100e, row_offset = 0x2c8 }
+-- Actor-only push/pull (A6BE ColRows 0x4A/0x4B: Wind/Fan AirGust, Lance): pushes/pulls navis, never slides cubes/obstacles.
+collision.wind_push = new.collision { side0 = 0x80080000, side1 = 0x40000080, row_offset = 0x2d0 }
+collision.wind_pull = new.collision { side0 = 0x80000080, side1 = 0x40080000, row_offset = 0x2d8 }
 
 return collision

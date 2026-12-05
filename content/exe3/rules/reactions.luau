@@ -35,7 +35,7 @@ return {
             { dx = 0, dy = 0, panels = 0 },
         },
         obstacle_move_end = true,
-        collision_pushes = { right = 0x0400, left = 0x0800 },
+        collision_pushes = { right = 0x0400, left = 0x0800, actor_right = 0x00080000, actor_left = 0x00000080 },
     },
     hit_test = {
         float_shoe_needs_self_bit = false,

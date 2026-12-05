@@ -621,8 +621,8 @@ pub(super) fn slide_vector(b: &Battle, r: ObjectRef) -> SlideVector {
             let reading = &b.game_rules().push_reading;
             if let Some(bits) = reading.collision_pushes {
                 let hf = coll(b, r).acc.hit_flags;
-                let right = hf & bits.right != 0;
-                let left = hf & bits.left != 0;
+                let right = hf & bits.actor_right_mask() != 0;
+                let left = hf & bits.actor_left_mask() != 0;
                 if right && !left {
                     SlideVector { dx: 1, dy: 0, tiles: 1 }
                 } else if left && !right {

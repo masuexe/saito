@@ -383,7 +383,7 @@ pub fn take_hits(b: &mut Battle, r: ObjectRef, push: Push) {
             true
         } else if let Some(bits) = b.game_rules().push_reading.collision_pushes {
             let hf = b.collision.get(c).acc.hit_flags;
-            ((hf & bits.right != 0) ^ (hf & bits.left != 0)) && hf & 2 == 0
+            ((hf & bits.right != 0) ^ (hf & bits.left != 0)) && (push != Push::ForgetsDamage || hf & 2 == 0)
         } else {
             false
         }
@@ -1338,7 +1338,7 @@ mod tests {
                 table: vec![Default::default(); 6],
                 read_pushes: false,
             };
-            r.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800 });
+            r.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0x0008_0000, actor_left: 0x0000_0080 });
         }
         let c = Arc::new(c);
         let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&c));

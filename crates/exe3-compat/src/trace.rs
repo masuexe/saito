@@ -6840,7 +6840,10 @@ mod tests {
             assert_eq!(bf.objects.get(bf.player(1).unwrap()).panel.x, 4, "Fan must pull P1 (5,2)->(4,2) through Guard");
         }
 
-        // 3. `Rook` survives Breaking (`ObstacleCrush::SparesBreaking`), blocks `AirShot1` with Guard, is pushed `(2,2)->(1,2)` by `Wind` (`knocked_back`), and `RockCube` slides full row.
+        // 3. `Rook` survives Breaking (`ObstacleCrush::SparesBreaking`), blocks `AirShot1` with Guard,
+        //    is NOT pushed by `Wind` (ColRow 0x4A uses wind bits 0x1800, while `ObstacleTakeHits_Rook`
+        //    `0x080AFB4E` tests physical push bits 0x0300 only), IS pushed `(2,2)->(1,2)` by breaking
+        //    physical push `GutPunch`, and `RockCube` slides full row on `AirShot1`.
         {
             let (mut b, mut l) = h.fight();
             h.warp(&mut b, 0, 1, 2);
@@ -6857,7 +6860,7 @@ mod tests {
             }
             let rook = h.first_kind(&b, "trap/rook-obstacle").expect("Rook must survive Breaking Hammer");
             assert_eq!(b.objects.get(rook).hp, 400, "Breaking Hammer deals 100 dmg to Rook without instant crush");
-            // Non-breaking AirShot1 clangs off Rook's Guard (no push); P1 Wind (`element = 5`) from (5,2) spawns gust at open (3,2) -> pushes Rook (2,2)->(1,2) via knocked_back!
+            // Non-breaking AirShot1 clangs off Rook's Guard (no push); Wind (`ColRow 0x4A`, actor-only push) also leaves Rook stationary!
             h.load_hand(&mut b, 1, &["airshot1"]);
             for t in 0..35 {
                 Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
@@ -6869,7 +6872,15 @@ mod tests {
             for t in 0..170 {
                 Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
             }
-            assert_eq!(b.objects.get(rook).panel.x, 1, "Wind (element=5) must bypass Rook Guard and push (2,2)->(1,2) via knocked_back");
+            assert_eq!(b.objects.get(rook).panel.x, 2, "Wind (ColRow 0x4A) must NOT push Rook obstacle (0x080AFB4E checks 0x0300 only)");
+
+            // Breaking physical push (GutImpct, `ColRow 0x08`) breaks Guard and pushes Rook (2,2)->(1,2)!
+            h.warp(&mut b, 1, 3, 2);
+            h.load_hand(&mut b, 1, &["gutimpct"]);
+            for t in 0..45 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            assert_eq!(b.objects.get(rook).panel.x, 1, "Breaking physical push GutImpct must push Rook (2,2)->(1,2)");
 
             let (mut bc, mut lc) = h.fight();
             h.load_hand(&mut bc, 0, &["rockcube"]);
@@ -8909,5 +8920,116 @@ mod tests {
         assert!(b.collision.get(c1).barrier > 0, "100-HP Barrier must survive 50-dmg FlashMan");
         assert_eq!(b.collision.get(c1).barrier_hp, 50, "Piercing FlashMan must deal 50 damage to Barrier while Invis");
         assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000, "Barrier must absorb FlashMan damage");
+    }
+
+    /// S-227: In EXE3 (`A6BE` `0x080D9104` / `0x080AF51C` rows 0x4A/0x4B vs `0x080AF9BE` mask `0x0300`),
+    /// Wind/Fan `AirGust` uses actor-only wind push bits and NEVER pushes MetalCube, RockCube, or IceCube
+    /// (the gust is blocked and destroyed by the cube), while still pushing MegaMan and while physical
+    /// push chips (`AirShot` / `GutPunch`) still slide cubes across the row.
+    #[test]
+    fn exe3_wind_never_pushes_cubes_but_pushes_navis_s227() {
+        use saito_battle::input::keys;
+
+        let h = Exe3Harness::new();
+
+        // 1. Stage `heavy-7` ("重量 4"): two MetalCubes at (2,2) and (5,2) plus periodic stage Wind on both sides.
+        let setup_line = build_setup_line(h.compat);
+        let Line::Setup(setup) = parse_line(&setup_line).unwrap() else { panic!("expected setup") };
+        let mut round_setup = setup_of(&setup, &h.content, h.compat).unwrap();
+        round_setup.settings.stage = saito_match::ids::stage(&h.content, "exe3", "heavy-7").unwrap();
+        let mut b = Battle::new(round_setup, h.content.clone());
+        let mut l = saito_battle::custom::Lockstep::new(&b);
+        for t in 0..400 {
+            let mut raw = [PlayerTick::default(); 2];
+            if b.round.mode == saito_battle::battle::mode::CUSTOM {
+                if t % 8 == 0 {
+                    raw[0].held = keys::START;
+                    raw[1].held = keys::START;
+                } else if t % 8 == 4 {
+                    raw[0].held = keys::A;
+                    raw[1].held = keys::A;
+                }
+            }
+            let input = l.input(&b, &raw);
+            b.tick(&input, TickEvents::default());
+            l.follow(&b);
+            if b.round.mode == saito_battle::battle::mode::FIGHTING
+                && b.fight.state == saito_battle::battle::fight::FIGHTING
+            {
+                break;
+            }
+        }
+        assert_eq!(b.fight.state, saito_battle::battle::fight::FIGHTING);
+
+        // Move both navis out of row 2 so gusts hit the MetalCubes directly for 200 ticks.
+        h.warp(&mut b, 0, 1, 1);
+        h.warp(&mut b, 1, 6, 3);
+        let mut saw_gust = false;
+        for _ in 0..200 {
+            Exe3Harness::step(&mut b, &mut l, 0, 0);
+            if h.count_kind(&b, "wind/air-gust") > 0 {
+                saw_gust = true;
+            }
+        }
+        assert!(saw_gust, "heavy-7 must spawn stage wind gusts");
+        let mut cube_positions: Vec<(u8, u8, u16)> = b
+            .objects
+            .in_order()
+            .into_iter()
+            .filter(|&r| b.local_kind_key(r) == "rockcube/metal")
+            .map(|r| {
+                let o = b.objects.get(r);
+                (o.panel.x, o.panel.y, o.hp)
+            })
+            .collect();
+        cube_positions.sort();
+        assert_eq!(
+            cube_positions,
+            vec![(2, 2, 500), (5, 2, 500)],
+            "stage wind must NEVER push or damage MetalCubes on heavy-7"
+        );
+
+        // 2. RockCube hit by Wind chip stays stationary, while AirShot still slides it across the row,
+        //    and Wind still pushes an unshielded Navi.
+        let (mut b2, mut l2) = h.fight();
+        h.warp(&mut b2, 0, 1, 2);
+        h.warp(&mut b2, 1, 5, 2);
+        h.load_hand(&mut b2, 1, &["rockcube"]);
+        for t in 0..160 {
+            Exe3Harness::step(&mut b2, &mut l2, 0, if t == 2 { keys::A } else { 0 });
+        }
+        let cube_ref = h.first_kind(&b2, "rockcube/rock").expect("RockCube must spawn at (4,2)");
+        assert_eq!((b2.objects.get(cube_ref).panel.x, b2.objects.get(cube_ref).panel.y), (4, 2));
+
+        // P0 places Wind at (2,2); gusts blow into RockCube at (4,2) -> RockCube MUST NOT move!
+        h.load_hand(&mut b2, 0, &["wind"]);
+        for t in 0..180 {
+            Exe3Harness::step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(
+            (b2.objects.get(cube_ref).panel.x, b2.objects.get(cube_ref).panel.y),
+            (4, 2),
+            "Wind gusts must NOT push RockCube"
+        );
+
+        // P0 moves to row 1 and P1 moves to row 1 (no cube blocking) -> Wind still pushes P1 from x=5 to x=6!
+        h.warp(&mut b2, 1, 5, 1);
+        for _ in 0..120 {
+            Exe3Harness::step(&mut b2, &mut l2, 0, 0);
+        }
+        assert_eq!(
+            b2.objects.get(b2.player(1).unwrap()).panel.x,
+            6,
+            "Wind gusts must still push MegaMan from x=5 to x=6"
+        );
+
+        // P0 fires AirShot on row 2 -> physical push STILL slides RockCube off (4,2)!
+        h.warp(&mut b2, 0, 1, 2);
+        h.load_hand(&mut b2, 0, &["airshot1"]);
+        for t in 0..60 {
+            Exe3Harness::step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        let moved_or_broken = h.first_kind(&b2, "rockcube/rock").is_none_or(|r| b2.objects.get(r).panel.x > 4);
+        assert!(moved_or_broken, "AirShot physical push must still slide RockCube forward");
     }
 }

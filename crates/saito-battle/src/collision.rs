@@ -716,7 +716,7 @@ impl Battle {
                 hm.acc.hit_flags_by_flip[rd.flip as usize & 1] |= 1;
                 let mut flags = hs & !0x10;
                 if let Some(bits) = self.content.rules().push_reading.collision_pushes {
-                    flags &= !(bits.right | bits.left);
+                    flags &= !bits.all_mask();
                 }
                 // (EXE5's mask is 0x0C004000: the same here, where its
                 // guard has broken to every type with 0x1000.)
@@ -1284,7 +1284,7 @@ mod tests {
         let setup = |element: u8| {
             let (mut b, [h, r]) = fight(HitTest { element_5_bypasses_guard: true, ..tests()[0] });
             let mut c = (*b.content).clone();
-            c.rules_mut().push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800 });
+            c.rules_mut().push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0, actor_left: 0 });
             b.content = Arc::new(c);
             b.collision.get_mut(r).f1 |= f1::GUARD;
             b.collision.get_mut(h).self_flags = 0x8000_0400;

@@ -68,8 +68,8 @@ local AIR_GUST_KIND = new.kind {
                 me:free()
                 return
             end
-            -- ROM 0x080D9134: row 0x4A (`pushing`, Wind) / row 0x4B (`push_back`, Fan) with `element = 5` (NO wind_strip!).
-            local self_coll = if s.pulls then collision.push_back else collision.pushing
+            -- ROM 0x080D9134: row 0x4A (`wind_push`, Wind) / row 0x4B (`wind_pull`, Fan) with `element = 5` (NO wind_strip, never pushes obstacles!).
+            local self_coll = if s.pulls then collision.wind_pull else collision.wind_push
             me:setup_collision(self_coll, collision.hits_navis, 0)
             maybe_upgrade_sandstorm(me, s)
             me.collision:set_region(regions.single)

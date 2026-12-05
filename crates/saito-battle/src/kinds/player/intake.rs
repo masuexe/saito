@@ -337,7 +337,7 @@ fn barrier(b: &mut Battle, r: ObjectRef) {
     c.acc.damage_elements = 0;
     c.acc.hit_flags &= !0x50;
     if let Some(bits) = push_bits {
-        c.acc.hit_flags &= !(bits.right | bits.left);
+        c.acc.hit_flags &= !bits.all_mask();
     }
     if spec.heals_owner && sum > 0 {
         add_hp(b, r, sum);
@@ -515,7 +515,7 @@ fn zero_trapped_hit(b: &mut Battle, r: ObjectRef) {
     c.status_timers[timer::BUBBLE] = 0;
     c.acc.hit_flags &= !0x40;
     if let Some(bits) = push_bits {
-        c.acc.hit_flags &= !(bits.right | bits.left);
+        c.acc.hit_flags &= !bits.all_mask();
     }
     c.f2 &= !drops;
 }
@@ -642,7 +642,7 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
     } else if let Some(bits) = b.game_rules().push_reading.collision_pushes {
         let hf = coll(b, r).acc.hit_flags;
         let blocked = flag1(b, r) & (f1::DRAG | f1::MOVING | f1::SLIDING | f1::IMMOBILIZED) != 0;
-        if !b.is_dimmed() && !blocked && ((hf & bits.right != 0) ^ (hf & bits.left != 0)) {
+        if !b.is_dimmed() && !blocked && ((hf & bits.actor_right_mask() != 0) ^ (hf & bits.actor_left_mask() != 0)) {
             set_flag2(b, r, 0x10);
             b.objects.get_mut(r).slide_type = 1;
         }
@@ -1304,7 +1304,7 @@ mod tests {
                 table: vec![Default::default(); 6],
                 read_pushes: false,
             };
-            rules.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800 });
+            rules.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0, actor_left: 0 });
         });
         b.raise_barrier(r, BarrierSpec { id: Some(1), behavior: 0, hp: 100, threshold: 0, timer: 0xFFFF, weak_element: 0 }).unwrap();
 
