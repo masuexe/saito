@@ -99,7 +99,7 @@ helpers.FX = {
     heal = new.effect { sprite = helpers.SPR.heal, anim = 0, palette = 0, steps = 16 },
     slash = new.effect { sprite = helpers.SPR.dash, anim = 0, palette = 0, steps = 15 },
     elec = new.effect { sprite = helpers.SPR.paralyze, anim = 6, palette = 0, steps = 17 },
-    aqua = new.effect { sprite = helpers.SPR.bubble, anim = 0, palette = 0, steps = 14 },
+    aqua = new.effect { sprite = helpers.SPR.bubble, anim = 0, palette = 0, steps = 16 },
     wind = new.effect { sprite = helpers.SPR.tornado, anim = 0, palette = 0, steps = 16 },
     flame = new.effect { sprite = helpers.SPR.flame, anim = 0, palette = 0, steps = 16 },
     guts_wave = new.effect { sprite = helpers.SPR.shockwave, anim = 1, palette = 0, steps = 21 },

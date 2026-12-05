@@ -4031,4 +4031,114 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
         }
         assert!(saw, "{chip_key} must spawn {expected_spr}");
     }
+
+    // (p) Wave 1 standard-chip flip polarity (`alliance ^ 1` -> `hflip == true` on side 0) and LavaDrag anim 6:
+    //     `Lance` (`0c-31`), `Kunai1` (`10-43`), `Quake1` (`04-11`), `Satelit1` (`04-19`),
+    //     `Remobit1` (`04-13`), `LilCloud` (`10-02`), `Meteor9` (`10-07`), and `LavaDrag` (`04-27` + `10-18`).
+    for (chip_key, code, expected_spr) in [
+        ("lance", 'P', "lance"),
+        ("kunai1", 'E', "kunai"),
+        ("quake1", 'A', "quake-kettle"),
+        ("satelit1", 'G', "satellite"),
+        ("remobit1", 'E', "remobit"),
+        ("lilcloud", 'G', "rain-cloud"),
+        ("meteor9", 'C', "zapring"),
+    ] {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[(chip_key, code)], ("cannon", 'A'), Some(0)))
+            .unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 314);
+        let mut saw = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..160 {
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if sprite_name(sp) == Some(expected_spr) {
+                    assert!(
+                        sp.look.hflip,
+                        "side-0 {chip_key} sprite {expected_spr} must be hflipped (ROM flip = alliance ^ 1)"
+                    );
+                    saw = true;
+                }
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw, "{chip_key} must spawn {expected_spr}");
+    }
+
+    // LavaDrag (`04-27`): requires own-area hole ahead -> spawns `lavadrag` with `hflip == true` and `anim == 6`,
+    // plus `heatman-pillar` (`10-18`) with `hflip == true` on side 0!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(
+                &content,
+                &make_folder(
+                    &content,
+                    &[
+                        ("panlout1", '*'), ("panlout1", '*'), ("panlout1", '*'), ("panlout1", '*'), ("panlout1", '*'),
+                        ("lavadrag", '*'), ("lavadrag", '*'), ("lavadrag", '*'), ("lavadrag", '*'), ("lavadrag", '*'),
+                    ],
+                    ("cannon", 'A'),
+                    None,
+                ),
+            )
+            .unwrap();
+        let po_h = ids::chip(&content, "exe2", "panlout1").unwrap();
+        let ld_h = ids::chip(&content, "exe2", "lavadrag").unwrap();
+        let mut tested_ld = false;
+        for seed in 1..=60u32 {
+            let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut probe = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                probe.tick(&idle, TickEvents::default());
+                if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            let po = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == po_h));
+            let ld = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == ld_h));
+            if let (Some(po), Some(ld)) = (po, ld) {
+                let (mut b, _, _) = start_fight_with_picks(
+                    &content,
+                    &p0_side,
+                    &base,
+                    &[ScreenChoice::Pick(po as u8), ScreenChoice::Pick(ld as u8)],
+                    seed,
+                );
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+                for _ in 0..55 {
+                    b.tick(&idle, TickEvents::default());
+                }
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+                let mut saw_ld = false;
+                let mut saw_pillar = false;
+                for _ in 0..200 {
+                    for r in b.objects.in_order() {
+                        let sp = b.objects.sprite(r);
+                        match sprite_name(sp) {
+                            Some("lavadrag") => {
+                                assert!(sp.look.hflip, "side-0 lavadrag (04-27) must be hflipped (AE2E 0x080A4F5E)");
+                                assert_eq!(b.objects.get(r).anim, 6, "lavadrag summon effect must play anim 6");
+                                saw_ld = true;
+                            }
+                            Some("heatman-pillar") => {
+                                assert!(sp.look.hflip, "side-0 lavadrag heatman-pillar (10-18) must be hflipped");
+                                saw_pillar = true;
+                            }
+                            _ => {}
+                        }
+                    }
+                    b.tick(&idle, TickEvents::default());
+                }
+                assert!(saw_ld && saw_pillar, "LavaDrag must spawn flipped lavadrag and heatman-pillar");
+                tested_ld = true;
+                break;
+            }
+        }
+        assert!(tested_ld, "must test LavaDrag within 60 seeds");
+    }
 }
