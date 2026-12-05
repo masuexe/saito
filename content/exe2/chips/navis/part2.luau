@@ -9,6 +9,134 @@ local SPR, FX, SFX = h.SPR, h.FX, h.SFX
 local collision, regions, sparks = h.collision, h.regions, h.sparks
 
 -- =============================================================================
+-- 0. HeatMan Back Flame (`Atk 0x50` `0x080AF374`, `"10-17"`) & Flame Pillar (`Atk 0x53` `0x080AFA08`, `"10-18"`):
+--    - Back flame: `SpriteNoShadow` (`with_sprite`), `flip = alliance ^ 1`, mirrors HeatMan `visible`, `pos`, `anim` (`0`/`3`).
+--    - Flame pillar: `SpriteHasShadow` (`ground`), `flip = alliance ^ 1`, `anim 0` (3f rise) -> `anim 1` (50f burn) -> `anim 2` (3f shrink).
+-- =============================================================================
+local HEATMAN_BACK_KIND = new.kind {
+    id = "navis/heatman-back",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            local owner = me.related1
+            if not owner or battle.over() then
+                me:free()
+                return
+            end
+            local sp = me.sprite
+            sp:load(SPR.heatman_back)
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.pos = owner.pos
+            me.visible = owner.visible
+            me.sprite.alpha = owner.sprite.alpha
+            me.anim, me.anim_loaded = owner.anim, 0xFF
+            me.run_while_dimmed = true
+            me:set_lifecycle("update")
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+        elseif l == "update" then
+            local owner = me.related1
+            if not owner or battle.over() or owner.lifecycle == "destroy" or owner.action >= 0x1C then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            me.pos = owner.pos
+            me.visible = owner.visible
+            me.sprite.alpha = owner.sprite.alpha
+            if me.anim ~= owner.anim then
+                me.anim, me.anim_loaded = owner.anim, 0xFF
+            end
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type HeatPillarState = { phase: number, tick: number }
+
+local HEATMAN_PILLAR_KIND = new.kind {
+    id = "navis/heatman-pillar",
+    pool = "attack",
+    state = { phase = "u8", tick = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.heatman_pillar)
+            sp.shadow = "ground"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.run_while_dimmed = true
+            local s = me.state :: HeatPillarState
+            s.phase = 0
+            s.tick = 3
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, 3)
+            me.collision:set_hit_effect(sparks.fire)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
+            end
+            local s = me.state :: HeatPillarState
+            s.tick -= 1
+            if s.tick == 0 then
+                if s.phase == 0 then
+                    s.phase = 1
+                    s.tick = 50
+                    me.anim, me.anim_loaded = 1, 0xFF
+                elseif s.phase == 1 then
+                    s.phase = 2
+                    s.tick = 3
+                    me.anim, me.anim_loaded = 2, 0xFF
+                else
+                    c:set_region(nil)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+            end
+            if c.region ~= nil then
+                c:present()
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+-- =============================================================================
 -- 1. ToadMan Homing Melody Note (`Atk 0x41` `0x080AD940`):
 --    `"10-2a"` note advancing `1` col / `8`f over holes, steering `y` by `+-1` toward locked enemy,
 --    dealing `100/140/180` Elec (`hit_mod = 1`) + `90`f `Paralyze` (`statuses.paralyze`, Mask `0x30` bit `0x01`)!
@@ -888,7 +1016,7 @@ local GOSPEL_CTRL = new.kind {
                 local cx = gx + dir
                 field.highlight(cx, 2)
                 local wx, wy = field.center(cx, 2)
-                h.dim_effect(Vec3.new(wx, wy, 0), bfx, side)
+                h.dim_effect(Vec3.new(wx, wy, 0), bfx, bit32.bxor(side, 1))
                 h.dim_hitbox(me, {
                     panel_x = cx,
                     panel_y = 2,
@@ -912,7 +1040,7 @@ local GOSPEL_CTRL = new.kind {
                     if field.valid(cx, y) then
                         field.highlight(cx, y)
                         local wx, wy = field.center(cx, y)
-                        h.dim_effect(Vec3.new(wx, wy, 0), bfx, side)
+                        h.dim_effect(Vec3.new(wx, wy, 0), bfx, bit32.bxor(side, 1))
                         h.dim_hitbox(me, {
                             panel_x = cx,
                             panel_y = y,
@@ -996,7 +1124,17 @@ local PACK2_CTRL = new.kind {
             if me.phase_init == 0 then
                 local shd: "ground" | "with_sprite" = if s.mode == 4 then "with_sprite" else "ground"
                 h.begin_navi(me, sp, false, shd, SFX.navi_appear)
-                if s.mode == 5 or s.mode == 6 then
+                if s.mode == 1 then
+                    -- AE2E `Act30_HeatMan` (`0x08098D84`): spawn `Atk50` (`10-17` back flame) synced to HeatMan
+                    local back = battle.spawn(HEATMAN_BACK_KIND)
+                    if back then
+                        back.related1 = me
+                        back.panel_x, back.panel_y = me.panel_x, me.panel_y
+                        back.alliance = me.alliance
+                        back.run_while_dimmed = true
+                        me.related2 = back
+                    end
+                elseif s.mode == 5 or s.mode == 6 then
                     -- AE2E `Act4C` (`0x080A17EA`) / `Act4D` (`0x080A1A4A`): GateMan warp-in `anim 4` (5f) -> `anim 0` (idle)
                     me.anim, me.anim_loaded = 4, 0xFF
                 end
@@ -1022,14 +1160,14 @@ local PACK2_CTRL = new.kind {
                 s.step_n = 0
                 s.sub_phase = 0
                 if s.mode == 1 then
-                    -- HeatMan: hole at user OR `(x + dir, y)` blocks entire `1-3-3` cone!
-                    local fx = me.panel_x + dir
-                    if not field.solid(me.panel_x, me.panel_y) or not field.valid(fx, me.panel_y) or not field.solid(fx, me.panel_y) then
-                        h.end_navi(me)
-                        return
-                    end
+                    -- AE2E `Act30_HeatMan` (`0x08098E60`): plays `anim 3` (`86`t), spawns `1-3-3` cone at `t = 17, 27, 37`,
+                    -- returns to `anim 0` at `t = 86` and holds `50`f (`0x08098EB2`).
+                    -- `s.a1` tracks whether column 1 `(x + dir, y)` was solid (hole there blocks entire cone).
+                    me.anim, me.anim_loaded = 3, 0xFF
+                    s.a1 = 0
+                    s.a2 = 0 -- total attack ticks elapsed
                     s.max_steps = 3
-                    me.timer = 10
+                    me.timer = 1
                 elseif s.mode == 2 then
                     s.max_steps = 1
                     me.timer = 10
@@ -1136,7 +1274,7 @@ local PACK2_CTRL = new.kind {
                     end
                     s.a1, s.a2 = cx, cy
                     local wx, wy = field.center(cx, cy)
-                    h.dim_effect(Vec3.new(wx, wy, 0), COFFIN_FX, side)
+                    h.dim_effect(Vec3.new(wx, wy, 0), COFFIN_FX, bit32.bxor(side, 1))
                     battle.shake_camera(1, 10)
                     battle.play_sound(SFX.prism_land)
                     local r = battle.rng_positive() % 16
@@ -1154,7 +1292,7 @@ local PACK2_CTRL = new.kind {
                     me.timer = 18
                 else
                     -- Bass V1/V2/V3: NO barrier/aura strip! 60f charge (`0x8F`) + 20 row waves (`0xE0`)!
-                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), BASS_CHARGE_FX, side)
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), BASS_CHARGE_FX, bit32.bxor(side, 1))
                     battle.play_sound(SFX.barrier)
                     s.sub_phase = 0
                     s.max_steps = 20
@@ -1171,42 +1309,44 @@ local PACK2_CTRL = new.kind {
             end
 
             if s.mode == 1 then
-                -- HeatMan `1 -> 3 -> 3` flame cone (`10`f/col, `0x80`, blocked per-panel by holes)!
-                s.step_n += 1
-                if s.step_n > 3 then
+                -- HeatMan (`Act30` `0x08098E70..0x08098EC8` + `Atk53` `0x080AFA08`):
+                -- `anim 3` (`86`t) with `1 -> 3 -> 3` flame pillars at `t = 17, 27, 37`, then `anim 0` for `50`f.
+                s.a2 += 1
+                local t = s.a2
+                if t == 17 or (s.a1 == 1 and (t == 27 or t == 37)) then
+                    local col_step = if t == 17 then 1 elseif t == 27 then 2 else 3
+                    local cx = me.panel_x + col_step * dir
+                    if cx >= 1 and cx <= 6 then
+                        local y_min = if col_step == 1 then me.panel_y elseif col_step == 2 then math.max(1, me.panel_y - 1) else 1
+                        local y_max = if col_step == 1 then me.panel_y elseif col_step == 2 then math.min(3, me.panel_y + 1) else 3
+                        local any_hit = false
+                        for py = y_min, y_max do
+                            if field.solid(cx, py) then
+                                any_hit = true
+                                local pl = battle.spawn(HEATMAN_PILLAR_KIND)
+                                if pl then
+                                    pl.panel_x, pl.panel_y = cx, py
+                                    pl.alliance, pl.flip = side, me.flip
+                                    pl.element = 1 -- Fire
+                                    pl.run_while_dimmed = true
+                                    pl:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                                end
+                            end
+                        end
+                        if any_hit then
+                            if col_step == 1 then
+                                s.a1 = 1
+                            end
+                            battle.play_sound(SFX.heat_pillar)
+                        end
+                    end
+                elseif t == 86 then
+                    me.anim, me.anim_loaded = 0, 0xFF
+                elseif t >= 136 then
                     h.end_navi(me)
                     return
                 end
-                local cx = me.panel_x + s.step_n * dir
-                if cx >= 1 and cx <= 6 then
-                    local y_min = if s.step_n == 1 then me.panel_y elseif s.step_n == 2 then math.max(1, me.panel_y - 1) else 1
-                    local y_max = if s.step_n == 1 then me.panel_y elseif s.step_n == 2 then math.min(3, me.panel_y + 1) else 3
-                    local any_hit = false
-                    for py = y_min, y_max do
-                        if field.solid(cx, py) then
-                            any_hit = true
-                            local wx, wy = field.center(cx, py)
-                            h.dim_effect(Vec3.new(wx, wy, 0), FX.heat_pillar, side)
-                            h.dim_hitbox(me, {
-                                panel_x = cx,
-                                panel_y = py,
-                                element = 1, -- Fire
-                                z = 0,
-                                region = regions.single,
-                                hit_effect = sparks.fire,
-                                target = collision.hits_navis,
-                                self_type = collision.attack,
-                                damage = me.damage,
-                                stamina = me.stamina,
-                                hit_mod = 3,
-                            })
-                        end
-                    end
-                    if any_hit then
-                        battle.play_sound(SFX.heat_pillar)
-                    end
-                end
-                me.timer = if s.step_n >= 3 then 18 else 10
+                me.timer = 1
             elseif s.mode == 2 then
                 -- ToadMan: `45°` cone lock + homing `90`f Freeze note!
                 if s.step_n == 0 then
@@ -1491,7 +1631,7 @@ local PACK2_CTRL = new.kind {
                         local lx = cx + s.step_n * dir
                         if field.valid(lx, cy) then
                             local wx, wy = field.center(lx, cy)
-                            h.dim_effect(Vec3.new(wx, wy, 0), LASER_FX, side)
+                            h.dim_effect(Vec3.new(wx, wy, 0), LASER_FX, bit32.bxor(side, 1))
                             h.dim_hitbox(me, {
                                 panel_x = lx,
                                 panel_y = cy,
