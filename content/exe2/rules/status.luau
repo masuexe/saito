@@ -143,7 +143,9 @@ local status = {
                 { id = 0x28, wind_pops = false, threshold_aura = true },
             },
         },
-        anti_traps = { damage_min = 1, armed_swallows_below = false, sword_spares = 0x10000, drops_requests = 0 },
+        -- AE2E 0x08085CFA (`MegaManAntiTrapDispatch`) runs BEFORE `BarrierAndAuraDamageIntake` (`0x080834FE`),
+        -- and `MegaManAntiDmgCheck` (`0x08085D42`) tests `col+0x24 & 0xFE000000` with no damage minimum.
+        anti_traps = { before_barrier = true, damage_min = 0, armed_swallows_below = false, sword_spares = 0x10000, drops_requests = 0 },
         chip_destruction = "hand",
         emotion = { enabled = false },
         counter_hits = false,

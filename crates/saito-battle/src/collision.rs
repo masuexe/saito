@@ -740,8 +740,12 @@ impl Battle {
         }
         let rm = self.collision.get_mut(r);
         rm.acc.hit_by |= hd.bit;
-        rm.acc.hit_flags |= hs;
-        rm.acc.hit_flags_by_flip[hd.flip as usize & 1] |= hs;
+        // EXE2 `0x030074BA..0x030074BC` & EXE3 `0x03007064..0x03007066`:
+        // element-5 (drain/direct/wind-push/status) attacks strip attacker category bits
+        // (`0xFE000000` in ROM; `0xFF800000` here) so they never trigger AntiDmg.
+        let hit_flags = if test.element_5_bypasses_guard && hd.element == 5 { hs & !0xFF80_0000 } else { hs };
+        rm.acc.hit_flags |= hit_flags;
+        rm.acc.hit_flags_by_flip[hd.flip as usize & 1] |= hit_flags;
         rm.acc.damage_elements |= hd.secondary_element;
         if hd.status_base.is_some() {
             rm.status_final = hd.status_base;
@@ -1300,6 +1304,7 @@ mod tests {
         let (gd5, hf5) = setup(5);
         assert_eq!(gd5, 0, "element 5 bypasses Guard");
         assert_eq!(hf5 & 0x0400, 0x0400, "element 5 preserves collision_pushes bit through Guard");
+        assert_eq!(hf5 & 0xFF80_0000, 0, "element 5 strips attacker category bits (0xFE000000 in ROM) so drain/wind never triggers AntiDmg");
     }
 
     #[test]

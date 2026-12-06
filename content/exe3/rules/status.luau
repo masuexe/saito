@@ -172,10 +172,12 @@ local status = {
             },
         },
         anti_traps = {
-            -- A6BE 0x0300705E..0x0300706E strips `0xFE000000` on `element == 5` (drain: Anubis/PoisPhar, Wind/Fan,
-            -- Discord/Timpani) before `0x080B4FFA` (`TriggerAntiDmgTrap`), so drain hits never trigger AntiDmg while
-            -- any >= 1 damage attack (including 1-dmg Buster) still triggers it.
-            damage_min = 1,
+            -- A6BE 0x080B4C50 (`DispatchPlayerAntiTrap`) runs BEFORE `BarrierHandler` (`0x080B4C72`),
+            -- and `TriggerAntiDmgTrap` (`0x080B4FFA`) tests `coll+0x2C & 0xFE000000` with NO damage
+            -- minimum (so 0-dmg NrthWind triggers AntiDmg while `element == 5` drain/wind/status
+            -- attacks strip `0xFF800000` in collision registration and never trigger it).
+            before_barrier = true,
+            damage_min = 0,
             armed_swallows_below = false,
             sword_spares = 0,
             drops_requests = 0,

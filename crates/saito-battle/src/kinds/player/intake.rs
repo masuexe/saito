@@ -26,6 +26,10 @@ pub(super) fn collect_hits(b: &mut Battle, r: ObjectRef) {
     // (EXE5's lava burns first: 0x080178EC; EXE4's a player's, 0x08013128.)
     crate::kinds::common::panel_burn(b, r, true);
     timing_guard_halve(b, r);
+    let traps_first = b.game_rules().intake.anti_traps.before_barrier;
+    if traps_first {
+        anti_damage_traps(b, r);
+    }
     barrier(b, r);
     standing_effects(b, r);
     // The side's rules, each tick (EXE5's light and dark: a dark MegaMan
@@ -38,7 +42,9 @@ pub(super) fn collect_hits(b: &mut Battle, r: ObjectRef) {
     // navi's game's intake rules.)
     let bugs_first = b.game_rules().intake.bugs_before_drain;
     drop_cursor_trap(b, r);
-    anti_damage_traps(b, r);
+    if !traps_first {
+        anti_damage_traps(b, r);
+    }
     if bugs_first {
         bug_navicust(b, r);
     }
@@ -108,6 +114,10 @@ pub(super) fn collect_hits_navi(b: &mut Battle, r: ObjectRef) {
         return;
     }
     crate::kinds::common::panel_burn(b, r, false);
+    let traps_first = b.game_rules().intake.anti_traps.before_barrier;
+    if traps_first {
+        anti_damage_traps(b, r);
+    }
     barrier(b, r);
     standing_effects(b, r);
     let side = b.objects.get(r).alliance;
@@ -115,7 +125,9 @@ pub(super) fn collect_hits_navi(b: &mut Battle, r: ObjectRef) {
     b.rules_navi_intake(side, r);
     slide_triggers(b, r);
     drop_cursor_trap(b, r);
-    anti_damage_traps(b, r);
+    if !traps_first {
+        anti_damage_traps(b, r);
+    }
     hit_bug(b, r);
     hit_modifier_requests(b, r);
     counter_paralysis(b, r);
@@ -502,6 +514,7 @@ fn anti_damage_traps(b: &mut Battle, r: ObjectRef) {
 fn zero_trapped_hit(b: &mut Battle, r: ObjectRef) {
     let side = b.objects.get(r).alliance;
     b.rules_hit_swallowed(side, r);
+    let traps_first = b.game_rules().intake.anti_traps.before_barrier;
     let drops = b.game_rules().intake.anti_traps.drops_requests;
     let push_bits = b.game_rules().push_reading.collision_pushes;
     let c = coll_mut(b, r);
@@ -513,9 +526,20 @@ fn zero_trapped_hit(b: &mut Battle, r: ObjectRef) {
     c.status_timers[timer::PARALYZE] = 0;
     c.status_timers[timer::FREEZE] = 0;
     c.status_timers[timer::BUBBLE] = 0;
-    c.acc.hit_flags &= !0x40;
-    if let Some(bits) = push_bits {
-        c.acc.hit_flags &= !bits.all_mask();
+    if traps_first {
+        // EXE2 `0x08085D76..0x08085D88` & EXE3 `0x080B5040..0x080B5050` / `0x080B50AE..0x080B50C0`:
+        // clear the full incoming hit flags and raw barrier channel so subsequent barrier intake
+        // and Shadow sword-break checks see no hit.
+        for d in &mut c.acc.raw_element_damage[..5] {
+            *d = 0;
+        }
+        c.acc.raw_hit_flags = 0;
+        c.acc.hit_flags = 0;
+    } else {
+        c.acc.hit_flags &= !0x40;
+        if let Some(bits) = push_bits {
+            c.acc.hit_flags &= !bits.all_mask();
+        }
     }
     c.f2 &= !drops;
 }

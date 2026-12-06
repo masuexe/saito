@@ -757,3 +757,219 @@ fn exe3_navi_bonus_not_double_counted_and_dim_telop_hides_damage() {
     let dealt = 1500 - b.objects.get(p1).hp;
     assert_eq!(dealt, 330, "PlantMnV2 (30 + 80) × 3 hits should deal 330 damage, got {dealt}");
 }
+
+/// S-241: EXE2 & EXE3 AntiDmg must trigger before Barrier/Aura absorbs hits (even 1-dmg Buster),
+/// leaving the Barrier intact; in EXE3, AntiDmg + Barrier + Invis/Shadow/Mole against FlashMan/
+/// ProtoMan/PlantMan triggers only AntiDmg while preserving Barrier and stealth; and NrthWind is
+/// blocked by Mole/Shadow/Invis and triggers AntiDmg without blowing away Barrier, while element-5
+/// drain (Anubis) still never triggers AntiDmg.
+#[test]
+fn exe2_and_exe3_antidmg_triggers_before_barrier_and_nrthwind_respects_stealth_and_antidmg() {
+    use saito_battle::collision::{f1, timer};
+
+    let use_chip = |b: &mut saito_battle::Battle, side: usize, chip: saito_content_api::ChipHandle, dmg: u16| {
+        give_chip(b, side, chip, dmg, 0);
+        let mut ticks = [PlayerTick::default(); 2];
+        ticks[side].held = keys::A;
+        b.tick(&ticks, Default::default());
+        for _ in 0..450 {
+            b.tick(&Default::default(), Default::default());
+            if !b.is_dimmed() && b.dimming.iter().all(|d| d.state == DimmingState::Idle) {
+                // Give instant actions a moment to finish.
+                let r = b.player(side as u8).unwrap();
+                if b.objects.get(r).action == 0 {
+                    break;
+                }
+            }
+        }
+    };
+
+    // 1. EXE3: Barrier + AntiDmg vs 1-dmg Buster -> AntiDmg triggers, Barrier stays full 10 HP!
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let barrier_chip = crate::ids::chip(&content, "exe3", "barrier").unwrap();
+        let antidmg_chip = crate::ids::chip(&content, "exe3", "antidmg").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_chip(&mut b, 0, barrier_chip, 0);
+        use_chip(&mut b, 0, antidmg_chip, 100);
+        assert_ne!(b.collision.get(b.objects.get(p0).collision.unwrap()).barrier, 0);
+        assert_eq!(b.linked[0].chip, Some(antidmg_chip));
+
+        // Side 1 fires a 1-dmg Buster shot.
+        for t in 0..160 {
+            let held1 = if t == 0 { keys::B } else { 0 };
+            b.tick(&[Default::default(), PlayerTick { held: held1, ..Default::default() }], Default::default());
+        }
+        let c0 = b.collision.get(b.objects.get(p0).collision.unwrap());
+        assert_ne!(c0.barrier, 0, "EXE3 Barrier must stay intact when AntiDmg catches Buster");
+        assert_eq!(c0.barrier_hp, 10, "EXE3 Barrier HP must remain untouched (10)");
+        assert_eq!(b.linked[0].chip, None, "EXE3 AntiDmg must have triggered and consumed trap");
+        assert!(b.objects.get(p1).hp < p1_hp0, "EXE3 AntiDmg counter must damage opponent");
+    }
+
+    // 2. EXE2: Barrier + AntiDmg vs 1-dmg Buster -> AntiDmg triggers, Barrier stays intact!
+    {
+        let content = crate::testing::exe2_content();
+        let mut b = start_fight(&content, "exe2");
+        let barrier_chip = crate::ids::chip(&content, "exe2", "barrier").unwrap();
+        let antidmg_chip = crate::ids::chip(&content, "exe2", "antidmg").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_chip(&mut b, 0, barrier_chip, 0);
+        use_chip(&mut b, 0, antidmg_chip, 100);
+        assert_ne!(b.collision.get(b.objects.get(p0).collision.unwrap()).barrier, 0);
+        assert_eq!(b.linked[0].chip, Some(antidmg_chip));
+
+        for t in 0..160 {
+            let held1 = if t == 0 { keys::B } else { 0 };
+            b.tick(&[Default::default(), PlayerTick { held: held1, ..Default::default() }], Default::default());
+        }
+        let c0 = b.collision.get(b.objects.get(p0).collision.unwrap());
+        assert_ne!(c0.barrier, 0, "EXE2 Barrier must stay intact when AntiDmg catches Buster");
+        assert_eq!(b.linked[0].chip, None, "EXE2 AntiDmg must have triggered and consumed trap");
+        assert!(b.objects.get(p1).hp < p1_hp0, "EXE2 AntiDmg counter must damage opponent");
+    }
+
+    // 3. EXE3: AntiDmg + Barrier + Invis vs FlashMan -> only AntiDmg triggers; Barrier & Invis stay!
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let barrier_chip = crate::ids::chip(&content, "exe3", "barrier").unwrap();
+        let antidmg_chip = crate::ids::chip(&content, "exe3", "antidmg").unwrap();
+        let invis_chip = crate::ids::chip(&content, "exe3", "invis").unwrap();
+        let flashman_chip = crate::ids::chip(&content, "exe3", "flashman").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_chip(&mut b, 0, barrier_chip, 0);
+        use_chip(&mut b, 0, antidmg_chip, 100);
+        use_chip(&mut b, 0, invis_chip, 0);
+        use_chip(&mut b, 1, flashman_chip, 50);
+        for _ in 0..120 {
+            b.tick(&Default::default(), Default::default());
+        }
+        let c0 = b.collision.get(b.objects.get(p0).collision.unwrap());
+        assert_eq!(b.linked[0].chip, None, "FlashMan must trigger AntiDmg through Invis");
+        assert_ne!(c0.barrier, 0, "Barrier must survive FlashMan when AntiDmg triggers");
+        assert_eq!(c0.barrier_hp, 10, "Barrier HP must remain untouched");
+        assert_ne!(c0.f1 & f1::INVISIBLE, 0, "Invis must survive FlashMan when AntiDmg triggers");
+        assert_eq!(c0.status_timers[timer::PARALYZE], 0, "FlashMan paralyze must be negated by AntiDmg");
+        assert!(b.objects.get(p1).hp < p1_hp0, "AntiDmg counter must hit opponent after FlashMan");
+    }
+
+    // 4. EXE3: AntiDmg + Barrier + Shadow vs ProtoMan -> only AntiDmg triggers; Barrier & Shadow stay!
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let barrier_chip = crate::ids::chip(&content, "exe3", "barrier").unwrap();
+        let antidmg_chip = crate::ids::chip(&content, "exe3", "antidmg").unwrap();
+        let shadow_chip = crate::ids::chip(&content, "exe3", "shadow").unwrap();
+        let protoman_chip = crate::ids::chip(&content, "exe3", "protoman").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_chip(&mut b, 0, barrier_chip, 0);
+        use_chip(&mut b, 0, antidmg_chip, 100);
+        use_chip(&mut b, 0, shadow_chip, 0);
+        use_chip(&mut b, 1, protoman_chip, 160);
+        for _ in 0..120 {
+            b.tick(&Default::default(), Default::default());
+        }
+        let c0 = b.collision.get(b.objects.get(p0).collision.unwrap());
+        assert_eq!(b.linked[0].chip, None, "ProtoMan must trigger AntiDmg through Shadow");
+        assert_ne!(c0.barrier, 0, "Barrier must survive ProtoMan when AntiDmg triggers");
+        assert_ne!(c0.f1 & f1::SHADOW, 0, "Shadow must survive ProtoMan when AntiDmg triggers");
+        assert!(b.objects.get(p1).hp < p1_hp0, "AntiDmg counter must hit opponent after ProtoMan");
+    }
+
+    // 5. EXE3: AntiDmg + Barrier + Mole1 vs PlantMan -> only AntiDmg triggers; Barrier & Mole1 stay!
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let barrier_chip = crate::ids::chip(&content, "exe3", "barrier").unwrap();
+        let antidmg_chip = crate::ids::chip(&content, "exe3", "antidmg").unwrap();
+        let mole_chip = crate::ids::chip(&content, "exe3", "mole1").unwrap();
+        let plantman_chip = crate::ids::chip(&content, "exe3", "plantman").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_chip(&mut b, 0, barrier_chip, 0);
+        use_chip(&mut b, 0, antidmg_chip, 100);
+        use_chip(&mut b, 0, mole_chip, 0);
+        use_chip(&mut b, 1, plantman_chip, 20);
+        for _ in 0..140 {
+            b.tick(&Default::default(), Default::default());
+        }
+        let c0 = b.collision.get(b.objects.get(p0).collision.unwrap());
+        assert_eq!(b.linked[0].chip, None, "PlantMan must trigger AntiDmg through Mole");
+        assert_ne!(c0.barrier, 0, "Barrier must survive PlantMan when AntiDmg triggers");
+        assert!(c0.status_timers[timer::SUBMERGED] > 0, "Mole must survive PlantMan when AntiDmg triggers");
+        assert_eq!(c0.status_timers[timer::PARALYZE], 0, "PlantMan Vine Bind must be negated by AntiDmg");
+        assert!(b.objects.get(p1).hp < p1_hp0, "AntiDmg counter must hit opponent after PlantMan");
+    }
+
+    // 6. EXE3: NrthWind vs Mole / Shadow / Invis + Barrier (cannot blow away Barrier),
+    //    and NrthWind vs AntiDmg + Barrier (triggers AntiDmg, cannot blow away Barrier).
+    for stealth_key in ["mole1", "shadow", "invis"] {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let barrier_chip = crate::ids::chip(&content, "exe3", "barrier").unwrap();
+        let stealth_chip = crate::ids::chip(&content, "exe3", stealth_key).unwrap();
+        let nrthwind_chip = crate::ids::chip(&content, "exe3", "nrthwind").unwrap();
+        let p0 = b.player(0).unwrap();
+
+        use_chip(&mut b, 0, barrier_chip, 0);
+        use_chip(&mut b, 0, stealth_chip, 0);
+        use_chip(&mut b, 1, nrthwind_chip, 0);
+        let c0 = b.collision.get(b.objects.get(p0).collision.unwrap());
+        assert_ne!(c0.barrier, 0, "EXE3 NrthWind must NOT blow away Barrier under {stealth_key}");
+    }
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let barrier_chip = crate::ids::chip(&content, "exe3", "barrier").unwrap();
+        let antidmg_chip = crate::ids::chip(&content, "exe3", "antidmg").unwrap();
+        let nrthwind_chip = crate::ids::chip(&content, "exe3", "nrthwind").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_chip(&mut b, 0, barrier_chip, 0);
+        use_chip(&mut b, 0, antidmg_chip, 100);
+        use_chip(&mut b, 1, nrthwind_chip, 0);
+        for _ in 0..140 {
+            b.tick(&Default::default(), Default::default());
+        }
+        let c0 = b.collision.get(b.objects.get(p0).collision.unwrap());
+        assert_eq!(b.linked[0].chip, None, "EXE3 NrthWind must trigger AntiDmg");
+        assert_ne!(c0.barrier, 0, "EXE3 NrthWind triggering AntiDmg must NOT blow away Barrier");
+        assert!(b.objects.get(p1).hp < p1_hp0, "AntiDmg counter must hit opponent after NrthWind");
+    }
+
+    // 7. Regression check: EXE3 element-5 drain (Anubis) must NOT trigger AntiDmg even with damage_min = 0!
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let antidmg_chip = crate::ids::chip(&content, "exe3", "antidmg").unwrap();
+        let anubis_chip = crate::ids::chip(&content, "exe3", "anubis").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p0_hp0 = b.objects.get(p0).hp;
+
+        use_chip(&mut b, 0, antidmg_chip, 100);
+        use_chip(&mut b, 1, anubis_chip, 0);
+        for _ in 0..60 {
+            b.tick(&Default::default(), Default::default());
+        }
+        assert!(b.objects.get(p0).hp < p0_hp0, "Anubis must drain HP");
+        assert_eq!(b.linked[0].chip, Some(antidmg_chip), "Anubis (element 5) must NOT trigger AntiDmg");
+    }
+}
