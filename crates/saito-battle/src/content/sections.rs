@@ -377,6 +377,8 @@ struct StatusSection {
     navi_status_immune_effect: Option<u32>,
     #[serde(default = "default_true")]
     pierce_ends_flash: bool,
+    #[serde(default)]
+    paralyze_clears_flash: bool,
     #[serde(default = "default_true")]
     hit_ends_submerged: bool,
     emotion: super::rules::EmotionRules,
@@ -514,6 +516,7 @@ impl Stated {
                 chip_destruction: r.intake.chip_destruction,
                 navi_status_immune_effect: r.intake.navi_status_immune_effect,
                 pierce_ends_flash: r.intake.pierce_ends_flash,
+                paralyze_clears_flash: r.intake.paralyze_clears_flash,
                 hit_ends_submerged: r.intake.hit_ends_submerged,
                 emotion: r.emotion.clone(),
                 counter_hits: r.counter_hits,
@@ -594,6 +597,7 @@ impl Stated {
                 chip_destruction: status.chip_destruction,
                 navi_status_immune_effect: status.navi_status_immune_effect,
                 pierce_ends_flash: status.pierce_ends_flash,
+                paralyze_clears_flash: status.paralyze_clears_flash,
                 hit_ends_submerged: status.hit_ends_submerged,
             },
             empty_hand: buster.empty_hand,

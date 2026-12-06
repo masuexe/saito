@@ -720,6 +720,19 @@ fn apply_status(b: &mut Battle, r: ObjectRef) {
     }
 }
 
+/// A6BE `0x080B5832`: clear Invis, mercy flash, and Mole/Submerged without
+/// playing the Invis-end `Appear` SFX, restoring visibility immediately if
+/// the target was mid-blink (including during dimming).
+fn clear_stealth_on_paralyze(b: &mut Battle, r: ObjectRef) {
+    let was_blinking = super::flag1(b, r) & (f1::INVISIBLE | f1::FLASHING) != 0;
+    coll_mut(b, r).status_timers[timer::FLASH] = 0;
+    super::clear_flag1(b, r, f1::INVISIBLE | f1::FLASHING);
+    if was_blinking {
+        b.objects.get_mut(r).set_visible(true);
+    }
+    super::cancel_submerged(b, r);
+}
+
 /// [`apply_status`]'s work for status `s`: its timer set and its requests
 /// raised (the rules' `take_status` too: a bug's paralysis and blindness,
 /// `sub_801A77A`).
@@ -744,9 +757,7 @@ pub(crate) fn take_status(b: &mut Battle, r: ObjectRef, s: saito_content_api::St
             // EXE3 Vine Bind (A6BE 0x080B4EF8): set VINE_BOUND immediately, clear Invis/Flash/Mole
             // (0x080B5832), and spawn EffectObj 0x16 wood-vines (0x080ADAC2) even while dimmed.
             super::set_flag1(b, r, f1::VINE_BOUND);
-            coll_mut(b, r).status_timers[timer::FLASH] = 0;
-            super::clear_flag1(b, r, f1::INVISIBLE | f1::FLASHING);
-            super::cancel_submerged(b, r);
+            clear_stealth_on_paralyze(b, r);
             if let Some(old) = coll_mut(b, r).vine_visual.take() {
                 let o = b.objects.get_mut(old);
                 if o.flags & crate::object::flags::ACTIVE != 0 {
@@ -772,7 +783,14 @@ pub(crate) fn take_status(b: &mut Battle, r: ObjectRef, s: saito_content_api::St
         } else {
             super::clear_flag1(b, r, f1::VINE_BOUND);
             clear_flag2(b, r, super::F2_VINE_BIND);
-            coll_mut(b, r).vine_visual = None;
+            {
+                let c = coll_mut(b, r);
+                c.vine_visual = None;
+                c.vine_damage_timer = 0;
+            }
+            if b.game_rules().intake.paralyze_clears_flash {
+                clear_stealth_on_paralyze(b, r);
+            }
         }
     }
     if e.cancels_flinch {
@@ -857,6 +875,23 @@ fn final_damage(b: &mut Battle, r: ObjectRef) {
         let v = (*d as u32 + (1 << k) - 1) >> k;
         *d = v as u16;
         sum += v;
+    }
+    // A6BE 0x080AD82E..0x080AD83A -> 0x080ADBD8 (`Actor_TickVineBindDamage`):
+    // Outside time-freeze, while VINE_BOUND, count down 60 ticks and add 30 Null
+    // damage AFTER BarrierHandler & Holy Panel halving (and BEFORE CopyDmg / UnderShirt).
+    if !b.is_dimmed() && !b.paused {
+        let c = coll_mut(b, r);
+        if c.f1 & f1::VINE_BOUND != 0 {
+            let cur = if c.vine_damage_timer == 0 { 60 } else { c.vine_damage_timer };
+            let next = cur - 1;
+            if next == 0 {
+                c.acc.element_damage[0] = c.acc.element_damage[0].wrapping_add(30);
+                sum += 30;
+            }
+            c.vine_damage_timer = next;
+        } else {
+            c.vine_damage_timer = 0;
+        }
     }
     let sum = damage_carry(b, r, sum);
     coll_mut(b, r).acc.final_damage = sum as u16;

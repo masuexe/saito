@@ -1035,6 +1035,7 @@ pub(crate) fn clear_statuses(b: &mut Battle, r: ObjectRef) {
     let c = coll_mut(b, r);
     if clears_para {
         c.vine_visual = None;
+        c.vine_damage_timer = 0;
     }
     for (t, timer) in c.status_timers.iter_mut().enumerate() {
         if end.timers.0 & (1 << t) != 0 {
@@ -1073,6 +1074,7 @@ fn clear_paralysis(b: &mut Battle, r: ObjectRef) {
     let c = coll_mut(b, r);
     c.status_timers[timer::PARALYZE] = 0;
     c.vine_visual = None;
+    c.vine_damage_timer = 0;
 }
 
 /// `sub_801A29A`: thaw.

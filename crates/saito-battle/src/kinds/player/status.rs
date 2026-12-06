@@ -943,7 +943,9 @@ fn tick_paralysis(b: &mut Battle, r: ObjectRef, f2: u32) {
     if !count_down(b, r, timer::PARALYZE) {
         clear_flag1(b, r, f1::PARALYZED | f1::VINE_BOUND);
         clear_flag2(b, r, 0x8 | super::F2_VINE_BIND);
-        coll_mut(b, r).vine_visual = None;
+        let c = coll_mut(b, r);
+        c.vine_visual = None;
+        c.vine_damage_timer = 0;
         return;
     }
     if f2 & 0x8 != 0 {
@@ -977,6 +979,7 @@ fn tick_freeze(b: &mut Battle, r: ObjectRef, f2: u32) -> bool {
         c.status_timers[timer::PARALYZE] = 0;
         c.status_timers[timer::BUBBLE] = 0;
         c.vine_visual = None;
+        c.vine_damage_timer = 0;
     }
     clear_flag1(b, r, f1::BUBBLED | f1::CONFUSED | f1::VINE_BOUND);
     if flag1(b, r) & f1::FROZEN != 0 {
@@ -1002,6 +1005,7 @@ fn bubble_active(b: &mut Battle, r: ObjectRef, f2: u32) -> bool {
         c.status_timers[timer::PARALYZE] = 0;
         c.status_timers[timer::FREEZE] = 0;
         c.vine_visual = None;
+        c.vine_damage_timer = 0;
     }
     clear_flag1(b, r, f1::CONFUSED | f1::VINE_BOUND);
     if flag1(b, r) & f1::BUBBLED != 0 {
@@ -1025,6 +1029,7 @@ fn confusion_active(b: &mut Battle, r: ObjectRef, f2: u32) {
         c.status_timers[timer::FREEZE] = 0;
         c.status_timers[timer::BUBBLE] = 0;
         c.vine_visual = None;
+        c.vine_damage_timer = 0;
     }
     set_flag1(b, r, f1::CONFUSED);
     clear_flag1(b, r, f1::BUBBLED | f1::FROZEN | f1::PARALYZED | f1::VINE_BOUND);

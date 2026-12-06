@@ -186,6 +186,8 @@ local status = {
         },
         chip_destruction = "hand",
         pierce_ends_flash = false,
+        -- A6BE 0x080B4E3E -> 0x080B5832: Paralyze (and Vine Bind 0x080B4EF8) immediately clear Invis/Flash/Mole.
+        paralyze_clears_flash = true,
         hit_ends_submerged = false,
         -- Gen-1 (EXE1-3): no Emotion Window and no Counter Hits.
         emotion = { enabled = false },

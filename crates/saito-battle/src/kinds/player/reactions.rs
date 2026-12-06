@@ -377,7 +377,9 @@ fn mash(b: &mut Battle, r: ObjectRef, t: usize, flag: u32) -> bool {
         if v <= 0 {
             if flag == f1::PARALYZED {
                 clear_flag1(b, r, f1::PARALYZED | f1::VINE_BOUND);
-                coll_mut(b, r).vine_visual = None;
+                let c = coll_mut(b, r);
+                c.vine_visual = None;
+                c.vine_damage_timer = 0;
             } else {
                 clear_flag1(b, r, flag);
             }
@@ -593,7 +595,9 @@ fn recover_from_drag(b: &mut Battle, r: ObjectRef) {
         return;
     }
     clear_flag1(b, r, f1::USING_ACTION | f1::DRAG | f1::SLIDING | f1::PARALYZED | f1::VINE_BOUND);
-    coll_mut(b, r).vine_visual = None;
+    let c = coll_mut(b, r);
+    c.vine_visual = None;
+    c.vine_damage_timer = 0;
     // (EXE6's 0x1000043F, EXE5's 0x1843F: the reactions section's.)
     let clears = b.game_rules().request_clears.drag.0;
     let a = ai_mut(b, r);

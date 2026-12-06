@@ -1959,18 +1959,35 @@ mod tests {
             assert_eq!(b2.objects.get(b2.player(1).unwrap()).hp, 1000, "FlashMan must abort on user hole");
         }
 
-        // 2. PlantMan V1: hits solid enemy panels 3x with hit_mod=0 (3x20 = 60 dmg, NO mercy flash, final hit Paralyzes).
+        // 2. PlantMan V1: hits solid enemy panels 3x with hit_mod=0 (3x20 = 60 dmg at undim, NO mercy flash),
+        //    inflicts 120f Vine Bind, and deals +30 Null periodic damage every 60 undimmed ticks (2x30 = 60 -> 880 HP).
         {
             let (mut b, mut layers) = new_fight();
             load_hand(&mut b, 0, &["plantman"]);
             let mut max_flash = 0u16;
             let mut max_para = 0u16;
-            for t in 0..320 {
+            let mut hp_at_undim = None;
+            let mut saw_dim = false;
+            for t in 0..480 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
+                saw_dim |= b.is_dimmed();
+                if saw_dim && !b.is_dimmed() && hp_at_undim.is_none() {
+                    hp_at_undim = Some(b.objects.get(b.player(1).unwrap()).hp);
+                }
                 max_flash = max_flash.max(status_timer(&b, 1, saito_battle::collision::timer::FLASH));
                 max_para = max_para.max(status_timer(&b, 1, saito_battle::collision::timer::PARALYZE));
             }
-            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 940, "PlantMan V1 must land all 3x20=60 dmg");
+            assert_eq!(hp_at_undim, Some(940), "PlantMan V1 must land 3x20=60 hit dmg by undim");
+            assert_eq!(
+                status_timer(&b, 1, saito_battle::collision::timer::PARALYZE),
+                0,
+                "PlantMan V1 120f Vine Bind must finish within 480 ticks"
+            );
+            assert_eq!(
+                b.objects.get(b.player(1).unwrap()).hp,
+                880,
+                "PlantMan V1 must deal 60 hit + 2x30 Vine Bind periodic dmg = 120 total (880 HP)"
+            );
             assert_eq!(max_flash, 0, "PlantMan hit_mod=0 must NOT grant mercy flash i-frames");
             assert!(max_para >= 110 && max_para <= 120, "PlantMan V1 Bind/Paralyze timer ~120f (got {max_para})");
         }
@@ -6931,7 +6948,7 @@ mod tests {
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 900, "AntiRecv must deal 2*30=60 dmg instead of healing (960 -> 900)");
         }
 
-        // 2. `Invis` persists under piercing `FlashMan` + `invis_hides_from_opponent` enabled.
+        // 2a. `Invis` persists under non-paralyzing piercing `BassGS` (`pierce_ends_flash = false`, `invis_hides_from_opponent = true`).
         {
             assert!(h.content.rules().invis_hides_from_opponent, "EXE3 must enable invis_hides_from_opponent");
             let (mut b, mut l) = h.fight();
@@ -6940,12 +6957,41 @@ mod tests {
                 Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
             }
             assert!(h.status_timer(&b, 1, timer::FLASH) > 0, "Invis must set flash timer");
-            h.load_hand(&mut b, 0, &["flashman"]);
-            for t in 0..380 {
+            h.load_hand(&mut b, 0, &["bassgs"]);
+            for t in 0..480 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
             }
-            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 900, "Piercing FlashMan V1 (50 Elec x2 vs Aqua) must damage Invis target");
-            assert!(h.status_timer(&b, 1, timer::FLASH) > 0, "Piercing hit must NOT cancel Invis (pierce_ends_flash=false)");
+            assert!(!b.is_dimmed(), "BassGS must finish dimming");
+            assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 300, "Piercing BassGS (700) must damage Invis target");
+            assert!(h.status_timer(&b, 1, timer::FLASH) > 0, "Non-paralyzing piercing hit must NOT cancel Invis (pierce_ends_flash=false)");
+        }
+
+        // 2b. `FlashMan` hitting unbarriered `Invis` deals 100 dmg, clears `Invis` (`0x080B4E3E -> 0x080B5832`),
+        //     restores visibility on P0's console, and inflicts Paralyze.
+        {
+            use saito_battle::collision::f1;
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 1, &["invis"]);
+            for t in 0..20 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            assert!(h.status_timer(&b, 1, timer::FLASH) > 0);
+            assert!(!b.visible_to(p1, 0), "Invis target must be hidden on P0's console before FlashMan");
+            h.load_hand(&mut b, 0, &["flashman"]);
+            let mut max_para = 0u16;
+            for t in 0..380 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                max_para = max_para.max(h.status_timer(&b, 1, timer::PARALYZE));
+            }
+            assert!(!b.is_dimmed(), "FlashMan must finish dimming");
+            assert_eq!(b.objects.get(p1).hp, 900, "Piercing FlashMan V1 (50 Elec x2 vs Aqua) must damage Invis target");
+            assert_eq!(h.status_timer(&b, 1, timer::FLASH), 0, "Paralyzing FlashMan must clear Invis flash timer");
+            assert_eq!(b.collision.get(c1).f1 & (f1::INVISIBLE | f1::FLASHING), 0, "FlashMan must clear INVISIBLE/FLASHING");
+            assert!(b.visible_to(p1, 0), "Clearing Invis on Paralyze must restore P1 visibility on P0's console");
+            assert_ne!(b.collision.get(c1).f1 & f1::PARALYZED, 0, "FlashMan must inflict PARALYZED on Invis target");
+            assert!((80..=90).contains(&max_para), "FlashMan V1 Paralyze timer ~90f (got {max_para})");
         }
 
         // 3. `Mole1` persists under thrown `CannBall` (`hit_ends_submerged = false`).
@@ -9183,6 +9229,233 @@ mod tests {
                 400,
                 "GelRain must hit enemy on (4,2) 4 times (600 total Aqua dmg)"
             );
+        }
+    }
+
+    /// S-251 (Vine Bind 30-dmg/60f periodic damage), S-252 (Paralyze/FlashMan clears Invis/Flash),
+    /// and S-253 (HeatArm Flamethrower must not melt Ice panels).
+    #[test]
+    fn exe3_vine_bind_damage_flashman_invis_and_heatarm_ice_s251_s252_s253() {
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::content::SoundRole;
+        use saito_battle::input::keys;
+        use saito_battle::object::flags as obj_flags;
+        use saito_battle::sound::SoundCue;
+
+        let h = Exe3Harness::new();
+
+        // 1. S-251: PlantMan V1 (120f) -> 60 hit + 2x30 = 120 total; PlantMnV2 (180f) -> 90 hit + 3x30 = 180 total.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["plantman"]);
+            let p1 = b.player(1).unwrap();
+            let mut saw_dim = false;
+            let mut undimmed_ticks = 0u32;
+            let mut hp_at_undim = None;
+            let mut hp_at_t60 = None;
+            for t in 0..480 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_dim |= b.is_dimmed();
+                if saw_dim && !b.is_dimmed() {
+                    undimmed_ticks += 1;
+                    if undimmed_ticks == 1 {
+                        hp_at_undim = Some(b.objects.get(p1).hp);
+                    } else if undimmed_ticks == 59 {
+                        assert_eq!(b.objects.get(p1).hp, 940, "no Vine Bind tick before undimmed tick 60");
+                    } else if undimmed_ticks == 60 {
+                        hp_at_t60 = Some(b.objects.get(p1).hp);
+                    }
+                }
+            }
+            let c1 = b.objects.get(p1).collision.unwrap();
+            assert!(undimmed_ticks >= 120, "expected >=120 undimmed ticks (got {undimmed_ticks})");
+            assert_eq!(b.collision.get(c1).f1 & f1::VINE_BOUND, 0, "120f Vine Bind must have expired");
+            assert_eq!(hp_at_undim, Some(940), "PlantMan V1 must deal 60 hit dmg during dimming (paused Vine Bind must not tick)");
+            assert_eq!(hp_at_t60, Some(910), "Vine Bind must deal first +30 Null dmg at undimmed tick 60");
+            assert_eq!(b.objects.get(p1).hp, 880, "PlantMan V1 (120f) must deal second +30 Null dmg at undimmed tick 120");
+
+            let (mut b2, mut l2) = h.fight();
+            h.load_hand(&mut b2, 0, &["plantmnv2"]);
+            for t in 0..560 {
+                Exe3Harness::step(&mut b2, &mut l2, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(h.status_timer(&b2, 1, timer::PARALYZE), 0, "PlantMnV2 180f Vine Bind must finish within 560 ticks");
+            assert_eq!(
+                b2.objects.get(b2.player(1).unwrap()).hp,
+                820,
+                "PlantMnV2 (3x30=90 hit + 3x30=90 over 180f) must deal 180 total"
+            );
+        }
+
+        // 2. S-251: Vine Bind periodic +30 runs AFTER BarrierHandler & Holy Panel halving (never halved, never absorbed by Barrier).
+        {
+            let (mut b, mut l) = h.fight();
+            h.set_panel_kind(&mut b, 5, 2, "holy", true);
+            h.warp(&mut b, 1, 5, 2);
+            h.load_hand(&mut b, 0, &["plantman"]);
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            let mut saw_dim = false;
+            let mut barrier_given = false;
+            for t in 0..480 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                saw_dim |= b.is_dimmed();
+                if saw_dim && !b.is_dimmed() && !barrier_given {
+                    assert_eq!(b.objects.get(p1).hp, 970, "Holy Panel must halve PlantMan hit dmg (3x10=30)");
+                    let c = b.collision.get_mut(c1);
+                    c.barrier = 2; // Barr100
+                    c.barrier_hp = 100;
+                    c.barrier_timer = 0xFFFF;
+                    barrier_given = true;
+                }
+            }
+            assert!(barrier_given);
+            assert_eq!(
+                b.objects.get(p1).hp,
+                910,
+                "Vine Bind periodic 2x30=60 must bypass Holy Panel halving and BarrierHandler (970 -> 910)"
+            );
+            assert_eq!(b.collision.get(c1).barrier_hp, 100, "Vine Bind damage must not consume Barrier HP");
+        }
+
+        // 3. S-251: Button mashing out before tick 60 prevents periodic damage; Rope1 also deals +30/60t; UnderShirt clamps at 1 HP.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["plantman"]);
+            let p1 = b.player(1).unwrap();
+            let mut saw_dim = false;
+            for t in 0..480 {
+                let p1_keys = if saw_dim && !b.is_dimmed() && t % 2 == 0 { keys::B } else { 0 };
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, p1_keys);
+                saw_dim |= b.is_dimmed();
+            }
+            assert_eq!(
+                b.objects.get(p1).hp,
+                940,
+                "Mashing out of 120f Vine Bind in <60t must avoid periodic bind damage"
+            );
+
+            let (mut br, mut lr) = h.fight();
+            h.warp(&mut br, 0, 3, 2);
+            h.warp(&mut br, 1, 4, 2);
+            h.load_hand(&mut br, 0, &["rope1"]);
+            for t in 0..180 {
+                Exe3Harness::step(&mut br, &mut lr, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(h.status_timer(&br, 1, timer::PARALYZE), 0, "Rope1 120f Vine Bind must finish within 180 ticks");
+            assert_eq!(
+                br.objects.get(br.player(1).unwrap()).hp,
+                890,
+                "Rope1 (50 Wood + 2x30 Vine Bind over 120f) must deal 110 total (890 HP)"
+            );
+
+            let (mut bu, mut lu) = h.fight();
+            let pu = bu.player(1).unwrap();
+            let cu = bu.objects.get(pu).collision.unwrap();
+            bu.collision.get_mut(cu).f1 |= f1::UNDERSHIRT;
+            bu.objects.get_mut(pu).hp = 100; // 60 hit -> 40 HP -> 10 HP at tick 60 -> 30 bind dmg at tick 120 clamped to 1 HP!
+            h.load_hand(&mut bu, 0, &["plantman"]);
+            for t in 0..480 {
+                Exe3Harness::step(&mut bu, &mut lu, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert_eq!(bu.objects.get(pu).hp, 1, "UnderShirt must survive lethal Vine Bind tick at 1 HP");
+        }
+
+        // 4. S-252: FlashMan clears both Invis (tested on even/odd blink frames & Shadow Style 80t Invis)
+        //    and mercy flash, restores visibility without Appear SFX, and applies Paralyze.
+        for invis_wait in [18u32, 19u32] {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 1, &["invis"]);
+            for t in 0..invis_wait {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+            }
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            let appear_cue = SoundCue::Effect(b.roles().sound(SoundRole::Appear));
+            h.load_hand(&mut b, 0, &["flashman"]);
+            let mut saw_appear = false;
+            for t in 0..380 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if b.collision.get(c1).f1 & f1::PARALYZED != 0 {
+                    saw_appear |= b.sound_cues().contains(&appear_cue);
+                }
+            }
+            assert!(!b.is_dimmed(), "wait={invis_wait}: FlashMan must finish dimming");
+            assert_eq!(b.objects.get(p1).hp, 900);
+            assert_eq!(h.status_timer(&b, 1, timer::FLASH), 0, "wait={invis_wait}: FlashMan must zero FLASH timer");
+            assert_eq!(b.collision.get(c1).f1 & (f1::INVISIBLE | f1::FLASHING), 0);
+            assert_ne!(b.objects.get(p1).flags & obj_flags::VISIBLE, 0, "wait={invis_wait}: must restore VISIBLE even from odd blink dim");
+            assert!(b.visible_to(p1, 0), "wait={invis_wait}: must restore visibility to P0");
+            assert_ne!(b.collision.get(c1).f1 & f1::PARALYZED, 0);
+            assert!(!saw_appear, "Paralyze clearing Invis must NOT play Appear SFX (A6BE 0x080B5832 zeroes [ai+0x0D])");
+        }
+        {
+            // Shadow Style 80t Invis charge shot + mercy flash cleared by FlashMan:
+            let (mut b, mut l) = h.fight();
+            let shadow_w = h.content.defs.weapon_by_key("megaman/charged-shot/shadow");
+            b.stats[1].weapons.charge_shot = shadow_w;
+            let p1 = b.player(1).unwrap();
+            let ai1 = b.objects.get(p1).actor.unwrap();
+            b.actors.get_mut(ai1).charge_shot = shadow_w;
+            for _ in 0..105 {
+                Exe3Harness::step(&mut b, &mut l, 0, keys::B);
+            }
+            for _ in 0..4 {
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+            }
+            assert!(h.status_timer(&b, 1, timer::FLASH) > 0, "Shadow Style must activate 80t Invis");
+            h.load_hand(&mut b, 0, &["flashman"]);
+            for t in 0..380 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!b.is_dimmed(), "FlashMan must finish dimming");
+            let c1 = b.objects.get(p1).collision.unwrap();
+            assert_eq!(h.status_timer(&b, 1, timer::FLASH), 0, "FlashMan must clear Shadow Style Invis");
+            assert_ne!(b.collision.get(c1).f1 & f1::PARALYZED, 0);
+            assert!(b.visible_to(p1, 0));
+
+            let (mut bm, mut lm) = h.fight();
+            let pm = bm.player(1).unwrap();
+            let cm = bm.objects.get(pm).collision.unwrap();
+            bm.collision.get_mut(cm).status_timers[timer::FLASH] = 100;
+            bm.collision.get_mut(cm).f1 |= f1::FLASHING;
+            h.load_hand(&mut bm, 0, &["flashman"]);
+            for t in 0..380 {
+                Exe3Harness::step(&mut bm, &mut lm, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            assert!(!bm.is_dimmed(), "FlashMan must finish dimming");
+            assert_eq!(h.status_timer(&bm, 1, timer::FLASH), 0, "FlashMan must clear mercy flash");
+            assert_ne!(bm.collision.get(cm).f1 & f1::PARALYZED, 0);
+        }
+
+        // 5. S-253: Heat Style charged Flamethrower (HeatArm) must NOT melt Ice panels.
+        {
+            let (mut b, mut l) = h.fight();
+            let ice = h.panel("ice");
+            h.set_panel_kind(&mut b, 3, 2, "ice", true);
+            h.set_panel_kind(&mut b, 4, 2, "ice", true);
+            h.set_panel_kind(&mut b, 5, 2, "ice", true);
+            h.warp(&mut b, 1, 5, 2);
+            let heat_w = h.content.defs.weapon_by_key("megaman/charged-shot/heat");
+            b.stats[0].charge = 4; // Lv5 -> 111t
+            b.stats[0].weapons.charge_shot = heat_w;
+            let p0 = b.player(0).unwrap();
+            let ai0 = b.objects.get(p0).actor.unwrap();
+            b.actors.get_mut(ai0).charge_shot = heat_w;
+            for _ in 0..115 {
+                Exe3Harness::step(&mut b, &mut l, keys::B, 0);
+            }
+            for _ in 0..60 {
+                Exe3Harness::step(&mut b, &mut l, 0, 0);
+            }
+            assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "HeatArm must hit P1 on Ice");
+            for col in [3u8, 4, 5] {
+                assert_eq!(
+                    b.field.panel(col, 2).unwrap().kind,
+                    ice,
+                    "HeatArm Flamethrower must NOT melt Ice panel ({col},2)"
+                );
+            }
         }
     }
 }

@@ -92,6 +92,7 @@ pub(crate) fn drop_statuses(b: &mut Battle, r: ObjectRef) {
     c.links[link::FREEZE] = None;
     c.links[link::BUBBLE] = None;
     c.vine_visual = None;
+    c.vine_damage_timer = 0;
 }
 
 // ---- Reverting ---------------------------------------------------------------

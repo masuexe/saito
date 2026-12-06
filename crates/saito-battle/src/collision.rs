@@ -194,6 +194,9 @@ pub struct CollisionData {
     pub links: [Option<ObjectRef>; 5],
     /// EXE3 Vine Bind overlay (`[obj+0x84]`, EffectObj `0x16` `14-17`).
     pub vine_visual: Option<ObjectRef>,
+    /// EXE3 Vine Bind periodic damage countdown (`[obj+0x0D]`, A6BE `0x080ADBD8`):
+    /// `0` means idle (next tick under `VINE_BOUND` starts from `60`).
+    pub vine_damage_timer: u8,
     pub acc: Accumulators,
 }
 
@@ -240,6 +243,7 @@ impl std::hash::Hash for CollisionData {
             dive_timer,
             links,
             vine_visual,
+            vine_damage_timer,
             acc,
         } = self;
         enabled.hash(h);
@@ -288,6 +292,10 @@ impl std::hash::Hash for CollisionData {
         if vine_visual.is_some() {
             2u8.hash(h);
             vine_visual.hash(h);
+        }
+        if *vine_damage_timer != 0 {
+            3u8.hash(h);
+            vine_damage_timer.hash(h);
         }
     }
 }
