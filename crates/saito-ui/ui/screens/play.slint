@@ -23,6 +23,7 @@ import { Arrive, Tween, Pulse, Flash, Count } from "../motion.slint";
 import { VersionTag, BuildEntry, BuildSheet, BuildRow, BuildOverview, RulesetNote, ChipRow } from "../build.slint";
 import { CsProbDialog, CsProbEntry } from "../cs_prob.slint";
 import { AbdGuideDialog } from "../abd_guide.slint";
+import { InputDisplay } from "../inputs.slint";
 
 // The part of Play shown.
 export enum PlayPart {
@@ -317,6 +318,10 @@ export global PlayView {
     in property <int> watch-view;
     in property <string> watch-problem;
     in property <bool> watch-menu;
+    // Spectator live two-player input display (off by default, toggleable in spectate settings or with `I`).
+    in property <bool> watch-inputs: false;
+    in property <int> watch-held-top: 0;
+    in property <int> watch-held-bottom: 0;
     // Spectator replay saving state (S-121): 0 = none, 1 = ready, 2 = fetching history, 3 = saved.
     in property <int> watch-save-state;
 
@@ -2248,11 +2253,23 @@ export component PlayScreen inherits Page {
             width: parent.width;
             height: parent.height;
 
-            Picture {
+            pic := Picture {
                 x: 0;
                 y: 0;
                 width: parent.width;
                 height: parent.height - (Theme.phone ? 88px : 48px);
+            }
+
+            InputDisplay {
+                visible: PlayView.watch-inputs && Shell.picture-shown;
+                x: Theme.phone
+                    ? (pic.width - self.width) / 2
+                    : Shell.picture-x + Shell.picture-width - self.width - 12px;
+                y: Theme.phone
+                    ? min(pic.height - self.height - 8px, Shell.picture-y + Shell.picture-height + 8px)
+                    : Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
+                held-top: PlayView.watch-held-top;
+                held-bottom: PlayView.watch-held-bottom;
             }
 
             // Bottom spectator HUD bar (two compact rows on portrait phone; single row on sideways/desktop)
@@ -2527,7 +2544,7 @@ export component MatchMenu inherits MenuOverlay {
             width: root.inner-width + 12px;
             height: max(0px, root.inner-height - 52px);
             nav: "menu.set.";
-            content-height: ((PlayView.watch-menu ? 15 : 18) + settings-page.exe3-off) * settings-page.pitch;
+            content-height: ((PlayView.watch-menu ? 16 : 17) + settings-page.exe3-off) * settings-page.pitch;
             for label[i] in [@tr("Language"), @tr("Picture size"), @tr("Full screen"), @tr("Reduce flashes")]: Value {
                 x: 0;
                 y: i * settings-page.pitch;
@@ -2572,10 +2589,10 @@ export component MatchMenu inherits MenuOverlay {
 
             Value {
                 x: 0;
-                y: (17 + settings-page.exe3-off) * settings-page.pitch;
+                y: (15 + settings-page.exe3-off) * settings-page.pitch;
                 width: settings-page.label-width;
                 height: settings-page.label-height;
-                visible: !PlayView.watch-menu;
+                visible: PlayView.watch-menu;
                 text: @tr("Input display");
             }
 
@@ -2746,14 +2763,13 @@ export component MatchMenu inherits MenuOverlay {
 
             Seg {
                 x: settings-page.control-x;
-                y: (17 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
-                visible: !PlayView.watch-menu;
-                enabled: !PlayView.watch-menu;
-                nav: "menu.set.input-display";
+                y: (15 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                visible: PlayView.watch-menu;
+                enabled: PlayView.watch-menu;
+                nav: "menu.set.watch-inputs";
                 first: I18n.upper(@tr("Off"));
-                second: I18n.upper(@tr("Pad"));
-                third: I18n.upper(@tr("On"));
-                chosen: SettingsView.input-display;
+                second: I18n.upper(@tr("On"));
+                chosen: PlayView.watch-inputs ? 1 : 0;
             }
         }
 

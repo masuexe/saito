@@ -314,8 +314,8 @@ msgstr "キーボード専用カスタム画面"
 msgid "Disable mouse and touch chip selection on the custom screen."
 msgstr "カスタム画面でのマウス・タッチによるチップ選択を無効にします。"
 
-msgid "Show live button presses and command input history during battle."
-msgstr "バトル中にリアルタイムの入力状態とコマンド入力履歴を表示します。"
+msgid "Show live button presses and command input history in Practice."
+msgstr "プラクティスでリアルタイムの入力状態とコマンド入力履歴を表示します。"
 
 msgid "Hide status bar in landscape"
 msgstr "横画面でステータスバーを隠す"
