@@ -53,6 +53,7 @@ local ROLL_HEART_KIND = new.kind {
 type RollState = {
     heal_hp: number,
     phase: number,
+    sub: number,
     tx: number,
     ty: number,
     whip_ticks: number,
@@ -90,11 +91,28 @@ end
 local ROLL_CTRL = new.kind {
     id = "navis/roll-controller",
     pool = "effect",
-    state = { heal_hp = "u16", phase = "u8", tx = "u8", ty = "u8", whip_ticks = "u8" },
+    state = { heal_hp = "u16", phase = "u8", sub = "u8", tx = "u8", ty = "u8", whip_ticks = "u8" },
     update = h.navi_phases {
         name = "Roll",
-        appear = h.appear_standard(SPR.roll, false, "ground"),
-        leave = h.leave_standard(),
+        -- AE2E `DimChip0A` (`0x080C3C80`, `sub=0..2`) + `Atk38_RollWhip` (`0x080AC938`):
+        -- Appear: `anim 2` (3f warp-in + `SFX 0xDE`) -> `anim 0` (30f idle standoff).
+        appear = function(me: Object): boolean
+            if me.phase_init == 0 then
+                h.begin_navi(me, SPR.roll, true, "ground", SFX.navi_appear)
+                me.anim, me.anim_loaded = 2, 0xFF
+                me.timer = 0
+                me.phase_init = 4
+            end
+            if me.timer == 3 then
+                me.anim, me.anim_loaded = 0, 0xFF
+            end
+            me:update_sprite_while_dimmed()
+            me.timer += 1
+            return me.timer >= 33
+        end,
+        leave = function(_me: Object): boolean
+            return true
+        end,
         effect = function(me: Object)
             local s = me.state :: RollState
             local dir = if me.alliance == 0 then 1 else -1
@@ -102,37 +120,68 @@ local ROLL_CTRL = new.kind {
                 local tx, ty = find_roll_front_panel(me)
                 s.tx, s.ty = tx, ty
                 s.whip_ticks = 0
+                s.sub = 0
                 if tx == 0 then
-                    s.phase = 2
-                    me.timer = 12
+                    -- No valid front panel: `anim 6` (10f warp-out) -> wait 30f -> restore user & heal!
+                    s.phase = 3
+                    me.anim, me.anim_loaded = 6, 0xFF
+                    me.timer = 10
                 elseif tx == me.panel_x and ty == me.panel_y then
+                    -- Already in front of target: `anim 3` (10f windup) -> `anim 4` (60f whip).
                     s.phase = 1
-                    me.anim, me.anim_loaded = 4, 0xFF
-                    me.timer = 1
+                    me.anim, me.anim_loaded = 3, 0xFF
+                    me.timer = 10
                 else
+                    -- Panel-by-panel warp hops (`0x080ACA60..0x080ACABE`, `0x080ACCDC`):
+                    -- `anim 1` (3f warp-out + `SFX 0xA8`) -> move `(dx, dy)` -> `anim 2` (3f warp-in) -> `anim 0` (1f).
                     s.phase = 0
-                    me.timer = 6
+                    s.sub = 0
+                    me.anim, me.anim_loaded = 1, 0xFF
+                    battle.play_sound(SFX.warp)
+                    me.timer = 3
                 end
                 me.phase_init = 4
+                me:update_sprite_while_dimmed()
+                return
             end
 
             if s.phase == 0 then
                 me.timer -= 1
                 if me.timer <= 0 then
-                    local dx = if s.tx > me.panel_x then 1 elseif s.tx < me.panel_x then -1 else 0
-                    local dy = if s.ty > me.panel_y then 1 elseif s.ty < me.panel_y then -1 else 0
-                    h.move_navi(me, me.panel_x + dx, me.panel_y + dy)
-                    me.anim, me.anim_loaded = 2, 0xFF
-                    battle.play_sound(SFX.warp)
-                    if me.panel_x == s.tx and me.panel_y == s.ty then
-                        s.phase = 1
-                        me.anim, me.anim_loaded = 4, 0xFF
-                        me.timer = 4
+                    if s.sub == 0 then
+                        local dx = if s.tx > me.panel_x then 1 elseif s.tx < me.panel_x then -1 else 0
+                        local dy = if s.ty > me.panel_y then 1 elseif s.ty < me.panel_y then -1 else 0
+                        h.move_navi(me, me.panel_x + dx, me.panel_y + dy)
+                        me.anim, me.anim_loaded = 2, 0xFF
+                        s.sub = 1
+                        me.timer = 3
+                    elseif s.sub == 1 then
+                        me.anim, me.anim_loaded = 0, 0xFF
+                        if me.panel_x == s.tx and me.panel_y == s.ty then
+                            s.phase = 1
+                            s.sub = 0
+                            me.anim, me.anim_loaded = 3, 0xFF
+                            me.timer = 10
+                        else
+                            s.sub = 2
+                            me.timer = 1
+                        end
                     else
-                        me.timer = 6
+                        me.anim, me.anim_loaded = 1, 0xFF
+                        battle.play_sound(SFX.warp)
+                        s.sub = 0
+                        me.timer = 3
                     end
                 end
             elseif s.phase == 1 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    s.phase = 2
+                    me.anim, me.anim_loaded = 4, 0xFF
+                    s.whip_ticks = 0
+                    me.timer = 1
+                end
+            elseif s.phase == 2 then
                 me.timer -= 1
                 if me.timer <= 0 then
                     s.whip_ticks += 1
@@ -155,19 +204,34 @@ local ROLL_CTRL = new.kind {
                         })
                     end
                     if s.whip_ticks >= 10 then
-                        s.phase = 2
+                        -- `anim 5` (11f retract + 15f hold) -> `anim 6` (10f warp-out)
+                        s.phase = 3
+                        s.sub = 0
                         me.anim, me.anim_loaded = 5, 0xFF
-                        me.timer = 10
+                        me.timer = 26
                     else
                         me.timer = 6
                     end
                 end
-            elseif s.phase == 2 then
+            elseif s.phase == 3 then
                 me.timer -= 1
                 if me.timer <= 0 then
-                    me.visible = false
+                    if s.sub == 0 and me.anim == 5 then
+                        me.anim, me.anim_loaded = 6, 0xFF
+                        s.sub = 1
+                        me.timer = 10
+                    else
+                        me.visible = false
+                        s.phase = 4
+                        me.timer = 30
+                    end
+                end
+            elseif s.phase == 4 then
+                me.timer -= 1
+                if me.timer <= 0 then
                     local user = me.related1 or battle.player(me.alliance)
                     if user and not user:status("dead") then
+                        dimming.show_user(user)
                         local heart = battle.spawn(ROLL_HEART_KIND)
                         if heart then
                             heart.panel_x, heart.panel_y = user.panel_x, user.panel_y
@@ -175,10 +239,10 @@ local ROLL_CTRL = new.kind {
                             heart.run_while_dimmed = true
                         end
                     end
-                    s.phase = 3
+                    s.phase = 5
                     me.timer = 40
                 end
-            else
+            elseif s.phase == 5 then
                 me.timer -= 1
                 if me.timer <= 0 then
                     local user = me.related1 or battle.player(me.alliance)
@@ -189,6 +253,12 @@ local ROLL_CTRL = new.kind {
                         h.dim_effect(Vec3.new(cx, cy, 0), FX.heal, me.alliance)
                         battle.play_sound(SFX.recover)
                     end
+                    s.phase = 6
+                    me.timer = 60
+                end
+            else
+                me.timer -= 1
+                if me.timer <= 0 then
                     h.end_navi(me)
                     return
                 end
