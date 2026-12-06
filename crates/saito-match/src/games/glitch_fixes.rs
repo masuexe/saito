@@ -973,3 +973,89 @@ fn exe2_and_exe3_antidmg_triggers_before_barrier_and_nrthwind_respects_stealth_a
         assert_eq!(b.linked[0].chip, Some(antidmg_chip), "Anubis (element 5) must NOT trigger AntiDmg");
     }
 }
+
+/// S-243: EXE3 `helpers.warp_user(user, true)` must run MegaMan's warp-out
+/// animation and hide the user at the start of `PRE_WAIT` even when `Invis`
+/// makes `flags::VISIBLE` false for `local_side` (e.g. side 1 has Invis so
+/// `Sight::ByViewer([false, true])`, or side 0 is on an Invis blink-off frame).
+#[test]
+fn exe3_navi_warp_out_runs_when_user_has_invis() {
+    use saito_battle::object::flags as obj_flags;
+
+    let content = crate::testing::exe3_content();
+    let find_obj = |b: &saito_battle::Battle, local_kind: &str| -> Option<saito_battle::object::ObjectRef> {
+        b.objects
+            .in_order()
+            .into_iter()
+            .find(|&r| crate::ids::local(&content.defs.kind(b.objects.get(r).kind).key) == local_kind)
+    };
+
+    for caster_side in [1usize, 0usize] {
+        let mut b = start_fight(&content, "exe3");
+        let invis_chip = crate::ids::chip(&content, "exe3", "invis").unwrap();
+        let flashman_chip = crate::ids::chip(&content, "exe3", "flashmnv4").unwrap();
+        let caster = b.player(caster_side as u8).unwrap();
+
+        // Activate Invis on the caster and wait for its lockout to expire.
+        give_chip(&mut b, caster_side, invis_chip, 0, 0);
+        let mut press = [PlayerTick::default(); 2];
+        press[caster_side].held = keys::A;
+        b.tick(&press, Default::default());
+        for _ in 0..20 {
+            b.tick(&Default::default(), Default::default());
+        }
+        // Step until the caster is in the target Invis visibility state:
+        // - side 1: visible to self (1), invisible to local_side (0) -> Sight::ByViewer([false, true])
+        // - side 0: blink-off frame -> flags::VISIBLE == 0
+        for _ in 0..8 {
+            if caster_side == 1 && b.visible_to(caster, 1) && !b.visible_to(caster, 0) {
+                break;
+            }
+            if caster_side == 0 && b.objects.get(caster).flags & obj_flags::VISIBLE == 0 {
+                break;
+            }
+            b.tick(&Default::default(), Default::default());
+        }
+        assert_eq!(
+            b.objects.get(caster).flags & obj_flags::VISIBLE,
+            0,
+            "precondition: side {caster_side} flags::VISIBLE must be 0 when summoning"
+        );
+
+        // Summon FlashMnV4 while Invis is active.
+        give_chip(&mut b, caster_side, flashman_chip, 120, 0);
+        b.tick(&press, Default::default());
+
+        let mut warp_frames = 0u32;
+        let mut first_hidden_for_self: Option<u32> = None;
+        let mut first_flashman_visible: Option<u32> = None;
+        for t in 0..220u32 {
+            b.tick(&Default::default(), Default::default());
+            if let Some(wr) = find_obj(&b, "navis/megaman-warp") {
+                let wo = b.objects.get(wr);
+                if wo.flags & obj_flags::VISIBLE != 0 && wo.anim == 0x0A {
+                    warp_frames += 1;
+                }
+                if !b.visible_to(caster, caster_side as u8) && first_hidden_for_self.is_none() {
+                    first_hidden_for_self = Some(t);
+                }
+            }
+            if let Some(nr) = find_obj(&b, "navis/flashman-controller")
+                && b.objects.get(nr).flags & obj_flags::VISIBLE != 0
+                && first_flashman_visible.is_none()
+            {
+                first_flashman_visible = Some(t);
+            }
+        }
+        assert_eq!(
+            warp_frames, 3,
+            "side {caster_side}: FlashMnV4 under Invis must play 3 frames of navis/megaman-warp (anim 0x0A)"
+        );
+        let t_hide = first_hidden_for_self.expect("caster must be hidden when megaman-warp spawns");
+        let t_vis = first_flashman_visible.expect("FlashMan must appear");
+        assert!(
+            t_vis >= t_hide + 30,
+            "side {caster_side}: caster must warp out 30f before FlashMan appears (hide={t_hide}, vis={t_vis})"
+        );
+    }
+}

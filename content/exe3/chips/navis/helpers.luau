@@ -236,9 +236,10 @@ function helpers.warp_user(user: Object, out: boolean)
         end
         return
     end
-    if not user.visible then
-        return
-    end
+    -- ROM `WarpOutPlayer` (`0x080FE284`): unconditionally hides the user and spawns
+    -- `Effect #0` row `0x1A`. Do not gate on `user.visible`, which reflects
+    -- `local_side`'s presentation flag (`Sight::ByViewer`) and is false whenever
+    -- side 1 has Invis / side 0 is Blind or on a blink-off frame.
     local o = battle.spawn(NAVI_WARP_KIND, Vec3.zero)
     if o then
         o.alliance = user.alliance
