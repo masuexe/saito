@@ -1955,7 +1955,7 @@ fn exe2_batch2_navis_and_gospel_rom_fidelity() {
         settle(&mut b_kn, 10);
         assert_eq!((b_kn.objects.get(p0).panel.x, b_kn.objects.get(p1).panel.x), (3, 4));
         b_kn.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_kn, 220);
+        run_until_undim(&mut b_kn, 420);
         assert_eq!(b_kn.objects.get(p1).hp, 740, "KnightMn V3 hits (kx + 1, ky) once for 260 Null!");
         let c1 = b_kn.objects.get(p1).collision.unwrap();
         assert!(b_kn.collision.get(c1).status_timers[timer::CONFUSE] > 0, "KnightMn V3 must inflict 180f Confuse!");
@@ -1973,7 +1973,7 @@ fn exe2_batch2_navis_and_gospel_rom_fidelity() {
         let c1b = b_back.objects.get(p1b).collision.unwrap();
         b_back.collision.get_mut(c1b).panel.x = 2;
         b_back.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_back, 220);
+        run_until_undim(&mut b_back, 420);
         assert_eq!(b_back.objects.get(p0b).panel.x, 3);
         assert_eq!(b_back.objects.get(p1b).hp, 480, "KnightMn V3 must hit (kx - 1, ky) TWICE for 520 Null!");
     }
@@ -2490,7 +2490,7 @@ fn exe2_batch3_program_advances_rom_fidelity() {
         b_dk.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
         settle(&mut b_dk, 25);
         b_dk.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_dk, 450, "Darkness");
+        run_until_undim(&mut b_dk, 800, "Darkness");
         assert_eq!(b_dk.objects.get(p1_dk).hp, 0, "Darkness 2-phase 3000+3000 must shatter LifeAur3 AND delete p1!");
         assert_ne!(b_dk.field.panel(5, 1).unwrap().kind, orig_p, "Bass Earthbreaker phase must break unoccupied panels in target column!");
     }
@@ -3506,8 +3506,10 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                     start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(slot as u8)], seed);
                 b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
                 let mut saw_gospel = false;
+                let mut saw_breath_anim0 = false;
                 let mut saw_breath_anim1 = false;
-                for _ in 0..200 {
+                let mut saw_breath_anim3 = false;
+                for _ in 0..320 {
                     for r in b.objects.in_order() {
                         let sp = b.objects.sprite(r);
                         match sprite_name(sp) {
@@ -3517,8 +3519,11 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                                 assert_eq!(sp.look.color_shader, 0x0008, "FireGspl must apply Red RGB555 color_shader 0x0008");
                             }
                             Some("gospel-breath") => {
-                                assert_eq!(b.objects.get(r).anim, 1, "Gospel breath must use looping anim 1");
-                                saw_breath_anim1 = true;
+                                let a = b.objects.get(r).anim;
+                                assert!(a <= 4, "Gospel breath anim must be in 0..=4 (got {a})");
+                                if a == 0 { saw_breath_anim0 = true; }
+                                if a == 1 { saw_breath_anim1 = true; }
+                                if a == 3 { saw_breath_anim3 = true; }
                             }
                             _ => {}
                         }
@@ -3526,7 +3531,10 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                     b.tick(&idle, TickEvents::default());
                 }
                 assert!(saw_gospel, "FireGspl must spawn gospel sprite");
-                assert!(saw_breath_anim1, "FireGspl must spawn gospel-breath anim 1");
+                assert!(
+                    saw_breath_anim0 && saw_breath_anim1 && saw_breath_anim3,
+                    "FireGspl must spawn gospel-breath anim 0 -> 1 (head) and anim 3 (1x3 cols)"
+                );
                 found = true;
                 break;
             }
@@ -4268,8 +4276,9 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                 let mut saw_a4 = false;
                 let mut saw_a3 = false;
                 let mut saw_shur = false;
+                let mut saw_shur_undimmed = false;
                 b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
-                for _ in 0..220 {
+                for _ in 0..320 {
                     for r in b.objects.in_order() {
                         let sp = b.objects.sprite(r);
                         match sprite_name(sp) {
@@ -4282,6 +4291,9 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                                 assert!(sp.look.hflip, "side-0 BodyGrd shuriken must be hflipped");
                                 assert_eq!(b.objects.get(r).pos.z, 0, "BodyGrd shuriken must be at z=0");
                                 saw_shur = true;
+                                if !b.is_dimmed() {
+                                    saw_shur_undimmed = true;
+                                }
                             }
                             _ => {}
                         }
@@ -4289,7 +4301,7 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                     b.tick(&idle, TickEvents::default());
                 }
                 assert!(saw_a4 && saw_a3, "BodyGrd ShadowMan must play anim 4 (appear) and anim 3 (vanish)");
-                assert!(saw_shur, "BodyGrd must spawn shadow-shuriken");
+                assert!(saw_shur && saw_shur_undimmed, "BodyGrd must rain shadow-shuriken in real-time after undimming");
                 tested_bg = true;
                 break;
             }
@@ -4350,31 +4362,313 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                 let mut saw_g_body = false;
                 let mut saw_b_a4 = false;
                 let mut saw_b_a11 = false;
+                let mut saw_b_a12 = false;
                 let mut saw_b_cape = false;
+                let mut saw_simul = false;
                 b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
-                for _ in 0..240 {
+                for _ in 0..760 {
+                    let mut g_vis = false;
+                    let mut b_vis = false;
                     for r in b.objects.in_order() {
                         let sp = b.objects.sprite(r);
                         match sprite_name(sp) {
-                            Some("gospel") if b.objects.get(r).anim == 3 => saw_g_a3 = true,
+                            Some("gospel") => {
+                                if b.visible_to(r, 0) { g_vis = true; }
+                                if b.objects.get(r).anim == 3 { saw_g_a3 = true; }
+                            }
                             Some("gospel-body-1") => saw_g_body = true,
                             Some("bass") => {
+                                if b.visible_to(r, 0) { b_vis = true; }
                                 let a = b.objects.get(r).anim;
                                 if a == 4 { saw_b_a4 = true; }
                                 if a == 11 { saw_b_a11 = true; }
+                                if a == 12 { saw_b_a12 = true; }
                             }
                             Some("bass-cape") => saw_b_cape = true,
                             _ => {}
                         }
                     }
+                    if g_vis && b_vis { saw_simul = true; }
                     b.tick(&idle, TickEvents::default());
                 }
+                assert!(saw_simul, "Darkness must show Gospel and Bass simultaneously during intro");
                 assert!(saw_g_a3 && saw_g_body, "Darkness Gospel must play anim 3 and spawn gospel-body-1..3");
-                assert!(saw_b_a4 && saw_b_a11 && saw_b_cape, "Darkness Bass must play anim 4/11 and spawn bass-cape");
+                assert!(
+                    saw_b_a4 && saw_b_a11 && saw_b_a12 && saw_b_cape,
+                    "Darkness Bass must play anim 4/11/12 and spawn bass-cape"
+                );
                 tested_dk = true;
                 break;
             }
         }
         assert!(tested_dk, "must test Darkness PA within 80 seeds");
+    }
+}
+
+/// Batch 0 ROM-fidelity regressions:
+/// - S-245 `BodyGrd`: undims after ShadowMan vanishes; 18 shurikens rain in real time and are dodgeable;
+/// - `KnightMn`: full ~230+f ROM cadence (`Atk4A` idle mace, 28f gravity drop, 30f land pause, `anim 7`+30f, `anim 9` 60f, jump exit);
+/// - `Jealosy`: deals `50 * N` Null (piercing Guard/Invis) WITHOUT destroying opponent's queued hand chips in EXE2.
+#[test]
+fn exe2_batch0_bodygrd_knightman_and_jealosy_rom_fidelity() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let mut base = builds.new_build(&content, "").unwrap();
+    builds.take_preset(&content, &mut base, "style_type", "custom").unwrap();
+    builds.take_preset(&content, &mut base, "style_element", "heat").unwrap();
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    let sprite_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+
+    // 1. S-245 BodyGrd: screen undims before shurikens hit; stationary target takes hits in real time,
+    //    and moving opponent dodges shurikens during the 15f telegraph!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(
+                &content,
+                &make_folder(
+                    &content,
+                    &[
+                        ("dropdown", '*'), ("dropdown", '*'), ("dropdown", '*'), ("dropdown", '*'), ("dropdown", '*'),
+                        ("antidmg", '*'), ("antidmg", '*'), ("antidmg", '*'), ("antidmg", '*'), ("antidmg", '*'),
+                        ("shadoman", 'S'), ("shadoman", 'S'), ("shadoman", 'S'), ("shadoman", 'S'), ("shadoman", 'S'),
+                    ],
+                    ("cannon", 'A'),
+                    None,
+                ),
+            )
+            .unwrap();
+        let dd_h = ids::chip(&content, "exe2", "dropdown").unwrap();
+        let ad_h = ids::chip(&content, "exe2", "antidmg").unwrap();
+        let sm_h = ids::chip(&content, "exe2", "shadoman").unwrap();
+        let mut tested = false;
+        for seed in 1..=80u32 {
+            let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut probe = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                probe.tick(&idle, TickEvents::default());
+                if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            let dd = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == dd_h));
+            let ad = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == ad_h));
+            let sm = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == sm_h));
+            if let (Some(dd), Some(ad), Some(sm)) = (dd, ad, sm) {
+                let (mut b, _, _) = start_fight_with_picks(
+                    &content,
+                    &p0_side,
+                    &base,
+                    &[ScreenChoice::Pick(dd as u8), ScreenChoice::Pick(ad as u8), ScreenChoice::Pick(sm as u8)],
+                    seed,
+                );
+                let p1 = b.player(1).unwrap();
+                b.objects.get_mut(p1).hp = 3000;
+                b.objects.get_mut(p1).max_hp = 3000;
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+                let mut saw_dim = false;
+                for _ in 0..260 {
+                    b.tick(&idle, TickEvents::default());
+                    if b.is_dimmed() {
+                        saw_dim = true;
+                    } else if saw_dim {
+                        break;
+                    }
+                }
+                assert!(saw_dim && !b.is_dimmed(), "BodyGrd dim must end after ShadowMan vanishes");
+                assert_eq!(
+                    b.objects.get(p1).hp,
+                    3000,
+                    "BodyGrd must NOT deal shuriken damage during time-freeze!"
+                );
+                // Now run real-time frames: stationary p1 gets pelted by all 18 x 100 = 1800 shurikens!
+                for _ in 0..420 {
+                    b.tick(&idle, TickEvents::default());
+                }
+                assert_eq!(
+                    b.objects.get(p1).hp,
+                    1200,
+                    "BodyGrd must rain 18 x 100 = 1800 shuriken damage in real time on stationary target"
+                );
+                tested = true;
+                break;
+            }
+        }
+        assert!(tested, "must test BodyGrd real-time rain");
+    }
+
+    // 2. KnightMan: spawns idle mace (`gater-4`), plays `anim 9` recovery and `anim 10/11` jump exit,
+    //    and dimming duration is ROM-accurate (>= 220 ticks, not 77 ticks!).
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("knightmn", 'K'); 5], ("cannon", 'A'), None))
+            .unwrap();
+        let kn_h = ids::chip(&content, "exe2", "knightmn").unwrap();
+        let mut tested = false;
+        for seed in 1..=60u32 {
+            let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut probe = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                probe.tick(&idle, TickEvents::default());
+                if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            if let Some(slot) = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == kn_h)) {
+                let (mut b, _, _) =
+                    start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(slot as u8)], seed);
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+                let mut dim_ticks = 0usize;
+                let mut saw_dim = false;
+                let mut saw_idle_mace = false;
+                let mut saw_anim9 = false;
+                let mut saw_anim10 = false;
+                let mut max_exit_z = 0i32;
+                for _ in 0..450 {
+                    for r in b.objects.in_order() {
+                        let sp = b.objects.sprite(r);
+                        match sprite_name(sp) {
+                            Some("gater-4") if b.objects.get(r).anim == 11 => saw_idle_mace = true,
+                            Some("knightman") => {
+                                let o = b.objects.get(r);
+                                if o.anim == 9 { saw_anim9 = true; }
+                                if o.anim == 10 { saw_anim10 = true; }
+                                if saw_anim10 && o.pos.z > max_exit_z {
+                                    max_exit_z = o.pos.z;
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    b.tick(&idle, TickEvents::default());
+                    if b.is_dimmed() {
+                        saw_dim = true;
+                        dim_ticks += 1;
+                    } else if saw_dim {
+                        break;
+                    }
+                }
+                assert!(saw_dim && !b.is_dimmed(), "KnightMn dim must finish cleanly");
+                assert!(dim_ticks >= 220, "KnightMn dim must last >= 220f (got {dim_ticks}f)");
+                assert!(saw_idle_mace, "KnightMn must spawn Atk4A idle mace overlay");
+                assert!(saw_anim9 && saw_anim10, "KnightMn must play anim 9 recovery and anim 10 jump crouch");
+                assert!(max_exit_z > 120 * 0x10000, "KnightMn must leap upward off-screen on leave (max_z={max_exit_z})");
+                tested = true;
+                break;
+            }
+        }
+        assert!(tested, "must test KnightMn ROM timings");
+    }
+
+    // 3. Jealosy (`0x080C73B8`): deals `50 * N` Null (piercing Guard/Invis) WITHOUT destroying p1's queued chips!
+    {
+        let mut p0_side = base.clone();
+        p0_side
+            .set_folder(&content, &make_folder(&content, &[("jealosy", 'E'); 5], ("cannon", 'A'), None))
+            .unwrap();
+        let mut p1_side = base.clone();
+        p1_side
+            .set_folder(&content, &make_folder(&content, &[("cannon", 'A'); 5], ("cannon", 'A'), None))
+            .unwrap();
+        let jl_h = ids::chip(&content, "exe2", "jealosy").unwrap();
+        let cn_h = ids::chip(&content, "exe2", "cannon").unwrap();
+        let mut tested = false;
+        for seed in 1..=60u32 {
+            let mut m = Match { sides: [p0_side.clone(), p1_side.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut probe = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                probe.tick(&idle, TickEvents::default());
+                if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            let h1 = probe.custom.sides[1].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            let jl = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == jl_h));
+            let cns: Vec<u8> = (0..h1)
+                .filter(|&i| slot_chip(&probe, 1, i).is_some_and(|fc| fc.id == cn_h))
+                .take(3)
+                .map(|i| i as u8)
+                .collect();
+            if let Some(jl_slot) = jl {
+                if cns.len() == 3 {
+                    let mut m2 =
+                        Match { sides: [p0_side.clone(), p1_side.clone()], ..Match::empty(&content, "exe2").unwrap() };
+                    m2.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+                    let mut b = Battle::new(m2.round(&content, seed), content.clone());
+                    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+                    let mut picked0 = false;
+                    let mut idx1 = 0usize;
+                    let mut saw_custom = false;
+                    for _ in 0..450 {
+                        if b.custom.sides[0].screen.is_some() || b.custom.sides[1].screen.is_some() {
+                            saw_custom = true;
+                        }
+                        let in0 = if let Some(scr) = b.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
+                            if scr.phase.is_picking() && !picked0 {
+                                picked0 = true;
+                                PlayerTick { choice: Some(ScreenChoice::Pick(jl_slot as u8)), ..Default::default() }
+                            } else {
+                                ok.clone()
+                            }
+                        } else {
+                            PlayerTick::default()
+                        };
+                        let in1 = if let Some(scr) = b.custom.sides[1].screen.as_ref().filter(|s| s.phase.chooses()) {
+                            if scr.phase.is_picking() && idx1 < cns.len() {
+                                let c = cns[idx1];
+                                idx1 += 1;
+                                PlayerTick { choice: Some(ScreenChoice::Pick(c)), ..Default::default() }
+                            } else {
+                                ok.clone()
+                            }
+                        } else {
+                            PlayerTick::default()
+                        };
+                        b.tick(&[in0, in1], TickEvents::default());
+                        if saw_custom && b.custom.sides[0].screen.is_none() && b.custom.sides[1].screen.is_none() {
+                            break;
+                        }
+                    }
+                    for _ in 0..80 {
+                        b.tick(&idle, TickEvents::default());
+                    }
+                    let p1 = b.player(1).unwrap();
+                    assert_eq!(b.hands[1].remaining(), 3, "p1 must hold 3 chips before Jealosy");
+                    b.tick(
+                        &[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()],
+                        TickEvents::default(),
+                    );
+                    let mut saw_dim = false;
+                    for _ in 0..240 {
+                        b.tick(&idle, TickEvents::default());
+                        if b.is_dimmed() {
+                            saw_dim = true;
+                        } else if saw_dim {
+                            break;
+                        }
+                    }
+                    assert!(saw_dim && !b.is_dimmed(), "Jealosy dim must finish cleanly");
+                    assert_eq!(b.objects.get(p1).hp, 850, "Jealosy must deal 3 x 50 = 150 Null damage");
+                    assert_eq!(
+                        b.hands[1].remaining(),
+                        3,
+                        "EXE2 Jealosy must NOT destroy opponent's queued hand chips!"
+                    );
+                    tested = true;
+                    break;
+                }
+            }
+        }
+        assert!(tested, "must test Jealosy ROM fidelity");
     }
 }

@@ -858,6 +858,7 @@ local KNIGHT_RING_STEPS: { { number } } = {
 }
 
 type KnightBallState = { kx: number, ky: number, tick: number, step_idx: number }
+type KnightManState = { stage: number, vz: number, behind_body: boolean, ball_active: boolean }
 
 local KNIGHT_BALL_KIND = new.kind {
     id = "navis/knight-ball",
@@ -885,7 +886,6 @@ local KNIGHT_BALL_KIND = new.kind {
             me.collision:set_hit_effect(sparks.breaking)
             me.collision:set_region(nil)
             me.collision:present()
-            battle.play_sound(SFX.charge_shot)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
@@ -933,6 +933,62 @@ local KNIGHT_BALL_KIND = new.kind {
             c:present()
             me:update_sprite_while_dimmed()
         else
+            local owner = me.related1
+            if owner and owner.lifecycle ~= "destroy" then
+                (owner.state :: KnightManState).ball_active = false
+            end
+            me:destroy()
+        end
+    end,
+}
+
+-- AE2E `Atk4A_KnightBallIdle` (`0x080AEA24`, spawner `0x080AEB3C`):
+-- KnightMan's held mace overlay (`10-38`, `SpriteNoShadow`, `flip = alliance ^ 1`),
+-- mirroring KnightMan's `anim` (`0..12`) and applying `dy = -1, dz = -1` while `behind_body` (`obj[+0xC] != 0`).
+local KNIGHT_IDLE_BALL_KIND = new.kind {
+    id = "navis/knight-idle-ball",
+    pool = "attack",
+    update = function(me: Object)
+        local l = me.lifecycle
+        local owner = me.related1
+        if l == "init" then
+            if not owner or battle.over() then
+                me:free()
+                return
+            end
+            me.visible = owner.visible
+            local sp = me.sprite
+            sp:load(SPR.knight_ball)
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(owner.alliance, 1))
+            me.anim, me.anim_loaded = owner.anim, 0xFF
+            me.pos = owner.pos
+            me.run_while_dimmed = true
+            me:set_lifecycle("update")
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+        elseif l == "update" then
+            if not owner or battle.over() or owner.lifecycle == "destroy" or not owner.visible then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local os = owner.state :: KnightManState
+            local p = owner.pos
+            if os.behind_body then
+                me.pos = Vec3.new(p.x, int.i32(p.y - 0x10000), int.i32(p.z - 0x10000))
+            else
+                me.pos = p
+            end
+            me.visible = owner.visible
+            if me.anim ~= owner.anim then
+                me.anim, me.anim_loaded = owner.anim, 0xFF
+            end
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+        else
             me:destroy()
         end
     end,
@@ -941,42 +997,115 @@ local KNIGHT_BALL_KIND = new.kind {
 local KNIGHTMAN_CTRL = new.kind {
     id = "navis/knightman-controller",
     pool = "effect",
+    state = { stage = "u8", vz = "i32", behind_body = "bool", ball_active = "bool" },
     update = h.navi_phases {
         name = "KnightMn",
         appear = function(me: Object): boolean
+            local s = me.state :: KnightManState
             if me.phase_init == 0 then
-                h.begin_navi(me, SPR.knightman, false, "ground", SFX.appear)
+                -- AE2E `Act2D_KnightMan` (`0x08097B5C` + `0x08097BE4`):
+                -- Spawn `Atk4A` idle mace, drop from `z = 100` with `vz = 0, g = 0.25 px/f^2` (`0x4000`, 28f),
+                -- then `SFX 0x7E` + `shake_camera(1, 15)` + `anim 12` + `30`f landing pause!
+                h.begin_navi(me, SPR.knightman, false, "ground", SFX.navi_appear)
                 me.anim, me.anim_loaded = 11, 0xFF
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0x64_0000)
-                me.timer = 14
+                s.stage = 0
+                s.vz = 0
+                s.behind_body = true
+                s.ball_active = false
+                local idle_ball = battle.spawn(KNIGHT_IDLE_BALL_KIND)
+                if idle_ball then
+                    idle_ball.related1 = me
+                    idle_ball.panel_x, idle_ball.panel_y = me.panel_x, me.panel_y
+                    idle_ball.alliance, idle_ball.flip = me.alliance, me.flip
+                    idle_ball.run_while_dimmed = true
+                end
                 me.phase_init = 4
             end
-            local p = me.pos
-            local nz = math.max(0, int.i32(p.z - 0x07_8000))
-            me.pos = Vec3.new(p.x, p.y, nz)
+            if s.stage == 0 then
+                s.vz = int.i32(s.vz + 0x4000)
+                local p = me.pos
+                local nz = int.i32(p.z - s.vz)
+                if nz <= 0 then
+                    me.pos = Vec3.new(p.x, p.y, 0)
+                    battle.shake_camera(1, 15)
+                    battle.play_sound(SFX.prism_land)
+                    me.anim, me.anim_loaded = 12, 0xFF
+                    me.timer = 30 -- AE2E `0x08097C26`: 30f landing pause
+                    s.stage = 1
+                else
+                    me.pos = Vec3.new(p.x, p.y, nz)
+                end
+            else
+                me.timer -= 1
+                if me.timer <= 0 then
+                    me:update_sprite_while_dimmed()
+                    return true
+                end
+            end
             me:update_sprite_while_dimmed()
-            me.timer -= 1
-            if me.timer <= 0 then
-                me.pos = Vec3.new(p.x, p.y, 0)
-                me.anim, me.anim_loaded = 12, 0xFF
-                battle.shake_camera(1, 15)
-                battle.play_sound(SFX.prism_land)
-                return true
+            return false
+        end,
+        leave = function(me: Object): boolean
+            local s = me.state :: KnightManState
+            if me.phase_init == 0 then
+                -- AE2E `0x08097D30`: `anim 10` (`6E` crouch) -> `anim 11` jump upward (`z += 8 px/f` to `z > 140`) -> `30`f wait.
+                me.anim, me.anim_loaded = 10, 0xFF
+                s.stage = 0
+                me.timer = 6
+                me.phase_init = 4
+            end
+            if s.stage == 0 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    me.anim, me.anim_loaded = 11, 0xFF
+                    s.stage = 1
+                end
+            elseif s.stage == 1 then
+                local p = me.pos
+                local nz = int.i32(p.z + 0x08_0000)
+                me.pos = Vec3.new(p.x, p.y, nz)
+                if nz > 140 * 0x10000 then
+                    me.visible = false
+                    me.timer = 30 -- AE2E `0x08097D66`: 30f wait after leaving screen
+                    s.stage = 2
+                end
+            else
+                me.timer -= 1
+                if me.timer <= 0 then
+                    return true
+                end
+            end
+            if me.visible then
+                me:update_sprite_while_dimmed()
             end
             return false
         end,
-        leave = h.leave_standard(),
         effect = function(me: Object)
+            local s = me.state :: KnightManState
             if me.phase_init == 0 then
+                -- AE2E `0x08097C6C`: clear `behind_body` (`obj[+0xC] = 0`), play `anim 7` (`10E`) -> hold `30`f (`0x08097C9A`).
+                s.behind_body = false
                 me.anim, me.anim_loaded = 7, 0xFF
-                me.timer = 14
+                s.stage = 0
+                me.timer = 10
                 me.phase_init = 4
-            elseif me.phase_init == 4 then
+            elseif s.stage == 0 then
                 me.timer -= 1
                 if me.timer <= 0 then
+                    s.stage = 1
+                    me.timer = 30
+                end
+            elseif s.stage == 1 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    -- AE2E `0x08097CAC`: `anim 8` + `SFX 0x7F` + spawn `Atk 0x4D` (26f orbit), wait until ball ends.
                     me.anim, me.anim_loaded = 8, 0xFF
+                    battle.play_sound(SFX.charge_shot)
+                    s.ball_active = true
                     local ball = battle.spawn(KNIGHT_BALL_KIND)
                     if ball then
+                        ball.related1 = me
                         ball.panel_x, ball.panel_y = me.panel_x, me.panel_y
                         ball.alliance, ball.flip = me.alliance, me.flip
                         ball.element = 0
@@ -984,13 +1113,22 @@ local KNIGHTMAN_CTRL = new.kind {
                         ball:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
                         local bs = ball.state :: KnightBallState
                         bs.kx, bs.ky = me.panel_x, me.panel_y
+                    else
+                        s.ball_active = false
                     end
-                    me.timer = 34
-                    me.phase_init = 8
+                    s.stage = 2
+                end
+            elseif s.stage == 2 then
+                if not s.ball_active then
+                    -- AE2E `0x08097CE6`: `anim 9` (`9E` recovery) held for `60`f (`0x3C`)!
+                    me.anim, me.anim_loaded = 9, 0xFF
+                    me.timer = 60
+                    s.stage = 3
                 end
             else
                 me.timer -= 1
                 if me.timer <= 0 then
+                    me.anim, me.anim_loaded = 0, 0xFF
                     h.end_navi(me)
                     return
                 end

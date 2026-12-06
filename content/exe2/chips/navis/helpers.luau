@@ -302,6 +302,7 @@ function helpers.begin_navi(
     s.palette = 0
     s.white = false
     s.alpha = nil
+    s.mosaic = nil
     s.color_shader = 0
     -- AE2E `SpriteSetFlip`: `08-*` boss Navis face left (`alliance ^ 1`), while `10-2d` Roll (`0x080AC97E`)
     -- and `00-00` MegaMan (`0x08085024`, `0x080A1F3A`, `0x080B833C`) face right (`alliance`).
@@ -419,6 +420,7 @@ local function sync_companion_from_owner(me: Object, owner: Object, spec: Compan
     me.pos = Vec3.new(p.x, int.i32(p.y + spec.dy * 0x10000), int.i32(p.z + spec.dz * 0x10000))
     me.visible = owner.visible
     me.sprite.alpha = owner.sprite.alpha
+    me.sprite.mosaic = owner.sprite.mosaic
     if spec.sync_shader then
         me.sprite.palette = owner.sprite.palette
         me.sprite.color_shader = owner.sprite.color_shader
@@ -496,6 +498,169 @@ function helpers.spawn_gospel_bodies(owner: Object, owner_tag: number?)
     helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_1, owner_tag)
     helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_2, owner_tag)
     helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_3, owner_tag)
+end
+
+-- AE2E `Atk96_GospelBreath` (`0x080B9564`, spawner `0x080B97B6`):
+-- Shared by `FireGspl..WoodGspl` (`Act57` `sub=0..3`) and `Darkness` PA (`Act57` `sub=4`).
+-- Spawns 3 cascading columns (`col = 0, 1, 2`, `3`f apart):
+--   - `col == 0`: single panel `(gx + dir, 2)`, `z = 0`, `anim 0` (`6`f) -> `anim 1` (`180`f) -> `anim 2` (`8`f)
+--   - `col == 1..2`: `1x3` column `(gx + (col + 1)*dir, 1..3)`, `z = -10`, `anim 3` (`180`f) -> `anim 4` (`8`f)
+-- Palette on `10-60` (`0x080B9618`): `0` Fire, `1` Aqua, `2` Elec, `3` Wood, `4` Darkness.
+-- Collision (`0x080B95E2`, `byte5 = 1`): `collision.breaking` (`Mask 0x0A`), `hit_mod = 3`, hits once per column.
+type GospelBreathState = {
+    col: number,
+    pal: number,
+    spread_timer: number,
+    life: number,
+    stage: number,
+    hit_once: boolean,
+}
+
+local GOSPEL_BREATH_KIND: Kind
+
+local function spawn_gospel_breath_seg(
+    owner: Object,
+    col: number,
+    px: number,
+    py: number,
+    elem: number,
+    pal: number,
+    damage_word: number
+): Object?
+    if not field.valid(px, py) then
+        return nil
+    end
+    local seg = battle.spawn(GOSPEL_BREATH_KIND)
+    if not seg then
+        return nil
+    end
+    seg.panel_x, seg.panel_y = px, py
+    seg.alliance, seg.flip = owner.alliance, owner.flip
+    seg.element = elem
+    seg.run_while_dimmed = true
+    seg:set_damage_word(damage_word)
+    local s = seg.state :: GospelBreathState
+    s.col = col
+    s.pal = pal
+    return seg
+end
+
+GOSPEL_BREATH_KIND = new.kind {
+    id = "navis/gospel-breath",
+    pool = "attack",
+    state = { col = "u8", pal = "u8", spread_timer = "u8", life = "u8", stage = "u8", hit_once = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: GospelBreathState
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(helpers.SPR.gospel_breath)
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp.palette = s.pal
+            me:set_coordinates_from_panel()
+            if s.col == 0 then
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                me.anim, me.anim_loaded = 0, 0xFF
+                s.stage = 0
+                me.timer = 0
+            else
+                me.pos = Vec3.new(me.pos.x, me.pos.y, -0x0A_0000)
+                me.anim, me.anim_loaded = 3, 0xFF
+                s.stage = 1
+                me.timer = 0
+            end
+            s.spread_timer = 3
+            s.life = 180
+            s.hit_once = false
+            me.run_while_dimmed = true
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.breaking, collision.hits_navis, 3)
+            me.collision:set_hit_effect(if me.element == 0 then sparks.breaking else sparks.of_element(me.element))
+            me.collision:set_region(if s.col == 0 then regions.single else regions.wide)
+            me.collision:present()
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if not s.hit_once and c.hit_flags ~= 0 then
+                s.hit_once = true
+                c:set_region(nil)
+            end
+
+            -- AE2E `0x080B9790`: highlight covered panel(s) while active (`stage < 2`).
+            if s.stage < 2 then
+                field.highlight(me.panel_x, me.panel_y)
+                if s.col > 0 then
+                    if field.valid(me.panel_x, me.panel_y - 1) then
+                        field.highlight(me.panel_x, me.panel_y - 1)
+                    end
+                    if field.valid(me.panel_x, me.panel_y + 1) then
+                        field.highlight(me.panel_x, me.panel_y + 1)
+                    end
+                end
+            end
+
+            if s.stage == 0 then
+                -- `col == 0` startup `anim 0` (`6E`, 3 frames) -> `anim 1` (`8L`).
+                me.timer += 1
+                if me.timer >= 6 then
+                    me.anim, me.anim_loaded = 1, 0xFF
+                    s.stage = 1
+                end
+            elseif s.stage == 1 then
+                if s.spread_timer > 0 then
+                    s.spread_timer -= 1
+                    if s.spread_timer == 0 and s.col < 2 then
+                        local dir = if me.alliance == 0 then 1 else -1
+                        local word = int.u32(me.damage + me.stamina * 0x10000)
+                        spawn_gospel_breath_seg(me, s.col + 1, me.panel_x + dir, me.panel_y, me.element, s.pal, word)
+                    end
+                end
+                s.life -= 1
+                if s.life <= 0 then
+                    c:set_region(nil)
+                    me.anim, me.anim_loaded = if s.col == 0 then 2 else 4, 0xFF
+                    me.timer = 8
+                    s.stage = 2
+                end
+            else
+                me.timer -= 1
+                if me.timer <= 0 then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+            end
+
+            if not s.hit_once and s.stage < 2 then
+                c:present()
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+function helpers.spawn_gospel_breath(owner: Object, px: number, py: number, elem: number, pal: number, damage_word: number): Object?
+    return spawn_gospel_breath_seg(owner, 0, px, py, elem, pal, damage_word)
 end
 
 local function anti_navi_waits(side: number): boolean
@@ -595,6 +760,7 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
                     me.visible = false
                     me.sprite.white = false
                     me.sprite.alpha = nil
+                    me.sprite.mosaic = nil
                     me.sprite.color_shader = 0
                     if me.action == LEAVE then
                         me:set_action(POST_WAIT)
@@ -610,9 +776,11 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
                 local t = me.timer - 1
                 me.timer = int.u16(t)
                 if t <= 0 then
-                    local user = me.related1 or battle.player(me.alliance)
-                    if user then
-                        warp_user(user, false)
+                    if not spec.user_stays then
+                        local user = me.related1 or battle.player(me.alliance)
+                        if user then
+                            warp_user(user, false)
+                        end
                     end
                     me:set_action(UNDIM)
                 end
@@ -623,9 +791,11 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
             end
         else
             me.visible = false
-            local user = me.related1 or battle.player(me.alliance)
-            if user then
-                dimming.show_user(user)
+            if not spec.user_stays then
+                local user = me.related1 or battle.player(me.alliance)
+                if user then
+                    dimming.show_user(user)
+                end
             end
             dimming.finish(me)
         end
