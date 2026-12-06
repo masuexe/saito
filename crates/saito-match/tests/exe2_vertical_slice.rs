@@ -1,6 +1,6 @@
 //! End-to-end Phase 4 Vertical Slice verification for EXE2 (`Mega Man Battle Network 2` / `Rockman EXE 2`):
-//! - Three PvP ruleset presets: `official` (Capcom Official 2002: `mega_copies=1`, `giga_copies=1`, `star_total=5`),
-//!   `legacy_collection` (LC Vol. 1 Online: `giga_copies=1`, `giga_total=1` Gospel cap), and `unrestricted`.
+//! - Three PvP ruleset presets: `unrestricted` (default), `legacy_collection` (LC Vol. 1 Online: `giga_copies=1`,
+//!   `giga_total=1` Gospel cap), and `official` (Capcom Official 2002: `mega_copies=1`, `giga_copies=1`, `star_total=5`).
 //! - Build choices, growth defaults (`HP 1000 / HubStyle 500`, `RegMB 50`, `Buster 5/5/5`, `Style V3`), and UI visibility.
 //! - All 6 Styles in live combat (`Normal`, `Guts`, `Custom`, `Team`, `Shield`, `HubStyle`).
 //! - V3 Elemental Charge Shots (`Elec`, `Heat`, `Aqua`, `Wood`) and `Shadow` `StepSwrd` override.
@@ -133,9 +133,9 @@ fn exe2_rulesets_official_legacy_collection_and_unrestricted() {
     assert_eq!(
         rulesets.presets.iter().map(|p| p.name.clone()).collect::<Vec<_>>(),
         [
-            Name::Preset("official".into()),
-            Name::Preset("legacy_collection".into()),
             Name::Preset("unrestricted".into()),
+            Name::Preset("legacy_collection".into()),
+            Name::Preset("official".into()),
         ]
     );
 
@@ -3282,22 +3282,29 @@ fn exe2_style_rom_fidelity_audit_regressions() {
         }
         assert_eq!(aqua_lockout, 14, "Aqua Bubbler Charge Shot must apply 15f A-button chip lockout (14 after exit-tick decay)");
 
-        // Wait for lockout to drain, then fire uncharged Buster and let recovery finish naturally -> 10f lockout!
+        // Wait for lockout to drain, then fire uncharged Buster and let recovery enter 10f HOLD -> 10f lockout (`0x080865B4`)!
         for _ in 0..20 {
             b.tick(&idle, TickEvents::default());
         }
         b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
         let mut buster_lockout = 0u8;
         let mut was_buster = false;
-        for _ in 0..25 {
+        let mut finished_buster = false;
+        for _ in 0..30 {
             b.tick(&idle, TickEvents::default());
             let in_buster = running_content_action(&b, p0).is_some_and(|h| content.defs.action(h).key.contains("buster"));
-            if was_buster && !in_buster {
-                buster_lockout = b.actors.get(a0).lockout;
+            if in_buster {
+                buster_lockout = buster_lockout.max(b.actors.get(a0).lockout);
+            } else if was_buster {
+                finished_buster = true;
             }
             was_buster = in_buster;
         }
-        assert_eq!(buster_lockout, 9, "MegaBuster natural recovery end must apply 10f A-button chip lockout (9 after exit-tick decay)");
+        assert!(finished_buster, "MegaBuster recovery + HOLD must finish cleanly within 30 ticks");
+        assert_eq!(
+            buster_lockout, 9,
+            "MegaBuster RECOVER -> HOLD transition must apply 10f A-button chip lockout (9 after transition-tick decay)"
+        );
 
         // Wait for lockout to drain, fire uncharged Buster, and cancel recovery with UP -> 0f lockout!
         for _ in 0..15 {
@@ -5990,5 +5997,242 @@ fn exe2_elemball_sparker_burner_rom_fidelity() {
             }
         }
         assert!(saw_blind_at_body, "MagnetMn hit must spawn 14-0b Blind visual at body origin!");
+    }
+}
+
+#[test]
+fn exe2_shield_and_hubstyle_guard_uses_rom_0c03_anim_3_and_fade_5() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let mut normal = builds.new_build(&content, "").unwrap();
+    normal.set_folder(&content, &make_folder(&content, &[("guard", '*'); 5], ("cannon", 'A'), Some(0))).unwrap();
+    let mut shield_style = builds.new_build(&content, "").unwrap();
+    builds.take_preset(&content, &mut shield_style, "style_type", "shield").unwrap();
+    builds.take_preset(&content, &mut shield_style, "style_element", "wood").unwrap();
+    let mut hub_style = builds.new_build(&content, "").unwrap();
+    builds.take_preset(&content, &mut hub_style, "style_type", "hub").unwrap();
+
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    // 1. Shield Style & HubStyle `B+Back` (`sub=2`, `AE2E 0x08087438[2]`): `0c-03` anim 3 up -> anim 5 fade!
+    for (style_build, label) in [(&shield_style, "ShieldStyle"), (&hub_style, "HubStyle")] {
+        let (mut b, _, _) = start_fight_with_picks(&content, style_build, &normal, &[], 301);
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        b.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        let mut saw_up_3 = false;
+        let mut saw_fade_5 = false;
+        let mut bad_anims = Vec::new();
+        for _ in 0..45 {
+            b.tick(&idle, TickEvents::default());
+            for r in b.objects.in_order() {
+                let obj = b.objects.get(r);
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("guard-shield") {
+                    match obj.anim {
+                        3 => saw_up_3 = true,
+                        5 => saw_fade_5 = true,
+                        other => bad_anims.push(other),
+                    }
+                }
+            }
+        }
+        assert!(bad_anims.is_empty(), "{label} B+Back must only use 0c-03 anims 3 and 5, saw {bad_anims:?}");
+        assert!(saw_up_3, "{label} B+Back must raise classic 0c-03 anim 3 shield (`0x0C030380`)");
+        assert!(saw_fade_5, "{label} B+Back must fade with 0c-03 anim 5 (`Effect00[0x36]`)");
+    }
+
+    // 2. `Guard` battle chip (`sub=0`, `AE2E 0x08087438[0]`): still uses `0c-03` anim 0 up -> anim 2 fade!
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &normal, &normal, &[ScreenChoice::Pick(0)], 302);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        let mut saw_up_0 = false;
+        let mut saw_fade_2 = false;
+        for _ in 0..45 {
+            b.tick(&idle, TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("guard-shield") {
+                    match b.objects.get(r).anim {
+                        0 => saw_up_0 = true,
+                        2 => saw_fade_2 = true,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        assert!(saw_up_0 && saw_fade_2, "Guard chip must still use 0c-03 anim 0 -> fade anim 2");
+    }
+}
+
+#[test]
+fn exe2_megabuster_hold_recovery_rapid_chain_and_open_panel_scan() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let mut normal = builds.new_build(&content, "").unwrap();
+    // Custom Rapid Lv.5 (`BusterRapidDelayTable[4]` = {2,4,6,8,10,12}); use Wind to place an own obstacle at (3,2).
+    normal.set_folder(&content, &make_folder(&content, &[("wind", '*')], ("cannon", 'A'), Some(0))).unwrap();
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    // 1. Mid-recovery B tap is NOT buffered, whereas B during 10f HOLD chains a 2nd shot cleanly!
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &normal, &normal, &[], 311);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        let tap_b = [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()];
+
+        // Fire shot 1 (`t=0` hold B, `t=1` release B -> SHOOT 2f -> fire at t=3 -> RECOVER 6f -> HOLD at t=9).
+        b.tick(&tap_b, TickEvents::default());
+        b.tick(&idle, TickEvents::default()); // t=1: enter SHOOT
+        b.tick(&idle, TickEvents::default()); // t=2: s.timer=1
+        b.tick(&idle, TickEvents::default()); // t=3: fires shot 1 (5 dmg), RECOVER=6
+        assert_eq!(1000 - b.objects.get(p1).hp, 0);
+        // Tap B DURING RECOVER (t=4 hold, t=5 release): must NOT buffer a 2nd shot!
+        b.tick(&tap_b, TickEvents::default());
+        b.tick(&idle, TickEvents::default());
+        for _ in 0..20 {
+            b.tick(&idle, TickEvents::default());
+        }
+        assert_eq!(1000 - b.objects.get(p1).hp, 5, "Tapping B during RECOVER must NOT buffer a 2nd shot");
+        assert!(running_content_action(&b, p0).is_none(), "HOLD must finish cleanly back to Idle");
+
+        // Fire shot 2 and chain shot 3 DURING the 10f HOLD window (phase = 8)!
+        b.tick(&tap_b, TickEvents::default());
+        b.tick(&idle, TickEvents::default());
+        let mut saw_hold = false;
+        let mut chained = false;
+        for _ in 0..15 {
+            let in_hold = running_content_action(&b, p0).is_some_and(|h| content.defs.action(h).key.contains("buster"))
+                && b.actors.get(a0).attack.step == 0x8;
+            if in_hold {
+                saw_hold = true;
+                b.tick(&tap_b, TickEvents::default());
+                b.tick(&idle, TickEvents::default());
+                chained = true;
+                break;
+            }
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(saw_hold && chained, "MegaBuster must enter 0x8 HOLD and chain on B tap");
+        for _ in 0..25 {
+            b.tick(&idle, TickEvents::default());
+        }
+        assert_eq!(
+            1000 - b.objects.get(p1).hp,
+            15,
+            "1 initial + 1 shot + 1 HOLD-chained shot = 15 total damage"
+        );
+    }
+
+    // 2. Holding B starting in HOLD preserves charge across natural HOLD completion AND step-cancel!
+    for cancel_with_step in [false, true] {
+        let (mut b, _, _) = start_fight_with_picks(&content, &normal, &normal, &[], 312);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..12 {
+            b.tick(&idle, TickEvents::default());
+            if running_content_action(&b, p0).is_some() && b.actors.get(a0).attack.step == 0x8 {
+                break;
+            }
+        }
+        assert_eq!(b.actors.get(a0).attack.step, 0x8, "expected buster in HOLD");
+        let hold_b = [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()];
+        if cancel_with_step {
+            b.tick(&hold_b, TickEvents::default());
+            b.tick(&[PlayerTick { held: keys::B | keys::UP, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        } else {
+            for _ in 0..15 {
+                b.tick(&hold_b, TickEvents::default());
+            }
+        }
+        assert!(
+            b.actors.get(a0).charge_counter > 0,
+            "B-charge accumulated in HOLD must be preserved on exit (cancel_with_step={cancel_with_step})"
+        );
+    }
+
+    // 3. Open-panel scan mask (`0x15800000` for side 0): friendly WindBox on (3,2) (`0x20000000`) is ignored!
+    //    Old `0x3F880080` would stop at (3,2) and give delay[0] = 2f; ROM mask scans past (3,2) to P1 (>= 6f).
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &normal, &normal, &[ScreenChoice::Pick(0)], 313);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        for _ in 0..150 {
+            b.tick(&idle, TickEvents::default());
+        }
+        assert!(!b.is_dimmed(), "Wind dimming sequence must be finished before firing Buster");
+        assert!(
+            b.field.flags(3, 2) & 0x2A00_0000 != 0,
+            "friendly WindBox obstacle must be active on (3,2)"
+        );
+        let p1_x = b.objects.get(p1).panel.x;
+        let expected_open = (p1_x - 3) as usize;
+        let expected_delay = [2usize, 4, 6, 8, 10, 12][expected_open];
+        assert!(expected_delay >= 6, "expected open scan past (3,2), got {expected_delay}f");
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        b.tick(&idle, TickEvents::default());
+        let mut recover_ticks = 0usize;
+        for _ in 0..20 {
+            b.tick(&idle, TickEvents::default());
+            if running_content_action(&b, p0).is_some() && b.actors.get(a0).attack.step == 0x4 {
+                recover_ticks += 1;
+            } else if recover_ticks > 0 {
+                break;
+            }
+        }
+        assert_eq!(
+            recover_ticks, expected_delay,
+            "Open-panel scan must ignore friendly WindBox at (3,2) and give Rapid Lv.5 delay[{expected_open}] = {expected_delay}f, got {recover_ticks}f"
+        );
+    }
+}
+
+#[test]
+fn exe2_charge_timings_match_rom_table_across_all_elements() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let hold_b = [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()];
+
+    // Verified against AE2E `0x08089380` / AE2J `0x080890F4` (`10 + ceil(0xFFFF / inc)`):
+    let cases: [(&str, Option<&str>, i64, usize); 9] = [
+        ("normal", None, 5, 71),
+        ("normal", None, 2, 171),
+        ("custom", Some("elec"), 5, 91),
+        ("custom", Some("elec"), 1, 181),
+        ("custom", Some("heat"), 5, 61),
+        ("custom", Some("heat"), 1, 141),
+        ("custom", Some("aqua"), 5, 41),
+        ("custom", Some("aqua"), 1, 121),
+        ("custom", Some("wood"), 5, 61),
+    ];
+
+    for (seed_i, &(st, elem, charge_lv, expected_tick)) in cases.iter().enumerate() {
+        let mut s0 = builds.new_build(&content, "").unwrap();
+        builds.take_preset(&content, &mut s0, "style_type", st).unwrap();
+        if let Some(el) = elem {
+            builds.take_preset(&content, &mut s0, "style_element", el).unwrap();
+        }
+        s0.set_fact(&content, "buster_charge", &[Fact::Value(Value::Int(charge_lv))]).unwrap();
+        let s1 = builds.new_build(&content, "").unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &s0, &s1, &[], 320 + seed_i as u32);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        for tick in 1..=expected_tick {
+            b.tick(&hold_b, TickEvents::default());
+            let lv = b.actors.get(a0).charge_level;
+            if tick <= 10 {
+                assert_eq!(lv, 0, "{st}/{elem:?} Lv.{charge_lv} charge must stay 0 at tick {tick}");
+            } else if tick < expected_tick {
+                assert_eq!(lv, 1, "{st}/{elem:?} Lv.{charge_lv} must stay level 1 at tick {tick}/{expected_tick}");
+            } else {
+                assert_eq!(lv, 2, "{st}/{elem:?} Lv.{charge_lv} must reach full charge at exact ROM tick {expected_tick}");
+            }
+        }
     }
 }

@@ -38,13 +38,15 @@ export struct NaviCard {
 
 // One of the build's choices the build's navi has: an optional heading ("STYLE", "ELEMENT"), its presets by name, in
 // capitals ("LIGHT", "DARK"), the one the build is on, the choice's place among the game's (its focus key's index),
-// and the number of equal-width grid columns (0: single auto-sized row).
+// the number of grid columns (0: single auto-sized row), and an optional split count separating the left and right
+// grid boxes (e.g. EXE2's 2×2 elemental Styles on the left + 1×2 Normal/HubStyle on the right).
 export struct NaviChoice {
     label: string,
     presets: [string],
     chosen: int,
     index: int,
     columns: int,
+    split: int,
 }
 
 // One of the forms the selector offers: its face, its name, whether the build has it, whether the build's problems are
@@ -402,8 +404,31 @@ component ChoiceSeg inherits Rectangle {
         y: root.label-h;
         width: parent.width;
         height: root.box-h;
-        property <length> cell-w: self.width / root.cols;
-        Rectangle {
+        property <bool> is-split: root.choice.split > 0;
+        property <length> split-gap: self.is-split ? 8px : 0px;
+        property <length> cell-w: max(0px, (self.width - self.split-gap) / root.cols);
+        property <int> left-cols: self.is-split ? max(1, ceil(root.choice.split / root.rows)) : root.cols;
+        property <int> right-cols: max(1, root.cols - self.left-cols);
+        property <length> right-x: self.left-cols * self.cell-w + self.split-gap;
+        if !self.is-split: Rectangle {
+            background: Theme.inset;
+            border-width: 1px;
+            border-color: root.frame-line;
+        }
+
+        if self.is-split: Rectangle {
+            x: 0;
+            width: parent.left-cols * parent.cell-w;
+            height: root.box-h;
+            background: Theme.inset;
+            border-width: 1px;
+            border-color: root.frame-line;
+        }
+
+        if self.is-split: Rectangle {
+            x: parent.right-x;
+            width: max(0px, parent.width - parent.right-x);
+            height: root.box-h;
             background: Theme.inset;
             border-width: 1px;
             border-color: root.frame-line;
@@ -416,10 +441,13 @@ component ChoiceSeg inherits Rectangle {
         }
 
         for preset[i] in root.choice.presets: Rectangle {
-            property <int> grid-col: mod(i, root.cols);
-            property <int> grid-row: floor(i / root.cols);
+            property <bool> in-right: parent.is-split && i >= root.choice.split;
+            property <int> local-i: self.in-right ? (i - root.choice.split) : i;
+            property <int> group-cols: parent.is-split ? (self.in-right ? parent.right-cols : parent.left-cols) : root.cols;
+            property <int> grid-col: mod(self.local-i, self.group-cols);
+            property <int> grid-row: floor(self.local-i / self.group-cols);
             property <bool> chosen: i == root.choice.chosen;
-            x: self.grid-col * parent.cell-w;
+            x: (self.in-right ? parent.right-x : 0px) + self.grid-col * parent.cell-w;
             y: self.grid-row * root.row-h;
             width: parent.cell-w;
             height: root.row-h;
@@ -463,9 +491,12 @@ component ChoiceSeg inherits Rectangle {
 
         // Dedicated chosen-cell bright frame + 3px bottom accent bar painted above all grid dividers (`S-216`).
         if root.choice.chosen >= 0 && root.choice.chosen < root.choice.presets.length: Rectangle {
-            property <int> c-col: mod(root.choice.chosen, root.cols);
-            property <int> c-row: floor(root.choice.chosen / root.cols);
-            x: self.c-col * parent.cell-w;
+            property <bool> c-in-right: parent.is-split && root.choice.chosen >= root.choice.split;
+            property <int> c-local: self.c-in-right ? (root.choice.chosen - root.choice.split) : root.choice.chosen;
+            property <int> c-group-cols: parent.is-split ? (self.c-in-right ? parent.right-cols : parent.left-cols) : root.cols;
+            property <int> c-col: mod(self.c-local, self.c-group-cols);
+            property <int> c-row: floor(self.c-local / self.c-group-cols);
+            x: (self.c-in-right ? parent.right-x : 0px) + self.c-col * parent.cell-w;
             y: self.c-row * root.row-h;
             width: parent.cell-w;
             height: root.row-h;

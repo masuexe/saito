@@ -199,10 +199,10 @@ impl Tab for Navi {
                 .filter_map(|(i, c)| {
                     let now = kit.builds.preset_of(&content, draft.side(), &c.id)?;
                     let label = crate::builds::choice_label(names, c).unwrap_or_default();
-                    let presets: Vec<slint::SharedString> = c.presets.iter().map(|p| crate::builds::preset_name(names, c, p).into()).collect();
-                    let chosen = c.presets.iter().position(|p| p.id == now.id).unwrap_or(0) as i32;
-                    let columns = if c.presets.len() >= 4 { 4 } else { 0 };
-                    Some(NaviChoice { label: label.into(), presets: ModelRc::new(VecModel::from(presets)), chosen, index: i as i32, columns })
+                    let (columns, split, order) = choice_layout(c);
+                    let presets: Vec<slint::SharedString> = order.iter().map(|&idx| crate::builds::preset_name(names, c, &c.presets[idx]).into()).collect();
+                    let chosen = order.iter().position(|&idx| c.presets[idx].id == now.id).unwrap_or(0) as i32;
+                    Some(NaviChoice { label: label.into(), presets: ModelRc::new(VecModel::from(presets)), chosen, index: i as i32, columns, split })
                 })
                 .collect();
             view.set_choices(ModelRc::new(VecModel::from(choices)));
@@ -614,19 +614,37 @@ impl Tab for Navi {
     }
 }
 
-/// Which of choice `index`'s presets the build is on (None: the build's navi has none of the choice).
+/// Visual layout for a build choice: `(columns, split, preset_order)`.
+/// EXE2's `style_type` groups the four elemental styles (`guts`, `custom`, `team`, `shield`) into a 2×2 left box
+/// and `normal` / `hub` into a 1×2 right box, while keeping `presets[0]` (`normal`) as the build default.
+fn choice_layout(choice: &saito_match::build::Choice) -> (i32, i32, Vec<usize>) {
+    if choice.id == "style_type"
+        && choice.presets.len() == 6
+        && choice.presets[0].id == "normal"
+        && choice.presets[5].id == "hub"
+    {
+        return (3, 4, vec![1, 2, 3, 4, 0, 5]);
+    }
+    let columns = if choice.presets.len() >= 4 { 4 } else { 0 };
+    (columns, 0, (0..choice.presets.len()).collect())
+}
+
+/// Which of choice `index`'s displayed slots the build is on (None: the build's navi has none of the choice).
 fn preset_at(draft: &Draft, index: i32) -> Option<i32> {
     let kit = &draft.kit;
     let choice = kit.builds.choices.get(index.max(0) as usize)?;
     let now = kit.builds.preset_of(draft.content(), draft.side(), &choice.id)?;
-    Some(choice.presets.iter().position(|p| p.id == now.id).unwrap_or(0) as i32)
+    let (_, _, order) = choice_layout(choice);
+    Some(order.iter().position(|&idx| choice.presets[idx].id == now.id).unwrap_or(0) as i32)
 }
 
-/// The build takes preset `preset` of choice `index` (past the last, the first), and the tab shows it.
+/// The build takes the preset at displayed slot `preset` of choice `index` (past the last, the first), and the tab shows it.
 fn take(tab: &mut Navi, shell: &mut Shell, draft: &mut Draft, index: i32, preset: i32) {
     let kit = draft.kit.clone();
     let Some(choice) = kit.builds.choices.get(index.max(0) as usize) else { return };
-    let Some(next) = choice.presets.get(preset.rem_euclid(choice.presets.len().max(1) as i32) as usize) else { return };
+    let (_, _, order) = choice_layout(choice);
+    let slot = preset.rem_euclid(order.len().max(1) as i32) as usize;
+    let Some(next) = order.get(slot).and_then(|&idx| choice.presets.get(idx)) else { return };
     let changed = draft.edit(|content, side| {
         let before = side.clone();
         match kit.builds.take_preset(content, side, &choice.id, &next.id) {
@@ -796,5 +814,24 @@ mod tests {
         let (summary, over) = patch_cards_budget_summary(true, None, true, rows.len(), fake_held.len());
         assert_eq!(summary.as_str(), format!("1/{}", fake_held.len()));
         assert!(!over);
+    }
+
+    #[test]
+    fn exe2_style_choice_splits_elemental_2x2_from_normal_hub_1x2() {
+        let exe2 = saito_match::testing::exe2_content();
+        let builds2 = Builds::of(&exe2, "exe2").unwrap();
+        let style2 = builds2.choices.iter().find(|c| c.id == "style_type").unwrap();
+        let (cols, split, order) = choice_layout(style2);
+        assert_eq!((cols, split), (3, 4));
+        let displayed_ids: Vec<&str> = order.iter().map(|&i| style2.presets[i].id.as_str()).collect();
+        assert_eq!(displayed_ids, ["guts", "custom", "team", "shield", "normal", "hub"]);
+
+        let elem2 = builds2.choices.iter().find(|c| c.id == "style_element").unwrap();
+        assert_eq!(choice_layout(elem2), (4, 0, vec![0, 1, 2, 3]));
+
+        let exe3 = saito_match::testing::exe3_content();
+        let builds3 = Builds::of(&exe3, "exe3").unwrap();
+        let style3 = builds3.choices.iter().find(|c| c.id == "style_type").unwrap();
+        assert_eq!(choice_layout(style3), (4, 0, (0..style3.presets.len()).collect()));
     }
 }

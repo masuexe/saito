@@ -16,7 +16,8 @@ local SHIELD = guard.action {
     id = "megaman/shield/action",
     ticks = TICKS,
     recovery_ticks = RECOVERY_TICKS,
-    shield = shield.look { anim = 0, fade_anim = 2 },
+    -- AE2E `0x08087438[2] = 0x0C030380` (`0c-03` anim 3), fade `0x08087544[2] = 0x36` -> `Effect00[0x36]` (`0c-03` anim 5, 8f).
+    shield = shield.look { anim = 3, fade_anim = 5, fade_ticks = 8 },
     counter = nil,
 }
 

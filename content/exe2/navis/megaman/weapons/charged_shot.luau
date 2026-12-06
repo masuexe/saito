@@ -12,6 +12,7 @@ local anims = require("../../../lib/anims")
 local api = require("../../../rules/api")
 local attachment = require("../../../objects/attachment")
 local bullet = require("../../../objects/bullet")
+local buster = require("./buster")
 local collision = require("../../../rules/collision")
 local element = require("@exelib/element")
 local projectile = require("../../../lib/projectile")
@@ -399,52 +400,8 @@ end
 -- =============================================================================
 type TimerState = { timer: number }
 
-local NULL_ACTION = new.action {
-    id = "megaman/charged-shot/action",
-    state = { timer = "i16" },
-    update = function(me: Object, s: TimerState)
-        local step = me.step
-        if step == SHOOT then
-            if me.step_init == 0 then
-                me:set_animation(anims.buster_shoot(me))
-                me.step_init = 4
-                me:set_status("using_action", true)
-                s.timer = 0
-            end
-            if s.timer == 2 then
-                battle.play_sound(CHARGE_SHOT_SOUND)
-                me.attack_count = projectile.fire(me, { variant = NULL_SHOT, damage = me.attack_damage, z = SHOT_Z })
-                me.step = RECOVER
-                me.step_init = 0
-                return
-            end
-            s.timer += 1
-        elseif step == RECOVER then
-            if me.step_init == 0 then
-                s.timer = me.attack_count
-                me.step_init = 4
-            end
-            if me:can_move() then
-                local dir = me:held_direction()
-                if dir ~= 0 and me:step_target(dir) ~= nil then
-                    me.related1 = nil
-                    me:exit_attack(true)
-                    me:start_move(dir)
-                    return
-                end
-            end
-            s.timer -= 1
-            if s.timer <= 0 then
-                me.related1 = nil
-                -- AE2E `ChipAct01_MegaBuster` (`0x080865B4`): natural recovery end sets `MegaManSetMinChipLockout(10)`!
-                me.attack_lockout = 10
-                me:exit_attack()
-            end
-        else
-            error(string.format("charged shot phase %#x out of range", step))
-        end
-    end,
-}
+-- AE2E `0x080864CE`: Null Charge Shot shares `ChipAct01_MegaBuster` (`SHOOT -> RECOVER -> 10f HOLD`, SFX `0x6E`).
+local NULL_ACTION = buster.shot_action("megaman/charged-shot/action", NULL_SHOT, false)
 
 local HEAT_ACTION = new.action {
     id = "megaman/charged-shot/heat-action",

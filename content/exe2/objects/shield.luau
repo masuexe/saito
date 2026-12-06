@@ -20,14 +20,14 @@ local made = common.make {
 
 shield.kind = made.kind
 
-function shield.look(spec: { anim: number, fade_anim: number? }): ReflectorShieldLook
+function shield.look(spec: { anim: number, fade_anim: number?, fade_ticks: number? }): ReflectorShieldLook
     local anim = spec.anim
     return common.look {
         sprite = SPRITE,
         anim = anim,
         palette = 0,
         fade_anim = spec.fade_anim or anim,
-        fade_ticks = FADE_TICKS,
+        fade_ticks = spec.fade_ticks or FADE_TICKS,
     }
 end
 

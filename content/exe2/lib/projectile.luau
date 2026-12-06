@@ -7,13 +7,18 @@ local shot = require("../objects/projectile")
 
 local projectile = {}
 
-local CLOSED = 0x3F880080
+-- AE2E `0x080859C8`: side 0 stops on `0x15800000` (enemy navis/obstacles/neutral obstacles), side 1 on `0x2A800000`.
+local CLOSED_FOR: { [number]: number } = {
+    [0] = 0x15800000,
+    [1] = 0x2A800000,
+}
 
 function projectile.recovery(navi: Object, x: number, y: number, rapid: number): number
+    local closed = CLOSED_FOR[navi.alliance] or CLOSED_FOR[0]
     local open = 0
     while true do
         local f = field.flags(x, y)
-        if f == 0 or bit32.btest(f, CLOSED) then
+        if f == 0 or bit32.btest(f, closed) then
             break
         end
         open += 1
