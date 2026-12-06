@@ -133,7 +133,7 @@ language = "zh-Hans"
 "dustman-sp" = { name = "尘埃人\uE003", description = "攻击前方的敌人\n前方若有物品\n则会吸收后发射" }
 "edeletbm" = { name = "K死亡光线", description = "向前方放出\n贯通的雷射!" }
 "elcpuls1" = { name = "电力脉冲1", description = "放射状的\n广范围电波攻击\n使对手麻痹" }
-"elcpuls2" = { name = "电力脉冲2", description = "放射状的\n广范围电波攻击\n使对手麻痹" }
+"elcpuls2" = { name = "电力脉冲2", description = "放射状的\n广范围电波攻击\n将对手吸引过来" }
 "elcpuls3" = { name = "电力脉冲3", description = "放射状的\n广范围电波攻击\n赋予HP BUG" }
 "elecdrgn" = { name = "电力龙", description = "向最接近敌人\n所在列放出龙!\n攻击纵向2列!" }
 "elecman" = { name = "电力人", description = "对自身周围\n2格范围内\n施展落雷攻击!" }
