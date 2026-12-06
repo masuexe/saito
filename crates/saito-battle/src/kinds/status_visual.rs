@@ -135,17 +135,22 @@ fn follow(b: &mut Battle, r: ObjectRef) {
         }
     }
     let owner = b.objects.get(r).related[0].expect("a status visual without its owner");
-    let place = b.game_rules().effects.status_visual.place;
-    let (dx, dz) = match place {
-        StatusVisualPlace::AttachPoint => crate::kinds::player::attach_point(b, owner, ATTACH_POINT),
-        // (0x080E235A: toward the enemy side by the visual's own side.)
-        StatusVisualPlace::StatusMark => {
-            let o = b.objects.get(owner);
-            let Some((x, z)) = b.content.identity(o.identity).status_mark else {
-                panic!("identity {:?} has no `status_mark`, where its status visual sits (0x08011878)", b.content.identity(o.identity).key)
-            };
-            let toward = if b.objects.get(r).alliance == 0 { 1 } else { -1 };
-            (x as i32 * toward, z as i32)
+    let rules = b.game_rules().effects.status_visual;
+    let place = rules.place;
+    let (dx, dz) = if status == Status::Blindness && rules.blind_at_origin {
+        (0, 0)
+    } else {
+        match place {
+            StatusVisualPlace::AttachPoint => crate::kinds::player::attach_point(b, owner, ATTACH_POINT),
+            // (0x080E235A: toward the enemy side by the visual's own side.)
+            StatusVisualPlace::StatusMark => {
+                let o = b.objects.get(owner);
+                let Some((x, z)) = b.content.identity(o.identity).status_mark else {
+                    panic!("identity {:?} has no `status_mark`, where its status visual sits (0x08011878)", b.content.identity(o.identity).key)
+                };
+                let toward = if b.objects.get(r).alliance == 0 { 1 } else { -1 };
+                (x as i32 * toward, z as i32)
+            }
         }
     };
     let p = b.objects.get(owner).pos;

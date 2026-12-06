@@ -637,6 +637,7 @@ local ROCKCUBE_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.neutral_object, collision.everything, 3)
+            me.collision.self_damage = 0
             me.collision:set_hit_effect(sparks.breaking)
             me.collision:set_region(nil)
             me.collision:present()
@@ -867,6 +868,7 @@ local WINDBOX_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision.self_damage = 0
             me.collision:set_region(regions.single)
             me.collision:present()
             battle.play_sound(WIND_SOUND)
@@ -1091,6 +1093,7 @@ local SUMMON_OBJ_KIND = new.kind {
             else
                 me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
             end
+            me.collision.self_damage = 0
             if s.drop_ticks > 0 then
                 me.collision:set_region(nil)
             else
@@ -1663,6 +1666,7 @@ local CATCHER_UFO_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision.self_damage = 0
             me.collision:set_region(regions.single)
             me.collision:present()
             battle.play_sound(ZAPRING_SOUND)

@@ -39,5 +39,9 @@ collision.piercing_slash_break = new.collision { side0 = 0x80002006, side1 = 0x4
 collision.poison_mask = new.collision { side0 = 0xa0000002, side1 = 0x50000002, row_offset = 0x280 }
 collision.thrown_object = new.collision { side0 = 0xa0000008, side1 = 0x50000008, row_offset = 0x288 }
 collision.attack_object = new.collision { side0 = 0xa0000000, side1 = 0x50000000, row_offset = 0x290 }
+-- AE2E `gCollisionMaskTable[0x25]` (`Atk1C_ElemBall` `vuln_idx`):
+-- Absorbs attacks from both sides (`0xC0000000`), detects opposing push (`0x0C00`), and
+-- collides with opposing Navis/obstacles + neutral obstacles, while ignoring own side's Navi/own_object!
+collision.elemball_target = new.collision { side0 = 0xd5800f02, side1 = 0xea800f02, row_offset = 0x128 }
 
 return collision

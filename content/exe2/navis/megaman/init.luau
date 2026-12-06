@@ -41,7 +41,7 @@ local navi: NaviDef = {
         ai_index = 0,
         aura_anim = 0,
         chip_icons_at = { 0, -55 },
-        status_mark = { 8, 50 },
+        status_mark = { 0, 40 },
     },
 }
 

@@ -749,6 +749,7 @@ local PHARAOH_CUBE_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.neutral_object, collision.everything, 3)
+            me.collision.self_damage = 0
             me.collision:set_hit_effect(sparks.breaking)
             me.collision:set_region(nil)
             me.collision:present()

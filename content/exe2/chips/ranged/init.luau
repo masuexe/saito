@@ -36,6 +36,7 @@ local MAGBOMB_FIELD_FX = new.effect { sprite = asset.sprite("magbomb-field"), an
 local MUZZLE_FX = new.effect { sprite = asset.sprite("spreader-muzzle"), anim = 0, palette = 0, steps = 7 }
 local BURNER_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 1, palette = 0, steps = 20 }
 local SPICE_SPORE_FX = new.effect { sprite = asset.sprite("spice-bloom"), anim = 0, palette = 0, steps = 15 }
+local SPARKER_FX = new.effect { sprite = asset.sprite("sparker-fx"), anim = 0, palette = 0, steps = 30 } -- AE2E `Eff00[0x46]`: `"10-54"`
 
 local SPREADER_SOUND = asset.sound("spreader") -- SFX `0x7D`
 local THROW_SOUND = asset.sound("minibomb-throw") -- SFX `0x77`
@@ -242,6 +243,7 @@ local FIRERAT_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.neutral_object, collision.everything, 0)
+            me.collision.self_damage = 0
             me.collision:set_region(regions.single)
             me.collision:present()
             obstacle.register(me, me.alliance, 1)
@@ -1004,58 +1006,69 @@ local BURNER_ACTION = new.action {
     state = { timer = "u16" },
     update = function(me: Object, s: ActTimer)
         if me.step_init == 0 then
-            me:set_animation(anims.idle(me))
+            me:set_animation(anims.THROW_ARM)
             me:set_status("using_action", true)
-            if me.has_collision then
-                me.collision:set_region(nil)
+            if field.solid(me.panel_x, me.panel_y) then
+                if me.has_collision then
+                    me.collision:set_region(nil)
+                end
+                -- AE2E `ChipAct31_Burner` (`0x08087E60`): erupt `"10-18"` Heat pillar on MegaMan's OWN panel first!
+                local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
+                hitbox.spawn(me, {
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
+                    element = 1, -- fire
+                    z = 0,
+                    region = regions.single,
+                    hit_effect = sparks.fire,
+                    target = collision.hits_navis,
+                    self_type = collision.attack,
+                    damage = bit32.band(word, 0xFFFF),
+                    stamina = bit32.rshift(word, 16),
+                    hit_mod = 3,
+                    active = 15,
+                })
+                battle.region_effects(me.panel_x, me.panel_y, regions.single, me.alliance, BURNER_PILLAR_FX, 0)
+                battle.play_sound(HEAT_PILLAR_SOUND)
             end
-            -- Erupt `"10-18"` Heat pillar on MegaMan's OWN panel `(me.panel_x, me.panel_y)` first!
-            local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-            hitbox.spawn(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = 1, -- fire
-                z = 0,
-                region = regions.single,
-                hit_effect = sparks.fire,
-                target = collision.hits_navis,
-                self_type = collision.attack,
-                damage = bit32.band(word, 0xFFFF),
-                stamina = bit32.rshift(word, 16),
-                hit_mod = 3,
-                active = 15,
-            })
-            battle.region_effects(me.panel_x, me.panel_y, regions.single, me.alliance, BURNER_PILLAR_FX, 0)
-            battle.play_sound(HEAT_PILLAR_SOUND)
             s.timer = 0
             me.step_init = 4
             return
         end
         s.timer += 1
         if s.timer == 10 then
-            -- 10f later: erupt on the 4 orthogonal neighbor panels `(x+-1, y), (x, y+-1)`!
+            -- 10f later (`0x08087F0A`): erupt on the 4 solid orthogonal neighbor panels `(x+-1, y), (x, y+-1)`!
             local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-            hitbox.spawn(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = 1, -- fire
-                z = 0,
-                region = regions.beside,
-                hit_effect = sparks.fire,
-                target = collision.hits_navis,
-                self_type = collision.attack,
-                damage = bit32.band(word, 0xFFFF),
-                stamina = bit32.rshift(word, 16),
-                hit_mod = 3,
-                active = 15,
-            })
-            battle.region_effects(me.panel_x, me.panel_y, regions.beside, me.alliance, BURNER_PILLAR_FX, 0)
+            local dmg = bit32.band(word, 0xFFFF)
+            local stam = bit32.rshift(word, 16)
+            local neighbors = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } }
+            for _, off in neighbors do
+                local nx, ny = me.panel_x + off[1], me.panel_y + off[2]
+                if field.valid(nx, ny) and field.solid(nx, ny) then
+                    hitbox.spawn(me, {
+                        panel_x = nx,
+                        panel_y = ny,
+                        element = 1, -- fire
+                        z = 0,
+                        region = regions.single,
+                        hit_effect = sparks.fire,
+                        target = collision.hits_navis,
+                        self_type = collision.attack,
+                        damage = dmg,
+                        stamina = stam,
+                        hit_mod = 3,
+                        active = 15,
+                    })
+                    battle.region_effects(nx, ny, regions.single, me.alliance, BURNER_PILLAR_FX, 0)
+                end
+            end
             battle.play_sound(HEAT_PILLAR_SOUND)
         elseif s.timer >= 28 then
             if me.has_collision then
                 me.collision:set_region(regions.single)
                 me:update_collision_panels()
             end
+            me.attack_lockout = math.max(me.attack_lockout, 48)
             me:exit_attack()
         end
     end,
@@ -1162,29 +1175,35 @@ end
 
 -- Sparker (`Chip 253`, AE2E `ChipAct48` `0x080888B0`):
 -- Elec Style gate (`api.style_element == "elec"`), charges `+1` Elec dmg every `2`f while `A` held (max `+100`),
--- then fires wide Elec burst (`SFX 0xBB`)!
-type SparkerState = { timer: number, charge_ticks: number, fired: boolean, fizzle: boolean }
+-- Sparker (`ChipAct48` `0x080888B0..0x0808899C`): Elec-Style gated!
+-- While holding A (`0x08088904`), drains `1` caster HP every `2`f (stopping at `1` HP, NO +100 cap!),
+-- flashing white and adding `+1` Elec damage per `1` HP drained. On A release, plays `anim 54` (`0x36`),
+-- fires `3x3` (`regions.square`, AE2E region `0x0E`) around caster with `"10-54"` (`Eff00[0x46]`) & `SFX 0xBB`,
+-- then holds `30`f (`0x1E`)!
+type SparkerState = { timer: number, drain_tick: number, drained: number, phase: number, fizzle: boolean }
 
 local SPARKER_ACTION = new.action {
     id = "sparker/action",
-    state = { timer = "u16", charge_ticks = "u16", fired = "bool", fizzle = "bool" },
+    state = { timer = "u16", drain_tick = "u8", drained = "u16", phase = "u8", fizzle = "bool" },
     update = function(me: Object, s: SparkerState)
         if me.step_init == 0 then
             if api.style_element(me.alliance) ~= "elec" then
                 api.start_fizzle(me)
                 s.timer = 0
-                s.charge_ticks = 0
-                s.fired = false
+                s.drain_tick = 0
+                s.drained = 0
+                s.phase = 0
                 s.fizzle = true
                 me.step_init = 4
                 return
             end
-            me:set_animation(anims.ZAPRING)
+            me:set_animation(anims.idle(me))
             me:open_counter_window()
             me:set_status("using_action", true)
             s.timer = 0
-            s.charge_ticks = 0
-            s.fired = false
+            s.drain_tick = 1
+            s.drained = 0
+            s.phase = 0
             s.fizzle = false
             me.step_init = 4
             return
@@ -1196,41 +1215,56 @@ local SPARKER_ACTION = new.action {
             end
             return
         end
-        if not s.fired then
-            if me:held("a") and s.charge_ticks < 200 then
-                s.charge_ticks += 1
-                me.sprite.white = (s.charge_ticks % 2 == 1)
-                return
+        if s.phase == 0 then
+            -- Charge loop (`0x08088904`): drain 1 HP & add +1 Elec damage every 2f down to 1 HP!
+            s.drain_tick -= 1
+            if s.drain_tick == 0 then
+                s.drain_tick = 2
+                me.sprite.white = true
+                if me.hp > 1 then
+                    me.hp = me.hp - 1
+                    s.drained += 1
+                end
+            else
+                me.sprite.white = false
             end
-            me.sprite.white = false
-            s.fired = true
-            s.timer = 0
-            local bonus = math.min(100, math.floor(s.charge_ticks / 2))
-            local word = int.u32(math.min(9999, me.attack_damage + bonus) + me.hit_param * 0x10000 + me.extra)
-            local tx = me.panel_x + me.facing
-            battle.play_sound(LIGHTNING_SOUND)
-            battle.palette_flash(0, 4, false, false)
-            if field.valid(tx, me.panel_y) then
-                hitbox.spawn(me, {
-                    panel_x = tx,
-                    panel_y = me.panel_y,
-                    element = 3, -- elec
-                    z = 0,
-                    region = regions.wide,
-                    hit_effect = sparks.elec,
-                    target = collision.hits_navis,
-                    self_type = collision.attack,
-                    damage = bit32.band(word, 0xFFFF),
-                    stamina = bit32.rshift(word, 16),
-                    hit_mod = 3,
-                })
-                battle.region_effects(tx, me.panel_y, regions.wide, me.alliance, PARA_FX, 0)
+            if not me:held("a") then
+                me.sprite.white = false
+                me:set_animation(anims.KUNAI_THROW) -- AE2E `0x08088930`: `anim 0x36` (54)
+                s.phase = 1
+                s.timer = 0
             end
             return
         end
+        if s.phase == 1 then
+            s.timer += 1
+            if s.timer < 6 then
+                return
+            end
+            s.phase = 2
+            s.timer = 0
+            local dmg = math.min(9999, me.attack_damage + s.drained + bit32.band(me.extra, 0xFFFF))
+            battle.play_sound(LIGHTNING_SOUND)
+            hitbox.spawn(me, {
+                panel_x = me.panel_x,
+                panel_y = me.panel_y,
+                element = 3, -- elec
+                z = 0,
+                region = regions.square,
+                hit_effect = sparks.elec,
+                target = collision.hits_navis,
+                self_type = collision.attack,
+                damage = dmg,
+                stamina = me.hit_param,
+                hit_mod = 3,
+            })
+            battle.region_effects(me.panel_x, me.panel_y, regions.square, me.alliance, SPARKER_FX, 0)
+            return
+        end
         s.timer += 1
-        if s.timer >= 20 then
+        if s.timer >= 30 then
             me.sprite.white = false
+            me.attack_lockout = math.max(me.attack_lockout, 1)
             me:exit_attack()
         end
     end,

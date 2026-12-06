@@ -1800,6 +1800,11 @@ pub enum HitterGain {
 pub struct StatusVisualRules {
     /// Where it sits on the navi, and the hit marker with it.
     pub place: StatusVisualPlace,
+    /// When true (EXE2 `gStatusVisualTable[1]` = `14-0b`, `z = 0`), the
+    /// blindness visual sits directly at the navi's origin `(0, 0)` instead of
+    /// above its head at `status_mark` / `attach_point`.
+    #[serde(default)]
+    pub blind_at_origin: bool,
 }
 
 /// Where the status visual sits, and the hit marker (`sub_80E8124`'s

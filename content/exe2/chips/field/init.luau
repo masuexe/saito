@@ -472,6 +472,7 @@ local TIMEBOM_OBJ = new.kind {
                 return
             end
             me:setup_collision(collision.neutral_object, collision.everything, 3)
+            me.collision.self_damage = 0
             me.collision:set_region(regions.single)
             me.collision:present()
             battle.play_sound(TICK_SOUND)
@@ -828,6 +829,7 @@ local SENSOR_OBJ = new.kind {
                 return
             end
             me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision.self_damage = 0
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
@@ -1225,6 +1227,7 @@ local REMOBIT_BOX_OBJ = new.kind {
                 return
             end
             me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision.self_damage = 0
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
@@ -1630,6 +1633,7 @@ local METEOR_ROD_OBJ = new.kind {
                 return
             end
             me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision.self_damage = 0
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
