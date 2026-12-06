@@ -286,47 +286,57 @@ local UTIL_CTRL = new.kind {
                     -- Escape!
                     battle.play_sound(ESCAPE_SOUND)
                 elseif s.mode == 8 then
-                    -- Jealosy (`0x080C73B8`): destroys opponent's remaining queued hand chips and deals `N` hits (`10`f apart) of `50` Null!
+                    -- Jealosy (`0x080C73B8`): counts opponent's remaining queued chips `N = mm[+0x1A]`
+                    -- and deals `N` hits (`10`f apart) of `50` Null (`self_idx = 0x0C` `0x80030040`:
+                    -- Guard-Breaking + Invis/Mercy-piercing, NO chip destruction in EXE2!).
                     local opp = battle.player(opp_side)
-                    local destroyed = 0
-                    local cur = battle.hand_cursor(opp_side)
-                    for _ = 1, 10 do
-                        local ch = battle.hand_entry(opp_side, cur, "chip") :: Chip?
-                        if ch == nil then
-                            break
+                    local n = 0
+                    if opp and not opp:status("dead") then
+                        local cur = battle.hand_cursor(opp_side)
+                        for slot = cur, 4 do
+                            if battle.hand_entry(opp_side, slot, "chip") ~= nil then
+                                n += 1
+                            else
+                                break
+                            end
                         end
-                        destroyed += 1
-                        battle.advance_hand(opp_side)
-                        cur = battle.hand_cursor(opp_side)
-                    end
-                    if opp and opp.chips_held > destroyed then
-                        destroyed = opp.chips_held
-                    end
-                    if opp then
-                        opp.chips_held = 0
-                    end
-                    if opp and not opp:status("dead") and destroyed > 0 then
-                        s.unit_dmg = bit32.band(dimming_chips.damage_plus(me, s.bonus), 0xFFFF)
-                        s.waves_left = destroyed - 1
-                        hitbox.dim(me, {
-                            panel_x = opp.panel_x,
-                            panel_y = opp.panel_y,
-                            element = 0,
-                            z = 0,
-                            region = regions.single,
-                            hit_effect = sparks.chip_destruction,
-                            target = collision.hits_navis,
-                            self_type = collision.chip_destroy_break,
-                            damage = s.unit_dmg,
-                            stamina = me.stamina,
-                            hit_mod = 3,
-                        })
-                        battle.play_sound(BLAST_SOUND)
-                        me.timer = if s.waves_left > 0 then 10 else 24
-                        me.phase_init = 4
-                        return
+                        if opp.chips_held > n then
+                            n = opp.chips_held
+                        end
                     else
-                        battle.play_sound(APPEAR_SOUND)
+                        for _, act in battle.alive_actors(opp_side) do
+                            if not act:status("dead") then
+                                n += act.chips_held
+                            end
+                        end
+                    end
+                    if n > 0 then
+                        s.unit_dmg = bit32.band(dimming_chips.damage_plus(me, s.bonus), 0xFFFF)
+                        s.waves_left = n - 1
+                        local struck = false
+                        for _, act in battle.alive_actors(opp_side) do
+                            if not act:status("dead") then
+                                hitbox.dim(me, {
+                                    panel_x = act.panel_x,
+                                    panel_y = act.panel_y,
+                                    element = 0,
+                                    z = 0,
+                                    region = regions.single,
+                                    hit_effect = sparks.breaking,
+                                    target = collision.hits_navis,
+                                    self_type = collision.piercing_break,
+                                    damage = s.unit_dmg,
+                                    stamina = me.stamina,
+                                    hit_mod = 3,
+                                })
+                                struck = true
+                            end
+                        end
+                        if struck then
+                            me.timer = if s.waves_left > 0 then 10 else 30
+                            me.phase_init = 4
+                            return
+                        end
                     end
                 else
                     -- Poltrgst (`0x080C7B9C` + `0x08084D20`): hurls ALL eligible field obstacles on BOTH sides at opponent actors for `200` Null each!
@@ -373,24 +383,29 @@ local UTIL_CTRL = new.kind {
                         battle.play_sound(GRABRVNG_SOUND)
                         me.timer = if s.waves_left > 0 then 30 else 24
                     else
-                        local opp = battle.player(opp_side)
-                        if opp and not opp:status("dead") then
-                            hitbox.dim(me, {
-                                panel_x = opp.panel_x,
-                                panel_y = opp.panel_y,
-                                element = 0,
-                                z = 0,
-                                region = regions.single,
-                                hit_effect = sparks.chip_destruction,
-                                target = collision.hits_navis,
-                                self_type = collision.chip_destroy_break,
-                                damage = s.unit_dmg,
-                                stamina = me.stamina,
-                                hit_mod = 3,
-                            })
-                            battle.play_sound(BLAST_SOUND)
+                        local struck = false
+                        for _, act in battle.alive_actors(opp_side) do
+                            if not act:status("dead") then
+                                hitbox.dim(me, {
+                                    panel_x = act.panel_x,
+                                    panel_y = act.panel_y,
+                                    element = 0,
+                                    z = 0,
+                                    region = regions.single,
+                                    hit_effect = sparks.breaking,
+                                    target = collision.hits_navis,
+                                    self_type = collision.piercing_break,
+                                    damage = s.unit_dmg,
+                                    stamina = me.stamina,
+                                    hit_mod = 3,
+                                })
+                                struck = true
+                            end
                         end
-                        me.timer = if s.waves_left > 0 then 10 else 24
+                        if not struck then
+                            s.waves_left = 0
+                        end
+                        me.timer = if s.waves_left > 0 then 10 else 30
                     end
                     return
                 end

@@ -107,7 +107,9 @@ local FX = {
     countdown_3 = new.effect { sprite = SPR.charge_glow, anim = 0, palette = 0, steps = 20 },
     countdown_2 = new.effect { sprite = SPR.charge_glow, anim = 1, palette = 0, steps = 20 },
     countdown_1 = new.effect { sprite = SPR.charge_glow, anim = 2, palette = 0, steps = 25 },
-    darkness_breath = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 4, steps = 28 },
+    countdown_bass_3 = new.effect { sprite = SPR.charge_glow, anim = 0, palette = 0, steps = 12 },
+    countdown_bass_2 = new.effect { sprite = SPR.charge_glow, anim = 1, palette = 0, steps = 12 },
+    countdown_bass_1 = new.effect { sprite = SPR.charge_glow, anim = 2, palette = 0, steps = 12 },
     darkness_pillar = new.effect { sprite = SPR.darkness_pillar, anim = 0, palette = 0, steps = 12 },
     hvystamp_boot = new.effect { sprite = SPR.hvystamp_boot, anim = 0, palette = 0, steps = 20 },
     gtsshoot_trail = new.effect { sprite = SPR.gtsshoot_trail, anim = 0, palette = 0, steps = 10 },
@@ -118,6 +120,7 @@ local SFX = {
     buster = asset.sound("buster-shot"), -- 0x6E
     recover = asset.sound("sfx-recover"), -- 0x72
     appear = asset.sound("appear"), -- 0x92
+    navi_appear = asset.sound("navi-appear"), -- 0xDE
     cannon = asset.sound("cannon"), -- 0x74
     sword = asset.sound("sword-swing"), -- 0x75
     blast = asset.sound("hit-bomb"), -- 0x76
@@ -1908,15 +1911,25 @@ local BIGHEART_CTRL = new.kind {
 
 -- =============================================================================
 -- 14. BodyGrd (`301`): AE2E `DimChip2E` (`0x080C69CC`) + `Act 0x4A` (`0x080A0BB4`) + `Atk 0x23` (`0x080A9A84`):
---     - Bypasses `AntiNavi`; ShadowMan (`08-03`) rains `18` shurikens (`10-1c`) every `20`f (`SFX 0xB7` -> `0x7B`)
---       at the living enemy with the **lowest current HP** (`0x080A0E0E`), `collision.slash` (`Mask 0x22`), `hit_mod = 1`!
+--     - Bypasses `AntiNavi`; MegaMan stays on the field (`user_stays = true`) while ShadowMan (`08-03`)
+--       appears `+20*dir` px in front (`anim 4` 6f `SFX 0xDE` -> `anim 0` 30f + 60f -> `anim 3` 6f `SFX 0x91` -> 15f),
+--       then **releases time-freeze** (`DimChip2E` waits 15f and undims)!
+--     - In **real-time** (pauses during any subsequent dimming chip, `0x080A0D4A`), rains `18` `Atk 0x23`
+--       shurikens (`10-1c`, `run_while_dimmed = false`) every `20`f (`SFX 0xB7`) at the opponent Navi
+--       (PvP `0x080A0E2E`) or highest-HP living enemy (PvE `0x080A0E0E`):
+--       each highlights target panel `15`f (visible at `timer == 7`), lands with `SFX 0x7B`,
+--       `collision.slash`, `hit_mod = 1` (flinch without mercy flash), stays active `2`f / stuck `30`f, blinks `60`f.
 -- =============================================================================
-local function lowest_hp_enemy_target(side: number): (number?, number?)
+local function bodygrd_enemy_target(side: number): (number?, number?)
     local opp_side = bit32.bxor(side, 1)
+    local opp = battle.player(opp_side)
+    if opp and not opp:status("dead") and opp.hp > 0 then
+        return opp.panel_x, opp.panel_y
+    end
     local best: Object? = nil
-    for _, opp in battle.alive_actors(opp_side) do
-        if best == nil or opp.hp < best.hp then
-            best = opp
+    for _, act in battle.alive_actors(opp_side) do
+        if act.hp > 0 and (best == nil or act.hp >= best.hp) then
+            best = act
         end
     end
     if best then
@@ -1925,17 +1938,175 @@ local function lowest_hp_enemy_target(side: number): (number?, number?)
     return nil, nil
 end
 
+type BodyGrdShurikenState = { stage: number, hit_once: boolean }
+
+local BODYGRD_SHURIKEN_KIND = new.kind {
+    id = "pa/bodygrd-shuriken",
+    pool = "attack",
+    state = { stage = "u8", hit_once = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: BodyGrdShurikenState
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = false
+            local sp = me.sprite
+            sp:load(SPR.shadow_shuriken)
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.run_while_dimmed = false
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.slash, collision.hits_navis, 1)
+            me.collision:set_hit_effect(sparks.plain)
+            me.collision:set_region(nil)
+            s.stage = 0
+            s.hit_once = false
+            me.timer = 15
+            me:set_lifecycle("update")
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if not s.hit_once and c.hit_flags ~= 0 then
+                s.hit_once = true
+                c:set_region(nil)
+            end
+
+            if s.stage == 0 then
+                -- AE2E `0x080A9B64`: highlight target panel 15f; reveal `10-1c anim 0` at `timer == 7`;
+                -- impact at `timer == 0` with `SFX 0x7B` and active `hit_mod = 1` slash collision.
+                field.highlight(me.panel_x, me.panel_y)
+                if me.timer == 7 then
+                    me.visible = true
+                    me.anim, me.anim_loaded = 0, 0xFF
+                end
+                me.timer -= 1
+                if me.timer == 0 then
+                    s.stage = 1
+                    me.timer = 30
+                    battle.play_sound(SFX.crack)
+                    c:set_region(regions.single)
+                    c:present()
+                end
+            elseif s.stage == 1 then
+                -- AE2E `0x080A9BA2`: hitbox stays active 2f (`timer == 28` disables), stays stuck 30f.
+                if me.timer == 28 then
+                    c:set_region(nil)
+                end
+                me.timer -= 1
+                if me.timer == 0 then
+                    c:set_region(nil)
+                    s.stage = 2
+                    me.timer = 60
+                elseif not s.hit_once and me.timer > 28 then
+                    c:present()
+                end
+            else
+                -- AE2E `0x080A9BC0`: blink every 2f for 60f, then destroy.
+                me.timer -= 1
+                if me.timer == 0 then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                me.visible = bit32.btest(me.timer, 2)
+            end
+
+            if me.visible then
+                me:update_sprite()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type BodyGrdRainState = { left: number }
+
+local BODYGRD_RAIN_KIND = new.kind {
+    id = "pa/bodygrd-rain",
+    pool = "effect",
+    state = { left = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: BodyGrdRainState
+        if l == "init" then
+            me.visible = false
+            me.run_while_dimmed = false
+            -- AE2E `0x080A0D6E`: `count = 19` decremented before spawn -> 18 shurikens, `timer = 20`f apart.
+            s.left = 19
+            me.timer = 20
+            me:set_lifecycle("update")
+        elseif l == "update" then
+            if battle.over() then
+                me:set_lifecycle("destroy")
+                return
+            end
+            me.timer -= 1
+            if me.timer > 0 then
+                return
+            end
+            s.left -= 1
+            if s.left == 0 then
+                me:set_lifecycle("destroy")
+                return
+            end
+            local tx, ty = bodygrd_enemy_target(me.alliance)
+            if not tx or not ty then
+                me:set_lifecycle("destroy")
+                return
+            end
+            local sh = battle.spawn(BODYGRD_SHURIKEN_KIND)
+            if sh then
+                sh.panel_x, sh.panel_y = tx, ty
+                sh.alliance, sh.flip = me.alliance, me.flip
+                sh.element = 0
+                sh.run_while_dimmed = false
+                sh:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+            end
+            local cx, _ = field.center(tx, ty)
+            local dir = if me.alliance == 0 then 1 else -1
+            battle.effect(Vec3.new(int.i32(cx - dir * 60 * 0x10000), 0, 60 * 0x10000), FX.puff, me.alliance)
+            battle.play_sound(SFX.shuriken_throw)
+            me.timer = 20
+        else
+            me:destroy()
+        end
+    end,
+}
+
 local BODYGRD_CTRL = new.kind {
     id = "pa/bodygrd-controller",
     pool = "effect",
-    state = { hits = "u8", vanished = "bool" },
+    state = { stage = "u8" },
     update = navi_helpers.navi_phases {
         name = "BodyGrd",
         no_anti_navi = true,
+        user_stays = true,
+        pre_wait = 30,
+        post_wait = 15,
         appear = function(me: Object): boolean
             if me.phase_init == 0 then
-                navi_helpers.begin_navi(me, SPR.shadoman, false, "ground", SFX.appear)
-                -- AE2E `Act4A` (`0x080A0C7A`): appear `anim 4` (6f) -> `anim 0`
+                navi_helpers.begin_navi(me, SPR.shadoman, true, "ground", SFX.navi_appear)
+                -- AE2E `0x080A0C14..0x080A0C22`: ShadowMan stands `+20*dir` px in front of MegaMan.
+                local dir = if me.alliance == 0 then 1 else -1
+                me.pos = Vec3.new(int.i32(me.pos.x + dir * 20 * 0x10000), me.pos.y, 0)
+                -- AE2E `Act4A` (`0x080A0C7A`): `anim 4` (`6E`) -> `anim 0` (`30f` + `60f` guard hold).
                 me.anim, me.anim_loaded = 4, 0xFF
                 me.timer = 0
                 me.phase_init = 4
@@ -1945,14 +2116,13 @@ local BODYGRD_CTRL = new.kind {
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            return me.timer >= 20
+            return me.timer >= 96
         end,
         effect = function(me: Object)
-            local s = me.state :: { hits: number, vanished: boolean }
+            local s = me.state :: { stage: number }
             if me.phase_init == 0 then
-                -- AE2E `Act4A` (`0x080A0CFE`): vanish to ceiling `anim 3` (6f, SFX `0x91`), then rain 18 shurikens
-                s.hits = 0
-                s.vanished = false
+                -- AE2E `Act4A` (`0x080A0CFE`): vanish `anim 3` (`6E`, `SFX 0x91`) -> hide `15`f -> release dim!
+                s.stage = 0
                 me.anim, me.anim_loaded = 3, 0xFF
                 battle.play_sound(SFX.invisible)
                 me.timer = 6
@@ -1960,47 +2130,32 @@ local BODYGRD_CTRL = new.kind {
                 me:update_sprite_while_dimmed()
                 return
             end
+            me.timer -= 1
             if me.timer > 0 then
-                me.timer -= 1
                 if me.visible then
                     me:update_sprite_while_dimmed()
                 end
                 return
             end
-            if not s.vanished then
-                s.vanished = true
+            if s.stage == 0 then
+                s.stage = 1
                 me.visible = false
-            end
-            local tx, ty = lowest_hp_enemy_target(me.alliance)
-            if not tx or not ty then
-                navi_helpers.end_navi(me)
-                return
-            end
-            s.hits += 1
-            battle.play_sound(SFX.shuriken_throw)
-            navi_helpers.dim_hitbox(me, {
-                panel_x = tx,
-                panel_y = ty,
-                element = 0,
-                z = 0,
-                region = regions.single,
-                hit_effect = sparks.plain,
-                target = collision.hits_navis,
-                self_type = collision.slash,
-                damage = me.damage,
-                stamina = me.stamina,
-                hit_mod = 1,
-            })
-            local cx, cy = field.center(tx, ty)
-            navi_helpers.dim_effect(Vec3.new(cx, cy, 0), FX.shuriken, bit32.bxor(me.alliance, 1))
-            battle.play_sound(SFX.crack)
-            if s.hits >= 18 then
-                navi_helpers.end_navi(me)
+                me.timer = 15
             else
-                me.timer = 19
+                local rain = battle.spawn(BODYGRD_RAIN_KIND)
+                if rain then
+                    rain.panel_x, rain.panel_y = me.panel_x, me.panel_y
+                    rain.alliance, rain.flip = me.alliance, me.flip
+                    rain.element = 0
+                    rain.run_while_dimmed = false
+                    rain:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                end
+                navi_helpers.end_navi(me)
             end
         end,
-        leave = navi_helpers.leave_standard(),
+        leave = function(_me: Object): boolean
+            return true
+        end,
     },
 }
 
@@ -2088,158 +2243,462 @@ local HERO_CTRL = new.kind {
 }
 
 -- =============================================================================
--- 16. Darkness (`303`): AE2E `DimChip41` (`0x080C81F0`) + `Act 0x57` (`0x080A4BBC` `sub = 4`) + `Act 0x59` (`0x080A518C`):
+-- 16. Darkness (`303`): AE2E `DimChip41` (`0x080C81F0`) + `Act 0x57` (`0x080A4BBC` `sub = 4`)
+--     + `Act 0x59` (`0x080A518C`) + `Atk 0x96` (`0x080B9564`) + `Atk 0x6B` (`0x080B3B60`):
 --     - Bypasses `AntiNavi`; `DimCanSpawnGospelHead` (`0x08006BEC`); NO manual barrier strip!
---     - **Phase 1 (Gospel `08-07` `pal 4`)**: `3000` (+`Atk+`) Null `collision.breaking` (`Mask 0x0A`)
---       across the **7-panel Gospel cone** (`(3,2)` + cols `4..5` rows `1..3`), shattering any Aura (`<= 200`).
---     - **Phase 2 (Bass `08-12`)**: if any enemy survives, `"3 -> 2 -> 1"` (`SFX 0x12B`) + swoop (`SFX 0xE1`)
---       + **`1x3` Earthbreaker slam** (`10-48`, `SFX 0x80`) for **another `3000` (+`Atk+`) Null `collision.breaking`**
---       + breaks unoccupied solid panels (`field.break_empty`)!
+--     - **Simultaneous Intro**: Gospel (`08-07`, cycles palettes `0..5` every `8`f, 3 body parts)
+--       at `(2,2)/(5,2)` AND Bass (`08-12` + `10-46` cape) at `(1,2)/(6,2), z = 25` BOTH mosaic-appear (`15`f, `SFX 0xDE`).
+--       Bass hovers `90`f -> `anim 3` (`4`f) -> vanishes and signals `sync = 1`.
+--     - **Phase 1 (Gospel Breath)**: opens mouth `anim 3` (`40`f) -> spawns `Atk 0x96` (`navis/gospel-breath`,
+--       pal `4`, `3000` Null `collision.breaking`, `1-3-3` cone cascading every `3`f) for `180`f (`SFX 0x82` every `15`f)
+--       -> closes mouth `anim 5` (`30`f) -> mosaic-vanish `15`f -> `30`f wait -> signals `sync = 2`.
+--     - **Phase 2 (Bass Dive + Earthbreaker)**: if an enemy survives and `(tx - dir, ty)` is in bounds,
+--       Bass warps to `(tx - dir, ty)` shifted `-80*dir` px, `z = 40`, plays `anim 4` (`4`f) ->
+--       `anim 11` + `SFX 0x12B` + `"3 -> 2 -> 1"` (`12`f each at `x - 28*dir, z + 16`) ->
+--       `anim 12` (`27`f) + `SFX 0xE1` + `6`f diagonal dive (`vx = 12*dir, vz = -4`), on tick `7` spawns
+--       `1x3` `Atk 0x6B` (`10-48`, `12`f, `3000` Null `collision.breaking`, `SFX 0x80` + `field.break_empty`) +
+--       `shake_camera(3, 30)` -> holds `30`f -> `anim 3` (`4`f) -> vanishes `15`f -> signals `sync = 3`.
 -- =============================================================================
-type DarknessState = { stage: number }
+type DarknessState = { stage: number, sync: number, sfx_t: number, pal_t: number, pal_idx: number }
+type DarknessBassState = { stage: number, vx: number, vz: number, tx: number, ty: number }
 
-local function spawn_darkness_cone(me: Object, side: number, dmg: number)
-    local head_x = if side == 0 then 3 else 4
-    local col1 = if side == 0 then 4 else 3
-    local col2 = if side == 0 then 5 else 2
-    local panels = {
-        { x = head_x, y = 2 },
-        { x = col1, y = 1 },
-        { x = col1, y = 2 },
-        { x = col1, y = 3 },
-        { x = col2, y = 1 },
-        { x = col2, y = 2 },
-        { x = col2, y = 3 },
-    }
-    for _, pt in panels do
-        if field.valid(pt.x, pt.y) then
-            navi_helpers.dim_hitbox(me, {
-                panel_x = pt.x,
-                panel_y = pt.y,
-                element = 0,
-                z = 0,
-                region = regions.single,
-                hit_effect = sparks.blast,
-                target = collision.hits_navis,
-                self_type = collision.breaking,
-                damage = dmg,
-                stamina = me.stamina,
-                hit_mod = 3,
-            })
-            local cx, cy = field.center(pt.x, pt.y)
-            navi_helpers.dim_effect(Vec3.new(cx, cy, 0x08_0000), FX.darkness_breath, bit32.bxor(side, 1))
+local function darkness_bass_target(side: number): (number?, number?)
+    if battle.over() then
+        return nil, nil
+    end
+    local opp_side = bit32.bxor(side, 1)
+    local dir = if side == 0 then 1 else -1
+    local opp = battle.player(opp_side)
+    if opp then
+        if opp:status("dead") or opp.hp == 0 then
+            return nil, nil
         end
+        local bx = opp.panel_x - dir
+        if not field.valid(bx, opp.panel_y) then
+            return nil, nil
+        end
+        return opp.panel_x, opp.panel_y
+    end
+    local best: Object? = nil
+    for _, act in battle.alive_actors(opp_side) do
+        if act.hp > 0 and (best == nil or act.panel_x < best.panel_x) then
+            best = act
+        end
+    end
+    if not best then
+        return nil, nil
+    end
+    local bx = best.panel_x - dir
+    if not field.valid(bx, 2) then
+        return nil, nil
+    end
+    return best.panel_x, 2
+end
+
+local DARKNESS_PILLAR_KIND = new.kind {
+    id = "pa/darkness-pillar",
+    pool = "attack",
+    state = { hit_once = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: { hit_once: boolean }
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.darkness_pillar)
+            sp.shadow = "ground"
+            sp:set_flip(me.alliance)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            field.break_empty(me.panel_x, me.panel_y)
+            me.run_while_dimmed = true
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.breaking, collision.hits_navis, 3)
+            me.collision:set_hit_effect(sparks.breaking)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            s.hit_once = false
+            me.timer = 12 -- AE2E `10-48 anim 0`: `12E` (6 frames)
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if not s.hit_once and c.hit_flags ~= 0 then
+                s.hit_once = true
+                c:set_region(nil)
+            end
+            me.timer -= 1
+            if me.timer <= 0 then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if not s.hit_once then
+                c:present()
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+local DARKNESS_BASS_KIND = new.kind {
+    id = "pa/darkness-bass",
+    pool = "effect",
+    state = { stage = "u8", vx = "i32", vz = "i32", tx = "u8", ty = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: DarknessBassState
+        local ctrl = me.related1
+        if l == "init" then
+            if not ctrl or battle.over() then
+                me:free()
+                return
+            end
+            local side = me.alliance
+            local px = if side == 0 then 1 else 6
+            me.panel_x, me.panel_y = px, 2
+            local sp = me.sprite
+            sp:load(SPR.bass)
+            sp.palette = 0
+            sp.shadow = "ground"
+            sp:set_flip(bit32.bxor(side, 1))
+            sp.mosaic = 15
+            me:set_coordinates_from_panel()
+            -- AE2E `0x080A51E4..0x080A51EE`: `z = 25`, `y -= 1` px.
+            me.pos = Vec3.new(me.pos.x, int.i32(me.pos.y - 0x10000), 25 * 0x10000)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me.visible = true
+            me.run_while_dimmed = true
+            navi_helpers.spawn_companion(me, navi_helpers.COMPANION.BASS_CAPE)
+            s.stage = 0
+            me.timer = 15
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            if not ctrl or ctrl.lifecycle == "destroy" or battle.over() then
+                if ctrl and ctrl.lifecycle ~= "destroy" then
+                    (ctrl.state :: DarknessState).sync = 3
+                end
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local cs = ctrl.state :: DarknessState
+            local side = me.alliance
+            local dir = if side == 0 then 1 else -1
+            if s.stage == 0 then
+                -- Mosaic appear `15`f (`0x080A525C`).
+                me.sprite.mosaic = me.timer
+                me.timer -= 1
+                if me.timer == 0 then
+                    me.sprite.mosaic = nil
+                    s.stage = 1
+                    me.timer = 90 -- AE2E `0x080A5290`: `0x5A` = 90f hover standoff
+                end
+            elseif s.stage == 1 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    me.anim, me.anim_loaded = 3, 0xFF
+                    s.stage = 2
+                    me.timer = 4 -- AE2E `0x080A52F8`: `4`f vanish anim
+                end
+            elseif s.stage == 2 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    me.visible = false
+                    cs.sync = 1 -- Signal Gospel to begin breath (`0x080A530E`)
+                    s.stage = 3
+                end
+            elseif s.stage == 3 then
+                -- Wait for Gospel to finish breath + vanish (`cs.sync == 2`).
+                if cs.sync == 2 then
+                    local tx, ty = darkness_bass_target(side)
+                    if not tx or not ty then
+                        cs.sync = 3
+                        me.visible = false
+                        me:set_lifecycle("destroy")
+                        return
+                    end
+                    s.tx, s.ty = tx, ty
+                    me.panel_x, me.panel_y = tx - dir, ty
+                    me:set_coordinates_from_panel()
+                    -- AE2E `0x080A534A..0x080A536C`: start `-80*dir` px behind, `z = 40`, `vx = 12*dir`, `vz = -4`.
+                    me.pos = Vec3.new(int.i32(me.pos.x - dir * 80 * 0x10000), me.pos.y, 40 * 0x10000)
+                    s.vx = int.i32(dir * 12 * 0x10000)
+                    s.vz = -4 * 0x10000
+                    me.visible = true
+                    me.anim, me.anim_loaded = 4, 0xFF
+                    s.stage = 4
+                    me.timer = 4 -- `08-12 anim 4`: `4E`
+                end
+            elseif s.stage == 4 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    -- AE2E `0x080A539A`: `anim 11` + `SFX 0x12B` + `"3"` (`12`f) at `x - 28*dir, z + 16`.
+                    me.anim, me.anim_loaded = 11, 0xFF
+                    battle.play_sound(SFX.bass_countdown)
+                    navi_helpers.dim_effect(
+                        Vec3.new(int.i32(me.pos.x - dir * 28 * 0x10000), me.pos.y, int.i32(me.pos.z + 16 * 0x10000)),
+                        FX.countdown_bass_3,
+                        0
+                    )
+                    s.stage = 5
+                    me.timer = 12
+                end
+            elseif s.stage == 5 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    navi_helpers.dim_effect(
+                        Vec3.new(int.i32(me.pos.x - dir * 28 * 0x10000), me.pos.y, int.i32(me.pos.z + 16 * 0x10000)),
+                        FX.countdown_bass_2,
+                        0
+                    )
+                    s.stage = 6
+                    me.timer = 12
+                end
+            elseif s.stage == 6 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    navi_helpers.dim_effect(
+                        Vec3.new(int.i32(me.pos.x - dir * 28 * 0x10000), me.pos.y, int.i32(me.pos.z + 16 * 0x10000)),
+                        FX.countdown_bass_1,
+                        0
+                    )
+                    s.stage = 7
+                    me.timer = 12
+                end
+            elseif s.stage == 7 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    -- AE2E `0x080A5490`: `anim 12` (`27E`) + `SFX 0xE1` + 6f diagonal dive!
+                    me.anim, me.anim_loaded = 12, 0xFF
+                    battle.play_sound(SFX.bass_swoop)
+                    s.stage = 8
+                    me.timer = 0
+                end
+            elseif s.stage == 8 then
+                -- AE2E `0x080A54A6`: dive 6f (`timer < 6`), slam `1x3` `Atk 0x6B` at `timer == 7`, wait `anim 12` (`27E`).
+                if me.timer < 6 then
+                    me.pos = Vec3.new(int.i32(me.pos.x + s.vx), me.pos.y, int.i32(me.pos.z + s.vz))
+                end
+                me.timer += 1
+                if me.timer == 7 then
+                    local word = int.u32(me.damage + me.stamina * 0x10000)
+                    for dy = -1, 1 do
+                        local py = s.ty + dy
+                        if field.valid(s.tx, py) then
+                            local pil = battle.spawn(DARKNESS_PILLAR_KIND)
+                            if pil then
+                                pil.panel_x, pil.panel_y = s.tx, py
+                                pil.alliance, pil.flip = side, me.flip
+                                pil.element = 0
+                                pil.run_while_dimmed = true
+                                pil:set_damage_word(word)
+                            end
+                            battle.play_sound(SFX.heat_pillar)
+                        end
+                    end
+                    battle.shake_camera(3, 30)
+                end
+                if me.timer >= 27 then
+                    s.stage = 9
+                    me.timer = 30 -- AE2E `0x080A54DE`: 30f post-slam hold
+                end
+            elseif s.stage == 9 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    -- AE2E `0x080A55FE`: leave `anim 3` (`4E`) -> hide + `15`f wait.
+                    me.anim, me.anim_loaded = 3, 0xFF
+                    s.stage = 10
+                    me.timer = 4
+                end
+            elseif s.stage == 10 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    me.visible = false
+                    s.stage = 11
+                    me.timer = 15
+                end
+            else
+                me.timer -= 1
+                if me.timer == 0 then
+                    cs.sync = 3
+                    me:set_lifecycle("destroy")
+                    return
+                end
+            end
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
+local function tick_gospel_palette(me: Object, s: DarknessState)
+    -- AE2E `0x080A4EDC`: Gospel head (and synced body parts) cycles palettes `0..5` every `8` frames.
+    s.pal_t += 1
+    if s.pal_t >= 8 then
+        s.pal_t = 0
+        s.pal_idx = (s.pal_idx + 1) % 6
+        me.sprite.palette = s.pal_idx
     end
 end
 
 local DARKNESS_CTRL = new.kind {
     id = "pa/darkness-controller",
     pool = "effect",
-    state = { stage = "u8" },
+    state = { stage = "u8", sync = "u8", sfx_t = "u16", pal_t = "u8", pal_idx = "u8" },
     update = navi_helpers.navi_phases {
         name = "Darkness",
         no_anti_navi = true,
         gospel_spawn = true,
+        pre_wait = 30,
+        post_wait = 15,
         appear = function(me: Object): boolean
+            local s = me.state :: DarknessState
             if me.phase_init == 0 then
                 local side = me.alliance
                 local gx = if side == 0 then 2 else 5
-                navi_helpers.begin_navi(me, SPR.gospel, false, "with_sprite", SFX.appear)
-                me.sprite.palette = 4
-                me.element = 1
+                local dmg = if me.damage > 0 then me.damage else 3000
+                me:set_damage_word(int.u32(dmg + me.stamina * 0x10000))
+                navi_helpers.begin_navi(me, SPR.gospel, false, "with_sprite", SFX.navi_appear)
+                me.sprite.palette = 0
+                me.sprite.color_shader = 0
+                me.sprite.mosaic = 15
                 navi_helpers.move_navi(me, gx, 2, 0)
-                navi_helpers.spawn_gospel_bodies(me, 1)
-                me.timer = 0
+                navi_helpers.spawn_gospel_bodies(me)
+                -- Spawn Bass simultaneously (`DimChip41` `0x080C82CA` & `0x080C82DE`).
+                local bass = battle.spawn(DARKNESS_BASS_KIND)
+                if bass then
+                    bass.related1 = me
+                    bass.alliance, bass.flip = side, me.flip
+                    bass.element = 0
+                    bass.run_while_dimmed = true
+                    bass:set_damage_word(int.u32(dmg + me.stamina * 0x10000))
+                end
+                s.stage = 0
+                s.sync = 0
+                s.sfx_t = 0
+                s.pal_t = 0
+                s.pal_idx = 0
+                me.timer = 15
                 me.phase_init = 4
             end
-            me.timer += 1
+            tick_gospel_palette(me, s)
+            if s.stage == 0 then
+                me.sprite.mosaic = me.timer
+                me.timer -= 1
+                if me.timer == 0 then
+                    me.sprite.mosaic = nil
+                    s.stage = 1
+                    me.timer = 30 -- AE2E `0x080A4D2C`: 30f idle before waiting for Bass signal
+                end
+            else
+                me.timer -= 1
+                if me.timer == 0 then
+                    me:update_sprite_while_dimmed()
+                    return true
+                end
+            end
             me:update_sprite_while_dimmed()
-            return me.timer >= 18
+            return false
         end,
         effect = function(me: Object)
             local s = me.state :: DarknessState
             local side = me.alliance
-            local opp_side = bit32.bxor(side, 1)
-            local dmg = if me.damage > 0 then me.damage else 3000
+            local dir = if side == 0 then 1 else -1
             if me.phase_init == 0 then
                 s.stage = 0
-                me.anim, me.anim_loaded = 3, 0xFF
-                me.timer = 0
                 me.phase_init = 4
             end
-            me.timer += 1
-            if s.stage == 0 and me.timer == 10 then
-                s.stage = 1
-                me.timer = 0
-                spawn_darkness_cone(me, side, dmg)
-                battle.play_sound(SFX.flame)
-                battle.shake_camera(3, 45)
-            elseif s.stage == 1 and me.timer == 28 then
-                if #battle.alive_actors(opp_side) == 0 then
+            if me.visible then
+                tick_gospel_palette(me, s)
+            end
+            if s.stage == 0 then
+                -- Wait for Bass to finish 90f standoff & vanish (`sync == 1`, `0x080A4D58`).
+                if s.sync == 1 then
+                    me.anim, me.anim_loaded = 3, 0xFF -- `08-07 anim 3`: `40E` open mouth
+                    me.timer = 40
+                    s.stage = 1
+                end
+            elseif s.stage == 1 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    -- Spawn `Atk 0x96` Gospel Breath (`180`f, pal `4` Darkness purple, Null Break).
+                    local word = int.u32(me.damage + me.stamina * 0x10000)
+                    navi_helpers.spawn_gospel_breath(me, me.panel_x + dir, 2, 0, 4, word)
+                    s.sfx_t = 0
+                    me.timer = 180
+                    s.stage = 2
+                end
+            elseif s.stage == 2 then
+                -- AE2E `0x080A4B94`: play `SFX 0x82` every `15`f while breath is active.
+                if s.sfx_t % 15 == 0 then
+                    battle.play_sound(SFX.flame)
+                end
+                s.sfx_t += 1
+                me.timer -= 1
+                if me.timer == 0 then
+                    me.anim, me.anim_loaded = 5, 0xFF -- `08-07 anim 5`: close mouth (`30`f hold, `0x080A4E28`)
+                    me.timer = 30
+                    s.stage = 3
+                end
+            elseif s.stage == 3 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    s.stage = 4
+                    me.timer = 0 -- Mosaic vanish `0..14` (`15`f, `0x080A4E64`)
+                end
+            elseif s.stage == 4 then
+                me.sprite.mosaic = me.timer
+                me.timer += 1
+                if me.timer >= 15 then
+                    me.sprite.mosaic = 15
+                    me.visible = false
+                    s.stage = 5
+                    me.timer = 30 -- AE2E `0x080A4EA8`: 30f wait after vanish before Bass phase
+                end
+            elseif s.stage == 5 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    s.sync = 2 -- Signal Bass to dive (`0x080A4EC4`)
+                    s.stage = 6
+                end
+            else
+                -- Wait for Bass to finish (`sync == 3`).
+                if s.sync >= 3 then
                     navi_helpers.end_navi(me)
                     return
                 end
-                s.stage = 2
-                me.timer = 0
-                me.element = 2
-                local tx, ty = navi_helpers.enemy_target(side)
-                local dir = if side == 0 then 1 else -1
-                local bx = math.clamp(tx - dir, 1, 6)
-                me.sprite:load(SPR.bass)
-                me.sprite.palette = 0
-                me.sprite.shadow = "ground"
-                me.sprite:set_flip(bit32.bxor(side, 1))
-                -- AE2E `Act59_DarknessBass` (`0x080A536A`): `anim 4` (appear) -> `anim 0` -> `anim 11` (swoop strike)
-                me.anim, me.anim_loaded = 4, 0xFF
-                navi_helpers.move_navi(me, bx, ty, 0x28_0000)
-                navi_helpers.spawn_companion(me, navi_helpers.COMPANION.BASS_CAPE, 2)
-                battle.play_sound(SFX.bass_countdown)
-                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x50_0000), FX.countdown_3, 0)
-            elseif s.stage == 2 then
-                if me.timer == 4 then
-                    me.anim, me.anim_loaded = 0, 0xFF
-                elseif me.timer == 12 then
-                    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x50_0000), FX.countdown_2, 0)
-                elseif me.timer == 24 then
-                    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x50_0000), FX.countdown_1, 0)
-                elseif me.timer == 36 then
-                    s.stage = 3
-                    me.timer = 0
-                    me.anim, me.anim_loaded = 11, 0xFF
-                    battle.play_sound(SFX.bass_swoop)
-                    local tx, ty = navi_helpers.enemy_target(side)
-                    local dir = if side == 0 then 1 else -1
-                    local bx = math.clamp(tx - dir, 1, 6)
-                    navi_helpers.move_navi(me, bx, ty, 0)
-                    for ry = 1, 3 do
-                        if field.valid(tx, ry) then
-                            navi_helpers.dim_hitbox(me, {
-                                panel_x = tx,
-                                panel_y = ry,
-                                element = 0,
-                                z = 0,
-                                region = regions.single,
-                                hit_effect = sparks.breaking,
-                                target = collision.hits_navis,
-                                self_type = collision.breaking,
-                                damage = dmg,
-                                stamina = me.stamina,
-                                hit_mod = 3,
-                            })
-                            field.break_empty(tx, ry)
-                            local cx, cy = field.center(tx, ry)
-                            navi_helpers.dim_effect(Vec3.new(cx, cy, 0), FX.darkness_pillar, side)
-                        end
-                    end
-                    battle.play_sound(SFX.heat_pillar)
-                    battle.shake_camera(3, 30)
-                end
-            elseif s.stage == 3 and me.timer >= 24 then
-                navi_helpers.end_navi(me)
             end
-            me:update_sprite_while_dimmed()
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
         end,
-        leave = navi_helpers.leave_standard(),
+        leave = function(_me: Object): boolean
+            return true
+        end,
     },
 }
 

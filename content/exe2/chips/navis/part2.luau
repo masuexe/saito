@@ -892,14 +892,6 @@ local BASS_CHARGE_FX = new.effect { sprite = SPR.bass_charge, anim = 0, palette 
 local COFFIN_FX = new.effect { sprite = SPR.pharaoh_coffin, anim = 1, palette = 0, steps = 54 }
 local LASER_FX = new.effect { sprite = SPR.pharaoh_laser, anim = 0, palette = 0, steps = 18 }
 
--- AE2E `Atk96_GospelBreath` (`0x080B95A8`): `10-60` `anim 1` (looping beam), pal 0=Fire, 1=Aqua, 2=Elec, 3=Wood.
-local GOSPEL_BREATH_FX: { [number]: Effect } = {
-    [1] = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 0, steps = 36 },
-    [2] = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 1, steps = 36 },
-    [3] = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 2, steps = 36 },
-    [4] = new.effect { sprite = SPR.gospel_breath, anim = 1, palette = 3, steps = 36 },
-}
-
 -- AE2E `Act57_Gospel` (`0x080A4C60`): RGB555 color shaders for Fire / Aqua / Elec / Wood Gospel.
 local GOSPEL_SHADERS: { [number]: number } = {
     [1] = 0x0008,
@@ -909,21 +901,33 @@ local GOSPEL_SHADERS: { [number]: number } = {
 }
 
 -- =============================================================================
--- 8. Gospel Breath Controller (`261..264`, `Dim 0x3D` `0x080C7C88` + `Atk 0x96` `0x080B9564`):
+-- 8. Gospel Breath Controller (`261..264`, `Dim 0x3D` `0x080C7C88` + `Act 0x57` `0x080A4BBC` + `Atk 0x96` `0x080B9564`):
 --    - `gospel_spawn = true`: checks `(2, 2)` & `(1, 2)` (side 0) / `(5, 2)` & `(6, 2)` (side 1).
---    - Spawns `"08-07"` at `(2, 2)` / `(5, 2)` (`pal = 0 / 6 / 12 / 18`).
---    - Guard-Piercing `collision.breaking` `600` `Heat / Aqua / Elec / Wood` breath across the exact
---      `7`-panel `1-3-3` cone (`(3, 2)` -> `(4, 1..3)` -> `(5, 1..3)` side 0; back col `6`/`1` UNTOUCHED!).
+--    - Spawns `"08-07"` at `(2, 2)` / `(5, 2)` with additive RGB555 color shader (`0x080A4C60`) & 3 body parts,
+--      cycling palettes `0..5` every `8`f (`0x080A4EDC`), mosaic appear `15`f (`SFX 0xDE`) -> `30`f idle ->
+--      `anim 3` (`40`f open mouth) -> `Atk 0x96` (`navis/gospel-breath`, `180`f cascading `1-3-3` cone,
+--      `SFX 0x82` every `15`f) -> `anim 5` (`30`f close mouth) -> mosaic vanish `15`f -> `30`f wait.
 -- =============================================================================
-type GospelState = { elem: number, step_n: number }
+type GospelState = { elem: number, stage: number, sfx_t: number, pal_t: number, pal_idx: number }
+
+local function tick_gospel_pal(me: Object, s: GospelState)
+    s.pal_t += 1
+    if s.pal_t >= 8 then
+        s.pal_t = 0
+        s.pal_idx = (s.pal_idx + 1) % 6
+        me.sprite.palette = s.pal_idx
+    end
+end
 
 local GOSPEL_CTRL = new.kind {
     id = "navis/gospel-controller",
     pool = "effect",
-    state = { elem = "u8", step_n = "u8" },
+    state = { elem = "u8", stage = "u8", sfx_t = "u16", pal_t = "u8", pal_idx = "u8" },
     update = h.navi_phases {
         name = "Gospel",
         gospel_spawn = true,
+        pre_wait = 30,
+        post_wait = 15,
         appear = function(me: Object): boolean
             local s = me.state :: GospelState
             if me.phase_init == 0 then
@@ -933,95 +937,102 @@ local GOSPEL_CTRL = new.kind {
                 h.move_navi(me, gx, 2)
                 me.sprite.palette = 0
                 me.sprite.color_shader = GOSPEL_SHADERS[s.elem] or 0
+                me.sprite.mosaic = 15
                 h.spawn_gospel_bodies(me)
-                battle.shake_camera(1, 20)
-                me.timer = 0
+                s.stage = 0
+                s.sfx_t = 0
+                s.pal_t = 0
+                s.pal_idx = 0
+                me.timer = 15
                 me.phase_init = 4
             end
+            tick_gospel_pal(me, s)
+            if s.stage == 0 then
+                me.sprite.mosaic = me.timer
+                me.timer -= 1
+                if me.timer == 0 then
+                    me.sprite.mosaic = nil
+                    s.stage = 1
+                    me.timer = 30
+                end
+            else
+                me.timer -= 1
+                if me.timer == 0 then
+                    me:update_sprite_while_dimmed()
+                    return true
+                end
+            end
             me:update_sprite_while_dimmed()
-            me.timer += 1
-            return me.timer >= 24
+            return false
         end,
-        leave = h.leave_standard(),
+        leave = function(_me: Object): boolean
+            return true
+        end,
         effect = function(me: Object)
             local s = me.state :: GospelState
             local side = me.alliance
             local dir = if side == 0 then 1 else -1
-            local gx = if side == 0 then 2 else 5
-            local bfx = GOSPEL_BREATH_FX[s.elem] or GOSPEL_BREATH_FX[1]
 
             if me.phase_init == 0 then
-                me.anim, me.anim_loaded = 3, 0xFF
-                s.step_n = 0
-                me.timer = 10
+                me.anim, me.anim_loaded = 3, 0xFF -- `08-07 anim 3`: `40E` open mouth
+                s.stage = 0
+                s.sfx_t = 0
+                me.timer = 40
                 me.phase_init = 4
-                return
-            end
-
-            me.timer -= 1
-            if me.timer > 0 then
                 me:update_sprite_while_dimmed()
                 return
             end
 
-            s.step_n += 1
-            if s.step_n == 1 then
-                -- Cone step 1 (`t = 0`): `(3, 2)` (side 0) / `(4, 2)` (side 1) — `1x1`!
-                local cx = gx + dir
-                field.highlight(cx, 2)
-                local wx, wy = field.center(cx, 2)
-                h.dim_effect(Vec3.new(wx, wy, 0), bfx, bit32.bxor(side, 1))
-                h.dim_hitbox(me, {
-                    panel_x = cx,
-                    panel_y = 2,
-                    element = s.elem,
-                    z = 0,
-                    region = regions.single,
-                    hit_effect = sparks.of_element(s.elem),
-                    target = collision.hits_navis,
-                    self_type = collision.breaking,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.play_sound(SFX.flame)
-                me.timer = 3
-            elseif s.step_n == 2 or s.step_n == 3 then
-                -- Cone steps 2 & 3 (`t = +3f, +6f`): `(4, 1..3)` then `(5, 1..3)` (side 0) — `1x3` each!
-                -- Back column `6` (side 0) / `1` (side 1) is NEVER touched!
-                local cx = gx + s.step_n * dir
-                for y = 1, 3 do
-                    if field.valid(cx, y) then
-                        field.highlight(cx, y)
-                        local wx, wy = field.center(cx, y)
-                        h.dim_effect(Vec3.new(wx, wy, 0), bfx, bit32.bxor(side, 1))
-                        h.dim_hitbox(me, {
-                            panel_x = cx,
-                            panel_y = y,
-                            element = s.elem,
-                            z = 0,
-                            region = regions.single,
-                            hit_effect = sparks.of_element(s.elem),
-                            target = collision.hits_navis,
-                            self_type = collision.breaking,
-                            damage = me.damage,
-                            stamina = me.stamina,
-                            hit_mod = 3,
-                        })
-                    end
+            if me.visible then
+                tick_gospel_pal(me, s)
+            end
+
+            if s.stage == 0 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    local pal = math.clamp(s.elem - 1, 0, 3)
+                    local word = int.u32(me.damage + me.stamina * 0x10000)
+                    h.spawn_gospel_breath(me, me.panel_x + dir, 2, s.elem, pal, word)
+                    s.sfx_t = 0
+                    me.timer = 180
+                    s.stage = 1
                 end
-                if s.step_n == 3 then
+            elseif s.stage == 1 then
+                if s.sfx_t % 15 == 0 then
                     battle.play_sound(SFX.flame)
-                    me.timer = 36
-                else
-                    me.timer = 3
+                end
+                s.sfx_t += 1
+                me.timer -= 1
+                if me.timer == 0 then
+                    me.anim, me.anim_loaded = 5, 0xFF -- `08-07 anim 5`: close mouth (`30`f hold)
+                    me.timer = 30
+                    s.stage = 2
+                end
+            elseif s.stage == 2 then
+                me.timer -= 1
+                if me.timer == 0 then
+                    s.stage = 3
+                    me.timer = 0
+                end
+            elseif s.stage == 3 then
+                me.sprite.mosaic = me.timer
+                me.timer += 1
+                if me.timer >= 15 then
+                    me.sprite.mosaic = 15
+                    me.visible = false
+                    s.stage = 4
+                    me.timer = 30
                 end
             else
-                me.anim, me.anim_loaded = 0, 0xFF
-                h.end_navi(me)
-                return
+                me.timer -= 1
+                if me.timer == 0 then
+                    h.end_navi(me)
+                    return
+                end
             end
-            me:update_sprite_while_dimmed()
+            if me.visible then
+                me:update_sprite_while_dimmed()
+            end
         end,
     },
 }
