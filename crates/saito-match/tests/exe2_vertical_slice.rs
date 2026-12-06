@@ -1485,7 +1485,7 @@ fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
             // p0 casts Roll V3: deals 100 Null ONCE (1x, NOT 3x) to p1 and heals +80 HP (clamped to 1000) WITHOUT triggering AntiRecv!
             let p1 = b_ar.player(1).unwrap();
             b_ar.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-            for _ in 0..315 {
+            for _ in 0..480 {
                 b_ar.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             }
             assert!(!b_ar.is_dimmed());
@@ -4132,26 +4132,33 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
                 }
                 b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
                 let mut saw_ld = false;
-                let mut saw_pillar = false;
-                for _ in 0..200 {
+                let mut saw_flame = false;
+                let mut saw_tower = false;
+                let mut saw_ld_anims = 0u16;
+                for _ in 0..360 {
                     for r in b.objects.in_order() {
                         let sp = b.objects.sprite(r);
                         match sprite_name(sp) {
                             Some("lavadrag") => {
                                 assert!(sp.look.hflip, "side-0 lavadrag (04-27) must be hflipped (AE2E 0x080A4F5E)");
-                                assert_eq!(b.objects.get(r).anim, 6, "lavadrag summon effect must play anim 6");
+                                saw_ld_anims |= 1u16 << (b.objects.get(r).anim.min(15));
                                 saw_ld = true;
                             }
-                            Some("heatman-pillar") => {
-                                assert!(sp.look.hflip, "side-0 lavadrag heatman-pillar (10-18) must be hflipped");
-                                saw_pillar = true;
+                            Some("lavadrag-flame") => {
+                                assert!(sp.look.hflip, "side-0 lavadrag-flame (10-62) must be hflipped");
+                                saw_flame = true;
+                            }
+                            Some("fire-tower") => {
+                                assert!(sp.look.hflip, "side-0 lavadrag fire-tower (10-19) must be hflipped");
+                                saw_tower = true;
                             }
                             _ => {}
                         }
                     }
                     b.tick(&idle, TickEvents::default());
                 }
-                assert!(saw_ld && saw_pillar, "LavaDrag must spawn flipped lavadrag and heatman-pillar");
+                assert!(saw_ld && saw_flame && saw_tower, "LavaDrag must spawn flipped lavadrag, lavadrag-flame, and fire-tower");
+                assert_eq!(saw_ld_anims & 0x3E, 0x3E, "LavaDrag must play anim 1 -> 2 -> 3 -> 4 -> 5 sequence!");
                 tested_ld = true;
                 break;
             }
@@ -5166,5 +5173,143 @@ fn exe2_batch1_pa_audit_rom_fidelity() {
             b_pp.is_dimmed()
         );
         assert!(b_pp.objects.get(p1_ppr).hp < 1000, "PoisPhar statue on (4, 2) must drain P1 HP!");
+    }
+}
+
+#[test]
+fn exe2_batch2_navi_and_lavadrag_audit_rom_fidelity() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let mut base = builds.new_build(&content, "").unwrap();
+    builds.take_preset(&content, &mut base, "style_type", "custom").unwrap();
+    builds.take_preset(&content, &mut base, "style_element", "heat").unwrap();
+    let idle = PlayerTick::default();
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+
+    let make_side = |entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = base.clone();
+        s.set_folder(&content, &make_folder(&content, entries, ("recov10", 'L'), reg)).unwrap();
+        s
+    };
+
+    let start_chips = |p0_side: &Side, names: &[&str]| -> Battle {
+        for seed in 1..=200u32 {
+            let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let Some(s0) = b.custom.sides[0].screen.as_ref() else { continue };
+            let h0 = s0.hand_size as usize;
+            let mut used = vec![false; h0];
+            let mut seq = Vec::with_capacity(names.len());
+            let mut found = true;
+            for &name in names {
+                let cid = ids::chip(&content, "exe2", name).unwrap();
+                if let Some(pos) = (0..h0).find(|&i| !used[i] && slot_chip(&b, 0, i).is_some_and(|fc| fc.id == cid)) {
+                    used[pos] = true;
+                    seq.push(ScreenChoice::Pick(pos as u8));
+                } else {
+                    found = false;
+                    break;
+                }
+            }
+            if !found {
+                continue;
+            }
+            let mut idx0 = 0usize;
+            for _ in 0..600 {
+                let in0 = if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+                    if idx0 < seq.len() {
+                        let c = seq[idx0];
+                        idx0 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                let in1 = if b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+                    ok.clone()
+                } else {
+                    idle.clone()
+                };
+                b.tick(&[in0, in1], TickEvents::default());
+                if !b.paused && b.round.battle_time > 15 {
+                    return b;
+                }
+            }
+        }
+        panic!("failed to deal requested chips across 200 seeds");
+    };
+
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+
+    // 1. `Roll` (`DimChip0A` + `Atk38` + `Eff1E`):
+    //    Verifies full `10-2d` anim sequence (`2 -> 0 -> 1/2 hops -> 3 -> 4 -> 5 -> 6`) AND MegaMan restored
+    //    before `10-2f` heart drop!
+    {
+        let p0_roll = make_side(&[("roll", 'R'); 5], Some(0));
+        let mut b = start_chips(&p0_roll, &["roll"]);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut roll_anims = 0u16;
+        let mut saw_heart_with_visible_user = false;
+        for _ in 0..480 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                match spr_name(sp) {
+                    Some("roll") => {
+                        assert!(!sp.look.hflip, "Side 0 Roll (10-2d) must face right (no XOR)!");
+                        roll_anims |= 1u16 << (b.objects.get(r).anim.min(15));
+                    }
+                    Some("roll-heart") => {
+                        if (b.objects.get(p0).flags & 0x02) != 0 {
+                            saw_heart_with_visible_user = true;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(!b.is_dimmed(), "Roll dim must finish cleanly");
+        assert_eq!(roll_anims & 0x7F, 0x7F, "Roll must play full Atk38 anim 0..6 sequence (got {roll_anims:#x})!");
+        assert!(saw_heart_with_visible_user, "MegaMan must be visible when Roll's 10-2f heart drops!");
+        assert_eq!(b.objects.get(p1).hp, 940, "Roll must deal 60 Null once!");
+    }
+
+    // 2. `PharoMan` (`Atk66_PharaohCoffin`):
+    //    Coffin drops from `z = 100` to `0` (`anim 0`) then opens (`anim 1 -> anim 2`).
+    {
+        let p0_ph = make_side(&[("pharoman", 'P'); 5], Some(0));
+        let mut b = start_chips(&p0_ph, &["pharoman"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_drop_air = false;
+        let mut coffin_anims = 0u16;
+        for _ in 0..260 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("pharaoh-coffin") {
+                    let o = b.objects.get(r);
+                    if o.pos.z > 0 {
+                        saw_drop_air = true;
+                    }
+                    coffin_anims |= 1u16 << (o.anim.min(15));
+                }
+            }
+        }
+        assert!(!b.is_dimmed(), "PharoMan dim must finish cleanly");
+        assert!(saw_drop_air, "PharoMan coffin must drop from z > 0 (100 px)!");
+        assert_eq!(coffin_anims & 0x07, 0x07, "PharoMan coffin must play anim 0 -> 1 -> 2 (got {coffin_anims:#x})!");
     }
 }

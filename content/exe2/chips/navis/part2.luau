@@ -888,8 +888,71 @@ local BASS_WAVE_KIND = new.kind {
     end,
 }
 
+-- AE2E `Atk66_PharaohCoffin` (`0x080B2F48`): `"10-3d"` (`SpriteHasShadow`, `flip = alliance ^ 1`),
+-- drops from `z = 100` to `0` (`5 px/f` = `20`f), shakes `(1, 10)` + `SFX 0x7E`, opens `anim 1` (`5`f) -> `anim 2` hold.
+type PharaohCoffinState = { stage: number }
+
+local PHARAOH_COFFIN_KIND = new.kind {
+    id = "navis/pharaoh-coffin",
+    pool = "effect",
+    state = { stage = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.pharaoh_coffin)
+            sp.shadow = "ground"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x64_0000)
+            me.run_while_dimmed = true
+            ;(me.state :: PharaohCoffinState).stage = 0
+            me.timer = 20
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            local owner = me.related1
+            if battle.over() or not owner or not owner.active then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: PharaohCoffinState
+            if s.stage == 0 then
+                me.timer -= 1
+                me.pos = Vec3.new(me.pos.x, me.pos.y, math.max(0, me.timer * 0x05_0000))
+                if me.timer <= 0 then
+                    battle.shake_camera(1, 10)
+                    battle.play_sound(SFX.prism_land)
+                    me.anim, me.anim_loaded = 1, 0xFF
+                    s.stage = 1
+                    me.timer = 5
+                end
+            elseif s.stage == 1 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    me.anim, me.anim_loaded = 2, 0xFF
+                    s.stage = 2
+                    me.timer = 45
+                end
+            else
+                me.timer -= 1
+                if me.timer <= 0 then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
 local BASS_CHARGE_FX = new.effect { sprite = SPR.bass_charge, anim = 0, palette = 0, steps = 60 }
-local COFFIN_FX = new.effect { sprite = SPR.pharaoh_coffin, anim = 1, palette = 0, steps = 54 }
 local LASER_FX = new.effect { sprite = SPR.pharaoh_laser, anim = 0, palette = 0, steps = 18 }
 
 -- AE2E `Act57_Gospel` (`0x080A4C60`): RGB555 color shaders for Fire / Aqua / Elec / Wood Gospel.
@@ -1254,10 +1317,13 @@ local PACK2_CTRL = new.kind {
                         return
                     end
                     s.a1, s.a2 = cx, cy
-                    local wx, wy = field.center(cx, cy)
-                    h.dim_effect(Vec3.new(wx, wy, 0), COFFIN_FX, bit32.bxor(side, 1))
-                    battle.shake_camera(1, 10)
-                    battle.play_sound(SFX.prism_land)
+                    local cf = battle.spawn(PHARAOH_COFFIN_KIND)
+                    if cf then
+                        cf.related1 = me
+                        cf.panel_x, cf.panel_y = cx, cy
+                        cf.alliance, cf.flip = side, me.flip
+                        cf.run_while_dimmed = true
+                    end
                     local r = battle.rng_positive() % 16
                     local laser_cap = 12 - s.param -- V1=12, V2=11, V3=10
                     if r < laser_cap then
@@ -1270,7 +1336,7 @@ local PACK2_CTRL = new.kind {
                         s.sub_phase = 3 -- Pharaoh Stone Cube (`100` Null + `100` HP obstacle)
                         s.max_steps = 1
                     end
-                    me.timer = 18
+                    me.timer = 26
                 else
                     -- Bass V1/V2/V3 (`Act3F` `0x0809DAB2`): `anim 5` (charge) -> `anim 7` (15f) -> `anim 8` (20 waves)
                     me.anim, me.anim_loaded = 5, 0xFF
