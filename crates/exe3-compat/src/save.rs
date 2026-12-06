@@ -15,7 +15,8 @@
 //!   the battle shuffle places `folder[reg_idx]` at `order[0]`.
 //! - `0x1881`: Equipped Style byte `(style_type << 3) | element`.
 //! - `0x1882`: Equipped folder index (`0..=2`).
-//! - `0x1898`: Regular memory (raw byte).
+//! - `0x1894`: Held Style byte `(style_type << 3) | element`.
+//! - `0x1897`: Regular memory (raw byte).
 //! - `0x189C`: Equipped folder's Regular chip index (`0..=29`, or `0xFF` none).
 //! - `0x189D`: Per-folder Regular chip indices (3 bytes, one per folder).
 //! - `0x18A0`, `0x18A2`: Current HP and Max HP (`u16` LE).
@@ -55,7 +56,7 @@ const FOLDER_ENTRY_BYTES: usize = 4;
 const FOLDER_BYTES: usize = FOLDER_SIZE * FOLDER_ENTRY_BYTES; // 0x78
 const STYLE: usize = 0x1881;
 const EQUIPPED_FOLDER: usize = 0x1882;
-const REGULAR_MEMORY: usize = 0x1898;
+const REGULAR_MEMORY: usize = 0x1897;
 const REGULAR_CHIP: usize = 0x189C;
 const REGULAR_CHIPS: usize = 0x189D;
 const HP: usize = 0x18A0;

@@ -18,12 +18,14 @@
 //! - [`setup`]: translating save/link NaviCust parts and Style into engine
 //!   setup facts.
 //! - [`import`]: importing an EXE3 `.sav` file into a [`saito_match::Side`].
+//! - [`export`]: exporting a [`saito_match::Side`] into an EXE3 `.sav` file.
 //! - [`trace`]: parsing and replaying EXE3 mGBA differential traces against
 //!   [`saito_battle::Battle`].
 
 #![forbid(unsafe_code)]
 
 pub mod codec;
+pub mod export;
 pub mod import;
 pub mod save;
 pub mod setup;
@@ -610,6 +612,13 @@ impl Compat {
         self.navicust_part(id).ok().flatten().map(|(k, _)| k)
     }
 
+    /// Encode `(program_key, color_idx)` into EXE3's save NaviCust part id (`4 * program + variant`).
+    pub fn navicust_part_id(&self, key: &str, color_idx: usize) -> Option<u8> {
+        let program = *self.navicust.programs.get(key)?;
+        let variant = *self.navicust.variants.get(key)?.get(color_idx)?;
+        Some((program << 2) | (variant & 3))
+    }
+
     /// ModTools EX code key by save byte (`0x1270`: `0x1E..=0x41`).
     /// Returns `None` for `0` (inactive) or unknown values.
     pub fn ex_code_key(&self, id: u8) -> Option<&str> {
@@ -828,6 +837,12 @@ mod tests {
         assert_eq!(c.navicust_part(0), Ok(None));
         assert_eq!(c.navicust_part(7), Ok(Some(("sprarmor", 0)))); // program 1, variant 3 (red)
         assert_eq!(c.navicust_part(41 * 4 + 2), Ok(Some(("atk-1", 2)))); // Atk+1, variant 2
+        for (key, variants) in &c.navicust.variants {
+            for color_idx in 0..variants.len() {
+                let id = c.navicust_part_id(key, color_idx).unwrap();
+                assert_eq!(c.navicust_part(id), Ok(Some((key.as_str(), color_idx as u8))));
+            }
+        }
         assert_eq!(c.navicust.ex_codes.len(), 36);
         assert_eq!(c.ex_code_key(0), None);
         assert_eq!(c.ex_code_key(0x1D), None);

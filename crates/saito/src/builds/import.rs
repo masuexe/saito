@@ -235,7 +235,7 @@ pub(crate) mod tests {
             img[0x1E00..0x1E00 + 20].copy_from_slice(exe3_compat::save::NAME);
             img[0x1881] = style.pack();
             img[0x1882] = 0;
-            img[0x1898] = 20;
+            img[0x1897] = 20;
             img[0x189C] = 0;
             img[0x189D] = 0;
             img[0x1A20] = 45; // base HP = 1000

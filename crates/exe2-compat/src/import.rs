@@ -1,7 +1,7 @@
 //! Importing an EXE2 `.sav` file ([`crate::save`]) into a [`saito_match::Side`]:
 //! MegaMan, active Style (`style_type`, `style_element`, `style_level` from `+0x0DC1`),
 //! equipped 30-chip folder (`+0x0AB0 + 0x78 * equipped_folder`), Regular chip
-//! (`+0x0DDC` / `+0x3A40`), HP Memories (`hp`), Regular Memory (`reg_up`), and
+//! (`+0x0DDC` / `+0x0DDD..+0x0DDF`), HP Memories (`hp`), Regular Memory (`reg_up`), and
 //! Buster upgrade levels (`buster_attack`, `buster_rapid`, `buster_charge`).
 
 use crate::Compat;
@@ -131,15 +131,16 @@ mod tests {
         img[0x0DC2] = equipped;
         img[0x0DD7] = 50; // 50 MB Regular Memory
         img[0x0DDC] = regular;
-        img[0x3A40..0x3A43].fill(0xFF);
+        img[0x0DDD..0x0DE0].fill(0xFF);
         if (equipped as usize) < 3 {
-            img[0x3A40 + equipped as usize] = regular;
+            img[0x0DDD + equipped as usize] = regular;
         }
         let eff_hp: u16 = if style.kind == StyleType::Hub { 500 } else { 1000 };
+        img[0x0DE0..0x0DE2].copy_from_slice(&eff_hp.to_le_bytes());
         img[0x0DE2..0x0DE4].copy_from_slice(&eff_hp.to_le_bytes());
-        img[0x0DE4..0x0DE6].copy_from_slice(&eff_hp.to_le_bytes());
         img[0x0EE0] = 45; // 100 + 20 * 45 = 1000 raw HP
         img[0x1128..0x112B].copy_from_slice(&[4, 4, 4]); // 5/5/5 Buster upgrades
+        img[0x1130..0x1132].copy_from_slice(&1000u16.to_le_bytes());
         img[0x1132..0x1134].copy_from_slice(&1000u16.to_le_bytes());
 
         let compat = Compat::exe2();

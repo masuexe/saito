@@ -6,16 +6,17 @@
 //! - `+0x0AB0`: 3 chip folders × `0x78` bytes (`30 × 4` B: `{ id: u16, code: u16 }`).
 //! - `+0x0DC1`: Active Style byte `((level - 1) << 6) | (style_type << 3) | element`.
 //! - `+0x0DC2`: Equipped folder index (`0..=2`).
+//! - `+0x0DD4..+0x0DD6`: Effective Buster stats (`0..=4`; `attack = 1,3,5,7,9`, `rapid = 0` in Guts/Hub).
 //! - `+0x0DD7`: Regular Memory (`4..=50` MB).
 //! - `+0x0DDC`: Active folder's Regular chip slot (`0..=29` or `0xFF`).
-//! - `+0x0DE2`, `+0x0DE4`: Current HP & effective MaxHP (`raw_max_hp >> 1` in HubStyle).
+//! - `+0x0DDD..=+0x0DDF`: Per-folder Regular chip slot indices (`u8[3]`, `0..=29` or `0xFF`).
+//! - `+0x0DE0`, `+0x0DE2`: Current HP & effective MaxHP (`raw_max_hp >> 1` in HubStyle).
 //! - `+0x0EE0`: `HPMemory` count (`0..=45`; `raw_max_hp = 100 + 20 * HPMemory`).
 //! - `+0x0F00..=+0x0F19`: Owned Styles (`KeyItem[0x80..=0x99]`, value `1..=3` for Lv.1..3).
 //! - `+0x1128..=+0x112A`: Raw Buster upgrade levels (`0..=4` for Attack, Rapid, Charge).
-//! - `+0x1132`: `raw_max_hp` (`100..=1000`).
+//! - `+0x1130`, `+0x1132`: Raw current HP & `raw_max_hp` (`100..=1000`).
 //! - `+0x114C`: Checksum (`u32` LE) = sum of all `0x3A78` bytes (with `+0x114C..+0x1150` zeroed) `+ 0x16`.
 //! - `+0x1198`: ASCII signature `b"ROCKMANEXE2 20011016"` (`20` bytes, identical in US & JP).
-//! - `+0x3A40`: Per-folder Regular chip slot indices (`u8[3]`, `0..=29` or `0xFF`).
 
 use crate::{Element, Style, StyleType};
 
@@ -37,16 +38,18 @@ const FOLDER_ENTRY_BYTES: usize = 4;
 const FOLDER_BYTES: usize = FOLDER_SIZE * FOLDER_ENTRY_BYTES; // 0x78
 const STYLE: usize = 0x0DC1;
 const EQUIPPED_FOLDER: usize = 0x0DC2;
+const EFFECTIVE_BUSTER: usize = 0x0DD4;
 const REGULAR_MEMORY: usize = 0x0DD7;
 const REGULAR_CHIP: usize = 0x0DDC;
-const HP: usize = 0x0DE2;
-const EFFECTIVE_MAX_HP: usize = 0x0DE4;
+const REGULAR_CHIPS: usize = 0x0DDD;
+const HP: usize = 0x0DE0;
+const EFFECTIVE_MAX_HP: usize = 0x0DE2;
 const HP_MEMORY_ITEM: usize = 0x0EE0;
 const OWNED_STYLES: usize = 0x0F00;
 const OWNED_STYLES_LEN: usize = 26; // 0x80..=0x99
 const RAW_BUSTER: usize = 0x1128;
+const RAW_CUR_HP: usize = 0x1130;
 const RAW_MAX_HP: usize = 0x1132;
-const REGULAR_CHIPS: usize = 0x3A40;
 
 /// A folder's chip entry: its table ID (`u16`) and code (`0`='A'..`25`='Z', `26`='*').
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,7 +186,7 @@ impl Save {
         })
     }
 
-    /// Folder `f`'s Regular chip index (`+0x3A40 + f`, `0..=29`), or `None` if `0xFF`.
+    /// Folder `f`'s Regular chip index (`+0x0DDD + f`, `0..=29`), or `None` if `0xFF`.
     pub fn folder_regular_chip(&self, f: usize) -> Option<usize> {
         if f >= FOLDERS_COUNT {
             return None;
@@ -203,14 +206,28 @@ impl Save {
         self.image[REGULAR_MEMORY].clamp(4, 50)
     }
 
-    /// Current HP (`+0x0DE2`).
+    /// Current HP (`+0x0DE0`).
     pub fn hp(&self) -> u16 {
         self.u16(HP)
     }
 
-    /// Effective MaxHP (`+0x0DE4`, halved when HubStyle is active).
+    /// Effective MaxHP (`+0x0DE2`, halved when HubStyle is active).
     pub fn effective_max_hp(&self) -> u16 {
         self.u16(EFFECTIVE_MAX_HP)
+    }
+
+    /// Effective Buster levels stored at `+0x0DD4..=+0x0DD6` (`0..=9` attack, `0..=4` rapid/charge).
+    pub fn effective_buster(&self) -> (u8, u8, u8) {
+        (
+            self.image[EFFECTIVE_BUSTER],
+            self.image[EFFECTIVE_BUSTER + 1],
+            self.image[EFFECTIVE_BUSTER + 2],
+        )
+    }
+
+    /// Raw current HP before HubStyle halving (`+0x1130`).
+    pub fn raw_hp(&self) -> u16 {
+        self.u16(RAW_CUR_HP)
     }
 
     /// Raw MaxHP before HubStyle halving (`+0x1132`, falling back to `100 + 20 * HPMemory`).
@@ -252,6 +269,8 @@ mod tests {
         img[HP..HP + 2].copy_from_slice(&1000u16.to_le_bytes());
         img[EFFECTIVE_MAX_HP..EFFECTIVE_MAX_HP + 2].copy_from_slice(&1000u16.to_le_bytes());
         img[HP_MEMORY_ITEM] = 45;
+        img[EFFECTIVE_BUSTER..EFFECTIVE_BUSTER + 3].copy_from_slice(&[4, 4, 4]);
+        img[RAW_CUR_HP..RAW_CUR_HP + 2].copy_from_slice(&1000u16.to_le_bytes());
         img[RAW_MAX_HP..RAW_MAX_HP + 2].copy_from_slice(&1000u16.to_le_bytes());
         img[RAW_BUSTER..RAW_BUSTER + 3].copy_from_slice(&[4, 4, 4]); // 5/5/5
         img[OWNED_STYLES] = 1; // Normal
@@ -277,7 +296,7 @@ mod tests {
         assert_eq!(s.style(), Some(Style { kind: StyleType::Custom, element: Element::Aqua, level: 3 }));
         assert_eq!(s.equipped_folder(), 1);
         assert_eq!((s.regular_chip(), s.folder_regular_chip(1)), (Some(1), Some(1)));
-        assert_eq!((s.regular_memory(), s.base_max_hp(), s.buster_levels()), (50, 1000, (5, 5, 5)));
+        assert_eq!((s.regular_memory(), s.raw_hp(), s.base_max_hp(), s.buster_levels()), (50, 1000, 1000, (5, 5, 5)));
         assert_eq!(s.owned_styles().len(), 3);
         assert_eq!(s.folder(1)[0], Some(FolderChip { id: 1, code: 0 }));
         assert_eq!(s.folder(1)[1], Some(FolderChip { id: 144, code: 26 }));
