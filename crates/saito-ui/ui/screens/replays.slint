@@ -1865,24 +1865,36 @@ component ExportOptions inherits Rectangle {
     property <bool> busy: ReplaysView.export-state == ExportState.running;
     property <bool> show-path: !Theme.web && !Theme.phone-app;
     property <length> edge: root.phone ? 10px : 16px;
+    property <length> inset-x: 2px;
+    property <length> inset-y: 6px;
+    property <length> inner-x: root.edge - root.inset-x;
+    property <length> inner-top: root.edge - root.inset-y;
     property <length> row-pitch: 46px;
-    property <length> label: root.phone ? max(48px, min(84px, max(size-label.preferred-width, view-label.preferred-width, sides-label.preferred-width, bgm-label.preferred-width) + 4px)) : size-label.preferred-width;
-    property <length> line-y: root.phone ? root.edge + (root.show-path ? 5 : 4) * root.row-pitch : root.edge + 2 * root.row-pitch + 6px;
-    out property <length> natural-height: root.line-y + 34px;
+    property <length> seg-pitch: root.phone ? 42px : root.row-pitch;
+    property <length> left-label: root.phone ? max(48px, min(84px, max(size-label.preferred-width, view-label.preferred-width, sides-label.preferred-width) + 4px)) : size-label.preferred-width;
+    property <bool> compact-pair: root.phone && (2 * root.edge + root.left-label + 10px + view.width + 12px + bgm-label.preferred-width + 8px + bgm.width <= root.width);
+    property <length> label: root.compact-pair ? root.left-label : (root.phone ? max(root.left-label, min(84px, bgm-label.preferred-width + 4px)) : size-label.preferred-width);
+    property <length> row1-y: root.inner-top + root.row-pitch;
+    property <length> row2-y: root.row1-y + root.seg-pitch;
+    property <length> row3-y: root.row2-y + root.seg-pitch;
+    property <length> path-y: root.phone ? ((root.compact-pair ? root.row2-y : root.row3-y) + root.seg-pitch) : root.row1-y;
+    property <length> line-y: root.phone ? (root.show-path ? root.path-y + root.row-pitch : (root.compact-pair ? root.row2-y : root.row3-y) + root.seg-pitch) : root.inner-top + 2 * root.row-pitch + 6px;
+    property <length> content-height: root.line-y + (root.phone ? 26px : 30px);
+    out property <length> natural-height: root.content-height + 2 * root.inset-y;
     PanelBack { }
 
     Flickable {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
+        x: root.inset-x;
+        y: root.inset-y;
+        width: parent.width - 2 * root.inset-x;
+        height: parent.height - 2 * root.inset-y;
         content-width: self.width;
-        content-height: max(self.height, root.natural-height);
-        interactive: root.phone && root.natural-height > self.height;
+        content-height: max(self.height, root.content-height);
+        interactive: root.phone && root.content-height > self.height;
 
         size-label := Value {
-            x: root.edge;
-            y: root.edge;
+            x: root.inner-x;
+            y: root.inner-top;
             width: root.label;
             height: 40px;
             text: @tr("Size");
@@ -1890,24 +1902,24 @@ component ExportOptions inherits Rectangle {
 
         size := Select {
             x: size-label.x + size-label.width + (root.phone ? 10px : 12px);
-            y: root.edge;
-            width: root.phone ? parent.width - root.edge - self.x : 220px;
+            y: root.inner-top;
+            width: root.phone ? parent.width - root.inner-x - self.x : 220px;
             nav: "export.size";
             value: ReplaysView.export-size;
             enabled: !root.busy;
         }
 
         view-label := Value {
-            x: root.phone ? root.edge : size.x + size.width + 24px;
-            y: root.phone ? root.edge + root.row-pitch : root.edge;
+            x: root.phone ? root.inner-x : size.x + size.width + 24px;
+            y: root.phone ? root.row1-y : root.inner-top;
             width: root.phone ? root.label : self.preferred-width;
-            height: 40px;
+            height: root.phone ? 36px : 40px;
             text: @tr("Player");
         }
 
         view := Seg {
             x: view-label.x + view-label.width + (root.phone ? 10px : 12px);
-            y: view-label.y + 2px;
+            y: root.phone ? view-label.y : view-label.y + 2px;
             nav: "export.view";
             first: ReplaysView.p1;
             second: ReplaysView.p2;
@@ -1918,16 +1930,16 @@ component ExportOptions inherits Rectangle {
         // (Both: on one screen, the view's console's field, its player's pieces at the left; side by side: the view's
         // console at the left, heard first, and the other's at the right.)
         sides-label := Value {
-            x: root.phone ? root.edge : view.x + view.width + 24px;
-            y: root.phone ? root.edge + 2 * root.row-pitch : view-label.y;
+            x: root.phone ? root.inner-x : view.x + view.width + 24px;
+            y: root.phone ? root.row2-y : view-label.y;
             width: root.phone ? root.label : self.preferred-width;
-            height: 40px;
+            height: root.phone ? 36px : 40px;
             text: @tr("Sides");
         }
 
         sides := Seg {
             x: sides-label.x + sides-label.width + (root.phone ? 10px : 12px);
-            y: sides-label.y + 2px;
+            y: root.phone ? sides-label.y : sides-label.y + 2px;
             nav: "export.sides";
             first: @tr("sides" => "One");
             second: @tr("sides" => "Both");
@@ -1937,16 +1949,16 @@ component ExportOptions inherits Rectangle {
         }
 
         bgm-label := Value {
-            x: root.edge;
-            y: root.phone ? root.edge + 3 * root.row-pitch : root.edge + root.row-pitch;
-            width: root.phone ? root.label : self.preferred-width;
-            height: 40px;
+            x: root.compact-pair ? parent.width - root.inner-x - bgm.width - 8px - self.width : root.inner-x;
+            y: root.phone ? (root.compact-pair ? root.row1-y : root.row3-y) : root.row1-y;
+            width: (root.phone && !root.compact-pair) ? root.label : self.preferred-width;
+            height: root.phone ? 36px : 40px;
             text: @tr("export-bgm" => "BGM");
         }
 
         bgm := Seg {
-            x: bgm-label.x + bgm-label.width + (root.phone ? 10px : 12px);
-            y: bgm-label.y + 2px;
+            x: root.compact-pair ? parent.width - root.inner-x - self.width : bgm-label.x + bgm-label.width + (root.phone ? 10px : 12px);
+            y: root.phone ? bgm-label.y : bgm-label.y + 2px;
             nav: "export.bgm";
             first: I18n.upper(@tr("Off"));
             second: I18n.upper(@tr("On"));
@@ -1957,8 +1969,8 @@ component ExportOptions inherits Rectangle {
         // (Not in a browser, which asks where each time, nor on a phone, which hands the video over once made.)
         path-label := Value {
             visible: root.show-path;
-            x: root.phone ? root.edge : bgm.x + bgm.width + 24px;
-            y: root.phone ? root.edge + 4 * root.row-pitch : root.edge + root.row-pitch;
+            x: root.phone ? root.inner-x : bgm.x + bgm.width + 24px;
+            y: root.path-y;
             width: root.phone ? root.label : self.preferred-width;
             height: 40px;
             text: @tr("Save as");
@@ -1968,7 +1980,7 @@ component ExportOptions inherits Rectangle {
             visible: root.show-path;
             x: path-label.x + path-label.width + (root.phone ? 10px : 12px);
             y: path-label.y;
-            width: max(80px, parent.width - root.edge - self.x);
+            width: max(80px, parent.width - root.inner-x - self.x);
             nav: "export.path";
             value: ReplaysView.export-path;
             enabled: !root.busy && root.show-path;
@@ -1977,18 +1989,18 @@ component ExportOptions inherits Rectangle {
         }
 
         Bar {
-            x: root.edge;
+            x: root.inner-x;
             y: root.line-y;
-            width: parent.width - 2 * root.edge;
+            width: parent.width - 2 * root.inner-x;
             value: ReplaysView.export-state == ExportState.done ? 1 : (root.busy ? ReplaysView.export-progress : 0);
             smooth: false;
         }
 
         Note {
-            x: root.edge;
-            y: root.line-y + 8px;
-            width: parent.width - 2 * root.edge;
-            height: 20px;
+            x: root.inner-x;
+            y: root.line-y + (root.phone ? 6px : 8px);
+            width: parent.width - 2 * root.inner-x;
+            height: root.phone ? 18px : 20px;
             text: root.busy ? @tr("Exporting round {} of {} · {}%", ReplaysView.export-round, ReplaysView.export-rounds, round(ReplaysView.export-progress * 100)) : ReplaysView.export-state == ExportState.done ? @tr("Saved.") : ReplaysView.export-state == ExportState.canceled ? @tr("Export canceled.") : ReplaysView.export-state == ExportState.failed ? ReplaysView.export-error : @tr("Drag the handles on the bar to choose the part to export.");
             color: ReplaysView.export-state == ExportState.failed ? Theme.bad : ReplaysView.export-state == ExportState.done ? Theme.good : Theme.muted;
             font-size: 12px;
