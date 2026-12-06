@@ -3212,8 +3212,30 @@ fn exe2_style_rom_fidelity_audit_regressions() {
         }
         let mut saw_end_lockout = 0u8;
         let mut was_flame = false;
+        let mut saw_hl = [false; 3];
+        let mut saw_hit_tick = false;
+        let mut saw_p5_cleared_while_beam_active = false;
         for t in 1..=50 {
             b.tick(&idle, TickEvents::default());
+            if t <= 20 {
+                for x in 3..=5u8 {
+                    assert_eq!(
+                        b.field.panel(x, 2).unwrap().highlight,
+                        0,
+                        "Heat Flamethrower must not highlight ({x}, 2) during windup/6f startup (tick {t})"
+                    );
+                }
+            }
+            let hl: [bool; 3] = [3u8, 4, 5].map(|x| b.field.panel(x, 2).unwrap().highlight != 0);
+            for i in 0..3 {
+                saw_hl[i] |= hl[i];
+            }
+            if saw_hit_tick && !hl[2] && (hl[0] || hl[1]) {
+                saw_p5_cleared_while_beam_active = true;
+            }
+            if b.objects.get(p1).hp < 1000 {
+                saw_hit_tick = true;
+            }
             if t == 30 {
                 assert_eq!(b.objects.get(p1).hp, 1000, "Heat Flamethrower panel 3 must NOT hit early at tick 30");
             }
@@ -3222,6 +3244,14 @@ fn exe2_style_rom_fidelity_audit_regressions() {
                 saw_end_lockout = b.actors.get(a0).lockout;
             }
             was_flame = in_flame;
+        }
+        assert_eq!(saw_hl, [true, true, true], "Heat Flamethrower must highlight all 3 active panels (3..=5, 2)");
+        assert!(
+            saw_p5_cleared_while_beam_active,
+            "Segment on (5, 2) must stop highlighting after hitting enemy while earlier segments remain active"
+        );
+        for x in 3..=5u8 {
+            assert_eq!(b.field.panel(x, 2).unwrap().highlight, 0, "Panel ({x}, 2) highlight must clear after Flamethrower ends");
         }
         assert_eq!(1000 - b.objects.get(p1).hp, 100, "Heat V3 Flamethrower deals 100 Fire");
         assert_eq!(saw_end_lockout, 29, "Heat Flamethrower must set 30f A-button chip lockout (29 after exit-tick decay)");

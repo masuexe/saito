@@ -208,6 +208,11 @@ FLAME_KIND = new.kind {
             end
             s.ticks += 1
             s.duration -= 1
+            -- AE2E `Atk0C` (`0x080A6DF6..0x080A6E04`, `AE2J 0x080A6B2E..0x080A6B3C`):
+            -- highlight this segment's panel every tick while its collision is active (`col_ptr[+0x01] != 0`).
+            if c.region ~= nil then
+                field.highlight(me.panel_x, me.panel_y)
+            end
             me:update_sprite()
             c:present()
         else
