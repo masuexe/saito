@@ -224,6 +224,17 @@ fn code_run_pa_chips(content: &Content) -> HashSet<ChipHandle> {
         .collect()
 }
 
+/// Classic unmerged Folder library rows: one row per allowed `(chip, code)` pair, preserving
+/// the exact order returned by `build::sorted` (e.g. `Sort::Code` lists every chip in A, B, ..., *).
+fn flat_library_rows(sorted: &[FolderChip], allow: impl Fn(ChipHandle, ChipCode) -> bool) -> Vec<LibraryChip> {
+    sorted
+        .iter()
+        .copied()
+        .filter(|fc| allow(fc.id, fc.code))
+        .map(|fc| LibraryChip { id: fc.id, codes: vec![fc.code], code_run_pa: false })
+        .collect()
+}
+
 /// Merge per-code library entries into one `LibraryChip` row per chip while preserving chip order.
 /// Each chip's allowed codes are sorted with `*` first, then `A..Z`. For `Sort::Code`, rows are
 /// ordered by their primary code (`*` first, then `A..Z`, reversed if `descending`), keeping ties
@@ -461,11 +472,16 @@ impl Folder {
                 .cloned()
                 .collect();
             let sort = SORTS[self.sort.min(SORTS.len() - 1)];
-            // For `Sort::Code`, gather chips in library order first so ties keep library order after
-            // sorting by each merged row's primary code (`*` first, then `A..Z`).
-            let (base_sort, base_desc) = if sort == Sort::Code { (Sort::Library, false) } else { (sort, self.descending) };
-            let flat = build::sorted(content, &found, base_sort, base_desc, &|chip| words.names.chip(chip));
-            let mut rows = merge_library_rows(&flat, sort, self.descending, &self.code_run_chips, |id, code| draft.chip_code_allowed(id, code));
+            let mut rows = if shell.settings.folder_merge_codes {
+                // For `Sort::Code`, gather chips in library order first so ties keep library order after
+                // sorting by each merged row's primary code (`*` first, then `A..Z`).
+                let (base_sort, base_desc) = if sort == Sort::Code { (Sort::Library, false) } else { (sort, self.descending) };
+                let flat = build::sorted(content, &found, base_sort, base_desc, &|chip| words.names.chip(chip));
+                merge_library_rows(&flat, sort, self.descending, &self.code_run_chips, |id, code| draft.chip_code_allowed(id, code))
+            } else {
+                let flat = build::sorted(content, &found, sort, self.descending, &|chip| words.names.chip(chip));
+                flat_library_rows(&flat, |id, code| draft.chip_code_allowed(id, code))
+            };
             if !query.is_empty() {
                 rows.sort_by_key(|r| tiers.get(&r.id).copied().unwrap_or(Tier::OtherDescription));
             }
@@ -844,6 +860,7 @@ impl Folder {
         let ui = shell.ui();
         let view = ui.global::<FolderView>();
         let say = ui.global::<saito_ui::BuildWords>();
+        let merged = shell.settings.folder_merge_codes;
         let rows: Vec<LibraryRow> = draft.with_words(shell, |words| {
             self.rows
                 .iter()
@@ -860,18 +877,22 @@ impl Folder {
                     let has_star = entry.codes.contains(&ChipCode::ASTERISK);
                     let active_idx = self.active_code_index(entry);
                     let active_code = entry.codes[active_idx];
-                    let pills: Vec<CodePill> = entry
-                        .codes
-                        .iter()
-                        .map(|&code| {
-                            let star = code == ChipCode::ASTERISK;
-                            CodePill {
-                                text: code.letter().to_string().into(),
-                                star,
-                                subordinate: has_star && !star && !entry.code_run_pa,
-                            }
-                        })
-                        .collect();
+                    let pills: Vec<CodePill> = if merged {
+                        entry
+                            .codes
+                            .iter()
+                            .map(|&code| {
+                                let star = code == ChipCode::ASTERISK;
+                                CodePill {
+                                    text: code.letter().to_string().into(),
+                                    star,
+                                    subordinate: has_star && !star && !entry.code_run_pa,
+                                }
+                            })
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                     LibraryRow {
                         icon: kit.pictures.icon(entry.id),
                         name: words.names.chip(entry.id).into(),
@@ -885,20 +906,23 @@ impl Folder {
                         code: active_code.letter().to_string().into(),
                         codes: ModelRc::new(VecModel::from(pills)),
                         active_code: active_idx as i32,
-                        code_run_pa: entry.code_run_pa && has_star,
+                        code_run_pa: merged && entry.code_run_pa && has_star,
                         version: kit.version_tag_of(words.names, Registry::Chip, &Item::of(entry.id.0)),
                         align: chip_align(content, &kit.game, entry.id),
                     }
                 })
                 .collect()
         });
-        let most_codes = self
-            .chips
-            .iter()
-            .map(|c| c.codes.iter().filter(|&&code| draft.chip_code_allowed(c.chip, code)).count())
-            .max()
-            .unwrap_or(1)
-            .max(1) as i32;
+        let most_codes = if merged {
+            self.chips
+                .iter()
+                .map(|c| c.codes.iter().filter(|&&code| draft.chip_code_allowed(c.chip, code)).count())
+                .max()
+                .unwrap_or(1)
+                .max(1) as i32
+        } else {
+            1
+        };
         let filters = AlignFilter::for_game(&kit.game);
         let filter_options: Vec<AlignFilterOption> = filters
             .iter()
@@ -1605,6 +1629,19 @@ impl Tab for Folder {
                 self.show_detail(shell, draft);
                 shell.nav.list_to_top(&ui, "lib.rows");
             }
+            "lib.merge-codes" => {
+                shell.set_folder_merge_codes(!shell.settings.folder_merge_codes);
+                self.row = 0;
+                self.hovered_code = None;
+                shell.sound.play(Cue::Pick);
+                self.list(shell, draft);
+                if matches!(self.described, Some(Described::Row(r)) if r >= self.rows.len()) {
+                    self.described = if self.rows.is_empty() { self.slot.map(Described::Slot) } else { Some(Described::Row(0)) };
+                }
+                self.show_library(shell, draft);
+                self.show_detail(shell, draft);
+                shell.nav.list_to_top(&ui, "lib.rows");
+            }
             "lib.filter" => {
                 let filters = AlignFilter::for_game(&draft.kit.game);
                 if let Some(&picked) = usize::try_from(index).ok().and_then(|i| filters.get(i)) {
@@ -2179,6 +2216,52 @@ mod tests {
         // Disallowing `*` on a single chip leaves its legal letter codes sorted A..Z.
         let no_star_grab = merge_library_rows(&flat, Sort::Library, false, &code_run, |id, code| id != chip_blocked && !(id == chip_grab && code == star));
         assert_eq!(no_star_grab[2].codes, vec![b, s]);
+    }
+
+    #[test]
+    fn flat_library_rows_keeps_one_row_per_code_in_classic_code_sort_order() {
+        use super::flat_library_rows;
+        use saito_battle::content::ChipCode;
+        use saito_battle::custom::FolderChip;
+        use saito_content_api::ChipHandle;
+
+        let a = ChipCode::from_letter('A').unwrap();
+        let b = ChipCode::from_letter('B').unwrap();
+        let s = ChipCode::from_letter('S').unwrap();
+        let star = ChipCode::ASTERISK;
+        let chip_pa = ChipHandle(1);
+        let chip_grab = ChipHandle(2);
+        let chip_blocked = ChipHandle(3);
+
+        // Input already sorted by classic `Sort::Code` (A, B, S, *):
+        // chips that also have `*` still appear under their letter codes.
+        let sorted = vec![
+            FolderChip::new(chip_pa, a),
+            FolderChip::new(chip_pa, b),
+            FolderChip::new(chip_grab, b),
+            FolderChip::new(chip_grab, s),
+            FolderChip::new(chip_pa, star),
+            FolderChip::new(chip_grab, star),
+            FolderChip::new(chip_blocked, star),
+        ];
+        let rows = flat_library_rows(&sorted, |id, _| id != chip_blocked);
+        assert_eq!(rows.len(), 6);
+        let pairs: Vec<(ChipHandle, ChipCode)> = rows.iter().map(|r| {
+            assert_eq!(r.codes.len(), 1);
+            assert!(!r.code_run_pa);
+            (r.id, r.codes[0])
+        }).collect();
+        assert_eq!(
+            pairs,
+            vec![
+                (chip_pa, a),
+                (chip_pa, b),
+                (chip_grab, b),
+                (chip_grab, s),
+                (chip_pa, star),
+                (chip_grab, star),
+            ]
+        );
     }
 
     #[test]

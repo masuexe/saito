@@ -407,6 +407,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     let ui_shell = ui.global::<saito_ui::Shell>();
     ui_shell.set_search_fuzzy_multilang(s.search_fuzzy_multilang);
     ui_shell.set_search_match_description(s.search_match_description);
+    ui_shell.set_folder_merge_codes(s.folder_merge_codes);
     view.set_can_update(saito_updater::supported());
     view.set_keyboard_only_custom(s.keyboard_only_custom);
     view.set_input_display(s.input_display.as_index() as i32);
@@ -995,6 +996,10 @@ impl Screen for Settings {
                 shell.set_search_match_description(!shell.settings.search_match_description);
                 self.show(shell);
             }
+            "set.folder-merge-codes" => {
+                shell.set_folder_merge_codes(!shell.settings.folder_merge_codes);
+                self.show(shell);
+            }
             "set.auto-upload" => {
                 shell.settings.auto_upload_replays = !shell.settings.auto_upload_replays;
                 shell.save_settings();
@@ -1130,6 +1135,10 @@ impl Screen for Settings {
                 shell.set_search_match_description(by > 0);
                 self.show(shell);
             }
+            "set.folder-merge-codes" => {
+                shell.set_folder_merge_codes(by > 0);
+                self.show(shell);
+            }
             "set.auto-upload" => {
                 shell.settings.auto_upload_replays = by > 0;
                 shell.save_settings();
@@ -1244,6 +1253,10 @@ impl Screen for Settings {
             }
             "set.search-desc" => {
                 shell.set_search_match_description(choice == 1);
+                self.show(shell);
+            }
+            "set.folder-merge-codes" => {
+                shell.set_folder_merge_codes(choice == 1);
                 self.show(shell);
             }
             "set.auto-upload" => {

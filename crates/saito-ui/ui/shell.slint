@@ -422,6 +422,8 @@ export global Shell {
     // Library search matching toggles (`Settings::search_match_description` & `search_fuzzy_multilang`, S-197).
     in property <bool> search-match-description: false;
     in property <bool> search-fuzzy-multilang: true;
+    // Merge same-name chips into one row with inline code pills in the Folder library (`Settings::folder_merge_codes`, S-240).
+    in property <bool> folder-merge-codes: true;
 }
 
 // What can go wrong, as the player reads it (docs/design/app-ui.md §7; the app's `UserError`). The code's own

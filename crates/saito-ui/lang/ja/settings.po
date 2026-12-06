@@ -648,3 +648,9 @@ msgstr "名前を変更するにはインターネットに接続してくださ
 
 msgid "Too many attempts. Try again later."
 msgstr "試行回数が多すぎます。しばらくしてからお試しください。"
+
+msgid "Merge chip codes in folder"
+msgstr "フォルダ編集で同チップのコードを統合"
+
+msgid "Group a chip's codes into one row. Turn off for the classic one-row-per-code list."
+msgstr "同じチップのコードを1行にまとめます。オフにすると従来のコード別1行表示になります。"
