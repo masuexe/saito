@@ -330,8 +330,10 @@ local Z_RATON_KIND = new.kind {
             local sp = me.sprite
             sp:load(RATTON_SPRITE)
             sp.shadow = "with_sprite"
+            -- AE2E `Atk55` (`0x080AFE50`, `0x080AFED4`): `10-0d` has 1 anim (`anim 0`) and 3 palettes (`0..2`).
+            sp.palette = tier - 1
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = tier - 1, 0xFF
+            me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             local hp = RATTON_HPS[tier]
@@ -517,10 +519,14 @@ end
 
 function zeta.idle(navi: Object)
     local s = api.state(navi.alliance)
-    if s.zeta_ticks <= 0 or navi.chip_lockout > 0 then
+    if s.zeta_ticks <= 0 then
         return
     end
-    if navi:pressed("a") then
+    if navi.chip_lockout > 0 then
+        navi:set_request("chip", false)
+        return
+    end
+    if navi:pressed("a") or navi:request("chip") then
         zeta.fire_now(navi, s.zeta_chip, s.zeta_canon_tier, s.zeta_extra)
     end
 end

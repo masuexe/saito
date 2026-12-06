@@ -1691,7 +1691,7 @@ fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
 
             // Cast PoisPhar (Class 1): evicts Candle1 (p0 stops healing!) and drains grounded p1 at 1 HP/frame!
             b_rt.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-            for _ in 0..150 {
+            for _ in 0..220 {
                 b_rt.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             }
             assert!(!b_rt.is_dimmed());
@@ -2343,23 +2343,32 @@ fn exe2_batch3_program_advances_rom_fidelity() {
             ],
             Some(0),
         );
-        // Fizzle when p0 stands on col 3 (`(4, 2)` is enemy-owned!):
+        // Fizzle when `(x + dir, y)` = `(4, 2)` is occupied by opponent (P0 at x=3, P1 stepped forward to x=4):
         let mut b_fz = start_pa_battle(&p0_pp, &base, &[("poismask", None), ("poisface", None), ("anubis", None)], &[]);
+        let p0_fz = b_fz.player(0).unwrap();
         let p1_fz = b_fz.player(1).unwrap();
         for _ in 0..8 {
-            b_fz.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+            b_fz.tick(
+                &[
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
         }
         settle(&mut b_fz, 10);
+        assert_eq!(b_fz.objects.get(p0_fz).panel.x, 3);
+        assert_eq!(b_fz.objects.get(p1_fz).panel.x, 4);
         b_fz.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_fz, 120, "PoisPhar fizzle");
+        run_until_undim(&mut b_fz, 220, "PoisPhar fizzle");
         settle(&mut b_fz, 30);
-        assert_eq!(b_fz.objects.get(p1_fz).hp, 1000, "PoisPhar must fizzle when (x + dir, y) is enemy-owned!");
+        assert_eq!(b_fz.objects.get(p1_fz).hp, 1000, "PoisPhar must fail on landing when (x + dir, y) is occupied!");
 
         // Succeeds from `(2, 2)` -> spawns at `(3, 2)` and drains 1 HP/frame!
         let mut b_ok = start_pa_battle(&p0_pp, &base, &[("poismask", None), ("poisface", None), ("anubis", None)], &[]);
         let p1_ok = b_ok.player(1).unwrap();
         b_ok.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_ok, 120, "PoisPhar ok");
+        run_until_undim(&mut b_ok, 220, "PoisPhar ok");
         settle(&mut b_ok, 30);
         assert!(b_ok.objects.get(p1_ok).hp <= 975, "PoisPhar at (3,2) must drain 1 HP every frame!");
 
@@ -2375,7 +2384,7 @@ fn exe2_batch3_program_advances_rom_fidelity() {
         let p1_hs = b_hs.player(1).unwrap();
         let orig_kind = b_hs.field.panel(5, 2).unwrap().kind;
         b_hs.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_hs, 260, "HvyStamp");
+        run_until_undim(&mut b_hs, 360, "HvyStamp");
         assert_eq!(b_hs.objects.get(p1_hs).hp, 200, "HvyStamp must deal 800 Null!");
         assert_eq!(b_hs.field.panel(5, 2).unwrap().kind, orig_kind, "HvyStamp must NOT crack or break the target panel!");
     }
@@ -2418,7 +2427,7 @@ fn exe2_batch3_program_advances_rom_fidelity() {
         settle(&mut b_gs, 10);
         assert_eq!(b_gs.objects.get(p0_g).panel.x, 1);
         b_gs.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_gs, 280, "GtsShoot");
+        run_until_undim(&mut b_gs, 380, "GtsShoot");
         assert_eq!(b_gs.objects.get(p1_g).hp, 600, "GtsShoot must bypass AntiNavi and work from column 1 for 400 Null!");
 
         // `BigHeart` against `AntiRecv`: deals `300` AND restores 100% Max HP without triggering `AntiRecv`!
@@ -2442,7 +2451,7 @@ fn exe2_batch3_program_advances_rom_fidelity() {
         b_bh.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
         run_until_undim(&mut b_bh, 180, "AntiRecv arm");
         b_bh.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_bh, 260, "BigHeart");
+        run_until_undim(&mut b_bh, 500, "BigHeart");
         assert_eq!(b_bh.objects.get(p1_b).hp, 700, "BigHeart must deal 1 * 300 Null!");
         assert_eq!(b_bh.objects.get(p0_b).hp, 1000, "BigHeart must restore 100% Max HP while bypassing AntiRecv!");
 
@@ -4670,5 +4679,492 @@ fn exe2_batch0_bodygrd_knightman_and_jealosy_rom_fidelity() {
             }
         }
         assert!(tested, "must test Jealosy ROM fidelity");
+    }
+}
+
+#[test]
+fn exe2_batch1_pa_audit_rom_fidelity() {
+    use saito_battle::object::{ObjectRef, Pool};
+
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let mut base = builds.new_build(&content, "").unwrap();
+    builds.take_preset(&content, &mut base, "style_type", "custom").unwrap();
+    builds.take_preset(&content, &mut base, "style_element", "heat").unwrap();
+    let idle = PlayerTick::default();
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+
+    let make_side = |entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = base.clone();
+        s.set_folder(&content, &make_folder(&content, entries, ("recov10", 'L'), reg)).unwrap();
+        s
+    };
+
+    let start_pa = |p0_side: &Side, recipe: &[(&str, Option<ChipCode>)]| -> Battle {
+        for seed in 1..=250u32 {
+            let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let Some(s0) = b.custom.sides[0].screen.as_ref() else { continue };
+            let h0 = s0.hand_size as usize;
+            let mut used = vec![false; h0];
+            let mut seq = Vec::with_capacity(recipe.len());
+            let mut found = true;
+            for &(name, code_opt) in recipe {
+                let cid = ids::chip(&content, "exe2", name).unwrap();
+                if let Some(pos) = (0..h0).find(|&i| {
+                    !used[i] && slot_chip(&b, 0, i).is_some_and(|fc| fc.id == cid && code_opt.is_none_or(|c| fc.code == c))
+                }) {
+                    used[pos] = true;
+                    seq.push(ScreenChoice::Pick(pos as u8));
+                } else {
+                    found = false;
+                    break;
+                }
+            }
+            if !found {
+                continue;
+            }
+            let mut idx0 = 0usize;
+            for _ in 0..450 {
+                let in0 = if let Some(scr) = b.custom.sides[0].screen.as_ref() {
+                    if scr.phase.is_picking() && idx0 < seq.len() {
+                        let c = seq[idx0];
+                        idx0 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                let in1 = if b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+                    ok.clone()
+                } else {
+                    idle.clone()
+                };
+                b.tick(&[in0, in1], TickEvents::default());
+                if !b.paused && b.round.battle_time > 15 {
+                    return b;
+                }
+            }
+        }
+        panic!("failed to deal requested PA recipe across 250 seeds");
+    };
+
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+
+    // 1. `TimeBom+` & `TimeBom3`: palette 0 (no OOB garbage) + unflipped countdown on BOTH consoles + frontmost enemy col!
+    {
+        let p0_tb = make_side(
+            &[
+                ("timebom1", 'G'), ("timebom1", 'G'), ("timebom1", 'G'), ("timebom1", 'G'), ("timebom1", 'G'),
+                ("timebom2", 'G'), ("timebom2", 'G'), ("timebom2", 'G'), ("timebom2", 'G'), ("timebom2", 'G'),
+                ("timebom3", 'G'), ("timebom3", 'G'), ("timebom3", 'G'), ("timebom3", 'G'), ("timebom3", 'G'),
+            ],
+            Some(0),
+        );
+        let mut b = start_pa(&p0_tb, &[("timebom1", None), ("timebom2", None), ("timebom3", None)]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_bomb = false;
+        for _ in 0..160 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for slot in 0..32u8 {
+                let r = ObjectRef { pool: Pool::Attack, slot };
+                let o = b.objects.get(r);
+                let sp = b.objects.sprite(r);
+                if o.flags != 0 && spr_name(sp) == Some("timebomb-plus") {
+                    assert_eq!(o.panel.x, 4, "TimeBom+ must spawn on frontmost enemy column (col 4)!");
+                    assert_eq!(sp.look.palette, 0, "TimeBom+ must use palette 0!");
+                    assert!(!b.look_for(r, 0).hflip && b.look_for(r, 1).hflip, "TimeBom+ must keep countdown unmirrored on Console 1!");
+                    saw_bomb = true;
+                }
+            }
+            if saw_bomb && !b.is_dimmed() {
+                break;
+            }
+        }
+        assert!(saw_bomb, "TimeBom+ bomb must spawn and be verified");
+
+        // `TimeBom3`: must also use palette 0 (NOT OOB palette 2!) and per-console unmirrored flip!
+        let mut b3 = start_pa(&p0_tb, &[("timebom3", None)]);
+        b3.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_tb3 = false;
+        for _ in 0..160 {
+            b3.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for slot in 0..32u8 {
+                let r = ObjectRef { pool: Pool::Attack, slot };
+                let o = b3.objects.get(r);
+                let sp = b3.objects.sprite(r);
+                if o.flags != 0 && spr_name(sp) == Some("timebomb") {
+                    assert_eq!(sp.look.palette, 0, "TimeBom3 must use palette 0 (10-05 only has 2 palettes)!");
+                    assert!(!b3.look_for(r, 0).hflip && b3.look_for(r, 1).hflip, "TimeBom3 must keep countdown unmirrored on Console 1!");
+                    saw_tb3 = true;
+                }
+            }
+            if saw_tb3 && !b3.is_dimmed() {
+                break;
+            }
+        }
+        assert!(saw_tb3, "TimeBom3 must spawn and be verified");
+    }
+
+    // 2. `2xHero`: ProtoMan (`-10, -8`) & MegaMan (`+10, +8`) must NOT overlap (separated by 20x16 px) + 8 x 70 = 560 Null!
+    {
+        let p0_2x = make_side(
+            &[
+                ("custswrd", 'B'), ("custswrd", 'B'), ("custswrd", 'B'), ("custswrd", 'B'), ("custswrd", 'B'),
+                ("varswrd", 'B'), ("varswrd", 'B'), ("varswrd", 'B'), ("varswrd", 'B'), ("varswrd", 'B'),
+                ("protoman", 'B'), ("protoman", 'B'), ("protoman", 'B'), ("protoman", 'B'), ("protoman", 'B'),
+            ],
+            Some(0),
+        );
+        let mut b = start_pa(&p0_2x, &[("custswrd", None), ("varswrd", None), ("protoman", None)]);
+        let p1 = b.player(1).unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_both_offset = false;
+        let mut saw_dim = false;
+        for _ in 0..560 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            }
+            let mut pm_pos: Option<(i32, i32)> = None;
+            let mut mm_pos: Option<(i32, i32)> = None;
+            for slot in 0..32u8 {
+                let r = ObjectRef { pool: Pool::Effect, slot };
+                let o = b.objects.get(r);
+                let sp = b.objects.sprite(r);
+                if (o.flags & 0x02) != 0 {
+                    if spr_name(sp) == Some("protoman") {
+                        pm_pos = Some((o.pos.x, o.pos.y));
+                    } else if spr_name(sp) == Some("megaman") {
+                        mm_pos = Some((o.pos.x, o.pos.y));
+                    }
+                }
+            }
+            if let (Some((px, py)), Some((mx, my))) = (pm_pos, mm_pos) {
+                assert_eq!(mx - px, 20 * 0x10000, "2xHero MegaMan & ProtoMan must be offset 20px horizontally!");
+                assert_eq!(my - py, 16 * 0x10000, "2xHero MegaMan & ProtoMan must be offset 16px vertically!");
+                saw_both_offset = true;
+            }
+            if saw_dim && !b.is_dimmed() {
+                break;
+            }
+        }
+        assert!(saw_dim && !b.is_dimmed(), "2xHero dim must finish cleanly");
+        assert!(saw_both_offset, "2xHero must render separated MegaMan + ProtoMan partners");
+        assert_eq!(b.objects.get(p1).hp, 440, "2xHero must deal 8 x 70 = 560 Null damage!");
+    }
+
+    // 3. `GtsShoot`: single attached `Eff3B` (`0c-21`) trail (never spammed) + `anim 38` windup -> `anim 39` flight!
+    {
+        let p0_gs = make_side(
+            &[
+                ("guard", '*'), ("guard", '*'), ("guard", '*'), ("guard", '*'), ("guard", '*'),
+                ("dashatk", 'G'), ("dashatk", 'G'), ("dashatk", 'G'), ("dashatk", 'G'), ("dashatk", 'G'),
+                ("gutsman", 'G'), ("gutsman", 'G'), ("gutsman", 'G'), ("gutsman", 'G'), ("gutsman", 'G'),
+            ],
+            Some(0),
+        );
+        let mut b = start_pa(&p0_gs, &[("guard", None), ("dashatk", None), ("gutsman", None)]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut max_trails = 0usize;
+        let mut saw_windup = false;
+        let mut saw_fly = false;
+        let mut saw_dim = false;
+        for _ in 0..380 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            }
+            let mut trails = 0usize;
+            for slot in 0..32u8 {
+                let er = ObjectRef { pool: Pool::Effect, slot };
+                let eo = b.objects.get(er);
+                if eo.flags != 0 && spr_name(b.objects.sprite(er)) == Some("gtsshoot-trail") {
+                    trails += 1;
+                }
+                let ar = ObjectRef { pool: Pool::Attack, slot };
+                let ao = b.objects.get(ar);
+                if ao.flags != 0 && spr_name(b.objects.sprite(ar)) == Some("megaman") {
+                    if ao.anim == 38 {
+                        saw_windup = true;
+                    } else if ao.anim == 39 {
+                        saw_fly = true;
+                    }
+                }
+            }
+            max_trails = max_trails.max(trails);
+            if saw_dim && !b.is_dimmed() {
+                break;
+            }
+        }
+        assert!(saw_dim && !b.is_dimmed(), "GtsShoot dim must finish cleanly");
+        assert!(saw_windup && saw_fly, "GtsShoot Atk8C must play anim 38 pickup windup then anim 39 flight!");
+        assert_eq!(max_trails, 1, "GtsShoot must attach ONE Eff3B trail object, never spam per frame!");
+    }
+
+    // 4. `UltraBmb` cracks 3x3 panels; `Arrows` faces forward (`flip == 0` on side 0); `Z-Raton2` uses `anim 0, pal 1`!
+    {
+        let p0_ub = make_side(
+            &[
+                ("lilbomb", 'T'), ("lilbomb", 'T'), ("lilbomb", 'T'), ("lilbomb", 'T'), ("lilbomb", 'T'),
+                ("crosbomb", 'T'), ("crosbomb", 'T'), ("crosbomb", 'T'), ("crosbomb", 'T'), ("crosbomb", 'T'),
+                ("bigbomb", 'T'), ("bigbomb", 'T'), ("bigbomb", 'T'), ("bigbomb", 'T'), ("bigbomb", 'T'),
+            ],
+            Some(0),
+        );
+        let mut b_ub = start_pa(&p0_ub, &[("lilbomb", None), ("crosbomb", None), ("bigbomb", None)]);
+        let orig = b_ub.field.panel(5, 2).unwrap().kind;
+        b_ub.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..75 {
+            b_ub.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        assert_ne!(b_ub.field.panel(5, 2).unwrap().kind, orig, "UltraBmb must crack panels in 3x3 blast (0x080010D8)!");
+
+        let p0_ar = make_side(
+            &[
+                ("doubndl", 'C'), ("doubndl", 'C'), ("doubndl", 'C'), ("doubndl", 'C'), ("doubndl", 'C'),
+                ("tripndl", 'C'), ("tripndl", 'C'), ("tripndl", 'C'), ("tripndl", 'C'), ("tripndl", 'C'),
+                ("quadndl", 'C'), ("quadndl", 'C'), ("quadndl", 'C'), ("quadndl", 'C'), ("quadndl", 'C'),
+            ],
+            Some(0),
+        );
+        let mut b_ar = start_pa(&p0_ar, &[("doubndl", None), ("tripndl", None), ("quadndl", None)]);
+        b_ar.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_arrow = false;
+        for _ in 0..60 {
+            b_ar.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for slot in 0..32u8 {
+                let r = ObjectRef { pool: Pool::Attack, slot };
+                let o = b_ar.objects.get(r);
+                let sp = b_ar.objects.sprite(r);
+                if o.flags != 0 && spr_name(sp) == Some("arrows-bow") {
+                    assert!(!b_ar.look_for(r, 0).hflip, "Side 0 Arrows projectile must face right (no XOR)!");
+                    saw_arrow = true;
+                }
+            }
+        }
+        assert!(saw_arrow, "Arrows projectile must spawn");
+
+        let p0_pn = make_side(
+            &[
+                ("gutpunch", 'B'), ("gutpunch", 'B'), ("gutpunch", 'B'), ("gutpunch", 'B'), ("gutpunch", 'B'),
+                ("coldpnch", 'B'), ("coldpnch", 'B'), ("coldpnch", 'B'), ("coldpnch", 'B'), ("coldpnch", 'B'),
+                ("dashatk", 'B'), ("dashatk", 'B'), ("dashatk", 'B'), ("dashatk", 'B'), ("dashatk", 'B'),
+            ],
+            Some(0),
+        );
+        let mut b_pn = start_pa(&p0_pn, &[("gutpunch", None), ("coldpnch", None), ("dashatk", None)]);
+        b_pn.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_fist = false;
+        for _ in 0..40 {
+            b_pn.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for slot in 0..32u8 {
+                let r = ObjectRef { pool: Pool::Attack, slot };
+                let o = b_pn.objects.get(r);
+                let sp = b_pn.objects.sprite(r);
+                if o.flags != 0 && spr_name(sp) == Some("ratton-arm") {
+                    assert!(!b_pn.look_for(r, 0).hflip, "Side 0 Punch PA rocket fist must face right (no XOR)!");
+                    saw_fist = true;
+                }
+            }
+        }
+        assert!(saw_fist, "Punch PA rocket fist must spawn");
+
+        let p0_zr2 = make_side(
+            &[
+                ("ratton2", 'J'), ("ratton2", 'J'), ("ratton2", 'J'), ("ratton2", 'J'), ("ratton2", 'J'),
+                ("ratton2", 'K'), ("ratton2", 'K'), ("ratton2", 'K'), ("ratton2", 'K'), ("ratton2", 'K'),
+                ("ratton2", 'L'), ("ratton2", 'L'), ("ratton2", 'L'), ("ratton2", 'L'), ("ratton2", 'L'),
+            ],
+            Some(0),
+        );
+        let mut b_zr2 = start_pa(
+            &p0_zr2,
+            &[("ratton2", Some(ChipCode(9))), ("ratton2", Some(ChipCode(10))), ("ratton2", Some(ChipCode(11)))],
+        );
+        b_zr2.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_r2 = false;
+        for _ in 0..30 {
+            b_zr2.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for slot in 0..32u8 {
+                let r = ObjectRef { pool: Pool::Attack, slot };
+                let o = b_zr2.objects.get(r);
+                let sp = b_zr2.objects.sprite(r);
+                if o.flags != 0 && spr_name(sp) == Some("ratton") {
+                    assert_eq!(o.anim, 0, "Z-Raton2 must use anim 0 (10-0d only has 1 anim)!");
+                    assert_eq!(sp.look.palette, 1, "Z-Raton2 must use palette 1!");
+                    saw_r2 = true;
+                }
+            }
+        }
+        assert!(saw_r2, "Z-Raton2 must spawn");
+    }
+
+    // 5. `S-254` PA regressions:
+    //    - `O-Ball` (`tier = 4`) & `O-Raton1` (`tier = 5`) subsequent `A` presses must NOT clamp to M-Cannon (`tier = 3`)!
+    //    - `H-Burst` / `M-Burst` uses Style buster shoot pose (`anim 6` Normal, NOT `anim 9` Cannon raise)!
+    //    - `PoisPhar` drops onto `(ux + dir, uy)` even from front column `x = 3` (onto enemy panel `(4, 2)`)!
+    {
+        // (a) `O-Ball` (`CannBall O-P-Q-R-S`, 5-chip Omega in Custom Style):
+        //     first A throws `zeta/z-ball-shot`, second A during Invis ALSO throws `zeta/z-ball-shot` (NOT `zeta/z-canon-shot`)!
+        let mut p0_ob = make_side(
+            &[
+                ("cannball", 'O'), ("cannball", 'P'), ("cannball", 'Q'), ("cannball", 'R'), ("cannball", 'S'),
+                ("cannball", 'O'), ("cannball", 'P'), ("cannball", 'Q'), ("cannball", 'R'), ("cannball", 'S'),
+            ],
+            Some(0),
+        );
+        builds.take_preset(&content, &mut p0_ob, "style_type", "hub").unwrap();
+        let mut b_ob = start_pa(
+            &p0_ob,
+            &[
+                ("cannball", Some(ChipCode(14))),
+                ("cannball", Some(ChipCode(15))),
+                ("cannball", Some(ChipCode(16))),
+                ("cannball", Some(ChipCode(17))),
+                ("cannball", Some(ChipCode(18))),
+            ],
+        );
+        let has_kind = |b: &Battle, id: &str| -> bool {
+            (0..32u8).any(|slot| {
+                let r = ObjectRef { pool: Pool::Attack, slot };
+                let o = b.objects.get(r);
+                o.flags != 0 && b.content.defs.kind(o.kind).key == id
+            })
+        };
+        // Press 1: activate O-Ball
+        b_ob.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut ball_1 = false;
+        for _ in 0..30 {
+            b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if has_kind(&b_ob, "zeta/z-ball-shot") {
+                ball_1 = true;
+            }
+        }
+        assert!(ball_1, "O-Ball activation must throw zeta/z-ball-shot");
+        // Wait for first ball to land, then press A a second time during 600f Invis!
+        for _ in 0..30 {
+            b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        b_ob.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut ball_2 = false;
+        let mut saw_canon = false;
+        for _ in 0..30 {
+            b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if has_kind(&b_ob, "zeta/z-ball-shot") {
+                ball_2 = true;
+            }
+            if has_kind(&b_ob, "zeta/z-canon-shot") {
+                saw_canon = true;
+            }
+        }
+        assert!(ball_2 && !saw_canon, "O-Ball follow-up A press must fire zeta/z-ball-shot, NOT M-Cannon!");
+
+        // (b) `O-Raton1` (`Ratton1 H-I-J-K-L`): follow-up A press after 52f lockout fires `zeta/z-raton-shot`, NOT M-Cannon!
+        let mut p0_or = make_side(
+            &[
+                ("ratton1", 'H'), ("ratton1", 'I'), ("ratton1", 'J'), ("ratton1", 'K'), ("ratton1", 'L'),
+                ("ratton1", 'H'), ("ratton1", 'I'), ("ratton1", 'J'), ("ratton1", 'K'), ("ratton1", 'L'),
+            ],
+            Some(0),
+        );
+        builds.take_preset(&content, &mut p0_or, "style_type", "hub").unwrap();
+        let mut b_or = start_pa(
+            &p0_or,
+            &[
+                ("ratton1", Some(ChipCode(7))),
+                ("ratton1", Some(ChipCode(8))),
+                ("ratton1", Some(ChipCode(9))),
+                ("ratton1", Some(ChipCode(10))),
+                ("ratton1", Some(ChipCode(11))),
+            ],
+        );
+        b_or.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..90 {
+            b_or.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        b_or.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut raton_2 = false;
+        let mut saw_canon_r = false;
+        for _ in 0..30 {
+            b_or.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if has_kind(&b_or, "zeta/z-raton-shot") {
+                raton_2 = true;
+            }
+            if has_kind(&b_or, "zeta/z-canon-shot") {
+                saw_canon_r = true;
+            }
+        }
+        assert!(raton_2 && !saw_canon_r, "O-Raton1 follow-up A press must fire zeta/z-raton-shot, NOT M-Cannon!");
+
+        // (c) `H-Burst` (`Spreader M-N-O`): MegaMan uses Style buster shoot pose (`anim 6`), NOT `anim 9` (Cannon raise)!
+        let p0_hb = make_side(
+            &[
+                ("spreader", 'M'), ("spreader", 'M'), ("spreader", 'M'), ("spreader", 'M'), ("spreader", 'M'),
+                ("spreader", 'N'), ("spreader", 'N'), ("spreader", 'N'), ("spreader", 'N'), ("spreader", 'N'),
+                ("spreader", 'O'), ("spreader", 'O'), ("spreader", 'O'), ("spreader", 'O'), ("spreader", 'O'),
+            ],
+            Some(0),
+        );
+        let mut b_hb = start_pa(
+            &p0_hb,
+            &[("spreader", Some(ChipCode(12))), ("spreader", Some(ChipCode(13))), ("spreader", Some(ChipCode(14)))],
+        );
+        let p0_hbr = b_hb.player(0).unwrap();
+        b_hb.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_shoot_pose = false;
+        for _ in 0..10 {
+            b_hb.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            let anim = b_hb.objects.get(p0_hbr).anim;
+            assert_ne!(anim, 9, "H-Burst must NOT use CANNON_RAISE (anim 9)!");
+            if anim == 51 {
+                saw_shoot_pose = true;
+            }
+        }
+        assert!(saw_shoot_pose, "H-Burst must use Style buster shoot pose (anim 51 in Custom Style)!");
+
+        // (d) `PoisPhar` used from front column `x = 3`: drops onto opponent panel `(4, 2)` and drains P2!
+        let p0_pp = make_side(
+            &[
+                ("poismask", 'W'), ("poismask", 'W'), ("poismask", 'W'), ("poismask", 'W'), ("poismask", 'W'),
+                ("poisface", 'W'), ("poisface", 'W'), ("poisface", 'W'), ("poisface", 'W'), ("poisface", 'W'),
+                ("anubis", 'W'), ("anubis", 'W'), ("anubis", 'W'), ("anubis", 'W'), ("anubis", 'W'),
+            ],
+            Some(0),
+        );
+        let mut b_pp = start_pa(&p0_pp, &[("poismask", None), ("poisface", None), ("anubis", None)]);
+        // Step P0 to front column x = 3 (P1 starts at (5, 2), so (4, 2) is an empty enemy panel).
+        for _ in 0..8 {
+            b_pp.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        for _ in 0..10 {
+            b_pp.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        let p0_ppr = b_pp.player(0).unwrap();
+        let p1_ppr = b_pp.player(1).unwrap();
+        assert_eq!(b_pp.objects.get(p0_ppr).panel.x, 3, "P0 should stand on front column x=3");
+        b_pp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..220 {
+            b_pp.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        assert!(
+            has_kind(&b_pp, "pa/poisphar-statue"),
+            "PoisPhar must drop onto enemy front panel (4, 2)! hand0={:?} p1_hp={} dimmed={}",
+            b_pp.hands[0].ids,
+            b_pp.objects.get(p1_ppr).hp,
+            b_pp.is_dimmed()
+        );
+        assert!(b_pp.objects.get(p1_ppr).hp < 1000, "PoisPhar statue on (4, 2) must drain P1 HP!");
     }
 }
