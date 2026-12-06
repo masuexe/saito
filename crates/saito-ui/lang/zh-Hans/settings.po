@@ -647,3 +647,9 @@ msgstr "请联网后再修改昵称。"
 
 msgid "Too many attempts. Try again later."
 msgstr "尝试过于频繁，请稍后再试。"
+
+msgid "Merge chip codes in folder"
+msgstr "配卡库合并同名芯片编码"
+
+msgid "Group a chip's codes into one row. Turn off for the classic one-row-per-code list."
+msgstr "将同名芯片的编码合并为一行；关闭可切回旧版按编码逐行展开模式。"

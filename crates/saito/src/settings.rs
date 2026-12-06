@@ -454,6 +454,8 @@ pub struct Settings {
     pub search_match_description: bool,
     /// Enable fuzzy (pinyin, romaji, GBA abbreviations, CJK subsequence) and cross-language matching in library searches (default `true`, `S-197`).
     pub search_fuzzy_multilang: bool,
+    /// Merge same-name chips in the Folder editor's library into one row with inline code pills (default `true`; `false` = classic one-row-per-code list, `S-240`).
+    pub folder_merge_codes: bool,
     /// The graphics enhancements battles are drawn with (`Enhancements`), each on or off; all off, as the game
     /// draws them. Sharp text: the strings in a font at the window's resolution.
     pub sharp_text: bool,
@@ -562,6 +564,7 @@ impl Default for Settings {
             check_updates: true,
             search_match_description: false,
             search_fuzzy_multilang: true,
+            folder_merge_codes: true,
             sharp_text: true,
             sharp_hud: true,
             smooth_motion: true,
@@ -1040,6 +1043,7 @@ mod tests {
         let legacy: Settings = toml::from_str("music = 70\n").unwrap();
         assert!(!legacy.search_match_description, "description search defaults off (S-197)");
         assert!(legacy.search_fuzzy_multilang, "fuzzy & cross-language search defaults on (S-197)");
+        assert!(legacy.folder_merge_codes, "folder merged code pills default on (S-240)");
         assert_eq!(
             legacy.search_options(),
             crate::builds::search::SearchOptions { match_description: false, fuzzy_multilang: true }
@@ -1048,11 +1052,13 @@ mod tests {
         let custom = Settings {
             search_match_description: true,
             search_fuzzy_multilang: false,
+            folder_merge_codes: false,
             ..Settings::default()
         };
         let encoded = toml::to_string(&custom).unwrap();
         let decoded: Settings = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded, custom);
+        assert!(!decoded.folder_merge_codes);
         assert_eq!(
             decoded.search_options(),
             crate::builds::search::SearchOptions { match_description: true, fuzzy_multilang: false }

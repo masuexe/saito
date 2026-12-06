@@ -562,10 +562,11 @@ component LibraryRowView inherits Rectangle {
     in property <LibraryRow> line;
     in property <int> nav-index;
     in property <length> dx;
+    property <bool> merged: Shell.folder-merge-codes;
     property <bool> row-focused: Nav.id == "lib.rows" && Nav.index == root.nav-index;
     property <int> hover-code: -1;
-    property <length> top-y: Theme.handheld ? 4px : 0px;
-    property <length> top-h: Theme.handheld ? 26px : self.height;
+    property <length> top-y: (Theme.handheld && root.merged) ? 4px : 0px;
+    property <length> top-h: (Theme.handheld && root.merged) ? 26px : self.height;
     property <length> pill-w: Theme.handheld ? 34px : 20px;
     property <length> pill-h: Theme.handheld ? 24px : 20px;
     property <length> pill-gap: Theme.handheld ? 6px : 3px;
@@ -574,10 +575,11 @@ component LibraryRowView inherits Rectangle {
     property <length> codes-used-w: root.line.codes.length > 0 ? root.line.codes.length * root.pill-pitch - root.pill-gap : 0px;
     property <length> codes-x: Theme.handheld ? 32px : self.width - 8px - root.codes-col-w;
     property <length> codes-y: Theme.handheld ? 33px : (self.height - root.pill-h) / 2;
-    property <length> element-x: Theme.handheld ? self.width - 8px - 16px : root.codes-x - 8px - 16px;
+    property <length> code-x: self.width - 8px - 18px;
+    property <length> element-x: !root.merged ? (root.code-x - 8px - 16px) : (Theme.handheld ? self.width - 8px - 16px : root.codes-x - 8px - 16px);
     // On handheld, place a compact MB column right before the element icon on the top line, and
     // place any alignment badge to its left (reclaiming unused width per row).
-    // On desktop, keep [MB] [Attack] [Align] [Element] [Code pills] aligned across rows.
+    // On desktop, keep [MB] [Attack] [Align] [Element] [Code(s)] aligned across rows.
     property <length> handheld-mb-width: root.line.megabytes != "" ? 42px : 0px;
     property <length> handheld-mb-x: root.element-x - (root.handheld-mb-width > 0px ? 6px + root.handheld-mb-width : 0px);
     property <length> align-right-x: Theme.handheld ? root.handheld-mb-x : root.element-x;
@@ -585,15 +587,15 @@ component LibraryRowView inherits Rectangle {
     property <length> align-gap: root.align-col > 0px ? 6px : 0px;
     property <length> before-align-x: root.align-right-x - root.align-col - root.align-gap;
     // (A phone's sheet has no room for the attack column, nor a phone's pane sideways.)
-    property <length> attack-x: Theme.handheld ? root.before-align-x : root.before-align-x - 6px - 36px;
-    property <length> megabytes-x: Theme.handheld ? root.handheld-mb-x : root.attack-x - 6px - 48px;
-    property <length> megabytes-width: Theme.handheld ? root.handheld-mb-width : 48px;
+    property <length> attack-x: Theme.handheld ? root.before-align-x : (root.merged ? root.before-align-x - 6px - 36px : root.before-align-x - 8px - 40px);
+    property <length> megabytes-x: Theme.handheld ? root.handheld-mb-x : (root.merged ? root.attack-x - 6px - 48px : root.attack-x - 8px - 56px);
+    property <length> megabytes-width: Theme.handheld ? root.handheld-mb-width : (root.merged ? 48px : 56px);
     property <length> note-right-x: Theme.handheld ? root.before-align-x : root.megabytes-x;
-    property <length> note-width: Theme.handheld ? 88px : 116px;
-    property <length> note-x: root.note-right-x - 6px - root.note-width;
+    property <length> note-width: Theme.handheld ? 88px : (root.merged ? 116px : 140px);
+    property <length> note-x: root.note-right-x - (root.merged ? 6px : 8px) - root.note-width;
     property <color> align-bar-color: root.line.align == ChipAlign.light ? Theme.align-light-border : root.line.align == ChipAlign.dark ? Theme.align-dark-border : root.line.align == ChipAlign.exe3-dark ? Theme.align-exe3-dark-border : root.line.align == ChipAlign.dark-chip ? Theme.align-dark-chip-border : transparent;
     pure function pill-at(mx: length, my: length) -> int {
-        if root.line.codes.length <= 0 {
+        if !root.merged || root.line.codes.length <= 0 {
             return -1;
         }
         if Theme.handheld && my < root.codes-y - 3px {
@@ -728,7 +730,7 @@ component LibraryRowView inherits Rectangle {
         x: root.attack-x;
         y: root.top-y;
         height: root.top-h;
-        width: 36px;
+        width: root.merged ? 36px : 40px;
         visible: !Theme.handheld;
         text: root.line.attack;
         color: Theme.muted;
@@ -754,6 +756,20 @@ component LibraryRowView inherits Rectangle {
         source: root.line.element;
         image-rendering: pixelated;
         opacity: root.line.refused ? 0.5 : 1;
+    }
+
+    if !root.merged: Text {
+        x: root.code-x + root.dx;
+        width: 18px;
+        height: parent.height;
+        text: root.line.code;
+        color: Theme.code;
+        opacity: root.line.refused ? 0.5 : 1;
+        font-family: Theme.mono;
+        font-size: 13px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
     }
 
     for c[i] in root.line.codes: Rectangle {
@@ -1623,14 +1639,73 @@ component LibraryPane inherits Rectangle {
         }
     }
 
-    if !FolderView.pa-mode: SearchModeBar {
+    if !FolderView.pa-mode: Flickable {
         x: (Theme.phone ? 0px : 4px) + root.mode-switch-w + root.mode-switch-gap;
         y: root.filter-y;
         width: max(0px, parent.width - self.x);
-        fuzzy: Shell.search-fuzzy-multilang;
-        desc: Shell.search-match-description;
-        fuzzy-nav: "lib.search-fuzzy";
-        desc-nav: "lib.search-desc";
+        height: root.mode-bar-h;
+        content-width: chip-mode-bar.preferred-width;
+        content-height: parent.height;
+        interactive: chip-mode-bar.preferred-width > self.width;
+
+        chip-mode-bar := HorizontalLayout {
+            x: 0;
+            y: 0;
+            width: self.preferred-width;
+            height: parent.height;
+            spacing: 6px;
+            alignment: start;
+
+            SearchModeBar {
+                fuzzy: Shell.search-fuzzy-multilang;
+                desc: Shell.search-match-description;
+                fuzzy-nav: "lib.search-fuzzy";
+                desc-nav: "lib.search-desc";
+            }
+
+            // Toggle between merged inline code pills (default) and classic one-row-per-code list (S-240).
+            merge-pill := Rectangle {
+                width: (Shell.folder-merge-codes ? 22px : 10px) + merge-lbl.preferred-width + 10px;
+                height: parent.height;
+                border-radius: 4px;
+                background: Shell.folder-merge-codes ? Theme.cursor.with-alpha(0.16) : (merge-hit.has-hover ? Theme.tint-hover : Theme.inset);
+                border-width: 1px;
+                border-color: Shell.folder-merge-codes ? Theme.cursor : (merge-hit.has-hover ? Theme.line : Theme.line.with-alpha(0.35));
+
+                Path {
+                    x: 8px;
+                    y: (parent.height - 9px) / 2;
+                    width: 9px;
+                    height: 9px;
+                    visible: Shell.folder-merge-codes;
+                    stroke: Theme.cursor;
+                    stroke-width: 1.6px;
+                    commands: "M 1 4.8 L 3.6 7.5 L 8.2 1.5";
+                }
+
+                merge-lbl := Text {
+                    x: Shell.folder-merge-codes ? 22px : 10px;
+                    width: self.preferred-width;
+                    height: parent.height;
+                    text: @tr("search-opt" => "Merge codes");
+                    color: Shell.folder-merge-codes ? Theme.cursor : Theme.muted;
+                    font-family: Theme.body;
+                    font-size: Theme.handheld ? 11.5px : 10.5px;
+                    font-weight: Shell.folder-merge-codes ? 700 : 600;
+                    vertical-alignment: center;
+                }
+
+                Reach {
+                    box-width: parent.width;
+                    box-height: parent.height;
+                    nav: "lib.merge-codes";
+                }
+
+                merge-hit := Focusable {
+                    nav: "lib.merge-codes";
+                }
+            }
+        }
     }
 
     if FolderView.pa-mode: HorizontalLayout {
@@ -1775,7 +1850,7 @@ component LibraryPane inherits Rectangle {
         height: parent.height - root.effective-list-top;
         nav: FolderView.pa-mode ? "" : "lib.rows";
         count: FolderView.rows.length;
-        row-height: Theme.handheld ? 62px : Theme.chip-row;
+        row-height: Theme.handheld ? (Shell.folder-merge-codes ? 62px : Theme.list-row) : Theme.chip-row;
         chosen: self.focused-row;
         // (A mouse's drag on a row takes its chip into the folder: the wheel scrolls.)
         mouse-pan: Theme.phone;

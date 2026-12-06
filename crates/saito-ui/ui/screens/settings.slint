@@ -496,6 +496,25 @@ component SettingsPage inherits Page {
                         chosen: Shell.search-match-description ? 1 : 0;
                     }
                 }
+
+                Rectangle {
+                    height: folder-merge-row.height;
+                    folder-merge-row := SettingLabel {
+                        label: @tr("Merge chip codes in folder");
+                        note: @tr("Group a chip's codes into one row. Turn off for the classic one-row-per-code list.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.folder-merge-codes";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: Shell.folder-merge-codes ? 1 : 0;
+                    }
+                }
                 }
 
                 g-video := GroupTitle {
