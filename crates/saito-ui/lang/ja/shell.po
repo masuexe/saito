@@ -470,3 +470,6 @@ msgstr "使用できない名前"
 
 msgid "Please choose a different name."
 msgstr "別の名前を入力してください。"
+
+msgid "Inputs"
+msgstr "入力"

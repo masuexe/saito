@@ -496,3 +496,6 @@ msgstr "사용할 수 없는 이름"
 
 msgid "Please choose a different name."
 msgstr "다른 이름을 입력해 주세요."
+
+msgid "Inputs"
+msgstr "입력"

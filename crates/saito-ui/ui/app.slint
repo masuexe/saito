@@ -15,6 +15,7 @@ import { VersusScreen } from "screens/versus.slint";
 import { BattleScreen } from "screens/battle.slint";
 import { PlayScreen, PlayOverlay, MatchMenu, MatchPeek, MatchResult, PlayView } from "screens/play.slint";
 import { PracticeMenu, PracticeInputs, PracticeGettingReady, PracticeView } from "screens/practice.slint";
+import { BattleInputs } from "inputs.slint";
 import { BuildsScreen, BuildsOverlay } from "screens/builds.slint";
 import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slint";
 import { RulesetPage, RulesetView } from "ruleset.slint";
@@ -138,12 +139,23 @@ export component AppWindow inherits Window {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         if root.in-battle: BattleScreen {
+            inputs-toggle-shown: (Shell.battle == BattleKind.practice && (PracticeView.inputs || Shell.battle-inputs-shown))
+                || (Shell.battle == BattleKind.online && Shell.battle-inputs-shown);
+
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         // (Practice's input display: over its battle's picture, wherever that is shown. It is there throughout and
-        // shown when it is on: an `if` would be a component for it. Never shown in live Online PvP matches.)
+        // shown when it is on: an `if` would be a component for it.)
         PracticeInputs {
-            visible: Shell.battle == BattleKind.practice && (PracticeView.inputs || Shell.battle-inputs-shown);
+            visible: Shell.battle == BattleKind.practice
+                && (PracticeView.inputs || Shell.battle-inputs-shown)
+                && (Shell.battle-full || (!Theme.handheld && !RulesetView.open && Shell.picture-shown));
+
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        // (Online match local live input highlight (`S-247` Option A): no history or frame counts.)
+        BattleInputs {
+            visible: Shell.battle == BattleKind.online && Shell.battle-inputs-shown;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }

@@ -470,3 +470,6 @@ msgstr "名称不可用"
 
 msgid "Please choose a different name."
 msgstr "请更换其他名称。"
+
+msgid "Inputs"
+msgstr "输入"

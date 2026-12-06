@@ -1,15 +1,17 @@
-// The input display (docs/design/app-ui.md §6): two sides' buttons, lit as they are held, each row in its side's
-// color. Practice shows it over its battle (`PracticeInputs`: yours over the dummy's), and the replay viewer over
-// the replay (the console shown's player's over the other's), each placing it where it goes.
+// The input display (docs/design/app-ui.md §6): live button presses, lit as they are held, each row in its
+// side's color. Practice shows both sides plus command-input history, Online PvP shows local live buttons only
+// (`BattleInputs`, `S-247`), and the replay/spectate viewer shows both sides over the feed.
 
-import { Theme } from "theme.slint";
-import { InputHistoryItem } from "shell.slint";
+import { Theme, I18n } from "theme.slint";
+import { Shell, InputHistoryItem } from "shell.slint";
+import { ArrowDown, ArrowUp } from "widgets.slint";
 
 // A button of the input display: lit while it is held. (In the fixed-width face, which has the arrows.)
 component InputKey inherits Rectangle {
     in property <bool> lit;
     in property <string> text;
     in property <color> tone;
+    in property <length> key-font-size: root.width > 16px ? 9px : 11px;
     width: 16px;
     height: 16px;
     Rectangle {
@@ -22,7 +24,7 @@ component InputKey inherits Rectangle {
         text: root.text;
         color: root.lit ? Theme.inset : Theme.dim;
         font-family: Theme.mono;
-        font-size: root.width > 16px ? 9px : 11px;
+        font-size: root.key-font-size;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -120,16 +122,261 @@ component InputRow inherits Rectangle {
     }
 }
 
-// The input display: one side's buttons over the other's, in a box 259 by 52 that its user places. It takes no
-// clicks.
+// Compact single-row GBA input strip (178 by 14) for non-intrusive bottom-right battle overlays.
+component CompactInputRow inherits Rectangle {
+    in property <int> held;
+    in property <color> tone;
+    pure function on(bit: int) -> bool {
+        return Math.mod(Math.floor(root.held / Math.pow(2, bit)), 2) > 0.5;
+    }
+    width: 178px;
+    height: 14px;
+    Rectangle {
+        x: 0;
+        width: 2px;
+        background: root.tone;
+    }
+
+    InputKey {
+        x: 5px;
+        width: 14px;
+        height: 14px;
+        key-font-size: 9px;
+        text: "←";
+        lit: root.on(5);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 20px;
+        width: 14px;
+        height: 14px;
+        key-font-size: 9px;
+        text: "↑";
+        lit: root.on(6);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 35px;
+        width: 14px;
+        height: 14px;
+        key-font-size: 9px;
+        text: "↓";
+        lit: root.on(7);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 50px;
+        width: 14px;
+        height: 14px;
+        key-font-size: 9px;
+        text: "→";
+        lit: root.on(4);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 68px;
+        width: 14px;
+        height: 14px;
+        key-font-size: 9px;
+        text: "A";
+        lit: root.on(0);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 83px;
+        width: 14px;
+        height: 14px;
+        key-font-size: 9px;
+        text: "B";
+        lit: root.on(1);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 101px;
+        width: 14px;
+        height: 14px;
+        key-font-size: 9px;
+        text: "L";
+        lit: root.on(9);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 116px;
+        width: 14px;
+        height: 14px;
+        key-font-size: 9px;
+        text: "R";
+        lit: root.on(8);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 134px;
+        width: 21px;
+        height: 14px;
+        key-font-size: 8px;
+        text: "SEL";
+        lit: root.on(2);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 157px;
+        width: 21px;
+        height: 14px;
+        key-font-size: 8px;
+        text: "STA";
+        lit: root.on(3);
+        tone: root.tone;
+    }
+}
+
+// Narrow 2-tier GBA input pad (102 by 28) sized for mobile landscape side gutters.
+component NarrowInputPad inherits Rectangle {
+    in property <int> held;
+    in property <color> tone;
+    pure function on(bit: int) -> bool {
+        return Math.mod(Math.floor(root.held / Math.pow(2, bit)), 2) > 0.5;
+    }
+    width: 102px;
+    height: 28px;
+    Rectangle {
+        x: 0;
+        width: 2px;
+        height: 28px;
+        background: root.tone;
+    }
+
+    InputKey {
+        x: 5px;
+        y: 0;
+        width: 13px;
+        height: 13px;
+        key-font-size: 9px;
+        text: "←";
+        lit: root.on(5);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 19px;
+        y: 0;
+        width: 13px;
+        height: 13px;
+        key-font-size: 9px;
+        text: "↑";
+        lit: root.on(6);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 33px;
+        y: 0;
+        width: 13px;
+        height: 13px;
+        key-font-size: 9px;
+        text: "↓";
+        lit: root.on(7);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 47px;
+        y: 0;
+        width: 13px;
+        height: 13px;
+        key-font-size: 9px;
+        text: "→";
+        lit: root.on(4);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 66px;
+        y: 0;
+        width: 17px;
+        height: 13px;
+        key-font-size: 9px;
+        text: "L";
+        lit: root.on(9);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 85px;
+        y: 0;
+        width: 17px;
+        height: 13px;
+        key-font-size: 9px;
+        text: "R";
+        lit: root.on(8);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 5px;
+        y: 15px;
+        width: 17px;
+        height: 13px;
+        key-font-size: 9px;
+        text: "A";
+        lit: root.on(0);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 24px;
+        y: 15px;
+        width: 17px;
+        height: 13px;
+        key-font-size: 9px;
+        text: "B";
+        lit: root.on(1);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 46px;
+        y: 15px;
+        width: 27px;
+        height: 13px;
+        key-font-size: 8px;
+        text: "SEL";
+        lit: root.on(2);
+        tone: root.tone;
+    }
+
+    InputKey {
+        x: 75px;
+        y: 15px;
+        width: 27px;
+        height: 13px;
+        key-font-size: 8px;
+        text: "STA";
+        lit: root.on(3);
+        tone: root.tone;
+    }
+}
+
+// The input display: one side's buttons over the other's. Standard size (259 by 52) is preserved for replays;
+// `compact` (188 by 42) and `narrow` (112 by 70) fit cleanly in battle corners and mobile gutters. Takes no clicks.
 export component InputDisplay inherits Rectangle {
     // The buttons each row's side holds (the GBA's bits), and its color.
     in property <int> held-top;
     in property <int> held-bottom;
     in property <color> tone-top: Theme.p1;
     in property <color> tone-bottom: Theme.p2;
-    width: 259px;
-    height: 52px;
+    in property <bool> compact: false;
+    in property <bool> narrow: false;
+    width: root.narrow ? 112px : root.compact ? 188px : 259px;
+    height: root.narrow ? 70px : root.compact ? 42px : 52px;
     Rectangle {
         background: Theme.shade;
         border-width: 1px;
@@ -137,18 +384,74 @@ export component InputDisplay inherits Rectangle {
         // (Drawn into a layer, which is what each frame shows: its forty boxes and twenty letters are drawn
         // anew only when a button changes.)
         cache-rendering-hint: true;
-        InputRow {
+        if root.narrow: NarrowInputPad {
+            x: 5px;
+            y: 5px;
+            held: root.held-top;
+            tone: root.tone-top;
+        }
+
+        if root.narrow: NarrowInputPad {
+            x: 5px;
+            y: 37px;
+            held: root.held-bottom;
+            tone: root.tone-bottom;
+        }
+
+        if root.compact && !root.narrow: CompactInputRow {
+            x: 5px;
+            y: 5px;
+            held: root.held-top;
+            tone: root.tone-top;
+        }
+
+        if root.compact && !root.narrow: CompactInputRow {
+            x: 5px;
+            y: 23px;
+            held: root.held-bottom;
+            tone: root.tone-bottom;
+        }
+
+        if !root.compact && !root.narrow: InputRow {
             x: 8px;
             y: 8px;
             held: root.held-top;
             tone: root.tone-top;
         }
 
-        InputRow {
+        if !root.compact && !root.narrow: InputRow {
             x: 8px;
             y: 28px;
             held: root.held-bottom;
             tone: root.tone-bottom;
+        }
+    }
+}
+
+// Single-side live input display used in live Online matches (`S-247`): no history, no frame counts.
+export component SingleInputDisplay inherits Rectangle {
+    in property <int> held;
+    in property <color> tone: Theme.p1;
+    in property <bool> narrow: false;
+    width: root.narrow ? 112px : 188px;
+    height: root.narrow ? 38px : 24px;
+    Rectangle {
+        background: Theme.shade;
+        border-width: 1px;
+        border-color: Theme.line;
+        cache-rendering-hint: true;
+        if root.narrow: NarrowInputPad {
+            x: 5px;
+            y: 5px;
+            held: root.held;
+            tone: root.tone;
+        }
+
+        if !root.narrow: CompactInputRow {
+            x: 5px;
+            y: 5px;
+            held: root.held;
+            tone: root.tone;
         }
     }
 }
@@ -160,10 +463,11 @@ component DirGlyph inherits Rectangle {
     in property <color> tone;
     property <bool> single: root.dir == "↑" || root.dir == "↓" || root.dir == "←" || root.dir == "→"
         || root.dir == "↖" || root.dir == "↗" || root.dir == "↙" || root.dir == "↘";
+    property <length> gy: (root.height - 11px) / 2;
 
     if root.dir == "↑": Path {
         x: 0px;
-        y: 2.5px;
+        y: root.gy;
         width: 11px;
         height: 11px;
         viewbox-x: 0;
@@ -178,7 +482,7 @@ component DirGlyph inherits Rectangle {
     }
     if root.dir == "↓": Path {
         x: 0px;
-        y: 2.5px;
+        y: root.gy;
         width: 11px;
         height: 11px;
         viewbox-x: 0;
@@ -193,7 +497,7 @@ component DirGlyph inherits Rectangle {
     }
     if root.dir == "←": Path {
         x: 0px;
-        y: 2.5px;
+        y: root.gy;
         width: 11px;
         height: 11px;
         viewbox-x: 0;
@@ -208,7 +512,7 @@ component DirGlyph inherits Rectangle {
     }
     if root.dir == "→": Path {
         x: 0px;
-        y: 2.5px;
+        y: root.gy;
         width: 11px;
         height: 11px;
         viewbox-x: 0;
@@ -223,7 +527,7 @@ component DirGlyph inherits Rectangle {
     }
     if root.dir == "↖": Path {
         x: 0px;
-        y: 2.5px;
+        y: root.gy;
         width: 11px;
         height: 11px;
         viewbox-x: 0;
@@ -238,7 +542,7 @@ component DirGlyph inherits Rectangle {
     }
     if root.dir == "↗": Path {
         x: 0px;
-        y: 2.5px;
+        y: root.gy;
         width: 11px;
         height: 11px;
         viewbox-x: 0;
@@ -253,7 +557,7 @@ component DirGlyph inherits Rectangle {
     }
     if root.dir == "↙": Path {
         x: 0px;
-        y: 2.5px;
+        y: root.gy;
         width: 11px;
         height: 11px;
         viewbox-x: 0;
@@ -268,7 +572,7 @@ component DirGlyph inherits Rectangle {
     }
     if root.dir == "↘": Path {
         x: 0px;
-        y: 2.5px;
+        y: root.gy;
         width: 11px;
         height: 11px;
         viewbox-x: 0;
@@ -289,7 +593,7 @@ component DirGlyph inherits Rectangle {
         text: root.dir;
         color: root.tone;
         font-family: Theme.mono;
-        font-size: 12px;
+        font-size: root.height < 15px ? 9px : 12px;
         font-weight: 700;
         horizontal-alignment: left;
         vertical-alignment: center;
@@ -301,57 +605,191 @@ component DirGlyph inherits Rectangle {
 export component InputHistoryList inherits Rectangle {
     in property <[InputHistoryItem]> items;
     in property <color> tone: Theme.p1;
-    width: 259px;
-    height: root.items.length > 0 ? root.items.length * 18px + 10px : 0px;
-    visible: root.items.length > 0;
+    in property <bool> compact: false;
+    in property <bool> narrow: false;
+    in property <int> max-rows: 8;
+    property <int> shown-count: min(root.items.length, root.max-rows);
+    property <length> pad: root.compact || root.narrow ? 4px : 5px;
+    property <length> row-h: root.compact || root.narrow ? 13px : 16px;
+    property <length> pitch: root.compact || root.narrow ? 15px : 18px;
+    width: root.narrow ? 112px : root.compact ? 188px : 259px;
+    height: root.shown-count > 0 ? root.shown-count * root.pitch + 2 * root.pad - (root.pitch - root.row-h) : 0px;
+    visible: root.shown-count > 0;
+    clip: true;
     Rectangle {
         background: Theme.shade;
         border-width: 1px;
         border-color: Theme.line;
         for item[i] in root.items: Rectangle {
-            x: 8px;
-            y: 5px + i * 18px;
-            width: 243px;
-            height: 16px;
+            visible: i < root.max-rows;
+            x: root.compact || root.narrow ? 5px : 8px;
+            y: root.pad + i * root.pitch;
+            width: parent.width - 2 * self.x;
+            height: root.row-h;
             Rectangle {
                 x: 0;
-                width: 3px;
+                width: root.compact || root.narrow ? 2px : 3px;
                 background: i == 0 ? root.tone : root.tone.with-alpha(0.42);
             }
 
             DirGlyph {
-                x: 10px;
-                width: 34px;
-                height: 16px;
+                x: root.narrow ? 4px : root.compact ? 6px : 10px;
+                width: root.narrow ? 12px : root.compact ? 22px : 34px;
+                height: root.row-h;
                 dir: item.dir;
                 tone: i == 0 ? root.tone : Theme.text;
             }
 
             Text {
-                x: 48px;
-                width: 148px;
-                height: 16px;
+                x: root.narrow ? 18px : root.compact ? 30px : 48px;
+                width: root.narrow ? 56px : root.compact ? 112px : 148px;
+                height: root.row-h;
                 text: item.buttons;
                 color: i == 0 ? Theme.text : Theme.muted;
                 font-family: Theme.mono;
-                font-size: 11px;
+                font-size: root.narrow ? 9px : root.compact ? 10px : 11px;
                 font-weight: 700;
                 horizontal-alignment: left;
                 vertical-alignment: center;
+                overflow: elide;
             }
 
             Text {
-                x: 198px;
-                width: 45px;
-                height: 16px;
+                x: root.narrow ? 74px : root.compact ? 142px : 198px;
+                width: root.narrow ? 28px : root.compact ? 36px : 45px;
+                height: root.row-h;
                 text: item.frames > 99 ? "99+f" : item.frames + "f";
                 color: i == 0 ? Theme.code : Theme.dim;
                 font-family: Theme.mono;
-                font-size: 10px;
+                font-size: root.narrow ? 9px : 10px;
                 font-weight: 600;
                 horizontal-alignment: right;
                 vertical-alignment: center;
             }
+        }
+    }
+}
+
+// Collapsible toggle pill (`S-256`) for battle input displays; the only interactive child of PracticeInputs/BattleInputs.
+export component InputTogglePill inherits Rectangle {
+    in property <bool> expanded;
+    in property <bool> icon-only: false;
+    in property <bool> opens-down: false;
+    property <bool> show-up: root.opens-down ? root.expanded : !root.expanded;
+    property <length> pad-x: root.icon-only ? 0px : 8px;
+    width: root.icon-only ? 24px : max(68px, row.preferred-width + 2 * root.pad-x);
+    height: Theme.phone ? 32px : 24px;
+    Rectangle {
+        background: Theme.shade;
+        border-width: 1px;
+        border-color: root.expanded || hit.has-hover ? Theme.cursor : Theme.line;
+    }
+
+    row := HorizontalLayout {
+        x: (parent.width - self.preferred-width) / 2;
+        y: 0;
+        height: parent.height;
+        spacing: 5px;
+        alignment: center;
+        if !root.icon-only: Text {
+            text: I18n.upper(@tr("Inputs"));
+            color: root.expanded ? Theme.cursor : Theme.text;
+            font-family: Theme.display;
+            font-size: Theme.phone ? 11px : 10px;
+            font-weight: Theme.display-bold;
+            letter-spacing: Theme.cjk ? 0.3px : 0.8px;
+            vertical-alignment: center;
+        }
+
+        Rectangle {
+            width: 8px;
+            height: parent.height;
+            if root.show-up: ArrowUp {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                fill: root.expanded ? Theme.cursor : Theme.line;
+            }
+            if !root.show-up: ArrowDown {
+                x: 0;
+                y: (parent.height - self.height) / 2;
+                fill: root.expanded ? Theme.cursor : Theme.line;
+            }
+        }
+    }
+
+    hit := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        y: Theme.handheld ? -(max(44px, parent.height) - parent.height) / 2 : 0px;
+        height: Theme.handheld ? max(44px, parent.height) : parent.height;
+        clicked => {
+            Shell.battle-inputs-expanded = !Shell.battle-inputs-expanded;
+        }
+    }
+}
+
+// Online PvP local-only live input highlight (`S-247` Option A) + collapsible mobile-friendly toggle (`S-256`).
+// Never renders command history or frame counts in live Online matches.
+export component BattleInputs inherits Rectangle {
+    property <bool> overlay: Theme.phone-app && !Theme.phone;
+    property <bool> overlay-no-pad: self.overlay && !Shell.landscape-pad;
+    property <length> u: self.height / 100;
+    property <length> picture-right: Shell.picture-width > 0 ? Shell.picture-x + Shell.picture-width : self.width;
+    property <length> right-gutter: max(0px, self.width - self.picture-right);
+    property <length> col-x: root.overlay-no-pad
+        ? min(self.width - 112px - 2 * root.u, max(root.picture-right + (root.right-gutter - 112px) / 2, self.width - 112px - 3 * root.u))
+        : (self.width + 21 * root.u) / 2 + 3 * root.u;
+
+    // Desktop: bottom-right single row, toggle button on the right edge.
+    if !Theme.phone && !root.overlay: Rectangle {
+        desktop-pill := InputTogglePill {
+            expanded: Shell.battle-inputs-expanded;
+            icon-only: Shell.battle-inputs-expanded;
+            opens-down: false;
+            height: 24px;
+            x: parent.width - 16px - self.width;
+            y: parent.height - 16px - self.height;
+        }
+
+        if Shell.battle-inputs-expanded: SingleInputDisplay {
+            x: desktop-pill.x - 4px - self.width;
+            y: desktop-pill.y;
+            held: Shell.battle-held;
+        }
+    }
+
+    // Mobile landscape: narrow 2-tier pad stacked above its toggle pill in the right gutter / safe footer slot.
+    if root.overlay: Rectangle {
+        overlay-pill := InputTogglePill {
+            expanded: Shell.battle-inputs-expanded;
+            opens-down: false;
+            width: 112px;
+            height: 22px;
+            x: root.col-x;
+            y: parent.height - 3 * root.u - self.height;
+        }
+
+        if Shell.battle-inputs-expanded: SingleInputDisplay {
+            narrow: true;
+            x: root.col-x;
+            y: overlay-pill.y - 4px - self.height;
+            held: Shell.battle-held;
+        }
+    }
+
+    // Mobile portrait: toggle pill aligned right on the [Menu] [Landscape] bar; expands downward cleanly.
+    if Theme.phone: Rectangle {
+        InputTogglePill {
+            expanded: Shell.battle-inputs-expanded;
+            opens-down: true;
+            height: 32px;
+            x: parent.width - Theme.margin - self.width;
+            y: Shell.picture-room-y + Shell.picture-room-height + 20px;
+        }
+
+        if Shell.battle-inputs-expanded: SingleInputDisplay {
+            x: parent.width - Theme.margin - self.width;
+            y: Shell.picture-room-y + Shell.picture-room-height + 60px;
+            held: Shell.battle-held;
         }
     }
 }
