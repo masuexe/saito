@@ -1466,6 +1466,12 @@ pub struct AntiTraps {
     /// Variant passed to AntiDmg when triggered from a trap chip (EXE3 = 3 for 3 shurikens).
     #[serde(default)]
     pub anti_damage_chip_variant: u8,
+    /// Run anti-damage/anti-sword traps before barrier intake (EXE2 `AE2E 0x08085CFA`
+    /// -> `0x080834FE`, EXE3 `A6BE 0x080B4C50` -> `0x080B4C72`), zeroing the raw
+    /// barrier channel and `hit_flags` when a trap swallows the hit so Barriers,
+    /// Auras, Invis, Shadow, and Mole remain intact. `false` in EXE4–6.
+    #[serde(default)]
+    pub before_barrier: bool,
 }
 
 /// How a navi's barrier takes the tick's hits (`IntakeRules::barrier`:

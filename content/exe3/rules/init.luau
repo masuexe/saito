@@ -271,6 +271,13 @@ local rules: Rules = {
             if bit32.band(c.hit_flags, 0xFF800000) == 0 then
                 return false
             end
+            local s = api.state(side)
+            -- AntiDmg B+Left stance (Shadow Style / AntiDmg NCP, A6BE 0x080B51B2):
+            -- tests `coll+0x2C & 0xFE000000` with NO damage minimum (catches 0-dmg NrthWind too).
+            if s.anti_dmg_stance > 0 then
+                guards.trigger_anti_dmg_counter(navi, 100)
+                return true
+            end
             -- `hit_guard` runs inside `anti_damage_traps` BEFORE `final_damage()`, so sum the
             -- incoming element buckets directly (matching EXE5's KnightMan guard).
             local dmg = 0
@@ -280,7 +287,6 @@ local rules: Rules = {
             if dmg <= 0 then
                 return false
             end
-            local s = api.state(side)
 
             -- 1. Shadow chip: fallback guard if a non-sword attack carries 0x1000 (`guard_breaking`).
             if s.shadow_ticks > 0 then
@@ -298,12 +304,6 @@ local rules: Rules = {
                     crsshld_bite.spawn(navi, math.max(100, s.evercrse_damage), 2)
                     return true
                 end
-            end
-
-            -- 3. AntiDmg B+Left stance (Shadow Style / AntiDmg NCP): swallow hit and throw shuriken!
-            if s.anti_dmg_stance > 0 then
-                guards.trigger_anti_dmg_counter(navi, 100)
-                return true
             end
 
             return false

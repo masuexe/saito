@@ -42,6 +42,8 @@ return {
         guard_breaks_to = 0x1002,
         guard_before_untouchable = true,
         guard_marks_direction = false,
+        element_5_bypasses_guard = true,
+        filtered_barrier_channel = true,
     },
     move_direction = "by_side",
     obstacle_slide_bounds = false,
