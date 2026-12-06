@@ -100,13 +100,11 @@ fn gzip(tar: &[u8]) -> Vec<u8> {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=SAITO_PACKAGED");
-    println!("cargo:rerun-if-env-changed=SAITO_ENABLE_EXE2");
 
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     let embed = std::env::var_os("SAITO_PACKAGED").is_some()
         || (std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
             && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("unknown"));
-    let enable_exe2 = std::env::var_os("SAITO_ENABLE_EXE2").is_some();
 
     if !embed {
         std::fs::write(out_dir.join("bundled.rs"), "pub const BUNDLED: &[(&str, BundleId, &[u8])] = &[];\n")
@@ -144,9 +142,6 @@ fn main() {
     let mut generated = String::from("pub const BUNDLED: &[(&str, BundleId, &[u8])] = &[\n");
     for (game, manifest) in &packs {
         if manifest.kind != "game" {
-            continue;
-        }
-        if game == "exe2" && !enable_exe2 {
             continue;
         }
         let mut needed = BTreeSet::new();
