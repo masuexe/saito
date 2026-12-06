@@ -383,8 +383,9 @@ definition_roles! {
         /// The buster starts charging, and is fully charged.
         BusterCharge = "buster_charge",
         BusterCharged = "buster_charged",
-        /// A navi frozen, bubbled, and its bubble popped.
+        /// A navi frozen, frozen block shattered, bubbled, and its bubble popped.
         Freeze = "freeze",
+        IceShatter = "ice_shatter",
         Bubble = "bubble",
         BubblePop = "bubble_pop",
         /// The confusion's stars, every 60 ticks.
@@ -469,6 +470,8 @@ impl SoundRole {
                 | SoundRole::CustomDescriptionClose
                 | SoundRole::Telop
                 | SoundRole::TimingGuard
+                | SoundRole::ObstacleThrow
+                | SoundRole::IceShatter
         )
     }
 }

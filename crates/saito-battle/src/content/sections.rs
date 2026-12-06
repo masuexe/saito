@@ -392,6 +392,8 @@ struct StatusSection {
     idle_stands: bool,
     idle_asks_controller: bool,
     link_body_damage: Option<super::rules::LinkBodyDamage>,
+    #[serde(default = "super::rules::default_link_body_hit_mod")]
+    link_body_hit_mod: u8,
 }
 
 /// The `fresh_stats` section but its weapon (`mode9_a`, a definition) and
@@ -528,6 +530,7 @@ impl Stated {
                 idle_stands: r.idle_stands,
                 idle_asks_controller: r.idle_asks_controller,
                 link_body_damage: r.link_body_damage,
+                link_body_hit_mod: r.link_body_hit_mod,
             }),
             chip_use: Some(r.chip_use),
             flow: Some(r.flow),
@@ -587,6 +590,7 @@ impl Stated {
             idle_stands: status.idle_stands,
             idle_asks_controller: status.idle_asks_controller,
             link_body_damage: status.link_body_damage,
+            link_body_hit_mod: status.link_body_hit_mod,
             intake: super::rules::IntakeRules {
                 bugs_before_drain: status.bugs_before_drain,
                 no_charge_drive: status.no_charge_drive,

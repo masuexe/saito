@@ -140,8 +140,10 @@ function api.set_stone_body(side: number, ticks: number)
         if navi then
             navi:set_status("shadow", false)
             navi:set_status("immobilized", true)
+            navi:set_status_timer("immobilize", math.max(navi:status_timer("immobilize"), 2))
         end
-    elseif had_stone and navi and navi:status_timer("immobilize") == 0 then
+    elseif had_stone and navi and navi:status_timer("immobilize") <= 2 then
+        navi:set_status_timer("immobilize", 0)
         navi:set_status("immobilized", false)
     end
     sync_body_visual(side, s)

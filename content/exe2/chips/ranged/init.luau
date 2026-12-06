@@ -86,8 +86,9 @@ local RATTON_KIND = new.kind {
             local sprite = me.sprite
             sprite:load(RATTON_SPRITE)
             sprite.shadow = "with_sprite"
+            sprite.palette = tier - 1
             sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = tier - 1, 0xFF
+            me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             local hp = RATTON_HPS[tier] or 20
@@ -176,7 +177,7 @@ local function make_ratton_action(id: string, tier: number): Action
         state = { timer = "u16" },
         update = function(me: Object, s: ActTimer)
             if me.step_init == 0 then
-                me:set_animation(anims.THROW_LOW)
+                me:set_animation(anims.THROW_ARM)
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 s.timer = 0
@@ -184,7 +185,7 @@ local function make_ratton_action(id: string, tier: number): Action
                 return
             end
             s.timer += 1
-            if s.timer == 8 then
+            if s.timer == 11 then
                 battle.play_sound(ZAPRING_SOUND)
                 local sx = me.panel_x + me.facing
                 if field.valid(sx, me.panel_y) and field.solid(sx, me.panel_y) then
@@ -197,7 +198,7 @@ local function make_ratton_action(id: string, tier: number): Action
                         ;(r.state :: RattonState).tier = tier
                     end
                 end
-            elseif s.timer >= 20 then
+            elseif s.timer >= 34 then
                 me:exit_attack()
             end
         end,
@@ -345,7 +346,7 @@ local FIRERAT_ACTION = new.action {
     state = { timer = "u16" },
     update = function(me: Object, s: ActTimer)
         if me.step_init == 0 then
-            me:set_animation(anims.THROW_LOW)
+            me:set_animation(anims.THROW_ARM)
             me:open_counter_window()
             me:set_status("using_action", true)
             s.timer = 0
@@ -353,7 +354,7 @@ local FIRERAT_ACTION = new.action {
             return
         end
         s.timer += 1
-        if s.timer == 8 then
+        if s.timer == 11 then
             battle.play_sound(ZAPRING_SOUND)
             local sx = me.panel_x + me.facing
             if field.valid(sx, me.panel_y) and field.solid(sx, me.panel_y) then
@@ -365,7 +366,7 @@ local FIRERAT_ACTION = new.action {
                     r:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
                 end
             end
-        elseif s.timer >= 20 then
+        elseif s.timer >= 34 then
             me:exit_attack()
         end
     end,
@@ -624,12 +625,12 @@ end
 --    `"10-36"` blade (`"0c-2b"` arm, `SFX 0xBD`, `8`f/panel) out to `x+3*facing` (`1` hit/panel),
 --    lingers spinning at `x+3*facing` for `2` extra `8`f hit-resets (`= 3` hits on 3rd panel!), then returns!
 -- =============================================================================
-type YoYoState = { stage: number, tick: number, extra_hits: number, max_x: number }
+type YoYoState = { stage: number, tick: number, extra_hits: number, max_x: number, tier: number }
 
 local YOYO_KIND = new.kind {
     id = "ranged/yoyo",
     pool = "attack",
-    state = { stage = "u8", tick = "u8", extra_hits = "u8", max_x = "i8" },
+    state = { stage = "u8", tick = "u8", extra_hits = "u8", max_x = "i8", tier = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -637,14 +638,16 @@ local YOYO_KIND = new.kind {
                 me:free()
                 return
             end
+            local s = me.state :: YoYoState
             me.visible = true
             local sprite = me.sprite
             sprite:load(YOYO_BLADE_SPRITE)
-            sprite.shadow = "with_sprite"
-            me.anim, me.anim_loaded = 0, 0xFF
+            sprite.palette = math.clamp(s.tier - 1, 0, 2)
+            sprite.shadow = "ground"
+            sprite:set_flip(0)
+            me.anim, me.anim_loaded = 4, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
-            local s = me.state :: YoYoState
+            me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z)
             s.stage = 0
             s.tick = 0
             s.extra_hits = 0
@@ -687,7 +690,7 @@ local YOYO_KIND = new.kind {
                     else
                         me.panel_x += me.facing
                         me:set_coordinates_from_panel()
-                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+                        me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z)
                         me:setup_collision(collision.slash, collision.hits_navis, 1)
                         c:set_hit_effect(sparks.shock)
                         c:set_region(regions.single)
@@ -719,7 +722,7 @@ local YOYO_KIND = new.kind {
                     end
                     me.panel_x = nx
                     me:set_coordinates_from_panel()
-                    me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
+                    me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z)
                     me:setup_collision(collision.slash, collision.hits_navis, 1)
                     c:set_hit_effect(sparks.shock)
                     c:set_region(regions.single)
@@ -733,14 +736,13 @@ local YOYO_KIND = new.kind {
     end,
 }
 
-local function make_yoyo_action(id: string): Action
+local function make_yoyo_action(id: string, tier: number): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
         update = function(me: Object, s: ActTimer)
             if me.step_init == 0 then
                 me:set_animation(anims.ZAPRING)
-                attachment.attach(me, YOYO_ARM, "related", 0)
                 me:open_counter_window()
                 me:set_status("using_action", true)
                 s.timer = 0
@@ -748,21 +750,22 @@ local function make_yoyo_action(id: string): Action
                 return
             end
             s.timer += 1
-            if s.timer == 6 then
+            if s.timer == 1 then
                 local sx = me.panel_x + me.facing
                 if field.valid(sx, me.panel_y) then
-                    local y = battle.spawn(YOYO_KIND)
+                    local y = battle.spawn(YOYO_KIND, Vec3.new(0, 0, int.i32(me.pos.z + 0x08_0000)))
                     if y then
                         y.panel_x, y.panel_y = sx, me.panel_y
                         y.alliance, y.flip = me.alliance, me.flip
                         y.element = 0
                         y.related1 = me
                         y:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
-                        ;(y.state :: YoYoState).max_x = math.clamp(me.panel_x + me.facing * 3, 1, 6)
+                        local ys = y.state :: YoYoState
+                        ys.max_x = math.clamp(me.panel_x + me.facing * 3, 1, 6)
+                        ys.tier = tier
                     end
                 end
             elseif s.timer >= 54 then
-                me.related1 = nil
                 me:exit_attack()
             end
         end,
@@ -1149,26 +1152,17 @@ local function make_spice_action(id: string): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
-        update = function(me: Object, s: ActTimer)
-            if me.step_init == 0 then
-                me:set_animation(anims.THROW_LOW)
-                me:open_counter_window()
-                me:set_status("using_action", true)
-                local sw = battle.spawn(SPICE_SWEEP_KIND)
-                if sw then
-                    sw.panel_x, sw.panel_y = me.panel_x, me.panel_y
-                    sw.alliance, sw.flip = me.alliance, me.flip
-                    sw.element = 4
-                    sw:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
-                end
-                s.timer = 0
-                me.step_init = 4
-                return
+        update = function(me: Object, _s: ActTimer)
+            -- AE2E `ChipAct32_Spice` (`0x08087F9C`): keeps idle animation, erupts immediately, sets 64f lockout!
+            local sw = battle.spawn(SPICE_SWEEP_KIND)
+            if sw then
+                sw.panel_x, sw.panel_y = me.panel_x, me.panel_y
+                sw.alliance, sw.flip = me.alliance, me.flip
+                sw.element = 4
+                sw:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
             end
-            s.timer += 1
-            if s.timer >= 20 then
-                me:exit_attack()
-            end
+            me.attack_lockout = math.max(me.attack_lockout, 64)
+            me:exit_attack()
         end,
     }
 end
@@ -1220,16 +1214,16 @@ local SPARKER_ACTION = new.action {
             s.drain_tick -= 1
             if s.drain_tick == 0 then
                 s.drain_tick = 2
-                me.sprite.white = true
+                me.sprite.color_shader = 0x03DE -- AE2E `0x080022F8` `SpriteForceYellowPalette`
                 if me.hp > 1 then
                     me.hp = me.hp - 1
                     s.drained += 1
                 end
             else
-                me.sprite.white = false
+                me.sprite.color_shader = 0
             end
             if not me:held("a") then
-                me.sprite.white = false
+                me.sprite.color_shader = 0
                 me:set_animation(anims.KUNAI_THROW) -- AE2E `0x08088930`: `anim 0x36` (54)
                 s.phase = 1
                 s.timer = 0
@@ -1238,11 +1232,7 @@ local SPARKER_ACTION = new.action {
         end
         if s.phase == 1 then
             s.timer += 1
-            if s.timer < 6 then
-                return
-            end
-            s.phase = 2
-            s.timer = 0
+            -- Fires on tick 1 of `anim 54` (`SpriteAnimFlags & 0x81`, `0x08088940`)
             local dmg = math.min(9999, me.attack_damage + s.drained + bit32.band(me.extra, 0xFFFF))
             battle.play_sound(LIGHTNING_SOUND)
             hitbox.spawn(me, {
@@ -1259,6 +1249,8 @@ local SPARKER_ACTION = new.action {
                 hit_mod = 3,
             })
             battle.region_effects(me.panel_x, me.panel_y, regions.square, me.alliance, SPARKER_FX, 0)
+            s.phase = 2
+            s.timer = 0
             return
         end
         s.timer += 1
@@ -1544,7 +1536,7 @@ local zapring3: Chip = {
 }
 
 local yo_yo1: Chip = {
-    action = make_yoyo_action("yo-yo1/action"),
+    action = make_yoyo_action("yo-yo1/action", 1),
     codes = { "C", "E", "R", "T", "V", "*" },
     element = "null",
     family = "sword",
@@ -1558,7 +1550,7 @@ local yo_yo1: Chip = {
 }
 
 local yo_yo2: Chip = {
-    action = make_yoyo_action("yo-yo2/action"),
+    action = make_yoyo_action("yo-yo2/action", 2),
     codes = { "A", "G", "J", "K", "N", "*" },
     element = "null",
     family = "sword",
@@ -1572,7 +1564,7 @@ local yo_yo2: Chip = {
 }
 
 local yo_yo3: Chip = {
-    action = make_yoyo_action("yo-yo3/action"),
+    action = make_yoyo_action("yo-yo3/action", 3),
     codes = { "D", "I", "M", "S", "Y", "*" },
     element = "null",
     family = "sword",

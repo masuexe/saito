@@ -13,7 +13,6 @@ local dimming_chips = require("@exelib/dimming")
 local guard_lib = require("../lib/guard")
 local hitbox = require("../lib/hitbox")
 local looks = require("@exelib/looks")
-local projectile = require("../objects/projectile")
 local regions = require("@exelib/regions")
 local shield = require("../objects/shield")
 local sparks = require("../lib/sparks")
@@ -22,8 +21,11 @@ local statuses = require("../rules/status")
 local SHOCKWAVE_SPRITE = asset.sprite("shockwave") -- `"10-00"`
 local LINEOUT_SPRITE = asset.sprite("lineout") -- `"04-16"`
 local TIMEBOMB_SPRITE = asset.sprite("timebomb") -- `"10-05"`
+local MAGBOMB_SPRITE = asset.sprite("magbomb") -- `"0c-27"` (`Whirlpl`/`Blckhole` thrown orb)
 local MINE_SPRITE = asset.sprite("mine") -- `"0c-1f"`
 local SENSOR_SPRITE = asset.sprite("sensor") -- `"0c-32"`
+local SENSOR_PULSE_SPRITE = asset.sprite("sensor-pulse") -- `"0c-33"`
+local EXPLOSION_SPRITE = asset.sprite("explosion") -- `"14-00"` (`Atk7F` anim 1)
 local SATELLITE_SPRITE = asset.sprite("satellite") -- `"04-19"`
 local REMOBIT_SPRITE = asset.sprite("remobit") -- `"04-13"`
 local RAIN_CLOUD_SPRITE = asset.sprite("rain-cloud") -- `"10-02"`
@@ -35,21 +37,21 @@ local LAVADRAG_SPRITE = asset.sprite("lavadrag") -- `"04-27"` (`Act[0x58]` `0x08
 local LAVADRAG_FLAME_SPRITE = asset.sprite("lavadrag-flame") -- `"10-62"` (`0x080A5046`)
 local FIRE_TOWER_SPRITE = asset.sprite("fire-tower") -- `"10-19"` (`Atk97[3]` `0x080B97E8`)
 local GODSTONE_SPRITE = asset.sprite("godstone") -- `"0c-39"`
+local GODSTONE_PORTAL_SPRITE = asset.sprite("godstone-portal") -- `"0c-3a"`
 local GODSTONE_ROCK_SPRITE = asset.sprite("godstone-rock") -- `"0c-3b"`
 local OLDWOOD_SPRITE = asset.sprite("oldwood") -- `"0c-3c"`
+local OLDWOOD_TOWER_SPRITE = asset.sprite("oldwood-tower") -- `"0c-0d"`
 local VORTEX_SPRITE = asset.sprite("vortex") -- `"10-35"`
 
-local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
+local BLAST_FX = new.effect { sprite = EXPLOSION_SPRITE, anim = 0, palette = 0, steps = 29 }
+local NAPALM_BLAST_FX = new.effect { sprite = asset.sprite("napalm-explosion"), anim = 0, palette = 0, steps = 19 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local PARA_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 6, palette = 0, steps = 17 }
-local SENSOR_BEAM_FX = new.effect { sprite = asset.sprite("sensor-pulse"), anim = 0, palette = 0, steps = 30 }
 local GEYSER_FX = new.effect { sprite = asset.sprite("bomb-cube-arm"), anim = 0, palette = 0, steps = 20 }
 local LAVADRAG_SPLASH_FX = new.effect { sprite = asset.sprite("lavadrag-splash"), anim = 0, palette = 0, steps = 16 } -- Eff00[0x4C] `10-61`
-local OLDWOOD_TOWER_FX = new.effect { sprite = asset.sprite("oldwood-tower"), anim = 0, palette = 0, steps = 11 }
 local REMOBIT_BOLT_FX = new.effect { sprite = asset.sprite("thunderman-bolt"), anim = 0, palette = 0, steps = 8 }
 local MINE_BLAST_FX = new.effect { sprite = asset.sprite("mine-blast"), anim = 0, palette = 0, steps = 22 }
 local SUMMON_SEED_FX = new.effect { sprite = SUMMON_SEED_SPRITE, anim = 0, palette = 0, steps = 16 }
-local GODSTONE_ROCK_FX = new.effect { sprite = GODSTONE_ROCK_SPRITE, anim = 0, palette = 0, steps = 16 }
 
 local SHOCKWAVE_SOUND = asset.sound("shockwave") -- SFX `0x7A`
 local GUARD_WAVE_SOUND = asset.sound("guard-wave") -- SFX `0x8E`
@@ -791,18 +793,186 @@ local MINE_CTRL = new.kind {
 -- =============================================================================
 type SensorState = { double_diag: boolean, fire_delay: number, hit_x: number, hit_y: number }
 
-local SENSOR_SHOT = projectile.variant {
-    id = "field/sensor-shot",
-    collision = { is = collision.attack, hits = collision.hits_navis },
-    hit_mod = 3,
-    element = "null",
-    spark = sparks.impact,
+type SensorRayState = { dx: number, dy: number, step_t: number, life_t: number, spawned_next: boolean, hit_done: boolean }
+
+local SENSOR_PULSE_KIND = new.kind {
+    id = "field/sensor-pulse",
+    pool = "effect",
+    state = { dx = "i8", dy = "i8", step_t = "u8", life_t = "u8", spawned_next = "bool", hit_done = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: SensorRayState
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SENSOR_PULSE_SPRITE)
+            sp.shadow = "with_sprite"
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            s.step_t = 4
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            if battle.over() then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if battle.dimmed() then
+                return
+            end
+            s.step_t -= 1
+            if s.step_t <= 0 then
+                s.step_t = 4
+                me.panel_x += s.dx
+                me.panel_y += s.dy
+                if not field.valid(me.panel_x, me.panel_y) then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                me:set_coordinates_from_panel()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            end
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
 }
+
+local SENSOR_WAVE_KIND: Kind
+SENSOR_WAVE_KIND = new.kind {
+    id = "field/sensor-wave",
+    pool = "attack",
+    state = { dx = "i8", dy = "i8", step_t = "u8", life_t = "u8", spawned_next = "bool", hit_done = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: SensorRayState
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(EXPLOSION_SPRITE)
+            sp.shadow = "with_sprite"
+            sp:set_flip(me.alliance)
+            me.anim, me.anim_loaded = 1, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, 3)
+            me.collision:set_hit_effect(sparks.impact)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            battle.play_sound(BLAST_SOUND)
+            s.step_t = 4
+            s.life_t = 16
+            s.spawned_next = false
+            s.hit_done = false
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if battle.dimmed() then
+                if not s.hit_done then
+                    c:present()
+                end
+                return
+            end
+            if not s.hit_done and c.hit_flags ~= 0 then
+                s.hit_done = true
+                c:set_region(nil)
+            end
+            if not s.spawned_next then
+                s.step_t -= 1
+                if s.step_t <= 0 then
+                    s.spawned_next = true
+                    local nx, ny = me.panel_x + s.dx, me.panel_y + s.dy
+                    if field.valid(nx, ny) then
+                        local w = battle.spawn(SENSOR_WAVE_KIND)
+                        if w then
+                            w.panel_x, w.panel_y = nx, ny
+                            w.alliance, w.flip = me.alliance, me.flip
+                            w.element = 0
+                            w:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                            local ws = w.state :: SensorRayState
+                            ws.dx, ws.dy = s.dx, s.dy
+                        end
+                    end
+                end
+            end
+            s.life_t -= 1
+            if s.life_t <= 0 then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if not s.hit_done then
+                c:present()
+            end
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+local function spawn_sensor_pulse(me: Object, dx: number, dy: number)
+    local px, py = me.panel_x + dx, me.panel_y + dy
+    if not field.valid(px, py) then
+        return
+    end
+    local p = battle.spawn(SENSOR_PULSE_KIND)
+    if p then
+        p.panel_x, p.panel_y = px, py
+        p.alliance, p.flip = me.alliance, me.flip
+        local ps = p.state :: SensorRayState
+        ps.dx, ps.dy = dx, dy
+    end
+end
+
+local function spawn_sensor_wave(me: Object, dx: number, dy: number)
+    local px, py = me.panel_x + dx, me.panel_y + dy
+    if not field.valid(px, py) then
+        return
+    end
+    local w = battle.spawn(SENSOR_WAVE_KIND)
+    if w then
+        w.panel_x, w.panel_y = px, py
+        w.alliance, w.flip = me.alliance, me.flip
+        w.element = 0
+        w:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+        local ws = w.state :: SensorRayState
+        ws.dx, ws.dy = dx, dy
+    end
+end
+
+type SensorState = { double_diag: boolean, fire_delay: number, deploy_ticks: number }
 
 local SENSOR_OBJ = new.kind {
     id = "field/sensor",
     pool = "attack",
-    state = { double_diag = "bool", fire_delay = "u8", hit_x = "u8", hit_y = "u8" },
+    state = { double_diag = "bool", fire_delay = "u8", deploy_ticks = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -822,7 +992,9 @@ local SENSOR_OBJ = new.kind {
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
             me.hp, me.max_hp = 30, 30
             me.timer = 3000
-            ;(me.state :: SensorState).fire_delay = 0
+            local s = me.state :: SensorState
+            s.fire_delay = 0
+            s.deploy_ticks = 14
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
@@ -830,8 +1002,7 @@ local SENSOR_OBJ = new.kind {
             end
             me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
             me.collision.self_damage = 0
-            me.collision:set_region(regions.single)
-            me.collision:present()
+            me.collision:set_region(nil)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -855,29 +1026,25 @@ local SENSOR_OBJ = new.kind {
                 return
             end
             local s = me.state :: SensorState
+            if s.deploy_ticks > 0 then
+                s.deploy_ticks -= 1
+                if s.deploy_ticks == 0 then
+                    me.anim, me.anim_loaded = if s.double_diag then 2 else 1, 0xFF
+                    c:set_region(regions.single)
+                    c:present()
+                end
+                me:update_sprite()
+                return
+            end
             if s.fire_delay > 0 then
+                me.sprite.white = true
                 s.fire_delay -= 1
                 if s.fire_delay == 0 then
                     if not s.double_diag then
-                        projectile.spawn(me, me.panel_x + me.facing, me.panel_y, {
-                            variant = SENSOR_SHOT,
-                            damage = me.damage,
-                            z = 0x10_0000,
-                        })
+                        spawn_sensor_wave(me, me.facing, 0)
                     else
-                        hitbox.spawn(me, {
-                            panel_x = s.hit_x,
-                            panel_y = s.hit_y,
-                            element = 0,
-                            z = 0x10_0000,
-                            region = regions.single,
-                            hit_effect = sparks.impact,
-                            target = collision.hits_navis,
-                            self_type = collision.attack,
-                            damage = me.damage,
-                            stamina = me.stamina,
-                            hit_mod = 3,
-                        })
+                        spawn_sensor_wave(me, me.facing, -1)
+                        spawn_sensor_wave(me, me.facing, 1)
                     end
                     c:set_region(nil)
                     obstacle.unregister(me)
@@ -890,7 +1057,12 @@ local SENSOR_OBJ = new.kind {
                 return
             end
             if me.timer % 24 == 0 then
-                battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), SENSOR_BEAM_FX, me.alliance)
+                if not s.double_diag then
+                    spawn_sensor_pulse(me, me.facing, 0)
+                else
+                    spawn_sensor_pulse(me, me.facing, -1)
+                    spawn_sensor_pulse(me, me.facing, 1)
+                end
             end
             local opp_side = bit32.bxor(me.alliance, 1)
             for _, opp in battle.alive_actors(opp_side) do
@@ -899,9 +1071,8 @@ local SENSOR_OBJ = new.kind {
                 -- AE2E `0x080B6404`: DblSnsr scans ONLY 45° forward diagonals (`dx > 0 and dy == dx`)!
                 local match = if s.double_diag then (dx > 0 and dy == dx) else (dx > 0 and dy == 0)
                 if match and not opp:status("dead") then
-                    battle.play_sound(BLAST_SOUND)
+                    me.sprite.white = true
                     s.fire_delay = 8
-                    s.hit_x, s.hit_y = opp.panel_x, opp.panel_y
                     c:present()
                     me:update_sprite()
                     return
@@ -1314,6 +1485,9 @@ local CLOUD_RAIN_CURTAIN_OBJ = new.kind {
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
+            if battle.dimmed() then
+                return
+            end
             local owner = me.related1
             if battle.over() or not owner or not owner.active or owner.lifecycle == "destroy" then
                 me.visible = false
@@ -1517,12 +1691,12 @@ local CLOUD_OBJ = new.kind {
     end,
 }
 
-type MeteorFallState = { run_dim: boolean }
+type MeteorFallState = { run_dim: boolean, phase: number, timer_t: number }
 
 local METEOR_FALL_KIND = new.kind {
     id = "field/meteor-fall",
     pool = "attack",
-    state = { run_dim = "bool" },
+    state = { run_dim = "bool", phase = "u8", timer_t = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1531,7 +1705,7 @@ local METEOR_FALL_KIND = new.kind {
                 return
             end
             local s = me.state :: MeteorFallState
-            me.visible = true
+            me.visible = false
             me.run_while_dimmed = s.run_dim
             local sp = me.sprite
             sp:load(METEOR_SPRITE)
@@ -1539,13 +1713,9 @@ local METEOR_FALL_KIND = new.kind {
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(int.i32(me.pos.x - me.facing * 0x30_0000), me.pos.y, 0x60_0000)
+            s.phase = 0
+            s.timer_t = 0
             me:set_lifecycle("update")
-            if s.run_dim and battle.dimmed() then
-                me:update_sprite_while_dimmed()
-            else
-                me:update_sprite()
-            end
         elseif l == "update" then
             if battle.over() then
                 me.visible = false
@@ -1553,13 +1723,46 @@ local METEOR_FALL_KIND = new.kind {
                 return
             end
             local s = me.state :: MeteorFallState
+            me.run_while_dimmed = s.run_dim
+            if s.phase == 0 then
+                if s.run_dim then
+                    s.phase = 2
+                    me.visible = true
+                    me:set_coordinates_from_panel()
+                    me.pos = Vec3.new(int.i32(me.pos.x - me.facing * 0x100_0000), me.pos.y, 0x100_0000)
+                    me:update_sprite_while_dimmed()
+                    return
+                else
+                    s.phase = 1
+                    s.timer_t = 30
+                    if not battle.dimmed() then
+                        field.highlight(me.panel_x, me.panel_y)
+                    end
+                    return
+                end
+            elseif s.phase == 1 then
+                if battle.dimmed() then
+                    return
+                end
+                field.highlight(me.panel_x, me.panel_y)
+                s.timer_t -= 1
+                if s.timer_t <= 0 then
+                    s.phase = 2
+                    me.visible = true
+                    me:set_coordinates_from_panel()
+                    me.pos = Vec3.new(int.i32(me.pos.x - me.facing * 0x100_0000), me.pos.y, 0x100_0000)
+                    battle.play_sound(SWOOP_SOUND)
+                    me:update_sprite()
+                end
+                return
+            end
             if battle.dimmed() and not s.run_dim then
                 return
             end
             field.highlight(me.panel_x, me.panel_y)
             local p = me.pos
-            local nz = math.max(0, int.i32(p.z - 0x0C_0000))
-            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x06_0000), p.y, nz)
+            local nz = math.max(0, int.i32(p.z - 0x10_0000))
+            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x10_0000), p.y, nz)
             if nz == 0 then
                 local spec: HitboxSpec = {
                     panel_x = me.panel_x,
@@ -1580,7 +1783,7 @@ local METEOR_FALL_KIND = new.kind {
                     hitbox.spawn(me, spec)
                 end
                 local cx, cy = field.center(me.panel_x, me.panel_y)
-                local fx = battle.effect(Vec3.new(cx, cy, 0), BLAST_FX)
+                local fx = battle.effect(Vec3.new(cx, cy, 0), NAPALM_BLAST_FX)
                 if fx and s.run_dim and battle.dimmed() then
                     fx.run_while_dimmed = true
                 end
@@ -1600,12 +1803,12 @@ local METEOR_FALL_KIND = new.kind {
     end,
 }
 
-type MeteorRodState = { shots_left: number, interval: number, wait: number, init_hp: number, blink_ticks: number }
+type MeteorRodState = { shots_left: number, interval: number, wait: number, init_hp: number, blink_ticks: number, anim_ticks: number }
 
 local METEOR_ROD_OBJ = new.kind {
     id = "field/meteor-rod",
     pool = "attack",
-    state = { shots_left = "u8", interval = "u8", wait = "u8", init_hp = "u16", blink_ticks = "u8" },
+    state = { shots_left = "u8", interval = "u8", wait = "u8", init_hp = "u16", blink_ticks = "u8", anim_ticks = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1627,12 +1830,13 @@ local METEOR_ROD_OBJ = new.kind {
             me.hp, me.max_hp = hp, hp
             s.wait = 10
             s.blink_ticks = 0
+            s.anim_ticks = 13
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
                 return
             end
-            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me:setup_collision(collision.neutral_object, collision.everything, 3)
             me.collision.self_damage = 0
             me.collision:set_region(regions.single)
             me.collision:present()
@@ -1659,6 +1863,12 @@ local METEOR_ROD_OBJ = new.kind {
                 return
             end
             local s = me.state :: MeteorRodState
+            if s.anim_ticks > 0 then
+                s.anim_ticks -= 1
+                if s.anim_ticks == 0 then
+                    me.anim, me.anim_loaded = 1, 0xFF
+                end
+            end
             if s.blink_ticks > 0 then
                 s.blink_ticks -= 1
                 me.visible = (s.blink_ticks % 2 == 0)
@@ -1889,6 +2099,9 @@ local LAVADRAG_FLAME_KIND = new.kind {
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
+            if battle.dimmed() then
+                return
+            end
             local owner = me.related1
             if battle.over() or not owner or not owner.active or me.timer <= 0 then
                 me.visible = false
@@ -2016,10 +2229,240 @@ type HoleSummonState = {
     sfx_t: number,
 }
 
+type GodStonePortalState = { ticks: number }
+
+local GODSTONE_PORTAL_KIND = new.kind {
+    id = "field/godstone-portal",
+    pool = "effect",
+    state = { ticks = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: GodStonePortalState
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(GODSTONE_PORTAL_SPRITE)
+            sp.shadow = "ground"
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.run_while_dimmed = true
+            s.ticks = 30
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            local owner = me.related1
+            if battle.over() or not owner or not owner.active or owner.lifecycle == "destroy" then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if s.ticks > 0 then
+                s.ticks -= 1
+                if s.ticks == 0 then
+                    me.anim, me.anim_loaded = 1, 0xFF
+                end
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+local GODSTONE_ROCK_KIND = new.kind {
+    id = "field/godstone-rock",
+    pool = "attack",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(GODSTONE_ROCK_SPRITE)
+            sp.shadow = "ground"
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x100_0000)
+            me.run_while_dimmed = true
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            if battle.over() then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            field.highlight(me.panel_x, me.panel_y)
+            local p = me.pos
+            local nz = math.max(0, int.i32(p.z - 0x08_0000))
+            me.pos = Vec3.new(p.x, p.y, nz)
+            if nz == 0 then
+                hitbox.dim(me, {
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
+                    element = 0,
+                    z = 0,
+                    region = regions.single,
+                    hit_effect = sparks.breaking,
+                    target = collision.hits_navis,
+                    self_type = collision.thrown_break,
+                    damage = me.damage,
+                    stamina = me.stamina,
+                    hit_mod = 3,
+                })
+                local fx = battle.effect(Vec3.new(p.x, p.y, 0x10_0000), PUFF_FX)
+                if fx then
+                    fx.run_while_dimmed = true
+                end
+                battle.play_sound(STONE_BREAK_SOUND)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type OldWoodTowerState = { stage: number, hit_done: boolean }
+
+local OLDWOOD_TOWER_KIND = new.kind {
+    id = "field/oldwood-tower",
+    pool = "attack",
+    state = { stage = "u8", hit_done = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: OldWoodTowerState
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = false
+            local sp = me.sprite
+            sp:load(OLDWOOD_TOWER_SPRITE)
+            sp.shadow = "with_sprite"
+            sp:set_flip(0)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            me.run_while_dimmed = true
+            s.stage = 0
+            s.hit_done = false
+            me.timer = 30
+            me:set_lifecycle("update")
+        elseif l == "update" then
+            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+                if me.has_collision then
+                    me.collision:remove()
+                    me.collision:set_region(nil)
+                end
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if me.has_collision then
+                local c = me.collision
+                c:remove()
+                me:hit_spark()
+                if not s.hit_done and c.hit_flags ~= 0 then
+                    s.hit_done = true
+                    c:set_region(nil)
+                end
+            end
+            if s.stage == 0 then
+                field.highlight(me.panel_x, me.panel_y)
+                me.timer -= 1
+                if me.timer <= 0 then
+                    s.stage = 1
+                    me.visible = true
+                    me.anim, me.anim_loaded = 0, 0xFF
+                    battle.play_sound(FROST_CHIME_SOUND)
+                    me.timer = 11
+                    me:update_sprite_while_dimmed()
+                end
+                return
+            elseif s.stage == 1 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    s.stage = 2
+                    me.anim, me.anim_loaded = 1, 0xFF
+                    if me:create_collision() then
+                        me:setup_collision(collision.attack, collision.hits_navis, 3)
+                        me.collision:set_hit_effect(sparks.wood)
+                        me.collision:set_region(regions.single)
+                    end
+                    me.timer = 8
+                end
+            elseif s.stage == 2 then
+                if not s.hit_done then
+                    field.highlight(me.panel_x, me.panel_y)
+                end
+                me.timer -= 1
+                if me.timer <= 0 then
+                    if me.has_collision then
+                        me.collision:set_region(nil)
+                    end
+                    s.stage = 3
+                    me.anim, me.anim_loaded = 2, 0xFF
+                    me.timer = 10
+                end
+            else
+                me.timer -= 1
+                if me.timer <= 0 then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+            end
+            if s.stage == 2 and not s.hit_done and me.has_collision then
+                me.collision:present()
+            end
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type HoleSummonState = {
+    bonus: number,
+    mode: number,
+    stage: number,
+    tx: number,
+    ty: number,
+    shots_left: number,
+    sfx_t: number,
+    panel_count: number,
+    panel_idx: number,
+    targets: { number },
+}
+
 local HOLE_SUMMON_CTRL = new.kind {
     id = "field/hole-summon-controller",
     pool = "effect",
-    state = { bonus = "u16", mode = "u8", stage = "u8", tx = "i8", ty = "i8", shots_left = "u8", sfx_t = "u8" },
+    state = {
+        bonus = "u16",
+        mode = "u8",
+        stage = "u8",
+        tx = "i8",
+        ty = "i8",
+        shots_left = "u8",
+        sfx_t = "u8",
+        panel_count = "u8",
+        panel_idx = "u8",
+        targets = "u8[18]",
+    },
     update = dimming_chips.phases {
         name = "HoleSummon",
         effect = function(me: Object)
@@ -2031,6 +2474,8 @@ local HOLE_SUMMON_CTRL = new.kind {
                 s.ty = if user then user.panel_y else me.panel_y
                 s.stage = 0
                 s.sfx_t = 0
+                s.panel_count = 0
+                s.panel_idx = 0
                 battle.play_sound(SUMMON_SEED_SOUND)
                 if field.valid(s.tx, s.ty) then
                     local cx, cy = field.center(s.tx, s.ty)
@@ -2055,6 +2500,12 @@ local HOLE_SUMMON_CTRL = new.kind {
                 local m = math.floor(math.max(0, me.timer - 1) / 2)
                 me.sprite.mosaic = if m > 0 then m else nil
                 me.sprite.alpha = if m > 0 then (16 - m) else nil
+            elseif (s.mode == 2 or s.mode == 3) and s.stage == 5 and me.visible then
+                -- AE2E `Act5A` / `Act5B` (`0x080A59C0`): 32f mosaic + alpha fade-out (`0..31`).
+                local elapsed = 32 - me.timer
+                local m = math.floor(math.max(0, elapsed) / 2)
+                me.sprite.mosaic = if m > 0 then m else nil
+                me.sprite.alpha = math.max(1, 16 - m)
             end
             if me.visible then
                 me:update_sprite_while_dimmed()
@@ -2120,6 +2571,25 @@ local HOLE_SUMMON_CTRL = new.kind {
                     sp.mosaic = 15
                     sp.alpha = 1
                     battle.play_sound(FADE_SOUND)
+                    local opp_side = bit32.bxor(me.alliance, 1)
+                    local list: { number } = {}
+                    for py = 1, 3 do
+                        for px = 1, 6 do
+                            local p = field.panel(px, py)
+                            if p and p.alliance == opp_side and field.solid(px, py) then
+                                table.insert(list, bit32.bor(px, bit32.lshift(py, 4)))
+                            end
+                        end
+                    end
+                    for i = #list, 2, -1 do
+                        local j = (battle.rng_positive() % i) + 1
+                        list[i], list[j] = list[j], list[i]
+                    end
+                    s.panel_count = math.min(#list, 18)
+                    for i = 1, s.panel_count do
+                        s.targets[i] = list[i]
+                    end
+                    s.panel_idx = 0
                     s.stage = 1
                     me.timer = 32
                 end
@@ -2188,11 +2658,25 @@ local HOLE_SUMMON_CTRL = new.kind {
                 me.sprite.mosaic = nil
                 me.sprite.alpha = nil
                 s.stage = 2
-                me.timer = 20
+                me.timer = 40
                 return
             elseif s.stage == 2 then
                 if s.mode == 2 then
-                    -- GodStone (`Act5A` `0x080A566C`): drops `3..5` `150` Null Break boulders onto enemy panels!
+                    if s.sfx_t == 0 then
+                        s.sfx_t = 1
+                        for _, py_off in { -1, 1 } do
+                            local py = s.ty + py_off
+                            if field.valid(s.tx, py) then
+                                local pt = battle.spawn(GODSTONE_PORTAL_KIND)
+                                if pt then
+                                    pt.panel_x, pt.panel_y = s.tx, py
+                                    pt.alliance, pt.flip = me.alliance, me.flip
+                                    pt.related1 = me
+                                end
+                            end
+                        end
+                    end
+                    -- GodStone (`Act5A` `0x080A566C`): drops `3..5` `150` Null Break boulders (`0c-3b`) from `z=256`!
                     s.shots_left -= 1
                     local rx, ry = random_enemy_panel(me.alliance, false)
                     local opp = battle.player(bit32.bxor(me.alliance, 1))
@@ -2200,65 +2684,49 @@ local HOLE_SUMMON_CTRL = new.kind {
                         rx, ry = opp.panel_x, opp.panel_y
                     end
                     if rx and ry then
-                        hitbox.dim(me, {
-                            panel_x = rx,
-                            panel_y = ry,
-                            element = 0,
-                            z = 0,
-                            region = regions.single,
-                            hit_effect = sparks.breaking,
-                            target = collision.hits_navis,
-                            self_type = collision.thrown_break,
-                            damage = dmg,
-                            stamina = stam,
-                            hit_mod = 3,
-                        })
-                        local cx, cy = field.center(rx, ry)
-                        local fx = battle.effect(Vec3.new(cx, cy, 0), GODSTONE_ROCK_FX)
-                        if fx then
-                            fx.run_while_dimmed = true
+                        local rk = battle.spawn(GODSTONE_ROCK_KIND)
+                        if rk then
+                            rk.panel_x, rk.panel_y = rx, ry
+                            rk.alliance, rk.flip = me.alliance, me.flip
+                            rk.element = 0
+                            rk:set_damage_word(word)
                         end
-                        battle.play_sound(STONE_BREAK_SOUND)
                     end
                     if s.shots_left == 0 then
-                        s.stage = 9
-                        me.timer = 20
+                        s.stage = 4
+                        me.timer = 40
                     else
-                        me.timer = 10
+                        me.timer = 20
                     end
                 else
-                    -- OldWood (`Act5B` `0x080A5858`): erupts `"0c-0d"` WoodTowers across ALL solid enemy panels!
-                    local opp_side = bit32.bxor(me.alliance, 1)
-                    for py = 1, 3 do
-                        for px = 1, 6 do
-                            local p = field.panel(px, py)
-                            if p and p.alliance == opp_side and field.solid(px, py) then
-                                hitbox.dim(me, {
-                                    panel_x = px,
-                                    panel_y = py,
-                                    element = 4,
-                                    z = 0,
-                                    region = regions.single,
-                                    hit_effect = sparks.wood,
-                                    target = collision.hits_navis,
-                                    self_type = collision.attack,
-                                    damage = dmg,
-                                    stamina = stam,
-                                    hit_mod = 3,
-                                })
-                                local cx, cy = field.center(px, py)
-                                local fx = battle.effect(Vec3.new(cx, cy, 0), OLDWOOD_TOWER_FX)
-                                if fx then
-                                    fx.run_while_dimmed = true
-                                end
-                            end
+                    -- OldWood (`Act5B` `0x080A5858`): staggered `0c-0d` WoodTowers every `15`f -> `120`f hold!
+                    if s.panel_idx < s.panel_count then
+                        s.panel_idx += 1
+                        local packed = s.targets[s.panel_idx]
+                        local px, py = bit32.band(packed, 7), bit32.rshift(packed, 4)
+                        local tw = battle.spawn(OLDWOOD_TOWER_KIND)
+                        if tw then
+                            tw.panel_x, tw.panel_y = px, py
+                            tw.alliance, tw.flip = me.alliance, me.flip
+                            tw.element = 4
+                            tw:set_damage_word(int.u32(bit32.bor(dmg, bit32.lshift(stam, 16))))
                         end
                     end
-                    battle.play_sound(FROST_CHIME_SOUND)
-                    s.stage = 9
-                    me.timer = 20
+                    if s.panel_idx < s.panel_count then
+                        me.timer = 15
+                    else
+                        s.stage = 4
+                        me.timer = 120
+                    end
                 end
                 return
+            elseif s.stage == 4 then
+                s.stage = 5
+                me.timer = 32
+                return
+            elseif s.stage == 5 then
+                me.sprite.mosaic = nil
+                me.sprite.alpha = nil
             end
             me.visible = false
             dimming_chips.done(me)
@@ -2417,12 +2885,30 @@ local GEYSER_ACTION = new.action {
     end,
 }
 
-type VortexPitState = { land_px: number, land_py: number, ticks_left: number, vz: number, landed: boolean, strong: boolean }
+type VortexPitState = {
+    land_px: number,
+    land_py: number,
+    ticks_left: number,
+    vz: number,
+    landed: boolean,
+    strong: boolean,
+    vortex_stage: number,
+    stage_t: number,
+}
 
 local VORTEX_PIT_KIND = new.kind {
     id = "field/vortex-pit",
     pool = "attack",
-    state = { land_px = "i8", land_py = "i8", ticks_left = "u8", vz = "i32", landed = "bool", strong = "bool" },
+    state = {
+        land_px = "i8",
+        land_py = "i8",
+        ticks_left = "u8",
+        vz = "i32",
+        landed = "bool",
+        strong = "bool",
+        vortex_stage = "u8",
+        stage_t = "u8",
+    },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -2433,12 +2919,15 @@ local VORTEX_PIT_KIND = new.kind {
             local s = me.state :: VortexPitState
             me.visible = true
             local sp = me.sprite
-            sp:load(TIMEBOMB_SPRITE)
+            sp:load(MAGBOMB_SPRITE)
             sp.shadow = "ground"
+            sp:set_flip(0)
             me.anim, me.anim_loaded = 0, 0xFF
             s.ticks_left = 43
             s.vz = 0x02_72EF
             s.landed = false
+            s.vortex_stage = 0
+            s.stage_t = 0
             me.vel = Vec3.new(me.facing * 0x02_C800, 0, 0x02_72EF)
             me:set_lifecycle("update")
             me:update_sprite()
@@ -2498,9 +2987,12 @@ local VORTEX_PIT_KIND = new.kind {
                 sp:load(VORTEX_SPRITE)
                 sp.shadow = "with_sprite"
                 sp.palette = if s.strong then 1 else 0
+                sp:set_flip(me.alliance)
                 me.anim, me.anim_loaded = 0, 0xFF
                 me.hp, me.max_hp = 32000, 32000
                 me.timer = if s.strong then 240 else 120
+                s.vortex_stage = 0
+                s.stage_t = 12
                 obstacle.register(me, me.alliance, 1)
                 battle.play_sound(VORTEX_OPEN_SOUND)
                 s.landed = true
@@ -2508,11 +3000,28 @@ local VORTEX_PIT_KIND = new.kind {
                 return
             end
 
+            if s.vortex_stage == 2 then
+                s.stage_t -= 1
+                if s.stage_t <= 0 then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                me:update_sprite()
+                return
+            end
             if not field.solid(me.panel_x, me.panel_y) then
                 obstacle.unregister(me)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
+            end
+            if s.vortex_stage == 0 then
+                s.stage_t -= 1
+                if s.stage_t <= 0 then
+                    s.vortex_stage = 1
+                    me.anim, me.anim_loaded = 1, 0xFF
+                end
             end
             local opp_side = bit32.bxor(me.alliance, 1)
             for _, opp in battle.alive_actors(opp_side) do
@@ -2544,8 +3053,10 @@ local VORTEX_PIT_KIND = new.kind {
             me.timer -= 1
             if me.timer <= 0 then
                 obstacle.unregister(me)
-                me.visible = false
-                me:set_lifecycle("destroy")
+                s.vortex_stage = 2
+                s.stage_t = 9
+                me.anim, me.anim_loaded = 2, 0xFF
+                me:update_sprite()
                 return
             end
             me:update_sprite()

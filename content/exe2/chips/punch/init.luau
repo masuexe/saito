@@ -575,12 +575,12 @@ local ZEUSHAMR_ACTION = new.action {
 --    Instant 1-frame MegaMan exit (`SFX 0x75`, `lockout = 20`); spawns 3 `"0c-31"` lances
 --    thrusting inward `-8*facing px/f` for `8`f onto enemy back column (`hit_mod = 3`, NO push/pull)!
 -- =============================================================================
-type LanceSpearState = { tick: number }
+type LanceSpearState = { tick: number, hit_done: boolean }
 
 local LANCE_SPEAR_KIND = new.kind {
     id = "punch/lance-spear",
     pool = "attack",
-    state = { tick = "u8" },
+    state = { tick = "u8", hit_done = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -596,7 +596,9 @@ local LANCE_SPEAR_KIND = new.kind {
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(int.i32(me.pos.x + me.facing * 0x40_0000), me.pos.y, 0x10_0000)
-            ;(me.state :: LanceSpearState).tick = 0
+            local s = me.state :: LanceSpearState
+            s.tick = 0
+            s.hit_done = false
             if not me:create_collision() then
                 me:free()
                 return
@@ -617,22 +619,29 @@ local LANCE_SPEAR_KIND = new.kind {
                 return
             end
             local s = me.state :: LanceSpearState
+            if not s.hit_done and c.hit_flags ~= 0 then
+                s.hit_done = true
+                c:set_region(nil)
+            end
             s.tick += 1
             if s.tick <= 8 then
                 local p = me.pos
                 me.pos = Vec3.new(int.i32(p.x - me.facing * 0x08_0000), p.y, p.z)
-                if s.tick == 8 then
+                if s.tick == 6 and not s.hit_done then
                     c:set_region(regions.single)
+                end
+                if s.tick >= 6 and not s.hit_done then
                     c:present()
                 end
                 me:update_sprite()
-            elseif s.tick == 9 then
-                c:set_region(nil)
-                me:update_sprite()
             elseif s.tick <= 28 then
                 me.visible = (s.tick % 2 == 0)
+                if not s.hit_done then
+                    c:present()
+                end
                 me:update_sprite()
             else
+                c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
             end

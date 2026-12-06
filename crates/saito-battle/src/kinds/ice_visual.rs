@@ -55,7 +55,8 @@ fn size(b: &Battle, owner: ObjectRef) -> u8 {
 /// `sub_80E9B14`: the block, in the owner's size.
 fn init(b: &mut Battle, r: ObjectRef) {
     let owner = b.objects.get(r).related[0].expect("an ice block without its owner");
-    let anim = size(b, owner);
+    let encase = b.game_rules().effects.ice_visual.encase_anim;
+    let anim = encase.unwrap_or_else(|| size(b, owner));
     let sprite = b.roles().sprite(crate::content::SpriteRole::Ice);
     let s = b.objects.sprite_mut(r);
     s.load(sprite);
@@ -66,7 +67,7 @@ fn init(b: &mut Battle, r: ObjectRef) {
     o.set_visible(true);
     o.anim = anim;
     o.anim_loaded = anim;
-    let flip = o.alliance ^ o.flip;
+    let flip = if encase.is_some() { 0 } else { o.alliance ^ o.flip };
     let s = b.objects.sprite_mut(r);
     s.set_animation(anim, &b.content);
     s.update();
@@ -86,23 +87,41 @@ fn init(b: &mut Battle, r: ObjectRef) {
 /// presentation.)
 fn follow(b: &mut Battle, r: ObjectRef) {
     let owner = b.objects.get(r).related[0].expect("an ice block without its owner");
-    let (dx, dz) = crate::kinds::player::try_attach_point(b, owner, ATTACH_POINT).unwrap_or((0, 0));
+    let encase = b.game_rules().effects.ice_visual.encase_anim.is_some();
     let p = b.objects.get(owner).pos;
-    let o = b.objects.get_mut(r);
-    o.pos.x = p.x.wrapping_add(dx << 16);
-    o.pos.y = p.y.wrapping_add(OFFSET);
-    o.pos.z = p.z.wrapping_add(dz << 16).wrapping_add(OFFSET);
-    crate::kinds::common::set_panels_from_coordinates(b, r);
-    let o = b.objects.get_mut(r);
-    if !crate::field::is_valid(o.panel.x, o.panel.y) {
-        o.set_visible(false);
+    if encase {
+        let o = b.objects.get_mut(r);
+        o.pos = p;
+    } else {
+        let (dx, dz) = crate::kinds::player::try_attach_point(b, owner, ATTACH_POINT).unwrap_or((0, 0));
+        let o = b.objects.get_mut(r);
+        o.pos.x = p.x.wrapping_add(dx << 16);
+        o.pos.y = p.y.wrapping_add(OFFSET);
+        o.pos.z = p.z.wrapping_add(dz << 16).wrapping_add(OFFSET);
     }
-    b.copy_visibility(owner, r);
+    crate::kinds::common::set_panels_from_coordinates(b, r);
+    if encase {
+        let owner_vis = b.objects.get(owner).flags & flags::VISIBLE != 0;
+        let valid = crate::field::is_valid(b.objects.get(r).panel.x, b.objects.get(r).panel.y);
+        b.objects.get_mut(r).set_visible(valid && !owner_vis);
+        b.hide_from_blind(r);
+    } else {
+        b.copy_visibility(owner, r);
+        let o = b.objects.get_mut(r);
+        if !crate::field::is_valid(o.panel.x, o.panel.y) {
+            o.set_visible(false);
+        }
+    }
     let c = b.objects.get(owner).collision.expect("an ice block on an object without collision data");
     if b.collision.get(c).links[link::FREEZE].is_some() && b.collision.get(c).f1 & f1::FROZEN != 0 {
         return;
     }
     b.collision.get_mut(c).links[link::FREEZE] = None;
+    if encase {
+        let look = b.roles().effect(crate::content::EffectRole::Burst);
+        crate::kinds::effect::spawn(b, p, look, 0, 0, 0);
+        b.sound(crate::content::SoundRole::IceShatter);
+    }
     let o = b.objects.get_mut(r);
     o.state = state::DESTROY;
     o.action = 0;

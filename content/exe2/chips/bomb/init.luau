@@ -24,7 +24,8 @@ local BLKBOMB_SPRITE = asset.sprite("blkbomb")
 local PRISM_THROWN_SPRITE = asset.sprite("prism-thrown")
 local PRISM_THROWN_LOOK = attachment.look { sprite = PRISM_THROWN_SPRITE, palette = 0 }
 local PRISM_SPRITE = asset.sprite("prism")
-local TREEBOM_SEED_SPRITE = asset.sprite("treebom-seed")
+local OLDWOOD_TOWER_SPRITE = asset.sprite("oldwood-tower") -- AE2E `Atk25`: `"0c-0d"`
+local TREEBOM_SEED_SPRITE = asset.sprite("treebom-seed") -- AE2E `Atk27`: `"10-27"`
 
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 local PUFF_WRECKER_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 0, steps = 16 }
@@ -32,7 +33,7 @@ local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, pale
 local PRISM_SPARK_FX = new.effect { sprite = asset.sprite("prism-spark"), anim = 0, palette = 0, steps = 9 }
 local TREEBOM_PILLAR_FX = new.effect { sprite = asset.sprite("treebom-pillar"), anim = 0, palette = 0, steps = 36 }
 local FREEZBOM_FROST_FX = new.effect { sprite = asset.sprite("freezbom-pillar"), anim = 0, palette = 0, steps = 13 }
-local FREEZBOM_PILLAR_FX = new.effect { sprite = asset.sprite("freezbom-pillar"), anim = 1, palette = 0, steps = 24 }
+local FREEZBOM_PILLAR_FX = new.effect { sprite = asset.sprite("freezbom-pillar"), anim = 1, palette = 0, steps = 15 }
 local AQUABALL_BURST_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 26 }
 local ELECBALL_BURST_FX = new.effect { sprite = asset.sprite("thunderman-bolt"), anim = 0, palette = 0, steps = 8 }
 
@@ -47,7 +48,6 @@ local LIGHTNING_SOUND = asset.sound("lightning")
 local BUBBLE_WRAP_SOUND = asset.sound("bubble-wrap")
 local HIT_SOUND = asset.sound("hit") -- AE2E `Atk1C` (`0x080A8A9C`): SFX `0x6F`
 local PRISM_LAND_SOUND = asset.sound("prism-land")
-local PRISM_SOUND = asset.sound("hit-bomb") -- AE2E `Atk86` (`0x080B7790`): SFX `0x76`
 
 local SOLID_PANEL = 0x10
 local OCCUPIED_PANEL = 0x3F880080
@@ -540,9 +540,7 @@ PRISM_KIND = new.kind {
                         end
                     end
                 end
-                if spawned_any then
-                    battle.play_sound(PRISM_SOUND)
-                end
+                local _ = spawned_any
             end
 
             if not battle.dimmed() then
@@ -567,14 +565,130 @@ PRISM_KIND = new.kind {
     end,
 }
 
-local function prism_at(px: number, py: number): Object?
-    for _, o in battle.objects_of(PRISM_KIND) do
-        if o.active and o.panel_x == px and o.panel_y == py and (o.state :: PrismState).landed then
-            return o
+type TreeBomTowerState = {
+    active_ticks: number,
+    step_ticks: number,
+    stage: number,
+    hit_done: boolean,
+}
+
+local TREEBOM_TOWER_KIND: Kind
+TREEBOM_TOWER_KIND = new.kind {
+    id = "bomb/treebom-tower",
+    pool = "attack",
+    state = {
+        active_ticks = "u8",
+        step_ticks = "u8",
+        stage = "u8",
+        hit_done = "bool",
+    },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: TreeBomTowerState
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(OLDWOOD_TOWER_SPRITE)
+            sp.shadow = "with_sprite"
+            sp.palette = 0
+            sp:set_flip(0)
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, 1)
+            me.collision:set_hit_effect(sparks.wood)
+            me.collision:set_region(nil)
+            battle.play_sound(FROST_CHIME_SOUND)
+            s.stage = 0
+            s.hit_done = false
+            me.timer = 11
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
+            if battle.over() or not field.solid(me.panel_x, me.panel_y) then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if battle.dimmed() then
+                if s.stage == 1 and not s.hit_done then
+                    c:present()
+                end
+                return
+            end
+            if not s.hit_done and c.hit_flags ~= 0 then
+                s.hit_done = true
+                c:set_region(nil)
+            end
+            if s.stage == 0 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    s.stage = 1
+                    me.anim, me.anim_loaded = 1, 0xFF
+                    local ticks = if s.active_ticks > 0 then s.active_ticks else 16
+                    s.step_ticks = ticks
+                    me.timer = ticks
+                    if not s.hit_done then
+                        c:set_region(regions.single)
+                    end
+                end
+            elseif s.stage == 1 then
+                if not s.hit_done then
+                    field.highlight(me.panel_x, me.panel_y)
+                end
+                if s.step_ticks > 0 then
+                    s.step_ticks -= 1
+                    if s.step_ticks == 0 then
+                        local nx = me.panel_x + me.facing
+                        if field.valid(nx, me.panel_y) and field.solid(nx, me.panel_y) then
+                            local nxt = battle.spawn(TREEBOM_TOWER_KIND)
+                            if nxt then
+                                nxt.panel_x, nxt.panel_y = nx, me.panel_y
+                                nxt.alliance, nxt.flip = me.alliance, me.flip
+                                nxt.element = 4
+                                nxt:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                                ;(nxt.state :: TreeBomTowerState).active_ticks = s.active_ticks
+                            end
+                        end
+                    end
+                end
+                me.timer -= 1
+                if me.timer <= 0 then
+                    c:set_region(nil)
+                    s.stage = 2
+                    me.anim, me.anim_loaded = 2, 0xFF
+                    me.timer = 10
+                end
+            else
+                me.timer -= 1
+                if me.timer <= 0 then
+                    c:set_region(nil)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+            end
+            if s.stage == 1 and not s.hit_done then
+                c:present()
+            end
+            me:update_sprite()
+        else
+            me:destroy()
         end
-    end
-    return nil
-end
+    end,
+}
 
 type TreeBomState = {
     land_px: number,
@@ -583,9 +697,6 @@ type TreeBomState = {
     vz: number,
     planted: boolean,
     fuse: number,
-    boosted: boolean,
-    ring_wait: number,
-    erupt_dmg: number,
 }
 
 local TREEBOM_KIND = new.kind {
@@ -598,9 +709,6 @@ local TREEBOM_KIND = new.kind {
         vz = "i32",
         planted = "bool",
         fuse = "u8",
-        boosted = "bool",
-        ring_wait = "u8",
-        erupt_dmg = "u16",
     },
     update = function(me: Object)
         local l = me.lifecycle
@@ -615,14 +723,12 @@ local TREEBOM_KIND = new.kind {
             sprite:load(TREEBOM_SEED_SPRITE)
             sprite.shadow = "with_sprite"
             sprite.palette = 0
+            sprite:set_flip(0)
             me.anim, me.anim_loaded = 0, 0xFF
             s.ticks_left = TREEBOM_FLIGHT_TICKS
             s.vz = BALL_INIT_VZ
             s.planted = false
             s.fuse = 90
-            s.boosted = false
-            s.ring_wait = 0
-            s.erupt_dmg = me.damage
             me.vel = Vec3.new(me.facing * TREEBOM_SPEED_X, 0, BALL_INIT_VZ)
             me:set_lifecycle("update")
             me:update_sprite()
@@ -637,34 +743,12 @@ local TREEBOM_KIND = new.kind {
                 return
             end
             if battle.dimmed() then
-                if me.has_collision and (me.state :: TreeBomState).ring_wait == 0 then
+                if me.has_collision then
                     me.collision:present()
                 end
                 return
             end
             local s = me.state :: TreeBomState
-            if s.ring_wait > 0 then
-                s.ring_wait -= 1
-                if s.ring_wait == 0 then
-                    hitbox.spawn(me, {
-                        panel_x = me.panel_x,
-                        panel_y = me.panel_y,
-                        element = 4, -- wood
-                        z = 0,
-                        region = regions.beside,
-                        hit_effect = sparks.wood,
-                        target = collision.hits_navis,
-                        self_type = collision.attack,
-                        damage = s.erupt_dmg,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    battle.region_effects(me.panel_x, me.panel_y, regions.beside, me.alliance, TREEBOM_PILLAR_FX, 0)
-                    battle.play_sound(BLAST_SOUND)
-                    me:set_lifecycle("destroy")
-                end
-                return
-            end
             if not s.planted then
                 s.ticks_left -= 1
                 if s.ticks_left > 0 then
@@ -690,33 +774,11 @@ local TREEBOM_KIND = new.kind {
                 me.panel_x, me.panel_y = lx, ly
                 me:set_coordinates_from_panel()
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-
-                -- AE2E `0x080A9FC0`: hitting Prism or an occupied panel deals 1 single hit and vanishes!
-                if prism_at(lx, ly) ~= nil or not field.check(lx, ly, SOLID_PANEL, OCCUPIED_PANEL) then
-                    hitbox.spawn(me, {
-                        panel_x = lx,
-                        panel_y = ly,
-                        element = 4, -- wood
-                        z = 0,
-                        region = regions.single,
-                        hit_effect = sparks.wood,
-                        target = collision.hits_all,
-                        self_type = collision.attack,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    battle.effect(me.pos, PUFF_FX)
-                    battle.play_sound(BLAST_SOUND)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
-                end
-
                 me.hp, me.max_hp = 32000, 32000
                 if me:create_collision() then
-                    me:setup_collision(collision.neutral_object, collision.everything, 0)
-                    me.collision.self_damage = 0
+                    me:setup_collision(collision.elemball_self, collision.elemball_target, 1)
+                    me.collision.self_damage = me.damage
+                    me.collision:set_hit_effect(sparks.wood)
                     me.collision:set_region(regions.single)
                     me.collision:present()
                 end
@@ -734,44 +796,61 @@ local TREEBOM_KIND = new.kind {
                 if c then
                     c:set_region(nil)
                 end
+                battle.effect(me.pos, PUFF_FX)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
-            if c then
-                local aqua_dmg = c:element_damage(2)
-                me:take_damage(0)
-                me.hp = 32000
-                if aqua_dmg > 0 and not s.boosted then
-                    s.boosted = true
-                    s.fuse = 1
-                end
-            end
-            s.fuse -= 1
-            if s.fuse == 0 then
+            local raw_flags = if c then c.hit_flags else 0
+            local aqua_dmg = if c then c:element_damage(2) else 0
+            if aqua_dmg > 0 then
                 if c then
                     c:set_region(nil)
                 end
-                local erupt_dmg = if s.boosted then math.min(9999, me.damage * 2) else me.damage
-                s.erupt_dmg = erupt_dmg
-                -- AE2E `Atk26` (`0x080A9FD4`): center Wood pillar first, then 4 cardinal pillars 6f later!
-                hitbox.spawn(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 4, -- wood
-                    z = 0,
-                    region = regions.single,
-                    hit_effect = sparks.wood,
-                    target = collision.hits_navis,
-                    self_type = collision.attack,
-                    damage = erupt_dmg,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.region_effects(me.panel_x, me.panel_y, regions.single, me.alliance, TREEBOM_PILLAR_FX, 0)
-                battle.play_sound(BLAST_SOUND)
+                local erupt_dmg = math.min(9999, me.damage * 2)
+                local nx = me.panel_x + me.facing
+                if field.valid(nx, me.panel_y) and field.solid(nx, me.panel_y) then
+                    local tw = battle.spawn(TREEBOM_TOWER_KIND)
+                    if tw then
+                        tw.panel_x, tw.panel_y = nx, me.panel_y
+                        tw.alliance, tw.flip = me.alliance, me.flip
+                        tw.element = 4
+                        tw:set_damage_word(int.u32(erupt_dmg + me.stamina * 0x10000))
+                        ;(tw.state :: TreeBomTowerState).active_ticks = 4
+                    end
+                end
                 me.visible = false
-                s.ring_wait = 6
+                me:set_lifecycle("destroy")
+                return
+            end
+            if bit32.btest(raw_flags, 0x3F800002) then
+                if c then
+                    c:set_region(nil)
+                end
+                me:hit_spark()
+                battle.effect(me.pos, PUFF_FX)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            s.fuse -= 1
+            if s.fuse <= 0 then
+                if c then
+                    c:set_region(nil)
+                end
+                local nx = me.panel_x + me.facing
+                if field.valid(nx, me.panel_y) and field.solid(nx, me.panel_y) then
+                    local tw = battle.spawn(TREEBOM_TOWER_KIND)
+                    if tw then
+                        tw.panel_x, tw.panel_y = nx, me.panel_y
+                        tw.alliance, tw.flip = me.alliance, me.flip
+                        tw.element = 4
+                        tw:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                        ;(tw.state :: TreeBomTowerState).active_ticks = 16
+                    end
+                end
+                me.visible = false
+                me:set_lifecycle("destroy")
                 return
             end
             if c then
@@ -904,8 +983,9 @@ local BLKBOMB_KIND = new.kind {
                     end
                 end
                 local lx, ly = s.land_px, s.land_py
-                -- AE2E `0x080AB100`: 0 landing damage; fizzles if panel is missing or occupied!
-                if not field.valid(lx, ly) or not field.check(lx, ly, SOLID_PANEL, OCCUPIED_PANEL) then
+                -- AE2E `Atk8B_BlkBomb` (`0x080B8156`): checks ONLY `IsObjPanelSolid` (no occupancy check);
+                -- overlapping an enemy deals `200` Null Break (`hit_mod = 0`) and destroys cleanly with `SFX 0x76`!
+                if not field.valid(lx, ly) or not field.solid(lx, ly) then
                     local end_x = (40 * lx - 140) * 0x10000
                     local end_y = (24 * ly - 20) * 0x10000
                     battle.effect(Vec3.new(end_x, end_y, 0), PUFF_FX)
@@ -920,6 +1000,7 @@ local BLKBOMB_KIND = new.kind {
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
                 me.hp, me.max_hp = 40, 40
                 me.timer = 6000
+                me.run_while_dimmed = true
                 battle.play_sound(PRISM_LAND_SOUND)
                 battle.shake_camera(1, 15)
                 if not me:create_collision() then
@@ -927,8 +1008,9 @@ local BLKBOMB_KIND = new.kind {
                     me:free()
                     return
                 end
-                me:setup_collision(collision.neutral_object, collision.everything, 3)
-                me.collision.self_damage = 0
+                me:setup_collision(collision.neutral_object, collision.everything, 0)
+                me.collision.self_damage = s.blast_dmg
+                me.collision:set_hit_effect(sparks.breaking)
                 me.collision:set_region(regions.single)
                 me.collision:present()
                 s.landed = true
@@ -938,14 +1020,22 @@ local BLKBOMB_KIND = new.kind {
 
             local c = me.collision
             c:remove()
+            local raw_flags = c.hit_flags
             local fire_dmg = c:element_damage(1)
+            local pnl = field.panel(me.panel_x, me.panel_y)
+            if pnl and pnl.kind == "lava" then
+                field.overwrite(me.panel_x, me.panel_y, "normal")
+                fire_dmg += 1
+            end
             if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
+            if bit32.btest(raw_flags, 0x3F800002) then
                 me.hp = 0
             end
             me:hit_spark()
             if fire_dmg > 0 then
                 -- Ignited by Fire: blasts all panels of whichever side's area BlkBomb sits on!
-                local pnl = field.panel(me.panel_x, me.panel_y)
                 local target_side = if pnl then pnl.alliance else bit32.bxor(me.alliance, 1)
                 local atk_side = bit32.bxor(target_side, 1)
                 me.alliance = atk_side
@@ -976,6 +1066,7 @@ local BLKBOMB_KIND = new.kind {
                 c:set_region(nil)
                 obstacle.unregister(me)
                 battle.effect(me.pos, PUFF_FX)
+                battle.play_sound(BLAST_SOUND)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -1015,9 +1106,9 @@ type ElemBallState = {
     bob_phase: number,
 }
 
--- Matches `navi` (`0x0C`), `own_body` (`0x03`), `own_object` (`0x30`), `neutral_object` (`0x00800000`),
--- excluding pure attacks/projectiles (`0x80000000` / `0x40000000`) — exact AE2E `0x3E000040` semantics.
-local ELEMBALL_CONTACT_MASK = 0x3F800000
+-- Matches `navi` (`0x0C`), `own_body` (`0x03`), `own_object` (`0x30`), `neutral_object` (`0x00800000`), and `breaking` (`0x02`),
+-- excluding non-Break attacks (`0x80000000` / `0x40000000`) — exact AE2E `0x3E000040` semantics.
+local ELEMBALL_CONTACT_MASK = 0x3F800002
 
 -- Exact AE2E `0x08004A6C` integer sine table (256 = 1.0, quarter-wave indices 0..64):
 local SIN_Q256: { number } = {
@@ -1159,15 +1250,15 @@ local ELEMBALL_KIND = new.kind {
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
             me.hp, me.max_hp = 32000, 32000
             s.counter = math.clamp(me.damage, 1, 999)
-            s.init_ticks = 8
+            s.init_ticks = 63
             s.bob_phase = 0
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
                 return
             end
-            -- AE2E `0x080A8B30`: zero `obj[+0x2C]` so the floating orb deals 0 passive contact damage!
-            me:setup_collision(collision.neutral_object, collision.elemball_target, 0)
+            -- AE2E `0x080A8B30`: non-crushing `self_idx = 0x24`, `self_damage = 0` so floating orb does not crush obstacles!
+            me:setup_collision(collision.elemball_self, collision.elemball_target, 0)
             me.collision.self_damage = 0
             me.collision:set_region(regions.single)
             -- Do NOT call `present()` in `init` (matching ROM `0x080A8B56`), so any Class-1 obstacle
@@ -1178,7 +1269,6 @@ local ELEMBALL_KIND = new.kind {
                 counter_fx.alliance = me.alliance
                 me.related1 = counter_fx
             end
-            battle.play_sound(BUBBLE_WRAP_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -1235,7 +1325,7 @@ local ELEMBALL_KIND = new.kind {
             if bit32.band(hf, opp_push_bit) ~= 0 then
                 me.alliance = bit32.bxor(me.alliance, 1)
                 me.flip = me.alliance
-                me:reset_collision_types(collision.neutral_object, collision.elemball_target, 0)
+                me:reset_collision_types(collision.elemball_self, collision.elemball_target, 0)
                 me.collision.self_damage = 0
             end
 
@@ -1261,6 +1351,7 @@ local ELEMBALL_KIND = new.kind {
                 s.init_ticks -= 1
                 if s.init_ticks == 0 then
                     me.anim, me.anim_loaded = 1, 0xFF
+                    battle.play_sound(BUBBLE_WRAP_SOUND)
                 end
             else
                 s.bob_phase = (s.bob_phase + 2) % 256
@@ -1297,7 +1388,7 @@ local function make_elemball_action(id: string, element: number): Action
                 return
             end
             s.timer += 1
-            if s.timer == 8 then
+            if s.timer == 1 then
                 local tx = me.panel_x + me.facing
                 if field.valid(tx, me.panel_y) then
                     local o = battle.spawn(ELEMBALL_KIND)
@@ -1420,7 +1511,7 @@ local freezbom: Chip = {
 }
 
 local blkbomb: Chip = {
-    action = make_spawn_throw_action("blkbomb/action", BLKBOMB_KIND, 1, 1),
+    action = make_spawn_throw_action("blkbomb/action", BLKBOMB_KIND, 0, 1),
     codes = { "B", "G", "F", "P", "R", "*" },
     element = "fire",
     family = "fire",

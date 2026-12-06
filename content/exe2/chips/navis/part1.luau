@@ -1215,12 +1215,12 @@ local KNIGHTMAN_CTRL = new.kind {
 --    - If `mirror_x = 2 * tx - me.panel_x` is in-bounds `1..6` & unoccupied (holes OK), spawns
 --      `"08-05"` `pal = 1` clone (`0x92`) and clashes (`0xDD`) for `2x` (`260/280/300` Elec + Break + Blind 300f)!
 -- =============================================================================
-type MagnetCloneState = { dest_x: number, ticks: number }
+type MagnetCloneState = { base_x: number, dest_x: number, ticks: number }
 
 local MAGNET_CLONE_KIND = new.kind {
     id = "navis/magnet-clone",
     pool = "effect",
-    state = { dest_x = "i32", ticks = "u8" },
+    state = { base_x = "i32", dest_x = "i32", ticks = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1233,6 +1233,7 @@ local MAGNET_CLONE_KIND = new.kind {
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            ;(me.state :: MagnetCloneState).base_x = me.pos.x
             me.timer = 0
             me.run_while_dimmed = true
             battle.play_sound(SFX.style_transform)
@@ -1241,12 +1242,21 @@ local MAGNET_CLONE_KIND = new.kind {
         elseif l == "update" then
             local s = me.state :: MagnetCloneState
             me.timer += 1
-            if me.timer == 10 then
+            if me.timer == 15 then
                 me.anim, me.anim_loaded = 4, 0xFF
-            elseif me.timer > 10 and me.timer <= 20 then
-                local step = math.floor((s.dest_x - me.pos.x) / math.max(1, 21 - me.timer))
-                me.pos = Vec3.new(int.i32(me.pos.x + step), me.pos.y, 0)
-            elseif me.timer >= 32 then
+            elseif me.timer > 15 and me.timer <= 25 then
+                local vib = if ((me.timer - 16) % 4) < 2 then 0x02_0000 else -0x02_0000
+                me.pos = Vec3.new(int.i32(s.base_x + vib), me.pos.y, 0)
+            elseif me.timer > 25 and me.timer <= 35 then
+                local k = me.timer - 25
+                local nx = int.i32(s.base_x + math.floor((s.dest_x - s.base_x) * k * k / 100))
+                me.pos = Vec3.new(nx, me.pos.y, 0)
+            elseif me.timer > 35 and me.timer <= 45 then
+                local vib = if ((me.timer - 36) % 4) < 2 then 0x02_0000 else -0x02_0000
+                me.pos = Vec3.new(int.i32(s.dest_x + vib), me.pos.y, 0)
+            elseif me.timer >= 46 then
+                me.pos = Vec3.new(s.dest_x, me.pos.y, 0)
+                h.dim_effect(Vec3.new(s.dest_x, me.pos.y, 0x10_0000), FX.warp_out, me.alliance)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -1266,8 +1276,8 @@ local MAGNETMAN_CTRL = new.kind {
     state = { tx = "u8", mirror_x = "i8", bipolar = "bool", start_x = "i32", dest_x = "i32" },
     update = h.navi_phases {
         name = "MagnetMn",
-        appear = h.appear_standard(SPR.magnetman, false, "ground"),
-        leave = h.leave_standard(),
+        appear = h.appear_warp(SPR.magnetman, false, "ground"),
+        leave = h.leave_warp(),
         effect = function(me: Object)
             local s = me.state :: MagnetState
             local side = me.alliance
@@ -1309,7 +1319,7 @@ local MAGNETMAN_CTRL = new.kind {
             end
 
             me.timer += 1
-            if me.timer == 10 then
+            if me.timer == 15 then
                 me.anim, me.anim_loaded = 4, 0xFF
                 -- Sweep intermediate panels between poles and `s.tx` (`1x` Elec + Break + Blind)
                 local x = me.panel_x + dir
@@ -1350,11 +1360,14 @@ local MAGNETMAN_CTRL = new.kind {
                         cx -= dir
                     end
                 end
-            elseif me.timer > 10 and me.timer <= 20 then
-                local frac = (me.timer - 10) / 10
-                local nx = int.i32(s.start_x + math.floor((s.dest_x - s.start_x) * frac))
+            elseif me.timer > 15 and me.timer <= 25 then
+                local vib = if ((me.timer - 16) % 4) < 2 then 0x02_0000 else -0x02_0000
+                me.pos = Vec3.new(int.i32(s.start_x + vib), me.pos.y, 0)
+            elseif me.timer > 25 and me.timer <= 35 then
+                local k = me.timer - 25
+                local nx = int.i32(s.start_x + math.floor((s.dest_x - s.start_x) * k * k / 100))
                 me.pos = Vec3.new(nx, me.pos.y, 0)
-                if me.timer == 20 then
+                if me.timer == 35 then
                     -- AE2E `0x08099DF0`: `damage << bipolar` (`260/280/300` Elec + Break + Blind 300f)!
                     local clash_dmg = if s.bipolar then me.damage * 2 else me.damage
                     h.dim_hitbox(me, {
@@ -1375,7 +1388,12 @@ local MAGNETMAN_CTRL = new.kind {
                     h.dim_effect(Vec3.new(cx, cy, 0), FX.elec, side)
                     battle.play_sound(SFX.magnet_clash)
                 end
-            elseif me.timer >= 34 then
+            elseif me.timer > 35 and me.timer <= 45 then
+                local vib = if ((me.timer - 36) % 4) < 2 then 0x02_0000 else -0x02_0000
+                me.pos = Vec3.new(int.i32(s.dest_x + vib), me.pos.y, 0)
+            elseif me.timer >= 46 then
+                me.pos = Vec3.new(s.dest_x, me.pos.y, 0)
+                me.anim, me.anim_loaded = 0, 0xFF
                 h.end_navi(me)
                 return
             end
@@ -1388,14 +1406,20 @@ local MAGNETMAN_CTRL = new.kind {
 -- 10. FreezeMn / V2 / V3 (221..223):
 --     AE2E `Dim 0x24` (`0x080C5D98`) + `Actor 0x43` (`0x0809EBF8`) + `Atk 0x6E` (`0x080B4444`):
 --     - Aborts if user is on hole.
---     - Drops `8` `"10-49"` Aqua icicles (`20`f apart, `z = 80 -> 0` in `25`f, miss SFX `0xF4`)
---       across `{(ex, ey), (ex + 1, ey), (ex - 1, ey)}` on highest-HP enemy's row (NO Freeze status!).
+--     - Windup: `18`f `anim 3` -> `SFX 0x124` -> `30`f -> `10-4b` aura -> `60`f (`108`f total windup).
+--     - Drops `8` `"10-49"` Aqua icicles (`20`f apart, `z = 80 -> 0` under gravity `0.25 px/f²`),
+--       on solid landing `SFX 0xF4` + `10`f ±1px shake + `10`f embedded + `30`f blink;
+--       post-8th hold `120`f -> `7`f `anim 5` -> `30`f wait -> warp-out!
 -- =============================================================================
+type FreezeIcicleState = { stage: number, vz: number, base_x: number }
+
 local FREEZE_ICICLE_KIND = new.kind {
     id = "navis/freeze-icicle",
     pool = "attack",
+    state = { stage = "u8", vz = "i32", base_x = "i32" },
     update = function(me: Object)
         local l = me.lifecycle
+        local s = me.state :: FreezeIcicleState
         if l == "init" then
             if battle.over() or not field.valid(me.panel_x, me.panel_y) then
                 me:free()
@@ -1409,7 +1433,10 @@ local FREEZE_ICICLE_KIND = new.kind {
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x50_0000)
-            me.timer = 25
+            s.stage = 0
+            s.vz = 0
+            s.base_x = me.pos.x
+            me.timer = 0
             me.run_while_dimmed = true
             if not me:create_collision() then
                 me:free()
@@ -1425,33 +1452,64 @@ local FREEZE_ICICLE_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
+            if battle.over() or (s.stage < 3 and c.hit_flags ~= 0) then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
-            field.highlight(me.panel_x, me.panel_y)
-            local p = me.pos
-            local nz = math.max(0, int.i32(p.z - 0x03_3333))
-            me.pos = Vec3.new(p.x, p.y, nz)
-            if nz < 0x1E_0000 then
-                c.panel_x, c.panel_y = me.panel_x, me.panel_y
-                c:set_region(regions.single)
-            end
-            me.timer -= 1
-            if me.timer <= 0 then
-                c:set_region(nil)
-                if field.solid(me.panel_x, me.panel_y) then
-                    battle.play_sound(SFX.icicle_shatter)
-                else
-                    h.dim_effect(Vec3.new(p.x, p.y, 0), FX.splash, me.alliance)
+            if s.stage == 0 then
+                field.highlight(me.panel_x, me.panel_y)
+                s.vz = int.i32(s.vz + 0x4000)
+                local p = me.pos
+                local nz = math.max(0, int.i32(p.z - s.vz))
+                me.pos = Vec3.new(p.x, p.y, nz)
+                if nz < 0x1E_0000 then
+                    c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                    c:set_region(regions.single)
                 end
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
+                if nz == 0 then
+                    if field.solid(me.panel_x, me.panel_y) then
+                        battle.play_sound(SFX.icicle_shatter)
+                        s.base_x = me.pos.x
+                        s.stage = 1
+                        me.timer = 10
+                    else
+                        c:set_region(nil)
+                        h.dim_effect(Vec3.new(p.x, p.y, 0), FX.splash, me.alliance)
+                        me.visible = false
+                        me:set_lifecycle("destroy")
+                        return
+                    end
+                end
+            elseif s.stage == 1 then
+                me.timer -= 1
+                local dx = if me.timer % 2 == 0 then 0x01_0000 else -0x01_0000
+                me.pos = Vec3.new(int.i32(s.base_x + dx), me.pos.y, 0)
+                if me.timer <= 0 then
+                    me.pos = Vec3.new(s.base_x, me.pos.y, 0)
+                    s.stage = 2
+                    me.timer = 10
+                end
+            elseif s.stage == 2 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    c:set_region(nil)
+                    s.stage = 3
+                    me.timer = 30
+                end
+            else
+                me.timer -= 1
+                me.visible = (me.timer % 2 == 0)
+                if me.timer <= 0 then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
             end
-            c:present()
+            if s.stage < 3 then
+                c:present()
+            end
             me:update_sprite_while_dimmed()
         else
             me:destroy()
@@ -1462,7 +1520,7 @@ local FREEZE_ICICLE_KIND = new.kind {
 -- =============================================================================
 -- Shared Pack1 Controller for AirMan (1), QuickMan (2), CutMan (3), FreezeMn (4)!
 -- =============================================================================
-type Pack1State = { mode: number, count: number }
+type Pack1State = { mode: number, count: number, sub_phase: number }
 
 local PACK1_SPRITES: { [number]: SpriteAsset } = {
     [1] = SPR.airman,
@@ -1471,14 +1529,21 @@ local PACK1_SPRITES: { [number]: SpriteAsset } = {
     [4] = SPR.freezeman,
 }
 
+local freezeman_warp_in = h.appear_warp(SPR.freezeman, false, "ground")
+local freezeman_warp_out = h.leave_warp()
+local pack1_std_leave = h.leave_standard()
+
 local PACK1_CTRL = new.kind {
     id = "navis/pack1-controller",
     pool = "effect",
-    state = { mode = "u8", count = "u8" },
+    state = { mode = "u8", count = "u8", sub_phase = "u8" },
     update = h.navi_phases {
         name = "NaviPack1",
         appear = function(me: Object): boolean
             local s = me.state :: Pack1State
+            if s.mode == 4 then
+                return freezeman_warp_in(me)
+            end
             local sp = PACK1_SPRITES[s.mode] or SPR.airman
             if me.phase_init == 0 then
                 h.begin_navi(me, sp, false, "ground", SFX.navi_appear)
@@ -1490,7 +1555,13 @@ local PACK1_CTRL = new.kind {
             me.timer += 1
             return me.timer >= 20
         end,
-        leave = h.leave_standard(),
+        leave = function(me: Object): boolean
+            local s = me.state :: Pack1State
+            if s.mode == 4 then
+                return freezeman_warp_out(me)
+            end
+            return pack1_std_leave(me)
+        end,
         effect = function(me: Object)
             local s = me.state :: Pack1State
             local side = me.alliance
@@ -1507,6 +1578,7 @@ local PACK1_CTRL = new.kind {
                     return
                 end
                 s.count = 0
+                s.sub_phase = 0
                 if s.mode == 1 then
                     me.anim, me.anim_loaded = 5, 0xFF
                     battle.play_sound(SFX.air_tornado)
@@ -1532,9 +1604,7 @@ local PACK1_CTRL = new.kind {
                     me.timer = 18
                 else
                     me.anim, me.anim_loaded = 3, 0xFF
-                    battle.play_sound(SFX.appear) -- AE2E Act43_FreezeMan: SFX 0x92
-                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), FX.freeze_aura, side)
-                    me.timer = 24
+                    me.timer = 18
                 end
                 me.phase_init = 4
                 return
@@ -1591,47 +1661,68 @@ local PACK1_CTRL = new.kind {
                     return
                 end
             else
-                -- FreezeMn: 8 icicles, 20f apart, across `{(ex, ey), (ex + 1, ey), (ex - 1, ey)}`
-                if s.count < 8 then
-                    local enemies = battle.alive_actors(opp_side)
-                    if #enemies == 0 then
-                        me.timer = 28
-                        s.count = 8
-                    else
-                        s.count += 1
-                        local anchor = enemies[1]
-                        for i = 2, #enemies do
-                            if enemies[i].hp > anchor.hp then
-                                anchor = enemies[i]
-                            end
-                        end
-                        local ex, ey = anchor.panel_x, anchor.panel_y
-                        local cands: { number } = { ex }
-                        for _, ox in { 1, -1 } do
-                            local nx = ex + ox
-                            if field.valid(nx, ey) then
-                                local np = field.panel(nx, ey)
-                                if
-                                    np
-                                    and np.alliance == opp_side
-                                    and np.kind ~= "missing"
-                                    and not bit32.btest(field.flags(nx, ey), 0x08000000)
-                                then
-                                    table.insert(cands, nx)
+                -- FreezeMn: 18f anim 3 -> SFX 0x124 -> 30f -> aura -> 60f -> 8 icicles -> 120f -> anim 5 (7f) + 30f
+                if s.sub_phase == 0 then
+                    battle.play_sound(SFX.ice_encase)
+                    s.sub_phase = 1
+                    me.timer = 30
+                elseif s.sub_phase == 1 then
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), FX.freeze_aura, side)
+                    s.sub_phase = 2
+                    me.timer = 60
+                elseif s.sub_phase == 2 or s.sub_phase == 3 then
+                    s.sub_phase = 3
+                    if s.count < 8 then
+                        local enemies = battle.alive_actors(opp_side)
+                        if #enemies == 0 then
+                            s.count = 8
+                            s.sub_phase = 4
+                            me.timer = 120
+                        else
+                            s.count += 1
+                            local anchor = enemies[1]
+                            for i = 2, #enemies do
+                                if enemies[i].hp > anchor.hp then
+                                    anchor = enemies[i]
                                 end
                             end
+                            local ex, ey = anchor.panel_x, anchor.panel_y
+                            local cands: { number } = { ex }
+                            for _, ox in { 1, -1 } do
+                                local nx = ex + ox
+                                if field.valid(nx, ey) then
+                                    local np = field.panel(nx, ey)
+                                    if
+                                        np
+                                        and np.alliance == opp_side
+                                        and np.kind ~= "missing"
+                                        and not bit32.btest(field.flags(nx, ey), 0x08000000)
+                                    then
+                                        table.insert(cands, nx)
+                                    end
+                                end
+                            end
+                            local ix = cands[(battle.rng_positive() % #cands) + 1]
+                            local ic = battle.spawn(FREEZE_ICICLE_KIND)
+                            if ic then
+                                ic.panel_x, ic.panel_y = ix, ey
+                                ic.alliance, ic.flip = side, me.flip
+                                ic.element = 2 -- Aqua
+                                ic.run_while_dimmed = true
+                                ic:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                            end
+                            if s.count >= 8 then
+                                s.sub_phase = 4
+                                me.timer = 120
+                            else
+                                me.timer = 20
+                            end
                         end
-                        local ix = cands[(battle.rng_positive() % #cands) + 1]
-                        local ic = battle.spawn(FREEZE_ICICLE_KIND)
-                        if ic then
-                            ic.panel_x, ic.panel_y = ix, ey
-                            ic.alliance, ic.flip = side, me.flip
-                            ic.element = 2 -- Aqua
-                            ic.run_while_dimmed = true
-                            ic:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
-                        end
-                        me.timer = if s.count >= 8 then 30 else 20
                     end
+                elseif s.sub_phase == 4 then
+                    me.anim, me.anim_loaded = 5, 0xFF
+                    s.sub_phase = 5
+                    me.timer = 37
                 else
                     h.end_navi(me)
                     return

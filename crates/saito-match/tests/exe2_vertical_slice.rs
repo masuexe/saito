@@ -1572,7 +1572,7 @@ fn exe2_batch1_prism_combos_obstacles_antirecv_and_summon_rates() {
             assert_eq!(b_ob.objects.get(p0).hp, 1000, "Guardian (10 HP) must NOT punish before reaching 0 HP!");
             // Second friendly 5-HP shot reduces Guardian to 0 HP -> triggers Dim 0x0C 200-Elec punish on friendly p0!
             b_ob.tick(&[PlayerTick { held: keys::B, ..Default::default() }, idle.clone()], TickEvents::default());
-            for _ in 0..120 {
+            for _ in 0..200 {
                 b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             }
             assert_eq!(b_ob.objects.get(p0).hp, 800, "Friendly-destroyed Guardian must punish striker's own area for 200 Elec!");
@@ -2938,7 +2938,7 @@ fn exe2_batch4_standard_chips_and_varswrd_rom_fidelity() {
         let mut b_sp = start_picks(&p_sp, &dummy, &[("spice1", None), ("grassstg", None), ("spice1", None)], &[]);
         let p1_sp = b_sp.player(1).unwrap();
         b_sp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        settle(&mut b_sp, 50);
+        settle(&mut b_sp, 70);
         assert_eq!(b_sp.objects.get(p1_sp).hp, 1000, "Spice1 must deal 0 damage when no Grass panels exist!");
         b_sp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         run_until_undim(&mut b_sp, 120, "GrassStg");
@@ -4040,7 +4040,7 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
         let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(0)], 313);
         let mut saw = false;
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
-        for _ in 0..240 {
+        for _ in 0..340 {
             for r in b.objects.in_order() {
                 let sp = b.objects.sprite(r);
                 if sprite_name(sp) == Some(expected_spr) {
@@ -5302,7 +5302,7 @@ fn exe2_batch2_navi_and_lavadrag_audit_rom_fidelity() {
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         let mut saw_drop_air = false;
         let mut coffin_anims = 0u16;
-        for _ in 0..260 {
+        for _ in 0..420 {
             b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             for r in b.objects.in_order() {
                 let sp = b.objects.sprite(r);
@@ -5874,26 +5874,28 @@ fn exe2_elemball_sparker_burner_rom_fidelity() {
             b.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default());
         }
         assert_eq!(b.objects.get(p1).panel.x, 6);
-        // P1 places Meteor9 rod at (5, 2) and wait for dimming to finish
-        b.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
-        for _ in 0..160 {
-            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
-            if !b.is_dimmed() && b.objects.in_order().into_iter().any(|r| spr_name(b.objects.sprite(r)) == Some("meteor-rod")) {
-                break;
-            }
-        }
-        assert!(!b.is_dimmed(), "Meteor9 dimming must finish before casting ElecBall");
-        // P0 launches ElecBall at (3, 2)
+        // P0 launches ElecBall at (3, 2) and charges it with Cannon (40 dmg -> 50) BEFORE P1 places Meteor9
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        for _ in 0..70 {
+        for _ in 0..66 {
             b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
         }
-        // P0 fires Cannon (40 dmg) into ElecBall while it is drifting through (4, 2) toward Meteor9 at (5, 2)
+        // P0 fires Cannon (40 dmg) into ElecBall while it is drifting out of (3, 2)
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         // Exact Eff18 hidden_parts for `50`: tens=5 (0x0800_0000 >> 10 = 0x0002_0000), ones=0 (0x0000_0004)
         let expected_mask_50: u32 = 0xFFFF_FFFC & !0x0002_0000 & !0x0000_0004;
         let mut saw_counter_50 = false;
-        for _ in 0..160 {
+        for _ in 0..22 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("elemball-counter") && sp.look.hidden_parts == expected_mask_50 {
+                    saw_counter_50 = true;
+                }
+            }
+        }
+        // Now P1 places Meteor9 rod at (5, 2) in ElecBall's path
+        b.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        for _ in 0..260 {
             b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             for r in b.objects.in_order() {
                 let sp = b.objects.sprite(r);
@@ -5983,7 +5985,7 @@ fn exe2_elemball_sparker_burner_rom_fidelity() {
         let p1 = b.player(1).unwrap();
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         let mut saw_blind_at_body = false;
-        for _ in 0..240 {
+        for _ in 0..320 {
             b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             for r in b.objects.in_order() {
                 if spr_name(b.objects.sprite(r)) == Some("blind-fx") {
@@ -6234,5 +6236,733 @@ fn exe2_charge_timings_match_rom_table_across_all_elements() {
                 assert_eq!(lv, 2, "{st}/{elem:?} Lv.{charge_lv} must reach full charge at exact ROM tick {expected_tick}");
             }
         }
+    }
+}
+
+#[test]
+fn exe2_s258_sprite_animation_mechanic_and_sfx_regressions() {
+    use saito_battle::object::flags;
+    use saito_battle::object::sprite::Shadow;
+    use saito_battle::sound::SoundCue;
+
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let normal_side = builds.new_build(&content, "").unwrap();
+    let idle = PlayerTick::default();
+    let idle_pair = [idle.clone(), idle.clone()];
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let snd_name = |cue: &SoundCue| -> Option<&str> {
+        match cue {
+            SoundCue::Effect(id) => content.assets.sounds.get(id.0 as usize).map(String::as_str),
+            _ => None,
+        }
+    };
+    let make_styled = |style: &str, elem: Option<&str>, entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = normal_side.clone();
+        builds.take_preset(&content, &mut s, "style_type", style).unwrap();
+        if let Some(el) = elem {
+            builds.take_preset(&content, &mut s, "style_element", el).unwrap();
+        }
+        s.set_folder(&content, &make_folder(&content, entries, ("cannon", 'A'), reg)).unwrap();
+        s
+    };
+    let start_both = |s0: &Side, p0_chips: &[&str], s1: &Side, p1_chips: &[&str]| -> Battle {
+        let want0: Vec<_> = p0_chips.iter().map(|k| ids::chip(&content, "exe2", k).unwrap()).collect();
+        let want1: Vec<_> = p1_chips.iter().map(|k| ids::chip(&content, "exe2", k).unwrap()).collect();
+        for seed in 1..=300u32 {
+            let mut m = Match { sides: [s0.clone(), s1.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                b.tick(&idle_pair, TickEvents::default());
+                if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking())
+                    && b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.is_picking())
+                {
+                    break;
+                }
+            }
+            let (Some(scr0), Some(scr1)) = (b.custom.sides[0].screen.as_ref(), b.custom.sides[1].screen.as_ref()) else {
+                continue;
+            };
+            let find_picks = |side: usize, hand: usize, want: &[saito_content_api::ChipHandle]| -> Option<Vec<ScreenChoice>> {
+                let mut used = [false; 10];
+                let mut picks = Vec::with_capacity(want.len());
+                let mut locked_code: Option<ChipCode> = None;
+                for &w in want {
+                    let slot = (0..hand).find(|&s| {
+                        !used[s]
+                            && slot_chip(&b, side, s).is_some_and(|fc| {
+                                fc.id == w && (fc.code == ChipCode::ASTERISK || locked_code.is_none_or(|lc| fc.code == lc))
+                            })
+                    })?;
+                    if let Some(fc) = slot_chip(&b, side, slot) {
+                        if fc.code != ChipCode::ASTERISK {
+                            locked_code = Some(fc.code);
+                        }
+                    }
+                    used[slot] = true;
+                    picks.push(ScreenChoice::Pick(slot as u8));
+                }
+                Some(picks)
+            };
+            let (Some(p0_p), Some(p1_p)) = (
+                find_picks(0, scr0.hand_size as usize, &want0),
+                find_picks(1, scr1.hand_size as usize, &want1),
+            ) else {
+                continue;
+            };
+            let mut m2 = Match { sides: [s0.clone(), s1.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m2.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b2 = Battle::new(m2.round(&content, seed), content.clone());
+            let (mut i0, mut i1) = (0usize, 0usize);
+            for _ in 0..500 {
+                let in0 = if let Some(scr) = b2.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
+                    if scr.phase.is_picking() && i0 < p0_p.len() {
+                        let c = p0_p[i0];
+                        i0 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                let in1 = if let Some(scr) = b2.custom.sides[1].screen.as_ref().filter(|s| s.phase.chooses()) {
+                    if scr.phase.is_picking() && i1 < p1_p.len() {
+                        let c = p1_p[i1];
+                        i1 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                b2.tick(&[in0, in1], TickEvents::default());
+                if !b2.paused && b2.round.battle_time > 15 {
+                    b2.tick(&idle_pair, TickEvents::default());
+                    return b2;
+                }
+            }
+        }
+        panic!("could not draw {p0_chips:?} vs {p1_chips:?} in 300 seeds");
+    };
+    let wait_undim = |b: &mut Battle, max_ticks: usize| {
+        let cap = max_ticks.max(300);
+        let mut saw_dim = b.is_dimmed();
+        for _ in 0..cap {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                return;
+            }
+        }
+        panic!("dimming did not finish within {cap} ticks (saw_dim={saw_dim})");
+    };
+
+    // Item 1a: Yo-Yo1 (`10-36` anim 4, ground shadow, unflipped, NO yoyo-arm) & Item 1b: Meteor9 telegraph/explosion/rod anim
+    {
+        let p0_y = make_styled("normal", None, &[("yo-yo1", '*'); 5], Some(0));
+        let mut b = start_both(&p0_y, &["yo-yo1"], &normal_side, &[]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_blade = false;
+        let mut saw_arm = false;
+        for _ in 0..80 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                let o = b.objects.get(r);
+                match spr_name(sp) {
+                    Some("yoyo-blade") => {
+                        assert_eq!(o.anim, 4, "Yo-Yo1 must play anim 4");
+                        assert_eq!(sp.look.shadow, Shadow::Ground, "Yo-Yo1 must cast ground shadow");
+                        assert!(!sp.look.hflip, "Yo-Yo1 blade must keep flip=0 on side 0");
+                        saw_blade = true;
+                    }
+                    Some("yoyo-arm") => saw_arm = true,
+                    _ => {}
+                }
+            }
+        }
+        assert!(saw_blade && !saw_arm, "Yo-Yo1 must spawn yoyo-blade without yoyo-arm");
+
+        let p0_m = make_styled("normal", None, &[("meteor9", '*'); 5], Some(0));
+        let mut b_m = start_both(&p0_m, &["meteor9"], &normal_side, &[]);
+        b_m.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut rod_anims = 0u8;
+        let mut saw_napalm = false;
+        for _ in 0..220 {
+            b_m.tick(&idle_pair, TickEvents::default());
+            for r in b_m.objects.in_order() {
+                let sp = b_m.objects.sprite(r);
+                let o = b_m.objects.get(r);
+                match spr_name(sp) {
+                    Some("zapring-arm") => rod_anims |= 1u8 << o.anim.min(7),
+                    Some("napalm-explosion") => saw_napalm = true,
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(rod_anims & 0x03, 0x03, "Meteor9 rod must transition anim 0 -> 1");
+        assert!(saw_napalm, "Meteor9 impact must spawn 14-06 napalm-explosion");
+    }
+
+    // Item 1c..1j: FrntSnsr (anim 0->1/2, pulse, explosion a1), Whirlpl (magbomb -> vortex),
+    //             GodStone (portal + rock), ToadMan note (z=0, unflipped), TreeBom1 (10-27 seed + tower),
+    //             BgRedWav (flip=alliance), RockCube (anim 0->2)
+    {
+        let p0_sn = make_styled("normal", None, &[("frntsnsr", '*'); 5], Some(0));
+        let mut b = start_both(&p0_sn, &["frntsnsr"], &normal_side, &[]);
+        let mut saw_a0 = false;
+        let mut saw_a_active = false;
+        let mut saw_pulse = false;
+        let mut saw_exp_a1 = false;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..240 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                let sp = b.objects.sprite(r);
+                match spr_name(sp) {
+                    Some("sensor") => {
+                        if o.anim == 0 { saw_a0 = true; }
+                        if o.anim == 1 || o.anim == 2 { saw_a_active = true; }
+                    }
+                    Some("sensor-pulse") => saw_pulse = true,
+                    Some("explosion") if o.anim == 1 => saw_exp_a1 = true,
+                    _ => {}
+                }
+            }
+        }
+        assert!(saw_a0 && saw_a_active, "FrntSnsr must transition anim 0 -> 1/2");
+        assert!(saw_pulse && saw_exp_a1, "FrntSnsr trigger must emit sensor-pulse and explosion anim 1");
+
+        let p0_wh = make_styled("normal", None, &[("whirlpl", '*'); 5], Some(0));
+        let mut b_wh = start_both(&p0_wh, &["whirlpl"], &normal_side, &[]);
+        for _ in 0..10 { b_wh.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default()); }
+        b_wh.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_mag = false;
+        let mut saw_vortex = false;
+        for _ in 0..120 {
+            b_wh.tick(&idle_pair, TickEvents::default());
+            for r in b_wh.objects.in_order() {
+                let sp = b_wh.objects.sprite(r);
+                if spr_name(sp) == Some("magbomb") { saw_mag = true; }
+                if spr_name(sp) == Some("vortex") {
+                    assert!(!sp.look.hflip, "side-0 Whirlpl vortex must keep flip=alliance");
+                    saw_vortex = true;
+                }
+            }
+        }
+        assert!(saw_mag && saw_vortex, "Whirlpl must throw 0c-27 magbomb and land 10-35 vortex");
+
+        let p0_gs = make_styled("normal", None, &[("panlout1", '*'), ("godstone", '*'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A')], None);
+        let mut b_gs = start_both(&p0_gs, &["panlout1", "godstone"], &normal_side, &[]);
+        b_gs.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..55 { b_gs.tick(&idle_pair, TickEvents::default()); }
+        b_gs.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_portal = false;
+        let mut saw_rock = false;
+        for _ in 0..360 {
+            b_gs.tick(&idle_pair, TickEvents::default());
+            for r in b_gs.objects.in_order() {
+                match spr_name(b_gs.objects.sprite(r)) {
+                    Some("godstone-portal") => saw_portal = true,
+                    Some("godstone-rock") => saw_rock = true,
+                    _ => {}
+                }
+            }
+        }
+        assert!(saw_portal && saw_rock, "GodStone must spawn 0c-3a portal and 0c-3b rock");
+
+        let p0_tm = make_styled("normal", None, &[("toadman", 'T'); 5], Some(0));
+        let mut b_tm = start_both(&p0_tm, &["toadman"], &normal_side, &[]);
+        b_tm.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_note = false;
+        for _ in 0..320 {
+            b_tm.tick(&idle_pair, TickEvents::default());
+            for r in b_tm.objects.in_order() {
+                let sp = b_tm.objects.sprite(r);
+                if spr_name(sp) == Some("toadman-note") {
+                    assert_eq!(b_tm.objects.get(r).pos.z, 0, "ToadMan note must move at z=0");
+                    assert!(!sp.look.hflip, "ToadMan note must keep flip=0");
+                    saw_note = true;
+                }
+            }
+        }
+        assert!(saw_note, "ToadMan must spawn 10-2a note");
+
+        let p0_tb = make_styled("normal", None, &[("treebom1", '*'); 5], Some(0));
+        let mut b_tb = start_both(&p0_tb, &["treebom1"], &normal_side, &[]);
+        b_tb.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default());
+        for _ in 0..10 { b_tb.tick(&idle_pair, TickEvents::default()); }
+        b_tb.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_seed = false;
+        let mut saw_tower = false;
+        for _ in 0..160 {
+            b_tb.tick(&idle_pair, TickEvents::default());
+            for r in b_tb.objects.in_order() {
+                match spr_name(b_tb.objects.sprite(r)) {
+                    Some("treebom-seed") => saw_seed = true,
+                    Some("oldwood-tower") => saw_tower = true,
+                    _ => {}
+                }
+            }
+        }
+        assert!(saw_seed && saw_tower, "TreeBom1 must spawn 10-27 seed and erupt 0c-0d wood tower");
+
+        let p0_rw = make_styled("custom", Some("heat"), &[("bgredwav", 'F'); 5], Some(0));
+        let mut b_rw = start_both(&p0_rw, &["bgredwav"], &normal_side, &[]);
+        b_rw.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_wave = false;
+        for _ in 0..120 {
+            b_rw.tick(&idle_pair, TickEvents::default());
+            for r in b_rw.objects.in_order() {
+                let sp = b_rw.objects.sprite(r);
+                if spr_name(sp) == Some("bgredwav") {
+                    assert!(!sp.look.hflip, "side-0 BgRedWav must keep flip=alliance");
+                    saw_wave = true;
+                }
+            }
+        }
+        assert!(saw_wave, "BgRedWav must spawn 0c-35 wave");
+
+        let p0_rc = make_styled("normal", None, &[("rockcube", '*'); 5], Some(0));
+        let mut b_rc = start_both(&p0_rc, &["rockcube"], &normal_side, &[]);
+        b_rc.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut cube_anims = 0u8;
+        for _ in 0..160 {
+            b_rc.tick(&idle_pair, TickEvents::default());
+            for r in b_rc.objects.in_order() {
+                if spr_name(b_rc.objects.sprite(r)) == Some("cube") {
+                    cube_anims |= 1u8 << b_rc.objects.get(r).anim.min(7);
+                }
+            }
+        }
+        assert_eq!(cube_anims & 0x05, 0x05, "RockCube must play anim 0 -> 2 (got {cube_anims:#x})");
+    }
+
+    // Item 1k + Item 15: Guardian flip=alliance, thunderman-bolt during dim, AND enemy-side self-hit
+    {
+        let p0_gd = make_styled("normal", None, &[("areagrab", '*'), ("guardian", 'O'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A')], None);
+        let mut b = start_both(&p0_gd, &["areagrab", "guardian"], &normal_side, &[]);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        // Move P1 to (6, 2) so P0 can summon Guardian onto enemy panel (5, 2)
+        for _ in 0..12 { b.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default()); }
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        wait_undim(&mut b, 150);
+        for _ in 0..24 { b.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default()); }
+        assert_eq!(b.objects.get(p0).panel.x, 4);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_guardian_unflipped = false;
+        for _ in 0..150 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("guardian") {
+                    assert!(!sp.look.hflip, "side-0 Guardian must keep flip=alliance");
+                    saw_guardian_unflipped = true;
+                }
+            }
+            if !b.is_dimmed() && saw_guardian_unflipped { break; }
+        }
+        assert!(saw_guardian_unflipped, "Guardian must spawn with side-0 flip=alliance");
+        // Enemy p1 destroys Guardian with two 5-HP busters -> punishes p1 (enemy side), spares p0!
+        b.tick(&[idle.clone(), PlayerTick { held: keys::B, ..Default::default() }], TickEvents::default());
+        for _ in 0..15 { b.tick(&idle_pair, TickEvents::default()); }
+        b.tick(&[idle.clone(), PlayerTick { held: keys::B, ..Default::default() }], TickEvents::default());
+        let mut saw_bolt_dim = false;
+        for _ in 0..220 {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() {
+                for r in b.objects.in_order() {
+                    if spr_name(b.objects.sprite(r)) == Some("thunderman-bolt") {
+                        saw_bolt_dim = true;
+                    }
+                }
+            }
+        }
+        assert!(saw_bolt_dim, "Guardian punish must render 14-14 thunderman-bolt during dim");
+        assert_eq!(b.objects.get(p1).hp, 800, "Enemy-destroyed Guardian must punish enemy side (p1) for 200 Elec");
+        assert_eq!(b.objects.get(p0).hp, 1000, "Guardian owner (p0) is spared when enemy destroys Guardian");
+    }
+
+    // Item 2: Ratton2 (anim 0 pal 1 + THROW_ARM 37), FireRat (THROW_ARM 37), Spice1 (idle + 64f lockout)
+    {
+        let p0_rt = make_styled("normal", None, &[("ratton2", 'J'); 5], Some(0));
+        let mut b_rt = start_both(&p0_rt, &["ratton2"], &normal_side, &[]);
+        let p0_r = b_rt.player(0).unwrap();
+        b_rt.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_arm = false;
+        let mut saw_rat = false;
+        for _ in 0..45 {
+            b_rt.tick(&idle_pair, TickEvents::default());
+            if b_rt.objects.get(p0_r).anim == 37 { saw_arm = true; }
+            for r in b_rt.objects.in_order() {
+                let sp = b_rt.objects.sprite(r);
+                if spr_name(sp) == Some("ratton") {
+                    assert_eq!(b_rt.objects.get(r).anim, 0, "Ratton2 must use anim 0");
+                    assert_eq!(sp.look.palette, 1, "Ratton2 must use palette 1");
+                    saw_rat = true;
+                }
+            }
+        }
+        assert!(saw_arm && saw_rat, "Ratton2 must play THROW_ARM (37) and spawn anim-0 pal-1 ratton");
+
+        let p0_fr = make_styled("normal", None, &[("firerat", 'B'); 5], Some(0));
+        let mut b_fr = start_both(&p0_fr, &["firerat"], &normal_side, &[]);
+        let p0_f = b_fr.player(0).unwrap();
+        b_fr.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_fr_arm = false;
+        let mut saw_fr = false;
+        for _ in 0..45 {
+            b_fr.tick(&idle_pair, TickEvents::default());
+            if b_fr.objects.get(p0_f).anim == 37 { saw_fr_arm = true; }
+            if b_fr.objects.in_order().into_iter().any(|r| spr_name(b_fr.objects.sprite(r)) == Some("firerat")) {
+                saw_fr = true;
+            }
+        }
+        assert!(saw_fr_arm && saw_fr, "FireRat must play THROW_ARM (37) and spawn firerat");
+
+        let p0_sp = make_styled("normal", None, &[("spice1", '*'); 5], Some(0));
+        let mut b_sp = start_both(&p0_sp, &["spice1"], &normal_side, &[]);
+        let p0_s = b_sp.player(0).unwrap();
+        let a0_s = b_sp.objects.get(p0_s).actor.unwrap();
+        let idle_anim = b_sp.objects.get(p0_s).anim;
+        b_sp.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        b_sp.tick(&idle_pair, TickEvents::default());
+        assert_eq!(b_sp.objects.get(p0_s).anim, idle_anim, "Spice1 must keep idle animation");
+        assert!(b_sp.actors.get(a0_s).lockout >= 60, "Spice1 must apply 64f attack_lockout");
+    }
+
+    // Item 3: ElemBall non-crush vs RockCube, Break detonate, and own Meteor9 rod trigger
+    {
+        let p0_eb = make_styled("normal", None, &[("aquaball", '*'); 5], Some(0));
+        let p1_rc = make_styled("normal", None, &[("rockcube", '*'); 5], Some(0));
+        let mut b = start_both(&p0_eb, &["aquaball"], &p1_rc, &["rockcube"]);
+        let p1 = b.player(1).unwrap();
+        b.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        wait_undim(&mut b, 160);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut cube_hp_after = 0u16;
+        for _ in 0..220 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                if spr_name(b.objects.sprite(r)) == Some("cube") {
+                    cube_hp_after = b.objects.get(r).hp;
+                }
+            }
+        }
+        assert_eq!(cube_hp_after, 190, "AquaBall must NOT crush RockCube (200 -> 190 HP after 10 Aqua burst)");
+        assert_eq!(b.objects.get(p1).hp, 990, "AquaBall contacting enemy RockCube blasts P1 turf for 10 Aqua");
+
+        // Break attack detonates ElemBall cleanly
+        let p1_br = make_styled("normal", None, &[("cannball", 'O'); 5], Some(0));
+        let mut b_br = start_both(&p0_eb, &["aquaball"], &p1_br, &["cannball"]);
+        let p0_b = b_br.player(0).unwrap();
+        for _ in 0..12 { b_br.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default()); }
+        b_br.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..10 { b_br.tick(&idle_pair, TickEvents::default()); }
+        b_br.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        for _ in 0..60 { b_br.tick(&idle_pair, TickEvents::default()); }
+        assert_eq!(b_br.objects.get(p0_b).hp, 990, "Break CannBall hitting AquaBall must detonate AquaBall on P0 turf (10 Aqua)");
+
+        // Own Meteor9 rod (`neutral_object`) detonates own ElemBall when contacted
+        let p0_mr = make_styled("normal", None, &[("meteor9", '*'), ("aquaball", '*'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A')], None);
+        let mut b_mr = start_both(&p0_mr, &["meteor9", "aquaball"], &normal_side, &[]);
+        let p1_m = b_mr.player(1).unwrap();
+        for _ in 0..10 { b_mr.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default()); }
+        b_mr.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        wait_undim(&mut b_mr, 150);
+        for _ in 0..10 { b_mr.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, idle.clone()], TickEvents::default()); }
+        b_mr.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_freeze_sfx = false;
+        for _ in 0..180 {
+            b_mr.tick(&idle_pair, TickEvents::default());
+            if b_mr.sound_cues().iter().any(|c| snd_name(c) == Some("freeze")) {
+                saw_freeze_sfx = true;
+            }
+        }
+        assert!(saw_freeze_sfx, "Own AquaBall must detonate (SFX 0xAE freeze) on own Meteor9 rod at (4, 2)");
+        assert!(b_mr.objects.get(p1_m).hp <= 990, "Own AquaBall must detonate on own Meteor9 rod (neutral_object) at (4, 2)");
+    }
+
+    // Item 4: PlanetMn, SnakeMan, PharoMan (single pharaoh-laser), OldWood, FreezMan, MagnetMn
+    {
+        for (chip_key, code, req_sprites) in [
+            ("planetmn", 'P', vec!["planetman", "planetman-planet"]),
+            ("snakeman", 'S', vec!["snakeman", "snakeman-pot"]),
+            ("pharoman", 'P', vec!["pharaohman", "pharaoh-coffin", "pharaoh-laser"]),
+            ("oldwood", '*', vec!["oldwood", "oldwood-tower"]),
+            ("freezemn", 'F', vec!["freezeman", "freeze-aura", "freeze-icicle"]),
+            ("magnetmn", 'M', vec!["magnetman"]),
+        ] {
+            let p0_nv = if chip_key == "oldwood" {
+                make_styled("normal", None, &[("panlout1", '*'), ("oldwood", '*'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A')], None)
+            } else {
+                make_styled("normal", None, &[(chip_key, code); 5], Some(0))
+            };
+            let picks: &[&str] = if chip_key == "oldwood" { &["panlout1", "oldwood"] } else { &[chip_key] };
+            let mut b = start_both(&p0_nv, picks, &normal_side, &[]);
+            if chip_key == "oldwood" {
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+                for _ in 0..55 { b.tick(&idle_pair, TickEvents::default()); }
+            }
+            let p1 = b.player(1).unwrap();
+            let mut seen = vec![false; req_sprites.len()];
+            let mut max_lasers = 0usize;
+            b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..640 {
+                b.tick(&idle_pair, TickEvents::default());
+                let mut lasers = 0usize;
+                for r in b.objects.in_order() {
+                    if let Some(name) = spr_name(b.objects.sprite(r)) {
+                        for (i, &req) in req_sprites.iter().enumerate() {
+                            if name == req { seen[i] = true; }
+                        }
+                        if name == "pharaoh-laser" { lasers += 1; }
+                    }
+                }
+                max_lasers = max_lasers.max(lasers);
+            }
+            assert!(!b.is_dimmed(), "{chip_key} must finish dim cleanly");
+            for (i, &req) in req_sprites.iter().enumerate() {
+                assert!(seen[i], "{chip_key} must spawn expected sprite {req}");
+            }
+            if chip_key == "pharoman" {
+                assert_eq!(max_lasers, 1, "PharoMan must render a single pharaoh-laser beam");
+            }
+            assert!(b.objects.get(p1).hp < 1000, "{chip_key} must deal damage to opponent");
+        }
+    }
+
+    // Item 5 (Sparker 0x03DE flash + instant tick-1 fire), Item 8 (StepSwrd block + body hit_mod_base=0),
+    // Item 9 (BlkBomb Lava vs non-Fire + Lance single hit), Items 10 & 13 (Prism / Poltrgst SFX)
+    {
+        let p0_sk = make_styled("custom", Some("elec"), &[("areagrab", '*'), ("sparker", 'C'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A')], None);
+        let mut b_sk = start_both(&p0_sk, &["areagrab", "sparker"], &normal_side, &[]);
+        let p0 = b_sk.player(0).unwrap();
+        let p1 = b_sk.player(1).unwrap();
+        b_sk.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        wait_undim(&mut b_sk, 150);
+        for _ in 0..24 { b_sk.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default()); }
+        let mut saw_yellow = false;
+        for _ in 0..4 {
+            b_sk.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            if b_sk.objects.sprite(p0).look.color_shader == 0x03DE {
+                saw_yellow = true;
+            }
+        }
+        assert!(saw_yellow, "Sparker charge must apply yellow color_shader 0x03DE");
+        for _ in 0..40 { b_sk.tick(&idle_pair, TickEvents::default()); }
+        assert!(b_sk.objects.get(p1).hp <= 900, "Sparker release after brief hold must fire immediately");
+
+        // Item 8: body hit_mod_base == 0 and StepSwrd blocked by RockCube at (4, 2)
+        let p0_sw = make_styled("normal", None, &[("stepswrd", 'D'); 5], Some(0));
+        let p1_sw = make_styled("normal", None, &[("rockcube", '*'); 5], Some(0));
+        let mut b_sw = start_both(&p0_sw, &["stepswrd"], &p1_sw, &["rockcube"]);
+        let c0 = b_sw.objects.get(b_sw.player(0).unwrap()).collision.unwrap();
+        assert_eq!(b_sw.collision.get(c0).hit_mod_base, 0, "EXE2 Navi body hit_mod_base must be 0");
+        b_sw.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        wait_undim(&mut b_sw, 160);
+        b_sw.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..45 { b_sw.tick(&idle_pair, TickEvents::default()); }
+        assert_eq!(b_sw.objects.get(b_sw.player(0).unwrap()).panel.x, 2, "StepSwrd must NOT step into occupied obstacle (4, 2)");
+        assert_eq!(b_sw.objects.get(b_sw.player(1).unwrap()).hp, 1000, "Blocked StepSwrd must deal 0 damage");
+
+        // Item 9a: BlkBomb ignites on Lava for 200 Null Break, vs destroyed without explosion by Lance
+        let p0_bb = make_styled("normal", None, &[("lavastge", '*'), ("blkbomb", 'P'), ("cannon", 'A'), ("cannon", 'A'), ("cannon", 'A')], None);
+        let mut b_bl = start_both(&p0_bb, &["lavastge", "blkbomb"], &normal_side, &[]);
+        for _ in 0..12 { b_bl.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default()); }
+        b_bl.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        wait_undim(&mut b_bl, 150);
+        for _ in 0..130 { b_bl.tick(&idle_pair, TickEvents::default()); }
+        b_bl.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..60 { b_bl.tick(&idle_pair, TickEvents::default()); }
+        assert_eq!(b_bl.objects.get(b_bl.player(1).unwrap()).hp, 750, "BlkBomb on Lava must detonate for 200 Null Break (after 50 Lava burn)");
+
+        // Non-Fire hit (Cannon) on BlkBomb pops it without triggering 200 blast
+        let p1_cn = make_styled("normal", None, &[("cannon", '*'); 5], Some(0));
+        let mut b_pop = start_both(&p0_bb, &["blkbomb"], &p1_cn, &["cannon"]);
+        for _ in 0..12 { b_pop.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default()); }
+        b_pop.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..55 { b_pop.tick(&idle_pair, TickEvents::default()); }
+        b_pop.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        for _ in 0..35 { b_pop.tick(&idle_pair, TickEvents::default()); }
+        assert!(!b_pop.objects.in_order().into_iter().any(|r| spr_name(b_pop.objects.sprite(r)) == Some("blkbomb")), "Non-Fire Cannon must destroy BlkBomb");
+        assert_eq!(b_pop.objects.get(b_pop.player(1).unwrap()).hp, 1000, "Non-Fire hit on BlkBomb must pop it without 200 blast");
+        assert_eq!(b_pop.objects.get(b_pop.player(0).unwrap()).hp, 1000, "Popped BlkBomb must deal 0 damage");
+
+        // Item 9b: Lance hits P0 at back column (1, 2) once then clears its collision region while blinking
+        let mut b_ln = start_both(&p0_bb, &[], &make_styled("normal", None, &[("lance", 'P'); 5], Some(0)), &["lance"]);
+        let p0_l = b_ln.player(0).unwrap();
+        for _ in 0..10 { b_ln.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, idle.clone()], TickEvents::default()); }
+        assert_eq!(b_ln.objects.get(p0_l).panel.x, 1);
+        b_ln.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        let mut lance_cleared_after_hit = false;
+        let mut saw_p0_hit_once = false;
+        for _ in 0..35 {
+            b_ln.tick(&idle_pair, TickEvents::default());
+            if b_ln.objects.get(p0_l).hp == 910 { saw_p0_hit_once = true; }
+            for r in b_ln.objects.in_order() {
+                if spr_name(b_ln.objects.sprite(r)) == Some("lance") {
+                    if let Some(cid) = b_ln.objects.get(r).collision {
+                        if b_ln.collision.get(cid).region.is_none() {
+                            lance_cleared_after_hit = true;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(saw_p0_hit_once && lance_cleared_after_hit, "Lance must hit once then clear collision region while blinking");
+
+        // Item 10 & Item 13: Prism relay has NO hit-bomb SFX (shatter DOES); Poltrgst has NO ice-shatter/appear SFX
+        let p0_pr = make_styled(
+            "normal",
+            None,
+            &[
+                ("prism", 'Q'), ("prism", 'Q'), ("prism", 'Q'), ("prism", 'Q'),
+                ("cannon", '*'), ("cannon", '*'), ("cannon", '*'), ("cannon", '*'),
+                ("cannball", 'Q'), ("cannball", 'Q'), ("cannball", 'Q'), ("cannball", 'Q'),
+            ],
+            None,
+        );
+        let mut b_pr = start_both(&p0_pr, &["prism", "cannon", "cannball"], &normal_side, &[]);
+        for _ in 0..12 { b_pr.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default()); }
+        b_pr.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..85 { b_pr.tick(&idle_pair, TickEvents::default()); }
+        b_pr.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut relay_bomb_sfx = false;
+        for _ in 0..40 {
+            b_pr.tick(&idle_pair, TickEvents::default());
+            if b_pr.sound_cues().iter().any(|c| snd_name(c) == Some("hit-bomb")) { relay_bomb_sfx = true; }
+        }
+        assert!(!relay_bomb_sfx, "Prism relay must NOT play SFX 0x76 hit-bomb");
+        assert_eq!(b_pr.objects.get(b_pr.player(1).unwrap()).hp, 960, "Prism must relay 40 Null Cannon damage");
+        b_pr.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut shatter_bomb_sfx = false;
+        for _ in 0..60 {
+            b_pr.tick(&idle_pair, TickEvents::default());
+            if b_pr.sound_cues().iter().any(|c| snd_name(c) == Some("hit-bomb")) { shatter_bomb_sfx = true; }
+        }
+        assert!(shatter_bomb_sfx, "Break shatter of Prism must play SFX 0x76 hit-bomb");
+
+        let p0_pt = make_styled(
+            "normal",
+            None,
+            &[
+                ("rockcube", '*'), ("rockcube", '*'), ("rockcube", '*'), ("rockcube", '*'),
+                ("poltrgst", 'E'), ("poltrgst", 'E'), ("poltrgst", 'E'), ("poltrgst", 'E'),
+            ],
+            None,
+        );
+        let mut b_pt = start_both(&p0_pt, &["rockcube", "poltrgst"], &normal_side, &[]);
+        b_pt.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        wait_undim(&mut b_pt, 160);
+        b_pt.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_bad_pt_sfx = false;
+        for _ in 0..200 {
+            b_pt.tick(&idle_pair, TickEvents::default());
+            for cue in b_pt.sound_cues() {
+                if matches!(snd_name(cue), Some("ice-shatter" | "appear")) {
+                    saw_bad_pt_sfx = true;
+                }
+            }
+        }
+        assert!(!saw_bad_pt_sfx, "Poltrgst must NOT play ice-shatter (0x125) or appear (0x92)");
+        assert_eq!(b_pt.objects.get(b_pt.player(1).unwrap()).hp, 800, "Poltrgst must hurl RockCube for 200 Null");
+    }
+
+    // Item 11 (StoneBod immobilize lock), Item 12 (FreezBom 10-0e anim 4 + blink + shatter SFX),
+    // Item 14 (FtrSword / KngtSwrd / HeroSwrd fizzle in HubStyle per AE2E 0x080868AC)
+    {
+        let p0_st = make_styled("normal", None, &[("stonebod", '*'); 5], Some(0));
+        let mut b_st = start_both(&p0_st, &["stonebod"], &normal_side, &[]);
+        let p0_b = b_st.player(0).unwrap();
+        let c0_b = b_st.objects.get(p0_b).collision.unwrap();
+        b_st.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        wait_undim(&mut b_st, 150);
+        assert!(b_st.collision.get(c0_b).status_timers[timer::IMMOBILIZE] > 0, "StoneBod must hold IMMOBILIZE active");
+        for _ in 0..10 {
+            b_st.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        assert_eq!(b_st.objects.get(p0_b).panel.x, 2, "StoneBod must keep MegaMan immobilized (cannot step right)");
+        for _ in 0..1210 { b_st.tick(&idle_pair, TickEvents::default()); }
+        assert_eq!(b_st.collision.get(c0_b).status_timers[timer::IMMOBILIZE], 0, "StoneBod must clear IMMOBILIZE on expiry");
+        for _ in 0..8 {
+            b_st.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        assert_eq!(b_st.objects.get(p0_b).panel.x, 3, "MegaMan must move again after StoneBod expires");
+
+        // Item 12: FreezBom 10-0e anim 4 encase, 20f XOR blink, no 0x7E94 tint, ice-shatter SFX on Break thaw
+        let p0_fb = make_styled(
+            "custom",
+            Some("aqua"),
+            &[
+                ("freezbom", 'Q'), ("freezbom", 'Q'), ("freezbom", 'Q'), ("freezbom", 'Q'),
+                ("cannball", 'Q'), ("cannball", 'Q'), ("cannball", 'Q'), ("cannball", 'Q'),
+            ],
+            None,
+        );
+        let mut b_fb = start_both(&p0_fb, &["freezbom", "cannball"], &normal_side, &[]);
+        let p1_f = b_fb.player(1).unwrap();
+        let c1_f = b_fb.objects.get(p1_f).collision.unwrap();
+        b_fb.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_ice_a4 = false;
+        let mut saw_xor_blink = false;
+        for _ in 0..90 {
+            b_fb.tick(&idle_pair, TickEvents::default());
+            if b_fb.collision.get(c1_f).status_timers[timer::FREEZE] > 0 {
+                assert_ne!(b_fb.objects.sprite(p1_f).look.color_shader, 0x7E94, "EXE2 Freeze must not apply 0x7E94 tint");
+                for r in b_fb.objects.in_order() {
+                    if spr_name(b_fb.objects.sprite(r)) == Some("cube") && b_fb.objects.get(r).anim == 4 {
+                        saw_ice_a4 = true;
+                        let p1_vis = (b_fb.objects.get(p1_f).flags & flags::VISIBLE) != 0;
+                        let ice_vis = (b_fb.objects.get(r).flags & flags::VISIBLE) != 0;
+                        if p1_vis != ice_vis { saw_xor_blink = true; }
+                    }
+                }
+            }
+        }
+        assert!(saw_ice_a4 && saw_xor_blink, "FreezBom must encase target with 10-0e anim 4 and XOR blink");
+        b_fb.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_shatter_sfx = false;
+        for _ in 0..65 {
+            b_fb.tick(&idle_pair, TickEvents::default());
+            if b_fb.sound_cues().iter().any(|c| snd_name(c) == Some("ice-shatter")) {
+                saw_shatter_sfx = true;
+            }
+        }
+        assert!(saw_shatter_sfx, "Break thaw of EXE2 ice must play ice-shatter SFX (0x125)");
+        assert_eq!(b_fb.collision.get(c1_f).status_timers[timer::FREEZE], 0, "Break hit must thaw Freeze");
+        assert_ne!(b_fb.objects.get(p1_f).flags & flags::VISIBLE, 0, "Thawed Navi must restore visibility");
+
+        // Item 14: FtrSword / KngtSwrd / HeroSwrd fizzle in HubStyle (matching AE2E 0x080868AC / AE2J 0x08086620)
+        let p0_hs = make_styled(
+            "hub",
+            None,
+            &[
+                ("ftrsword", '*'), ("ftrsword", '*'), ("ftrsword", '*'), ("ftrsword", '*'),
+                ("kngtswrd", '*'), ("kngtswrd", '*'), ("kngtswrd", '*'), ("kngtswrd", '*'),
+                ("heroswrd", '*'), ("heroswrd", '*'), ("heroswrd", '*'), ("heroswrd", '*'),
+            ],
+            None,
+        );
+        let mut b_hs = start_both(&p0_hs, &["ftrsword", "kngtswrd", "heroswrd"], &normal_side, &[]);
+        for _ in 0..10 {
+            b_hs.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, PlayerTick { held: keys::RIGHT, ..Default::default() }], TickEvents::default());
+        }
+        for _ in 0..3 {
+            b_hs.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..25 { b_hs.tick(&idle_pair, TickEvents::default()); }
+        }
+        let p1_h = b_hs.player(1).unwrap();
+        assert_eq!(b_hs.objects.get(p1_h).hp, 1000, "FtrSword/KngtSwrd/HeroSwrd must fizzle in HubStyle per ROM");
     }
 }

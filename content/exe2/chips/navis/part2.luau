@@ -110,11 +110,11 @@ local TOAD_NOTE_KIND = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.toadman_note)
-            sp.shadow = "ground"
-            sp:set_flip(bit32.bxor(me.alliance, 1))
+            sp.shadow = "with_sprite"
+            sp:set_flip(0)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.run_while_dimmed = true
             ;(me.state :: ToadNoteState).tick = 8
             if not me:create_collision() then
@@ -169,7 +169,7 @@ local TOAD_NOTE_KIND = new.kind {
                 end
                 me.panel_x, me.panel_y = nx, ny
                 me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
                 c.panel_x, c.panel_y = nx, ny
                 c:set_region(regions.single)
                 field.highlight(nx, ny)
@@ -188,6 +188,16 @@ local TOAD_NOTE_KIND = new.kind {
 -- =============================================================================
 type HoleSnakeState = { phase: number, tx: number, ty: number, vx: number, vy: number }
 
+local function dec_owner_snakes(me: Object)
+    local owner = me.related1
+    if owner and owner.active then
+        local os = owner.state :: { active_snakes: number }
+        if os.active_snakes > 0 then
+            os.active_snakes -= 1
+        end
+    end
+end
+
 local SNAKE_HOLE_KIND = new.kind {
     id = "navis/snakeman-hole-snake",
     pool = "attack",
@@ -203,7 +213,7 @@ local SNAKE_HOLE_KIND = new.kind {
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            me.timer = 10
+            me.timer = 5
             me.run_while_dimmed = true
             ;(me.state :: HoleSnakeState).phase = 0
             me:set_lifecycle("update")
@@ -215,7 +225,7 @@ local SNAKE_HOLE_KIND = new.kind {
                 me.timer -= 1
                 if me.timer <= 0 then
                     s.phase = 1
-                    me.timer = 12
+                    me.timer = 48
                 end
             elseif s.phase == 1 then
                 me.timer -= 1
@@ -223,6 +233,12 @@ local SNAKE_HOLE_KIND = new.kind {
                     s.phase = 2
                     me.anim, me.anim_loaded = 1, 0xFF
                     battle.play_sound(SFX.zapring)
+                    me.timer = 9
+                end
+            elseif s.phase == 2 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    s.phase = 3
                     local opp_side = bit32.bxor(me.alliance, 1)
                     local best: Object? = nil
                     for _, opp in battle.alive_actors(opp_side) do
@@ -272,6 +288,7 @@ local SNAKE_HOLE_KIND = new.kind {
                         local ex, ey = field.center(s.tx, s.ty)
                         h.dim_effect(Vec3.new(ex, ey, 0), FX.splash, me.alliance)
                     end
+                    dec_owner_snakes(me)
                     me.visible = false
                     me:set_lifecycle("destroy")
                     return
@@ -279,6 +296,7 @@ local SNAKE_HOLE_KIND = new.kind {
             end
             me:update_sprite_while_dimmed()
         else
+            dec_owner_snakes(me)
             me:destroy()
         end
     end,
@@ -467,10 +485,12 @@ local GATESP_BARREL_FX = new.effect { sprite = SPR.gateman_portal, anim = 0, pal
 -- =============================================================================
 type PlanetOrbState = { sub: number, tx: number, ty: number, vx: number, vy: number, sliding: boolean }
 
+type PlanetOrbState = { sub: number, tx: number, ty: number, vx: number, vy: number, sliding: boolean, arrived: boolean }
+
 local PLANET_ORB_KIND = new.kind {
     id = "navis/planet-orb",
     pool = "attack",
-    state = { sub = "u8", tx = "u8", ty = "u8", vx = "i32", vy = "i32", sliding = "bool" },
+    state = { sub = "u8", tx = "u8", ty = "u8", vx = "i32", vy = "i32", sliding = "bool", arrived = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -484,6 +504,7 @@ local PLANET_ORB_KIND = new.kind {
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
             me.run_while_dimmed = true
             s.sliding = false
+            s.arrived = false
             me.timer = 40
             h.dim_effect(me.pos, FX.planet_in, me.alliance)
             battle.play_sound(SFX.planet_spawn)
@@ -501,13 +522,13 @@ local PLANET_ORB_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
+            local s = me.state :: PlanetOrbState
+            if battle.over() or c.hit_flags ~= 0 or s.arrived then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: PlanetOrbState
             if not s.sliding then
                 me.timer -= 1
                 if me.timer <= 0 then
@@ -528,15 +549,12 @@ local PLANET_ORB_KIND = new.kind {
                 end
                 me.timer -= 1
                 if me.timer <= 0 then
+                    s.arrived = true
+                    local ex, ey = field.center(s.tx, s.ty)
+                    me.pos = Vec3.new(ex, ey, me.pos.z)
+                    me.panel_x, me.panel_y = s.tx, s.ty
                     c.panel_x, c.panel_y = s.tx, s.ty
                     c:set_region(regions.single)
-                    c:present()
-                    c:remove()
-                    me:hit_spark()
-                    c:set_region(nil)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
                 end
             end
             c:present()
@@ -894,15 +912,17 @@ local BASS_WAVE_KIND = new.kind {
 }
 
 -- AE2E `Atk66_PharaohCoffin` (`0x080B2F48`): `"10-3d"` (`SpriteHasShadow`, `flip = alliance ^ 1`),
--- drops from `z = 100` to `0` (`5 px/f` = `20`f), shakes `(1, 10)` + `SFX 0x7E`, opens `anim 1` (`5`f) -> `anim 2` hold.
-type PharaohCoffinState = { stage: number }
+-- drops from `z = 100` to `0` under gravity `-0x2800` (`36`f), shakes `(1, 10)` + `SFX 0x7E`, holds `30`f closed,
+-- opens `anim 1` (`5`f) -> `anim 2` (`20`f + outcome), then closes `anim 0` for `30`f!
+type PharaohCoffinState = { stage: number, vz: number, close_now: boolean }
 
 local PHARAOH_COFFIN_KIND = new.kind {
     id = "navis/pharaoh-coffin",
     pool = "effect",
-    state = { stage = "u8" },
+    state = { stage = "u8", vz = "i32", close_now = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
+        local s = me.state :: PharaohCoffinState
         if l == "init" then
             me.visible = true
             local sp = me.sprite
@@ -913,8 +933,10 @@ local PHARAOH_COFFIN_KIND = new.kind {
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x64_0000)
             me.run_while_dimmed = true
-            ;(me.state :: PharaohCoffinState).stage = 0
-            me.timer = 20
+            s.stage = 0
+            s.vz = 0
+            s.close_now = false
+            me.timer = 0
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
@@ -924,23 +946,36 @@ local PHARAOH_COFFIN_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            local s = me.state :: PharaohCoffinState
             if s.stage == 0 then
-                me.timer -= 1
-                me.pos = Vec3.new(me.pos.x, me.pos.y, math.max(0, me.timer * 0x05_0000))
-                if me.timer <= 0 then
+                s.vz = int.i32(s.vz - 0x2800)
+                local nz = me.pos.z + s.vz
+                if nz <= 0 then
+                    me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
                     battle.shake_camera(1, 10)
                     battle.play_sound(SFX.prism_land)
-                    me.anim, me.anim_loaded = 1, 0xFF
                     s.stage = 1
-                    me.timer = 5
+                    me.timer = 30
+                else
+                    me.pos = Vec3.new(me.pos.x, me.pos.y, int.i32(nz))
                 end
             elseif s.stage == 1 then
                 me.timer -= 1
                 if me.timer <= 0 then
-                    me.anim, me.anim_loaded = 2, 0xFF
+                    me.anim, me.anim_loaded = 1, 0xFF
                     s.stage = 2
-                    me.timer = 45
+                    me.timer = 5
+                end
+            elseif s.stage == 2 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    me.anim, me.anim_loaded = 2, 0xFF
+                    s.stage = 3
+                end
+            elseif s.stage == 3 then
+                if s.close_now then
+                    me.anim, me.anim_loaded = 0, 0xFF
+                    s.stage = 4
+                    me.timer = 30
                 end
             else
                 me.timer -= 1
@@ -957,8 +992,95 @@ local PHARAOH_COFFIN_KIND = new.kind {
     end,
 }
 
+-- AE2E `Atk61_PharaohLaser` (`0x080B21C0`): `"10-40"` `anim 0` held `50`f (`+96*dir` px ahead of coffin),
+-- firing 1-tick dim hitboxes at `col +1..+5` on ticks `{6, 9, 12, 14, 17}`, then `anim 2` (`9`f fade-out).
+local PHARAOH_LASER_TICKS: { number } = { 6, 9, 12, 14, 17 }
+
+type PharaohLaserState = { stage: number, step_idx: number, anim_t: number }
+
+local PHARAOH_LASER_KIND = new.kind {
+    id = "navis/pharaoh-laser",
+    pool = "attack",
+    state = { stage = "u8", step_idx = "u8", anim_t = "u8" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        local s = me.state :: PharaohLaserState
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = true
+            local dir = if me.alliance == 0 then 1 else -1
+            local sp = me.sprite
+            sp:load(SPR.pharaoh_laser)
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(int.i32(me.pos.x + dir * 0x60_0000), me.pos.y, 0)
+            me.run_while_dimmed = true
+            s.stage = 0
+            s.step_idx = 0
+            s.anim_t = 0
+            me.timer = 50
+            battle.play_sound(SFX.pharaoh_laser)
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            if battle.over() then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if s.stage == 0 then
+                s.anim_t += 1
+                local next_col = s.step_idx + 1
+                if next_col <= 5 and s.anim_t == PHARAOH_LASER_TICKS[next_col] then
+                    s.step_idx = next_col
+                    local dir = if me.alliance == 0 then 1 else -1
+                    local lx = me.panel_x + next_col * dir
+                    if field.valid(lx, me.panel_y) then
+                        h.dim_hitbox(me, {
+                            panel_x = lx,
+                            panel_y = me.panel_y,
+                            element = 0,
+                            z = 0,
+                            region = regions.single,
+                            hit_effect = sparks.blast,
+                            target = collision.hits_navis,
+                            self_type = collision.attack,
+                            damage = me.damage,
+                            stamina = me.stamina,
+                            hit_mod = 3,
+                        })
+                    end
+                end
+                me.timer -= 1
+                if me.timer <= 0 then
+                    s.stage = 1
+                    me.anim, me.anim_loaded = 2, 0xFF
+                    me.timer = 9
+                end
+                if s.anim_t < 18 or s.stage == 1 then
+                    me:update_sprite_while_dimmed()
+                end
+            else
+                me.timer -= 1
+                me:update_sprite_while_dimmed()
+                if me.timer <= 0 then
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+            end
+        else
+            me:destroy()
+        end
+    end,
+}
+
 local BASS_CHARGE_FX = new.effect { sprite = SPR.bass_charge, anim = 0, palette = 0, steps = 60 }
-local LASER_FX = new.effect { sprite = SPR.pharaoh_laser, anim = 0, palette = 0, steps = 18 }
 
 -- AE2E `Act57_Gospel` (`0x080A4C60`): RGB555 color shaders for Fire / Aqua / Elec / Wood Gospel.
 local GOSPEL_SHADERS: { [number]: number } = {
@@ -1120,6 +1242,7 @@ type Pack2State = {
     a3: number,
     a4: number,
     a5: number,
+    active_snakes: number,
 }
 
 local PACK2_SPRITES: { [number]: SpriteAsset } = {
@@ -1135,6 +1258,11 @@ local PACK2_SPRITES: { [number]: SpriteAsset } = {
     [10] = SPR.bass,
 }
 
+local planetman_warp_in = h.appear_warp(SPR.planetman, false, "ground")
+local pharaohman_warp_in = h.appear_warp(SPR.pharaohman, false, "ground")
+local pack2_warp_out = h.leave_warp()
+local pack2_std_leave = h.leave_standard()
+
 local PACK2_CTRL = new.kind {
     id = "navis/pack2-controller",
     pool = "effect",
@@ -1149,11 +1277,17 @@ local PACK2_CTRL = new.kind {
         a3 = "u8",
         a4 = "u8",
         a5 = "u8",
+        active_snakes = "u8",
     },
     update = h.navi_phases {
         name = "NaviPack2",
         appear = function(me: Object): boolean
             local s = me.state :: Pack2State
+            if s.mode == 7 then
+                return planetman_warp_in(me)
+            elseif s.mode == 9 then
+                return pharaohman_warp_in(me)
+            end
             local sp = PACK2_SPRITES[s.mode] or SPR.gateman
             if me.phase_init == 0 then
                 local shd: "ground" | "with_sprite" = if s.mode == 4 then "with_sprite" else "ground"
@@ -1191,9 +1325,29 @@ local PACK2_CTRL = new.kind {
             end
             me:update_sprite_while_dimmed()
             me.timer += 1
-            return me.timer >= 20
+            return me.timer >= (if s.mode == 4 then 36 else 20)
         end,
-        leave = h.leave_standard(),
+        leave = function(me: Object): boolean
+            local s = me.state :: Pack2State
+            if s.mode == 7 or s.mode == 9 then
+                return pack2_warp_out(me)
+            elseif s.mode == 4 then
+                if me.phase_init == 0 then
+                    me.anim, me.anim_loaded = 3, 0xFF
+                    me.timer = 0
+                    me.phase_init = 4
+                end
+                if me.timer == 6 then
+                    me.visible = false
+                end
+                if me.visible then
+                    me:update_sprite_while_dimmed()
+                end
+                me.timer += 1
+                return me.timer >= 21
+            end
+            return pack2_std_leave(me)
+        end,
         effect = function(me: Object)
             local s = me.state :: Pack2State
             local side = me.alliance
@@ -1242,13 +1396,14 @@ local PACK2_CTRL = new.kind {
                         end
                         x += step_x
                     end
+                    s.active_snakes = 0
                     s.max_steps = math.min(#holes, 5)
                     s.a1 = holes[1] or 0
                     s.a2 = holes[2] or 0
                     s.a3 = holes[3] or 0
                     s.a4 = holes[4] or 0
                     s.a5 = holes[5] or 0
-                    me.timer = 4
+                    me.timer = 1
                 elseif s.mode == 5 then
                     -- GateMan V1..V3 (`Act4C` `0x080A1850`): opens chest `anim 5` (`0x113`), waits 6f + 1f, dispatches 3/4/5 soldiers!
                     me.anim, me.anim_loaded = 5, 0xFF
@@ -1264,7 +1419,7 @@ local PACK2_CTRL = new.kind {
                     s.sub_phase = 0
                     me.timer = 8
                 elseif s.mode == 7 then
-                    -- PlanetMan: locks target center `(tx, ty)` (`0x98`)
+                    -- PlanetMan: locks target center `(tx, ty)`, plays `SFX 0x98` at `16`f in (`timer == 4` remaining)
                     local tx, ty = me.panel_x, me.panel_y
                     for _, opp in battle.alive_actors(opp_side) do
                         if (opp.panel_x - me.panel_x) * dir > 0 then
@@ -1275,9 +1430,8 @@ local PACK2_CTRL = new.kind {
                     s.a1, s.a2 = tx, ty
                     local cx, cy = field.center(tx, ty)
                     h.dim_effect(Vec3.new(cx, cy, 0), FX.lock_on, side)
-                    battle.play_sound(SFX.planet_lock)
                     s.max_steps = 1
-                    me.timer = 20
+                    me.timer = 16
                 elseif s.mode == 8 then
                     -- NapalmMan: shuffle panels in `x + 2*dir .. x + 4*dir`, cap at `5` shells!
                     local cands: { number } = {}
@@ -1322,18 +1476,20 @@ local PACK2_CTRL = new.kind {
                         return
                     end
                     s.a1, s.a2 = cx, cy
+                    s.a3 = 0
                     local cf = battle.spawn(PHARAOH_COFFIN_KIND)
                     if cf then
                         cf.related1 = me
                         cf.panel_x, cf.panel_y = cx, cy
                         cf.alliance, cf.flip = side, me.flip
                         cf.run_while_dimmed = true
+                        me.related2 = cf
                     end
                     local r = battle.rng_positive() % 16
                     local laser_cap = 12 - s.param -- V1=12, V2=11, V3=10
                     if r < laser_cap then
                         s.sub_phase = 1 -- Laser (`240/270/300` Null)
-                        s.max_steps = 5
+                        s.max_steps = 1
                     elseif r < 14 then
                         s.sub_phase = 2 -- 2 Mummy Rattons (`100` Null, `20` HP)
                         s.max_steps = 2
@@ -1341,7 +1497,7 @@ local PACK2_CTRL = new.kind {
                         s.sub_phase = 3 -- Pharaoh Stone Cube (`100` Null + `100` HP obstacle)
                         s.max_steps = 1
                     end
-                    me.timer = 26
+                    me.timer = 91
                 else
                     -- Bass V1/V2/V3 (`Act3F` `0x0809DAB2`): `anim 5` (charge) -> `anim 7` (15f) -> `anim 8` (20 waves)
                     me.anim, me.anim_loaded = 5, 0xFF
@@ -1496,10 +1652,18 @@ local PACK2_CTRL = new.kind {
                     return
                 end
             elseif s.mode == 4 then
-                -- SnakeMan (`Act2A` `0x080967AE..0x08096808`):
-                --   sub_phase 0: own-hole snakes -> duck (`anim 3`) & warp pot -> emerge (`anim 8`, 5f)
-                --   sub_phase 1: gatling (`anim 9`) 3-shot burst -> retract (`anim 10`, 5f)
+                -- SnakeMan (`Act2A` `0x08096704..0x080968B0`):
+                --   sub_phase 0: spawn hole snakes up to 3/wave, sync on `active_snakes == 0`, start `anim 3` (`6`f) duck
+                --   sub_phase 1: teleport + hide SnakeMan + pot `anim 2` + `23`f wait
+                --   sub_phase 2: reveal + `anim 8` (`5`f, `SFX 0x89`, hits on ticks 1, 2, 4)
+                --   sub_phase 3: tick `anim 8` (`1..5`) -> `anim 9` loop `40`f
+                --   sub_phase 4: `anim 10` (`5`f) -> restore pot `anim 0` -> end
                 if s.sub_phase == 0 then
+                    if s.active_snakes > 0 then
+                        me.timer = 1
+                        me:update_sprite_while_dimmed()
+                        return
+                    end
                     if s.step_n < s.max_steps then
                         local wave = 0
                         while s.step_n < s.max_steps and wave < 3 do
@@ -1514,18 +1678,19 @@ local PACK2_CTRL = new.kind {
                             local hx, hy = math.floor(pk / 16), pk % 16
                             local sn = battle.spawn(SNAKE_HOLE_KIND)
                             if sn then
+                                sn.related1 = me
                                 sn.panel_x, sn.panel_y = hx, hy
                                 sn.alliance, sn.flip = side, me.flip
                                 sn.element = 4
                                 sn.run_while_dimmed = true
                                 sn:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                                s.active_snakes += 1
                             end
                         end
-                        me.timer = 38
+                        me.timer = 1
                         me:update_sprite_while_dimmed()
                         return
                     end
-                    -- Transition to Phase 2: reposition pot `1..3` panels ahead of enemy on own territory!
                     local px, py = 0, 0
                     for _, opp in battle.alive_actors(opp_side) do
                         for _, d in { 3, 2, 1 } do
@@ -1547,20 +1712,33 @@ local PACK2_CTRL = new.kind {
                         h.end_navi(me)
                         return
                     end
-                    h.move_navi(me, px, py)
-                    me.anim, me.anim_loaded = 8, 0xFF
-                    battle.play_sound(SFX.warp)
+                    s.a1, s.a2 = px, py
+                    me.anim, me.anim_loaded = 3, 0xFF
                     s.sub_phase = 1
-                    s.step_n = 0
-                    me.timer = 5
+                    me.timer = 6
                 elseif s.sub_phase == 1 then
+                    h.move_navi(me, s.a1, s.a2)
+                    me.visible = false
+                    local pot = me.related2
+                    if pot and pot.active then
+                        pot.anim, pot.anim_loaded = 2, 0xFF
+                    end
+                    battle.play_sound(SFX.warp)
+                    s.sub_phase = 2
+                    me.timer = 23
+                elseif s.sub_phase == 2 then
+                    me.visible = true
+                    me.anim, me.anim_loaded = 8, 0xFF
+                    battle.play_sound(SFX.snake_shot)
+                    s.sub_phase = 3
+                    s.step_n = 0
+                    s.a3 = 0
+                    me.timer = 1
+                elseif s.sub_phase == 3 then
                     s.step_n += 1
-                    if s.step_n <= 3 then
-                        if s.step_n == 1 then
-                            me.anim, me.anim_loaded = 9, 0xFF
-                            battle.play_sound(SFX.snake_shot)
-                        end
-                        local sx = me.panel_x + s.step_n * dir
+                    if s.step_n == 1 or s.step_n == 2 or s.step_n == 4 then
+                        s.a3 += 1
+                        local sx = me.panel_x + s.a3 * dir
                         local sy = me.panel_y
                         if field.valid(sx, sy) then
                             h.dim_hitbox(me, {
@@ -1577,13 +1755,23 @@ local PACK2_CTRL = new.kind {
                                 hit_mod = 1,
                             })
                         end
-                        me.timer = if s.step_n == 3 then 18 else 4
-                    else
-                        me.anim, me.anim_loaded = 10, 0xFF
-                        s.sub_phase = 2
-                        me.timer = 5
                     end
+                    if s.step_n < 5 then
+                        me.timer = 1
+                    else
+                        me.anim, me.anim_loaded = 9, 0xFF
+                        s.sub_phase = 4
+                        me.timer = 40
+                    end
+                elseif s.sub_phase == 4 then
+                    me.anim, me.anim_loaded = 10, 0xFF
+                    s.sub_phase = 5
+                    me.timer = 5
                 else
+                    local pot = me.related2
+                    if pot and pot.active then
+                        pot.anim, pot.anim_loaded = 0, 0xFF
+                    end
                     h.end_navi(me)
                     return
                 end
@@ -1648,9 +1836,13 @@ local PACK2_CTRL = new.kind {
                     return
                 end
             elseif s.mode == 7 then
-                -- PlanetMan: spawns up to 4 `Wood` planets on solid unoccupied cardinal neighbors around `(tx, ty)`!
-                if s.step_n == 0 then
-                    s.step_n = 1
+                -- PlanetMan: SFX `0x98` at `16`f -> `4`f finish lock-on -> 4 planets + `120`f (`0x78`) hold!
+                if s.sub_phase == 0 then
+                    s.sub_phase = 1
+                    battle.play_sound(SFX.planet_lock)
+                    me.timer = 4
+                elseif s.sub_phase == 1 then
+                    s.sub_phase = 2
                     local tx, ty = s.a1, s.a2
                     local offs = { { 0, -1 }, { 1, 0 }, { 0, 1 }, { -1, 0 } }
                     for i, off in offs do
@@ -1669,7 +1861,7 @@ local PACK2_CTRL = new.kind {
                             end
                         end
                     end
-                    me.timer = 68
+                    me.timer = 120
                 else
                     h.end_navi(me)
                     return
@@ -1703,36 +1895,31 @@ local PACK2_CTRL = new.kind {
                     return
                 end
             elseif s.mode == 9 then
-                -- PharaohMan: 3-outcome coffin!
+                -- PharaohMan: 3-outcome coffin (`91`f open -> outcome -> `30`f close -> warp-out)!
+                if s.a3 == 1 then
+                    h.end_navi(me)
+                    return
+                end
                 local cx, cy = s.a1, s.a2
                 s.step_n += 1
                 if s.sub_phase == 1 then
-                    if s.step_n <= 5 then
-                        if s.step_n == 1 then
-                            battle.play_sound(SFX.pharaoh_laser)
+                    if s.step_n == 1 then
+                        local lsr = battle.spawn(PHARAOH_LASER_KIND)
+                        if lsr then
+                            lsr.panel_x, lsr.panel_y = cx, cy
+                            lsr.alliance, lsr.flip = side, me.flip
+                            lsr.element = 0
+                            lsr.run_while_dimmed = true
+                            lsr:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
                         end
-                        local lx = cx + s.step_n * dir
-                        if field.valid(lx, cy) then
-                            local wx, wy = field.center(lx, cy)
-                            h.dim_effect(Vec3.new(wx, wy, 0), LASER_FX, bit32.bxor(side, 1))
-                            h.dim_hitbox(me, {
-                                panel_x = lx,
-                                panel_y = cy,
-                                element = 0,
-                                z = 0,
-                                region = regions.single,
-                                hit_effect = sparks.blast,
-                                target = collision.hits_navis,
-                                self_type = collision.attack,
-                                damage = me.damage,
-                                stamina = me.stamina,
-                                hit_mod = 3,
-                            })
-                        end
-                        me.timer = if s.step_n >= 5 then 18 else 3
+                        me.timer = 59
                     else
-                        h.end_navi(me)
-                        return
+                        local cf = me.related2
+                        if cf and cf.active then
+                            (cf.state :: PharaohCoffinState).close_now = true
+                        end
+                        s.a3 = 1
+                        me.timer = 30
                     end
                 elseif s.sub_phase == 2 then
                     if s.step_n <= 2 then
@@ -1749,8 +1936,12 @@ local PACK2_CTRL = new.kind {
                         end
                         me.timer = 20
                     else
-                        h.end_navi(me)
-                        return
+                        local cf = me.related2
+                        if cf and cf.active then
+                            (cf.state :: PharaohCoffinState).close_now = true
+                        end
+                        s.a3 = 1
+                        me.timer = 30
                     end
                 else
                     if s.step_n == 1 then
@@ -1764,10 +1955,14 @@ local PACK2_CTRL = new.kind {
                                 obstacle.register(cb, side, 0)
                             end
                         end
-                        me.timer = 28
+                        me.timer = 20
                     else
-                        h.end_navi(me)
-                        return
+                        local cf = me.related2
+                        if cf and cf.active then
+                            (cf.state :: PharaohCoffinState).close_now = true
+                        end
+                        s.a3 = 1
+                        me.timer = 30
                     end
                 end
             else
