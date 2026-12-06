@@ -27,6 +27,7 @@ local SENSOR_SPRITE = asset.sprite("sensor") -- `"0c-32"`
 local SATELLITE_SPRITE = asset.sprite("satellite") -- `"04-19"`
 local REMOBIT_SPRITE = asset.sprite("remobit") -- `"04-13"`
 local RAIN_CLOUD_SPRITE = asset.sprite("rain-cloud") -- `"10-02"`
+local RAIN_CURTAIN_SPRITE = asset.sprite("rain-curtain") -- `"10-03"` (`Eff29[0]`)
 local METEOR_ROD_SPRITE = asset.sprite("zapring-arm") -- `"0c-26"`
 local METEOR_SPRITE = asset.sprite("zapring") -- `"10-07"`
 local SUMMON_SEED_SPRITE = asset.sprite("summon-seed") -- `"0c-0e"`
@@ -274,7 +275,9 @@ local LINEOUT_OBJ = new.kind {
             c:remove()
             me.sprite.white = false
             local raw_flags = c.hit_flags
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if battle.over() or me.hp <= 0 then
                 c:set_region(nil)
@@ -478,7 +481,9 @@ local TIMEBOM_OBJ = new.kind {
             local c = me.collision
             c:remove()
             me.sprite.white = false
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
@@ -585,15 +590,32 @@ local TIMEBOM_CTRL = new.kind {
 -- =============================================================================
 -- 4. Mine (Chip 94, `Dim29` `0x080C6318` -> `Atk78` `0x080B58C4`):
 --    Class-0 `1`-HP `"0c-1f"` trap on random unoccupied solid enemy panel:
---    visible during `120`f arming (`SFX 0xB1`), then invisible; explodes for `300` Null (`SFX 0x76`)
---    when stepped on by a non-floating ground actor!
+--    - Runs a `120`f (`60` hops × `2`f, `SFX 0xB1` each hop) panel-roulette animation across all valid
+--      unoccupied enemy panels while dimmed (`run_while_dimmed = true`), then locks onto the chosen
+--      panel and immediately turns invisible (`visible = false`, `run_while_dimmed = false`) before
+--      battle resumes (`Dim29` `0x080C6400..0x080C641E`)!
+--    - Explodes for `300` Null (`SFX 0x76`, `14-16` blast) when stepped on by any grounded non-floating actor.
 -- =============================================================================
-type MineObjState = { arm_ticks: number }
+type MineObjState = { hops_left: number, step_ticks: number, cursor: number, seed: number, target_x: number, target_y: number }
+
+local function collect_enemy_mine_panels(side: number): { { number } }
+    local opp_side = bit32.bxor(side, 1)
+    local out: { { number } } = {}
+    for py = 1, 3 do
+        for px = 1, 6 do
+            local p = field.panel(px, py)
+            if p and p.alliance == opp_side and field.check(px, py, SOLID_PANEL, OCCUPIED_PANEL) then
+                table.insert(out, { px, py })
+            end
+        end
+    end
+    return out
+end
 
 local MINE_OBJ = new.kind {
     id = "field/mine-trap",
     pool = "attack",
-    state = { arm_ticks = "u8" },
+    state = { hops_left = "u8", step_ticks = "u8", cursor = "u8", seed = "u16", target_x = "u8", target_y = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -602,66 +624,101 @@ local MINE_OBJ = new.kind {
                 me:free()
                 return
             end
+            local s = me.state :: MineObjState
             me.visible = true
+            me.run_while_dimmed = true
             local sp = me.sprite
             sp:load(MINE_SPRITE)
             sp.shadow = "with_sprite"
+            looks.by_console(sp, "hflip", false, true) -- AE2E `0x080B590A`: `SpriteNoMirrorFlip`
             me.anim, me.anim_loaded = 0, 0xFF
             me.hp, me.max_hp = 1, 1
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me.timer = 6000
-            ;(me.state :: MineObjState).arm_ticks = 120
+            s.hops_left = 60
+            s.step_ticks = 2
+            s.cursor = 0
             me:set_lifecycle("update")
-            me:update_sprite()
+            if battle.dimmed() then
+                me:update_sprite_while_dimmed()
+            else
+                me:update_sprite()
+            end
         elseif l == "update" then
             if battle.over() or me.hp == 0 or not field.solid(me.panel_x, me.panel_y) then
                 obstacle.unregister(me)
                 me.visible = false
+                me.run_while_dimmed = false
                 me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: MineObjState
+            if s.hops_left > 0 then
+                -- AE2E `Atk78` (`0x080B59D6..0x080B5A30`): hop every `2`f (`60` hops = `120`f) while dimmed!
+                s.step_ticks -= 1
+                if s.step_ticks == 0 then
+                    s.step_ticks = 2
+                    s.hops_left -= 1
+                    if s.hops_left == 0 then
+                        me.panel_x, me.panel_y = s.target_x, s.target_y
+                        me:set_coordinates_from_panel()
+                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                        -- Lock in & hide (`0x080B59F2`: clears VISIBLE `0x02` and RUN_WHILE_DIMMED `0x10`)!
+                        me.visible = false
+                        me.run_while_dimmed = false
+                    else
+                        local cands = collect_enemy_mine_panels(me.alliance)
+                        if #cands > 0 then
+                            s.cursor = (s.cursor + 1) % #cands
+                            local pick = cands[((s.cursor + s.seed) % #cands) + 1]
+                            me.panel_x, me.panel_y = pick[1], pick[2]
+                            me:set_coordinates_from_panel()
+                            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                        end
+                        battle.play_sound(MINE_ARM_SOUND)
+                    end
+                end
+                if battle.dimmed() then
+                    me:update_sprite_while_dimmed()
+                else
+                    me:update_sprite()
+                end
                 return
             end
             if battle.dimmed() then
                 return
             end
-            local s = me.state :: MineObjState
-            if s.arm_ticks > 0 then
-                s.arm_ticks -= 1
-                if s.arm_ticks == 0 then
-                    me.visible = false
-                else
-                    me:update_sprite()
-                end
-            end
-            local opp_side = bit32.bxor(me.alliance, 1)
-            for _, opp in battle.alive_actors(opp_side) do
-                if
-                    opp.panel_x == me.panel_x
-                    and opp.panel_y == me.panel_y
-                    and not opp:status("dead")
-                    and not opp:status("air_shoe")
-                    and not opp:status("float_shoe")
-                    and opp.pos.z <= 0
-                then
-                    hitbox.spawn(me, {
-                        panel_x = me.panel_x,
-                        panel_y = me.panel_y,
-                        element = 0,
-                        z = 0,
-                        region = regions.single,
-                        hit_effect = sparks.blast,
-                        target = collision.hits_navis,
-                        self_type = collision.mine,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    battle.effect(me.pos, MINE_BLAST_FX)
-                    battle.play_sound(BLAST_SOUND)
-                    obstacle.unregister(me)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
+            for side = 0, 1 do
+                for _, actor in battle.alive_actors(side) do
+                    if
+                        actor.panel_x == me.panel_x
+                        and actor.panel_y == me.panel_y
+                        and not actor:status("dead")
+                        and not actor:status("air_shoe")
+                        and not actor:status("float_shoe")
+                        and actor.pos.z <= 0
+                    then
+                        hitbox.spawn(me, {
+                            panel_x = me.panel_x,
+                            panel_y = me.panel_y,
+                            element = 0,
+                            z = 0,
+                            region = regions.single,
+                            hit_effect = sparks.blast,
+                            target = collision.hits_both_sides,
+                            self_type = collision.mine,
+                            damage = me.damage,
+                            stamina = me.stamina,
+                            hit_mod = 3,
+                        })
+                        battle.effect(me.pos, MINE_BLAST_FX)
+                        battle.play_sound(BLAST_SOUND)
+                        obstacle.unregister(me)
+                        me.visible = false
+                        me:set_lifecycle("destroy")
+                        return
+                    end
                 end
             end
             me.timer -= 1
@@ -693,17 +750,28 @@ local MINE_CTRL = new.kind {
                         o.panel_x, o.panel_y = rx, ry
                         o.alliance, o.flip = me.alliance, me.flip
                         o.hp, o.max_hp = 1, 1
+                        o.run_while_dimmed = true
                         o:set_damage_word(dimming_chips.damage_plus(me, s.bonus))
+                        local ms = o.state :: MineObjState
+                        ms.target_x, ms.target_y = rx, ry
+                        ms.seed = bit32.band(battle.rng(), 0xFF)
                         obstacle.register(o, me.alliance, 1)
                         obstacle.unregister(o)
                         obstacle.register(o, me.alliance, 0)
+                        me.related2 = o
                     end
                     battle.play_sound(MINE_ARM_SOUND)
+                    me.timer = 30
                 else
                     battle.play_sound(FIZZLE_SHOT_SOUND)
+                    me.timer = 30
                 end
-                me.timer = 30
                 me.phase_init = 4
+            end
+            -- AE2E `Dim29` (`0x080C6400..0x080C6404`): hold dimming while Mine is still in roulette (`run_while_dimmed`)!
+            local mine = me.related2
+            if mine and mine.active and mine.run_while_dimmed then
+                return
             end
             local t = me.timer - 1
             me.timer = int.u16(t)
@@ -768,7 +836,9 @@ local SENSOR_OBJ = new.kind {
             local c = me.collision
             c:remove()
             me.sprite.white = false
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
@@ -945,7 +1015,9 @@ local SATELIT_OBJ = new.kind {
             c:remove()
             me.sprite.white = false
             local raw_flags = c.hit_flags
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or bit32.btest(raw_flags, 0x3F800000) then
                 c:set_region(nil)
@@ -1003,6 +1075,20 @@ local SATELIT_OBJ = new.kind {
 
 type RemobitDroneState = { tier: number, wait: number, row_dir: number }
 
+local function column_has_enemy_panel(side: number, col: number): boolean
+    if col < 1 or col > 6 then
+        return false
+    end
+    local opp_side = bit32.bxor(side, 1)
+    for py = 1, 3 do
+        local p = field.panel(col, py)
+        if p and p.alliance == opp_side then
+            return true
+        end
+    end
+    return false
+end
+
 local REMOBIT_DRONE_OBJ = new.kind {
     id = "field/remobit-drone",
     pool = "attack",
@@ -1024,7 +1110,7 @@ local REMOBIT_DRONE_OBJ = new.kind {
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x30_0000)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x28_0000)
             s.wait = 30
             s.row_dir = 1
             me:set_lifecycle("update")
@@ -1042,49 +1128,57 @@ local REMOBIT_DRONE_OBJ = new.kind {
             local s = me.state :: RemobitDroneState
             s.wait -= 1
             if s.wait == 0 then
-                -- Drop `80` Elec bolt + `PanelApplyGeddon2` (`break_empty` / `crack` + `SFX 0x7B`)!
+                -- AE2E `Atk6C` (`0x080B40F6` / `0x080B41BC`): ONLY strike & break solid OPPONENT-owned panels!
                 local dx, dy = me.panel_x, me.panel_y
-                hitbox.spawn(me, {
-                    panel_x = dx,
-                    panel_y = dy,
-                    element = 3,
-                    z = 0,
-                    region = regions.single,
-                    hit_effect = sparks.elec,
-                    target = collision.hits_navis,
-                    self_type = collision.attack,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                local cx, cy = field.center(dx, dy)
-                battle.effect(Vec3.new(cx, cy, 0), REMOBIT_BOLT_FX)
-                battle.play_sound(LIGHTNING_SOUND)
-                if field.solid(dx, dy) then
+                local cur_pnl = field.panel(dx, dy)
+                if cur_pnl and cur_pnl.alliance ~= me.alliance and field.solid(dx, dy) then
+                    hitbox.spawn(me, {
+                        panel_x = dx,
+                        panel_y = dy,
+                        element = 3,
+                        z = 0,
+                        region = regions.single,
+                        hit_effect = sparks.elec,
+                        target = collision.hits_navis,
+                        self_type = collision.attack,
+                        damage = me.damage,
+                        stamina = me.stamina,
+                        hit_mod = 3,
+                    })
+                    local cx, cy = field.center(dx, dy)
+                    battle.effect(Vec3.new(cx, cy, 0), REMOBIT_BOLT_FX)
+                    battle.play_sound(LIGHTNING_SOUND)
                     if not field.break_empty(dx, dy) then
                         field.crack(dx, dy)
                     end
                     battle.play_sound(CRACK_SOUND)
                 end
 
-                -- Advance to next enemy panel!
+                -- AE2E `0x080B4170`: patrol ONLY columns that contain at least one opponent-owned panel!
                 local ny = dy + s.row_dir
                 local nx = dx
                 if ny > 3 or ny < 1 then
                     s.row_dir = -s.row_dir
                     ny = math.clamp(dy + s.row_dir, 1, 3)
-                    local opp_min = if me.alliance == 0 then 4 else 1
-                    local opp_max = if me.alliance == 0 then 6 else 3
-                    nx = dx + me.facing
-                    if nx < opp_min then
-                        nx = opp_max
-                    elseif nx > opp_max then
-                        nx = opp_min
+                    local step = -me.facing -- scans inward from enemy back column (6 -> 5 -> 4 or 1 -> 2 -> 3)
+                    local found = false
+                    for i = 1, 6 do
+                        local cand = ((dx - 1 + step * i) % 6) + 1
+                        if column_has_enemy_panel(me.alliance, cand) then
+                            nx = cand
+                            found = true
+                            break
+                        end
                     end
+                    if not found then
+                        nx = if me.alliance == 0 then 6 else 1
+                    end
+                elseif not column_has_enemy_panel(me.alliance, nx) then
+                    nx = if me.alliance == 0 then 6 else 1
                 end
                 me.panel_x, me.panel_y = nx, ny
                 me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x30_0000)
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x28_0000)
                 s.wait = if s.tier == 2 then 22 elseif s.tier == 3 then 36 else 30
             end
             me:update_sprite()
@@ -1147,8 +1241,9 @@ local REMOBIT_BOX_OBJ = new.kind {
                     battle.play_sound(PRISM_LAND_SOUND)
                     local drone = battle.spawn(REMOBIT_DRONE_OBJ)
                     if drone then
-                        drone.panel_x = if me.alliance == 0 then 4 else 3
-                        drone.panel_y = me.panel_y
+                        -- AE2E `Atk6C` (`0x080B3DA0`): always starts at enemy back corner `(6, 1)` / `(1, 1)`!
+                        drone.panel_x = if me.alliance == 0 then 6 else 1
+                        drone.panel_y = 1
                         drone.alliance, drone.flip = me.alliance, me.flip
                         drone.element = 3
                         drone:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
@@ -1164,7 +1259,9 @@ local REMOBIT_BOX_OBJ = new.kind {
                 end
                 return
             end
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
@@ -1194,12 +1291,69 @@ local REMOBIT_BOX_OBJ = new.kind {
     end,
 }
 
-type CloudObjState = { tier: number, raining: boolean, rain_ticks: number, row_dir: number }
+-- AE2E `Eff29[0]` (`0x080BD558`): `"10-03"` `anim 0`, `z_off = -32` rain curtain attached to `CLOUD_OBJ`.
+local CLOUD_RAIN_CURTAIN_OBJ = new.kind {
+    id = "field/cloud-rain-curtain",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(RAIN_CURTAIN_SPRITE)
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local owner = me.related1
+            if battle.over() or not owner or not owner.active or owner.lifecycle == "destroy" then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local op = owner.pos
+            me.pos = Vec3.new(op.x, op.y, math.max(0, int.i32(op.z - 0x20_0000)))
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+-- AE2E `Atk52` (`0x080AF640`): per-tier vertical bob period (`80/60/40`f) & speed (`0x4CCC / 0x6666 / 0x9999` px/f).
+local CLOUD_BOB_PERIOD: { [number]: number } = { [1] = 80, [2] = 60, [3] = 40 }
+local CLOUD_BOB_SPEED: { [number]: number } = { [1] = 0x4CCC, [2] = 0x6666, [3] = 0x9999 }
+
+type CloudObjState = {
+    tier: number,
+    stage: number, -- 0=drifting (`anim 0`), 1=charging (`anim 1`, 12f), 2=raining (`anim 2`, 300f)
+    stage_ticks: number,
+    check_ticks: number,
+    bob_ticks: number,
+    sfx_ticks: number,
+    row_dir: number,
+    last_row: number,
+}
 
 local CLOUD_OBJ = new.kind {
     id = "field/rain-cloud",
     pool = "attack",
-    state = { tier = "u8", raining = "bool", rain_ticks = "u16", row_dir = "i8" },
+    state = {
+        tier = "u8",
+        stage = "u8",
+        stage_ticks = "u16",
+        check_ticks = "u8",
+        bob_ticks = "u8",
+        sfx_ticks = "u8",
+        row_dir = "i8",
+        last_row = "u8",
+    },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1214,19 +1368,30 @@ local CLOUD_OBJ = new.kind {
             sp:load(RAIN_CLOUD_SPRITE)
             sp.shadow = "ground"
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            sp.palette = math.clamp(s.tier - 1, 0, 2)
+            -- AE2E `Atk52` (`0x080AF688`): `"10-02"` has ONLY 1 palette (`pal 0`); never set `tier - 1`!
+            sp.palette = 0
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x38_0000)
             me.hp, me.max_hp = 32000, 32000
-            s.raining = false
-            s.rain_ticks = 300
+            s.stage = 0
+            s.stage_ticks = 0
+            s.check_ticks = 1
+            s.bob_ticks = CLOUD_BOB_PERIOD[s.tier] or 80
+            s.sfx_ticks = 15
             s.row_dir = 1
+            s.last_row = 0
             battle.play_sound(CLOUD_SPAWN_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
             if battle.over() or me.hp == 0 then
+                local curtain = me.related1
+                if curtain and curtain.active then
+                    curtain.visible = false
+                    curtain:set_lifecycle("destroy")
+                end
+                me.related1 = nil
                 obstacle.unregister(me)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -1236,39 +1401,81 @@ local CLOUD_OBJ = new.kind {
                 return
             end
             local s = me.state :: CloudObjState
-            if not s.raining then
-                local opp_side = bit32.bxor(me.alliance, 1)
-                for _, opp in battle.alive_actors(opp_side) do
-                    if math.abs(opp.panel_x - me.panel_x) <= 1 and not opp:status("dead") then
-                        s.raining = true
-                        me:set_coordinates_from_panel()
-                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0x38_0000)
-                        break
-                    end
-                end
-                if not s.raining then
-                    local p = me.pos
-                    me.pos = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, p.z)
-                    me:set_panel_from_coordinates()
+            if s.stage == 0 then
+                -- Drift forward at `4 px/f`; every `10`f (starting tick `1`) check if aligned with an enemy column!
+                local p = me.pos
+                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, p.z)
+                me:set_panel_from_coordinates()
+                s.check_ticks -= 1
+                if s.check_ticks <= 0 then
+                    s.check_ticks = 10
                     if not field.valid(me.panel_x, me.panel_y) then
                         obstacle.unregister(me)
                         me.visible = false
                         me:set_lifecycle("destroy")
                         return
                     end
-                    me:update_sprite()
-                    return
+                    if column_has_enemy_panel(me.alliance, me.panel_x) then
+                        me:set_coordinates_from_panel()
+                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0x38_0000)
+                        me.anim, me.anim_loaded = 1, 0xFF
+                        s.stage = 1
+                        s.stage_ticks = 12 -- `10-02 anim 1` = `12`f darken/charge!
+                    end
                 end
+                me:update_sprite()
+                return
+            elseif s.stage == 1 then
+                s.stage_ticks -= 1
+                if s.stage_ticks <= 0 then
+                    -- Spawn attached `"10-03"` rain curtain (`Eff29[0]`) and enter `300`f rain phase (`anim 2`)!
+                    local curtain = battle.spawn(CLOUD_RAIN_CURTAIN_OBJ, Vec3.new(me.pos.x, me.pos.y, math.max(0, int.i32(me.pos.z - 0x20_0000))))
+                    if curtain then
+                        curtain.alliance = me.alliance
+                        curtain.related1 = me
+                        me.related1 = curtain
+                    end
+                    me.anim, me.anim_loaded = 2, 0xFF
+                    s.stage = 2
+                    s.stage_ticks = 300
+                    s.bob_ticks = CLOUD_BOB_PERIOD[s.tier] or 80
+                    s.sfx_ticks = 15
+                    s.last_row = 0
+                end
+                me:update_sprite()
+                return
             end
 
-            if s.rain_ticks % 15 == 0 then
-                local reg = if s.tier >= 3 then regions.plus elseif s.tier == 2 then regions.wide else regions.single
+            -- Stage 2: raining (`300`f), smooth vertical bobbing (`vy = 0x4CCC/0x6666/0x9999`), `1x1` Aqua hits!
+            s.sfx_ticks -= 1
+            if s.sfx_ticks <= 0 then
+                s.sfx_ticks = 15
+                battle.play_sound(CLOUD_RAIN_SOUND)
+            end
+            local speed = CLOUD_BOB_SPEED[s.tier] or 0x4CCC
+            local pos = me.pos
+            local _, top_y = field.center(me.panel_x, 1)
+            local _, bot_y = field.center(me.panel_x, 3)
+            local ny_coord = int.i32(pos.y + s.row_dir * speed)
+            if ny_coord <= top_y then
+                ny_coord = top_y
+                s.row_dir = 1
+            elseif ny_coord >= bot_y then
+                ny_coord = bot_y
+                s.row_dir = -1
+            end
+            me.pos = Vec3.new(pos.x, ny_coord, pos.z)
+            me:set_panel_from_coordinates()
+            me.panel_y = math.clamp(me.panel_y, 1, 3)
+
+            if me.panel_y ~= s.last_row or s.stage_ticks % 15 == 0 then
+                s.last_row = me.panel_y
                 hitbox.spawn(me, {
                     panel_x = me.panel_x,
                     panel_y = me.panel_y,
                     element = 2, -- aqua
                     z = 0,
-                    region = reg,
+                    region = regions.single,
                     hit_effect = sparks.aqua,
                     target = collision.hits_navis,
                     self_type = collision.attack,
@@ -1276,21 +1483,25 @@ local CLOUD_OBJ = new.kind {
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
-                battle.region_effects(me.panel_x, me.panel_y, reg, me.alliance, PUFF_FX, 0)
-                battle.play_sound(CLOUD_RAIN_SOUND)
             end
-            if s.rain_ticks % 30 == 0 then
-                local ny = me.panel_y + s.row_dir
-                if ny > 3 or ny < 1 then
+
+            s.bob_ticks -= 1
+            if s.bob_ticks <= 0 then
+                s.bob_ticks = CLOUD_BOB_PERIOD[s.tier] or 80
+                local next_row = me.panel_y + s.row_dir
+                if next_row < 1 or next_row > 3 then
                     s.row_dir = -s.row_dir
-                    ny = math.clamp(me.panel_y + s.row_dir, 1, 3)
                 end
-                me.panel_y = ny
-                me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x38_0000)
             end
-            s.rain_ticks -= 1
-            if s.rain_ticks == 0 then
+
+            s.stage_ticks -= 1
+            if s.stage_ticks == 0 then
+                local curtain = me.related1
+                if curtain and curtain.active then
+                    curtain.visible = false
+                    curtain:set_lifecycle("destroy")
+                end
+                me.related1 = nil
                 obstacle.unregister(me)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -1427,7 +1638,9 @@ local METEOR_ROD_OBJ = new.kind {
             local c = me.collision
             c:remove()
             me.sprite.white = false
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)

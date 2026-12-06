@@ -5313,3 +5313,398 @@ fn exe2_batch2_navi_and_lavadrag_audit_rom_fidelity() {
         assert_eq!(coffin_anims & 0x07, 0x07, "PharoMan coffin must play anim 0 -> 1 -> 2 (got {coffin_anims:#x})!");
     }
 }
+
+#[test]
+fn exe2_batch3_s254_standard_chips_rom_fidelity() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let mut wood_side = builds.new_build(&content, "").unwrap();
+    builds.take_preset(&content, &mut wood_side, "style_type", "custom").unwrap();
+    builds.take_preset(&content, &mut wood_side, "style_element", "wood").unwrap();
+    let mut normal_side = builds.new_build(&content, "").unwrap();
+    builds.take_preset(&content, &mut normal_side, "style_type", "normal").unwrap();
+    let idle = PlayerTick::default();
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+
+    let make_side = |tmpl: &Side, entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = tmpl.clone();
+        s.set_folder(&content, &make_folder(&content, entries, ("recov10", 'L'), reg)).unwrap();
+        s
+    };
+
+    let start_both = |p0_side: &Side, p0_want: &[&str], p1_side: &Side, p1_want: &[&str]| -> Battle {
+        for seed in 1..=250u32 {
+            let mut m = Match { sides: [p0_side.clone(), p1_side.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let find_picks = |side: usize, want: &[&str]| -> Option<Vec<ScreenChoice>> {
+                let scr = b.custom.sides[side].screen.as_ref()?;
+                let h = scr.hand_size as usize;
+                let mut used = vec![false; h];
+                let mut seq = Vec::with_capacity(want.len());
+                for &name in want {
+                    let cid = ids::chip(&content, "exe2", name).unwrap();
+                    let pos = (0..h).find(|&i| !used[i] && slot_chip(&b, side, i).is_some_and(|fc| fc.id == cid))?;
+                    used[pos] = true;
+                    seq.push(ScreenChoice::Pick(pos as u8));
+                }
+                Some(seq)
+            };
+            let (Some(seq0), Some(seq1)) = (find_picks(0, p0_want), find_picks(1, p1_want)) else { continue };
+            let (mut i0, mut i1) = (0usize, 0usize);
+            for _ in 0..450 {
+                let pick = |side: usize, seq: &[ScreenChoice], idx: &mut usize| -> PlayerTick {
+                    if let Some(scr) = b.custom.sides[side].screen.as_ref() {
+                        if scr.phase.is_picking() && *idx < seq.len() {
+                            let c = seq[*idx];
+                            *idx += 1;
+                            PlayerTick { choice: Some(c), ..Default::default() }
+                        } else if scr.phase.chooses() {
+                            ok.clone()
+                        } else {
+                            idle.clone()
+                        }
+                    } else {
+                        idle.clone()
+                    }
+                };
+                let in0 = pick(0, &seq0, &mut i0);
+                let in1 = pick(1, &seq1, &mut i1);
+                b.tick(&[in0, in1], TickEvents::default());
+                if !b.paused && b.round.battle_time > 15 {
+                    return b;
+                }
+            }
+        }
+        panic!("failed to deal requested chips across 250 seeds");
+    };
+
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+
+    // 1. `GaiaSwrd` (`0c-09` palette 8, NOT 16!) + `KngtSwrd` (`0c-09` palette 1, NOT 2!):
+    {
+        let p0_gaia = make_side(
+            &wood_side,
+            &[
+                ("gaiaswrd", '*'), ("gaiaswrd", '*'), ("gaiaswrd", '*'),
+                ("recov300", '*'), ("recov300", '*'), ("recov300", '*'),
+                ("sword", '*'), ("sword", '*'), ("sword", '*'),
+            ],
+            Some(0),
+        );
+        let mut b = start_both(&p0_gaia, &["gaiaswrd", "recov300", "sword"], &normal_side, &[]);
+        // Move p0 to col 3 and p1 to col 4 so GaiaSwrd connects.
+        for _ in 0..16 {
+            b.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, PlayerTick { held: keys::RIGHT, ..Default::default() }], TickEvents::default());
+        }
+        let p1 = b.player(1).unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_gaia_pal: Option<u8> = None;
+        for _ in 0..35 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("dash") {
+                    saw_gaia_pal = Some(sp.look.palette);
+                }
+            }
+        }
+        assert_eq!(saw_gaia_pal, Some(8), "GaiaSwrd slash (0c-09) must use palette 8 (NOT 8+8=16)!");
+        assert_eq!(b.objects.get(p1).hp, 720, "GaiaSwrd (200) + Sword (80) = 280 Wood damage (Recov300 consumed for +0)!");
+
+        let p0_kngt = make_side(&normal_side, &[("kngtswrd", '*'); 5], Some(0));
+        let mut bk = start_both(&p0_kngt, &["kngtswrd"], &normal_side, &[]);
+        bk.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_kngt_pal: Option<u8> = None;
+        for _ in 0..25 {
+            bk.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in bk.objects.in_order() {
+                let sp = bk.objects.sprite(r);
+                if spr_name(sp) == Some("dash") {
+                    saw_kngt_pal = Some(sp.look.palette);
+                }
+            }
+        }
+        assert_eq!(saw_kngt_pal, Some(1), "KngtSwrd slash (0c-09) must use palette 1 (NOT 1+1=2)!");
+    }
+
+    // 2. `PoisMask` & `PoisFace`: `anim 1` (`53`f) -> `anim 2` + `2x1` / `2x3` drain + rising purple poison mist!
+    {
+        let p0_pm = make_side(&normal_side, &[("poismask", '*'); 5], Some(0));
+        let mut b = start_both(&p0_pm, &["poismask"], &normal_side, &[]);
+        // Move p0 to (3, 2); p1 stays at (5, 2) (2 panels ahead = covered by `PoisMask` `region 0x02` `2x1`!).
+        for _ in 0..16 {
+            b.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        let p1 = b.player(1).unwrap();
+        let hp_before = b.objects.get(p1).hp;
+        let mut mask_anims = 0u8;
+        let mut saw_mist = false;
+        for _ in 0..120 {
+            b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                match spr_name(sp) {
+                    Some("poismask") => {
+                        mask_anims |= 1u8 << (b.objects.get(r).anim.min(7));
+                    }
+                    Some("small-puff") if sp.look.palette == 1 => {
+                        saw_mist = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(mask_anims & 0x06, 0x06, "PoisMask must play anim 1 -> anim 2 (got {mask_anims:#x})!");
+        assert!(saw_mist, "PoisMask must emit rising purple poison mist (14-01 pal 1)!");
+        assert!(b.objects.get(p1).hp < hp_before, "PoisMask must drain enemy 2 panels ahead via 2x1 region 0x02!");
+    }
+
+    // 3. `Anubis`: drops 1 panel ahead `(ux + 1, uy)` regardless of panel ownership + purple mist + dies on overkill!
+    {
+        let p0_an = make_side(&normal_side, &[("anubis", '*'); 5], Some(0));
+        let p1_sw = make_side(&normal_side, &[("sword", '*'); 5], Some(0));
+        let mut b = start_both(&p0_an, &["anubis"], &p1_sw, &["sword"]);
+        // Move p0 to (3, 2) so `(ux + 1, uy) = (4, 2)` is an ENEMY panel!
+        for _ in 0..16 {
+            b.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut anubis_panel: Option<(u8, u8)> = None;
+        let mut saw_mist = false;
+        for _ in 0..220 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("anubis") {
+                    let o = b.objects.get(r);
+                    anubis_panel = Some((o.panel.x, o.panel.y));
+                } else if spr_name(sp) == Some("small-puff") && sp.look.palette == 1 {
+                    saw_mist = true;
+                }
+            }
+        }
+        assert_eq!(anubis_panel, Some((4, 2)), "Anubis must drop 1 panel ahead (4, 2) regardless of panel ownership!");
+        assert!(saw_mist, "Anubis must emit rising purple poison mist!");
+        // Side 1 at (5, 2) swings Sword (80 dmg > 50 HP): Anubis must DIE cleanly (not wrap HP to 65506)!
+        b.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        for _ in 0..35 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        let still_alive = b.objects.in_order().into_iter().any(|r| spr_name(b.objects.sprite(r)) == Some("anubis"));
+        assert!(!still_alive, "Anubis (50 HP) must die cleanly on 80-dmg overkill (no u16 HP underflow)!");
+    }
+
+    // 4. `BigCloud`: `10-02` MUST use `palette == 0`, transition `anim 0 -> 1 -> 2`, and spawn `rain-curtain` (`10-03`)!
+    {
+        let p0_cl = make_side(&normal_side, &[("bigcloud", '*'); 5], Some(0));
+        let mut b = start_both(&p0_cl, &["bigcloud"], &normal_side, &[]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut cloud_anims = 0u8;
+        let mut saw_curtain = false;
+        for _ in 0..180 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                match spr_name(sp) {
+                    Some("rain-cloud") => {
+                        assert_eq!(sp.look.palette, 0, "BigCloud (10-02) must use palette 0 (only 1 palette exists)!");
+                        cloud_anims |= 1u8 << (b.objects.get(r).anim.min(7));
+                    }
+                    Some("rain-curtain") => {
+                        saw_curtain = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!(cloud_anims & 0x07, 0x07, "BigCloud must play anim 0 -> 1 -> 2 (got {cloud_anims:#x})!");
+        assert!(saw_curtain, "BigCloud must spawn attached 10-03 rain-curtain!");
+    }
+
+    // 5. `Quake2`: `0c-02` `anim 1` arc -> `04-11` `anim 4 pal 1` waits `28`f at `z = 48` before dropping `-8 px/f`!
+    {
+        let p0_q = make_side(&normal_side, &[("quake2", '*'); 5], Some(0));
+        let mut b = start_both(&p0_q, &["quake2"], &normal_side, &[]);
+        let p1 = b.player(1).unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut kettle_hover_ticks = 0u32;
+        let mut saw_kettle_pal: Option<u8> = None;
+        for _ in 0..100 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("quake-kettle") {
+                    let o = b.objects.get(r);
+                    saw_kettle_pal = Some(sp.look.palette);
+                    if o.pos.z == 0x30_0000 {
+                        kettle_hover_ticks += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(saw_kettle_pal, Some(1), "Quake2 kettle (04-11) must use palette 1!");
+        assert!(kettle_hover_ticks >= 25, "Quake2 kettle must wait for 28f anim 4 at z=48 before dropping (got {kettle_hover_ticks})!");
+        assert_eq!(b.objects.get(p1).hp, 890, "Quake2 must deal 110 Null!");
+    }
+
+    // 6. `Catcher`: steals opponent's queued chips, spawns `catcher-chip` (`10-3c`), does NOT steal panels!
+    {
+        let p0_cat = make_side(&normal_side, &[("catcher", '*'); 5], Some(0));
+        let p1_sw = make_side(&normal_side, &[("sword", '*'); 5], Some(0));
+        let mut b = start_both(&p0_cat, &["catcher"], &p1_sw, &["sword", "sword"]);
+        let p1 = b.player(1).unwrap();
+        assert!(b.objects.get(p1).chips_held >= 2, "p1 starts with 2 queued chips");
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_chip_fx = false;
+        let mut saw_steal_sfx = false;
+        for _ in 0..100 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                if spr_name(b.objects.sprite(r)) == Some("catcher-chip") {
+                    saw_chip_fx = true;
+                }
+            }
+            for cue in b.sound_cues() {
+                if let saito_battle::sound::SoundCue::Effect(id) = cue {
+                    if content.assets.sounds.get(id.0 as usize).map(String::as_str) == Some("catcher-steal") {
+                        saw_steal_sfx = true;
+                    }
+                }
+            }
+        }
+        assert_eq!(b.objects.get(p1).chips_held, 0, "Catcher must steal opponent's queued chips!");
+        assert!(saw_chip_fx, "Catcher must spawn 10-3c catcher-chip graphic on steal!");
+        assert!(saw_steal_sfx, "Catcher must play SFX 0x123 on steal!");
+        assert_eq!(b.field.panel(4, 2).unwrap().alliance, 1, "Catcher must NOT steal enemy panels!");
+    }
+
+    // 7. `Remobit1`: never attacks or breaks caster's AreaGrabbed column 4!
+    {
+        let p0_rm = make_side(
+            &normal_side,
+            &[("areagrab", '*'), ("areagrab", '*'), ("areagrab", '*'), ("remobit1", '*'), ("remobit1", '*'), ("remobit1", '*')],
+            Some(0),
+        );
+        let mut b = start_both(&p0_rm, &["areagrab", "remobit1"], &normal_side, &[]);
+        // Cast AreaGrab to steal col 4, wait for dim to finish, then cast Remobit1.
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..120 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        assert_eq!(b.field.panel(4, 2).unwrap().alliance, 0, "col 4 must belong to side 0 after AreaGrab");
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let normal_kind = b.content.rules().panels.roles.normal;
+        for _ in 0..260 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        for py in 1..=3 {
+            assert_eq!(
+                b.field.panel(4, py).unwrap().kind,
+                normal_kind,
+                "Remobit1 must NEVER strike or break caster's own AreaGrabbed panel (4, {py})!"
+            );
+        }
+    }
+
+    // 8. `Wind` (dies cleanly on >80 overkill!) & `Fan` (NEVER pulls opponent onto an obstacle panel!).
+    {
+        let p0_w = make_side(&normal_side, &[("wind", '*'); 5], Some(0));
+        let p1_sw = make_side(&normal_side, &[("sword", '*'); 5], Some(0));
+        let mut b = start_both(&p0_w, &["wind"], &p1_sw, &["sword"]);
+        // Move p0 to (3, 2) -> Wind spawns on (4, 2) (80 HP); p1 at (5, 2) slashes it with Sword (80 dmg) -> must die!
+        for _ in 0..16 {
+            b.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..120 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        assert!(b.objects.in_order().into_iter().any(|r| spr_name(b.objects.sprite(r)) == Some("wind-box")));
+        // Give p1 a 100-dmg attack (`heroswrd` / `ftrsword`) via separate check to test overkill (> 80 HP)!
+        let p1_ftr = make_side(&normal_side, &[("ftrsword", '*'); 5], Some(0));
+        let mut bw = start_both(&p0_w, &["wind"], &p1_ftr, &["ftrsword"]);
+        for _ in 0..16 {
+            bw.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        bw.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..120 {
+            bw.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        bw.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        for _ in 0..35 {
+            bw.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        assert!(
+            !bw.objects.in_order().into_iter().any(|r| spr_name(bw.objects.sprite(r)) == Some("wind-box")),
+            "Wind (80 HP) must die cleanly on 100-dmg overkill (no u16 HP wrap to 65516)!"
+        );
+
+        // Fan overlap check: p0 AreaGrabs col 4, steps to (4, 2), places Fan on (5, 2) while p1 moves to (6, 2).
+        // Fan's gusts MUST NOT pull p1 onto (5, 2) on top of the Fan!
+        let p0_fan = make_side(
+            &normal_side,
+            &[("areagrab", '*'), ("areagrab", '*'), ("areagrab", '*'), ("fan", '*'), ("fan", '*'), ("fan", '*')],
+            Some(0),
+        );
+        let mut bf = start_both(&p0_fan, &["areagrab", "fan"], &normal_side, &[]);
+        let p1 = bf.player(1).unwrap();
+        bf.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..120 {
+            bf.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        // Move p0 right x2 -> (4, 2) and p1 left (back) -> (6, 2).
+        for _ in 0..32 {
+            bf.tick(
+                &[PlayerTick { held: keys::RIGHT, ..Default::default() }, PlayerTick { held: keys::LEFT, ..Default::default() }],
+                TickEvents::default(),
+            );
+        }
+        bf.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..180 {
+            bf.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            let p1_pos = bf.objects.get(p1).panel;
+            for r in bf.objects.in_order() {
+                if spr_name(bf.objects.sprite(r)) == Some("wind-box") {
+                    assert_ne!(p1_pos, bf.objects.get(r).panel, "Fan must NEVER pull opponent onto the Fan's occupied panel!");
+                }
+            }
+        }
+    }
+
+    // 9. `Mine`: runs `120`f panel-roulette while dimmed and is ALREADY invisible the moment battle resumes!
+    {
+        let p0_m = make_side(&normal_side, &[("mine", '*'); 5], Some(0));
+        let mut b = start_both(&p0_m, &["mine"], &normal_side, &[]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut mine_panels_seen: std::collections::BTreeSet<(u8, u8)> = std::collections::BTreeSet::new();
+        let mut saw_dim = false;
+        for _ in 0..240 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            }
+            for r in b.objects.in_order() {
+                if spr_name(b.objects.sprite(r)) == Some("mine") {
+                    let o = b.objects.get(r);
+                    if b.is_dimmed() && (o.flags & 0x02) != 0 {
+                        mine_panels_seen.insert((o.panel.x, o.panel.y));
+                    }
+                    if saw_dim && !b.is_dimmed() {
+                        assert!(!b.visible_to(r, 0) && !b.visible_to(r, 1), "Mine must be invisible once dimming ends!");
+                    }
+                }
+            }
+        }
+        assert!(!b.is_dimmed(), "Mine dim must finish cleanly");
+        assert!(mine_panels_seen.len() >= 3, "Mine must hop across multiple enemy panels during dimmed roulette (saw {mine_panels_seen:?})!");
+    }
+}

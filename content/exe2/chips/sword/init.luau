@@ -47,7 +47,9 @@ local function slash(
         blade = blade or swords.blade,
         hit = { region = region, collision = HIT, hit_mod = hit_mod or 3 },
         effect = effect,
-        effect_palette = effect.palette,
+        -- `battle.effect` adds `palette_add` on top of `effect.palette`; keep `0` so
+        -- palette-shifted slashes (`Muramasa`, `KngtSwrd`, `HeroSwrd`, `CustSwrd`) aren't doubled!
+        effect_palette = 0,
         sound = sound or swords.swing,
         normal_only = normal_only,
     }
@@ -336,7 +338,8 @@ local GAIASWRD_ACTION = new.action {
                     })
                 end
                 local cx, cy = field.center(me.panel_x, me.panel_y)
-                battle.effect(Vec3.new(int.i32(cx + me.facing * 0x28_0000), cy, z), GAIA_SLASH, bit32.bxor(me.alliance, me.flip), 8)
+                -- `GAIA_SLASH` already specifies `palette = 8`; passing `palette_add = 8` caused OOB palette `16`!
+                battle.effect(Vec3.new(int.i32(cx + me.facing * 0x28_0000), cy, z), GAIA_SLASH, bit32.bxor(me.alliance, me.flip), 0)
             elseif s.timer >= 22 then
                 s.stage = 1
                 s.timer = 0

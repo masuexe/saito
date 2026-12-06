@@ -375,7 +375,9 @@ local Z_RATON_KIND = new.kind {
             if bit32.band(c.hit_flags, 2) ~= 0 then
                 me.hp = 0
             elseif c.final_damage > 0 then
-                me:take_damage(0)
+                if me:take_damage(0) < 0 then
+                    me.hp = 0
+                end
                 me.sprite.white = true
             end
             if me.hp <= 0 then

@@ -7,7 +7,7 @@ local shot = require("../objects/projectile")
 
 local projectile = {}
 
-local CLOSED = 0x0F880080
+local CLOSED = 0x3F880080
 
 function projectile.recovery(navi: Object, x: number, y: number, rapid: number): number
     local open = 0
