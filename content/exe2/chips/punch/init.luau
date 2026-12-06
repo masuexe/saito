@@ -36,7 +36,7 @@ local HAMMER_WHIFF_SOUND = asset.sound("hammer-whiff") -- SFX `0xCD`
 local SWING_SOUND = asset.sound("sword-swing") -- SFX `0x75`
 
 local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x0F880080
+local OCCUPIED_PANEL = 0x3F880080
 
 local function has_blocking_obstacle(px: number, py: number): boolean
     for _, obj in field.all_objects() do

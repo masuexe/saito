@@ -29,9 +29,11 @@ local POISMASK_SPRITE = asset.sprite("poismask")
 local ANUBIS_SPRITE = asset.sprite("anubis")
 local HEAL_SPRITE = asset.sprite("heal")
 local CATCHER_UFO_SPRITE = asset.sprite("catcher-ufo") -- AE2E `Atk67`: `"04-24"`
+local CATCHER_CHIP_SPRITE = asset.sprite("catcher-chip") -- AE2E `Eff29[1]`: `"10-3c"` `anim 1`
 
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
+local POISON_MIST_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 1, steps = 16 }
 local HEAL_FX = new.effect { sprite = HEAL_SPRITE, anim = 0, palette = 0, steps = 16 }
 local PARA_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 6, palette = 0, steps = 17 }
 local TRAP_MARK_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 7, palette = 0, steps = 24 }
@@ -41,6 +43,7 @@ local RECOVER_SOUND = asset.sound("sfx-recover") -- SFX `0x72`
 local FADE_SOUND = asset.sound("fade")
 local CRACK_SOUND = asset.sound("panel-crack")
 local QUAKE_SOUND = asset.sound("quake")
+local PRISM_LAND_SOUND = asset.sound("prism-land") -- SFX `0x7E`
 local WIND_SOUND = asset.sound("wind")
 local POISON_SOUND = asset.sound("poison-cloud")
 local LIGHTNING_SOUND = asset.sound("lightning")
@@ -60,7 +63,7 @@ local THROW_SOUND = asset.sound("minibomb-throw")
 local TRAP_MARK_SOUND = asset.sound("dim-chime")
 
 local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x0F880080
+local OCCUPIED_PANEL = 0x3F880080
 local OBSTACLE_BLOCK = 0x30800000
 local CRUSHING_BITS = 0x0C800002
 local DRAIN_ELEMENT, DRAIN_DAMAGE, DRAIN_COUNTER = 5, 1, 0x81
@@ -704,6 +707,9 @@ local AIR_GUST_KIND = new.kind {
             end
             local s = me.state :: GustState
             local opp_side = bit32.bxor(s.owner_side, 1)
+            -- `move_direction = "by_side"`: `dir 3` = back (`-1` for side 0, `+1` for side 1), `dir 4` = forward!
+            local local_dx = if opp_side == 0 then s.step_dx else -s.step_dx
+            local slide_dir = if local_dx < 0 then 3 else 4
             for idx, opp in battle.alive_actors(opp_side) do
                 local bit = bit32.lshift(1, idx - 1)
                 if
@@ -711,17 +717,27 @@ local AIR_GUST_KIND = new.kind {
                     and opp.panel_x == me.panel_x
                     and opp.panel_y == me.panel_y
                     and not opp:status("dead")
+                    and not opp:status("immobilized")
                     and opp:can_move()
                 then
                     s.pushed_mask = bit32.bor(s.pushed_mask, bit)
                     local nx = opp.panel_x + s.step_dx
                     local ny = opp.panel_y
                     if field.valid(nx, ny) then
-                        local np = field.panel(nx, ny)
-                        if np and np.alliance == opp_side and field.check(nx, ny, SOLID_PANEL, OCCUPIED_PANEL) then
-                            opp.panel_x = nx
-                            opp.future_panel_x, opp.future_panel_y = nx, ny
-                            opp:set_coordinates_from_panel()
+                        -- AE2E `0x0808311C` / `0x08085394`: smooth 8-frame forced slide, checking full
+                        -- step legality (`can_step` forbids `0x3b8800a0`/`0x37880080` so Navis NEVER
+                        -- overlap obstacles like `Fan`/`Wind`/`Anubis`/`RockCube`)!
+                        if opp == battle.player(opp_side) then
+                            if opp:can_step(nx, ny) then
+                                opp:start_move(slide_dir)
+                            end
+                        else
+                            local np = field.panel(nx, ny)
+                            if np and np.alliance == opp_side and field.check(nx, ny, SOLID_PANEL, OCCUPIED_PANEL) then
+                                opp.panel_x = nx
+                                opp.future_panel_x, opp.future_panel_y = nx, ny
+                                opp:set_coordinates_from_panel()
+                            end
                         end
                     end
                 end
@@ -805,7 +821,11 @@ local function find_gust_start_col(side: number, row_y: number, pulls: boolean):
     local cur = front_x
     while true do
         local nxt = cur + step_x
-        if nxt < 1 or nxt > 6 or bit32.btest(field.flags(nxt, row_y), 0x08000000) then
+        if nxt < 1 or nxt > 6 then
+            return cur
+        end
+        local np = field.panel(nxt, row_y)
+        if not np or np.alliance ~= opp_side or bit32.btest(field.flags(nxt, row_y), 0x08000000) then
             return cur
         end
         cur = nxt
@@ -856,7 +876,9 @@ local WINDBOX_KIND = new.kind {
             local c = me.collision
             c:remove()
             me.sprite.white = false
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
@@ -1004,6 +1026,8 @@ type SummonObjState = {
     interval: number,
     tier_pal: number,
     tick: number,
+    mist_tick: number,
+    mist_idx: number,
     drop_ticks: number,
     init_hp: number,
 }
@@ -1011,16 +1035,22 @@ type SummonObjState = {
 local SUMMON_OBJ_KIND = new.kind {
     id = "support/summon-statue",
     pool = "attack",
-    state = { kind_id = "u8", interval = "u8", tier_pal = "u8", tick = "u8", drop_ticks = "u8", init_hp = "u16" },
+    state = { kind_id = "u8", interval = "u8", tier_pal = "u8", tick = "u8", mist_tick = "u8", mist_idx = "u8", drop_ticks = "u8", init_hp = "u16" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            local s = me.state :: SummonObjState
+            -- Anubis (`kind_id == 3`) drops from `z = 160` for `20`f and validates landing on touchdown
+            -- (`AE2E` `Atk75` `0x080B51BC`), just like `PoisPhar`!
+            if
+                battle.over()
+                or not field.valid(me.panel_x, me.panel_y)
+                or (s.kind_id ~= 3 and not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL))
+            then
                 obstacle.unregister(me)
                 me:free()
                 return
             end
-            local s = me.state :: SummonObjState
             me.visible = true
             local sp = me.sprite
             if s.kind_id == 2 then
@@ -1049,6 +1079,8 @@ local SUMMON_OBJ_KIND = new.kind {
             me.pos = Vec3.new(me.pos.x, me.pos.y, init_z)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
             s.tick = 0
+            s.mist_tick = 16
+            s.mist_idx = 0
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
@@ -1059,8 +1091,12 @@ local SUMMON_OBJ_KIND = new.kind {
             else
                 me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
             end
-            me.collision:set_region(regions.single)
-            me.collision:present()
+            if s.drop_ticks > 0 then
+                me.collision:set_region(nil)
+            else
+                me.collision:set_region(regions.single)
+                me.collision:present()
+            end
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -1071,14 +1107,20 @@ local SUMMON_OBJ_KIND = new.kind {
             if s.drop_ticks > 0 then
                 s.drop_ticks -= 1
                 me.pos = Vec3.new(me.pos.x, me.pos.y, s.drop_ticks * 0x08_0000)
-                if me.hp == 0 or not field.solid(me.panel_x, me.panel_y) then
-                    c:set_region(nil)
-                    obstacle.unregister(me)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
+                if s.drop_ticks == 0 then
+                    if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+                        c:set_region(nil)
+                        obstacle.unregister(me)
+                        battle.effect(me.pos, PUFF_FX)
+                        me.visible = false
+                        me:set_lifecycle("destroy")
+                        return
+                    end
+                    c:set_region(regions.single)
+                    c:present()
+                    battle.play_sound(PRISM_LAND_SOUND)
+                    battle.shake_camera(2, 30)
                 end
-                c:present()
                 if battle.dimmed() then
                     me:update_sprite_while_dimmed()
                 else
@@ -1089,7 +1131,9 @@ local SUMMON_OBJ_KIND = new.kind {
 
             local prev_hp = me.hp
             local attackers = c:hit_by()
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
 
             -- Guardian (`10` HP): punishes ONLY once when HP reaches 0 from an attack!
@@ -1140,7 +1184,12 @@ local SUMMON_OBJ_KIND = new.kind {
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
                 obstacle.unregister(me)
-                battle.effect(me.pos, PUFF_FX)
+                if s.kind_id == 3 then
+                    battle.effect(me.pos, BLAST_FX)
+                    battle.play_sound(BLAST_SOUND)
+                else
+                    battle.effect(me.pos, PUFF_FX)
+                end
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -1161,7 +1210,8 @@ local SUMMON_OBJ_KIND = new.kind {
                     end
                 end
             elseif s.kind_id == 3 then
-                -- Anubis: drains opponent grounded actors by 1 HP every 6 ticks (`col[+0x1E]` direct drain)!
+                -- Anubis (`Atk75(sub=0)` `0x080B51BC`): drains opponent grounded actors `1` HP / `6`f
+                -- and emits rising purple poison mist (`14-01:a1 pal 1`) every `16`f!
                 if s.tick >= 6 then
                     s.tick = 0
                     local area = regions.other_area[me.alliance]
@@ -1179,15 +1229,42 @@ local SUMMON_OBJ_KIND = new.kind {
                         hit_mod = 0,
                     })
                 end
+                s.mist_tick -= 1
+                if s.mist_tick <= 0 then
+                    s.mist_tick = 16
+                    local opp_side = bit32.bxor(me.alliance, 1)
+                    local panels: { { number } } = {}
+                    for py = 1, 3 do
+                        for px = 1, 6 do
+                            local p = field.panel(px, py)
+                            if p and p.alliance == opp_side and field.solid(px, py) then
+                                table.insert(panels, { px, py })
+                            end
+                        end
+                    end
+                    if #panels > 0 then
+                        local pick = panels[(s.mist_idx % #panels) + 1]
+                        s.mist_idx = (s.mist_idx + 1) % #panels
+                        local cx, cy = field.center(pick[1], pick[2])
+                        battle.effect(Vec3.new(cx, cy, 0), POISON_MIST_FX, 0, 0)
+                    end
+                end
             end
 
             me.timer -= 1
             if me.timer <= 0 then
                 c:set_region(nil)
                 obstacle.unregister(me)
+                if s.kind_id == 3 then
+                    battle.effect(me.pos, BLAST_FX)
+                    battle.play_sound(BLAST_SOUND)
+                end
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
+            end
+            if me.timer <= 180 then
+                me.visible = bit32.band(me.timer, 2) ~= 0
             end
             c:present()
             me:update_sprite()
@@ -1218,9 +1295,34 @@ local PLACE_CTRL = new.kind {
                 local dir = if me.alliance == 0 then 1 else -1
                 local tx: number? = (if user then user.panel_x else me.panel_x) + dir
                 local ty: number? = if user then user.panel_y else me.panel_y
-                if s.which == 3 or s.which == 5 then
-                    -- Candle1..3 & Anubis spawn on a random unoccupied own panel!
+                if s.which == 3 then
+                    -- Candle1..3 spawns on a random unoccupied own panel; Anubis (`which == 5`, AE2E
+                    -- `DimChip28` `0x080C6272`) drops 1 panel ahead `(ux + dir, uy)` regardless of ownership!
                     tx, ty = random_own_free_panel(me.alliance)
+                end
+                if s.which == 5 then
+                    -- Anubis drops from `z = 160` (`20`f) during a `90`f dim window and checks occupancy on touchdown!
+                    if tx and ty and field.valid(tx, ty) then
+                        local o = battle.spawn(SUMMON_OBJ_KIND)
+                        if o then
+                            o.panel_x, o.panel_y = tx, ty
+                            o.alliance, o.flip = me.alliance, me.flip
+                            o:set_damage_word(dimming_chips.damage_plus(me, s.bonus))
+                            o.run_while_dimmed = true
+                            local st = o.state :: SummonObjState
+                            st.kind_id = 3
+                            st.interval = s.param1
+                            st.tier_pal = s.param2
+                            st.init_hp = 50
+                            o.hp, o.max_hp = 50, 50
+                            obstacle.register(o, me.alliance, 1)
+                        end
+                    else
+                        battle.effect(me.pos, PUFF_FX)
+                    end
+                    me.timer = 90
+                    me.phase_init = 4
+                    return
                 end
                 if tx and ty and field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
                     if s.which == 0 then
@@ -1295,13 +1397,19 @@ end
 
 -- =============================================================================
 -- 7. PoisMask (107) & PoisFace (108): Non-dimming A-held poison drain mask!
+--    AE2E `ChipAct26` (`0x0808791E`) + `Atk35` (`0x080AC1A8..0x080AC3D8`):
+--    - Spawns `"10-1b"` (`pal = 0/1`, `SpriteNoShadow`) on user's panel playing `anim 1` (`53`f)
+--      with collision OFF; on completion shifts 1 panel ahead `(ux + facing, uy)`, switches to
+--      `anim 2`, plays `SFX 0xF5`, enables `1`-HP mask collision, sprays rising purple poison mist
+--      (`14-01:a1 pal 1`) every `16`f, and drains `1` HP every `10`f over `2x1` (`regions.long`) for
+--      `PoisMask` or every `5`f over `2x3` (`regions.wide_long`) for `PoisFace`!
 -- =============================================================================
-type MaskObjState = { wide: boolean, destroyed: boolean }
+type MaskObjState = { wide: boolean, destroyed: boolean, active_phase: boolean, startup: number, mist_tick: number, mist_idx: number }
 
 local POISMASK_OBJ = new.kind {
     id = "support/poismask-obj",
     pool = "attack",
-    state = { wide = "bool", destroyed = "bool" },
+    state = { wide = "bool", destroyed = "bool", active_phase = "bool", startup = "u8", mist_tick = "u8", mist_idx = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1324,22 +1432,27 @@ local POISMASK_OBJ = new.kind {
                 return
             end
             me:setup_collision(collision.poison_mask, collision.hit_by_other_side, 5)
-            me.collision:set_region(regions.single)
-            me.collision:present()
+            me.collision:set_region(nil)
             s.destroyed = false
-            me.anim, me.anim_loaded = 0, 0xFF
-            me.timer = 6
-            battle.play_sound(POISON_SOUND)
+            s.active_phase = false
+            -- AE2E `Atk35` (`0x080AC270..0x080AC28A`): `anim 1` runs `53`f on user's panel before activating!
+            s.startup = 53
+            s.mist_tick = 16
+            s.mist_idx = 0
+            me.anim, me.anim_loaded = 1, 0xFF
+            me.timer = 1
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if bit32.btest(c.hit_flags, 0x3F800000) or me:take_damage(0) < 0 then
-                me.hp = 0
-            end
             local s = me.state :: MaskObjState
+            if s.active_phase then
+                if bit32.btest(c.hit_flags, 0x3F800000) or me:take_damage(0) < 0 then
+                    me.hp = 0
+                end
+            end
             local owner = me.related1
             local interrupted = not owner or not owner.active or owner:status("dead") or not owner:status("using_action")
             if battle.over() or me.hp == 0 or s.destroyed or interrupted then
@@ -1352,16 +1465,67 @@ local POISMASK_OBJ = new.kind {
                 return
             end
             if not battle.dimmed() then
+                if not s.active_phase then
+                    s.startup -= 1
+                    if s.startup <= 0 then
+                        local dir = if me.alliance == 0 then 1 else -1
+                        local nx = me.panel_x + dir
+                        if not field.valid(nx, me.panel_y) then
+                            if owner and owner.related1 == me then
+                                owner.related1 = nil
+                            end
+                            me.visible = false
+                            c:set_region(nil)
+                            me:set_lifecycle("destroy")
+                            return
+                        end
+                        me.panel_x = nx
+                        me:set_coordinates_from_panel()
+                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                        c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                        c:set_region(regions.single)
+                        me.anim, me.anim_loaded = 2, 0xFF
+                        battle.play_sound(POISON_SOUND)
+                        s.active_phase = true
+                        s.mist_tick = 16
+                        me.timer = 1
+                    end
+                    me:update_sprite()
+                    return
+                end
+
+                local reg = if s.wide then regions.wide_long else regions.long
+                s.mist_tick -= 1
+                if s.mist_tick <= 0 then
+                    s.mist_tick = 16
+                    local dir = if me.alliance == 0 then 1 else -1
+                    local panels: { { number } } = {}
+                    for _, off in reg.panels or {} do
+                        local px = me.panel_x + off[1] * dir
+                        local py = me.panel_y + off[2]
+                        if field.valid(px, py) and field.solid(px, py) then
+                            table.insert(panels, { px, py })
+                        end
+                    end
+                    if #panels > 0 then
+                        local pick = panels[(s.mist_idx % #panels) + 1]
+                        s.mist_idx = (s.mist_idx + 1) % #panels
+                        local cx, cy = field.center(pick[1], pick[2])
+                        battle.effect(Vec3.new(cx, cy, 0), POISON_MIST_FX, 0, 0)
+                    end
+                end
+
                 me.timer -= 1
                 if me.timer <= 0 then
-                    -- AE2E `Atk35` (`0x080AC174`): PoisMask = 1 HP / 10f on `(x+facing, y)`; PoisFace = 1 HP / 5f on fan!
+                    -- AE2E `Atk35` (`0x080AC174` / `0x080AC30C`):
+                    -- `PoisMask` = 1 HP / 10f over `region 0x02` (`2x1`); `PoisFace` = 1 HP / 5f over `region 0x10` (`2x3`)!
                     me.timer = if s.wide then 5 else 10
                     battle.hitbox(me, {
                         panel_x = me.panel_x,
                         panel_y = me.panel_y,
                         element = DRAIN_ELEMENT,
                         z = 0,
-                        region = if s.wide then regions.fan else regions.single,
+                        region = reg,
                         hit_effect = nil,
                         target = collision.nothing,
                         self_type = collision.drain,
@@ -1371,7 +1535,9 @@ local POISMASK_OBJ = new.kind {
                     })
                 end
             end
-            c:present()
+            if s.active_phase then
+                c:present()
+            end
             me:update_sprite()
         else
             me:destroy()
@@ -1390,17 +1556,14 @@ local function make_poison_action(id: string, wide: boolean): Action
                 me:open_counter_window()
                 me:set_animation(anims.idle(me))
                 me:set_status("using_action", true)
-                local tx = me.panel_x + me.facing
-                if field.valid(tx, me.panel_y) then
-                    local m = battle.spawn(POISMASK_OBJ)
-                    if m then
-                        m.panel_x, m.panel_y = tx, me.panel_y
-                        m.alliance, m.flip = me.alliance, 0
-                        m:set_damage_word(0)
-                        m.related1 = me
-                        ;(m.state :: MaskObjState).wide = wide
-                        me.related1 = m
-                    end
+                local m = battle.spawn(POISMASK_OBJ)
+                if m then
+                    m.panel_x, m.panel_y = me.panel_x, me.panel_y
+                    m.alliance, m.flip = me.alliance, 0
+                    m:set_damage_word(0)
+                    m.related1 = me
+                    ;(m.state :: MaskObjState).wide = wide
+                    me.related1 = m
                 end
                 s.startup = 56
                 s.channel = 1144
@@ -1428,18 +1591,54 @@ end
 
 -- =============================================================================
 -- 8. Catcher (136, `Atk67` `0x080B33A0`) & Mindbndr (137, `Atk01[5]` `0x080885F8`):
---    - Catcher: `"04-24"` UFO (`SFX 0xB0`) glides down `me.panel_y`; bounces back if hit by an actor,
---      or steals the first unoccupied enemy column (`SFX 0x123`)!
+--    - Catcher: `"04-24"` UFO (`SFX 0xB0`, `z=16`) glides at `4 px/f` while homing vertically
+--      toward the opponent (`±2 px/f`); colliding with an enemy Navi steals their remaining queued
+--      chips (`mm_runtime[+0x08] = 10` at `0x08085194`), plays `SFX 0x123`, attaches the captured
+--      chip graphic (`Eff29[1]` `"10-3c"` `anim 1`, `z_off = -16`), and ascends away (`z += 2 px/f`)!
 --    - Mindbndr: `1`f/panel invisible hitscan wave (`SFX 0x6E`) dealing `30` Null + `180`f `Confuse`!
 -- =============================================================================
 type SimpleActState = { timer: number }
 
-type CatcherUfoState = { returning: boolean }
+local CATCHER_CHIP_KIND = new.kind {
+    id = "support/catcher-chip",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(CATCHER_CHIP_SPRITE)
+            sp.shadow = "with_sprite"
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 1, 0xFF
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local owner = me.related1
+            if battle.over() or not owner or not owner.active or owner.lifecycle == "destroy" then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local op = owner.pos
+            me.pos = Vec3.new(op.x, op.y, math.max(0, int.i32(op.z - 0x10_0000)))
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
+type CatcherUfoState = { retreating: boolean, vx: number }
 
 local CATCHER_UFO_KIND = new.kind {
     id = "support/catcher-ufo",
     pool = "attack",
-    state = { returning = "bool" },
+    state = { retreating = "bool", vx = "i32" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -1455,12 +1654,15 @@ local CATCHER_UFO_KIND = new.kind {
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
-            ;(me.state :: CatcherUfoState).returning = false
+            me.hp, me.max_hp = 1, 1
+            local s = me.state :: CatcherUfoState
+            s.retreating = false
+            s.vx = me.facing * 0x04_0000
             if not me:create_collision() then
                 me:free()
                 return
             end
-            me:setup_collision(collision.own_object, collision.hit_by_other_side, 0)
+            me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
             me.collision:set_region(regions.single)
             me.collision:present()
             battle.play_sound(ZAPRING_SOUND)
@@ -1469,51 +1671,119 @@ local CATCHER_UFO_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
-            if battle.over() then
+            me.sprite.white = false
+            local s = me.state :: CatcherUfoState
+            if not s.retreating then
+                if me:take_damage(0) < 0 then
+                    me.hp = 0
+                end
+                me:hit_spark()
+            end
+            if battle.over() or me.hp == 0 then
                 c:set_region(nil)
+                local chip_fx = me.related1
+                if chip_fx and chip_fx.active then
+                    chip_fx.visible = false
+                    chip_fx:set_lifecycle("destroy")
+                end
+                me.related1 = nil
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
             if battle.dimmed() then
-                c:present()
+                if not s.retreating then
+                    c:present()
+                end
                 return
             end
-            local s = me.state :: CatcherUfoState
-            if not s.returning and c.hit_flags ~= 0 then
-                s.returning = true
+            local dir = if me.alliance == 0 then 1 else -1
+            if s.retreating then
+                -- AE2E `0x080B359C`: decelerate horizontally (`vx -= dir * 0x2000`) and rise `z += 2 px/f` to `z = 160`!
+                s.vx = int.i32(s.vx - dir * 0x2000)
+                local pos = me.pos
+                local nz = int.i32(pos.z + 0x02_0000)
+                me.pos = Vec3.new(int.i32(pos.x + s.vx), pos.y, nz)
+                if nz >= 0xA0_0000 then
+                    c:set_region(nil)
+                    local chip_fx = me.related1
+                    if chip_fx and chip_fx.active then
+                        chip_fx.visible = false
+                        chip_fx:set_lifecycle("destroy")
+                    end
+                    me.related1 = nil
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                me:update_sprite()
+                return
             end
-            local side = me.alliance
-            if not s.returning then
-                local p = field.panel(me.panel_x, me.panel_y)
-                if p and p.alliance ~= side then
-                    -- Steal unoccupied panels in column `me.panel_x` (cannot steal backmost column `1` / `6`)!
-                    local back_col = if side == 0 then 6 else 1
-                    if me.panel_x ~= back_col then
-                        local stole_any = false
-                        for py = 1, 3 do
-                            local cp = field.panel(me.panel_x, py)
-                            if cp and cp.alliance ~= side and cp.kind ~= "missing" and field.check(me.panel_x, py, 0, OCCUPIED_PANEL) then
-                                field.set_alliance(me.panel_x, py, side)
-                                stole_any = true
-                            end
-                        end
-                        if stole_any then
-                            field.set_column_timer(me.panel_x, 1080)
-                            battle.effect(Vec3.new(me.pos.x, me.pos.y, 0), PUFF_FX)
-                            battle.play_sound(CATCHER_STEAL_SOUND)
-                            c:set_region(nil)
-                            me.visible = false
-                            me:set_lifecycle("destroy")
-                            return
-                        end
+
+            -- Check contact with an enemy Navi (or obstacle) on `(me.panel_x, me.panel_y)`:
+            local opp_side = bit32.bxor(me.alliance, 1)
+            local touched = false
+            local stole = false
+            local opp = battle.player(opp_side)
+            if
+                opp
+                and opp.active
+                and not opp:status("dead")
+                and not opp:status("invisible")
+                and not opp:status("submerged")
+                and not opp:status("invulnerable")
+                and opp.panel_x == me.panel_x
+                and opp.panel_y == me.panel_y
+            then
+                touched = true
+                -- AE2E `0x0808305E` + `0x0808518A`: steals opponent's remaining queued turn chips!
+                local cur = battle.hand_cursor(opp_side)
+                for slot = cur, 9 do
+                    if battle.hand_entry(opp_side, slot, "chip") ~= nil then
+                        stole = true
+                        battle.set_hand_entry(opp_side, slot, "chip", nil)
+                        battle.set_hand_entry(opp_side, slot, "damage", 0)
+                        battle.set_hand_entry(opp_side, slot, "attack_bonus", 0)
+                        battle.set_hand_entry(opp_side, slot, "charge_bonus", 0)
                     end
                 end
+                if opp.chips_held > 0 then
+                    stole = true
+                    opp.chips_held = 0
+                end
+            elseif bit32.btest(c.hit_flags, 0x3E000000) then
+                touched = true
             end
-            local step_dir = if s.returning then -me.facing else me.facing
+
+            if touched then
+                if stole then
+                    battle.play_sound(CATCHER_STEAL_SOUND)
+                    local chip_fx = battle.spawn(CATCHER_CHIP_KIND, Vec3.new(me.pos.x, me.pos.y, math.max(0, int.i32(me.pos.z - 0x10_0000))))
+                    if chip_fx then
+                        chip_fx.alliance = me.alliance
+                        chip_fx.related1 = me
+                        me.related1 = chip_fx
+                    end
+                end
+                c:set_region(nil)
+                s.retreating = true
+                s.vx = dir * 0x02_0000
+                me:update_sprite()
+                return
+            end
+
+            -- AE2E `0x080B34F8..0x080B3522`: advance `vx` and home vertically at `±2 px/f` toward opponent!
             local pos = me.pos
-            me.pos = Vec3.new(int.i32(pos.x + step_dir * 0x06_0000), pos.y, pos.z)
+            local ny = pos.y
+            if opp and opp.active and not opp:status("dead") then
+                local dy = opp.pos.y - ny
+                if dy > 0 then
+                    ny = int.i32(ny + math.min(dy, 0x02_0000))
+                elseif dy < 0 then
+                    ny = int.i32(ny - math.min(-dy, 0x02_0000))
+                end
+            end
+            me.pos = Vec3.new(int.i32(pos.x + s.vx), ny, pos.z)
             me:set_panel_from_coordinates()
             if not field.valid(me.panel_x, me.panel_y) then
                 c:set_region(nil)

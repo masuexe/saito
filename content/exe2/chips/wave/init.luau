@@ -237,20 +237,25 @@ local BGREDWAV_ACTION = new.action {
 
 -- =============================================================================
 -- 2. Quake1..3 (Chips 42..44, AE2E `ChipAct04` `0x080867EA` & `Atk04` `0x080A6008`):
---    - Throws `"0c-02"` `anim 0` (`7`f hold, SFX `0x77`, `lockout = 60`), arcing `30`f to `z = 48 px`
---      above `(x + 3*facing, y)`, then transforms into `"04-11"` `anim 4 pal 0/1/2` kettle dropping `-8 px/f`.
+--    - Throws `"0c-02"` `anim 1` (`7`f hold, SFX `0x77`, `lockout = 60`), arcing `29`f (`vx = 4 px/f`,
+--      `g = -0x3C00`, `vz0 = 0x03_6600`) from `(mm.x + 4*facing, mm.y, z=48)` to `(x + 3*facing, y, z=48)`.
+--    - Transforms into `"04-11"` `anim 4` (`28`f) `pal 0/1/2` kettle (`0x080A61BC..0x080A61FA`), waits for
+--      `anim 4` to finish, then drops `-8 px/f` (`6`f) to `z = 0`.
 --    - Blast regions: `Quake1` = `1x1`, `Quake2` = `1x3` wide, `Quake3` = `+` 5-panel cross!
---    - Non-Break (`collision.attack`), `hit_mod = 0` (no mercy iframes!), `Geddon1` center panel crack!
+--    - Non-Break (`collision.attack`), `hit_mod = 0` (no mercy iframes!), `Geddon1` center panel crack,
+--      followed next tick by `Eff00[0x14]` despawn beam (`0x080A6260`).
 -- =============================================================================
-local QUAKE_ARC_TICKS = 30
+local QUAKE_ARC_TICKS = 29
 local QUAKE_GRAVITY = -0x3C00
-local QUAKE_INIT_VZ = 0x03_A200
+local QUAKE_INIT_VZ = 0x03_6600
+local QUAKE_KETTLE_WAIT_TICKS = 28
 
 type QuakeState = {
     tier: number,
     land_px: number,
     land_py: number,
     arc_ticks: number,
+    kettle_wait: number,
     vz: number,
     dropping: boolean,
     hold: number,
@@ -270,6 +275,7 @@ local QUAKE_KIND = new.kind {
         land_px = "i8",
         land_py = "i8",
         arc_ticks = "u8",
+        kettle_wait = "u8",
         vz = "i32",
         dropping = "bool",
         hold = "u8",
@@ -287,8 +293,10 @@ local QUAKE_KIND = new.kind {
             sprite:load(BOMB_SPRITE)
             sprite.shadow = "with_sprite"
             sprite.palette = 0
-            me.anim, me.anim_loaded = 0, 0xFF
+            sprite:set_flip(me.alliance)
+            me.anim, me.anim_loaded = 1, 0xFF
             s.arc_ticks = QUAKE_ARC_TICKS
+            s.kettle_wait = 0
             s.vz = QUAKE_INIT_VZ
             s.dropping = false
             s.hold = 0
@@ -315,12 +323,20 @@ local QUAKE_KIND = new.kind {
                 return
             end
             if not s.dropping then
+                if s.kettle_wait > 0 then
+                    s.kettle_wait -= 1
+                    me:update_sprite()
+                    if s.kettle_wait == 0 then
+                        s.dropping = true
+                    end
+                    return
+                end
                 s.arc_ticks -= 1
                 if s.arc_ticks > 0 then
                     local vz = int.i32(s.vz + QUAKE_GRAVITY)
                     s.vz = vz
                     local p = me.pos
-                    me.pos = Vec3.new(int.i32(p.x + me.vel.x), p.y, math.max(0x30_0000, int.i32(p.z + vz)))
+                    me.pos = Vec3.new(int.i32(p.x + me.vel.x), p.y, math.max(0, int.i32(p.z + vz)))
                     me:update_sprite()
                     return
                 end
@@ -339,7 +355,8 @@ local QUAKE_KIND = new.kind {
                 sp:set_flip(bit32.bxor(me.alliance, 1))
                 sp.palette = math.clamp(s.tier - 1, 0, 2)
                 me.anim, me.anim_loaded = 4, 0xFF
-                s.dropping = true
+                -- AE2E `0x080A61E6..0x080A61FA`: hold at `z = 48` until `04-11 anim 4` (`28`f) finishes, then drop!
+                s.kettle_wait = QUAKE_KETTLE_WAIT_TICKS
                 me:update_sprite()
                 return
             end
@@ -377,7 +394,8 @@ local QUAKE_KIND = new.kind {
                 battle.region_effects(lx, ly, reg, me.alliance, EXPLOSION_FX, 0)
                 battle.play_sound(PRISM_LAND_SOUND)
                 battle.shake_camera(2, 35)
-                s.hold = 12
+                -- AE2E `0x080A6260`: despawn on the very next frame with `Eff00[0x14]`!
+                s.hold = 1
                 me:update_sprite()
             else
                 battle.effect(me.pos, PUFF_FX)
@@ -410,7 +428,7 @@ local function make_quake_action(id: string, tier: number): Action
                 me.related1 = nil
                 battle.play_sound(THROW_SOUND)
                 local p = me.pos
-                local origin = Vec3.new(p.x, p.y, int.i32(p.z + 0x30_0000))
+                local origin = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
                 local q = battle.spawn(QUAKE_KIND, origin)
                 if q then
                     q.panel_x, q.panel_y = me.panel_x, me.panel_y

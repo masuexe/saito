@@ -665,7 +665,9 @@ local MUMMY_RATTON_KIND = new.kind {
             local c = me.collision
             c:remove()
             me.sprite.white = false
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or c.hit_flags ~= 0 then
                 c:set_region(nil)
@@ -785,7 +787,9 @@ local PHARAOH_CUBE_KIND = new.kind {
                 me:update_sprite_while_dimmed()
                 return
             end
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)

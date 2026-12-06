@@ -479,7 +479,9 @@ PRISM_KIND = new.kind {
             local raw_flags = c.hit_flags
             local raw_elems = c.damage_elements
             local prev_hp = me.hp
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             local took = prev_hp - me.hp
 
@@ -932,7 +934,9 @@ local BLKBOMB_KIND = new.kind {
             local c = me.collision
             c:remove()
             local fire_dmg = c:element_damage(1)
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             if fire_dmg > 0 then
                 -- Ignited by Fire: blasts all panels of whichever side's area BlkBomb sits on!

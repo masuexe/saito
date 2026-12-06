@@ -108,7 +108,9 @@ local RATTON_KIND = new.kind {
             c:remove()
             local raw_flags = c.hit_flags
             local raw_elems = c.damage_elements
-            me:take_damage(0)
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
             me:hit_spark()
             local break_hit = bit32.btest(raw_flags, 0x00000002) or bit32.btest(raw_elems, 0x10)
             if battle.over() or me.hp <= 0 or break_hit or not field.solid(me.panel_x, me.panel_y) then
@@ -263,7 +265,9 @@ local FIRERAT_KIND = new.kind {
             local s = me.state :: FireRatState
             if not s.ignited then
                 local fire_dmg = c:element_damage(1)
-                me:take_damage(0)
+                if me:take_damage(0) < 0 then
+                    me.hp = 0
+                end
                 me:hit_spark()
                 if fire_dmg > 0 then
                     s.ignited = true
