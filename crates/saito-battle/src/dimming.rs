@@ -344,7 +344,8 @@ fn start_telop(b: &mut Battle, r: ObjectRef, side: u8, hidden: TelopHidden) {
     let named = o.telop_chip;
     // A controller's zeroed chip field names the zeroed chip.
     let chip = named.and_then(|c| c.chip.or_else(|| b.zeroed_chip()));
-    let shows_damage = chip.is_some_and(|c| b.content.chip(c).flags.0 & crate::content::ChipFlags::HAS_DAMAGE != 0);
+    let shows_damage = b.game_rules().effects.telop_shows_damage
+        && chip.is_some_and(|c| b.content.chip(c).flags.0 & crate::content::ChipFlags::HAS_DAMAGE != 0);
     let (damage, bonus) = match named {
         Some(c) if shows_damage => (c.damage.unwrap_or(o.damage), c.bonus),
         _ => (0, 0),
@@ -903,5 +904,40 @@ mod tests {
 
         silent.tick(&[crate::input::PlayerTick::default(); 2], crate::battle::TickEvents::default());
         assert!(!silent.silent_cut_in(), "silent_cut_in clears on the next tick");
+    }
+
+    #[test]
+    fn start_telop_uses_explicit_damage_and_respects_telop_shows_damage() {
+        let chip = testing::chip_handle(testing::HEAT);
+        // 1. When telop_shows_damage is true and the controller already folded bonus into o.damage,
+        //    TelopChip.damage keeps the telop at base + bonus instead of (base + bonus) + bonus.
+        let mut b = Battle::new(scenario::setup(), scenario::content());
+        b.tick(&Default::default(), Default::default());
+        let r = b.player(0).unwrap();
+        {
+            let o = b.objects.get_mut(r);
+            o.damage = 110; // pre-folded 30 + 80
+            o.telop_chip = Some(crate::hud::TelopChip { chip: Some(chip), bonus: 80, damage: Some(30), centered: false });
+        }
+        super::start_telop(&mut b, r, 0, super::TelopHidden::No);
+        let t = b.banner.telop.expect("telop shown");
+        assert_eq!((t.damage, t.bonus), (30, 80), "telop must not double-count bonus into damage");
+
+        // 2. When telop_shows_damage is false (EXE2/EXE3), dimming telops show no attack numbers.
+        let mut content = (*scenario::content()).clone();
+        content.rules_mut().effects.telop_shows_damage = false;
+        let mut setup = scenario::setup();
+        testing::on(&mut setup, &content);
+        let mut b2 = Battle::new(setup, std::sync::Arc::new(content));
+        b2.tick(&Default::default(), Default::default());
+        let r2 = b2.player(0).unwrap();
+        {
+            let o = b2.objects.get_mut(r2);
+            o.damage = 110;
+            o.telop_chip = Some(crate::hud::TelopChip { chip: Some(chip), bonus: 80, damage: Some(30), centered: false });
+        }
+        super::start_telop(&mut b2, r2, 0, super::TelopHidden::No);
+        let t2 = b2.banner.telop.expect("telop shown");
+        assert_eq!((t2.damage, t2.bonus, t2.doubled), (0, 0, false), "EXE2/EXE3 dimming telops omit attack numbers");
     }
 }

@@ -5970,7 +5970,7 @@ mod tests {
             step(&mut b_guard, k0, 0);
             for telop in [b_guard.banner.telop, b_guard.remote_telop.telop].into_iter().flatten() {
                 if telop.chip == Some(punisher_chip) {
-                    assert_eq!(telop.damage, 200, "Guardian retaliation Punisher telop must show 200 damage");
+                    assert_eq!(telop.damage, 0, "EXE3 Punisher dimming telop (0x080F9538 -> 0x08010690) must not show damage");
                     assert!(!telop.centered, "Guardian retaliation Punisher telop (banner 0x0D/0x0E) must be sided");
                     saw_punisher_telop = true;
                 }

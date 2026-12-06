@@ -46,6 +46,8 @@ return {
     fade_clear = "past_target",
     banner = { slide_in = 9, hold = 30, slide_out = 9, release = "slides_out", bounces = false },
     telops = "apart",
+    -- A6BE 0x08010732: StartBattleBanner(>=13) renders only the 8-char chip name (no attack power / +bonus).
+    telop_shows_damage = false,
     rng1_per_frame = false,
     chip_icons = "navi_offset",
     used_chip_ticks = 33,
