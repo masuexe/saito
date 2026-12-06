@@ -168,12 +168,12 @@ local rules_def: Rules = {
             end
             if s.stone_ticks > 0 then
                 s.stone_ticks -= 1
-                if navi then
-                    navi:set_status("immobilized", s.stone_ticks > 0 or navi:status_timer("immobilize") > 0)
-                end
                 if s.stone_ticks == 0 then
                     api.set_stone_body(side, 0)
                     battle.play_sound(BODY_END_SOUND)
+                elseif navi then
+                    navi:set_status("immobilized", true)
+                    navi:set_status_timer("immobilize", math.max(navi:status_timer("immobilize"), 2))
                 end
             end
             if s.drop_down_ticks > 0 then

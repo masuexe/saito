@@ -153,6 +153,7 @@ local status = {
         weakness_hit_breaks_form = false,
         weakness_mark = "weak_element_damage",
         paused_navi = "stops_at_control",
+        link_body_hit_mod = 0,
         -- AE2E `Act00_MegaMan` (`0x080851AC`, `0x0808521C`): `BattleIsScreenDimmed` (`0x08010F84`) skips
         -- reaction state timers (Flinch, Paralyze, Freeze, Bubble), Mercy/Invis blink, and body timers while dimmed!
         timers_while_paused = false,

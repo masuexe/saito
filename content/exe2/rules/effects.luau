@@ -24,7 +24,7 @@ return {
     -- AE2E `SpriteStep` (`0x0800212C`) applies part 0's palette nibble immediately when animations initialize
     -- (e.g. `14-02` elemental hit sparks, `14-08` charge glow, `10-0e` cubes, `10-4c` planets, `0c-03` guard shield).
     load_sets_part_palette = true,
-    dimmed_update_steps_on_load = false,
+    dimmed_update_steps_on_load = true,
     immobilized_blinks = false,
     obstacle_actions = "own_from_6",
     full_synchro_aura = {
@@ -57,6 +57,8 @@ return {
     -- AE2E `gStatusVisualTable` (`0x080BB698`): Blind (`14-0b`) sits at `(0, 0)` over the body,
     -- while Confuse (`14-15`) sits at `z = 40` (`0x28`) above the head (`status_mark`).
     status_visual = { place = "status_mark", blind_at_origin = true },
+    -- AE2E `gStatusVisualTable[0]` + `0x080855E4`: `10-0e anim 4` ice block encases MegaMan at `(0, 0, 0)` with 20f alternating blink.
+    ice_visual = { encase_anim = 4, blink_ticks = 20 },
     draw_order = "slots",
     sprite_depth = "ground_and_priority",
     sprite_budget = { tiles = 0x2FF, palettes = 10 },

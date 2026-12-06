@@ -21,6 +21,10 @@ fn default_final_turn() -> Option<u8> {
     Some(15)
 }
 
+pub(crate) fn default_link_body_hit_mod() -> u8 {
+    3
+}
+
 fn deserialize_final_turn<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
@@ -408,6 +412,9 @@ pub struct EffectsRules {
     /// The status visual over a navi (effect object #6): where it sits
     /// and whether it casts a shadow.
     pub status_visual: StatusVisualRules,
+    /// EXE2 vs EXE4–6 frozen ice block visual behavior.
+    #[serde(default)]
+    pub ice_visual: IceVisualRules,
     /// The order the objects of a pool are drawn in. Presentation: the
     /// renderer's.
     pub draw_order: DrawOrder,
@@ -1810,6 +1817,21 @@ pub struct StatusVisualRules {
     pub blind_at_origin: bool,
 }
 
+/// EXE2 encase ice block vs EXE4–6 overlay ice block (`EffectRules::ice_visual`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IceVisualRules {
+    /// Fixed animation index on `SpriteRole::Ice` when encasing the navi at its
+    /// origin `(0, 0, 0)` with XOR visibility (`Some(4)` in EXE2 `10-0e anim 4`).
+    /// `None` uses EXE6's attach-point `0x21` + `(0, +6, +6)` overlay sized by `identity.ice`.
+    #[serde(default)]
+    pub encase_anim: Option<u8>,
+    /// Alternating-blink ticks during which frozen navi and ice block alternate visibility
+    /// before the navi stays fully hidden behind the ice block (`20` in EXE2 `0x080855E4`).
+    #[serde(default)]
+    pub blink_ticks: u8,
+}
+
 /// Where the status visual sits, and the hit marker (`sub_80E8124`'s
 /// offset: EXE6's and EXE5's attach point 5, EXE4's actor record's +6 and
 /// +7, 0x080133E8).
@@ -2285,6 +2307,8 @@ pub struct Rules {
     /// `status`): none for EXE4, which sets none (its body hits for its
     /// object's zeroed damage).
     pub link_body_damage: Option<LinkBodyDamage>,
+    /// Hit modifier applied by a navi's body collision in link battles (`3` in EXE3–6; `0` in EXE2 `0x080850E6`).
+    pub link_body_hit_mod: u8,
     /// How a navi takes a hit's NaviCust bug (rule section `status`, the
     /// navi's game's).
     pub intake: IntakeRules,

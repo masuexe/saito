@@ -1282,7 +1282,7 @@ fn status_shader(b: &mut Battle, r: ObjectRef) {
         let color = if f & f1::VINE_BOUND != 0 { 0x03E0 } else { 0x03FF };
         shader = blink(color);
     }
-    if f & f1::FROZEN != 0 {
+    if f & f1::FROZEN != 0 && b.game_rules().effects.ice_visual.encase_anim.is_none() {
         shader = 0x7E94;
     }
     b.objects.sprite_mut(r).look.set_color_shader(shader);

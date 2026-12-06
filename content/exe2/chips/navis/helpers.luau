@@ -94,6 +94,7 @@ helpers.FX = {
     puff = new.effect { sprite = helpers.SPR.puff, anim = 1, palette = 0, steps = 16 },
     small_puff = new.effect { sprite = helpers.SPR.puff, anim = 0, palette = 0, steps = 16 },
     warp = new.effect { sprite = helpers.SPR.warp_beam, anim = 0, palette = 0, steps = 4 },
+    warp_out = new.effect { sprite = helpers.SPR.warp_beam, anim = 1, palette = 0, steps = 8 },
     splash = new.effect { sprite = helpers.SPR.warp_beam, anim = 4, palette = 0, steps = 4 },
     planet_in = new.effect { sprite = helpers.SPR.warp_beam, anim = 5, palette = 0, steps = 4 },
     heal = new.effect { sprite = helpers.SPR.heal, anim = 0, palette = 0, steps = 16 },
@@ -375,6 +376,47 @@ function helpers.leave_standard(): (me: Object) -> boolean
     end
 end
 
+function helpers.appear_warp(
+    sprite: SpriteAsset,
+    keep_user_shown: boolean?,
+    shadow_mode: ("with_sprite" | "ground" | "hidden")?
+): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            helpers.begin_navi(me, sprite, keep_user_shown, shadow_mode, helpers.SFX.navi_appear)
+            me.visible = false
+            local p = me.pos
+            helpers.dim_effect(Vec3.new(p.x, p.y, int.i32(p.z + 0x10_0000)), helpers.FX.warp, me.alliance)
+            me.timer = 0
+            me.phase_init = 4
+        end
+        local t = me.timer
+        if t == 3 then
+            me.visible = true
+            me.anim, me.anim_loaded = 0, 0xFF
+        end
+        if me.visible then
+            me:update_sprite_while_dimmed()
+        end
+        me.timer = t + 1
+        return me.timer >= 33
+    end
+end
+
+function helpers.leave_warp(): (me: Object) -> boolean
+    return function(me: Object): boolean
+        if me.phase_init == 0 then
+            local p = me.pos
+            helpers.dim_effect(Vec3.new(p.x, p.y, int.i32(p.z + 0x10_0000)), helpers.FX.warp_out, me.alliance)
+            me.visible = false
+            me.timer = 0
+            me.phase_init = 4
+        end
+        me.timer += 1
+        return me.timer >= 33
+    end
+end
+
 function helpers.end_navi(me: Object)
     me:set_action(LEAVE)
 end
@@ -415,10 +457,10 @@ local COMPANION_SPECS: { [number]: CompanionSpec } = {
 
 type CompanionState = { comp_id: number, owner_tag: number }
 
-local function sync_companion_from_owner(me: Object, owner: Object, spec: CompanionSpec)
+local function sync_companion_from_owner(me: Object, owner: Object, spec: CompanionSpec, comp_id: number)
     local p = owner.pos
     me.pos = Vec3.new(p.x, int.i32(p.y + spec.dy * 0x10000), int.i32(p.z + spec.dz * 0x10000))
-    me.visible = owner.visible
+    me.visible = if comp_id == 3 and owner.action <= LEAVE then true else owner.visible
     me.sprite.alpha = owner.sprite.alpha
     me.sprite.mosaic = owner.sprite.mosaic
     if spec.sync_shader then
@@ -450,7 +492,7 @@ local NAVI_COMPANION_KIND = new.kind {
             sp.palette = 0
             sp:set_flip(if spec.faces_right then owner.alliance else bit32.bxor(owner.alliance, 1))
             me.anim, me.anim_loaded = if spec.sync_anim then owner.anim else 0, 0xFF
-            sync_companion_from_owner(me, owner, spec)
+            sync_companion_from_owner(me, owner, spec, s.comp_id)
             me.run_while_dimmed = true
             me:set_lifecycle("update")
             if me.visible then
@@ -470,7 +512,7 @@ local NAVI_COMPANION_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            sync_companion_from_owner(me, owner, spec)
+            sync_companion_from_owner(me, owner, spec, s.comp_id)
             if me.visible then
                 me:update_sprite_while_dimmed()
             end
@@ -490,6 +532,9 @@ function helpers.spawn_companion(owner: Object, comp_id: number, owner_tag: numb
         local cs = comp.state :: CompanionState
         cs.comp_id = comp_id
         cs.owner_tag = owner_tag or 0
+        if owner.related2 == nil then
+            owner.related2 = comp
+        end
     end
     return comp
 end

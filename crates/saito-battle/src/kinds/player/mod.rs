@@ -260,9 +260,9 @@ pub(crate) fn battle_mode(b: &Battle) -> u8 {
     b.round.mode_copy
 }
 
-/// `sub_80107C0`: the hit modifier bodies inflict (3 in link battles).
+/// `sub_80107C0`: the hit modifier bodies inflict (`3` in EXE3–6 link battles, `0` in EXE2 `0x080850E6`).
 fn body_hit_modifier(b: &Battle) -> u8 {
-    if is_link(b) { 3 } else { 0 }
+    if is_link(b) { b.game_rules().link_body_hit_mod } else { 0 }
 }
 
 /// A navi's body's collision types: what it is (floating or not) and what

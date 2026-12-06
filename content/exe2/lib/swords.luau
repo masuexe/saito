@@ -29,7 +29,7 @@ local STEP_DEPART_FX = new.effect { sprite = WARP_BEAM_SPRITE, anim = 2, palette
 local STEP_ARRIVE_FX = new.effect { sprite = WARP_BEAM_SPRITE, anim = 3, palette = 0, steps = 4 }
 
 local STEP_REQUIRE = 0x00010000
-local STEP_FORBID = 0x38000000
+local STEP_FORBID = 0x3F800000
 
 local function spawn_sword_hit(me: Object, x: number, y: number, z: number, h: SwordHit, word: number)
     local elem = bit32.band(me.attack_element, 0x07)

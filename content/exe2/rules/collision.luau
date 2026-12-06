@@ -44,4 +44,8 @@ collision.attack_object = new.collision { side0 = 0xa0000000, side1 = 0x50000000
 -- collides with opposing Navis/obstacles + neutral obstacles, while ignoring own side's Navi/own_object!
 collision.elemball_target = new.collision { side0 = 0xd5800f02, side1 = 0xea800f02, row_offset = 0x128 }
 
+-- AE2E `gCollisionMaskTable[0x24]` (`Atk1C_ElemBall` / `Atk27_TreeBomSeed` `self_idx`):
+-- Non-crushing (no Break `0x02`, no neutral-obstacle `0x00800000`) so overlapping RockCube/GutsCube does NOT crush!
+collision.elemball_self = new.collision { side0 = 0x03010000, side1 = 0x03010000, row_offset = 0x120 }
+
 return collision

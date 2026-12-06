@@ -63,7 +63,7 @@ SHOCK_CELL_KIND = new.kind {
             sprite:load(if s.is_bgredwav then BGREDWAV_SPRITE else SHOCKWAVE_SPRITE)
             sprite.shadow = "with_sprite"
             sprite.palette = 0
-            sprite:set_flip(bit32.bxor(me.alliance, 1))
+            sprite:set_flip(if s.is_bgredwav then me.alliance else bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = s.anim_id, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
@@ -223,7 +223,7 @@ local BGREDWAV_ACTION = new.action {
                         cell:set_damage_word(damage)
                         local cs = cell.state :: ShockCellState
                         cs.step_ticks = 20
-                        cs.life = 28
+                        cs.life = 24
                         cs.anim_id = 0
                         cs.is_bgredwav = true
                     end

@@ -404,6 +404,7 @@ pub(super) fn paralysis(b: &mut Battle, r: ObjectRef) {
 
 /// Action 6, `sub_8017688`: frozen; loses the flash and invulnerability.
 pub(super) fn freeze(b: &mut Battle, r: ObjectRef) {
+    let ice = b.game_rules().effects.ice_visual;
     if b.objects.get(r).phase_init == 0 {
         // sub_800F3B0: no per-form hook.
         coll_mut(b, r).status_timers[timer::FLASH] = 0;
@@ -412,8 +413,23 @@ pub(super) fn freeze(b: &mut Battle, r: ObjectRef) {
         let reaction = b.game_rules().effects.player_anims.reaction;
         enter_reaction(b, r, reaction);
         finish_reaction_entry(b, r, !plain(b));
+        if ice.encase_anim.is_some() {
+            b.objects.get_mut(r).timer = ice.blink_ticks as u16;
+        }
+    }
+    if ice.encase_anim.is_some() {
+        let o = b.objects.get_mut(r);
+        if o.timer > 0 {
+            o.timer -= 1;
+            o.set_visible(o.timer & 1 != 0);
+        } else {
+            o.set_visible(false);
+        }
     }
     if mash(b, r, timer::FREEZE, f1::FROZEN) {
+        if ice.encase_anim.is_some() {
+            b.objects.get_mut(r).set_visible(true);
+        }
         end_reaction(b, r);
     }
 }

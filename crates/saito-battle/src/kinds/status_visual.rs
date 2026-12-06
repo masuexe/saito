@@ -102,10 +102,12 @@ fn init(b: &mut Battle, r: ObjectRef) {
     // (`sprite_noShadow`: its first part drawn with the rest, EXE4's too,
     // 0x080E2302.)
     s.look.shadow = crate::object::sprite::Shadow::WithSprite;
+    let status = vars(b, r);
+    let blind_origin = status == Status::Blindness && b.game_rules().effects.status_visual.blind_at_origin;
     let o = b.objects.get_mut(r);
     o.flags &= !flags::NO_SPRITE_UPDATE;
     o.set_visible(true);
-    let flip = o.alliance ^ o.flip;
+    let flip = if blind_origin { 0 } else { o.alliance ^ o.flip };
     b.objects.sprite_mut(r).look.set_flip(flip);
     let o = b.objects.get_mut(r);
     o.state = state::UPDATE;
@@ -119,14 +121,17 @@ fn init(b: &mut Battle, r: ObjectRef) {
 /// (hidden from a blind viewer on the other side, and off the field), and
 /// end once the owner no longer has the status.
 fn follow(b: &mut Battle, r: ObjectRef) {
-    if b.is_dimmed() {
+    let status = vars(b, r);
+    let rules = b.game_rules().effects.status_visual;
+    let blind_origin = status == Status::Blindness && rules.blind_at_origin;
+    let dimmed = b.is_dimmed();
+    if dimmed && !blind_origin {
         return;
     }
-    let status = vars(b, r);
     b.objects.get_mut(r).set_visible(true);
     b.hide_from_blind(r);
     let o = b.objects.get_mut(r);
-    if status == Status::Confusion {
+    if status == Status::Confusion && !dimmed {
         let t = o.timer as i32 - 1;
         o.timer = t as u16;
         if t <= 0 {
@@ -135,9 +140,8 @@ fn follow(b: &mut Battle, r: ObjectRef) {
         }
     }
     let owner = b.objects.get(r).related[0].expect("a status visual without its owner");
-    let rules = b.game_rules().effects.status_visual;
     let place = rules.place;
-    let (dx, dz) = if status == Status::Blindness && rules.blind_at_origin {
+    let (dx, dz) = if blind_origin {
         (0, 0)
     } else {
         match place {
@@ -158,7 +162,9 @@ fn follow(b: &mut Battle, r: ObjectRef) {
     o.pos.x = p.x.wrapping_add(dx << 16);
     o.pos.y = p.y;
     o.pos.z = p.z.wrapping_add(dz << 16);
-    if place == StatusVisualPlace::AttachPoint {
+    if blind_origin {
+        b.copy_visibility(owner, r);
+    } else if place == StatusVisualPlace::AttachPoint {
         crate::kinds::common::set_panels_from_coordinates(b, r);
         let o = b.objects.get_mut(r);
         if !crate::field::is_valid(o.panel.x, o.panel.y) {
@@ -173,5 +179,7 @@ fn follow(b: &mut Battle, r: ObjectRef) {
         b.objects.free(r);
         return;
     }
-    crate::kinds::common::update_sprite_while_dimmed(b, r);
+    if !dimmed {
+        crate::kinds::common::update_sprite_while_dimmed(b, r);
+    }
 }
