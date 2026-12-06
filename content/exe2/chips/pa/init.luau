@@ -1213,6 +1213,7 @@ local TIMEBOM_PLUS_OBJ = new.kind {
                 return
             end
             me:setup_collision(collision.neutral_object, collision.everything, 3)
+            me.collision.self_damage = 0
             me.collision:set_region(nil)
             me.collision:present()
             me:set_lifecycle("update")
@@ -1501,6 +1502,7 @@ local POISPHAR_OBJ = new.kind {
             end
             -- AE2E `0x080B5252..0x080B5256`: allocate slot with collision disabled until landing.
             me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
+            me.collision.self_damage = 0
             me.collision:set_region(nil)
             me:set_lifecycle("update")
             if battle.dimmed() then

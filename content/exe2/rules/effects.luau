@@ -54,7 +54,9 @@ return {
     used_chips_end_early = false,
     bug_flicker = false,
     panel_trail = "always",
-    status_visual = { place = "status_mark" },
+    -- AE2E `gStatusVisualTable` (`0x080BB698`): Blind (`14-0b`) sits at `(0, 0)` over the body,
+    -- while Confuse (`14-15`) sits at `z = 40` (`0x28`) above the head (`status_mark`).
+    status_visual = { place = "status_mark", blind_at_origin = true },
     draw_order = "slots",
     sprite_depth = "ground_and_priority",
     sprite_budget = { tiles = 0x2FF, palettes = 10 },

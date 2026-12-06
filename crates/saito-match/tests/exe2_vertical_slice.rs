@@ -5708,3 +5708,287 @@ fn exe2_batch3_s254_standard_chips_rom_fidelity() {
         assert!(mine_panels_seen.len() >= 3, "Mine must hop across multiple enemy panels during dimmed roulette (saw {mine_panels_seen:?})!");
     }
 }
+
+#[test]
+fn exe2_elemball_sparker_burner_rom_fidelity() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let idle = PlayerTick::default();
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+    let normal_side = builds.new_build(&content, "").unwrap();
+
+    let make_side = |base: &Side, entries: &[(&str, char)], reg: Option<u8>| {
+        let mut s = base.clone();
+        s.set_folder(&content, &make_folder(&content, entries, ("cannon", '*'), reg)).unwrap();
+        s
+    };
+
+    let start_both = |s0: &Side, p0_chips: &[&str], s1: &Side, p1_chips: &[&str]| -> Battle {
+        let h0: Vec<_> = p0_chips.iter().map(|k| ids::chip(&content, "exe2", k).unwrap()).collect();
+        let h1: Vec<_> = p1_chips.iter().map(|k| ids::chip(&content, "exe2", k).unwrap()).collect();
+        for seed in 1..=200u32 {
+            let mut m = Match { sides: [s0.clone(), s1.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let (Some(scr0), Some(scr1)) = (b.custom.sides[0].screen.as_ref(), b.custom.sides[1].screen.as_ref()) else {
+                continue;
+            };
+            let mut picks0 = Vec::new();
+            let mut used0 = vec![false; scr0.hand_size as usize];
+            for &want in &h0 {
+                if let Some(i) = (0..scr0.hand_size as usize).find(|&i| !used0[i] && slot_chip(&b, 0, i).is_some_and(|fc| fc.id == want)) {
+                    used0[i] = true;
+                    picks0.push(ScreenChoice::Pick(i as u8));
+                }
+            }
+            let mut picks1 = Vec::new();
+            let mut used1 = vec![false; scr1.hand_size as usize];
+            for &want in &h1 {
+                if let Some(i) = (0..scr1.hand_size as usize).find(|&i| !used1[i] && slot_chip(&b, 1, i).is_some_and(|fc| fc.id == want)) {
+                    used1[i] = true;
+                    picks1.push(ScreenChoice::Pick(i as u8));
+                }
+            }
+            if picks0.len() != h0.len() || picks1.len() != h1.len() {
+                continue;
+            }
+            let mut m2 = Match { sides: [s0.clone(), s1.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m2.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut b2 = Battle::new(m2.round(&content, seed), content.clone());
+            let (mut i0, mut i1) = (0usize, 0usize);
+            for _ in 0..500 {
+                let in0 = if let Some(scr) = b2.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
+                    if scr.phase.is_picking() && i0 < picks0.len() {
+                        let c = picks0[i0];
+                        i0 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                let in1 = if let Some(scr) = b2.custom.sides[1].screen.as_ref().filter(|s| s.phase.chooses()) {
+                    if scr.phase.is_picking() && i1 < picks1.len() {
+                        let c = picks1[i1];
+                        i1 += 1;
+                        PlayerTick { choice: Some(c), ..Default::default() }
+                    } else {
+                        ok.clone()
+                    }
+                } else {
+                    idle.clone()
+                };
+                b2.tick(&[in0, in1], TickEvents::default());
+                if !b2.paused && b2.round.battle_time > 15 {
+                    b2.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+                    return b2;
+                }
+            }
+        }
+        panic!("could not draw {p0_chips:?} vs {p1_chips:?} in 200 seeds");
+    };
+
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+
+    // 1. AquaBall over own DblSnsr: Class-1 eviction destroys DblSnsr cleanly, AquaBall spawns
+    //    `elemball-counter` ("14-13", unmirrored on Console 1, hidden_parts for `10`), and deals
+    //    EXACTLY 10 Aqua damage to P1 (no spurious damage absorption from DblSnsr)!
+    {
+        let p0_s = make_side(&normal_side, &[("dblsnsr", '*'), ("dblsnsr", '*'), ("aquaball", '*'), ("aquaball", '*')], Some(0));
+        let mut b = start_both(&p0_s, &["dblsnsr", "aquaball"], &normal_side, &[]);
+        let p1 = b.player(1).unwrap();
+        // Place DblSnsr at (3, 2) and wait for dimming to finish
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..160 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if !b.is_dimmed() && b.objects.in_order().into_iter().any(|r| spr_name(b.objects.sprite(r)) == Some("sensor")) {
+                break;
+            }
+        }
+        assert!(!b.is_dimmed(), "DblSnsr dimming must finish before casting AquaBall");
+        assert!(
+            b.objects.in_order().into_iter().any(|r| spr_name(b.objects.sprite(r)) == Some("sensor")),
+            "DblSnsr must be active on field before AquaBall"
+        );
+        // Cast AquaBall at (3, 2) — must evict DblSnsr and NOT absorb 100 damage!
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_counter_10 = false;
+        let mut counter_unmirrored_c1 = false;
+        let mut sensor_still_alive_after_evict = false;
+        // Exact AE2E Eff18 hidden_parts for `10`: tens=1 (bit 21 = 0x0020_0000), ones=0 (bit 2 = 0x0000_0004)
+        let expected_mask_10: u32 = 0xFFFF_FFFC & !0x0020_0000 & !0x0000_0004;
+        for tick in 0..240 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if tick > 15 && b.objects.in_order().into_iter().any(|r| spr_name(b.objects.sprite(r)) == Some("sensor")) {
+                sensor_still_alive_after_evict = true;
+            }
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("elemball-counter") {
+                    if sp.look.hidden_parts == expected_mask_10 {
+                        saw_counter_10 = true;
+                    }
+                    if sp.look.for_other().hflip {
+                        counter_unmirrored_c1 = true;
+                    }
+                }
+            }
+        }
+        assert!(!sensor_still_alive_after_evict, "AquaBall (Class 1) must evict own DblSnsr cleanly!");
+        assert!(saw_counter_10, "AquaBall must display 14-13 Eff18 counter with exact hidden_parts for 10!");
+        assert!(counter_unmirrored_c1, "Eff18 14-13 counter must keep digits unmirrored on Console 1!");
+        assert_eq!(
+            b.objects.get(p1).hp,
+            990,
+            "AquaBall must deal exactly 10 Aqua damage (not absorb DblSnsr's 100 dmg)!"
+        );
+    }
+
+    // 2. ElecBall charged by friendly Cannon (10 + 40 = 50) then detonating on opponent's passive
+    //    Meteor9 rod: counter updates to `50`, Cannon does NOT detonate the orb, and contacting
+    //    opponent's Meteor9 rod blasts P1's turf for EXACTLY 50 Elec (NOT 50 + 60)!
+    {
+        let p0_s = make_side(&normal_side, &[("elecball", '*'), ("elecball", '*'), ("cannon", '*'), ("cannon", '*')], Some(0));
+        let p1_s = make_side(&normal_side, &[("meteor9", '*'); 4], Some(0));
+        let mut b = start_both(&p0_s, &["elecball", "cannon"], &p1_s, &["meteor9"]);
+        let p1 = b.player(1).unwrap();
+        // Move P1 back to (6, 2) (`keys::LEFT` on side 1's mirrored console) so Meteor9 lands at (5, 2),
+        // giving P0 time after ElecBall's 65f summon pose to fire Cannon into ElecBall before it hits (5, 2)!
+        for _ in 0..16 {
+            b.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p1).panel.x, 6);
+        // P1 places Meteor9 rod at (5, 2) and wait for dimming to finish
+        b.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        for _ in 0..160 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if !b.is_dimmed() && b.objects.in_order().into_iter().any(|r| spr_name(b.objects.sprite(r)) == Some("meteor-rod")) {
+                break;
+            }
+        }
+        assert!(!b.is_dimmed(), "Meteor9 dimming must finish before casting ElecBall");
+        // P0 launches ElecBall at (3, 2)
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..70 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
+        // P0 fires Cannon (40 dmg) into ElecBall while it is drifting through (4, 2) toward Meteor9 at (5, 2)
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        // Exact Eff18 hidden_parts for `50`: tens=5 (0x0800_0000 >> 10 = 0x0002_0000), ones=0 (0x0000_0004)
+        let expected_mask_50: u32 = 0xFFFF_FFFC & !0x0002_0000 & !0x0000_0004;
+        let mut saw_counter_50 = false;
+        for _ in 0..160 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("elemball-counter") && sp.look.hidden_parts == expected_mask_50 {
+                    saw_counter_50 = true;
+                }
+            }
+        }
+        assert!(saw_counter_50, "ElecBall must absorb Cannon (+40 -> 50) and update 14-13 Eff18 counter without detonating on Cannon!");
+        assert_eq!(
+            b.objects.get(p1).hp,
+            950,
+            "ElecBall contacting opponent's Meteor9 rod must deal exactly 50 Elec (not absorb rod's 60 dmg)!"
+        );
+    }
+
+    // 3. Sparker (`ChipAct48`): Elec-Style gated, drains caster HP (-1 HP / +1 Elec dmg per 2f,
+    //    NO +100 cap, floors safely at 1 HP), hits 3x3 (`regions.square`) around caster, and
+    //    renders `sparker-fx` ("10-54")!
+    {
+        let mut elec_side = normal_side.clone();
+        builds.take_preset(&content, &mut elec_side, "style_type", "custom").unwrap();
+        builds.take_preset(&content, &mut elec_side, "style_element", "elec").unwrap();
+        let p0_sp = make_side(&elec_side, &[("areagrab", '*'), ("areagrab", '*'), ("sparker", '*'), ("sparker", '*')], Some(0));
+        let mut b = start_both(&p0_sp, &["areagrab", "sparker"], &normal_side, &[]);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        // AreaGrab column 4 so P0 can stand at (4, 2) and P1 can step to (5, 1) (diagonal in 3x3 square!)
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_dim = b.is_dimmed();
+        for _ in 0..240 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(!b.is_dimmed(), "AreaGrab dim must finish before moving");
+        // Move P0 to (4, 2) and P1 up to (5, 1)
+        for _ in 0..32 {
+            b.tick(
+                &[PlayerTick { held: keys::RIGHT, ..Default::default() }, PlayerTick { held: keys::UP, ..Default::default() }],
+                TickEvents::default(),
+            );
+        }
+        assert_eq!((b.objects.get(p0).panel.x, b.objects.get(p0).panel.y), (4, 2));
+        assert_eq!((b.objects.get(p1).panel.x, b.objects.get(p1).panel.y), (5, 1));
+        let hp0_before = b.objects.get(p0).hp;
+        // Hold A for 250 frames -> drains 125 HP (exceeding old fake +100 cap!) for 100 + 125 = 225 Elec!
+        for _ in 0..250 {
+            b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        let mut saw_sparker_fx = false;
+        for _ in 0..50 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            if b.objects.in_order().into_iter().any(|r| spr_name(b.objects.sprite(r)) == Some("sparker-fx")) {
+                saw_sparker_fx = true;
+            }
+        }
+        let drained = hp0_before - b.objects.get(p0).hp;
+        assert!(drained >= 120, "Sparker must drain caster HP (-1/2f, no +100 cap), got drained={drained}");
+        assert!(saw_sparker_fx, "Sparker must spawn 10-54 sparker-fx!");
+        assert_eq!(
+            b.objects.get(p1).hp,
+            1000 - (100 + drained),
+            "Sparker must hit 3x3 diagonal (5, 1) for 100 + drained ({}) Elec!",
+            drained
+        );
+
+        // Floor-at-1-HP safety check: starting at 10 HP and holding A for 60f must stop at 1 HP!
+        let p0_low = make_side(&elec_side, &[("sparker", '*'); 5], Some(0));
+        let mut b_low = start_both(&p0_low, &["sparker"], &normal_side, &[]);
+        let p0l = b_low.player(0).unwrap();
+        b_low.objects.get_mut(p0l).hp = 10;
+        for _ in 0..60 {
+            b_low.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        assert_eq!(b_low.objects.get(p0l).hp, 1, "Sparker HP drain must stop safely at 1 HP!");
+    }
+
+    // 4. MagnetMn Blind visual (`14-0b`, AE2E `gStatusVisualTable[1]`): sits at `(0, 0)` over the
+    //    blinded Navi's body (`pos.z == p1.pos.z`), NOT floating at `z = 50` above its helmet!
+    {
+        let p0_mag = make_side(&normal_side, &[("magnetmn", '*'); 5], Some(0));
+        let mut b = start_both(&p0_mag, &["magnetmn"], &normal_side, &[]);
+        let p1 = b.player(1).unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_blind_at_body = false;
+        for _ in 0..240 {
+            b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for r in b.objects.in_order() {
+                if spr_name(b.objects.sprite(r)) == Some("blind-fx") {
+                    assert_eq!(
+                        b.objects.get(r).pos.z,
+                        b.objects.get(p1).pos.z,
+                        "EXE2 Blind visual (14-0b) must sit at z=0 over the Navi's body, not above its head!"
+                    );
+                    saw_blind_at_body = true;
+                }
+            }
+        }
+        assert!(saw_blind_at_body, "MagnetMn hit must spawn 14-0b Blind visual at body origin!");
+    }
+}

@@ -10,6 +10,7 @@ local attachment = require("../objects/attachment")
 local bombs = require("../lib/bombs")
 local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
+local looks = require("@exelib/looks")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
@@ -18,6 +19,7 @@ local BOMB_SPRITE = asset.sprite("bomb")
 local IRON_BALL_SPRITE = asset.sprite("spreader-burst") -- AE2E `Atk05` (`0x080A62C0`): `"10-09"`
 local FREEZBOM_SPRITE = asset.sprite("freezbom") -- AE2E `Atk8A` (`0x080B7DC0`): `"0c-36"`
 local ELEMBALL_SPRITE = asset.sprite("elemball") -- AE2E `Atk1C` (`0x080A8A9C`): `"10-1a"`
+local ELEMBALL_COUNTER_SPRITE = asset.sprite("elemball-counter") -- AE2E `Eff18` (`0x080BC190`): `"14-13"`
 local BLKBOMB_SPRITE = asset.sprite("blkbomb")
 local PRISM_THROWN_SPRITE = asset.sprite("prism-thrown")
 local PRISM_THROWN_LOOK = attachment.look { sprite = PRISM_THROWN_SPRITE, palette = 0 }
@@ -454,6 +456,7 @@ PRISM_KIND = new.kind {
                     return
                 end
                 me:setup_collision(collision.neutral_object, collision.everything, 3)
+                me.collision.self_damage = 0
                 me.collision:set_region(regions.single)
                 me.collision:present()
                 obstacle.register(me, me.alliance, 1)
@@ -713,6 +716,7 @@ local TREEBOM_KIND = new.kind {
                 me.hp, me.max_hp = 32000, 32000
                 if me:create_collision() then
                     me:setup_collision(collision.neutral_object, collision.everything, 0)
+                    me.collision.self_damage = 0
                     me.collision:set_region(regions.single)
                     me.collision:present()
                 end
@@ -924,6 +928,7 @@ local BLKBOMB_KIND = new.kind {
                     return
                 end
                 me:setup_collision(collision.neutral_object, collision.everything, 3)
+                me.collision.self_damage = 0
                 me.collision:set_region(regions.single)
                 me.collision:present()
                 s.landed = true
@@ -992,27 +997,138 @@ local BLKBOMB_KIND = new.kind {
 }
 
 -- =============================================================================
--- 5. AquaBall / ElecBall / HeatBall (Chips 100..102, AE2E `ChipAct25` `0x0808788E` & `Atk1C` `0x080A8A9C`):
+-- 5. AquaBall / ElecBall / HeatBall (Chips 100..102, AE2E `ChipAct25` `0x0808788E`,
+--    `Atk1C` `0x080A8A9C`, and `Eff18` `0x080BC190`):
 --    Class-1 slow-drifting orb (`vx = 0x00_9999` = `0.6 px/f`, `"10-1a"` pal `0/1/2`, SFX `0xAB`):
+--    - Displays floating 3-digit counter `1..999` via `"14-13"` (`Eff18`, `z + 48 px`, `SpriteNoMirrorFlip`).
+--    - Vertical sine bobbing (`phase += 2`, `±6 px` around `z = 24 px`, `0x080A8C16`).
+--    - Checks contact (`0x3F800000` Navi/obstacle — NEVER projectiles) BEFORE absorbing damage (`0x080A8D5A`):
+--      touching any enemy Navi, enemy obstacle, or neutral obstacle immediately blasts ALL 9 PANELS
+--      of the side owning `(panel_x, panel_y)` (`hit_mod = 3`) using the current accumulated counter.
+--    - Opposing push (`0x0800`/`0x0400`, `0x080A8E18`) reverses direction & target alliance.
 --    - Popped harmlessly if hit by its elemental weakness (`Elec` vs Aqua, `Wood` vs Elec, `Aqua` vs Heat).
---    - Absorbs any other incoming hit's damage up to `999` (`0x03E7`), playing SFX `0x6F`.
---    - Touching any actor/obstacle blasts ALL 9 PANELS of the side owning `(panel_x, panel_y)` (`hit_mod = 3`)!
+--    - Absorbs any other incoming attack's damage up to `999` (`0x03E7`), playing SFX `0x6F`.
 -- =============================================================================
 type ElemBallState = {
     counter: number,
     init_ticks: number,
+    bob_phase: number,
 }
 
-local function other_obstacle_or_actor_at(me: Object, px: number, py: number): boolean
-    if actor_on_panel(px, py, nil) then
-        return true
+-- Matches `navi` (`0x0C`), `own_body` (`0x03`), `own_object` (`0x30`), `neutral_object` (`0x00800000`),
+-- excluding pure attacks/projectiles (`0x80000000` / `0x40000000`) — exact AE2E `0x3E000040` semantics.
+local ELEMBALL_CONTACT_MASK = 0x3F800000
+
+-- Exact AE2E `0x08004A6C` integer sine table (256 = 1.0, quarter-wave indices 0..64):
+local SIN_Q256: { number } = {
+    0, 6, 12, 18, 25, 31, 37, 43, 49, 56, 62, 68, 74, 80, 86, 92,
+    97, 103, 109, 115, 120, 126, 131, 136, 142, 147, 152, 157, 162, 167, 171, 176,
+    181, 185, 189, 193, 197, 201, 205, 209, 212, 216, 219, 222, 225, 228, 231, 234,
+    236, 238, 241, 243, 244, 246, 248, 249, 251, 252, 253, 254, 254, 255, 255, 255,
+    256,
+}
+
+local function sin256(phase: number): number
+    local p = phase % 256
+    if p <= 64 then
+        return SIN_Q256[p + 1]
+    elseif p <= 128 then
+        return SIN_Q256[129 - p]
+    elseif p <= 192 then
+        return -SIN_Q256[p - 127]
+    else
+        return -SIN_Q256[257 - p]
     end
-    for _, obj in field.all_objects() do
-        if obj ~= me and obj.active and obj.panel_x == px and obj.panel_y == py and obstacle.present(obj) then
-            return true
+end
+
+-- Exact AE2E `Eff18` (`0x080BC1E4..0x080BC274`) 3-digit bitmask table for `"14-13"` (`hidden_parts`):
+local ELEMBALL_DIGIT_BITS: { [number]: number } = {
+    [0] = 0x00400000,
+    [1] = 0x80000000,
+    [2] = 0x40000000,
+    [3] = 0x20000000,
+    [4] = 0x10000000,
+    [5] = 0x08000000,
+    [6] = 0x04000000,
+    [7] = 0x02000000,
+    [8] = 0x01000000,
+    [9] = 0x00800000,
+}
+
+local function elemball_counter_hidden_parts(value: number): number
+    local n = math.clamp(math.floor(value), 0, 999)
+    local mask = 0xFFFFFFFC
+    local hundreds = math.floor(n / 100)
+    local rem = n % 100
+    local tens = math.floor(rem / 10)
+    local ones = rem % 10
+    if hundreds ~= 0 then
+        mask = bit32.band(mask, bit32.bnot(ELEMBALL_DIGIT_BITS[hundreds]))
+    end
+    if tens ~= 0 or hundreds ~= 0 then
+        mask = bit32.band(mask, bit32.bnot(bit32.rshift(ELEMBALL_DIGIT_BITS[tens], 10)))
+    end
+    mask = bit32.band(mask, bit32.bnot(bit32.rshift(ELEMBALL_DIGIT_BITS[ones], 20)))
+    return mask
+end
+
+local ELEMBALL_COUNTER_KIND = new.kind {
+    id = "bomb/elemball-counter",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            local orb = me.related1
+            if battle.over() or not orb or not orb.active or not orb.visible then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(ELEMBALL_COUNTER_SPRITE)
+            sp.shadow = "with_sprite"
+            -- AE2E `Eff18` (`0x080BC1D6` `SpriteNoMirrorFlip`): keep digits unmirrored on Console 1!
+            looks.by_console(sp, "hflip", false, true)
+            me.anim, me.anim_loaded = 0, 0xFF
+            local es = orb.state :: ElemBallState
+            sp.hidden_parts = elemball_counter_hidden_parts(es.counter)
+            local op = orb.pos
+            me.pos = Vec3.new(op.x, op.y, int.i32(op.z + 0x30_0000))
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local orb = me.related1
+            if battle.over() or not orb or not orb.active or not orb.visible then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local es = orb.state :: ElemBallState
+            me.sprite.hidden_parts = elemball_counter_hidden_parts(es.counter)
+            local op = orb.pos
+            me.pos = Vec3.new(op.x, op.y, int.i32(op.z + 0x30_0000))
+            if not battle.dimmed() then
+                me:update_sprite()
+            end
+        else
+            me:destroy()
         end
+    end,
+}
+
+local function teardown_elemball(me: Object, c: Collision?)
+    if c then
+        c:set_region(nil)
     end
-    return false
+    local counter_fx = me.related1
+    if counter_fx and counter_fx.active then
+        counter_fx.visible = false
+        counter_fx:set_lifecycle("destroy")
+    end
+    me.related1 = nil
+    obstacle.unregister(me)
+    me.visible = false
+    me:set_lifecycle("destroy")
 end
 
 local ELEMBALL_KIND = new.kind {
@@ -1021,6 +1137,7 @@ local ELEMBALL_KIND = new.kind {
     state = {
         counter = "u16",
         init_ticks = "u8",
+        bob_phase = "u8",
     },
     update = function(me: Object)
         local l = me.lifecycle
@@ -1043,15 +1160,24 @@ local ELEMBALL_KIND = new.kind {
             me.hp, me.max_hp = 32000, 32000
             s.counter = math.clamp(me.damage, 1, 999)
             s.init_ticks = 8
+            s.bob_phase = 0
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
                 return
             end
-            me:setup_collision(collision.neutral_object, collision.everything, 0)
+            -- AE2E `0x080A8B30`: zero `obj[+0x2C]` so the floating orb deals 0 passive contact damage!
+            me:setup_collision(collision.neutral_object, collision.elemball_target, 0)
+            me.collision.self_damage = 0
             me.collision:set_region(regions.single)
-            me.collision:present()
-            obstacle.register(me, me.alliance, 1)
+            -- Do NOT call `present()` in `init` (matching ROM `0x080A8B56`), so any Class-1 obstacle
+            -- evicted on spawn finishes teardown before ElemBall begins colliding.
+            local counter_fx = battle.spawn(ELEMBALL_COUNTER_KIND)
+            if counter_fx then
+                counter_fx.related1 = me
+                counter_fx.alliance = me.alliance
+                me.related1 = counter_fx
+            end
             battle.play_sound(BUBBLE_WRAP_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
@@ -1059,10 +1185,7 @@ local ELEMBALL_KIND = new.kind {
             local c = me.collision
             c:remove()
             if battle.over() or me.hp == 0 then
-                c:set_region(nil)
-                obstacle.unregister(me)
-                me.visible = false
-                me:set_lifecycle("destroy")
+                teardown_elemball(me, c)
                 return
             end
             if battle.dimmed() then
@@ -1072,30 +1195,11 @@ local ELEMBALL_KIND = new.kind {
             me.sprite.white = false
             local s = me.state :: ElemBallState
 
-            -- Weakness check (`0x080A8D6E`): Elec (3) pops AquaBall (2), Wood (4) pops ElecBall (3), Aqua (2) pops HeatBall (1)!
-            local weak_elem = if me.element == 2 then 3 elseif me.element == 3 then 4 else 2
-            local weak_dmg = c:element_damage(weak_elem)
-            local prev_hp = me.hp
-            me:take_damage(0)
-            local absorbed = prev_hp - me.hp
-            me.hp = 32000
-            if weak_dmg > 0 then
-                c:set_region(nil)
-                obstacle.unregister(me)
-                battle.effect(me.pos, PUFF_FX)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
-            if absorbed > 0 then
-                s.counter = math.min(999, s.counter + absorbed)
-                me:set_damage_word(int.u32(s.counter + me.stamina * 0x10000))
-                me.sprite.white = true
-                battle.play_sound(HIT_SOUND)
-            end
-
-            -- Contact check (`0x080A8B96`): touching any actor/obstacle blasts the 9-panel turf under the ball!
-            if other_obstacle_or_actor_at(me, me.panel_x, me.panel_y) then
+            -- Contact check FIRST (`0x080A8D5A..0x080A8D62`, `0x080A8B88..0x080A8B9C`):
+            -- touching any enemy actor, enemy obstacle, or neutral obstacle skips absorption
+            -- and blasts all 9 panels of the turf owning `(panel_x, panel_y)`!
+            local hf = c.hit_flags
+            if bit32.band(hf, ELEMBALL_CONTACT_MASK) ~= 0 then
                 local pnl = field.panel(me.panel_x, me.panel_y)
                 local turf_side = if pnl then pnl.alliance else bit32.bxor(me.alliance, 1)
                 local area = regions.area[turf_side]
@@ -1122,11 +1226,35 @@ local ELEMBALL_KIND = new.kind {
                     else HEAT_BURST_SOUND
                 battle.region_effects(me.panel_x, me.panel_y, area, turf_side, burst_fx, 0)
                 battle.play_sound(burst_sfx)
-                c:set_region(nil)
-                obstacle.unregister(me)
-                me.visible = false
-                me:set_lifecycle("destroy")
+                teardown_elemball(me, c)
                 return
+            end
+
+            -- Push / Wind direction reversal (`0x080A8E18`): opposing pushing bit flips alliance & velocity.
+            local opp_push_bit = if me.alliance == 0 then 0x00000800 else 0x00000400
+            if bit32.band(hf, opp_push_bit) ~= 0 then
+                me.alliance = bit32.bxor(me.alliance, 1)
+                me.flip = me.alliance
+                me:reset_collision_types(collision.neutral_object, collision.elemball_target, 0)
+                me.collision.self_damage = 0
+            end
+
+            -- Weakness check (`0x080A8D6E`): Elec (3) pops AquaBall (2), Wood (4) pops ElecBall (3), Aqua (2) pops HeatBall (1)!
+            local weak_elem = if me.element == 2 then 3 elseif me.element == 3 then 4 else 2
+            local weak_dmg = c:element_damage(weak_elem)
+            local prev_hp = me.hp
+            local remain = me:take_damage(0)
+            local absorbed = if remain < 0 then prev_hp else (prev_hp - me.hp)
+            me.hp = 32000
+            if weak_dmg > 0 then
+                battle.effect(me.pos, PUFF_FX)
+                teardown_elemball(me, c)
+                return
+            end
+            if absorbed > 0 then
+                s.counter = math.min(999, s.counter + absorbed)
+                me.sprite.white = true
+                battle.play_sound(HIT_SOUND)
             end
 
             if s.init_ticks > 0 then
@@ -1135,14 +1263,13 @@ local ELEMBALL_KIND = new.kind {
                     me.anim, me.anim_loaded = 1, 0xFF
                 end
             else
+                s.bob_phase = (s.bob_phase + 2) % 256
                 local p = me.pos
-                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x00_9999), p.y, p.z)
+                local bob_z = int.i32(0x18_0000 + sin256(s.bob_phase) * 6 * 256)
+                me.pos = Vec3.new(int.i32(p.x + me.facing * 0x00_9999), p.y, bob_z)
                 me:set_panel_from_coordinates()
                 if not field.valid(me.panel_x, me.panel_y) then
-                    c:set_region(nil)
-                    obstacle.unregister(me)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
+                    teardown_elemball(me, c)
                     return
                 end
                 c.panel_x, c.panel_y = me.panel_x, me.panel_y
@@ -1179,6 +1306,7 @@ local function make_elemball_action(id: string, element: number): Action
                         o.alliance, o.flip = me.alliance, me.flip
                         o.element = element
                         o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                        obstacle.register(o, me.alliance, 1)
                     end
                 end
             elseif s.timer == 15 then
