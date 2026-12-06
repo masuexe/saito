@@ -1,9 +1,11 @@
 //! Exporting a player's build to `.saitotactic` or a Japanese GBA `.sav` (`S-173`).
 //!
-//! - `.saitotactic` export works for every game (`exe3`/`exe4`/`exe5`/`exe6`), preserving the full build
+//! - `.saitotactic` export works for every game (`exe2`/`exe3`/`exe4`/`exe5`/`exe6`), preserving the full build
 //!   (`tactic`, `reserve`, `ruleset_ref`, and per-ABD-mode profiles) for PC ↔ mobile transfer.
-//! - `.sav` export supports `exe4`, `exe5`, and `exe6`, and is strictly gated behind single-version ruleset
-//!   legality checks so only cartridge-valid builds can be written to a GBA save:
+//! - `.sav` export supports `exe2`, `exe3`, `exe4`, `exe5`, and `exe6`, and is strictly gated behind
+//!   ruleset legality checks so only cartridge-valid single-version builds can be written to a GBA save:
+//!   - `exe2`: Unrestricted (`unrestricted`)
+//!   - `exe3`: Unrestricted (`unrestricted`, single-version White or Blue)
 //!   - `exe4`: Masters (`masters`) or Senior (`senior`)
 //!   - `exe5`: Masters (`masters`), Senior (`senior`), or Senior-5DS (`senior_5ds`)
 //!   - `exe6`: Masters (`masters`), Senior (`senior`), or Gate (`gate`)
@@ -23,6 +25,8 @@ use std::sync::Arc;
 /// Preset IDs that a build must pass (at least one) to be exported as a GBA `.sav`.
 pub fn allowed_sav_rulesets(game: &str) -> &'static [&'static str] {
     match game {
+        "exe2" => &["unrestricted"],
+        "exe3" => &["unrestricted"],
         "exe4" => &["masters", "senior"],
         "exe5" => &["masters", "senior", "senior_5ds"],
         "exe6" => &["masters", "senior", "gate"],
@@ -54,7 +58,7 @@ pub fn file_stem(name: &str) -> String {
 /// Why a build cannot be exported to a GBA `.sav`.
 #[derive(Clone, Debug)]
 pub enum SavExportError {
-    /// This game does not support `.sav` export (e.g. EXE3).
+    /// This game does not support `.sav` export.
     UnsupportedGame,
     /// Base-game legality check (`Checked::of`) failed.
     InvalidBuild(Vec<Problem>),
@@ -179,7 +183,7 @@ fn navicust_grid_7x7(grid_data: &GridData, content: &Content, side: &Side) -> ([
     (out, grid::colors_placed(&parts))
 }
 
-/// Export `side` to a 64 KiB Japanese GBA `.sav`, enforcing S-173 ruleset eligibility checks.
+/// Export `side` to a 64 KiB GBA `.sav`, enforcing single-version ruleset eligibility checks.
 pub fn export_sav_with(
     content: &Arc<Content>,
     game: &str,
@@ -189,12 +193,27 @@ pub fn export_sav_with(
     preferred_ruleset: Option<&Name>,
 ) -> Result<Vec<u8>, SavExportError> {
     let _matched_preset = check_sav_eligibility(content, game, rulesets, side, preferred_ruleset)?;
-    let version = detect_version(content, rulesets, side)
-        .ok_or_else(|| SavExportError::Failed(format!("{game} has no version groups")))?;
+    let detect_ver = || {
+        detect_version(content, rulesets, side)
+            .ok_or_else(|| SavExportError::Failed(format!("{game} has no version groups")))
+    };
     let grid_data = grid::read(content, module_data(content, game, grid::MODULE).as_ref());
 
     match (compat, game) {
+        (Compat::Exe2(compat), "exe2") => exe2_compat::export::export_sav(compat, content, side).map_err(SavExportError::Failed),
+        (Compat::Exe3(compat), "exe3") => {
+            let version = detect_ver()?;
+            let ver = match version.as_str() {
+                "white" => exe3_compat::Version::White,
+                "blue" => exe3_compat::Version::Blue,
+                other => return Err(SavExportError::Failed(format!("unknown EXE3 version {other:?}"))),
+            };
+            let grid_opt = grid_data.as_ref().map(|gd| navicust_grid_5x5(gd, content, side).0);
+            exe3_compat::export::export_sav(compat, content, side, ver, grid_opt.as_ref())
+                .map_err(SavExportError::Failed)
+        }
         (Compat::Exe4(compat), "exe4") => {
+            let version = detect_ver()?;
             let ver = match version.as_str() {
                 "redsun" => exe4_compat::Version::RedSun,
                 "bluemoon" => exe4_compat::Version::BlueMoon,
@@ -212,6 +231,7 @@ pub fn export_sav_with(
                 .map_err(SavExportError::Failed)
         }
         (Compat::Exe5(compat), "exe5") => {
+            let version = detect_ver()?;
             let ver = match version.as_str() {
                 "protoman" => exe5_compat::Version::Protoman,
                 "colonel" => exe5_compat::Version::Colonel,
@@ -229,6 +249,7 @@ pub fn export_sav_with(
                 .map_err(SavExportError::Failed)
         }
         (Compat::Exe6(compat), "exe6") => {
+            let version = detect_ver()?;
             let ver = match version.as_str() {
                 "gregar" => exe6_compat::GameVersion::Gregar,
                 "falzar" => exe6_compat::GameVersion::Falzar,
@@ -276,16 +297,26 @@ mod tests {
     use saito_content_api::{Registry, Value};
     use saito_match::build::Builds;
     use saito_match::ids;
-    use saito_match::testing::{PlacedProgram, exe3_content, exe4_content, exe5_content, exe6_content, patch_cards, set_navicust};
+    use saito_match::testing::{
+        PlacedProgram, exe2_content, exe3_content, exe4_content, exe5_content, exe6_content, patch_cards, set_navicust,
+    };
 
     #[test]
     fn allowed_rulesets_match_s173_spec() {
+        assert_eq!(allowed_sav_rulesets("exe2"), &["unrestricted"]);
+        assert_eq!(allowed_sav_rulesets("exe3"), &["unrestricted"]);
         assert_eq!(allowed_sav_rulesets("exe4"), &["masters", "senior"]);
         assert_eq!(allowed_sav_rulesets("exe5"), &["masters", "senior", "senior_5ds"]);
         assert_eq!(allowed_sav_rulesets("exe6"), &["masters", "senior", "gate"]);
-        assert!(allowed_sav_rulesets("exe3").is_empty());
-        assert!(!supports_sav("exe3"));
-        assert!(supports_sav("exe4") && supports_sav("exe5") && supports_sav("exe6"));
+        assert!(allowed_sav_rulesets("unknown").is_empty());
+        assert!(!supports_sav("unknown"));
+        assert!(
+            supports_sav("exe2")
+                && supports_sav("exe3")
+                && supports_sav("exe4")
+                && supports_sav("exe5")
+                && supports_sav("exe6")
+        );
     }
 
     #[test]
@@ -296,14 +327,139 @@ mod tests {
     }
 
     #[test]
-    fn exe3_sav_export_is_unsupported() {
+    fn exe2_ruleset_gate_and_full_round_trip() {
+        let content = exe2_content();
+        let builds = Builds::of(&content, "exe2").unwrap();
+        let rulesets = Rulesets::of(&content, "exe2").unwrap();
+        let compat = import::tests::compat("exe2");
+
+        // Legal EXE2 AquaCustom build with Regular chip.
+        let mut side = builds.new_build(&content, "").unwrap();
+        side.set_fact(&content, "style_type", &[Fact::Name("custom")]).unwrap();
+        side.set_fact(&content, "style_element", &[Fact::Name("aqua")]).unwrap();
+        let mut folder = side.folder(&content);
+        folder.regular = Some(0); // Cannon A (16 MB)
+        side.set_folder(&content, &folder).unwrap();
+
+        assert_eq!(check_sav_eligibility(&content, "exe2", &rulesets, &side, None).unwrap(), "unrestricted");
+        let sav = export_sav_with(&content, "exe2", &rulesets, &compat, &side, None).unwrap();
+        assert_eq!(sav.len(), 65536);
+
+        let imported = import::side_of_save(&compat, &content, &builds, &sav).unwrap();
+        assert_eq!(imported.side.folder(&content), side.folder(&content));
+        assert_eq!(imported.side.facts.get(&content, "style_type"), Some(Stated::Variant(Some("custom".into()))));
+        assert_eq!(imported.side.facts.get(&content, "style_element"), Some(Stated::Variant(Some("aqua".into()))));
+
+        // HubStyle round-trip.
+        let mut hub = builds.new_build(&content, "").unwrap();
+        hub.set_fact(&content, "style_type", &[Fact::Name("hub")]).unwrap();
+        let hub_sav = export_sav_with(&content, "exe2", &rulesets, &compat, &hub, None).unwrap();
+        let hub_in = import::side_of_save(&compat, &content, &builds, &hub_sav).unwrap();
+        assert_eq!(hub_in.side.facts.get(&content, "style_type"), Some(Stated::Variant(Some("hub".into()))));
+
+        // Illegal EXE2 build (29-chip incomplete folder) must be refused!
+        let mut illegal = side.clone();
+        let mut incomplete = illegal.folder(&content);
+        incomplete.chips[29] = None;
+        illegal.set_folder(&content, &incomplete).unwrap();
+        assert!(matches!(
+            export_sav_with(&content, "exe2", &rulesets, &compat, &illegal, None),
+            Err(SavExportError::InvalidBuild(_))
+        ));
+    }
+
+    #[test]
+    fn exe3_ruleset_gate_and_full_round_trip() {
         let content = exe3_content();
         let builds = Builds::of(&content, "exe3").unwrap();
         let rulesets = Rulesets::of(&content, "exe3").unwrap();
-        let side = builds.new_build(&content, "white").unwrap();
+        let compat = import::tests::compat("exe3");
+
+        // 1. Legal White Ground Style build with White Giga + NaviCust + ModTools EX code + Regular chip.
+        let mut white = builds.new_build(&content, "white").unwrap();
+        white.set_fact(&content, "style_type", &[Fact::Name("ground")]).unwrap();
+        white.set_fact(&content, "style_element", &[Fact::Name("heat")]).unwrap();
+        let mut folder = white.folder(&content);
+        let navrcycl = ids::chip(&content, "exe3", "navrcycl").unwrap();
+        let nc_code = *content.chip(navrcycl).codes.iter().next().unwrap();
+        folder.chips[0] = Some(saito_battle::custom::FolderChip { id: navrcycl, code: nc_code });
+        folder.regular = Some(1);
+        white.set_folder(&content, &folder).unwrap();
+
+        let undersht = ids::entry(&content, "exe3", "navicust_programs", "undersht").unwrap();
+        let setgreen = ids::entry(&content, "exe3", "navicust_programs", "setgreen").unwrap();
+        set_navicust(
+            &content,
+            &mut white,
+            &[
+                PlacedProgram { program: undersht, color: 0, x: 2, y: 3, rotation: 0, compressed: false },
+                PlacedProgram { program: setgreen, color: 0, x: 4, y: 3, rotation: 0, compressed: true },
+            ],
+            0,
+        );
+        let ex = ids::entry(&content, "exe3", "navicust_ex_codes", "megfldr5").unwrap();
+        white
+            .set_fact(&content, "navicust_ex_code", &[Fact::Value(Value::Def(Registry::Entry, ex.0))])
+            .unwrap();
+
+        assert_eq!(check_sav_eligibility(&content, "exe3", &rulesets, &white, None).unwrap(), "unrestricted");
+        let sav = export_sav_with(&content, "exe3", &rulesets, &compat, &white, None).unwrap();
+        assert_eq!(sav.len(), 65536);
+        assert_eq!(exe3_compat::save::Save::read(&sav).unwrap().version, exe3_compat::Version::White);
+
+        let imported = import::side_of_save(&compat, &content, &builds, &sav).unwrap();
+        assert_eq!(imported.side.folder(&content), white.folder(&content));
+        assert_eq!(imported.side.facts.get(&content, "navicust_ex_code"), white.facts.get(&content, "navicust_ex_code"));
+        assert_eq!(grid::placed(&content, &imported.side).len(), 2);
+
+        // 2. Legal Blue Shadow Style build with Blue Giga (`foldrbak`).
+        let mut blue = builds.new_build(&content, "blue").unwrap();
+        blue.set_fact(&content, "style_type", &[Fact::Name("shadow")]).unwrap();
+        blue.set_fact(&content, "style_element", &[Fact::Name("aqua")]).unwrap();
+        let foldrbak = ids::chip(&content, "exe3", "foldrbak").unwrap();
+        let fb_code = *content.chip(foldrbak).codes.iter().next().unwrap();
+        let mut bf = blue.folder(&content);
+        bf.chips[0] = Some(saito_battle::custom::FolderChip { id: foldrbak, code: fb_code });
+        blue.set_folder(&content, &bf).unwrap();
+
+        let blue_sav = export_sav_with(&content, "exe3", &rulesets, &compat, &blue, None).unwrap();
+        assert_eq!(exe3_compat::save::Save::read(&blue_sav).unwrap().version, exe3_compat::Version::Blue);
+        let blue_in = import::side_of_save(&compat, &content, &builds, &blue_sav).unwrap();
+        assert_eq!(blue_in.side.folder(&content), blue.folder(&content));
+
+        // 3. Cross-version mixed EXE3 build #1 (White Ground Style + Blue FoldrBak Giga) must be refused!
+        let mut mixed_style = white.clone();
+        let mut mf = mixed_style.folder(&content);
+        mf.chips[0] = Some(saito_battle::custom::FolderChip { id: foldrbak, code: fb_code });
+        mixed_style.set_folder(&content, &mf).unwrap();
         assert!(matches!(
-            check_sav_eligibility(&content, "exe3", &rulesets, &side, None),
-            Err(SavExportError::UnsupportedGame)
+            export_sav_with(&content, "exe3", &rulesets, &compat, &mixed_style, None),
+            Err(SavExportError::RulesetRejected { .. })
+        ));
+
+        // 4. Cross-version mixed EXE3 build #2 (Custom Style + GigFldr+1 EX code + White NavRcycl + Blue FoldrBak) must be refused!
+        let mut mixed_giga = builds.new_build(&content, "white").unwrap();
+        let gigfldr1 = ids::entry(&content, "exe3", "navicust_ex_codes", "gigfldr1").unwrap();
+        mixed_giga
+            .set_fact(&content, "navicust_ex_code", &[Fact::Value(Value::Def(Registry::Entry, gigfldr1.0))])
+            .unwrap();
+        let mut mgf = mixed_giga.folder(&content);
+        mgf.chips[0] = Some(saito_battle::custom::FolderChip { id: navrcycl, code: nc_code });
+        mgf.chips[1] = Some(saito_battle::custom::FolderChip { id: foldrbak, code: fb_code });
+        mixed_giga.set_folder(&content, &mgf).unwrap();
+        assert!(matches!(
+            export_sav_with(&content, "exe3", &rulesets, &compat, &mixed_giga, None),
+            Err(SavExportError::RulesetRejected { .. })
+        ));
+
+        // 5. Illegal EXE3 build (incomplete 29-chip folder) must be refused!
+        let mut illegal = builds.new_build(&content, "white").unwrap();
+        let mut inc = illegal.folder(&content);
+        inc.chips[29] = None;
+        illegal.set_folder(&content, &inc).unwrap();
+        assert!(matches!(
+            export_sav_with(&content, "exe3", &rulesets, &compat, &illegal, None),
+            Err(SavExportError::InvalidBuild(_))
         ));
     }
 

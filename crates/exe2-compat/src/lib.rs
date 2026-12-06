@@ -9,14 +9,16 @@
 //!   10 panel types, `0x24`-byte turn chip block, and `0x10`-byte SIO link packets.
 //! - [`save`]: EXE2's `0x3A78`-byte save image (and dual-slot SRAM `.sav` dumps),
 //!   `"ROCKMANEXE2 20011016"` signature (`+0x1198`), `sum + 0x16` checksum
-//!   (`+0x114C`), 3 folders (`+0x0AB0`), Regular chip slots (`+0x3A40`), Style
+//!   (`+0x114C`), 3 folders (`+0x0AB0`), Regular chip slots (`+0x0DDD..+0x0DDF`), Style
 //!   byte (`+0x0DC1`), owned Styles (`+0x0F00..+0x0F19`), and PowerUP stats.
 //! - [`setup`]: translating EXE2 Style into engine setup facts.
 //! - [`import`]: importing an EXE2 `.sav` file into a [`saito_match::Side`].
+//! - [`export`]: exporting a [`saito_match::Side`] into an EXE2 `.sav` file.
 
 #![forbid(unsafe_code)]
 
 pub mod codec;
+pub mod export;
 pub mod import;
 pub mod save;
 pub mod setup;

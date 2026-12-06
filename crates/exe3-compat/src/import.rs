@@ -4,7 +4,7 @@
 //! equipped_folder`) with its Regular chip (`0x189C` / `0x189D..0x189F`), its
 //! placed NaviCust programs (`0x1300` list + `0x1D90` 5×5 grid), and what the
 //! save brings to the stats (`hp` from HP Memories at `0x1A20`, `reg_up` from
-//! `0x1898`).
+//! `0x1897`).
 //!
 //! Unimplemented chips or NaviCust programs are gracefully skipped with notes
 //! rather than failing the import.
@@ -167,7 +167,7 @@ mod tests {
         buf[0x1E00..0x1E00 + 20].copy_from_slice(crate::save::NAME);
         buf[0x1881] = style.pack();
         buf[0x1882] = equipped;
-        buf[0x1898] = 32; // Regular memory
+        buf[0x1897] = 32; // Regular memory
         buf[0x189C] = regular;
         buf[0x189D..0x189D + 3].fill(0xFF);
         if (equipped as usize) < 3 {
