@@ -717,7 +717,7 @@ impl Settings {
         if let Some(legacy) = self.menu_bgm.take()
             && crate::music::is_eligible_loop_key(&legacy)
         {
-            for g in ["exe3", "exe4", "exe5", "exe6"] {
+            for g in ["exe2", "exe3", "exe4", "exe5", "exe6"] {
                 self.menu_bgms.entry(g.to_string()).or_insert_with(|| legacy.clone());
             }
             if let Some(active) = self.game.as_deref().filter(|g| !g.is_empty()) {
@@ -771,7 +771,7 @@ impl Settings {
         }
         self.menu_bgms.retain(|game, k| !game.is_empty() && crate::music::is_eligible_loop_key(k));
         if let Some(legacy) = self.menu_bgm.take() {
-            for g in ["exe3", "exe4", "exe5", "exe6"] {
+            for g in ["exe2", "exe3", "exe4", "exe5", "exe6"] {
                 self.menu_bgms.entry(g.to_string()).or_insert_with(|| legacy.clone());
             }
             if let Some(active) = self.game.as_deref().filter(|g| !g.is_empty()) {
@@ -1190,7 +1190,7 @@ mod tests {
         assert_eq!(legacy.menu_bgm_for("exe6"), Some("exe6/acdc-town"));
         legacy.sanitize_music();
         assert_eq!(legacy.menu_bgm, None, "legacy global key cleared after migration");
-        for game in ["exe3", "exe4", "exe5", "exe6"] {
+        for game in ["exe2", "exe3", "exe4", "exe5", "exe6"] {
             assert_eq!(legacy.menu_bgm_for(game), Some("exe6/acdc-town"), "{game} inherited legacy BGM");
         }
 

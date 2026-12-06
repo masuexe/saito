@@ -100,10 +100,9 @@ pub fn dir(game: &str) -> Option<PathBuf> {
     }
 }
 
-/// Whether EXE2 is exposed as a playable game (gated off by default while EXE2 finishes
-/// polishing; set `SAITO_ENABLE_EXE2=1` at build or runtime to enable).
+/// Whether EXE2 is exposed as a playable game (enabled by default since v0.14.0).
 pub fn exe2_enabled() -> bool {
-    option_env!("SAITO_ENABLE_EXE2").is_some() || std::env::var_os("SAITO_ENABLE_EXE2").is_some()
+    true
 }
 
 /// Whether EXE3 is exposed as a playable game (enabled by default since v0.11.0).
@@ -930,6 +929,17 @@ mod tests {
         assert_eq!(contents.stored_pool().len(), 1);
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build().unwrap();
         assert!(runtime.block_on(contents.fetch_catalog()).is_err());
+    }
+
+    #[test]
+    fn exe2_playable_entry_is_enabled_by_default_and_provides_backgrounds() {
+        assert!(exe2_enabled());
+        let games = crate::contents::games().expect("dev content lists games");
+        assert!(games.iter().any(|g| g == "exe2"), "exe2 playable entry should be enabled by default: {games:?}");
+        let pool = crate::contents::pool();
+        assert!(pool.iter().any(|(g, _)| g == "exe2"), "exe2 content pack should be in playable pool");
+        let bg_pool = saito_content::locale::background_pool_of(&pool);
+        assert!(bg_pool.keys().any(|k| k == "exe2:gospel-core"), "EXE2 backgrounds available in pool");
     }
 
     #[test]
