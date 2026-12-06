@@ -369,6 +369,12 @@ pub struct EffectsRules {
     pub banner: BannerSteps,
     /// How a dimming chip's telop shares the HUD with the banners.
     pub telops: Telops,
+    /// Whether dimming-chip telops display attack power / `+bonus` / `×2`
+    /// beside the chip name. `true` in EXE4–6 (`sub_801E792` / `0x0801650C`);
+    /// `false` in EXE2 (`AE2E 0x0800DED2`) and EXE3 (`A6BE 0x08010732`),
+    /// whose `StartBattleBanner` renders only the 8-character chip name.
+    #[serde(default = "default_true")]
+    pub telop_shows_damage: bool,
     /// Each console's RNG1 advances once a frame, after the battle's (EXE6's
     /// main loop, `main_`'s `GetRNG1` after the subsystem; EXE5's). EXE4's
     /// main loop (0x080002B0) draws none: RNG1 moves only where the battle

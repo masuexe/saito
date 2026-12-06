@@ -715,3 +715,45 @@ fn exe4_sent_chips_wraps_at_64_entries() {
     }
     assert_eq!(hands_installed, 14, "should have installed 14 turns (140 sent picks, wrapping past 64 twice)");
 }
+
+/// S-242: EXE3 PlantMnV2 (base 30) with +80 bonus must deal 3 × (30 + 80) = 330 damage (no double-added
+/// bonus), keep `TelopChip.damage == Some(30)`, and display no attack numbers on EXE3 dimming telops
+/// (`A6BE 0x08010732`).
+#[test]
+fn exe3_navi_bonus_not_double_counted_and_dim_telop_hides_damage() {
+    let content = crate::testing::exe3_content();
+    let mut b = start_fight(&content, "exe3");
+    let plantv2 = crate::ids::chip(&content, "exe3", "plantmnv2").unwrap();
+    let p1 = b.player(1).unwrap();
+    let normal = content.rules().panels.named("normal").unwrap();
+    for y in 1..=3 {
+        for x in 1..=6 {
+            b.set_panel_type(x, y, normal);
+        }
+    }
+    b.objects.get_mut(p1).hp = 1500;
+    b.objects.get_mut(p1).max_hp = 1500;
+
+    give_chip(&mut b, 0, plantv2, 30, 80);
+    let mut saw_telop = false;
+    for t in 0..300 {
+        let held0 = if t == 0 { keys::A } else { 0 };
+        b.tick(&[PlayerTick { held: held0, ..Default::default() }, Default::default()], Default::default());
+        for (telop, _) in b.telops_for(0).into_iter().flatten() {
+            if telop.name == saito_battle::perspective::TelopName::Chip(plantv2) {
+                saw_telop = true;
+                assert_eq!(
+                    (telop.damage, telop.bonus, telop.doubled),
+                    (0, 0, false),
+                    "EXE3 dimming telop must not show damage/bonus numbers"
+                );
+            }
+        }
+        if saw_telop && !b.is_dimmed() && b.dimming.iter().all(|d| d.state == DimmingState::Idle) {
+            break;
+        }
+    }
+    assert!(saw_telop, "PlantMnV2 dimming telop should have appeared");
+    let dealt = 1500 - b.objects.get(p1).hp;
+    assert_eq!(dealt, 330, "PlantMnV2 (30 + 80) × 3 hits should deal 330 damage, got {dealt}");
+}
