@@ -195,7 +195,7 @@ function api.start_zeta(side: number, chip: Chip?, ticks: number?, tier: number?
     local dur = math.clamp(ticks or 300, 0, 0xFFFF)
     s.zeta_ticks = dur
     s.zeta_chip = chip
-    s.zeta_canon_tier = math.clamp(tier or 0, 0, 3)
+    s.zeta_canon_tier = math.clamp(tier or 0, 0, 7)
     s.zeta_extra = math.clamp(extra or 0, 0, 0xFFFF)
     if dur > 0 then
         s.drop_down_ticks = 0

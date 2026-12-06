@@ -12,6 +12,7 @@ local crack = require("../lib/crack")
 local dimming_chips = require("@exelib/dimming")
 local guard_lib = require("../lib/guard")
 local hitbox = require("../lib/hitbox")
+local looks = require("@exelib/looks")
 local projectile = require("../objects/projectile")
 local regions = require("@exelib/regions")
 local shield = require("../objects/shield")
@@ -448,9 +449,12 @@ local TIMEBOM_OBJ = new.kind {
             me.visible = true
             local sp = me.sprite
             sp:load(TIMEBOMB_SPRITE)
-            sp.palette = math.clamp(s.tier, 1, 3) - 1
+            -- AE2E `Atk29` (`0x080AA790`): TimeBom1..3 all use `"10-05"` pal `0` (`10-05` only has 2 palettes)
+            -- and `SpriteNoMirrorFlip` (`0x080AA7C2`) so countdown digits never mirror on Console 1!
+            sp.palette = 0
             sp.shadow = "ground"
             sp:set_flip(0)
+            looks.by_console(sp, "hflip", false, true)
             me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
