@@ -117,7 +117,7 @@ end
 -- =============================================================================
 -- Heat Style: Flamethrower (A6BE 0x080B1B98 + 0x080D6FB4)
 -- 3 chained `0c-10` flame segments at z=0 (overlapping via 0x080D7068 x-offsets 0/8/16px),
--- single solid fire hit (hit_mod=3), melts ice panels, 2x on grass.
+-- single solid fire hit (hit_mod=3), does not melt ice panels, 2x on grass.
 -- =============================================================================
 type FlameState = {
     ticks: number,
@@ -219,10 +219,6 @@ FLAME_KIND = new.kind {
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
-            end
-            local panel = field.panel(me.panel_x, me.panel_y)
-            if panel and panel.kind == "ice" then
-                field.set_type(me.panel_x, me.panel_y, "normal")
             end
             if s.ground_crack and s.ticks == 0 then
                 field.crack(me.panel_x, me.panel_y)

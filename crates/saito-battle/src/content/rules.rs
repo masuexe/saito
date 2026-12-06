@@ -1421,6 +1421,9 @@ pub struct IntakeRules {
     pub navi_status_immune_effect: Option<u32>,
     /// Whether piercing hits end mercy flash (`true` in EXE4–6; `false` in EXE3).
     pub pierce_ends_flash: bool,
+    /// Whether applying Paralyze clears Invis, mercy flash, and timed submerged
+    /// (`A6BE` `0x080B4E3E` -> `0x080B5832`: `true` in EXE3; `false` in EXE4–6).
+    pub paralyze_clears_flash: bool,
     /// Whether any hit/flinch ends timed submerged (`true` in EXE4–6; `false` in EXE3 Mole).
     pub hit_ends_submerged: bool,
 }
