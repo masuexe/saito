@@ -236,6 +236,9 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     // 0.12 -> 0.13 polishes EXE2/EXE3 ROM battle & rendering fidelity (Punk, ZapRing, HeatArm, Gear/Wind stages, Vine Bind,
     // DialogueFont/HudFont8x16), adds custom tournament intro colors & Reg/Tag/Dark ruleset limits, and fixes tournament
     // backdrop glide fade-in flicker (S-209..S-225).
+    // 0.13 -> 0.14 launches playable EXE2 NetBattle by default (ROM-verified chips/PAs/styles/rulesets/cut-in toggle),
+    // fixes EXE2/EXE3 AntiDmg vs Barrier/NrthWind, Navi telop/bonus & Invis warp-out, EXE3 wind/charge/obstacle bugs,
+    // and adds practice random-attack dummy, gamepad input display, replay BGM mute, and classic folder list toggle (S-218, S-226..S-244).
     saito_replay::SimEpoch { line: "0.1", game: Some("exe5"), version: 1 },
     saito_replay::SimEpoch { line: "0.2", game: Some("exe5"), version: 2 },
     saito_replay::SimEpoch { line: "0.3", game: Some("exe5"), version: 3 },
@@ -254,6 +257,7 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     saito_replay::SimEpoch { line: "0.11", game: None, version: 11 },
     saito_replay::SimEpoch { line: "0.12", game: None, version: 12 },
     saito_replay::SimEpoch { line: "0.13", game: None, version: 13 },
+    saito_replay::SimEpoch { line: "0.14", game: None, version: 14 },
 ];
 
 /// Whether two engine versions share identical simulation behavior for `game`.
@@ -385,5 +389,13 @@ mod tests {
         assert!(!same_sim("0.12.0", "0.13.0", "exe6"));
         assert!(same_sim("0.13.0", "0.13.1", "exe3"));
         assert!(same_sim("0.13.0", "0.13.1", "exe6"));
+        assert!(!same_sim("0.13.0", "0.14.0", "exe2"));
+        assert!(!same_sim("0.13.0", "0.14.0", "exe3"));
+        assert!(!same_sim("0.13.0", "0.14.0", "exe4"));
+        assert!(!same_sim("0.13.0", "0.14.0", "exe5"));
+        assert!(!same_sim("0.13.0", "0.14.0", "exe6"));
+        assert!(same_sim("0.14.0", "0.14.1", "exe2"));
+        assert!(same_sim("0.14.0", "0.14.1", "exe3"));
+        assert!(same_sim("0.14.0", "0.14.1", "exe6"));
     }
 }
