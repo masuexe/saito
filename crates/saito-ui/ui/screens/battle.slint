@@ -641,6 +641,7 @@ component SwitchKey inherits Rectangle {
 // with the member it names, and between them the navi changes left (EXE5 DS's bottom screen's party panel, as its touch
 // screen offers it).
 component TouchPad inherits Rectangle {
+    in property <bool> inputs-toggle-shown: false;
     menu := Button {
         x: 0;
         y: 0;
@@ -661,7 +662,7 @@ component TouchPad inherits Rectangle {
     Text {
         x: (Shell.can-rotate ? rotate.x + rotate.width : menu.width) + 12px;
         y: 0;
-        width: max(0px, parent.width - self.x);
+        width: max(0px, parent.width - self.x - (root.inputs-toggle-shown ? 96px : 0px));
         height: menu.height;
         text: Shell.battle-note;
         color: Theme.muted;
@@ -1006,6 +1007,7 @@ component TouchOverlay inherits Rectangle {
 // The battle's own part of the window: the picture, the connection's corner, the phone's pad. The menus over it
 // are put in by app.slint, each from its screen's file.
 export component BattleScreen inherits Rectangle {
+    in property <bool> inputs-toggle-shown: false;
     // (On a phone the picture's room is the window's width, at its top, with no gutter: the picture is a whole
     // multiple of the game's, and a gutter's 32 can be the difference between one multiple and the next.)
     property <length> picture-height: Theme.phone ? min(self.height, self.width * 2 / 3) : self.height;
@@ -1068,18 +1070,26 @@ export component BattleScreen inherits Rectangle {
     property <length> overlay-u: root.height / 100;
     property <length> picture-right: Shell.picture-width > 0 ? Shell.picture-x + Shell.picture-width : root.width;
     property <length> right-gutter: max(0px, root.width - self.picture-right);
+    property <bool> online-inputs-active: Shell.battle == BattleKind.online && Shell.battle-inputs-shown;
+    property <length> online-inputs-lift: !self.online-inputs-active || Theme.phone
+        ? 0px
+        : self.overlay
+            ? (Shell.battle-inputs-expanded ? 70px : 28px)
+            : 30px;
     corner := Connection {
         compact: root.overlay-no-pad;
         x: root.overlay-no-pad
             ? min(parent.width - self.width - 2 * root.overlay-u, max(root.picture-right + (root.right-gutter - self.width) / 2, parent.width - self.width - 3 * root.overlay-u))
             : root.overlay
                 ? (parent.width + parent.height * 0.21) / 2 + parent.height * 0.03
-                : parent.width - self.width - (Theme.phone ? Theme.margin : 56px);
+                : parent.width - self.width - (Theme.phone ? Theme.margin : root.online-inputs-active ? 16px : 56px);
         y: root.overlay-no-pad
-            ? parent.height - 3 * root.overlay-u - self.height
+            ? parent.height - 3 * root.overlay-u - root.online-inputs-lift - self.height
             : root.overlay
-                ? parent.height - parent.height * 0.03 - (parent.height * 0.085 + self.height) / 2
-                : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px;
+                ? (root.online-inputs-active
+                    ? parent.height - 3 * root.overlay-u - root.online-inputs-lift - self.height
+                    : parent.height - parent.height * 0.03 - (parent.height * 0.085 + self.height) / 2)
+                : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px - root.online-inputs-lift;
         visible: Shell.connection-shown;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
@@ -1094,8 +1104,11 @@ export component BattleScreen inherits Rectangle {
     property <length> picture-bottom: Shell.picture-y + Shell.picture-height;
     property <length> foot: Shell.picture-height * 10 / Shell.picture-rows;
     property <length> strip-right: min(root.width - 16px, Shell.picture-x + Shell.picture-width - 16px);
+    property <length> desktop-inputs-left: self.online-inputs-active && !Theme.phone && !self.overlay
+        ? root.width - 16px - (Shell.battle-inputs-expanded ? 216px : 96px)
+        : self.strip-right + 12px;
     PartyStrip {
-        x: (corner.visible ? min(root.strip-right, corner.x - 12px) : root.strip-right) - self.width;
+        x: min(corner.visible ? min(root.strip-right, corner.x - 12px) : root.strip-right, root.desktop-inputs-left - 12px) - self.width;
         y: root.height - root.picture-bottom >= self.height + 16px || Shell.picture-height <= 0 ? root.height - self.height - 16px : root.picture-bottom - root.foot + max(0px, (root.foot - self.height) / 2);
         visible: Shell.party.shown && !Theme.phone && !(root.overlay && Shell.landscape-pad);
         party: Shell.party;
@@ -1176,6 +1189,7 @@ export component BattleScreen inherits Rectangle {
     }
 
     if Theme.phone: TouchPad {
+        inputs-toggle-shown: root.inputs-toggle-shown;
         x: Theme.margin;
         y: root.picture-height + 16px;
         width: parent.width - 2 * Theme.margin;
@@ -1196,7 +1210,7 @@ export component BattleScreen inherits Rectangle {
         width: root.right-gutter >= 14 * self.u ? min(21 * self.u, root.right-gutter - 4 * self.u) : 21 * self.u;
         height: 8.5 * self.u;
         x: min(parent.width - self.width - 2 * self.u, max(root.picture-right + (root.right-gutter - self.width) / 2, parent.width - self.width - 3 * self.u));
-        y: Shell.connection-shown ? corner.y - 2.5 * self.u - self.height : parent.height - 3 * self.u - self.height;
+        y: Shell.connection-shown ? corner.y - 2.5 * self.u - self.height : (root.online-inputs-active ? parent.height - 3 * root.overlay-u - root.online-inputs-lift - self.height : parent.height - 3 * self.u - self.height);
         Rectangle {
             background: off-menu-touch.pressed ? Theme.line : Theme.raised;
             border-width: 1px;

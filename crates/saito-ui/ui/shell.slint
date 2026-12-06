@@ -284,9 +284,12 @@ export global Shell {
     in property <bool> battle-menu;
     // What the battle is, in a few words of its owner's (Practice · Round 1): the line beside MENU on a phone.
     in property <string> battle-note;
-    // Practice input display & command-input history (`S-236`): controlled by Settings -> Controls ->
-    // Input display (Off / Pad / On). Strictly Practice-only (disabled in live Online PvP for competitive fairness).
+    // Input display & command-input history (`S-236`, `S-247`, `S-256`): controlled by Settings -> Controls ->
+    // Input display (Off / Pad / On). Online matches show local live button highlights only (no history or frame counts);
+    // Practice also shows command-input history with frame counts.
     in property <bool> battle-inputs-shown;
+    in property <int> battle-held;
+    in-out property <bool> battle-inputs-expanded: true;
     in property <[InputHistoryItem]> battle-input-history;
     // The battle's music a player picks (Practice): its list's first choice, each round's background's music; the
     // rest are the games' battle themes, which the content names.

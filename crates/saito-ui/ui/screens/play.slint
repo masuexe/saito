@@ -2262,12 +2262,14 @@ export component PlayScreen inherits Page {
 
             InputDisplay {
                 visible: PlayView.watch-inputs && Shell.picture-shown;
+                compact: true;
+                narrow: Theme.sideways;
                 x: Theme.phone
                     ? (pic.width - self.width) / 2
-                    : Shell.picture-x + Shell.picture-width - self.width - 12px;
+                    : pic.width - self.width - 8px;
                 y: Theme.phone
                     ? min(pic.height - self.height - 8px, Shell.picture-y + Shell.picture-height + 8px)
-                    : Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
+                    : pic.height - self.height - 8px;
                 held-top: PlayView.watch-held-top;
                 held-bottom: PlayView.watch-held-bottom;
             }

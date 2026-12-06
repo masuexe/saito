@@ -13,7 +13,7 @@ import { NavKind, Focusable } from "../nav.slint";
 import { Shell } from "../shell.slint";
 import { Button, ButtonKind, Select, Stepper, MenuItem, GroupTitle, Label, ScrollPage, Mono, Bar } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
-import { InputDisplay, InputHistoryList } from "../inputs.slint";
+import { InputDisplay, InputHistoryList, InputTogglePill } from "../inputs.slint";
 import { CsProbEntry } from "../cs_prob.slint";
 import { SettingsView } from "settings.slint";
 
@@ -584,23 +584,116 @@ export component PracticeMenu inherits MenuOverlay {
 
 // ---- The input display ------------------------------------------------------------------------------------
 
-// The input display: the player's buttons over the dummy's, in the picture's top right corner, under the line
-// the battle's own text takes there (its top 20 rows); on a phone, where the picture is small, under MENU. It is
-// over the battle and under the menu, and takes no clicks.
+// The input display (`S-236`, `S-256`): compact bottom-right in landscape/desktop (or narrow 2-tier inside mobile
+// landscape gutters) with a collapse toggle; on portrait phones, toggle pill aligns right on the Menu bar and
+// defaults collapsed so virtual pad buttons stay unobstructed. Takes no clicks except on the toggle pill.
 export component PracticeInputs inherits Rectangle {
-    live := InputDisplay {
-        visible: PracticeView.inputs || Shell.battle-inputs-shown;
-        x: Theme.phone ? Theme.margin : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
-        y: Theme.phone ? Shell.picture-room-y + Shell.picture-room-height + 68px : Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
-        held-top: PracticeView.held-yours;
-        held-bottom: PracticeView.held-dummys;
+    property <bool> overlay: Theme.phone-app && !Theme.phone;
+    property <bool> overlay-no-pad: self.overlay && !Shell.landscape-pad;
+    property <length> u: self.height / 100;
+    property <length> picture-right: Shell.picture-width > 0 ? Shell.picture-x + Shell.picture-width : self.width;
+    property <length> right-gutter: max(0px, self.width - self.picture-right);
+    property <length> desktop-right: Shell.battle-full
+        ? self.width - 16px
+        : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - 8px;
+    property <length> desktop-bottom: Shell.battle-full
+        ? (PracticeView.getting-ready.shown ? self.height - 16px - 30px - 6px : self.height - 16px)
+        : Shell.picture-room-y + Shell.picture-y + Shell.picture-height - 8px;
+    property <length> col-x: root.overlay-no-pad
+        ? min(self.width - 112px - 2 * root.u, max(root.picture-right + (root.right-gutter - 112px) / 2, self.width - 112px - 3 * root.u))
+        : (self.width + 21 * root.u) / 2 + 3 * root.u;
+    property <length> overlay-bottom: root.overlay-no-pad
+        ? self.height - 3 * root.u - 8.5 * root.u - 6px
+        : self.height - 3 * root.u;
+
+    // Desktop (fullscreen or embedded in waiting lobby): bottom-right compact strip + upward history.
+    if !Theme.phone && !root.overlay: Rectangle {
+        desktop-pill := InputTogglePill {
+            expanded: Shell.battle-inputs-expanded;
+            opens-down: false;
+            height: 22px;
+            x: root.desktop-right - self.width;
+            y: root.desktop-bottom - self.height;
+        }
+
+        if Shell.battle-inputs-expanded: Rectangle {
+            desktop-live := InputDisplay {
+                compact: true;
+                x: root.desktop-right - self.width;
+                y: desktop-pill.y - 4px - self.height;
+                held-top: PracticeView.held-yours;
+                held-bottom: PracticeView.held-dummys;
+            }
+
+            InputHistoryList {
+                compact: true;
+                max-rows: Shell.battle-full ? 8 : 5;
+                x: desktop-live.x;
+                y: max(8px, desktop-live.y - 4px - self.height);
+                items: Shell.battle-input-history;
+            }
+        }
     }
 
-    InputHistoryList {
-        visible: live.visible && Shell.battle-input-history.length > 0;
-        x: live.x;
-        y: live.y + live.height + 4px;
-        items: Shell.battle-input-history;
+    // Mobile landscape: narrow 2-tier strip + upward 5-row history in the right gutter / safe footer slot.
+    if root.overlay: Rectangle {
+        overlay-pill := InputTogglePill {
+            expanded: Shell.battle-inputs-expanded;
+            opens-down: false;
+            width: 112px;
+            height: 22px;
+            x: root.col-x;
+            y: root.overlay-bottom - self.height;
+        }
+
+        if Shell.battle-inputs-expanded: Rectangle {
+            overlay-live := InputDisplay {
+                compact: true;
+                narrow: true;
+                x: root.col-x;
+                y: overlay-pill.y - 4px - self.height;
+                held-top: PracticeView.held-yours;
+                held-bottom: PracticeView.held-dummys;
+            }
+
+            InputHistoryList {
+                compact: true;
+                narrow: true;
+                max-rows: 5;
+                x: root.col-x;
+                y: max(4px, overlay-live.y - 4px - self.height);
+                items: Shell.battle-input-history;
+            }
+        }
+    }
+
+    // Mobile portrait: toggle pill aligned right on the [Menu] [Landscape] bar; expands downward cleanly.
+    if Theme.phone: Rectangle {
+        InputTogglePill {
+            expanded: Shell.battle-inputs-expanded;
+            opens-down: true;
+            height: 32px;
+            x: parent.width - Theme.margin - self.width;
+            y: Shell.picture-room-y + Shell.picture-room-height + 20px;
+        }
+
+        if Shell.battle-inputs-expanded: Rectangle {
+            phone-live := InputDisplay {
+                compact: true;
+                x: parent.width - Theme.margin - self.width;
+                y: Shell.picture-room-y + Shell.picture-room-height + 60px;
+                held-top: PracticeView.held-yours;
+                held-bottom: PracticeView.held-dummys;
+            }
+
+            InputHistoryList {
+                compact: true;
+                max-rows: 5;
+                x: phone-live.x;
+                y: phone-live.y + phone-live.height + 4px;
+                items: Shell.battle-input-history;
+            }
+        }
     }
 }
 
