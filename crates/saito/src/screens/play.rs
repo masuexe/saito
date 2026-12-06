@@ -129,6 +129,7 @@ const REMEMBERED_OPEN_SETUPS: &str = "play.open-setups";
 const REMEMBERED_CUSTOM_TIME: &str = "play.custom-time";
 const REMEMBERED_SPECTATE_VISIBILITY: &str = "play.spectate-visibility";
 const REMEMBERED_SPECTATE_DELAY: &str = "play.spectate-delay";
+const REMEMBERED_WATCH_INPUTS: &str = "play.watch-inputs";
 const REMEMBERED_RANDOM_BATTLE: &str = "play.random-battle";
 const REMEMBERED_SUN_ENABLED: &str = "play.sun-enabled";
 const REMEMBERED_DS_SHOUT_MAX_ONLY: &str = "play.ds-shout-max-only";
@@ -426,6 +427,10 @@ pub struct Play {
     watch_menu: bool,
     /// Overlay opened directly onto `MatchPage::Settings` from the HUD button.
     watch_menu_direct: bool,
+    /// Spectator two-player live input display toggle (off by default, remembered across sessions).
+    watch_inputs: bool,
+    /// Last spectator input bitmasks pushed to `PlayView.watch-held-top/bottom`.
+    watch_held: [u16; 2],
     /// Client-local online Stage & BGM preset configuration and dialog state.
     stage_config: stage::StageConfig,
     stage_loaded: bool,
@@ -498,6 +503,8 @@ impl Default for Play {
             watch_return_game: None,
             watch_menu: false,
             watch_menu_direct: false,
+            watch_inputs: false,
+            watch_held: [0, 0],
             stage_config: stage::StageConfig::default(),
             stage_loaded: false,
             stage_dialog: false,
@@ -835,8 +842,13 @@ impl Play {
             watch.close();
         }
         self.watch_return_game = None;
+        self.watch_held = [0, 0];
         self.close_watch_menu(shell);
-        shell.ui().global::<PlayView>().set_spectators(0);
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        view.set_spectators(0);
+        view.set_watch_held_top(0);
+        view.set_watch_held_bottom(0);
         if self.session.take().is_some() || !matches!(self.stage, Stage::Idle) {
             if matches!(self.stage, Stage::Waiting) {
                 practice::end(shell);
@@ -1894,9 +1906,31 @@ impl Play {
         self.show_match(shell);
     }
 
-    fn set_input_display(&mut self, shell: &mut Shell, pref: crate::settings::InputDisplayPref) {
-        settings::set_input_display(shell, pref);
-        self.show_match(shell);
+    fn set_watch_inputs(&mut self, shell: &mut Shell, on: bool) {
+        self.watch_inputs = on;
+        if on {
+            shell.settings.remembered.insert(REMEMBERED_WATCH_INPUTS.into(), "1".into());
+        } else {
+            shell.settings.remembered.remove(REMEMBERED_WATCH_INPUTS);
+        }
+        shell.save_settings();
+        shell.ui().global::<PlayView>().set_watch_inputs(on);
+        self.sync_watch_inputs(shell);
+    }
+
+    fn sync_watch_inputs(&mut self, shell: &Shell) {
+        let held = if self.watch_inputs {
+            self.watching.as_ref().and_then(WatchSession::held_inputs).unwrap_or([0, 0])
+        } else {
+            [0, 0]
+        };
+        if held != self.watch_held {
+            self.watch_held = held;
+            let ui = shell.ui();
+            let view = ui.global::<PlayView>();
+            view.set_watch_held_top(held[0] as i32);
+            view.set_watch_held_bottom(held[1] as i32);
+        }
     }
 
     fn set_levels(&mut self, shell: &mut Shell, music: u32, effects: u32) {
@@ -3579,10 +3613,7 @@ impl Screen for Play {
             }
             "menu.set.tournament-intro-color" => settings::open_tournament_color_dialog(shell),
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, !shell.settings.keyboard_only_custom),
-            "menu.set.input-display" => {
-                let next = crate::settings::InputDisplayPref::from_index(shell.settings.input_display.as_index() as i32 + 1);
-                self.set_input_display(shell, next);
-            }
+            "menu.set.watch-inputs" => self.set_watch_inputs(shell, !self.watch_inputs),
             "menu.keys.key" | "menu.keys.button" => self.binding.ask(shell, index, id == "menu.keys.button"),
             "menu.reset" => {
                 self.binding.reset(shell);
@@ -3645,10 +3676,7 @@ impl Screen for Play {
                 self.set_opponent_hp_position(shell, next);
             }
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, by > 0),
-            "menu.set.input-display" => {
-                let next = crate::settings::InputDisplayPref::from_index(shell.settings.input_display.as_index() as i32 + by);
-                self.set_input_display(shell, next);
-            }
+            "menu.set.watch-inputs" => self.set_watch_inputs(shell, by > 0),
             "name.version" => self.step_version(shell, by),
             _ => {}
         }
@@ -3698,7 +3726,7 @@ impl Screen for Play {
                 self.set_opponent_hp_position(shell, crate::settings::OpponentHpPositionPref::from_index(choice));
             }
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, choice == 1),
-            "menu.set.input-display" => self.set_input_display(shell, crate::settings::InputDisplayPref::from_index(choice)),
+            "menu.set.watch-inputs" => self.set_watch_inputs(shell, choice == 1),
             _ => {}
         }
     }
@@ -3814,6 +3842,11 @@ impl Screen for Play {
             return true;
         }
         if key.code == KeyCode::Tab && self.menu_open(shell) {
+            return true;
+        }
+        if matches!(self.stage, Stage::Spectating) && !self.watch_menu && !key.repeat && key.code == KeyCode::KeyI {
+            self.set_watch_inputs(shell, !self.watch_inputs);
+            shell.sound.play(Cue::Pick);
             return true;
         }
         if matches!(self.stage, Stage::RandomPrep) && !key.repeat {
@@ -4606,6 +4639,13 @@ impl Play {
             Ok(watch) => {
                 self.close_room_browser(shell);
                 self.watch_view_cache = None;
+                self.watch_inputs = shell.settings.remembered.get(REMEMBERED_WATCH_INPUTS).is_some_and(|v| v == "1");
+                self.watch_held = [0, 0];
+                let ui = shell.ui();
+                let view = ui.global::<PlayView>();
+                view.set_watch_inputs(self.watch_inputs);
+                view.set_watch_held_top(0);
+                view.set_watch_held_bottom(0);
                 self.watch_return_game = shell.game().map(str::to_string);
                 self.watching = Some(watch);
                 self.stage = Stage::Spectating;
@@ -4659,6 +4699,7 @@ impl Play {
     }
 
     fn sync_watch_view(&mut self, shell: &Shell, now: Instant) {
+        self.sync_watch_inputs(shell);
         let Some(w) = &self.watching else { return };
         let lang = shell.i18n.code;
         let in_battle = w.in_battle();
@@ -4753,6 +4794,7 @@ impl Play {
     fn stop_watching(&mut self, shell: &mut Shell, notice: Option<String>) {
         self.close_watch_menu(shell);
         self.watch_view_cache = None;
+        self.watch_held = [0, 0];
         if let Some(mut watch) = self.watching.take() {
             watch.close();
         }
@@ -4773,6 +4815,8 @@ impl Play {
         view.set_watch_in_battle(false);
         view.set_watch_live_state(0);
         view.set_watch_spectators(0);
+        view.set_watch_held_top(0);
+        view.set_watch_held_bottom(0);
         self.show(shell);
     }
 }

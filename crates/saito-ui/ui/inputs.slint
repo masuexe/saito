@@ -3,7 +3,7 @@
 // the replay (the console shown's player's over the other's), each placing it where it goes.
 
 import { Theme } from "theme.slint";
-import { Shell, InputHistoryItem } from "shell.slint";
+import { InputHistoryItem } from "shell.slint";
 
 // A button of the input display: lit while it is held. (In the fixed-width face, which has the arrows.)
 component InputKey inherits Rectangle {
@@ -153,28 +153,151 @@ export component InputDisplay inherits Rectangle {
     }
 }
 
-// Single-side live input display (used in Online matches so only the local player's buttons are shown, `S-236`).
-export component SingleInputDisplay inherits Rectangle {
-    in property <int> held;
-    in property <color> tone: Theme.p1;
-    width: 259px;
-    height: 32px;
-    Rectangle {
-        background: Theme.shade;
-        border-width: 1px;
-        border-color: Theme.line;
-        cache-rendering-hint: true;
-        InputRow {
-            x: 8px;
-            y: 8px;
-            held: root.held;
-            tone: root.tone;
-        }
+// Vector 8-way direction arrow so diagonal glyphs (↖↗↙↘) never fall back to color emoji fonts on Windows.
+// Multi-direction SOCD combinations (←→, ↑↓, etc.) fall back to monospace Text using cardinal glyphs.
+component DirGlyph inherits Rectangle {
+    in property <string> dir;
+    in property <color> tone;
+    property <bool> single: root.dir == "↑" || root.dir == "↓" || root.dir == "←" || root.dir == "→"
+        || root.dir == "↖" || root.dir == "↗" || root.dir == "↙" || root.dir == "↘";
+
+    if root.dir == "↑": Path {
+        x: 0px;
+        y: 2.5px;
+        width: 11px;
+        height: 11px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tone;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 5 9 L 5 1.5 M 2 4.5 L 5 1.5 L 8 4.5";
+    }
+    if root.dir == "↓": Path {
+        x: 0px;
+        y: 2.5px;
+        width: 11px;
+        height: 11px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tone;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 5 1 L 5 8.5 M 2 5.5 L 5 8.5 L 8 5.5";
+    }
+    if root.dir == "←": Path {
+        x: 0px;
+        y: 2.5px;
+        width: 11px;
+        height: 11px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tone;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 9 5 L 1.5 5 M 4.5 2 L 1.5 5 L 4.5 8";
+    }
+    if root.dir == "→": Path {
+        x: 0px;
+        y: 2.5px;
+        width: 11px;
+        height: 11px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tone;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 1 5 L 8.5 5 M 5.5 2 L 8.5 5 L 5.5 8";
+    }
+    if root.dir == "↖": Path {
+        x: 0px;
+        y: 2.5px;
+        width: 11px;
+        height: 11px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tone;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 8.5 8.5 L 2 2 M 2 6.2 L 2 2 L 6.2 2";
+    }
+    if root.dir == "↗": Path {
+        x: 0px;
+        y: 2.5px;
+        width: 11px;
+        height: 11px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tone;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 1.5 8.5 L 8 2 M 3.8 2 L 8 2 L 8 6.2";
+    }
+    if root.dir == "↙": Path {
+        x: 0px;
+        y: 2.5px;
+        width: 11px;
+        height: 11px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tone;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 8.5 1.5 L 2 8 M 2 3.8 L 2 8 L 6.2 8";
+    }
+    if root.dir == "↘": Path {
+        x: 0px;
+        y: 2.5px;
+        width: 11px;
+        height: 11px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        stroke: root.tone;
+        stroke-width: 1.5px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 1.5 1.5 L 8 8 M 3.8 8 L 8 8 L 8 3.8";
+    }
+    if !root.single && root.dir != "": Text {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height;
+        text: root.dir;
+        color: root.tone;
+        font-family: Theme.mono;
+        font-size: 12px;
+        font-weight: 700;
+        horizontal-alignment: left;
+        vertical-alignment: center;
     }
 }
 
 // Rolling command-input history strip (`S-236`): shows the last N distinct button states with 8-way direction arrows,
-// held action buttons, and exact battle frame counts so players can verify command inputs (搓招).
+// held action buttons, and exact battle frame counts in Practice so players can verify command inputs (搓招).
 export component InputHistoryList inherits Rectangle {
     in property <[InputHistoryItem]> items;
     in property <color> tone: Theme.p1;
@@ -196,17 +319,12 @@ export component InputHistoryList inherits Rectangle {
                 background: i == 0 ? root.tone : root.tone.with-alpha(0.42);
             }
 
-            Text {
+            DirGlyph {
                 x: 10px;
                 width: 34px;
                 height: 16px;
-                text: item.dir;
-                color: i == 0 ? root.tone : Theme.text;
-                font-family: Theme.mono;
-                font-size: 12px;
-                font-weight: 700;
-                horizontal-alignment: left;
-                vertical-alignment: center;
+                dir: item.dir;
+                tone: i == 0 ? root.tone : Theme.text;
             }
 
             Text {
@@ -235,21 +353,5 @@ export component InputHistoryList inherits Rectangle {
                 vertical-alignment: center;
             }
         }
-    }
-}
-
-// Live local-player input display + command-input history for Online matches (`S-236`): placed in the picture's
-// top-right corner under the top 20 HUD rows (or under MENU on portrait phone). Never shows opponent inputs.
-export component BattleInputs inherits Rectangle {
-    live := SingleInputDisplay {
-        x: Theme.phone ? Theme.margin : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
-        y: Theme.phone ? Shell.picture-room-y + Shell.picture-room-height + 68px : Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;
-        held: Shell.battle-held;
-    }
-
-    InputHistoryList {
-        x: live.x;
-        y: live.y + live.height + 4px;
-        items: Shell.battle-input-history;
     }
 }

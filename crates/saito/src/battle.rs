@@ -173,12 +173,10 @@ pub struct Battle {
     pub abd_log: Option<crate::abd_stats::AbdLogContext>,
     /// Recorded ABD high-class chip rounds for the current set (shown on MatchResult).
     pub abd_records: Vec<crate::abd_stats::AbdRoundRecord>,
-    /// Rolling local-player command input history (`S-236`).
+    /// Rolling local-player command input history in Practice (`S-236`).
     input_history: history::InputHistory,
-    /// Last live-input display visibility pushed to `Shell.battle-inputs-shown`.
+    /// Last Practice input display visibility pushed to `Shell.battle-inputs-shown`.
     input_shown: bool,
-    /// Last live-input bitmask pushed to `Shell.battle-held`.
-    last_battle_held: u16,
 }
 
 /// The keys of a phone's pad held sideways that are over the custom screen's window, by bit: SELECT, the four
@@ -206,7 +204,6 @@ impl Battle {
         self.mic.set_armed(false);
         self.shout_held = false;
         self.input_history.clear();
-        self.last_battle_held = 0;
         self.flush_abd_rounds(false);
         self.abd_records.clear();
         self.hold.reset(&mut self.stage.player);
@@ -287,7 +284,6 @@ impl Shell {
         shell.set_shout_available(false);
         shell.set_mic_listening(false);
         shell.set_battle_inputs_shown(false);
-        shell.set_battle_held(0);
         shell.set_battle_input_history(slint::ModelRc::default());
         if let Some([left, right]) = &start.cards {
             shell.set_versus_left(left.clone());
@@ -313,7 +309,6 @@ impl Shell {
         shell.set_shout_available(false);
         shell.set_mic_listening(false);
         shell.set_battle_inputs_shown(false);
-        shell.set_battle_held(0);
         shell.set_battle_input_history(slint::ModelRc::default());
         let [left, right] = cards;
         shell.set_versus_left(left);
@@ -530,10 +525,9 @@ impl Shell {
         shell.set_shout_available(false);
         shell.set_mic_listening(false);
         shell.set_battle_inputs_shown(false);
-        shell.set_battle_held(0);
         shell.set_battle_input_history(slint::ModelRc::default());
         self.keys.pressed.clear();
-        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, full: start.full, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, abd_log: start.abd_log, abd_records: Vec::new(), input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0 });
+        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, full: start.full, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, abd_log: start.abd_log, abd_records: Vec::new(), input_history: history::InputHistory::new(), input_shown: false });
         self.apply_orientation();
         Some((start.owner, BattleEvent::Started))
     }
@@ -680,7 +674,6 @@ impl Shell {
         shell.set_shout_available(false);
         shell.set_mic_listening(false);
         shell.set_battle_inputs_shown(false);
-        shell.set_battle_held(0);
         shell.set_battle_input_history(slint::ModelRc::default());
         shell.set_party(Default::default());
         self.keys.release();
@@ -753,7 +746,7 @@ impl Shell {
         // The connection's corner, and the party beside the battle.
         let ui = self.ui();
         let shell = ui.global::<saito_ui::Shell>();
-        if matches!(b.kind, BattleKind::Practice | BattleKind::Online) {
+        if b.kind == BattleKind::Practice {
             let live_mask = if has_keys { buttons & history::GBA_MASK } else { 0 };
             if ran > 0 {
                 b.input_history.push(live_mask, ran);
@@ -762,11 +755,6 @@ impl Shell {
             if b.input_shown != show_inputs {
                 b.input_shown = show_inputs;
                 shell.set_battle_inputs_shown(show_inputs);
-            }
-            let shown_held = if show_inputs { live_mask } else { 0 };
-            if b.last_battle_held != shown_held {
-                b.last_battle_held = shown_held;
-                shell.set_battle_held(shown_held as i32);
             }
             if b.input_history.take_dirty() {
                 shell.set_battle_input_history(slint::ModelRc::new(slint::VecModel::from(b.input_history.ui_items())));
@@ -1018,7 +1006,7 @@ mod tests {
         let m = short_set::of(&content, "exe6", 7);
         let driver = LivePlayer::new(Set::of(&content, &m, 7));
         let player = Player::with(graphics(&content, 0x7FFF).renderer(Enhancements::NONE, None), None, None, Box::new(driver));
-        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0 };
+        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false };
         let play_out = |b: &mut Battle| {
             while {
                 let input = short_set::shooter(b.stage.player.battle(), 0, b.stage.player.ticks() as u32);
@@ -1281,7 +1269,7 @@ mod tests {
         saito_frontend::testing::scrolling_background(&mut graphics);
         let audio = saito_frontend::testing::audio(content);
         let player = Player::with(graphics.renderer(Enhancements::NONE, None), None, Some(audio), Box::new(driver));
-        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0 }
+        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false }
     }
 
     /// A practice session of Practice's own, as the editor's PRACTICE starts one: the menu open before the battle's

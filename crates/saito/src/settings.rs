@@ -304,16 +304,17 @@ impl FavoriteBgmMode {
     }
 }
 
-/// When to show the battle input display and command-input history (`Settings::input_display`, `S-236`).
+/// When to show the Practice input display and command-input history (`Settings::input_display`, `S-236`).
+/// Strictly disabled in live Online PvP matches for competitive fairness.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum InputDisplayPref {
     /// Off by default (Practice's own menu toggle still works independently).
     #[default]
     Off,
-    /// Show automatically whenever a gamepad is being used.
+    /// Show automatically in Practice whenever a gamepad is being used.
     Gamepad,
-    /// Always show during live battles (gamepad, keyboard, or touch).
+    /// Always show during Practice battles (gamepad, keyboard, or touch).
     On,
 }
 
