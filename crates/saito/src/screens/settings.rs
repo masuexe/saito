@@ -17,7 +17,7 @@ use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_frontend::game::Enhancements;
 use saito_gamepad::Button;
-use saito_ui::{PadBinding, PadButton, SettingsView};
+use saito_ui::{ModernPresetRow, PadBinding, PadButton, SettingsView};
 use i_slint_backend_winit::winit::event::MouseButton;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -411,17 +411,19 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_can_update(saito_updater::supported());
     view.set_keyboard_only_custom(s.keyboard_only_custom);
     view.set_input_display(s.input_display.as_index() as i32);
-    let modern_game = shell.game().unwrap_or("exe6");
-    let modern_presets = saito_frontend::modern::presets_for_game(modern_game);
     view.set_modern_enabled(s.modern_enabled);
-    view.set_modern_supported(!modern_presets.is_empty());
-    view.set_modern_game(Shell::game_name(modern_game).into());
-    view.set_modern_preset(
-        s.modern_preset_for(modern_game)
-            .map(|p| crate::modern::preset_label(shell, p))
-            .unwrap_or_default()
-            .into(),
-    );
+    let modern_rows: Vec<ModernPresetRow> = MODERN_GAMES
+        .iter()
+        .map(|&game| ModernPresetRow {
+            game: Shell::game_name(game).into(),
+            preset: s
+                .modern_preset_for(game)
+                .map(|p| crate::modern::preset_label(shell, p))
+                .unwrap_or_default()
+                .into(),
+        })
+        .collect();
+    view.set_modern_presets(ModelRc::new(VecModel::from(modern_rows)));
     view.set_landscape_touch_pad(s.landscape_touch_pad);
     view.set_sharp_text(s.sharp_text);
     view.set_sharp_hud(s.sharp_hud);
@@ -562,36 +564,48 @@ pub fn set_input_display(shell: &mut Shell, pref: crate::settings::InputDisplayP
     shell.ui().global::<SettingsView>().set_input_display(pref.as_index() as i32);
 }
 
-fn pick_modern_preset(shell: &mut Shell, id: &str) {
-    let game = shell.game().unwrap_or("exe6").to_string();
-    let presets = saito_frontend::modern::presets_for_game(&game);
-    if presets.is_empty() {
-        return;
-    }
-    let current = shell.settings.modern_preset_for(&game).map(|p| p.id);
-    let chosen = current.and_then(|id| presets.iter().position(|p| p.id == id)).unwrap_or(0);
-    let options: Vec<String> = presets.iter().map(|p| crate::modern::preset_label(shell, p)).collect();
-    shell.pick(id, 0, options, chosen);
+const MODERN_GAMES: [&str; 5] = ["exe2", "exe3", "exe4", "exe5", "exe6"];
+
+fn modern_game_at(index: i32) -> Option<&'static str> {
+    usize::try_from(index).ok().and_then(|i| MODERN_GAMES.get(i).copied())
 }
 
-fn step_modern_preset(shell: &mut Shell, by: i32) {
-    let game = shell.game().unwrap_or("exe6").to_string();
-    let presets = saito_frontend::modern::presets_for_game(&game);
+fn pick_modern_preset(shell: &mut Shell, id: &str, index: i32) {
+    let Some(game) = modern_game_at(index) else {
+        return;
+    };
+    let presets = saito_frontend::modern::presets_for_game(game);
     if presets.is_empty() {
         return;
     }
-    let current = shell.settings.modern_preset_for(&game).map(|p| p.id);
+    let current = shell.settings.modern_preset_for(game).map(|p| p.id);
+    let chosen = current.and_then(|id| presets.iter().position(|p| p.id == id)).unwrap_or(0);
+    let options: Vec<String> = presets.iter().map(|p| crate::modern::preset_label(shell, p)).collect();
+    shell.pick(id, index, options, chosen);
+}
+
+fn step_modern_preset(shell: &mut Shell, index: i32, by: i32) {
+    let Some(game) = modern_game_at(index) else {
+        return;
+    };
+    let presets = saito_frontend::modern::presets_for_game(game);
+    if presets.is_empty() {
+        return;
+    }
+    let current = shell.settings.modern_preset_for(game).map(|p| p.id);
     let at = current.and_then(|id| presets.iter().position(|p| p.id == id)).unwrap_or(0) as i32;
     let next = (at + by).rem_euclid(presets.len() as i32) as usize;
-    shell.settings.set_modern_preset_for(&game, presets[next].id);
+    shell.settings.set_modern_preset_for(game, presets[next].id);
     shell.save_settings();
 }
 
-fn choose_modern_preset(shell: &mut Shell, choice: i32) {
-    let game = shell.game().unwrap_or("exe6").to_string();
-    let presets = saito_frontend::modern::presets_for_game(&game);
+fn choose_modern_preset(shell: &mut Shell, index: i32, choice: i32) {
+    let Some(game) = modern_game_at(index) else {
+        return;
+    };
+    let presets = saito_frontend::modern::presets_for_game(game);
     if let Some(preset) = presets.get(choice.max(0) as usize) {
-        shell.settings.set_modern_preset_for(&game, preset.id);
+        shell.settings.set_modern_preset_for(game, preset.id);
         shell.save_settings();
     }
 }
@@ -1131,7 +1145,7 @@ impl Screen for Settings {
                 shell.save_settings();
                 self.show(shell);
             }
-            "set.modern-preset" => pick_modern_preset(shell, id),
+            "set.modern-preset" => pick_modern_preset(shell, id, index),
             "set.landscape-pad" => {
                 shell.set_landscape_touch_pad(!shell.settings.landscape_touch_pad);
                 self.show(shell);
@@ -1263,7 +1277,7 @@ impl Screen for Settings {
                 self.show(shell);
             }
             "set.modern-preset" => {
-                step_modern_preset(shell, by);
+                step_modern_preset(shell, index, by);
                 self.show(shell);
             }
             "set.landscape-pad" => {
@@ -1372,7 +1386,7 @@ impl Screen for Settings {
                 self.show(shell);
             }
             "set.modern-preset" => {
-                choose_modern_preset(shell, choice);
+                choose_modern_preset(shell, index, choice);
                 self.show(shell);
             }
             "set.landscape-pad" => {
@@ -1855,5 +1869,19 @@ mod tests {
         assert_eq!(group_for_scroll(100.0, 650.0, 0.0, &SAMPLE_TOPS), 0);
         assert_eq!(group_for_scroll(100.0, 650.0, SAMPLE_CONTENT, &[0.0, 0.0, 0.0]), 0);
         assert_eq!(group_for_scroll(100.0, 650.0, SAMPLE_CONTENT, &[]), 0);
+    }
+
+    #[test]
+    fn modern_games_cover_exe2_through_exe6_in_order() {
+        assert_eq!(MODERN_GAMES, ["exe2", "exe3", "exe4", "exe5", "exe6"]);
+        assert_eq!(modern_game_at(-1), None);
+        assert_eq!(modern_game_at(5), None);
+        for (i, &game) in MODERN_GAMES.iter().enumerate() {
+            assert_eq!(modern_game_at(i as i32), Some(game));
+            assert!(
+                !saito_frontend::modern::presets_for_game(game).is_empty(),
+                "{game} should have built-in Modern presets"
+            );
+        }
     }
 }
