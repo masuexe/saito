@@ -1271,7 +1271,7 @@ mod tests {
         assert_eq!(track_title("exe5", "title-screen"), "Theme of ROCKMAN EXE 5");
         assert_eq!(track_title("exe5", "main-comp"), "Seek a Cord");
         assert_eq!(track_title("exe5", "castle-comp"), "Castle of Ninja!");
-        assert_eq!(track_title("exe5", "virus-battle"), "来对战吧!");
+        assert_eq!(track_title("exe5", "virus-battle"), "来对战吧！");
         assert_eq!(track_title("exe5", "final-battle"), "对决星云灰暗");
         assert_eq!(track_title("exe6", "title-screen"), "Theme of ROCKMAN EXE 6");
         assert_eq!(track_title("exe6", "virus-battle"), "Battle Field");
@@ -1279,16 +1279,16 @@ mod tests {
         assert_eq!(track_title("exe6", "pavilion-comp"), "Two of Braves");
         assert_eq!(track_title("exe5", "ds-exe1-battle"), "战斗主题 - EXE 1 STYLE -");
         assert_eq!(track_title("exe5", "ds-exe45-battle"), "战斗主题 - EXE 4.5 STYLE -");
-        assert_eq!(track_title("exe6", "final-battle"), "决战，电脑兽!");
+        assert_eq!(track_title("exe6", "final-battle"), "决战，电脑兽！");
         let exe6_keys: Vec<&str> = saito_extract::gba_bgm_tracks("exe6").iter().map(|t| t.key).collect();
         let gy = exe6_keys.iter().position(|&k| k == "graveyard-area").unwrap();
         assert_eq!(exe6_keys[gy + 1], "crossover-battle");
         assert_eq!(exe6_keys[gy + 2], "game-over");
-        assert_eq!(track_title("exe4", "event-occurance"), "大获全胜!");
+        assert_eq!(track_title("exe4", "event-occurance"), "大获全胜！");
         assert_eq!(saito_extract::gba_bgm_track("exe4", "event-occurance").unwrap().song_id, 0x01F);
         assert_eq!(track_title("exe4", "vampire-mansion"), "多朗基馆");
         assert_eq!(saito_extract::gba_bgm_track("exe4", "vampire-mansion").unwrap().song_id, 0x00A);
-        assert_eq!(track_title("exe6", "crises"), "事件发生!");
+        assert_eq!(track_title("exe6", "crises"), "事件发生！");
         assert_eq!(saito_extract::gba_bgm_track("exe6", "crises").unwrap().song_id, 0x00C);
         assert_eq!(track_title("exe6", "event-occurance"), "疑惑");
         assert_eq!(saito_extract::gba_bgm_track("exe6", "event-occurance").unwrap().song_id, 0x00B);

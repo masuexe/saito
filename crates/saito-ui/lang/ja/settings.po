@@ -106,7 +106,7 @@ msgid "HUD & Custom style (EXE3)"
 msgstr "HUD・カスタム画面スタイル（EXE3）"
 
 msgid "Auto switches White/Black HUD and Custom Screen from the build, or forces White or Black."
-msgstr "構築に応じてホワイト／ブラックのバナーとカスタム画面を自動切替、または固定します。"
+msgstr "構築に応じてホワイト/ブラックのバナーとカスタム画面を自動切替、または固定します。"
 
 msgid "White"
 msgstr "ホワイト"
@@ -173,7 +173,7 @@ msgid "Auto"
 msgstr "自動"
 
 msgid "Auto ({})"
-msgstr "自動 ({})"
+msgstr "自動（{}）"
 
 msgid "Key"
 msgstr "キー"
@@ -345,7 +345,7 @@ msgid "No records yet."
 msgstr "記録はまだありません。"
 
 msgid "{} rounds (GBA: {} · LC: {} · NDS: {})"
-msgstr "{} ラウンド（GBA: {} ・ アドコレ: {} ・ NDS: {}）"
+msgstr "{} ラウンド（GBA：{} ・ アドコレ：{} ・ NDS：{}）"
 
 msgid "Quick shout"
 msgstr "クイック叫び"
@@ -417,7 +417,7 @@ msgid "Quick-Shout tier"
 msgstr "クイック叫び音量"
 
 msgid "Volume tier sent by the Quick-Shout key or button in 3-Tier mode."
-msgstr "3段階音量モードでクイック叫びキー／ボタンを押した際に送信する音量。"
+msgstr "3段階音量モードでクイック叫びキー/ボタンを押した際に送信する音量。"
 
 msgid "Low"
 msgstr "小"
@@ -619,8 +619,8 @@ msgctxt "tcolor"
 msgid "White"
 msgstr "ホワイト"
 
-msgid "Checking name..."
-msgstr "名前を確認中..."
+msgid "Checking name…"
+msgstr "名前を確認中…"
 
 msgid "That name is not allowed."
 msgstr "この名前は使用できません。"
@@ -656,7 +656,7 @@ msgid "Modern"
 msgstr "モダン"
 
 msgid "Modern preset ({})"
-msgstr "モダンプリセット ({})"
+msgstr "モダンプリセット（{}）"
 
 msgid "Locked per match; opponent never sees your preset in closed rooms."
 msgstr "対戦中は変更不可。クローズド設定では相手に設定内容は表示されません。"
@@ -672,7 +672,7 @@ msgid "Unified"
 msgstr "共通"
 
 msgid "Title + Submenu"
-msgstr "タイトル＋サブ画面"
+msgstr "タイトル + サブ画面"
 
 msgid "Title screen uses Title BGM; submenus default to each game's Internet BGM."
 msgstr "タイトル画面ではタイトル曲、サブ画面ではデフォルトで各作品のインターネットBGMを再生します。"

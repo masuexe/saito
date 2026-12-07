@@ -390,7 +390,7 @@ msgid "Every round picks a random background from the full pool and a random bat
 msgstr "毎ラウンド、全プールからランダムな背景とランダムなバトルBGMを選びます。"
 
 msgid "Virus battle on normal rounds, Boss battle on single match point, Final Boss on double match point (or 1st-to-1)."
-msgstr "通常はウイルス戦と通常背景、片方マッチポイントはボス戦と終盤マップ、両者リーチ／1本勝負はラスボス曲と背景。"
+msgstr "通常はウイルス戦と通常背景、片方マッチポイントはボス戦と終盤マップ、両者リーチ/1本勝負はラスボス曲と背景。"
 
 msgid "Configure each round's background and BGM ({} rounds max, First to {})."
 msgstr "最大{}ラウンド（{}本先取）ごとに背景とBGMを個別に設定します。"
@@ -466,10 +466,10 @@ msgid "CS Prob Fix: All Fixed"
 msgstr "CS確率修正：すべて修正"
 
 msgid "CS Prob Fix: Custom ({}/{})"
-msgstr "CS確率修正：カスタム ({}/{})"
+msgstr "CS確率修正：カスタム（{}/{}）"
 
 msgid "Custom ({}/{})"
-msgstr "カスタム ({}/{})"
+msgstr "カスタム（{}/{}）"
 
 msgid "Battle Default"
 msgstr "対戦デフォルト"
@@ -527,10 +527,10 @@ msgid "Reg {}/30 MB · Tag {}/60 MB"
 msgstr "レギュラー {}/30 MB · タッグ {}/60 MB"
 
 msgid "Reg (R)"
-msgstr "レギュラー (R)"
+msgstr "レギュラー（R）"
 
 msgid "Tag (T)"
-msgstr "タッグ (T)"
+msgstr "タッグ（T）"
 
 msgid "Select a second chip to complete the Tag pair (max 60 MB total)."
 msgstr "2枚目のチップを選んでタッグを完成させてください（合計60 MBまで）。"
@@ -554,10 +554,10 @@ msgid "{} (Default)"
 msgstr "{}回（既定）"
 
 msgid "ABD Cap: {}"
-msgstr "ABD上限: {}回"
+msgstr "ABD上限：{}回"
 
 msgid "ABD Cap: Off"
-msgstr "ABD上限: なし"
+msgstr "ABD上限：なし"
 
 msgid "ABD Chip Usage"
 msgstr "ABDチップ使用回数"
@@ -615,7 +615,7 @@ msgid "Cut-In"
 msgstr "カットイン"
 
 msgid "Guard + Cut-In"
-msgstr "ガード＋カットイン"
+msgstr "ガード + カットイン"
 
 msgid "Export as .saitotactic"
 msgstr ".saitotactic として書き出す"
@@ -642,10 +642,10 @@ msgid "Exported {}"
 msgstr "{} を書き出しました"
 
 msgid "Weight: {}"
-msgstr "階級: {}"
+msgstr "階級：{}"
 
 msgid "Tri-Battle (L→M→H)"
-msgstr "トリプル (軽→中→重)"
+msgstr "トリプル（軽→中→重）"
 
 msgid "Light"
 msgstr "軽量級"
@@ -660,7 +660,7 @@ msgid "All"
 msgstr "すべて"
 
 msgid "Tournament Intro: {}"
-msgstr "トーナメント演出: {}"
+msgstr "トーナメント演出：{}"
 
 msgid "Cut-In: {}"
 msgstr "カットイン：{}"

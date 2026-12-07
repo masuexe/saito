@@ -537,7 +537,9 @@ impl Folder {
             ImportBlock::CopyLimit { chip, after, limit } => {
                 view.invoke_pa_err_copies(words.names.chip(*chip).into(), *after as i32, *limit as i32).to_string()
             }
-            ImportBlock::RuleRefusal(chip, wrong) => format!("{}: {}", words.names.chip(*chip), words.refusal(*chip, wrong)),
+            ImportBlock::RuleRefusal(chip, wrong) => {
+                crate::lang::format_colon(&words.names.chip(*chip), &words.refusal(*chip, wrong), words.i18n.code)
+            }
         }
     }
 
