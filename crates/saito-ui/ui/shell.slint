@@ -1771,7 +1771,11 @@ export component DialogFrame inherits Rectangle {
     Rectangle {
         background: Theme.shade;
         opacity: arrive.t;
-        TouchArea { }
+        TouchArea {
+            scroll-event => {
+                return accept;
+            }
+        }
     }
 
     panel := Rectangle {
@@ -2044,6 +2048,9 @@ export component PickerLayer inherits Rectangle {
     TouchArea {
         clicked => {
             Nav.activate("pick.close", 0);
+        }
+        scroll-event => {
+            return accept;
         }
     }
 
