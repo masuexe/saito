@@ -1187,6 +1187,7 @@ mod tests {
             names: ["Alice".into(), "Bob".into()],
             ruleset: String::new(),
             presentation: String::new(),
+            modern_players: [false, false],
         };
 
         // Write a real replay stream through `SpectateSink` just as `HostPublisher` does.

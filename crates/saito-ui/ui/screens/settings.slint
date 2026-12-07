@@ -104,6 +104,11 @@ export global SettingsView {
     // 0 = Off, 1 = Pad (auto when using gamepad), 2 = On (always).
     in property <int> input-display;
     in property <bool> landscape-touch-pad: true;
+    // Modern Mode (Practice / Modern-allowed rooms) & active preset for the current game.
+    in property <bool> modern-enabled: false;
+    in property <bool> modern-supported: false;
+    in property <string> modern-preset;
+    in property <string> modern-game;
     // The graphics enhancements, each on or off.
     in property <bool> sharp-text;
     in property <bool> sharp-hud;
@@ -309,7 +314,7 @@ export component BindBox inherits Rectangle {
 component SettingsPage inherits Page {
     property <[string]> groups: [@tr("General"), @tr("Video"), @tr("Audio"), @tr("Online"), @tr("Controls"), @tr("About")];
     // (A pad's A and B are the menus' confirm and back too: they say so. The keyboard's are Enter and Esc.)
-    property <[string]> actions: [@tr("Up"), @tr("Down"), @tr("Left"), @tr("Right"), @tr("A · Pad confirms"), @tr("B · Pad goes back"), "L", "R", "START", "SELECT", @tr("Navi change left"), @tr("Navi change right"), @tr("Quick shout")];
+    property <[string]> actions: [@tr("Up"), @tr("Down"), @tr("Left"), @tr("Right"), @tr("A · Pad confirms"), @tr("B · Pad goes back"), "L", "R", "START", "SELECT", @tr("Navi change left"), @tr("Navi change right"), @tr("Quick shout"), @tr("Modern command"), @tr("B+← shortcut")];
     // (A phone has the page alone.)
     property <[string]> shown-groups: Theme.phone ? [] : root.groups;
     property <length> list-width: Theme.phone ? 0px : Theme.sideways ? 172px : 260px;
@@ -1437,6 +1442,43 @@ component SettingsPage inherits Page {
                         second: I18n.upper(@tr("Pad"));
                         third: I18n.upper(@tr("On"));
                         chosen: SettingsView.input-display;
+                    }
+                }
+
+                Rectangle {
+                    height: modern-mode-row.height;
+                    modern-mode-row := SettingLabel {
+                        label: @tr("Modern command mode");
+                        note: @tr("Use one-button specials in Practice and Modern-allowed online rooms.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.modern-mode";
+                        first: I18n.upper(@tr("Classic"));
+                        second: I18n.upper(@tr("Modern"));
+                        chosen: SettingsView.modern-enabled ? 1 : 0;
+                    }
+                }
+
+                if SettingsView.modern-supported: Rectangle {
+                    height: modern-preset-row.height;
+                    modern-preset-row := SettingLabel {
+                        label: @tr("Modern preset ({})", SettingsView.modern-game);
+                        note: @tr("Locked per match; opponent never sees your preset in closed rooms.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Select {
+                        x: root.control-x;
+                        y: 4px;
+                        width: root.control-width;
+                        nav: "set.modern-preset";
+                        value: SettingsView.modern-preset;
                     }
                 }
 

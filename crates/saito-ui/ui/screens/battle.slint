@@ -1180,6 +1180,209 @@ export component BattleScreen inherits Rectangle {
         }
     }
 
+    // Privacy-preserving [M] badges for players using Modern Mode (never reveals preset).
+    if Shell.modern-badge-left: Rectangle {
+        x: Shell.picture-x + Shell.picture-width * 0.30;
+        y: Shell.picture-y + 4px;
+        width: 18px;
+        height: 15px;
+        background: Theme.shade.with-alpha(0.85);
+        border-width: 1px;
+        border-color: Theme.cursor;
+        Text {
+            text: "M";
+            color: Theme.cursor;
+            font-family: Theme.display;
+            font-size: 10px;
+            font-weight: Theme.display-bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    if Shell.modern-badge-right: Rectangle {
+        x: Shell.picture-x + Shell.picture-width * 0.70 - self.width;
+        y: Shell.picture-y + 4px;
+        width: 18px;
+        height: 15px;
+        background: Theme.shade.with-alpha(0.85);
+        border-width: 1px;
+        border-color: Theme.cursor;
+        Text {
+            text: "M";
+            color: Theme.cursor;
+            font-family: Theme.display;
+            font-size: 10px;
+            font-weight: Theme.display-bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Standalone B+← shortcut HUD pill (2 charges, 60t recharge; active even in Classic rooms).
+    back-special-btn := Rectangle {
+        property <bool> shown: Shell.back-special-available && !Shell.battle-menu;
+        property <length> pad-x: 10px;
+        property <bool> ready: Shell.back-special-charges > 0;
+        property <length> ax: self.absolute-position.x;
+        property <length> ay: self.absolute-position.y;
+        visible: self.shown;
+        width: self.shown ? back-special-row.preferred-width + 2 * self.pad-x : 0px;
+        height: self.shown ? (Theme.handheld ? 36px : 32px) : 0px;
+        x: Theme.phone
+            ? 12px
+            : root.overlay
+                ? 0.31 * parent.width
+                : max(16px, Shell.picture-x + 16px);
+        y: Theme.phone
+            ? max(8px, root.picture-height - self.height - 8px)
+            : root.overlay
+                ? 10px
+                : parent.height - self.height - (Shell.shout-available ? 60px : 16px);
+        function place-key() {
+            if self.shown {
+                Shell.pad-key(11, self.ax, self.ay, self.width, self.height);
+            } else {
+                Shell.pad-key(11, 0px, 0px, 0px, 0px);
+            }
+        }
+        init => { place-key(); }
+        changed shown => { place-key(); }
+        changed ax => { place-key(); }
+        changed ay => { place-key(); }
+        changed width => { place-key(); }
+        changed height => { place-key(); }
+
+        Rectangle {
+            property <bool> pressed: back-special-touch.pressed || (Shell.pad-held.length > 11 && Shell.pad-held[11]);
+            background: self.pressed && back-special-btn.ready ? Theme.cursor : Theme.shade;
+            border-width: 1px;
+            border-color: !back-special-btn.ready ? Theme.line : self.pressed ? Theme.cursor : Theme.good;
+            opacity: back-special-btn.ready ? 0.92 : 0.6;
+        }
+
+        back-special-row := HorizontalLayout {
+            x: back-special-btn.pad-x;
+            y: 0;
+            height: back-special-btn.height;
+            spacing: 6px;
+            alignment: center;
+            Text {
+                text: "B+←";
+                color: back-special-btn.ready ? Theme.text : Theme.muted;
+                font-family: Theme.display;
+                font-size: 13px;
+                font-weight: Theme.display-bold;
+                vertical-alignment: center;
+            }
+
+            for pip[i] in 2: Rectangle {
+                width: 7px;
+                height: 7px;
+                y: (parent.height - self.height) / 2;
+                border-width: i < Shell.back-special-charges ? 0px : 1px;
+                border-color: Theme.dim;
+                background: i < Shell.back-special-charges ? Theme.good : transparent;
+            }
+
+            if !Theme.handheld && (Shell.back-special-key.key != "" || Shell.back-special-key.pad != PadButton.none): HintView {
+                y: (parent.height - 20px) / 2;
+                height: 20px;
+                hint: Shell.back-special-key;
+            }
+        }
+
+        back-special-touch := TouchArea {
+            enabled: back-special-btn.shown;
+            mouse-cursor: MouseCursor.pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    Shell.touch-back-special(true);
+                } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    Shell.touch-back-special(false);
+                }
+            }
+        }
+    }
+
+    // Modern Mode one-button command HUD button (visible ONLY when local Modern preset is active).
+    modern-btn := Rectangle {
+        property <bool> shown: Shell.modern-available && !Shell.battle-menu;
+        property <length> pad-x: 10px;
+        property <length> ax: self.absolute-position.x;
+        property <length> ay: self.absolute-position.y;
+        visible: self.shown;
+        width: self.shown ? modern-row.preferred-width + 2 * self.pad-x : 0px;
+        height: self.shown ? (Theme.handheld ? 36px : 32px) : 0px;
+        x: Theme.phone
+            ? parent.width - self.width - 12px
+            : root.overlay
+                ? 0.69 * parent.width - self.width
+                : back-special-btn.shown
+                    ? back-special-btn.x + back-special-btn.width + 8px
+                    : max(16px, Shell.picture-x + 16px);
+        y: Theme.phone
+            ? max(8px, root.picture-height - self.height - 8px)
+            : root.overlay
+                ? 10px
+                : parent.height - self.height - (Shell.shout-available ? 60px : 16px);
+        function place-key() {
+            if self.shown {
+                Shell.pad-key(10, self.ax, self.ay, self.width, self.height);
+            } else {
+                Shell.pad-key(10, 0px, 0px, 0px, 0px);
+            }
+        }
+        init => { place-key(); }
+        changed shown => { place-key(); }
+        changed ax => { place-key(); }
+        changed ay => { place-key(); }
+        changed width => { place-key(); }
+        changed height => { place-key(); }
+
+        Rectangle {
+            property <bool> pressed: modern-touch.pressed || (Shell.pad-held.length > 10 && Shell.pad-held[10]);
+            background: Shell.modern-active || self.pressed ? Theme.cursor : Theme.shade;
+            border-width: 1px;
+            border-color: Shell.modern-active || self.pressed ? Theme.cursor : Theme.good;
+            opacity: 0.94;
+        }
+
+        modern-row := HorizontalLayout {
+            x: modern-btn.pad-x;
+            y: 0;
+            height: modern-btn.height;
+            spacing: 6px;
+            alignment: center;
+            Text {
+                text: "M";
+                color: Shell.modern-active || modern-touch.pressed ? Theme.action-ink : Theme.cursor;
+                font-family: Theme.display;
+                font-size: 13px;
+                font-weight: Theme.display-bold;
+                vertical-alignment: center;
+            }
+
+            if !Theme.handheld && (Shell.modern-key.key != "" || Shell.modern-key.pad != PadButton.none): HintView {
+                y: (parent.height - 20px) / 2;
+                height: 20px;
+                hint: Shell.modern-key;
+            }
+        }
+
+        modern-touch := TouchArea {
+            enabled: modern-btn.shown;
+            mouse-cursor: MouseCursor.pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    Shell.touch-modern(true);
+                } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    Shell.touch-modern(false);
+                }
+            }
+        }
+    }
+
     if Shell.connection-shown && Shell.connection-open: LinkPanel {
         width: min(340px, parent.width - 2 * Theme.margin);
         x: clamp(corner.x + corner.width - self.width, Theme.margin, max(Theme.margin, parent.width - Theme.margin - self.width));

@@ -319,6 +319,8 @@ pub struct Info {
     /// Optional lobby ruleset identifier (e.g. `"preset:masters"`, `"own:Cup"`)
     /// (backwards-compatible trailing string in `SINF` after `presentation`; empty = unspecified).
     pub ruleset: String,
+    /// Which sides had Modern Mode active during the match (`[false, false]` for Classic / legacy replays).
+    pub modern_players: [bool; 2],
 }
 
 impl Info {
@@ -326,7 +328,16 @@ impl Info {
     /// setups, at no stated time, by players without names: for the rest
     /// to be filled in.
     pub fn of(kind: MatchKind, side: u8) -> Info {
-        Info { when: 0, side, kind, open_setups: true, names: Default::default(), presentation: String::new(), ruleset: String::new() }
+        Info {
+            when: 0,
+            side,
+            kind,
+            open_setups: true,
+            names: Default::default(),
+            presentation: String::new(),
+            ruleset: String::new(),
+            modern_players: [false, false],
+        }
     }
 }
 
@@ -419,7 +430,16 @@ impl Header {
         let names = [i.string()?, i.string()?];
         let presentation = if i.rest.is_empty() { String::new() } else { i.string()? };
         let ruleset = if i.rest.is_empty() { String::new() } else { i.string()? };
-        let info = Info { when, side, kind, open_setups, names, presentation, ruleset };
+        let modern_players = if i.rest.is_empty() {
+            [false, false]
+        } else {
+            let m = i.u8()?;
+            if m > 3 {
+                return Err(format!("the info's modern players byte is {m}, not 0..=3"));
+            }
+            [m & 1 != 0, m & 2 != 0]
+        };
+        let info = Info { when, side, kind, open_setups, names, presentation, ruleset, modern_players };
         i.done()?;
         let match_bytes = b.section(TAG_MATCH, "match")?.rest.to_vec();
         b.what = "input";
@@ -560,11 +580,15 @@ impl<W: Write> Writer<W> {
         for name in &info.names {
             string(&mut i, name);
         }
-        if !info.presentation.is_empty() || !info.ruleset.is_empty() {
+        let has_modern = info.modern_players != [false, false];
+        if !info.presentation.is_empty() || !info.ruleset.is_empty() || has_modern {
             string(&mut i, &info.presentation);
         }
-        if !info.ruleset.is_empty() {
+        if !info.ruleset.is_empty() || has_modern {
             string(&mut i, &info.ruleset);
+        }
+        if has_modern {
+            i.push((info.modern_players[0] as u8) | ((info.modern_players[1] as u8) << 1));
         }
         section(&mut b, TAG_INFO, &i);
         section(&mut b, TAG_MATCH, match_bytes);
@@ -799,7 +823,16 @@ impl Replay {
         let names = [i.string()?, i.string()?];
         let presentation = if i.rest.is_empty() { String::new() } else { i.string()? };
         let ruleset = if i.rest.is_empty() { String::new() } else { i.string()? };
-        let info = Info { when, side, kind, open_setups, names, presentation, ruleset };
+        let modern_players = if i.rest.is_empty() {
+            [false, false]
+        } else {
+            let m = i.u8()?;
+            if m > 3 {
+                return Err(format!("the info's modern players byte is {m}, not 0..=3"));
+            }
+            [m & 1 != 0, m & 2 != 0]
+        };
+        let info = Info { when, side, kind, open_setups, names, presentation, ruleset, modern_players };
         i.done()?;
         let match_bytes = b.section(TAG_MATCH, "match")?.rest.to_vec();
         b.what = "input";

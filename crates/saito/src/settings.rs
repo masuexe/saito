@@ -538,6 +538,11 @@ pub struct Settings {
     pub mic_sensitivity: f32,
     /// Simulated shout volume tier sent by Quick-Shout key/button in Real 3-Tier mode (`1` = Low, `2` = Medium, `3` = High).
     pub quick_shout_tier: u8,
+    /// Whether Modern Mode one-button commands are enabled locally in Practice / Allowed rooms (default `false` = Classic).
+    pub modern_enabled: bool,
+    /// Selected Modern Mode preset ID per game key (e.g. `"exe3"` -> `"exe3/varswrd-elemsonic"`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub modern_presets: BTreeMap<String, String>,
     /// The keys and the pad buttons bound, by the GBA button's name; one left out is the default.
     pub keys: BTreeMap<String, String>,
     pub pad: BTreeMap<String, String>,
@@ -600,6 +605,8 @@ impl Default for Settings {
             mic_shout_enabled: false,
             mic_sensitivity: 1.0,
             quick_shout_tier: 3,
+            modern_enabled: false,
+            modern_presets: BTreeMap::new(),
             pad: BTreeMap::new(),
             remembered: BTreeMap::new(),
             touch_pad_layout: TouchPadLayouts::default(),
@@ -863,6 +870,22 @@ impl Settings {
         b
     }
 
+    /// The configured Modern Mode preset for `game` (falling back to the game's first preset if available).
+    pub fn modern_preset_for(&self, game: &str) -> Option<&'static saito_frontend::modern::Preset> {
+        self.modern_presets
+            .get(game)
+            .and_then(|id| saito_frontend::modern::preset_by_id(id))
+            .filter(|preset| preset.game == game)
+            .or_else(|| saito_frontend::modern::presets_for_game(game).first().copied())
+    }
+
+    /// Persist `preset_id` as the configured Modern Mode preset for `game` when valid for that game.
+    pub fn set_modern_preset_for(&mut self, game: &str, preset_id: &str) {
+        if saito_frontend::modern::preset_by_id(preset_id).is_some_and(|preset| preset.game == game) {
+            self.modern_presets.insert(game.to_string(), preset_id.to_string());
+        }
+    }
+
     /// Keep `bindings`: what differs from the defaults.
     pub fn set_bindings(&mut self, bindings: &Bindings) {
         let usual = Bindings::default();
@@ -977,11 +1000,37 @@ mod tests {
         assert_eq!(b, Bindings::default());
         b.bind_key(4, KeyCode::KeyJ);
         b.bind_key(5, MouseButton::Right);
-        b.bind_pad(5, saito_gamepad::Button::LeftStick);
+        b.bind_pad(5, saito_gamepad::Button::RightPaddle2);
         s.set_bindings(&b);
         assert_eq!((s.keys.len(), s.pad.len()), (2, 1));
         assert_eq!(s.keys.get("b").map(String::as_str), Some("MouseRight"));
         assert_eq!(s.bindings(), b);
+        b.bind_key(13, KeyCode::KeyQ);
+        b.bind_pad(14, saito_gamepad::Button::RightPaddle1);
+        s.set_bindings(&b);
+        assert_eq!(s.keys.get("modern-command").map(String::as_str), Some("KeyQ"));
+        assert_eq!(s.pad.get("back-special").map(String::as_str), Some("right-paddle-1"));
+        assert_eq!(s.bindings(), b);
+    }
+
+    #[test]
+    fn modern_settings_default_and_roundtrip() {
+        let legacy: Settings = toml::from_str("music = 60\n").unwrap();
+        assert!(!legacy.modern_enabled, "Modern Mode must default to off (Classic)");
+        assert!(legacy.modern_presets.is_empty());
+        assert_eq!(legacy.modern_preset_for("exe1").map(|p| p.id), None);
+        assert_eq!(
+            legacy.modern_preset_for("exe3").map(|p| p.id),
+            saito_frontend::modern::presets_for_game("exe3").first().map(|p| p.id)
+        );
+
+        let mut custom = Settings { modern_enabled: true, ..Settings::default() };
+        custom.set_modern_preset_for("exe3", "exe3/varswrd-elemsonic");
+        custom.set_modern_preset_for("exe3", "exe6/varswrd-sonicbom"); // Wrong game ignored.
+        assert_eq!(custom.modern_preset_for("exe3").map(|p| p.id), Some("exe3/varswrd-elemsonic"));
+        let encoded = toml::to_string(&custom).unwrap();
+        let decoded: Settings = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded, custom);
     }
 
     #[test]

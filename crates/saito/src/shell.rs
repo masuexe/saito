@@ -1428,6 +1428,10 @@ pub enum NavInput {
     Picture { kind: i32, button: i32, x: f32, y: f32 },
     /// On-screen EXE5DS Crisis Shout HUD button clicked/tapped.
     QuickShout,
+    /// On-screen Modern Mode command HUD button pressed/released.
+    TouchModern(bool),
+    /// On-screen standalone `B+←` shortcut HUD button pressed/released.
+    TouchBackSpecial(bool),
     /// Interactive virtual touch pad layout adjustments from Settings.
     TouchLayout(TouchLayoutEdit),
 }
@@ -2087,6 +2091,8 @@ impl App {
             NavInput::PadKey(bit, rect) => self.shell.touch.place(bit.clamp(0, 15) as u8, rect),
             NavInput::Picture { kind, button, x, y } => self.shell.picture_pointer(kind, button, x, y),
             NavInput::QuickShout => self.shell.quick_shout(),
+            NavInput::TouchModern(down) => self.shell.set_touch_modern(down),
+            NavInput::TouchBackSpecial(down) => self.shell.set_touch_back_special(down),
             NavInput::TouchLayout(edit) => self.edit_touch_layout(edit),
         }
         self.settle();

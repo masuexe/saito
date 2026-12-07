@@ -439,3 +439,12 @@ msgstr "컷인: 켜기"
 
 msgid "Cut-In: Off"
 msgstr "컷인: 끄기"
+
+msgid "Modern: P1 · P2"
+msgstr "모던: P1 · P2"
+
+msgid "Modern: P1"
+msgstr "모던: P1"
+
+msgid "Modern: P2"
+msgstr "모던: P2"

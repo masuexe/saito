@@ -290,6 +290,12 @@ export global PlayView {
     in property <bool> ds-shout-max-only: false;
     // EXE4 tournament hologram-grid battle intro (0 = Off, 1 = Auto on tournament venues, 2 = On always).
     in property <int> tournament-intro: 0;
+    // Modern Mode one-button commands (Host allows Classic vs Allowed; each player keeps their preset private).
+    in property <bool> modern-supported: false;
+    in property <bool> modern-mode: false;
+    in property <bool> my-modern-active: false;
+    in property <bool> their-modern-active: false;
+    in property <string> my-modern-preset;
 
     // ---- Spectator mode (host settings, browser dialog, active watch) -----------------------------------
     // Host's spectator visibility (0 = off, 1 = code-only, 2 = public) and anti-ghosting delay (seconds).
@@ -735,6 +741,8 @@ component LobbyCard inherits Rectangle {
     in property <bool> ready;
     in property <int> ready-seq;
     in property <bool> marked: true;
+    // Modern Mode active [M] badge (preset itself stays strictly private).
+    in property <bool> modern: false;
     // Interactive build switcher on the local player's card (S-126).
     in property <bool> can-change: false;
     property <length> pad: Theme.handheld ? 16px : 24px;
@@ -757,9 +765,28 @@ component LobbyCard inherits Rectangle {
     Label {
         x: root.pad;
         y: Theme.sideways ? 8px : root.pad;
-        width: parent.width - 2 * root.pad;
+        width: parent.width - 2 * root.pad - (root.modern ? 32px : 0px);
         height: 14px;
         text: root.role;
+    }
+
+    if root.modern: Rectangle {
+        x: parent.width - root.pad - self.width;
+        y: Theme.sideways ? 6px : root.pad - 2px;
+        width: 24px;
+        height: 18px;
+        background: Theme.shade;
+        border-width: 1px;
+        border-color: Theme.cursor;
+        Text {
+            text: "M";
+            color: Theme.cursor;
+            font-family: Theme.display;
+            font-size: 11px;
+            font-weight: Theme.display-bold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
     }
 
     Value {
@@ -1253,6 +1280,7 @@ component LobbyBody inherits Rectangle {
             ready: PlayView.ready;
             ready-seq: PlayView.ready-seq;
             marked: !PlayView.waiting;
+            modern: PlayView.my-modern-active;
             can-change: true;
         }
 
@@ -1326,6 +1354,7 @@ component LobbyBody inherits Rectangle {
             side: 2;
             ready: PlayView.their-ready;
             ready-seq: PlayView.their-ready-seq;
+            modern: PlayView.their-modern-active;
         }
     }
 
@@ -1453,6 +1482,9 @@ component LobbyBody inherits Rectangle {
             property <bool> show-weight-class: PlayView.stage-weight-class-supported;
             property <bool> show-sun: PlayView.ds-sun-supported;
             property <bool> show-shout-mode: PlayView.ds-shout-supported;
+            property <bool> show-modern: PlayView.modern-supported;
+            property <bool> show-my-modern: PlayView.modern-supported && PlayView.modern-mode;
+            property <bool> show-my-preset: self.show-my-modern && PlayView.my-modern-active;
             property <length> btn-h: Theme.sideways ? 28px : 34px;
             property <length> row-step: self.btn-h + 6px;
             property <length> gap: Theme.sideways ? 6px : 10px;
@@ -1520,12 +1552,30 @@ component LobbyBody inherits Rectangle {
             property <length> x7b: self.fit7b ? self.end7 + self.gap : 0px;
             property <length> end7b: self.x7b + self.intro-pair-w;
 
+            // 7c: modern-mode-btn (Host room toggle: Classic Only vs Allowed)
+            property <bool> fit7c: self.end7b + self.gap + modern-mode-btn.width <= self.max-w;
+            property <int> r7c: self.show-modern ? (self.fit7c ? self.r7b : self.r7b + 1) : self.r7b;
+            property <length> x7c: self.fit7c ? self.end7b + self.gap : 0px;
+            property <length> end7c: self.show-modern ? self.x7c + modern-mode-btn.width : self.end7b;
+
+            // 7d: my-modern-btn (Local player Classic vs Modern choice when Modern is allowed)
+            property <bool> fit7d: self.end7c + self.gap + my-modern-btn.width <= self.max-w;
+            property <int> r7d: self.show-my-modern ? (self.fit7d ? self.r7c : self.r7c + 1) : self.r7c;
+            property <length> x7d: self.fit7d ? self.end7c + self.gap : 0px;
+            property <length> end7d: self.show-my-modern ? self.x7d + my-modern-btn.width : self.end7c;
+
+            // 7e: my-modern-preset-btn (Local player's locked Modern preset; private in closed rooms)
+            property <bool> fit7e: self.end7d + self.gap + my-modern-preset-btn.width <= self.max-w;
+            property <int> r7e: self.show-my-preset ? (self.fit7e ? self.r7d : self.r7d + 1) : self.r7d;
+            property <length> x7e: self.fit7e ? self.end7d + self.gap : 0px;
+            property <length> end7e: self.show-my-preset ? self.x7e + my-modern-preset-btn.width : self.end7d;
+
             // 8: spec-vis (kept together with spec-delay on a fresh row when the pair fits in max-w)
             property <length> spec-pair-w: spec-vis.width + self.gap + spec-delay.width;
-            property <bool> fit8: self.end7b + self.gap + (self.spec-pair-w <= self.max-w ? self.spec-pair-w : spec-vis.width) <= self.max-w;
-            property <int> r8: self.show-spec ? (self.fit8 ? self.r7b : self.r7b + 1) : self.r7b;
-            property <length> x8: self.fit8 ? self.end7b + self.gap : 0px;
-            property <length> end8: self.show-spec ? self.x8 + spec-vis.width : self.end7b;
+            property <bool> fit8: self.end7e + self.gap + (self.spec-pair-w <= self.max-w ? self.spec-pair-w : spec-vis.width) <= self.max-w;
+            property <int> r8: self.show-spec ? (self.fit8 ? self.r7e : self.r7e + 1) : self.r7e;
+            property <length> x8: self.fit8 ? self.end7e + self.gap : 0px;
+            property <length> end8: self.show-spec ? self.x8 + spec-vis.width : self.end7e;
 
             // 9: spec-delay
             property <bool> fit9: self.end8 + self.gap + spec-delay.width <= self.max-w;
@@ -1536,6 +1586,9 @@ component LobbyBody inherits Rectangle {
             pure function row-x(r: int) -> length {
                 let rw = self.r9 == r ? self.end9
                     : self.r8 == r ? self.end8
+                    : self.r7e == r ? self.end7e
+                    : self.r7d == r ? self.end7d
+                    : self.r7c == r ? self.end7c
                     : self.r7b == r ? self.end7b
                     : self.r7 == r ? self.end7
                     : self.r6 == r ? self.end6
@@ -1724,6 +1777,42 @@ component LobbyBody inherits Rectangle {
                     border-width: 1px;
                     border-color: #00000080;
                 }
+            }
+
+            modern-mode-btn := Button {
+                x: parent.row-x(parent.r7c) + parent.x7c;
+                y: parent.r7c * parent.row-step;
+                height: parent.btn-h;
+                compact: true;
+                visible: parent.show-modern;
+                enabled: parent.show-modern && PlayView.host;
+                nav: parent.show-modern && PlayView.host ? "lobby.modern-mode" : "";
+                kind: PlayView.modern-mode ? ButtonKind.normal : ButtonKind.ghost;
+                text: @tr("Modern: {}", PlayView.modern-mode ? @tr("modern" => "Allowed") : @tr("Classic"));
+            }
+
+            my-modern-btn := Button {
+                x: parent.row-x(parent.r7d) + parent.x7d;
+                y: parent.r7d * parent.row-step;
+                height: parent.btn-h;
+                compact: true;
+                visible: parent.show-my-modern;
+                enabled: parent.show-my-modern && !PlayView.ready;
+                nav: parent.show-my-modern && !PlayView.ready ? "lobby.my-modern" : "";
+                kind: PlayView.my-modern-active ? ButtonKind.normal : ButtonKind.ghost;
+                text: @tr("Control: {}", PlayView.my-modern-active ? @tr("Modern") : @tr("Classic"));
+            }
+
+            my-modern-preset-btn := Button {
+                x: parent.row-x(parent.r7e) + parent.x7e;
+                y: parent.r7e * parent.row-step;
+                height: parent.btn-h;
+                compact: true;
+                visible: parent.show-my-preset;
+                enabled: parent.show-my-preset && !PlayView.ready;
+                nav: parent.show-my-preset && !PlayView.ready ? "lobby.my-modern-preset" : "";
+                kind: ButtonKind.ghost;
+                text: PlayView.my-modern-preset;
             }
 
             spec-vis := Button {
@@ -2387,7 +2476,7 @@ export component PlayScreen inherits Page {
 // "the menu footer should show in-game controls"), and Tab (Select on a pad) shows both builds over it as in the
 // match.
 export component MatchMenu inherits MenuOverlay {
-    property <[string]> actions: [@tr("Up"), @tr("Down"), @tr("Left"), @tr("Right"), "A", "B", "L", "R", "START", "SELECT", @tr("Navi change left"), @tr("Navi change right"), @tr("Quick shout")];
+    property <[string]> actions: [@tr("Up"), @tr("Down"), @tr("Left"), @tr("Right"), "A", "B", "L", "R", "START", "SELECT", @tr("Navi change left"), @tr("Navi change right"), @tr("Quick shout"), @tr("Modern command"), @tr("B+← shortcut")];
     title: PlayView.page == MatchPage.controls ? I18n.upper(@tr("Controls")) : PlayView.page == MatchPage.settings ? I18n.upper(@tr("Settings")) : I18n.upper(@tr("Menu"));
     note: PlayView.page == MatchPage.menu ? (PlayView.watch-menu ? "" : @tr("The match keeps running")) : "";
     side: PlayView.page != MatchPage.menu;

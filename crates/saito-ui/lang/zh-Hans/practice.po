@@ -228,3 +228,9 @@ msgstr "重量 {}"
 
 msgid "Tournament Intro"
 msgstr "锦标赛入场特效"
+
+msgid "Modern mode"
+msgstr "现代模式"
+
+msgid "Modern preset"
+msgstr "现代预设"

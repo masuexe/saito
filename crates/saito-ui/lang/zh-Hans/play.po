@@ -667,3 +667,13 @@ msgstr "暗转打断：{}"
 
 msgid "Off (Original)"
 msgstr "关闭（原版）"
+
+msgid "Modern: {}"
+msgstr "现代模式：{}"
+
+msgctxt "modern"
+msgid "Allowed"
+msgstr "允许"
+
+msgid "Control: {}"
+msgstr "操作模式：{}"

@@ -417,6 +417,20 @@ export global Shell {
     in property <Hint> shout-key;
     // Triggered by clicking/tapping the on-screen SHOUT! button during live battle / practice.
     callback quick-shout();
+    // Modern Mode one-button command HUD & privacy-preserving [M] badges (never expose chosen preset).
+    in property <bool> modern-available;
+    in property <bool> modern-active;
+    in property <Hint> modern-key;
+    in property <bool> modern-badge-left;
+    in property <bool> modern-badge-right;
+    // Standalone B+← shortcut HUD with 2-charge / 60t token bucket (always available in live play / practice).
+    in property <bool> back-special-available;
+    in property <int> back-special-charges: 2;
+    in property <int> back-special-recharge: 0;
+    in property <Hint> back-special-key;
+    // Pointer/touch hold callbacks for Modern command & standalone B+← HUD buttons.
+    callback touch-modern(bool);
+    callback touch-back-special(bool);
     // Customizable offsets and scale multipliers for the mobile virtual touch pad (`Settings::touch_pad_layout`).
     in property <PadLayout> portrait-pad-layout: { dpad: { scale: 1 }, a: { scale: 1 }, b: { scale: 1 }, l: { scale: 1 }, r: { scale: 1 }, select: { scale: 1 }, start: { scale: 1 } };
     in property <PadLayout> landscape-pad-layout: { dpad: { scale: 1 }, a: { scale: 1 }, b: { scale: 1 }, l: { scale: 1 }, r: { scale: 1 }, select: { scale: 1 }, start: { scale: 1 } };

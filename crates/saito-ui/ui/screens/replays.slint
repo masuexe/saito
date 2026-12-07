@@ -347,6 +347,9 @@ export global ReplaysView {
     pure public function tournament-intro-word(mode: int) -> string {
         return mode == 1 ? @tr("Tournament Intro: Auto") : @tr("Tournament Intro: On");
     }
+    pure public function modern-players-word(p1: bool, p2: bool) -> string {
+        return p1 && p2 ? @tr("Modern: P1 · P2") : p1 ? @tr("Modern: P1") : @tr("Modern: P2");
+    }
 }
 
 // ---- The list -------------------------------------------------------------------------------------------

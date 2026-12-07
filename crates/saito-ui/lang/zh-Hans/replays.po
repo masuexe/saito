@@ -450,3 +450,12 @@ msgstr "暗转打断：开启"
 
 msgid "Cut-In: Off"
 msgstr "暗转打断：关闭"
+
+msgid "Modern: P1 · P2"
+msgstr "现代：P1 · P2"
+
+msgid "Modern: P1"
+msgstr "现代：P1"
+
+msgid "Modern: P2"
+msgstr "现代：P2"

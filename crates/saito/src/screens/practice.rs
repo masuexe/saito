@@ -128,6 +128,8 @@ pub struct Start {
     pub pa_limit: saito_battle::setup::PaLimit,
     /// EXE4 tournament hologram-grid battle intro mode (`Off` / `Auto` / `On`).
     pub tournament_intro: saito_battle::setup::TournamentIntroMode,
+    /// Locked Modern Mode command preset (`None` = Classic).
+    pub modern_preset: Option<&'static saito_frontend::modern::Preset>,
 }
 
 /// A build the menu's Dummy's build offers: one of the game's builds that can be played, by its name, with the
@@ -167,6 +169,7 @@ impl Start {
             foldrbak_once: false,
             pa_limit: saito_battle::setup::PaLimit::Default,
             tournament_intro: saito_battle::setup::TournamentIntroMode::Off,
+            modern_preset: None,
         }
     }
 
@@ -351,6 +354,8 @@ struct Session {
     ds_voices_available: bool,
     ds_sea_step_cry: bool,
     tournament_intro: saito_battle::setup::TournamentIntroMode,
+    modern_preset: Option<&'static saito_frontend::modern::Preset>,
+    modern_preset_label: String,
     seed: u32,
     /// The game's places, what each is called in the language shown (Random not among them), and the two
     /// chosen (each its list's place, 0 Random).
@@ -400,7 +405,7 @@ struct Session {
 /// does in [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while
 /// that is Fights alone, and its build and EDIT in a session of Practice's own ([`shown_rows`]). A row of two
 /// columns ([`paired`]) is under the Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 29] = [
+pub(crate) const ROWS: [PracticeOption; 31] = [
     PracticeOption::Dummy,
     // (Who the dummy is, then what it does: the user, "add Dummy's build to its DUMMY group".)
     PracticeOption::DummysBuild,
@@ -434,6 +439,8 @@ pub(crate) const ROWS: [PracticeOption; 29] = [
     PracticeOption::SeaStepCry,
     PracticeOption::TournamentIntro,
     PracticeOption::TournamentIntroColor,
+    PracticeOption::ModernMode,
+    PracticeOption::ModernPreset,
     PracticeOption::InputDisplay,
     // (Netplay's input delay, the one setting: the user, "practice mode should have the same input delay as netplay
     // and adjusting it should adjust the netplay delay".)
@@ -484,10 +491,10 @@ fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: u
         PracticeOption::Background => places.len(BACKGROUND),
         // (The battle's music steps through what `crate::music` offers, and the dummy's build through the session's
         // builds: `Practice::change_option`.)
-        PracticeOption::Music | PracticeOption::DummysBuild => 1,
+        PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset => 1,
         PracticeOption::Action => actions,
         PracticeOption::Level => LEVEL_COUNT,
-        PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::InputDisplay => 2,
+        PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::ModernMode | PracticeOption::InputDisplay => 2,
         PracticeOption::TournamentIntro => 3,
         PracticeOption::RandomBattle => 4,
         PracticeOption::AbdMode => abd_modes,
@@ -541,7 +548,7 @@ fn value(
         PracticeOption::InputDisplay => inputs as usize,
         // (The setting's, not the session's: `row`.)
         PracticeOption::InputDelay => 0,
-        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo | PracticeOption::TournamentIntroColor => 0,
+        PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo | PracticeOption::TournamentIntroColor | PracticeOption::ModernMode | PracticeOption::ModernPreset => 0,
     };
     [one, 0]
 }
@@ -566,6 +573,12 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
         };
         let total = saito_match::cs_prob_fix::effects(&session.game).len() as i32;
         return PracticeRow { option, value: count, dummys_value: total, ..Default::default() };
+    }
+    if option == PracticeOption::ModernMode {
+        return PracticeRow { option, value: session.modern_preset.is_some() as i32, ..Default::default() };
+    }
+    if option == PracticeOption::ModernPreset {
+        return PracticeRow { option, text: session.modern_preset_label.as_str().into(), ..Default::default() };
     }
     let [value, dummys] = value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game));
     let part = match option {
@@ -596,7 +609,7 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
 /// (`beside`, the user: "practice menu in the matchmaking waiting screen should be the same as the usual
 /// practice menu") for EDIT alone, whose editor would leave the screen that holds the invite (Play leaves its link
 /// as it is hidden).
-fn shown_rows(in_fight: InFight, beside: bool, builds: bool, weight_class_supported: bool, random_supported: bool, abd_supported: bool, cs_prob_supported: bool, sun_supported: bool, ds_supported: bool, ds_shout_enabled: bool, ds_voices_available: bool) -> Vec<PracticeOption> {
+fn shown_rows(in_fight: InFight, beside: bool, builds: bool, weight_class_supported: bool, random_supported: bool, abd_supported: bool, cs_prob_supported: bool, sun_supported: bool, ds_supported: bool, ds_shout_enabled: bool, ds_voices_available: bool, modern_supported: bool, modern_enabled: bool) -> Vec<PracticeOption> {
     ROWS.into_iter()
         .filter(|o| match o {
             PracticeOption::Level => in_fight == InFight::Ai,
@@ -610,6 +623,8 @@ fn shown_rows(in_fight: InFight, beside: bool, builds: bool, weight_class_suppor
             PracticeOption::DsRules => ds_supported,
             PracticeOption::DsShoutMode => ds_supported && ds_shout_enabled,
             PracticeOption::SeaStepCry => ds_voices_available,
+            PracticeOption::ModernMode => modern_supported,
+            PracticeOption::ModernPreset => modern_supported && modern_enabled,
             _ => true,
         })
         .collect()
@@ -642,6 +657,8 @@ fn lay_out_rows(shell: &Shell, session: &mut Session) {
         caps.ds_shout_toggle,
         caps.ds_shout_toggle && session.ds_shout_enabled,
         session.ds_voices_available,
+        !saito_frontend::modern::presets_for_game(&session.game).is_empty(),
+        session.modern_preset.is_some(),
     );
     if wanted == session.rows {
         return;
@@ -880,6 +897,19 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         let named = |name: &Option<String>| name.as_deref().and_then(|n| emotions.iter().map(|(e, _)| *e).find(|e| content.rules().emotion.name(*e) == n));
         start.options.emotions = [named(&shell.practice.visit.menu.emotions[0]), named(&shell.practice.visit.menu.emotions[1])];
     }
+    let modern_supported = !saito_frontend::modern::presets_for_game(&start.game).is_empty();
+    let modern_preset = if start.from.is_none() {
+        (modern_supported && shell.settings.modern_enabled)
+            .then(|| shell.settings.modern_preset_for(&start.game))
+            .flatten()
+    } else {
+        start.modern_preset.filter(|p| p.game == start.game)
+    };
+    let modern_preset_label = shell
+        .settings
+        .modern_preset_for(&start.game)
+        .map(|p| crate::modern::preset_label(shell, p))
+        .unwrap_or_default();
     #[cfg_attr(not(feature = "ai"), allow(unused_mut))] // (the dummy's AI plugged in)
     let mut session = Session {
         from: start.from,
@@ -897,6 +927,8 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         ds_voices_available,
         ds_sea_step_cry,
         tournament_intro,
+        modern_preset,
+        modern_preset_label,
         seed: start.seed,
         places,
         place_labels,
@@ -922,6 +954,8 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
             caps.ds_shout_toggle,
             ds_shout_enabled,
             ds_voices_available,
+            modern_supported,
+            modern_preset.is_some(),
         ),
         opponent: start.opponent,
         level: start.level,
@@ -1004,6 +1038,8 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
             abd_chip_cap,
             players: [shell.settings.name.clone(), start.dummy.name.clone()],
         }),
+        modern_preset,
+        modern_players: [modern_preset.is_some(), false],
     });
     shell.practice.session = Some(session);
     Ok(())
@@ -1769,6 +1805,15 @@ impl Practice {
             }
             Some(PracticeOption::CsProbFix) => open_cs_prob_dialog(shell),
             Some(PracticeOption::TournamentIntroColor) => crate::screens::settings::open_tournament_color_dialog(shell),
+            Some(PracticeOption::ModernPreset) => {
+                let presets = saito_frontend::modern::presets_for_game(&session.game);
+                if !presets.is_empty() {
+                    let cur = session.modern_preset.map(|p| p.id).or_else(|| shell.settings.modern_preset_for(&session.game).map(|p| p.id));
+                    let chosen = cur.and_then(|id| presets.iter().position(|p| p.id == id)).unwrap_or(0);
+                    let options: Vec<String> = presets.iter().map(|p| crate::modern::preset_label(shell, p)).collect();
+                    shell.pick("menu.rows.option", index, options, chosen);
+                }
+            }
             _ => self.change_option(shell, index, side, Change::By(1)),
         }
     }
@@ -1841,6 +1886,26 @@ impl Practice {
             shell.practice.session = Some(session);
             return;
         }
+        if option == Some(PracticeOption::ModernPreset) {
+            let presets = saito_frontend::modern::presets_for_game(&session.game);
+            if !presets.is_empty() {
+                let cur = session.modern_preset.map(|p| p.id).or_else(|| shell.settings.modern_preset_for(&session.game).map(|p| p.id));
+                let at = cur.and_then(|id| presets.iter().position(|p| p.id == id)).unwrap_or(0);
+                let picked = match change {
+                    Change::By(by) => (at as i32 + by).rem_euclid(presets.len() as i32) as usize,
+                    Change::To(idx) => idx.min(presets.len() - 1),
+                };
+                let chosen = presets[picked];
+                shell.settings.set_modern_preset_for(&session.game, chosen.id);
+                shell.save_settings();
+                session.modern_preset = Some(chosen);
+                session.modern_preset_label = crate::modern::preset_label(shell, chosen);
+                shell.set_battle_modern_preset(Some(chosen));
+                tell_rows(shell, &session, &[PracticeOption::ModernPreset]);
+            }
+            shell.practice.session = Some(session);
+            return;
+        }
         // The Input delay: netplay's, saved, and the battle's player taking it at once (Play's lobby shows it too),
         // stepped within its range, not round it.
         if option == Some(PracticeOption::InputDelay) {
@@ -1907,7 +1972,14 @@ impl Practice {
                 if picked == 0 { 0 } else { filtered[picked - 1] + 1 }
             } else {
                 match change {
-                    Change::By(by) => (value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game))[side] as i32 + by).rem_euclid(count(option, &session) as i32) as usize,
+                    Change::By(by) => {
+                        let current = if option == PracticeOption::ModernMode {
+                            session.modern_preset.is_some() as usize
+                        } else {
+                            value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game))[side]
+                        };
+                        (current as i32 + by).rem_euclid(count(option, &session) as i32) as usize
+                    }
                     Change::To(at) => at.min(count(option, &session) - 1),
                 }
             };
@@ -2056,6 +2128,22 @@ impl Practice {
                     }
                     restart_set(shell, &mut session);
                 }
+                PracticeOption::ModernMode => {
+                    let enabled = next == 1;
+                    if keep {
+                        shell.settings.modern_enabled = enabled;
+                        shell.save_settings();
+                    }
+                    session.modern_preset = enabled
+                        .then(|| shell.settings.modern_preset_for(&session.game))
+                        .flatten();
+                    session.modern_preset_label = shell
+                        .settings
+                        .modern_preset_for(&session.game)
+                        .map(|p| crate::modern::preset_label(shell, p))
+                        .unwrap_or_default();
+                    shell.set_battle_modern_preset(session.modern_preset);
+                }
                 PracticeOption::InputDisplay => {
                     shell.practice.visit.menu.inputs = next == 1;
                     // (What each side holds is told from the next frame.)
@@ -2068,7 +2156,7 @@ impl Practice {
                     view.set_held_dummys(0);
                 }
                 // (Above.)
-                PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::InputDelay => {}
+                PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset | PracticeOption::InputDelay => {}
                 PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo | PracticeOption::TournamentIntroColor => {}
             }
             // (At once, on the battle as it stands behind the menu, the dummy's AI with it.)
@@ -2381,7 +2469,9 @@ mod tests {
                 assert_eq!(value(option, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [0, 0], "{option:?}");
             }
         }
-        assert_eq!(seen, 23, "Dummy's build, Action, Level, Weight class, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, Random Battle, Dark Soul AI, ABD Chip Cap, Sunlight, Battle rules, Shout Volume, Sea step cry, Tournament Intro, Input display, Input delay");
+        assert_eq!(seen, 25, "Dummy's build, Action, Level, Weight class, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, Random Battle, Dark Soul AI, ABD Chip Cap, Sunlight, Battle rules, Shout Volume, Sea step cry, Tournament Intro, Modern mode, Modern preset, Input display, Input delay");
+        assert_eq!(values(PracticeOption::ModernMode, &places), 2);
+        assert_eq!(values(PracticeOption::ModernPreset, &places), 1);
         // (Normal, then the game's emotions; a held one is its place after Normal, on its side.)
         assert_eq!(values(PracticeOption::Emotion, &places), 1 + emotions.len());
         let angry = Options { emotions: [None, Some(emotions[1].0)], ..options };
@@ -2455,36 +2545,40 @@ mod tests {
     fn the_dummys_action_brings_its_own_row() {
         // (How many rows it shows, and the one under the Action.)
         let under = |in_fight| {
-            let rows = shown_rows(in_fight, false, true, true, true, true, true, true, true, true, true);
+            let rows = shown_rows(in_fight, false, true, true, true, true, true, true, true, true, true, true, true);
             let at = rows.iter().position(|o| *o == PracticeOption::Action).unwrap();
             (rows.len(), rows.get(at + 1).copied())
         };
         let (none, one) = (ROWS.len() - 1, ROWS.len());
         assert_eq!(under(InFight::StandsStill), (none, Some(PracticeOption::Stage)));
-        assert_eq!(shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "non-EXE3 hides Weight class");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "EXE3 shows Weight class");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "non-EXE6 hides Random Battle");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false).contains(&PracticeOption::RandomBattle), "EXE6 shows Random Battle");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE6 hides Dark Soul AI");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::AbdMode), "EXE4/EXE5 show Dark Soul AI");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE4 hides CS Prob Fix");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::CsProbFix), "EXE5/EXE6 show CS Prob Fix");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false).contains(&PracticeOption::Sunlight), "non-EXE5 hides Sunlight");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::Sunlight), "EXE5 shows Sunlight");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false).contains(&PracticeOption::DsRules), "non-EXE5 hides Battle rules");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::DsRules), "EXE5 shows Battle rules");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false).contains(&PracticeOption::DsShoutMode), "pure GBA EXE5 hides Shout Volume");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, true, false).contains(&PracticeOption::DsShoutMode), "EXE5DS shows Shout Volume");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, true, false).contains(&PracticeOption::SeaStepCry), "without DS voice bank hides Sea step cry");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, true).contains(&PracticeOption::SeaStepCry), "EXE5 with DS voice bank shows Sea step cry");
+        assert_eq!(shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "non-EXE3 hides Weight class");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "EXE3 shows Weight class");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "non-EXE6 hides Random Battle");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "EXE6 shows Random Battle");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE6 hides Dark Soul AI");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE4/EXE5 show Dark Soul AI");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, false, false, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE4 hides CS Prob Fix");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE5/EXE6 show CS Prob Fix");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::Sunlight), "non-EXE5 hides Sunlight");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::Sunlight), "EXE5 shows Sunlight");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::DsRules), "non-EXE5 hides Battle rules");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::DsRules), "EXE5 shows Battle rules");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::DsShoutMode), "pure GBA EXE5 hides Shout Volume");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, true, false, false, false).contains(&PracticeOption::DsShoutMode), "EXE5DS shows Shout Volume");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, true, false, false, false).contains(&PracticeOption::SeaStepCry), "without DS voice bank hides Sea step cry");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, true, false, false).contains(&PracticeOption::SeaStepCry), "EXE5 with DS voice bank shows Sea step cry");
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, false, true).contains(&PracticeOption::ModernMode), "EXE1 hides Modern mode");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernMode));
+        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernPreset), "Classic hides Modern preset");
+        assert!(shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, true, true).contains(&PracticeOption::ModernPreset), "Modern shows preset row");
         // Beside a waiting invite the usual menu, including Music, but for EDIT (which would leave the waiting room).
-        let beside = shown_rows(InFight::StandsStill, true, true, true, true, true, true, true, true, true, true);
-        let usual: Vec<PracticeOption> = shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true).into_iter().filter(|o| !matches!(o, PracticeOption::EditDummy)).collect();
+        let beside = shown_rows(InFight::StandsStill, true, true, true, true, true, true, true, true, true, true, true, true);
+        let usual: Vec<PracticeOption> = shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true).into_iter().filter(|o| !matches!(o, PracticeOption::EditDummy)).collect();
         assert_eq!(beside, usual, "beside a waiting invite");
         assert!(beside.contains(&PracticeOption::Music));
         assert!(beside.contains(&PracticeOption::DummysBuild));
-        assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
+        assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
         assert_eq!(under(InFight::MovesAround), (none, Some(PracticeOption::Stage)));
         assert_eq!(under(InFight::AttacksAtRandom), (none, Some(PracticeOption::Stage)));
         assert_eq!(under(InFight::Ai), (one, Some(PracticeOption::Level)));

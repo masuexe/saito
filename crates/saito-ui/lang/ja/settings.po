@@ -654,3 +654,27 @@ msgstr "フォルダ編集で同チップのコードを統合"
 
 msgid "Group a chip's codes into one row. Turn off for the classic one-row-per-code list."
 msgstr "同じチップのコードを1行にまとめます。オフにすると従来のコード別1行表示になります。"
+
+msgid "Modern command"
+msgstr "モダンコマンド"
+
+msgid "B+← shortcut"
+msgstr "B+← ショートカット"
+
+msgid "Modern command mode"
+msgstr "モダンコマンドモード"
+
+msgid "Use one-button specials in Practice and Modern-allowed online rooms."
+msgstr "トレーニングおよびモダン許可のオンライン対戦で、コマンド技をワンボタンで発動します。"
+
+msgid "Classic"
+msgstr "クラシック"
+
+msgid "Modern"
+msgstr "モダン"
+
+msgid "Modern preset ({})"
+msgstr "モダンプリセット ({})"
+
+msgid "Locked per match; opponent never sees your preset in closed rooms."
+msgstr "対戦中は変更不可。クローズド設定では相手に設定内容は表示されません。"

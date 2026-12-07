@@ -667,3 +667,13 @@ msgstr "カットイン：{}"
 
 msgid "Off (Original)"
 msgstr "オフ（原作）"
+
+msgid "Modern: {}"
+msgstr "モダン：{}"
+
+msgctxt "modern"
+msgid "Allowed"
+msgstr "許可"
+
+msgid "Control: {}"
+msgstr "操作タイプ：{}"

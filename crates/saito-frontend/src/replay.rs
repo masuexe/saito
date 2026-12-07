@@ -99,7 +99,7 @@ impl Recorder {
             saito_match::ruleset::Name::Own(name) => format!("own:{name}"),
             saito_match::ruleset::Name::Theirs => String::new(),
         };
-        let info = Info { when, side: agreed.side as u8, kind: MatchKind::Online, open_setups: agreed.open_setups(), names: agreed.names.clone(), presentation, ruleset };
+        let info = Info { when, side: agreed.side as u8, kind: MatchKind::Online, open_setups: agreed.open_setups(), names: agreed.names.clone(), presentation, ruleset, modern_players: agreed.modern_players };
         let m = Match { seed: Some(agreed.seed), ..agreed.m.clone() };
         Recorder::new(out, content, &m, &info)
     }

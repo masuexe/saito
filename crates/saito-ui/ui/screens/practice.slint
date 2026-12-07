@@ -76,6 +76,8 @@ export enum PracticeOption {
     tournament-intro,
     // Local visual color for the tournament hologram intro (`S-224`).
     tournament-intro-color,
+    modern-mode,
+    modern-preset,
     input-display,
     // Netplay's input delay, in frames (the one setting: changed here, it is changed for netplay too).
     input-delay,
@@ -227,6 +229,12 @@ export global PracticeView {
         if option == PracticeOption.tournament-intro-color {
             return @tr("Tournament intro color");
         }
+        if option == PracticeOption.modern-mode {
+            return @tr("Modern mode");
+        }
+        if option == PracticeOption.modern-preset {
+            return @tr("Modern preset");
+        }
         if option == PracticeOption.input-display {
             return @tr("Input display");
         }
@@ -288,6 +296,9 @@ export global PracticeView {
         if option == PracticeOption.tournament-intro {
             return value == 1 ? @tr("Auto") : value == 2 ? @tr("On") : @tr("Off");
         }
+        if option == PracticeOption.modern-mode {
+            return value == 0 ? @tr("Classic") : @tr("Modern");
+        }
         if option == PracticeOption.input-display {
             return value == 0 ? @tr("Off") : @tr("On");
         }
@@ -328,7 +339,7 @@ component MenuRow inherits Rectangle {
     property <bool> option: !root.added && !root.title && !root.columns && !root.edit;
     property <bool> paired: root.entry.option == PracticeOption.hp || root.entry.option == PracticeOption.emotion;
     property <bool> pictured: root.entry.option == PracticeOption.arena || root.entry.option == PracticeOption.background;
-    property <bool> select: root.pictured || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.favorite-combo || root.entry.option == PracticeOption.dummys-build || root.entry.option == PracticeOption.cs-prob-fix || root.entry.option == PracticeOption.tournament-intro-color;
+    property <bool> select: root.pictured || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.favorite-combo || root.entry.option == PracticeOption.dummys-build || root.entry.option == PracticeOption.cs-prob-fix || root.entry.option == PracticeOption.tournament-intro-color || root.entry.option == PracticeOption.modern-preset;
     property <string> label: PracticeView.label(root.entry.option);
     property <string> value: root.entry.option == PracticeOption.cs-prob-fix
         ? (root.entry.value == 0 ? @tr("Original") : root.entry.value == -1 ? @tr("Battle Default") : root.entry.value >= root.entry.dummys-value ? @tr("All Fixed") : @tr("Custom ({}/{})", root.entry.value, root.entry.dummys-value))
