@@ -532,8 +532,7 @@ local AIRMAN_TORNADO_KIND = new.kind {
         local l = me.lifecycle
         if l == "init" then
             if
-                battle.over()
-                or not field.valid(me.panel_x, me.panel_y)
+                not field.valid(me.panel_x, me.panel_y)
                 or not field.solid(me.panel_x, me.panel_y)
                 or bit32.btest(field.flags(me.panel_x, me.panel_y), 0x08000000)
             then
@@ -568,12 +567,6 @@ local AIRMAN_TORNADO_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if c.hit_flags ~= 0 then
                 c:set_region(nil)
             end
@@ -627,7 +620,7 @@ local QUICK_BOOMERANG_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -658,12 +651,6 @@ local QUICK_BOOMERANG_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if c.hit_flags ~= 0 then
                 c:set_region(nil)
             end
@@ -725,7 +712,7 @@ local SHADOW_SHURIKEN_KIND = new.kind {
             -- AE2E `Atk3D_ShadowShuriken` (`0x080AD494`, spawner `0x080AD5CE`):
             -- Anchored directly at target `(tx, ty, z = 0)` so `10-1c` `anim 0` plays its built-in
             -- 7f diagonal drop with Part 0 ground shadow on the target panel (hidden for first 3f).
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -962,12 +949,6 @@ local KNIGHT_BALL_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if c.hit_flags ~= 0 then
                 c:set_region(nil)
             end
@@ -1022,7 +1003,7 @@ local KNIGHT_IDLE_BALL_KIND = new.kind {
         local l = me.lifecycle
         local owner = me.related1
         if l == "init" then
-            if not owner or battle.over() then
+            if not owner then
                 me:free()
                 return
             end
@@ -1039,7 +1020,7 @@ local KNIGHT_IDLE_BALL_KIND = new.kind {
                 me:update_sprite_while_dimmed()
             end
         elseif l == "update" then
-            if not owner or battle.over() or owner.lifecycle == "destroy" or not owner.visible then
+            if not owner or owner.lifecycle == "destroy" or not owner.visible then
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -1421,7 +1402,7 @@ local FREEZE_ICICLE_KIND = new.kind {
         local l = me.lifecycle
         local s = me.state :: FreezeIcicleState
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -1451,12 +1432,14 @@ local FREEZE_ICICLE_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
-            if battle.over() or (s.stage < 3 and c.hit_flags ~= 0) then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
+            if s.stage < 3 then
+                me:hit_spark()
+                if c.hit_flags ~= 0 then
+                    c:set_region(nil)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
             end
             if s.stage == 0 then
                 field.highlight(me.panel_x, me.panel_y)

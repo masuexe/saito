@@ -353,7 +353,7 @@ local BURST_SHOT_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -378,11 +378,6 @@ local BURST_SHOT_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            if battle.over() then
-                c:set_region(nil)
-                me:set_lifecycle("destroy")
-                return
-            end
             if battle.dimmed() then
                 if (me.state :: BurstShotState).stage == 0 then
                     c:present()
@@ -489,7 +484,7 @@ local ARROW_SHOT_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -517,10 +512,8 @@ local ARROW_SHOT_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
-                if c.hit_flags ~= 0 then
-                    battle.effect(me.pos, FX.burst_spark)
-                end
+            if c.hit_flags ~= 0 then
+                battle.effect(me.pos, FX.burst_spark)
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -639,10 +632,6 @@ local ULTRABMB_SHOT_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() then
-                me:free()
-                return
-            end
             me.visible = true
             local sp = me.sprite
             sp:load(SPR.treebom_seed)
@@ -662,11 +651,6 @@ local ULTRABMB_SHOT_KIND = new.kind {
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
-            if battle.over() then
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if battle.dimmed() then
                 return
             end
@@ -811,7 +795,7 @@ local PUNCH_ROCKET_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -839,12 +823,6 @@ local PUNCH_ROCKET_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if c.hit_flags ~= 0 then
                 push_target_one_panel(me, me.panel_x, me.panel_y)
                 c:set_region(nil)
@@ -934,7 +912,7 @@ local CURSE_BITE_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -963,12 +941,6 @@ local CURSE_BITE_KIND = new.kind {
             c:remove()
             me:hit_spark()
             local s = me.state :: CurseBiteState
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if s.chomp_ticks > 0 then
                 if not battle.dimmed() then
                     s.chomp_ticks -= 1
@@ -1182,7 +1154,7 @@ local TIMEBOM_PLUS_OBJ = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if (not battle.dimmed() and battle.over()) or not field.valid(me.panel_x, me.panel_y) then
                 obstacle.unregister(me)
                 me:free()
                 return
@@ -1312,7 +1284,7 @@ local HVYSTAMP_BOOT_KIND = new.kind {
         local l = me.lifecycle
         if l == "init" then
             local owner = me.related1
-            if not owner or battle.over() then
+            if not owner then
                 me:free()
                 return
             end
@@ -1329,7 +1301,7 @@ local HVYSTAMP_BOOT_KIND = new.kind {
             me:update_sprite_while_dimmed()
         elseif l == "update" then
             local owner = me.related1
-            if not owner or not owner.active or not owner.visible or owner.lifecycle == "destroy" or battle.over() then
+            if not owner or not owner.active or not owner.visible or owner.lifecycle == "destroy" then
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -1476,7 +1448,7 @@ local POISPHAR_OBJ = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if (not battle.dimmed() and battle.over()) or not field.valid(me.panel_x, me.panel_y) then
                 obstacle.unregister(me)
                 me:free()
                 return
@@ -1518,7 +1490,7 @@ local POISPHAR_OBJ = new.kind {
             if s.drop_ticks > 0 then
                 s.drop_ticks -= 1
                 me.pos = Vec3.new(me.pos.x, me.pos.y, s.drop_ticks * 0x08_0000)
-                if battle.over() or me.hp == 0 then
+                if (not battle.dimmed() and battle.over()) or me.hp == 0 then
                     c:set_region(nil)
                     obstacle.unregister(me)
                     me.visible = false
@@ -1677,7 +1649,7 @@ local GATER_SOLDIER_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -1706,7 +1678,7 @@ local GATER_SOLDIER_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
+            if c.hit_flags ~= 0 then
                 c:set_region(nil)
                 local fx = battle.effect(me.pos, FX.gater_blast)
                 if fx then
@@ -1766,7 +1738,7 @@ local GATER_MEGAMAN_KIND = new.kind {
             me:update_sprite_while_dimmed()
         elseif l == "update" then
             local owner = me.related1
-            if battle.over() or not owner or not owner.active then
+            if not owner or not owner.active then
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -2021,7 +1993,7 @@ local GTSSHOOT_TRAIL_KIND = new.kind {
         local l = me.lifecycle
         if l == "init" then
             local owner = me.related1
-            if not owner or battle.over() then
+            if not owner then
                 me:free()
                 return
             end
@@ -2039,7 +2011,7 @@ local GTSSHOOT_TRAIL_KIND = new.kind {
             me:update_sprite_while_dimmed()
         elseif l == "update" then
             local owner = me.related1
-            if not owner or not owner.active or not owner.visible or owner.lifecycle == "destroy" or battle.over() then
+            if not owner or not owner.active or not owner.visible or owner.lifecycle == "destroy" then
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -2063,7 +2035,7 @@ local GTSSHOOT_PROJ_KIND = new.kind {
         local l = me.lifecycle
         local s = me.state :: GtsShootProjState
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -2093,12 +2065,6 @@ local GTSSHOOT_PROJ_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if s.stage == 0 then
                 me.timer -= 1
                 if me.timer <= 0 then
@@ -2284,16 +2250,6 @@ local BIGHEART_DROP_KIND = new.kind {
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
-            if battle.over() then
-                local ctrl = me.related2
-                if ctrl and ctrl.active then
-                    local cs = ctrl.state :: BigHeartCtrlState
-                    cs.heart_done = true
-                end
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if s.stage == 0 then
                 -- AE2E `Eff1E` (`0x080BCA3A`): `z -= 4 px/f` (`40`f from `z = 160`).
                 local p = me.pos
@@ -2492,7 +2448,7 @@ local BIGHEART_CTRL = new.kind {
                     end
                 end
             else
-                if s.heart_done or battle.over() then
+                if s.heart_done then
                     navi_helpers.end_navi(me)
                 end
                 return
@@ -2573,7 +2529,6 @@ local BODYGRD_SHURIKEN_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
             if battle.over() then
                 c:set_region(nil)
                 me.visible = false
@@ -2581,6 +2536,7 @@ local BODYGRD_SHURIKEN_KIND = new.kind {
                 return
             end
             if not s.hit_once and c.hit_flags ~= 0 then
+                me:hit_spark()
                 s.hit_once = true
                 c:set_region(nil)
             end
@@ -2779,7 +2735,7 @@ local HERO_MEGAMAN_KIND = new.kind {
         local s = me.state :: HeroMegaManState
         if l == "init" then
             local ctrl = me.related1
-            if not ctrl or battle.over() then
+            if not ctrl then
                 me:free()
                 return
             end
@@ -2800,7 +2756,7 @@ local HERO_MEGAMAN_KIND = new.kind {
             me:update_sprite_while_dimmed()
         elseif l == "update" then
             local ctrl = me.related1
-            if not ctrl or not ctrl.active or ctrl.lifecycle == "destroy" or battle.over() then
+            if not ctrl or not ctrl.active or ctrl.lifecycle == "destroy" then
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -3062,7 +3018,7 @@ local DARKNESS_PILLAR_KIND = new.kind {
         local l = me.lifecycle
         local s = me.state :: { hit_once: boolean }
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -3091,14 +3047,8 @@ local DARKNESS_PILLAR_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if not s.hit_once and c.hit_flags ~= 0 then
+                me:hit_spark()
                 s.hit_once = true
                 c:set_region(nil)
             end
@@ -3128,7 +3078,7 @@ local DARKNESS_BASS_KIND = new.kind {
         local s = me.state :: DarknessBassState
         local ctrl = me.related1
         if l == "init" then
-            if not ctrl or battle.over() then
+            if not ctrl then
                 me:free()
                 return
             end
@@ -3153,7 +3103,7 @@ local DARKNESS_BASS_KIND = new.kind {
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
-            if not ctrl or ctrl.lifecycle == "destroy" or battle.over() then
+            if not ctrl or ctrl.lifecycle == "destroy" then
                 if ctrl and ctrl.lifecycle ~= "destroy" then
                     (ctrl.state :: DarknessState).sync = 3
                 end
@@ -3441,7 +3391,9 @@ local DARKNESS_CTRL = new.kind {
             elseif s.stage == 5 then
                 me.timer -= 1
                 if me.timer == 0 then
-                    s.sync = 2 -- Signal Bass to dive (`0x080A4EC4`)
+                    if s.sync < 2 then
+                        s.sync = 2 -- Signal Bass to dive (`0x080A4EC4`) without clobbering `sync == 3`
+                    end
                     s.stage = 6
                 end
             else

@@ -885,22 +885,22 @@ SENSOR_WAVE_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
             if battle.over() then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
+            if not s.hit_done and c.hit_flags ~= 0 then
+                me:hit_spark()
+                s.hit_done = true
+                c:set_region(nil)
+            end
             if battle.dimmed() then
                 if not s.hit_done then
                     c:present()
                 end
                 return
-            end
-            if not s.hit_done and c.hit_flags ~= 0 then
-                s.hit_done = true
-                c:set_region(nil)
             end
             if not s.spawned_next then
                 s.step_t -= 1
@@ -2155,7 +2155,6 @@ local LAVADRAG_TOWER_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
             if battle.over() then
                 c:set_region(nil)
                 me.visible = false
@@ -2163,7 +2162,8 @@ local LAVADRAG_TOWER_KIND = new.kind {
                 return
             end
             local s = me.state :: LavaTowerState
-            if c.hit_flags ~= 0 then
+            if not s.hit_done and c.hit_flags ~= 0 then
+                me:hit_spark()
                 s.hit_done = true
                 c:set_region(nil)
             end
@@ -2374,8 +2374,8 @@ local OLDWOOD_TOWER_KIND = new.kind {
             if me.has_collision then
                 local c = me.collision
                 c:remove()
-                me:hit_spark()
                 if not s.hit_done and c.hit_flags ~= 0 then
+                    me:hit_spark()
                     s.hit_done = true
                     c:set_region(nil)
                 end

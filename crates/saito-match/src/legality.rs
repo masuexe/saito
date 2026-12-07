@@ -152,7 +152,7 @@ mod tests {
     use super::*;
     use crate::build::{Builds, Checked};
     use crate::ruleset::Rulesets;
-    use crate::testing::{PlacedProgram, exe4_content, exe5_content, program_colors, set_navicust};
+    use crate::testing::{PlacedProgram, exe2_content, exe4_content, exe5_content, program_colors, set_navicust};
     use crate::{Wrong, check_match};
     use saito_battle::custom::FolderChip;
 
@@ -249,5 +249,80 @@ mod tests {
         let sol_cross = ids::entry(&content, "exe5", "patch_cards", "sol-cross-megaman").unwrap();
         assert!(!r.legality.patch_card_allowed(sol_cross, false));
         assert!(r.legality.patch_card_allowed(sol_cross, true));
+    }
+
+    #[test]
+    fn exe2_unobtainable_chip_codes_validated_and_flagged_in_build_check_only() {
+        let content = exe2_content();
+        let leg = Legality::of(&content, "exe2");
+        assert!(!leg.has_ds_only());
+        assert_eq!(leg.unobtainable.chip_codes.len(), 157);
+
+        // Every legality entry must resolve to an EXE2 chip and cite only codes in that chip's ROM table.
+        for (&chip_h, bad_codes) in &leg.unobtainable.chip_codes {
+            let chip = content.chip(chip_h);
+            for &code_byte in bad_codes {
+                assert!(
+                    chip.codes.contains(&ChipCode(code_byte)),
+                    "exe2 legality lists code {:?} not in ROM ChipTable for handle {:?}",
+                    ChipCode(code_byte),
+                    chip_h
+                );
+            }
+        }
+
+        let code = |c: char| ChipCode::from_letter(c).unwrap();
+        let chip = |name: &str| ids::chip(&content, "exe2", name).unwrap();
+
+        for (name, bad) in [
+            ("firegspl", '*'),
+            ("aquagspl", '*'),
+            ("elecgspl", '*'),
+            ("woodgspl", '*'),
+            ("gatesp", '*'),
+            ("snctuary", '*'),
+            ("bassv3", '*'),
+            ("anubis", '*'),
+            ("lifeaur3", 'H'),
+            ("lifeaur3", 'M'),
+            ("lifeaur3", '*'),
+            ("heroswrd", 'Z'),
+            ("heroswrd", '*'),
+            ("bgredwav", '*'),
+        ] {
+            assert!(!leg.chip_code_allowed(chip(name), code(bad), false), "{name} {bad} must be unobtainable in EXE2");
+        }
+
+        for (name, ok) in [
+            ("firegspl", 'X'),
+            ("gatesp", 'G'),
+            ("snctuary", 'A'),
+            ("ftrsword", '*'),
+            ("gateman", '*'),
+            ("roll", '*'),
+            ("cannon", '*'),
+            ("fullcust", '*'),
+            ("prism", '*'),
+            ("poltrgst", 'E'),
+            ("lifeaur3", 'E'),
+            ("heroswrd", 'E'),
+        ] {
+            assert!(leg.chip_code_allowed(chip(name), code(ok), false), "{name} {ok} must be obtainable in EXE2");
+        }
+
+        // Build check flags FireGspl *, while check_match (`validate`) keeps accepting it for replays.
+        let mut side = Builds::of(&content, "exe2").unwrap().new_build(&content, "").unwrap();
+        let mut folder = side.folder(&content);
+        folder.chips[0] = Some(FolderChip::new(chip("firegspl"), code('*')));
+        side.set_folder(&content, &folder).unwrap();
+        let checked = Checked::of(&content, "exe2", &side);
+        assert!(
+            checked.problems.iter().any(|p| p.what == Wrong::Unobtainable && p.entry == Some(0)),
+            "{:?}",
+            checked.problems
+        );
+        let mut m = crate::Match::empty(&content, "exe2").unwrap();
+        m.sides = [side.clone(), side];
+        assert!(check_match(&content, &m).is_empty(), "{:?}", check_match(&content, &m));
     }
 }

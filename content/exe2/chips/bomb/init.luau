@@ -615,22 +615,22 @@ TREEBOM_TOWER_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
             if battle.over() or not field.solid(me.panel_x, me.panel_y) then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
+            if not s.hit_done and c.hit_flags ~= 0 then
+                me:hit_spark()
+                s.hit_done = true
+                c:set_region(nil)
+            end
             if battle.dimmed() then
                 if s.stage == 1 and not s.hit_done then
                     c:present()
                 end
                 return
-            end
-            if not s.hit_done and c.hit_flags ~= 0 then
-                s.hit_done = true
-                c:set_region(nil)
             end
             if s.stage == 0 then
                 me.timer -= 1

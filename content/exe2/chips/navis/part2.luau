@@ -12,16 +12,16 @@ local collision, regions, sparks = h.collision, h.regions, h.sparks
 -- 0. HeatMan Flame Pillar (`Atk 0x53` `0x080AFA08`, `"10-18"`):
 --    `SpriteHasShadow` (`ground`), `flip = alliance ^ 1`, `anim 0` (3f rise) -> `anim 1` (50f burn) -> `anim 2` (3f shrink).
 -- =============================================================================
-type HeatPillarState = { phase: number, tick: number }
+type HeatPillarState = { phase: number, tick: number, hit_done: boolean }
 
 local HEATMAN_PILLAR_KIND = new.kind {
     id = "navis/heatman-pillar",
     pool = "attack",
-    state = { phase = "u8", tick = "u8" },
+    state = { phase = "u8", tick = "u8", hit_done = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -37,6 +37,7 @@ local HEATMAN_PILLAR_KIND = new.kind {
             local s = me.state :: HeatPillarState
             s.phase = 0
             s.tick = 3
+            s.hit_done = false
             if not me:create_collision() then
                 me:free()
                 return
@@ -51,17 +52,12 @@ local HEATMAN_PILLAR_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
-            if c.hit_flags ~= 0 then
-                c:set_region(nil)
-            end
             local s = me.state :: HeatPillarState
+            if not s.hit_done and c.hit_flags ~= 0 then
+                me:hit_spark()
+                s.hit_done = true
+                c:set_region(nil)
+            end
             s.tick -= 1
             if s.tick == 0 then
                 if s.phase == 0 then
@@ -79,7 +75,7 @@ local HEATMAN_PILLAR_KIND = new.kind {
                     return
                 end
             end
-            if c.region ~= nil then
+            if not s.hit_done then
                 c:present()
             end
             me:update_sprite_while_dimmed()
@@ -103,7 +99,7 @@ local TOAD_NOTE_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -135,7 +131,7 @@ local TOAD_NOTE_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
+            if c.hit_flags ~= 0 then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -318,7 +314,7 @@ local GATEMAN_SOLDIER_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -356,10 +352,8 @@ local GATEMAN_SOLDIER_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
-                if c.hit_flags ~= 0 then
-                    battle.play_sound(SFX.deleted)
-                end
+            if c.hit_flags ~= 0 then
+                battle.play_sound(SFX.deleted)
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -414,7 +408,7 @@ local GATESP_BALL_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -444,7 +438,7 @@ local GATESP_BALL_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
+            if c.hit_flags ~= 0 then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -523,7 +517,7 @@ local PLANET_ORB_KIND = new.kind {
             c:remove()
             me:hit_spark()
             local s = me.state :: PlanetOrbState
-            if battle.over() or c.hit_flags ~= 0 or s.arrived then
+            if c.hit_flags ~= 0 or s.arrived then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -650,7 +644,7 @@ local MUMMY_RATTON_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -687,7 +681,7 @@ local MUMMY_RATTON_KIND = new.kind {
                 me.hp = 0
             end
             me:hit_spark()
-            if battle.over() or me.hp <= 0 or c.hit_flags ~= 0 then
+            if me.hp <= 0 or c.hit_flags ~= 0 then
                 c:set_region(nil)
                 h.dim_effect(me.pos, FX.blast, me.alliance)
                 battle.play_sound(SFX.blast)
@@ -740,7 +734,7 @@ local PHARAOH_CUBE_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
                 obstacle.unregister(me)
                 me:free()
                 return
@@ -841,16 +835,19 @@ local PHARAOH_CUBE_KIND = new.kind {
 
 -- =============================================================================
 -- 7. Bass Explosion Row Wave (`Atk 0x68` `0x080B3658`):
---    `"10-47"` `anim 1`, `7`f/panel over holes, `0xE0`, `collision.attack`, stops on 1st hit!
+--    `"10-47"` `anim 1`, `flip = alliance ^ 1`, `z = 10`, spawns a fresh `Atk68` on `x + dir`
+--    after `7`f so `10-47 anim 1` restarts cleanly per panel over holes; `Eff00[0x0D]` (`sparks.breaking`)!
 -- =============================================================================
-local BASS_WAVE_KIND = new.kind {
+local BASS_WAVE_KIND: Kind
+
+BASS_WAVE_KIND = new.kind {
     id = "navis/bass-wave",
     pool = "attack",
     state = { tick = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -869,18 +866,17 @@ local BASS_WAVE_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.blast)
+            me.collision:set_hit_effect(sparks.breaking)
             me.collision:set_region(regions.single)
             me.collision:present()
             field.highlight(me.panel_x, me.panel_y)
-            battle.play_sound(SFX.bass_shot)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() or c.hit_flags ~= 0 then
+            if c.hit_flags ~= 0 then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -889,19 +885,21 @@ local BASS_WAVE_KIND = new.kind {
             local s = me.state :: { tick: number }
             s.tick -= 1
             if s.tick == 0 then
-                s.tick = 7
                 local nx = me.panel_x + me.facing
-                if not field.valid(nx, me.panel_y) then
-                    c:set_region(nil)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
+                if field.valid(nx, me.panel_y) then
+                    local nxt = battle.spawn(BASS_WAVE_KIND)
+                    if nxt then
+                        nxt.panel_x, nxt.panel_y = nx, me.panel_y
+                        nxt.alliance, nxt.flip = me.alliance, me.flip
+                        nxt.element = 0
+                        nxt.run_while_dimmed = true
+                        nxt:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                    end
                 end
-                me.panel_x = nx
-                me:set_coordinates_from_panel()
-                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x0A_0000)
-                c.panel_x, c.panel_y = nx, me.panel_y
-                field.highlight(nx, me.panel_y)
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
             end
             c:present()
             me:update_sprite_while_dimmed()
@@ -941,7 +939,7 @@ local PHARAOH_COFFIN_KIND = new.kind {
             me:update_sprite_while_dimmed()
         elseif l == "update" then
             local owner = me.related1
-            if battle.over() or not owner or not owner.active then
+            if not owner or not owner.active then
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -1006,10 +1004,6 @@ local PHARAOH_LASER_KIND = new.kind {
         local l = me.lifecycle
         local s = me.state :: PharaohLaserState
         if l == "init" then
-            if battle.over() then
-                me:free()
-                return
-            end
             me.visible = true
             local dir = if me.alliance == 0 then 1 else -1
             local sp = me.sprite
@@ -1028,11 +1022,6 @@ local PHARAOH_LASER_KIND = new.kind {
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
-            if battle.over() then
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if s.stage == 0 then
                 s.anim_t += 1
                 local next_col = s.step_idx + 1
@@ -1080,7 +1069,48 @@ local PHARAOH_LASER_KIND = new.kind {
     end,
 }
 
-local BASS_CHARGE_FX = new.effect { sprite = SPR.bass_charge, anim = 0, palette = 0, steps = 60 }
+-- AE2E `Eff2E` (`0x080BDAD8`): `"10-45"` `anim 0`, `pal = 0`, `SpriteNoShadow`, `flip = alliance ^ 1`, `z = 0`.
+local BASS_CHARGE_KIND = new.kind {
+    id = "navis/bass-charge",
+    pool = "effect",
+    update = function(me: Object)
+        local l = me.lifecycle
+        local owner = me.related1
+        if l == "init" then
+            if not owner or not owner.active then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.bass_charge)
+            sp.shadow = "with_sprite"
+            sp.palette = 0
+            sp:set_flip(bit32.bxor(owner.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me.pos = owner.pos
+            me.run_while_dimmed = true
+            me:set_lifecycle("update")
+            me:update_sprite_while_dimmed()
+        elseif l == "update" then
+            if
+                not owner
+                or not owner.active
+                or owner.lifecycle == "destroy"
+                or owner.action >= 0x18
+                or (owner.state :: { sub_phase: number }).sub_phase >= 3
+            then
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            me.pos = owner.pos
+            me:update_sprite_while_dimmed()
+        else
+            me:destroy()
+        end
+    end,
+}
 
 -- AE2E `Act57_Gospel` (`0x080A4C60`): RGB555 color shaders for Fire / Aqua / Elec / Wood Gospel.
 local GOSPEL_SHADERS: { [number]: number } = {
@@ -1499,13 +1529,11 @@ local PACK2_CTRL = new.kind {
                     end
                     me.timer = 91
                 else
-                    -- Bass V1/V2/V3 (`Act3F` `0x0809DAB2`): `anim 5` (charge) -> `anim 7` (15f) -> `anim 8` (20 waves)
+                    -- Bass V1/V2/V3 (`Act3F` `0x0809DAB2`): `anim 5` (`9`f) -> `Eff2E` `60`f charge -> `anim 7` (`15`f) -> `anim 8` (`20` waves)
                     me.anim, me.anim_loaded = 5, 0xFF
-                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), BASS_CHARGE_FX, bit32.bxor(side, 1))
-                    battle.play_sound(SFX.barrier)
                     s.sub_phase = 0
                     s.max_steps = 20
-                    me.timer = 34
+                    me.timer = 9
                 end
                 me.phase_init = 4
                 return
@@ -1966,42 +1994,56 @@ local PACK2_CTRL = new.kind {
                     end
                 end
             else
-                -- Bass (`Act3F` `0x0809DAC8..0x0809DB70`): 60f charge (`anim 5`) -> 15f windup (`anim 7`) -> 20 row waves (`anim 8`)!
+                -- Bass (`Act3F` `0x0809DABC..0x0809DBBC`): `anim 5` -> `60`f charge (`SFX 0x8F` @ 0, 34) -> `15`f windup (`anim 7`) -> `8`f delay -> `20` waves (`anim 8`) -> `30`f hold!
                 if s.sub_phase == 0 then
-                    s.sub_phase = 1
+                    local chg = battle.spawn(BASS_CHARGE_KIND)
+                    if chg then
+                        chg.related1 = me
+                        chg.panel_x, chg.panel_y = me.panel_x, me.panel_y
+                        chg.alliance = side
+                        chg.run_while_dimmed = true
+                    end
                     battle.play_sound(SFX.barrier)
-                    me.timer = 26
+                    s.sub_phase = 1
+                    me.timer = 34
                 elseif s.sub_phase == 1 then
+                    battle.play_sound(SFX.barrier)
                     s.sub_phase = 2
+                    me.timer = 26
+                elseif s.sub_phase == 2 then
+                    s.sub_phase = 3
                     me.anim, me.anim_loaded = 7, 0xFF
                     me.timer = 15
-                else
-                    if s.sub_phase == 2 then
-                        s.sub_phase = 3
-                        me.anim, me.anim_loaded = 8, 0xFF
-                    end
+                elseif s.sub_phase == 3 then
+                    s.sub_phase = 4
+                    me.anim, me.anim_loaded = 8, 0xFF
+                    me.timer = 8
+                elseif s.sub_phase == 4 then
                     s.step_n += 1
-                    if s.step_n <= 20 then
-                        battle.shake_camera(1, 10)
-                        local sx = me.panel_x + dir
-                        local sy = (battle.rng_positive() % 3) + 1
-                        if field.valid(sx, sy) then
-                            local wv = battle.spawn(BASS_WAVE_KIND)
-                            if wv then
-                                wv.panel_x, wv.panel_y = sx, sy
-                                wv.alliance, wv.flip = side, me.flip
-                                wv.element = 0
-                                wv.run_while_dimmed = true
-                                wv:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
-                            end
+                    battle.play_sound(SFX.bass_shot)
+                    battle.shake_camera(1, 10)
+                    local sx = me.panel_x + dir
+                    local sy = (battle.rng_positive() % 3) + 1
+                    if field.valid(sx, sy) then
+                        local wv = battle.spawn(BASS_WAVE_KIND)
+                        if wv then
+                            wv.panel_x, wv.panel_y = sx, sy
+                            wv.alliance, wv.flip = side, me.flip
+                            wv.element = 0
+                            wv.run_while_dimmed = true
+                            wv:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
                         end
-                        local dly = if bit32.btest(battle.rng_positive(), 2) then 12 else 8
-                        me.timer = if s.step_n >= 20 then 42 else dly
+                    end
+                    if s.step_n < 20 then
+                        me.timer = if bit32.btest(battle.rng_positive(), 2) then 12 else 8
                     else
                         me.anim, me.anim_loaded = 0, 0xFF
-                        h.end_navi(me)
-                        return
+                        s.sub_phase = 5
+                        me.timer = 30
                     end
+                else
+                    h.end_navi(me)
+                    return
                 end
             end
             me:update_sprite_while_dimmed()
