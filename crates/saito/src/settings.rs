@@ -506,6 +506,16 @@ pub struct Settings {
     /// Per-game custom main-menu BGM (`<game_id>` -> `"<track_game>/<song>"`, looping only; absent = game's title theme, `S-144`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub menu_bgms: BTreeMap<String, String>,
+    /// When true, top-level Menu and secondary sub-screens (Play/Practice/Builds/Replays/Settings) use separate BGM slots
+    /// (default: false = single unified menu BGM across all menu screens).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub split_menu_bgm: bool,
+    /// Per-game custom secondary/submenu BGM (`<game_id>` -> `"<track_game>/<song>"`, looping only; absent = game's Internet theme).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub submenu_bgms: BTreeMap<String, String>,
+    /// Per-game local BGM overrides for `StageMode::Escalating` (Normal / Single Match Point / Double Match Point).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub escalating_bgms: BTreeMap<String, EscalatingBgmOverrides>,
     /// Optional bound battle background (`"<game>:<background>"` pool key) per looping track (`"<game>/<song>"`, `S-146`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub music_backgrounds: BTreeMap<String, String>,
@@ -557,6 +567,55 @@ pub struct Settings {
     pub touch_pad_layout: TouchPadLayouts,
 }
 
+/// Per-game local BGM overrides for `StageMode::Escalating` (Normal / Single Match Point / Double Match Point).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EscalatingBgmOverrides {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub normal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub match_point: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub final_round: Option<String>,
+}
+
+impl EscalatingBgmOverrides {
+    pub fn is_empty(&self) -> bool {
+        self.normal.is_none() && self.match_point.is_none() && self.final_round.is_none()
+    }
+
+    pub fn get(&self, tier: usize) -> Option<&str> {
+        match tier {
+            0 => self.normal.as_deref(),
+            1 => self.match_point.as_deref(),
+            2 => self.final_round.as_deref(),
+            _ => None,
+        }
+    }
+
+    pub fn set(&mut self, tier: usize, key: Option<String>) {
+        let slot = match tier {
+            0 => &mut self.normal,
+            1 => &mut self.match_point,
+            2 => &mut self.final_round,
+            _ => return,
+        };
+        *slot = key.filter(|k| crate::music::is_eligible_loop_key(k));
+    }
+
+    pub fn sanitize(&mut self) {
+        if self.normal.as_deref().is_some_and(|k| !crate::music::is_eligible_loop_key(k)) {
+            self.normal = None;
+        }
+        if self.match_point.as_deref().is_some_and(|k| !crate::music::is_eligible_loop_key(k)) {
+            self.match_point = None;
+        }
+        if self.final_round.as_deref().is_some_and(|k| !crate::music::is_eligible_loop_key(k)) {
+            self.final_round = None;
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
@@ -596,6 +655,9 @@ impl Default for Settings {
             favorite_battle_bgm: FavoriteBgmMode::Off,
             menu_bgm: None,
             menu_bgms: BTreeMap::new(),
+            split_menu_bgm: false,
+            submenu_bgms: BTreeMap::new(),
+            escalating_bgms: BTreeMap::new(),
             music_backgrounds: BTreeMap::new(),
             input_delay: saito_frontend::netplay::DEFAULT_INPUT_DELAY,
             auto_input_delay: false,
@@ -752,6 +814,65 @@ impl Settings {
         }
     }
 
+    /// Custom secondary/submenu BGM configured for `game` (absent = game's Internet theme when `split_menu_bgm` is enabled).
+    pub fn submenu_bgm_for(&self, game: &str) -> Option<&str> {
+        self.submenu_bgms.get(game).map(String::as_str)
+    }
+
+    /// Set or clear the custom secondary/submenu BGM for a specific `game`.
+    pub fn set_submenu_bgm_for(&mut self, game: &str, key: Option<String>) {
+        if game.is_empty() {
+            return;
+        }
+        match key {
+            Some(k) if crate::music::is_eligible_loop_key(&k) => {
+                self.submenu_bgms.insert(game.to_string(), k);
+            }
+            _ => {
+                self.submenu_bgms.remove(game);
+            }
+        }
+    }
+
+    /// Per-game local `StageMode::Escalating` BGM overrides, if any.
+    pub fn escalating_bgms_for(&self, game: &str) -> Option<&EscalatingBgmOverrides> {
+        self.escalating_bgms.get(game)
+    }
+
+    /// Local `StageMode::Escalating` BGM override for `game` and `tier` (`0` = Normal, `1` = Match Point, `2` = Final).
+    pub fn escalating_bgm_for(&self, game: &str, tier: usize) -> Option<&str> {
+        self.escalating_bgms.get(game).and_then(|o| o.get(tier))
+    }
+
+    /// Set or clear the local `StageMode::Escalating` BGM override for `game` and `tier`.
+    pub fn set_escalating_bgm_for(&mut self, game: &str, tier: usize, key: Option<String>) {
+        if game.is_empty() || tier > 2 {
+            return;
+        }
+        let entry = self.escalating_bgms.entry(game.to_string()).or_default();
+        entry.set(tier, key);
+        if entry.is_empty() {
+            self.escalating_bgms.remove(game);
+        }
+    }
+
+    /// Clear all custom scene BGM overrides (menu, submenu, and escalating tiers) for `game`.
+    pub fn reset_scene_bgms_for(&mut self, game: &str) {
+        self.set_menu_bgm_for(game, None);
+        self.submenu_bgms.remove(game);
+        self.escalating_bgms.remove(game);
+    }
+
+    /// Whether `game` has any non-default scene BGM override configured.
+    pub fn has_custom_scene_bgm_for(&self, game: &str) -> bool {
+        let default_menu = crate::music::default_menu_bgm_key(game);
+        let custom_menu = self.menu_bgm_for(game).is_some_and(|k| k != default_menu);
+        let default_sub = crate::music::default_submenu_bgm_key(game);
+        let custom_sub = self.submenu_bgm_for(game).is_some_and(|k| k != default_sub);
+        let custom_esc = self.escalating_bgms.get(game).is_some_and(|o| !o.is_empty());
+        custom_menu || custom_sub || custom_esc
+    }
+
     /// Bound battle background (`"<game>:<background>"`) configured for a looping track (`S-146`).
     pub fn bound_background(&self, track_key: &str) -> Option<&str> {
         self.music_backgrounds.get(track_key).map(String::as_str)
@@ -785,6 +906,14 @@ impl Settings {
             self.menu_bgm = None;
         }
         self.menu_bgms.retain(|game, k| !game.is_empty() && crate::music::is_eligible_loop_key(k));
+        self.submenu_bgms.retain(|game, k| !game.is_empty() && crate::music::is_eligible_loop_key(k));
+        self.escalating_bgms.retain(|game, o| {
+            if game.is_empty() {
+                return false;
+            }
+            o.sanitize();
+            !o.is_empty()
+        });
         if let Some(legacy) = self.menu_bgm.take() {
             for g in ["exe2", "exe3", "exe4", "exe5", "exe6"] {
                 self.menu_bgms.entry(g.to_string()).or_insert_with(|| legacy.clone());
@@ -1265,6 +1394,38 @@ mod tests {
         let mut decoded: Settings = toml::from_str(&encoded).unwrap();
         decoded.sanitize_music();
         assert_eq!(decoded.menu_bgms, legacy.menu_bgms);
+    }
+
+    #[test]
+    fn scene_bgm_submenu_and_escalating_roundtrip_and_sanitize() {
+        let mut s = Settings::default();
+        assert!(!s.split_menu_bgm);
+        assert!(!s.has_custom_scene_bgm_for("exe6"));
+
+        s.split_menu_bgm = true;
+        s.set_submenu_bgm_for("exe6", Some("exe5/ds-network".into()));
+        s.set_escalating_bgm_for("exe6", 1, Some("exe4/tournament-battle".into()));
+        s.set_escalating_bgm_for("exe6", 2, Some("exe6/crossover-battle".into()));
+        // Non-looping jingle is ignored.
+        s.set_escalating_bgm_for("exe6", 0, Some("exe6/game-over".into()));
+
+        assert!(s.has_custom_scene_bgm_for("exe6"));
+        assert_eq!(s.submenu_bgm_for("exe6"), Some("exe5/ds-network"));
+        assert_eq!(s.escalating_bgm_for("exe6", 0), None);
+        assert_eq!(s.escalating_bgm_for("exe6", 1), Some("exe4/tournament-battle"));
+        assert_eq!(s.escalating_bgm_for("exe6", 2), Some("exe6/crossover-battle"));
+
+        let encoded = toml::to_string(&s).unwrap();
+        let mut decoded: Settings = toml::from_str(&encoded).unwrap();
+        decoded.sanitize_music();
+        assert!(decoded.split_menu_bgm);
+        assert_eq!(decoded.submenu_bgm_for("exe6"), Some("exe5/ds-network"));
+        assert_eq!(decoded.escalating_bgm_for("exe6", 1), Some("exe4/tournament-battle"));
+        assert_eq!(decoded.escalating_bgm_for("exe6", 2), Some("exe6/crossover-battle"));
+
+        decoded.reset_scene_bgms_for("exe6");
+        assert!(!decoded.has_custom_scene_bgm_for("exe6"));
+        assert!(decoded.escalating_bgms_for("exe6").is_none());
     }
 
     #[test]

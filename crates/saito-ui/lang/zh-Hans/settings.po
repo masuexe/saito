@@ -526,12 +526,6 @@ msgstr "★ 已收藏"
 msgid "☆ Favorite"
 msgstr "☆ 收藏"
 
-msgid "Clear menu BGM"
-msgstr "取消主菜单 BGM"
-
-msgid "Set menu BGM"
-msgstr "设为主菜单 BGM"
-
 msgid "Favorite battle themes"
 msgstr "收藏全部战斗曲"
 
@@ -563,18 +557,6 @@ msgstr "主菜单 BGM（{}）"
 
 msgid "Music played on menu screens (configured per game). Default uses that game's title theme."
 msgstr "菜单界面播放的背景音乐（按作品独立设置）；默认使用该作品的标题曲。"
-
-msgid "Set {} menu BGM"
-msgstr "设为 {} 主菜单 BGM"
-
-msgid "Clear {} menu BGM"
-msgstr "取消 {} 主菜单 BGM"
-
-msgid "Default {} menu BGM"
-msgstr "默认 {} 主菜单 BGM"
-
-msgid "Default menu BGM"
-msgstr "默认主菜单 BGM"
 
 msgid "Bound background"
 msgstr "捆绑背景"
@@ -677,3 +659,61 @@ msgstr "现代预设（{}）"
 
 msgid "Locked per match; opponent never sees your preset in closed rooms."
 msgstr "每场对战锁定，闭构筑下对手无法看到你选择的招式预设。"
+
+# Plan A scene BGM slots (Title / Submenu + 3-stage Escalating overrides).
+msgid "Assign scene BGM…"
+msgstr "设为场景 BGM…"
+
+msgid "Menu BGM mode"
+msgstr "菜单 BGM 模式"
+
+msgid "Unified"
+msgstr "全局统一"
+
+msgid "Title + Submenu"
+msgstr "标题 + 二级界面"
+
+msgid "Title screen uses Title BGM; submenus default to each game's Internet BGM."
+msgstr "一级标题界面播标题曲；二级界面默认播各作品的互联网 BGM。"
+
+msgid "All menu screens share a single BGM (default: each game's title theme)."
+msgstr "所有菜单界面共用同一首 BGM（默认使用该作品的标题曲）。"
+
+msgid "Scene BGM ({})"
+msgstr "场景 BGM（{}）"
+
+msgid "Scene BGM"
+msgstr "场景 BGM"
+
+msgid "Title"
+msgstr "标题"
+
+msgid "Submenu"
+msgstr "二级"
+
+msgid "Esc 1"
+msgstr "渐进①"
+
+msgid "Esc 2"
+msgstr "渐进②"
+
+msgid "Esc 3"
+msgstr "渐进③"
+
+msgid "Main menu (All)"
+msgstr "主菜单（全局）"
+
+msgid "Title screen"
+msgstr "一级标题界面"
+
+msgid "Submenu (Internet)"
+msgstr "二级子界面"
+
+msgid "Escalating 1 · Normal"
+msgstr "渐进 ① 常规局"
+
+msgid "Escalating 2 · Match point"
+msgstr "渐进 ② 赛点局"
+
+msgid "Escalating 3 · Final"
+msgstr "渐进 ③ 决胜局"

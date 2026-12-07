@@ -526,12 +526,6 @@ msgstr "★ 즐겨찾기됨"
 msgid "☆ Favorite"
 msgstr "☆ 즐겨찾기"
 
-msgid "Clear menu BGM"
-msgstr "메뉴 BGM 해제"
-
-msgid "Set menu BGM"
-msgstr "메뉴 BGM으로 설정"
-
 msgid "Favorite battle themes"
 msgstr "배틀 곡 일괄 즐겨찾기"
 
@@ -563,18 +557,6 @@ msgstr "메인 메뉴 BGM ({})"
 
 msgid "Music played on menu screens (configured per game). Default uses that game's title theme."
 msgstr "메뉴 화면에서 재생되는 BGM입니다 (게임별 개별 설정). 기본값은 해당 게임의 타이틀 곡입니다."
-
-msgid "Set {} menu BGM"
-msgstr "{} 메뉴 BGM으로 설정"
-
-msgid "Clear {} menu BGM"
-msgstr "{} 메뉴 BGM 해제"
-
-msgid "Default {} menu BGM"
-msgstr "{} 기본 메뉴 BGM"
-
-msgid "Default menu BGM"
-msgstr "기본 메뉴 BGM"
 
 msgid "Bound background"
 msgstr "연결 배경"
@@ -677,3 +659,61 @@ msgstr "모던 프리셋 ({})"
 
 msgid "Locked per match; opponent never sees your preset in closed rooms."
 msgstr "대전 중에는 고정되며, 비공개 설정에서는 상대에게 프리셋이 공개되지 않습니다."
+
+# Plan A scene BGM slots (Title / Submenu + 3-stage Escalating overrides).
+msgid "Assign scene BGM…"
+msgstr "장면 BGM 지정…"
+
+msgid "Menu BGM mode"
+msgstr "메뉴 BGM 모드"
+
+msgid "Unified"
+msgstr "통합"
+
+msgid "Title + Submenu"
+msgstr "타이틀 + 하위 메뉴"
+
+msgid "Title screen uses Title BGM; submenus default to each game's Internet BGM."
+msgstr "타이틀 화면은 타이틀 곡을, 하위 메뉴는 기본으로 각 작품의 인터넷 BGM을 재생합니다."
+
+msgid "All menu screens share a single BGM (default: each game's title theme)."
+msgstr "모든 메뉴 화면에서 같은 BGM을 재생합니다 (기본값: 각 작품의 타이틀 곡)."
+
+msgid "Scene BGM ({})"
+msgstr "장면 BGM ({})"
+
+msgid "Scene BGM"
+msgstr "장면 BGM"
+
+msgid "Title"
+msgstr "타이틀"
+
+msgid "Submenu"
+msgstr "하위"
+
+msgid "Esc 1"
+msgstr "단계①"
+
+msgid "Esc 2"
+msgstr "단계②"
+
+msgid "Esc 3"
+msgstr "단계③"
+
+msgid "Main menu (All)"
+msgstr "메인 메뉴 (전체)"
+
+msgid "Title screen"
+msgstr "타이틀 화면"
+
+msgid "Submenu (Internet)"
+msgstr "하위 메뉴 (인터넷)"
+
+msgid "Escalating 1 · Normal"
+msgstr "단계 ① 일반전"
+
+msgid "Escalating 2 · Match point"
+msgstr "단계 ② 매치 포인트"
+
+msgid "Escalating 3 · Final"
+msgstr "단계 ③ 최종전"

@@ -16,6 +16,16 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 /// Focus view name for the music library subscreen.
 const VIEW: &str = "settings.music";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SceneSlot {
+    MenuGlobal,
+    MenuTitle,
+    MenuSub,
+    EscNormal,
+    EscMatchPoint,
+    EscFinal,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Filter {
     #[default]
@@ -191,10 +201,51 @@ impl MusicLibrary {
         self.last_extra_sound = shell.games.extra_sound_count();
         let target_games = Self::menu_target_games(shell);
         let target_game = self.resolved_menu_target(shell);
+        let split_menu = shell.settings.split_menu_bgm;
         let custom_menu_key = shell.settings.menu_bgm_for(&target_game);
         let default_menu_key = music::default_menu_bgm_key(&target_game);
         let effective_menu_key = music::effective_menu_bgm_key(&target_game, custom_menu_key);
         let is_custom_menu = custom_menu_key.is_some_and(|k| k != default_menu_key);
+
+        let custom_sub_key = shell.settings.submenu_bgm_for(&target_game);
+        let default_sub_key = music::default_submenu_bgm_key(&target_game);
+        let effective_sub_key = music::effective_submenu_bgm_key(&target_game, custom_sub_key);
+        let is_custom_sub = custom_sub_key.is_some_and(|k| k != default_sub_key);
+
+        let esc_custom = [
+            shell.settings.escalating_bgm_for(&target_game, 0),
+            shell.settings.escalating_bgm_for(&target_game, 1),
+            shell.settings.escalating_bgm_for(&target_game, 2),
+        ];
+
+        let tag_menu = view.get_tag_menu().to_string();
+        let tag_title = view.get_tag_title().to_string();
+        let tag_submenu = view.get_tag_submenu().to_string();
+        let tag_esc = [
+            view.get_tag_esc1().to_string(),
+            view.get_tag_esc2().to_string(),
+            view.get_tag_esc3().to_string(),
+        ];
+
+        let scene_tag_for = |key: &str| -> String {
+            let mut tags = Vec::new();
+            if split_menu {
+                if key == effective_menu_key {
+                    tags.push(tag_title.as_str());
+                }
+                if key == effective_sub_key {
+                    tags.push(tag_submenu.as_str());
+                }
+            } else if key == effective_menu_key {
+                tags.push(tag_menu.as_str());
+            }
+            for (i, custom) in esc_custom.iter().enumerate() {
+                if *custom == Some(key) {
+                    tags.push(tag_esc[i].as_str());
+                }
+            }
+            tags.join(" · ")
+        };
 
         let rows: Vec<MusicTrackRow> = self
             .entries
@@ -207,9 +258,25 @@ impl MusicLibrary {
                 looping: e.looping,
                 favorite: shell.settings.is_favorite_music(&e.key),
                 playing: preview_key.as_deref() == Some(e.key.as_str()),
-                menu_bgm: e.key == effective_menu_key,
+                scene_tag: scene_tag_for(&e.key).into(),
             })
             .collect();
+
+        let format_slot = |key: &str| -> String {
+            music::parse_track_key(key)
+                .map(|(g, s)| music::track_full_name(g, s))
+                .unwrap_or_default()
+        };
+        let default_word = view.get_slot_default_word().to_string();
+        let esc_label = |tier: usize| -> String {
+            match esc_custom[tier] {
+                Some(k) => format_slot(k),
+                None => format!(
+                    "{default_word} ({})",
+                    format_slot(&music::default_escalating_bgm_key(&target_game, tier))
+                ),
+            }
+        };
 
         view.set_tabs(ModelRc::new(VecModel::from(tabs)));
         view.set_filter(self.filter.as_index() as i32);
@@ -218,15 +285,20 @@ impl MusicLibrary {
         view.set_total_count(all.len() as i32);
         view.set_favorite_count(fav_count as i32);
         view.set_favorite_battle_bgm(shell.settings.favorite_battle_bgm.as_index() as i32);
+        view.set_split_menu_bgm(split_menu);
         view.set_menu_target_game(Shell::game_name(&target_game).into());
         view.set_menu_target_multi(target_games.len() > 1);
-        view.set_has_custom_menu_bgm(is_custom_menu);
-        view.set_menu_bgm_label(
-            music::parse_track_key(&effective_menu_key)
-                .map(|(g, s)| music::track_full_name(g, s))
-                .unwrap_or_default()
-                .into(),
-        );
+        view.set_has_custom_scene_bgm(shell.settings.has_custom_scene_bgm_for(&target_game));
+        view.set_slot_menu_label(format_slot(&effective_menu_key).into());
+        view.set_slot_menu_custom(is_custom_menu);
+        view.set_slot_submenu_label(format_slot(&effective_sub_key).into());
+        view.set_slot_submenu_custom(is_custom_sub);
+        view.set_slot_esc1_label(esc_label(0).into());
+        view.set_slot_esc1_custom(esc_custom[0].is_some());
+        view.set_slot_esc2_label(esc_label(1).into());
+        view.set_slot_esc2_custom(esc_custom[1].is_some());
+        view.set_slot_esc3_label(esc_label(2).into());
+        view.set_slot_esc3_custom(esc_custom[2].is_some());
 
         view.set_is_playing(preview_key.is_some());
         view.set_playing_label(
@@ -239,14 +311,13 @@ impl MusicLibrary {
         );
 
         if let Some(sel) = self.entries.get(self.chosen) {
-            let sel_is_menu = sel.key == effective_menu_key;
+            let sel_has_scene = !scene_tag_for(&sel.key).is_empty();
             view.set_has_selected(true);
             view.set_selected_game(music::game_badge(&sel.game, sel.is_ds).into());
             view.set_selected_title(music::track_title(&sel.game, &sel.song).into());
             view.set_selected_looping(sel.looping);
             view.set_selected_favorite(shell.settings.is_favorite_music(&sel.key));
-            view.set_selected_menu_bgm(sel_is_menu);
-            view.set_selected_default_menu_bgm(sel_is_menu && !is_custom_menu);
+            view.set_selected_has_scene(sel_has_scene);
             view.set_selected_playing(preview_key.as_deref() == Some(sel.key.as_str()));
             let bound_label = if sel.looping {
                 shell
@@ -265,8 +336,7 @@ impl MusicLibrary {
             view.set_selected_title(Default::default());
             view.set_selected_looping(false);
             view.set_selected_favorite(false);
-            view.set_selected_menu_bgm(false);
-            view.set_selected_default_menu_bgm(false);
+            view.set_selected_has_scene(false);
             view.set_selected_playing(false);
             view.set_selected_bound_bg(Default::default());
         }
@@ -309,36 +379,159 @@ impl MusicLibrary {
         self.show(shell);
     }
 
-    fn toggle_menu_bgm_selected(&mut self, shell: &mut Shell) {
+    fn scene_slots(split_menu: bool) -> &'static [SceneSlot] {
+        if split_menu {
+            &[
+                SceneSlot::MenuTitle,
+                SceneSlot::MenuSub,
+                SceneSlot::EscNormal,
+                SceneSlot::EscMatchPoint,
+                SceneSlot::EscFinal,
+            ]
+        } else {
+            &[
+                SceneSlot::MenuGlobal,
+                SceneSlot::EscNormal,
+                SceneSlot::EscMatchPoint,
+                SceneSlot::EscFinal,
+            ]
+        }
+    }
+
+    fn open_scene_bgm_picker(&mut self, shell: &mut Shell) {
         let Some(entry) = self.entries.get(self.chosen).cloned() else { return };
-        let target_game = self.resolved_menu_target(shell);
-        let default_key = music::default_menu_bgm_key(&target_game);
-        let current = shell.settings.menu_bgm_for(&target_game);
-        if entry.key == default_key {
-            if current.is_some() {
-                shell.settings.set_menu_bgm_for(&target_game, None);
-                shell.save_settings();
-                shell.sync_menu_bgm();
-                shell.sound.play(Cue::Pick);
-                self.show(shell);
-            } else {
-                shell.sound.play(Cue::Refused);
-            }
-            return;
-        }
-        if current == Some(entry.key.as_str()) {
-            shell.settings.set_menu_bgm_for(&target_game, None);
-            shell.save_settings();
-            shell.sync_menu_bgm();
-            shell.sound.play(Cue::Pick);
-            self.show(shell);
-            return;
-        }
         if !entry.looping {
             shell.sound.play(Cue::Refused);
             return;
         }
-        shell.settings.set_menu_bgm_for(&target_game, Some(entry.key));
+        let target_game = self.resolved_menu_target(shell);
+        let split_menu = shell.settings.split_menu_bgm;
+        let slots = Self::scene_slots(split_menu);
+        let ui = shell.ui();
+        let view = ui.global::<MusicView>();
+        let default_word = view.get_slot_default_word().to_string();
+
+        let format_track = |key: &str| -> String {
+            music::parse_track_key(key)
+                .map(|(g, s)| music::track_full_name(g, s))
+                .unwrap_or_default()
+        };
+
+        let mut labels = Vec::with_capacity(slots.len());
+        let mut chosen = 0usize;
+        for (idx, &slot) in slots.iter().enumerate() {
+            let (name, is_cur, cur_label) = match slot {
+                SceneSlot::MenuGlobal | SceneSlot::MenuTitle => {
+                    let cur = shell.settings.menu_bgm_for(&target_game);
+                    let eff = music::effective_menu_bgm_key(&target_game, cur);
+                    let name = if matches!(slot, SceneSlot::MenuTitle) {
+                        view.get_slot_title_name().to_string()
+                    } else {
+                        view.get_slot_menu_name().to_string()
+                    };
+                    let label = if cur.is_some() {
+                        format_track(&eff)
+                    } else {
+                        format!("{default_word} ({})", format_track(&eff))
+                    };
+                    (name, eff == entry.key, label)
+                }
+                SceneSlot::MenuSub => {
+                    let cur = shell.settings.submenu_bgm_for(&target_game);
+                    let eff = music::effective_submenu_bgm_key(&target_game, cur);
+                    let label = if cur.is_some() {
+                        format_track(&eff)
+                    } else {
+                        format!("{default_word} ({})", format_track(&eff))
+                    };
+                    (view.get_slot_submenu_name().to_string(), eff == entry.key, label)
+                }
+                SceneSlot::EscNormal | SceneSlot::EscMatchPoint | SceneSlot::EscFinal => {
+                    let tier = match slot {
+                        SceneSlot::EscNormal => 0,
+                        SceneSlot::EscMatchPoint => 1,
+                        _ => 2,
+                    };
+                    let cur = shell.settings.escalating_bgm_for(&target_game, tier);
+                    let name = match tier {
+                        0 => view.get_slot_esc1_name().to_string(),
+                        1 => view.get_slot_esc2_name().to_string(),
+                        _ => view.get_slot_esc3_name().to_string(),
+                    };
+                    let label = match cur {
+                        Some(k) => format_track(k),
+                        None => format!(
+                            "{default_word} ({})",
+                            format_track(&music::default_escalating_bgm_key(&target_game, tier))
+                        ),
+                    };
+                    (name, cur == Some(entry.key.as_str()), label)
+                }
+            };
+            if is_cur {
+                chosen = idx;
+                labels.push(format!("✓ {name} — {cur_label}"));
+            } else {
+                labels.push(format!("{name} — {cur_label}"));
+            }
+        }
+        shell.pick("music.panel.scene-bgm", 0, labels, chosen);
+    }
+
+    fn apply_scene_bgm_choice(&mut self, shell: &mut Shell, choice: usize) {
+        let Some(entry) = self.entries.get(self.chosen).cloned() else { return };
+        if !entry.looping {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        let target_game = self.resolved_menu_target(shell);
+        let slots = Self::scene_slots(shell.settings.split_menu_bgm);
+        let Some(&slot) = slots.get(choice) else { return };
+        match slot {
+            SceneSlot::MenuGlobal | SceneSlot::MenuTitle => {
+                let default_key = music::default_menu_bgm_key(&target_game);
+                let current = shell.settings.menu_bgm_for(&target_game);
+                if entry.key == default_key || current == Some(entry.key.as_str()) {
+                    shell.settings.set_menu_bgm_for(&target_game, None);
+                } else {
+                    shell.settings.set_menu_bgm_for(&target_game, Some(entry.key));
+                }
+                shell.sync_menu_bgm();
+            }
+            SceneSlot::MenuSub => {
+                let default_key = music::default_submenu_bgm_key(&target_game);
+                let current = shell.settings.submenu_bgm_for(&target_game);
+                if entry.key == default_key || current == Some(entry.key.as_str()) {
+                    shell.settings.set_submenu_bgm_for(&target_game, None);
+                } else {
+                    shell.settings.set_submenu_bgm_for(&target_game, Some(entry.key));
+                }
+                shell.sync_menu_bgm();
+            }
+            SceneSlot::EscNormal | SceneSlot::EscMatchPoint | SceneSlot::EscFinal => {
+                let tier = match slot {
+                    SceneSlot::EscNormal => 0,
+                    SceneSlot::EscMatchPoint => 1,
+                    _ => 2,
+                };
+                let current = shell.settings.escalating_bgm_for(&target_game, tier);
+                if current == Some(entry.key.as_str()) {
+                    shell.settings.set_escalating_bgm_for(&target_game, tier, None);
+                } else {
+                    shell.settings.set_escalating_bgm_for(&target_game, tier, Some(entry.key));
+                }
+            }
+        }
+        shell.save_settings();
+        shell.sound.play(Cue::Pick);
+        self.show(shell);
+    }
+
+    fn set_split_menu_bgm(&mut self, shell: &mut Shell, split: bool) {
+        if shell.settings.split_menu_bgm == split {
+            return;
+        }
+        shell.settings.split_menu_bgm = split;
         shell.save_settings();
         shell.sync_menu_bgm();
         shell.sound.play(Cue::Pick);
@@ -510,12 +703,13 @@ impl MusicLibrary {
                     self.toggle_favorite_at(shell, self.chosen);
                 }
             }
-            "music.panel.menu-bgm" => self.toggle_menu_bgm_selected(shell),
+            "music.panel.scene-bgm" => self.open_scene_bgm_picker(shell),
+            "music.panel.split-menu" => self.set_split_menu_bgm(shell, !shell.settings.split_menu_bgm),
             "music.panel.bound-bg" => self.open_bound_bg_picker(shell),
             "music.panel.menu-game" => self.step_menu_target_game(shell, 1),
             "music.panel.reset-menu" => {
                 let target_game = self.resolved_menu_target(shell);
-                shell.settings.set_menu_bgm_for(&target_game, None);
+                shell.settings.reset_scene_bgms_for(&target_game);
                 shell.save_settings();
                 shell.sync_menu_bgm();
                 shell.sound.play(Cue::Pick);
@@ -560,6 +754,7 @@ impl MusicLibrary {
                 let next = FavoriteBgmMode::from_index(shell.settings.favorite_battle_bgm.as_index() as i32 + by);
                 self.set_battle_mode(shell, next);
             }
+            "music.panel.split-menu" => self.set_split_menu_bgm(shell, by > 0),
             "music.panel.menu-game" => self.step_menu_target_game(shell, by),
             "music.panel.bound-bg" => self.step_bound_bg(shell, by),
             _ => {}
@@ -569,6 +764,8 @@ impl MusicLibrary {
     pub fn choose(&mut self, shell: &mut Shell, id: &str, _index: i32, choice: i32) {
         match id {
             "music.panel.battle-mode" => self.set_battle_mode(shell, FavoriteBgmMode::from_index(choice)),
+            "music.panel.split-menu" => self.set_split_menu_bgm(shell, choice == 1),
+            "music.panel.scene-bgm" if choice >= 0 => self.apply_scene_bgm_choice(shell, choice as usize),
             "music.panel.bound-bg" if choice >= 0 => self.set_bound_bg_choice(shell, choice as usize),
             _ => {}
         }

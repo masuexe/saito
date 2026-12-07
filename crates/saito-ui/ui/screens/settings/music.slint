@@ -18,7 +18,7 @@ export struct MusicTrackRow {
     looping: bool,
     favorite: bool,
     playing: bool,
-    menu-bgm: bool,
+    scene-tag: string,
 }
 
 // What the music library shows: src/screens/settings/music.rs sets these.
@@ -31,18 +31,28 @@ export global MusicView {
     in property <int> total-count: 0;
     // 0 = Off, 1 = Random, 2 = In order.
     in property <int> favorite-battle-bgm: 0;
+    in property <bool> split-menu-bgm: false;
     in property <string> menu-target-game;
     in property <bool> menu-target-multi: false;
-    in property <string> menu-bgm-label;
-    in property <bool> has-custom-menu-bgm: false;
+    in property <bool> has-custom-scene-bgm: false;
+    // Per-game scene BGM summary slots.
+    in property <string> slot-menu-label;
+    in property <bool> slot-menu-custom: false;
+    in property <string> slot-submenu-label;
+    in property <bool> slot-submenu-custom: false;
+    in property <string> slot-esc1-label;
+    in property <bool> slot-esc1-custom: false;
+    in property <string> slot-esc2-label;
+    in property <bool> slot-esc2-custom: false;
+    in property <string> slot-esc3-label;
+    in property <bool> slot-esc3-custom: false;
     // Selected track inspector.
     in property <bool> has-selected: false;
     in property <string> selected-game;
     in property <string> selected-title;
     in property <bool> selected-looping: true;
     in property <bool> selected-favorite: false;
-    in property <bool> selected-menu-bgm: false;
-    in property <bool> selected-default-menu-bgm: false;
+    in property <bool> selected-has-scene: false;
     in property <bool> selected-playing: false;
     in property <string> selected-bound-bg;
     // Active preview status.
@@ -52,8 +62,20 @@ export global MusicView {
     // Localized tab & label words read by Rust.
     out property <string> tab-all: @tr("All");
     out property <string> tab-favorites: @tr("Favorites");
-    out property <string> menu-default: @tr("Default (Game title)");
     out property <string> bound-bg-none: @tr("None (Unbound)");
+    out property <string> tag-menu: @tr("Menu");
+    out property <string> tag-title: @tr("Title");
+    out property <string> tag-submenu: @tr("Submenu");
+    out property <string> tag-esc1: @tr("Esc 1");
+    out property <string> tag-esc2: @tr("Esc 2");
+    out property <string> tag-esc3: @tr("Esc 3");
+    out property <string> slot-menu-name: @tr("Main menu (All)");
+    out property <string> slot-title-name: @tr("Title screen");
+    out property <string> slot-submenu-name: @tr("Submenu (Internet)");
+    out property <string> slot-esc1-name: @tr("Escalating 1 · Normal");
+    out property <string> slot-esc2-name: @tr("Escalating 2 · Match point");
+    out property <string> slot-esc3-name: @tr("Escalating 3 · Final");
+    out property <string> slot-default-word: @tr("Default");
 }
 
 // One track row in the list: play indicator / track number, game badge, title, status tag, and favorite star.
@@ -128,7 +150,7 @@ component TrackRowView inherits Rectangle {
             overflow: elide;
         }
 
-        if root.track.menu-bgm: Rectangle {
+        if root.track.scene-tag != "": Rectangle {
             width: menu-tag.preferred-width + 10px;
             height: 18px;
             y: (parent.height - 18px) / 2;
@@ -136,7 +158,7 @@ component TrackRowView inherits Rectangle {
             border-width: 1px;
             border-color: Theme.good;
             menu-tag := Text {
-                text: @tr("Menu");
+                text: root.track.scene-tag;
                 color: Theme.good;
                 font-family: Theme.body;
                 font-size: 10px;
@@ -379,18 +401,12 @@ export component MusicPage inherits Page {
                         Button {
                             width: (panel-scroll.view-width - 6px) * 0.6;
                             height: controls.btn-h;
-                            nav: "music.panel.menu-bgm";
+                            nav: "music.panel.scene-bgm";
                             compact: true;
                             tight: Theme.phone;
-                            kind: MusicView.selected-menu-bgm ? ButtonKind.main : ButtonKind.normal;
-                            enabled: MusicView.has-selected && !MusicView.selected-default-menu-bgm && (MusicView.selected-looping || MusicView.selected-menu-bgm);
-                            text: MusicView.menu-target-game != ""
-                                ? (MusicView.selected-default-menu-bgm ? I18n.upper(@tr("Default {} menu BGM", MusicView.menu-target-game))
-                                    : MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear {} menu BGM", MusicView.menu-target-game))
-                                    : I18n.upper(@tr("Set {} menu BGM", MusicView.menu-target-game)))
-                                : (MusicView.selected-default-menu-bgm ? I18n.upper(@tr("Default menu BGM"))
-                                    : MusicView.selected-menu-bgm ? I18n.upper(@tr("Clear menu BGM"))
-                                    : I18n.upper(@tr("Set menu BGM")));
+                            kind: MusicView.selected-has-scene ? ButtonKind.main : ButtonKind.normal;
+                            enabled: MusicView.has-selected && MusicView.selected-looping;
+                            text: I18n.upper(@tr("Assign scene BGM…"));
                         }
                     }
 
@@ -435,17 +451,39 @@ export component MusicPage inherits Page {
                         }
                     }
 
-                    // Per-game Menu BGM summary + target game switcher + reset button.
+                    // Split top-level Title vs secondary Submenu BGM toggle.
                     VerticalLayout {
                         spacing: 6px;
+                        Label {
+                            text: I18n.upper(@tr("Menu BGM mode"));
+                            font-size: 11px;
+                        }
+
+                        Seg {
+                            nav: "music.panel.split-menu";
+                            first: I18n.upper(@tr("Unified"));
+                            second: I18n.upper(@tr("Title + Submenu"));
+                            chosen: MusicView.split-menu-bgm ? 1 : 0;
+                        }
+
+                        Note {
+                            text: MusicView.split-menu-bgm
+                                ? @tr("Title screen uses Title BGM; submenus default to each game's Internet BGM.")
+                                : @tr("All menu screens share a single BGM (default: each game's title theme).");
+                        }
+                    }
+
+                    // Per-game Scene BGM summary + target game switcher + reset button.
+                    VerticalLayout {
+                        spacing: 5px;
                         HorizontalLayout {
                             width: panel-scroll.view-width;
                             spacing: 6px;
                             alignment: space-between;
                             Label {
                                 text: MusicView.menu-target-game != ""
-                                    ? I18n.upper(@tr("Main menu BGM ({})", MusicView.menu-target-game))
-                                    : I18n.upper(@tr("Main menu BGM"));
+                                    ? I18n.upper(@tr("Scene BGM ({})", MusicView.menu-target-game))
+                                    : I18n.upper(@tr("Scene BGM"));
                                 font-size: 11px;
                                 horizontal-stretch: 1;
                             }
@@ -456,25 +494,94 @@ export component MusicPage inherits Page {
                                 value-width: 60px;
                                 height: 28px;
                             }
+
+                            if MusicView.has-custom-scene-bgm: Button {
+                                nav: "music.panel.reset-menu";
+                                compact: true;
+                                tight: true;
+                                height: 28px;
+                                kind: ButtonKind.ghost;
+                                text: I18n.upper(@tr("Default"));
+                            }
                         }
 
                         HorizontalLayout {
                             width: panel-scroll.view-width;
                             spacing: 8px;
-                            alignment: start;
+                            Note {
+                                text: MusicView.split-menu-bgm ? MusicView.slot-title-name : MusicView.slot-menu-name;
+                            }
                             Value {
-                                text: MusicView.menu-bgm-label == "" ? MusicView.menu-default : MusicView.menu-bgm-label;
+                                text: MusicView.slot-menu-label;
+                                color: MusicView.slot-menu-custom ? Theme.text : Theme.muted;
+                                font-size: 12px;
                                 horizontal-stretch: 1;
+                                horizontal-alignment: right;
                                 overflow: elide;
                             }
+                        }
 
-                            if MusicView.has-custom-menu-bgm: Button {
-                                nav: "music.panel.reset-menu";
-                                compact: true;
-                                tight: true;
-                                height: 30px;
-                                kind: ButtonKind.ghost;
-                                text: I18n.upper(@tr("Default"));
+                        if MusicView.split-menu-bgm: HorizontalLayout {
+                            width: panel-scroll.view-width;
+                            spacing: 8px;
+                            Note {
+                                text: MusicView.slot-submenu-name;
+                            }
+                            Value {
+                                text: MusicView.slot-submenu-label;
+                                color: MusicView.slot-submenu-custom ? Theme.text : Theme.muted;
+                                font-size: 12px;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            width: panel-scroll.view-width;
+                            spacing: 8px;
+                            Note {
+                                text: MusicView.slot-esc1-name;
+                            }
+                            Value {
+                                text: MusicView.slot-esc1-label;
+                                color: MusicView.slot-esc1-custom ? Theme.text : Theme.muted;
+                                font-size: 12px;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            width: panel-scroll.view-width;
+                            spacing: 8px;
+                            Note {
+                                text: MusicView.slot-esc2-name;
+                            }
+                            Value {
+                                text: MusicView.slot-esc2-label;
+                                color: MusicView.slot-esc2-custom ? Theme.text : Theme.muted;
+                                font-size: 12px;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: right;
+                                overflow: elide;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            width: panel-scroll.view-width;
+                            spacing: 8px;
+                            Note {
+                                text: MusicView.slot-esc3-name;
+                            }
+                            Value {
+                                text: MusicView.slot-esc3-label;
+                                color: MusicView.slot-esc3-custom ? Theme.text : Theme.muted;
+                                font-size: 12px;
+                                horizontal-stretch: 1;
+                                horizontal-alignment: right;
+                                overflow: elide;
                             }
                         }
                     }

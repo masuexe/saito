@@ -1207,6 +1207,7 @@ impl Play {
                 mode: shell.settings.favorite_battle_bgm,
                 favorites: &shell.settings.favorite_music,
                 music_backgrounds: Some(&shell.settings.music_backgrounds),
+                escalating_bgms: shell.settings.escalating_bgms_for(ready.content().game()),
             },
         );
         let (me, other) = (agreed.side, 1 - agreed.side);
