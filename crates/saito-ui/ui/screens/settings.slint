@@ -18,6 +18,12 @@ export struct PadBinding {
     text: string,
 }
 
+// One row in the per-game Modern Mode preset table (EXE2–EXE6).
+export struct ModernPresetRow {
+    game: string,
+    preset: string,
+}
+
 // What the settings show: src/screens/settings.rs sets these.
 export global SettingsView {
     // The group the list marks: the one the focus is in, or the one scrolled to.
@@ -104,11 +110,9 @@ export global SettingsView {
     // 0 = Off, 1 = Pad (auto when using gamepad), 2 = On (always).
     in property <int> input-display;
     in property <bool> landscape-touch-pad: true;
-    // Modern Mode (Practice / Modern-allowed rooms) & active preset for the current game.
+    // Modern Mode (Practice / Modern-allowed rooms) & per-game presets across EXE2–EXE6.
     in property <bool> modern-enabled: false;
-    in property <bool> modern-supported: false;
-    in property <string> modern-preset;
-    in property <string> modern-game;
+    in property <[ModernPresetRow]> modern-presets;
     // The graphics enhancements, each on or off.
     in property <bool> sharp-text;
     in property <bool> sharp-hud;
@@ -1464,11 +1468,13 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if SettingsView.modern-supported: Rectangle {
+                for row[i] in SettingsView.modern-presets: Rectangle {
                     height: modern-preset-row.height;
                     modern-preset-row := SettingLabel {
-                        label: @tr("Modern preset ({})", SettingsView.modern-game);
-                        note: @tr("Locked per match; opponent never sees your preset in closed rooms.");
+                        label: @tr("Modern preset ({})", row.game);
+                        note: (Theme.handheld ? i == SettingsView.modern-presets.length - 1 : i == 0)
+                            ? @tr("Locked per match; opponent never sees your preset in closed rooms.")
+                            : "";
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -1478,7 +1484,8 @@ component SettingsPage inherits Page {
                         y: 4px;
                         width: root.control-width;
                         nav: "set.modern-preset";
-                        value: SettingsView.modern-preset;
+                        nav-index: i;
+                        value: row.preset;
                     }
                 }
 
