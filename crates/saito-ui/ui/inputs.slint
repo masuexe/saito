@@ -678,7 +678,7 @@ export component InputTogglePill inherits Rectangle {
     property <bool> show-up: root.opens-down ? root.expanded : !root.expanded;
     property <length> pad-x: root.icon-only ? 0px : 8px;
     width: root.icon-only ? 24px : max(68px, row.preferred-width + 2 * root.pad-x);
-    height: Theme.phone ? 32px : 24px;
+    height: Theme.phone ? 40px : 24px;
     Rectangle {
         background: Theme.shade;
         border-width: 1px;
@@ -686,8 +686,9 @@ export component InputTogglePill inherits Rectangle {
     }
 
     row := HorizontalLayout {
-        x: (parent.width - self.preferred-width) / 2;
+        x: 0;
         y: 0;
+        width: parent.width;
         height: parent.height;
         spacing: 5px;
         alignment: center;
@@ -781,9 +782,9 @@ export component BattleInputs inherits Rectangle {
         InputTogglePill {
             expanded: Shell.battle-inputs-expanded;
             opens-down: true;
-            height: 32px;
+            height: 40px;
             x: parent.width - Theme.margin - self.width;
-            y: Shell.picture-room-y + Shell.picture-room-height + 20px;
+            y: Shell.picture-room-y + Shell.picture-room-height + 16px;
         }
 
         if Shell.battle-inputs-expanded: SingleInputDisplay {

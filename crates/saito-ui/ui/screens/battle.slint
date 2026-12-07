@@ -664,6 +664,7 @@ component TouchPad inherits Rectangle {
         y: 0;
         width: max(0px, parent.width - self.x - (root.inputs-toggle-shown ? 96px : 0px));
         height: menu.height;
+        visible: self.width >= 56px;
         text: Shell.battle-note;
         color: Theme.muted;
         font-family: Theme.body;
