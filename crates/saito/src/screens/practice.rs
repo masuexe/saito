@@ -412,15 +412,7 @@ pub(crate) const ROWS: [PracticeOption; 31] = [
     PracticeOption::EditDummy,
     PracticeOption::Action,
     PracticeOption::Level,
-    // (Where the battle is apart from the battle's options: the user, "you should split the practice menu settings
-    // into arena and battle so the arena settings aren't mixed together"; and the groups named for neither of their
-    // rows, none of one row: "having an "arena" field under "arena" is so weird".)
-    PracticeOption::Stage,
-    PracticeOption::WeightClass,
-    PracticeOption::Arena,
-    PracticeOption::Background,
-    PracticeOption::Music,
-    PracticeOption::FavoriteCombo,
+    // Battle options before Stage (`S-263`): players tweak battle rules far more often than arena/BGM.
     PracticeOption::Options,
     // (Each side's on one row, the player's and the dummy's side by side: the user, "settings that are
     // player/dummy are in a 2 column view rather than sequentially".)
@@ -445,6 +437,15 @@ pub(crate) const ROWS: [PracticeOption; 31] = [
     // (Netplay's input delay, the one setting: the user, "practice mode should have the same input delay as netplay
     // and adjusting it should adjust the netplay delay".)
     PracticeOption::InputDelay,
+    // (Where the battle is apart from the battle's options: the user, "you should split the practice menu settings
+    // into arena and battle so the arena settings aren't mixed together"; and the groups named for neither of their
+    // rows, none of one row: "having an "arena" field under "arena" is so weird".)
+    PracticeOption::Stage,
+    PracticeOption::WeightClass,
+    PracticeOption::Arena,
+    PracticeOption::Background,
+    PracticeOption::Music,
+    PracticeOption::FavoriteCombo,
 ];
 
 /// What a session's starter hears when its EXIT is chosen ([`Start::exit`]): its rows are heard by their places.
@@ -2051,9 +2052,13 @@ impl Practice {
                     }
                 }
                 PracticeOption::ChipDraw => {
-                    session.options.chip_draw = if next == 1 { ChipDraw::FolderOrder } else { ChipDraw::Shuffled };
-                    if keep {
-                        shell.practice.visit.menu.folder_order = next == 1;
+                    let next_draw = if next == 1 { ChipDraw::FolderOrder } else { ChipDraw::Shuffled };
+                    if next_draw != session.options.chip_draw {
+                        session.options.chip_draw = next_draw;
+                        if keep {
+                            shell.practice.visit.menu.folder_order = next == 1;
+                        }
+                        restart_set(shell, &mut session);
                     }
                 }
                 PracticeOption::RandomBattle => {
@@ -2550,7 +2555,7 @@ mod tests {
             (rows.len(), rows.get(at + 1).copied())
         };
         let (none, one) = (ROWS.len() - 1, ROWS.len());
-        assert_eq!(under(InFight::StandsStill), (none, Some(PracticeOption::Stage)));
+        assert_eq!(under(InFight::StandsStill), (none, Some(PracticeOption::Options)));
         assert_eq!(shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
         assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "non-EXE3 hides Weight class");
         assert!(shown_rows(InFight::StandsStill, false, true, true, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "EXE3 shows Weight class");
@@ -2579,10 +2584,10 @@ mod tests {
         assert!(beside.contains(&PracticeOption::Music));
         assert!(beside.contains(&PracticeOption::DummysBuild));
         assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
-        assert_eq!(under(InFight::MovesAround), (none, Some(PracticeOption::Stage)));
-        assert_eq!(under(InFight::AttacksAtRandom), (none, Some(PracticeOption::Stage)));
+        assert_eq!(under(InFight::MovesAround), (none, Some(PracticeOption::Options)));
+        assert_eq!(under(InFight::AttacksAtRandom), (none, Some(PracticeOption::Options)));
         assert_eq!(under(InFight::Ai), (one, Some(PracticeOption::Level)));
-        assert_eq!(under(InFight::SecondPad), (none, Some(PracticeOption::Stage)));
+        assert_eq!(under(InFight::SecondPad), (none, Some(PracticeOption::Options)));
         assert_eq!(dummy(InFight::Ai).on_custom_screen, OnCustomScreen::Ai);
         assert_eq!(dummy(InFight::AbdInspect).on_custom_screen, OnCustomScreen::PicksNothing);
         assert_eq!(dummy(InFight::DarkInvs).on_custom_screen, OnCustomScreen::PicksNothing);
