@@ -127,6 +127,7 @@ function swords.slash(spec: SlashSpec & { normal_only: boolean? }): Action
                     else
                         s.stage = 1
                         s.timer = 0
+                        me.related1 = nil
                         me:set_animation(anims.SWORD_RECOVER)
                     end
                 end
@@ -200,6 +201,7 @@ function swords.step_slash(spec: SlashSpec): Action
                     else
                         s.stage = 1
                         s.timer = 0
+                        me.related1 = nil
                         me:set_animation(anims.SWORD_RECOVER)
                     end
                 end

@@ -201,6 +201,7 @@ local SLASHER_ACTION = new.action {
                 local cx, cy = field.center(s.target_x, 2)
                 battle.effect(Vec3.new(cx, cy, z), WIDE_SLASH, me.alliance, 0)
             elseif s.timer >= 16 then
+                me.related1 = nil
                 me.step, me.step_init = SLASHER_RECOVER, 0
             end
         elseif step == SLASHER_RECOVER then
@@ -343,6 +344,7 @@ local GAIASWRD_ACTION = new.action {
             elseif s.timer >= 22 then
                 s.stage = 1
                 s.timer = 0
+                me.related1 = nil
                 me:set_animation(anims.SWORD_RECOVER)
             end
         else

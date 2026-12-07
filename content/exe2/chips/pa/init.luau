@@ -503,9 +503,10 @@ local ARROW_SHOT_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 1)
-            me.collision:set_hit_effect(sparks.plain)
+            me.collision:set_hit_effect(sparks.breaking)
             me.collision:set_region(regions.single)
             me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -513,13 +514,13 @@ local ARROW_SHOT_KIND = new.kind {
             c:remove()
             me:hit_spark()
             if c.hit_flags ~= 0 then
-                battle.effect(me.pos, FX.burst_spark)
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
             if battle.dimmed() then
+                field.highlight(me.panel_x, me.panel_y)
                 c:present()
                 return
             end
@@ -538,6 +539,7 @@ local ARROW_SHOT_KIND = new.kind {
                 me:set_coordinates_from_panel()
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
             end
+            field.highlight(me.panel_x, me.panel_y)
             c.panel_x, c.panel_y = me.panel_x, me.panel_y
             c:present()
             me:update_sprite()
@@ -547,44 +549,55 @@ local ARROW_SHOT_KIND = new.kind {
     end,
 }
 
-type ArrowsState = { timer: number, shots: number }
+type ArrowsState = { timer: number, shots: number, stage: number }
 
 local ARROWS_ACTION = new.action {
     id = "arrows/action",
-    state = { timer = "u16", shots = "u8" },
+    state = { timer = "u16", shots = "u8", stage = "u8" },
     update = function(me: Object, s: ArrowsState)
         if me.step_init == 0 then
-            me:set_animation(anims.CANNON_RAISE)
+            me:set_animation(anims.BOW_DRAW)
             me:open_counter_window()
             me:set_status("using_action", true)
             attachment.attach(me, LOOKS.arrows_windup, "related", 0)
-            s.timer = 0
-            s.shots = 0
+            s.timer = 24
+            s.shots = 10
+            s.stage = 0
             me.step_init = 4
             return
         end
-        s.timer += 1
-        if s.shots < 10 and s.timer >= 24 and (s.timer - 24) % 10 == 0 then
-            s.shots += 1
-            attachment.attach(me, LOOKS.arrows_fire, "related", 0)
-            battle.play_sound(SFX.spreader)
-            local sx = me.panel_x + me.facing
-            if field.valid(sx, me.panel_y) then
-                local o = battle.spawn(ARROW_SHOT_KIND)
-                if o then
-                    o.panel_x, o.panel_y = sx, me.panel_y
-                    o.alliance, o.flip = me.alliance, me.flip
-                    o.element = 0
-                    o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+        s.timer -= 1
+        if s.stage == 0 then
+            if s.timer == 0 then
+                if s.shots > 0 then
+                    s.shots -= 1
+                    local sx = me.panel_x + me.facing
+                    if field.valid(sx, me.panel_y) then
+                        local o = battle.spawn(ARROW_SHOT_KIND)
+                        if o then
+                            o.panel_x, o.panel_y = sx, me.panel_y
+                            o.alliance, o.flip = me.alliance, me.flip
+                            o.element = 0
+                            o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                        end
+                    end
+                    me:set_animation(anims.BOW_FIRE)
+                    me.anim_loaded = 0xFF
+                    attachment.attach(me, LOOKS.arrows_fire, "related", 1)
+                    battle.play_sound(SFX.spreader)
+                    s.timer = 10
+                else
+                    me:set_animation(anims.BOW_RETRACT)
+                    attachment.attach(me, LOOKS.arrows_end, "related", 2)
+                    s.stage = 1
+                    s.timer = 8
                 end
             end
-            if s.shots == 10 then
-                attachment.attach(me, LOOKS.arrows_end, "related", 0)
+        else
+            if s.timer == 0 then
+                me.related1 = nil
+                me:exit_attack()
             end
-        end
-        if s.shots >= 10 and s.timer >= 122 then
-            me.related1 = nil
-            me:exit_attack()
         end
     end,
 }
