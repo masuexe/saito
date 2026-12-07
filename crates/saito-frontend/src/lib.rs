@@ -38,6 +38,7 @@ pub mod driver;
 pub mod ds_voices;
 pub mod game;
 pub mod lobby;
+pub mod modern;
 pub mod netplay;
 pub mod party;
 pub mod player;

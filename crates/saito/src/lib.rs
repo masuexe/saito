@@ -30,6 +30,7 @@ mod lang;
 mod lifecycle;
 mod look;
 mod mic_permission;
+pub mod modern;
 mod moderation;
 mod music;
 mod nav;
@@ -434,6 +435,10 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     ui.global::<saito_ui::Shell>().on_picture_pointer(move |kind, button, x, y| tell(&a, NavInput::Picture { kind, button, x, y }));
     let a = app.clone();
     ui.global::<saito_ui::Shell>().on_quick_shout(move || tell(&a, NavInput::QuickShout));
+    let a = app.clone();
+    ui.global::<saito_ui::Shell>().on_touch_modern(move |down| tell(&a, NavInput::TouchModern(down)));
+    let a = app.clone();
+    ui.global::<saito_ui::Shell>().on_touch_back_special(move |down| tell(&a, NavInput::TouchBackSpecial(down)));
     let sv = ui.global::<saito_ui::SettingsView>();
     let a = app.clone();
     sv.on_touch_select(move |idx| tell(&a, NavInput::TouchLayout(shell::TouchLayoutEdit::Select(idx))));

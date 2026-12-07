@@ -227,3 +227,9 @@ msgstr "重量 {}"
 
 msgid "Tournament Intro"
 msgstr "トーナメント入場演出"
+
+msgid "Modern mode"
+msgstr "モダンモード"
+
+msgid "Modern preset"
+msgstr "モダンプリセット"

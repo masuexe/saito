@@ -70,7 +70,7 @@ mod ai_navi;
 mod entry;
 pub(crate) mod form;
 pub(crate) mod idle;
-mod input;
+pub(crate) mod input;
 mod intake;
 mod reactions;
 mod status;

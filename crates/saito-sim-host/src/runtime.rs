@@ -262,6 +262,7 @@ mod native {
                 names: meta.names,
                 presentation: String::new(),
                 ruleset: String::new(),
+                modern_players: [false, false],
             };
             let mut viewer = WasmViewer {
                 guest,

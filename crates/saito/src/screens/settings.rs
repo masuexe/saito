@@ -81,7 +81,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.tournament-intro-color" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
         "set.music" | "set.effects" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
         "set.delay" | "set.server" | "set.auto-upload" => 3,
-        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.landscape-pad" | "set.touch-layout" => 4,
+        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 4,
         "set.folder" | "set.abd-format" | "set.abd-export" | "set.nearby" | "set.nearby.send" | "set.about" => 5,
         _ => return None,
     })
@@ -411,6 +411,17 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_can_update(saito_updater::supported());
     view.set_keyboard_only_custom(s.keyboard_only_custom);
     view.set_input_display(s.input_display.as_index() as i32);
+    let modern_game = shell.game().unwrap_or("exe6");
+    let modern_presets = saito_frontend::modern::presets_for_game(modern_game);
+    view.set_modern_enabled(s.modern_enabled);
+    view.set_modern_supported(!modern_presets.is_empty());
+    view.set_modern_game(Shell::game_name(modern_game).into());
+    view.set_modern_preset(
+        s.modern_preset_for(modern_game)
+            .map(|p| crate::modern::preset_label(shell, p))
+            .unwrap_or_default()
+            .into(),
+    );
     view.set_landscape_touch_pad(s.landscape_touch_pad);
     view.set_sharp_text(s.sharp_text);
     view.set_sharp_hud(s.sharp_hud);
@@ -549,6 +560,40 @@ pub fn set_input_display(shell: &mut Shell, pref: crate::settings::InputDisplayP
     shell.settings.input_display = pref;
     shell.save_settings();
     shell.ui().global::<SettingsView>().set_input_display(pref.as_index() as i32);
+}
+
+fn pick_modern_preset(shell: &mut Shell, id: &str) {
+    let game = shell.game().unwrap_or("exe6").to_string();
+    let presets = saito_frontend::modern::presets_for_game(&game);
+    if presets.is_empty() {
+        return;
+    }
+    let current = shell.settings.modern_preset_for(&game).map(|p| p.id);
+    let chosen = current.and_then(|id| presets.iter().position(|p| p.id == id)).unwrap_or(0);
+    let options: Vec<String> = presets.iter().map(|p| crate::modern::preset_label(shell, p)).collect();
+    shell.pick(id, 0, options, chosen);
+}
+
+fn step_modern_preset(shell: &mut Shell, by: i32) {
+    let game = shell.game().unwrap_or("exe6").to_string();
+    let presets = saito_frontend::modern::presets_for_game(&game);
+    if presets.is_empty() {
+        return;
+    }
+    let current = shell.settings.modern_preset_for(&game).map(|p| p.id);
+    let at = current.and_then(|id| presets.iter().position(|p| p.id == id)).unwrap_or(0) as i32;
+    let next = (at + by).rem_euclid(presets.len() as i32) as usize;
+    shell.settings.set_modern_preset_for(&game, presets[next].id);
+    shell.save_settings();
+}
+
+fn choose_modern_preset(shell: &mut Shell, choice: i32) {
+    let game = shell.game().unwrap_or("exe6").to_string();
+    let presets = saito_frontend::modern::presets_for_game(&game);
+    if let Some(preset) = presets.get(choice.max(0) as usize) {
+        shell.settings.set_modern_preset_for(&game, preset.id);
+        shell.save_settings();
+    }
 }
 
 /// The controls' bindings being changed: the button whose key or pad button is asked for, its box saying so. Enter
@@ -1081,6 +1126,12 @@ impl Screen for Settings {
                 set_input_display(shell, next);
                 self.show(shell);
             }
+            "set.modern-mode" => {
+                shell.settings.modern_enabled = !shell.settings.modern_enabled;
+                shell.save_settings();
+                self.show(shell);
+            }
+            "set.modern-preset" => pick_modern_preset(shell, id),
             "set.landscape-pad" => {
                 shell.set_landscape_touch_pad(!shell.settings.landscape_touch_pad);
                 self.show(shell);
@@ -1206,6 +1257,15 @@ impl Screen for Settings {
                 set_input_display(shell, next);
                 self.show(shell);
             }
+            "set.modern-mode" => {
+                shell.settings.modern_enabled = by > 0;
+                shell.save_settings();
+                self.show(shell);
+            }
+            "set.modern-preset" => {
+                step_modern_preset(shell, by);
+                self.show(shell);
+            }
             "set.landscape-pad" => {
                 shell.set_landscape_touch_pad(by > 0);
                 self.show(shell);
@@ -1304,6 +1364,15 @@ impl Screen for Settings {
             }
             "set.input-display" => {
                 set_input_display(shell, crate::settings::InputDisplayPref::from_index(choice));
+                self.show(shell);
+            }
+            "set.modern-mode" => {
+                shell.settings.modern_enabled = choice == 1;
+                shell.save_settings();
+                self.show(shell);
+            }
+            "set.modern-preset" => {
+                choose_modern_preset(shell, choice);
                 self.show(shell);
             }
             "set.landscape-pad" => {
@@ -1734,7 +1803,7 @@ fn show_folder(path: &std::path::Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::input::{BUTTONS, SHOUT, SWITCH_LEFT, SWITCH_RIGHT, button_index};
+    use crate::input::{BACK_SPECIAL, BUTTONS, MODERN, SHOUT, SWITCH_LEFT, SWITCH_RIGHT, button_index};
     use saito_battle::input::keys;
 
     /// Each controls' row asks for its own button: the navi changes and Quick-Shout theirs, not SELECT's.
@@ -1746,6 +1815,8 @@ mod tests {
         assert_eq!(BUTTONS[asked(10)].0, SWITCH_LEFT);
         assert_eq!(BUTTONS[asked(11)].0, SWITCH_RIGHT);
         assert_eq!(BUTTONS[asked(12)].0, SHOUT);
+        assert_eq!(BUTTONS[asked(13)].0, MODERN);
+        assert_eq!(BUTTONS[asked(14)].0, BACK_SPECIAL);
         assert_eq!(BUTTONS[asked(9)].0, keys::SELECT);
     }
 

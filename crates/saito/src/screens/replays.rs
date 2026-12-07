@@ -315,6 +315,9 @@ fn room_settings(shell: &Shell, view: &ReplaysView, game: &str, ready: &Ready, i
     if m.tournament_intro != saito_battle::setup::TournamentIntroMode::Off {
         parts.push(view.invoke_tournament_intro_word(m.tournament_intro.as_u8() as i32).into());
     }
+    if info.modern_players[0] || info.modern_players[1] {
+        parts.push(view.invoke_modern_players_word(info.modern_players[0], info.modern_players[1]).into());
+    }
     parts.join(" · ")
 }
 
@@ -1369,6 +1372,7 @@ impl Replays {
         self.opening = Some(path.to_path_buf());
         self.opening_ready = other.clone();
         let presentation = crate::screens::play::stage::replay_presentation(&shell.games, &ready, &replay);
+        let modern_players = replay.info.modern_players;
         shell.start_battle(BattleStart {
             owner: ScreenId::Replays,
             kind: BattleKind::Replay,
@@ -1384,6 +1388,8 @@ impl Replays {
             gate: None,
             presentation,
             abd_log: None,
+            modern_preset: None,
+            modern_players,
         });
     }
 

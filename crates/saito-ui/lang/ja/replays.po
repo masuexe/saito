@@ -451,3 +451,12 @@ msgstr "カットイン：オン"
 
 msgid "Cut-In: Off"
 msgstr "カットイン：オフ"
+
+msgid "Modern: P1 · P2"
+msgstr "モダン：P1 · P2"
+
+msgid "Modern: P1"
+msgstr "モダン：P1"
+
+msgid "Modern: P2"
+msgstr "モダン：P2"

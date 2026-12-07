@@ -32,7 +32,7 @@ pub(super) fn update(b: &mut Battle, r: ObjectRef) {
 
 /// `sub_800A772`: chips are enabled for this side (intro bit 0x04/0x08)
 /// and no chip lockout runs.
-pub(super) fn chips_enabled(b: &Battle, r: ObjectRef) -> bool {
+pub(crate) fn chips_enabled(b: &Battle, r: ObjectRef) -> bool {
     let bit = if b.objects.get(r).alliance == 0 { 0x04 } else { 0x08 };
     ai(b, r).lockout == 0 && b.round.intro_bits & bit != 0
 }
@@ -48,7 +48,7 @@ pub(super) fn may_charge(b: &Battle, r: ObjectRef) -> bool {
 }
 
 /// `sub_801336C`: the A button charges (a charged-chip form).
-pub(super) fn a_chargeable(b: &Battle, r: ObjectRef) -> bool {
+pub(crate) fn a_chargeable(b: &Battle, r: ObjectRef) -> bool {
     let a = ai(b, r);
     if a.a_charge.is_none() && a.alt_a_charge.is_none() {
         return false;
@@ -496,7 +496,7 @@ fn charge_level(counter: u16, threshold: u16, start: u16) -> u8 {
 /// EXE4's 0x0800BC78: the chip in hand charges on A (by the navi's A charge
 /// and its form's charged chips, as `a_chargeable`'s test, without its
 /// requests and status).
-fn chip_charges_on_a(b: &Battle, r: ObjectRef) -> bool {
+pub(crate) fn chip_charges_on_a(b: &Battle, r: ObjectRef) -> bool {
     let a = ai(b, r);
     if a.a_charge.is_none() && a.alt_a_charge.is_none() {
         return false;

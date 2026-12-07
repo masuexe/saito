@@ -480,6 +480,9 @@ pub struct Settings {
     pub ds_shout_max_only: bool,
     /// EXE4 tournament hologram-grid battle intro mode (`Off` / `Auto` / `On`).
     pub tournament_intro: saito_battle::setup::TournamentIntroMode,
+    /// Whether Modern Mode (built-in 5-tick command presets) is allowed in this lobby.
+    /// Always defaults to `false` (Classic Only) on every new lobby.
+    pub modern_mode: bool,
 }
 
 /// A part of a round as the lobby names it: its name, or none (from the
@@ -515,6 +518,7 @@ impl Settings {
             sun_enabled: true,
             ds_shout_max_only: false,
             tournament_intro: saito_battle::setup::TournamentIntroMode::Off,
+            modern_mode: false,
         }
     }
 
@@ -552,6 +556,7 @@ impl Settings {
             sun_enabled: m.sun_enabled,
             ds_shout_max_only: m.ds_shout_max_only,
             tournament_intro: m.tournament_intro,
+            modern_mode: false,
         }
     }
 
@@ -650,6 +655,9 @@ impl Settings {
         if self.tournament_intro != saito_battle::setup::TournamentIntroMode::Off {
             w.put(&0x4Au8);
             w.put(&self.tournament_intro.as_u8());
+        }
+        if self.modern_mode {
+            w.put(&0x4Cu8);
         }
         if !self.ruleset.limits.is_empty() {
             w.put(&0x30u8);
@@ -790,6 +798,7 @@ impl Settings {
         let mut sun_enabled = true;
         let mut ds_shout_max_only = false;
         let mut tournament_intro = saito_battle::setup::TournamentIntroMode::Off;
+        let mut modern_mode = false;
         let mut allow_ds = false;
         let mut foldrbak_once = false;
         let mut pa_limit = saito_battle::setup::PaLimit::Default;
@@ -891,6 +900,8 @@ impl Settings {
                 let raw: u8 = r.get().map_err(bad)?;
                 tournament_intro = saito_battle::setup::TournamentIntroMode::from_u8(raw)
                     .ok_or_else(|| format!("tournament intro: unknown mode ({raw})"))?;
+            } else if v == 0x4C {
+                modern_mode = true;
             } else if v == 0x46 {
                 if !saito_match::capabilities::for_game(&game).foldrbak_once_toggle {
                     return Err(format!("foldrbak once option is not supported for {game}"));
@@ -942,7 +953,7 @@ impl Settings {
         if let Some(problem) = saito_match::check::check_rounds(content, &game, &rounds).into_iter().next() {
             return Err(problem);
         }
-        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro })
+        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro, modern_mode })
     }
 
     /// The settings' hash, of their bytes.
@@ -977,6 +988,8 @@ pub struct Agreement {
     pub answer: Vec<u8>,
     /// Final Random Battle prep datagram, resent if the peer still asks during prep.
     pub prep_answer: Option<Vec<u8>>,
+    /// Per-side Modern Mode active flag (`[side0, side1]`), always `[false, false]` when `settings.modern_mode` is false.
+    pub modern_players: [bool; 2],
 }
 
 /// Snapshot of the EXE6 Random Battle pre-battle prep phase (stats confirmation, 30-chip folder
@@ -1114,6 +1127,7 @@ struct Theirs {
     settings: Settings,
     ready: bool,
     name: String,
+    modern_active: bool,
 }
 
 /// The most characters of a player's name the lobby carries.
@@ -1155,6 +1169,7 @@ struct RandomPrep {
     my_ready: bool,
     their_ready: bool,
     their_marks: saito_match::random_battle::RandomMarks,
+    modern_players: [bool; 2],
 }
 
 impl RandomPrep {
@@ -1216,6 +1231,7 @@ pub struct Lobby {
     mine: Settings,
     stamp: u32,
     ready: bool,
+    my_modern: bool,
     /// This player's name ([`player_name`]).
     name: String,
     revision: u32,
@@ -1299,6 +1315,7 @@ impl Lobby {
             mine: settings,
             stamp: 0,
             ready: false,
+            my_modern: false,
             name: String::new(),
             revision: 0,
             theirs: None,
@@ -1636,6 +1653,29 @@ impl Lobby {
         self.propose(Settings { tournament_intro, ..self.mine.clone() })
     }
 
+    /// Change whether Modern Mode is allowed in this lobby, the host alone.
+    pub fn set_modern_mode(&mut self, modern_mode: bool) -> bool {
+        self.propose(Settings { modern_mode, ..self.mine.clone() })
+    }
+
+    /// Declare whether this player intends to use Modern Mode when allowed by the lobby.
+    pub fn set_modern_active(&mut self, active: bool) {
+        if active != self.my_modern && !self.settled() {
+            self.my_modern = active;
+            self.change(false);
+        }
+    }
+
+    /// Whether this player has Modern Mode enabled for the current lobby (`my_modern && settings.modern_mode`).
+    pub fn my_modern_active(&self) -> bool {
+        self.my_modern && self.mine.modern_mode
+    }
+
+    /// Whether the opponent currently has Modern Mode enabled (`their.modern_active && settings.modern_mode`).
+    pub fn their_modern_active(&self) -> bool {
+        self.mine.modern_mode && self.theirs.as_ref().is_some_and(|t| t.modern_active)
+    }
+
     /// Ready (or not) to play the settings as they stand. A player whose
     /// build can't be played as they stand ([`Lobby::problems`]) can't be
     /// ready: false, and the mark stays clear. True: the mark is as asked.
@@ -1970,6 +2010,7 @@ impl Lobby {
                 self.ping = Some(Ping::after(self.ping, sample as f64));
             }
         }
+        let modern_active = r.get::<bool>().unwrap_or(false);
         // The other's lobby went on after the revision this peer agreed the
         // match with.
         if matches!(self.phase, Phase::Done(_)) && revision > self.agreed_with {
@@ -2021,7 +2062,7 @@ impl Lobby {
             // was ready was ready for the settings before.)
             self.change(self.ready && !differ);
         }
-        self.theirs = Some(Theirs { revision, stamp, settings, ready, name: player_name(&name) });
+        self.theirs = Some(Theirs { revision, stamp, settings, ready, name: player_name(&name), modern_active });
         // (A commitment stands while the other's state is the one agreed.)
         if let Phase::Hello(c) | Phase::Reveal(c, _) = &self.phase
             && !(ready && c.revisions.1 == revision)
@@ -2219,6 +2260,7 @@ impl Lobby {
                         names: p.names.clone(),
                         answer: p.answer.clone(),
                         prep_answer: Some(prep_answer),
+                        modern_players: p.modern_players,
                     };
                     self.start_digest = a.set.start().digest();
                     self.agreed_with = p.agreed_with;
@@ -2257,6 +2299,9 @@ impl Lobby {
             .map_err(|why| failed(Reason::Protocol, why))?;
         let their_name = self.their_name().unwrap_or("").to_string();
         let names = if me == 0 { [self.name.clone(), their_name] } else { [their_name, self.name.clone()] };
+        let my_modern = self.my_modern && c.settings.modern_mode;
+        let their_modern = self.their_modern_active() && c.settings.modern_mode;
+        let modern_players = if me == 0 { [my_modern, their_modern] } else { [their_modern, my_modern] };
         Ok(RandomPrep {
             settings: c.settings.clone(),
             rank,
@@ -2270,6 +2315,7 @@ impl Lobby {
             my_ready: false,
             their_ready: false,
             their_marks: saito_match::random_battle::RandomMarks::default(),
+            modern_players,
         })
     }
 
@@ -2323,6 +2369,9 @@ impl Lobby {
         if let Some((clock, at)) = self.their_clock {
             w.put(&clock);
             w.put(&(now.duration_since(at).as_millis() as u32));
+        }
+        if self.my_modern_active() {
+            w.put(&true);
         }
         out
     }
@@ -2388,8 +2437,11 @@ impl Lobby {
         let (set, m) = crate::netplay::netplay_setup(&self.content, seed, &c.settings, sides).map_err(|why| failed(Reason::Protocol, why))?;
         let their_name = self.their_name().unwrap_or("").to_string();
         let names = if me == 0 { [self.name.clone(), their_name] } else { [their_name, self.name.clone()] };
+        let my_modern = self.my_modern && c.settings.modern_mode;
+        let their_modern = self.their_modern_active() && c.settings.modern_mode;
+        let modern_players = if me == 0 { [my_modern, their_modern] } else { [their_modern, my_modern] };
         // (The sides as the match plays them: the match's own.)
-        Ok(Agreement { settings: c.settings.clone(), seed, sides: m.sides.clone(), side: me, set, m, names, answer: c.reveal.clone(), prep_answer: None })
+        Ok(Agreement { settings: c.settings.clone(), seed, sides: m.sides.clone(), side: me, set, m, names, answer: c.reveal.clone(), prep_answer: None, modern_players })
     }
 }
 
@@ -4382,5 +4434,65 @@ mod tests {
         let bytes6 = s6.to_bytes(&exe6);
         let decoded6 = Settings::from_bytes(&exe6, &rules6, &bytes6).unwrap();
         assert_eq!(decoded6.ruleset.limits, s6.ruleset.limits);
+    }
+
+    #[test]
+    fn modern_mode_syncs_and_never_leaks_presets_over_wire() {
+        let exe6 = saito_match::testing::exe6_content();
+        let rules6 = Arc::new(Rulesets::of(&exe6, "exe6").unwrap());
+        let builds6 = saito_match::build::Builds::of(&exe6, "exe6").unwrap();
+        let side6 = builds6.new_build(&exe6, &builds6.groups[0].id).unwrap();
+
+        let base = Settings::new("exe6", TRIPLE_BATTLE, rules6.presets[0].clone());
+        assert!(!base.modern_mode, "new lobbies must always default to Classic Only");
+        let base_bytes = base.to_bytes(&exe6);
+        let mut enabled = base.clone();
+        enabled.modern_mode = true;
+        let on_bytes = enabled.to_bytes(&exe6);
+        assert_eq!(on_bytes.len(), base_bytes.len() + 1, "0x4C trailer");
+        assert_eq!(Settings::from_bytes(&exe6, &rules6, &on_bytes).unwrap(), enabled);
+        assert!(!Settings::from_bytes(&exe6, &rules6, &base_bytes).unwrap().modern_mode);
+
+        // Classic room forces modern_players = [false, false] even if a peer sets my_modern = true.
+        let now = Instant::now();
+        let mut classic = [
+            Lobby::new(Role::Host, &exe6, rules6.clone(), base.clone(), side6.clone(), 1, Duration::from_secs(10)),
+            Lobby::new(Role::Join, &exe6, rules6.clone(), base.clone(), side6.clone(), 2, Duration::from_secs(10)),
+        ];
+        classic[0].set_modern_active(true);
+        classic[1].set_modern_active(true);
+        assert!(!classic[0].my_modern_active());
+        assert!(!classic[1].their_modern_active());
+        assert!(classic[0].set_ready(true) && classic[1].set_ready(true));
+        run(&mut classic, now, 20, &mut |_, _| {});
+        load(&mut classic, now);
+        let agreed_classic = [0, 1].map(|i| started(&mut classic[i], now));
+        assert_eq!(agreed_classic[0].modern_players, [false, false]);
+        assert_eq!(agreed_classic[1].modern_players, [false, false]);
+
+        // Host enables modern_mode: joiner sees host's toggle, joiner cannot override it, and per-peer M flags sync cleanly.
+        let mut modern = [
+            Lobby::new(Role::Host, &exe6, rules6.clone(), base.clone(), side6.clone(), 3, Duration::from_secs(10)),
+            Lobby::new(Role::Join, &exe6, rules6.clone(), base, side6, 4, Duration::from_secs(10)),
+        ];
+        assert!(!modern[1].set_modern_mode(true), "joiner cannot toggle modern_mode");
+        assert!(modern[0].set_modern_mode(true));
+        modern[1].set_modern_active(true);
+        let mut wire_dump = Vec::new();
+        run(&mut modern, now, 8, &mut |_, d| wire_dump.extend_from_slice(d));
+        assert!(modern[1].settings().modern_mode);
+        assert!(!modern[0].my_modern_active());
+        assert!(modern[0].their_modern_active());
+        assert!(modern[1].my_modern_active());
+        assert!(!modern[1].their_modern_active());
+        let text = String::from_utf8_lossy(&wire_dump);
+        assert!(!text.contains("varswrd") && !text.contains("sonicbom") && !text.contains("neovari"));
+
+        assert!(modern[0].set_ready(true) && modern[1].set_ready(true));
+        run(&mut modern, now, 20, &mut |_, _| {});
+        load(&mut modern, now);
+        let agreed_modern = [0, 1].map(|i| started(&mut modern[i], now));
+        assert_eq!(agreed_modern[0].modern_players, [false, true]);
+        assert_eq!(agreed_modern[1].modern_players, [false, true]);
     }
 }

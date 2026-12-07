@@ -184,6 +184,14 @@ pub struct Player {
     drag_enabled: bool,
     /// Touch-screen ergonomics for chip drag-and-drop (wider threshold, lifted ghost icon).
     touch_drag: bool,
+    /// Deterministic Modern Mode command synthesizer & standalone `B+←` charge bucket.
+    assist: crate::modern::AssistState,
+    /// Current Modern Mode button held state from the host.
+    modern_down: bool,
+    /// Current standalone `B+←` shortcut button held state from the host.
+    back_special_down: bool,
+    /// Latest 10-bit GBA button mask delivered to the simulation on a fresh tick.
+    last_effective_buttons: u16,
     speed: usize,
     clock: Clock,
     /// What had been made before the player was: this thread's runtimes
@@ -247,6 +255,10 @@ impl Player {
             pointer: crate::pointer::ScreenPointer::default(),
             drag_enabled: true,
             touch_drag: cfg!(any(target_os = "ios", target_os = "android")),
+            assist: crate::modern::AssistState::default(),
+            modern_down: false,
+            back_special_down: false,
+            last_effective_buttons: 0,
             speed: NORMAL,
             clock: Clock::new(),
             before,
@@ -333,6 +345,10 @@ impl Player {
         self.renderer.reset();
         self.renderer.console_version = self.session.driver.console_version();
         self.ds_voices.reset();
+        self.assist.reset_round();
+        self.modern_down = false;
+        self.back_special_down = false;
+        self.last_effective_buttons = 0;
         if let Some(audio) = &mut self.audio {
             audio.stop_voices();
         }
@@ -396,6 +412,37 @@ impl Player {
     /// chooses, and refuses what can't be picked).
     pub fn choose(&mut self, choice: saito_battle::ScreenChoice) {
         self.choice = Some(choice);
+    }
+
+    /// Lock (or clear) the Modern Mode preset for this session.
+    pub fn set_modern_preset(&mut self, preset: Option<&'static crate::modern::Preset>) {
+        self.assist.set_modern_preset(preset);
+    }
+
+    /// Update the live host state of the Modern Mode button and standalone `B+←` shortcut button.
+    pub fn set_assist_buttons(&mut self, modern_down: bool, back_special_down: bool) {
+        self.modern_down = modern_down;
+        self.back_special_down = back_special_down;
+    }
+
+    /// Remaining stored charges (`0..=2`) for the standalone `B+←` shortcut.
+    pub fn back_special_charges(&self) -> u8 {
+        self.assist.back_special_charges()
+    }
+
+    /// Live fighting ticks remaining (`0..=60`) until the next `B+←` shortcut charge refills.
+    pub fn back_special_recharge(&self) -> u16 {
+        self.assist.back_special_recharge()
+    }
+
+    /// Whether a Modern Mode command sequence is currently playing out.
+    pub fn modern_sequence_active(&self) -> bool {
+        self.assist.modern_sequence_active()
+    }
+
+    /// Latest 10-bit GBA button mask sent to the simulation on the most recent fresh tick.
+    pub fn last_effective_buttons(&self) -> u16 {
+        self.last_effective_buttons
     }
 
     /// Enable or disable pointer drag-and-drop on the custom screen.
@@ -699,11 +746,29 @@ impl Player {
         }
         // (The tick's input: the buttons, and the switch asked for and the choice made until a tick that ran
         // carried them. A driver that runs the battle itself may wait this frame: they wait with it.)
-        let input = saito_battle::PlayerTick { held: buttons & 0x3FF, switch_to: self.switch, mic_tier: self.shout, choice: self.choice };
+        let local_side = self.session.battle.setup.local_side;
+        let live_control = self.session.driver.layers()[local_side as usize & 1].is_some();
+        let (eff_buttons, next_assist) = if live_control {
+            let (eff, next) = self.assist.plan_tick(
+                &self.session.battle,
+                local_side,
+                buttons & 0x3FF,
+                self.modern_down,
+                self.back_special_down,
+            );
+            (eff, Some(next))
+        } else {
+            (buttons & 0x3FF, None)
+        };
+        let input = saito_battle::PlayerTick { held: eff_buttons, switch_to: self.switch, mic_tier: self.shout, choice: self.choice };
         if !self.session.step(input) {
             return false;
         }
         if self.session.fresh {
+            if let Some(next) = next_assist {
+                self.assist = next;
+            }
+            self.last_effective_buttons = eff_buttons;
             self.switch = None;
             self.shout = 0;
             self.choice = None;
@@ -729,6 +794,8 @@ impl Player {
             self.renderer.reset();
             self.pointer.clear();
             self.ds_voices.reset();
+            self.assist.reset_round();
+            self.last_effective_buttons = 0;
             if let Some(audio) = &mut self.audio {
                 audio.stop_voices();
             }

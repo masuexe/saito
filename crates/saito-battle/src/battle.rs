@@ -1114,6 +1114,88 @@ impl Battle {
         self.player(side).and_then(|r| self.objects.get(r).actor)
     }
 
+    /// Whether the battle is currently in active real-time fighting state.
+    pub fn player_in_fight_mode(&self) -> bool {
+        self.round.mode == mode::FIGHTING && self.fight.state == fight::FIGHTING
+    }
+
+    /// Whether `side`'s player actor is idle, controllable, and eligible to start a chip right now.
+    pub fn player_can_use_chip(&self, side: u8) -> bool {
+        if !self.player_in_fight_mode() || self.is_dimmed() || self.is_battle_over() || self.paused {
+            return false;
+        }
+        let s = side as usize & 1;
+        if self.sides[s].select_special != 0 || self.sides[s].takeover != 0 {
+            return false;
+        }
+        let Some(r) = self.player(side) else { return false };
+        let Some(a) = self.objects.get(r).actor else { return false };
+        let actor = self.actors.get(a);
+        let sliding = self.objects.get(r).collision.is_some_and(|c| self.collision.get(c).f1 & crate::collision::f1::SLIDING != 0);
+        let controlled = self.form(s).traits.has(crate::content::FormTraits::CONTROLLED);
+        !controlled
+            && !sliding
+            && crate::kinds::player::input::chips_enabled(self, r)
+            && actor.requests & (crate::actor::request::CHIP | crate::actor::request::CHARGED_CHIP | crate::actor::request::ALT_CHIP) == 0
+            && (actor.status & crate::actor::status::CONTROLLABLE != 0 || self.objects.get(r).phase == 0)
+            && matches!(actor.navi_action, crate::kinds::player::NaviAction::Idle)
+    }
+
+    /// Whether `side`'s next chip currently triggers on A-release (charged chip form) rather than A-press.
+    pub fn player_a_chargeable(&self, side: u8) -> bool {
+        let Some(r) = self.player(side) else { return false };
+        match self.game_rules().effects.charge {
+            crate::content::ChargeControls::HoldFlags => crate::kinds::player::input::a_chargeable(self, r),
+            crate::content::ChargeControls::PerButton => crate::kinds::player::input::chip_charges_on_a(self, r),
+        }
+    }
+
+    /// Local key of the chip at the top of `side`'s hand (`"varswrd"`, `"neovari"`, etc.).
+    pub fn player_next_chip_key(&self, side: u8) -> Option<&str> {
+        let h = self.hands[side as usize & 1].next_chip()?;
+        Some(saito_content_api::keys::local(&self.content.defs.chip(h).key))
+    }
+
+    /// Local key of the content action `side`'s player actor is currently running, if any.
+    pub fn player_active_action_key(&self, side: u8) -> Option<&str> {
+        let a = self.player_actor(side)?;
+        match self.actors.get(a).navi_action {
+            crate::kinds::player::NaviAction::Content(h) => Some(saito_content_api::keys::local(&self.content.defs.action(h).key)),
+            _ => None,
+        }
+    }
+
+    /// Current `(attack.step, attack.count)` of `side`'s player actor.
+    pub fn player_attack_step_and_count(&self, side: u8) -> Option<(u8, u16)> {
+        let a = self.player_actor(side)?;
+        let atk = &self.actors.get(a).attack;
+        Some((atk.step, atk.count))
+    }
+
+    /// Current direction flip (`0` normal, `1` turned around) of `side`'s player navi.
+    pub fn player_flip(&self, side: u8) -> u8 {
+        self.player(side).map_or(0, |r| self.objects.get(r).flip)
+    }
+
+    /// Buttons currently recorded as held on `side`'s player actor pad.
+    pub fn player_held_buttons(&self, side: u8) -> u16 {
+        self.player_actor(side).map_or(0, |a| self.actors.get(a).pad.held)
+    }
+
+    /// The exact directional button (`LEFT` or `RIGHT`) expected by a `B+←` input for `side` right now.
+    pub fn player_back_special_key(&self, side: u8) -> u16 {
+        if self.is_dimmed()
+            || self.player_active_action_key(side) == Some("z-saver/action")
+            || self.game_rules().effects.charge == crate::content::ChargeControls::PerButton
+        {
+            keys::LEFT
+        } else if self.player_flip(side) != 0 {
+            keys::RIGHT
+        } else {
+            keys::LEFT
+        }
+    }
+
     /// Report a sound call of the original (output only), heard on both
     /// sides.
     pub fn play_sound(&mut self, cue: impl Into<SoundCue>) {

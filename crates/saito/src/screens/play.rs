@@ -334,6 +334,14 @@ struct Live {
     ds_shout_max_only: bool,
     /// EXE4 tournament hologram-grid battle intro mode (`Off` / `Auto` / `On`).
     tournament_intro: saito_battle::setup::TournamentIntroMode,
+    /// Host Modern Mode lobby switch (`false` = Classic Only, never remembered across rooms).
+    modern_mode: bool,
+    /// Whether this player has Modern Mode active in this room.
+    my_modern_active: bool,
+    /// Whether the opponent has Modern Mode active (boolean badge only; preset stays private).
+    their_modern_active: bool,
+    /// Localized summary of this player's selected Modern Mode preset for the active game.
+    my_modern_preset: String,
     bars: i32,
     ping: i32,
     auto_delay_frames: Option<u32>,
@@ -992,6 +1000,11 @@ impl Play {
         };
         start.exit = Some(view.invoke_wait_exit(direct).to_string());
         start.full = full;
+        start.modern_preset = if self.waiting.as_ref().is_some_and(|w| w.modern_mode) && shell.settings.modern_enabled {
+            shell.settings.modern_preset_for(&game)
+        } else {
+            None
+        };
         if shell.still {
             start.seed = 7;
         }
@@ -1139,6 +1152,9 @@ impl Play {
         if !made {
             return;
         }
+        if let Some(lobby) = self.session.as_mut().and_then(Session::lobby) {
+            lobby.set_modern_active(lobby.settings().modern_mode && shell.settings.modern_enabled);
+        }
         // (The wait is over: its practice session ends. The keys were its battle's, and the cursor on nothing:
         // it is the lobby's again.)
         if matches!(self.stage, Stage::Waiting) {
@@ -1205,6 +1221,11 @@ impl Play {
         ];
         let gate = Rc::new(Gate::default());
         let (said, made) = (gate.clone(), gate.clone());
+        let modern_preset = if agreed.settings.modern_mode && agreed.modern_players[me] {
+            shell.settings.modern_preset_for(&game)
+        } else {
+            None
+        };
         shell.start_battle(BattleStart {
             owner: ScreenId::Play,
             kind: BattleKind::Online,
@@ -1233,6 +1254,8 @@ impl Play {
                 abd_chip_cap: agreed.m.abd_chip_cap,
                 players: agreed.names.clone(),
             }),
+            modern_preset,
+            modern_players: agreed.modern_players,
         });
         self.close_random_prep(shell);
         self.stage = Stage::Loading { seed: agreed.seed, gate, presentation: recorded_presentation };
@@ -1269,6 +1292,7 @@ impl Play {
         self.maybe_upload_replay(shell);
         if let Some(lobby) = self.session.as_mut().and_then(Session::lobby) {
             lobby.reopen();
+            lobby.set_modern_active(lobby.settings().modern_mode && shell.settings.modern_enabled);
         }
         if let Some(host) = &mut self.host_spectate {
             host.end_set("reopen");
@@ -1586,6 +1610,106 @@ impl Play {
             Self::remember_settings(shell, &settings);
         }
         self.ended = None;
+    }
+
+    fn toggle_modern_mode(&mut self, shell: &mut Shell) {
+        if !self.is_host() {
+            return;
+        }
+        let my_pref = shell.settings.modern_enabled;
+        if let Some(lobby) = self.session.as_mut().and_then(Session::lobby) {
+            if saito_frontend::modern::presets_for_game(&lobby.settings().game).is_empty() {
+                return;
+            }
+            let next = !lobby.settings().modern_mode;
+            if lobby.set_modern_mode(next) {
+                lobby.set_modern_active(next && my_pref);
+            }
+        } else if let Some(waiting) = &mut self.waiting {
+            if saito_frontend::modern::presets_for_game(&waiting.game).is_empty() {
+                return;
+            }
+            waiting.modern_mode = !waiting.modern_mode;
+            let active_preset = if waiting.modern_mode && my_pref {
+                shell.settings.modern_preset_for(&waiting.game)
+            } else {
+                None
+            };
+            shell.set_battle_modern_preset(active_preset);
+        }
+        // NOTE: Do NOT call `remember_settings` for `modern_mode` — new lobbies must always default to Classic.
+        self.ended = None;
+    }
+
+    fn toggle_my_modern(&mut self, shell: &mut Shell) {
+        let Some(settings) = self.match_settings() else { return };
+        if !settings.modern_mode || self.live.ready || saito_frontend::modern::presets_for_game(&settings.game).is_empty() {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        shell.settings.modern_enabled = !shell.settings.modern_enabled;
+        shell.save_settings();
+        if let Some(lobby) = self.session.as_mut().and_then(Session::lobby) {
+            lobby.set_modern_active(shell.settings.modern_enabled);
+        } else if self.waiting.as_ref().is_some_and(|w| w.modern_mode) {
+            let active_preset = shell.settings.modern_enabled.then(|| shell.settings.modern_preset_for(&settings.game)).flatten();
+            shell.set_battle_modern_preset(active_preset);
+        }
+        shell.sound.play(Cue::Pick);
+        self.ended = None;
+    }
+
+    fn pick_my_modern_preset(&mut self, shell: &mut Shell) {
+        let Some(settings) = self.match_settings() else { return };
+        if !settings.modern_mode || self.live.ready {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        let presets = saito_frontend::modern::presets_for_game(&settings.game);
+        if presets.is_empty() {
+            return;
+        }
+        let current = shell.settings.modern_preset_for(&settings.game).map(|p| p.id);
+        let chosen = current.and_then(|id| presets.iter().position(|p| p.id == id)).unwrap_or(0);
+        let options: Vec<String> = presets.iter().map(|p| crate::modern::preset_label(shell, p)).collect();
+        shell.pick("lobby.my-modern-preset", 0, options, chosen);
+    }
+
+    fn step_my_modern_preset(&mut self, shell: &mut Shell, by: i32) {
+        let Some(settings) = self.match_settings() else { return };
+        if !settings.modern_mode || self.live.ready {
+            return;
+        }
+        let presets = saito_frontend::modern::presets_for_game(&settings.game);
+        if presets.is_empty() {
+            return;
+        }
+        let current = shell.settings.modern_preset_for(&settings.game).map(|p| p.id);
+        let at = current.and_then(|id| presets.iter().position(|p| p.id == id)).unwrap_or(0) as i32;
+        let next = (at + by).rem_euclid(presets.len() as i32) as usize;
+        let chosen_preset = presets[next];
+        shell.settings.set_modern_preset_for(&settings.game, chosen_preset.id);
+        shell.save_settings();
+        if self.waiting.as_ref().is_some_and(|w| w.modern_mode) && shell.settings.modern_enabled {
+            shell.set_battle_modern_preset(Some(chosen_preset));
+        }
+        self.show_live(shell);
+    }
+
+    fn choose_my_modern_preset(&mut self, shell: &mut Shell, choice: i32) {
+        let Some(settings) = self.match_settings() else { return };
+        if !settings.modern_mode || self.live.ready {
+            return;
+        }
+        let presets = saito_frontend::modern::presets_for_game(&settings.game);
+        if let Some(chosen_preset) = presets.get(choice.max(0) as usize) {
+            shell.settings.set_modern_preset_for(&settings.game, chosen_preset.id);
+            shell.save_settings();
+            if self.waiting.as_ref().is_some_and(|w| w.modern_mode) && shell.settings.modern_enabled {
+                shell.set_battle_modern_preset(Some(chosen_preset));
+            }
+            self.show_live(shell);
+        }
     }
 
     fn set_cs_prob_fix(&mut self, shell: &mut Shell, fix: saito_match::CsProbFix) {
@@ -2016,11 +2140,17 @@ impl Play {
         }
         let waited = waiting.and(self.wait_checked.clone());
         let Some(session) = &mut self.session else { return };
+        if let Some(lobby) = session.lobby() {
+            let desired = lobby.settings().modern_mode && shell.settings.modern_enabled;
+            if desired != lobby.my_modern_active() && (!lobby.ready() || !lobby.settings().modern_mode) {
+                lobby.set_modern_active(desired);
+            }
+        }
         let reconnecting = session.reconnecting();
         let ping = session.ping();
         // (The screenshot pass shows one round trip: what two players of one process measure moves about.)
         let steady = tour::steady_ping(shell.still).filter(|_| ping.is_some());
-        let (settings, rulesets, problems, host, (ready, their_ready), their) = match (session.lobby(), waited) {
+        let (settings, rulesets, problems, host, (ready, their_ready), their, (my_modern_active, their_modern_active)) = match (session.lobby(), waited) {
             (Some(lobby), _) => (
                 lobby.settings().clone(),
                 lobby.rulesets().clone(),
@@ -2028,10 +2158,19 @@ impl Play {
                 lobby.role() == saito_frontend::lobby::Role::Host,
                 (lobby.ready(), lobby.their_ready()),
                 lobby.their_present().then(|| lobby.their_name().unwrap_or_default().to_string()),
+                (lobby.my_modern_active(), lobby.their_modern_active()),
             ),
-            (None, Some((settings, rulesets, problems))) => (settings, rulesets, problems, true, (false, false), None),
+            (None, Some((settings, rulesets, problems))) => {
+                let my_modern = settings.modern_mode && shell.settings.modern_enabled;
+                (settings, rulesets, problems, true, (false, false), None, (my_modern, false))
+            }
             (None, None) => return,
         };
+        let my_modern_preset = shell
+            .settings
+            .modern_preset_for(&settings.game)
+            .map(|p| crate::modern::preset_short_label(shell, p))
+            .unwrap_or_default();
         let their_shown = their.as_deref().map(|n| self.moderate_their_name(shell, n));
         let live = Live {
             their_present: their.is_some(),
@@ -2055,6 +2194,10 @@ impl Play {
             sun_enabled: settings.sun_enabled,
             ds_shout_max_only: settings.ds_shout_max_only,
             tournament_intro: settings.tournament_intro,
+            modern_mode: settings.modern_mode,
+            my_modern_active,
+            their_modern_active,
+            my_modern_preset,
             bars: if reconnecting.is_some() { 0 } else { steady.map_or(ping.map_or(0, |p| p.quality().bars() as i32), |s| s.0) },
             ping: if reconnecting.is_some() { -1 } else { steady.map_or(ping.map_or(-1, |p| p.ms.round() as i32), |s| s.1) },
             auto_delay_frames: if reconnecting.is_some() {
@@ -2186,6 +2329,12 @@ impl Play {
         view.set_ds_shout_supported(shout_supported);
         view.set_ds_shout_max_only(live.ds_shout_max_only);
         view.set_tournament_intro(live.tournament_intro.as_u8() as i32);
+        let modern_supported = !saito_frontend::modern::presets_for_game(&settings.game).is_empty();
+        view.set_modern_supported(modern_supported);
+        view.set_modern_mode(live.modern_mode);
+        view.set_my_modern_active(live.my_modern_active);
+        view.set_their_modern_active(live.their_modern_active);
+        view.set_my_modern_preset(live.my_modern_preset.as_str().into());
         let cs_prob_changed = live.cs_prob_fix != self.live.cs_prob_fix;
         if self.cs_prob_dialog && cs_prob_changed {
             view.set_cs_prob_items(cs_prob_items(shell, &settings.game, live.cs_prob_fix));
@@ -3463,6 +3612,9 @@ impl Screen for Play {
             "lobby.shout-mode" => self.toggle_ds_shout_max_only(shell),
             "lobby.tournament-intro" => self.cycle_tournament_intro(shell),
             "lobby.tournament-intro-color" => settings::open_tournament_color_dialog(shell),
+            "lobby.modern-mode" => self.toggle_modern_mode(shell),
+            "lobby.my-modern" => self.toggle_my_modern(shell),
+            "lobby.my-modern-preset" => self.pick_my_modern_preset(shell),
             "lobby.cs-prob" => self.open_cs_prob_dialog(shell),
             "cs-prob.none" => self.set_cs_prob_fix(shell, saito_match::CsProbFix::NONE),
             "cs-prob.recommended" => {
@@ -3649,6 +3801,13 @@ impl Screen for Play {
             "lobby.ruleset" => self.pick_ruleset(shell, 0, by),
             "lobby.ruleset-sub" => self.set_ruleset_sub(shell, by > 0),
             "lobby.ruleset-mixed" => self.set_ruleset_mixed(shell, by > 0),
+            "lobby.my-modern" => {
+                let desired = by > 0;
+                if self.live.modern_mode && !self.live.ready && shell.settings.modern_enabled != desired {
+                    self.toggle_my_modern(shell);
+                }
+            }
+            "lobby.my-modern-preset" => self.step_my_modern_preset(shell, by),
             "lobby.delay" | "menu.set.delay" => self.set_delay(shell, by),
             "stage.list.bg" => self.step_stage_bg(shell, index, by),
             "stage.list.bgm" => self.step_stage_bgm(shell, index, by),
@@ -3702,6 +3861,7 @@ impl Screen for Play {
             }
             "lobby.ruleset-sub" => self.set_ruleset_sub(shell, choice == 1),
             "lobby.ruleset-mixed" => self.set_ruleset_mixed(shell, choice == 1),
+            "lobby.my-modern-preset" => self.choose_my_modern_preset(shell, choice),
             "stage.list.bg" => self.choose_stage_bg(shell, index, choice),
             "stage.list.bgm" => self.choose_stage_bgm(shell, index, choice),
             "stage.list.fav" => self.choose_stage_fav(shell, index, choice),

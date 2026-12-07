@@ -23,6 +23,10 @@ use web_time::Instant;
 /// Quick-Shout (EXE5DS Crisis Shout): a button of the app's own, past the GBA's ten bits, which triggers
 /// `Player::ask_shout(settings.quick_shout_tier)` when the local navi is in Danger without needing a microphone.
 pub const SHOUT: u16 = 1 << 13;
+/// Modern Mode one-button command trigger (app-only bit; resolved into GBA inputs inside `Player::tick`).
+pub const MODERN: u16 = 1 << 10;
+/// Standalone `B+←` shortcut trigger (app-only bit; 2-charge 60t token bucket in `Player::tick`).
+pub const BACK_SPECIAL: u16 = 1 << 11;
 /// A party battle's switch to the member the left of the party panel's two buttons names (EXE5 DS's Y, docs/design/
 /// exe5ds-map.md §4.2): a button of the app's own, past the GBA's ten bits, which the battle never sees as a button
 /// (`crate::battle`'s frame asks the switch of the player: `Player::ask_switch`).
@@ -33,8 +37,9 @@ pub const SWITCH_RIGHT: u16 = 1 << 15;
 pub const SWITCHES: u16 = SWITCH_LEFT | SWITCH_RIGHT;
 
 /// The battle's buttons, in the order the settings list them, each with its name in the settings' file: the GBA's,
-/// then the party battle's two switches ([`SWITCH_LEFT`], [`SWITCH_RIGHT`]) and EXE5DS Quick-Shout ([`SHOUT`]).
-pub const BUTTONS: [(u16, &str); 13] = [
+/// the party battle's two switches ([`SWITCH_LEFT`], [`SWITCH_RIGHT`]), EXE5DS Quick-Shout ([`SHOUT`]), Modern command
+/// ([`MODERN`]), and standalone `B+←` ([`BACK_SPECIAL`]).
+pub const BUTTONS: [(u16, &str); 15] = [
     (keys::UP, "up"),
     (keys::DOWN, "down"),
     (keys::LEFT, "left"),
@@ -48,6 +53,8 @@ pub const BUTTONS: [(u16, &str); 13] = [
     (SWITCH_LEFT, "switch-left"),
     (SWITCH_RIGHT, "switch-right"),
     (SHOUT, "quick-shout"),
+    (MODERN, "modern-command"),
+    (BACK_SPECIAL, "back-special"),
 ];
 
 /// A GBA button's place in [`BUTTONS`].
@@ -345,15 +352,17 @@ pub fn pad_cap(button: Button) -> &'static str {
 /// The battle's buttons: the key (or mouse button) and the pad button of each of [`BUTTONS`], in its order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Bindings {
-    pub keys: [KeyBind; 13],
-    pub pad: [Button; 13],
+    pub keys: [KeyBind; 15],
+    pub pad: [Button; 15],
 }
 
 impl Default for Bindings {
     /// The arrows move; Z is A, X is B, A is L, S is R; Enter is START, Backspace is SELECT; C and V switch to the
-    /// party panel's left and right buttons' members (EXE5 DS's Y and X: X is B's here); B triggers EXE5DS Quick-Shout.
+    /// party panel's left and right buttons' members (EXE5 DS's Y and X: X is B's here); B triggers EXE5DS Quick-Shout;
+    /// D triggers Modern Mode command; F triggers standalone B+← shortcut.
     /// On a pad, as a Nintendo pad's face buttons lie: the D-pad, the east button A, the south button B, the shoulders,
-    /// Start and Back; the west and north buttons switch, left and right; right stick (R3) triggers Quick-Shout.
+    /// Start and Back; the west and north buttons switch, left and right; right stick (R3) triggers Quick-Shout;
+    /// left stick (L3) triggers Modern command; P1 triggers B+←.
     fn default() -> Bindings {
         Bindings {
             keys: [
@@ -370,6 +379,8 @@ impl Default for Bindings {
                 KeyBind::Key(KeyCode::KeyC),
                 KeyBind::Key(KeyCode::KeyV),
                 KeyBind::Key(KeyCode::KeyB),
+                KeyBind::Key(KeyCode::KeyD),
+                KeyBind::Key(KeyCode::KeyF),
             ],
             pad: [
                 Button::DPadUp,
@@ -385,6 +396,8 @@ impl Default for Bindings {
                 Button::West,
                 Button::North,
                 Button::RightStick,
+                Button::LeftStick,
+                Button::LeftPaddle1,
             ],
         }
     }
@@ -1405,15 +1418,31 @@ mod tests {
         }
         let b = Bindings::default();
         assert!(b.keys.iter().all(|k| bind_name(*k).is_some()) && b.pad.iter().all(|p| pad_name(*p).is_some()));
-        // Quick-Shout has a unique conflict-free default binding on keyboard and gamepad.
+        // Quick-Shout, Modern command, and B+← have unique conflict-free default bindings on keyboard and gamepad.
         assert_eq!(b.key(SHOUT), KeyBind::Key(KeyCode::KeyB));
         assert_eq!(b.pad_button(SHOUT), Button::RightStick);
         assert_eq!(b.of_key(KeyCode::KeyB), Some(SHOUT));
         assert_eq!(b.of_pad(Button::RightStick), SHOUT);
+        assert_eq!(b.key(MODERN), KeyBind::Key(KeyCode::KeyD));
+        assert_eq!(b.pad_button(MODERN), Button::LeftStick);
+        assert_eq!(b.of_key(KeyCode::KeyD), Some(MODERN));
+        assert_eq!(b.of_pad(Button::LeftStick), MODERN);
+        assert_eq!(b.key(BACK_SPECIAL), KeyBind::Key(KeyCode::KeyF));
+        assert_eq!(b.pad_button(BACK_SPECIAL), Button::LeftPaddle1);
+        assert_eq!(b.of_key(KeyCode::KeyF), Some(BACK_SPECIAL));
+        assert_eq!(b.of_pad(Button::LeftPaddle1), BACK_SPECIAL);
+        assert_eq!(button_index(MODERN), 13);
+        assert_eq!(button_index(BACK_SPECIAL), 14);
         let unique_keys: std::collections::HashSet<_> = b.keys.iter().copied().collect();
         let unique_pads: std::collections::HashSet<_> = b.pad.iter().copied().collect();
         assert_eq!(unique_keys.len(), BUTTONS.len());
         assert_eq!(unique_pads.len(), BUTTONS.len());
+        // Rebinding MODERN / BACK_SPECIAL swaps cleanly with existing slots without collisions.
+        let mut rebound = b.clone();
+        rebound.bind_key(button_index(MODERN), KeyCode::KeyQ);
+        rebound.bind_pad(button_index(BACK_SPECIAL), Button::RightPaddle1);
+        assert_eq!(rebound.key(MODERN), KeyBind::Key(KeyCode::KeyQ));
+        assert_eq!(rebound.pad_button(BACK_SPECIAL), Button::RightPaddle1);
     }
 
     /// Shift with Page Up, Page Down, Home or End scrolls; without Shift they are the menus' moves. A page is the
