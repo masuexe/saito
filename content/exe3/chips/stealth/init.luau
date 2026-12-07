@@ -29,7 +29,6 @@ local STEALTH_KIND = new.kind {
                         user:set_status("invisible", false)
                         api.set_shadow_ticks(user.alliance, 0)
                         user:set_status_timer("submerged", s.ticks)
-                        user:set_status("submerged", true)
                         battle.effect(user.pos, CLONE_FX, user.alliance)
                     end
                     battle.play_sound(INVIS_SOUND)

@@ -6994,9 +6994,17 @@ mod tests {
             assert!((80..=90).contains(&max_para), "FlashMan V1 Paralyze timer ~90f (got {max_para})");
         }
 
-        // 3. `Mole1` persists under thrown `CannBall` (`hit_ends_submerged = false`).
-        {
+        // 3. `Mole1` vs thrown `CannBall` (`hit_mod = 3`, A6BE `0x080D6434` / `0x080B4D50` / `0x080B0AF0`):
+        //    - WITHOUT SuperArmor: flinches P1 and cancels Mole1 (`Collision_ClearStatusBits(col, 0xC0)`).
+        //    - WITH SuperArmor: skips flinch (`0x080B4D56`), so Mole1 persists (`hit_ends_submerged = false`).
+        for super_armor in [false, true] {
             let (mut b, mut l) = h.fight();
+            b.stats[1].super_armor = super_armor;
+            if super_armor {
+                let p1 = b.player(1).unwrap();
+                let c1 = b.objects.get(p1).collision.unwrap();
+                b.collision.get_mut(c1).f1 |= saito_battle::collision::f1::SUPERARMOR;
+            }
             h.load_hand(&mut b, 1, &["mole1"]);
             for t in 0..160 {
                 Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
@@ -7011,7 +7019,18 @@ mod tests {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 840, "Thrown CannBall must hit submerged Mole1 for 160");
-            assert!(h.status_timer(&b, 1, timer::SUBMERGED) > 0, "CannBall hit must NOT cancel Mole1 submerged timer");
+            if super_armor {
+                assert!(
+                    h.status_timer(&b, 1, timer::SUBMERGED) > 0,
+                    "With SuperArmor, CannBall skips flinch so Mole1 must persist"
+                );
+            } else {
+                assert_eq!(
+                    h.status_timer(&b, 1, timer::SUBMERGED),
+                    0,
+                    "Without SuperArmor, CannBall (hit_mod=3) flinches P1 and must cancel Mole1"
+                );
+            }
         }
 
         // 4. `CopyDmg` probe bypasses `Guard` (`element = 5`) without triggering retaliation.
@@ -8467,15 +8486,22 @@ mod tests {
             );
         }
 
-        // 2. Mole1 + AreaGrab (A6BE 0x080D6B60 CMT[0x18]=0x80000084 thrown+dimmed; 0x080B4D1A IsTimeFreeze skips flinch):
-        //    AreaGrab hits submerged MegaMan for 10 dmg during dimming, does NOT flinch or knock him out of Mole
-        //    (he stays underground in the mole hole), and does NOT steal the panel he occupies.
-        {
+        // 2. Mole1 + AreaGrab (A6BE `0x080D6B60` CMT[0x18] thrown+dimmed `hit_mod = 1`;
+        //    `0x080AEFAA` preserves `hit_mod = 1` across `IsTimeFreeze`; `0x080B4D1A` defers flinch until undim;
+        //    `0x080B0AF0` clears Mole on flinch):
+        //    - During dimming: deals 10 dmg, does NOT steal occupied panel, keeps P1 underground.
+        //    - On undim WITHOUT SuperArmor: deferred `hit_mod = 1` flinches P1 and cancels Mole!
+        //    - On undim WITH SuperArmor: skips flinch, so P1 stays underground in Mole!
+        for super_armor in [false, true] {
             let (mut b, mut l) = h.fight();
-            h.load_hand(&mut b, 0, &["areagrab"]);
-            h.load_hand(&mut b, 1, &["mole1"]);
+            b.stats[1].super_armor = super_armor;
             let p1 = b.player(1).unwrap();
             let c1 = b.objects.get(p1).collision.unwrap();
+            if super_armor {
+                b.collision.get_mut(c1).f1 |= f1::SUPERARMOR;
+            }
+            h.load_hand(&mut b, 0, &["areagrab"]);
+            h.load_hand(&mut b, 1, &["mole1"]);
             // Move P1 to front column x=4 (column AreaGrab targets) before diving with Mole1.
             for t in 0..16 {
                 Exe3Harness::step(&mut b, &mut l, 0, if t < 6 { keys::RIGHT } else { 0 });
@@ -8488,28 +8514,56 @@ mod tests {
             assert!(b.collision.get(c1).f1 & f1::SUBMERGED != 0, "P1 must be submerged under Mole1");
             let hp_before = b.objects.get(p1).hp;
 
-            let mut stayed_underground = true;
-            for t in 0..160 {
+            let mut stayed_underground_while_dimmed = true;
+            let mut stayed_underground_after_undim = true;
+            for t in 0..170 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
-                if b.collision.get(c1).f1 & f1::SUBMERGED == 0 || b.objects.get(p1).flags & flags::VISIBLE != 0 {
-                    stayed_underground = false;
+                let under = b.collision.get(c1).f1 & f1::SUBMERGED != 0 && b.objects.get(p1).flags & flags::VISIBLE == 0;
+                if b.is_dimmed() {
+                    if !under {
+                        stayed_underground_while_dimmed = false;
+                    }
+                } else if t > 40 && !under {
+                    stayed_underground_after_undim = false;
                 }
             }
             assert_eq!(
                 b.objects.get(p1).hp,
                 hp_before - 10,
-                "AreaGrab (thrown) must deal 10 damage to Mole-submerged MegaMan"
+                "AreaGrab (thrown) must deal 10 damage to Mole-submerged MegaMan (sa={super_armor})"
             );
-            assert!(stayed_underground, "Dimmed AreaGrab must NOT flinch or knock MegaMan out of Mole");
             assert!(
-                b.collision.get(c1).status_timers[timer::SUBMERGED] > 0,
-                "AreaGrab must NOT cancel Mole timer"
+                stayed_underground_while_dimmed,
+                "P1 must stay underground while opponent's AreaGrab is dimming (sa={super_armor})"
             );
             assert_eq!(
                 b.field.panel(4, p1_y).unwrap().alliance,
                 1,
-                "AreaGrab must NOT steal the panel occupied by Mole-submerged MegaMan"
+                "AreaGrab must NOT steal the panel occupied by Mole-submerged MegaMan (sa={super_armor})"
             );
+            if super_armor {
+                assert!(stayed_underground_after_undim, "With SuperArmor, AreaGrab must NOT cancel Mole");
+                assert!(
+                    b.collision.get(c1).status_timers[timer::SUBMERGED] > 0,
+                    "With SuperArmor, AreaGrab must NOT cancel Mole timer"
+                );
+            } else {
+                assert!(
+                    !stayed_underground_after_undim,
+                    "Without SuperArmor, AreaGrab's deferred hit_mod=1 flinch on undim must cancel Mole"
+                );
+                assert_eq!(
+                    b.collision.get(c1).status_timers[timer::SUBMERGED],
+                    0,
+                    "Without SuperArmor, AreaGrab flinch must clear Mole timer"
+                );
+                assert_ne!(
+                    b.objects.get(p1).flags & flags::VISIBLE,
+                    0,
+                    "Without SuperArmor, P1 must resurface visibly after AreaGrab flinch"
+                );
+                assert_eq!(h.count_kind(&b, "underground-hole"), 0, "underground-hole must vanish when Mole is canceled");
+            }
         }
     }
 
@@ -9456,6 +9510,173 @@ mod tests {
                     "HeatArm Flamethrower must NOT melt Ice panel ({col},2)"
                 );
             }
+        }
+    }
+
+    /// Regression test for S-272 (EXE3 Mole1–3 ROM mechanics):
+    /// 1. Moving while submerged plays `14-12` (`underground-hole`) `anim 1` (depart close) -> `anim 2` (arrive open) -> `anim 0` (idle).
+    /// 2. Using a dimming chip while in Mole surfaces MegaMan out of the hole with 0 holes during dimming,
+    ///    preserves `timer::SUBMERGED`, and re-submerges into a fresh hole when dimming ends (while opponent dimming keeps Mole hidden).
+    #[test]
+    fn exe3_s272_mole_move_fade_and_dimming_surface() {
+        use saito_battle::collision::{f1, timer};
+        use saito_battle::input::keys;
+        use saito_battle::object::{ObjectRef, Pool, flags};
+
+        let h = Exe3Harness::new();
+        let hole_anim = |b: &Battle| -> Option<u8> {
+            for slot in 0..32u8 {
+                let r = ObjectRef { pool: Pool::Effect, slot };
+                let o = b.objects.get(r);
+                if o.flags & flags::ACTIVE != 0 && b.content.defs.kind(o.kind).key == "underground-hole" {
+                    return Some(o.anim);
+                }
+            }
+            None
+        };
+
+        // 1. Mole1 activation stays visible with 0 holes during Mole1's own dimming, then submerges;
+        //    moving under Mole1 cycles underground-hole anim 0 -> 1 (depart) -> 2 (arrive) -> 0 (idle).
+        {
+            let (mut b, mut l) = h.fight();
+            let p0 = b.player(0).unwrap();
+            let c0 = b.objects.get(p0).collision.unwrap();
+            h.load_hand(&mut b, 0, &["mole1"]);
+            let mut saw_own_dim = false;
+            for t in 0..200 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if b.is_dimmed() {
+                    saw_own_dim = true;
+                    assert_eq!(h.count_kind(&b, "underground-hole"), 0, "Mole1 must not spawn hole while dimming");
+                    assert_ne!(b.objects.get(p0).flags & flags::VISIBLE, 0, "MegaMan stays visible during Mole1 dimming");
+                } else if saw_own_dim && h.status_timer(&b, 0, timer::SUBMERGED) > 0 {
+                    break;
+                }
+            }
+            assert!(saw_own_dim, "Mole1 must dim");
+            Exe3Harness::step(&mut b, &mut l, 0, 0);
+            assert_ne!(b.collision.get(c0).f1 & f1::SUBMERGED, 0, "P0 must submerge after Mole1 undims");
+            assert_eq!(hole_anim(&b), Some(0), "Idle submerged hole must use anim 0");
+
+            // Step right while submerged: observe depart (anim 1), arrive (anim 2), and return to idle (anim 0).
+            let mut anims_seen = Vec::new();
+            for t in 0..16 {
+                Exe3Harness::step(&mut b, &mut l, if t == 1 { keys::RIGHT } else { 0 }, 0);
+                if let Some(a) = hole_anim(&b)
+                    && anims_seen.last() != Some(&a)
+                {
+                    anims_seen.push(a);
+                }
+            }
+            assert_eq!(b.objects.get(p0).panel.x, 3, "P0 must move right while in Mole1");
+            assert!(anims_seen.contains(&1), "underground-hole must play anim 1 (closing fade-out) on depart: {anims_seen:?}");
+            assert!(anims_seen.contains(&2), "underground-hole must play anim 2 (opening fade-in) on arrive: {anims_seen:?}");
+            assert_eq!(anims_seen.last(), Some(&0), "underground-hole must return to anim 0 (idle): {anims_seen:?}");
+        }
+
+        // 2. Using a non-hiding dimming chip (`areagrab`) while submerged surfaces MegaMan visibly
+        //    with 0 holes during dimming, then re-submerges with a hole after dimming ends.
+        {
+            let (mut b, mut l) = h.fight();
+            let p0 = b.player(0).unwrap();
+            let c0 = b.objects.get(p0).collision.unwrap();
+            h.load_hand(&mut b, 0, &["mole1", "areagrab"]);
+            for t in 0..180 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if !b.is_dimmed() && b.collision.get(c0).f1 & f1::SUBMERGED != 0 {
+                    break;
+                }
+            }
+            assert_eq!(h.count_kind(&b, "underground-hole"), 1);
+            let timer_before = h.status_timer(&b, 0, timer::SUBMERGED);
+            assert!(timer_before > 200);
+
+            let mut saw_dim = false;
+            let mut saw_surfaced_visible = false;
+            for t in 0..200 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if b.is_dimmed() {
+                    saw_dim = true;
+                    assert_eq!(h.count_kind(&b, "underground-hole"), 0, "No hole may remain during user's AreaGrab dimming (t={t})");
+                    assert_eq!(b.collision.get(c0).f1 & f1::SUBMERGED, 0, "SUBMERGED must clear while user dims");
+                    if b.objects.get(p0).flags & flags::VISIBLE != 0 {
+                        saw_surfaced_visible = true;
+                    }
+                } else if saw_dim {
+                    break;
+                }
+            }
+            assert!(saw_dim && saw_surfaced_visible, "MegaMan must visibly surface during own dimming chip");
+            // On the next tick after undim, MegaMan re-submerges and respawns the hole with preserved timer.
+            Exe3Harness::step(&mut b, &mut l, 0, 0);
+            assert!(h.status_timer(&b, 0, timer::SUBMERGED) >= timer_before - 10, "Mole timer must pause during dimming");
+            assert_ne!(b.collision.get(c0).f1 & f1::SUBMERGED, 0, "MegaMan must re-submerge after dimming ends");
+            assert_eq!(b.objects.get(p0).flags & flags::VISIBLE, 0, "MegaMan must hide again after dimming ends");
+            assert_eq!(h.count_kind(&b, "underground-hole"), 1, "underground-hole must respawn after dimming ends");
+        }
+
+        // 3. Using a Navi dimming chip (`protoman`) while submerged hides the hole, hides MegaMan during
+        //    ProtoMan's summon, and re-submerges into a hole after undim.
+        {
+            let (mut b, mut l) = h.fight();
+            let p0 = b.player(0).unwrap();
+            let c0 = b.objects.get(p0).collision.unwrap();
+            h.load_hand(&mut b, 0, &["mole1", "protoman"]);
+            for t in 0..180 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if !b.is_dimmed() && b.collision.get(c0).f1 & f1::SUBMERGED != 0 {
+                    break;
+                }
+            }
+            assert_eq!(h.count_kind(&b, "underground-hole"), 1);
+
+            let mut saw_dim = false;
+            let mut saw_hidden_by_navi = false;
+            for t in 0..460 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if b.is_dimmed() {
+                    saw_dim = true;
+                    assert_eq!(h.count_kind(&b, "underground-hole"), 0, "No hole may remain during user's ProtoMan dimming");
+                    if b.objects.get(p0).flags & flags::VISIBLE == 0 {
+                        saw_hidden_by_navi = true;
+                    }
+                } else if saw_dim {
+                    break;
+                }
+            }
+            assert!(saw_dim && saw_hidden_by_navi, "Navi hide_user must still hide MegaMan while ProtoMan acts");
+            Exe3Harness::step(&mut b, &mut l, 0, 0);
+            assert_ne!(b.collision.get(c0).f1 & f1::SUBMERGED, 0, "MegaMan must re-submerge after ProtoMan ends");
+            assert_eq!(h.count_kind(&b, "underground-hole"), 1, "underground-hole must respawn after ProtoMan ends");
+        }
+
+        // 4. Opponent using a dimming chip (`areagrab` on column 4, not hitting P1 at x=5) leaves Mole player underground in the hole.
+        {
+            let (mut b, mut l) = h.fight();
+            let p1 = b.player(1).unwrap();
+            let c1 = b.objects.get(p1).collision.unwrap();
+            h.load_hand(&mut b, 1, &["mole1"]);
+            h.load_hand(&mut b, 0, &["areagrab"]);
+            for t in 0..180 {
+                Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
+                if !b.is_dimmed() && b.collision.get(c1).f1 & f1::SUBMERGED != 0 {
+                    break;
+                }
+            }
+            assert_eq!(h.count_kind(&b, "underground-hole"), 1);
+            let mut saw_dim = false;
+            for t in 0..200 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                if b.is_dimmed() {
+                    saw_dim = true;
+                    assert_ne!(b.collision.get(c1).f1 & f1::SUBMERGED, 0, "Opponent dimming must keep Mole player submerged");
+                    assert_eq!(b.objects.get(p1).flags & flags::VISIBLE, 0, "Opponent dimming must keep Mole player hidden");
+                    assert_eq!(h.count_kind(&b, "underground-hole"), 1, "Opponent dimming must keep Mole player's hole");
+                } else if saw_dim {
+                    break;
+                }
+            }
+            assert!(saw_dim, "Opponent areagrab must dim");
         }
     }
 }

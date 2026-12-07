@@ -4875,6 +4875,7 @@ fn exe2_batch1_pa_audit_rom_fidelity() {
         let p1 = b.player(1).unwrap();
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         let mut saw_both_offset = false;
+        let mut saw_charge_glow = false;
         let mut saw_dim = false;
         for _ in 0..560 {
             b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
@@ -4892,6 +4893,10 @@ fn exe2_batch1_pa_audit_rom_fidelity() {
                         pm_pos = Some((o.pos.x, o.pos.y));
                     } else if spr_name(sp) == Some("megaman") {
                         mm_pos = Some((o.pos.x, o.pos.y));
+                    } else if spr_name(sp) == Some("charge-glow") {
+                        // S-271 (AE2E `Act51`/`Act52` `0x080A23CA`): charge glow spawns at `z = 0` (torso), NOT `0x14_0000` (head).
+                        assert_eq!(o.pos.z, 0, "2xHero charge-glow must spawn at z=0, got {:#x}", o.pos.z);
+                        saw_charge_glow = true;
                     }
                 }
             }
@@ -4906,6 +4911,7 @@ fn exe2_batch1_pa_audit_rom_fidelity() {
         }
         assert!(saw_dim && !b.is_dimmed(), "2xHero dim must finish cleanly");
         assert!(saw_both_offset, "2xHero must render separated MegaMan + ProtoMan partners");
+        assert!(saw_charge_glow, "2xHero must spawn charge-glow countdown effects at z=0");
         assert_eq!(b.objects.get(p1).hp, 440, "2xHero must deal 8 x 70 = 560 Null damage!");
     }
 
@@ -4970,9 +4976,24 @@ fn exe2_batch1_pa_audit_rom_fidelity() {
         let mut b_ub = start_pa(&p0_ub, &[("lilbomb", None), ("crosbomb", None), ("bigbomb", None)]);
         let orig = b_ub.field.panel(5, 2).unwrap().kind;
         b_ub.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut ub_peak_z = 0i32;
+        let mut ub_last_air_z: Option<i32> = None;
         for _ in 0..75 {
             b_ub.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+            for slot in 0..32u8 {
+                let r = ObjectRef { pool: Pool::Attack, slot };
+                let o = b_ub.objects.get(r);
+                if (o.flags & 0x02) != 0 && b_ub.content.defs.kind(o.kind).key == "pa/ultrabmb-shot" {
+                    ub_peak_z = ub_peak_z.max(o.pos.z);
+                    ub_last_air_z = Some(o.pos.z);
+                }
+            }
         }
+        assert!(ub_peak_z > 0x30_0000 && ub_peak_z <= 0x48_0000, "UltraBmb arc peak must stay below HUD (got {ub_peak_z:#x})");
+        assert!(
+            ub_last_air_z.is_some_and(|z| z <= 0x04_0000),
+            "UltraBmb must descend to ground before exploding (last airborne z={ub_last_air_z:?})"
+        );
         assert_ne!(b_ub.field.panel(5, 2).unwrap().kind, orig, "UltraBmb must crack panels in 3x3 blast (0x080010D8)!");
 
         let p0_ar = make_side(
@@ -5087,20 +5108,31 @@ fn exe2_batch1_pa_audit_rom_fidelity() {
                 o.flags != 0 && b.content.defs.kind(o.kind).key == id
             })
         };
-        // Press 1: activate O-Ball
+        // Press 1: activate O-Ball and verify ROM ballistic arc (`vz0 = 0x02_72EF`, descends to ground before impact, S-271)
+        let p1_ob = b_ob.player(1).unwrap();
         b_ob.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         let mut ball_1 = false;
-        for _ in 0..30 {
+        let mut ball_peak_z = 0i32;
+        let mut ball_last_air_z: Option<i32> = None;
+        for _ in 0..60 {
             b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
-            if has_kind(&b_ob, "zeta/z-ball-shot") {
-                ball_1 = true;
+            for slot in 0..32u8 {
+                let r = ObjectRef { pool: Pool::Attack, slot };
+                let o = b_ob.objects.get(r);
+                if (o.flags & 0x02) != 0 && b_ob.content.defs.kind(o.kind).key == "zeta/z-ball-shot" {
+                    ball_1 = true;
+                    ball_peak_z = ball_peak_z.max(o.pos.z);
+                    ball_last_air_z = Some(o.pos.z);
+                }
             }
         }
         assert!(ball_1, "O-Ball activation must throw zeta/z-ball-shot");
-        // Wait for first ball to land, then press A a second time during 600f Invis!
-        for _ in 0..30 {
-            b_ob.tick(&[idle.clone(), idle.clone()], TickEvents::default());
-        }
+        assert!(ball_peak_z > 0x30_0000 && ball_peak_z <= 0x48_0000, "O-Ball arc peak must stay below HUD (got {ball_peak_z:#x})");
+        assert!(
+            ball_last_air_z.is_some_and(|z| z <= 0x04_0000),
+            "O-Ball must descend to panel before impact, never vanish in mid-air (last z={ball_last_air_z:?})"
+        );
+        assert_eq!(b_ob.objects.get(p1_ob).hp, 700, "O-Ball must land and deal 300 Null Break damage");
         b_ob.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         let mut ball_2 = false;
         let mut saw_canon = false;

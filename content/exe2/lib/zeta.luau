@@ -22,7 +22,6 @@ local sparks = require("./sparks")
 local zeta = {}
 
 local CANNON_SPRITE = asset.sprite("cannon")
-local BOMB_SPRITE = asset.sprite("bomb")
 local IRON_BALL_SPRITE = asset.sprite("spreader-burst") -- AE2E `Atk05`: `"10-09"`
 local RATTON_SPRITE = asset.sprite("ratton")
 
@@ -31,7 +30,6 @@ local CANNON_ARMS = {
     attachment.look { sprite = CANNON_SPRITE, palette = 1 },
     attachment.look { sprite = CANNON_SPRITE, palette = 2 },
 }
-local HELD_BOMB = attachment.look { sprite = BOMB_SPRITE, anim = 0, palette = 0 }
 
 local CANNON_DAMAGES = { 40, 60, 80 }
 local RATTON_DAMAGES = { 70, 80, 90 }
@@ -46,7 +44,7 @@ local INVIS_SOUND = asset.sound("invisible")
 
 local MUZZLE_FX = new.effect { sprite = CANNON_SPRITE, anim = 1, palette = 0, steps = 28 }
 local CANNON_SPARK_FX = new.effect { sprite = asset.sprite("cannon-spark"), anim = 0, palette = 0, steps = 26 }
-local BALL_LAND_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 1, palette = 0, steps = 11 }
+local BALL_LAND_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 
 -- =============================================================================
@@ -210,13 +208,12 @@ local Z_BALL_KIND = new.kind {
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             local s = me.state :: ZBallState
-            local end_x = (40 * s.land_px - 140) * 0x10000
-            local end_y = (24 * s.land_py - 20) * 0x10000
-            local flight = 45
-            s.ticks = flight
-            s.vx = math.floor((end_x - me.pos.x) / flight)
-            s.vy = math.floor((end_y - me.pos.y) / flight)
-            s.vz = 0x03_9800
+            -- AE2E `Atk05` (`0x080A6294`) -> ballistic solver `0x08000F2C`:
+            -- `speed_xy = 0x02_C000`, `gravity = -0x2800`, `flight = 45` ticks, `vz0 = 0x02_72EF`.
+            s.ticks = 45
+            s.vx = me.facing * 0x02_C000
+            s.vy = 0
+            s.vz = 0x02_72EF
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -229,14 +226,17 @@ local Z_BALL_KIND = new.kind {
                 return
             end
             local s = me.state :: ZBallState
+            s.ticks -= 1
             if s.ticks > 0 then
+                local vz = int.i32(s.vz - 0x2800)
+                s.vz = vz
                 local p = me.pos
-                local nz = math.max(0, int.i32(p.z + s.vz))
-                me.pos = Vec3.new(int.i32(p.x + s.vx), int.i32(p.y + s.vy), nz)
-                s.vz = int.i32(s.vz - 0x2800)
-                s.ticks -= 1
-                me:update_sprite()
-                return
+                local nz = int.i32(p.z + vz)
+                if nz > 0 then
+                    me.pos = Vec3.new(int.i32(p.x + s.vx), int.i32(p.y + s.vy), nz)
+                    me:update_sprite()
+                    return
+                end
             end
             local lx, ly = s.land_px, s.land_py
             local end_x = (40 * lx - 140) * 0x10000
@@ -279,7 +279,6 @@ zeta.ball_action = new.action {
             me:open_counter_window()
             me:set_status("using_action", true)
             me.attack_lockout = 0
-            attachment.attach(me, HELD_BOMB, "related", 0)
             s.timer = 0
             me.step_init = 4
             return
