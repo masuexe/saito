@@ -280,13 +280,26 @@ pub fn bug_description(game: &str, key: &str, level: u32, lang: &str) -> Option<
     })
 }
 
+/// Append a parenthetical note using locale-appropriate parentheses (`S-154`, `S-273`).
+pub fn format_parens(base: &str, inner: &str, lang: &str) -> String {
+    match lang {
+        "zh-Hans" | "ja" => format!("{base}（{inner}）"),
+        _ => format!("{base} ({inner})"),
+    }
+}
+
+/// Join a label and value with a locale-appropriate colon (`S-273`).
+pub fn format_colon(label: &str, value: &str, lang: &str) -> String {
+    match lang {
+        "zh-Hans" | "ja" => format!("{label}：{value}"),
+        _ => format!("{label}: {value}"),
+    }
+}
+
 /// Append a parenthetical note to a bug label using locale-appropriate parentheses (`S-154`).
 pub fn format_bug_with_note(base: &str, note: Option<&str>, lang: &str) -> String {
     match note {
-        Some(n) if !n.is_empty() => match lang {
-            "zh-Hans" | "ja" => format!("{base}（{n}）"),
-            _ => format!("{base} ({n})"),
-        },
+        Some(n) if !n.is_empty() => format_parens(base, n, lang),
         _ => base.to_string(),
     }
 }
@@ -374,5 +387,18 @@ mod tests {
         assert_eq!(bug_description("exe4", "panel", 3, "zh-Hans"), Some("移动后地面变为毒沼"));
         assert_eq!(format_bug_with_note("边界移动BUG Lv 2", bug_description("exe4", "move", 2, "zh-Hans"), "zh-Hans"), "边界移动BUG Lv 2（战斗中强制前进）");
         assert_eq!(format_bug_with_note("Movement bug Lv 2", bug_description("exe4", "move", 2, "en"), "en"), "Movement bug Lv 2 (Auto-step forward)");
+    }
+
+    #[test]
+    fn locale_punctuation_helpers_match_language_conventions() {
+        assert_eq!(format_parens("全部", "12", "zh-Hans"), "全部（12）");
+        assert_eq!(format_parens("すべて", "12", "ja"), "すべて（12）");
+        assert_eq!(format_parens("전체", "12", "ko"), "전체 (12)");
+        assert_eq!(format_parens("All", "12", "en"), "All (12)");
+
+        assert_eq!(format_colon("锦标赛入场", "自动", "zh-Hans"), "锦标赛入场：自动");
+        assert_eq!(format_colon("トーナメント演出", "自動", "ja"), "トーナメント演出：自動");
+        assert_eq!(format_colon("토너먼트 연출", "자동", "ko"), "토너먼트 연출: 자동");
+        assert_eq!(format_colon("Tournament Intro", "Auto", "en"), "Tournament Intro: Auto");
     }
 }

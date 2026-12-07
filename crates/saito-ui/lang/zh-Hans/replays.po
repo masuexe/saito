@@ -425,7 +425,7 @@ msgid "Dimming: Guard + Cut-In"
 msgstr "暗转应对：防御 + 打断"
 
 msgid "Weight: Tri-Battle (L→M→H)"
-msgstr "量级：三连战 (轻→中→重)"
+msgstr "量级：三连战（轻→中→重）"
 
 msgid "Weight: Light"
 msgstr "量级：轻量级"
@@ -440,10 +440,10 @@ msgid "Weight: All"
 msgstr "量级：全部"
 
 msgid "Tournament Intro: Auto"
-msgstr "锦标赛入场: 自动"
+msgstr "锦标赛入场：自动"
 
 msgid "Tournament Intro: On"
-msgstr "锦标赛入场: 开"
+msgstr "锦标赛入场：开"
 
 msgid "Cut-In: On"
 msgstr "暗转打断：开启"

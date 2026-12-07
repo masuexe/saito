@@ -56,7 +56,7 @@ msgid "Save replay"
 msgstr "リプレイを保存"
 
 msgid "Delete replay?"
-msgstr "リプレイを削除しますか?"
+msgstr "リプレイを削除しますか？"
 
 # ---- The play queue: replays lined up to be watched one after another, each leaving it once watched (its tab,
 # WATCH's arrow and a replay's menu, an entry's) ----
@@ -81,11 +81,11 @@ msgid "Move down"
 msgstr "下へ移動"
 
 msgid "Clear the queue?"
-msgstr "再生キューをクリアしますか?"
+msgstr "再生キューをクリアしますか？"
 
 # A queue entry whose file is gone: its file's name.
 msgid "Missing: {}"
-msgstr "見つかりません: {}"
+msgstr "見つかりません：{}"
 
 # Watch: WATCH's own word (再生); the arrow beside it opens Add to queue and Play next.
 msgid "The queue is empty. Add replays to it with the arrow beside Watch."
@@ -402,7 +402,7 @@ msgid "Dark Cut-In: Original"
 msgstr "善ダークカットイン：原作"
 
 msgid "ABD Cap: {}"
-msgstr "ABD上限: {}回"
+msgstr "ABD上限：{}回"
 
 msgid "Sunlight: Outdoor"
 msgstr "太陽：屋外"
@@ -423,28 +423,28 @@ msgid "Dimming: Cut-In"
 msgstr "暗転対策：カットイン"
 
 msgid "Dimming: Guard + Cut-In"
-msgstr "暗転対策：ガード＋カットイン"
+msgstr "暗転対策：ガード + カットイン"
 
 msgid "Weight: Tri-Battle (L→M→H)"
-msgstr "階級: トリプル (軽→中→重)"
+msgstr "階級：トリプル（軽→中→重）"
 
 msgid "Weight: Light"
-msgstr "階級: 軽量級"
+msgstr "階級：軽量級"
 
 msgid "Weight: Middle"
-msgstr "階級: 中量級"
+msgstr "階級：中量級"
 
 msgid "Weight: Heavy"
-msgstr "階級: 重量級"
+msgstr "階級：重量級"
 
 msgid "Weight: All"
-msgstr "階級: すべて"
+msgstr "階級：すべて"
 
 msgid "Tournament Intro: Auto"
-msgstr "トーナメント演出: 自動"
+msgstr "トーナメント演出：自動"
 
 msgid "Tournament Intro: On"
-msgstr "トーナメント演出: オン"
+msgstr "トーナメント演出：オン"
 
 msgid "Cut-In: On"
 msgstr "カットイン：オン"

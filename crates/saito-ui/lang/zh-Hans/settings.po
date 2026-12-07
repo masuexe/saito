@@ -174,7 +174,7 @@ msgid "Auto"
 msgstr "自动"
 
 msgid "Auto ({})"
-msgstr "自动 ({})"
+msgstr "自动（{}）"
 
 msgid "Key"
 msgstr "键盘"
@@ -344,7 +344,7 @@ msgid "No records yet."
 msgstr "暂无记录。"
 
 msgid "{} rounds (GBA: {} · LC: {} · NDS: {})"
-msgstr "已记录 {} 局（GBA: {} · 合集: {} · NDS: {}）"
+msgstr "已记录 {} 局（GBA：{} · 合集：{} · NDS：{}）"
 
 msgid "Quick shout"
 msgstr "一键呐喊"
@@ -618,8 +618,8 @@ msgctxt "tcolor"
 msgid "White"
 msgstr "白色"
 
-msgid "Checking name..."
-msgstr "正在验证昵称..."
+msgid "Checking name…"
+msgstr "正在验证昵称…"
 
 msgid "That name is not allowed."
 msgstr "该昵称不可使用。"

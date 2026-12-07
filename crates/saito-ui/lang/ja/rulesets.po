@@ -43,7 +43,7 @@ msgstr "検索"
 
 # The key hint of an item's row.
 msgid "Allow or not"
-msgstr "許可／禁止"
+msgstr "許可/禁止"
 
 # The categories' panel's title.
 msgid "Categories"

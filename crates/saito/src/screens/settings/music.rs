@@ -164,20 +164,22 @@ impl MusicLibrary {
         let fav_count = count_for(Filter::Favorites);
         let tab_all = view.get_tab_all().to_string();
         let tab_fav = view.get_tab_favorites().to_string();
+        let lang = shell.i18n.code;
         let tabs: Vec<Tab> = Filter::ALL
             .iter()
             .map(|&f| {
                 let n = count_for(f);
+                let n_str = n.to_string();
                 let label = match f {
-                    Filter::All => format!("{tab_all} ({n})"),
-                    Filter::Favorites => format!("★ {tab_fav} ({n})"),
-                    Filter::Exe1 => format!("{} ({n})", music::game_badge("exe1", false)),
-                    Filter::Exe2 => format!("{} ({n})", music::game_badge("exe2", false)),
-                    Filter::Exe3 => format!("{} ({n})", music::game_badge("exe3", false)),
-                    Filter::Exe4 => format!("{} ({n})", music::game_badge("exe4", false)),
-                    Filter::Exe5 => format!("{} ({n})", music::game_badge("exe5", false)),
-                    Filter::Exe5Ds => format!("{} ({n})", music::game_badge("exe5", true)),
-                    Filter::Exe6 => format!("{} ({n})", music::game_badge("exe6", false)),
+                    Filter::All => crate::lang::format_parens(&tab_all, &n_str, lang),
+                    Filter::Favorites => crate::lang::format_parens(&format!("★ {tab_fav}"), &n_str, lang),
+                    Filter::Exe1 => crate::lang::format_parens(&music::game_badge("exe1", false), &n_str, lang),
+                    Filter::Exe2 => crate::lang::format_parens(&music::game_badge("exe2", false), &n_str, lang),
+                    Filter::Exe3 => crate::lang::format_parens(&music::game_badge("exe3", false), &n_str, lang),
+                    Filter::Exe4 => crate::lang::format_parens(&music::game_badge("exe4", false), &n_str, lang),
+                    Filter::Exe5 => crate::lang::format_parens(&music::game_badge("exe5", false), &n_str, lang),
+                    Filter::Exe5Ds => crate::lang::format_parens(&music::game_badge("exe5", true), &n_str, lang),
+                    Filter::Exe6 => crate::lang::format_parens(&music::game_badge("exe6", false), &n_str, lang),
                 };
                 let enabled = matches!(f, Filter::All | Filter::Favorites) || n > 0;
                 Tab { text: label.into(), enabled, flagged: false }
@@ -432,7 +434,7 @@ impl MusicLibrary {
                     let label = if cur.is_some() {
                         format_track(&eff)
                     } else {
-                        format!("{default_word} ({})", format_track(&eff))
+                        crate::lang::format_parens(&default_word, &format_track(&eff), shell.i18n.code)
                     };
                     (name, eff == entry.key, label)
                 }
@@ -442,7 +444,7 @@ impl MusicLibrary {
                     let label = if cur.is_some() {
                         format_track(&eff)
                     } else {
-                        format!("{default_word} ({})", format_track(&eff))
+                        crate::lang::format_parens(&default_word, &format_track(&eff), shell.i18n.code)
                     };
                     (view.get_slot_submenu_name().to_string(), eff == entry.key, label)
                 }

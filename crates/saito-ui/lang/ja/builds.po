@@ -493,7 +493,7 @@ msgstr "これ以上入りません"
 # ---- What is wrong with a build, each kind with its numbers.
 
 msgid "{} chips, a folder has {}"
-msgstr "チップが{}枚 (フォルダは{}枚)"
+msgstr "チップが{}枚（フォルダは{}枚）"
 
 msgid "{} can't be in a folder"
 msgstr "{}はフォルダに入れられません"
@@ -503,28 +503,28 @@ msgstr "{}にコード{}はありません"
 
 # How many, a chip's name, the most a folder holds ("5 Cannon, limit 4").
 msgid "{} {}, limit {}"
-msgstr "{1}が{0}枚 (上限{2}枚)"
+msgstr "{1}が{0}枚（上限{2}枚）"
 
 msgid "{} Giga chips, limit {}"
-msgstr "ギガが{}枚 (上限{}枚)"
+msgstr "ギガが{}枚（上限{}枚）"
 
 msgid "{} Mega chips, limit {}"
-msgstr "メガが{}枚 (上限{}枚)"
+msgstr "メガが{}枚（上限{}枚）"
 
 msgid "{} Dark chips, limit {}"
-msgstr "ダークが{}枚 (上限{}枚)"
+msgstr "ダークが{}枚（上限{}枚）"
 
 msgid "{} *-code chips, limit {}"
-msgstr "*コードが{}枚 (上限{}枚)"
+msgstr "*コードが{}枚（上限{}枚）"
 
 msgid "{} chips, limit {}"
-msgstr "{}枚 (上限{}枚)"
+msgstr "{}枚（上限{}枚）"
 
 msgid "{} is {} MB, Regular memory is {} MB"
-msgstr "{}は{} MB (レギュラーメモリは{} MB)"
+msgstr "{}は{} MB（レギュラーメモリは{} MB）"
 
 msgid "Tag chips are {} MB, Tag memory is {} MB"
-msgstr "タッグチップは{} MB (タッグメモリは{} MB)"
+msgstr "タッグチップは{} MB（タッグメモリは{} MB）"
 
 msgid "The Regular chip's slot is empty"
 msgstr "レギュラーチップのスロットが空です"
@@ -548,7 +548,7 @@ msgid "Something is there twice"
 msgstr "同じものが2つあります"
 
 msgid "{} MB, limit {}"
-msgstr "{} MB (上限{} MB)"
+msgstr "{} MB（上限{} MB）"
 
 msgid "A piece is off the board"
 msgstr "ボードからはみ出したパーツがあります"
@@ -756,7 +756,7 @@ msgid "Common Rules (All Versions)"
 msgstr "共通ルール（全バージョン）"
 
 msgid "• Pool capacity: Standard/Dark pool holds up to 16 unique chips with 4×, 4×, 2×, 2×, 1×12 weights (24 slots), plus up to 5 Mega, 1 Giga, and 1 Program Advance.\n• Legality notices: Some chips cannot be recorded in normal play (22 in EXE4, 82 in EXE5; marked yellow in the editor). In EXE4, DarkSword is required in Standard unless all 16 Standard slots are full.\n• Tracking & cap: ABD Mega/Giga/Dark/PA chip uses per round are logged automatically (exportable as LOG/CSV/JSONL in Settings). Hosts may also enable a per-round ABD Cap (default 5; 3 matches official EXE5 tournament rules) to disable a chip for the rest of the round once reached."
-msgstr "• 枠構成：スタンダード／ダーク枠は最大16種を 4×・4×・2×・2×・1×12 で配分（計24枠）、加えてメガ5枠・ギガ1枠・PA1枠を持ちます。\n• 不正データ警告：通常プレイでABDに記録できないチップ（EXE4は22種、EXE5は82種）は黄色警告で表示されます。EXE4ではスタンダード16枠が未充足の場合、ダークソードが必須です。\n• 集計と上限：各ラウンドでのABDによるメガ・ギガ・ダーク・PA使用回数は自動記録されます（設定からLOG/CSV/JSONL出力可能）。ホストは回数上限（既定5回、3回はEXE5公式大会基準）も設定でき、到達したチップはそのラウンド中使用されなくなります。"
+msgstr "• 枠構成：スタンダード/ダーク枠は最大16種を 4×・4×・2×・2×・1×12 で配分（計24枠）、加えてメガ5枠・ギガ1枠・PA1枠を持ちます。\n• 不正データ警告：通常プレイでABDに記録できないチップ（EXE4は22種、EXE5は82種）は黄色警告で表示されます。EXE4ではスタンダード16枠が未充足の場合、ダークソードが必須です。\n• 集計と上限：各ラウンドでのABDによるメガ・ギガ・ダーク・PA使用回数は自動記録されます（設定からLOG/CSV/JSONL出力可能）。ホストは回数上限（既定5回、3回はEXE5公式大会基準）も設定でき、到達したチップはそのラウンド中使用されなくなります。"
 
 msgid "Original (GBA)"
 msgstr "オリジナル（GBA）"
@@ -768,13 +768,13 @@ msgid "Legacy Collection (EXE4 & EXE5)"
 msgstr "アドコレ版（Legacy Collection・EXE4 / EXE5）"
 
 msgid "[Dark Chip Priority Penalty]\nDark Chips in the Standard pool cannot occupy the top 4 slots and are adjusted at battle start:\n• 4+ non-Dark Standard chips: Dark Chips in the top 4 swap with non-Dark chips behind them into 1× slots.\n• 3 non-Dark Standard chips: They take slots 1–3, and the first Dark Chip moves to slot 4 (2×).\n• Fewer than 3 non-Dark Standard chips: Only when a Dark Chip is present are empty spots in slots 1–3 padded with Cannon, MiniBomb, and AirShot (builds with 3+ non-Dark Standard chips never trigger padding and do not need all 16 slots filled).\n\n[High-Class Unlock Thresholds]\nUnlocked by total unique Standard + Dark chip count (Mega slots are governed only by this threshold):\n• Mega: 1 / 2 / 3 / 4 / 5 slots unlock at 3 / 6 / 10 / 14 / 16 types.\n• Giga & Program Advance: Unlock at 12 types."
-msgstr "【ダークチップ降格】\nスタンダード枠のダークチップは上位4枠に入れず、対戦開始時に自動調整されます：\n• 非ダークのスタンダードが4種以上：上位4枠のダークチップは後方の非ダークと入れ替わり、1×枠に下がります。\n• 非ダークのスタンダードが3種：非ダーク3種が1〜3枠に入り、最初のダークチップは4枠目（2×）になります。\n• 非ダークのスタンダードが3種未満：ダークチップが含まれる場合のみ、1〜3枠の空きにキャノン・ミニボム・エアシュートが順に補填されます（非ダークが3種以上あれば補填されず、16枠すべてを埋める必要はありません）。\n\n【上位チップ解放条件】\nスタンダード＋ダークの合計種類数で解放（メガ枠はこの条件のみ適用）：\n• メガ：3 / 6 / 10 / 14 / 16 種で 1 / 2 / 3 / 4 / 5 枠解放。\n• ギガ・PA：12 種で解放。"
+msgstr "【ダークチップ降格】\nスタンダード枠のダークチップは上位4枠に入れず、対戦開始時に自動調整されます：\n• 非ダークのスタンダードが4種以上：上位4枠のダークチップは後方の非ダークと入れ替わり、1×枠に下がります。\n• 非ダークのスタンダードが3種：非ダーク3種が1〜3枠に入り、最初のダークチップは4枠目（2×）になります。\n• 非ダークのスタンダードが3種未満：ダークチップが含まれる場合のみ、1〜3枠の空きにキャノン・ミニボム・エアシュートが順に補填されます（非ダークが3種以上あれば補填されず、16枠すべてを埋める必要はありません）。\n\n【上位チップ解放条件】\nスタンダード + ダークの合計種類数で解放（メガ枠はこの条件のみ適用）：\n• メガ：3 / 6 / 10 / 14 / 16 種で 1 / 2 / 3 / 4 / 5 枠解放。\n• ギガ・PA：12 種で解放。"
 
 msgid "Double Team DS (5DS — EXE5 Only)"
 msgstr "5DS版（ダブルチームDS・EXE5限定）"
 
 msgid "[Auto-Sort by Internal ID]\n• Standard/Dark and Mega pools ignore manual order and sort ascending by internal chip ID at battle start.\n• Chips with lower internal IDs automatically take the top 4 slots (4×, 4×, 2×, 2×).\n\n[Post-Chip Buster Cooldown]\n• After using any of the following chips, the AI enters a cooldown (8 decision ticks, forcing 7 consecutive buster runs before attempting chips again):\n  Any Dark Chip, SearchMan (V1/SP/DS), ShakPar 1–3, BigNoise."
-msgstr "【内部ID昇順での自動ソート】\n• スタンダード／ダーク枠とメガ枠は手動順を使わず、対戦開始時に内部チップID昇順へ自動並び替えされます。\n• 内部IDが若いチップほど自動的に上位4枠（4×・4×・2×・2×）に入ります。\n\n【特定チップ後の強制バスター冷却】\n• 以下のチップ使用後、AIは冷却状態に入ります（8回判定の冷却に入り、7回連続でバスター行動を行ってから通常出牌に戻ります）：\n  全ダークチップ、サーチマン（無印/SP/DS）、シビレパルサー1〜3、ビッグノイズ。"
+msgstr "【内部ID昇順での自動ソート】\n• スタンダード/ダーク枠とメガ枠は手動順を使わず、対戦開始時に内部チップID昇順へ自動並び替えされます。\n• 内部IDが若いチップほど自動的に上位4枠（4×・4×・2×・2×）に入ります。\n\n【特定チップ後の強制バスター冷却】\n• 以下のチップ使用後、AIは冷却状態に入ります（8回判定の冷却に入り、7回連続でバスター行動を行ってから通常出牌に戻ります）：\n  全ダークチップ、サーチマン（無印/SP/DS）、シビレパルサー1〜3、ビッグノイズ。"
 
 msgid "Copy"
 msgstr "コピー"
@@ -810,7 +810,7 @@ msgid "{}/{} unlocked"
 msgstr "{}/{} 枠解放"
 
 msgid "Need {} ({}/{})"
-msgstr "{}種必要 ({}/{})"
+msgstr "{}種必要（{}/{}）"
 
 msgid "Unlocked"
 msgstr "解放済み"
@@ -951,13 +951,13 @@ msgid "{} compatible"
 msgstr "{} 対応"
 
 msgid "Off-color ({}) · uses ModTools"
-msgstr "別色 ({}) · 改造ツール使用"
+msgstr "別色（{}）· 改造ツール使用"
 
 msgid "Off-color · uses ModTools"
 msgstr "別色 · 改造ツール使用"
 
 msgid "Off-color ({}) · ModTools full"
-msgstr "別色 ({}) · 改造ツール使用中"
+msgstr "別色（{}）· 改造ツール使用中"
 
 msgid "Off-color · ModTools full"
 msgstr "別色 · 改造ツール使用中"
@@ -966,16 +966,16 @@ msgid "No EX Code equipped"
 msgstr "EXコード未選択"
 
 msgid "EX: {}"
-msgstr "EX: {}"
+msgstr "EX：{}"
 
 msgid "Bypass: {} ({})"
-msgstr "解除: {} ({})"
+msgstr "解除：{}（{}）"
 
 msgid "Bypass: {}"
-msgstr "解除: {}"
+msgstr "解除：{}"
 
 msgid "{} × EX: {}"
-msgstr "{} × EX: {}"
+msgstr "{} × EX：{}"
 
 msgid "Off-color {}/{}"
 msgstr "別色 {}/{}"
@@ -987,7 +987,7 @@ msgid "Active with no side-effect bug"
 msgstr "バグなしで有効"
 
 msgid "Side effect: {} (not cleared by BugStop)"
-msgstr "バグ: {}（バグストッパー無効）"
+msgstr "バグ：{}（バグストッパー無効）"
 
 msgid "Error Code auto-bypassed · remove off-color program to use EX Code"
 msgstr "エラーコード自動解除中 · 別色を外すとEXコードが使えます"
@@ -1030,7 +1030,7 @@ msgstr "絞り込み"
 
 msgctxt "card-filter"
 msgid "Filter ({})"
-msgstr "絞り込み ({})"
+msgstr "絞り込み（{}）"
 
 msgctxt "card-filter"
 msgid "HP"
@@ -1323,7 +1323,7 @@ msgstr "1 戦 1 回のルールです。追加セットは引きやすさ向上�
 
 msgctxt "pa"
 msgid "Need {} empty slots ({} free)"
-msgstr "空き枠不足（{} 枠必要／残り {} 枠）"
+msgstr "空き枠不足（{} 枠必要 / 残り {} 枠）"
 
 msgctxt "pa"
 msgid "Mega limit (+{}, {}/{})"
@@ -1418,8 +1418,8 @@ msgstr "項目ブロック"
 msgid "Separator"
 msgstr "区切り文字"
 
-msgid "Custom format"
-msgstr "カスタム書式"
+msgid "Custom format ({})"
+msgstr "カスタム書式（{}）"
 
 msgid "Fill"
 msgstr "反映"

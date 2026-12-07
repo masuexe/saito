@@ -162,7 +162,7 @@ msgid "Different versions"
 msgstr "バージョンが違います"
 
 msgid "This build can't be used: {}."
-msgstr "この構築は使えません: {}。"
+msgstr "この構築は使えません：{}。"
 
 msgid "This build can't be used"
 msgstr "この構築は使えません"

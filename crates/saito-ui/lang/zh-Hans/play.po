@@ -466,10 +466,10 @@ msgid "CS Prob Fix: All Fixed"
 msgstr "CS概率修复：全部修复"
 
 msgid "CS Prob Fix: Custom ({}/{})"
-msgstr "CS概率修复：自定义 ({}/{})"
+msgstr "CS概率修复：自定义（{}/{}）"
 
 msgid "Custom ({}/{})"
-msgstr "自定义 ({}/{})"
+msgstr "自定义（{}/{}）"
 
 msgid "Battle Default"
 msgstr "对战默认"
@@ -527,10 +527,10 @@ msgid "Reg {}/30 MB · Tag {}/60 MB"
 msgstr "常规 {}/30 MB · 配组 {}/60 MB"
 
 msgid "Reg (R)"
-msgstr "常规 (R)"
+msgstr "常规（R）"
 
 msgid "Tag (T)"
-msgstr "配组 (T)"
+msgstr "配组（T）"
 
 msgid "Select a second chip to complete the Tag pair (max 60 MB total)."
 msgstr "请选择第二枚芯片完成配组（总计上限 60 MB）。"
@@ -645,7 +645,7 @@ msgid "Weight: {}"
 msgstr "量级：{}"
 
 msgid "Tri-Battle (L→M→H)"
-msgstr "三连战 (轻→中→重)"
+msgstr "三连战（轻→中→重）"
 
 msgid "Light"
 msgstr "轻量级"
@@ -660,7 +660,7 @@ msgid "All"
 msgstr "全部"
 
 msgid "Tournament Intro: {}"
-msgstr "锦标赛入场: {}"
+msgstr "锦标赛入场：{}"
 
 msgid "Cut-In: {}"
 msgstr "暗转打断：{}"

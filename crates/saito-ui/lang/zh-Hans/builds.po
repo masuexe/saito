@@ -808,7 +808,7 @@ msgid "{}/{} unlocked"
 msgstr "已解锁 {}/{}"
 
 msgid "Need {} ({}/{})"
-msgstr "需满 {} 种 ({}/{})"
+msgstr "需满 {} 种（{}/{}）"
 
 msgid "Unlocked"
 msgstr "已解锁"
@@ -949,13 +949,13 @@ msgid "{} compatible"
 msgstr "{} 兼容"
 
 msgid "Off-color ({}) · uses ModTools"
-msgstr "异色 ({}) · 占用改造工具"
+msgstr "异色（{}）· 占用改造工具"
 
 msgid "Off-color · uses ModTools"
 msgstr "异色 · 占用改造工具"
 
 msgid "Off-color ({}) · ModTools full"
-msgstr "异色 ({}) · 改造工具已满"
+msgstr "异色（{}）· 改造工具已满"
 
 msgid "Off-color · ModTools full"
 msgstr "异色 · 改造工具已满"
@@ -964,16 +964,16 @@ msgid "No EX Code equipped"
 msgstr "未选择 EX代码"
 
 msgid "EX: {}"
-msgstr "EX: {}"
+msgstr "EX：{}"
 
 msgid "Bypass: {} ({})"
-msgstr "绕过: {} ({})"
+msgstr "绕过：{}（{}）"
 
 msgid "Bypass: {}"
-msgstr "绕过: {}"
+msgstr "绕过：{}"
 
 msgid "{} × EX: {}"
-msgstr "{} × EX: {}"
+msgstr "{} × EX：{}"
 
 msgid "Off-color {}/{}"
 msgstr "异色 {}/{}"
@@ -985,7 +985,7 @@ msgid "Active with no side-effect bug"
 msgstr "已生效，无副作用BUG"
 
 msgid "Side effect: {} (not cleared by BugStop)"
-msgstr "副作用: {}（无法被BUG停止器消除）"
+msgstr "副作用：{}（无法被BUG停止器消除）"
 
 msgid "Error Code auto-bypassed · remove off-color program to use EX Code"
 msgstr "已自动绕过错误代码 · 移除异色程序后可选 EX代码"
@@ -1028,7 +1028,7 @@ msgstr "筛选"
 
 msgctxt "card-filter"
 msgid "Filter ({})"
-msgstr "筛选 ({})"
+msgstr "筛选（{}）"
 
 msgctxt "card-filter"
 msgid "HP"
@@ -1416,8 +1416,8 @@ msgstr "字段积木"
 msgid "Separator"
 msgstr "分隔符"
 
-msgid "Custom format"
-msgstr "自定义格式"
+msgid "Custom format ({})"
+msgstr "自定义格式（{}）"
 
 msgid "Fill"
 msgstr "套用"
