@@ -1372,6 +1372,9 @@ impl Shell {
             self.scale.ground = units;
             ui.global::<saito_ui::Shell>().set_patterns(crate::look::patterns(units.0, units.1));
         }
+        if resized || turned {
+            self.close_picker();
+        }
         turned
     }
 }
@@ -2232,8 +2235,12 @@ impl App {
 
     /// The window's size or the display's scale changed: the layout is fitted to it before the next frame.
     pub fn resized(&mut self) {
-        if self.shell.fit_window() {
+        let had_picker = self.shell.picker_open();
+        let turned = self.shell.fit_window();
+        if turned {
             self.shell.refresh();
+        }
+        if turned || (had_picker && !self.shell.picker_open()) {
             self.settle();
         }
         // (In the browser, an edit's input goes where its field is laid out now: after the layout has placed it.)
