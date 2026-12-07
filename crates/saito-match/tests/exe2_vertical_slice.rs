@@ -6996,3 +6996,339 @@ fn exe2_s258_sprite_animation_mechanic_and_sfx_regressions() {
         assert_eq!(b_hs.objects.get(p1_h).hp, 1000, "FtrSword/KngtSwrd/HeroSwrd must fizzle in HubStyle per ROM");
     }
 }
+
+#[test]
+fn exe2_s262_s264_s265_s266_gospel_bass_and_dimming_fixes() {
+    use saito_battle::object::ObjectRef;
+    use saito_battle::object::sprite::Shadow;
+    use saito_battle::sound::SoundCue;
+    use std::collections::HashSet;
+
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let normal_side = builds.new_build(&content, "").unwrap();
+    let idle = PlayerTick::default();
+    let idle_pair = [idle.clone(), idle.clone()];
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let snd_name = |cue: &SoundCue| -> Option<&str> {
+        match cue {
+            SoundCue::Effect(id) => content.assets.sounds.get(id.0 as usize).map(String::as_str),
+            _ => None,
+        }
+    };
+    let make_styled = |style: &str, entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = normal_side.clone();
+        builds.take_preset(&content, &mut s, "style_type", style).unwrap();
+        s.set_folder(&content, &make_folder(&content, entries, ("cannon", 'A'), reg)).unwrap();
+        s
+    };
+
+    // 1. S-262: Gospel body part 1 (10-58) uses Shadow::Ground (layer 3) while parts 2/3 use Shadow::WithSprite,
+    //    all at dy=-2, dz=-2 relative to Gospel head, AND Gospel breath spawns <= 3 hit sparks total against BblWrap.
+    {
+        let p0 = make_styled("normal", &[("firegspl", 'X'); 5], Some(0));
+        let p1 = make_styled("normal", &[("bblwrap", 'B'); 5], Some(0));
+        let mut m = Match { sides: [p0, p1], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, 401), content.clone());
+        let (mut p0_picked, mut p1_picked) = (false, false);
+        let mut started = false;
+        for _ in 0..500 {
+            let i0 = if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+                let s = b.custom.sides[0].screen.as_ref().unwrap();
+                if s.phase.is_picking() && !p0_picked {
+                    p0_picked = true;
+                    PlayerTick { choice: Some(ScreenChoice::Pick(0)), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            let i1 = if b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+                let s = b.custom.sides[1].screen.as_ref().unwrap();
+                if s.phase.is_picking() && !p1_picked {
+                    p1_picked = true;
+                    PlayerTick { choice: Some(ScreenChoice::Pick(0)), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            b.tick(&[i0, i1], TickEvents::default());
+            if !b.paused && b.round.battle_time > 15 {
+                b.tick(&idle_pair, TickEvents::default());
+                started = true;
+                break;
+            }
+        }
+        assert!(started, "battle failed to enter active fight phase for Gospel vs BblWrap");
+        // Activate P1's BblWrap first, then wait out dimming, then cast P0's FireGspl.
+        b.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        for _ in 0..80 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+
+        let mut active_sparks: HashSet<ObjectRef> = HashSet::new();
+        let mut total_sparks = 0usize;
+        let mut checked_bodies = [false; 3];
+        for _ in 0..380 {
+            b.tick(&idle_pair, TickEvents::default());
+            let mut head_pos = None;
+            let mut current_sparks = HashSet::new();
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if spr_name(sp) == Some("gospel") {
+                    head_pos = Some(b.objects.get(r).pos);
+                }
+                if b.local_kind_key(r) == "engine/spark" {
+                    current_sparks.insert(r);
+                    if !active_sparks.contains(&r) {
+                        total_sparks += 1;
+                    }
+                }
+            }
+            active_sparks = current_sparks;
+            if let Some(hp) = head_pos {
+                for r in b.objects.in_order() {
+                    let sp = b.objects.sprite(r);
+                    let pos = b.objects.get(r).pos;
+                    match spr_name(sp) {
+                        Some("gospel-body-1") => {
+                            assert_eq!(sp.look.shadow, Shadow::Ground, "10-58 must render ground shadow on layer 3");
+                            assert_eq!((pos.y - hp.y, pos.z - hp.z), (-2 * 0x1_0000, -2 * 0x1_0000));
+                            checked_bodies[0] = true;
+                        }
+                        Some("gospel-body-2") => {
+                            assert_eq!(sp.look.shadow, Shadow::WithSprite, "10-59 must use Shadow::WithSprite");
+                            assert_eq!((pos.y - hp.y, pos.z - hp.z), (-2 * 0x1_0000, -2 * 0x1_0000));
+                            checked_bodies[1] = true;
+                        }
+                        Some("gospel-body-3") => {
+                            assert_eq!(sp.look.shadow, Shadow::WithSprite, "10-5a must use Shadow::WithSprite");
+                            assert_eq!((pos.y - hp.y, pos.z - hp.z), (-2 * 0x1_0000, -2 * 0x1_0000));
+                            checked_bodies[2] = true;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        assert!(checked_bodies.iter().all(|&x| x), "must inspect all 3 Gospel body parts: {checked_bodies:?}");
+        assert!(total_sparks >= 1 && total_sparks <= 3, "Gospel breath must spawn at most 1 spark per segment (got {total_sparks})");
+    }
+
+    // 2. S-264: Bass (`F`) charge spawns AFTER anim 5 at z=0 pal 0 hflip=true, disappears on anim 7,
+    //    waves respawn fresh per column with sparks.breaking (hit-spark anim 8) & 20 bass-shot SFX!
+    {
+        let p0 = make_styled("normal", &[("bass", 'F'); 5], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &normal_side, &[ScreenChoice::Pick(0)], 402);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+
+        let mut saw_bass_a5_before_charge = false;
+        let mut saw_charge = false;
+        let mut wave_max_steps = 0u32;
+        let mut wave_spawns = 0usize;
+        let mut active_waves: HashSet<ObjectRef> = HashSet::new();
+        let mut saw_breaking_spark = false;
+        let mut saw_explosion_spark = false;
+        let mut bass_shot_sfx_count = 0usize;
+
+        for _ in 0..420 {
+            b.tick(&idle_pair, TickEvents::default());
+            for cue in b.sound_cues() {
+                if snd_name(cue) == Some("bass-shot") {
+                    bass_shot_sfx_count += 1;
+                }
+            }
+            let mut bass_anim = None;
+            let mut current_waves = HashSet::new();
+            let mut charge_vis_now = false;
+            let mut charge_obj_now = false;
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                let key = b.local_kind_key(r);
+                if spr_name(sp) == Some("bass") {
+                    bass_anim = Some(b.objects.get(r).anim);
+                }
+                if key == "navis/bass-charge" {
+                    charge_obj_now = true;
+                    if b.visible_to(r, 0) {
+                        charge_vis_now = true;
+                        saw_charge = true;
+                        assert!(saw_bass_a5_before_charge, "bass-charge must wait for Bass anim 5");
+                        assert_eq!(b.objects.get(r).pos.z, 0, "bass-charge must sit at z=0");
+                        assert_eq!(sp.look.shadow, Shadow::WithSprite);
+                        assert_eq!(sp.look.palette, 0, "bass-charge must use palette 0");
+                        assert!(sp.look.hflip, "side-0 bass-charge must hflip (alliance ^ 1)");
+                    }
+                }
+                if key == "navis/bass-wave" {
+                    current_waves.insert(r);
+                    if !active_waves.contains(&r) {
+                        wave_spawns += 1;
+                    }
+                    wave_max_steps = wave_max_steps.max(sp.steps);
+                }
+                if key == "engine/spark" {
+                    match spr_name(sp) {
+                        Some("hit-spark") if b.objects.get(r).anim == 8 => saw_breaking_spark = true,
+                        Some("explosion") => saw_explosion_spark = true,
+                        _ => {}
+                    }
+                }
+            }
+            if bass_anim == Some(5) && !charge_vis_now {
+                saw_bass_a5_before_charge = true;
+            }
+            if matches!(bass_anim, Some(7 | 8)) {
+                assert!(!charge_vis_now, "bass-charge must hide immediately on anim 7/8");
+            }
+            if bass_anim == Some(8) {
+                assert!(!charge_obj_now, "bass-charge object must be freed before anim 8");
+            }
+            active_waves = current_waves;
+        }
+        assert!(saw_charge, "Bass must spawn navis/bass-charge");
+        assert!(wave_spawns > 20, "Bass waves must respawn fresh per column (saw {wave_spawns} spawns)");
+        assert!(wave_max_steps <= 8, "Each per-panel Bass wave must reset before anim 1 ends (max steps={wave_max_steps})");
+        assert!(saw_breaking_spark, "Bass wave hit must spawn sparks.breaking (hit-spark anim 8)");
+        assert!(!saw_explosion_spark, "Bass wave hit must NOT spawn sparks.blast explosion");
+        assert_eq!(bass_shot_sfx_count, 20, "Bass must play SFX 0xE0 once per shot (20 total)");
+    }
+
+    // 3. S-265: FireGspl killing 1000-HP WoodCustom opponent (600 * 2 = 1200) finishes full Gospel animation with all 3 body parts intact.
+    {
+        let p0 = make_styled("normal", &[("firegspl", 'X'); 5], Some(0));
+        let mut p1 = make_styled("custom", &[], None);
+        builds.take_preset(&content, &mut p1, "style_element", "wood").unwrap();
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &p1, &[ScreenChoice::Pick(0)], 403);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+
+        let p1_obj = b.player(1).unwrap();
+        let mut breath_ticks_after_ko = 0usize;
+        let mut saw_undim = false;
+        let mut outcome = None;
+        for _ in 0..800 {
+            b.tick(&idle_pair, TickEvents { link_closed: true, ..Default::default() });
+            if let Some(end) = b.round_end().cloned() {
+                outcome = Some(end);
+                break;
+            }
+            let dead = b.objects.get(p1_obj).hp == 0;
+            let mut has_breath = false;
+            let mut body_count = 0usize;
+            for r in b.objects.in_order() {
+                if b.visible_to(r, 0) {
+                    let s = spr_name(b.objects.sprite(r));
+                    if s == Some("gospel-breath") {
+                        has_breath = true;
+                    }
+                    if matches!(s, Some("gospel-body-1" | "gospel-body-2" | "gospel-body-3")) {
+                        body_count += 1;
+                    }
+                }
+            }
+            if dead && has_breath {
+                assert_eq!(body_count, 3, "Gospel killing blow must keep all 3 body parts visible during breath!");
+                breath_ticks_after_ko += 1;
+            }
+            if breath_ticks_after_ko > 0 && !b.is_dimmed() {
+                saw_undim = true;
+            }
+        }
+        assert!(breath_ticks_after_ko > 100, "Gospel must continue full breath after KO (got {breath_ticks_after_ko}f)");
+        assert!(saw_undim, "FireGspl must finish dimming cleanly after KO");
+        let won = matches!(&outcome, Some(RoundEnd::Over(BattleResult::Won)))
+            || matches!(&outcome, Some(RoundEnd::NextRound { score, .. }) if score.wins == 1 && score.losses == 0);
+        assert!(won, "FireGspl KO must end round as P0 win, got {outcome:?}");
+    }
+
+    // 4. S-265 + S-266: Darkness PA killing opponent via Gospel breath keeps all 3 body parts and never softlocks!
+    {
+        let p0 = make_styled(
+            "normal",
+            &[
+                ("bassv3", 'X'), ("bassv3", 'X'), ("bassv3", 'X'), ("bassv3", 'X'), ("bassv3", 'X'),
+                ("antinavi", 'X'), ("antinavi", 'X'), ("antinavi", 'X'), ("antinavi", 'X'), ("antinavi", 'X'),
+                ("firegspl", 'X'), ("firegspl", 'X'), ("firegspl", 'X'), ("firegspl", 'X'), ("firegspl", 'X'),
+            ],
+            None,
+        );
+        let bs_h = ids::chip(&content, "exe2", "bassv3").unwrap();
+        let an_h = ids::chip(&content, "exe2", "antinavi").unwrap();
+        let fg_h = ids::chip(&content, "exe2", "firegspl").unwrap();
+        let mut tested = false;
+        for seed in 1..=80u32 {
+            let mut m = Match { sides: [p0.clone(), normal_side.clone()], ..Match::empty(&content, "exe2").unwrap() };
+            m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+            let mut probe = Battle::new(m.round(&content, seed), content.clone());
+            for _ in 0..200 {
+                probe.tick(&idle_pair, TickEvents::default());
+                if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+            let bs = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == bs_h));
+            let an = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == an_h));
+            let fg = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == fg_h));
+            if let (Some(bs), Some(an), Some(fg)) = (bs, an, fg) {
+                let (mut b, _, _) = start_fight_with_picks(
+                    &content,
+                    &p0,
+                    &normal_side,
+                    &[ScreenChoice::Pick(bs as u8), ScreenChoice::Pick(an as u8), ScreenChoice::Pick(fg as u8)],
+                    seed,
+                );
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+                let p1_obj = b.player(1).unwrap();
+                let mut breath_ticks_after_ko = 0usize;
+                let mut saw_undim = false;
+                let mut outcome = None;
+                for _ in 0..950 {
+                    b.tick(&idle_pair, TickEvents { link_closed: true, ..Default::default() });
+                    if let Some(end) = b.round_end().cloned() {
+                        outcome = Some(end);
+                        break;
+                    }
+                    let dead = b.objects.get(p1_obj).hp == 0;
+                    let mut has_breath = false;
+                    let mut body_count = 0usize;
+                    for r in b.objects.in_order() {
+                        if b.visible_to(r, 0) {
+                            let s = spr_name(b.objects.sprite(r));
+                            if s == Some("gospel-breath") {
+                                has_breath = true;
+                            }
+                            if matches!(s, Some("gospel-body-1" | "gospel-body-2" | "gospel-body-3")) {
+                                body_count += 1;
+                            }
+                        }
+                    }
+                    if dead && has_breath {
+                        assert_eq!(body_count, 3, "Darkness Gospel breath after KO must keep all 3 body parts");
+                        breath_ticks_after_ko += 1;
+                    }
+                    if breath_ticks_after_ko > 0 && !b.is_dimmed() {
+                        saw_undim = true;
+                    }
+                }
+                assert!(breath_ticks_after_ko > 100, "Darkness Gospel breath must finish after KO (got {breath_ticks_after_ko}f)");
+                assert!(saw_undim, "Darkness PA must undim after lethal Gospel breath (S-266 no softlock)");
+                let won = matches!(&outcome, Some(RoundEnd::Over(BattleResult::Won)))
+                    || matches!(&outcome, Some(RoundEnd::NextRound { score, .. }) if score.wins == 1 && score.losses == 0);
+                assert!(won, "Darkness KO must end round as P0 win, got {outcome:?}");
+                tested = true;
+                break;
+            }
+        }
+        assert!(tested, "must test lethal Darkness PA within 80 seeds");
+    }
+}

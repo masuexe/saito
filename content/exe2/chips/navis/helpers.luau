@@ -450,9 +450,9 @@ local COMPANION_SPECS: { [number]: CompanionSpec } = {
     [3] = { sprite = helpers.SPR.snakeman_pot, shadow = "ground", faces_right = false, dy = -1, dz = 0, sync_anim = false, sync_shader = false },
     [4] = { sprite = helpers.SPR.thunderman_cloud, shadow = "with_sprite", faces_right = false, dy = -1, dz = -1, sync_anim = true, sync_shader = false },
     [5] = { sprite = helpers.SPR.bass_cape, shadow = "with_sprite", faces_right = false, dy = 0, dz = 0, sync_anim = true, sync_shader = false },
-    [6] = { sprite = helpers.SPR.gospel_body_1, shadow = "with_sprite", faces_right = false, dy = -2, dz = -2, sync_anim = true, sync_shader = true },
-    [7] = { sprite = helpers.SPR.gospel_body_2, shadow = "with_sprite", faces_right = false, dy = -3, dz = -3, sync_anim = true, sync_shader = true },
-    [8] = { sprite = helpers.SPR.gospel_body_3, shadow = "with_sprite", faces_right = false, dy = -4, dz = -4, sync_anim = true, sync_shader = true },
+    [6] = { sprite = helpers.SPR.gospel_body_1, shadow = "ground", faces_right = false, dy = -2, dz = -2, sync_anim = true, sync_shader = true },
+    [7] = { sprite = helpers.SPR.gospel_body_2, shadow = "with_sprite", faces_right = false, dy = -2, dz = -2, sync_anim = true, sync_shader = true },
+    [8] = { sprite = helpers.SPR.gospel_body_3, shadow = "with_sprite", faces_right = false, dy = -2, dz = -2, sync_anim = true, sync_shader = true },
 }
 
 type CompanionState = { comp_id: number, owner_tag: number }
@@ -482,7 +482,7 @@ local NAVI_COMPANION_KIND = new.kind {
         local spec = COMPANION_SPECS[s.comp_id]
         if l == "init" then
             local owner = me.related1
-            if not owner or not spec or battle.over() then
+            if not owner or not spec then
                 me:free()
                 return
             end
@@ -503,7 +503,6 @@ local NAVI_COMPANION_KIND = new.kind {
             if
                 not owner
                 or not spec
-                or battle.over()
                 or owner.lifecycle == "destroy"
                 or owner.action >= POST_WAIT
                 or (s.owner_tag ~= 0 and owner.element ~= s.owner_tag)
@@ -540,8 +539,8 @@ function helpers.spawn_companion(owner: Object, comp_id: number, owner_tag: numb
 end
 
 function helpers.spawn_gospel_bodies(owner: Object, owner_tag: number?)
-    helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_1, owner_tag)
     helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_2, owner_tag)
+    helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_1, owner_tag)
     helpers.spawn_companion(owner, helpers.COMPANION.GOSPEL_BODY_3, owner_tag)
 end
 
@@ -598,7 +597,7 @@ GOSPEL_BREATH_KIND = new.kind {
         local l = me.lifecycle
         local s = me.state :: GospelBreathState
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if not field.valid(me.panel_x, me.panel_y) then
                 me:free()
                 return
             end
@@ -637,14 +636,8 @@ GOSPEL_BREATH_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
-            if battle.over() then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
             if not s.hit_once and c.hit_flags ~= 0 then
+                me:hit_spark()
                 s.hit_once = true
                 c:set_region(nil)
             end

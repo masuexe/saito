@@ -611,7 +611,6 @@ local LANCE_SPEAR_KIND = new.kind {
         elseif l == "update" then
             local c = me.collision
             c:remove()
-            me:hit_spark()
             if battle.over() then
                 c:set_region(nil)
                 me.visible = false
@@ -620,6 +619,7 @@ local LANCE_SPEAR_KIND = new.kind {
             end
             local s = me.state :: LanceSpearState
             if not s.hit_done and c.hit_flags ~= 0 then
+                me:hit_spark()
                 s.hit_done = true
                 c:set_region(nil)
             end
