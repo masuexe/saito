@@ -19,24 +19,24 @@ This document specifies saito's built-in **HD Vector PET (`pet-hd`)** theme and 
 
 | Theme ID | Display Name (zh-Hans / ja / ko) | Description |
 | :--- | :--- | :--- |
-| `pet-hd` (default) | 高清 PET / HD PET / HD PET | HD vector PET aesthetic inspired by Battle Network Legacy Collection: dual-tone cyan/royal-blue geometric frames, chamfered 3-state buttons with hard drop-offset shadows, vibrant orange-gold active highlight, slanted progress/slider bars, and per-game EXE3/4/5/6 palettes. |
+| `pet-hd` (default) | 高清 PET / HD PET / HD PET | HD vector PET aesthetic inspired by Battle Network Legacy Collection: dual-tone geometric frames, chamfered 3-state buttons with hard drop-offset shadows, slanted progress/slider bars, and per-game EXE2/3/4/5/6 palettes. |
 
 ### `pet-hd` Per-Game Palettes
 
-| Role | EXE4 (Violet PET) | EXE5 (Colonel Olive PET) | EXE6 (Cyber-Blue PET) |
-| :--- | :--- | :--- | :--- |
-| `ground_top` / `ground_bottom` | `#321D78` / `#120933` | `#3E4036` / `#21231D` | `#0B3C91` / `#061B47` |
-| `frame_cyan` (primary cursor/frame) | `#C49BFF` | `#92D628` | `#5AF4FF` |
-| `frame_stroke` (outer outline) | `#4B249E` | `#4A6E14` | `#0A44B8` |
-| `panel` / `inset` | `#1C1144` / `#10092C` | `#34362D` / `#20221C` | `#09244A` / `#051630` |
-| `raised` (button normal fill) | `#221459` | `#4C5E34` | `#092E59` |
-| `btn_shadow` (hard drop shadow) | `#0E072B` | `#181C12` | `#051B38` |
-| `slot_bg` / `slot_border` (checkboxes & chip slots) | `#3B2280` / `#D2B4FF` | `#536639` / `#AEE848` | `#15458A` / `#7AE9FF` |
-| `bar_start` / `bar_end` (progress & slider fill) | `#8F5CFF` / `#D4B8FF` | `#78BF24` / `#B8F255` | `#1A9BFF` / `#5AF4FF` |
-| `active_top` / `active_bot` (selected highlight) | `#FFA408` / `#FF7800` | `#FFA408` / `#FF7800` | `#FFA408` / `#FF7800` |
-| `active_border` / `active_shadow` | `#FFF4D6` / `#D98200` | `#FFF4D6` / `#D98200` | `#FFF4D6` / `#D98200` |
-| `text` / `muted` / `dim` | `#F2F9FF` / `#C4B5EA` / `#7B69AB` | `#F6F7F0` / `#CCCDBB` / `#858775` | `#F2F9FF` / `#9BC4EE` / `#5C83B0` |
-| `pattern.kind` | `pet_grid` | `pet_grid` | `pet_grid` |
+| Role | EXE2 (Hub Style Viridian) | EXE3 (Silver Obsidian) | EXE4 (Violet PET) | EXE5 (Colonel Olive PET) | EXE6 (Cyber-Blue PET) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `ground_top` / `ground_bottom` | `#0D4E52` / `#062025` | `#222328` / `#09090B` | `#321D78` / `#120933` | `#3E4036` / `#21231D` | `#0B3C91` / `#061B47` |
+| `line` / `cursor` | `#3AE4C2` | `#D4D8E2` / `#E2E6F0` | `#C49BFF` | `#92D628` | `#5AF4FF` |
+| `frame_stroke` (outer outline) | `#0D736F` | `#464954` | `#4B249E` | `#4A6E14` | `#0A44B8` |
+| `panel` / `inset` | `#0B2D31` / `#051A1D` | `#141519` / `#0B0C0F` | `#1C1144` / `#10092C` | `#34362D` / `#20221C` | `#09244A` / `#051630` |
+| `raised` (button normal fill) | `#113B40` | `#1D1F25` | `#221459` | `#4C5E34` | `#092E59` |
+| `btn_shadow` (hard drop shadow) | `#041417` | `#050507` | `#0E072B` | `#181C12` | `#051B38` |
+| `slot_bg` / `slot_border` (checkboxes & chip slots) | `#135256` / `#61EDCE` | `#272932` / `#C8CDD8` | `#3B2280` / `#D2B4FF` | `#536639` / `#AEE848` | `#15458A` / `#7AE9FF` |
+| `bar_start` / `bar_end` (progress & slider fill) | `#0FA296` / `#47EECD` | `#7A7F8E` / `#E2E6F0` | `#8F5CFF` / `#D4B8FF` | `#78BF24` / `#B8F255` | `#1A9BFF` / `#5AF4FF` |
+| `active_top` / `active_bot` (selected highlight) | `#74F5DA` / `#24C2A3` | `#E4E8F2` / `#BCC2D0` | `#CEAEFF` / `#9B6BFF` | `#ADE84A` / `#7CC422` | `#74F4FF` / `#2CC8E8` |
+| `active_border` / `active_shadow` | `#D5FFF6` / `#0D6258` | `#F5F7FC` / `#5A5F6E` | `#EADBFF` / `#4B249E` | `#DCF8A4` / `#3B5B10` | `#D0FCFF` / `#0A448A` |
+| `text` / `muted` / `dim` | `#EEFFFC` / `#9AD3CE` / `#558885` | `#F5F6F8` / `#B4B8C4` / `#6F7380` | `#F2F9FF` / `#C4B5EA` / `#7B69AB` | `#F6F7F0` / `#CCCDBB` / `#858775` | `#F2F9FF` / `#9BC4EE` / `#5C83B0` |
+| `pattern.kind` | `pet_grid` | `pet_grid` | `pet_grid` | `pet_grid` | `pet_grid` |
 
 ---
 
