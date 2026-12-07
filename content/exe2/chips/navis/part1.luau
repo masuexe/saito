@@ -311,7 +311,7 @@ local GUTSMAN_CTRL = new.kind {
             me.timer += 1
             return me.timer >= 20
         end,
-        leave = h.leave_standard(),
+        leave = h.leave_anim(5),
         effect = function(me: Object)
             local s = me.state :: GutsState
             local side = me.alliance
@@ -399,7 +399,7 @@ local GUTSMAN_CTRL = new.kind {
                 end
             end
 
-            if s.waves_done and s.pose_tick >= 76 then
+            if s.waves_done and s.pose_tick >= 124 then
                 h.end_navi(me)
                 return
             end
@@ -423,7 +423,7 @@ local PROTOMAN_CTRL = new.kind {
     update = h.navi_phases {
         name = "ProtoMan",
         appear = h.appear_standard(SPR.protoman, false, "ground"),
-        leave = h.leave_standard(),
+        leave = h.leave_anim(3),
         effect = function(me: Object)
             local s = me.state :: ProtoState
             local side = me.alliance
@@ -506,7 +506,7 @@ local PROTOMAN_CTRL = new.kind {
                 h.dim_effect(Vec3.new(px, me.pos.y, 0), FX.slash, side)
             end
             battle.play_sound(SFX.sword)
-            me.timer = 16
+            me.timer = 25
             me:update_sprite_while_dimmed()
         end,
     },
@@ -522,6 +522,16 @@ local PROTOMAN_CTRL = new.kind {
 -- =============================================================================
 type AirTornadoState = { phase: number, speed: number, last_px: number }
 
+local function dec_pack1_count(me: Object)
+    local owner = me.related1
+    if owner and owner.active then
+        local s = owner.state :: { count: number }
+        if s.count > 0 then
+            s.count -= 1
+        end
+    end
+end
+
 local AIR_ROW_SPEEDS = { 0x04_0000, 0x03_4CCC, 0x02_E666 }
 
 local AIRMAN_TORNADO_KIND = new.kind {
@@ -536,6 +546,7 @@ local AIRMAN_TORNADO_KIND = new.kind {
                 or not field.solid(me.panel_x, me.panel_y)
                 or bit32.btest(field.flags(me.panel_x, me.panel_y), 0x08000000)
             then
+                dec_pack1_count(me)
                 me:free()
                 return
             end
@@ -554,6 +565,7 @@ local AIRMAN_TORNADO_KIND = new.kind {
             s.speed = AIR_ROW_SPEEDS[me.panel_y] or 0x03_4CCC
             me.timer = 34
             if not me:create_collision() then
+                dec_pack1_count(me)
                 me:free()
                 return
             end
@@ -599,6 +611,7 @@ local AIRMAN_TORNADO_KIND = new.kind {
             c:present()
             me:update_sprite_while_dimmed()
         else
+            dec_pack1_count(me)
             me:destroy()
         end
     end,
@@ -621,6 +634,7 @@ local QUICK_BOOMERANG_KIND = new.kind {
         local l = me.lifecycle
         if l == "init" then
             if not field.valid(me.panel_x, me.panel_y) then
+                dec_pack1_count(me)
                 me:free()
                 return
             end
@@ -637,6 +651,7 @@ local QUICK_BOOMERANG_KIND = new.kind {
             s.returning = false
             s.last_px = me.panel_x
             if not me:create_collision() then
+                dec_pack1_count(me)
                 me:free()
                 return
             end
@@ -689,6 +704,7 @@ local QUICK_BOOMERANG_KIND = new.kind {
             c:present()
             me:update_sprite_while_dimmed()
         else
+            dec_pack1_count(me)
             me:destroy()
         end
     end,
@@ -837,7 +853,7 @@ local SHADOMAN_CTRL = new.kind {
         name = "ShadoMan",
         user_stays = true,
         pre_wait = 16,
-        post_wait = 10,
+        post_wait = 15,
         effect = function(me: Object)
             if me.phase_init == 0 then
                 local side = me.alliance
@@ -876,7 +892,7 @@ local SHADOMAN_CTRL = new.kind {
                     end
                 end
                 battle.play_sound(SFX.navi_appear)
-                me.timer = 90
+                me.timer = 110
                 me.phase_init = 4
                 return
             end
@@ -1503,7 +1519,7 @@ local FREEZE_ICICLE_KIND = new.kind {
 -- =============================================================================
 -- Shared Pack1 Controller for AirMan (1), QuickMan (2), CutMan (3), FreezeMn (4)!
 -- =============================================================================
-type Pack1State = { mode: number, count: number, sub_phase: number }
+type Pack1State = { mode: number, count: number, sub_phase: number, wait_t: number }
 
 local PACK1_SPRITES: { [number]: SpriteAsset } = {
     [1] = SPR.airman,
@@ -1514,12 +1530,13 @@ local PACK1_SPRITES: { [number]: SpriteAsset } = {
 
 local freezeman_warp_in = h.appear_warp(SPR.freezeman, false, "ground")
 local freezeman_warp_out = h.leave_warp()
-local pack1_std_leave = h.leave_standard()
+local pack1_leave_2 = h.leave_anim(2)
+local pack1_leave_3 = h.leave_anim(3)
 
 local PACK1_CTRL = new.kind {
     id = "navis/pack1-controller",
     pool = "effect",
-    state = { mode = "u8", count = "u8", sub_phase = "u8" },
+    state = { mode = "u8", count = "u8", sub_phase = "u8", wait_t = "u8" },
     update = h.navi_phases {
         name = "NaviPack1",
         appear = function(me: Object): boolean
@@ -1542,8 +1559,10 @@ local PACK1_CTRL = new.kind {
             local s = me.state :: Pack1State
             if s.mode == 4 then
                 return freezeman_warp_out(me)
+            elseif s.mode == 2 then
+                return pack1_leave_2(me)
             end
-            return pack1_std_leave(me)
+            return pack1_leave_3(me)
         end,
         effect = function(me: Object)
             local s = me.state :: Pack1State
@@ -1562,6 +1581,7 @@ local PACK1_CTRL = new.kind {
                 end
                 s.count = 0
                 s.sub_phase = 0
+                s.wait_t = 0
                 if s.mode == 1 then
                     me.anim, me.anim_loaded = 5, 0xFF
                     battle.play_sound(SFX.air_tornado)
@@ -1574,22 +1594,44 @@ local PACK1_CTRL = new.kind {
                                 tor.alliance, tor.flip = side, me.flip
                                 tor.element = 0
                                 tor.run_while_dimmed = true
+                                tor.related1 = me
                                 tor:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                                s.count += 1
                             end
                         end
                     end
-                    me.timer = 104
                 elseif s.mode == 2 then
                     me.anim, me.anim_loaded = 5, 0xFF
                     me.timer = 12
                 elseif s.mode == 3 then
                     me.anim, me.anim_loaded = 10, 0xFF
-                    me.timer = 18
+                    me.timer = 20
                 else
                     me.anim, me.anim_loaded = 3, 0xFF
                     me.timer = 18
                 end
                 me.phase_init = 4
+                me:update_sprite_while_dimmed()
+                return
+            end
+
+            if s.mode == 1 and s.sub_phase == 0 then
+                s.wait_t += 1
+                if s.count <= 0 or s.wait_t >= 200 then
+                    s.sub_phase = 1
+                    me.anim, me.anim_loaded = 6, 0xFF
+                    me.timer = 5
+                end
+                me:update_sprite_while_dimmed()
+                return
+            elseif s.mode == 2 and s.sub_phase == 1 then
+                s.wait_t += 1
+                if s.count <= 0 or s.wait_t >= 200 then
+                    s.sub_phase = 2
+                    me.anim, me.anim_loaded = 6, 0xFF
+                    me.timer = 3
+                end
+                me:update_sprite_while_dimmed()
                 return
             end
 
@@ -1600,29 +1642,46 @@ local PACK1_CTRL = new.kind {
             end
 
             if s.mode == 1 then
-                h.end_navi(me)
-                return
+                if s.sub_phase == 1 then
+                    s.sub_phase = 2
+                    me.anim, me.anim_loaded = 0, 0xFF
+                    me.timer = 30
+                else
+                    h.end_navi(me)
+                    return
+                end
             elseif s.mode == 2 then
-                if s.count == 0 then
-                    s.count = 1
+                if s.sub_phase == 0 then
+                    s.sub_phase = 1
+                    s.wait_t = 0
                     local bm = battle.spawn(QUICK_BOOMERANG_KIND)
                     if bm then
                         bm.panel_x, bm.panel_y = me.panel_x + dir, me.panel_y
                         bm.alliance, bm.flip = side, me.flip
                         bm.element = 0
                         bm.run_while_dimmed = true
+                        bm.related1 = me
                         bm:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
                         ;(bm.state :: QuickBoomerangState).home_x = me.panel_x
+                        s.count = 1
+                    else
+                        s.count = 0
                     end
-                    me.timer = 64
+                elseif s.sub_phase == 2 then
+                    s.sub_phase = 3
+                    me.anim, me.anim_loaded = 0, 0xFF
+                    me.timer = 30
                 else
                     h.end_navi(me)
                     return
                 end
             elseif s.mode == 3 then
-                if s.count == 0 then
-                    s.count = 1
+                if s.sub_phase == 0 then
+                    s.sub_phase = 1
                     me.anim, me.anim_loaded = 11, 0xFF
+                    me.timer = 2
+                elseif s.sub_phase == 1 then
+                    s.sub_phase = 2
                     local tx = me.panel_x + dir
                     h.dim_hitbox(me, {
                         panel_x = tx,
@@ -1638,7 +1697,11 @@ local PACK1_CTRL = new.kind {
                         hit_mod = 3,
                     })
                     battle.play_sound(SFX.scissor_snip)
-                    me.timer = 20
+                    me.timer = 17
+                elseif s.sub_phase == 2 then
+                    s.sub_phase = 3
+                    me.anim, me.anim_loaded = 0, 0xFF
+                    me.timer = 30
                 else
                     h.end_navi(me)
                     return

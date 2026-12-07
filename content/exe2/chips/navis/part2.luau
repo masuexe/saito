@@ -90,6 +90,16 @@ local HEATMAN_PILLAR_KIND = new.kind {
 --    `"10-2a"` note advancing `1` col / `8`f over holes, steering `y` by `+-1` toward locked enemy,
 --    dealing `100/140/180` Elec (`hit_mod = 1`) + `90`f `Paralyze` (`statuses.paralyze`, Mask `0x30` bit `0x01`)!
 -- =============================================================================
+local function dec_owner_snakes(me: Object)
+    local owner = me.related1
+    if owner and owner.active then
+        local os = owner.state :: { active_snakes: number }
+        if os.active_snakes > 0 then
+            os.active_snakes -= 1
+        end
+    end
+end
+
 type ToadNoteState = { tick: number, has_lock: boolean, lock_side: number, lock_slot: number }
 
 local TOAD_NOTE_KIND = new.kind {
@@ -132,6 +142,7 @@ local TOAD_NOTE_KIND = new.kind {
             c:remove()
             me:hit_spark()
             if c.hit_flags ~= 0 then
+                dec_owner_snakes(me)
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -158,6 +169,7 @@ local TOAD_NOTE_KIND = new.kind {
                     end
                 end
                 if not field.valid(nx, ny) then
+                    dec_owner_snakes(me)
                     c:set_region(nil)
                     me.visible = false
                     me:set_lifecycle("destroy")
@@ -183,16 +195,6 @@ local TOAD_NOTE_KIND = new.kind {
 --    `"10-23"` Wood snake emerging from an own-area hole (`z += 2` for `10`f, `0xB0`, `16` px/f 2D homing).
 -- =============================================================================
 type HoleSnakeState = { phase: number, tx: number, ty: number, vx: number, vy: number }
-
-local function dec_owner_snakes(me: Object)
-    local owner = me.related1
-    if owner and owner.active then
-        local os = owner.state :: { active_snakes: number }
-        if os.active_snakes > 0 then
-            os.active_snakes -= 1
-        end
-    end
-end
 
 local SNAKE_HOLE_KIND = new.kind {
     id = "navis/snakeman-hole-snake",
@@ -439,6 +441,7 @@ local GATESP_BALL_KIND = new.kind {
             c:remove()
             me:hit_spark()
             if c.hit_flags ~= 0 then
+                dec_owner_snakes(me)
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -450,6 +453,7 @@ local GATESP_BALL_KIND = new.kind {
                 s.tick = 6
                 local nx = me.panel_x + me.facing
                 if not field.valid(nx, me.panel_y) then
+                    dec_owner_snakes(me)
                     c:set_region(nil)
                     me.visible = false
                     me:set_lifecycle("destroy")
@@ -621,6 +625,7 @@ local NAPALM_SHELL_KIND = new.kind {
                 else
                     h.dim_effect(Vec3.new(ex, ey, 0), FX.splash, me.alliance)
                 end
+                dec_owner_snakes(me)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -1291,7 +1296,8 @@ local PACK2_SPRITES: { [number]: SpriteAsset } = {
 local planetman_warp_in = h.appear_warp(SPR.planetman, false, "ground")
 local pharaohman_warp_in = h.appear_warp(SPR.pharaohman, false, "ground")
 local pack2_warp_out = h.leave_warp()
-local pack2_std_leave = h.leave_standard()
+local pack2_leave_3 = h.leave_anim(3)
+local pack2_leave_4 = h.leave_anim(4)
 
 local PACK2_CTRL = new.kind {
     id = "navis/pack2-controller",
@@ -1359,7 +1365,7 @@ local PACK2_CTRL = new.kind {
         end,
         leave = function(me: Object): boolean
             local s = me.state :: Pack2State
-            if s.mode == 7 or s.mode == 9 then
+            if s.mode == 1 or s.mode == 3 or s.mode == 7 or s.mode == 9 then
                 return pack2_warp_out(me)
             elseif s.mode == 4 then
                 if me.phase_init == 0 then
@@ -1375,8 +1381,10 @@ local PACK2_CTRL = new.kind {
                 end
                 me.timer += 1
                 return me.timer >= 21
+            elseif s.mode == 8 or s.mode == 10 then
+                return pack2_leave_4(me)
             end
-            return pack2_std_leave(me)
+            return pack2_leave_3(me)
         end,
         effect = function(me: Object)
             local s = me.state :: Pack2State
@@ -1387,6 +1395,7 @@ local PACK2_CTRL = new.kind {
             if me.phase_init == 0 then
                 s.step_n = 0
                 s.sub_phase = 0
+                s.active_snakes = 0
                 if s.mode == 1 then
                     -- AE2E `Act30_HeatMan` (`0x08098E60`): plays `anim 3` (`86`t), spawns `1-3-3` cone at `t = 17, 27, 37`,
                     -- returns to `anim 0` at `t = 86` and holds `50`f (`0x08098EB2`).
@@ -1592,6 +1601,7 @@ local PACK2_CTRL = new.kind {
                     me.timer = 10
                 elseif s.step_n == 1 then
                     s.step_n = 2
+                    s.a1 = 0
                     local sx = me.panel_x + dir
                     if field.valid(sx, me.panel_y) then
                         local best_idx = 0
@@ -1616,7 +1626,8 @@ local PACK2_CTRL = new.kind {
                             end
                         end
                         local note = battle.spawn(TOAD_NOTE_KIND)
-                        if note then
+                        if note and note.active then
+                            note.related1 = me
                             note.panel_x, note.panel_y = sx, sy
                             note.alliance, note.flip = side, me.flip
                             note.element = 3 -- Elec
@@ -1626,20 +1637,26 @@ local PACK2_CTRL = new.kind {
                             ns.has_lock = best_idx > 0
                             ns.lock_side = opp_side
                             ns.lock_slot = best_idx
+                            s.active_snakes = 1
                         end
                     end
-                    me.timer = 40
+                    me.timer = 1
                 elseif s.step_n == 2 then
-                    s.step_n = 3
-                    me.anim, me.anim_loaded = 9, 0xFF
-                    me.timer = 8
+                    s.a1 += 1
+                    if (s.a1 < 40 or s.active_snakes > 0) and s.a1 < 120 then
+                        me.timer = 1
+                    else
+                        s.step_n = 3
+                        me.anim, me.anim_loaded = 9, 0xFF
+                        me.timer = 8
+                    end
                 else
                     me.anim, me.anim_loaded = 0, 0xFF
                     h.end_navi(me)
                     return
                 end
             elseif s.mode == 3 then
-                -- ThunMan (`Act38` `0x0809B5D6`): `anim 4` lightning cast (3 bolts, 20f apart) -> `anim 5` (5f recover)
+                -- ThunMan (`Act38` `0x0809B5D6`): `anim 4` lightning cast (3 bolts, 20f apart) -> `anim 5` (5f recover) -> `anim 0` (30f hold)
                 if s.sub_phase == 0 then
                     s.sub_phase = 1
                     me.anim, me.anim_loaded = 4, 0xFF
@@ -1674,8 +1691,11 @@ local PACK2_CTRL = new.kind {
                         me.anim, me.anim_loaded = 5, 0xFF
                         me.timer = 5
                     end
-                else
+                elseif s.sub_phase == 2 then
+                    s.sub_phase = 3
                     me.anim, me.anim_loaded = 0, 0xFF
+                    me.timer = 30
+                else
                     h.end_navi(me)
                     return
                 end
@@ -1842,23 +1862,38 @@ local PACK2_CTRL = new.kind {
                     s.sub_phase = 1
                     me.timer = 30
                 elseif s.sub_phase == 1 then
+                    s.a1 = 0
                     local sx = me.panel_x + dir
                     if field.valid(sx, me.panel_y) then
                         local ball = battle.spawn(GATESP_BALL_KIND)
-                        if ball then
+                        if ball and ball.active then
+                            ball.related1 = me
                             ball.panel_x, ball.panel_y = sx, me.panel_y
                             ball.alliance, ball.flip = side, me.flip
                             ball.element = 0
                             ball.run_while_dimmed = true
                             ball:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                            s.active_snakes = 1
                         end
                     end
                     s.sub_phase = 2
-                    me.timer = 10
+                    me.timer = 1
                 elseif s.sub_phase == 2 then
+                    s.a1 += 1
+                    if s.active_snakes > 0 and s.a1 < 120 then
+                        me.timer = 1
+                    else
+                        s.sub_phase = 3
+                        me.timer = 20
+                    end
+                elseif s.sub_phase == 3 then
                     me.anim, me.anim_loaded = 7, 0xFF
-                    s.sub_phase = 3
-                    me.timer = 20
+                    s.sub_phase = 4
+                    me.timer = 8
+                elseif s.sub_phase == 4 then
+                    me.anim, me.anim_loaded = 0, 0xFF
+                    s.sub_phase = 5
+                    me.timer = 12
                 else
                     h.end_navi(me)
                     return
@@ -1895,30 +1930,52 @@ local PACK2_CTRL = new.kind {
                     return
                 end
             elseif s.mode == 8 then
-                -- NapalmMan (`Act54` `0x080A35A2`): up to 5 arcing `Heat` shells (`10`f apart, `anim 8` recoil)!
-                s.step_n += 1
-                if s.step_n <= s.max_steps then
-                    me.anim, me.anim_loaded = 8, 0xFF
-                    local pk = if s.step_n == 1
-                        then s.a1
-                        elseif s.step_n == 2 then s.a2
-                        elseif s.step_n == 3 then s.a3
-                        elseif s.step_n == 4 then s.a4
-                        else s.a5
-                    local tx, ty = math.floor(pk / 16), pk % 16
-                    local sh = battle.spawn(NAPALM_SHELL_KIND)
-                    if sh then
-                        sh.panel_x, sh.panel_y = me.panel_x, me.panel_y
-                        sh.alliance, sh.flip = side, me.flip
-                        sh.element = 1 -- Fire
-                        sh.run_while_dimmed = true
-                        sh:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
-                        local ss = sh.state :: NapalmShellState
-                        ss.tx, ss.ty = tx, ty
+                -- NapalmMan (`Act54` `0x080A35A2`): up to 5 arcing `Heat` shells (`10`f apart, `anim 8` recoil) -> wait landing -> `anim 0` `30`f hold!
+                if s.sub_phase == 0 then
+                    s.step_n += 1
+                    if s.step_n <= s.max_steps then
+                        me.anim, me.anim_loaded = 8, 0xFF
+                        local pk = if s.step_n == 1
+                            then s.a1
+                            elseif s.step_n == 2 then s.a2
+                            elseif s.step_n == 3 then s.a3
+                            elseif s.step_n == 4 then s.a4
+                            else s.a5
+                        local tx, ty = math.floor(pk / 16), pk % 16
+                        local sh = battle.spawn(NAPALM_SHELL_KIND)
+                        if sh and sh.active then
+                            sh.related1 = me
+                            sh.panel_x, sh.panel_y = me.panel_x, me.panel_y
+                            sh.alliance, sh.flip = side, me.flip
+                            sh.element = 1 -- Fire
+                            sh.run_while_dimmed = true
+                            sh:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                            local ss = sh.state :: NapalmShellState
+                            ss.tx, ss.ty = tx, ty
+                            s.active_snakes += 1
+                        end
+                        if s.step_n >= s.max_steps then
+                            s.sub_phase = 1
+                            s.a1 = 0
+                            me.timer = 1
+                        else
+                            me.timer = 10
+                        end
+                    else
+                        s.sub_phase = 1
+                        s.a1 = 0
+                        me.timer = 1
                     end
-                    me.timer = if s.step_n >= s.max_steps then 42 else 10
+                elseif s.sub_phase == 1 then
+                    s.a1 += 1
+                    if s.active_snakes > 0 and s.a1 < 120 then
+                        me.timer = 1
+                    else
+                        s.sub_phase = 2
+                        me.anim, me.anim_loaded = 0, 0xFF
+                        me.timer = 30
+                    end
                 else
-                    me.anim, me.anim_loaded = 0, 0xFF
                     h.end_navi(me)
                     return
                 end

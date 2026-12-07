@@ -354,26 +354,28 @@ function helpers.appear_standard(
     end
 end
 
-function helpers.leave_standard(): (me: Object) -> boolean
+function helpers.leave_anim(anim_steps: number?): (me: Object) -> boolean
+    local steps = anim_steps or 4
     return function(me: Object): boolean
         if me.phase_init == 0 then
-            battle.play_sound(helpers.SFX.fade)
+            me.anim, me.anim_loaded = 3, 0xFF
             me.timer = 0
             me.phase_init = 4
         end
         local t = me.timer
-        if t < 6 then
-            me.sprite.alpha = math.max(1, 16 - t * 3)
-        else
+        if t >= steps then
             me.visible = false
-            me.sprite.alpha = nil
         end
         if me.visible then
             me:update_sprite_while_dimmed()
         end
         me.timer = t + 1
-        return me.timer >= 10
+        return me.timer >= steps + 15
     end
+end
+
+function helpers.leave_standard(): (me: Object) -> boolean
+    return helpers.leave_anim(4)
 end
 
 function helpers.appear_warp(
@@ -807,6 +809,12 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
             elseif a == POST_WAIT then
                 if me.phase_init == 0 then
                     me.visible = false
+                    if not spec.user_stays then
+                        local user = me.related1 or battle.player(me.alliance)
+                        if user then
+                            warp_user(user, false)
+                        end
+                    end
                     me.timer = post_wait
                     me.phase_init = 4
                     return
@@ -814,12 +822,6 @@ function helpers.navi_phases(spec: NaviCourseSpec): (me: Object) -> ()
                 local t = me.timer - 1
                 me.timer = int.u16(t)
                 if t <= 0 then
-                    if not spec.user_stays then
-                        local user = me.related1 or battle.player(me.alliance)
-                        if user then
-                            warp_user(user, false)
-                        end
-                    end
                     me:set_action(UNDIM)
                 end
             elseif a == UNDIM then

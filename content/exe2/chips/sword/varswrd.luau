@@ -64,6 +64,7 @@ local function make_sonic_action(id: string, count: number, elements: { number }
                     else
                         s.stage = 1
                         s.timer = 0
+                        me.related1 = nil
                         me:set_animation(anims.SWORD_RECOVER)
                     end
                 end

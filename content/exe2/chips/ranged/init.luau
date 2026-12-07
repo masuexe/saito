@@ -16,8 +16,7 @@ local statuses = require("../rules/status")
 
 local RATTON_SPRITE = asset.sprite("ratton") -- `"10-0d"` (`anim 0..2`)
 local FIRERAT_SPRITE = asset.sprite("firerat") -- `"0c-30"`
-local NEEDLE_SPRITE = asset.sprite("needle") -- `"10-24"`
-local TRIDENT_SPRITE = asset.sprite("arrows-bow") -- `"0c-15"` (`anim 6`)
+local TRIDENT_SPRITE = asset.sprite("arrows-bow") -- `"0c-15"` (`anim 0..2` bow, `anim 3..5` Needles/Trident)
 local ZAPRING_SPRITE = asset.sprite("zapring-ring") -- `"10-06"`
 local YOYO_BLADE_SPRITE = asset.sprite("yoyo-blade") -- `"10-36"`
 local MAGBOMB_SPRITE = asset.sprite("magbomb") -- `"0c-27"`
@@ -33,7 +32,6 @@ local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, pale
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local PARA_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 6, palette = 0, steps = 17 }
 local MAGBOMB_FIELD_FX = new.effect { sprite = asset.sprite("magbomb-field"), anim = 0, palette = 0, steps = 9 }
-local MUZZLE_FX = new.effect { sprite = asset.sprite("spreader-muzzle"), anim = 0, palette = 0, steps = 7 }
 local BURNER_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 1, palette = 0, steps = 20 }
 local SPICE_SPORE_FX = new.effect { sprite = asset.sprite("spice-bloom"), anim = 0, palette = 0, steps = 15 }
 local SPARKER_FX = new.effect { sprite = asset.sprite("sparker-fx"), anim = 0, palette = 0, steps = 30 } -- AE2E `Eff00[0x46]`: `"10-54"`
@@ -373,15 +371,19 @@ local FIRERAT_ACTION = new.action {
 }
 
 -- =============================================================================
--- 2. DoubNdl / TripNdl / QuadNdl (Chips 53..55, `2/3/4` × `"10-24"`, `hit_mod = 0`)
---    & Trident (Chip 56, `3` volleys of `3`-row `"0c-15"` harpoons `20`f apart, `hit_mod = 1`)!
+-- 2. DoubNdl / TripNdl / QuadNdl / Trident (Chips 53..56, AE2E `ChipAct23` `0x08087778` + `Atk24` `0x080A9C18`):
+--    - Attaches `0c-15` bow (`anim 0` draw 24f -> `anim 1` fire every 20f -> `anim 2` retract 8f)
+--      with MegaMan `anim 18/19/20`, `SFX 0x7D`.
+--    - Spawns `0c-15` projectile at `(x + facing, y)` (`4`f/panel, `z = 24`, `sparks.breaking`):
+--        `DoubNdl`: 2x `anim 3` (`hit_mod=0`), `TripNdl`: 3x `anim 3` (`hit_mod=0`),
+--        `QuadNdl`: 4x `anim 4` (`hit_mod=0`), `Trident`: 3x `anim 5` (`hit_mod=1`).
 -- =============================================================================
-type NeedleProjState = { is_trident: boolean }
+type NeedleProjState = { anim: number, hit_mod: number, step_tick: number }
 
 local NEEDLE_PROJ_KIND = new.kind {
     id = "ranged/needle-proj",
     pool = "attack",
-    state = { is_trident = "bool" },
+    state = { anim = "u8", hit_mod = "u8", step_tick = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -392,20 +394,23 @@ local NEEDLE_PROJ_KIND = new.kind {
             local s = me.state :: NeedleProjState
             me.visible = true
             local sp = me.sprite
-            sp:load(if s.is_trident then TRIDENT_SPRITE else NEEDLE_SPRITE)
+            sp:load(TRIDENT_SPRITE)
             sp.shadow = "with_sprite"
+            -- AE2E `Atk24` (`0x080A9CC4`): `"0c-15"` faces right natively (`SpriteSetFlip(alliance)`, no XOR).
             sp:set_flip(me.alliance)
-            me.anim, me.anim_loaded = if s.is_trident then 6 else 0, 0xFF
+            me.anim, me.anim_loaded = s.anim, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x14_0000)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
+            s.step_tick = 4
             if not me:create_collision() then
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack, collision.hits_navis, if s.is_trident then 1 else 0)
-            me.collision:set_hit_effect(sparks.plain)
+            me:setup_collision(collision.attack, collision.hits_navis, s.hit_mod)
+            me.collision:set_hit_effect(sparks.breaking)
             me.collision:set_region(regions.single)
             me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -419,18 +424,26 @@ local NEEDLE_PROJ_KIND = new.kind {
                 return
             end
             if battle.dimmed() then
+                field.highlight(me.panel_x, me.panel_y)
                 c:present()
                 return
             end
-            local p = me.pos
-            me.pos = Vec3.new(int.i32(p.x + me.facing * 0x0A_0000), p.y, p.z)
-            me:set_panel_from_coordinates()
-            if not field.valid(me.panel_x, me.panel_y) then
-                c:set_region(nil)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
+            local s = me.state :: NeedleProjState
+            s.step_tick -= 1
+            if s.step_tick == 0 then
+                s.step_tick = 4
+                local nx = me.panel_x + me.facing
+                if not field.valid(nx, me.panel_y) then
+                    c:set_region(nil)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                me.panel_x = nx
+                me:set_coordinates_from_panel()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x18_0000)
             end
+            field.highlight(me.panel_x, me.panel_y)
             c.panel_x, c.panel_y = me.panel_x, me.panel_y
             c:present()
             me:update_sprite()
@@ -440,85 +453,63 @@ local NEEDLE_PROJ_KIND = new.kind {
     end,
 }
 
-type MultiShotState = { timer: number, fired: number }
+type BowActionState = { timer: number, shots_left: number, stage: number }
 
-local function make_needle_action(id: string, count: number): Action
+local function make_bow_action(id: string, count: number, proj_anim: number, hit_mod: number): Action
     return new.action {
         id = id,
-        state = { timer = "u16", fired = "u8" },
-        update = function(me: Object, s: MultiShotState)
+        state = { timer = "u16", shots_left = "u8", stage = "u8" },
+        update = function(me: Object, s: BowActionState)
             if me.step_init == 0 then
-                me:set_animation(anims.buster_shoot(me))
+                me:set_animation(anims.BOW_DRAW)
+                attachment.attach(me, TRIDENT_BOW, "related", 0)
                 me:open_counter_window()
                 me:set_status("using_action", true)
-                s.timer = 0
-                s.fired = 0
+                s.shots_left = count
+                s.timer = 24
+                s.stage = 0
                 me.step_init = 4
                 return
             end
-            s.timer += 1
-            if s.fired < count and s.timer == 3 + s.fired * 20 then
-                s.fired += 1
-                battle.play_sound(SPREADER_SOUND)
-                battle.effect(me.pos, MUZZLE_FX, me.alliance)
-                local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                local tx = me.panel_x + me.facing
-                if field.valid(tx, me.panel_y) then
-                    local n = battle.spawn(NEEDLE_PROJ_KIND)
-                    if n then
-                        n.panel_x, n.panel_y = tx, me.panel_y
-                        n.alliance, n.flip = me.alliance, me.flip
-                        n.element = 0
-                        n:set_damage_word(word)
-                        ;(n.state :: NeedleProjState).is_trident = false
+            s.timer -= 1
+            if s.stage == 0 then
+                if s.timer == 0 then
+                    if s.shots_left > 0 then
+                        s.shots_left -= 1
+                        local tx = me.panel_x + me.facing
+                        if field.valid(tx, me.panel_y) then
+                            local n = battle.spawn(NEEDLE_PROJ_KIND)
+                            if n then
+                                n.panel_x, n.panel_y = tx, me.panel_y
+                                n.alliance, n.flip = me.alliance, me.flip
+                                n.element = 0
+                                n:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                                local ns = n.state :: NeedleProjState
+                                ns.anim = proj_anim
+                                ns.hit_mod = hit_mod
+                            end
+                        end
+                        me:set_animation(anims.BOW_FIRE)
+                        me.anim_loaded = 0xFF
+                        attachment.attach(me, TRIDENT_BOW, "related", 1)
+                        battle.play_sound(SPREADER_SOUND)
+                        s.timer = 20
+                    else
+                        me:set_animation(anims.BOW_RETRACT)
+                        attachment.attach(me, TRIDENT_BOW, "related", 2)
+                        s.stage = 1
+                        s.timer = 8
                     end
                 end
-            elseif s.timer >= 14 + (count - 1) * 20 then
-                me:exit_attack()
+            else
+                if s.timer == 0 then
+                    me.related1 = nil
+                    me:exit_attack()
+                end
             end
         end,
     }
 end
-
-local TRIDENT_ACTION = new.action {
-    id = "trident/action",
-    state = { timer = "u16", fired = "u8" },
-    update = function(me: Object, s: MultiShotState)
-        if me.step_init == 0 then
-            me:set_animation(anims.buster_shoot(me))
-            attachment.attach(me, TRIDENT_BOW, "related", 0)
-            me:open_counter_window()
-            me:set_status("using_action", true)
-            s.timer = 0
-            s.fired = 0
-            me.step_init = 4
-            return
-        end
-        s.timer += 1
-        -- AE2E `ChipAct23` (`sub=3`, `0x080877D8[3]=3`): fires `3` volleys of 3-row harpoons `20`f apart!
-        if s.fired < 3 and s.timer == 4 + s.fired * 20 then
-            s.fired += 1
-            battle.play_sound(SPREADER_SOUND)
-            local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-            local tx = me.panel_x + me.facing
-            for py = 1, 3 do
-                if field.valid(tx, py) then
-                    local h = battle.spawn(NEEDLE_PROJ_KIND)
-                    if h then
-                        h.panel_x, h.panel_y = tx, py
-                        h.alliance, h.flip = me.alliance, me.flip
-                        h.element = 0
-                        h:set_damage_word(word)
-                        ;(h.state :: NeedleProjState).is_trident = true
-                    end
-                end
-            end
-        elseif s.timer >= 56 then
-            me.related1 = nil
-            me:exit_attack()
-        end
-    end,
-}
 
 -- =============================================================================
 -- 3. ZapRing1..3 (Chips 65..67): Fast Elec paralyzing ring (`90`f `statuses.paralyze`!)
@@ -1438,7 +1429,7 @@ local firerat: Chip = {
 }
 
 local doubndl: Chip = {
-    action = make_needle_action("doubndl/action", 2),
+    action = make_bow_action("doubndl/action", 2, 3, 0),
     codes = { "A", "C", "F", "I", "J", "*" },
     element = "null",
     family = "null",
@@ -1452,7 +1443,7 @@ local doubndl: Chip = {
 }
 
 local tripndl: Chip = {
-    action = make_needle_action("tripndl/action", 3),
+    action = make_bow_action("tripndl/action", 3, 3, 0),
     codes = { "C", "I", "M", "T", "V", "*" },
     element = "null",
     family = "null",
@@ -1466,7 +1457,7 @@ local tripndl: Chip = {
 }
 
 local quadndl: Chip = {
-    action = make_needle_action("quadndl/action", 4),
+    action = make_bow_action("quadndl/action", 4, 4, 0),
     codes = { "C", "H", "I", "P", "U", "*" },
     element = "null",
     family = "null",
@@ -1480,7 +1471,7 @@ local quadndl: Chip = {
 }
 
 local trident: Chip = {
-    action = TRIDENT_ACTION,
+    action = make_bow_action("trident/action", 3, 5, 1),
     codes = { "E", "I", "K", "O", "T", "*" },
     element = "null",
     family = "null",

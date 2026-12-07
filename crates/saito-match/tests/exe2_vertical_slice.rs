@@ -7332,3 +7332,293 @@ fn exe2_s262_s264_s265_s266_gospel_bass_and_dimming_fixes() {
         assert!(tested, "must test lethal Darkness PA within 80 seeds");
     }
 }
+
+#[test]
+fn exe2_s267_to_s270_remobit_bow_sword_and_navi_dimming_fixes() {
+    use saito_battle::object::{ObjectRef, Pool};
+
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let normal_side = builds.new_build(&content, "").unwrap();
+    let idle = PlayerTick::default();
+    let idle_pair = [idle.clone(), idle.clone()];
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let make_single = |entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = normal_side.clone();
+        s.set_folder(&content, &make_folder(&content, entries, ("cannon", 'A'), reg)).unwrap();
+        s
+    };
+    let make_styled = |style: &str, elem: &str, entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = normal_side.clone();
+        builds.take_preset(&content, &mut s, "style_type", style).unwrap();
+        builds.take_preset(&content, &mut s, "style_element", elem).unwrap();
+        s.set_folder(&content, &make_folder(&content, entries, ("cannon", 'A'), reg)).unwrap();
+        s
+    };
+
+    // S-267: `Remobit1..2` box palette `(tier - 1) * 2`, smooth sub-pixel glide, and initial strike at (6, 1) without wiping enemy panels.
+    for (chip, expected_pal, max_speed) in [("remobit1", 0u8, 0x4CCCu32), ("remobit2", 2u8, 0x6666u32)] {
+        let p0 = make_single(&[(chip, '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &normal_side, &[ScreenChoice::Pick(0)], 1);
+        let normal_kind = b.content.rules().panels.roles.normal;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+
+        let mut box_pal: Option<u8> = None;
+        let mut prev_pos: Option<(i32, i32)> = None;
+        let mut smooth_moves = 0u32;
+        for _ in 0..280 {
+            b.tick(&idle_pair, TickEvents::default());
+            for pool in [Pool::Actor, Pool::Attack] {
+                for slot in 0..32u8 {
+                    let r = ObjectRef { pool, slot };
+                    let o = b.objects.get(r);
+                    if o.flags == 0 || !b.visible_to(r, 0) {
+                        continue;
+                    }
+                    let key = b.local_kind_key(r);
+                    if key == "field/remobit-box" {
+                        box_pal = Some(b.objects.sprite(r).look.palette);
+                    } else if key == "field/remobit-drone" {
+                        if let Some((px, py)) = prev_pos {
+                            let step = (o.pos.x - px).unsigned_abs().max((o.pos.y - py).unsigned_abs());
+                            assert!(
+                                step <= max_speed,
+                                "{chip}: Remobit drone jumped too far in one tick ({step:#x} > {max_speed:#x})"
+                            );
+                            if step > 0 {
+                                smooth_moves += 1;
+                            }
+                        }
+                        prev_pos = Some((o.pos.x, o.pos.y));
+                    }
+                }
+            }
+        }
+        assert_eq!(box_pal, Some(expected_pal), "{chip}: remobit-box must use palette {expected_pal}");
+        assert!(prev_pos.is_some(), "{chip}: remobit-drone must spawn");
+        assert!(smooth_moves >= 10, "{chip}: remobit-drone must glide smoothly ({smooth_moves} move ticks)");
+        assert_ne!(
+            b.field.panel(6, 1).unwrap().kind,
+            normal_kind,
+            "{chip}: remobit-drone must strike initial panel (6, 1)"
+        );
+        let changed = (4..=6u8)
+            .flat_map(|x| (1..=3u8).map(move |y| (x, y)))
+            .filter(|&(x, y)| b.field.panel(x, y).unwrap().kind != normal_kind)
+            .count();
+        assert!(changed <= 2, "{chip}: remobit-drone must not wipe enemy panels quickly (changed={changed})");
+    }
+
+    // S-268: `DoubNdl` / `QuadNdl` / `Trident` use `0c-15` bow anims 0->1->2, MegaMan anims 18->19->20,
+    // `ranged/needle-proj` with `arrows-bow` anim 3/4/5 (never `needle`), single-row Trident, and `hit-spark anim 8`.
+    for (chip, expected_shots, expected_anim) in [("doubndl", 2u32, 3u8), ("quadndl", 4u32, 4u8), ("trident", 3u32, 5u8)] {
+        let p0 = make_single(&[(chip, '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &normal_side, &[ScreenChoice::Pick(0)], 1);
+        let p0_ref = b.player(0).unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+
+        let mut mm_anims = Vec::<u8>::new();
+        let mut bow_anims = Vec::<u8>::new();
+        let mut prev_proj = [false; 32];
+        let mut shot_count = 0u32;
+        let mut saw_breaking_spark = false;
+
+        for _ in 0..140 {
+            b.tick(&idle_pair, TickEvents::default());
+            let ma = b.objects.get(p0_ref).anim;
+            if matches!(ma, 18..=20) && mm_anims.last().copied() != Some(ma) {
+                mm_anims.push(ma);
+            }
+            let mut cur_proj = [false; 32];
+            for pool in [Pool::Effect, Pool::Attack] {
+                for slot in 0..32u8 {
+                    let r = ObjectRef { pool, slot };
+                    let o = b.objects.get(r);
+                    if o.flags == 0 || !b.visible_to(r, 0) {
+                        continue;
+                    }
+                    let key = b.local_kind_key(r);
+                    let sp = b.objects.sprite(r);
+                    if key == "attachment" && spr_name(sp) == Some("arrows-bow") {
+                        if matches!(o.anim, 0..=2) && bow_anims.last().copied() != Some(o.anim) {
+                            bow_anims.push(o.anim);
+                        }
+                    } else if pool == Pool::Attack && key == "ranged/needle-proj" {
+                        cur_proj[slot as usize] = true;
+                        if !prev_proj[slot as usize] {
+                            shot_count += 1;
+                            assert_eq!(spr_name(sp), Some("arrows-bow"), "{chip}: projectile must use arrows-bow, never needle");
+                            assert_eq!(o.anim, expected_anim, "{chip}: projectile anim mismatch");
+                            assert_eq!(o.panel.y, 2, "{chip}: projectile must fly single-row on user's row");
+                        }
+                    } else if key == "engine/spark" && spr_name(sp) == Some("hit-spark") && o.anim == 8 {
+                        saw_breaking_spark = true;
+                    }
+                }
+            }
+            prev_proj = cur_proj;
+        }
+        assert_eq!(mm_anims, vec![18, 19, 20], "{chip}: MegaMan must play BOW_DRAW(18)->BOW_FIRE(19)->BOW_RETRACT(20)");
+        assert_eq!(bow_anims, vec![0, 1, 2], "{chip}: arrows-bow attachment must play anim 0->1->2");
+        assert_eq!(shot_count, expected_shots, "{chip}: unexpected shot count");
+        assert!(saw_breaking_spark, "{chip}: hit must spawn hit-spark anim 8 (sparks.breaking)");
+    }
+
+    // S-269: Sword blade attachments (`0c-00`) clear immediately on `SWORD_RECOVER` (`anim 8`).
+    let check_sword_detach = |mut b: Battle, hold_p0_a: bool, p1_left: bool, swing_anim: u8, label: &str| {
+        let p0_ref = b.player(0).unwrap();
+        let mut saw_swing_blade = false;
+        let mut saw_recover = false;
+        for tick in 0..90 {
+            let in0 = if hold_p0_a || tick == 0 {
+                PlayerTick { held: keys::A, ..Default::default() }
+            } else {
+                idle.clone()
+            };
+            let in1 = if p1_left {
+                PlayerTick { held: keys::LEFT, ..Default::default() }
+            } else {
+                idle.clone()
+            };
+            b.tick(&[in0, in1], TickEvents::default());
+            let ma = b.objects.get(p0_ref).anim;
+            let mut any_visible_blade = false;
+            for pool in [Pool::Effect, Pool::Attack] {
+                for slot in 0..32u8 {
+                    let r = ObjectRef { pool, slot };
+                    let o = b.objects.get(r);
+                    if o.flags != 0 && b.local_kind_key(r) == "attachment" && b.visible_to(r, 0) {
+                        any_visible_blade = true;
+                    }
+                }
+            }
+            if ma == swing_anim && any_visible_blade {
+                saw_swing_blade = true;
+            }
+            if saw_swing_blade && ma == 8 {
+                saw_recover = true;
+                assert!(
+                    !any_visible_blade,
+                    "{label}: weapon attachment remained visible during SWORD_RECOVER anim 8 (tick {tick})"
+                );
+            }
+        }
+        assert!(saw_swing_blade, "{label}: must display weapon blade during swing anim {swing_anim}");
+        assert!(saw_recover, "{label}: must enter anim 8 SWORD_RECOVER");
+    };
+
+    for chip in ["sword", "fireswrd", "stepswrd"] {
+        let p0 = make_single(&[(chip, '*'); 6], Some(0));
+        let (b, _, _) = start_fight_with_picks(&content, &p0, &normal_side, &[ScreenChoice::Pick(0)], 1);
+        check_sword_detach(b, false, false, 7, chip);
+    }
+    {
+        let p0_gaia = make_styled("guts", "wood", &[("gaiaswrd", '*'); 6], Some(0));
+        let (b, _, _) = start_fight_with_picks(&content, &p0_gaia, &normal_side, &[ScreenChoice::Pick(0)], 1);
+        check_sword_detach(b, false, false, 7, "gaiaswrd");
+    }
+    {
+        let p0_sl = make_single(&[("slasher", '*'); 6], Some(0));
+        let p1_step = make_single(&[("stepswrd", '*'); 6], Some(0));
+        let mut m = Match { sides: [p0_sl, p1_step], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, 1), content.clone());
+        let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+        let (mut picked0, mut picked1) = (false, false);
+        for _ in 0..500 {
+            let t0 = if let Some(scr) = b.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
+                if scr.phase.is_picking() && !picked0 {
+                    picked0 = true;
+                    PlayerTick { choice: Some(ScreenChoice::Pick(0)), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            let t1 = if let Some(scr) = b.custom.sides[1].screen.as_ref().filter(|s| s.phase.chooses()) {
+                if scr.phase.is_picking() && !picked1 {
+                    picked1 = true;
+                    PlayerTick { choice: Some(ScreenChoice::Pick(0)), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            b.tick(&[t0, t1], TickEvents::default());
+            if !b.paused && b.round.battle_time > 15 {
+                b.tick(&idle_pair, TickEvents::default());
+                break;
+            }
+        }
+        // Move p0 away from col 3/row 2 so p1's StepSwrd enters side 0's area cleanly without colliding.
+        b.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, idle.clone()], TickEvents::default());
+        b.tick(&idle_pair, TickEvents::default());
+        b.tick(&[PlayerTick { held: keys::DOWN, ..Default::default() }, idle.clone()], TickEvents::default());
+        b.tick(&idle_pair, TickEvents::default());
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        check_sword_detach(b, true, false, 56, "slasher");
+    }
+
+    // S-270: Navi dimming end timing — stays dimmed past projectiles + leave animation + 15f POST_WAIT after warp-back.
+    for (chip, proj_kind, min_dim_ticks) in [
+        ("gutsman", None, 170u32),
+        ("airman", Some("navis/airman-tornado"), 180u32),
+        ("quickman", Some("navis/quick-boomerang"), 130u32),
+        ("cutman", None, 120u32),
+        ("gatesp", Some("navis/gatesp-cannonball"), 120u32),
+        ("heatman", None, 180u32),
+    ] {
+        let p0 = make_single(&[(chip, '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &normal_side, &[ScreenChoice::Pick(0)], 1);
+        let p0_ref = b.player(0).unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+
+        let mut saw_dim = false;
+        let mut dim_ticks = 0u32;
+        let mut last_proj_tick: Option<u32> = None;
+        let mut p0_hidden = false;
+        let mut p0_reappear_tick: Option<u32> = None;
+        let mut undim_tick: Option<u32> = None;
+
+        for tick in 0..420u32 {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+                dim_ticks += 1;
+                if !b.visible_to(p0_ref, 0) {
+                    p0_hidden = true;
+                } else if p0_hidden && p0_reappear_tick.is_none() {
+                    p0_reappear_tick = Some(tick);
+                }
+                if let Some(pk) = proj_kind {
+                    for slot in 0..32u8 {
+                        let r = ObjectRef { pool: Pool::Attack, slot };
+                        if b.objects.get(r).flags != 0 && b.local_kind_key(r) == pk {
+                            last_proj_tick = Some(tick);
+                        }
+                    }
+                }
+            } else if saw_dim {
+                undim_tick = Some(tick);
+                break;
+            }
+        }
+        let undim = undim_tick.unwrap_or_else(|| panic!("{chip}: Navi did not undim within 420 ticks"));
+        assert!(dim_ticks >= min_dim_ticks, "{chip}: dim_ticks={dim_ticks} < {min_dim_ticks}");
+        let reappear = p0_reappear_tick.unwrap_or_else(|| panic!("{chip}: user did not reappear before undim"));
+        assert!(
+            undim >= reappear + 15,
+            "{chip}: POST_WAIT must hold >= 15 ticks after user reappears (reappear={reappear}, undim={undim})"
+        );
+        if let Some(lp) = last_proj_tick {
+            assert!(
+                undim >= lp + 40,
+                "{chip}: Navi must finish leave pose + POST_WAIT after projectile finishes (last_proj={lp}, undim={undim})"
+            );
+        }
+    }
+}
