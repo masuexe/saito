@@ -181,10 +181,10 @@ portrait-lan = "20-01"
 # Battle & menu sounds (M4A gSongTable at A6BE 0x08148B6C, 331 entries; verified against A6BE PlaySoundEffect 0x080005B8).
 [sounds]
 title-screen = 0x00     # Title screen BGM
-netbattle-1 = 0x19      # Shooting Enemy (normal / virus battle)
-netbattle-2 = 0x1a      # Boss Battle!
+virus-battle = 0x19     # Shooting Enemy (normal / virus battle)
+boss-battle = 0x1a      # Boss Battle!
 final-battle = 0x1b     # VS. Alpha (final boss battle)
-netbattle-3 = 0x1c      # Great Battlers (N1 Grand Prix / tournament battle)
+tournament-battle = 0x1c # Great Battlers (N1 Grand Prix / tournament battle)
 winner = 0x1e           # Victory fanfare (Winner!)
 loser = 0x20            # Defeat music (Loser)
 description-open = 0x66 # Custom screen chip description open/close (0x0800E43A, 0x0800E458)

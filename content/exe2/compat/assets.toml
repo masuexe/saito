@@ -172,7 +172,7 @@ portrait-megaman = "20-40"
 [sounds]
 title-screen = 0x00
 virus-battle = 0x1b
-battle-spirit = 0x1c
+boss-battle = 0x1c
 final-battle = 0x1d
 winner = 0x1e
 style-change = 0x1f

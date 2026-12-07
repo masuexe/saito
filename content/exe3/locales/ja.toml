@@ -542,10 +542,10 @@ language = "ja"
 "theirs" = "ホストのルール"
 
 [battle_themes]
-"netbattle-1" = "シューティングエネミー"
-"netbattle-2" = "ボスバトル!"
+"virus-battle" = "シューティングエネミー"
+"boss-battle" = "ボスバトル!"
 "final-battle" = "VS.プロト"
-"netbattle-3" = "グレイトバトラーズ"
+"tournament-battle" = "グレイトバトラーズ"
 
 [lettering]
 "banner.battle-start" = "BATTLE START!"

@@ -542,10 +542,10 @@ language = "ko"
 "theirs" = "호스트 규칙"
 
 [battle_themes]
-"netbattle-1" = "슈팅 에너미"
-"netbattle-2" = "보스 배틀!"
+"virus-battle" = "슈팅 에너미"
+"boss-battle" = "보스 배틀!"
 "final-battle" = "VS. 프로토"
-"netbattle-3" = "그레이트 배틀러즈"
+"tournament-battle" = "그레이트 배틀러즈"
 
 [lettering]
 "banner.battle-start" = "BATTLE START!"

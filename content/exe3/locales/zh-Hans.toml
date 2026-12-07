@@ -542,10 +542,10 @@ language = "zh-Hans"
 "theirs" = "房主的规则"
 
 [battle_themes]
-"netbattle-1" = "迎击敌人"
-"netbattle-2" = "头目对决!"
+"virus-battle" = "迎击敌人"
+"boss-battle" = "头目对决!"
 "final-battle" = "原型之役"
-"netbattle-3" = "大显身手"
+"tournament-battle" = "大显身手"
 
 [lettering]
 "banner.battle-start" = "BATTLE START!"

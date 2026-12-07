@@ -366,7 +366,7 @@ language = "ja"
 
 [battle_themes]
 "virus-battle" = "ウイルスバスティング"
-"battle-spirit" = "バトルスピリット"
+"boss-battle" = "バトルスピリット"
 "final-battle" = "VS.ゴスペル"
 
 [lettering]
