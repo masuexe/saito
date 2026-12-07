@@ -1366,3 +1366,61 @@ msgstr "装备此改造卡的同时，在NC中触发支援BUG，即可获得莱�
 msgctxt "search-opt"
 msgid "Merge codes"
 msgstr "合并编码"
+
+# ---- Build quick-naming & template assistant (C + D hybrid).
+
+msgid "Date"
+msgstr "日期"
+
+msgid "Codes"
+msgstr "主代码"
+
+msgid "Tournament"
+msgstr "赛事归档"
+
+msgid "Snapshot"
+msgstr "极简快照"
+
+msgid "Quick append"
+msgstr "一键追加属性"
+
+msgid "Templates"
+msgstr "精选模板"
+
+msgid "Use"
+msgstr "填入"
+
+msgctxt "name-helper"
+msgid "Sep"
+msgstr "分隔"
+
+msgctxt "name-helper"
+msgid "Space"
+msgstr "空格"
+
+msgid "Builder ▸"
+msgstr "积木拼装 ▸"
+
+msgid "Build naming assistant"
+msgstr "构筑命名助手"
+
+msgid "Build name"
+msgstr "构筑名称"
+
+msgid "Enter build name"
+msgstr "输入构筑名称"
+
+msgid "Blocks"
+msgstr "字段积木"
+
+msgid "Separator"
+msgstr "分隔符"
+
+msgid "Custom format"
+msgstr "自定义格式"
+
+msgid "Fill"
+msgstr "套用"
+
+msgid "Apply name"
+msgstr "应用名称"

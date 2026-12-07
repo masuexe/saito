@@ -106,10 +106,12 @@ export component AppWindow inherits Window {
             }
         }
         if !root.covered && Shell.screen == Screen.builds && !RulesetView.open: Rectangle {
-            BuildsScreen {
+            builds-screen := BuildsScreen {
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
             BuildsOverlay {
+                name-anchor-x: builds-screen.title-field-x;
+                name-anchor-width: builds-screen.title-field-width;
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
         }

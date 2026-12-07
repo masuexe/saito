@@ -1228,6 +1228,9 @@ export component Header inherits Rectangle {
     // The title is a name changed in place (the build editor's build's, the player's own ruleset's): a text field of
     // this name in the title's place, always drawn as one (docs/design/app-ui.md §2.74).
     in property <string> title-nav;
+    // Optional square action button attached to the right edge of the title field (e.g. build quick-naming helper).
+    in property <string> title-action-nav;
+    in property <bool> title-action-active;
     // The most the title (or its field) takes: on a phone held sideways a screen's tabs follow it in the header's one
     // row (`Page.title-end`).
     in property <length> title-most: 10000px;
@@ -1245,6 +1248,8 @@ export component Header inherits Rectangle {
     property <length> field-width: min(root.title-room + 8px, Theme.handheld ? root.title-room + 8px : 400px);
     // Where the title's room ends (its field's, where it is one), and where the game starts (the header's end without
     // it): what a screen puts after the title in the header goes between them.
+    out property <length> title-field-x: root.title-x - 8px;
+    out property <length> title-field-width: root.field-width;
     out property <length> title-end: root.field ? root.title-x - 8px + root.field-width : root.title-x + root.title-width + (Theme.phone ? 0px : root.tag-width);
     out property <length> tools-x: root.game ? game.x : self.width - root.pad;
     property <bool> over: Theme.audit && !root.field && (title-text.preferred-width > root.title-room + 0.5px);
@@ -1384,6 +1389,7 @@ export component Header inherits Rectangle {
     // so a field made with no name of its own, a preset's page's, never was one once DUPLICATE made the ruleset the
     // player's.)
     if root.field: Rectangle {
+        property <length> action-w: root.title-action-nav != "" ? (Theme.sideways ? 30px : 34px) : 0px;
         x: root.title-x - 8px;
         y: (parent.height - self.height) / 2;
         width: root.field-width * arrive.t;
@@ -1392,10 +1398,42 @@ export component Header inherits Rectangle {
         Field {
             x: 0;
             y: 0;
-            width: root.field-width;
+            width: max(40px, root.field-width - parent.action-w);
             nav: root.title-nav;
             text: root.title;
             heading: true;
+        }
+
+        if root.title-action-nav != "": Rectangle {
+            x: max(40px, root.field-width - parent.action-w) - 1px;
+            y: 0;
+            width: parent.action-w + 1px;
+            height: parent.height;
+            background: root.title-action-active ? Theme.cursor : (action-hit.pressed || action-reach.pressed ? Theme.line : (action-hit.has-hover ? Theme.tint : Theme.inset));
+            border-width: 1px;
+            border-color: root.title-action-active || action-hit.focused ? Theme.cursor : (action-hit.has-hover ? Theme.muted : Theme.line);
+
+            Path {
+                x: (parent.width - 10px) / 2;
+                y: (parent.height - 6px) / 2;
+                width: 10px;
+                height: 6px;
+                viewbox-width: 10;
+                viewbox-height: 6;
+                stroke: root.title-action-active || action-hit.pressed || action-reach.pressed ? Theme.action-ink : Theme.cursor;
+                stroke-width: 1.8px;
+                commands: root.title-action-active ? "M 1.5 4.8 L 5 1.2 L 8.5 4.8" : "M 1.5 1.2 L 5 4.8 L 8.5 1.2";
+            }
+
+            action-reach := Reach {
+                box-width: parent.width;
+                box-height: parent.height;
+                nav: root.title-action-nav;
+            }
+
+            action-hit := Focusable {
+                nav: root.title-action-nav;
+            }
         }
     }
 
@@ -1629,6 +1667,8 @@ export component Page inherits Rectangle {
     // The header's tag after the title, and its title a field of this name (a name changed in place).
     in property <VersionTag> tag;
     in property <string> title-nav;
+    in property <string> title-action-nav;
+    in property <bool> title-action-active;
     in property <[Hint]> hints;
     // The footer's right end (docs/design/app-ui.md §2.80): how many of what the screen lists there are, "N things",
     // or "N of M things" where the build has a limit; nothing on a screen that lists nothing. (An update that failed
@@ -1640,6 +1680,8 @@ export component Page inherits Rectangle {
     // §2.103): the most the title takes, and in the body's units (where a screen places what it puts in the page)
     // the header's top and the room it leaves between the title's end and the game.
     in property <length> title-most: 10000px;
+    out property <length> title-field-x: header.title-field-x;
+    out property <length> title-field-width: header.title-field-width;
     out property <length> header-top: -body.y;
     out property <length> header-room-x: header.title-end + 12px - body.x;
     out property <length> header-room-width: header.tools-x - 12px - header.title-end - 12px;
@@ -1651,6 +1693,8 @@ export component Page inherits Rectangle {
         game: root.game;
         tag: root.tag;
         title-nav: root.title-nav;
+        title-action-nav: root.title-action-nav;
+        title-action-active: root.title-action-active;
         title-most: root.title-most;
     }
 

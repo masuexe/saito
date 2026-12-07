@@ -45,6 +45,19 @@ export struct CopyBuildRow {
     same: bool,
 }
 
+// A dynamic attribute chip/block in the build quick-naming helper (Layer D & Layer C).
+export struct NameTokenItem {
+    label: string,
+    value: string,
+    active: bool,
+}
+
+// A curated naming preset rendered with live build values.
+export struct NameTemplateItem {
+    label: string,
+    preview: string,
+}
+
 // What Builds shows: src/screens/builds/mod.rs sets these.
 export global BuildsView {
     // Back goes to Practice, which opened the editor; else to Play: the header says so.
@@ -125,6 +138,29 @@ export global BuildsView {
     public pure function copy-failed-note(n: int) -> string {
         return @tr("{} failed", n);
     }
+    // Build quick-naming & template assistant (C + D hybrid).
+    in property <bool> name-popup-open;
+    in property <bool> name-dialog-open;
+    in property <[NameTokenItem]> name-tokens;
+    in property <[NameTemplateItem]> name-templates;
+    in property <int> name-sep;
+    in property <string> name-draft;
+    in property <string> name-custom-fmt;
+    in property <string> name-custom-preview;
+    out property <[string]> name-token-labels: [
+        @tr("HP"),
+        @tr("Date"),
+        @tr("Navi"),
+        @tr("Ruleset"),
+        @tr("Codes"),
+        @tr("Regular"),
+    ];
+    out property <[string]> name-preset-labels: [
+        @tr("Standard"),
+        @tr("Tournament"),
+        @tr("Folder"),
+        @tr("Snapshot"),
+    ];
 }
 
 // Cross-build multi-select push / single-select pull dialog for Folder and Auto battle data (S-196).
@@ -423,6 +459,8 @@ export component BuildsScreen inherits Page {
     property <length> mobile-history-width: Theme.handheld ? undo-handheld.width + 6px + redo-handheld.width : 0px;
     title: BuildsView.name;
     title-nav: "name";
+    title-action-nav: "name.helper";
+    title-action-active: BuildsView.name-popup-open || BuildsView.name-dialog-open;
     title-most: Theme.sideways ? 152px : Theme.phone ? max(80px, root.body-width - 72px - root.mobile-history-width) : 10000px;
     back: BuildsView.to-practice ? I18n.upper(@tr("Practice")) : I18n.upper(@tr("Play"));
     // (A phone's header leaves the game out. A build has no version: docs/design/versions.md §3.3.)
@@ -588,10 +626,504 @@ export component BuildsScreen inherits Page {
     }
 }
 
+// Layer D: compact quick-naming dropdown anchored under the header build name field.
+component BuildNamePopup inherits Rectangle {
+    in property <length> anchor-x;
+    in property <length> anchor-width;
+    property <length> card-w: Theme.phone ? min(root.width - 24px, 366px) : max(360px, root.anchor-width);
+    property <length> card-x: Theme.phone ? (root.width - self.card-w) / 2 : max(Theme.margin, min(root.anchor-x, root.width - self.card-w - Theme.margin));
+    property <length> card-y: Theme.header + 4px;
+    property <length> inner-w: self.card-w - 24px;
+    property <length> card-h: 314px;
+
+    TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            Nav.activate("name-helper.close", 0);
+        }
+    }
+
+    Rectangle {
+        x: root.card-x;
+        y: root.card-y;
+        width: root.card-w;
+        height: root.card-h;
+        background: Theme.panel;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 24px;
+        drop-shadow-color: #00000099;
+
+        // Absorb clicks inside the panel so they don't hit the backdrop.
+        TouchArea {
+            width: parent.width;
+            height: parent.height;
+        }
+
+        // Section 1: Quick-append tokens.
+        Text {
+            x: 12px;
+            y: 10px;
+            width: root.inner-w;
+            height: 16px;
+            text: @tr("Quick append");
+            color: Theme.muted;
+            font-family: Theme.body;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+
+        for tok[idx] in BuildsView.name-tokens: Rectangle {
+            property <int> cell-col: mod(idx, 3);
+            property <int> cell-row: floor(idx / 3);
+            property <length> cell-w: (root.inner-w - 12px) / 3;
+            visible: tok.value != "";
+            x: 12px + self.cell-col * (self.cell-w + 6px);
+            y: 30px + self.cell-row * 34px;
+            width: self.cell-w;
+            height: 28px;
+            background: tok-hit.pressed ? Theme.line : (tok-hit.has-hover ? Theme.tint : Theme.raised);
+            border-width: 1px;
+            border-color: tok-hit.has-hover || tok-hit.focused ? Theme.cursor : Theme.line.with-alpha(0.5);
+
+            Text {
+                x: 6px;
+                width: parent.width - 12px;
+                height: parent.height;
+                text: idx == 0 ? "+" + tok.value : "+" + tok.label + " " + tok.value;
+                color: tok-hit.pressed ? Theme.action-ink : Theme.text;
+                font-family: Theme.body;
+                font-size: 11px;
+                font-weight: 600;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            tok-hit := Focusable {
+                nav: tok.value == "" ? "" : "name-helper.append";
+                nav-index: idx;
+            }
+        }
+
+        Rule {
+            x: 0;
+            y: 102px;
+            width: parent.width;
+            Rectangle { }
+        }
+
+        // Section 2: Curated templates (first 3 in popup for compactness).
+        Text {
+            x: 12px;
+            y: 110px;
+            width: root.inner-w;
+            height: 16px;
+            text: @tr("Templates");
+            color: Theme.muted;
+            font-family: Theme.body;
+            font-size: 11px;
+            vertical-alignment: center;
+        }
+
+        for tpl[idx] in BuildsView.name-templates: Rectangle {
+            visible: idx < 3;
+            x: 12px;
+            y: 130px + idx * 44px;
+            width: root.inner-w;
+            height: idx < 3 ? 40px : 0px;
+            background: tpl-hit.pressed ? Theme.tint : (tpl-hit.has-hover ? Theme.tint-hover : Theme.inset);
+            border-width: 1px;
+            border-color: tpl-hit.has-hover || tpl-hit.focused ? Theme.cursor : Theme.line.with-alpha(0.35);
+
+            Text {
+                x: 10px;
+                y: 4px;
+                width: parent.width - 66px;
+                height: 18px;
+                text: tpl.preview;
+                color: Theme.text;
+                font-family: Theme.body;
+                font-size: 13px;
+                font-weight: 700;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                x: 10px;
+                y: 22px;
+                width: parent.width - 66px;
+                height: 14px;
+                text: tpl.label;
+                color: Theme.muted;
+                font-family: Theme.body;
+                font-size: 10px;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Rectangle {
+                x: parent.width - 52px;
+                y: 9px;
+                width: 42px;
+                height: 22px;
+                border-width: 1px;
+                border-color: Theme.line.with-alpha(0.5);
+                background: tpl-hit.has-hover ? Theme.cursor : Theme.tint-hover;
+
+                Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: @tr("Use");
+                    color: tpl-hit.has-hover ? Theme.action-ink : Theme.cursor;
+                    font-family: Theme.body;
+                    font-size: 10px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            tpl-hit := Focusable {
+                nav: idx < 3 ? "name-helper.preset" : "";
+                nav-index: idx;
+            }
+        }
+
+        Rule {
+            x: 0;
+            y: 266px;
+            width: parent.width;
+            Rectangle { }
+        }
+
+        // Footer: separator pills + open Layer C dialog button.
+        HorizontalLayout {
+            x: 12px;
+            y: 276px;
+            width: root.inner-w - adv-btn.width - 8px;
+            height: 28px;
+            spacing: 4px;
+            alignment: start;
+
+            Text {
+                text: @tr("name-helper" => "Sep");
+                color: Theme.muted;
+                font-family: Theme.body;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+
+            for sep-idx in 4: Rectangle {
+                property <bool> active: BuildsView.name-sep == sep-idx;
+                property <string> label: sep-idx == 0 ? @tr("name-helper" => "Space") : sep-idx == 1 ? "·" : sep-idx == 2 ? "-" : "_";
+                width: max(24px, sep-lbl.preferred-width + 12px);
+                height: 26px;
+                background: self.active ? Theme.cursor : (sep-hit.has-hover ? Theme.tint-hover : Theme.inset);
+                border-width: 1px;
+                border-color: self.active || sep-hit.focused ? Theme.cursor : Theme.line.with-alpha(0.5);
+
+                sep-lbl := Text {
+                    width: parent.width;
+                    height: parent.height;
+                    text: parent.label;
+                    color: parent.active ? Theme.action-ink : Theme.text;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    font-weight: parent.active ? 700 : 500;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                sep-hit := Focusable {
+                    nav: "name-helper.sep";
+                    nav-index: sep-idx;
+                }
+            }
+        }
+
+        adv-btn := Rectangle {
+            x: parent.width - 12px - self.width;
+            y: 276px;
+            width: adv-lbl.preferred-width + 16px;
+            height: 26px;
+            background: adv-hit.has-hover ? Theme.cursor : Theme.tint;
+            border-width: 1px;
+            border-color: Theme.cursor;
+
+            adv-lbl := Text {
+                width: parent.width;
+                height: parent.height;
+                text: @tr("Builder ▸");
+                color: adv-hit.has-hover ? Theme.action-ink : Theme.cursor;
+                font-family: Theme.body;
+                font-size: 11px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            adv-hit := Focusable {
+                nav: "name-helper.open-dialog";
+            }
+        }
+    }
+}
+
+// Layer C: full naming assistant dialog (blocks, templates, separator, custom format; gamepad & sideways friendly).
+component BuildNameDialog inherits DialogFrame {
+    property <length> input-y: 20px;
+    property <length> preset-y: Theme.sideways ? 68px : 74px;
+    property <length> preset-h: Theme.sideways ? 34px : 40px;
+    property <length> blocks-y: root.preset-y + 18px + root.preset-h * 2 + 12px;
+    property <length> block-h: Theme.sideways ? 24px : 28px;
+    property <length> sep-y: root.blocks-y + 18px + root.block-h * 2 + 14px;
+    property <length> custom-y: root.sep-y + 36px;
+    property <length> footer-y: root.custom-y + (Theme.sideways ? 42px : 60px);
+    title: @tr("Build naming assistant");
+    wide: true;
+    panel-width: 520px;
+    content-height: self.footer-y + 40px;
+
+    Text {
+        x: 0;
+        y: 0;
+        width: root.inner-width;
+        height: 16px;
+        text: @tr("Build name");
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+
+    Field {
+        x: 0;
+        y: root.input-y;
+        width: max(80px, root.inner-width - clear-btn.width - 8px);
+        height: Theme.sideways ? 36px : 40px;
+        nav: "name-helper.input";
+        text: BuildsView.name-draft;
+        placeholder: @tr("Enter build name");
+    }
+
+    clear-btn := Button {
+        x: root.inner-width - self.width;
+        y: root.input-y;
+        height: Theme.sideways ? 36px : 40px;
+        width: self.natural-width;
+        compact: true;
+        kind: ButtonKind.ghost;
+        nav: "name-helper.clear";
+        text: I18n.upper(@tr("Clear"));
+    }
+
+    Text {
+        x: 0;
+        y: root.preset-y;
+        width: root.inner-width;
+        height: 16px;
+        text: @tr("Templates");
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+
+    for tpl[idx] in BuildsView.name-templates: Rectangle {
+        property <int> cell-col: mod(idx, 2);
+        property <int> cell-row: floor(idx / 2);
+        property <length> cell-w: (root.inner-width - 6px) / 2;
+        x: self.cell-col * (self.cell-w + 6px);
+        y: root.preset-y + 18px + self.cell-row * (root.preset-h + 6px);
+        width: self.cell-w;
+        height: root.preset-h;
+        background: p-hit.pressed ? Theme.tint : (p-hit.has-hover ? Theme.tint-hover : Theme.inset);
+        border-width: 1px;
+        border-color: p-hit.has-hover || p-hit.focused ? Theme.cursor : Theme.line.with-alpha(0.45);
+
+        Text {
+            x: 8px;
+            y: 3px;
+            width: parent.width - 16px;
+            height: 14px;
+            text: tpl.label;
+            color: Theme.muted;
+            font-family: Theme.body;
+            font-size: 10px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: 8px;
+            y: Theme.sideways ? 16px : 18px;
+            width: parent.width - 16px;
+            height: 18px;
+            text: tpl.preview;
+            color: Theme.text;
+            font-family: Theme.body;
+            font-size: 12px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        p-hit := Focusable {
+            nav: "name-helper.preset";
+            nav-index: idx;
+        }
+    }
+
+    Text {
+        x: 0;
+        y: root.blocks-y;
+        width: root.inner-width;
+        height: 16px;
+        text: @tr("Blocks");
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: 11px;
+        vertical-alignment: center;
+    }
+
+    for tok[idx] in BuildsView.name-tokens: Rectangle {
+        property <int> cell-col: mod(idx, 3);
+        property <int> cell-row: floor(idx / 3);
+        property <length> cell-w: (root.inner-width - 12px) / 3;
+        visible: tok.value != "";
+        x: self.cell-col * (self.cell-w + 6px);
+        y: root.blocks-y + 18px + self.cell-row * (root.block-h + 6px);
+        width: self.cell-w;
+        height: root.block-h;
+        background: tok.active ? Theme.cursor : (blk-hit.has-hover ? Theme.tint-hover : Theme.inset);
+        border-width: 1px;
+        border-color: tok.active || blk-hit.focused ? Theme.cursor : Theme.line.with-alpha(0.5);
+
+        Text {
+            x: 6px;
+            width: parent.width - 12px;
+            height: parent.height;
+            text: (tok.active ? "✓ " : "+ ") + (idx == 0 ? tok.value : tok.label + " " + tok.value);
+            color: tok.active ? Theme.action-ink : Theme.text;
+            font-family: Theme.body;
+            font-size: 11px;
+            font-weight: tok.active ? 700 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        blk-hit := Focusable {
+            nav: tok.value == "" ? "" : "name-helper.block";
+            nav-index: idx;
+        }
+    }
+
+    HorizontalLayout {
+        x: 0;
+        y: root.sep-y;
+        width: root.inner-width;
+        height: 28px;
+        spacing: 6px;
+        alignment: start;
+
+        Text {
+            text: @tr("Separator");
+            color: Theme.muted;
+            font-family: Theme.body;
+            font-size: 12px;
+            vertical-alignment: center;
+        }
+
+        for sep-idx in 4: Rectangle {
+            property <bool> active: BuildsView.name-sep == sep-idx;
+            property <string> label: sep-idx == 0 ? @tr("name-helper" => "Space") : sep-idx == 1 ? "·" : sep-idx == 2 ? "-" : "_";
+            width: max(30px, dsep-lbl.preferred-width + 16px);
+            height: 26px;
+            background: self.active ? Theme.cursor : (dsep-hit.has-hover ? Theme.tint-hover : Theme.inset);
+            border-width: 1px;
+            border-color: self.active || dsep-hit.focused ? Theme.cursor : Theme.line.with-alpha(0.5);
+
+            dsep-lbl := Text {
+                width: parent.width;
+                height: parent.height;
+                text: parent.label;
+                color: parent.active ? Theme.action-ink : Theme.text;
+                font-family: Theme.body;
+                font-size: 11px;
+                font-weight: parent.active ? 700 : 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            dsep-hit := Focusable {
+                nav: "name-helper.sep";
+                nav-index: sep-idx;
+            }
+        }
+    }
+
+    if !Theme.sideways: Text {
+        x: 0;
+        y: root.custom-y;
+        width: root.inner-width;
+        height: 16px;
+        text: @tr("Custom format") + " ({navi} {hp} {date} {ruleset} {codes})";
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: 11px;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Field {
+        x: 0;
+        y: root.custom-y + (Theme.sideways ? 0px : 18px);
+        width: max(80px, root.inner-width - apply-fmt-btn.width - 8px);
+        height: 36px;
+        nav: "name-helper.custom";
+        text: BuildsView.name-custom-fmt;
+        placeholder: "{navi} {hp}HP {date}";
+    }
+
+    apply-fmt-btn := Button {
+        x: root.inner-width - self.width;
+        y: root.custom-y + (Theme.sideways ? 0px : 18px);
+        height: 36px;
+        width: self.natural-width;
+        compact: true;
+        kind: ButtonKind.ghost;
+        nav: "name-helper.apply-custom";
+        text: I18n.upper(@tr("Fill"));
+    }
+
+    Button {
+        x: 0;
+        y: root.footer-y;
+        nav: "name-helper.cancel";
+        text: I18n.upper(@tr("Cancel"));
+        kind: ButtonKind.ghost;
+    }
+
+    Button {
+        x: root.inner-width - self.width;
+        y: root.footer-y;
+        nav: "name-helper.apply";
+        enabled: BuildsView.name-draft != "";
+        kind: ButtonKind.main;
+        text: I18n.upper(@tr("Apply name"));
+    }
+}
+
 // What opens over the editor: on a phone the Navi tab's, the Folder's, the NaviCust's, the Patch cards', the Auto battle
 // and the Party tab's sheets. It covers the whole window, over the screen and under the shell's own dialogs; empty, it
 // takes no clicks.
 export component BuildsOverlay inherits Rectangle {
+    in property <length> name-anchor-x;
+    in property <length> name-anchor-width;
     if BuildsView.shown == EditorTab.navi && NaviView.sheet: NaviOverlay {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
@@ -622,4 +1154,9 @@ export component BuildsOverlay inherits Rectangle {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
     if BuildsView.copy-open: BuildCopyDialog { }
+    if BuildsView.name-popup-open: BuildNamePopup {
+        anchor-x: root.name-anchor-x;
+        anchor-width: root.name-anchor-width;
+    }
+    if BuildsView.name-dialog-open: BuildNameDialog { }
 }

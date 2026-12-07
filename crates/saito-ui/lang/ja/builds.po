@@ -1368,3 +1368,61 @@ msgstr "この改造カードを装備しつつ、ナビカスでサポートバ
 msgctxt "search-opt"
 msgid "Merge codes"
 msgstr "コード統合"
+
+# ---- Build quick-naming & template assistant (C + D hybrid).
+
+msgid "Date"
+msgstr "日付"
+
+msgid "Codes"
+msgstr "コード"
+
+msgid "Tournament"
+msgstr "大会用"
+
+msgid "Snapshot"
+msgstr "スナップショット"
+
+msgid "Quick append"
+msgstr "クイック追加"
+
+msgid "Templates"
+msgstr "テンプレート"
+
+msgid "Use"
+msgstr "適用"
+
+msgctxt "name-helper"
+msgid "Sep"
+msgstr "区切り"
+
+msgctxt "name-helper"
+msgid "Space"
+msgstr "空白"
+
+msgid "Builder ▸"
+msgstr "詳細作成 ▸"
+
+msgid "Build naming assistant"
+msgstr "構築ネーミング支援"
+
+msgid "Build name"
+msgstr "構築名"
+
+msgid "Enter build name"
+msgstr "構築名を入力"
+
+msgid "Blocks"
+msgstr "項目ブロック"
+
+msgid "Separator"
+msgstr "区切り文字"
+
+msgid "Custom format"
+msgstr "カスタム書式"
+
+msgid "Fill"
+msgstr "反映"
+
+msgid "Apply name"
+msgstr "名前を適用"
