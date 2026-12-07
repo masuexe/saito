@@ -239,6 +239,8 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     // 0.13 -> 0.14 launches playable EXE2 NetBattle by default (ROM-verified chips/PAs/styles/rulesets/cut-in toggle),
     // fixes EXE2/EXE3 AntiDmg vs Barrier/NrthWind, Navi telop/bonus & Invis warp-out, EXE3 wind/charge/obstacle bugs,
     // and adds practice random-attack dummy, gamepad input display, replay BGM mute, and classic folder list toggle (S-218, S-226..S-244).
+    // 0.14 -> 0.15 completes EXE2 ROM battle/animation/SFX/32-PA parity & Style/Heat Flamethrower fixes, EXE3 Vine Bind/Paralyze/HeatArm fixes,
+    // adds EXE2/EXE3 .sav export, online/spectate live input overlay improvements, and the EXE2 Hub Style viridian-teal UI palette (S-245..S-258).
     saito_replay::SimEpoch { line: "0.1", game: Some("exe5"), version: 1 },
     saito_replay::SimEpoch { line: "0.2", game: Some("exe5"), version: 2 },
     saito_replay::SimEpoch { line: "0.3", game: Some("exe5"), version: 3 },
@@ -258,6 +260,7 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     saito_replay::SimEpoch { line: "0.12", game: None, version: 12 },
     saito_replay::SimEpoch { line: "0.13", game: None, version: 13 },
     saito_replay::SimEpoch { line: "0.14", game: None, version: 14 },
+    saito_replay::SimEpoch { line: "0.15", game: None, version: 15 },
 ];
 
 /// Whether two engine versions share identical simulation behavior for `game`.
@@ -397,5 +400,13 @@ mod tests {
         assert!(same_sim("0.14.0", "0.14.1", "exe2"));
         assert!(same_sim("0.14.0", "0.14.1", "exe3"));
         assert!(same_sim("0.14.0", "0.14.1", "exe6"));
+        assert!(!same_sim("0.14.0", "0.15.0", "exe2"));
+        assert!(!same_sim("0.14.0", "0.15.0", "exe3"));
+        assert!(!same_sim("0.14.0", "0.15.0", "exe4"));
+        assert!(!same_sim("0.14.0", "0.15.0", "exe5"));
+        assert!(!same_sim("0.14.0", "0.15.0", "exe6"));
+        assert!(same_sim("0.15.0", "0.15.1", "exe2"));
+        assert!(same_sim("0.15.0", "0.15.1", "exe3"));
+        assert!(same_sim("0.15.0", "0.15.1", "exe6"));
     }
 }
