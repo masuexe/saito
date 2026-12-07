@@ -186,6 +186,9 @@ fn flash_timer_first_reactions(b: &mut Battle, r: ObjectRef) -> Flow {
 /// handler).
 fn tail(b: &mut Battle, r: ObjectRef) {
     clear_flag2(b, r, 0x4000);
+    if dimming_surfaces_mole(b, r) {
+        clear_flag1(b, r, f1::SUBMERGED);
+    }
     status_shader(b, r);
     update_visibility(b, r);
     counter_shader(b, r);
@@ -218,6 +221,11 @@ fn tail(b: &mut Battle, r: ObjectRef) {
         b.timing_guard[side as usize & 1] = Default::default();
     }
     dispatch(b, r);
+    if dimming_surfaces_mole(b, r) {
+        clear_flag1(b, r, f1::SUBMERGED);
+        update_visibility(b, r);
+        dive_ripple(b, r);
+    }
 }
 
 /// Where the rules say a charge brings its own glow (EXE4's 0x0800BD88): with
@@ -1123,6 +1131,20 @@ fn tick_dive(b: &mut Battle, r: ObjectRef) {
     }
 }
 
+/// EXE3 `BattleMegaMan_TickShadowMole` (`A6BE 0x080B531A..0x080B5362`):
+/// while the player's own dimming chip is running (`[obj+0x06] != 0`),
+/// MegaMan surfaces out of the mole hole (clearing `f1::SUBMERGED` and
+/// destroying the hole) while keeping `timer::SUBMERGED` paused, then
+/// re-submerges once dimming ends. Opponent dimming leaves him underground.
+fn dimming_surfaces_mole(b: &Battle, r: ObjectRef) -> bool {
+    if b.game_rules().intake.hit_ends_submerged {
+        return false;
+    }
+    let side = b.objects.get(r).alliance as usize & 1;
+    let rec = b.dimming[side];
+    rec.user == Some(r) && rec.state != crate::dimming::DimmingState::Idle
+}
+
 /// `sub_801012C` (EXE5's 0x0800DEB2, EXE4's 0x0800C0A6): a body that is
 /// under (submerged, flag 4; and in a game that counts a bubbled body as
 /// submerged, `hit_test.bubbled_as_submerged`, under its sea's surface:
@@ -1152,6 +1174,7 @@ fn dive_ripple(b: &mut Battle, r: ObjectRef) {
         coll_mut(b, r).links[link::RIPPLE] = e;
     } else if let Some(e) = coll_mut(b, r).links[link::RIPPLE].take() {
         let o = b.objects.get_mut(e);
+        o.set_visible(false);
         o.state = crate::object::state::DESTROY;
         o.action = 0;
         o.phase = 0;
@@ -1337,7 +1360,9 @@ fn counter_shader(b: &mut Battle, r: ObjectRef) {
 /// whose navi is blind if it is the other side's (each console's rule,
 /// decided for both viewers).
 fn update_visibility(b: &mut Battle, r: ObjectRef) {
-    if !b.is_dimmed() {
+    if !b.is_dimmed()
+        || (dimming_surfaces_mole(b, r) && ai(b, r).status & ai_status::VANISHED == 0)
+    {
         b.objects.get_mut(r).set_visible(true);
     }
     let f = flag1(b, r);

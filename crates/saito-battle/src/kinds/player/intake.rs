@@ -636,7 +636,10 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
             true
         }
         crate::content::HitModifierMode::MaxIndexTable { table, read_pushes } => {
-            if let Some(&entry) = table.get(hm as usize) {
+            // Gen-1 (AE2E `0x08085BE8`, A6BE `0x080B4D1A`): dimmed hits skip flinch and mercy flash.
+            if !b.is_dimmed()
+                && let Some(&entry) = table.get(hm as usize)
+            {
                 if entry.flinch && (entry.ignores_super_armor || flag1(b, r) & (f1::SUPERARMOR | f1::ANGER) == 0) {
                     set_flag2(b, r, 0x4);
                 }

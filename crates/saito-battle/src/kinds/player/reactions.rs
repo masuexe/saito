@@ -326,9 +326,7 @@ pub(super) fn flinch(b: &mut Battle, r: ObjectRef) {
             clear_freeze(b, r);
             clear_bubble(b, r);
         }
-        if b.game_rules().intake.hit_ends_submerged {
-            cancel_submerged(b, r);
-        }
+        cancel_submerged(b, r);
         ai_mut(b, r).status &= !0x20_005F;
         clear_flag1(b, r, f1::DRAG | f1::MOVING | f1::GUARD);
         reset_charge(b, r);

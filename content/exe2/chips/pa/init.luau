@@ -109,7 +109,7 @@ local FX = {
     shuriken = new.effect { sprite = SPR.shadow_shuriken, anim = 0, palette = 0, steps = 15 },
     countdown_3 = new.effect { sprite = SPR.charge_glow, anim = 0, palette = 0, steps = 20 },
     countdown_2 = new.effect { sprite = SPR.charge_glow, anim = 1, palette = 0, steps = 20 },
-    countdown_1 = new.effect { sprite = SPR.charge_glow, anim = 2, palette = 0, steps = 25 },
+    countdown_1 = new.effect { sprite = SPR.charge_glow, anim = 2, palette = 0, steps = 20 },
     countdown_bass_3 = new.effect { sprite = SPR.charge_glow, anim = 0, palette = 0, steps = 12 },
     countdown_bass_2 = new.effect { sprite = SPR.charge_glow, anim = 1, palette = 0, steps = 12 },
     countdown_bass_1 = new.effect { sprite = SPR.charge_glow, anim = 2, palette = 0, steps = 12 },
@@ -652,15 +652,14 @@ local ULTRABMB_SHOT_KIND = new.kind {
             sp:set_flip(0)
             me.anim, me.anim_loaded = 0, 0xFF
             local s = me.state :: UltraBombState
-            local end_x = (40 * s.land_px - 140) * 0x10000
-            local end_y = (24 * s.land_py - 20) * 0x10000
-            local flight = 46
+            -- AE2E `Atk3A` (`0x080ACE98`) -> ballistic solver `0x08000F2C`:
+            -- `speed_xy = 0x02_C000`, `gravity = -0x2800`, `flight = 45` ticks, `vz0 = 0x02_72EF`.
             s.stage = 0
             s.wave_idx = 0
-            s.ticks = flight
-            s.vx = math.floor((end_x - me.pos.x) / flight)
-            s.vy = math.floor((end_y - me.pos.y) / flight)
-            s.vz = 0x03_9800
+            s.ticks = 45
+            s.vx = me.facing * 0x02_C000
+            s.vy = 0
+            s.vz = 0x02_72EF
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -669,14 +668,17 @@ local ULTRABMB_SHOT_KIND = new.kind {
             end
             local s = me.state :: UltraBombState
             if s.stage == 0 then
+                s.ticks -= 1
                 if s.ticks > 0 then
+                    local vz = int.i32(s.vz - 0x2800)
+                    s.vz = vz
                     local p = me.pos
-                    local nz = math.max(0, int.i32(p.z + s.vz))
-                    me.pos = Vec3.new(int.i32(p.x + s.vx), int.i32(p.y + s.vy), nz)
-                    s.vz = int.i32(s.vz - 0x2800)
-                    s.ticks -= 1
-                    me:update_sprite()
-                    return
+                    local nz = int.i32(p.z + vz)
+                    if nz > 0 then
+                        me.pos = Vec3.new(int.i32(p.x + s.vx), int.i32(p.y + s.vy), nz)
+                        me:update_sprite()
+                        return
+                    end
                 end
                 local lx, ly = s.land_px, s.land_py
                 local end_x = (40 * lx - 140) * 0x10000
@@ -2792,11 +2794,12 @@ local HERO_MEGAMAN_KIND = new.kind {
 }
 
 local function spawn_hero_charge_both(me: Object, fx: Effect)
-    local z = 0x14_0000
-    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, z), fx, 0)
+    -- AE2E `Act51`/`Act52` (`0x080A23CA..0x080A2444`, `0x080A26DC..0x080A2730`):
+    -- `SpawnEffect00` receives `r3 = [r5, #0x3C]` (`z = 0`); `0x14` in `r4` upper half is the 20f duration.
+    navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, me.pos.z), fx, 0)
     local mm = me.related2
     if mm and mm.active then
-        navi_helpers.dim_effect(Vec3.new(mm.pos.x, mm.pos.y, z), fx, 0)
+        navi_helpers.dim_effect(Vec3.new(mm.pos.x, mm.pos.y, mm.pos.z), fx, 0)
     end
 end
 
