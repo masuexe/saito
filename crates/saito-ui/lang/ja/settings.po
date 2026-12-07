@@ -527,12 +527,6 @@ msgstr "★ 登録済み"
 msgid "☆ Favorite"
 msgstr "☆ お気に入り"
 
-msgid "Clear menu BGM"
-msgstr "メニューBGM解除"
-
-msgid "Set menu BGM"
-msgstr "メニューBGMに設定"
-
 msgid "Favorite battle themes"
 msgstr "バトル曲を一括登録"
 
@@ -564,18 +558,6 @@ msgstr "メインメニューBGM（{}）"
 
 msgid "Music played on menu screens (configured per game). Default uses that game's title theme."
 msgstr "メニュー画面で流れるBGM（タイトルごとに個別設定）。デフォルトではそのタイトルの曲を使用します。"
-
-msgid "Set {} menu BGM"
-msgstr "{} のメニューBGMに設定"
-
-msgid "Clear {} menu BGM"
-msgstr "{} のメニューBGM解除"
-
-msgid "Default {} menu BGM"
-msgstr "{} のデフォルトBGM"
-
-msgid "Default menu BGM"
-msgstr "デフォルトメニューBGM"
 
 msgid "Bound background"
 msgstr "紐付け背景"
@@ -678,3 +660,61 @@ msgstr "モダンプリセット ({})"
 
 msgid "Locked per match; opponent never sees your preset in closed rooms."
 msgstr "対戦中は変更不可。クローズド設定では相手に設定内容は表示されません。"
+
+# Plan A scene BGM slots (Title / Submenu + 3-stage Escalating overrides).
+msgid "Assign scene BGM…"
+msgstr "シーンBGMに設定…"
+
+msgid "Menu BGM mode"
+msgstr "メニューBGMモード"
+
+msgid "Unified"
+msgstr "共通"
+
+msgid "Title + Submenu"
+msgstr "タイトル＋サブ画面"
+
+msgid "Title screen uses Title BGM; submenus default to each game's Internet BGM."
+msgstr "タイトル画面ではタイトル曲、サブ画面ではデフォルトで各作品のインターネットBGMを再生します。"
+
+msgid "All menu screens share a single BGM (default: each game's title theme)."
+msgstr "すべてのメニュー画面で同じBGMを再生します（デフォルトは各作品のタイトル曲）。"
+
+msgid "Scene BGM ({})"
+msgstr "シーンBGM（{}）"
+
+msgid "Scene BGM"
+msgstr "シーンBGM"
+
+msgid "Title"
+msgstr "タイトル"
+
+msgid "Submenu"
+msgstr "サブ"
+
+msgid "Esc 1"
+msgstr "段階①"
+
+msgid "Esc 2"
+msgstr "段階②"
+
+msgid "Esc 3"
+msgstr "段階③"
+
+msgid "Main menu (All)"
+msgstr "メインメニュー（共通）"
+
+msgid "Title screen"
+msgstr "タイトル画面"
+
+msgid "Submenu (Internet)"
+msgstr "サブ画面（インターネット）"
+
+msgid "Escalating 1 · Normal"
+msgstr "段階 ① 通常戦"
+
+msgid "Escalating 2 · Match point"
+msgstr "段階 ② マッチポイント"
+
+msgid "Escalating 3 · Final"
+msgstr "段階 ③ 最終戦"

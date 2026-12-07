@@ -185,6 +185,40 @@ pub fn effective_menu_bgm_key(game: &str, custom: Option<&str>) -> String {
     }
 }
 
+/// Canonical track key of `game`'s built-in default submenu (Internet) BGM.
+pub fn default_submenu_bgm_key(game: &str) -> String {
+    let song = match game {
+        "exe1" => "boundless-network",
+        "exe2" => "internet-world",
+        "exe3" | "exe4" | "exe5" | "exe6" => "network",
+        _ => "title-screen",
+    };
+    track_key(game, song)
+}
+
+/// Effective submenu BGM key for `game`: the user's configured override when set,
+/// otherwise `game`'s default Internet track.
+pub fn effective_submenu_bgm_key(game: &str, custom: Option<&str>) -> String {
+    match custom {
+        Some(k) => k.to_string(),
+        None => default_submenu_bgm_key(game),
+    }
+}
+
+/// Canonical track key of `game`'s built-in default escalating battle BGM for `tier`
+/// (`0` = Normal / Virus, `1` = Single Match Point / Boss, `2` = Double Match Point / Final Boss).
+pub fn default_escalating_bgm_key(game: &str, tier: usize) -> String {
+    let song = match (game, tier) {
+        ("exe3", 0) => "netbattle-1",
+        ("exe3", 1) => "netbattle-2",
+        ("exe2", 1) => "battle-spirit",
+        (_, 0) => "virus-battle",
+        (_, 1) => "boss-battle",
+        _ => "final-battle",
+    };
+    track_key(game, song)
+}
+
 /// Split a canonical track key `"<game>/<song>"` into `(game, song)`.
 pub fn parse_track_key(key: &str) -> Option<(&str, &str)> {
     let (game, song) = key.split_once('/')?;

@@ -16,12 +16,13 @@ use saito_frontend::preload::SoundParts;
 use saito_match::pick::Picks;
 use std::collections::BTreeMap;
 
-/// Global favorite battle BGM and per-track bound background configuration (`S-135`, `S-146`).
+/// Global favorite battle BGM, per-track bound background, and local escalating BGM overrides (`S-135`, `S-146`).
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct FavoriteBgmConfig<'a> {
     pub mode: FavoriteBgmMode,
     pub favorites: &'a [String],
     pub music_backgrounds: Option<&'a BTreeMap<String, String>>,
+    pub escalating_bgms: Option<&'a crate::settings::EscalatingBgmOverrides>,
 }
 
 const REMEMBERED_STAGE_MODE: &str = "play.stage-mode";
@@ -391,9 +392,10 @@ impl StageConfig {
                 (BattlePresentation { extra_backgrounds, first_background, resolver }, recorded)
             }
             StageMode::Escalating => {
-                // Escalating mode always plays the match-point progression themes (Virus -> Boss -> Final Boss),
-                // even when global Favorite Battle BGM is enabled (`S-156`).
-                let songs = escalating_song_names(ready, None);
+                // Escalating mode always plays the match-point progression themes (Virus -> Boss/Tournament/Crossover -> Final Boss),
+                // honoring per-game local escalating overrides if configured, even when global Favorite Battle BGM
+                // is enabled (`S-156`).
+                let songs = escalating_song_names(ready, seed, None, fav.escalating_bgms);
                 let pres = build_escalating_presentation(games, ready, seed, first_to, &songs);
                 let recorded = format!("v2|escalating|{}|{}|{}", songs[0], songs[1], songs[2]);
                 (pres, recorded)
@@ -551,18 +553,67 @@ fn encode_resolved_custom(rounds: &[RoundCustom]) -> String {
     }
 }
 
-fn escalating_song_names(ready: &Ready, pinned: Option<[&str; 3]>) -> [String; 3] {
+fn default_escalating_normal_song(game: &str) -> &'static str {
+    match game {
+        "exe3" => "netbattle-1",
+        _ => "virus-battle",
+    }
+}
+
+fn default_escalating_match_point_pool(game: &str) -> &'static [&'static str] {
+    match game {
+        "exe2" => &["battle-spirit"],
+        "exe3" => &["netbattle-2", "netbattle-3"],
+        "exe4" => &["boss-battle", "tournament-battle"],
+        "exe6" => &["boss-battle", "crossover-battle"],
+        _ => &["boss-battle"],
+    }
+}
+
+fn escalating_song_names(
+    ready: &Ready,
+    seed: u32,
+    pinned: Option<[&str; 3]>,
+    overrides: Option<&crate::settings::EscalatingBgmOverrides>,
+) -> [String; 3] {
     if let Some([a, b, c]) = pinned {
         return [a.to_string(), b.to_string(), c.to_string()];
     }
-    let pick = |gba_song: &str| {
+    let game = ready.content().game();
+    let mp_pool = default_escalating_match_point_pool(game);
+    let mp_default = if mp_pool.len() > 1 {
+        let mut picks = Picks::new(seed ^ 0x4553_4D50);
+        mp_pool[picks.below(mp_pool.len())]
+    } else {
+        mp_pool[0]
+    };
+    let pick = |tier: usize, gba_song: &str| {
+        if let Some(custom) = overrides.and_then(|o| o.get(tier)) {
+            return custom.to_string();
+        }
         if music::prefer_ds_music() {
             ready.loaded.ds_counterpart(gba_song).unwrap_or(gba_song).to_string()
         } else {
             gba_song.to_string()
         }
     };
-    [pick("virus-battle"), pick("boss-battle"), pick("final-battle")]
+    [pick(0, default_escalating_normal_song(game)), pick(1, mp_default), pick(2, "final-battle")]
+}
+
+fn resolve_escalating_song(games: &Games, ready: &Ready, song: &str, fallback_song: &str) -> Option<SoundParts> {
+    let resolved = if let Some((game, track)) = music::parse_track_key(song) {
+        resolve_theme(games, ready, game, track)
+    } else {
+        theme_for_game(games, ready, song)
+    };
+    resolved.or_else(|| {
+        let fb = if music::prefer_ds_music() {
+            ready.loaded.ds_counterpart(fallback_song).unwrap_or(fallback_song)
+        } else {
+            fallback_song
+        };
+        theme_for_game(games, ready, fb)
+    })
 }
 
 fn build_escalating_presentation(
@@ -577,9 +628,9 @@ fn build_escalating_presentation(
     let normal_bgs = escalating_backgrounds(&content, EscalationTier::Normal);
     let single_mp_bgs = escalating_backgrounds(&content, EscalationTier::SingleMatchPoint);
     let double_mp_bgs = escalating_backgrounds(&content, EscalationTier::DoubleMatchPoint);
-    let normal_bgm = theme_for_game(games, ready, &songs[0]).or_else(|| own_sound.clone());
-    let single_mp_bgm = theme_for_game(games, ready, &songs[1]).or_else(|| own_sound.clone());
-    let double_mp_bgm = theme_for_game(games, ready, &songs[2]).or_else(|| own_sound.clone());
+    let normal_bgm = resolve_escalating_song(games, ready, &songs[0], default_escalating_normal_song(content.game())).or_else(|| own_sound.clone());
+    let single_mp_bgm = resolve_escalating_song(games, ready, &songs[1], default_escalating_match_point_pool(content.game())[0]).or_else(|| own_sound.clone());
+    let double_mp_bgm = resolve_escalating_song(games, ready, &songs[2], "final-battle").or_else(|| own_sound.clone());
 
     let pick_from = |round: u8, list: &[BackgroundId]| -> Option<BackgroundId> {
         if list.is_empty() {
@@ -711,7 +762,7 @@ pub(crate) fn replay_presentation(games: &Games, ready: &Ready, replay: &saito_f
         return Some(build_escalating_favorites_presentation(games, ready, seed, m.first_to(), per_round));
     }
     if let Some(pinned) = decode_v2_escalating(raw) {
-        let songs = escalating_song_names(ready, Some(pinned));
+        let songs = escalating_song_names(ready, seed, Some(pinned), None);
         return Some(build_escalating_presentation(games, ready, seed, m.first_to(), &songs));
     }
     let cfg = StageConfig::decode_presentation(raw)?;
@@ -971,15 +1022,24 @@ fn escalating_backgrounds(content: &Content, tier: EscalationTier) -> Vec<Backgr
             if !specific.is_empty() {
                 specific
             } else {
-                own_backgrounds_with_music(content, "boss-battle", false)
+                let mut list = Vec::new();
+                for &song in default_escalating_match_point_pool(game) {
+                    for id in own_backgrounds_with_music(content, song, false) {
+                        if !list.contains(&id) {
+                            list.push(id);
+                        }
+                    }
+                }
+                list
             }
         }
         EscalationTier::Normal => {
-            let regular = own_backgrounds_with_music(content, "virus-battle", true);
+            let song = default_escalating_normal_song(game);
+            let regular = own_backgrounds_with_music(content, song, true);
             if !regular.is_empty() {
                 regular
             } else {
-                own_backgrounds_with_music(content, "virus-battle", false)
+                own_backgrounds_with_music(content, song, false)
             }
         }
     };
@@ -1200,7 +1260,11 @@ mod tests {
             let mp = (bo3.resolver)(RoundContext { round: 1, wins: 1, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
             let mp_name = content.background_of(mp.background.unwrap()).unwrap().1;
             assert!(mp_allowed.contains(&mp_name), "{game} single MP bg was {mp_name}");
-            assert_eq!(resolved_song(&mp.sound, content), Some((0, song_num(&games, game, "boss-battle"))));
+            let mp_pool_songs: Vec<_> = default_escalating_match_point_pool(game)
+                .iter()
+                .map(|s| Some((0, song_num(&games, game, s))))
+                .collect();
+            assert!(mp_pool_songs.contains(&resolved_song(&mp.sound, content)), "{game} single MP song not in pool");
 
             let dmp = (bo3.resolver)(RoundContext { round: 2, wins: 1, losses: 1, max_rounds: 3, first_to: 2, default_background: default_bg });
             assert_eq!(content.background_of(dmp.background.unwrap()).unwrap().1, final_bg);
@@ -1389,7 +1453,7 @@ mod tests {
             &ready,
             55,
             2,
-            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None },
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None, escalating_bgms: None },
         );
         let mut pres = pres.expect("favorites override default presentation");
         assert!(recorded.starts_with("v1|custom|default|exe4/tournament-battle;default|exe5/final-battle;default|exe6/crossover-battle"), "recorded: {recorded}");
@@ -1421,7 +1485,7 @@ mod tests {
             &ready,
             55,
             2,
-            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None },
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None, escalating_bgms: None },
         );
         let mut c_pres = c_pres.expect("custom presentation");
         let cr0 = (c_pres.resolver)(RoundContext { round: 0, wins: 0, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
@@ -1440,7 +1504,7 @@ mod tests {
             &ready,
             55,
             2,
-            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None },
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: None, escalating_bgms: None },
         );
         let mut e_pres = e_pres.expect("escalating presentation");
         assert!(e_rec.starts_with("v2|escalating|"), "esc recorded must stay v2|escalating: {e_rec}");
@@ -1448,7 +1512,11 @@ mod tests {
         let er1 = (e_pres.resolver)(RoundContext { round: 1, wins: 1, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
         let er2 = (e_pres.resolver)(RoundContext { round: 2, wins: 1, losses: 1, max_rounds: 3, first_to: 2, default_background: default_bg });
         assert_eq!(resolved_song(&er0.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "virus-battle")));
-        assert_eq!(resolved_song(&er1.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "boss-battle")));
+        let exe6_mp = [
+            Some(song_num(&games, "exe6", "boss-battle")),
+            Some(song_num(&games, "exe6", "crossover-battle")),
+        ];
+        assert!(exe6_mp.contains(&resolved_song(&er1.sound, content).map(|(_, s)| s)));
         assert_eq!(resolved_song(&er2.sound, content).map(|(_, s)| s), Some(song_num(&games, "exe6", "final-battle")));
         assert_eq!(replay_first_background(&ready, &e_rec, &match_bytes), e_pres.first_background);
         // Legacy v3|escalating-fav| replays still decode for backwards compatibility.
@@ -1465,7 +1533,7 @@ mod tests {
             &ready,
             55,
             2,
-            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: Some(&bound) },
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: Some(&bound), escalating_bgms: None },
         );
         let mut f_pres = f_pres.expect("favorites stage mode");
         assert!(f_rec.starts_with("v1|custom|exe6:graveyard|exe4/tournament-battle;exe6:comp|exe5/final-battle;"), "fav stage recorded: {f_rec}");
@@ -1485,7 +1553,7 @@ mod tests {
             &ready,
             55,
             2,
-            FavoriteBgmConfig { mode: FavoriteBgmMode::Off, favorites: &[], music_backgrounds: Some(&bound) },
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Off, favorites: &[], music_backgrounds: Some(&bound), escalating_bgms: None },
         );
         assert!(empty_pres.is_none());
         assert!(empty_rec.is_empty());
@@ -1529,7 +1597,7 @@ mod tests {
             &ready,
             123,
             2,
-            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: Some(&bound) },
+            FavoriteBgmConfig { mode: FavoriteBgmMode::Sequential, favorites: &favs, music_backgrounds: Some(&bound), escalating_bgms: None },
         );
         assert_eq!(
             recorded,
@@ -1552,5 +1620,74 @@ mod tests {
         assert_eq!(resolved_song(&r1.sound, content), Some((0, exe6_song)));
         assert_eq!(content.background_of(r2.background.unwrap()), Some(("exe6", "acdc-area")));
         assert_eq!(resolved_song(&r2.sound, content), Some((1, exe2_song)));
+    }
+
+    #[test]
+    fn escalating_local_overrides_support_cross_game_tracks_and_replay_roundtrip() {
+        let games = all_games();
+        let ready = games.read("exe6").expect("exe6 loaded");
+        let content = ready.content();
+        let default_bg = content.stage_background().unwrap();
+
+        let overrides = crate::settings::EscalatingBgmOverrides {
+            normal: None,
+            match_point: Some("exe4/tournament-battle".into()),
+            final_round: Some("exe6/crossover-battle".into()),
+        };
+
+        let cfg = StageConfig { mode: StageMode::Escalating, rounds: vec![] };
+        let (pres, recorded) = cfg.resolve_presentation_with_favorites(
+            &games,
+            &ready,
+            42,
+            2,
+            FavoriteBgmConfig { escalating_bgms: Some(&overrides), ..Default::default() },
+        );
+        assert_eq!(recorded, "v2|escalating|virus-battle|exe4/tournament-battle|exe6/crossover-battle");
+
+        let mut pres = pres.expect("escalating presentation");
+        let r0 = (pres.resolver)(RoundContext { round: 0, wins: 0, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
+        let r1 = (pres.resolver)(RoundContext { round: 1, wins: 1, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
+        let r2 = (pres.resolver)(RoundContext { round: 2, wins: 1, losses: 1, max_rounds: 3, first_to: 2, default_background: default_bg });
+
+        let virus_song = song_num(&games, "exe6", "virus-battle");
+        let tourney_song = song_num(&games, "exe4", "tournament-battle");
+        let crossover_song = song_num(&games, "exe6", "crossover-battle");
+        assert_eq!(resolved_song(&r0.sound, content), Some((0, virus_song)));
+        assert_eq!(resolved_song(&r1.sound, content), Some((1, tourney_song)));
+        assert_eq!(resolved_song(&r2.sound, content), Some((0, crossover_song)));
+
+        // Replaying the recorded v2|escalating string reproduces the exact same 3 tracks.
+        let pinned = decode_v2_escalating(&recorded).expect("decode v2|escalating");
+        let replay_songs = escalating_song_names(&ready, 42, Some(pinned), None);
+        let mut replay_pres = build_escalating_presentation(&games, &ready, 42, 2, &replay_songs);
+        let rr1 = (replay_pres.resolver)(RoundContext { round: 1, wins: 1, losses: 0, max_rounds: 3, first_to: 2, default_background: default_bg });
+        let rr2 = (replay_pres.resolver)(RoundContext { round: 2, wins: 1, losses: 1, max_rounds: 3, first_to: 2, default_background: default_bg });
+        assert_eq!(resolved_song(&rr1.sound, content), Some((1, tourney_song)));
+        assert_eq!(resolved_song(&rr2.sound, content), Some((0, crossover_song)));
+    }
+
+    #[test]
+    fn escalating_match_point_pool_draws_tournament_and_crossover_themes() {
+        assert_eq!(default_escalating_normal_song("exe3"), "netbattle-1");
+        assert_eq!(default_escalating_match_point_pool("exe2"), &["battle-spirit"]);
+        assert_eq!(default_escalating_match_point_pool("exe3"), &["netbattle-2", "netbattle-3"]);
+
+        let games = all_games();
+        for (game, expected) in [
+            ("exe4", &["boss-battle", "tournament-battle"][..]),
+            ("exe6", &["boss-battle", "crossover-battle"][..]),
+        ] {
+            let ready = games.read(game).unwrap();
+            let mut seen = std::collections::HashSet::new();
+            for seed in 0..64u32 {
+                let songs = escalating_song_names(&ready, seed, None, None);
+                assert!(expected.contains(&songs[1].as_str()), "{game} seed {seed} picked unexpected {}", songs[1]);
+                seen.insert(songs[1].clone());
+            }
+            for &want in expected {
+                assert!(seen.contains(want), "{game} match-point pool never picked {want}");
+            }
+        }
     }
 }
