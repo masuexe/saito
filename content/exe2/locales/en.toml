@@ -366,7 +366,7 @@ language = "en"
 
 [battle_themes]
 "virus-battle" = "Virus Busting"
-"battle-spirit" = "Battle Spirit"
+"boss-battle" = "Battle Spirit"
 "final-battle" = "VS. Gospel"
 
 [lettering]

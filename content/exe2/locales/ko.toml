@@ -366,7 +366,7 @@ language = "ko"
 
 [battle_themes]
 "virus-battle" = "바이러스 버스팅"
-"battle-spirit" = "배틀 스피릿"
+"boss-battle" = "배틀 스피릿"
 "final-battle" = "VS. 고스펠"
 
 [lettering]

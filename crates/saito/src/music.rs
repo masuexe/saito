@@ -208,12 +208,9 @@ pub fn effective_submenu_bgm_key(game: &str, custom: Option<&str>) -> String {
 /// Canonical track key of `game`'s built-in default escalating battle BGM for `tier`
 /// (`0` = Normal / Virus, `1` = Single Match Point / Boss, `2` = Double Match Point / Final Boss).
 pub fn default_escalating_bgm_key(game: &str, tier: usize) -> String {
-    let song = match (game, tier) {
-        ("exe3", 0) => "netbattle-1",
-        ("exe3", 1) => "netbattle-2",
-        ("exe2", 1) => "battle-spirit",
-        (_, 0) => "virus-battle",
-        (_, 1) => "boss-battle",
+    let song = match tier {
+        0 => "virus-battle",
+        1 => "boss-battle",
         _ => "final-battle",
     };
     track_key(game, song)
@@ -1140,7 +1137,7 @@ mod tests {
             .filter(|t| saito_extract::gba_bgm_is_battle_theme("exe3", t.key))
             .map(|t| t.key)
             .collect();
-        assert_eq!(exe3_battles, ["netbattle-1", "netbattle-2", "final-battle", "netbattle-3"]);
+        assert_eq!(exe3_battles, ["virus-battle", "boss-battle", "final-battle", "tournament-battle"]);
         assert!(!saito_extract::gba_bgm_is_battle_theme("exe3", "netbattle-4"));
         assert!(saito_extract::gba_bgm_track("exe2", "school").is_none());
         assert!(saito_extract::gba_bgm_track("exe2", "winner").is_none());
@@ -1212,10 +1209,10 @@ mod tests {
         crate::shell::Shell::read_game_names(&["exe3", "exe4", "exe5", "exe6"], "zh-Hans");
         assert_eq!(name(&Music::Theme { game: "exe1".into(), song: "net-battle".into() }, ""), "EXE1 网络对战");
         assert_eq!(name(&Music::Theme { game: "exe2".into(), song: "final-battle".into() }, ""), "EXE2 对决戈斯巴鲁");
-        assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "netbattle-1".into() }, ""), "EXE3 迎击敌人");
-        assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "netbattle-2".into() }, ""), "EXE3 头目对决!");
+        assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "virus-battle".into() }, ""), "EXE3 迎击敌人");
+        assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "boss-battle".into() }, ""), "EXE3 头目对决!");
         assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "final-battle".into() }, ""), "EXE3 原型之役");
-        assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "netbattle-3".into() }, ""), "EXE3 大显身手");
+        assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "tournament-battle".into() }, ""), "EXE3 大显身手");
 
         // Localized Legacy Collection track titles exist for every catalog track in all four languages,
         // preserving untranslated English titles.
@@ -1253,7 +1250,7 @@ mod tests {
         assert_eq!(track_title("exe2", "dungeon"), "地牢");
         assert_eq!(saito_extract::gba_bgm_track("exe2", "dungeon").unwrap().song_id, 0x024);
         assert_eq!(track_title("exe2", "virus-battle"), "病毒激战");
-        assert_eq!(track_title("exe2", "battle-spirit"), "战役之魂");
+        assert_eq!(track_title("exe2", "boss-battle"), "战役之魂");
         assert_eq!(track_title("exe2", "final-battle"), "对决戈斯巴鲁");
         assert_eq!(track_title("exe2", "style-change"), "形态转换");
         assert_eq!(saito_extract::gba_bgm_track("exe2", "style-change").unwrap().song_id, 0x01F);
@@ -1263,7 +1260,7 @@ mod tests {
         assert_eq!(track_title("exe3", "www-theme"), "WWW");
         assert_eq!(track_title("exe3", "acdc-town"), "Hometown");
         assert_eq!(track_title("exe3", "blind-mode"), "Blind Mode");
-        assert_eq!(track_title("exe3", "netbattle-1"), "迎击敌人");
+        assert_eq!(track_title("exe3", "virus-battle"), "迎击敌人");
         assert_eq!(track_title("exe3", "final-battle"), "原型之役");
         assert_eq!(track_title("exe3", "credits"), "Farewell");
         assert_eq!(track_title("exe4", "title-screen"), "Theme of ROCKMAN EXE 4");

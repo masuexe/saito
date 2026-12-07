@@ -553,18 +553,9 @@ fn encode_resolved_custom(rounds: &[RoundCustom]) -> String {
     }
 }
 
-fn default_escalating_normal_song(game: &str) -> &'static str {
-    match game {
-        "exe3" => "netbattle-1",
-        _ => "virus-battle",
-    }
-}
-
 fn default_escalating_match_point_pool(game: &str) -> &'static [&'static str] {
     match game {
-        "exe2" => &["battle-spirit"],
-        "exe3" => &["netbattle-2", "netbattle-3"],
-        "exe4" => &["boss-battle", "tournament-battle"],
+        "exe3" | "exe4" => &["boss-battle", "tournament-battle"],
         "exe6" => &["boss-battle", "crossover-battle"],
         _ => &["boss-battle"],
     }
@@ -597,7 +588,7 @@ fn escalating_song_names(
             gba_song.to_string()
         }
     };
-    [pick(0, default_escalating_normal_song(game)), pick(1, mp_default), pick(2, "final-battle")]
+    [pick(0, "virus-battle"), pick(1, mp_default), pick(2, "final-battle")]
 }
 
 fn resolve_escalating_song(games: &Games, ready: &Ready, song: &str, fallback_song: &str) -> Option<SoundParts> {
@@ -628,8 +619,8 @@ fn build_escalating_presentation(
     let normal_bgs = escalating_backgrounds(&content, EscalationTier::Normal);
     let single_mp_bgs = escalating_backgrounds(&content, EscalationTier::SingleMatchPoint);
     let double_mp_bgs = escalating_backgrounds(&content, EscalationTier::DoubleMatchPoint);
-    let normal_bgm = resolve_escalating_song(games, ready, &songs[0], default_escalating_normal_song(content.game())).or_else(|| own_sound.clone());
-    let single_mp_bgm = resolve_escalating_song(games, ready, &songs[1], default_escalating_match_point_pool(content.game())[0]).or_else(|| own_sound.clone());
+    let normal_bgm = resolve_escalating_song(games, ready, &songs[0], "virus-battle").or_else(|| own_sound.clone());
+    let single_mp_bgm = resolve_escalating_song(games, ready, &songs[1], "boss-battle").or_else(|| own_sound.clone());
     let double_mp_bgm = resolve_escalating_song(games, ready, &songs[2], "final-battle").or_else(|| own_sound.clone());
 
     let pick_from = |round: u8, list: &[BackgroundId]| -> Option<BackgroundId> {
@@ -1034,12 +1025,11 @@ fn escalating_backgrounds(content: &Content, tier: EscalationTier) -> Vec<Backgr
             }
         }
         EscalationTier::Normal => {
-            let song = default_escalating_normal_song(game);
-            let regular = own_backgrounds_with_music(content, song, true);
+            let regular = own_backgrounds_with_music(content, "virus-battle", true);
             if !regular.is_empty() {
                 regular
             } else {
-                own_backgrounds_with_music(content, song, false)
+                own_backgrounds_with_music(content, "virus-battle", false)
             }
         }
     };
@@ -1669,9 +1659,8 @@ mod tests {
 
     #[test]
     fn escalating_match_point_pool_draws_tournament_and_crossover_themes() {
-        assert_eq!(default_escalating_normal_song("exe3"), "netbattle-1");
-        assert_eq!(default_escalating_match_point_pool("exe2"), &["battle-spirit"]);
-        assert_eq!(default_escalating_match_point_pool("exe3"), &["netbattle-2", "netbattle-3"]);
+        assert_eq!(default_escalating_match_point_pool("exe2"), &["boss-battle"]);
+        assert_eq!(default_escalating_match_point_pool("exe3"), &["boss-battle", "tournament-battle"]);
 
         let games = all_games();
         for (game, expected) in [

@@ -604,14 +604,15 @@ impl EscalatingBgmOverrides {
     }
 
     pub fn sanitize(&mut self) {
-        if self.normal.as_deref().is_some_and(|k| !crate::music::is_eligible_loop_key(k)) {
-            self.normal = None;
-        }
-        if self.match_point.as_deref().is_some_and(|k| !crate::music::is_eligible_loop_key(k)) {
-            self.match_point = None;
-        }
-        if self.final_round.as_deref().is_some_and(|k| !crate::music::is_eligible_loop_key(k)) {
-            self.final_round = None;
+        for slot in [&mut self.normal, &mut self.match_point, &mut self.final_round] {
+            if let Some(k) = slot.as_deref() {
+                let migrated = migrate_legacy_track_key(k);
+                if crate::music::is_eligible_loop_key(&migrated) {
+                    *slot = Some(migrated);
+                } else {
+                    *slot = None;
+                }
+            }
         }
     }
 }
@@ -897,16 +898,30 @@ impl Settings {
     /// malformed or known non-looping keys, and migrate any legacy global `menu_bgm` into `menu_bgms`).
     pub fn sanitize_music(&mut self) {
         let mut seen = std::collections::HashSet::new();
-        self.favorite_music.retain(|k| crate::music::is_eligible_loop_key(k) && seen.insert(k.clone()));
-        self.music_backgrounds.retain(|track, bg| {
-            crate::music::is_eligible_loop_key(track)
-                && bg.split_once(':').is_some_and(|(g, n)| !g.is_empty() && !n.is_empty())
-        });
-        if self.menu_bgm.as_deref().is_some_and(|k| !crate::music::is_eligible_loop_key(k)) {
-            self.menu_bgm = None;
+        self.favorite_music = self
+            .favorite_music
+            .drain(..)
+            .map(|k| migrate_legacy_track_key(&k))
+            .filter(|k| crate::music::is_eligible_loop_key(k) && seen.insert(k.clone()))
+            .collect();
+        self.music_backgrounds = std::mem::take(&mut self.music_backgrounds)
+            .into_iter()
+            .map(|(track, bg)| (migrate_legacy_track_key(&track), bg))
+            .filter(|(track, bg)| {
+                crate::music::is_eligible_loop_key(track)
+                    && bg.split_once(':').is_some_and(|(g, n)| !g.is_empty() && !n.is_empty())
+            })
+            .collect();
+        if let Some(k) = self.menu_bgm.as_deref() {
+            let migrated = migrate_legacy_track_key(k);
+            self.menu_bgm = crate::music::is_eligible_loop_key(&migrated).then_some(migrated);
         }
-        self.menu_bgms.retain(|game, k| !game.is_empty() && crate::music::is_eligible_loop_key(k));
-        self.submenu_bgms.retain(|game, k| !game.is_empty() && crate::music::is_eligible_loop_key(k));
+        for map in [&mut self.menu_bgms, &mut self.submenu_bgms] {
+            for v in map.values_mut() {
+                *v = migrate_legacy_track_key(v);
+            }
+            map.retain(|game, k| !game.is_empty() && crate::music::is_eligible_loop_key(k));
+        }
         self.escalating_bgms.retain(|game, o| {
             if game.is_empty() {
                 return false;
@@ -922,6 +937,17 @@ impl Settings {
                 self.menu_bgms.entry(active.to_string()).or_insert_with(|| legacy.clone());
             }
         }
+    }
+}
+
+/// Migrate historical EXE2/EXE3 battle theme keys to the unified naming (`virus-battle` / `boss-battle` / `tournament-battle`).
+fn migrate_legacy_track_key(key: &str) -> String {
+    match key {
+        "exe2/battle-spirit" => "exe2/boss-battle".to_string(),
+        "exe3/netbattle-1" => "exe3/virus-battle".to_string(),
+        "exe3/netbattle-2" => "exe3/boss-battle".to_string(),
+        "exe3/netbattle-3" => "exe3/tournament-battle".to_string(),
+        other => other.to_string(),
     }
 }
 

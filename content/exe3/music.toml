@@ -1,2 +1,2 @@
 # EXE3's battle themes (from compat/assets.toml M4A song names).
-themes = ["netbattle-1", "netbattle-2", "final-battle", "netbattle-3"]
+themes = ["virus-battle", "boss-battle", "final-battle", "tournament-battle"]

@@ -27,9 +27,9 @@ lans-hp = { music = "virus-battle" }
 mayls-hp = { music = "virus-battle" }
 yais-hp = { music = "virus-battle" }
 dexs-hp = { music = "virus-battle" }
-ribittas-comp = { music = "battle-spirit" }
+ribittas-comp = { music = "boss-battle" }
 stereo-comp = { music = "virus-battle" }
-vase-comp = { music = "battle-spirit" }
+vase-comp = { music = "boss-battle" }
 official-square = { music = "virus-battle" }
 official-comp = { music = "virus-battle" }
 den-area = { music = "virus-battle" }
@@ -41,9 +41,9 @@ undernet = { music = "virus-battle" }
 netopia-square = { music = "virus-battle" }
 den-square = { music = "virus-battle" }
 apart-comp = { music = "virus-battle" }
-under-square = { music = "battle-spirit" }
-gospel-server = { music = "battle-spirit" }
-gospel-server-dark = { music = "battle-spirit" }
-bug-comp = { music = "battle-spirit" }
-www-area = { music = "battle-spirit" }
+under-square = { music = "boss-battle" }
+gospel-server = { music = "boss-battle" }
+gospel-server-dark = { music = "boss-battle" }
+bug-comp = { music = "boss-battle" }
+www-area = { music = "boss-battle" }
 gospel-core = { music = "final-battle" }

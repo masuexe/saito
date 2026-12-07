@@ -145,8 +145,8 @@ local roles: RolesSpec = {
         target_marker = target_marker_sprite,
     },
     music = {
-        link_battle = asset.sound("netbattle-2"),
-        link_battle_single = asset.sound("netbattle-1"),
+        link_battle = asset.sound("boss-battle"),
+        link_battle_single = asset.sound("virus-battle"),
         winner = asset.sound("winner"),
         winner_special = asset.sound("winner"),
         loser = asset.sound("loser"),

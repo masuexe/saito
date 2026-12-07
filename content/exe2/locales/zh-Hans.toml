@@ -366,7 +366,7 @@ language = "zh-Hans"
 
 [battle_themes]
 "virus-battle" = "病毒激战"
-"battle-spirit" = "战役之魂"
+"boss-battle" = "战役之魂"
 "final-battle" = "对决戈斯巴鲁"
 
 [lettering]

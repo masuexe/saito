@@ -131,8 +131,8 @@ local roles: RolesSpec = {
         target_marker = hit_spark_sprite,
     },
     music = {
-        link_battle = asset.sound("battle-spirit"),
-        link_battle_single = asset.sound("battle-spirit"),
+        link_battle = asset.sound("boss-battle"),
+        link_battle_single = asset.sound("boss-battle"),
         winner = asset.sound("winner"),
         winner_special = asset.sound("winner"),
         loser = asset.sound("loser"),

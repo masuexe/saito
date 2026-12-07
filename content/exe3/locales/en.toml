@@ -542,10 +542,10 @@ language = "en"
 "theirs" = "Host Rules"
 
 [battle_themes]
-"netbattle-1" = "Shooting Enemy"
-"netbattle-2" = "Boss Battle!"
+"virus-battle" = "Shooting Enemy"
+"boss-battle" = "Boss Battle!"
 "final-battle" = "VS. Alpha"
-"netbattle-3" = "Great Battlers"
+"tournament-battle" = "Great Battlers"
 
 [lettering]
 "banner.battle-start" = "BATTLE START!"
