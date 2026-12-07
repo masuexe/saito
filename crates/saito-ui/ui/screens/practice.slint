@@ -10,7 +10,7 @@
 
 import { Theme, Audit, I18n } from "../theme.slint";
 import { NavKind, Focusable } from "../nav.slint";
-import { Shell } from "../shell.slint";
+import { Shell, PadMath } from "../shell.slint";
 import { Button, ButtonKind, Select, Stepper, MenuItem, GroupTitle, Label, ScrollPage, Mono, Bar } from "../widgets.slint";
 import { MenuOverlay } from "battle.slint";
 import { InputDisplay, InputHistoryList, InputTogglePill } from "../inputs.slint";
@@ -678,30 +678,54 @@ export component PracticeInputs inherits Rectangle {
         }
     }
 
-    // Mobile portrait: toggle pill aligned right on the [Menu] [Landscape] bar; expands downward cleanly.
-    if Theme.phone: Rectangle {
+    // Mobile portrait: toggle pill aligned right on the [Menu] [Landscape] bar; expands downward cleanly
+    // without overlapping the virtual R shoulder button (`S-259`).
+    if Theme.phone: phone-wrap := Rectangle {
+        property <length> pad-y: Shell.picture-room-y + Shell.picture-room-height + 16px;
+        property <length> pad-h: max(0px, self.height - self.pad-y - Theme.margin);
+        property <length> pad-top: 52px + (Shell.party.shown ? 76px : 0px);
+        property <length> pad-avail-h: max(24px, self.pad-h - self.pad-top);
+        property <float> pad-scale: clamp((self.pad-h - self.pad-top - 68px) / 266px, 0.5, 1);
+        property <length> shoulder: 56px * self.pad-scale;
+        property <length> square-y: self.pad-h - 56px - 210px * self.pad-scale;
+        property <length> r-h: PadMath.fit-h(self.shoulder, Shell.portrait-pad-layout.r.scale, self.pad-avail-h);
+        property <length> r-top: self.pad-y + PadMath.place-y(
+            self.square-y - 12px - self.shoulder,
+            self.shoulder,
+            self.r-h,
+            Shell.portrait-pad-layout.r.dy,
+            self.pad-top,
+            self.pad-h,
+        );
+        property <length> live-y: Shell.picture-room-y + Shell.picture-room-height + 60px;
+        property <length> history-y: self.live-y + 42px + 4px;
+        property <length> history-room: max(0px, self.r-top - 6px - self.history-y);
+        property <int> max-history-rows: self.history-room >= 21px
+            ? min(5, Math.floor((self.history-room - 6px) / 15px))
+            : 0;
+
         InputTogglePill {
             expanded: Shell.battle-inputs-expanded;
             opens-down: true;
-            height: 32px;
+            height: 40px;
             x: parent.width - Theme.margin - self.width;
-            y: Shell.picture-room-y + Shell.picture-room-height + 20px;
+            y: phone-wrap.pad-y;
         }
 
         if Shell.battle-inputs-expanded: Rectangle {
             phone-live := InputDisplay {
                 compact: true;
                 x: parent.width - Theme.margin - self.width;
-                y: Shell.picture-room-y + Shell.picture-room-height + 60px;
+                y: phone-wrap.live-y;
                 held-top: PracticeView.held-yours;
                 held-bottom: PracticeView.held-dummys;
             }
 
             InputHistoryList {
                 compact: true;
-                max-rows: 5;
+                max-rows: phone-wrap.max-history-rows;
                 x: phone-live.x;
-                y: phone-live.y + phone-live.height + 4px;
+                y: phone-wrap.history-y;
                 items: Shell.battle-input-history;
             }
         }
