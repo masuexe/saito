@@ -56,7 +56,8 @@ use saito_match::Side;
 use saito_match::Wrong;
 use saito_match::build::Checked;
 use saito_match::check::Problem;
-use saito_ui::{BuildsView, CopyBuildRow, EditorTab};
+use crate::screens::builds::naming::{self, BuildFacts, HelperMode, NameHelperState, NameSep, PresetKind, TokenKind};
+use saito_ui::{BuildsView, CopyBuildRow, EditorTab, NameTemplateItem, NameTokenItem};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -806,6 +807,8 @@ pub struct Editor {
     rules: Option<RulesPage>,
     /// The cross-build Folder / ABD copy dialog, open over the editor (`S-196`).
     copy_dialog: Option<CopyDialogState>,
+    /// The build quick-naming & template assistant (C + D hybrid), open over the editor.
+    name_helper: Option<NameHelperState>,
     /// The row a drag was let go over, which the pointer rests on (`hovered`).
     rest: Option<crate::nav::Key>,
     /// In-flight strict moderation check for a build rename `(candidate, result_slot)`.
@@ -826,7 +829,7 @@ impl Editor {
         let tabs: Vec<Box<dyn Tab>> = all().into_iter().filter(|t| has(&content, t.as_ref())).collect();
         let history = History::new(build.clone());
         let draft = Draft { kit, build, abd_mode, active_side, checked, ruleset, path, navi_only, changed: settled };
-        let mut editor = Editor { draft, tabs, at: 0, history, rules: None, copy_dialog: None, rest: None, pending_rename: None };
+        let mut editor = Editor { draft, tabs, at: 0, history, rules: None, copy_dialog: None, name_helper: None, rest: None, pending_rename: None };
         editor.save(shell);
         editor
     }
@@ -910,6 +913,9 @@ impl Editor {
 
     /// The editor is left.
     pub fn close(&mut self, shell: &mut Shell) {
+        if self.name_helper.is_some() {
+            self.close_name_helper(shell, false);
+        }
         if self.copy_dialog.is_some() {
             self.close_copy_dialog(shell, false);
         }
@@ -1634,12 +1640,19 @@ impl Editor {
     }
 
     pub fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
+        if self.name_helper.is_some() {
+            return self.activate_name_helper(shell, id, index);
+        }
         if self.copy_dialog.is_some() {
             return self.activate_copy_dialog(shell, id, index);
         }
         if RulesPage::owns(id) {
             let outcome = self.rules.as_mut().map_or(Outcome::Nothing, |page| page.activate(shell, id, index));
             return self.ruleset_outcome(shell, outcome);
+        }
+        if id == "name.helper" {
+            self.open_name_helper(shell, false);
+            return;
         }
         if id == "ruleset" || id == "ruleset-edit" {
             return self.ruleset_control(shell, id, index, None);
@@ -1686,7 +1699,7 @@ impl Editor {
     }
 
     pub fn step(&mut self, shell: &mut Shell, id: &str, index: i32, by: i32) {
-        if self.copy_dialog.is_some() {
+        if self.name_helper.is_some() || self.copy_dialog.is_some() {
             return;
         }
         if RulesPage::owns(id) {
@@ -1709,7 +1722,7 @@ impl Editor {
     /// is told it as `drag-in-over` and `drag-in-drop` ("you should allow drag and dropping from the library into a
     /// slot"), `index` the library's row.
     pub fn choose(&mut self, shell: &mut Shell, id: &str, index: i32, choice: i32) {
-        if self.copy_dialog.is_some() {
+        if self.name_helper.is_some() || self.copy_dialog.is_some() {
             return;
         }
         let id = match id {
@@ -1748,6 +1761,9 @@ impl Editor {
     }
 
     pub fn edit(&mut self, shell: &mut Shell, id: &str, index: i32, text: &str, done: bool) {
+        if self.name_helper.is_some() {
+            return self.edit_name_helper(shell, id, text, done);
+        }
         if self.copy_dialog.is_some() {
             if id == "copy-builds.search"
                 && let Some(state) = &mut self.copy_dialog
@@ -1779,7 +1795,7 @@ impl Editor {
     /// (The row a drag was let go over isn't one the pointer went to: the strip keeps the focused row, and why the
     /// drop was refused, until the pointer goes on to another.)
     pub fn hovered(&mut self, shell: &mut Shell, id: &str, index: i32, on: bool) {
-        if self.rules.is_some() || self.copy_dialog.is_some() {
+        if self.rules.is_some() || self.copy_dialog.is_some() || self.name_helper.is_some() {
             return;
         }
         let key = crate::nav::Key::new(id, index);
@@ -1796,7 +1812,7 @@ impl Editor {
     }
 
     pub fn focused(&mut self, shell: &mut Shell, id: &str, index: i32) {
-        if self.copy_dialog.is_some() {
+        if self.name_helper.is_some() || self.copy_dialog.is_some() {
             return;
         }
         if let Some(page) = self.rules.as_mut().filter(|_| RulesPage::owns(id)) {
@@ -1809,7 +1825,7 @@ impl Editor {
     }
 
     pub fn route(&mut self, shell: &mut Shell, action: Action) -> bool {
-        if self.rules.is_some() || self.copy_dialog.is_some() {
+        if self.rules.is_some() || self.copy_dialog.is_some() || self.name_helper.is_some() {
             return false;
         }
         let (tab, draft) = self.tab();
@@ -1820,7 +1836,7 @@ impl Editor {
         if let Some(page) = self.rules.as_mut() {
             return page.key(shell, key);
         }
-        if self.copy_dialog.is_some() {
+        if self.copy_dialog.is_some() || self.name_helper.is_some() {
             return false;
         }
         let before_cursor = self.tabs[self.at].cursor();
@@ -1833,7 +1849,7 @@ impl Editor {
     /// Ctrl/Cmd+Z (undo), Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y (redo).
     pub fn shortcut(&mut self, shell: &mut Shell, key: &KeyPress) -> bool {
         use i_slint_backend_winit::winit::keyboard::KeyCode;
-        if self.rules.is_some() || self.copy_dialog.is_some() || !key.primary {
+        if self.rules.is_some() || self.copy_dialog.is_some() || self.name_helper.is_some() || !key.primary {
             return false;
         }
         match (key.code, key.shift) {
@@ -1880,8 +1896,12 @@ impl Editor {
         true
     }
 
-    /// Esc or Back: true if the copy dialog or ruleset's page closed, or the tab went back within itself.
+    /// Esc or Back: true if the name helper, copy dialog, or ruleset's page closed, or the tab went back within itself.
     pub fn back(&mut self, shell: &mut Shell) -> bool {
+        if self.name_helper.is_some() {
+            self.close_name_helper(shell, true);
+            return true;
+        }
         if self.copy_dialog.is_some() {
             self.close_copy_dialog(shell, true);
             return true;
@@ -1916,6 +1936,206 @@ impl Editor {
         let (tab, draft) = self.tab();
         tab.answered(shell, draft, tag, choice);
         self.after(shell, before_cursor);
+    }
+
+    // ---- Build quick-naming & template assistant (C + D hybrid) ----
+
+    fn open_name_helper(&mut self, shell: &mut Shell, force_dialog: bool) {
+        let mode = if force_dialog || shell.scale.sideways || !shell.nav.pointing() {
+            HelperMode::Dialog
+        } else {
+            HelperMode::Popup
+        };
+        let facts = BuildFacts::from_draft(shell, &mut self.draft);
+        let sep = NameSep::from_str(&shell.settings.build_name_sep);
+        let custom_fmt = if shell.settings.build_name_format.trim().is_empty() {
+            naming::DEFAULT_CUSTOM_FORMAT.to_string()
+        } else {
+            shell.settings.build_name_format.clone()
+        };
+        let current = shell.ui().global::<BuildsView>().get_name().to_string();
+        self.name_helper = Some(NameHelperState::open(mode, facts, &current, sep, custom_fmt));
+        self.sync_name_helper(shell);
+        shell.sound.play(crate::sound::Cue::Pick);
+        shell.nav.open("name-helper.", crate::nav::Key::new("name-helper.preset", 0));
+    }
+
+    fn close_name_helper(&mut self, shell: &mut Shell, cue: bool) {
+        self.name_helper = None;
+        shell.nav.close("name-helper.");
+        let ui = shell.ui();
+        let view = ui.global::<BuildsView>();
+        view.set_name_popup_open(false);
+        view.set_name_dialog_open(false);
+        if cue {
+            shell.sound.play(crate::sound::Cue::Back);
+        }
+    }
+
+    fn sync_name_helper(&self, shell: &Shell) {
+        let Some(state) = &self.name_helper else { return };
+        let ui = shell.ui();
+        let view = ui.global::<BuildsView>();
+        let token_labels = view.get_name_token_labels();
+        let preset_labels = view.get_name_preset_labels();
+
+        let tokens: Vec<NameTokenItem> = TokenKind::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, &tok)| {
+                let label = slint::Model::row_data(&token_labels, i).unwrap_or_default();
+                let value = tok.value(&state.facts).unwrap_or_default();
+                let active = state.blocks.contains(&tok);
+                NameTokenItem { label, value: value.into(), active }
+            })
+            .collect();
+
+        let templates: Vec<NameTemplateItem> = PresetKind::ALL
+            .iter()
+            .enumerate()
+            .map(|(i, &preset)| {
+                let label = slint::Model::row_data(&preset_labels, i).unwrap_or_default();
+                let preview = preset.render(&state.facts, state.sep);
+                NameTemplateItem { label, preview: preview.into() }
+            })
+            .collect();
+
+        let custom_preview = naming::format_custom(&state.custom_fmt, &state.facts);
+        view.set_name_tokens(ModelRc::new(VecModel::from(tokens)));
+        view.set_name_templates(ModelRc::new(VecModel::from(templates)));
+        view.set_name_sep(state.sep.index() as i32);
+        view.set_name_draft(state.draft_name.as_str().into());
+        view.set_name_custom_fmt(state.custom_fmt.as_str().into());
+        view.set_name_custom_preview(custom_preview.into());
+        view.set_name_popup_open(state.mode == HelperMode::Popup);
+        view.set_name_dialog_open(state.mode == HelperMode::Dialog);
+    }
+
+    fn activate_name_helper(&mut self, shell: &mut Shell, id: &str, index: i32) {
+        match id {
+            "name-helper.close" => {
+                self.close_name_helper(shell, false);
+            }
+            "name-helper.cancel" => {
+                self.close_name_helper(shell, true);
+            }
+            "name-helper.open-dialog" => {
+                if let Some(state) = &mut self.name_helper {
+                    let current = shell.ui().global::<BuildsView>().get_name().to_string();
+                    if !current.trim().is_empty() {
+                        state.draft_name = store::clean_name(&current);
+                    }
+                    state.mode = HelperMode::Dialog;
+                }
+                shell.sound.play(crate::sound::Cue::Pick);
+                self.sync_name_helper(shell);
+                shell.nav.focus("name-helper.preset", 0);
+            }
+            "name-helper.append" => {
+                let next = self.name_helper.as_ref().and_then(|state| {
+                    let tok = TokenKind::from_index(index.max(0) as usize)?;
+                    let val = tok.value(&state.facts)?;
+                    let current = shell.ui().global::<BuildsView>().get_name().to_string();
+                    Some(naming::append_token(&current, &val, state.sep))
+                });
+                if let Some(next) = next {
+                    shell.sound.play(crate::sound::Cue::Pick);
+                    self.rename(shell, &next, true);
+                }
+            }
+            "name-helper.preset" => {
+                let Some(preset) = PresetKind::from_index(index.max(0) as usize) else { return };
+                let mode = self.name_helper.as_ref().map(|s| s.mode);
+                match mode {
+                    Some(HelperMode::Popup) => {
+                        let rendered = self.name_helper.as_ref().map(|s| preset.render(&s.facts, s.sep)).unwrap_or_default();
+                        self.close_name_helper(shell, false);
+                        if !rendered.is_empty() {
+                            shell.sound.play(crate::sound::Cue::Pick);
+                            self.rename(shell, &rendered, true);
+                            shell.nav.focus("name", 0);
+                        }
+                    }
+                    Some(HelperMode::Dialog) => {
+                        if let Some(state) = &mut self.name_helper {
+                            state.apply_preset_to_draft(preset);
+                        }
+                        shell.sound.play(crate::sound::Cue::Pick);
+                        self.sync_name_helper(shell);
+                    }
+                    None => {}
+                }
+            }
+            "name-helper.block" => {
+                if let (Some(tok), Some(state)) = (TokenKind::from_index(index.max(0) as usize), &mut self.name_helper) {
+                    state.toggle_block(tok);
+                    shell.sound.play(crate::sound::Cue::Pick);
+                    self.sync_name_helper(shell);
+                }
+            }
+            "name-helper.sep" => {
+                let sep = NameSep::from_index(index.max(0) as usize);
+                if let Some(state) = &mut self.name_helper {
+                    state.set_sep(sep);
+                }
+                shell.settings.build_name_sep = sep.as_str().to_string();
+                shell.save_settings();
+                shell.sound.play(crate::sound::Cue::Pick);
+                self.sync_name_helper(shell);
+            }
+            "name-helper.clear" => {
+                if let Some(state) = &mut self.name_helper {
+                    state.blocks.clear();
+                    state.draft_name.clear();
+                }
+                shell.sound.play(crate::sound::Cue::Pick);
+                self.sync_name_helper(shell);
+            }
+            "name-helper.apply-custom" => {
+                let mut fmt_to_save = None;
+                if let Some(state) = &mut self.name_helper {
+                    let expanded = naming::format_custom(&state.custom_fmt, &state.facts);
+                    if !expanded.is_empty() {
+                        state.draft_name = expanded;
+                        fmt_to_save = Some(state.custom_fmt.clone());
+                    }
+                }
+                if let Some(fmt) = fmt_to_save {
+                    shell.settings.build_name_format = fmt;
+                    shell.save_settings();
+                    shell.sound.play(crate::sound::Cue::Pick);
+                    self.sync_name_helper(shell);
+                }
+            }
+            "name-helper.apply" => {
+                let candidate = self.name_helper.as_ref().map(|s| s.draft_name.clone()).unwrap_or_default();
+                self.close_name_helper(shell, false);
+                if !candidate.trim().is_empty() {
+                    shell.sound.play(crate::sound::Cue::Pick);
+                    self.rename(shell, &candidate, true);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn edit_name_helper(&mut self, shell: &mut Shell, id: &str, text: &str, done: bool) {
+        let Some(state) = &mut self.name_helper else { return };
+        match id {
+            "name-helper.input" => {
+                state.draft_name = store::clean_name(text);
+                self.sync_name_helper(shell);
+            }
+            "name-helper.custom" => {
+                state.custom_fmt = text.chars().filter(|c| !c.is_control()).take(64).collect();
+                if done {
+                    shell.settings.build_name_format = state.custom_fmt.clone();
+                    shell.save_settings();
+                }
+                self.sync_name_helper(shell);
+            }
+            _ => {}
+        }
     }
 }
 

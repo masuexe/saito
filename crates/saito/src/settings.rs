@@ -458,6 +458,10 @@ pub struct Settings {
     pub search_fuzzy_multilang: bool,
     /// Merge same-name chips in the Folder editor's library into one row with inline code pills (default `true`; `false` = classic one-row-per-code list, `S-240`).
     pub folder_merge_codes: bool,
+    /// Preferred separator for the build quick-naming helper (`" "`, `"·"`, `"-"`, `"_"`).
+    pub build_name_sep: String,
+    /// Custom placeholder template for the build quick-naming helper.
+    pub build_name_format: String,
     /// The graphics enhancements battles are drawn with (`Enhancements`), each on or off; all off, as the game
     /// draws them. Sharp text: the strings in a font at the window's resolution.
     pub sharp_text: bool,
@@ -572,6 +576,8 @@ impl Default for Settings {
             search_match_description: false,
             search_fuzzy_multilang: true,
             folder_merge_codes: true,
+            build_name_sep: " ".into(),
+            build_name_format: crate::screens::builds::naming::DEFAULT_CUSTOM_FORMAT.into(),
             sharp_text: true,
             sharp_hud: true,
             smooth_motion: true,

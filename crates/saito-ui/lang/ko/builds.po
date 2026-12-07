@@ -1349,3 +1349,61 @@ msgstr "이 개조 카드를 장착한 상태에서 내비커스트의 서포트
 msgctxt "search-opt"
 msgid "Merge codes"
 msgstr "코드 병합"
+
+# ---- Build quick-naming & template assistant (C + D hybrid).
+
+msgid "Date"
+msgstr "날짜"
+
+msgid "Codes"
+msgstr "주 코드"
+
+msgid "Tournament"
+msgstr "대회용"
+
+msgid "Snapshot"
+msgstr "스냅샷"
+
+msgid "Quick append"
+msgstr "빠른 추가"
+
+msgid "Templates"
+msgstr "템플릿"
+
+msgid "Use"
+msgstr "적용"
+
+msgctxt "name-helper"
+msgid "Sep"
+msgstr "구분"
+
+msgctxt "name-helper"
+msgid "Space"
+msgstr "공백"
+
+msgid "Builder ▸"
+msgstr "조립기 ▸"
+
+msgid "Build naming assistant"
+msgstr "빌드 이름 도우미"
+
+msgid "Build name"
+msgstr "빌드 이름"
+
+msgid "Enter build name"
+msgstr "빌드 이름 입력"
+
+msgid "Blocks"
+msgstr "필드 블록"
+
+msgid "Separator"
+msgstr "구분자"
+
+msgid "Custom format"
+msgstr "사용자 지정 형식"
+
+msgid "Fill"
+msgstr "채우기"
+
+msgid "Apply name"
+msgstr "이름 적용"

@@ -23,6 +23,7 @@ use slint::ComponentHandle;
 pub mod auto_battle;
 pub mod editor;
 pub mod folder;
+pub mod naming;
 pub mod navi;
 pub mod navicust;
 pub mod pa_recipes;
