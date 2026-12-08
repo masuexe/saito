@@ -313,6 +313,25 @@ impl Games {
             || saito_files::stowed(&dir).contains(&candidate)
     }
 
+    /// Locate the Legacy Collection animated menu backdrop video (`v1.dat`, `v2.dat`, or `backdrop.mp4`).
+    pub fn backdrop_source(&self) -> Option<saito_extract::BackdropSource> {
+        if let Some(found) = self.source.as_ref().and_then(RomSource::backdrop_source) {
+            return Some(found);
+        }
+        let dir = copies();
+        let mp4 = dir.join(saito_extract::BACKDROP_COPY_FILE);
+        if saito_files::is_file(&mp4) {
+            return Some(saito_extract::BackdropSource::Mp4(mp4));
+        }
+        for name in [saito_extract::V1_FILE, saito_extract::V2_FILE] {
+            let candidate = dir.join(name);
+            if saito_files::is_file(&candidate) {
+                return Some(saito_extract::BackdropSource::VDat(candidate));
+            }
+        }
+        None
+    }
+
     /// Whether EXE6 HD Cross-selection sheets (both Gregar and Falzar) are available.
     pub fn has_hd_cross_art(&self) -> bool {
         saito_extract::hd_art::has_cross_sheets(self.source.as_ref(), &copies())

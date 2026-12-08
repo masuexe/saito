@@ -39,6 +39,23 @@ export global SettingsView {
     in property <string> language;
     in property <bool> custom-themes-allowed: false;
     in property <string> ui-theme;
+    // UI accent color override & Legacy Collection animated backdrop (S-279).
+    in property <int> ui-color-index: 0;
+    in property <color> ui-color-swatch: #5af4ff;
+    in property <bool> animated-backdrop: true;
+    in property <bool> animated-backdrop-available: false;
+    pure public function ui-color-name(idx: int) -> string {
+        if idx == 1 { return @tr("Cyber Cyan"); }
+        if idx == 2 { return @tr("Deep Blue"); }
+        if idx == 3 { return @tr("Emerald"); }
+        if idx == 4 { return @tr("Volt Green"); }
+        if idx == 5 { return @tr("Amber Gold"); }
+        if idx == 6 { return @tr("Crimson Red"); }
+        if idx == 7 { return @tr("Sakura Pink"); }
+        if idx == 8 { return @tr("Neon Violet"); }
+        if idx == 9 { return @tr("Titanium Silver"); }
+        return @tr("Follow game");
+    }
     in property <string> picture-size;
     in property <bool> full-screen;
     in property <bool> is-android;
@@ -566,6 +583,55 @@ component SettingsPage inherits Page {
                         y: 4px;
                         nav: "set.ui-theme-import";
                         text: I18n.upper(@tr("Import theme"));
+                    }
+                }
+
+                Rectangle {
+                    height: ui-color-row.height;
+                    ui-color-row := SettingLabel {
+                        label: @tr("UI color");
+                        note: @tr("Override the accent palette across menus and tint the animated backdrop.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Rectangle {
+                        x: root.control-x;
+                        y: 12px;
+                        width: 18px;
+                        height: 18px;
+                        background: SettingsView.ui-color-swatch;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                    }
+
+                    Select {
+                        x: root.control-x + 26px;
+                        y: 4px;
+                        width: max(80px, root.control-width - 26px);
+                        nav: "set.ui-color";
+                        value: SettingsView.ui-color-name(SettingsView.ui-color-index);
+                    }
+                }
+
+                Rectangle {
+                    height: anim-bg-row.height;
+                    anim-bg-row := SettingLabel {
+                        label: @tr("Animated backdrop");
+                        note: SettingsView.animated-backdrop-available
+                            ? @tr("Play the Legacy Collection animated backdrop, tinted to match your UI color.")
+                            : @tr("Requires Legacy Collection video data (v1.dat or v2.dat).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.animated-backdrop";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.animated-backdrop ? 1 : 0;
                     }
                 }
 

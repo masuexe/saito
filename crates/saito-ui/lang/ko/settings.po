@@ -717,3 +717,48 @@ msgstr "단계 ② 매치 포인트"
 
 msgid "Escalating 3 · Final"
 msgstr "단계 ③ 최종전"
+
+msgid "UI color"
+msgstr "UI 색상"
+
+msgid "Override the accent palette across menus and tint the animated backdrop."
+msgstr "메뉴 배색을 변경하며 동적 배경 색조도 함께 변경됩니다."
+
+msgid "Follow game"
+msgstr "게임에 맞춤"
+
+msgid "Cyber Cyan"
+msgstr "사이버 시안"
+
+msgid "Deep Blue"
+msgstr "딥 블루"
+
+msgid "Emerald"
+msgstr "에메랄드"
+
+msgid "Volt Green"
+msgstr "볼트 그린"
+
+msgid "Amber Gold"
+msgstr "앰버 골드"
+
+msgid "Crimson Red"
+msgstr "크림슨 레드"
+
+msgid "Sakura Pink"
+msgstr "사쿠라 핑크"
+
+msgid "Neon Violet"
+msgstr "네온 바이올렛"
+
+msgid "Titanium Silver"
+msgstr "티타늄 실버"
+
+msgid "Animated backdrop"
+msgstr "동적 배경"
+
+msgid "Play the Legacy Collection animated backdrop, tinted to match your UI color."
+msgstr "컬렉션에서 추출한 동적 배경을 현재 UI 색상에 맞춰 재생합니다."
+
+msgid "Requires Legacy Collection video data (v1.dat or v2.dat)."
+msgstr "컬렉션 동영상 데이터(v1.dat 또는 v2.dat)가 필요합니다."

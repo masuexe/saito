@@ -242,6 +242,11 @@ impl Install {
     pub fn vol2_dat(&self) -> Option<PathBuf> {
         self.vol_dat_file(crate::hd_art::VOL2_FILE)
     }
+
+    /// Path to Legacy Collection's `v1.dat` or `v2.dat` (launcher video archive) if present.
+    pub fn v_dat(&self) -> Option<PathBuf> {
+        self.vol_dat_file(crate::backdrop::V1_FILE).or_else(|| self.vol_dat_file(crate::backdrop::V2_FILE))
+    }
 }
 
 /// Where a game's ROMs are read from.
@@ -493,6 +498,28 @@ impl RomSource {
             crate::hd_art::VOL1_FILE => self.vol1_dat(),
             crate::hd_art::VOL2_FILE => self.vol2_dat(),
             _ => None,
+        }
+    }
+
+    /// Locate the Legacy Collection animated menu backdrop video (`v1.dat`, `v2.dat`, or stowed `backdrop.mp4`).
+    pub fn backdrop_source(&self) -> Option<crate::backdrop::BackdropSource> {
+        match self {
+            RomSource::Collection(install) => install.v_dat().map(crate::backdrop::BackdropSource::VDat),
+            RomSource::Copies(dir) => {
+                let stowed = saito_files::stowed(dir);
+                let mp4 = dir.join(crate::backdrop::BACKDROP_COPY_FILE);
+                if saito_files::is_file(&mp4) || stowed.contains(&mp4) {
+                    return Some(crate::backdrop::BackdropSource::Mp4(mp4));
+                }
+                for name in [crate::backdrop::V1_FILE, crate::backdrop::V2_FILE] {
+                    let candidate = dir.join(name);
+                    if saito_files::is_file(&candidate) || stowed.contains(&candidate) {
+                        return Some(crate::backdrop::BackdropSource::VDat(candidate));
+                    }
+                }
+                None
+            }
+            RomSource::Files(_) => None,
         }
     }
 

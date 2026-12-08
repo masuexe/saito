@@ -66,6 +66,9 @@ export global Theme {
     // Optional custom backdrop image provided by a `.saitotheme` plugin.
     in property <image> backdrop-image;
     in property <float> backdrop-image-opacity: 0;
+    // Live-tinted Legacy Collection animated backdrop video frame (`backdrop.rs`, S-279).
+    in property <image> animated-backdrop;
+    in property <float> animated-backdrop-opacity: 0;
     // Optional custom font family names registered by a `.saitotheme` plugin (empty = use built-in defaults).
     in property <string> custom-display-font;
     in property <string> custom-body-font;

@@ -971,6 +971,16 @@ component GroundLayer inherits Rectangle {
                 background: @linear-gradient(180deg, root.look.pattern-color.with-alpha(0) 70%, root.look.pattern-color.with-alpha(root.look.pattern-strength * 0.73) 100%);
             }
 
+            // Legacy Collection animated backdrop video, live-tinted to match the active UI color (S-279).
+            Image {
+                visible: Theme.backdrop-image-opacity <= 0 && Theme.animated-backdrop-opacity > 0;
+                width: parent.width;
+                height: parent.height;
+                source: Theme.animated-backdrop;
+                image-fit: cover;
+                opacity: Theme.animated-backdrop-opacity;
+            }
+
             // Optional custom backdrop image supplied by a `.saitotheme` plugin.
             Image {
                 visible: Theme.backdrop-image-opacity > 0;
