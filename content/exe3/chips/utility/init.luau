@@ -18,6 +18,7 @@ local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
 local viruses = require("@self/viruses")
+local panels = require("@exelib/panels")
 
 local U = {
     air_gust = require("../objects/air_gust"),
@@ -99,8 +100,6 @@ local GRAB_MARK_FX = new.effect { sprite = GRAB_SHOT_SPRITE, anim = 1, palette =
 local METEOR_BURST_FX = new.effect { sprite = asset.sprite("burst"), anim = 0, palette = 0, steps = 19 }
 local CRSSHLD_FADE_FX = new.effect { sprite = SHIELD_SPRITE, anim = 7, palette = 0, steps = 7 }
 
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x3F880080
-local TOTEM_OCCUPIED = 0x3F880080
 
 local WIND_ELEM = element.byte("null", { "wind" })
 local BREAK_ELEM = element.byte("null", { "break" })
@@ -660,7 +659,7 @@ local INSTRUMENT_CTRL = new.kind {
                 end
                 -- ROM 0x080FB212: check panel valid, solid & unoccupied; spawn obstacle (`run_while_dimmed`) or warp-out ring!
                 local tx, ty = s.tx, s.ty
-                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(INSTRUMENT_KIND)
                     if o then
                         o.panel_x, o.panel_y = tx, ty
@@ -925,7 +924,7 @@ local METEOR_ROCK_ACTIONS: { [number]: (Object) -> () } = {
         if me.sprite.steps < 13 or battle.dimmed() then
             return
         end
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, TOTEM_OCCUPIED) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -1075,7 +1074,7 @@ local METEOR_CTRL = new.kind {
                 local ux = if user then user.panel_x else me.panel_x
                 local uy = if user then user.panel_y else me.panel_y
                 local tx, ty = ux + dir, uy
-                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, TOTEM_OCCUPIED) then
+                if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(METEOR_ROCK_KIND)
                     if o then
                         o.panel_x, o.panel_y = tx, ty
@@ -1753,7 +1752,7 @@ end
 
 local TOTEM_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, TOTEM_OCCUPIED) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -1922,7 +1921,7 @@ local function make_totem_action(id: string, tier: number): Action
             local cx = (40 * tx - 140) * 0x10000
             local cy = (24 * ty - 20) * 0x10000
             battle.effect(Vec3.new(cx, cy, 0x10_0000), TOTEM_WARP_IN_FX)
-            if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, TOTEM_OCCUPIED) then
+            if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                 local o = battle.spawn(TOTEM_KIND)
                 if o then
                     o.panel_x, o.panel_y = tx, ty
@@ -2512,7 +2511,7 @@ local SHAKE_THROW_KIND = new.kind {
                 local lx, ly = s.land_px, s.land_py
                 if field.valid(lx, ly) then
                     local end_x, end_y = field.center(lx, ly)
-                    if field.check(lx, ly, SOLID_PANEL, TOTEM_OCCUPIED) then
+                    if field.check(lx, ly, panels.SOLID, panels.OCCUPIED) then
                         local doll = battle.spawn(SHAKE_DOLL_KIND)
                         if doll then
                             doll.panel_x, doll.panel_y = lx, ly
@@ -3287,7 +3286,7 @@ local ROCKARM_OBJ_KIND = new.kind {
                         end
                     end
                 end
-                if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, 0x3E080080) then
+                if not field.check(me.panel_x, me.panel_y, panels.SOLID, 0x3E080080) then
                     shatter(c)
                     return
                 end
@@ -3493,7 +3492,7 @@ end
 
 local NEEDLER_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, TOTEM_OCCUPIED) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -3704,7 +3703,7 @@ local NEEDLER_CTRL = new.kind {
                     return
                 end
                 local tx, ty = s.tx, s.ty
-                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, TOTEM_OCCUPIED) then
+                if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(NEEDLER_KIND)
                     if o then
                         o.panel_x, o.panel_y = tx, ty
@@ -3889,7 +3888,7 @@ end
 
 local TEAM_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, TOTEM_OCCUPIED) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -4076,7 +4075,7 @@ local TEAM_CTRL = new.kind {
                     return
                 end
                 local tx, ty = s.tx, s.ty
-                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, TOTEM_OCCUPIED) then
+                if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(TEAM_KIND)
                     if o then
                         o.panel_x, o.panel_y = tx, ty

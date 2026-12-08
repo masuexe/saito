@@ -17,11 +17,10 @@ local hitbox = require("../../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../../lib/sparks")
 local statuses = require("../../rules/status")
+local panels = require("@exelib/panels")
 
 local viruses = {}
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x3F880080
 
 local SPR: { [number]: SpriteAsset } = {
     [1] = asset.sprite("mettaur"), -- 04-01
@@ -580,8 +579,8 @@ local VIRUS_CTRL = new.kind {
                         ux, uy = user.panel_x, user.panel_y
                     end
                     local sx, sy = ux + obj.facing, uy
-                    local req_solid = if vk == 4 or vk == 8 then 0 else SOLID_PANEL
-                    local can_spawn = field.valid(sx, sy) and field.check(sx, sy, req_solid, OCCUPIED_PANEL)
+                    local req_solid = if vk == 4 or vk == 8 then 0 else panels.SOLID
+                    local can_spawn = field.valid(sx, sy) and field.check(sx, sy, req_solid, panels.OCCUPIED)
                     if field.valid(sx, sy) then
                         obj.panel_x, obj.panel_y = sx, sy
                     else

@@ -2,11 +2,10 @@
 -- EXE3 Geddon1 (0x08A), Geddon2 (0x08B), and Geddon3 (0x08C).
 
 local controller = require("@self/controller")
+local panels = require("@exelib/panels")
 
 local quake = controller.quake
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x3F880080
 
 -- A6BE 0x0800B412 / Geddon1: crack any solid non-cracked panel (including Metal),
 -- or break an already cracked panel only if unoccupied (`0x3F880080`).
@@ -16,7 +15,7 @@ local function geddon1_apply(x: number, y: number): boolean
         return false
     end
     if p.kind == "cracked" then
-        if field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if field.check(x, y, panels.SOLID, panels.OCCUPIED) then
             field.set_type(x, y, "broken")
             return true
         end
@@ -32,7 +31,7 @@ local function geddon2_apply(x: number, y: number): boolean
     if not p or not field.solid(x, y) then
         return false
     end
-    if p.kind ~= "metal" and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+    if p.kind ~= "metal" and field.check(x, y, panels.SOLID, panels.OCCUPIED) then
         field.set_type(x, y, "broken")
         return true
     end

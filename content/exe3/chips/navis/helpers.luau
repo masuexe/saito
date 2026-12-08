@@ -28,7 +28,7 @@ local DIM, ANTI_NAVI, NAME, PRE_WAIT, APPEAR, EFFECT, LEAVE, POST_WAIT, UNDIM =
     0x0, 0x4, 0x8, 0xC, 0x10, 0x14, 0x18, 0x1C, 0x20
 
 helpers.SOLID_PANEL = 0x10
-helpers.OCCUPIED_PANEL = 0x3F880080
+helpers.OCCUPIED_PANEL = panels.OCCUPIED
 helpers.OPP_BODY_MASK = { [0] = 0x0400_0000, [1] = 0x0800_0000 }
 helpers.ENEMY_OR_OBJECT_MASK = { [0] = 0x3780_0000, [1] = 0x3B80_0000 }
 -- Enemy actors + enemy/neutral obstacles (permits own Navi & own obstacles).

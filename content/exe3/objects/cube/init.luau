@@ -8,6 +8,7 @@ local collision = require("../rules/collision")
 local common_debris = require("@exelib/rock/debris")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
+local panels = require("@exelib/panels")
 
 local CUBE_SPRITE = asset.sprite("rockcube-obj") -- A6BE 10-08
 local DEBRIS_SPRITE = asset.sprite("dust") -- A6BE 14-0a
@@ -21,7 +22,6 @@ local DEBRIS = common_debris.make_kind("rockcube/debris", DEBRIS_SPRITE, DUST_FX
 local LIFETIME = 6000
 local RISE_STEPS = 13
 local SLIDE_DAMAGE = 200
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x3F880080
 local SLIDE_OBSTACLE_BLOCK = 0x00800000 -- neutral objects block slide; actors (`0x0C000000`) & own_objects (`0x30000000`) get smashed (`0x080AFF24`)!
 local CRUSHING_BITS = 0x0C800002
 
@@ -41,7 +41,7 @@ type CubeState = {
 }
 
 local function can_cube_slide_to(nx: number, ny: number): boolean
-    return field.valid(nx, ny) and field.check(nx, ny, SOLID_PANEL, SLIDE_OBSTACLE_BLOCK)
+    return field.valid(nx, ny) and field.check(nx, ny, panels.SOLID, SLIDE_OBSTACLE_BLOCK)
 end
 
 local function make_cube_kind(spec: CubeSpec): Kind
@@ -73,7 +73,7 @@ local function make_cube_kind(spec: CubeSpec): Kind
             if me.sprite.steps < RISE_STEPS then
                 return
             end
-            if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
                 me:set_action(2)
                 return
             end

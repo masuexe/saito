@@ -6,6 +6,7 @@
 local panel_types = require("@exelib/panel_types")
 local rising_bubble = require("../objects/rising_bubble")
 local sparks = require("../lib/sparks")
+local panels = require("@exelib/panels")
 
 local ARRIVE_SOUND = asset.sound("arrive")
 
@@ -173,6 +174,6 @@ return {
     mend = { normal = 600, battle_mode_1 = 600 },
     reservations = "unmarked",
     type_mask = 0x00023F5F,
-    occupied_mask = 0x3F880080,
+    occupied_mask = panels.OCCUPIED,
     drawn = "own_tables",
 }

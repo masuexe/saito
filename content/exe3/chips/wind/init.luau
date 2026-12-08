@@ -14,6 +14,7 @@ local air_gust = require("../objects/air_gust")
 local collision = require("../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local regions = require("@exelib/regions")
+local panels = require("@exelib/panels")
 
 local WIND_FAN_SPRITE = asset.sprite("wind-fan") -- A6BE 04-0b
 local WIND_LINES_SPRITE = asset.sprite("wind-lines") -- A6BE 10-0e
@@ -25,7 +26,6 @@ local WIND_SOUND = asset.sound("nrthwind") -- A6BE 0xEF
 local APPEAR_SOUND = asset.sound("appear") -- A6BE 0x92
 local BLAST_SOUND = asset.sound("hit-bomb") -- A6BE 0x76
 
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x3F880080
 local OBSTACLE_MASK = 0x30800000
 
 local WIND_LINES_KIND = new.kind {
@@ -118,7 +118,7 @@ end
 
 local FAN_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -265,7 +265,7 @@ local WIND_CTRL = new.kind {
                     return
                 end
                 local tx, ty = s.tx, s.ty
-                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(FAN_KIND)
                     if o then
                         o.panel_x, o.panel_y = tx, ty

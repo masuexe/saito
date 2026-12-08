@@ -9,6 +9,7 @@ local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
+local panels = require("@exelib/panels")
 
 local BOXING_GLOVE_SPRITE = asset.sprite("ratton-arm") -- AE2E `ChipAct18` (`0x08087354`) & `Atk8D`: `"0c-13"`
 local HAMMER_SPRITE = asset.sprite("guts-punch") -- AE2E `ChipAct20` (`0x080875C4`): `"0c-14"`
@@ -35,8 +36,6 @@ local PRISM_LAND_SOUND = asset.sound("prism-land") -- SFX `0x7E`
 local HAMMER_WHIFF_SOUND = asset.sound("hammer-whiff") -- SFX `0xCD`
 local SWING_SOUND = asset.sound("sword-swing") -- SFX `0x75`
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x3F880080
 
 local function has_blocking_obstacle(px: number, py: number): boolean
     for _, obj in field.all_objects() do
@@ -67,7 +66,7 @@ local function push_actor_at(tx: number, ty: number, step_dx: number, opp_side: 
             local nx = opp.panel_x + step_dx
             if field.valid(nx, ty) then
                 local p = field.panel(nx, ty)
-                if p and p.alliance == opp.alliance and field.check(nx, ty, SOLID_PANEL, OCCUPIED_PANEL) and opp:can_move() then
+                if p and p.alliance == opp.alliance and field.check(nx, ty, panels.SOLID, panels.OCCUPIED) and opp:can_move() then
                     opp.panel_x = nx
                     opp.future_panel_x, opp.future_panel_y = nx, ty
                     opp:set_coordinates_from_panel()

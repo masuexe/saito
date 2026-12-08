@@ -32,9 +32,8 @@ local supports = require("./support")
 local swords = require("../lib/swords")
 local waves = require("./wave")
 local zeta = require("../lib/zeta")
+local panels = require("@exelib/panels")
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x3F880080
 local DRAIN_ELEMENT = 5
 local DRAIN_DAMAGE = 1
 local DRAIN_COUNTER = 0x81
@@ -193,7 +192,7 @@ local function frontmost_enemy_free_panel(side: number): (number?, number?)
         local rows: { number } = {}
         for y = 1, 3 do
             local p = field.panel(x, y)
-            if p and p.alliance == opp_side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if p and p.alliance == opp_side and field.check(x, y, panels.SOLID, panels.OCCUPIED) then
                 table.insert(rows, y)
             end
         end
@@ -257,7 +256,7 @@ local function random_enemy_free_panel(side: number): (number?, number?)
     for y = 1, 3 do
         for x = 1, 6 do
             local p = field.panel(x, y)
-            if p and p.alliance == opp_side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if p and p.alliance == opp_side and field.check(x, y, panels.SOLID, panels.OCCUPIED) then
                 table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
             end
         end
@@ -282,7 +281,7 @@ local function push_target_one_panel(attacker: Object, tx: number, ty: number)
             local nx = opp.panel_x + attacker.facing
             if field.valid(nx, ty) then
                 local p = field.panel(nx, ty)
-                if p and p.alliance == opp.alliance and field.check(nx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                if p and p.alliance == opp.alliance and field.check(nx, ty, panels.SOLID, panels.OCCUPIED) then
                     opp.panel_x = nx
                     opp.future_panel_x, opp.future_panel_y = nx, ty
                     opp:set_coordinates_from_panel()
@@ -1092,7 +1091,7 @@ local TIMEBOM_PLUS_ACTIONS: { [number]: (Object) -> () } = {
         if me.sprite.steps < 28 then
             return
         end
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -1522,7 +1521,7 @@ local POISPHAR_OBJ = new.kind {
                         return
                     end
                     battle.shake_camera(2, 30)
-                    if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+                    if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
                         c:set_region(nil)
                         obstacle.unregister(me)
                         me.visible = false
@@ -1869,7 +1868,7 @@ local GATER_CTRL = new.kind {
             me:update_sprite_while_dimmed()
             me.timer += 1
             if me.timer >= 35 then
-                if not field.check(s.gate_x, s.gate_y, 0, OCCUPIED_PANEL) then
+                if not field.check(s.gate_x, s.gate_y, 0, panels.OCCUPIED) then
                     s.fizzled = true
                 end
                 return true

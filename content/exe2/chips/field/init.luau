@@ -17,6 +17,7 @@ local regions = require("@exelib/regions")
 local shield = require("../objects/shield")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
+local panels = require("@exelib/panels")
 
 local SHOCKWAVE_SPRITE = asset.sprite("shockwave") -- `"10-00"`
 local LINEOUT_SPRITE = asset.sprite("lineout") -- `"04-16"`
@@ -82,8 +83,6 @@ local FLAME_SOUND = asset.sound("flamethrower") -- AE2E Act58_LavaDrag: SFX `0x8
 local VORTEX_OPEN_SOUND = asset.sound("vortex-open") -- SFX `0x11B`
 local THROW_SOUND = asset.sound("minibomb-throw") -- SFX `0x77`
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x3F880080
 
 local function actor_on_panel(px: number, py: number): boolean
     for s = 0, 1 do
@@ -103,7 +102,7 @@ local function random_enemy_panel(side: number, free_only: boolean): (number?, n
         for x = 1, 6 do
             local p = field.panel(x, y)
             if p and p.alliance == opp_side and p.kind ~= "missing" then
-                if not free_only or field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+                if not free_only or field.check(x, y, panels.SOLID, panels.OCCUPIED) then
                     table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
                 end
             end
@@ -382,7 +381,7 @@ local LINEOUT_CTRL = new.kind {
                 local dir = if me.alliance == 0 then 1 else -1
                 local sx = (if user then user.panel_x else me.panel_x) + dir
                 local ry = if user then user.panel_y else me.panel_y
-                if field.valid(sx, ry) and field.check(sx, ry, SOLID_PANEL, OCCUPIED_PANEL) then
+                if field.valid(sx, ry) and field.check(sx, ry, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(LINEOUT_OBJ)
                     if o then
                         o.panel_x, o.panel_y = sx, ry
@@ -422,7 +421,7 @@ local function frontmost_enemy_free_panel(side: number): (number?, number?)
         local rows: { number } = {}
         for y = 1, 3 do
             local p = field.panel(x, y)
-            if p and p.alliance == opp_side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if p and p.alliance == opp_side and field.check(x, y, panels.SOLID, panels.OCCUPIED) then
                 table.insert(rows, y)
             end
         end
@@ -562,7 +561,7 @@ local TIMEBOM_CTRL = new.kind {
             if me.phase_init == 0 then
                 local s = me.state :: TimeBomCtrlState
                 local rx, ry = frontmost_enemy_free_panel(me.alliance)
-                if rx and ry and field.valid(rx, ry) and field.check(rx, ry, SOLID_PANEL, OCCUPIED_PANEL) then
+                if rx and ry and field.valid(rx, ry) and field.check(rx, ry, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(TIMEBOM_OBJ)
                     if o then
                         o.panel_x, o.panel_y = rx, ry
@@ -607,7 +606,7 @@ local function collect_enemy_mine_panels(side: number): { { number } }
     for py = 1, 3 do
         for px = 1, 6 do
             local p = field.panel(px, py)
-            if p and p.alliance == opp_side and field.check(px, py, SOLID_PANEL, OCCUPIED_PANEL) then
+            if p and p.alliance == opp_side and field.check(px, py, panels.SOLID, panels.OCCUPIED) then
                 table.insert(out, { px, py })
             end
         end
@@ -1108,7 +1107,7 @@ local SENSOR_CTRL = new.kind {
                 local dir = if me.alliance == 0 then 1 else -1
                 local tx = (if user then user.panel_x else me.panel_x) + dir
                 local ty = if user then user.panel_y else me.panel_y
-                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(SENSOR_OBJ)
                     if o then
                         o.panel_x, o.panel_y = tx, ty
@@ -2076,7 +2075,7 @@ local SUMMON_PLACE_CTRL = new.kind {
                         battle.play_sound(FIZZLE_SHOT_SOUND)
                     end
                 elseif s.which == 1 then
-                    if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                    if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                         local o = battle.spawn(REMOBIT_BOX_OBJ)
                         if o then
                             o.panel_x, o.panel_y = tx, ty
@@ -2106,7 +2105,7 @@ local SUMMON_PLACE_CTRL = new.kind {
                         battle.play_sound(FIZZLE_SHOT_SOUND)
                     end
                 else
-                    if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                    if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                         local o = battle.spawn(METEOR_ROD_OBJ)
                         if o then
                             o.panel_x, o.panel_y = tx, ty
@@ -3068,7 +3067,7 @@ local VORTEX_PIT_KIND = new.kind {
                     me:set_lifecycle("destroy")
                     return
                 end
-                if not field.check(lx, ly, SOLID_PANEL, OCCUPIED_PANEL) then
+                if not field.check(lx, ly, panels.SOLID, panels.OCCUPIED) then
                     -- Direct hit on occupied panel deals `10` Null damage!
                     hitbox.spawn(me, {
                         panel_x = lx,

@@ -18,8 +18,8 @@ local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
+local panels = require("@exelib/panels")
 
-local SOLID_PANEL = 0x10
 
 local TOOL_LOOK = attachment.look { sprite = asset.sprite("panlout-tool"), palette = 0 }
 local BREAK_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
@@ -46,7 +46,7 @@ local function make_panlout_action(id: string, three_rows: boolean): Action
                 if me.sprite.steps >= 17 then
                     local tx = me.panel_x + me.facing
                     local cy = me.panel_y
-                    if field.valid(tx, cy) and field.check(tx, cy, SOLID_PANEL, 0) then
+                    if field.valid(tx, cy) and field.check(tx, cy, panels.SOLID, 0) then
                         local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                         local dmg = bit32.band(word, 0xFFFF)
                         local stam = bit32.rshift(word, 16)
@@ -69,7 +69,7 @@ local function make_panlout_action(id: string, three_rows: boolean): Action
                                     hit_mod = 1,
                                 })
                                 local p = field.panel(tx, py)
-                                if p and p.kind ~= "metal" and field.check(tx, py, SOLID_PANEL, 0x3F880080) then
+                                if p and p.kind ~= "metal" and field.check(tx, py, panels.SOLID, panels.OCCUPIED) then
                                     field.set_type(tx, py, "broken")
                                     local wx, wy = field.center(tx, py)
                                     battle.effect(Vec3.new(wx, wy, 0), BREAK_FX, 0)
