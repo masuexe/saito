@@ -543,7 +543,7 @@ language = "zh-Hans"
 
 [battle_themes]
 "virus-battle" = "迎击敌人"
-"boss-battle" = "头目对决!"
+"boss-battle" = "头目对决！"
 "final-battle" = "原型之役"
 "tournament-battle" = "大显身手"
 
