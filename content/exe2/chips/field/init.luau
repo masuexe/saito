@@ -791,7 +791,6 @@ local MINE_CTRL = new.kind {
 --    - `FrntSnsr` scans `(facing, 0)` straight ahead!
 --    - `DblSnsr` scans ONLY the two 45° forward diagonals `(facing, -1)` & `(facing, +1)` (NOT `dy == 0`)!
 -- =============================================================================
-type SensorState = { double_diag: boolean, fire_delay: number, hit_x: number, hit_y: number }
 
 type SensorRayState = { dx: number, dy: number, step_t: number, life_t: number, spawned_next: boolean, hit_done: boolean }
 
@@ -2336,16 +2335,6 @@ local LAVADRAG_TOWER_KIND = new.kind {
             me:destroy()
         end
     end,
-}
-
-type HoleSummonState = {
-    bonus: number,
-    mode: number, -- 1=lavadrag, 2=godstone, 3=oldwood
-    stage: number,
-    tx: number,
-    ty: number,
-    shots_left: number,
-    sfx_t: number,
 }
 
 type GodStonePortalState = { ticks: number }

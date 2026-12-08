@@ -1587,7 +1587,7 @@ local POISMASK_OBJ = new.kind {
                         local px = me.panel_x + off[1] * dir
                         local py = me.panel_y + off[2]
                         if field.valid(px, py) and field.solid(px, py) then
-                            table.insert(panels, { px, py })
+                            panels[#panels + 1] = { px, py }
                         end
                     end
                     if #panels > 0 then

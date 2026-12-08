@@ -481,8 +481,6 @@ local GATESP_BARREL_FX = new.effect { sprite = SPR.gateman_portal, anim = 0, pal
 --    `"10-4c"` `anim 0..3`, ALL 4 `Wood` (`elem = 4`), NO status, hovers `40`f on cardinal panel then
 --    slides inward at `2` px/f onto `(tx, ty)`.
 -- =============================================================================
-type PlanetOrbState = { sub: number, tx: number, ty: number, vx: number, vy: number, sliding: boolean }
-
 type PlanetOrbState = { sub: number, tx: number, ty: number, vx: number, vy: number, sliding: boolean, arrived: boolean }
 
 local PLANET_ORB_KIND = new.kind {
