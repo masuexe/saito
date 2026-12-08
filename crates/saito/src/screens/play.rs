@@ -1639,7 +1639,9 @@ impl Play {
             shell.set_battle_modern_preset(active_preset);
         }
         // NOTE: Do NOT call `remember_settings` for `modern_mode` — new lobbies must always default to Classic.
+        shell.sound.play(Cue::Pick);
         self.ended = None;
+        self.show_live(shell);
     }
 
     fn toggle_my_modern(&mut self, shell: &mut Shell) {
@@ -1658,6 +1660,7 @@ impl Play {
         }
         shell.sound.play(Cue::Pick);
         self.ended = None;
+        self.show_live(shell);
     }
 
     fn pick_my_modern_preset(&mut self, shell: &mut Shell) {
@@ -3416,7 +3419,7 @@ impl Screen for Play {
             "builds" | "build" | "new" | "edit" | "practice" | "duplicate" | "export" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
             "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
-            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.tournament-intro-color" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
+            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.tournament-intro-color" | "lobby.modern-mode" | "lobby.my-modern" | "lobby.my-modern-preset" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
             _ if id.starts_with("abd-guide.") => self.abd_guide_dialog,
             _ if id.starts_with("stage.") => self.stage_dialog,
             _ if id.starts_with("cs-prob.") => self.cs_prob_dialog,
