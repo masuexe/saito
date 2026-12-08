@@ -773,6 +773,84 @@ fn exe6_all_presets_and_slashcross_wait_continue() {
     assert_eq!(got_sonic.as_deref(), Some("sonicbom"), "SlashCross direct-from-hand Modern must resolve SonicBom");
 }
 
+fn visible_attachments(b: &Battle, side: u8) -> usize {
+    b.objects
+        .in_order()
+        .filter(|&r| b.local_kind_key(r) == "attachment" && b.visible_to(r, side))
+        .count()
+}
+
+/// Ticks `player` (holding `held` on its first tick only) and checks that at
+/// most one sword blade attachment is drawn at a time, one during the swing
+/// anim `swing` but none during the recover anim `recover`; returns how many
+/// swings showed a blade.
+fn assert_blade_gone_in_recover(player: &mut Player, held: u16, (swing, recover): (u8, u8), label: &str) -> usize {
+    let side = player.battle().setup.local_side;
+    let me = player.battle().player(side).unwrap();
+    let (mut swings, mut prev_steps, mut saw_recover) = (0usize, None::<u32>, false);
+    for t in 0..200 {
+        assert!(player.tick(if t == 0 { held } else { 0 }));
+        if t == 0 {
+            player.set_assist_buttons(false, false);
+        }
+        let b = player.battle();
+        let anim = b.objects.get(me).anim;
+        let blades = visible_attachments(b, side);
+        assert!(blades <= 1, "{label}: {blades} blade attachments drawn at once (tick {t})");
+        let steps = b.objects.sprite(me).steps;
+        if anim == swing && blades > 0 {
+            if prev_steps.is_none_or(|p| steps < p) {
+                swings += 1;
+            }
+            prev_steps = Some(steps);
+        } else {
+            prev_steps = None;
+        }
+        if anim == recover && swings > 0 {
+            saw_recover = true;
+            assert_eq!(blades, 0, "{label}: blade attachment still drawn during SWORD_RECOVER (tick {t})");
+        }
+    }
+    assert!(swings > 0, "{label}: never drew a blade during swing anim {swing}");
+    assert!(saw_recover, "{label}: never reached recover anim {recover}");
+    swings
+}
+
+#[test]
+fn exe3_sword_blades_detach_before_sword_recover() {
+    const EXE3_SWING: (u8, u8) = (0x1D, 0x1F);
+    let content = exe3_content();
+    let opponent = || Opponent { in_fight: InFight::StandsStill, on_custom_screen: OnCustomScreen::PicksNothing };
+
+    // S-281: ElemSonic (4 waves) and SonicBoom (3 waves) drop the blade with the last swing, as `0c-00`'s
+    // 22-step one-shot animation frees itself (A6BE AtkObj #0 `0x080D5C8A..0x080D5CAE`) before `0x1F`.
+    for (id, waves) in [("exe3/varswrd-elemsonic", 4usize), ("exe3/varswrd-sonicbom", 3)] {
+        let preset = preset_by_id(id).unwrap();
+        let mut player = build_player(&content, "exe3", 0, &["varswrd"], &["cannon"], opponent(), |_| {}, |_| {});
+        player.set_modern_preset(Some(preset));
+        enter_fight(&mut player, &[0]);
+        player.set_assist_buttons(true, false);
+        let swings = assert_blade_gone_in_recover(&mut player, 0, EXE3_SWING, id);
+        assert!(swings >= waves, "{id}: expected {waves} bladed swings, saw {swings}");
+    }
+
+    for chip in ["sword", "wideswrd", "longswrd", "fireswrd", "stepswrd", "airswrd"] {
+        let mut player = build_player(&content, "exe3", 0, &[chip], &["cannon"], opponent(), |_| {}, |_| {});
+        enter_fight(&mut player, &[0]);
+        assert_blade_gone_in_recover(&mut player, keys::A, EXE3_SWING, chip);
+    }
+
+    // EXE2's SonicBoom re-attaches its blade per wave the same way (swing `7`, recover `8`).
+    let exe2 = exe2_content();
+    let preset = preset_by_id("exe2/varswrd-sonicbom").unwrap();
+    let mut player = build_player(&exe2, "exe2", 0, &["varswrd"], &["cannon"], opponent(), |_| {}, |_| {});
+    player.set_modern_preset(Some(preset));
+    enter_fight(&mut player, &[0]);
+    player.set_assist_buttons(true, false);
+    let swings = assert_blade_gone_in_recover(&mut player, 0, (7, 8), preset.id);
+    assert!(swings >= 3, "{}: expected 3 bladed swings, saw {swings}", preset.id);
+}
+
 #[test]
 fn conflicting_directions_are_masked() {
     let exe6 = exe6_content();

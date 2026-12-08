@@ -57,7 +57,6 @@ local function make_sonic_action(id: string, count: number, elements: { number }
                 elseif s.timer >= 22 then
                     if s.thrown < count then
                         s.timer = 0
-                        me.related1 = nil
                         me:set_animation(anims.SWORD_SWING)
                         attachment.attach(me, swords.blade, "related", 0)
                         battle.play_sound(swords.swing)

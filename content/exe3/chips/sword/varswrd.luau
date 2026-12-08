@@ -103,7 +103,9 @@ BOOM_KIND = new.kind {
 type BoomState = { timer: number, thrown: number, stage: number }
 
 -- ROM `0x080B2E86..0x080B2F58`: each wave plays a full 22t `SWORD_SWING` (`0x1D`, firing on step 8),
--- followed by 7t `SWORD_RECOVER` (`0x1F`) after the final swing!
+-- followed by 7t `SWORD_RECOVER` (`0x1F`) after the final swing! Each swing's `0c-00` blade (22-step one-shot)
+-- frees itself as its animation ends (AtkObj #0 `0x080D5C8A..0x080D5CAE`), so none is held through `0x1F`;
+-- `attachment.attach` frees the previous blade, which clearing the slot first would leave behind.
 local function make_sonic_action(id: string, count: number, elements: { number }, all_flash: boolean): Action
     return new.action {
         id = id,
@@ -141,13 +143,13 @@ local function make_sonic_action(id: string, count: number, elements: { number }
                 elseif s.timer >= 22 then
                     if s.thrown < count then
                         s.timer = 0
-                        me.related1 = nil
                         me:set_animation(anims.SWORD_SWING)
                         attachment.attach(me, swords.blade, "related", 0)
                         battle.play_sound(swords.swing)
                     else
                         s.stage = 1
                         s.timer = 0
+                        me.related1 = nil
                         me:set_animation(anims.SWORD_RECOVER)
                     end
                 end
