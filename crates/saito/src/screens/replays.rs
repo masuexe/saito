@@ -1372,7 +1372,6 @@ impl Replays {
         self.opening = Some(path.to_path_buf());
         self.opening_ready = other.clone();
         let presentation = crate::screens::play::stage::replay_presentation(&shell.games, &ready, &replay);
-        let modern_players = replay.info.modern_players;
         shell.start_battle(BattleStart {
             owner: ScreenId::Replays,
             kind: BattleKind::Replay,
@@ -1389,7 +1388,6 @@ impl Replays {
             presentation,
             abd_log: None,
             modern_preset: None,
-            modern_players,
         });
     }
 

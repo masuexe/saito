@@ -111,8 +111,6 @@ pub struct BattleStart {
     pub abd_log: Option<crate::abd_stats::AbdLogContext>,
     /// Locked Modern Mode command preset for the local player (`None` = Classic or disabled by host rules).
     pub modern_preset: Option<&'static saito_frontend::modern::Preset>,
-    /// Privacy-preserving boolean badge per side (`[P1, P2]`) indicating Modern Mode usage.
-    pub modern_players: [bool; 2],
 }
 
 /// What a battle's owner hears of it.
@@ -185,8 +183,6 @@ pub struct Battle {
     last_battle_held: u16,
     /// Locked Modern Mode command preset for the local player (`None` = Classic).
     modern_preset: Option<&'static saito_frontend::modern::Preset>,
-    /// Privacy-preserving `[M]` badge flags (`[side 0, side 1]`).
-    modern_players: [bool; 2],
     /// Live pointer/touch hold state of the on-screen Modern command pill.
     touch_modern: bool,
     /// Live pointer/touch hold state of the on-screen `B+←` shortcut pill.
@@ -337,8 +333,6 @@ impl Shell {
         shell.set_battle_input_history(slint::ModelRc::default());
         shell.set_modern_available(false);
         shell.set_modern_active(false);
-        shell.set_modern_badge_left(false);
-        shell.set_modern_badge_right(false);
         shell.set_back_special_available(false);
         shell.set_back_special_charges(saito_frontend::modern::BACK_SPECIAL_MAX_CHARGES as i32);
         shell.set_back_special_recharge(0);
@@ -590,14 +584,11 @@ impl Shell {
         shell.set_battle_input_history(slint::ModelRc::default());
         shell.set_modern_available(false);
         shell.set_modern_active(false);
-        let left_side = start.viewer.min(1) as usize;
-        shell.set_modern_badge_left(start.modern_players[left_side]);
-        shell.set_modern_badge_right(start.modern_players[1 - left_side]);
         shell.set_back_special_available(false);
         shell.set_back_special_charges(saito_frontend::modern::BACK_SPECIAL_MAX_CHARGES as i32);
         shell.set_back_special_recharge(0);
         self.keys.pressed.clear();
-        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, full: start.full, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, abd_log: start.abd_log, abd_records: Vec::new(), input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0, modern_preset: start.modern_preset, modern_players: start.modern_players, touch_modern: false, touch_back_special: false });
+        self.battle = Some(Battle { stage, owner: start.owner, kind: start.kind, game: start.game, full: start.full, music: start.music, viewer: start.viewer, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, abd_log: start.abd_log, abd_records: Vec::new(), input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0, modern_preset: start.modern_preset, touch_modern: false, touch_back_special: false });
         self.apply_orientation();
         Some((start.owner, BattleEvent::Started))
     }
@@ -764,8 +755,6 @@ impl Shell {
         shell.set_battle_input_history(slint::ModelRc::default());
         shell.set_modern_available(false);
         shell.set_modern_active(false);
-        shell.set_modern_badge_left(false);
-        shell.set_modern_badge_right(false);
         shell.set_back_special_available(false);
         shell.set_back_special_charges(saito_frontend::modern::BACK_SPECIAL_MAX_CHARGES as i32);
         shell.set_back_special_recharge(0);
@@ -800,21 +789,10 @@ impl Shell {
 
     /// Update the active Modern Mode preset for a live Practice battle.
     pub fn set_battle_modern_preset(&mut self, preset: Option<&'static saito_frontend::modern::Preset>) {
-        let badges = if let Some(b) = self.battle.as_mut() {
+        if let Some(b) = self.battle.as_mut() {
             b.modern_preset = preset;
-            b.modern_players[b.viewer.min(1) as usize] = preset.is_some();
             b.touch_modern = false;
             b.stage.player.set_modern_preset(preset);
-            let left_side = b.viewer.min(1) as usize;
-            Some((b.modern_players[left_side], b.modern_players[1 - left_side]))
-        } else {
-            None
-        };
-        if let Some((left, right)) = badges {
-            let ui = self.ui();
-            let shell = ui.global::<saito_ui::Shell>();
-            shell.set_modern_badge_left(left);
-            shell.set_modern_badge_right(right);
         }
     }
 
@@ -926,9 +904,6 @@ impl Shell {
                 ..Default::default()
             });
         }
-        let left_side = b.viewer.min(1) as usize;
-        shell.set_modern_badge_left(b.modern_players[left_side]);
-        shell.set_modern_badge_right(b.modern_players[1 - left_side]);
         shell.set_back_special_available(assist_visible);
         if assist_visible {
             shell.set_back_special_charges(b.stage.player.back_special_charges() as i32);
@@ -1162,7 +1137,7 @@ mod tests {
         let m = short_set::of(&content, "exe6", 7);
         let driver = LivePlayer::new(Set::of(&content, &m, 7));
         let player = Player::with(graphics(&content, 0x7FFF).renderer(Enhancements::NONE, None), None, None, Box::new(driver));
-        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0, modern_preset: None, modern_players: [false, false], touch_modern: false, touch_back_special: false };
+        let mut b = Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: "exe6".into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0, modern_preset: None, touch_modern: false, touch_back_special: false };
         let play_out = |b: &mut Battle| {
             while {
                 let input = short_set::shooter(b.stage.player.battle(), 0, b.stage.player.ticks() as u32);
@@ -1425,7 +1400,7 @@ mod tests {
         saito_frontend::testing::scrolling_background(&mut graphics);
         let audio = saito_frontend::testing::audio(content);
         let player = Player::with(graphics.renderer(Enhancements::NONE, None), None, Some(audio), Box::new(driver));
-        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0, modern_preset: None, modern_players: [false, false], touch_modern: false, touch_back_special: false }
+        Battle { stage: Stage::new(player), owner: ScreenId::Practice, kind: BattleKind::Practice, game: content.game().into(), full: true, music: BattleMusic::Picked, viewer: 0, menu: false, covered: false, over: false, kept: false, hold: Default::default(), link: Default::default(), party: Default::default(), abd_log: None, abd_records: Vec::new(), mic: saito_audio::MicMonitor::new(), mic_error_logged: false, shout_held: false, input_history: history::InputHistory::new(), input_shown: false, last_battle_held: 0, modern_preset: None, touch_modern: false, touch_back_special: false }
     }
 
     /// A practice session of Practice's own, as the editor's PRACTICE starts one: the menu open before the battle's
