@@ -78,7 +78,7 @@ fn mark_group(shell: &Shell, id: &str) {
 fn group_of(id: &str) -> Option<i32> {
     Some(match id {
         "set.name" | "set.language" | "set.updates" | "set.check-now" | "set.search-fuzzy" | "set.search-desc" => 0,
-        "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.tournament-intro-color" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
+        "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.tournament-intro-color" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
         "set.music" | "set.effects" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
         "set.delay" | "set.server" | "set.auto-upload" => 3,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 4,
@@ -381,6 +381,32 @@ fn choose_ui_theme(shell: &mut Shell, choice: i32) {
     }
 }
 
+fn ui_color_index_of(id: &str) -> usize {
+    crate::themes::UI_COLOR_PRESETS.iter().position(|p| p.id == id).unwrap_or(0)
+}
+
+fn pick_ui_color(shell: &mut Shell, id: &str) {
+    let ui = shell.ui();
+    let view = ui.global::<SettingsView>();
+    let count = crate::themes::UI_COLOR_PRESETS.len();
+    let options: Vec<String> = (0..count).map(|i| view.invoke_ui_color_name(i as i32).into()).collect();
+    let chosen = ui_color_index_of(&shell.settings.ui_color);
+    shell.pick(id, 0, options, chosen);
+}
+
+fn step_ui_color(shell: &mut Shell, by: i32) {
+    let count = crate::themes::UI_COLOR_PRESETS.len() as i32;
+    let at = ui_color_index_of(&shell.settings.ui_color) as i32;
+    let next = (at + by).rem_euclid(count) as usize;
+    shell.set_ui_color(crate::themes::UI_COLOR_PRESETS[next].id);
+}
+
+fn choose_ui_color(shell: &mut Shell, choice: i32) {
+    if let Some(preset) = crate::themes::UI_COLOR_PRESETS.get(choice.max(0) as usize) {
+        shell.set_ui_color(preset.id);
+    }
+}
+
 /// What the settings' controls show of the settings (`SettingsView`), and the bindings as `binding` asks.
 pub fn show_values(shell: &Shell, binding: &Binding) {
     let ui = shell.ui();
@@ -390,6 +416,11 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_language(crate::lang::name(shell.i18n.code).into());
     view.set_custom_themes_allowed(shell.custom_themes_allowed);
     view.set_ui_theme(if shell.custom_themes_allowed { theme_label(shell).into() } else { Default::default() });
+    view.set_ui_color_index(ui_color_index_of(&s.ui_color) as i32);
+    let fallback_swatch = ui.global::<saito_ui::Theme>().get_cursor();
+    view.set_ui_color_swatch(crate::themes::ui_color_swatch(&s.ui_color, fallback_swatch));
+    view.set_animated_backdrop(s.animated_backdrop);
+    view.set_animated_backdrop_available(shell.looks.has_animated_backdrop() || shell.games.backdrop_source().is_some());
     view.set_picture_size(if s.picture_size == 0 { Default::default() } else { size_label(s.picture_size).into() });
     view.set_full_screen(s.full_screen);
     view.set_is_android(cfg!(target_os = "android"));
@@ -1035,6 +1066,11 @@ impl Screen for Settings {
             "set.ui-theme-import" if shell.custom_themes_allowed => {
                 shell.choose_files("saito theme (*.saitotheme)", &[crate::themes::EXTENSION], "ui-theme");
             }
+            "set.ui-color" => pick_ui_color(shell, id),
+            "set.animated-backdrop" => {
+                shell.set_animated_backdrop(!shell.settings.animated_backdrop);
+                self.show(shell);
+            }
             "set.picture" => pick_picture_size(shell, id),
             "set.fullscreen" => {
                 set_full_screen(shell, !shell.settings.full_screen);
@@ -1174,6 +1210,14 @@ impl Screen for Settings {
                 step_ui_theme(shell, by);
                 self.show(shell);
             }
+            "set.ui-color" => {
+                step_ui_color(shell, by);
+                self.show(shell);
+            }
+            "set.animated-backdrop" => {
+                shell.set_animated_backdrop(by > 0);
+                self.show(shell);
+            }
             "set.picture" => {
                 step_picture_size(shell, by);
                 self.show(shell);
@@ -1301,6 +1345,14 @@ impl Screen for Settings {
             "set.language" => choose_language(shell, choice),
             "set.ui-theme" if shell.custom_themes_allowed => {
                 choose_ui_theme(shell, choice);
+                self.show(shell);
+            }
+            "set.ui-color" => {
+                choose_ui_color(shell, choice);
+                self.show(shell);
+            }
+            "set.animated-backdrop" => {
+                shell.set_animated_backdrop(choice == 1);
                 self.show(shell);
             }
             "set.picture" => {

@@ -440,6 +440,10 @@ pub struct Settings {
     pub language: Option<String>,
     /// Active UI theme ID (`pet-hd` or a user `.saitotheme` ID).
     pub ui_theme: String,
+    /// Optional UI accent color override (`""` = follow active game, preset ID like `"cyan"` / `"crimson"`, or `"hue:<deg>"`; S-279).
+    pub ui_color: String,
+    /// Play the Legacy Collection looping animated backdrop video when available (`v1.dat` / `v2.dat`, S-279).
+    pub animated_backdrop: bool,
     /// The game last used: the one the app opens on.
     pub game: Option<String>,
     /// The most the battle's picture is, in multiples of 240 by 160; 0: the largest that fits.
@@ -631,6 +635,8 @@ impl Default for Settings {
             name: crate::moderation::DEFAULT_PLAYER_NAME.into(),
             language: None,
             ui_theme: crate::themes::DEFAULT_THEME.into(),
+            ui_color: String::new(),
+            animated_backdrop: true,
             game: None,
             picture_size: 0,
             full_screen: false,

@@ -19,10 +19,16 @@ const MOST_GROUNDS: usize = 4;
 /// frame its clock starts in.
 const SWEPT: Duration = Duration::from_millis(60);
 
-/// The looks, active UI theme, and any game-change transition under way.
+/// The looks, active UI theme, UI color override, animated backdrop, and any game-change transition under way.
 pub struct Looks {
     /// The active resolved theme.
     active: crate::themes::ResolvedTheme,
+    /// Optional UI accent color override (`""` = follow active game, S-279).
+    ui_color: String,
+    /// Whether the Legacy Collection animated backdrop video is enabled.
+    animated_backdrop: bool,
+    /// Current animated backdrop video player, if a Legacy Collection video source was found.
+    backdrop_player: Option<crate::backdrop::BackdropPlayer>,
     /// The look shown, or being changed to.
     target: Look,
     /// The colors' cross-fade under way: since when.
@@ -35,24 +41,100 @@ pub struct Looks {
 }
 
 impl Looks {
-    /// Activate `theme_id` (defaulting to `pet-hd` if unknown).
-    pub fn new(ui: &AppWindow, theme_id: &str) -> Looks {
+    /// Activate `theme_id` (defaulting to `pet-hd` if unknown), with optional `ui_color` and animated backdrop.
+    pub fn new(
+        ui: &AppWindow,
+        theme_id: &str,
+        ui_color: &str,
+        animated_backdrop: bool,
+        backdrop_source: Option<saito_extract::BackdropSource>,
+    ) -> Looks {
         let active = crate::themes::resolve_in(&crate::paths::themes(), theme_id);
         apply_theme_globals(ui, &active);
-        let plain = active.default_look.clone();
+        let plain = crate::themes::apply_ui_color(&active.default_look, ui_color);
         let theme = ui.global::<Theme>();
         theme.set_was(plain.clone());
         theme.set_look(plain.clone());
         theme.set_fade(1.0);
         let grounds = Rc::new(VecModel::from(vec![Ground { look: plain.clone(), from: 0 }]));
         ui.global::<saito_ui::Shell>().set_grounds(ModelRc::from(grounds.clone()));
-        Looks { active, target: plain, fading: None, coming: None, grounds, came: vec![Instant::now()] }
+        let backdrop_player = if animated_backdrop {
+            backdrop_source.and_then(crate::backdrop::BackdropPlayer::start)
+        } else {
+            None
+        };
+        if backdrop_player.is_none() {
+            theme.set_animated_backdrop_opacity(0.0);
+        }
+        Looks {
+            active,
+            ui_color: ui_color.to_string(),
+            animated_backdrop,
+            backdrop_player,
+            target: plain,
+            fading: None,
+            coming: None,
+            grounds,
+            came: vec![Instant::now()],
+        }
     }
 
     /// Hot-switch the active UI theme and immediately re-apply `current_game`'s look.
     pub fn set_theme(&mut self, ui: &AppWindow, theme_id: &str, current_game: Option<&str>) {
         self.active = crate::themes::resolve_in(&crate::paths::themes(), theme_id);
         apply_theme_globals(ui, &self.active);
+        self.apply_immediate(ui, current_game);
+    }
+
+    /// Hot-switch the UI accent color override (`""` = follow active game, S-279).
+    pub fn set_ui_color(&mut self, ui: &AppWindow, ui_color: &str, current_game: Option<&str>) {
+        if self.ui_color == ui_color {
+            return;
+        }
+        self.ui_color = ui_color.to_string();
+        self.apply_immediate(ui, current_game);
+    }
+
+    /// Toggle the Legacy Collection animated backdrop video live (S-279).
+    pub fn set_animated_backdrop(
+        &mut self,
+        ui: &AppWindow,
+        enabled: bool,
+        backdrop_source: Option<saito_extract::BackdropSource>,
+    ) {
+        self.animated_backdrop = enabled;
+        if !enabled {
+            self.backdrop_player = None;
+            let theme = ui.global::<Theme>();
+            theme.set_animated_backdrop_opacity(0.0);
+            theme.set_animated_backdrop(Image::default());
+        } else if self.backdrop_player.is_none() {
+            self.backdrop_player = backdrop_source.and_then(crate::backdrop::BackdropPlayer::start);
+        }
+    }
+
+    /// Attach or swap the Legacy Collection animated backdrop source when ROMs / collection paths change.
+    pub fn sync_backdrop_source(&mut self, ui: &AppWindow, source: Option<saito_extract::BackdropSource>) {
+        if !self.animated_backdrop {
+            return;
+        }
+        let same = match (&self.backdrop_player, &source) {
+            (Some(p), Some(s)) => p.source() == s,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        self.backdrop_player = source.and_then(crate::backdrop::BackdropPlayer::start);
+        if self.backdrop_player.is_none() {
+            let theme = ui.global::<Theme>();
+            theme.set_animated_backdrop_opacity(0.0);
+            theme.set_animated_backdrop(Image::default());
+        }
+    }
+
+    fn apply_immediate(&mut self, ui: &AppWindow, current_game: Option<&str>) {
         let look = self.look_of_opt(current_game);
         let theme = ui.global::<Theme>();
         theme.set_was(look.clone());
@@ -68,6 +150,11 @@ impl Looks {
     /// The active theme's resolved ID.
     pub fn theme_id(&self) -> &str {
         &self.active.id
+    }
+
+    /// Whether an animated backdrop video player is currently loaded.
+    pub fn has_animated_backdrop(&self) -> bool {
+        self.backdrop_player.is_some()
     }
 
     /// Show game `game`'s look, its ground sweeping in from side `from` (-1 the left, 1 the right); `from` 0, or
@@ -94,8 +181,8 @@ impl Looks {
         }
     }
 
-    /// A frame at `now`, before it is drawn: a change's ground comes in and its colors fade.
-    pub fn frame(&mut self, ui: &AppWindow, now: Instant) {
+    /// A frame at `now`, before it is drawn: a change's ground comes in, its colors fade, and the animated backdrop advances.
+    pub fn frame(&mut self, ui: &AppWindow, now: Instant, in_battle: bool) {
         let theme = ui.global::<Theme>();
         let settle = Duration::from_millis(theme.get_settle().max(0) as u64);
         if let Some(ground) = self.coming.take() {
@@ -120,6 +207,24 @@ impl Looks {
                 self.came.remove(0);
             }
         }
+        if let Some(player) = self.backdrop_player.as_mut() {
+            let motion_on = theme.get_motion();
+            let custom_img = theme.get_backdrop_image_opacity() > 0.0;
+            let show_video = self.animated_backdrop && motion_on && !custom_img;
+            player.set_paused(!show_video || in_battle);
+            if show_video && !in_battle {
+                let shown = blend(&theme.get_look(), &theme.get_was(), theme.get_fade());
+                let tint = crate::backdrop::BackdropTint::from_look(&shown);
+                if let Some(img) = player.poll_frame(tint) {
+                    theme.set_animated_backdrop(img);
+                    if theme.get_animated_backdrop_opacity() <= 0.0 {
+                        theme.set_animated_backdrop_opacity(0.72);
+                    }
+                }
+            } else if !show_video && theme.get_animated_backdrop_opacity() > 0.0 {
+                theme.set_animated_backdrop_opacity(0.0);
+            }
+        }
     }
 
     /// How many grounds the window has (the screenshot pass's report).
@@ -129,10 +234,11 @@ impl Looks {
     }
 
     fn look_of_opt(&self, game: Option<&str>) -> Look {
-        let Some(game) = game else {
-            return self.active.default_look.clone();
+        let base = match game {
+            Some(g) => self.active.games.get(g).cloned().unwrap_or_else(|| self.active.default_look.clone()),
+            None => self.active.default_look.clone(),
         };
-        self.active.games.get(game).cloned().unwrap_or_else(|| self.active.default_look.clone())
+        crate::themes::apply_ui_color(&base, &self.ui_color)
     }
 }
 

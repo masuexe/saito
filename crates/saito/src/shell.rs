@@ -679,6 +679,24 @@ impl Shell {
         self.save_settings();
     }
 
+    /// Switch the UI accent color override (`""` = follow active game, or preset ID; S-279).
+    pub fn set_ui_color(&mut self, color_id: &str) {
+        let ui = self.ui();
+        let current = self.game.clone();
+        self.looks.set_ui_color(&ui, color_id, current.as_deref());
+        self.settings.ui_color = color_id.to_string();
+        self.save_settings();
+    }
+
+    /// Toggle the Legacy Collection animated menu backdrop video (S-279).
+    pub fn set_animated_backdrop(&mut self, enabled: bool) {
+        let ui = self.ui();
+        let source = if self.still { None } else { self.games.backdrop_source() };
+        self.looks.set_animated_backdrop(&ui, enabled, source);
+        self.settings.animated_backdrop = enabled;
+        self.save_settings();
+    }
+
     /// Apply a mainland China region verdict for custom UI themes.
     ///
     /// Uses a soft override: when disallowed, forces `pet-hd` at runtime and hides theme UI without
@@ -1483,7 +1501,8 @@ impl App {
         let games = Games::find(&settings.legacy_collection_paths(), !still);
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
-        let looks = crate::look::Looks::new(ui, initial_theme);
+        let initial_backdrop = if still { None } else { games.backdrop_source() };
+        let looks = crate::look::Looks::new(ui, initial_theme, &settings.ui_color, settings.animated_backdrop, initial_backdrop);
         if custom_themes_allowed && !still && settings.ui_theme != looks.theme_id() {
             settings.ui_theme = looks.theme_id().to_string();
             if let Err(why) = settings.save() {
@@ -2656,8 +2675,13 @@ impl App {
         self.tilt(now);
         self.follow_games();
         crate::nearby::frame(&mut self.shell, now);
-        // (A change of game's colors a step further.)
-        self.shell.looks.frame(&self.shell.ui(), now);
+        // (A change of game's colors a step further, plus live-tinted Legacy Collection animated backdrop.)
+        if !self.shell.still {
+            let source = self.shell.games.backdrop_source();
+            self.shell.looks.sync_backdrop_source(&self.shell.ui(), source);
+        }
+        let in_battle = self.shell.battle.as_ref().is_some_and(|b| b.full);
+        self.shell.looks.frame(&self.shell.ui(), now, in_battle);
         let shown = self.shell.screen;
         for id in ScreenId::ALL {
             self.call(id, |s, shell| s.frame(shell, now, id == shown && shell.battle.as_ref().is_none_or(|b| !b.full)));

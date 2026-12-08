@@ -139,6 +139,8 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = ["std"
 tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 # The TLS provider reqwest is given (`http.rs`): ring's, as the tree's rustls has (saito-signaling's).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# In-process H.264 decoder for the Legacy Collection animated menu backdrop video (`backdrop.rs`, S-279).
+openh264 = "0.9"
 
 # The browser's page: the log on its console, and a panic said there; what it calls (`page.rs`: the library is the
 # module it loads, packaging/web/build.sh's), and its window and the input over a field, through web-sys.

@@ -17,6 +17,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod backdrop;
 pub mod bgm;
 mod elements;
 pub mod extra_bg;
@@ -32,6 +33,7 @@ mod sound;
 pub mod source;
 mod sprite;
 
+pub use backdrop::{BACKDROP_COPY_FILE, BACKDROP_HASH, BackdropSource, V1_FILE, V2_FILE};
 pub use bgm::{EXTRA_BGM_GAMES, GbaBgmTrack, extract_extra_bgm_bank, gba_bgm_is_battle_theme, gba_bgm_track, gba_bgm_tracks};
 pub use extra_bg::{
     EXE1_BACKGROUNDS, EXE2_BACKGROUNDS, EXE3_BACKGROUNDS, EXTRA_BG_GAMES, ExtraBackgroundSpec, extract_extra_backgrounds, extra_background_music, extra_backgrounds, has_extra_bg_rom,

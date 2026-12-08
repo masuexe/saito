@@ -717,3 +717,48 @@ msgstr "渐进 ② 赛点局"
 
 msgid "Escalating 3 · Final"
 msgstr "渐进 ③ 决胜局"
+
+msgid "UI color"
+msgstr "UI 颜色"
+
+msgid "Override the accent palette across menus and tint the animated backdrop."
+msgstr "自定义界面配色，动态背景的色调也会同步变化。"
+
+msgid "Follow game"
+msgstr "跟随游戏"
+
+msgid "Cyber Cyan"
+msgstr "赛博青"
+
+msgid "Deep Blue"
+msgstr "深海蓝"
+
+msgid "Emerald"
+msgstr "翡翠绿"
+
+msgid "Volt Green"
+msgstr "电光绿"
+
+msgid "Amber Gold"
+msgstr "琥珀金"
+
+msgid "Crimson Red"
+msgstr "烈焰红"
+
+msgid "Sakura Pink"
+msgstr "樱花粉"
+
+msgid "Neon Violet"
+msgstr "电光紫"
+
+msgid "Titanium Silver"
+msgstr "钛银灰"
+
+msgid "Animated backdrop"
+msgstr "动态背景"
+
+msgid "Play the Legacy Collection animated backdrop, tinted to match your UI color."
+msgstr "播放从合集提取的动态背景，色调随当前 UI 颜色同步变化。"
+
+msgid "Requires Legacy Collection video data (v1.dat or v2.dat)."
+msgstr "需要合集视频文件（v1.dat 或 v2.dat）。"

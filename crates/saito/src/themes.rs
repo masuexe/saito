@@ -814,4 +814,135 @@ slot_border = "#123456"
             assert!(luma(look.active_bot) > 125, "game {game:?} active_bot should remain bright enough for dark ink contrast");
         }
     }
+
+    #[test]
+    fn ui_color_presets_produce_legible_looks() {
+        let base = pet_hd_look(Some("exe6"));
+        assert_eq!(apply_ui_color(&base, ""), base);
+        let luma = |c: Color| (2126 * c.red() as u32 + 7152 * c.green() as u32 + 722 * c.blue() as u32) / 10000;
+        for preset in UI_COLOR_PRESETS.iter().filter(|p| !p.id.is_empty()) {
+            let look = apply_ui_color(&base, preset.id);
+            assert!(luma(look.text) > 210, "preset {} text too dark", preset.id);
+            assert!(luma(look.ground_bottom) < 60, "preset {} ground_bottom too bright", preset.id);
+            assert!(luma(look.action_ink) < 45, "preset {} action_ink too bright", preset.id);
+            assert!(luma(look.active_top) > 160, "preset {} active_top too dark", preset.id);
+        }
+    }
+}
+
+/// Built-in UI color preset selectable in Settings (`""` = follow active game, S-279).
+#[derive(Clone, Copy, Debug)]
+pub struct UiColorPreset {
+    pub id: &'static str,
+    pub swatch: u32,
+    pub hue_deg: f32,
+    pub sat: f32,
+}
+
+/// Ordered list of built-in UI color choices.
+pub const UI_COLOR_PRESETS: &[UiColorPreset] = &[
+    UiColorPreset { id: "", swatch: 0x5AF4FF, hue_deg: 190.0, sat: 0.90 },
+    UiColorPreset { id: "cyan", swatch: 0x5AF4FF, hue_deg: 190.0, sat: 0.90 },
+    UiColorPreset { id: "cobalt", swatch: 0x6EA8FF, hue_deg: 216.0, sat: 0.88 },
+    UiColorPreset { id: "emerald", swatch: 0x45E0A0, hue_deg: 155.0, sat: 0.84 },
+    UiColorPreset { id: "lime", swatch: 0x9AE84A, hue_deg: 92.0, sat: 0.82 },
+    UiColorPreset { id: "amber", swatch: 0xFFBE42, hue_deg: 40.0, sat: 0.92 },
+    UiColorPreset { id: "crimson", swatch: 0xFF5C7A, hue_deg: 348.0, sat: 0.90 },
+    UiColorPreset { id: "rose", swatch: 0xFF7EC8, hue_deg: 325.0, sat: 0.84 },
+    UiColorPreset { id: "violet", swatch: 0xB980FF, hue_deg: 268.0, sat: 0.86 },
+    UiColorPreset { id: "silver", swatch: 0xD0DCE8, hue_deg: 210.0, sat: 0.12 },
+];
+
+/// Return the preview swatch color for `ui_color` (or `fallback` when following the active game).
+pub fn ui_color_swatch(ui_color: &str, fallback: Color) -> Color {
+    if ui_color.is_empty() {
+        return fallback;
+    }
+    if let Some(p) = UI_COLOR_PRESETS.iter().find(|p| p.id == ui_color) {
+        return ThemeRgb::from_u32(p.swatch).color();
+    }
+    if let Some((h, s)) = parse_hue_spec(ui_color) {
+        return hsl_color(h, s.max(0.2), 0.65);
+    }
+    fallback
+}
+
+/// Derive a full [`Look`] palette from `base` when `ui_color` is non-empty (`""` = keep `base`).
+pub fn apply_ui_color(base: &Look, ui_color: &str) -> Look {
+    if ui_color.is_empty() {
+        return base.clone();
+    }
+    let (h, s) = if let Some(p) = UI_COLOR_PRESETS.iter().find(|p| p.id == ui_color) {
+        (p.hue_deg, p.sat)
+    } else if let Some(hs) = parse_hue_spec(ui_color) {
+        hs
+    } else {
+        return base.clone();
+    };
+    derive_look_from_hsl(base, h, s)
+}
+
+fn parse_hue_spec(spec: &str) -> Option<(f32, f32)> {
+    let rest = spec.strip_prefix("hue:")?;
+    let deg: f32 = rest.trim().parse().ok()?;
+    Some((deg.rem_euclid(360.0), 0.86))
+}
+
+fn derive_look_from_hsl(base: &Look, hue: f32, sat: f32) -> Look {
+    let s = sat.clamp(0.0, 1.0);
+    let bg_s = (s * 0.72).clamp(0.08, 0.72);
+    let panel_s = (s * 0.65).clamp(0.08, 0.66);
+    let accent_s = (s * 0.95).clamp(0.14, 0.96);
+    let text_s = (s * 0.35).clamp(0.05, 0.35);
+
+    Look {
+        ground_top: hsl_color(hue, bg_s, 0.24),
+        ground_bottom: hsl_color(hue, bg_s, 0.10),
+        ground_glow: hsl_color(hue, accent_s, 0.62).with_alpha(0.18),
+        panel: hsl_color(hue, panel_s, 0.14),
+        raised: hsl_color(hue, panel_s, 0.19),
+        line: hsl_color(hue, accent_s, 0.66),
+        inset: hsl_color(hue, panel_s, 0.09),
+        text: hsl_color(hue, text_s, 0.96),
+        muted: hsl_color(hue, (s * 0.45).clamp(0.08, 0.45), 0.74),
+        dim: hsl_color(hue, (s * 0.38).clamp(0.08, 0.38), 0.50),
+        cursor: hsl_color(hue, accent_s, 0.68),
+        action: hsl_color(hue, accent_s, 0.62),
+        action_ink: hsl_color(hue, bg_s, 0.08),
+        pattern: base.pattern,
+        pattern_color: hsl_color(hue, accent_s, 0.66),
+        pattern_strength: base.pattern_strength,
+        frame_stroke: hsl_color(hue, bg_s, 0.34),
+        btn_shadow: hsl_color(hue, panel_s, 0.07),
+        active_top: hsl_color(hue, accent_s, 0.78),
+        active_bot: hsl_color(hue, accent_s, 0.56),
+        active_border: hsl_color(hue, (accent_s * 0.75).clamp(0.10, 0.75), 0.91),
+        active_shadow: hsl_color(hue, bg_s, 0.26),
+        slot_bg: hsl_color(hue, panel_s, 0.24),
+        slot_border: hsl_color(hue, accent_s, 0.72),
+        bar_start: hsl_color(hue, accent_s, 0.52),
+        bar_end: hsl_color(hue, accent_s, 0.72),
+    }
+}
+
+fn hsl_color(h_deg: f32, s: f32, l: f32) -> Color {
+    let h = h_deg.rem_euclid(360.0) / 60.0;
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - (h % 2.0 - 1.0).abs());
+    let (r1, g1, b1) = if h < 1.0 {
+        (c, x, 0.0)
+    } else if h < 2.0 {
+        (x, c, 0.0)
+    } else if h < 3.0 {
+        (0.0, c, x)
+    } else if h < 4.0 {
+        (0.0, x, c)
+    } else if h < 5.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    let m = l - c / 2.0;
+    let to_u8 = |v: f32| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
+    Color::from_rgb_u8(to_u8(r1), to_u8(g1), to_u8(b1))
 }

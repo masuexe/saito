@@ -14,6 +14,7 @@
 #[cfg(target_os = "android")]
 mod activity;
 mod abd_stats;
+mod backdrop;
 mod backgrounds;
 mod battle;
 mod builds;
