@@ -1788,7 +1788,7 @@ component LobbyBody inherits Rectangle {
                 enabled: parent.show-modern && PlayView.host;
                 nav: parent.show-modern && PlayView.host ? "lobby.modern-mode" : "";
                 kind: PlayView.modern-mode ? ButtonKind.normal : ButtonKind.ghost;
-                text: @tr("Modern: {}", PlayView.modern-mode ? @tr("modern" => "Allowed") : @tr("Classic"));
+                text: @tr("Modern: {}", PlayView.modern-mode ? @tr("modern" => "Allowed") : @tr("Off"));
             }
 
             my-modern-btn := Button {
