@@ -321,7 +321,6 @@ pub const DEFAULT_MAX_LINES: usize = 800;
 /// Values may only be tightened (or entries removed) as mega-files are split.
 const TOP_LOCAL_RATCHET: &[(&str, usize)] = &[
     ("exe2/chips/bomb/init.luau", 95),
-    ("exe2/chips/pa/init.luau", 94),
     ("exe2/chips/ranged/init.luau", 92),
     ("exe2/chips/support/init.luau", 131),
     ("exe3/chips/pa/init.luau", 101),
@@ -337,7 +336,6 @@ const LINE_COUNT_RATCHET: &[(&str, usize)] = &[
     ("exe2/chips/bomb/init.luau", 1641),
     ("exe2/chips/navis/helpers.luau", 858),
     ("exe2/chips/navis/part1.luau", 1876),
-    ("exe2/chips/pa/init.luau", 3995),
     ("exe2/chips/punch/init.luau", 815),
     ("exe2/chips/ranged/init.luau", 1796),
     ("exe2/chips/support/init.luau", 2600),
