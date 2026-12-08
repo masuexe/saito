@@ -1768,7 +1768,7 @@ mod tests {
             for t in 0..120 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
-            let o = b.objects.get(find_obj(&b, "utility/instrument-obstacle").unwrap_or_else(|| panic!("{inst} obstacle must spawn")));
+            let o = b.objects.get(find_obj(&b, "instruments/instrument-obstacle").unwrap_or_else(|| panic!("{inst} obstacle must spawn")));
             assert_eq!(o.max_hp, 40, "{inst} HP matches ROM (40)");
         }
         {
@@ -3547,7 +3547,7 @@ mod tests {
                 step(&mut b, &mut l, p0, p1);
 
                 if b.is_dimmed() {
-                    if let Some(ir) = find_obj(&b, "utility/instrument-obstacle") {
+                    if let Some(ir) = find_obj(&b, "instruments/instrument-obstacle") {
                         let io = b.objects.get(ir);
                         if io.flags & obj_flags::VISIBLE != 0 {
                             saw_visible_while_dimmed = true;
@@ -3564,13 +3564,13 @@ mod tests {
                         [saito_battle::collision::timer::INVULNERABLE];
 
                     if dt == 12 {
-                        let io = b.objects.get(find_obj(&b, "utility/instrument-obstacle").expect("Fanfare must stay alive"));
+                        let io = b.objects.get(find_obj(&b, "instruments/instrument-obstacle").expect("Fanfare must stay alive"));
                         assert_eq!(io.hp, 40, "MegaMan stepping RIGHT must NOT crush his own 40-HP Fanfare");
                         assert_eq!(b.objects.get(b.player(0).unwrap()).panel.x, 2, "MegaMan must be blocked from stepping onto (3,2)");
                     }
 
                     if dt < 330 {
-                        let io = b.objects.get(find_obj(&b, "utility/instrument-obstacle").expect("Fanfare must stay alive before 3rd Cannon"));
+                        let io = b.objects.get(find_obj(&b, "instruments/instrument-obstacle").expect("Fanfare must stay alive before 3rd Cannon"));
                         if (2..28).contains(&dt) {
                             if io.anim == 3 {
                                 saw_anim3_rest = true;
@@ -3591,7 +3591,7 @@ mod tests {
                             saw_second_rest = true;
                         }
                     } else if dt == 375 {
-                        assert!(find_obj(&b, "utility/instrument-obstacle").is_none(), "3rd Cannon (40 dmg) must destroy 40-HP Fanfare");
+                        assert!(find_obj(&b, "instruments/instrument-obstacle").is_none(), "3rd Cannon (40 dmg) must destroy 40-HP Fanfare");
                         assert_eq!(p0_invuln, 0, "Invulnerability must end immediately once Fanfare is destroyed mid-song");
                     }
                 }
@@ -6716,7 +6716,7 @@ mod tests {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
             }
             assert!(!b.is_dimmed(), "fanfare must finish dimming before {virus}");
-            assert_eq!(h.count_kind(&b, "utility/instrument-obstacle"), 1, "fanfare totem must be active");
+            assert_eq!(h.count_kind(&b, "instruments/instrument-obstacle"), 1, "fanfare totem must be active");
 
             h.load_hand(&mut b, 0, &[virus]);
             for t in 0..340 {
@@ -8339,7 +8339,7 @@ mod tests {
             for t in 0..220 {
                 Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
             }
-            let discord = h.first_kind(&b, "utility/instrument-obstacle").expect("Discord must be on field");
+            let discord = h.first_kind(&b, "instruments/instrument-obstacle").expect("Discord must be on field");
             let rook = h.first_kind(&b, "trap/rook-obstacle").expect("Rook must be on field");
             let cube = h.first_kind(&b, "rockcube/rock").expect("RockCube must be on field");
             let discord_hp = b.objects.get(discord).hp;
