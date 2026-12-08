@@ -425,7 +425,13 @@ export component TouchLayoutEditor inherits Rectangle {
         if idx == 5 {
             return "SELECT";
         }
-        return "START";
+        if idx == 6 {
+            return "START";
+        }
+        if idx == 7 {
+            return "B+←";
+        }
+        return "M";
     }
 
     pure function control-scale(lay: PadLayout, idx: int) -> float {
@@ -447,7 +453,13 @@ export component TouchLayoutEditor inherits Rectangle {
         if idx == 5 {
             return PadMath.safe-scale(lay.select.scale);
         }
-        return PadMath.safe-scale(lay.start.scale);
+        if idx == 6 {
+            return PadMath.safe-scale(lay.start.scale);
+        }
+        if idx == 7 {
+            return PadMath.safe-scale(lay.back-special.scale);
+        }
+        return PadMath.safe-scale(lay.modern.scale);
     }
 
     // ---- Portrait preview ---------------------------------------------------------------------------------
@@ -696,6 +708,54 @@ export component TouchLayoutEditor inherits Rectangle {
                     root.commit();
                 }
             }
+
+            DraggablePadKey {
+                index: 7;
+                selected: root.selected;
+                label: "B+←";
+                container-w: pad-area.width;
+                container-h: pad-area.height;
+                min-y: pad-area.top;
+                base-x: 2 * pad-area.key + (pad-area.a-x - 2 * pad-area.key - 80px) / 2;
+                base-y: pad-area.square-y - 12px + max(6px, (pad-area.key - 36px) / 2 + 4px);
+                base-w: 80px;
+                base-h: 36px;
+                pos: root.active-layout.back-special;
+                font-size: 13px * PadMath.safe-scale(root.active-layout.back-special.scale);
+                select(i) => {
+                    root.select(i);
+                }
+                dragged(i, dx, dy) => {
+                    root.move(false, i, dx, dy);
+                }
+                commit => {
+                    root.commit();
+                }
+            }
+
+            DraggablePadKey {
+                index: 8;
+                selected: root.selected;
+                label: "M";
+                container-w: pad-area.width;
+                container-h: pad-area.height;
+                min-y: pad-area.top;
+                base-x: 0px;
+                base-y: pad-area.top + max(4px, (pad-area.square-y - 12px - pad-area.shoulder - pad-area.top - 36px) / 2);
+                base-w: 38px;
+                base-h: 36px;
+                pos: root.active-layout.modern;
+                font-size: 13px * PadMath.safe-scale(root.active-layout.modern.scale);
+                select(i) => {
+                    root.select(i);
+                }
+                dragged(i, dx, dy) => {
+                    root.move(false, i, dx, dy);
+                }
+                commit => {
+                    root.commit();
+                }
+            }
         }
     }
 
@@ -928,6 +988,56 @@ export component TouchLayoutEditor inherits Rectangle {
             base-h: 8.5 * over-area.u;
             pos: root.active-layout.start;
             font-size: over-area.text-size * 0.8 * PadMath.safe-scale(root.active-layout.start.scale);
+            select(i) => {
+                root.select(i);
+            }
+            dragged(i, dx, dy) => {
+                root.move(true, i, dx, dy);
+            }
+            commit => {
+                root.commit();
+            }
+        }
+
+        DraggablePadKey {
+            index: 7;
+            selected: root.selected;
+            label: "B+←";
+            over: true;
+            container-w: over-area.width;
+            container-h: over-area.height;
+            min-y: 0px;
+            base-x: over-area.width - over-area.margin - 80px;
+            base-y: 66 * over-area.u;
+            base-w: 80px;
+            base-h: 36px;
+            pos: root.active-layout.back-special;
+            font-size: 13px * PadMath.safe-scale(root.active-layout.back-special.scale);
+            select(i) => {
+                root.select(i);
+            }
+            dragged(i, dx, dy) => {
+                root.move(true, i, dx, dy);
+            }
+            commit => {
+                root.commit();
+            }
+        }
+
+        DraggablePadKey {
+            index: 8;
+            selected: root.selected;
+            label: "M";
+            over: true;
+            container-w: over-area.width;
+            container-h: over-area.height;
+            min-y: 0px;
+            base-x: over-area.width - over-area.margin - 38px;
+            base-y: max(13.5 * over-area.u + 4px, 13.5 * over-area.u + (17.5 * over-area.u - 36px) / 2);
+            base-w: 38px;
+            base-h: 36px;
+            pos: root.active-layout.modern;
+            font-size: 13px * PadMath.safe-scale(root.active-layout.modern.scale);
             select(i) => {
                 root.select(i);
             }

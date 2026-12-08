@@ -7,7 +7,7 @@
 
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Focusable } from "../nav.slint";
-import { Shell, BattleKind, Picture, LinkFigures, Footer, Hint, HintView, PadButton, PartyMember, PartyHud, PadLayout, PadMath } from "../shell.slint";
+import { Shell, BattleKind, Picture, LinkFigures, Footer, Hint, HintView, PadButton, PartyMember, PartyHud, PadControlPos, PadLayout, PadMath } from "../shell.slint";
 import { Cut, Heading, Label, Note, Mono, Bars, Button } from "../widgets.slint";
 import { Tween } from "../motion.slint";
 
@@ -1072,11 +1072,7 @@ export component BattleScreen inherits Rectangle {
     property <length> picture-right: Shell.picture-width > 0 ? Shell.picture-x + Shell.picture-width : root.width;
     property <length> right-gutter: max(0px, root.width - self.picture-right);
     property <bool> online-inputs-active: Shell.battle == BattleKind.online && Shell.battle-inputs-shown;
-    property <length> online-inputs-lift: !self.online-inputs-active || Theme.phone
-        ? 0px
-        : self.overlay
-            ? (Shell.battle-inputs-expanded ? 70px : 28px)
-            : 30px;
+    property <length> online-inputs-lift: self.online-inputs-active && !Theme.phone && !self.overlay ? 30px : 0px;
     corner := Connection {
         compact: root.overlay-no-pad;
         x: root.overlay-no-pad
@@ -1085,16 +1081,33 @@ export component BattleScreen inherits Rectangle {
                 ? (parent.width + parent.height * 0.21) / 2 + parent.height * 0.03
                 : parent.width - self.width - (Theme.phone ? Theme.margin : root.online-inputs-active ? 16px : 56px);
         y: root.overlay-no-pad
-            ? parent.height - 3 * root.overlay-u - root.online-inputs-lift - self.height
+            ? parent.height - 3 * root.overlay-u - self.height
             : root.overlay
-                ? (root.online-inputs-active
-                    ? parent.height - 3 * root.overlay-u - root.online-inputs-lift - self.height
-                    : parent.height - parent.height * 0.03 - (parent.height * 0.085 + self.height) / 2)
+                ? parent.height - parent.height * 0.03 - (parent.height * 0.085 + self.height) / 2
                 : (Theme.phone ? root.picture-height : parent.height) - self.height - 16px - root.online-inputs-lift;
         visible: Shell.connection-shown;
 
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
+
+    // Shared portrait TouchPad geometry and landscape no-pad Menu anchor so B+← and M sit outside the battle picture.
+    property <length> pad-x: Theme.margin;
+    property <length> pad-y: self.picture-height + 16px;
+    property <length> pad-w: max(0px, self.width - 2 * Theme.margin);
+    property <length> pad-h: max(0px, self.height - self.pad-y - Theme.margin);
+    property <length> pad-top: 52px + (Shell.party.shown ? 76px : 0px);
+    property <length> pad-avail-h: max(24px, self.pad-h - self.pad-top);
+    property <float> pad-scale: clamp((self.pad-h - self.pad-top - 68px) / 266px, 0.5, 1);
+    property <length> pad-key: 70px * self.pad-scale;
+    property <length> pad-face: 95px * self.pad-scale;
+    property <length> pad-shoulder: 56px * self.pad-scale;
+    property <length> pad-square-y: self.pad-h - 56px - 3 * self.pad-key;
+    property <length> pad-l-y: self.pad-square-y - 12px - self.pad-shoulder;
+    property <length> pad-a-x: self.pad-w - self.pad-face;
+    property <length> off-menu-h: 8.5 * self.overlay-u;
+    property <length> off-menu-y: Shell.connection-shown
+        ? corner.y - 2.5 * self.overlay-u - self.off-menu-h
+        : self.height - 3 * self.overlay-u - self.off-menu-h;
 
     // (Over the corner, its right edge on the corner's; on a phone, where the picture is short, as near the top
     // as it has to be.)
@@ -1133,9 +1146,10 @@ export component BattleScreen inherits Rectangle {
         }
 
         shout-row := HorizontalLayout {
-            x: shout-btn.pad-x;
+            x: 0;
             y: 0;
-            height: shout-btn.height;
+            width: parent.width;
+            height: parent.height;
             spacing: 8px;
             alignment: center;
             if Shell.mic-listening: Rectangle {
@@ -1225,21 +1239,68 @@ export component BattleScreen inherits Rectangle {
         property <bool> shown: Shell.back-special-available && !Shell.battle-menu;
         property <length> pad-x: 10px;
         property <bool> ready: Shell.back-special-charges > 0;
+        property <bool> custom-pad: Theme.phone || (root.overlay && Shell.landscape-pad);
+        property <PadControlPos> pos: Theme.phone ? Shell.portrait-pad-layout.back-special : Shell.landscape-pad-layout.back-special;
+        property <float> ctrl-scale: self.custom-pad ? PadMath.safe-scale(self.pos.scale) : 1;
+        property <length> base-w: Theme.handheld ? 80px : back-special-row.preferred-width + 2 * self.pad-x;
+        property <length> base-h: Theme.handheld ? 36px : 32px;
         property <length> ax: self.absolute-position.x;
         property <length> ay: self.absolute-position.y;
         visible: self.shown;
-        width: self.shown ? back-special-row.preferred-width + 2 * self.pad-x : 0px;
-        height: self.shown ? (Theme.handheld ? 36px : 32px) : 0px;
+        width: !self.shown
+            ? 0px
+            : Theme.phone
+                ? PadMath.fit-w(self.base-w, self.pos.scale, root.pad-w)
+                : (root.overlay && Shell.landscape-pad)
+                    ? PadMath.fit-w(self.base-w, self.pos.scale, parent.width)
+                    : self.base-w;
+        height: !self.shown
+            ? 0px
+            : Theme.phone
+                ? PadMath.fit-h(self.base-h, self.pos.scale, root.pad-avail-h)
+                : (root.overlay && Shell.landscape-pad)
+                    ? PadMath.fit-h(self.base-h, self.pos.scale, parent.height)
+                    : self.base-h;
         x: Theme.phone
-            ? 12px
-            : root.overlay
-                ? 0.31 * parent.width
-                : max(16px, Shell.picture-x + 16px);
+            ? root.pad-x + PadMath.place-x(
+                2 * root.pad-key + (root.pad-a-x - 2 * root.pad-key - self.base-w) / 2,
+                self.base-w,
+                self.width,
+                self.pos.dx,
+                root.pad-w,
+            )
+            : root.overlay-no-pad
+                ? min(parent.width - self.width - 2 * root.overlay-u, max(root.picture-right + (root.right-gutter - self.width) / 2, parent.width - self.width - 3 * root.overlay-u))
+                : root.overlay
+                    ? PadMath.place-x(
+                        parent.width - 3 * root.overlay-u - self.base-w,
+                        self.base-w,
+                        self.width,
+                        self.pos.dx,
+                        parent.width,
+                    )
+                    : max(16px, Shell.picture-x + 16px);
         y: Theme.phone
-            ? max(8px, root.picture-height - self.height - 8px)
-            : root.overlay
-                ? 10px
-                : parent.height - self.height - (Shell.shout-available ? 60px : 16px);
+            ? root.pad-y + PadMath.place-y(
+                root.pad-l-y + root.pad-shoulder + max(6px, (root.pad-key - self.base-h) / 2 + 4px),
+                self.base-h,
+                self.height,
+                self.pos.dy,
+                root.pad-top,
+                root.pad-h,
+            )
+            : root.overlay-no-pad
+                ? root.off-menu-y - 10px - self.height
+                : root.overlay
+                    ? PadMath.place-y(
+                        66 * root.overlay-u,
+                        self.base-h,
+                        self.height,
+                        self.pos.dy,
+                        0px,
+                        parent.height,
+                    )
+                    : parent.height - self.height - (Shell.shout-available ? 60px : 16px);
         function place-key() {
             if self.shown {
                 Shell.pad-key(11, self.ax, self.ay, self.width, self.height);
@@ -1263,23 +1324,24 @@ export component BattleScreen inherits Rectangle {
         }
 
         back-special-row := HorizontalLayout {
-            x: back-special-btn.pad-x;
+            x: 0;
             y: 0;
-            height: back-special-btn.height;
-            spacing: 6px;
+            width: parent.width;
+            height: parent.height;
+            spacing: 6px * back-special-btn.ctrl-scale;
             alignment: center;
             Text {
                 text: "B+←";
                 color: back-special-btn.ready ? Theme.text : Theme.muted;
                 font-family: Theme.display;
-                font-size: 13px;
+                font-size: 13px * back-special-btn.ctrl-scale;
                 font-weight: Theme.display-bold;
                 vertical-alignment: center;
             }
 
             for pip[i] in 2: Rectangle {
-                width: 7px;
-                height: 7px;
+                width: 7px * back-special-btn.ctrl-scale;
+                height: 7px * back-special-btn.ctrl-scale;
                 y: (parent.height - self.height) / 2;
                 border-width: i < Shell.back-special-charges ? 0px : 1px;
                 border-color: Theme.dim;
@@ -1310,23 +1372,70 @@ export component BattleScreen inherits Rectangle {
     modern-btn := Rectangle {
         property <bool> shown: Shell.modern-available && !Shell.battle-menu;
         property <length> pad-x: 10px;
+        property <bool> custom-pad: Theme.phone || (root.overlay && Shell.landscape-pad);
+        property <PadControlPos> pos: Theme.phone ? Shell.portrait-pad-layout.modern : Shell.landscape-pad-layout.modern;
+        property <float> ctrl-scale: self.custom-pad ? PadMath.safe-scale(self.pos.scale) : 1;
+        property <length> base-w: Theme.handheld ? 38px : modern-row.preferred-width + 2 * self.pad-x;
+        property <length> base-h: Theme.handheld ? 36px : 32px;
         property <length> ax: self.absolute-position.x;
         property <length> ay: self.absolute-position.y;
         visible: self.shown;
-        width: self.shown ? modern-row.preferred-width + 2 * self.pad-x : 0px;
-        height: self.shown ? (Theme.handheld ? 36px : 32px) : 0px;
+        width: !self.shown
+            ? 0px
+            : Theme.phone
+                ? PadMath.fit-w(self.base-w, self.pos.scale, root.pad-w)
+                : (root.overlay && Shell.landscape-pad)
+                    ? PadMath.fit-w(self.base-w, self.pos.scale, parent.width)
+                    : self.base-w;
+        height: !self.shown
+            ? 0px
+            : Theme.phone
+                ? PadMath.fit-h(self.base-h, self.pos.scale, root.pad-avail-h)
+                : (root.overlay && Shell.landscape-pad)
+                    ? PadMath.fit-h(self.base-h, self.pos.scale, parent.height)
+                    : self.base-h;
         x: Theme.phone
-            ? parent.width - self.width - 12px
-            : root.overlay
-                ? 0.69 * parent.width - self.width
-                : back-special-btn.shown
-                    ? back-special-btn.x + back-special-btn.width + 8px
-                    : max(16px, Shell.picture-x + 16px);
+            ? root.pad-x + PadMath.place-x(
+                0px,
+                self.base-w,
+                self.width,
+                self.pos.dx,
+                root.pad-w,
+            )
+            : root.overlay-no-pad
+                ? min(parent.width - self.width - 2 * root.overlay-u, max(root.picture-right + (root.right-gutter - self.width) / 2, parent.width - self.width - 3 * root.overlay-u))
+                : root.overlay
+                    ? PadMath.place-x(
+                        parent.width - 3 * root.overlay-u - self.base-w,
+                        self.base-w,
+                        self.width,
+                        self.pos.dx,
+                        parent.width,
+                    )
+                    : back-special-btn.shown
+                        ? back-special-btn.x + back-special-btn.width + 8px
+                        : max(16px, Shell.picture-x + 16px);
         y: Theme.phone
-            ? max(8px, root.picture-height - self.height - 8px)
-            : root.overlay
-                ? 10px
-                : parent.height - self.height - (Shell.shout-available ? 60px : 16px);
+            ? root.pad-y + PadMath.place-y(
+                root.pad-top + max(4px, (root.pad-l-y - root.pad-top - self.base-h) / 2),
+                self.base-h,
+                self.height,
+                self.pos.dy,
+                root.pad-top,
+                root.pad-h,
+            )
+            : root.overlay-no-pad
+                ? (back-special-btn.shown ? back-special-btn.y - 8px - self.height : root.off-menu-y - 10px - self.height)
+                : root.overlay
+                    ? PadMath.place-y(
+                        max(13.5 * root.overlay-u + 4px, 13.5 * root.overlay-u + (17.5 * root.overlay-u - self.base-h) / 2),
+                        self.base-h,
+                        self.height,
+                        self.pos.dy,
+                        0px,
+                        parent.height,
+                    )
+                    : parent.height - self.height - (Shell.shout-available ? 60px : 16px);
         function place-key() {
             if self.shown {
                 Shell.pad-key(10, self.ax, self.ay, self.width, self.height);
@@ -1350,16 +1459,17 @@ export component BattleScreen inherits Rectangle {
         }
 
         modern-row := HorizontalLayout {
-            x: modern-btn.pad-x;
+            x: 0;
             y: 0;
-            height: modern-btn.height;
-            spacing: 6px;
+            width: parent.width;
+            height: parent.height;
+            spacing: 6px * modern-btn.ctrl-scale;
             alignment: center;
             Text {
                 text: "M";
                 color: Shell.modern-active || modern-touch.pressed ? Theme.action-ink : Theme.cursor;
                 font-family: Theme.display;
-                font-size: 13px;
+                font-size: 13px * modern-btn.ctrl-scale;
                 font-weight: Theme.display-bold;
                 vertical-alignment: center;
             }
@@ -1412,9 +1522,9 @@ export component BattleScreen inherits Rectangle {
     if root.overlay-no-pad: Rectangle {
         property <length> u: root.overlay-u;
         width: root.right-gutter >= 14 * self.u ? min(21 * self.u, root.right-gutter - 4 * self.u) : 21 * self.u;
-        height: 8.5 * self.u;
+        height: root.off-menu-h;
         x: min(parent.width - self.width - 2 * self.u, max(root.picture-right + (root.right-gutter - self.width) / 2, parent.width - self.width - 3 * self.u));
-        y: Shell.connection-shown ? corner.y - 2.5 * self.u - self.height : (root.online-inputs-active ? parent.height - 3 * root.overlay-u - root.online-inputs-lift - self.height : parent.height - 3 * self.u - self.height);
+        y: root.off-menu-y;
         Rectangle {
             background: off-menu-touch.pressed ? Theme.line : Theme.raised;
             border-width: 1px;
