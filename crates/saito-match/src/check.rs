@@ -302,6 +302,58 @@ pub fn problems(content: &Arc<Content>, m: &Match) -> Vec<Problem> {
     out
 }
 
+/// Structural and engine-startability checks for a match without enforcing
+/// default base-game build/folder limits (`validate`). Used by Practice mode
+/// so builds validated under custom ruleset limits (e.g. relaxed copy, class,
+/// MB, or patch-card budgets) can launch cleanly while still guaranteeing
+/// [`crate::Set::of`] and `Battle::new` will not panic.
+pub fn playable_problems(content: &Arc<Content>, m: &Match) -> Vec<Problem> {
+    let mut out: Vec<Problem> = check_rounds(content, &m.game, &m.rounds).into_iter().map(|p| Problem::of(None, Wrong::Match, p)).collect();
+    out.extend(crate::check_custom_screen_time(m.custom_screen_time).map(|p| Problem::of(None, Wrong::Match, p)));
+    if !out.is_empty() {
+        return out;
+    }
+    for (side, s) in m.sides.iter().enumerate() {
+        out.extend(side_alone(content, &m.game, s).into_iter().map(|p| Problem { side: Some(side), ..p }));
+    }
+    if !out.is_empty() {
+        return out;
+    }
+    if m.random_battle.is_some() {
+        if !crate::random_battle::supported(&m.game) {
+            out.push(Problem::of(None, Wrong::Match, format!("random battle is not supported for {}", m.game)));
+            return out;
+        }
+        for (side, s) in m.sides.iter().enumerate() {
+            let folder = s.folder(content);
+            if folder.saved().is_none() {
+                out.push(Problem::of(Some(side), Wrong::Match, "random battle: folder isn't whole".into()));
+                continue;
+            }
+            let marks = crate::random_battle::RandomMarks { regular: folder.regular, tags: folder.tags };
+            if let Err(why) = crate::random_battle::validate_marks(content, &folder, marks) {
+                out.push(Problem::of(Some(side), Wrong::Match, why));
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+    } else {
+        for (side, s) in m.sides.iter().enumerate() {
+            if s.folder(content).saved().is_none() {
+                out.push(Problem::of(Some(side), Wrong::Match, "folder isn't whole".into()));
+            }
+        }
+        if !out.is_empty() {
+            return out;
+        }
+    }
+    if let Err(e) = set_up(content, m) {
+        out.push(Problem::of(None, Wrong::Internal, e));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -583,5 +635,30 @@ mod tests {
                 "level {level}"
             );
         }
+    }
+
+    /// S-286: Builds that violate default base-game limits (e.g. >4 copies of a
+    /// chip under a custom ruleset) fail strict `check::problems`, but must pass
+    /// `playable_problems` and construct a `Set` cleanly for Practice mode;
+    /// incomplete folders must still be rejected so `Set::of` never panics.
+    #[test]
+    fn playable_problems_allows_custom_ruleset_limits_and_rejects_incomplete_folders() {
+        let content = crate::testing::exe6_content();
+        let mut m = crate::pick::live(&content, "exe6", 3, None).unwrap();
+        let mut folder = m.sides[0].folder(&content);
+        let first = folder.chips[0].expect("live folder has chips");
+        for slot in folder.chips.iter_mut().take(6) {
+            *slot = Some(first);
+        }
+        m.sides[0].set_folder(&content, &folder).unwrap();
+
+        assert!(!problems(&content, &m).is_empty(), "strict check must still flag >5 copies under default rules");
+        assert!(playable_problems(&content, &m).is_empty(), "playable_problems must accept builds exceeding default limits");
+        let _battle = crate::Set::of(&content, &m, 7).start();
+
+        // Removing a chip leaves the folder incomplete, which must still be refused.
+        folder.chips[0] = None;
+        m.sides[0].set_folder(&content, &folder).unwrap();
+        assert!(!playable_problems(&content, &m).is_empty(), "incomplete folder must still be rejected");
     }
 }

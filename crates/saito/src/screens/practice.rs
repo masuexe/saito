@@ -876,8 +876,10 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     };
     want_pictures(shell, &start.game);
     apply_place(&places, content, &mut m, place, start.seed);
-    // (A set is made of a checked match: both folders whole.)
-    if let Some(problem) = saito_match::check::problems(content, &m).first() {
+    // (A set is made of a structurally valid match with both folders whole; custom ruleset limits are
+    // already checked against each build's own ruleset via `Checked::under`, so do not re-enforce
+    // default base-game folder/budget limits here — S-286.)
+    if let Some(problem) = saito_match::check::playable_problems(content, &m).first() {
         crate::errors::log("starting practice", &problem.said());
         return Err(UserError::BuildUnusable { reason: None });
     }
