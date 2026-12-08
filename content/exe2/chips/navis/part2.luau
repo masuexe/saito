@@ -1669,6 +1669,8 @@ local PACK2_CTRL = new.kind {
                         field.highlight(tx, py)
                         local wx, wy = field.center(tx, py)
                         h.dim_effect(Vec3.new(wx, wy, 0), FX.thunder_bolt, side)
+                        -- AE2E `Atk5D_ThunderManBolt` (`0x080B11D8`, Mask `0x33 = 0x80010020`):
+                        -- inflicts 180f Step-Shock (`obj+0x2E |= 0x1000`, not EXE6 Bubble).
                         h.dim_hitbox(me, {
                             panel_x = tx,
                             panel_y = py,
@@ -1681,7 +1683,7 @@ local PACK2_CTRL = new.kind {
                             damage = me.damage,
                             stamina = me.stamina,
                             hit_mod = 3,
-                            status = statuses.bubble,
+                            bug = 0x20,
                         })
                         field.break_empty(tx, py)
                         battle.play_sound(SFX.lightning)

@@ -24,6 +24,10 @@ local SLASH_BIT = 0x00002000
 local BREAK_HIT_BIT = 0x00000002
 local SWORD_ELEM_BIT = 0x80
 local BREAK_ELEM_BIT = 0x10
+local STEP_SHOCK_BUG = 0x20
+local STEP_SHOCK_TICKS = 180
+local STEP_SHOCK_DAMAGE = 10
+local YELLOW_SHADER = 0x03FF
 
 local APPEAR_SOUND = asset.sound("appear") -- AE2E `0x0808510E`, `0x08085FE0`: SFX `0x92`
 local BODY_END_SOUND = APPEAR_SOUND
@@ -42,6 +46,9 @@ local ELEC_BYTE = element.byte("elec")
 local state: StateSchema = {
     shadow_ticks = "u16",
     stone_ticks = "u16",
+    shock_ticks = "u16",
+    shock_last_x = "u8",
+    shock_last_y = "u8",
     drop_down_ticks = "u16",
     pop_up_ticks = "u16",
     pop_up_chip_active = "bool",
@@ -176,6 +183,24 @@ local rules_def: Rules = {
                     navi:set_status_timer("immobilize", math.max(navi:status_timer("immobilize"), 2))
                 end
             end
+            if s.shock_ticks > 0 then
+                if
+                    navi == nil
+                    or navi:status("dead")
+                    or navi:status("frozen")
+                    or navi:status("paralyzed")
+                    or navi:status_timer("freeze") > 0
+                    or navi:status_timer("paralyze") > 0
+                then
+                    s.shock_ticks = 0
+                else
+                    if navi:status("blind") or navi:status_timer("blind") > 0 then
+                        navi:set_status_timer("blind", 0)
+                        navi:set_status("blind", false)
+                    end
+                    s.shock_ticks -= 1
+                end
+            end
             if s.drop_down_ticks > 0 then
                 s.drop_down_ticks -= 1
                 if s.drop_down_ticks == 0 and navi then
@@ -253,6 +278,54 @@ local rules_def: Rules = {
                 navi:update_collision_panels()
             end
             local s = api.state(side)
+            -- Step-Shock (`AE2E` `0x0808342A..0x08083454`, `obj+0x2E & 0x1000`):
+            -- On panel arrival (`move_complete` or panel change during forced slide),
+            -- deals +10 Null damage and sets `recv_hit_mod >= 1` (flinch without mercy flash).
+            if
+                s.shock_ticks > 0
+                and not battle.dimmed()
+                and not navi:status("dead")
+                and not navi:status("frozen")
+                and not navi:status("paralyzed")
+            then
+                local arrived = navi:status("move_complete")
+                    or (
+                        navi:status("sliding")
+                        and s.shock_last_x ~= 0
+                        and (navi.panel_x ~= s.shock_last_x or navi.panel_y ~= s.shock_last_y)
+                    )
+                if not navi:status("moving") or arrived then
+                    s.shock_last_x, s.shock_last_y = navi.panel_x, navi.panel_y
+                end
+                if arrived then
+                    local p = field.panel(navi.panel_x, navi.panel_y)
+                    -- AE2E applies Holy halving (`0x080842F0`) before `0x08083420`; compensate for
+                    -- engine `final_damage` running after `navi_intake`.
+                    local step_dmg = if s.stone_ticks == 0 and p and p.kind == "holy"
+                        then STEP_SHOCK_DAMAGE * 2
+                        else STEP_SHOCK_DAMAGE
+                    c:add_damage(0, step_dmg, false)
+                    c:add_final_hit_mod(1)
+                end
+            end
+            -- Incoming Step-Shock (`AE2E` `0x080830C8..0x080830E2`):
+            -- priority Ice Freeze > Paralyze > Step-Shock (180f) > Blind.
+            if bit32.band(c.inflicted_bugs, 0xFF) == STEP_SHOCK_BUG then
+                c.inflicted_bugs = bit32.band(c.inflicted_bugs, 0xFF00)
+                if
+                    not navi:status("frozen")
+                    and not navi:status("paralyzed")
+                    and navi:status_timer("freeze") == 0
+                    and navi:status_timer("paralyze") == 0
+                then
+                    if navi:status("blind") or navi:status_timer("blind") > 0 then
+                        navi:set_status_timer("blind", 0)
+                        navi:set_status("blind", false)
+                    end
+                    s.shock_ticks = STEP_SHOCK_TICKS
+                    s.shock_last_x, s.shock_last_y = navi.panel_x, navi.panel_y
+                end
+            end
             -- StoneBod (`AE2E` `0x08083420` & `0x08085174`): clamps non-Break received hits to 1 HP; Break shatters it!
             if s.stone_ticks > 0 then
                 local sum = element_damage_sum(c)
@@ -290,6 +363,20 @@ local rules_def: Rules = {
             return false
         end,
         navi_palette = styles.navi_palette,
+        navi_shader = function(side: number, navi: Object): number?
+            local s = api.state(side)
+            if
+                s.shock_ticks > 0
+                and not battle.dimmed()
+                and not navi:status("dead")
+                and not navi:status("frozen")
+                and not navi:status("paralyzed")
+                and not bit32.btest(s.shock_ticks, 2)
+            then
+                return YELLOW_SHADER
+            end
+            return nil
+        end,
         chip_used = function(side: number, navi: Object, _chip: Chip, _weapon: Weapon?)
             local s = api.state(side)
             -- DropDown (`AE2E` `0x08089340`): permanently canceled on the first non-buster chip used!
