@@ -68,6 +68,20 @@ local BODY_CTRL = new.kind {
             if me.phase_init == 0 then
                 local side = me.alliance
                 local user = me.related1 or battle.player(side)
+                if s.mode == 3 then
+                    -- AE2E `DimChip1B_StoneBody` (`0x080C5264..0x080C52CC`):
+                    -- `Eff00[0x2F]` flash + `SFX 0xD0` -> wait `10`f -> apply StoneBody -> wait `30`f.
+                    battle.play_sound(STONE_BODY_SOUND)
+                    if user then
+                        local fx = battle.effect(user.pos, INVIS_FLASH_FX, side)
+                        if fx then
+                            fx.run_while_dimmed = true
+                        end
+                    end
+                    me.timer = 10
+                    me.phase_init = 2
+                    return
+                end
                 if s.mode == 1 then
                     api.set_shadow(side, 0)
                     api.set_drop_down(side, s.ticks)
@@ -76,9 +90,6 @@ local BODY_CTRL = new.kind {
                     api.set_shadow(side, 0)
                     api.set_pop_up(side, s.ticks)
                     battle.play_sound(VANISH_SOUND)
-                elseif s.mode == 3 then
-                    api.set_stone_body(side, s.ticks)
-                    battle.play_sound(STONE_BODY_SOUND)
                 elseif s.mode == 4 then
                     if user then
                         user:set_status_timer("flash", 0)
@@ -103,6 +114,15 @@ local BODY_CTRL = new.kind {
                 end
                 me.timer = 24
                 me.phase_init = 4
+            elseif me.phase_init == 2 then
+                local t = me.timer - 1
+                me.timer = int.u16(t)
+                if t <= 0 then
+                    api.set_stone_body(me.alliance, s.ticks)
+                    me.timer = 30
+                    me.phase_init = 4
+                end
+                return
             end
             local t = me.timer - 1
             me.timer = int.u16(t)

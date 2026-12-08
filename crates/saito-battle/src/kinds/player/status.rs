@@ -436,6 +436,10 @@ fn apply_damage(b: &mut Battle, r: ObjectRef) {
     }
     if !dead {
         let d5 = coll(b, r).acc.element_damage[5];
+        if d5 != 0 && b.game_rules().intake.direct_damage_judged {
+            let a = ai_mut(b, r);
+            a.total_damage_taken = (a.total_damage_taken as u32 + d5 as u32).min(0xFFFF) as u16;
+        }
         crate::kinds::subtract_hp(b, r, d5);
         dead = b.objects.get(r).hp == 0;
     }
@@ -473,6 +477,10 @@ fn apply_damage_shown_by_hp(b: &mut Battle, r: ObjectRef) {
     }
     if !fell {
         let d5 = coll(b, r).acc.element_damage[5];
+        if d5 != 0 && b.game_rules().intake.direct_damage_judged {
+            let a = ai_mut(b, r);
+            a.total_damage_taken = (a.total_damage_taken as u32 + d5 as u32).min(0xFFFF) as u16;
+        }
         crate::kinds::subtract_hp(b, r, d5);
         fell = b.objects.get(r).hp == 0;
     }
@@ -516,6 +524,10 @@ fn apply_damage_asking_at_zero(b: &mut Battle, r: ObjectRef) {
     }
     if left {
         let d5 = coll(b, r).acc.element_damage[5];
+        if d5 != 0 && b.game_rules().intake.direct_damage_judged {
+            let a = ai_mut(b, r);
+            a.total_damage_taken = (a.total_damage_taken as u32 + d5 as u32).min(0xFFFF) as u16;
+        }
         let o = b.objects.get_mut(r);
         o.hp = o.hp.saturating_sub(d5);
         left = o.hp != 0;
@@ -1877,5 +1889,42 @@ mod tests {
         assert_eq!(try_cut_in(effects::TIMING_GUARD | effects::NO_CUT_IN), 0, "Timing Guard only: Cut-In blocked");
         assert_eq!(try_cut_in(0), 1, "Cut-In only: Cut-In succeeds");
         assert_eq!(try_cut_in(effects::TIMING_GUARD), 1, "Guard + Cut-In: Cut-In succeeds");
+    }
+
+    #[test]
+    fn direct_damage_judged_controls_poison_damage_accounting() {
+        use crate::content::HpLoss;
+
+        let run_case = |direct_damage_judged: bool, hp_loss: HpLoss| -> (u16, u16) {
+            let mut c: Content = testing::build();
+            c.define().unwrap_or_else(|e| panic!("{e}"));
+            {
+                let rules = c.rules_mut();
+                rules.intake.direct_damage_judged = direct_damage_judged;
+                rules.intake.hp_loss = hp_loss;
+            }
+            let c = Arc::new(c);
+            let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&c));
+            testing::on(&mut setup, &c);
+            let mut b = Battle::new(setup, c);
+            b.spawn_actors();
+            b.run_objects();
+            b.round.flags |= battle_flags::FIGHTING;
+            let r = b.player(1).unwrap();
+            let a = b.objects.get(r).actor.unwrap();
+            b.objects.get_mut(r).hp = 100;
+            b.actors.get_mut(a).total_damage_taken = 0;
+            coll_mut(&mut b, r).acc.final_damage = 0;
+            coll_mut(&mut b, r).acc.element_damage[5] = 7;
+            apply_damage(&mut b, r);
+            (b.objects.get(r).hp, b.actors.get(a).total_damage_taken)
+        };
+
+        assert_eq!(run_case(false, HpLoss::HpAlone), (93, 0), "EXE6 must NOT count element_damage[5] in total_damage_taken");
+        assert_eq!(run_case(false, HpLoss::Gauge), (93, 0), "EXE5 must NOT count element_damage[5] in total_damage_taken");
+        assert_eq!(run_case(false, HpLoss::HitDrainsGauge), (93, 0), "EXE4 must NOT count element_damage[5] in total_damage_taken");
+        assert_eq!(run_case(true, HpLoss::HpAlone), (93, 7), "direct_damage_judged=true counts element_damage[5] under HpAlone");
+        assert_eq!(run_case(true, HpLoss::Gauge), (93, 7), "direct_damage_judged=true counts element_damage[5] under Gauge");
+        assert_eq!(run_case(true, HpLoss::HitDrainsGauge), (93, 7), "EXE2/EXE3 counts element_damage[5] in total_damage_taken");
     }
 }

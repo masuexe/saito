@@ -381,6 +381,8 @@ struct StatusSection {
     paralyze_clears_flash: bool,
     #[serde(default = "default_true")]
     hit_ends_submerged: bool,
+    #[serde(default)]
+    direct_damage_judged: bool,
     emotion: super::rules::EmotionRules,
     #[serde(default = "default_true")]
     counter_hits: bool,
@@ -520,6 +522,7 @@ impl Stated {
                 pierce_ends_flash: r.intake.pierce_ends_flash,
                 paralyze_clears_flash: r.intake.paralyze_clears_flash,
                 hit_ends_submerged: r.intake.hit_ends_submerged,
+                direct_damage_judged: r.intake.direct_damage_judged,
                 emotion: r.emotion.clone(),
                 counter_hits: r.counter_hits,
                 form_break: r.form_break,
@@ -603,6 +606,7 @@ impl Stated {
                 pierce_ends_flash: status.pierce_ends_flash,
                 paralyze_clears_flash: status.paralyze_clears_flash,
                 hit_ends_submerged: status.hit_ends_submerged,
+                direct_damage_judged: status.direct_damage_judged,
             },
             empty_hand: buster.empty_hand,
             buster_recovery: buster.recovery,

@@ -106,6 +106,9 @@ local status = {
         bugs_before_drain = true,
         no_charge_drive = false,
         hp_loss = "hit_drains_gauge",
+        -- AE2E `0x08085BA4..0x08085BBA`: element-5 direct/poison damage (`col[+0x1E]`: poison gas & poison panels)
+        -- is counted into `total_damage_taken` (`mm_runtime[+0x74]`) for the NetBattle Damage Judge.
+        direct_damage_judged = true,
         hit_sound = "by_navi",
         barrier = {
             stops_while_paused = false,

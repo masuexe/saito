@@ -303,7 +303,7 @@ local MINE_KIND = land_mine.make_kind {
     blast_sound = BLAST_SOUND,
     self_type = collision.mine,
     target = collision.hits_both_sides,
-    forbid_mask = 0x3F08_0080,
+    forbid_mask = 0x3F8C_0080, -- `panels.OCCUPIED` (`0x3F88_0080`) + armed Mine (`0x0004_0000`)
     clear_dimmed_on_arm = true,
 }
 
