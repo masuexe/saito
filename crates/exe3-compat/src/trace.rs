@@ -1779,7 +1779,7 @@ mod tests {
             for t in 0..220 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
-            let rock = b.objects.get(find_obj(&b, "utility/meteor-rock").expect("HoleMetr 60-HP rock must spawn"));
+            let rock = b.objects.get(find_obj(&b, "meteor/meteor-rock").expect("HoleMetr 60-HP rock must spawn"));
             assert_eq!(rock.max_hp, 60, "HoleMetr rock HP matches ROM (60)");
             for y in 1..=3 {
                 for x in 1..=6 {
