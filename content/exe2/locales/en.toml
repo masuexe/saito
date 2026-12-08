@@ -361,7 +361,7 @@ language = "en"
 "category.folder" = "Chips"
 "preset.official" = "Capcom Official (2002)"
 "preset.legacy_collection" = "Legacy Collection"
-"preset.unrestricted" = "Unrestricted"
+"preset.unrestricted" = "Legal Unrestricted"
 "theirs" = "Host Rules"
 
 [battle_themes]
