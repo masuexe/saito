@@ -82,7 +82,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.music" | "set.effects" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
         "set.delay" | "set.server" | "set.auto-upload" => 3,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 4,
-        "set.folder" | "set.abd-format" | "set.abd-export" | "set.nearby" | "set.nearby.send" | "set.about" => 5,
+        "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" | "set.nearby" | "set.nearby.send" | "set.about" => 5,
         _ => return None,
     })
 }
@@ -512,6 +512,10 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_default_signaling_server(DEFAULT_SIGNAL_SERVER.into());
     view.set_auto_upload_replays(s.auto_upload_replays);
     view.set_data_folder(crate::paths::data().display().to_string().into());
+    view.set_can_move_data(!cfg!(any(target_os = "ios", target_os = "android", target_arch = "wasm32")) && !crate::paths::data_overridden_by_env());
+    let install_root = crate::storage::detect_windows_install_root();
+    view.set_can_move_install(install_root.is_some());
+    view.set_install_folder(install_root.map(|p| p.display().to_string()).unwrap_or_default().into());
     view.set_can_send_nearby(saito_nearby::can_offer() && shell.games.rom_source().is_some());
     binding.show(shell);
 }
@@ -765,6 +769,23 @@ fn asked(index: i32) -> usize {
     index.clamp(0, crate::input::BUTTONS.len() as i32 - 1) as usize
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MigrationKind {
+    Data,
+    Install,
+}
+
+struct PendingMigration {
+    kind: MigrationKind,
+    source: std::path::PathBuf,
+    target: std::path::PathBuf,
+}
+
+enum MigrationEvent {
+    Progress(f32),
+    Done(Result<crate::storage::CopySummary, crate::storage::MigrationError>),
+}
+
 #[derive(Default)]
 pub struct Settings {
     /// The controls' bindings being changed.
@@ -779,6 +800,12 @@ pub struct Settings {
     nearby_target: String,
     /// Background `vol2.dat` compaction job started from Settings.
     importing_hd_art: Option<std::sync::mpsc::Receiver<Result<usize, String>>>,
+    /// Folder picked asynchronously for data or installation migration (`S-283`).
+    picked_migration: Option<std::rc::Rc<std::cell::RefCell<Option<(MigrationKind, std::path::PathBuf)>>>>,
+    /// Migration awaiting user confirmation, currently running, or awaiting delete-old choice (`S-283`).
+    pending_migration: Option<PendingMigration>,
+    /// Background file-copy worker for an active migration (`S-283`).
+    running_migration: Option<std::sync::mpsc::Receiver<MigrationEvent>>,
     /// Selected export format for persistent ABD usage stats (`LOG` / `CSV` / `JSONL`).
     abd_format: crate::abd_stats::AbdExportFormat,
     /// Live microphone test monitor in Settings (always disarmed when leaving Settings).
@@ -1011,6 +1038,217 @@ impl Settings {
             }
         }
     }
+
+    fn pick_migration_target(&mut self, shell: &mut Shell, kind: MigrationKind) {
+        if self.running_migration.is_some() {
+            shell.sound.play(Cue::Refused);
+            return;
+        }
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+        self.picked_migration = Some(slot.clone());
+        saito_dialogs::open_folder(&[], move |picked| {
+            if let Some(dir) = picked {
+                *slot.borrow_mut() = Some((kind, dir));
+            }
+        });
+    }
+
+    fn show_migration_error(&self, shell: &mut Shell, err: &crate::storage::MigrationError) {
+        let ui = shell.ui();
+        let view = ui.global::<SettingsView>();
+        let title = view.get_migrate_err_title().to_string();
+        let message = match err {
+            crate::storage::MigrationError::SameFolder => view.get_migrate_err_same().to_string(),
+            crate::storage::MigrationError::InsideCurrent | crate::storage::MigrationError::ContainsCurrent => {
+                view.get_migrate_err_nested().to_string()
+            }
+            crate::storage::MigrationError::NotWritable(_) | crate::storage::MigrationError::NotAbsolute => {
+                view.get_migrate_err_writable().to_string()
+            }
+            _ => view.get_migrate_err_copy().to_string(),
+        };
+        let ok = ui.global::<saito_ui::Errors>().invoke_ok().to_string();
+        shell.sound.play(Cue::Refused);
+        shell.ask(crate::shell::Dialog {
+            tag: "migrate.error",
+            title,
+            message,
+            buttons: vec![crate::shell::button(&ok, saito_ui::ButtonKind::Main)],
+            focus: 0,
+            cancel: 0,
+        });
+    }
+
+    fn start_migration(&mut self, shell: &mut Shell) {
+        let Some(pending) = self.pending_migration.as_ref() else { return };
+        let kind = pending.kind;
+        let source = pending.source.clone();
+        let target = pending.target.clone();
+        let default_dir = crate::paths::default_data();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let spawned = std::thread::Builder::new().name("saito-migrate".into()).spawn(move || {
+            let result = match kind {
+                MigrationKind::Data => crate::storage::migrate_data_folder(&source, &target, &default_dir, |p| {
+                    let _ = tx.send(MigrationEvent::Progress(p.fraction()));
+                }),
+                MigrationKind::Install => crate::storage::migrate_windows_install(&source, &target, |p| {
+                    let _ = tx.send(MigrationEvent::Progress(p.fraction()));
+                }),
+            };
+            let _ = tx.send(MigrationEvent::Done(result));
+        });
+        match spawned {
+            Ok(_) => {
+                self.running_migration = Some(rx);
+                let ui = shell.ui();
+                let view = ui.global::<SettingsView>();
+                let (title, message) = match kind {
+                    MigrationKind::Data => (
+                        view.get_migrate_data_title().to_string(),
+                        view.get_migrate_data_progress().to_string(),
+                    ),
+                    MigrationKind::Install => (
+                        view.get_migrate_install_title().to_string(),
+                        view.get_migrate_install_progress().to_string(),
+                    ),
+                };
+                shell.ask(crate::shell::Dialog {
+                    tag: "migrate.progress",
+                    title,
+                    message,
+                    buttons: Vec::new(),
+                    focus: 0,
+                    cancel: 0,
+                });
+                let shell_ui = ui.global::<saito_ui::Shell>();
+                shell_ui.set_dialog_bar(true);
+                shell_ui.set_dialog_progress(0.0);
+                self.show(shell);
+            }
+            Err(why) => {
+                crate::errors::log("starting folder migration", &why);
+                self.pending_migration = None;
+                self.show_migration_error(shell, &crate::storage::MigrationError::CopyFailed(why.to_string()));
+            }
+        }
+    }
+
+    fn poll_migration(&mut self, shell: &mut Shell, shown: bool) {
+        let picked = self.picked_migration.as_ref().and_then(|slot| slot.borrow_mut().take());
+        if let Some((kind, picked)) = picked {
+            self.picked_migration = None;
+            let source = match kind {
+                MigrationKind::Data => crate::paths::data(),
+                MigrationKind::Install => match crate::storage::detect_windows_install_root() {
+                    Some(root) => root,
+                    None => {
+                        self.show_migration_error(shell, &crate::storage::MigrationError::InstallNotDetected);
+                        return;
+                    }
+                },
+            };
+            let target = crate::storage::resolve_subfolder_target(&picked);
+            if let Err(err) = crate::storage::validate_target_dir(&source, &target) {
+                crate::errors::log("validating migration target", &err);
+                self.show_migration_error(shell, &err);
+                return;
+            }
+            self.pending_migration = Some(PendingMigration { kind, source: source.clone(), target: target.clone() });
+            let ui = shell.ui();
+            let view = ui.global::<SettingsView>();
+            let old_s = source.display().to_string();
+            let new_s = target.display().to_string();
+            let (title, message) = match kind {
+                MigrationKind::Data => (
+                    view.get_migrate_data_title().to_string(),
+                    view.invoke_migrate_data_confirm(old_s.into(), new_s.into()).to_string(),
+                ),
+                MigrationKind::Install => (
+                    view.get_migrate_install_title().to_string(),
+                    view.invoke_migrate_install_confirm(old_s.into(), new_s.into()).to_string(),
+                ),
+            };
+            let cancel_txt = view.get_migrate_btn_cancel().to_string();
+            let move_txt = view.get_migrate_btn_move().to_string();
+            shell.ask(crate::shell::Dialog {
+                tag: "migrate.confirm",
+                title,
+                message,
+                buttons: vec![
+                    crate::shell::button(&cancel_txt, saito_ui::ButtonKind::Normal),
+                    crate::shell::button(&move_txt, saito_ui::ButtonKind::Main),
+                ],
+                focus: 1,
+                cancel: 0,
+            });
+        }
+
+        let Some(rx) = &self.running_migration else { return };
+        let mut finished = None;
+        loop {
+            match rx.try_recv() {
+                Ok(MigrationEvent::Progress(frac)) => {
+                    let ui = shell.ui();
+                    let shell_ui = ui.global::<saito_ui::Shell>();
+                    shell_ui.set_dialog_bar(true);
+                    shell_ui.set_dialog_progress(frac);
+                }
+                Ok(MigrationEvent::Done(res)) => {
+                    finished = Some(res);
+                    break;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => break,
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    finished = Some(Err(crate::storage::MigrationError::CopyFailed("worker disconnected".into())));
+                    break;
+                }
+            }
+        }
+        let Some(result) = finished else { return };
+        self.running_migration = None;
+        shell.close_dialog();
+        if shown {
+            self.show(shell);
+        }
+        match result {
+            Ok(_) => {
+                let Some(pending) = self.pending_migration.as_ref() else { return };
+                let ui = shell.ui();
+                let view = ui.global::<SettingsView>();
+                let old_s = pending.source.display().to_string();
+                let new_s = pending.target.display().to_string();
+                let (title, message) = match pending.kind {
+                    MigrationKind::Data => (
+                        view.get_migrate_data_done_title().to_string(),
+                        view.invoke_migrate_data_done(old_s.into(), new_s.into()).to_string(),
+                    ),
+                    MigrationKind::Install => (
+                        view.get_migrate_install_done_title().to_string(),
+                        view.invoke_migrate_install_done(old_s.into(), new_s.into()).to_string(),
+                    ),
+                };
+                let keep_txt = view.get_migrate_btn_keep_restart().to_string();
+                let del_txt = view.get_migrate_btn_delete_restart().to_string();
+                shell.sound.play(Cue::Pick);
+                shell.ask(crate::shell::Dialog {
+                    tag: "migrate.done",
+                    title,
+                    message,
+                    buttons: vec![
+                        crate::shell::button(&keep_txt, saito_ui::ButtonKind::Normal),
+                        crate::shell::button(&del_txt, saito_ui::ButtonKind::Main),
+                    ],
+                    focus: 1,
+                    cancel: 0,
+                });
+            }
+            Err(err) => {
+                crate::errors::log("migrating folder", &err);
+                self.pending_migration = None;
+                self.show_migration_error(shell, &err);
+            }
+        }
+    }
 }
 
 impl Screen for Settings {
@@ -1024,6 +1262,7 @@ impl Screen for Settings {
         let view = ui.global::<SettingsView>();
         view.set_nearby_target(self.nearby_target.as_str().into());
         view.set_importing_hd_art(self.importing_hd_art.is_some());
+        view.set_migration_busy(self.running_migration.is_some());
         self.sync_mic_test_ui(shell);
         self.show_abd_stats(shell);
         if self.about.is_open() {
@@ -1188,6 +1427,13 @@ impl Screen for Settings {
             }
             "set.touch-layout" => self.open_touch_editor(shell),
             "set.folder" => show_folder(&crate::paths::data()),
+            "set.folder-move" => self.pick_migration_target(shell, MigrationKind::Data),
+            "set.install-folder" => {
+                if let Some(root) = crate::storage::detect_windows_install_root() {
+                    show_folder(&root);
+                }
+            }
+            "set.install-move" => self.pick_migration_target(shell, MigrationKind::Install),
             "set.abd-format" => {
                 self.abd_format = crate::abd_stats::AbdExportFormat::from_index((self.abd_format.as_index() + 1) % 3);
                 self.show_abd_stats(shell);
@@ -1791,6 +2037,7 @@ impl Screen for Settings {
         if shown && self.music.is_open() {
             self.music.frame(shell);
         }
+        self.poll_migration(shell, shown);
         if self.test_mic.is_armed() {
             if !shown {
                 self.stop_mic_test(shell);
@@ -1847,6 +2094,45 @@ impl Screen for Settings {
                 }
             }
             Err(std::sync::mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
+    fn answered(&mut self, shell: &mut Shell, tag: &str, choice: usize) {
+        match tag {
+            "migrate.confirm" => {
+                if choice == 1 {
+                    self.start_migration(shell);
+                } else {
+                    self.pending_migration = None;
+                }
+            }
+            "migrate.done" => {
+                let delete_old = choice == 1;
+                let Some(pending) = self.pending_migration.take() else { return };
+                match pending.kind {
+                    MigrationKind::Data => {
+                        if delete_old
+                            && let Err(why) = crate::storage::remove_old_data_dir(&pending.source, &crate::paths::default_data())
+                        {
+                            crate::errors::log("removing old data folder", &why);
+                        }
+                        if let Err(why) = crate::storage::relaunch_current() {
+                            crate::errors::log("relaunching after data move", &why);
+                            return;
+                        }
+                        std::process::exit(0);
+                    }
+                    MigrationKind::Install => {
+                        let cleanup = delete_old.then_some(pending.source.as_path());
+                        if let Err(why) = crate::storage::relaunch_moved_install(&pending.target, cleanup) {
+                            crate::errors::log("relaunching after install move", &why);
+                            return;
+                        }
+                        std::process::exit(0);
+                    }
+                }
+            }
+            _ => {}
         }
     }
 }

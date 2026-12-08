@@ -6040,6 +6040,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "saito-installer"
+version = "0.16.0"
+dependencies = [
+ "rfd",
+ "tempfile",
+ "windows-sys 0.59.0",
+ "winresource",
+]
+
+[[package]]
 name = "saito-luau"
 version = "0.1.0"
 dependencies = [
