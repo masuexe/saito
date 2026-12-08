@@ -1805,7 +1805,7 @@ mod tests {
             for t in 0..120 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
-            let nd = b.objects.get(find_obj(&b, "utility/needler-turret").unwrap_or_else(|| panic!("{name} turret must spawn")));
+            let nd = b.objects.get(find_obj(&b, "needler/needler-turret").unwrap_or_else(|| panic!("{name} turret must spawn")));
             assert_eq!(nd.max_hp, hp, "{name} HP matches ROM ({hp})");
         }
         {
@@ -1818,7 +1818,7 @@ mod tests {
             for t in 0..140 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
-            let ally = b.objects.get(find_obj(&b, "utility/team-ally").expect("Team2 40-HP ally must spawn"));
+            let ally = b.objects.get(find_obj(&b, "team/team-ally").expect("Team2 40-HP ally must spawn"));
             assert_eq!(ally.max_hp, 40, "Team2 HP matches ROM (40)");
             assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 260, "Team2 must wait until owner takes damage into <=25% HP");
             for t in 0..70 {
@@ -3278,7 +3278,7 @@ mod tests {
                 }
                 if b.objects.in_order().into_iter().any(|r| {
                     let o = b.objects.get(r);
-                    saito_match::ids::local(&content.defs.kind(o.kind).key) == "utility/virus-controller"
+                    saito_match::ids::local(&content.defs.kind(o.kind).key) == "viruses/virus-controller"
                         && (o.flags & obj_flags::VISIBLE != 0)
                 }) {
                     saw_virus = true;
@@ -6734,12 +6734,12 @@ mod tests {
             let mut saw_turret = false;
             for t in 0..520 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
-                saw_turret |= h.count_kind(&b, "utility/needler-turret") > 0;
+                saw_turret |= h.count_kind(&b, "needler/needler-turret") > 0;
             }
             assert!(saw_turret, "Needler1 must spawn utility/needler-turret");
             assert!(!b.is_dimmed(), "Needler1 must finish dimming");
             assert!(b.objects.get(b.player(1).unwrap()).hp < 1000, "Needler1 darts must damage P1");
-            assert_eq!(h.count_kind(&b, "utility/needler-turret"), 0, "Needler1 deploy_life (i16) must expire cleanly");
+            assert_eq!(h.count_kind(&b, "needler/needler-turret"), 0, "Needler1 deploy_life (i16) must expire cleanly");
         }
 
         // 3. `NrthWind`: strips opponent's Barrier with no ghost visual while preserving caster's own Barrier.
@@ -7206,7 +7206,7 @@ mod tests {
             let mut shot_hp = None;
             for t in 0..340 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
-                if let Some(sr) = h.first_kind(&b, "utility/team-shot") {
+                if let Some(sr) = h.first_kind(&b, "team/team-shot") {
                     shot_hp = Some(b.objects.get(sr).max_hp);
                 }
             }

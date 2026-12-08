@@ -33,7 +33,7 @@ local spreaders = require("./spreader")
 local stages = require("./stage")
 local swords = require("../lib/swords")
 local traps = require("./trap")
-local utilities = require("./utility")
+local teams = require("./team")
 local yoyos = require("./yoyo")
 local zeta = require("../lib/zeta")
 local panels = require("@exelib/panels")
@@ -2987,9 +2987,9 @@ local chips: { [string]: Chip } = {
         flags = { "dimming", "has_damage" },
         program_advances = {
             -- ROM 0x0800D57C[15..17]: ONLY V5 Navis (KingManV5 / MistManV5 / BowlManV5)!
-            { order = 49, sequence = { utilities.team1, utilities.team2, navis.kingmanv5 } },
-            { order = 50, sequence = { utilities.team1, utilities.team2, navis.mistmanv5 } },
-            { order = 51, sequence = { utilities.team1, utilities.team2, navis.bowlmanv5 } },
+            { order = 49, sequence = { teams.team1, teams.team2, navis.kingmanv5 } },
+            { order = 50, sequence = { teams.team1, teams.team2, navis.mistmanv5 } },
+            { order = 51, sequence = { teams.team1, teams.team2, navis.bowlmanv5 } },
         },
         dimming = function(user: Object, spec: DimmingChipSpec): Object?
             return dim_spawn(PRIXPOWR_KIND, user, spec, true)

@@ -354,8 +354,6 @@ const LINE_COUNT_RATCHET: &[(&str, usize)] = &[
     ("exe3/chips/pa/init.luau", 3033),
     ("exe3/chips/punch/init.luau", 895),
     ("exe3/chips/trap/init.luau", 2100),
-    ("exe3/chips/utility/init.luau", 1348),
-    ("exe3/chips/utility/viruses.luau", 1123),
     ("exe3/navicust/abilities.luau", 1050),
     ("exe3/navis/megaman/weapons/charged_shot.luau", 1046),
     ("exe3/stages.luau", 1682),
