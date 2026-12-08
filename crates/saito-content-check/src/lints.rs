@@ -310,6 +310,89 @@ pub fn lints(path: &str, source: &str) -> Vec<Problem> {
     out
 }
 
+/// Default cap on top-level `local` declarations per Luau module (Luau's VM
+/// hard limit is 200 locals per chunk/function).
+pub const DEFAULT_MAX_TOP_LOCALS: usize = 80;
+
+/// Default cap on lines per non-data Luau module.
+pub const DEFAULT_MAX_LINES: usize = 800;
+
+/// Ratchet caps for existing modules that exceed [`DEFAULT_MAX_TOP_LOCALS`].
+/// Values may only be tightened (or entries removed) as mega-files are split.
+const TOP_LOCAL_RATCHET: &[(&str, usize)] = &[
+    ("exe2/chips/bomb/init.luau", 95),
+    ("exe2/chips/field/init.luau", 151),
+    ("exe2/chips/pa/init.luau", 94),
+    ("exe2/chips/ranged/init.luau", 92),
+    ("exe2/chips/support/init.luau", 131),
+    ("exe3/chips/pa/init.luau", 101),
+    ("exe3/chips/trap/init.luau", 116),
+    ("exe3/chips/utility/init.luau", 192),
+    ("exe4/rules/auto_battle/place.luau", 108),
+    ("exe5/rules/auto_battle/place.luau", 83),
+    ("exe6/chips/mstrcros/navi.luau", 114),
+];
+
+/// Ratchet caps for existing modules that exceed [`DEFAULT_MAX_LINES`].
+/// Values may only be tightened (or entries removed) as mega-files are split.
+const LINE_COUNT_RATCHET: &[(&str, usize)] = &[
+    ("exe2/chips/bomb/init.luau", 1641),
+    ("exe2/chips/field/init.luau", 3714),
+    ("exe2/chips/navis/helpers.luau", 858),
+    ("exe2/chips/navis/part1.luau", 1876),
+    ("exe2/chips/navis/part2.luau", 2193),
+    ("exe2/chips/pa/init.luau", 3995),
+    ("exe2/chips/punch/init.luau", 815),
+    ("exe2/chips/ranged/init.luau", 1796),
+    ("exe2/chips/support/init.luau", 2600),
+    ("exe3/chips/elec/init.luau", 916),
+    ("exe3/chips/giga/init.luau", 1832),
+    ("exe3/chips/magnum/init.luau", 1211),
+    ("exe3/chips/mega/init.luau", 2283),
+    ("exe3/chips/navis/helpers.luau", 1775),
+    ("exe3/chips/navis/part1.luau", 1778),
+    ("exe3/chips/navis/part2.luau", 3212),
+    ("exe3/chips/pa/init.luau", 3033),
+    ("exe3/chips/punch/init.luau", 895),
+    ("exe3/chips/trap/init.luau", 2100),
+    ("exe3/chips/utility/init.luau", 4821),
+    ("exe3/chips/utility/viruses.luau", 1123),
+    ("exe3/navicust/abilities.luau", 1050),
+    ("exe3/navis/megaman/weapons/charged_shot.luau", 1046),
+    ("exe3/stages.luau", 1682),
+    ("exe4/rules/auto_battle/place.luau", 1085),
+    ("exe4/stages.luau", 1341),
+    ("exe5/rules/auto_battle/place.luau", 878),
+    ("exe5/stages.luau", 1368),
+    ("exe6/chips/mstrcros/navi.luau", 862),
+    ("exe6/stages.luau", 2743),
+];
+
+/// Count top-level `local` declarations in `source` (comments and string
+/// contents excluded).
+pub fn top_level_locals(source: &str) -> usize {
+    Scanned::new(source).code.lines().filter(|l| l.starts_with("local ")).count()
+}
+
+/// Architectural fitness function guarding module size and Luau top-level
+/// local register pressure (`full` is `<pack>/<path>`).
+pub fn size_ratchet(full: &str, source: &str) -> Vec<Problem> {
+    let mut out = Vec::new();
+    let locals = top_level_locals(source);
+    let local_cap = TOP_LOCAL_RATCHET.iter().find(|(p, _)| *p == full).map_or(DEFAULT_MAX_TOP_LOCALS, |(_, cap)| *cap);
+    if locals > local_cap {
+        out.push(format!(
+            "{full}: {locals} top-level `local` declarations exceed cap {local_cap} (Luau VM limit is 200); split this module"
+        ));
+    }
+    let lines = source.lines().count();
+    let line_cap = LINE_COUNT_RATCHET.iter().find(|(p, _)| *p == full).map_or(DEFAULT_MAX_LINES, |(_, cap)| *cap);
+    if lines > line_cap {
+        out.push(format!("{full}: {lines} lines exceed cap {line_cap}; split this module instead of growing it further"));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -386,5 +469,31 @@ mod tests {
         assert!(lints("navis/megaman/dash_hit.luau", shared).is_empty());
         assert!(lints("navis/megaman/dash_hit.luau", shared).is_empty());
         assert_eq!(lints("navis/heatman/dash_hit.luau", shared).len(), 1);
+    }
+
+    #[test]
+    fn size_ratchet_blocks_unlisted_growth_and_respects_baselines() {
+        let ok_src = (0..DEFAULT_MAX_TOP_LOCALS).map(|i| format!("local v{i} = {i}\n")).collect::<String>();
+        assert!(size_ratchet("exe3/chips/new_chip/init.luau", &ok_src).is_empty());
+
+        let too_many_locals = (0..=DEFAULT_MAX_TOP_LOCALS).map(|i| format!("local v{i} = {i}\n")).collect::<String>();
+        let errs = size_ratchet("exe3/chips/new_chip/init.luau", &too_many_locals);
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(errs[0].contains("top-level `local`"));
+
+        // Comments containing `local ` are ignored.
+        let commented = format!("{ok_src}-- local fake = 1\n");
+        assert!(size_ratchet("exe3/chips/new_chip/init.luau", &commented).is_empty());
+
+        let too_long = "return {}\n".repeat(DEFAULT_MAX_LINES + 1);
+        let errs = size_ratchet("exe2/chips/new_chip/init.luau", &too_long);
+        assert_eq!(errs.len(), 1, "{errs:?}");
+        assert!(errs[0].contains("lines exceed cap"));
+
+        // An existing ratcheted file passes at its cap and fails above it.
+        let at_cap = (0..95).map(|i| format!("local v{i} = {i}\n")).collect::<String>();
+        assert!(size_ratchet("exe2/chips/bomb/init.luau", &at_cap).is_empty());
+        let over_cap = (0..96).map(|i| format!("local v{i} = {i}\n")).collect::<String>();
+        assert_eq!(size_ratchet("exe2/chips/bomb/init.luau", &over_cap).len(), 1);
     }
 }

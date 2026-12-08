@@ -259,6 +259,7 @@ fn check(dir: &Path, only: Option<&[&str]>) -> Result<(usize, Vec<Problem>), Str
             problems.extend(checker.check(&full, &source)?);
             // (The lints read a module's path in its pack: rules/ holds a game's rules.)
             problems.extend(lints::lints(&path, &source).into_iter().map(|p| format!("{name}/{p}")));
+            problems.extend(lints::size_ratchet(&full, &source));
             n += 1;
         }
     }
