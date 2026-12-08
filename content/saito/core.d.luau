@@ -148,6 +148,7 @@ export type StatusFlag =
     | "using_action"
     | "affected_by_ice"
     | "bubbled"
+    | "vine_bound"
     -- Hit even while the battle is dimmed (ElemTrap's trap).
     | "hit_while_dimmed"
     -- A field object being carried to be thrown.

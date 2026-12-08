@@ -50,7 +50,12 @@ local function pick_positive(exclude: PositivePerk?): PositivePerk
     return "barrier100"
 end
 
-local function apply_positive(stats: Navi, s: api.RulesState, perk: PositivePerk)
+type BugStyleState = {
+    bug_invuln_pending: boolean,
+    bug_custom_10: boolean,
+}
+
+local function apply_positive(stats: Navi, s: BugStyleState, perk: PositivePerk)
     if perk == "barrier100" then
         if stats.first_barrier == nil then
             stats.first_barrier = barriers.first_barrier
