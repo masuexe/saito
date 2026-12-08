@@ -10,14 +10,14 @@ local looks = require("@exelib/looks")
 local navi_ctrl = require("@exelib/navi_chips/controller")
 local regions = require("@exelib/regions")
 local sparks = require("../../lib/sparks")
+local panels = require("@exelib/panels")
 
 local helpers = {}
 
-local DIM, ANTI_NAVI, NAME, PRE_WAIT, APPEAR, EFFECT, LEAVE, POST_WAIT, UNDIM =
-    0x0, 0x4, 0x8, 0xC, 0x10, 0x14, 0x18, 0x1C, 0x20
+local DIM, ANTI_NAVI, NAME, PRE_WAIT, APPEAR, EFFECT, LEAVE, POST_WAIT, UNDIM = 0x0, 0x4, 0x8, 0xC, 0x10, 0x14, 0x18, 0x1C, 0x20
 
-helpers.SOLID_PANEL = 0x10
-helpers.OCCUPIED_PANEL = 0x3F880080
+helpers.SOLID_PANEL = panels.SOLID
+helpers.OCCUPIED_PANEL = panels.OCCUPIED
 helpers.OBSTACLE_BITS = 0x30800080
 
 helpers.SPR = {

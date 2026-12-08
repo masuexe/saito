@@ -7,6 +7,7 @@ local dimming_chips = require("@exelib/dimming")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
+local panels = require("@exelib/panels")
 
 local HIT_SPARKS = asset.sprite("hit-sparks")
 local SENSOR_SPRITE = asset.sprite("sensor")
@@ -27,7 +28,6 @@ local MAGNUM_TICK_SOUND = asset.sound("magnum-tick") -- A6BE 0xEC (`0x080F03D0`)
 local PLASMA_SPARK_SOUND = asset.sound("plasma-spark")
 local BLAST_SOUND = asset.sound("hit-bomb")
 
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x3F880080
 
 local function sensor_dim_effect(pos: Vec3, fx: Effect)
     local o = battle.effect(pos, fx)
@@ -258,7 +258,7 @@ end
 
 local SENSOR_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -511,7 +511,7 @@ local SENSOR_CTRL = new.kind {
                 end
                 -- ROM 0x080FD014..0x080FD080: spawn Sensor obstacle if solid & unoccupied; else `14-09` anim 0 warp-out ring!
                 local tx, ty = s.tx, s.ty
-                if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(SENSOR_KIND)
                     if o then
                         o.panel_x, o.panel_y = tx, ty
@@ -670,7 +670,7 @@ end
 
 local PLASMA_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.valid(me.panel_x, me.panel_y) or not field.check(me.panel_x, me.panel_y, 0, OCCUPIED_PANEL) then
+        if not field.valid(me.panel_x, me.panel_y) or not field.check(me.panel_x, me.panel_y, 0, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -724,7 +724,7 @@ local PLASMA_KIND = new.kind {
                 me:free()
                 return
             end
-            if not field.check(me.panel_x, me.panel_y, 0, OCCUPIED_PANEL) then
+            if not field.check(me.panel_x, me.panel_y, 0, panels.OCCUPIED) then
                 me:set_coordinates_from_panel()
                 battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x1E_0000), PLASMA_OUT_FX)
                 obstacle.unregister(me)

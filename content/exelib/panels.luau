@@ -7,6 +7,11 @@ local order = require("@exelib/order")
 
 local panels = {}
 
+-- Common panel flag masks used with `field.check(x, y, require, forbid)`.
+panels.SOLID = 0x10
+panels.OCCUPIED = 0x3F88_0080
+panels.OCCUPIED_BODIES = 0x0F88_0080
+
 function panels.pack(x: number, y: number): number
     return x + y * 0x10
 end

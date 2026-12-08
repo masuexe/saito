@@ -36,8 +36,8 @@ local traps = require("./trap")
 local utilities = require("./utility")
 local yoyos = require("./yoyo")
 local zeta = require("../lib/zeta")
+local panels = require("@exelib/panels")
 
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x3F880080
 local STEP_REQUIRE, STEP_FORBID = 0x00010000, 0x38000000
 local SWORD_HIT = { hits = collision.hits_navis, is = collision.slash }
 local PA_CODES = { "A", "B", "C", "D", "E", "*" }
@@ -159,7 +159,7 @@ local function random_enemy_free_panel(side: number): (number?, number?)
     for y = 1, 3 do
         for x = 1, 6 do
             local p = field.panel(x, y)
-            if p and p.alliance == opp_side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if p and p.alliance == opp_side and field.check(x, y, panels.SOLID, panels.OCCUPIED) then
                 table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
             end
         end
@@ -214,7 +214,7 @@ local TIMEBOM_PLUS_ACTIONS: { [number]: (Object) -> () } = {
         if me.sprite.steps < 16 then
             return
         end
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -1275,7 +1275,7 @@ type GelDropState = { pal: number }
 
 local function gel_stays(x: number, y: number, side: number): boolean
     if side == 0 then
-        return field.check(x, y, 0x30, 0x3F88_0080)
+        return field.check(x, y, 0x30, panels.OCCUPIED)
     end
     return field.check(x, y, 0x10, 0x3F88_00A0)
 end
@@ -1286,7 +1286,7 @@ local function gel_may_take(x: number, y: number, side: number): boolean
         return false
     end
     if side == 0 then
-        return field.check(x, y, 0x20, 0x3F88_0080)
+        return field.check(x, y, 0x20, panels.OCCUPIED)
     end
     return field.check(x, y, 0x00, 0x3F88_00A0)
 end

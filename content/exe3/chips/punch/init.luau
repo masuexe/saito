@@ -22,6 +22,7 @@ local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
+local panels = require("@exelib/panels")
 
 local GUTS_PUNCH_SPRITE = asset.sprite("guts-punch")
 local GUTS_PUNCH_LOOK = attachment.look { sprite = GUTS_PUNCH_SPRITE, palette = 0 }
@@ -39,8 +40,6 @@ local SWING_SOUND = asset.sound("sword-swing") -- A6BE 0x75
 local DASH_WINDUP_SOUND = asset.sound("dash") -- A6BE 0xB4
 local DASH_LAUNCH_SOUND = asset.sound("burst") -- A6BE 0x94
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x3F880080
 local WIND_ELEM = element.byte("null", { "wind" })
 local RAW_BARE_JAB_ANIM = 0x39 -- A6BE `00-00` anim 0x39 (7t [END], [0x01] at step 5)
 
@@ -775,7 +774,7 @@ local HAMMER_ACTION = new.action {
             local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
             local tx = me.panel_x + me.facing
             if field.valid(tx, me.panel_y) then
-                local occupied = not field.check(tx, me.panel_y, 0, OCCUPIED_PANEL)
+                local occupied = not field.check(tx, me.panel_y, 0, panels.OCCUPIED)
                 battle.play_sound(if occupied then CRACK_SOUND else HAMMER_EMPTY_SOUND)
                 battle.hitbox(me, {
                     panel_x = tx,

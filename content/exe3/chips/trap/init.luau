@@ -21,6 +21,7 @@ local panel_chips = require("@exelib/panel_chips/controller")
 local regions = require("@exelib/regions")
 local shield = require("../objects/shield")
 local sparks = require("../lib/sparks")
+local panels = require("@exelib/panels")
 
 -- Verified A6BE sprite keys (`0c-23` is keyed "fan", `0c-2a` is keyed "ice" in compat/assets.toml).
 local TIMEBOMB_SPRITE = asset.sprite("fan")
@@ -64,7 +65,6 @@ local CRACK_START_SOUND = asset.sound("crack-start")
 local PANEL_POISON_SOUND = asset.sound("panel-poison")
 
 local BREAK_ELEM = element.byte("null", { "break" })
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x3F880080
 
 -- =============================================================================
 -- 1. TimeBomb (0x063): Dimming 18 (0x080F9A90) -> AtkObj 0x29 (0x080DADF8).
@@ -95,7 +95,7 @@ local TIMEBOMB_ACTIONS: { [number]: (Object) -> () } = {
         if me.sprite.steps < 16 then
             return
         end
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -245,7 +245,7 @@ local function random_enemy_free_panel(side: number): (number?, number?)
     for y = 1, 3 do
         for x = 1, 6 do
             local p = field.panel(x, y)
-            if p and p.alliance == opp_side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if p and p.alliance == opp_side and field.check(x, y, panels.SOLID, panels.OCCUPIED) then
                 table.insert(candidates, bit32.bor(x, bit32.lshift(y, 4)))
             end
         end
@@ -396,7 +396,7 @@ local BLKBOMB_THROW_KIND = new.kind {
             local end_y = (24 * ty - 20) * 0x10000
             me.pos = Vec3.new(end_x, end_y, 0)
             if field.valid(tx, ty) and field.solid(tx, ty) then
-                if field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                if field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                     local o = battle.spawn(BLKBOMB_KIND)
                     if o then
                         o.panel_x, o.panel_y = tx, ty
@@ -575,7 +575,7 @@ local PRISM_KIND = new.kind {
                         return
                     end
                     me.pos = Vec3.new(p.x, p.y, 0)
-                    if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+                    if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
                         -- ROM 0x080DFB50 / 0x080DFC16: landing on occupied solid panel deals 100 Breaking damage & explodes!
                         battle.hitbox(me, {
                             panel_x = me.panel_x,
@@ -817,7 +817,7 @@ local function make_chess_ctrl(id: string, name: string, piece_kind: Kind): Kind
                         return
                     end
                     local tx, ty = s.tx, s.ty
-                    if field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                    if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
                         local o = battle.spawn(piece_kind)
                         if o then
                             o.panel_x, o.panel_y = tx, ty
@@ -846,7 +846,7 @@ end
 
 local ROOK_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -936,7 +936,7 @@ type PawnState = { sub: number, timer: number }
 
 local PAWN_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -1098,7 +1098,7 @@ end
 
 local KNIGHT_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -1578,7 +1578,7 @@ local SNAKE_CTRL = new.kind {
                             p
                             and p.alliance == me.alliance
                             and (p.kind == "missing" or p.kind == "broken")
-                            and not bit32.btest(field.flags(px, py), OCCUPIED_PANEL)
+                            and not bit32.btest(field.flags(px, py), panels.OCCUPIED)
                         then
                             n += 1
                             s.holes[n] = bit32.bor(px, bit32.lshift(py, 4))
@@ -1670,7 +1670,7 @@ end
 
 local DARKHOLE_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -1797,7 +1797,7 @@ local HOLE_CTRL = new.kind {
                 if user then
                     local tx = user.panel_x + user.facing
                     battle.play_sound(FADE_SOUND)
-                    if field.valid(tx, user.panel_y) and field.check(tx, user.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+                    if field.valid(tx, user.panel_y) and field.check(tx, user.panel_y, panels.SOLID, panels.OCCUPIED) then
                         local o = battle.spawn(DARKHOLE_KIND)
                         if o then
                             o.panel_x, o.panel_y = tx, user.panel_y

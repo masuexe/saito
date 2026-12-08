@@ -390,6 +390,17 @@ pub fn size_ratchet(full: &str, source: &str) -> Vec<Problem> {
     if lines > line_cap {
         out.push(format!("{full}: {lines} lines exceed cap {line_cap}; split this module instead of growing it further"));
     }
+    if full != "exelib/panels.luau" {
+        let s = Scanned::new(source);
+        for raw in ["0x3F880080", "0x3F88_0080"] {
+            for at in s.find(raw) {
+                out.push(format!(
+                    "{full}:{}: raw panel occupancy bitmask `{raw}` must use `panels.OCCUPIED` from `@exelib/panels`",
+                    s.line(at)
+                ));
+            }
+        }
+    }
     out
 }
 
@@ -495,5 +506,10 @@ mod tests {
         assert!(size_ratchet("exe2/chips/bomb/init.luau", &at_cap).is_empty());
         let over_cap = (0..96).map(|i| format!("local v{i} = {i}\n")).collect::<String>();
         assert_eq!(size_ratchet("exe2/chips/bomb/init.luau", &over_cap).len(), 1);
+
+        // Raw panel occupancy bitmask is rejected outside exelib/panels.luau.
+        let raw_mask = "local x = field.check(1, 1, 0x10, 0x3F880080)\n";
+        assert_eq!(size_ratchet("exe3/chips/foo/init.luau", raw_mask).len(), 1);
+        assert!(size_ratchet("exelib/panels.luau", raw_mask).is_empty());
     }
 }

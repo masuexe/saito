@@ -9,6 +9,7 @@
 
 local panel_types = require("@exelib/panel_types")
 local sparks = require("../lib/sparks")
+local panels = require("@exelib/panels")
 
 local BURN = panel_types.burn {
     damage = 50,
@@ -113,6 +114,6 @@ return {
     mend = { normal = 1800, battle_mode_1 = 1800 },
     reservations = "unmarked",
     type_mask = 0x00023F5F,
-    occupied_mask = 0x3F880080,
+    occupied_mask = panels.OCCUPIED,
     drawn = "own_tables",
 }

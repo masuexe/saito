@@ -13,6 +13,7 @@ local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
+local panels = require("@exelib/panels")
 
 local RATTON_SPRITE = asset.sprite("ratton") -- `"10-0d"` (`anim 0..2`)
 local FIRERAT_SPRITE = asset.sprite("firerat") -- `"0c-30"`
@@ -30,7 +31,6 @@ local TRIDENT_BOW = attachment.look { sprite = TRIDENT_SPRITE, palette = 0 }
 
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
-local PARA_FX = new.effect { sprite = asset.sprite("hit-spark"), anim = 6, palette = 0, steps = 17 }
 local MAGBOMB_FIELD_FX = new.effect { sprite = asset.sprite("magbomb-field"), anim = 0, palette = 0, steps = 9 }
 local BURNER_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 1, palette = 0, steps = 20 }
 local SPICE_SPORE_FX = new.effect { sprite = asset.sprite("spice-bloom"), anim = 0, palette = 0, steps = 15 }
@@ -214,7 +214,7 @@ local FIRERAT_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.check(me.panel_x, me.panel_y, 0x10, 0x3F880080) then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.check(me.panel_x, me.panel_y, 0x10, panels.OCCUPIED) then
                 obstacle.unregister(me)
                 me:free()
                 return

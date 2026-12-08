@@ -12,6 +12,7 @@ local collision = require("../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local regions = require("@exelib/regions")
 local sparks = require("./sparks")
+local panels = require("@exelib/panels")
 
 local GRAB_SHOT_SPRITE = asset.sprite("grab-shot")
 local FALL_SOUND = asset.sound("grab-shot-fall")
@@ -22,7 +23,7 @@ local STOLEN_TICKS = 0x708
 local FALL_STEPS, LAND_STEPS = 8, 20
 local WAIT = 0x3C
 
-local ALLIANCE_1, OCCUPIED = 0x20, 0x3F880080
+local ALLIANCE_1, OCCUPIED = 0x20, panels.OCCUPIED
 local TAKES = {
     [0] = { require = ALLIANCE_1, forbid = OCCUPIED },
     [1] = { require = 0, forbid = bit32.bor(OCCUPIED, ALLIANCE_1) },

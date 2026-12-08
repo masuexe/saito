@@ -14,6 +14,7 @@ local attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
+local panels = require("@exelib/panels")
 
 local SHOCKWAVE_SPRITE = asset.sprite("shockwave") -- A6BE `10-00` anims 0/1/2/3
 local ELEM_WAVE_SPRITE = asset.sprite("element-wave") -- A6BE `10-3b` anim 0 pal 0/1/3
@@ -34,13 +35,12 @@ type ShockCellState = {
     spawned_next: boolean,
 }
 
-local OCCUPIED_PANEL = 0x3F880080
 
 local function crack_silent(x: number, y: number)
     local p = field.panel(x, y)
     if p and p.kind ~= "metal" and field.solid(x, y) then
         if p.kind == "cracked" then
-            if field.check(x, y, 0, OCCUPIED_PANEL) then
+            if field.check(x, y, 0, panels.OCCUPIED) then
                 field.set_type(x, y, "broken")
             end
         else

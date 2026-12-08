@@ -9,6 +9,7 @@ local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
+local panels = require("@exelib/panels")
 
 local BLKBOMB_SPRITE = asset.sprite("black-bomb") -- 0c-22
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 27 }
@@ -16,7 +17,6 @@ local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, pale
 local BLAST_SOUND = asset.sound("hit-bomb") -- 0x76
 local BONUS_SOUND = asset.sound("damage-bonus") -- 0xED
 
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x3F880080
 local BLKBOMB_FLIGHT_TICKS = 45
 local STAGE_DAMAGE = 150 -- ROM 0x08005BE2: `mov r6, #0x96`
 

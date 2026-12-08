@@ -25,6 +25,7 @@ local regions = require("@exelib/regions")
 local rising_bubble = require("../objects/rising_bubble")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
+local panels = require("@exelib/panels")
 
 local MAGNUM_TARGET_SPRITE = asset.sprite("magnum-target") -- A6BE `10-41` anim 1
 local RATTON_SPRITE = asset.sprite("ratton-obj") -- A6BE `10-0b` anim 0 pal 0/1/2
@@ -50,7 +51,6 @@ local NOBEAM_SOUND = asset.sound("nobeam") -- A6BE 0x97
 local ICEWAVE_SOUND = asset.sound("roll-fly") -- A6BE 0x10C
 local ARROW_SOUND = asset.sound("spreader") -- A6BE 0x7D
 
-local OCCUPIED_PANEL = 0x3F880080
 
 local function dim_hitbox(owner: Object, spec: HitboxSpec)
     hitbox.dim(owner, spec)

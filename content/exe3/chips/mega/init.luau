@@ -17,8 +17,8 @@ local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local swords = require("../lib/swords")
+local panels = require("@exelib/panels")
 
-local SOLID_PANEL, OCCUPIED_PANEL = 0x10, 0x0F880080
 local TARGETABLE_PANEL_MASK = 0x3F800000
 local SIDE_OCCUPANT: { [number]: number } = { [0] = 0x0040_0000, [1] = 0x0020_0000 }
 local ENEMY_OCCUPANT: { [number]: number } = { [0] = 0x0020_0000, [1] = 0x0040_0000 }
@@ -123,7 +123,7 @@ local function is_empty_hole(px: number, py: number): boolean
     if p == nil or field.solid(px, py) then
         return false
     end
-    return field.check(px, py, 0, 0x3F880080)
+    return field.check(px, py, 0, panels.OCCUPIED)
 end
 
 local function collect_enemy_panels(side: number, solid_only: boolean): { number }

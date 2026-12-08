@@ -14,6 +14,7 @@ local looks = require("@exelib/looks")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
+local panels = require("@exelib/panels")
 
 local BOMB_SPRITE = asset.sprite("bomb")
 local IRON_BALL_SPRITE = asset.sprite("spreader-burst") -- AE2E `Atk05` (`0x080A62C0`): `"10-09"`
@@ -49,8 +50,6 @@ local BUBBLE_WRAP_SOUND = asset.sound("bubble-wrap")
 local HIT_SOUND = asset.sound("hit") -- AE2E `Atk1C` (`0x080A8A9C`): SFX `0x6F`
 local PRISM_LAND_SOUND = asset.sound("prism-land")
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x3F880080
 
 -- =============================================================================
 -- 1. Standard Thrown Bombs: MiniBomb (1x1), LilBomb (1x3), CrosBomb (+), BigBomb (3x3)
@@ -413,7 +412,7 @@ PRISM_KIND = new.kind {
                         return
                     end
                     local lx, ly = s.land_px, s.land_py
-                    if not field.valid(lx, ly) or not field.check(lx, ly, SOLID_PANEL, OCCUPIED_PANEL) then
+                    if not field.valid(lx, ly) or not field.check(lx, ly, panels.SOLID, panels.OCCUPIED) then
                         local end_x = (40 * lx - 140) * 0x10000
                         local end_y = (24 * ly - 20) * 0x10000
                         battle.effect(Vec3.new(end_x, end_y, 0), PUFF_FX)
@@ -434,7 +433,7 @@ PRISM_KIND = new.kind {
                     end
                 end
                 local lx, ly = s.land_px, s.land_py
-                if not field.valid(lx, ly) or not field.check(lx, ly, SOLID_PANEL, OCCUPIED_PANEL) then
+                if not field.valid(lx, ly) or not field.check(lx, ly, panels.SOLID, panels.OCCUPIED) then
                     battle.effect(me.pos, PUFF_FX)
                     me.visible = false
                     me:set_lifecycle("destroy")

@@ -18,6 +18,7 @@ local projectile = require("../objects/projectile")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
+local panel_masks = require("@exelib/panels")
 
 local CUBE_SPRITE = asset.sprite("cube")
 local CANDLE_SPRITE = asset.sprite("candle")
@@ -63,8 +64,6 @@ local BLAST_SOUND = asset.sound("hit-bomb")
 local THROW_SOUND = asset.sound("minibomb-throw")
 local TRAP_MARK_SOUND = asset.sound("dim-chime")
 
-local SOLID_PANEL = 0x10
-local OCCUPIED_PANEL = 0x3F880080
 local OBSTACLE_BLOCK = 0x30800000
 local CRUSHING_BITS = 0x0C800002
 local DRAIN_ELEMENT, DRAIN_DAMAGE, DRAIN_COUNTER = 5, 1, 0x81
@@ -434,7 +433,7 @@ end
 type CubeState = { slide_dir: number, step_ticks: number, target_x: number, spawn_ticks: number }
 
 local function can_cube_slide_to(nx: number, ny: number): boolean
-    return field.valid(nx, ny) and field.check(nx, ny, SOLID_PANEL, OBSTACLE_BLOCK)
+    return field.valid(nx, ny) and field.check(nx, ny, panel_masks.SOLID, OBSTACLE_BLOCK)
 end
 
 local function random_own_free_panel(side: number): (number?, number?)
@@ -442,7 +441,7 @@ local function random_own_free_panel(side: number): (number?, number?)
     for y = 1, 3 do
         for x = 1, 6 do
             local p = field.panel(x, y)
-            if p and p.alliance == side and field.check(x, y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if p and p.alliance == side and field.check(x, y, panel_masks.SOLID, panel_masks.OCCUPIED) then
                 table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
             end
         end
@@ -473,7 +472,7 @@ end
 
 local CUBE_ACTIONS: { [number]: (Object) -> () } = {
     [0] = function(me: Object)
-        if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+        if not field.check(me.panel_x, me.panel_y, panel_masks.SOLID, panel_masks.OCCUPIED) then
             me:set_action(2)
             return
         end
@@ -739,7 +738,7 @@ local AIR_GUST_KIND = new.kind {
                             end
                         else
                             local np = field.panel(nx, ny)
-                            if np and np.alliance == opp_side and field.check(nx, ny, SOLID_PANEL, OCCUPIED_PANEL) then
+                            if np and np.alliance == opp_side and field.check(nx, ny, panel_masks.SOLID, panel_masks.OCCUPIED) then
                                 opp.panel_x = nx
                                 opp.future_panel_x, opp.future_panel_y = nx, ny
                                 opp:set_coordinates_from_panel()
@@ -847,7 +846,7 @@ local WINDBOX_KIND = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) or not field.check(me.panel_x, me.panel_y, panel_masks.SOLID, panel_masks.OCCUPIED) then
                 obstacle.unregister(me)
                 me:free()
                 return
@@ -1095,7 +1094,7 @@ local SUMMON_OBJ_KIND = new.kind {
             if
                 battle.over()
                 or not field.valid(me.panel_x, me.panel_y)
-                or (s.kind_id ~= 3 and not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL))
+                or (s.kind_id ~= 3 and not field.check(me.panel_x, me.panel_y, panel_masks.SOLID, panel_masks.OCCUPIED))
             then
                 obstacle.unregister(me)
                 me:free()
@@ -1168,7 +1167,7 @@ local SUMMON_OBJ_KIND = new.kind {
                 s.drop_ticks -= 1
                 me.pos = Vec3.new(me.pos.x, me.pos.y, s.drop_ticks * 0x08_0000)
                 if s.drop_ticks == 0 then
-                    if not field.check(me.panel_x, me.panel_y, SOLID_PANEL, OCCUPIED_PANEL) then
+                    if not field.check(me.panel_x, me.panel_y, panel_masks.SOLID, panel_masks.OCCUPIED) then
                         c:set_region(nil)
                         obstacle.unregister(me)
                         battle.effect(me.pos, PUFF_FX)
@@ -1407,7 +1406,7 @@ local PLACE_CTRL = new.kind {
                     me.phase_init = 4
                     return
                 end
-                if tx and ty and field.valid(tx, ty) and field.check(tx, ty, SOLID_PANEL, OCCUPIED_PANEL) then
+                if tx and ty and field.valid(tx, ty) and field.check(tx, ty, panel_masks.SOLID, panel_masks.OCCUPIED) then
                     if s.which == 0 then
                         local o = battle.spawn(ROCKCUBE_KIND)
                         if o then
