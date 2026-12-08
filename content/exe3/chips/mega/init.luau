@@ -2050,6 +2050,7 @@ local function make_gaia_action(id: string, region: Region, slash_fx: Effect): A
                 local sx = int.i32(me.pos.x + me.facing * 0x28_0000)
                 battle.effect(Vec3.new(sx, me.pos.y, z_hit), slash_fx, bit32.bxor(me.alliance, me.flip))
             elseif s.timer == 22 then
+                me.related1 = nil
                 me:set_animation(anims.SWORD_RECOVER)
             end
             s.timer += 1

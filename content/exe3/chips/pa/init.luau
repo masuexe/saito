@@ -600,13 +600,13 @@ local ELEMSWRD_ACTION = new.action {
                 if s.swing_idx < 4 then
                     s.swing_idx += 1
                     s.timer = 0
-                    me.related1 = nil
                     me:set_animation(anims.SWORD_SWING)
                     attachment.attach(me, ELEM_BLADES[s.swing_idx], "related", 0)
                     battle.play_sound(SFX.sword)
                 else
                     s.stage = 1
                     s.timer = 0
+                    me.related1 = nil
                     me:set_animation(anims.SWORD_RECOVER)
                 end
             end
@@ -695,13 +695,13 @@ local EVILCUT_ACTION = new.action {
                 if s.swing_idx < 3 then
                     s.swing_idx += 1
                     s.timer = 0
-                    me.related1 = nil
                     me:set_animation(anims.SWORD_SWING)
                     attachment.attach(me, swords.blade, "related", 0)
                     battle.play_sound(SFX.sword)
                 else
                     s.stage = 1
                     s.timer = 0
+                    me.related1 = nil
                     me:set_animation(anims.SWORD_RECOVER)
                 end
             end

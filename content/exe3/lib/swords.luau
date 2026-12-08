@@ -2,7 +2,8 @@
 -- EXE3's sword actions (ROM-verified against A6BE `bn3.gba`):
 --   - `swords.slash` (`Fam 8` `0x080B1732..0x080B1808`, `AttackObj #6` `0x080D6684..0x080D6788`):
 --     `0x1D` (`22t [END]`, strikes on Tick 8 with `sparks.shock` or `sparks.of_element`, slash FX at `z + 8px`)
---     -> `0x1F` (`7t [END]`) -> exit on Tick 29!
+--     -> `0x1F` (`7t [END]`) -> exit on Tick 29! The blade (`0c-00`/`0c-08..0b` anim 0, a 22-step one-shot)
+--     frees itself as its animation ends with the swing (AtkObj #0 `0x080D5C8A..0x080D5CAE`): none in `0x1F`.
 --   - `swords.step_slash` (`Fam 41` `0x080B373C..0x080B3932`):
 --     checks `(x + 2*facing, y)` (`0x10000` solid/walkable, `0x38000000` unoccupied); if blocked/hole/off-grid,
 --     plays `0x0B` (`4t`) -> `0x0A` (`4t`) in place (`8t`); else spawns `14-09` anim 2 & anim 3 warp flashes,
@@ -104,7 +105,6 @@ function swords.slash(spec: SlashSpec): Action
                     s.swings_left -= 1
                     if s.swings_left > 0 then
                         s.timer = 0
-                        me.related1 = nil
                         me:set_animation(anims.SWORD_SWING)
                         local b_anim = if spec.blade_anim then spec.blade_anim(me) else 0
                         attachment.attach(me, spec.blade, "related", b_anim)
@@ -112,6 +112,7 @@ function swords.slash(spec: SlashSpec): Action
                     else
                         s.stage = 1
                         s.timer = 0
+                        me.related1 = nil
                         me:set_animation(anims.SWORD_RECOVER)
                     end
                 end
@@ -179,7 +180,6 @@ function swords.step_slash(spec: SlashSpec): Action
                     s.swings_left -= 1
                     if s.swings_left > 0 then
                         s.timer = 0
-                        me.related1 = nil
                         me:set_animation(anims.SWORD_SWING)
                         local b_anim = if spec.blade_anim then spec.blade_anim(me) else 0
                         attachment.attach(me, spec.blade, "related", b_anim)
@@ -187,6 +187,7 @@ function swords.step_slash(spec: SlashSpec): Action
                     else
                         s.stage = 1
                         s.timer = 0
+                        me.related1 = nil
                         me:set_animation(anims.SWORD_RECOVER)
                     end
                 end

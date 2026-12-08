@@ -177,6 +177,7 @@ local AIRSWRD_ACTION = new.action {
                 end
             end
         elseif s.timer == 22 then
+            me.related1 = nil
             me:set_animation(anims.SWORD_RECOVER)
         elseif s.timer >= 29 then
             me.related1 = nil
@@ -562,7 +563,6 @@ local function make_guts_action(id: string, tier: number): Action
                 elseif st == 5 then
                     s.timer -= 1
                     if s.timer == 0 then
-                        me.related1 = nil
                         me:set_animation(anims.PUNCH)
                         attachment.attach(me, GUTS_PUNCH_LOOK, "related", 0)
                         battle.play_sound(PUNCH_SOUND)
