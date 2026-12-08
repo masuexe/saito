@@ -2072,7 +2072,7 @@ local GTSSHOOT_PROJ_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.heavy)
+            me.collision:set_hit_effect(sparks.blast)
             me.collision:set_region(nil)
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
@@ -2101,7 +2101,6 @@ local GTSSHOOT_PROJ_KIND = new.kind {
                 return
             end
             if c.hit_flags ~= 0 then
-                navi_helpers.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), FX.blast, me.alliance)
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -2535,7 +2534,7 @@ local BODYGRD_SHURIKEN_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.slash, collision.hits_navis, 1)
-            me.collision:set_hit_effect(sparks.plain)
+            me.collision:set_hit_effect(nil)
             me.collision:set_region(nil)
             s.stage = 0
             s.hit_once = false
@@ -2904,7 +2903,7 @@ local HERO_CTRL = new.kind {
                         element = 0,
                         z = 0x10_0000,
                         region = area,
-                        hit_effect = sparks.slash,
+                        hit_effect = nil,
                         target = collision.hits_navis,
                         self_type = collision.slash,
                         damage = me.damage,

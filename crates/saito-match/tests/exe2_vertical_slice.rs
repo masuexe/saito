@@ -7857,3 +7857,268 @@ fn exe2_s285_thunman_step_shock_no_crash_and_rom_mechanics() {
         assert_eq!(b.objects.get(p1_ref).hp, hp_before, "{defense_chip} must block Step-Shock step damage");
     }
 }
+
+#[test]
+fn exe2_s288_body_invis_flash_magnetman_clone_and_navi_hit_sparks() {
+    use saito_battle::field::pflags;
+    use saito_battle::object::{ObjectRef, PanelPos, Pool};
+    use std::collections::HashSet;
+
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+    let idle = PlayerTick::default();
+    let idle_pair = [idle.clone(), idle.clone()];
+    let make_single = |entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = base.clone();
+        s.set_folder(&content, &make_folder(&content, entries, ("cannon", 'A'), reg)).unwrap();
+        s
+    };
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+
+    // 1. Dimming body-state chips (Shadow1..3, StoneBod, DropDown, PopUp, UnderSht):
+    //    AE2E `Eff00[0x2F]` (`0c-22:0` invis-flash), NEVER `small-puff` (`14-01:1`).
+    for chip in ["shadow1", "shadow2", "shadow3", "stonebod", "dropdown", "popup", "undersht"] {
+        let p0 = make_single(&[(chip, '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+
+        let mut saw_invis_flash = false;
+        let mut saw_small_puff = false;
+        let mut saw_dim = b.is_dimmed();
+        for _ in 0..180 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                if b.objects.get(r).flags == 0 {
+                    continue;
+                }
+                match spr_name(b.objects.sprite(r)) {
+                    Some("invis-flash") => saw_invis_flash = true,
+                    Some("small-puff") => saw_small_puff = true,
+                    _ => {}
+                }
+            }
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(saw_dim, "{chip}: must dim");
+        assert!(saw_invis_flash, "{chip}: must spawn invis-flash (0c-22)");
+        assert!(!saw_small_puff, "{chip}: must NOT spawn small-puff (grey smoke)");
+    }
+
+    // 2. MagnetMan blue clone & symmetric mirror rule (`AE2E`/`AE2J` `2*tx - x`):
+    // (a) `(2,2)` vs `(4,2)` -> `mx = 6`, `(3,2)` vs `(4,2)` -> `mx = 5` (with `RESERVED` flag set):
+    //     spawns blue `pal=1` clone (`navis/magnet-clone`), deals 2x = 260 Elec,
+    //     spawns `hit-spark anim 4` (sparks.elec), NO `anim 6` (FX.elec) and NO clone warp-out beam.
+    for (move_p0_right, set_reserved) in [(false, false), (true, true)] {
+        let p0 = make_single(&[("magnetmn", '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        let p1 = b.player(1).unwrap();
+        for _ in 0..8 {
+            b.tick(
+                &[
+                    if move_p0_right {
+                        PlayerTick { held: keys::RIGHT, ..Default::default() }
+                    } else {
+                        idle.clone()
+                    },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents::default(),
+            );
+        }
+        for _ in 0..10 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p1).panel.x, 4, "P1 must step forward to (4, 2)");
+        let expected_mx = if move_p0_right { 5u8 } else { 6u8 };
+        if set_reserved {
+            b.field.panel_mut(expected_mx, 2).unwrap().flags |= pflags::RESERVED;
+        }
+        let hp_before = b.objects.get(p1).hp;
+
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_dim = b.is_dimmed();
+        let mut clone_spawn_x: Option<i32> = None;
+        let mut saw_clone_moved = false;
+        let mut saw_elec_spark = false;
+        let mut saw_paralyze_fx = false;
+        let mut warp_outs: HashSet<ObjectRef> = HashSet::new();
+
+        for _ in 0..240 {
+            b.tick(&idle_pair, TickEvents::default());
+            for pool in [Pool::Effect, Pool::Attack] {
+                for slot in 0..32u8 {
+                    let r = ObjectRef { pool, slot };
+                    let o = b.objects.get(r);
+                    if o.flags == 0 {
+                        continue;
+                    }
+                    let key = b.local_kind_key(r);
+                    let sp = b.objects.sprite(r);
+                    if key == "navis/magnet-clone" {
+                        assert_eq!(spr_name(sp), Some("magnetman"));
+                        assert_eq!(sp.look.palette, 1, "Magnet clone must use blue palette 1");
+                        if clone_spawn_x.is_none() {
+                            assert_eq!(o.panel, PanelPos { x: expected_mx, y: 2 });
+                            clone_spawn_x = Some(o.pos.x);
+                        } else if let Some(sx) = clone_spawn_x {
+                            if o.pos.x < sx {
+                                saw_clone_moved = true;
+                            }
+                        }
+                    } else if spr_name(sp) == Some("hit-spark") {
+                        if key == "engine/spark" && o.anim == 4 {
+                            saw_elec_spark = true;
+                        } else if o.anim == 6 {
+                            saw_paralyze_fx = true;
+                        }
+                    } else if spr_name(sp) == Some("navi-warp-beam") && o.anim == 1 {
+                        warp_outs.insert(r);
+                    }
+                }
+            }
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(clone_spawn_x.is_some(), "MagnetMn at mirror mx={expected_mx} must spawn blue clone");
+        assert!(saw_clone_moved, "Magnet clone at mx={expected_mx} must charge toward target");
+        assert_eq!(b.objects.get(p1).hp, hp_before - 260, "MagnetMn bipolar clash must deal 2 * 130 = 260 Elec");
+        assert!(saw_elec_spark, "MagnetMn hit must spawn sparks.elec (hit-spark anim 4)");
+        assert!(!saw_paralyze_fx, "MagnetMn clash must NOT spawn extra FX.elec (hit-spark anim 6)");
+        assert_eq!(warp_outs.len(), 1, "Only MagnetMan itself (not clone) emits warp-out beam on leave");
+    }
+
+    // (b) `(2,2)` vs `(5,2)` (`mx = 8`) and `(3,2)` vs `(5,2)` (`mx = 7`): out of bounds in `AE2E`/`AE2J`,
+    //     so NO clone spawns and clash deals 1x = 130 Elec.
+    for move_p0_right in [false, true] {
+        let p0 = make_single(&[("magnetmn", '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        let p1 = b.player(1).unwrap();
+        if move_p0_right {
+            for _ in 0..8 {
+                b.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+            }
+            for _ in 0..10 {
+                b.tick(&idle_pair, TickEvents::default());
+            }
+        }
+        let hp_before = b.objects.get(p1).hp;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_dim = b.is_dimmed();
+        let mut saw_clone = false;
+        for _ in 0..240 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                if b.objects.get(r).flags != 0 && b.local_kind_key(r) == "navis/magnet-clone" {
+                    saw_clone = true;
+                }
+            }
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(!saw_clone, "MagnetMn against x=5 with mirror mx>=7 must NOT spawn clone");
+        assert_eq!(b.objects.get(p1).hp, hp_before - 130, "Unpaired MagnetMn must deal 1 * 130 = 130 Elec");
+    }
+
+    // 3. EXE2 Navi hit sparks (`AE2E` verified):
+    //    - `airman`, `quickman`, `gutsman`, `cutman`, `roll`: `sparks.breaking` (`hit-spark anim 8`), NO `explosion`!
+    //    - `protoman`, `shadoman`, `pharoman` (laser): `nil` hit spark, NO `explosion`!
+    //    - `gateman`, `gatesp`: `sparks.blast` (`explosion anim 0`).
+    enum SparkExpect {
+        Breaking,
+        NoExplosion,
+        Explosion,
+    }
+    let cases = [
+        ("airman", false, SparkExpect::Breaking),
+        ("quickman", false, SparkExpect::Breaking),
+        ("gutsman", false, SparkExpect::Breaking),
+        ("cutman", true, SparkExpect::Breaking),
+        ("roll", true, SparkExpect::Breaking),
+        ("protoman", false, SparkExpect::NoExplosion),
+        ("shadoman", false, SparkExpect::NoExplosion),
+        ("pharoman", false, SparkExpect::NoExplosion),
+        ("gateman", false, SparkExpect::Explosion),
+        ("gatesp", false, SparkExpect::Explosion),
+    ];
+    for (chip, move_close, expect) in cases {
+        let p0 = make_single(&[(chip, '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        let p1 = b.player(1).unwrap();
+        if move_close {
+            for _ in 0..8 {
+                b.tick(
+                    &[
+                        PlayerTick { held: keys::RIGHT, ..Default::default() },
+                        PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    ],
+                    TickEvents::default(),
+                );
+            }
+            for _ in 0..10 {
+                b.tick(&idle_pair, TickEvents::default());
+            }
+            assert_eq!(b.objects.get(p1).panel.x, 4, "{chip}: P1 must step forward to (4, 2)");
+        }
+        let hp_before = b.objects.get(p1).hp;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+
+        let mut saw_dim = b.is_dimmed();
+        let mut saw_breaking = false;
+        let mut saw_explosion = false;
+        let mut saw_pharaoh_laser = false;
+        for _ in 0..420 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                if b.objects.get(r).flags == 0 {
+                    continue;
+                }
+                let sp = b.objects.sprite(r);
+                let name = spr_name(sp);
+                if name == Some("hit-spark") && b.objects.get(r).anim == 8 && b.local_kind_key(r) == "engine/spark" {
+                    saw_breaking = true;
+                }
+                if name == Some("explosion") {
+                    saw_explosion = true;
+                }
+                if name == Some("pharaoh-laser") {
+                    saw_pharaoh_laser = true;
+                }
+            }
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(saw_dim, "{chip}: must dim");
+        assert!(b.objects.get(p1).hp < hp_before, "{chip}: must deal damage to opponent");
+        if chip == "pharoman" {
+            assert!(saw_pharaoh_laser, "pharoman seed 1 test case must exercise pharaoh-laser");
+        }
+        match expect {
+            SparkExpect::Breaking => {
+                assert!(saw_breaking, "{chip}: hit must spawn sparks.breaking (hit-spark anim 8)");
+                assert!(!saw_explosion, "{chip}: hit must NOT spawn explosion (14-00)");
+            }
+            SparkExpect::NoExplosion => {
+                assert!(!saw_explosion, "{chip}: hit must NOT spawn explosion (14-00)");
+            }
+            SparkExpect::Explosion => {
+                assert!(saw_explosion, "{chip}: hit must spawn explosion (14-00)");
+            }
+        }
+    }
+}

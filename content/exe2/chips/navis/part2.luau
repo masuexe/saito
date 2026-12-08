@@ -345,7 +345,7 @@ local GATEMAN_SOLDIER_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.impact)
+            me.collision:set_hit_effect(sparks.blast)
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
@@ -429,7 +429,7 @@ local GATESP_BALL_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.impact)
+            me.collision:set_hit_effect(sparks.blast)
             me.collision:set_region(regions.single)
             me.collision:present()
             field.highlight(me.panel_x, me.panel_y)
@@ -688,7 +688,9 @@ local MUMMY_RATTON_KIND = new.kind {
             me:hit_spark()
             if me.hp <= 0 or c.hit_flags ~= 0 then
                 c:set_region(nil)
-                h.dim_effect(me.pos, FX.blast, me.alliance)
+                if c.hit_flags == 0 then
+                    h.dim_effect(me.pos, FX.blast, me.alliance)
+                end
                 battle.play_sound(SFX.blast)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -1041,7 +1043,7 @@ local PHARAOH_LASER_KIND = new.kind {
                             element = 0,
                             z = 0,
                             region = regions.single,
-                            hit_effect = sparks.blast,
+                            hit_effect = nil,
                             target = collision.hits_navis,
                             self_type = collision.attack,
                             damage = me.damage,

@@ -195,7 +195,7 @@ local ROLL_CTRL = new.kind {
                             element = 0,
                             z = 0x20_0000,
                             region = regions.single,
-                            hit_effect = sparks.roll,
+                            hit_effect = sparks.breaking,
                             target = collision.hits_navis,
                             self_type = collision.attack,
                             damage = if first then me.damage else 0,
@@ -374,7 +374,7 @@ local GUTSMAN_CTRL = new.kind {
                                             element = 0,
                                             z = 0,
                                             region = regions.single,
-                                            hit_effect = sparks.impact,
+                                            hit_effect = sparks.breaking,
                                             target = collision.hits_navis,
                                             self_type = collision.attack,
                                             damage = me.damage,
@@ -570,7 +570,7 @@ local AIRMAN_TORNADO_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.impact)
+            me.collision:set_hit_effect(sparks.breaking)
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
@@ -656,7 +656,7 @@ local QUICK_BOOMERANG_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.impact)
+            me.collision:set_hit_effect(sparks.breaking)
             me.collision:set_region(regions.single)
             me.collision:present()
             battle.play_sound(SFX.zapring)
@@ -1253,7 +1253,6 @@ local MAGNET_CLONE_KIND = new.kind {
                 me.pos = Vec3.new(int.i32(s.dest_x + vib), me.pos.y, 0)
             elseif me.timer >= 46 then
                 me.pos = Vec3.new(s.dest_x, me.pos.y, 0)
-                h.dim_effect(Vec3.new(s.dest_x, me.pos.y, 0x10_0000), FX.warp_out, me.alliance)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -1266,6 +1265,31 @@ local MAGNET_CLONE_KIND = new.kind {
 }
 
 type MagnetState = { tx: number, mirror_x: number, bipolar: boolean, start_x: number, dest_x: number }
+
+-- AE2E `0x08099F9E`: checks in-bounds + `PanelFlagCheck(mx, y, req=0, forbid=0x3E100000)`.
+-- Allows holes (`req=0`) and `RESERVED` panels (`0x80` is excluded from `forbid`), while
+-- rejecting missing panels, obstacles/floating flags (`0x30900000`), and other living actors.
+local function magnet_clone_panel_free(me: Object, x: number, y: number): boolean
+    if not field.valid(x, y) then
+        return false
+    end
+    local p = field.panel(x, y)
+    if not p or p.kind == "missing" then
+        return false
+    end
+    if bit32.btest(field.flags(x, y), 0x30900000) then
+        return false
+    end
+    local user = me.related1 or battle.player(me.alliance)
+    for s = 0, 1 do
+        for _, act in battle.alive_actors(s) do
+            if act ~= user and act.panel_x == x and act.panel_y == y then
+                return false
+            end
+        end
+    end
+    return true
+end
 
 local MAGNETMAN_CTRL = new.kind {
     id = "navis/magnetman-controller",
@@ -1298,7 +1322,7 @@ local MAGNETMAN_CTRL = new.kind {
                 s.tx = best_x
                 local mx = 2 * best_x - me.panel_x
                 s.mirror_x = mx
-                s.bipolar = h.panel_free_for_navi(me, mx, me.panel_y, false)
+                s.bipolar = magnet_clone_panel_free(me, mx, me.panel_y)
                 local tcx, _ = field.center(best_x, me.panel_y)
                 s.start_x = me.pos.x
                 s.dest_x = int.i32(tcx - dir * 0x1E_0000)
@@ -1313,6 +1337,8 @@ local MAGNETMAN_CTRL = new.kind {
                 end
                 me.timer = 0
                 me.phase_init = 4
+                me:update_sprite_while_dimmed()
+                return
             end
 
             me.timer += 1
@@ -1381,8 +1407,6 @@ local MAGNETMAN_CTRL = new.kind {
                         hit_mod = 3,
                         status = statuses.blind,
                     })
-                    local cx, cy = field.center(s.tx, me.panel_y)
-                    h.dim_effect(Vec3.new(cx, cy, 0), FX.elec, side)
                     battle.play_sound(SFX.magnet_clash)
                 end
             elseif me.timer > 35 and me.timer <= 45 then
@@ -1689,7 +1713,7 @@ local PACK1_CTRL = new.kind {
                         element = 0,
                         z = 0x08_0000,
                         region = regions.single,
-                        hit_effect = sparks.impact,
+                        hit_effect = sparks.breaking,
                         target = collision.hits_navis,
                         self_type = collision.slash,
                         damage = me.damage,
