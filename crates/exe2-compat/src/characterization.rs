@@ -31,7 +31,6 @@ pub(crate) struct BattleSummary {
     pub(crate) rng: u32,
 }
 
-#[allow(dead_code)]
 impl Exe2Harness {
     pub(crate) fn new() -> Self {
         Self { content: exe2_content() }
@@ -142,7 +141,7 @@ impl Exe2Harness {
                     if (p.alliance as usize) < 2 {
                         owned[p.alliance as usize] += 1;
                     }
-                    if p.kind == PanelType(0) || p.kind == PanelType(2) {
+                    if p.kind == PanelType(0) || p.kind == PanelType(1) || p.kind == PanelType(2) {
                         cracked_or_broken += 1;
                     }
                 }
@@ -170,4 +169,210 @@ fn exe2_characterization_harness_enters_fighting_deterministically() {
     }
     assert_eq!(Exe2Harness::summary(&b1), Exe2Harness::summary(&b2));
     assert_eq!(Exe2Harness::summary(&b1).hp, [1000, 1000]);
+}
+
+#[test]
+fn exe2_lib_helpers_cannon_swords_grab_guard_gauge_and_bombs() {
+    let h = Exe2Harness::new();
+
+    // 1. Cannon (`lib/cannon`) hits opponent in same row for 40 damage.
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["cannon"]);
+        for t in 0..60 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(Exe2Harness::hp(&b, 1), 960, "Cannon must deal 40 damage");
+    }
+
+    // 2. WideSwrd (`lib/swords`) at front column hits adjacent opponent for 80 damage.
+    {
+        let mut b = h.fight();
+        h.warp(&mut b, 0, 3, 2);
+        h.warp(&mut b, 1, 4, 2);
+        h.load_hand(&mut b, 0, &["wideswrd"]);
+        for t in 0..60 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(Exe2Harness::hp(&b, 1), 920, "WideSwrd must deal 80 damage");
+    }
+
+    // 3. AreaGrab (`lib/grab`) steals opponent's front column (9 -> 12 owned panels).
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["areagrab"]);
+        for t in 0..180 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        let s = Exe2Harness::summary(&b);
+        assert!(!s.dimmed, "AreaGrab must finish dimming");
+        assert_eq!(s.owned_panels, [12, 6], "AreaGrab must steal column 4");
+    }
+
+    // 4. Guard (`lib/guard`) blocks incoming Cannon and reflects shockwave onto attacker.
+    {
+        let mut b = h.fight();
+        h.warp(&mut b, 0, 3, 2);
+        h.warp(&mut b, 1, 4, 2);
+        h.load_hand(&mut b, 0, &["guard"]);
+        h.load_hand(&mut b, 1, &["cannon"]);
+        for t in 0..120 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, if t == 6 { keys::A } else { 0 });
+        }
+        assert_eq!(Exe2Harness::hp(&b, 0), 1000, "Guard must block Cannon");
+        assert!(Exe2Harness::hp(&b, 1) < 1000, "Guard reflection wave must damage attacker");
+    }
+
+    // 5. FstGauge & SloGauge (`lib/gauge_speed`) complete dimming cleanly.
+    for chip in ["fstgauge", "slogauge"] {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &[chip]);
+        for t in 0..180 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert!(!b.is_dimmed(), "{chip} must finish dimming");
+    }
+
+    // 6. MiniBomb (`lib/bombs` / `lib/spawners`) & DynaWave (`lib/projectile`).
+    {
+        let mut b = h.fight();
+        h.warp(&mut b, 0, 2, 2);
+        h.warp(&mut b, 1, 5, 2);
+        h.load_hand(&mut b, 0, &["minibomb"]);
+        for t in 0..90 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(Exe2Harness::hp(&b, 1), 950, "MiniBomb thrown 3 panels ahead must deal 50 damage");
+    }
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["dynawave"]);
+        for t in 0..120 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(Exe2Harness::hp(&b, 1), 910, "DynaWave must travel across row and deal 90 damage");
+    }
+}
+
+#[test]
+fn exe2_field_hotspot_chips_characterization() {
+    let h = Exe2Harness::new();
+
+    // 1. PanlOut1 breaks the panel directly ahead (3,2).
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["panlout1"]);
+        for t in 0..45 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(Exe2Harness::panel_type(&b, 3, 2), PanelType(1), "PanlOut1 must break (3,2) into a broken panel");
+    }
+
+    // 2. TimeBom1 spawns timebomb object and detonates via `lib/hitbox` damaging opponent.
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["timebom1"]);
+        let mut saw_bomb = false;
+        for t in 0..320 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+            saw_bomb |= h.count_kind(&b, "timebomb") > 0;
+        }
+        assert!(saw_bomb, "TimeBom1 must spawn timebomb");
+        assert!(!b.is_dimmed(), "TimeBom1 dimming must end");
+        assert!(Exe2Harness::hp(&b, 1) < 1000, "TimeBom1 detonation must hit opponent");
+    }
+
+    // 3. Mine spawns hidden mine-trap on enemy area and finishes dimming cleanly.
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["mine"]);
+        for t in 0..260 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert!(!b.is_dimmed(), "Mine must finish dimming");
+        assert_eq!(h.count_kind(&b, "mine-trap"), 1, "Mine must leave one mine-trap on field");
+    }
+
+    // 4. FrntSnsr deploys sensor obstacle and fires ray when opponent stands ahead.
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["frntsnsr"]);
+        let mut saw_sensor = false;
+        for t in 0..200 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+            saw_sensor |= h.count_kind(&b, "sensor") > 0;
+        }
+        assert!(saw_sensor, "FrntSnsr must deploy sensor");
+        assert!(Exe2Harness::hp(&b, 1) < 1000, "FrntSnsr must trigger on opponent in same row");
+    }
+
+    // 5. Remobit1 spawns remote box + drone and strikes/cracks enemy panels.
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["remobit1"]);
+        let mut saw_drone = false;
+        let mut saw_box = false;
+        for t in 0..240 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+            saw_drone |= h.count_kind(&b, "remobit-drone") > 0;
+            saw_box |= h.count_kind(&b, "remobit-box") > 0;
+        }
+        assert!(saw_box && saw_drone, "Remobit1 must spawn box and drone");
+        assert!(Exe2Harness::summary(&b).cracked_or_broken > 0, "Remobit1 drone must strike and crack/break enemy panels");
+    }
+
+    // 6. Geyser thrown 3 panels ahead into a hole at (5,2) erupts in a 3x3 area and hits P1 at (4,2).
+    {
+        let mut b = h.fight();
+        if let Some(p) = b.field.panel_mut(5, 2) {
+            p.kind = PanelType(1);
+            p.display_kind = PanelType(1);
+            p.flags &= !0x10;
+        }
+        h.warp(&mut b, 1, 4, 2);
+        h.load_hand(&mut b, 0, &["geyser"]);
+        for t in 0..120 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(Exe2Harness::hp(&b, 1), 800, "Geyser eruption from hole (5,2) must deal 200 damage to P1 at (4,2)");
+    }
+}
+
+#[test]
+fn exe2_pa_and_navis_part2_hotspots_characterization() {
+    let h = Exe2Harness::new();
+
+    // 1. LifeSrd1 (`chips/pa`) slashes 2x3 area ahead for 400 damage.
+    {
+        let mut b = h.fight();
+        h.warp(&mut b, 0, 3, 2);
+        h.warp(&mut b, 1, 5, 2);
+        h.load_hand(&mut b, 0, &["lifesrd1"]);
+        for t in 0..90 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert_eq!(Exe2Harness::hp(&b, 1), 600, "LifeSrd1 must deal 400 damage");
+    }
+
+    // 2. 2xHero (`chips/pa`) multi-hit dimmed PA deals damage and exits dimming cleanly.
+    {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &["2xhero"]);
+        for t in 0..540 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert!(!b.is_dimmed(), "2xHero must finish dimming");
+        assert!(Exe2Harness::hp(&b, 1) < 1000, "2xHero must damage opponent");
+    }
+
+    // 3. Part-2 Navi chips (`chips/navis/part2`): ThunMan, MagnetMn, PlanetMn, Bass.
+    for navi in ["thunman", "magnetmn", "planetmn", "bass"] {
+        let mut b = h.fight();
+        h.load_hand(&mut b, 0, &[navi]);
+        for t in 0..520 {
+            Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
+        }
+        assert!(!b.is_dimmed(), "{navi} must finish dimming cleanly");
+        assert!(Exe2Harness::hp(&b, 1) < 1000, "{navi} must damage opponent");
+    }
 }
