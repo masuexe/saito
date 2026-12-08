@@ -29,6 +29,9 @@ export type TrapKind =
 export type BattleSideState = {
     shadow_ticks: number,
     stone_ticks: number,
+    shock_ticks: number,
+    shock_last_x: number,
+    shock_last_y: number,
     drop_down_ticks: number,
     pop_up_ticks: number,
     pop_up_chip_active: boolean,

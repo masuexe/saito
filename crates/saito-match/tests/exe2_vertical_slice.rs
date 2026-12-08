@@ -2011,7 +2011,7 @@ fn exe2_batch2_navis_and_gospel_rom_fidelity() {
         assert!(b_hit.collision.get(ch).status_timers[timer::BLIND] > 0, "MagnetMn V3 must inflict 300f Blind!");
     }
 
-    // 7. ToadMan V3 (`90`f Paralyze via Mask `0x30` bit `0x01`, NOT Freeze!) & ThunMan V3 (`x + 3` col `180`f Bubble + panel break)!
+    // 7. ToadMan V3 (`90`f Paralyze via Mask `0x30` bit `0x01`, NOT Freeze!) & ThunMan V3 (`x + 3` col `180`f Step-Shock + panel break, no Bubble crash)!
     {
         let mut b_toad = launch_single_navi("toadmanv3", 'T', &base);
         let p1t = b_toad.player(1).unwrap();
@@ -2028,10 +2028,13 @@ fn exe2_batch2_navis_and_gospel_rom_fidelity() {
         run_until_undim(&mut b_thun, 220);
         assert_eq!(b_thun.objects.get(p1u).hp, 820);
         let cu = b_thun.objects.get(p1u).collision.unwrap();
-        assert!(b_thun.collision.get(cu).status_timers[timer::BUBBLE] > 0, "ThunMan V3 must inflict 180f Bubble!");
+        assert_eq!(b_thun.collision.get(cu).status_timers[timer::BUBBLE], 0, "ThunMan V3 must NOT inflict EXE6 Bubble!");
         let broken_kind = b_thun.field.panel(5, 1).unwrap().kind;
         let normal_kind = b_thun.field.panel(1, 1).unwrap().kind;
         assert_ne!(broken_kind, normal_kind, "ThunMan V3 must break unoccupied panels in column x + 3!");
+        for _ in 0..220 {
+            b_thun.tick(&[idle.clone(), idle.clone()], TickEvents::default());
+        }
     }
 
     // 8. Bass V3 (`70` x `20` waves): NEVER strips `LifeAur3` (`200` threshold blocks every `70`-dmg wave intact)!
@@ -7652,5 +7655,205 @@ fn exe2_s267_to_s270_remobit_bow_sword_and_navi_dimming_fixes() {
                 "{chip}: Navi must finish leave pose + POST_WAIT after projectile finishes (last_proj={lp}, undim={undim})"
             );
         }
+    }
+}
+
+#[test]
+fn exe2_s285_thunman_step_shock_no_crash_and_rom_mechanics() {
+    use saito_battle::collision::f1;
+
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+    let idle = PlayerTick::default();
+    let idle_pair = [idle.clone(), idle.clone()];
+    let make_single = |entries: &[(&str, char)], reg: Option<u8>| -> Side {
+        let mut s = base.clone();
+        s.set_folder(&content, &make_folder(&content, entries, ("cannon", 'A'), reg)).unwrap();
+        s
+    };
+
+    // 1. All 3 ThunMan tiers (`80 / 130 / 180` Elec): break unoccupied `x + 3` panels, never spawn `engine/bubble-visual`,
+    //    and never panic across 260 post-undim ticks or follow-up hits.
+    for (chip, dmg) in [("thunman", 80u16), ("thunmanv2", 130u16), ("thunmanv3", 180u16)] {
+        let p0 = make_single(&[(chip, '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        let p1 = b.player(1).unwrap();
+        let start_hp = b.objects.get(p1).hp;
+
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_dim = b.is_dimmed();
+        for _ in 0..300 {
+            b.tick(&idle_pair, TickEvents::default());
+            assert!(
+                !b.objects.in_order().any(|o| b.kind_key(o) == "engine/bubble-visual"),
+                "{chip} must never spawn engine/bubble-visual"
+            );
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(saw_dim, "{chip} must dim");
+        assert_eq!(b.objects.get(p1).hp, start_hp - dmg, "{chip} must deal {dmg} Elec");
+        let c1 = b.objects.get(p1).collision.unwrap();
+        assert_eq!(b.collision.get(c1).status_timers[timer::BUBBLE], 0);
+        assert_eq!(b.collision.get(c1).f1 & f1::BUBBLED, 0);
+        let normal_kind = b.field.panel(1, 1).unwrap().kind;
+        assert_ne!(b.field.panel(5, 1).unwrap().kind, normal_kind, "{chip} must break (5, 1)");
+        assert_ne!(b.field.panel(5, 3).unwrap().kind, normal_kind, "{chip} must break (5, 3)");
+
+        // Run 260 post-undim ticks (clearing both 120f mercy FLASH and 180f Step-Shock) without panicking,
+        // then confirm a follow-up buster hit connects cleanly.
+        for _ in 0..260 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..15 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p1).hp, start_hp - dmg - 5);
+    }
+
+    // 2. Step-Shock yellow flash (`0x03FF` alternating every 2 frames), +10 Null + flinch (no mercy flash) on step,
+    //    and clean expiration after 180 undimmed frames.
+    {
+        let p0 = make_single(&[("thunman", '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        let p1 = b.player(1).unwrap();
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_dim = b.is_dimmed();
+        for _ in 0..300 {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        let hp_after_hit = b.objects.get(p1).hp;
+        assert_eq!(hp_after_hit, 920);
+
+        let mut shaders = Vec::new();
+        for _ in 0..8 {
+            b.tick(&idle_pair, TickEvents::default());
+            shaders.push(b.objects.sprite(p1).look.color_shader);
+        }
+        assert!(shaders.contains(&0x03FF), "Step-Shock must flash yellow 0x03FF: {shaders:?}");
+        assert!(shaders.contains(&0), "Step-Shock yellow flash must alternate off: {shaders:?}");
+
+        // Wait for ThunMan's 120f mercy FLASH to expire while Step-Shock (~180f) is still active.
+        let mut flash_wait = 0;
+        while b.collision.get(b.objects.get(p1).collision.unwrap()).status_timers[timer::FLASH] > 0 && flash_wait < 140 {
+            b.tick(&idle_pair, TickEvents::default());
+            flash_wait += 1;
+        }
+        assert!(flash_wait < 140, "ThunMan mercy flash must expire while Step-Shock is still active");
+
+        // Stepping to (4, 2) deals 10 Null damage and flinches without granting mercy flash.
+        b.tick(&[idle.clone(), PlayerTick { held: keys::RIGHT, ..Default::default() }], TickEvents::default());
+        let mut flinched = false;
+        for _ in 0..20 {
+            b.tick(&idle_pair, TickEvents::default());
+            let c1 = b.objects.get(p1).collision.unwrap();
+            if b.collision.get(c1).f1 & f1::FLINCHING != 0 {
+                flinched = true;
+            }
+        }
+        assert_eq!(b.objects.get(p1).panel.x, 4);
+        assert_eq!(b.objects.get(p1).hp, hp_after_hit - 10, "stepping while Step-Shocked must deal 10 Null damage");
+        assert!(flinched, "Step-Shock step damage must flinch (hit_mod = 1)");
+        let c1 = b.objects.get(p1).collision.unwrap();
+        assert_eq!(b.collision.get(c1).status_timers[timer::FLASH], 0, "Step-Shock step hit must grant no mercy flash");
+
+        // Run past remaining ~50f of the 180f Step-Shock duration.
+        for _ in 0..90 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.objects.sprite(p1).look.color_shader, 0, "yellow flash must end after 180 undimmed frames");
+
+        // Stepping back to (5, 2) after expiration must deal 0 damage.
+        b.tick(&[idle.clone(), PlayerTick { held: keys::LEFT, ..Default::default() }], TickEvents::default());
+        for _ in 0..15 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p1).panel.x, 5);
+        assert_eq!(b.objects.get(p1).hp, hp_after_hit - 10, "expired Step-Shock must deal 0 damage on step");
+    }
+
+    // 3. Defensive gates (`barrier` and `invis1`) prevent Step-Shock application.
+    for defense_chip in ["barrier", "invis1"] {
+        let p0 = make_single(&[("thunman", '*'); 6], Some(0));
+        let p1 = make_single(&[(defense_chip, '*'); 6], Some(0));
+        let mut m = Match { sides: [p0, p1], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut b = Battle::new(m.round(&content, 1), content.clone());
+        let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+        let (mut picked0, mut picked1) = (false, false);
+        for _ in 0..500 {
+            let t0 = if let Some(scr) = b.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
+                if scr.phase.is_picking() && !picked0 {
+                    picked0 = true;
+                    PlayerTick { choice: Some(ScreenChoice::Pick(0)), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            let t1 = if let Some(scr) = b.custom.sides[1].screen.as_ref().filter(|s| s.phase.chooses()) {
+                if scr.phase.is_picking() && !picked1 {
+                    picked1 = true;
+                    PlayerTick { choice: Some(ScreenChoice::Pick(0)), ..Default::default() }
+                } else {
+                    ok.clone()
+                }
+            } else {
+                idle.clone()
+            };
+            b.tick(&[t0, t1], TickEvents::default());
+            if !b.paused && b.round.battle_time > 15 {
+                b.tick(&idle_pair, TickEvents::default());
+                break;
+            }
+        }
+        let p1_ref = b.player(1).unwrap();
+        let hp_before = b.objects.get(p1_ref).hp;
+
+        // Arm defense on p1 first, then fire ThunMan from p0.
+        b.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        let mut saw_d = b.is_dimmed();
+        for _ in 0..160 {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() {
+                saw_d = true;
+            } else if saw_d {
+                break;
+            }
+        }
+        for _ in 0..5 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_t = b.is_dimmed();
+        for _ in 0..300 {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() {
+                saw_t = true;
+            } else if saw_t {
+                break;
+            }
+        }
+        assert_eq!(b.objects.get(p1_ref).hp, hp_before, "{defense_chip} must block ThunMan damage");
+        for _ in 0..4 {
+            b.tick(&idle_pair, TickEvents::default());
+            assert_eq!(b.objects.sprite(p1_ref).look.color_shader, 0, "{defense_chip} must block Step-Shock flash");
+        }
+        b.tick(&[idle.clone(), PlayerTick { held: keys::RIGHT, ..Default::default() }], TickEvents::default());
+        for _ in 0..15 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p1_ref).hp, hp_before, "{defense_chip} must block Step-Shock step damage");
     }
 }
