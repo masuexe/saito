@@ -1398,8 +1398,8 @@ msgctxt "name-helper"
 msgid "Space"
 msgstr "空格"
 
-msgid "Builder ▸"
-msgstr "积木拼装 ▸"
+msgid "Builder"
+msgstr "积木拼装"
 
 msgid "Build naming assistant"
 msgstr "构筑命名助手"

@@ -1381,8 +1381,8 @@ msgctxt "name-helper"
 msgid "Space"
 msgstr "공백"
 
-msgid "Builder ▸"
-msgstr "조립기 ▸"
+msgid "Builder"
+msgstr "조립기"
 
 msgid "Build naming assistant"
 msgstr "빌드 이름 도우미"

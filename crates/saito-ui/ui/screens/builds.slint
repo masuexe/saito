@@ -11,7 +11,7 @@
 import { Theme, I18n } from "../theme.slint";
 import { Nav, Focusable } from "../nav.slint";
 import { Shell, Page, PadButton, Hint, DialogFrame } from "../shell.slint";
-import { TabBar, Tab, Rule, Label, Select, Button, ButtonKind, Field, ListView, RowTouch } from "../widgets.slint";
+import { TabBar, Tab, Rule, Label, Select, Button, ButtonKind, Field, ListView, RowTouch, ArrowRight } from "../widgets.slint";
 import { Tween } from "../motion.slint";
 import { VersionTag } from "../build.slint";
 import { NaviView, NaviTab, NaviOverlay } from "builds/navi.slint";
@@ -847,22 +847,35 @@ component BuildNamePopup inherits Rectangle {
         adv-btn := Rectangle {
             x: parent.width - 12px - self.width;
             y: 276px;
-            width: adv-lbl.preferred-width + 16px;
+            width: adv-row.preferred-width + 16px;
             height: 26px;
             background: adv-hit.has-hover ? Theme.cursor : Theme.tint;
             border-width: 1px;
             border-color: Theme.cursor;
 
-            adv-lbl := Text {
+            adv-row := HorizontalLayout {
+                x: 0px;
+                y: 0px;
                 width: parent.width;
                 height: parent.height;
-                text: @tr("Builder ▸");
-                color: adv-hit.has-hover ? Theme.action-ink : Theme.cursor;
-                font-family: Theme.body;
-                font-size: 11px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+                spacing: 5px;
+                alignment: center;
+
+                Text {
+                    text: @tr("Builder");
+                    color: adv-hit.has-hover ? Theme.action-ink : Theme.cursor;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                ArrowRight {
+                    y: (parent.height - self.height) / 2;
+                    width: 4px;
+                    height: 7px;
+                    fill: adv-hit.has-hover ? Theme.action-ink : Theme.cursor;
+                }
             }
 
             adv-hit := Focusable {

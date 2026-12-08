@@ -1400,8 +1400,8 @@ msgctxt "name-helper"
 msgid "Space"
 msgstr "空白"
 
-msgid "Builder ▸"
-msgstr "詳細作成 ▸"
+msgid "Builder"
+msgstr "詳細作成"
 
 msgid "Build naming assistant"
 msgstr "構築ネーミング支援"
