@@ -17,6 +17,8 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(test)]
+mod characterization;
 pub mod codec;
 pub mod export;
 pub mod import;
