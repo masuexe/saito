@@ -48,6 +48,43 @@ pub(crate) fn bitrate(video: &Video) -> u32 {
     (video.width as f64 * video.height as f64 * timescale as f64 / frame as f64 * BITS_PER_PIXEL).min(MOST_BITRATE) as u32
 }
 
+/// The lowest H.264 level (as two uppercase hex digits of `level_idc`, Table A-1) that fits `video`'s frame size
+/// and macroblock rate, for codecs that ask for an explicit `avc1.PPCCLL` string (WebCodecs).
+#[cfg_attr(not(any(web, test)), allow(dead_code))]
+pub(crate) fn h264_level(video: &Video) -> &'static str {
+    let mbs = video.width.div_ceil(16) as u64 * video.height.div_ceil(16) as u64;
+    let (frame, timescale) = video.frame_time;
+    let mbps = mbs as f64 * timescale as f64 / frame.max(1) as f64;
+    if mbs <= 8_704 && mbps <= 522_240.0 {
+        "2A" // 4.2 (up to 6x single, 4x side-by-side)
+    } else if mbs <= 22_080 && mbps <= 589_824.0 {
+        "32" // 5.0 (8x single: 1920x1280)
+    } else if mbs <= 36_864 && mbps <= 983_040.0 {
+        "33" // 5.1 (6x side-by-side: 2880x960)
+    } else if mbs <= 36_864 && mbps <= 2_073_600.0 {
+        "34" // 5.2 (8x side-by-side: 3840x1280)
+    } else {
+        "3C" // 6.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn h264_level_covers_all_export_scales() {
+        let frame_time = (4389, 262_144);
+        let level = |w, h| h264_level(&Video { width: w, height: h, frame_time });
+        assert_eq!(level(960, 640), "2A");
+        assert_eq!(level(1440, 960), "2A");
+        assert_eq!(level(1920, 640), "2A");
+        assert_eq!(level(1920, 1280), "32");
+        assert_eq!(level(2880, 960), "33");
+        assert_eq!(level(3840, 1280), "34");
+    }
+}
+
 /// The platform's codecs at work: a picture's and a sound track's each. Every codec is asked for H.264 with no frame
 /// reordering (no B-frames), so its frames come out in the order they go in, which is the order they are shown, and
 /// a key frame at least every [`KEY_FRAMES`] frames; and for AAC (or, where a browser has none, Opus) at

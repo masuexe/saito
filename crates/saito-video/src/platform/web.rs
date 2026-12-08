@@ -47,6 +47,7 @@ struct Spec {
     /// How many sound tracks (none: no sound).
     tracks: usize,
     bitrate: u32,
+    level: &'static str,
 }
 
 enum Msg {
@@ -78,7 +79,15 @@ impl Encoder {
     /// codecs.
     fn start(video: Video, audio: Option<Audio>) -> Result<Encoder, Error> {
         let (frame, timescale) = video.frame_time;
-        let spec = Spec { width: video.width, height: video.height, frame, timescale, tracks: audio.map_or(0, |a| a.tracks), bitrate: codecs::bitrate(&video) };
+        let spec = Spec {
+            width: video.width,
+            height: video.height,
+            frame,
+            timescale,
+            tracks: audio.map_or(0, |a| a.tracks),
+            bitrate: codecs::bitrate(&video),
+            level: codecs::h264_level(&video),
+        };
         let (frames, taken) = mpsc::sync_channel(QUEUE);
         let (tell, said) = mpsc::channel();
         saito_threads::spawn_async("video", move || {
@@ -352,11 +361,12 @@ impl Session {
             })
             .into_js_value()
         };
-        // H.264 at level 4.2 (two pictures side by side at four times the frame, 60 a second): High, Main, else the
-        // constrained baseline every encoder has.
+        // H.264 at the lowest level fitting the picture's size and rate: High, Main, else the constrained baseline
+        // every encoder has.
         let mut config = None;
-        for codec in ["avc1.64002A", "avc1.4D402A", "avc1.42E02A"] {
-            let c = web_sys::VideoEncoderConfig::new(codec, spec.height, spec.width);
+        for profile in ["6400", "4D40", "42E0"] {
+            let codec = format!("avc1.{profile}{}", spec.level);
+            let c = web_sys::VideoEncoderConfig::new(&codec, spec.height, spec.width);
             c.set_bitrate(spec.bitrate);
             c.set_framerate(1e6 / frame_us);
             c.set_latency_mode(web_sys::LatencyMode::Quality);

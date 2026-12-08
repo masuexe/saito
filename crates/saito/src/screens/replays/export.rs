@@ -33,7 +33,7 @@ use std::sync::{Arc, Mutex};
 /// The sizes offered, in multiples of the frame's 240 by 160, and the one chosen at first. They are even: an
 /// MP4 keeps its color at half the resolution, and at an odd multiple every pixel's edge fringes
 /// (docs/frontend.md §8, "Video").
-const SIZES: [u32; 3] = [2, 4, 6];
+const SIZES: [u32; 4] = [2, 4, 6, 8];
 const FIRST_SIZE: usize = 1;
 
 /// The export mode's controls' scope (`Nav::open`): the keys go through them alone while it is on.
@@ -805,11 +805,15 @@ mod tests {
     /// The sizes offered are even multiples of the frame, the first one four times.
     #[test]
     fn the_sizes_are_even() {
+        assert_eq!(SIZES, [2, 4, 6, 8]);
         assert!(SIZES.iter().all(|s| s % 2 == 0));
         assert_eq!(SIZES[FIRST_SIZE], 4);
         assert_eq!(Export::size_label(4, Sides::One), "960 × 640 (4×)");
         assert_eq!(Export::size_label(4, Sides::Both), "960 × 640 (4×)");
         assert_eq!(Export::size_label(4, Sides::SideBySide), "1920 × 640 (4×)");
+        assert_eq!(Export::size_label(8, Sides::One), "1920 × 1280 (8×)");
+        assert_eq!(Export::size_label(8, Sides::Both), "1920 × 1280 (8×)");
+        assert_eq!(Export::size_label(8, Sides::SideBySide), "3840 × 1280 (8×)");
         assert_eq!(SIDES, [Sides::One, Sides::Both, Sides::SideBySide], "the Sides switch's order");
     }
 }
