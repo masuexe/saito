@@ -1400,6 +1400,8 @@ fn to_ui_pad_layout(layout: &TouchPadLayout) -> saito_ui::PadLayout {
         r: to_ui_pad_pos(&layout.r),
         select: to_ui_pad_pos(&layout.select),
         start: to_ui_pad_pos(&layout.start),
+        back_special: to_ui_pad_pos(&layout.back_special),
+        modern: to_ui_pad_pos(&layout.modern),
     }
 }
 
@@ -2113,7 +2115,7 @@ impl App {
     fn edit_touch_layout(&mut self, edit: TouchLayoutEdit) {
         match edit {
             TouchLayoutEdit::Select(idx) => {
-                let clamped = idx.clamp(0, 6);
+                let clamped = idx.clamp(0, 8);
                 let ui = self.shell.ui();
                 let view = ui.global::<saito_ui::SettingsView>();
                 if view.get_touch_selected() != clamped {

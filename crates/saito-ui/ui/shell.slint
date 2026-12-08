@@ -140,7 +140,7 @@ export struct PadControlPos {
     scale: float,
 }
 
-// Custom virtual touch pad layout for all seven movable controls in one orientation.
+// Custom virtual touch pad layout for all nine movable controls in one orientation.
 export struct PadLayout {
     dpad: PadControlPos,
     a: PadControlPos,
@@ -149,6 +149,8 @@ export struct PadLayout {
     r: PadControlPos,
     select: PadControlPos,
     start: PadControlPos,
+    back-special: PadControlPos,
+    modern: PadControlPos,
 }
 
 // Pure geometry helpers shared by the live battle pad and the Settings layout editor.
@@ -432,8 +434,8 @@ export global Shell {
     callback touch-modern(bool);
     callback touch-back-special(bool);
     // Customizable offsets and scale multipliers for the mobile virtual touch pad (`Settings::touch_pad_layout`).
-    in property <PadLayout> portrait-pad-layout: { dpad: { scale: 1 }, a: { scale: 1 }, b: { scale: 1 }, l: { scale: 1 }, r: { scale: 1 }, select: { scale: 1 }, start: { scale: 1 } };
-    in property <PadLayout> landscape-pad-layout: { dpad: { scale: 1 }, a: { scale: 1 }, b: { scale: 1 }, l: { scale: 1 }, r: { scale: 1 }, select: { scale: 1 }, start: { scale: 1 } };
+    in property <PadLayout> portrait-pad-layout: { dpad: { scale: 1 }, a: { scale: 1 }, b: { scale: 1 }, l: { scale: 1 }, r: { scale: 1 }, select: { scale: 1 }, start: { scale: 1 }, back-special: { scale: 1 }, modern: { scale: 1 } };
+    in property <PadLayout> landscape-pad-layout: { dpad: { scale: 1 }, a: { scale: 1 }, b: { scale: 1 }, l: { scale: 1 }, r: { scale: 1 }, select: { scale: 1 }, start: { scale: 1 }, back-special: { scale: 1 }, modern: { scale: 1 } };
     // Library search matching toggles (`Settings::search_match_description` & `search_fuzzy_multilang`, S-197).
     in property <bool> search-match-description: false;
     in property <bool> search-fuzzy-multilang: true;

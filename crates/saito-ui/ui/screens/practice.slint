@@ -602,8 +602,16 @@ export component PracticeInputs inherits Rectangle {
     property <bool> overlay: Theme.phone-app && !Theme.phone;
     property <bool> overlay-no-pad: self.overlay && !Shell.landscape-pad;
     property <length> u: self.height / 100;
-    property <length> picture-right: Shell.picture-width > 0 ? Shell.picture-x + Shell.picture-width : self.width;
-    property <length> right-gutter: max(0px, self.width - self.picture-right);
+    property <length> left-gutter: Shell.picture-width > 0 ? Shell.picture-x : 0px;
+    property <length> l-h: PadMath.fit-h(10.5 * root.u, Shell.landscape-pad-layout.l.scale, self.height);
+    property <length> l-bottom: PadMath.place-y(
+        3 * root.u,
+        10.5 * root.u,
+        self.l-h,
+        Shell.landscape-pad-layout.l.dy,
+        0px,
+        self.height,
+    ) + self.l-h;
     property <length> desktop-right: Shell.battle-full
         ? self.width - 16px
         : Shell.picture-room-x + Shell.picture-x + Shell.picture-width - 8px;
@@ -611,11 +619,11 @@ export component PracticeInputs inherits Rectangle {
         ? (PracticeView.getting-ready.shown ? self.height - 16px - 30px - 6px : self.height - 16px)
         : Shell.picture-room-y + Shell.picture-y + Shell.picture-height - 8px;
     property <length> col-x: root.overlay-no-pad
-        ? min(self.width - 112px - 2 * root.u, max(root.picture-right + (root.right-gutter - 112px) / 2, self.width - 112px - 3 * root.u))
-        : (self.width + 21 * root.u) / 2 + 3 * root.u;
-    property <length> overlay-bottom: root.overlay-no-pad
-        ? self.height - 3 * root.u - 8.5 * root.u - 6px
-        : self.height - 3 * root.u;
+        ? max(2 * root.u, (root.left-gutter - 112px) / 2)
+        : 3 * root.u;
+    property <length> overlay-top: root.overlay-no-pad
+        ? 3 * root.u
+        : min(self.l-bottom + 6px, self.height * 0.40);
 
     // Desktop (fullscreen or embedded in waiting lobby): bottom-right compact strip + upward history.
     if !Theme.phone && !root.overlay: Rectangle {
@@ -646,15 +654,15 @@ export component PracticeInputs inherits Rectangle {
         }
     }
 
-    // Mobile landscape: narrow 2-tier strip + upward 5-row history in the right gutter / safe footer slot.
+    // Mobile landscape: under L (with virtual pad) or top-left gutter (without virtual pad), expanding downward (S-275).
     if root.overlay: Rectangle {
         overlay-pill := InputTogglePill {
             expanded: Shell.battle-inputs-expanded;
-            opens-down: false;
+            opens-down: true;
             width: 112px;
             height: 22px;
             x: root.col-x;
-            y: root.overlay-bottom - self.height;
+            y: root.overlay-top;
         }
 
         if Shell.battle-inputs-expanded: Rectangle {
@@ -662,7 +670,7 @@ export component PracticeInputs inherits Rectangle {
                 compact: true;
                 narrow: true;
                 x: root.col-x;
-                y: overlay-pill.y - 4px - self.height;
+                y: overlay-pill.y + overlay-pill.height + 4px;
                 held-top: PracticeView.held-yours;
                 held-bottom: PracticeView.held-dummys;
             }
@@ -672,7 +680,7 @@ export component PracticeInputs inherits Rectangle {
                 narrow: true;
                 max-rows: 5;
                 x: root.col-x;
-                y: max(4px, overlay-live.y - 4px - self.height);
+                y: overlay-live.y + overlay-live.height + 4px;
                 items: Shell.battle-input-history;
             }
         }

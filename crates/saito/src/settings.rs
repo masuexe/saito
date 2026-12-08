@@ -72,6 +72,10 @@ pub struct TouchPadLayout {
     pub select: TouchControlLayout,
     #[serde(skip_serializing_if = "TouchControlLayout::is_default")]
     pub start: TouchControlLayout,
+    #[serde(skip_serializing_if = "TouchControlLayout::is_default")]
+    pub back_special: TouchControlLayout,
+    #[serde(skip_serializing_if = "TouchControlLayout::is_default")]
+    pub modern: TouchControlLayout,
 }
 
 impl TouchPadLayout {
@@ -84,6 +88,8 @@ impl TouchPadLayout {
             4 => &mut self.r,
             5 => &mut self.select,
             6 => &mut self.start,
+            7 => &mut self.back_special,
+            8 => &mut self.modern,
             _ => return None,
         })
     }
@@ -97,6 +103,8 @@ impl TouchPadLayout {
             r: self.r.sanitized(),
             select: self.select.sanitized(),
             start: self.start.sanitized(),
+            back_special: self.back_special.sanitized(),
+            modern: self.modern.sanitized(),
         }
     }
 
@@ -1493,5 +1501,27 @@ mod tests {
         assert!(missing.auto_upload_replays);
         let explicit_off: Settings = toml::from_str("auto_upload_replays = false\n").unwrap();
         assert!(!explicit_off.auto_upload_replays);
+    }
+
+    #[test]
+    fn touch_pad_layout_includes_assist_controls() {
+        let mut layout = TouchPadLayout::default();
+        assert!(layout.is_default());
+        assert!(layout.get_mut(7).is_some());
+        assert!(layout.get_mut(8).is_some());
+        assert!(layout.get_mut(9).is_none());
+
+        *layout.get_mut(7).unwrap() = TouchControlLayout { dx: -0.25, dy: 0.15, scale: 1.2 };
+        *layout.get_mut(8).unwrap() = TouchControlLayout { dx: 2.0, dy: -2.0, scale: 3.0 };
+        let sanitized = layout.sanitized();
+        assert_eq!(sanitized.back_special, TouchControlLayout { dx: -0.25, dy: 0.15, scale: 1.2 });
+        assert_eq!(sanitized.modern, TouchControlLayout { dx: 1.0, dy: -1.0, scale: TOUCH_SCALE_MAX });
+
+        let mut s = Settings::default();
+        s.touch_pad_layout.portrait = sanitized;
+        let encoded = toml::to_string(&s).unwrap();
+        let decoded: Settings = toml::from_str(&encoded).unwrap();
+        assert_eq!(decoded.touch_pad_layout.portrait.back_special, sanitized.back_special);
+        assert_eq!(decoded.touch_pad_layout.portrait.modern, sanitized.modern);
     }
 }
