@@ -35,7 +35,7 @@ fn localized_move_name(key: &str, code: &str) -> &'static str {
         "wideswrd" => Some(["WideSwrd", "宽剑", "ワイドソード", "와이드소드"]),
         "lifeswrd" => Some(["LifeSwrd", "梦之剑", "ドリームソード", "드림소드"]),
         "sonicbom" => Some(["SonicBom", "音速爆击", "ソニックブーム", "소닉붐"]),
-        "elemsonic" => Some(["ElemSonic", "属性音速波", "エレメンタルソニック", "엘리멘탈 소닉"]),
+        "elemsonic" => Some(["ElemSonic", "元素音速波", "エレメンタルソニック", "엘리멘탈 소닉"]),
         "crosswrd" => Some(["CrossSwrd", "十字剑", "クロスソード", "크로스소드"]),
         "sprsonic" => Some(["SprSonic", "超级音速", "スーパーソニック", "슈퍼소닉"]),
         "dbldream" => Some(["DblDream", "双重梦幻", "ダブルドリーム", "더블드림"]),
@@ -90,6 +90,7 @@ mod tests {
                 }
             }
         }
+        assert_eq!(localized_move_name("elemsonic", "zh-Hans"), "元素音速波");
         assert!(preset_by_id("exe3/varswrd-elemsonic").is_some());
         assert_eq!(presets_for_game("exe3").len(), 9);
     }
