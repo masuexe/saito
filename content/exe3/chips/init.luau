@@ -5,6 +5,7 @@ local merge = require("@exelib/merge")
 
 return merge {
     require("@self/airshot"),
+    require("@self/airstrm"),
     require("@self/anti"),
     require("@self/barrier"),
     require("@self/bomb"),
@@ -19,9 +20,11 @@ return merge {
     require("@self/instruments"),
     require("@self/invalid"),
     require("@self/invis"),
+    require("@self/lavacan"),
     require("@self/magnum"),
     require("@self/mega"),
     require("@self/metagel"),
+    require("@self/meteor"),
     require("@self/navis"),
     require("@self/nrthwind"),
     require("@self/pa"),
