@@ -10,6 +10,7 @@ local anims = require("../lib/anims")
 local collision = require("../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local gauge_speed = require("../lib/gauge_speed")
+local geddon = require("@self/geddon")
 local grab = require("../lib/grab")
 local hitbox = require("../lib/hitbox")
 local panel_changer = require("@exelib/panel_changer")
@@ -45,7 +46,7 @@ local APPEAR_SOUND = asset.sound("appear")
 local RECOVER_SOUND = asset.sound("sfx-recover") -- SFX `0x72`
 local FADE_SOUND = asset.sound("fade")
 local CRACK_SOUND = asset.sound("panel-crack")
-local QUAKE_SOUND = asset.sound("quake")
+local HIT_SOUND = asset.sound("hit") -- SFX `0x6F`
 local PRISM_LAND_SOUND = asset.sound("prism-land") -- SFX `0x7E`
 local WIND_SOUND = asset.sound("wind")
 local POISON_SOUND = asset.sound("poison-cloud")
@@ -196,41 +197,7 @@ local UTIL_CTRL = new.kind {
             if me.phase_init == 0 then
                 s.waves_left = 0
                 s.unit_dmg = 0
-                if s.mode == 1 then
-                    -- Geddon1: crack all unoccupied solid panels!
-                    for y = 1, 3 do
-                        for x = 1, 6 do
-                            field.crack(x, y)
-                        end
-                    end
-                    battle.play_sound(QUAKE_SOUND)
-                    battle.shake_camera(1, 24)
-                elseif s.mode == 2 then
-                    -- Geddon2: break all unoccupied solid panels!
-                    for y = 1, 3 do
-                        for x = 1, 6 do
-                            if field.break_empty(x, y) then
-                                local cx, cy = field.center(x, y)
-                                local fx = battle.effect(Vec3.new(cx, cy, 0), PUFF_FX)
-                                if fx then
-                                    fx.run_while_dimmed = true
-                                end
-                            end
-                        end
-                    end
-                    battle.play_sound(CRACK_SOUND)
-                    battle.shake_camera(2, 30)
-                elseif s.mode == 3 then
-                    -- Geddon3 (`0x080C4EC8`): convert ALL solid non-hole panels into Poison swamp!
-                    for y = 1, 3 do
-                        for x = 1, 6 do
-                            if field.solid(x, y) then
-                                field.overwrite(x, y, "poison")
-                            end
-                        end
-                    end
-                    battle.play_sound(POISON_SOUND)
-                elseif s.mode == 4 then
+                if s.mode == 4 then
                     -- Repair: restore own-area non-missing panels back to Normal!
                     for y = 1, 3 do
                         for x = 1, 6 do
@@ -1756,13 +1723,7 @@ local CATCHER_UFO_KIND = new.kind {
             c:remove()
             me.sprite.white = false
             local s = me.state :: CatcherUfoState
-            if not s.retreating then
-                if me:take_damage(0) < 0 then
-                    me.hp = 0
-                end
-                me:hit_spark()
-            end
-            if battle.over() or me.hp == 0 then
+            if battle.over() then
                 c:set_region(nil)
                 local chip_fx = me.related1
                 if chip_fx and chip_fx.active then
@@ -1803,7 +1764,9 @@ local CATCHER_UFO_KIND = new.kind {
                 return
             end
 
-            -- Check contact with an enemy Navi (or obstacle) on `(me.panel_x, me.panel_y)`:
+            -- AE2E `Atk67` (`0x080B360C..0x080B3632`): check body/obstacle contact FIRST (`0x3E000000`);
+            -- only if no contact occurred does incoming damage (`total_damage > 0`) destroy the UFO
+            -- with `SFX 0x6F` + `Eff00[0]` explosion (`0x080B345E`)!
             local opp_side = bit32.bxor(me.alliance, 1)
             local touched = false
             local stole = false
@@ -1852,6 +1815,25 @@ local CATCHER_UFO_KIND = new.kind {
                 s.retreating = true
                 s.vx = dir * 0x02_0000
                 me:update_sprite()
+                return
+            end
+
+            if me:take_damage(0) < 0 then
+                me.hp = 0
+            end
+            me:hit_spark()
+            if me.hp == 0 then
+                battle.play_sound(HIT_SOUND)
+                battle.effect(me.pos, BLAST_FX)
+                c:set_region(nil)
+                local chip_fx = me.related1
+                if chip_fx and chip_fx.active then
+                    chip_fx.visible = false
+                    chip_fx:set_lifecycle("destroy")
+                end
+                me.related1 = nil
+                me.visible = false
+                me:set_lifecycle("destroy")
                 return
             end
 
@@ -2115,7 +2097,7 @@ local geddon1: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
-    dimming = util_hook(1),
+    dimming = geddon.geddon1,
 }
 
 local geddon2: Chip = {
@@ -2129,7 +2111,7 @@ local geddon2: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
-    dimming = util_hook(2),
+    dimming = geddon.geddon2,
 }
 
 local geddon3: Chip = {
@@ -2143,7 +2125,7 @@ local geddon3: Chip = {
     hit_param = 0,
     lockout = 0,
     flags = { "dimming", "standard_library", "library" },
-    dimming = util_hook(3),
+    dimming = geddon.geddon3,
 }
 
 local magline: Chip = {

@@ -1433,6 +1433,10 @@ pub struct IntakeRules {
     pub paralyze_clears_flash: bool,
     /// Whether any hit/flinch ends timed submerged (`true` in EXE4–6; `false` in EXE3 Mole).
     pub hit_ends_submerged: bool,
+    /// Whether element-5 direct/poison damage (`element_damage[5]`: poison gas & poison panels)
+    /// is added to `total_damage_taken` for the NetBattle Damage Judge (`true` in EXE2 `0x08085BA6`
+    /// and EXE3 `0x080B4CD6`; `false` in EXE4–6).
+    pub direct_damage_judged: bool,
 }
 
 /// What a chip-destroying hit (hit flag 0x10) takes from a player's hand

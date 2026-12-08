@@ -9679,4 +9679,76 @@ mod tests {
             assert!(saw_dim, "Opponent areagrab must dim");
         }
     }
+
+    #[test]
+    fn exe3_s290_poison_judge_and_mine_no_stack() {
+        use saito_battle::input::keys;
+        let h = Exe3Harness::new();
+
+        // 1. S-290 (EXE3): `Anubis` poison gas damage increments `total_damage_taken`.
+        {
+            let (mut b, mut l) = h.fight();
+            let p1 = b.player(1).unwrap();
+            let hp0 = b.objects.get(p1).hp;
+            h.load_hand(&mut b, 0, &["anubis"]);
+            for t in 0..220 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let drained = hp0 - b.objects.get(p1).hp;
+            assert!(drained > 0, "EXE3 Anubis poison gas must drain P1 HP");
+            assert_eq!(
+                b.actors.get(b.objects.get(p1).actor.unwrap()).total_damage_taken,
+                drained,
+                "S-290: EXE3 Anubis poison gas damage must be counted in total_damage_taken"
+            );
+        }
+
+        // 2. S-290 (EXE3): `Geddon3` poison panel drain increments `total_damage_taken`.
+        {
+            let (mut b, mut l) = h.fight();
+            let p1 = b.player(1).unwrap();
+            let hp0 = b.objects.get(p1).hp;
+            h.load_hand(&mut b, 0, &["geddon3"]);
+            for t in 0..360 {
+                Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+            }
+            let drained = hp0 - b.objects.get(p1).hp;
+            assert!(drained > 0, "EXE3 Geddon3 poison panels must drain P1 HP");
+            assert_eq!(
+                b.actors.get(b.objects.get(p1).actor.unwrap()).total_damage_taken,
+                drained,
+                "S-290: EXE3 poison panel drain must be counted in total_damage_taken"
+            );
+        }
+
+        // 3. EXE3 Mine panel-stacking regression: two consecutive `Mine` chips arm on distinct panels.
+        {
+            let (mut b, mut l) = h.fight();
+            h.load_hand(&mut b, 0, &["mine", "mine"]);
+            for _ in 0..2 {
+                let mut saw_dim = false;
+                for t in 0..320 {
+                    Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
+                    if b.is_dimmed() {
+                        saw_dim = true;
+                    } else if saw_dim {
+                        break;
+                    }
+                }
+                assert!(saw_dim && !b.is_dimmed(), "EXE3 Mine must finish dimming cleanly");
+            }
+            let mine_panels: Vec<(u8, u8)> = b
+                .objects
+                .in_order()
+                .into_iter()
+                .filter(|&r| b.objects.get(r).flags != 0 && b.local_kind_key(r) == "trap/mine")
+                .map(|r| {
+                    let o = b.objects.get(r);
+                    (o.panel.x, o.panel.y)
+                })
+                .collect();
+            assert_eq!(mine_panels.len(), 2, "Both EXE3 Mines must be active");
+            assert_ne!(mine_panels[0], mine_panels[1], "Two armed EXE3 Mines must never stack on the same panel: {mine_panels:?}");
+        }
+    }
 }

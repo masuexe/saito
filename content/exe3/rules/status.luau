@@ -137,6 +137,9 @@ local status = {
         bugs_before_drain = true,
         no_charge_drive = false,
         hp_loss = "hit_drains_gauge",
+        -- A6BE `0x080B4CD4..0x080B4CEA`: element-5 direct/poison damage (`col[+0x24]`: poison gas & poison panels)
+        -- is counted into `total_damage_taken` (`mm_runtime[+0x50]`) for the NetBattle Damage Judge.
+        direct_damage_judged = true,
         hit_sound = "by_navi",
         -- Data-driven barrier rules for EXE3:
         --   ID 1/2/3 = Barrier / Barr100 / Barr200 (plain HP barriers)

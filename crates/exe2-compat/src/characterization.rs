@@ -286,7 +286,7 @@ fn exe2_field_hotspot_chips_characterization() {
     {
         let mut b = h.fight();
         h.load_hand(&mut b, 0, &["mine"]);
-        for t in 0..260 {
+        for t in 0..320 {
             Exe2Harness::step(&mut b, if t == 2 { keys::A } else { 0 }, 0);
         }
         assert!(!b.is_dimmed(), "Mine must finish dimming");

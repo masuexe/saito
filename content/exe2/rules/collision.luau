@@ -26,7 +26,8 @@ collision.everything = new.collision { side0 = 0xff800302, side1 = 0xff800302, r
 collision.hit_by_other_side = new.collision { side0 = 0x55800200, side1 = 0xaa800100, row_offset = 0xa0 }
 collision.pushing = new.collision { side0 = 0x80000400, side1 = 0x40000800, row_offset = 0x40 }
 collision.pushing_break = new.collision { side0 = 0x80000402, side1 = 0x40000802, row_offset = 0x298 }
-collision.mine = new.collision { side0 = 0xc004000e, side1 = 0xc004000e, row_offset = 0x198 }
+-- AE2E `0x080844F0[0x26]`: `0xC1020000` (hits both sides, Invis-piercing, NO Break `0x40`).
+collision.mine = new.collision { side0 = 0xc004000c, side1 = 0xc004000c, row_offset = 0x198 }
 collision.hits_both_sides = new.collision { side0 = 0x3d800000, side1 = 0x3e800000, row_offset = 0x150 }
 collision.hits_all = collision.hits_both_sides
 collision.drain = new.collision { side0 = 0x8000400c, side1 = 0x4000400c, row_offset = 0x160 }

@@ -5759,7 +5759,7 @@ fn exe2_batch3_s254_standard_chips_rom_fidelity() {
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         let mut mine_panels_seen: std::collections::BTreeSet<(u8, u8)> = std::collections::BTreeSet::new();
         let mut saw_dim = false;
-        for _ in 0..240 {
+        for _ in 0..320 {
             b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             if b.is_dimmed() {
                 saw_dim = true;
@@ -5991,7 +5991,7 @@ fn exe2_elemball_sparker_burner_rom_fidelity() {
         // AreaGrab column 4 so P0 can stand at (4, 2) and P1 can step to (5, 1) (diagonal in 3x3 square!)
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         let mut saw_dim = b.is_dimmed();
-        for _ in 0..240 {
+        for _ in 0..320 {
             b.tick(&[idle.clone(), idle.clone()], TickEvents::default());
             if b.is_dimmed() {
                 saw_dim = true;
@@ -8120,5 +8120,286 @@ fn exe2_s288_body_invis_flash_magnetman_clone_and_navi_hit_sparks() {
                 assert!(saw_explosion, "{chip}: hit must spawn explosion (14-00)");
             }
         }
+    }
+}
+
+#[test]
+fn exe2_s290_s291_poison_judge_geddon_poisphar_catcher_and_mine_no_stack() {
+    use saito_battle::field::PanelType;
+    use saito_battle::sound::SoundCue;
+
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let idle = PlayerTick::default();
+    let idle_pair = [idle.clone(), idle.clone()];
+    let base = builds.new_build(&content, "").unwrap();
+    let make_side = |entries: &[(&str, char)], reg: Option<u8>| {
+        let mut s = base.clone();
+        s.set_folder(&content, &make_folder(&content, entries, ("cannon", '*'), reg)).unwrap();
+        s
+    };
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let snd_name = |cue: &SoundCue| -> Option<&str> {
+        match cue {
+            SoundCue::Effect(id) => content.assets.sounds.get(id.0 as usize).map(String::as_str),
+            _ => None,
+        }
+    };
+
+    // 1. S-290 (EXE2): Poison gas (`Anubis`) counts in `total_damage_taken`.
+    {
+        let p0 = make_side(&[("anubis", '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        let p1 = b.player(1).unwrap();
+        let hp0 = b.objects.get(p1).hp;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..220 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        let drained = hp0 - b.objects.get(p1).hp;
+        assert!(drained > 0, "Anubis poison gas must drain P1 HP");
+        assert_eq!(
+            b.actors.get(b.objects.get(p1).actor.unwrap()).total_damage_taken,
+            drained,
+            "S-290: EXE2 Anubis poison gas damage must be counted in total_damage_taken"
+        );
+    }
+
+    // 2. S-291 #2 + S-290 (EXE2 `Geddon3`): shuffled 8t/panel animation with rising purple bubble + `areagrab-blocked` SFX,
+    //    AND poison panel drain counts in `total_damage_taken`.
+    {
+        let p0 = make_side(&[("geddon3", '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        let p1 = b.player(1).unwrap();
+        let hp0 = b.objects.get(p1).hp;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_dim = false;
+        let mut saw_partial_poison = false;
+        let mut saw_rising_bubble_pal1 = false;
+        let mut saw_poison_sfx = false;
+        for _ in 0..320 {
+            b.tick(&idle_pair, TickEvents::default());
+            for cue in b.sound_cues() {
+                if snd_name(cue) == Some("areagrab-blocked") {
+                    saw_poison_sfx = true;
+                }
+            }
+            let mut poison_count = 0usize;
+            for y in 1..=3u8 {
+                for x in 1..=6u8 {
+                    if b.field.panel(x, y).is_some_and(|p| p.kind == PanelType(4)) {
+                        poison_count += 1;
+                    }
+                }
+            }
+            if b.is_dimmed() {
+                saw_dim = true;
+                if poison_count > 0 && poison_count < 18 {
+                    saw_partial_poison = true;
+                }
+                for r in b.objects.in_order() {
+                    if b.objects.get(r).flags != 0 && b.local_kind_key(r) == "rising-bubble" {
+                        if b.objects.sprite(r).look.palette == 1 {
+                            saw_rising_bubble_pal1 = true;
+                        }
+                    }
+                }
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(saw_dim && !b.is_dimmed(), "Geddon3 must dim and finish cleanly");
+        assert!(saw_partial_poison, "S-291: Geddon3 must convert panels gradually (8t/panel), not all 18 in 1 tick");
+        assert!(saw_rising_bubble_pal1, "S-291: Geddon3 must spawn rising purple bubbles (palette 1)");
+        assert!(saw_poison_sfx, "S-291: Geddon3 must play areagrab-blocked (SFX 0xB6)");
+        for y in 1..=3u8 {
+            for x in 1..=6u8 {
+                assert_eq!(b.field.panel(x, y).unwrap().kind, PanelType(4), "Geddon3 must poison ({x},{y})");
+            }
+        }
+        for _ in 0..120 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        let drained = hp0 - b.objects.get(p1).hp;
+        assert!(drained > 0, "Geddon3 poison panel must drain P1 HP");
+        assert_eq!(
+            b.actors.get(b.objects.get(p1).actor.unwrap()).total_damage_taken,
+            drained,
+            "S-290: EXE2 poison panel drain must be counted in total_damage_taken"
+        );
+    }
+
+    // 3. S-291 #2 (`Geddon2`): breaks unoccupied panels and cracks occupied panels (`AE2E 0x08008618`).
+    {
+        let p0 = make_side(&[("geddon2", '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_dim = false;
+        for _ in 0..320 {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        assert!(saw_dim && !b.is_dimmed(), "Geddon2 must finish dimming");
+        assert_eq!(b.field.panel(2, 2).unwrap().kind, PanelType(3), "Geddon2 must crack occupied P0 panel (2,2)");
+        assert_eq!(b.field.panel(5, 2).unwrap().kind, PanelType(3), "Geddon2 must crack occupied P1 panel (5,2)");
+        assert_eq!(b.field.panel(1, 1).unwrap().kind, PanelType(1), "Geddon2 must break unoccupied panel (1,1)");
+        assert_eq!(b.field.panel(6, 3).unwrap().kind, PanelType(1), "Geddon2 must break unoccupied panel (6,3)");
+    }
+
+    // 4. S-291 #3 (`PoisPhar`): 300-HP Pharaoh statue takes damage and explodes when HP reaches 0!
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let poisphar_h = ids::chip(&content, "exe2", "poisphar").unwrap();
+        let mcannon_h = ids::chip(&content, "exe2", "m-cannon").unwrap();
+        b.hands[0].ids = [Some(poisphar_h), None, None, None, None, None];
+        b.hands[0].cursor = 0;
+        b.objects.get_mut(p0).chips_held = 1;
+        b.hands[1].ids = [Some(mcannon_h), Some(mcannon_h), Some(mcannon_h), None, None, None];
+        b.hands[1].damage = [120, 120, 120, 0, 0, 0];
+        b.hands[1].cursor = 0;
+        b.objects.get_mut(p1).chips_held = 3;
+
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_dim = false;
+        for _ in 0..240 {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() {
+                saw_dim = true;
+            } else if saw_dim {
+                break;
+            }
+        }
+        let phar = b
+            .objects
+            .in_order()
+            .into_iter()
+            .find(|&r| b.objects.get(r).flags != 0 && b.local_kind_key(r) == "pa/poisphar-statue")
+            .expect("PoisPhar PA must spawn pa/poisphar-statue obstacle");
+        assert_eq!(b.objects.get(phar).hp, 300, "PoisPhar must start at 300 HP");
+        // P1 fires 3x M-Cannon (120 * 3 = 360 >= 300) down row 2 to destroy PoisPhar.
+        let mut saw_damaged = false;
+        let mut saw_explosion = false;
+        let mut saw_hit_bomb = false;
+        for shot in 0..3 {
+            b.tick(&[idle.clone(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+            for _ in 0..45 {
+                b.tick(&idle_pair, TickEvents::default());
+                for cue in b.sound_cues() {
+                    if snd_name(cue) == Some("hit-bomb") {
+                        saw_hit_bomb = true;
+                    }
+                }
+                for r in b.objects.in_order() {
+                    if b.objects.get(r).flags != 0 && spr_name(b.objects.sprite(r)) == Some("explosion") {
+                        saw_explosion = true;
+                    }
+                }
+            }
+            if shot == 0 {
+                assert_eq!(b.objects.get(phar).hp, 180, "S-291: first M-Cannon (120) must drop PoisPhar 300 -> 180 HP");
+                saw_damaged = true;
+            }
+        }
+        assert!(saw_damaged, "PoisPhar must take damage");
+        assert_eq!(b.objects.get(phar).flags, 0, "S-291: PoisPhar must be destroyed after 360 total damage");
+        assert!(saw_explosion && saw_hit_bomb, "S-291: PoisPhar destruction must spawn explosion VFX and play hit-bomb SFX");
+    }
+
+    // 5. S-291 #4 (`Catcher` UFO): 1-hit MegaBuster destructible (`AE2E Atk67`), playing `hit` SFX (0x6F) + `explosion` VFX.
+    {
+        let p0 = make_side(&[("catcher", '*'); 6], Some(0));
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0, &base, &[ScreenChoice::Pick(0)], 1);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_ufo = false;
+        let mut saw_hit_sfx = false;
+        let mut saw_blast_fx = false;
+        for t in 0..60 {
+            let p1_input = if t == 14 {
+                PlayerTick { held: keys::B, ..Default::default() }
+            } else {
+                idle.clone()
+            };
+            b.tick(&[idle.clone(), p1_input], TickEvents::default());
+            for cue in b.sound_cues() {
+                if snd_name(cue) == Some("hit") {
+                    saw_hit_sfx = true;
+                }
+            }
+            for r in b.objects.in_order() {
+                if b.objects.get(r).flags == 0 {
+                    continue;
+                }
+                if b.local_kind_key(r) == "support/catcher-ufo" {
+                    saw_ufo = true;
+                }
+                if spr_name(b.objects.sprite(r)) == Some("explosion") {
+                    saw_blast_fx = true;
+                }
+            }
+        }
+        let remaining = b
+            .objects
+            .in_order()
+            .into_iter()
+            .filter(|&r| b.objects.get(r).flags != 0 && b.local_kind_key(r) == "support/catcher-ufo")
+            .count();
+        assert!(saw_ufo, "Catcher must spawn support/catcher-ufo");
+        assert_eq!(remaining, 0, "Catcher UFO must be destroyed when shot by MegaBuster (AE2E Atk67)");
+        assert!(saw_hit_sfx && saw_blast_fx, "S-291: shot-down Catcher UFO must play hit SFX (0x6F) and spawn explosion VFX");
+    }
+
+    // 6. Mine panel-stacking regression: leave ONLY two free enemy panels `(4,1)` and `(4,3)` (all other
+    //    unoccupied enemy panels broken) and lay two Mines — they must arm on both distinct panels, never stacking!
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p0 = b.player(0).unwrap();
+        let mine_h = ids::chip(&content, "exe2", "mine").unwrap();
+        b.hands[0].ids = [Some(mine_h), Some(mine_h), None, None, None, None];
+        b.hands[0].damage = [300, 300, 0, 0, 0, 0];
+        b.hands[0].cursor = 0;
+        b.objects.get_mut(p0).chips_held = 2;
+        for &(x, y) in &[(4u8, 2u8), (5, 1), (5, 3), (6, 1), (6, 2), (6, 3)] {
+            if let Some(p) = b.field.panel_mut(x, y) {
+                p.kind = PanelType(1);
+                p.display_kind = PanelType(1);
+                p.flags &= !0x10;
+            }
+        }
+        for _ in 0..2 {
+            b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            let mut saw_dim = false;
+            for _ in 0..320 {
+                b.tick(&idle_pair, TickEvents::default());
+                if b.is_dimmed() {
+                    saw_dim = true;
+                } else if saw_dim {
+                    break;
+                }
+            }
+            assert!(saw_dim && !b.is_dimmed(), "Mine dim must complete");
+            for _ in 0..5 {
+                b.tick(&idle_pair, TickEvents::default());
+            }
+        }
+        let mut mine_panels: Vec<(u8, u8)> = b
+            .objects
+            .in_order()
+            .into_iter()
+            .filter(|&r| b.objects.get(r).flags != 0 && b.local_kind_key(r) == "field/mine-trap")
+            .map(|r| {
+                let o = b.objects.get(r);
+                (o.panel.x, o.panel.y)
+            })
+            .collect();
+        mine_panels.sort();
+        assert_eq!(mine_panels, vec![(4, 1), (4, 3)], "Two armed Mines must occupy the two distinct free panels without stacking!");
     }
 }

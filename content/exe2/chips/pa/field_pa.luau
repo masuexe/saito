@@ -411,12 +411,90 @@ local HVYSTAMP_CTRL = new.kind {
 --     unoccupied (`0x080B52F6..0x080B5318`), plays `SFX 0x7E` + shake `(2, 30)`, `300` HP, `6000`f lifetime,
 --     drains `1` HP every `1` frame (`60` HP/sec) across enemy area and emits rising poison mist (`14-01:a1 pal 1`)!
 -- =============================================================================
-type PoisPharObjState = { drop_ticks: number }
+local POISPHAR_FALL_HEIGHT = 0xA0_0000
+local POISPHAR_FALL_SPEED = 0x08_0000
+
+local function poisphar_destroy(me: Object)
+    if me.has_collision then
+        me.collision:set_region(nil)
+    end
+    me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    obstacle.release_tracking(me)
+    obstacle.unregister(me)
+    -- AE2E `Atk75` (`0x080B53CA..0x080B53DE`): `SFX 0x76` + `Eff00[0x00]` explosion at `z + 16`.
+    battle.play_sound(SFX.blast)
+    battle.effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x10_0000)), FX.blast)
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
+
+local POISPHAR_ACTIONS: { [number]: (Object) -> () } = {
+    [0] = function(me: Object)
+        local p = me.pos
+        local z = int.i32(p.z - POISPHAR_FALL_SPEED)
+        me.pos = Vec3.new(p.x, p.y, z)
+        if z > 0 then
+            return
+        end
+        me.pos = Vec3.new(p.x, p.y, 0)
+        -- AE2E `0x080B52F6..0x080B533C`: check solid, shake `(2, 30)`, then check unoccupied (`0x3E100080`).
+        if field.solid(me.panel_x, me.panel_y) then
+            battle.shake_camera(2, 30)
+            if field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
+                me.collision:set_region(regions.single)
+                battle.play_sound(SFX.prism_land)
+                me:set_action(obstacle.action_byte(me, 8))
+                return
+            end
+        end
+        me.collision:set_region(nil)
+        me.hp = 0
+        me:set_action(2)
+    end,
+    [1] = obstacle.return_to_idle,
+    [2] = poisphar_destroy,
+    [3] = obstacle.flinch,
+    [4] = obstacle.paralyzed,
+    [5] = obstacle.slide,
+    [6] = obstacle.frozen,
+    [7] = obstacle.bubbled,
+    [8] = function(me: Object)
+        if battle.over() or battle.time_up() or not field.solid(me.panel_x, me.panel_y) then
+            me:set_action(2)
+            return
+        end
+        if battle.dimmed() then
+            return
+        end
+        local area = regions.other_area[me.alliance]
+        battle.hitbox(me, {
+            panel_x = me.panel_x,
+            panel_y = me.panel_y,
+            element = DRAIN_ELEMENT,
+            z = 0,
+            region = area,
+            hit_effect = nil,
+            target = collision.nothing,
+            self_type = collision.drain,
+            damage = DRAIN_DAMAGE,
+            stamina = DRAIN_COUNTER,
+            hit_mod = 0,
+        })
+        -- AE2E `Atk75` (`0x080B5362..0x080B5382`): every `16`f spawn rising purple poison mist (`14-01:a1 pal 1`)
+        -- on a random enemy-owned panel!
+        if me.timer % 16 == 0 then
+            local rx, ry = random_enemy_panel(me.alliance)
+            if rx and ry then
+                local cx, cy = field.center(rx, ry)
+                spawn_rising_puff(Vec3.new(cx, cy, 0), 1)
+            end
+        end
+    end,
+}
 
 local POISPHAR_OBJ = new.kind {
     id = "pa/poisphar-statue",
     pool = "attack",
-    state = { drop_ticks = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -431,14 +509,14 @@ local POISPHAR_OBJ = new.kind {
             sp.shadow = "ground"
             sp.palette = 0
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 3, 0xFF
+            me.anim, me.anim_loaded = 3, 3
+            sp:set_animation(3)
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, POISPHAR_FALL_HEIGHT)
             me.future_panel_x, me.future_panel_y = me.panel_x, me.panel_y
             me.element = 0
             me.hp, me.max_hp = 300, 300
             me.timer = 6000
-            ;(me.state :: PoisPharObjState).drop_ticks = 20
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
@@ -448,6 +526,7 @@ local POISPHAR_OBJ = new.kind {
             me:setup_collision(collision.own_object, collision.hit_by_other_side, 3)
             me.collision.self_damage = 0
             me.collision:set_region(nil)
+            me.collision:present()
             me:set_lifecycle("update")
             if battle.dimmed() then
                 me:update_sprite_while_dimmed()
@@ -455,100 +534,26 @@ local POISPHAR_OBJ = new.kind {
                 me:update_sprite()
             end
         elseif l == "update" then
-            local c = me.collision
-            c:remove()
+            me.visible = true
             me.sprite.white = false
-            local s = me.state :: PoisPharObjState
-            if s.drop_ticks > 0 then
-                s.drop_ticks -= 1
-                me.pos = Vec3.new(me.pos.x, me.pos.y, s.drop_ticks * 0x08_0000)
-                if (not battle.dimmed() and battle.over()) or me.hp == 0 then
-                    c:set_region(nil)
-                    obstacle.unregister(me)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
-                end
-                if s.drop_ticks == 0 then
-                    -- AE2E `0x080B52F6..0x080B533C`: check solid, shake `(2, 30)`, then check unoccupied (`0x3E100080`).
-                    if not field.solid(me.panel_x, me.panel_y) then
-                        c:set_region(nil)
-                        obstacle.unregister(me)
-                        me.visible = false
-                        me:set_lifecycle("destroy")
-                        return
-                    end
-                    battle.shake_camera(2, 30)
-                    if not field.check(me.panel_x, me.panel_y, panels.SOLID, panels.OCCUPIED) then
-                        c:set_region(nil)
-                        obstacle.unregister(me)
-                        me.visible = false
-                        me:set_lifecycle("destroy")
-                        return
-                    end
-                    c:set_region(regions.single)
-                    c:present()
-                    battle.play_sound(SFX.prism_land)
-                end
-                if battle.dimmed() then
-                    me:update_sprite_while_dimmed()
-                else
-                    me:update_sprite()
-                end
-                return
-            end
-            obstacle.take_hits(me)
+            obstacle.take_hits(me, "keeps_damage")
             me:hit_spark()
-            if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
-                c:set_region(nil)
-                obstacle.unregister(me)
-                -- AE2E `Atk75` (`0x080B53CA..0x080B53DE`): `SFX 0x76` + `Eff00[0x00]` explosion at `z + 16`.
-                battle.play_sound(SFX.blast)
-                battle.effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x10_0000)), FX.blast)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
+            obstacle.tick_lifetime(me)
+            local a = obstacle.react(me, "destroys")
+            if a then
+                local fn = POISPHAR_ACTIONS[a]
+                if fn then
+                    fn(me)
+                end
             end
             if battle.dimmed() then
-                c:present()
-                return
+                me:update_sprite_while_dimmed()
+            else
+                me:update_sprite()
             end
-            local area = regions.other_area[me.alliance]
-            battle.hitbox(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = DRAIN_ELEMENT,
-                z = 0,
-                region = area,
-                hit_effect = nil,
-                target = collision.nothing,
-                self_type = collision.drain,
-                damage = DRAIN_DAMAGE,
-                stamina = DRAIN_COUNTER,
-                hit_mod = 0,
-            })
-            -- AE2E `Atk75` (`0x080B5362..0x080B5382`): every `16`f spawn rising purple poison mist (`14-01:a1 pal 1`)
-            -- on a random enemy-owned panel!
-            if me.timer % 16 == 0 then
-                local rx, ry = random_enemy_panel(me.alliance)
-                if rx and ry then
-                    local cx, cy = field.center(rx, ry)
-                    spawn_rising_puff(Vec3.new(cx, cy, 0), 1)
-                end
+            if me.has_collision then
+                me.collision:present()
             end
-            me.timer -= 1
-            if me.timer <= 0 then
-                c:set_region(nil)
-                obstacle.unregister(me)
-                battle.play_sound(SFX.blast)
-                battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), FX.blast)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
-            end
-            me.visible = if me.timer <= 180 then bit32.btest(me.timer, 2) else true
-            c:present()
-            me:update_sprite()
         else
             me:destroy()
         end

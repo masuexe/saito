@@ -3,6 +3,7 @@
 local collision = require("../../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local hitbox = require("../../lib/hitbox")
+local land_mine = require("@exelib/mine/land_mine")
 local looks = require("@exelib/looks")
 local regions = require("@exelib/regions")
 local sparks = require("../../lib/sparks")
@@ -19,32 +20,6 @@ local FIZZLE_SHOT_SOUND = asset.sound("charge-shot") -- SFX `0x7F`
 local TICK_SOUND = asset.sound("timebomb-tick") -- SFX `0x8A`
 local LAST_TICK_SOUND = asset.sound("timebomb-last") -- SFX `0x8B`
 local MINE_ARM_SOUND = asset.sound("mine-arm") -- SFX `0xB1`
-local function random_enemy_panel(side: number, free_only: boolean): (number?, number?)
-    local opp_side = bit32.bxor(side, 1)
-    local list: { number } = {}
-    for y = 1, 3 do
-        for x = 1, 6 do
-            local p = field.panel(x, y)
-            if p and p.alliance == opp_side and p.kind ~= "missing" then
-                if not free_only or field.check(x, y, panels.SOLID, panels.OCCUPIED) then
-                    table.insert(list, bit32.bor(x, bit32.lshift(y, 4)))
-                end
-            end
-        end
-    end
-    if #list == 0 then
-        if free_only then
-            return nil, nil
-        end
-        local opp = battle.player(opp_side)
-        if opp then
-            return opp.panel_x, opp.panel_y
-        end
-        return if side == 0 then 5 else 2, 2
-    end
-    local pick = list[(battle.rng_positive() % #list) + 1]
-    return bit32.band(pick, 7), bit32.rshift(pick, 4)
-end
 
 -- =============================================================================
 -- 3. TimeBom1..3 (Chips 88..90, `Dim06` `0x080C3874` -> `0x08008B8C` -> `Atk29` `0x080AA770`):
@@ -230,148 +205,24 @@ local TIMEBOM_CTRL = new.kind {
 
 -- =============================================================================
 -- 4. Mine (Chip 94, `Dim29` `0x080C6318` -> `Atk78` `0x080B58C4`):
---    Class-0 `1`-HP `"0c-1f"` trap on random unoccupied solid enemy panel:
+--    Class-0 `1`-HP `"0c-1f"` trap on random unoccupied solid enemy panel (also evicts Class-1 at `0x080C63CC`):
 --    - Runs a `120`f (`60` hops × `2`f, `SFX 0xB1` each hop) panel-roulette animation across all valid
 --      unoccupied enemy panels while dimmed (`run_while_dimmed = true`), then locks onto the chosen
---      panel and immediately turns invisible (`visible = false`, `run_while_dimmed = false`) before
---      battle resumes (`Dim29` `0x080C6400..0x080C641E`)!
---    - Explodes for `300` Null (`SFX 0x76`, `14-16` blast) when stepped on by any grounded non-floating actor.
+--      panel with active `collision.mine` (`0x0004_0000` flag preventing a second Mine from stacking on
+--      the same panel!), turns invisible (`visible = false`, `run_while_dimmed = false`), and holds `60`f
+--      (`Dim29` `0x080C63EA..0x080C641E`) before battle resumes!
+--    - Detonates for `300` Null (`SFX 0x76`, `14-16` blast) on contact via collision.
 -- =============================================================================
-type MineObjState = { hops_left: number, step_ticks: number, cursor: number, seed: number, target_x: number, target_y: number }
-
-local function collect_enemy_mine_panels(side: number): { { number } }
-    local opp_side = bit32.bxor(side, 1)
-    local out: { { number } } = {}
-    for py = 1, 3 do
-        for px = 1, 6 do
-            local p = field.panel(px, py)
-            if p and p.alliance == opp_side and field.check(px, py, panels.SOLID, panels.OCCUPIED) then
-                table.insert(out, { px, py })
-            end
-        end
-    end
-    return out
-end
-
-local MINE_OBJ = new.kind {
+local MINE_OBJ = land_mine.make_kind {
     id = "field/mine-trap",
-    pool = "attack",
-    state = { hops_left = "u8", step_ticks = "u8", cursor = "u8", seed = "u16", target_x = "u8", target_y = "u8" },
-    update = function(me: Object)
-        local l = me.lifecycle
-        if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
-                obstacle.unregister(me)
-                me:free()
-                return
-            end
-            local s = me.state :: MineObjState
-            me.visible = true
-            me.run_while_dimmed = true
-            local sp = me.sprite
-            sp:load(MINE_SPRITE)
-            sp.shadow = "with_sprite"
-            looks.by_console(sp, "hflip", false, true) -- AE2E `0x080B590A`: `SpriteNoMirrorFlip`
-            me.anim, me.anim_loaded = 0, 0xFF
-            me.hp, me.max_hp = 1, 1
-            me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            me.timer = 6000
-            s.hops_left = 60
-            s.step_ticks = 2
-            s.cursor = 0
-            me:set_lifecycle("update")
-            if battle.dimmed() then
-                me:update_sprite_while_dimmed()
-            else
-                me:update_sprite()
-            end
-        elseif l == "update" then
-            if battle.over() or me.hp == 0 or not field.solid(me.panel_x, me.panel_y) then
-                obstacle.unregister(me)
-                me.visible = false
-                me.run_while_dimmed = false
-                me:set_lifecycle("destroy")
-                return
-            end
-            local s = me.state :: MineObjState
-            if s.hops_left > 0 then
-                -- AE2E `Atk78` (`0x080B59D6..0x080B5A30`): hop every `2`f (`60` hops = `120`f) while dimmed!
-                s.step_ticks -= 1
-                if s.step_ticks == 0 then
-                    s.step_ticks = 2
-                    s.hops_left -= 1
-                    if s.hops_left == 0 then
-                        me.panel_x, me.panel_y = s.target_x, s.target_y
-                        me:set_coordinates_from_panel()
-                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                        -- Lock in & hide (`0x080B59F2`: clears VISIBLE `0x02` and RUN_WHILE_DIMMED `0x10`)!
-                        me.visible = false
-                        me.run_while_dimmed = false
-                    else
-                        local cands = collect_enemy_mine_panels(me.alliance)
-                        if #cands > 0 then
-                            s.cursor = (s.cursor + 1) % #cands
-                            local pick = cands[((s.cursor + s.seed) % #cands) + 1]
-                            me.panel_x, me.panel_y = pick[1], pick[2]
-                            me:set_coordinates_from_panel()
-                            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-                        end
-                        battle.play_sound(MINE_ARM_SOUND)
-                    end
-                end
-                if battle.dimmed() then
-                    me:update_sprite_while_dimmed()
-                else
-                    me:update_sprite()
-                end
-                return
-            end
-            if battle.dimmed() then
-                return
-            end
-            for side = 0, 1 do
-                for _, actor in battle.alive_actors(side) do
-                    if
-                        actor.panel_x == me.panel_x
-                        and actor.panel_y == me.panel_y
-                        and not actor:status("dead")
-                        and not actor:status("air_shoe")
-                        and not actor:status("float_shoe")
-                        and actor.pos.z <= 0
-                    then
-                        hitbox.spawn(me, {
-                            panel_x = me.panel_x,
-                            panel_y = me.panel_y,
-                            element = 0,
-                            z = 0,
-                            region = regions.single,
-                            hit_effect = sparks.blast,
-                            target = collision.hits_both_sides,
-                            self_type = collision.mine,
-                            damage = me.damage,
-                            stamina = me.stamina,
-                            hit_mod = 3,
-                        })
-                        battle.effect(me.pos, MINE_BLAST_FX)
-                        battle.play_sound(BLAST_SOUND)
-                        obstacle.unregister(me)
-                        me.visible = false
-                        me:set_lifecycle("destroy")
-                        return
-                    end
-                end
-            end
-            me.timer -= 1
-            if me.timer <= 0 then
-                obstacle.unregister(me)
-                me.visible = false
-                me:set_lifecycle("destroy")
-            end
-        else
-            me:destroy()
-        end
-    end,
+    sprite = MINE_SPRITE,
+    hop_sound = MINE_ARM_SOUND,
+    blast = MINE_BLAST_FX,
+    blast_sound = BLAST_SOUND,
+    self_type = collision.mine,
+    target = collision.hits_both_sides,
+    forbid_mask = 0x3F8C_0080, -- `panels.OCCUPIED` + `0x0004_0000` (existing armed Mine!)
+    clear_dimmed_on_arm = true,
 }
 
 local MINE_CTRL = new.kind {
@@ -384,29 +235,16 @@ local MINE_CTRL = new.kind {
         effect = function(me: Object)
             if me.phase_init == 0 then
                 local s = me.state :: { bonus: number }
-                local rx, ry = random_enemy_panel(me.alliance, true)
-                if rx and ry then
-                    local o = battle.spawn(MINE_OBJ)
-                    if o then
-                        o.panel_x, o.panel_y = rx, ry
-                        o.alliance, o.flip = me.alliance, me.flip
-                        o.hp, o.max_hp = 1, 1
-                        o.run_while_dimmed = true
-                        o:set_damage_word(dimming_chips.damage_plus(me, s.bonus))
-                        local ms = o.state :: MineObjState
-                        ms.target_x, ms.target_y = rx, ry
-                        ms.seed = bit32.band(battle.rng(), 0xFF)
-                        obstacle.register(o, me.alliance, 1)
-                        obstacle.unregister(o)
-                        obstacle.register(o, me.alliance, 0)
-                        me.related2 = o
-                    end
-                    battle.play_sound(MINE_ARM_SOUND)
-                    me.timer = 30
-                else
-                    battle.play_sound(FIZZLE_SHOT_SOUND)
-                    me.timer = 30
+                local o = land_mine.spawn(MINE_OBJ, me.alliance, dimming_chips.damage_plus(me, s.bonus))
+                if o then
+                    -- AE2E `Dim29` (`0x080C63CC`): evict Class-1 slot before keeping Class-0 registration.
+                    obstacle.unregister(o)
+                    obstacle.register(o, me.alliance, 1)
+                    obstacle.unregister(o)
+                    obstacle.register(o, me.alliance, 0)
+                    me.related2 = o
                 end
+                me.timer = 60
                 me.phase_init = 4
             end
             -- AE2E `Dim29` (`0x080C6400..0x080C6404`): hold dimming while Mine is still in roulette (`run_while_dimmed`)!
