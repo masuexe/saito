@@ -872,7 +872,7 @@ SENSOR_WAVE_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.impact)
+            me.collision:set_hit_effect(nil)
             me.collision:set_region(regions.single)
             me.collision:present()
             battle.play_sound(BLAST_SOUND)

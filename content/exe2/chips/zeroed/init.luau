@@ -14,7 +14,7 @@ local SHOT = projectile.variant {
     collision = { is = collision.attack, hits = collision.hits_navis },
     hit_mod = 3,
     element = "null",
-    spark = sparks.impact,
+    spark = sparks.cannon,
 }
 
 local zeroed: Chip = {

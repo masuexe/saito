@@ -17,7 +17,6 @@ local INVIS_SOUND = asset.sound("invisible") -- AE2E `0x080876A0`: SFX `0x91` (`
 local VANISH_SOUND = INVIS_SOUND
 local STONE_BODY_SOUND = asset.sound("stone-body") -- AE2E `DimChip1B_StoneBody`: SFX `0xD0`
 local INVIS_FLASH_FX = new.effect { sprite = asset.sprite("invis-flash"), anim = 0, palette = 0, steps = 12 } -- AE2E `Eff00[0x2F]`: `0c-22`
-local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 
 -- =============================================================================
 -- 1. Invis1..3 (Chips 153..155): Non-dimming 180 / 300 / 420f Invis!
@@ -97,7 +96,7 @@ local BODY_CTRL = new.kind {
                     battle.play_sound(INVIS_SOUND)
                 end
                 if user then
-                    local fx = battle.effect(user.pos, PUFF_FX, side)
+                    local fx = battle.effect(user.pos, INVIS_FLASH_FX, side)
                     if fx then
                         fx.run_while_dimmed = true
                     end

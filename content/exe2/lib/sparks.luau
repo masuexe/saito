@@ -31,11 +31,9 @@ sparks.plain = BY_ELEMENT[0]
 sparks.charged = BY_ELEMENT[5]
 sparks.fire, sparks.aqua, sparks.elec, sparks.wood = BY_ELEMENT[1], BY_ELEMENT[2], BY_ELEMENT[3], BY_ELEMENT[4]
 sparks.heavy = new.spark { sprite = HIT_SPARK, anim = 1, palette = 0, steps = 11 }
-sparks.impact = new.spark { sprite = EXPLOSION, anim = 0, palette = 0, steps = 29 }
 sparks.guard = new.spark { sprite = HIT_SPARK, anim = 1, palette = 0, steps = 11 }
 sparks.chip_destruction = new.spark { sprite = HIT_MARKER, anim = 0, palette = 0, steps = 18 }
 sparks.breaking = new.spark { sprite = HIT_SPARK, anim = 8, palette = 0, steps = 5 }
-sparks.roll = new.spark { sprite = HIT_SPARK, anim = 0, palette = 0, steps = 6 }
 sparks.shock = new.spark { sprite = HIT_SPARK, anim = 8, palette = 0, steps = 5 }
 sparks.blast = new.spark { sprite = EXPLOSION, anim = 0, palette = 0, steps = 29 }
 sparks.cannon = new.spark { sprite = asset.sprite("cannon-spark"), anim = 0, palette = 0, steps = 26 }
