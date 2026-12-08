@@ -1195,45 +1195,6 @@ export component BattleScreen inherits Rectangle {
         }
     }
 
-    // Privacy-preserving [M] badges for players using Modern Mode (never reveals preset).
-    if Shell.modern-badge-left: Rectangle {
-        x: Shell.picture-x + Shell.picture-width * 0.30;
-        y: Shell.picture-y + 4px;
-        width: 18px;
-        height: 15px;
-        background: Theme.shade.with-alpha(0.85);
-        border-width: 1px;
-        border-color: Theme.cursor;
-        Text {
-            text: "M";
-            color: Theme.cursor;
-            font-family: Theme.display;
-            font-size: 10px;
-            font-weight: Theme.display-bold;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-
-    if Shell.modern-badge-right: Rectangle {
-        x: Shell.picture-x + Shell.picture-width * 0.70 - self.width;
-        y: Shell.picture-y + 4px;
-        width: 18px;
-        height: 15px;
-        background: Theme.shade.with-alpha(0.85);
-        border-width: 1px;
-        border-color: Theme.cursor;
-        Text {
-            text: "M";
-            color: Theme.cursor;
-            font-family: Theme.display;
-            font-size: 10px;
-            font-weight: Theme.display-bold;
-            horizontal-alignment: center;
-            vertical-alignment: center;
-        }
-    }
-
     // Standalone B+← shortcut HUD pill (2 charges, 60t recharge; active even in Classic rooms).
     back-special-btn := Rectangle {
         property <bool> shown: Shell.back-special-available && !Shell.battle-menu;

@@ -1256,7 +1256,6 @@ impl Play {
                 players: agreed.names.clone(),
             }),
             modern_preset,
-            modern_players: agreed.modern_players,
         });
         self.close_random_prep(shell);
         self.stage = Stage::Loading { seed: agreed.seed, gate, presentation: recorded_presentation };

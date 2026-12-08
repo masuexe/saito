@@ -1040,7 +1040,6 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
             players: [shell.settings.name.clone(), start.dummy.name.clone()],
         }),
         modern_preset,
-        modern_players: [modern_preset.is_some(), false],
     });
     shell.practice.session = Some(session);
     Ok(())

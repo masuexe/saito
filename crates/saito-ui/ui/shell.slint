@@ -419,12 +419,10 @@ export global Shell {
     in property <Hint> shout-key;
     // Triggered by clicking/tapping the on-screen SHOUT! button during live battle / practice.
     callback quick-shout();
-    // Modern Mode one-button command HUD & privacy-preserving [M] badges (never expose chosen preset).
+    // Modern Mode one-button command HUD (never exposes chosen preset).
     in property <bool> modern-available;
     in property <bool> modern-active;
     in property <Hint> modern-key;
-    in property <bool> modern-badge-left;
-    in property <bool> modern-badge-right;
     // Standalone B+← shortcut HUD with 2-charge / 60t token bucket (always available in live play / practice).
     in property <bool> back-special-available;
     in property <int> back-special-charges: 2;
