@@ -212,6 +212,70 @@ msgstr "파일 저장 위치"
 msgid "Show folder"
 msgstr "폴더 열기"
 
+msgid "Move folder"
+msgstr "폴더 이동"
+
+msgid "App location"
+msgstr "설치 위치"
+
+msgid "Move app"
+msgstr "앱 이동"
+
+msgid "Move data folder"
+msgstr "데이터 폴더 이동"
+
+msgid "Copy your files from {} to {}?\n\nSaito will restart after moving."
+msgstr "파일을 {}에서 {}(으)로 복사할까요?\n\n이동 후 Saito가 재시작됩니다."
+
+msgid "Copying your files..."
+msgstr "파일을 복사하는 중..."
+
+msgid "Data moved"
+msgstr "데이터 이동 완료"
+
+msgid "Your files have been copied to {}.\n\nDelete the old folder ({}) to free up disk space? Saito will restart now."
+msgstr "파일이 {}(으)로 복사되었습니다.\n\n디스크 공간을 확보하기 위해 이전 폴더({})를 삭제할까요? 확인 후 바로 재시작됩니다."
+
+msgid "Move installation"
+msgstr "설치 위치 이동"
+
+msgid "Copy Saito from {} to {} and update shortcuts?\n\nSaito will restart from the new location."
+msgstr "Saito를 {}에서 {}(으)로 복사하고 바로 가기를 업데이트할까요?\n\n이동 후 새 위치에서 재시작됩니다."
+
+msgid "Moving Saito installation..."
+msgstr "Saito 설치 파일 이동 중..."
+
+msgid "App moved"
+msgstr "앱 이동 완료"
+
+msgid "Saito has been copied to {}.\n\nDelete the old installation folder ({}) after restarting?"
+msgstr "Saito가 {}(으)로 복사되었습니다.\n\n재시작 후 이전 설치 폴더({})를 삭제할까요?"
+
+msgctxt "storage"
+msgid "Move"
+msgstr "이동"
+
+msgid "Delete old & Restart"
+msgstr "이전 폴더 삭제 후 재시작"
+
+msgid "Keep old & Restart"
+msgstr "이전 폴더 유지 후 재시작"
+
+msgid "Move failed"
+msgstr "이동 실패"
+
+msgid "The selected folder is already in use."
+msgstr "선택한 폴더는 이미 사용 중입니다."
+
+msgid "The selected folder cannot be inside or contain the current folder."
+msgstr "대상 폴더는 현재 폴더 내부에 있거나 현재 폴더를 포함할 수 없습니다."
+
+msgid "Cannot write to the selected folder. Please choose another location."
+msgstr "선택한 폴더에 쓸 수 없습니다. 다른 위치를 선택해 주세요."
+
+msgid "Could not finish copying files. Check disk space and permissions, then try again."
+msgstr "파일 복사를 완료하지 못했습니다. 디스크 공간과 권한을 확인한 후 다시 시도해 주세요."
+
 # The About group's last row: it opens About.
 msgid "Made with"
 msgstr "오픈소스 라이선스"

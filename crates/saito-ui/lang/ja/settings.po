@@ -211,6 +211,70 @@ msgstr "データの保存先"
 msgid "Show folder"
 msgstr "フォルダを開く"
 
+msgid "Move folder"
+msgstr "保存先を移動"
+
+msgid "App location"
+msgstr "インストール先"
+
+msgid "Move app"
+msgstr "アプリを移動"
+
+msgid "Move data folder"
+msgstr "データフォルダの移動"
+
+msgid "Copy your files from {} to {}?\n\nSaito will restart after moving."
+msgstr "ファイルを {} から {} にコピーしますか？\n\n移動後に Saito は再起動します。"
+
+msgid "Copying your files..."
+msgstr "ファイルをコピーしています..."
+
+msgid "Data moved"
+msgstr "データ移動完了"
+
+msgid "Your files have been copied to {}.\n\nDelete the old folder ({}) to free up disk space? Saito will restart now."
+msgstr "ファイルは {} にコピーされました。\n\nディスク容量を空けるため、古いフォルダ（{}）を削除しますか？確認後すぐに再起動します。"
+
+msgid "Move installation"
+msgstr "インストール先の移動"
+
+msgid "Copy Saito from {} to {} and update shortcuts?\n\nSaito will restart from the new location."
+msgstr "Saito を {} から {} にコピーし、ショートカットを更新しますか？\n\n移動後に新しい場所から再起動します。"
+
+msgid "Moving Saito installation..."
+msgstr "Saito を移動しています..."
+
+msgid "App moved"
+msgstr "アプリ移動完了"
+
+msgid "Saito has been copied to {}.\n\nDelete the old installation folder ({}) after restarting?"
+msgstr "Saito は {} にコピーされました。\n\n再起動後に古いインストールフォルダ（{}）を削除しますか？"
+
+msgctxt "storage"
+msgid "Move"
+msgstr "移動"
+
+msgid "Delete old & Restart"
+msgstr "旧フォルダを削除して再起動"
+
+msgid "Keep old & Restart"
+msgstr "旧フォルダを残して再起動"
+
+msgid "Move failed"
+msgstr "移動に失敗しました"
+
+msgid "The selected folder is already in use."
+msgstr "選択したフォルダはすでに使用中です。"
+
+msgid "The selected folder cannot be inside or contain the current folder."
+msgstr "移動先フォルダを現在のフォルダ内または親フォルダにすることはできません。"
+
+msgid "Cannot write to the selected folder. Please choose another location."
+msgstr "選択したフォルダに書き込めません。別の場所を選択してください。"
+
+msgid "Could not finish copying files. Check disk space and permissions, then try again."
+msgstr "ファイルのコピーを完了できませんでした。空き容量と権限を確認して再試行してください。"
+
 # The About group's last row: it opens About.
 msgid "Made with"
 msgstr "使用ソフトウェア"

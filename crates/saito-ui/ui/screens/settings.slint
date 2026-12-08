@@ -188,6 +188,37 @@ export global SettingsView {
     in property <int> asking-key: -1;
     in property <int> asking-button: -1;
     in property <string> data-folder;
+    in property <bool> can-move-data: false;
+    in property <string> install-folder;
+    in property <bool> can-move-install: false;
+    in property <bool> migration-busy: false;
+    out property <string> migrate-data-title: @tr("Move data folder");
+    pure public function migrate-data-confirm(old: string, next: string) -> string {
+        return @tr("Copy your files from {} to {}?\n\nSaito will restart after moving.", old, next);
+    }
+    out property <string> migrate-data-progress: @tr("Copying your files...");
+    out property <string> migrate-data-done-title: @tr("Data moved");
+    pure public function migrate-data-done(old: string, next: string) -> string {
+        return @tr("Your files have been copied to {}.\n\nDelete the old folder ({}) to free up disk space? Saito will restart now.", next, old);
+    }
+    out property <string> migrate-install-title: @tr("Move installation");
+    pure public function migrate-install-confirm(old: string, next: string) -> string {
+        return @tr("Copy Saito from {} to {} and update shortcuts?\n\nSaito will restart from the new location.", old, next);
+    }
+    out property <string> migrate-install-progress: @tr("Moving Saito installation...");
+    out property <string> migrate-install-done-title: @tr("App moved");
+    pure public function migrate-install-done(old: string, next: string) -> string {
+        return @tr("Saito has been copied to {}.\n\nDelete the old installation folder ({}) after restarting?", next, old);
+    }
+    out property <string> migrate-btn-move: @tr("storage" => "Move");
+    out property <string> migrate-btn-cancel: @tr("Cancel");
+    out property <string> migrate-btn-delete-restart: @tr("Delete old & Restart");
+    out property <string> migrate-btn-keep-restart: @tr("Keep old & Restart");
+    out property <string> migrate-err-title: @tr("Move failed");
+    out property <string> migrate-err-same: @tr("The selected folder is already in use.");
+    out property <string> migrate-err-nested: @tr("The selected folder cannot be inside or contain the current folder.");
+    out property <string> migrate-err-writable: @tr("Cannot write to the selected folder. Please choose another location.");
+    out property <string> migrate-err-copy: @tr("Could not finish copying files. Check disk space and permissions, then try again.");
     // Persistent ABD Mega/Giga/Dark/PA chip usage stats export controls (0 = LOG, 1 = CSV, 2 = JSONL).
     in property <int> abd-stats-format: 0;
     in property <string> abd-stats-summary;
@@ -1619,20 +1650,59 @@ component SettingsPage inherits Page {
                 }
 
                 Rectangle {
+                    property <bool> stack-data: SettingsView.can-move-data && (Theme.phone || data-show-btn.width + 8px + data-move-btn.width > root.control-width);
                     height: row13.height;
                     row13 := SettingLabel {
                         label: @tr("Your files");
                         note: SettingsView.data-folder;
                         cut: true;
+                        row-height: parent.stack-data ? 94px : 48px;
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
 
-                    Button {
+                    data-show-btn := Button {
                         x: root.control-x;
                         y: 4px;
                         nav: "set.folder";
                         text: I18n.upper(@tr("Show folder"));
+                    }
+
+                    data-move-btn := Button {
+                        visible: SettingsView.can-move-data;
+                        x: parent.stack-data ? root.control-x : data-show-btn.x + data-show-btn.width + 8px;
+                        y: parent.stack-data ? 48px : 4px;
+                        nav: SettingsView.can-move-data ? "set.folder-move" : "";
+                        enabled: !SettingsView.migration-busy;
+                        text: I18n.upper(@tr("Move folder"));
+                    }
+                }
+
+                if SettingsView.can-move-install: Rectangle {
+                    property <bool> stack-install: Theme.phone || install-show-btn.width + 8px + install-move-btn.width > root.control-width;
+                    height: row-install.height;
+                    row-install := SettingLabel {
+                        label: @tr("App location");
+                        note: SettingsView.install-folder;
+                        cut: true;
+                        row-height: parent.stack-install ? 94px : 48px;
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    install-show-btn := Button {
+                        x: root.control-x;
+                        y: 4px;
+                        nav: "set.install-folder";
+                        text: I18n.upper(@tr("Show folder"));
+                    }
+
+                    install-move-btn := Button {
+                        x: parent.stack-install ? root.control-x : install-show-btn.x + install-show-btn.width + 8px;
+                        y: parent.stack-install ? 48px : 4px;
+                        nav: "set.install-move";
+                        enabled: !SettingsView.migration-busy;
+                        text: I18n.upper(@tr("Move app"));
                     }
                 }
 

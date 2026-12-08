@@ -127,4 +127,30 @@ if ($env:WINDOWS_CERTIFICATE_PATH) {
 & $vpk @pack
 if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
 
+# Wrap Velopack's one-click Setup.exe in our lightweight Win32 custom-location installer (`crates/saito-installer`, S-283).
+# The wrapped executable keeps the exact same filename (`saito-<channel>-Setup.exe`) so GitHub release uploads and
+# download links stay unchanged, while letting users pick an install folder (and optionally store user data inside it).
+$setupFile = "$out\releases\saito-$($package.Channel)-Setup.exe"
+$rawSetup = "$out\saito-$($package.Channel)-Setup-velopack.exe"
+Move-Item $setupFile $rawSetup -Force
+$env:SAITO_VELOPACK_SETUP = $rawSetup
+if ($Icon) { $env:SAITO_WINDOWS_ICON = (Resolve-Path $Icon).Path }
+$instMessages = & cargo build --release --locked -p saito-installer --message-format=json-render-diagnostics --manifest-path "$root\Cargo.toml"
+if ($LASTEXITCODE -ne 0) { throw "cargo build saito-installer failed" }
+Remove-Item Env:SAITO_VELOPACK_SETUP
+if ($Icon) { Remove-Item Env:SAITO_WINDOWS_ICON }
+$installerExe = $null
+foreach ($line in $instMessages) {
+    if (-not $line.StartsWith('{')) { continue }
+    $message = $line | ConvertFrom-Json
+    if ($message.reason -eq 'compiler-artifact' -and $message.executable) { $installerExe = $message.executable }
+}
+if (-not $installerExe) { throw "the build named no saito-installer executable" }
+Copy-Item $installerExe $setupFile -Force
+Remove-Item $rawSetup -Force
+if ($env:WINDOWS_CERTIFICATE_PATH) {
+    & signtool sign /f $env:WINDOWS_CERTIFICATE_PATH /p $env:WINDOWS_CERTIFICATE_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $setupFile
+    if ($LASTEXITCODE -ne 0) { throw "signtool failed for wrapped Setup.exe" }
+}
+
 Write-Output "$out\releases"

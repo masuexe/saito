@@ -48,6 +48,7 @@ mod settings;
 mod shell;
 mod sound;
 mod stage;
+mod storage;
 mod themes;
 // (The screenshot pass is the `tour` feature's: a player's build has none of it. The tests compile it all the
 // same, so that it keeps compiling.)
@@ -110,6 +111,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     if !guard::enforce() {
         return Ok(());
     }
+    // If launched after moving a Windows installation, clean up the old install folder once it exits.
+    storage::handle_startup_cleanup_args();
     // (An engine stop is the session's to report, as a value: kept off stderr;
     // unexpected app panics are logged to saito.log so Windows GUI crashes leave a trace.)
     errors::catch_library_logs();

@@ -287,6 +287,13 @@ pub fn log(doing: &str, said: &dyn std::fmt::Display) {
     }
 }
 
+/// Close the cached `saito.log` handle so the log file is not locked during data-folder migration or cleanup.
+pub fn close_log() {
+    if let Ok(mut file) = saito_threads::lock(&LOG) {
+        *file = None;
+    }
+}
+
 /// Record non-engine panics (thread, payload, location, backtrace) into `saito.log` so desktop
 /// GUI builds (where `stderr` is detached on Windows) retain crash diagnostics (`S-159`), while
 /// still keeping engine panics inside `saito_frontend::session::in_engine` silent.

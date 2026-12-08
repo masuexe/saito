@@ -212,6 +212,70 @@ msgstr "文件位置"
 msgid "Show folder"
 msgstr "打开文件夹"
 
+msgid "Move folder"
+msgstr "迁移目录"
+
+msgid "App location"
+msgstr "程序安装位置"
+
+msgid "Move app"
+msgstr "迁移程序"
+
+msgid "Move data folder"
+msgstr "迁移数据目录"
+
+msgid "Copy your files from {} to {}?\n\nSaito will restart after moving."
+msgstr "将用户数据从 {} 复制到 {}？\n\n迁移完成后 Saito 将自动重启。"
+
+msgid "Copying your files..."
+msgstr "正在复制用户数据..."
+
+msgid "Data moved"
+msgstr "数据迁移完成"
+
+msgid "Your files have been copied to {}.\n\nDelete the old folder ({}) to free up disk space? Saito will restart now."
+msgstr "用户数据已复制到 {}。\n\n是否删除旧目录（{}）以释放磁盘空间？确认后 Saito 将立即重启。"
+
+msgid "Move installation"
+msgstr "迁移安装位置"
+
+msgid "Copy Saito from {} to {} and update shortcuts?\n\nSaito will restart from the new location."
+msgstr "将 Saito 程序从 {} 复制到 {} 并更新快捷方式？\n\n迁移完成后将从新位置重启。"
+
+msgid "Moving Saito installation..."
+msgstr "正在迁移 Saito 程序..."
+
+msgid "App moved"
+msgstr "程序迁移完成"
+
+msgid "Saito has been copied to {}.\n\nDelete the old installation folder ({}) after restarting?"
+msgstr "Saito 已复制到 {}。\n\n重启后是否删除旧的安装目录（{}）？"
+
+msgctxt "storage"
+msgid "Move"
+msgstr "开始迁移"
+
+msgid "Delete old & Restart"
+msgstr "删除旧目录并重启"
+
+msgid "Keep old & Restart"
+msgstr "保留旧目录并重启"
+
+msgid "Move failed"
+msgstr "迁移失败"
+
+msgid "The selected folder is already in use."
+msgstr "所选目录已是当前目录。"
+
+msgid "The selected folder cannot be inside or contain the current folder."
+msgstr "目标目录不能位于当前目录内部，也不能包含当前目录。"
+
+msgid "Cannot write to the selected folder. Please choose another location."
+msgstr "所选目录无法写入，请更换其他位置。"
+
+msgid "Could not finish copying files. Check disk space and permissions, then try again."
+msgstr "复制文件未完成，请检查磁盘空间和读写权限后重试。"
+
 # The About group's last row: it opens About.
 msgid "Made with"
 msgstr "使用的软件"
