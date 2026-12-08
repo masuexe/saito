@@ -1795,7 +1795,7 @@ mod tests {
             for t in 0..100 {
                 step(&mut b, &mut layers, if t == 2 { keys::A } else { 0 }, 0);
             }
-            let tot = b.objects.get(find_obj(&b, "utility/totem").expect("Totem1 50-HP obstacle must spawn"));
+            let tot = b.objects.get(find_obj(&b, "totem/totem").expect("Totem1 50-HP obstacle must spawn"));
             assert_eq!(tot.max_hp, 50, "Totem1 HP matches ROM (50)");
             assert_eq!(b.objects.get(b.player(0).unwrap()).hp, 620, "Totem1 must heal 120 HP (ROM 0x78)");
         }
@@ -2827,7 +2827,7 @@ mod tests {
                 .in_order()
                 .into_iter()
                 .map(|r| b7.objects.get(r))
-                .find(|o| saito_match::ids::local(&content.defs.kind(o.kind).key) == "utility/fireratn-obstacle")
+                .find(|o| saito_match::ids::local(&content.defs.kind(o.kind).key) == "fireratn/fireratn-obstacle")
                 .expect("FireRatn 200-HP obstacle must spawn");
             assert_eq!(rat.max_hp, 200, "FireRatn obstacle has 200 HP");
 
@@ -4858,7 +4858,7 @@ mod tests {
                     !(0x0C..=0x13).contains(&b.objects.get(p0).anim),
                     "Totem placement must NEVER put MegaMan into buster_shoot pose"
                 );
-                if let Some(tr) = find_obj(&b, "utility/totem") {
+                if let Some(tr) = find_obj(&b, "totem/totem") {
                     let to = b.objects.get(tr);
                     assert_eq!(b.objects.sprite(tr).look.shadow, Shadow::Ground, "Totem must use ground shadow");
                     assert_eq!(to.element, 4, "Totem body must be Wood element (4)");
@@ -4870,7 +4870,7 @@ mod tests {
                         saw_anim3_spin_back = true;
                     }
                 }
-                if let Some(fr) = find_obj(&b, "utility/totem-flame") {
+                if let Some(fr) = find_obj(&b, "totem/totem-flame") {
                     let fo = b.objects.get(fr);
                     if fo.panel.x == 4 {
                         assert_eq!(fo.pos.x, p4_cx - 0x10_0000, "Totem flame at (4,2) must shift 16px back toward Totem");
@@ -7145,17 +7145,17 @@ mod tests {
             h.load_hand(&mut b, 1, &["cannon"]);
             for t in 0..70 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, if t == 48 { keys::A } else { 0 });
-                if let Some(sr) = h.first_kind(&b, "utility/shake-mole") {
+                if let Some(sr) = h.first_kind(&b, "shake/shake-mole") {
                     assert!(!b.objects.sprite(sr).look.white, "Non-breaking Cannon must clang off Shake1 Guard");
                 }
             }
-            assert_eq!(h.count_kind(&b, "utility/shake-mole"), 1, "Shake1 must remain active after Cannon");
+            assert_eq!(h.count_kind(&b, "shake/shake-mole"), 1, "Shake1 must remain active after Cannon");
             h.set_panel_kind(&mut b, 5, 2, "missing", false);
             h.load_hand(&mut b, 1, &["zeushamr"]);
             for t in 0..90 {
                 Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
             }
-            assert_eq!(h.count_kind(&b, "utility/shake-mole"), 1, "Shake1 must survive Hole + Breaking ZeusHamr");
+            assert_eq!(h.count_kind(&b, "shake/shake-mole"), 1, "Shake1 must survive Hole + Breaking ZeusHamr");
         }
 
         // 6. `RockArm1` on Sand suppresses shockwave & immobilize and leaves Sand intact.
