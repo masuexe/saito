@@ -150,6 +150,7 @@ export component AppWindow inherits Window {
         // shown when it is on: an `if` would be a component for it.)
         PracticeInputs {
             visible: Shell.battle == BattleKind.practice
+                && !Shell.battle-menu
                 && (PracticeView.inputs || Shell.battle-inputs-shown)
                 && (Shell.battle-full || (!Theme.handheld && !RulesetView.open && Shell.picture-shown));
 
@@ -157,7 +158,7 @@ export component AppWindow inherits Window {
         }
         // (Online match local live input highlight (`S-247` Option A): no history or frame counts.)
         BattleInputs {
-            visible: Shell.battle == BattleKind.online && Shell.battle-inputs-shown;
+            visible: Shell.battle == BattleKind.online && !Shell.battle-menu && Shell.battle-inputs-shown;
 
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
