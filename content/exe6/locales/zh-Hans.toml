@@ -105,7 +105,7 @@ language = "zh-Hans"
 "darkness" = { name = "黑暗救世主", description = "代表EXE2\n戈斯巴鲁吐息与\n佛鲁迪之剑!" }
 "darkplus" = { name = "黑暗增幅", description = "\n\n" }
 "darkthnd" = { name = "黑暗雷电", description = "\n\n" }
-"dblbeast" = { name = "双重野兽", description = "破坏之牙与\n撕裂之翼！\n梦幻的双重攻击" }
+"dblbeast" = { name = "双重野兽", description = "咬碎万物的尖牙与\n撕裂一切的羽翼!\n梦幻的双重攻击" }
 "dbldream" = { name = "双重梦幻", description = "未定" }
 "dblhero" = { name = "双人英雄", description = "代表EXE1\n与布鲁斯一起\n攻击敌人!" }
 "dblpoint" = { name = "双重点数", description = "以自身区域换取力量\n每格可使下枚芯片\n攻击力+20" }
@@ -150,7 +150,7 @@ language = "zh-Hans"
 "erasemn-ex" = { name = "杀手人\uE002", description = "以Ⓐ停住在3列间\n移动的准星\n并进行雷射攻击" }
 "erasemn-sp" = { name = "杀手人\uE003", description = "以Ⓐ停住在3列间\n移动的准星\n并进行雷射攻击" }
 "etomahwk" = { name = "E印第安战斧", description = "挥动\n攻击前方1列的大斧!" }
-"falzar" = { name = "法尔沙", description = "电脑兽法尔沙的\n龙卷风攻击！\n吹飞一切" }
+"falzar" = { name = "法尔沙", description = "电脑兽法尔沙的\n龙卷风攻击!\n将万物一扫而尽" }
 "fan" = { name = "抽风机", description = "放置真空风扇\n以风将敌方\n吸引过来" }
 "fanfare" = { name = "加油歌", description = "放置喇喇叭叭\n演奏中\n自身转为无敌状态!" }
 "finalgun" = { name = "最后一枪", description = "未定" }
@@ -183,7 +183,7 @@ language = "zh-Hans"
 "grabrvng" = { name = "偷窃复仇", description = "根据被偷走地面数量\n对敌方造成\n40点伤害!" }
 "grasseed" = { name = "草地种子", description = "于前方3格处播种!\n使总共9格的地面\n草地化!" }
 "greatyo" = { name = "伟哉溜溜球", description = "纵向3列前进的\n溜溜球!" }
-"gregar" = { name = "库雷卡", description = "电脑兽库雷卡的\n吐息攻击！\n焚尽一切" }
+"gregar" = { name = "库雷卡", description = "电脑兽库雷卡的\n吐息攻击!\n将万物燃烧殆尽" }
 "grndman" = { name = "地面人", description = "向前方前进\n在画面边缘用电钻\n进行落石攻击" }
 "grndman-ex" = { name = "地面人\uE002", description = "向前方前进\n在画面边缘用电钻\n进行落石攻击" }
 "grndman-sp" = { name = "地面人\uE003", description = "向前方前进\n在画面边缘用电钻\n进行落石攻击" }

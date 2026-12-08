@@ -84,7 +84,7 @@ language = "zh-Hans"
 "cannball-mode" = { name = "炮丸模式", description = "未定" }
 "cannmode" = { name = "加农炮模式", description = "未定" }
 "cannon" = { name = "加农炮", description = "可攻击前方\n1名敌人的\n加农炮" }
-"chaoslrd" = { name = "混沌君主", description = "憎恨之力\n化身为佛鲁迪\n混沌梦魇！" }
+"chaoslrd" = { name = "混沌君主", description = "憎恶的力量\n变身为佛鲁迪\n混沌的恶梦！" }
 "circgun" = { name = "旋转枪", description = "按下Ⓐ\n停住移动的准星\n并进行射击攻击！" }
 "cloudman" = { name = "云人", description = "在敌人后方\n产生云朵\n施展雷电攻击！" }
 "cloudmn-ds" = { name = "云人\uE008", description = "在敌人后方\n产生云朵\n施展雷电攻击！" }
@@ -213,7 +213,7 @@ language = "zh-Hans"
 "lavaseed" = { name = "岩浆种子", description = "于前方3格处播种！\n使总共9格的地面\n岩浆化！" }
 "lcounter" = { name = "L反击", description = "未定" }
 "lcrsshld" = { name = "L诅咒盾", description = "未定" }
-"leadraid" = { name = "领袖突袭", description = "布鲁斯与卡尼尔\n两位领袖的\n梦幻合作！" }
+"leadraid" = { name = "领袖突袭", description = "布鲁斯和卡尼尔\n两位领袖的\n梦幻合作！" }
 "lifeaur" = { name = "梦之灵", description = "使攻击力低于\n200的攻击\n无效化的灵光" }
 "lifesrd" = { name = "梦之剑", description = "向横向2、纵向3格\n发动斩击的\n巨大剑！" }
 "lifesync" = { name = "生命同步化", description = "锁定前方2格处的\n敌人，并将敌方HP\n全部统一" }
