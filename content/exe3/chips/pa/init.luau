@@ -2820,7 +2820,7 @@ local chips: { [string]: Chip } = {
         lockout = 0,
         flags = { "has_damage" },
         program_advances = {
-            { order = 40, sequence = { utilities.crsshld1, utilities.crsshld2, utilities.crsshld3 } },
+            { order = 40, sequence = { require("./crsshld").crsshld1, require("./crsshld").crsshld2, require("./crsshld").crsshld3 } },
         },
     },
     gelrain = {
