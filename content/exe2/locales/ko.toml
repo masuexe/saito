@@ -361,7 +361,7 @@ language = "ko"
 "category.folder" = "칩"
 "preset.official" = "캡콤 공식 룰"
 "preset.legacy_collection" = "어드컬렉 통신대전"
-"preset.unrestricted" = "무제한"
+"preset.unrestricted" = "정규 무제한"
 "theirs" = "호스트의 룰"
 
 [battle_themes]

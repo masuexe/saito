@@ -361,7 +361,7 @@ language = "zh-Hans"
 "category.folder" = "芯片"
 "preset.official" = "卡普空官方赛制"
 "preset.legacy_collection" = "合集通信规则"
-"preset.unrestricted" = "无限制"
+"preset.unrestricted" = "合法无限制"
 "theirs" = "房主的规则"
 
 [battle_themes]
