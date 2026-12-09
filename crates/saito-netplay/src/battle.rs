@@ -201,4 +201,86 @@ mod tests {
         let p = <Battle as Game>::predict(&last);
         assert_eq!(p, PlayerInput { tick: PlayerTick::buttons(keys::B), events: TickEvents::default() });
     }
+
+    /// Arbitrary or mutated datagrams and wire buffers must never panic the
+    /// netplay decoders.
+    #[test]
+    fn malformed_datagrams_and_wire_inputs_never_panic() {
+        use crate::wire;
+
+        struct Rng(u64);
+        impl Rng {
+            fn next(&mut self) -> u64 {
+                let mut x = self.0;
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                self.0 = x;
+                x
+            }
+            fn byte(&mut self) -> u8 {
+                self.next() as u8
+            }
+            fn usize(&mut self, bound: usize) -> usize {
+                (self.next() as usize) % bound.max(1)
+            }
+        }
+
+        let mut rng = Rng(0xAE79_1A05_C0DE_BEEF);
+
+        // Build one valid datagram to mutate alongside random payloads.
+        let mut tx = InputLink::<PlayerInput>::new(64);
+        tx.push(
+            &PlayerInput {
+                tick: PlayerTick::buttons(keys::A | keys::RIGHT).with_choice(Some(saito_battle::ScreenChoice::Pick(3))),
+                events: TickEvents::default(),
+            },
+            0,
+        );
+        let valid_dgram = tx.datagram(0);
+
+        for i in 0..1000u64 {
+            let mut buf = if i % 2 == 0 {
+                let len = rng.usize(128);
+                (0..len).map(|_| rng.byte()).collect::<Vec<_>>()
+            } else {
+                let mut m = valid_dgram.clone();
+                let ops = 1 + rng.usize(4);
+                for _ in 0..ops {
+                    if m.is_empty() {
+                        break;
+                    }
+                    match rng.usize(3) {
+                        0 => {
+                            let idx = rng.usize(m.len());
+                            m[idx] ^= 1u8 << rng.usize(8);
+                        }
+                        1 => {
+                            let cut = rng.usize(m.len());
+                            m.truncate(cut);
+                        }
+                        _ => m.push(rng.byte()),
+                    }
+                }
+                m
+            };
+
+            let mut rx = InputLink::<PlayerInput>::new(64);
+            let mut delivered = Vec::new();
+            let _ = rx.receive(&buf, i, &mut delivered);
+
+            let _ = wire::from_bytes::<u8>(&buf);
+            let _ = wire::from_bytes::<bool>(&buf);
+            let _ = wire::from_bytes::<u16>(&buf);
+            let _ = wire::from_bytes::<u32>(&buf);
+            let _ = wire::from_bytes::<String>(&buf);
+            let _ = wire::from_bytes::<saito_battle::ContentHash>(&buf);
+
+            let word = rng.next() as u32;
+            let flags = rng.byte();
+            let _ = PlayerInput::decode(word, flags);
+
+            buf.clear();
+        }
+    }
 }
