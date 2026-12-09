@@ -209,8 +209,9 @@ impl Looks {
         }
         if let Some(player) = self.backdrop_player.as_mut() {
             let motion_on = theme.get_motion();
+            let perf_mode = theme.get_performance_mode();
             let custom_img = theme.get_backdrop_image_opacity() > 0.0;
-            let show_video = self.animated_backdrop && motion_on && !custom_img;
+            let show_video = self.animated_backdrop && motion_on && !perf_mode && !custom_img;
             player.set_paused(!show_video || in_battle);
             if show_video && !in_battle {
                 let shown = blend(&theme.get_look(), &theme.get_was(), theme.get_fade());

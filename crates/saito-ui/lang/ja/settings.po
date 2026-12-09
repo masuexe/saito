@@ -60,6 +60,12 @@ msgstr "フルスクリーン"
 msgid "Reduce motion"
 msgstr "動きを減らす"
 
+msgid "Performance mode"
+msgstr "パフォーマンスモード"
+
+msgid "Cap render resolution and skip extra effects for handhelds and low-power CPUs."
+msgstr "描画解像度の上限を抑え追加エフェクトを省略して、携帯機や低負荷環境での動作を軽くします。"
+
 msgid "Graphics enhancements"
 msgstr "グラフィック強化"
 

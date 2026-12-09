@@ -248,6 +248,8 @@ pub struct Shell {
     pub scale: Scale,
     /// Present the picture at the display's density (`SAITO_PHYSICAL_PIXELS`).
     pub(crate) sharp: bool,
+    /// Optional explicit CPU render density cap from `SAITO_MAX_DENSITY` (at least 1).
+    pub(crate) max_density: Option<u32>,
     /// Which surface's image the picture is, and whether one is shown (docs/app.md §1).
     pub(crate) showing: crate::stage::Showing,
     /// Samples a screen played this frame (`Shell::play_samples`), and the ticks that made them.
@@ -735,6 +737,36 @@ impl Shell {
         self.apply_enhancements(enhancements, true);
     }
 
+    /// Enhancements actually applied to live battle rendering (accounting for `performance_mode`).
+    pub fn effective_enhancements(&self) -> Enhancements {
+        self.settings.effective_enhancements()
+    }
+
+    /// Active CPU render density cap from `SAITO_MAX_DENSITY` and/or `performance_mode`.
+    pub fn density_cap(&self) -> Option<u32> {
+        match (self.max_density, self.settings.performance_mode) {
+            (Some(env_cap), true) => Some(env_cap.min(crate::stage::PERFORMANCE_MAX_DENSITY)),
+            (Some(env_cap), false) => Some(env_cap),
+            (None, true) => Some(crate::stage::PERFORMANCE_MAX_DENSITY),
+            (None, false) => None,
+        }
+    }
+
+    /// Toggle Performance mode for handhelds and low-power CPUs.
+    pub fn set_performance_mode(&mut self, enabled: bool) {
+        self.settings.performance_mode = enabled;
+        self.ui().global::<Theme>().set_performance_mode(enabled);
+        self.save_settings();
+        if let Some(b) = &mut self.battle
+            && let Some(ready) = self.games.ready(&b.game)
+        {
+            let effective = self.settings.effective_enhancements();
+            let font = ready.loaded.font_in(self.i18n.code).filter(|_| effective.wants_font());
+            b.stage.player.set_enhancements(effective, font);
+            b.stage.surface.stale = true;
+        }
+    }
+
     /// Update rendering enhancements on settings and any active battle renderer,
     /// optionally deferring disk persistence during continuous color-picker drags.
     pub fn apply_enhancements(&mut self, enhancements: Enhancements, save: bool) {
@@ -745,8 +777,9 @@ impl Shell {
         if let Some(b) = &mut self.battle
             && let Some(ready) = self.games.ready(&b.game)
         {
-            let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
-            b.stage.player.set_enhancements(enhancements, font);
+            let effective = self.settings.effective_enhancements();
+            let font = ready.loaded.font_in(self.i18n.code).filter(|_| effective.wants_font());
+            b.stage.player.set_enhancements(effective, font);
             b.stage.surface.stale = true;
         }
     }
@@ -1503,6 +1536,7 @@ impl App {
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
         let initial_backdrop = if still { None } else { games.backdrop_source() };
         let looks = crate::look::Looks::new(ui, initial_theme, &settings.ui_color, settings.animated_backdrop, initial_backdrop);
+        ui.global::<Theme>().set_performance_mode(settings.performance_mode);
         if custom_themes_allowed && !still && settings.ui_theme != looks.theme_id() {
             settings.ui_theme = looks.theme_id().to_string();
             if let Err(why) = settings.save() {
@@ -1525,6 +1559,7 @@ impl App {
             i18n,
             scale: Scale { os: 1.0, unit: 1.0, ..Scale::default() },
             sharp: std::env::var_os("SAITO_PHYSICAL_PIXELS").is_some(),
+            max_density: std::env::var("SAITO_MAX_DENSITY").ok().and_then(|v| v.parse::<u32>().ok()).filter(|&n| n >= 1),
             showing: Default::default(),
             own_samples: Vec::new(),
             own_ticks: None,

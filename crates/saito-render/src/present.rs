@@ -52,20 +52,76 @@ impl Placement {
     }
 }
 
+/// Reusable per-frame scratch buffers for [`present_with_scratch`], avoiding
+/// repeated large heap allocations (notably the output-sized overlay depth
+/// `cover` buffer, which at 720p/1080p otherwise triggers `mmap`/`munmap`
+/// page-fault churn every frame).
+#[derive(Default)]
+pub struct PresentScratch {
+    cover: Vec<u32>,
+    columns: Vec<usize>,
+    nudged: Vec<bool>,
+    glided: Vec<usize>,
+    colors: Vec<u32>,
+    moved: Vec<u32>,
+    background: Vec<u32>,
+    shows: Vec<bool>,
+    moved_shows: Vec<bool>,
+}
+
 /// Draw `frame` into `out` (0RGB, `w` by `h` pixels): the picture scaled
 /// as [`Placement::fit`] places it, black around it, and with `text` its
 /// text items over it.
 pub fn present(frame: &Frame, text: Option<&mut TextRenderer>, out: &mut [u32], w: usize, h: usize) -> Placement {
+    let mut scratch = PresentScratch::default();
+    present_with_scratch(frame, text, out, w, h, &mut scratch)
+}
+
+/// [`present`], reusing `scratch` across frames so steady-state presentation
+/// performs no output-sized allocations.
+pub fn present_with_scratch(
+    frame: &Frame,
+    text: Option<&mut TextRenderer>,
+    out: &mut [u32],
+    w: usize,
+    h: usize,
+    scratch: &mut PresentScratch,
+) -> Placement {
     let place = Placement::fit(frame.width(), frame.height(), w, h);
     clear_around(&place, out, w, h);
-    draw_picture(frame, &place, out, w);
+    draw_picture(frame, &place, out, w, scratch);
     // (The overlays' depth keys on the output pixels they draw, for the text
     // layer's items behind them: an emblem spinning over a window drawn as
-    // shapes.)
-    let mut cover: Vec<u32> = Vec::new();
+    // shapes. Only populated when there is text to composite over them.)
+    let has_text = text.is_some() && !frame.text.is_empty();
+    let mut use_cover = false;
     if !frame.overlays.is_empty() {
-        cover = vec![u32::MAX; out.len()];
-        crate::smooth::draw_overlays_covering(&frame.overlays, &frame.depth, frame.nudge.as_ref(), frame.lift.as_ref(), &place, out, w, Some(&mut cover));
+        if has_text {
+            scratch.cover.resize(out.len(), u32::MAX);
+            scratch.cover.fill(u32::MAX);
+            crate::smooth::draw_overlays_covering(
+                &frame.overlays,
+                &frame.depth,
+                frame.nudge.as_ref(),
+                frame.lift.as_ref(),
+                &place,
+                out,
+                w,
+                Some(&mut scratch.cover),
+            );
+            use_cover = true;
+        } else {
+            crate::smooth::draw_overlays_covering(
+                &frame.overlays,
+                &frame.depth,
+                frame.nudge.as_ref(),
+                frame.lift.as_ref(),
+                &place,
+                out,
+                w,
+                None,
+            );
+        }
     }
     if let Some(t) = text
         && !frame.text.is_empty()
@@ -75,7 +131,7 @@ pub fn present(frame: &Frame, text: Option<&mut TextRenderer>, out: &mut [u32], 
         if let Some(d) = &frame.drawings {
             t.rasters.prepare_all(d, place.scale);
         }
-        t.draw_over(&frame.text, &frame.depth, (!cover.is_empty()).then_some(&cover[..]), &place, out, w);
+        t.draw_over(&frame.text, &frame.depth, use_cover.then_some(&scratch.cover[..]), &place, out, w);
     }
     if let Some(drag) = &frame.drag {
         crate::custom::draw_drag_visual(drag, &place, out, w);
@@ -116,27 +172,39 @@ fn sixteenths(d: i32, size: usize, span: i32, sub: u8) -> usize {
 /// colors once a row; an output row that shows what the row above it shows,
 /// the same frame row the same way and the same row of the glide, is that
 /// row copied.)
-fn draw_picture(frame: &Frame, place: &Placement, out: &mut [u32], w: usize) {
+fn draw_picture(frame: &Frame, place: &Placement, out: &mut [u32], w: usize, scratch: &mut PresentScratch) {
     use crate::compose::BACKDROP_DEPTH;
     use crate::smooth::{lifted_row, nudged_column};
     let width = place.width as usize;
     let frame_width = frame.width();
     // By output column: the frame column it shows, whether it shows the
-    // nudged frame, and the glide's column.
-    let columns: Vec<usize> = (0..place.width).map(|dx| (dx * frame_width as i32 / place.width) as usize).collect();
-    let nudged: Vec<bool> = match &frame.nudge {
-        Some(n) => (0..place.width).map(|dx| nudged_column(n, dx, place)).collect(),
-        None => Vec::new(),
-    };
-    let glided: Vec<usize> = match &frame.glide {
-        Some(g) => (0..place.width).map(|dx| sixteenths(dx, frame_width, place.width, g.sub.0).min(g.width - 1)).collect(),
-        None => Vec::new(),
-    };
+    // nudged frame, and the glide's column (reusing scratch buffers across frames).
+    scratch.columns.clear();
+    scratch.columns.extend((0..place.width).map(|dx| (dx * frame_width as i32 / place.width) as usize));
+    scratch.nudged.clear();
+    if let Some(n) = &frame.nudge {
+        scratch.nudged.extend((0..place.width).map(|dx| nudged_column(n, dx, place)));
+    }
+    scratch.glided.clear();
+    if let Some(g) = &frame.glide {
+        scratch.glided.extend((0..place.width).map(|dx| sixteenths(dx, frame_width, place.width, g.sub.0).min(g.width - 1)));
+    }
     // A frame row's colors and the nudged frame's, the glide's row's, and
     // where each frame shows the glide.
     let glide_width = frame.glide.as_ref().map_or(0, |g| g.width);
-    let (mut colors, mut moved, mut background) = (vec![0u32; frame_width], vec![0u32; frame_width], vec![0u32; glide_width]);
-    let (mut shows, mut moved_shows) = (vec![false; frame_width], vec![false; frame_width]);
+    scratch.colors.resize(frame_width, 0);
+    scratch.moved.resize(frame_width, 0);
+    scratch.background.resize(glide_width, 0);
+    scratch.shows.resize(frame_width, false);
+    scratch.moved_shows.resize(frame_width, false);
+    let columns = &scratch.columns;
+    let nudged = &scratch.nudged;
+    let glided = &scratch.glided;
+    let colors = &mut scratch.colors[..frame_width];
+    let moved = &mut scratch.moved[..frame_width];
+    let background = &mut scratch.background[..glide_width];
+    let shows = &mut scratch.shows[..frame_width];
+    let moved_shows = &mut scratch.moved_shows[..frame_width];
     let mut above = None;
     for dy in 0..place.height {
         let fy = (dy * place.rows / place.height) as usize;
@@ -164,12 +232,12 @@ fn draw_picture(frame: &Frame, place: &Placement, out: &mut [u32], w: usize) {
                 for (c, &p) in moved.iter_mut().zip(&n.pixels[row.clone()]) {
                     *c = to_rgb(p);
                 }
-                for ((o, &fx), &on) in line.iter_mut().zip(&columns).zip(&nudged) {
+                for ((o, &fx), &on) in line.iter_mut().zip(columns).zip(nudged) {
                     *o = if on { moved[fx] } else { colors[fx] };
                 }
             }
             None => {
-                for (o, &fx) in line.iter_mut().zip(&columns) {
+                for (o, &fx) in line.iter_mut().zip(columns) {
                     *o = colors[fx];
                 }
             }
@@ -187,14 +255,14 @@ fn draw_picture(frame: &Frame, place: &Placement, out: &mut [u32], w: usize) {
                 for (s, &d) in moved_shows.iter_mut().zip(&n.depth[row]) {
                     *s = glides(d);
                 }
-                for (((o, &fx), &on), &gx) in line.iter_mut().zip(&columns).zip(&nudged).zip(&glided) {
+                for (((o, &fx), &on), &gx) in line.iter_mut().zip(columns).zip(nudged).zip(glided) {
                     if if on { moved_shows[fx] } else { shows[fx] } {
                         *o = background[gx];
                     }
                 }
             }
             None => {
-                for ((o, &fx), &gx) in line.iter_mut().zip(&columns).zip(&glided) {
+                for ((o, &fx), &gx) in line.iter_mut().zip(columns).zip(glided) {
                     if shows[fx] {
                         *o = background[gx];
                     }
@@ -443,6 +511,25 @@ mod tests {
             let mut out = vec![0; w * h];
             present(&frame(sub), None, &mut out, w, h);
             assert_eq!(out[w..w + row.len()].to_vec(), row.iter().map(|&c| to_rgb(c)).collect::<Vec<_>>(), "at {scale} times");
+        }
+    }
+
+    #[test]
+    fn present_with_scratch_matches_fresh_present_across_reused_frames() {
+        let mut scratch = PresentScratch::default();
+        let (w, h) = (2 * WIDTH, 2 * HEIGHT);
+        let mut out_a = vec![0u32; w * h];
+        let mut out_b = vec![0u32; w * h];
+        for fill in [0x001Fu16, 0x03E0, 0x7C00] {
+            let frame = Frame {
+                pixels: vec![fill; WIDTH * HEIGHT],
+                depth: vec![0; WIDTH * HEIGHT],
+                ..Frame::default()
+            };
+            present(&frame, None, &mut out_a, w, h);
+            present_with_scratch(&frame, None, &mut out_b, w, h, &mut scratch);
+            assert_eq!(out_a, out_b);
+            assert!(scratch.cover.is_empty(), "cover stays unallocated when no text/overlays need it");
         }
     }
 }

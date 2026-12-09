@@ -436,6 +436,7 @@ pub struct Viewer {
     session: Session,
     renderer: Renderer,
     text: Option<TextRenderer>,
+    present_scratch: saito_render::present::PresentScratch,
     /// Each of its sounds ([`SOUNDS`]: each console's, each side's own
     /// effects; none: silent). All run every tick.
     audio: Option<[BattleAudio; SOUNDS]>,
@@ -691,6 +692,7 @@ impl Viewer {
             session,
             renderer,
             text,
+            present_scratch: saito_render::present::PresentScratch::default(),
             audio: audio.map(|a| std::array::from_fn(|_| a.clone())),
             ds_voices: std::array::from_fn(|_| crate::ds_voices::DsVoiceObserver::new()),
             levels: (1.0, 1.0),
@@ -1439,7 +1441,7 @@ impl Viewer {
     /// sharp text's text is drawn at the buffer's resolution.
     pub fn present(&mut self, buffer: &mut [u32], width: usize, height: usize) {
         let frame = self.frame();
-        saito_render::present::present(&frame, self.text.as_mut(), buffer, width, height);
+        saito_render::present::present_with_scratch(&frame, self.text.as_mut(), buffer, width, height, &mut self.present_scratch);
     }
 
     /// The picture `side`'s console shows now, into the host's pixels as [`Viewer::present`]: the console shown's
@@ -1448,7 +1450,7 @@ impl Viewer {
     /// playing the replay twice. Nothing of what is shown or heard changes: the side shown stays the viewer's.
     pub fn present_view(&mut self, side: u8, buffer: &mut [u32], width: usize, height: usize) {
         let frame = self.frame_view(side);
-        saito_render::present::present(&frame, self.text.as_mut(), buffer, width, height);
+        saito_render::present::present_with_scratch(&frame, self.text.as_mut(), buffer, width, height, &mut self.present_scratch);
     }
 
     /// The picture `side`'s console shows now, 240x160, with nothing over it: its own screen, whether or not the

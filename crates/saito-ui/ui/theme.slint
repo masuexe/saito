@@ -251,6 +251,9 @@ export global Theme {
     // screenshot pass) makes every one of them a cut, and stops what moves by itself (the field's drift, the
     // cursor's breathing, the main action's sheen).
     in property <bool> motion: true;
+    // Low-overhead mode for handhelds / weak CPUs: lowers render density, skips multi-pass smooth motion,
+    // and disables animated backdrops during battles.
+    in property <bool> performance-mode: false;
     // A control: the cursor's glide, a press, a value sliding in its box, a row's bar.
     out property <duration> quick: motion ? 110ms : 0ms;
     out property <duration> brisk: motion ? 150ms : 0ms;

@@ -828,7 +828,7 @@ impl WatchSession {
         let Some(ready) = shell.games.ready(game) else { return };
         let lang = shell.i18n.code;
         let lang_loaded = ready.has_language(lang);
-        let enhancements = shell.settings.enhancements();
+        let enhancements = shell.effective_enhancements();
         if self.lang != lang || self.lang_loaded != lang_loaded || self.enhancements != enhancements {
             viewer.set_language(&ready.graphics(lang));
             viewer.set_enhancements(enhancements, ready.loaded.font_in(lang));
@@ -1036,7 +1036,7 @@ impl WatchSession {
                 })
             });
         }
-        let enhancements = shell.settings.enhancements();
+        let enhancements = shell.effective_enhancements();
         let localized = Loaded {
             game: ready.loaded.game.clone(),
             graphics: ready.graphics(lang),

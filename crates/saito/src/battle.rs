@@ -459,7 +459,7 @@ impl Shell {
                 let size = ui.window().size();
                 let fit = self.fit(size.width as f32, size.height as f32);
                 let size = fit.presented();
-                let enhancements = self.settings.enhancements();
+                let enhancements = self.effective_enhancements();
                 let graphics = ready.graphics(self.i18n.code);
                 let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
                 let mut renderer = graphics.renderer(enhancements, font.clone());
@@ -879,55 +879,95 @@ impl Shell {
         let faces = |n| kit.as_ref().map(|k| k.pictures.navi(n)).unwrap_or_default();
         b.party.show(&shell, b.stage.player.battle(), &b.game, b.viewer, faces, keys);
         // Refresh Danger mic arming & assist HUD state after advancing the frame so leaving Danger/Match updates immediately.
+        // Only push changed values into Slint to avoid redundant property invalidations at 60 Hz.
         let can_shout = live_play && !b.over && b.stage.player.can_shout();
         b.mic.set_armed(can_shout && self.settings.mic_shout_enabled);
         if !can_shout {
             b.mic_error_logged = false;
         }
-        shell.set_shout_available(can_shout);
-        shell.set_mic_listening(b.mic.is_active());
+        let mic_active = b.mic.is_active();
+        if shell.get_shout_available() != can_shout {
+            shell.set_shout_available(can_shout);
+        }
         if can_shout {
-            shell.set_shout_key(saito_ui::Hint {
-                key: crate::input::bind_cap(self.bindings.key(crate::input::SHOUT)).into(),
-                pad: crate::input::pad_face(self.bindings.pad_button(crate::input::SHOUT)),
-                ..Default::default()
-            });
+            let key = crate::input::bind_cap(self.bindings.key(crate::input::SHOUT));
+            let pad = crate::input::pad_face(self.bindings.pad_button(crate::input::SHOUT));
+            let cur = shell.get_shout_key();
+            if cur.key.as_str() != key || cur.pad != pad {
+                shell.set_shout_key(saito_ui::Hint { key: key.into(), pad, ..Default::default() });
+            }
+        }
+        if shell.get_mic_listening() != mic_active {
+            shell.set_mic_listening(mic_active);
         }
         let assist_visible = b.kind != BattleKind::Replay && !b.over && !b.covered && !b.kept && self.dialog.is_none();
         let modern_avail = assist_visible && b.modern_preset.is_some();
-        shell.set_modern_available(modern_avail);
-        shell.set_modern_active(modern_avail && b.stage.player.modern_sequence_active());
-        if modern_avail {
-            shell.set_modern_key(saito_ui::Hint {
-                key: crate::input::bind_cap(self.bindings.key(crate::input::MODERN)).into(),
-                pad: crate::input::pad_face(self.bindings.pad_button(crate::input::MODERN)),
-                ..Default::default()
-            });
+        let modern_active = modern_avail && b.stage.player.modern_sequence_active();
+        if shell.get_modern_available() != modern_avail {
+            shell.set_modern_available(modern_avail);
         }
-        shell.set_back_special_available(assist_visible);
+        if modern_avail {
+            let key = crate::input::bind_cap(self.bindings.key(crate::input::MODERN));
+            let pad = crate::input::pad_face(self.bindings.pad_button(crate::input::MODERN));
+            let cur = shell.get_modern_key();
+            if cur.key.as_str() != key || cur.pad != pad {
+                shell.set_modern_key(saito_ui::Hint { key: key.into(), pad, ..Default::default() });
+            }
+        }
+        if shell.get_modern_active() != modern_active {
+            shell.set_modern_active(modern_active);
+        }
+        if shell.get_back_special_available() != assist_visible {
+            shell.set_back_special_available(assist_visible);
+        }
         if assist_visible {
-            shell.set_back_special_charges(b.stage.player.back_special_charges() as i32);
-            shell.set_back_special_recharge(b.stage.player.back_special_recharge() as i32);
-            shell.set_back_special_key(saito_ui::Hint {
-                key: crate::input::bind_cap(self.bindings.key(crate::input::BACK_SPECIAL)).into(),
-                pad: crate::input::pad_face(self.bindings.pad_button(crate::input::BACK_SPECIAL)),
-                ..Default::default()
-            });
+            let charges = b.stage.player.back_special_charges() as i32;
+            if shell.get_back_special_charges() != charges {
+                shell.set_back_special_charges(charges);
+            }
+            let recharge = b.stage.player.back_special_recharge() as i32;
+            if shell.get_back_special_recharge() != recharge {
+                shell.set_back_special_recharge(recharge);
+            }
+            let key = crate::input::bind_cap(self.bindings.key(crate::input::BACK_SPECIAL));
+            let pad = crate::input::pad_face(self.bindings.pad_button(crate::input::BACK_SPECIAL));
+            let cur = shell.get_back_special_key();
+            if cur.key.as_str() != key || cur.pad != pad {
+                shell.set_back_special_key(saito_ui::Hint { key: key.into(), pad, ..Default::default() });
+            }
         }
         // The custom screen by pointer: the picture takes it while the battle has the keys, pure keyboard mode is
         // off, and its screen has something to point at; keep the landscape touch pad active while open (S-016).
         let pointer = has_keys && !self.settings.keyboard_only_custom && b.stage.player.takes_pointer();
-        shell.set_screen_pointer(pointer);
-        shell.set_picture_hand(pointer && b.stage.player.pointer_on_target());
-        shell.set_pad_gives_way(false);
+        if shell.get_screen_pointer() != pointer {
+            shell.set_screen_pointer(pointer);
+        }
+        let hand = pointer && b.stage.player.pointer_on_target();
+        if shell.get_picture_hand() != hand {
+            shell.set_picture_hand(hand);
+        }
+        if shell.get_pad_gives_way() {
+            shell.set_pad_gives_way(false);
+        }
         self.touch.give_way(0);
         if let Some(net) = b.stage.player.net_status() {
             // (The bars are the library's quality, from the round trip and how steady it is; while the link
             // is down, the seconds until it gives up, or those it has been down where it never does.)
-            shell.set_connection_shown(true);
-            shell.set_connection_level(net.quality.map_or(0, |q| q.bars() as i32));
-            shell.set_connection_ping(net.ping_ms.map_or(-1, |ms| ms.round() as i32));
-            shell.set_connection_down(net.reconnecting.map_or(-1, |r| r.gives_up_in.unwrap_or(r.elapsed).as_secs() as i32));
+            if !shell.get_connection_shown() {
+                shell.set_connection_shown(true);
+            }
+            let level = net.quality.map_or(0, |q| q.bars() as i32);
+            if shell.get_connection_level() != level {
+                shell.set_connection_level(level);
+            }
+            let ping = net.ping_ms.map_or(-1, |ms| ms.round() as i32);
+            if shell.get_connection_ping() != ping {
+                shell.set_connection_ping(ping);
+            }
+            let down = net.reconnecting.map_or(-1, |r| r.gives_up_in.unwrap_or(r.elapsed).as_secs() as i32);
+            if shell.get_connection_down() != down {
+                shell.set_connection_down(down);
+            }
             // The link panel's figures, while it is open, at each sample of the round trip.
             if b.link.sample(now, &net) && shell.get_connection_open() {
                 shell.set_link(b.link.figures(&net));
@@ -1003,7 +1043,7 @@ impl Shell {
     /// How the picture fits a room of `width` by `height` display pixels: `stage::fit`, held to the settings'
     /// picture size (with the window filled, the frame as wide and as tall as the room at the multiple held to).
     pub fn fit(&self, width: f32, height: f32) -> stage::Fit {
-        let enhancements = self.settings.enhancements();
+        let enhancements = self.effective_enhancements();
         let mut fit = stage::fit(width, height, self.scale.os, self.sharp, enhancements);
         if self.settings.picture_size > 0 && fit.scale > self.settings.picture_size {
             fit.scale = self.settings.picture_size;
@@ -1012,6 +1052,9 @@ impl Shell {
             fit.rows = stage::rows(height, fit.scale, enhancements.fill);
         } else if self.fill_mobile_aspect() && enhancements.fine() {
             fit.density = stage::mobile_density(width, height, self.scale.os, self.sharp, enhancements, fit);
+        }
+        if let Some(cap) = self.density_cap() {
+            fit = stage::cap_density(fit, cap);
         }
         fit
     }
@@ -1052,7 +1095,10 @@ impl Shell {
         }
         let factor = self.ui().window().scale_factor();
         let (width, height) = ((saito_render::compose::WIDTH as u32 * multiple) as f32, (saito_render::compose::HEIGHT as u32 * multiple) as f32);
-        let fit = stage::fit(width, height, self.scale.os, self.sharp, self.settings.enhancements()).original();
+        let mut fit = stage::fit(width, height, self.scale.os, self.sharp, self.effective_enhancements()).original();
+        if let Some(cap) = self.density_cap() {
+            fit = stage::cap_density(fit, cap);
+        }
         let image = surface.picture(fit, present);
         Some((image, width / factor, height / factor))
     }
@@ -1089,14 +1135,29 @@ impl Shell {
             shell.set_picture(image);
         }
         let size = stage::display_size(fit, width, height, self.fill_mobile_aspect());
-        shell.set_picture_width(size.0 / factor);
-        shell.set_picture_height(size.1 / factor);
-        shell.set_picture_rows(fit.rows as i32);
+        let pw = size.0 / factor;
+        let ph = size.1 / factor;
+        let rows = fit.rows as i32;
+        if (shell.get_picture_width() - pw).abs() > 1e-3 {
+            shell.set_picture_width(pw);
+        }
+        if (shell.get_picture_height() - ph).abs() > 1e-3 {
+            shell.set_picture_height(ph);
+        }
+        if shell.get_picture_rows() != rows {
+            shell.set_picture_rows(rows);
+        }
         // In the room's middle, on the display's pixels: each of the game's pixels is one square of them. (The room
         // is placed from the safe area's corner, which is on the display's pixels: a phone's insets are whole ones.)
         let room = (shell.get_picture_room_x() * factor, shell.get_picture_room_y() * factor);
-        shell.set_picture_x(((room.0 + (width - size.0) / 2.0).round() - room.0) / factor);
-        shell.set_picture_y(((room.1 + (height - size.1) / 2.0).round() - room.1) / factor);
+        let px = ((room.0 + (width - size.0) / 2.0).round() - room.0) / factor;
+        let py = ((room.1 + (height - size.1) / 2.0).round() - room.1) / factor;
+        if (shell.get_picture_x() - px).abs() > 1e-3 {
+            shell.set_picture_x(px);
+        }
+        if (shell.get_picture_y() - py).abs() > 1e-3 {
+            shell.set_picture_y(py);
+        }
     }
 
     /// A recorder of an offline set to a new file in the replays folder, this player on `side`, both players'

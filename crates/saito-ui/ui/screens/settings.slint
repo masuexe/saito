@@ -75,6 +75,7 @@ export global SettingsView {
         return @tr("Portrait");
     }
     in property <bool> reduce-motion;
+    in property <bool> performance-mode;
     in property <bool> reduce-flashes;
     in property <bool> hide-aura-number;
     in property <bool> sync-dark-buster-arm;
@@ -753,6 +754,25 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.reduce-motion ? 1 : 0;
+                    }
+                }
+
+                Rectangle {
+                    height: perf-row.height;
+                    perf-row := SettingLabel {
+                        label: @tr("Performance mode");
+                        note: @tr("Cap render resolution and skip extra effects for handhelds and low-power CPUs.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.performance-mode";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.performance-mode ? 1 : 0;
                     }
                 }
 
