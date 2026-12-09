@@ -124,7 +124,8 @@ local function chip_art(rom: Rom, names: AssetNames): { ChipArt }
                 palette = if rom:holds(pal) then palette(rom, pal) else nil,
             } :: Picture
             else {} :: Picture
-        table.insert(out, { key = keys[id] :: string, picture = picture })
+        local art: ChipArt = { key = keys[id] :: string, picture = picture }
+        table.insert(out, art)
     end
     return out
 end

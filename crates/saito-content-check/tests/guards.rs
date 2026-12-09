@@ -13,10 +13,9 @@ fn repository() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-/// The content the guards cover: the engine's API declarations, EXE6's, the shared folder's, and the engine's test
-/// content and test pack.
-const ROOTS: [&str; 5] =
-    ["content/saito", "content/exe6", "content/exelib", "crates/saito-battle/testdata/content", "crates/saito-battle/testdata/pack"];
+/// Static non-pack roots checked alongside every pack discovered under `content/`.
+const EXTRA_ROOTS: [&str; 3] =
+    ["content/saito", "crates/saito-battle/testdata/content", "crates/saito-battle/testdata/pack"];
 
 /// Every folder and every `.luau` file under `dir` (the API's definitions
 /// too), as paths from the repository's root with `/`.
@@ -36,8 +35,14 @@ fn walk(root: &Path, dir: &Path, folders: &mut Vec<String>, modules: &mut Vec<St
 
 fn content() -> (Vec<String>, Vec<String>) {
     let root = repository().canonicalize().unwrap();
+    let content_dir = root.join("content");
+    let packs = saito_content_api::packs::packs(&content_dir).unwrap_or_else(|e| panic!("content/: {e}"));
+    assert!(packs.iter().any(|p| p.id == "exe6"), "discovered content packs: {packs:?}");
     let (mut folders, mut modules) = (Vec::new(), Vec::new());
-    for dir in ROOTS {
+    for pack in &packs {
+        walk(&root, &content_dir.join(&pack.id), &mut folders, &mut modules);
+    }
+    for dir in EXTRA_ROOTS {
         walk(&root, &root.join(dir), &mut folders, &mut modules);
     }
     (folders, modules)

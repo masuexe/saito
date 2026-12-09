@@ -35,7 +35,7 @@ local guts_wave_fx = new.effect {
 
 -- Roll controller: dims, spawns Roll 1 panel in front of opponent facing them (`flip = side ^ 1`), strikes, and heals user 60 HP.
 local roll_ctrl = new.kind {
-    id = "roll-controller",
+    id = "navis/roll-controller",
     pool = "effect",
     state = { user = "object", damage = "u16" },
     update = dimming_chips.phases {
@@ -99,7 +99,7 @@ local roll_ctrl = new.kind {
 
 -- GutsMan controller: dims, faces opponent (`flip = side ^ 1`), smashes to crack all opposing panels and hits for 40 + bonus.
 local guts_ctrl = new.kind {
-    id = "gutsman-controller",
+    id = "navis/gutsman-controller",
     pool = "effect",
     state = { user = "object", damage = "u16" },
     update = dimming_chips.phases {

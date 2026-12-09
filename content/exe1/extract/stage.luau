@@ -67,7 +67,8 @@ function stage.field(rom: Rom): Field
     local raw_palettes = gba.palettes(rom, bg0_pal + 4 + 32, 8)
     local palettes: { Palette } = {}
     for _, p in raw_palettes do
-        table.insert(palettes, colors.masked(p))
+        local masked: Palette = colors.masked(p)
+        table.insert(palettes, masked)
     end
 
     local blocks0 = rom:u32(at(rom, PANEL_BLOCKS))

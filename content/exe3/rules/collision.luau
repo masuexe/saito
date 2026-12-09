@@ -47,5 +47,8 @@ collision.rush_bite = new.collision { side0 = 0x8000100e, side1 = 0x4000100e, ro
 -- Actor-only push/pull (A6BE ColRows 0x4A/0x4B: Wind/Fan AirGust, Lance): pushes/pulls navis, never slides cubes/obstacles.
 collision.wind_push = new.collision { side0 = 0x80080000, side1 = 0x40000080, row_offset = 0x2d0 }
 collision.wind_pull = new.collision { side0 = 0x80000080, side1 = 0x40080000, row_offset = 0x2d8 }
+-- Synthetic target masks (no distinct ROM collision-table row; row_offset defaults to 0).
+collision.hits_obstacles = new.collision { side0 = 0x30800000, side1 = 0x30800000 }
+collision.hits_enemy_navi_only = new.collision { side0 = 0x04000000, side1 = 0x08000000 }
 
 return collision

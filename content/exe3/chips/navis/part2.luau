@@ -1293,7 +1293,7 @@ type MetalState = {
     timer: number,
 }
 
-local METAL_OBSTACLE_CLEAR_TARGET = new.collision { side0 = 0x30800000, side1 = 0x30800000, row_offset = 0x0 }
+local METAL_OBSTACLE_CLEAR_TARGET = collision.hits_obstacles
 
 local function metal_start_windup(me: Object, s: MetalState)
     battle.play_sound(h.DASH_SOUND)

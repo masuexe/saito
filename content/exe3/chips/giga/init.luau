@@ -80,11 +80,7 @@ local SFX = {
     arrive = asset.sound("arrive"), -- 0xB6
 }
 
-local OBSTACLE_CLEAR_TARGET = new.collision {
-    side0 = 0x30800000,
-    side1 = 0x30800000,
-    row_offset = 0x0,
-}
+local OBSTACLE_CLEAR_TARGET = collision.hits_obstacles
 
 local ELEM_NUM: { [string]: number } = {
     null = 0,

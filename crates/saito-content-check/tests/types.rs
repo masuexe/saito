@@ -289,3 +289,42 @@ fn a_lock_on_another_commit_is_refused() {
     assert_eq!(saito_content_check::locks(&dir, None).unwrap(), (Vec::new(), Vec::new()));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+/// Modules not reachable from a game pack's `init.luau` (and support pack
+/// modules not reached by any game pack on a full check) are reported as
+/// unreachable so refactors cannot leave dead files behind.
+#[test]
+fn unreachable_modules_are_reported() {
+    let dir = std::env::temp_dir().join(format!("saito-check-orphan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let write = |path: &str, text: &str| {
+        let p = dir.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    };
+    write("saito/core.d.luau", "");
+    write("g/manifest.toml", "id = \"g\"\nkind = \"game\"\ndepends = [\"lib\"]\n");
+    write("g/init.luau", "local _ = require(\"@self/used\")\nreturn {}\n");
+    write("g/used.luau", "local _ = require(\"@lib/used\")\nreturn {}\n");
+    write("g/orphan.luau", "return {}\n");
+    write("lib/manifest.toml", "id = \"lib\"\nkind = \"support\"\n");
+    write("lib/used.luau", "local _ = require(\"./helper\")\nreturn {}\n");
+    write("lib/helper.luau", "return {}\n");
+    write("lib/orphan.luau", "return {}\n");
+
+    let problems = saito_content_check::reach(&dir).unwrap();
+    assert!(problems.iter().any(|p| p.contains("g/orphan.luau: unreachable module")), "{problems:#?}");
+    assert!(problems.iter().any(|p| p.contains("lib/orphan.luau: unreachable support module")), "{problems:#?}");
+    assert!(
+        !problems.iter().any(|p| p.contains("g/used.luau") || p.contains("lib/used.luau") || p.contains("lib/helper.luau")),
+        "reachable modules must not be flagged: {problems:#?}"
+    );
+
+    // A partial check (`check_packs`) still flags game-pack orphans, without
+    // flagging support-pack modules that another game might require.
+    let (_, partial) = saito_content_check::check_packs(&dir, &["g", "lib"]).unwrap();
+    assert!(partial.iter().any(|p| p.contains("g/orphan.luau: unreachable module")), "{partial:#?}");
+    assert!(!partial.iter().any(|p| p.contains("lib/orphan.luau")), "{partial:#?}");
+
+    std::fs::remove_dir_all(&dir).ok();
+}

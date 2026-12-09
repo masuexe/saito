@@ -10,7 +10,7 @@ local dimming_chips = require("@exelib/dimming")
 local ESCAPE_SOUND = asset.sound("escape-vanish")
 
 local escape_controller = new.kind {
-    id = "escape-controller",
+    id = "support/escape-controller",
     pool = "effect",
     update = dimming_chips.phases {
         name = "Escape",
