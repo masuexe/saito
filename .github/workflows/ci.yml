@@ -1,0 +1,41 @@
+# Fast deterministic verification gate for push / PRs.
+# Runs pure-Rust + Luau checks that require no ROMs or GUI libraries:
+# content type-checking/lints/orphan detection, engine/rollback/netplay/replay tests,
+# all-games chip smoke + rollback determinism, and compat suites.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: Content & Core Checks
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: ci-linux-x64
+      - name: Content type-check, lints, and orphan guard
+        run: cargo run --locked -p saito-content-check
+      - name: Core engine, content, replay, and netplay tests
+        run: cargo test --locked -p saito-content-check -p saito-content -p saito-battle -p saito-replay -p saito-netplay
+      - name: All-games chip smoke + rollback determinism and EXE1 vertical slice
+        run: cargo test --locked -p saito-match --test all_chips_no_crash --test exe1_vertical_slice
+      - name: Compat crate tests
+        run: cargo test --locked -p exe1-compat -p exe2-compat -p exe3-compat -p exe4-compat -p exe6-compat
