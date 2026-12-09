@@ -7,6 +7,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod elevate_win32;
 mod guard;
 mod install;
 #[cfg(windows)]
@@ -17,6 +19,17 @@ fn main() {
     guard::enforce();
 
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(internal) = install::parse_internal_command(&args) {
+        #[cfg(windows)]
+        std::process::exit(elevate_win32::run_internal_command(internal));
+        #[cfg(not(windows))]
+        {
+            let _ = internal;
+            eprintln!("saito-installer: internal elevation commands are only supported on Windows");
+            std::process::exit(1);
+        }
+    }
+
     if install::should_passthrough_cli(&args) {
         if let Err(err) = install::run_velopack_setup(None, &args[1..]) {
             eprintln!("saito-installer: {err}");
