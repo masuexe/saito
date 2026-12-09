@@ -22,16 +22,35 @@ pub const READ_WAIT: Duration = Duration::from_secs(30);
 /// GET `url`, at most `limit` bytes of it: the body, or why there is none (no connection, a status other than a
 /// success, a body over `limit`).
 pub async fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let url = url.to_string();
+        run_off_ui(async move {
+            let client = download_client().await?;
+            get_with(&client, &url, limit, |_| {}).await
+        })
+        .await
+    }
+    #[cfg(target_arch = "wasm32")]
     get_reporting(url, limit, |_| {}).await
 }
 
 /// Fast direct GET with short timeouts, bypassing ordinary HTTP system proxies on native targets.
 pub async fn get_direct_fast(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let client = direct_fast_client().await?;
+    {
+        let url = url.to_string();
+        run_off_ui(async move {
+            let client = direct_fast_client().await?;
+            get_with(&client, &url, limit, |_| {}).await
+        })
+        .await
+    }
     #[cfg(target_arch = "wasm32")]
-    let client = shared_client()?;
-    get_with(&client, url, limit, |_| {}).await
+    {
+        let client = shared_client()?;
+        get_with(&client, url, limit, |_| {}).await
+    }
 }
 
 /// POST a JSON `body` to `url`, reading at most `limit` bytes of the response body.
@@ -46,10 +65,19 @@ pub async fn post_json(url: &str, body: Vec<u8>, limit: u64) -> Result<Vec<u8>, 
 /// POST a JSON `body` to `url` and return `(status_code, body_bytes)` for any HTTP status.
 pub async fn post_json_status(url: &str, body: Vec<u8>, limit: u64) -> Result<(u16, Vec<u8>), String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let client = api_client().await?;
+    {
+        let url = url.to_string();
+        run_off_ui(async move {
+            let client = api_client().await?;
+            post_json_with(&client, &url, body, limit).await
+        })
+        .await
+    }
     #[cfg(target_arch = "wasm32")]
-    let client = shared_client()?;
-    post_json_with(&client, url, body, limit).await
+    {
+        let client = shared_client()?;
+        post_json_with(&client, url, body, limit).await
+    }
 }
 
 async fn post_json_with(client: &reqwest::Client, url: &str, body: Vec<u8>, limit: u64) -> Result<(u16, Vec<u8>), String> {
@@ -78,12 +106,28 @@ async fn post_json_with(client: &reqwest::Client, url: &str, body: Vec<u8>, limi
 }
 
 /// [`get`], telling `progress` how many bytes of the body have come as they come (a download's bar).
-pub async fn get_reporting(url: &str, limit: u64, progress: impl FnMut(u64)) -> Result<Vec<u8>, String> {
+pub async fn get_reporting(url: &str, limit: u64, mut progress: impl FnMut(u64)) -> Result<Vec<u8>, String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let client = download_client().await?;
+    {
+        let url = url.to_string();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let mut handle = AbortOnDrop(tokio::spawn(async move {
+            let client = download_client().await?;
+            get_with(&client, &url, limit, move |got| {
+                let _ = tx.send(got);
+            })
+            .await
+        }));
+        while let Some(got) = rx.recv().await {
+            progress(got);
+        }
+        (&mut handle.0).await.map_err(|e| format!("an HTTP task: {e}"))?
+    }
     #[cfg(target_arch = "wasm32")]
-    let client = shared_client()?;
-    get_with(&client, url, limit, progress).await
+    {
+        let client = shared_client()?;
+        get_with(&client, url, limit, progress).await
+    }
 }
 
 /// [`get_reporting`] by `client`.
@@ -132,6 +176,25 @@ fn install_tls_provider() {
     static PROVIDER: std::sync::Once = std::sync::Once::new();
     // (Err: one is installed already, which serves as well.)
     PROVIDER.call_once(|| drop(rustls::crypto::ring::default_provider().install_default()));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// Run an HTTP future on a Tokio background worker thread so TLS certificate verification
+/// (`rustls-platform-verifier`), DNS/socket setup, and stream polling never block the Slint UI
+/// thread or audio frame loop. Dropping the returned future aborts the background task.
+#[cfg(not(target_arch = "wasm32"))]
+async fn run_off_ui<T: Send + 'static>(fut: impl std::future::Future<Output = Result<T, String>> + Send + 'static) -> Result<T, String> {
+    let mut handle = AbortOnDrop(tokio::spawn(fut));
+    (&mut handle.0).await.map_err(|e| format!("an HTTP task: {e}"))?
 }
 
 /// Initialize and cache a native HTTP client off the UI thread so loading system root certificates
@@ -198,5 +261,16 @@ mod tests {
         let failed = runtime.block_on(get_with(&client, &url, 1 << 20, |_| {}));
         assert!(failed.is_err(), "{failed:?}");
         assert!(started.elapsed() < Duration::from_secs(4), "it waited {:?}", started.elapsed());
+    }
+
+    /// `run_off_ui` executes HTTP work on a Tokio worker thread rather than the caller's thread.
+    #[test]
+    fn http_work_runs_off_the_caller_thread() {
+        let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let caller = std::thread::current().id();
+        let worker = runtime
+            .block_on(async { tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(run_off_ui(async { Ok(std::thread::current().id()) }))) })
+            .unwrap();
+        assert_ne!(worker, caller);
     }
 }

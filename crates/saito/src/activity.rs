@@ -79,7 +79,7 @@ fn android_main(activity: AndroidApp) {
     if let Err(why) = verifier {
         eprintln!("saito: setting up the certificate verifier: {why}");
     }
-    let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
         Ok(runtime) => runtime,
         Err(why) => return eprintln!("saito: starting tokio: {why}"),
     };
