@@ -2770,26 +2770,42 @@ fn names_shown(b: &Battle, s: &Screen, layer: Option<&ScreenLayer>) -> bool {
         && !matches!(s.phase, Phase::Opening { .. } | Phase::Closing { tick: 1.. } | Phase::ProgramAdvance { .. } | Phase::Sending { .. })
 }
 
-/// Returns the names' box on the screen (their cells to its right edge).
-fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Layer, text: &mut TextSink, problems: &mut Problems) -> Rect {
-    let side = (v.side ^ 1) as usize;
-    let other = v.b.stats[side].navi;
-    // (Its variant name when its side's rules ask: EXE5's Hub Style in a link
-    // battle, 0x0801AE3A's NameID 0xEA.)
-    let variant = if v.b.looks[side].name_variant_sol {
-        text.strings.navi_variant_name_sol(&v.b.content, other)
-    } else if v.b.looks[side].name_variant {
-        text.strings.navi_variant_name(&v.b.content, other)
+/// Truncate a player ID so it fits inside `max_cells * 8` pixels without
+/// colliding with the HP box on the left.
+fn fit_player_name(text: &TextSink, raw: &str, max_cells: usize) -> String {
+    let max_px = (max_cells * 8) as f32;
+    let ellipsis = if text.has_font_for("…") || text.takes("…", Role::FittedCell) { "…" } else { "..." };
+    if let Some(w) = text.fitted_width(raw, Role::FittedCell, i32::MAX) {
+        if w <= max_px {
+            return raw.to_string();
+        }
+        let chars: Vec<char> = raw.chars().collect();
+        for keep in (1..chars.len()).rev() {
+            let mut candidate: String = chars[..keep].iter().collect();
+            candidate.push_str(ellipsis);
+            if text.fitted_width(&candidate, Role::FittedCell, i32::MAX).is_some_and(|cw| cw <= max_px) {
+                return candidate;
+            }
+        }
+        let mut fallback: String = chars[..1.min(chars.len())].iter().collect();
+        fallback.push_str(ellipsis);
+        return fallback;
+    }
+    let chars: Vec<char> = raw.chars().collect();
+    if chars.len() <= max_cells {
+        raw.to_string()
     } else {
-        None
-    };
-    let name = variant.unwrap_or_else(|| text.strings.navi_name(&v.b.content, other));
-    let glyphs = crate::lookups::navi_name(v.hud, other, variant.is_some(), name, problems);
-    // (On the text layer as wide as the name is, which still ends at column
-    // 30: right-aligned in its cells.)
-    let len = if text.takes(name, Role::FittedCell) { fonts::box_cells(text, name, glyphs.len(), Role::FittedCell) } else { glyphs.len() };
-    let name_col = 0x1E - len as i32;
-    let palette = &w.palettes[13];
+        let keep = max_cells.saturating_sub(1).max(1);
+        let mut candidate: String = chars[..keep].iter().collect();
+        candidate.push_str(ellipsis);
+        candidate
+    }
+}
+
+fn draw_name_bar(v: &View, w: &Window, hud_layer: &mut Layer, text: &mut TextSink, palette: &Palette, len: usize) {
+    if v.assets.name_bar.is_empty() {
+        return;
+    }
     // The bar: the slanted end, then one cell a glyph (eight at most; a
     // ninth glyph has bar cells from column 21 on, no end). In the enhanced
     // mode drawn as shapes where the game's graphics have its drawings, under the name.
@@ -2821,6 +2837,61 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
             }
         }
     }
+}
+
+/// Returns the names' box on the screen (their cells to its right edge).
+fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Layer, text: &mut TextSink, problems: &mut Problems) -> Rect {
+    let side = (v.side ^ 1) as usize;
+    let palette = &w.palettes[13];
+    if text.opponent_name_display() == crate::render::OpponentNameDisplay::PlayerId
+        && let Some(raw_player_name) = text.player_name(side)
+    {
+        if text.takes(raw_player_name, Role::FittedCell) {
+            let display = fit_player_name(text, raw_player_name, ENEMY_NAME_CELLS);
+            let len = fonts::box_cells(text, &display, display.chars().count(), Role::FittedCell).clamp(1, ENEMY_NAME_CELLS);
+            let name_col = 0x1E - len as i32;
+            draw_name_bar(v, w, hud_layer, text, palette, len);
+            let item = fonts::cell_item(v.hud, display, Role::FittedCell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
+            text.push(Plane::Bg0, TextItem { align: Align::Right, ..item });
+            return Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16);
+        }
+        let (mut glyphs, missing) = fonts::cell_glyphs(v.hud, raw_player_name);
+        if missing.is_empty() && !glyphs.is_empty() {
+            glyphs.truncate(ENEMY_NAME_CELLS);
+            let len = glyphs.len();
+            let name_col = 0x1E - len as i32;
+            draw_name_bar(v, w, hud_layer, text, palette, len);
+            fonts::draw_cell_text(names_layer, v.hud, &glyphs, len, palette, 8 * name_col, 0);
+            return Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16);
+        }
+        if text.has_font_for(raw_player_name) {
+            let display = fit_player_name(text, raw_player_name, ENEMY_NAME_CELLS);
+            let len = fonts::box_cells(text, &display, display.chars().count(), Role::FittedCell).clamp(1, ENEMY_NAME_CELLS);
+            let name_col = 0x1E - len as i32;
+            draw_name_bar(v, w, hud_layer, text, palette, len);
+            let item = fonts::cell_item(v.hud, display, Role::FittedCell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
+            text.push(Plane::Bg0, TextItem { align: Align::Right, ..item });
+            return Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16);
+        }
+    }
+
+    let other = v.b.stats[side].navi;
+    // (Its variant name when its side's rules ask: EXE5's Hub Style in a link
+    // battle, 0x0801AE3A's NameID 0xEA.)
+    let variant = if v.b.looks[side].name_variant_sol {
+        text.strings.navi_variant_name_sol(&v.b.content, other)
+    } else if v.b.looks[side].name_variant {
+        text.strings.navi_variant_name(&v.b.content, other)
+    } else {
+        None
+    };
+    let name = variant.unwrap_or_else(|| text.strings.navi_name(&v.b.content, other));
+    let glyphs = crate::lookups::navi_name(v.hud, other, variant.is_some(), name, problems);
+    // (On the text layer as wide as the name is, which still ends at column
+    // 30: right-aligned in its cells.)
+    let len = if text.takes(name, Role::FittedCell) { fonts::box_cells(text, name, glyphs.len(), Role::FittedCell) } else { glyphs.len() };
+    let name_col = 0x1E - len as i32;
+    draw_name_bar(v, w, hud_layer, text, palette, len);
     fonts::layer_text(text, Plane::Bg0, names_layer, v.hud, name, &glyphs, ENEMY_NAME_CELLS, palette, (8 * name_col, 0), (Role::FittedCell, Align::Right));
     Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16)
 }
@@ -3538,10 +3609,14 @@ pub fn draw<'a>(
             w.cell(hud_layer, e, 15 + (i % 7) as i32, 4 + (i / 7) as i32, place.scroll);
         }
     }
-    // (A screen without the names' bar draws no names: EXE4's. Nor a
-    // window leaving over the other console's screen; in its half, beside
-    // the other player's window, they don't show.)
-    if !peek_hidden && names_shown(b, screen, layer) && !a.name_bar.is_empty() && matches!(seat.shows, crate::seat::Shows::Screen | crate::seat::Shows::Half) {
+    // (Games without a `name_bar` background strip, such as EXE1-4, still draw
+    // the opponent name text at the top right on turn 1; `Hidden` suppresses both.
+    // Nor does a window leaving over the other console's screen show it.)
+    if !peek_hidden
+        && names_shown(b, screen, layer)
+        && text.opponent_name_display() != crate::render::OpponentNameDisplay::Hidden
+        && matches!(seat.shows, crate::seat::Shows::Screen | crate::seat::Shows::Half)
+    {
         crate::hud::keep_to(seat, Anchor::TOP_RIGHT, (&mut *hud_layer, &mut *names_layer), list, text);
         upright.push(crate::seat::Block::whole(draw_names(&v, &w, hud_layer, names_layer, text, problems)));
         crate::hud::keep_to(seat, Anchor::TOP_LEFT, (&mut *hud_layer, &mut *names_layer), list, text);

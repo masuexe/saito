@@ -347,6 +347,21 @@ msgstr "上方"
 msgid "Below"
 msgstr "下方"
 
+msgid "Opponent name"
+msgstr "对手名称显示"
+
+msgctxt "opponent name"
+msgid "Navi"
+msgstr "角色名"
+
+msgctxt "opponent name"
+msgid "Player ID"
+msgstr "玩家 ID"
+
+msgctxt "opponent name"
+msgid "Hidden"
+msgstr "隐藏"
+
 msgid "HD chip art"
 msgstr "高清体验"
 

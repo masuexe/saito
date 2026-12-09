@@ -12,7 +12,7 @@ mod music;
 use crate::errors::UserError;
 use crate::input::{Action, Bindings, KeyPress, Scroll, bind_cap, key_name, mouse_name, pad_cap, pad_name};
 use crate::screens::{Screen, ScreenId};
-use crate::settings::{DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, ScreenOrientation, clean_name, clean_signaling_server, clean_signaling_server_draft};
+use crate::settings::{DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, OpponentNameDisplayPref, ScreenOrientation, clean_name, clean_signaling_server, clean_signaling_server_draft};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_frontend::game::Enhancements;
@@ -78,7 +78,7 @@ fn mark_group(shell: &Shell, id: &str) {
 fn group_of(id: &str) -> Option<i32> {
     Some(match id {
         "set.name" | "set.language" | "set.updates" | "set.check-now" | "set.search-fuzzy" | "set.search-desc" => 0,
-        "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.performance-mode" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.tournament-intro-color" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
+        "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.performance-mode" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
         "set.music" | "set.effects" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
         "set.delay" | "set.server" | "set.auto-upload" => 3,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 4,
@@ -125,6 +125,14 @@ pub fn set_exe3_hud_style(shell: &mut Shell, style: Exe3HudStylePref) {
 pub fn set_opponent_hp_position(shell: &mut Shell, pos: OpponentHpPositionPref) {
     let mut e = shell.settings.enhancements();
     e.opponent_hp_position = pos.to_render();
+    shell.set_enhancements(e);
+}
+
+/// Change the turn-1 top-right opponent name display (`Original` / `PlayerId` / `Hidden`),
+/// applying immediately to settings and any active battle/replay renderer.
+pub fn set_opponent_name_display(shell: &mut Shell, mode: OpponentNameDisplayPref) {
+    let mut e = shell.settings.enhancements();
+    e.opponent_name_display = mode.to_render();
     shell.set_enhancements(e);
 }
 
@@ -434,6 +442,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_show_exe3_settings(crate::contents::exe3_enabled());
     view.set_exe3_hud_style(s.exe3_hud_style.as_index() as i32);
     view.set_opponent_hp_position(s.opponent_hp_position.as_index() as i32);
+    view.set_opponent_name_display(s.opponent_name_display.as_index() as i32);
     sync_tournament_intro_color_view(shell);
     view.set_check_updates(s.check_updates);
     let ui_shell = ui.global::<saito_ui::Shell>();
@@ -1359,6 +1368,11 @@ impl Screen for Settings {
                 set_opponent_hp_position(shell, next);
                 self.show(shell);
             }
+            "set.opponent-name-display" => {
+                let next = OpponentNameDisplayPref::from_index(shell.settings.opponent_name_display.as_index() as i32 + 1);
+                set_opponent_name_display(shell, next);
+                self.show(shell);
+            }
             "set.tournament-intro-color" => open_tournament_color_dialog(shell),
             "set.hd-chip-art-import" => {
                 if self.importing_hd_art.is_none() {
@@ -1519,6 +1533,11 @@ impl Screen for Settings {
                 set_opponent_hp_position(shell, next);
                 self.show(shell);
             }
+            "set.opponent-name-display" => {
+                let next = OpponentNameDisplayPref::from_index(shell.settings.opponent_name_display.as_index() as i32 + by);
+                set_opponent_name_display(shell, next);
+                self.show(shell);
+            }
             "set.music" => self.set_levels(shell, (shell.settings.music as i32 + 5 * by).clamp(0, 100) as u32, shell.settings.effects),
             "set.effects" => {
                 self.set_levels(shell, shell.settings.music, (shell.settings.effects as i32 + 5 * by).clamp(0, 100) as u32);
@@ -1656,6 +1675,10 @@ impl Screen for Settings {
             }
             "set.opponent-hp-position" => {
                 set_opponent_hp_position(shell, OpponentHpPositionPref::from_index(choice));
+                self.show(shell);
+            }
+            "set.opponent-name-display" => {
+                set_opponent_name_display(shell, OpponentNameDisplayPref::from_index(choice));
                 self.show(shell);
             }
             "set.music" => self.set_levels(shell, choice.clamp(0, 100) as u32, shell.settings.effects),

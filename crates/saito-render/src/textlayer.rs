@@ -24,7 +24,7 @@
 //! (`shapes`).
 
 use crate::compose::{Anchor, Fade, HEIGHT, Size, WIDTH};
-pub use crate::render::{Enhancements, Exe3HudStyle, OpponentHpPosition, TournamentIntroColor};
+pub use crate::render::{Enhancements, Exe3HudStyle, OpponentHpPosition, OpponentNameDisplay, TournamentIntroColor};
 use crate::vfont::{Role, VectorFont};
 
 /// A rectangle in frame pixels.
@@ -279,6 +279,10 @@ pub struct TextSink<'f> {
     hd_chip_art: bool,
     /// Where opponent navi HP numbers are placed relative to their sprite.
     opponent_hp_position: OpponentHpPosition,
+    /// What to display in the top-right turn-1 opponent name slot.
+    opponent_name_display: OpponentNameDisplay,
+    /// Optional player IDs / nicknames for side 0 and side 1.
+    player_names: Option<&'f [String; 2]>,
     /// Where the items pushed keep to in a frame larger than the original's
     /// (`TextItem::anchor`).
     pub anchor: Anchor,
@@ -300,6 +304,8 @@ impl<'f> TextSink<'f> {
             lettering,
             hd_chip_art: enhancements.hd_chip_art,
             opponent_hp_position: enhancements.opponent_hp_position,
+            opponent_name_display: enhancements.opponent_name_display,
+            player_names: None,
             anchor: Anchor::CENTER,
         }
     }
@@ -312,6 +318,27 @@ impl<'f> TextSink<'f> {
     /// The configured opponent navi HP number placement policy.
     pub fn opponent_hp_position(&self) -> OpponentHpPosition {
         self.opponent_hp_position
+    }
+
+    /// The configured top-right turn-1 opponent name display mode.
+    pub fn opponent_name_display(&self) -> OpponentNameDisplay {
+        self.opponent_name_display
+    }
+
+    /// Attach side 0 / side 1 player IDs for `OpponentNameDisplay::PlayerId`.
+    pub fn with_player_names(self, player_names: Option<&'f [String; 2]>) -> TextSink<'f> {
+        TextSink { player_names, ..self }
+    }
+
+    /// Non-empty trimmed player ID / nickname for `side` (0 or 1), if configured.
+    pub fn player_name(&self, side: usize) -> Option<&'f str> {
+        self.player_names.and_then(|names| names.get(side)).map(|s| s.trim()).filter(|s| !s.is_empty())
+    }
+
+    /// Whether the attached vector font covers every character of `text`,
+    /// regardless of whether sharp text mode is enabled.
+    pub fn has_font_for(&self, text: &str) -> bool {
+        !text.is_empty() && self.font.is_some_and(|f| f.covers(text))
     }
 
     /// Whether the strings are laid out for the text layer (the sharp text,

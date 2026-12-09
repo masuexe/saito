@@ -103,6 +103,46 @@ impl OpponentHpPosition {
     }
 }
 
+/// What to display in the top-right opponent name slot on the turn-1 custom screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum OpponentNameDisplay {
+    /// Show the opponent's character (Navi) name as in the original games.
+    #[default]
+    Original,
+    /// Show the opponent's player ID / nickname (falls back to character name when unavailable).
+    PlayerId,
+    /// Hide the top-right opponent name completely.
+    Hidden,
+}
+
+impl OpponentNameDisplay {
+    pub const COUNT: usize = 3;
+
+    pub fn as_index(self) -> usize {
+        match self {
+            Self::Original => 0,
+            Self::PlayerId => 1,
+            Self::Hidden => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Self {
+        match index.rem_euclid(Self::COUNT as i32) {
+            1 => Self::PlayerId,
+            2 => Self::Hidden,
+            _ => Self::Original,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Original => "original",
+            Self::PlayerId => "player-id",
+            Self::Hidden => "hidden",
+        }
+    }
+}
+
 /// Color used for EXE4's tournament hologram-grid battle intro (grid lines,
 /// HBlank scanline laser bar, and hologram Navi silhouettes).
 ///
@@ -328,15 +368,17 @@ pub struct Enhancements {
     pub exe3_hud_style: Exe3HudStyle,
     /// Opponent navi HP number position (Original per game, always Above, or always Below).
     pub opponent_hp_position: OpponentHpPosition,
+    /// Top-right turn-1 opponent name display mode (Original character name, Player ID, or Hidden).
+    pub opponent_name_display: OpponentNameDisplay,
     /// Color for EXE4's tournament hologram-grid battle intro (default original neon green).
     pub tournament_intro_color: TournamentIntroColor,
 }
 
 impl Enhancements {
     /// The original's picture exactly.
-    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, tournament_intro_color: TournamentIntroColor::GREEN };
+    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// Every enhancement.
-    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, tournament_intro_color: TournamentIntroColor::GREEN };
+    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// The enhancements by name, as `FromStr` reads them.
     pub const NAMES: [&str; 4] = ["text", "hud", "motion", "fill"];
 
@@ -344,13 +386,13 @@ impl Enhancements {
     /// (text, shapes, motion between them, or HD chip art), so is worth presenting at more
     /// than one output pixel a frame pixel.
     pub fn fine(self) -> bool {
-        self.text || self.hud || self.motion || self.hd_chip_art
+        self.text || self.hud || self.motion || self.hd_chip_art || self.opponent_name_display == OpponentNameDisplay::PlayerId
     }
 
     /// Whether the vector font is wanted: for the text, and for the HUD's
     /// lettering (its fonts are the text font's cut's).
     pub fn wants_font(self) -> bool {
-        self.text || self.hud
+        self.text || self.hud || self.opponent_name_display == OpponentNameDisplay::PlayerId
     }
 }
 
@@ -383,6 +425,9 @@ impl std::str::FromStr for Enhancements {
                 "hp-pos=original" | "opponent-hp-position=original" | "opponent_hp_position=original" => e.opponent_hp_position = OpponentHpPosition::Original,
                 "hp-pos=above" | "opponent-hp-position=above" | "opponent_hp_position=above" => e.opponent_hp_position = OpponentHpPosition::Above,
                 "hp-pos=below" | "opponent-hp-position=below" | "opponent_hp_position=below" => e.opponent_hp_position = OpponentHpPosition::Below,
+                "opponent-name=original" | "opponent-name-display=original" | "opponent_name_display=original" => e.opponent_name_display = OpponentNameDisplay::Original,
+                "opponent-name=player-id" | "opponent-name=player_id" | "opponent-name-display=player-id" | "opponent-name-display=player_id" | "opponent_name_display=player_id" => e.opponent_name_display = OpponentNameDisplay::PlayerId,
+                "opponent-name=hidden" | "opponent-name-display=hidden" | "opponent_name_display=hidden" => e.opponent_name_display = OpponentNameDisplay::Hidden,
                 s if s.starts_with("tournament-color=") || s.starts_with("tournament_intro_color=") => {
                     let val = s.split_once('=').map(|(_, v)| v).unwrap_or("");
                     e.tournament_intro_color = TournamentIntroColor::parse(val)
@@ -561,6 +606,8 @@ pub struct Renderer {
     background_override: Option<saito_battle::content::BackgroundId>,
     /// Cached scanline schedule `(seed, schedule)` for EXE4's tournament battle intro.
     tournament_schedule: Option<(u32, saito_battle::kinds::intro::ScanlineSchedule)>,
+    /// Display player IDs / nicknames for side 0 and side 1 (`OpponentNameDisplay::PlayerId`).
+    player_names: [String; 2],
 }
 
 impl Renderer {
@@ -607,7 +654,19 @@ impl Renderer {
             size: compose::Size::ORIGINAL,
             background_override: None,
             tournament_schedule: None,
+            player_names: [String::new(), String::new()],
         }
+    }
+
+    /// Set the display player IDs / nicknames for side 0 and side 1 (shown in the
+    /// turn-1 opponent name slot when `OpponentNameDisplay::PlayerId` is selected).
+    pub fn set_player_names(&mut self, names: [String; 2]) {
+        self.player_names = names;
+    }
+
+    /// The configured display player IDs / nicknames for side 0 and side 1.
+    pub fn player_names(&self) -> &[String; 2] {
+        &self.player_names
     }
 
     /// From now on make only the lookups a frame makes (`--audit`): what
@@ -967,7 +1026,11 @@ impl Renderer {
         }
         // (The font goes with the sharp HUD too, whose lettering fonts are
         // its cut's; it takes strings only with the sharp text.)
-        let mut text = TextSink::new(e, self.font.as_deref()).measuring(self.measure.as_ref()).with_pixels(pixels).with_language(self.strings.as_deref());
+        let mut text = TextSink::new(e, self.font.as_deref())
+            .measuring(self.measure.as_ref())
+            .with_pixels(pixels)
+            .with_language(self.strings.as_deref())
+            .with_player_names(Some(&self.player_names));
         // (The consoles whose pieces the frame draws, each with its HUD's
         // state: the local one's, and on a screen of both the other's.)
         let seats = Seat::of(self.consoles, b);
@@ -1838,6 +1901,98 @@ mod tests {
         for idx in 0..3 {
             assert_eq!(OpponentHpPosition::from_index(idx).as_index(), idx as usize);
         }
+    }
+
+    #[test]
+    fn opponent_name_display_parses_and_roundtrips() {
+        assert_eq!(Enhancements::NONE.opponent_name_display, OpponentNameDisplay::Original);
+        assert_eq!(Enhancements::ALL.opponent_name_display, OpponentNameDisplay::Original);
+        assert!(!Enhancements::NONE.wants_font());
+        assert!(Enhancements { opponent_name_display: OpponentNameDisplay::PlayerId, ..Enhancements::NONE }.wants_font());
+        assert!(Enhancements { opponent_name_display: OpponentNameDisplay::PlayerId, ..Enhancements::NONE }.fine());
+        assert_eq!(
+            "opponent-name=original".parse::<Enhancements>(),
+            Ok(Enhancements { opponent_name_display: OpponentNameDisplay::Original, ..Enhancements::NONE })
+        );
+        assert_eq!(
+            "opponent-name=player-id".parse::<Enhancements>(),
+            Ok(Enhancements { opponent_name_display: OpponentNameDisplay::PlayerId, ..Enhancements::NONE })
+        );
+        assert_eq!(
+            "opponent-name=hidden".parse::<Enhancements>(),
+            Ok(Enhancements { opponent_name_display: OpponentNameDisplay::Hidden, ..Enhancements::NONE })
+        );
+        assert_eq!(
+            "text,hud,opponent-name-display=player_id".parse::<Enhancements>(),
+            Ok(Enhancements { text: true, hud: true, opponent_name_display: OpponentNameDisplay::PlayerId, ..Enhancements::NONE })
+        );
+        for idx in 0..3 {
+            assert_eq!(OpponentNameDisplay::from_index(idx).as_index(), idx as usize);
+        }
+    }
+
+    #[test]
+    fn turn_one_opponent_name_draws_without_name_bar_and_respects_display_modes() {
+        let mut c: saito_battle::content::Content = testing::build();
+        c.define().unwrap_or_else(|e| panic!("{e}"));
+        let content = Arc::new(c);
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&content));
+        testing::on(&mut setup, &content);
+        let mut b = Battle::new(setup, content);
+        // Advance until turn 1 custom screen is open and interactive (not opening/closing).
+        for _ in 0..120 {
+            b.tick(&[saito_battle::PlayerTick::default(); 2], saito_battle::TickEvents::default());
+            if b.round.turn == 1
+                && b.custom.sides[0].screen.as_ref().is_some_and(|s| matches!(s.phase, saito_battle::custom::screen::Phase::Choosing { .. }))
+            {
+                break;
+            }
+        }
+        assert_eq!(b.round.turn, 1);
+        assert!(b.custom.sides[0].screen.is_some());
+
+        // Construct a minimal non-empty CustomScreen with empty `name_bar` (just like EXE1-4).
+        let mut raw_bundle = Bundle::default();
+        raw_bundle.custom.window_tiles = saito_assets::Tiles { pixels: vec![0; saito_assets::Tiles::TILE] };
+        raw_bundle.hud.hp_palettes[0][1] = 0x7FFF;
+        let bundle = Arc::new(raw_bundle);
+        assert!(!bundle.custom.is_empty());
+        assert!(bundle.custom.name_bar.is_empty());
+        let font = Arc::new(VectorFont::bundled());
+
+        // 1) Original mode draws the opponent Navi name even without `name_bar` (S-292).
+        let mut r = Renderer::new(bundle.clone());
+        r.set_enhancements(Enhancements::ALL, Some(font.clone()));
+        let frame = r.render(&b, Layers::default());
+        let top_right_texts: Vec<&str> = frame.text.iter().filter(|t| t.rect.y == 0 && t.rect.x >= 160).map(|t| t.text.as_str()).collect();
+        assert_eq!(top_right_texts, vec!["MegaMan"], "turn-1 opponent Navi name should render even when name_bar is empty");
+
+        // 2) PlayerId mode shows the opponent's player ID when configured (S-293).
+        r.set_player_names(["LocalPlayer".into(), "FME-514".into()]);
+        r.set_enhancements(Enhancements { opponent_name_display: OpponentNameDisplay::PlayerId, ..Enhancements::ALL }, Some(font.clone()));
+        let frame = r.render(&b, Layers::default());
+        let top_right_texts: Vec<&str> = frame.text.iter().filter(|t| t.rect.y == 0 && t.rect.x >= 160).map(|t| t.text.as_str()).collect();
+        assert_eq!(top_right_texts, vec!["FME-514"]);
+
+        // 3) PlayerId mode truncates overly long names so they stay within the 9-cell (72px) right slot.
+        r.set_player_names(["LocalPlayer".into(), "VeryLongOpponentPlayerIdName12345".into()]);
+        let frame = r.render(&b, Layers::default());
+        let long_item = frame.text.iter().find(|t| t.rect.y == 0 && t.rect.x >= 160).expect("truncated player ID item");
+        assert!(long_item.rect.x >= 240 - 72, "player ID must not overlap HP box: rect={:?}", long_item.rect);
+        assert!(long_item.text.ends_with('…') || long_item.text.ends_with("..."), "long player ID should be truncated: {:?}", long_item.text);
+
+        // 4) PlayerId mode falls back to Navi name when opponent player ID is empty.
+        r.set_player_names(["LocalPlayer".into(), "   ".into()]);
+        let frame = r.render(&b, Layers::default());
+        let top_right_texts: Vec<&str> = frame.text.iter().filter(|t| t.rect.y == 0 && t.rect.x >= 160).map(|t| t.text.as_str()).collect();
+        assert_eq!(top_right_texts, vec!["MegaMan"]);
+
+        // 5) Hidden mode suppresses the opponent name completely.
+        r.set_player_names(["LocalPlayer".into(), "FME-514".into()]);
+        r.set_enhancements(Enhancements { opponent_name_display: OpponentNameDisplay::Hidden, ..Enhancements::ALL }, Some(font));
+        let frame = r.render(&b, Layers::default());
+        let top_right_texts: Vec<&str> = frame.text.iter().filter(|t| t.rect.y == 0 && t.rect.x >= 160).map(|t| t.text.as_str()).collect();
+        assert!(top_right_texts.is_empty(), "Hidden mode should suppress opponent name: {top_right_texts:?}");
     }
 
     #[test]

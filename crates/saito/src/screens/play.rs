@@ -1227,6 +1227,9 @@ impl Play {
         } else {
             None
         };
+        let mut player_names = [String::new(), String::new()];
+        player_names[me] = shell.settings.name.clone();
+        player_names[other] = their_card_name.clone();
         shell.start_battle(BattleStart {
             owner: ScreenId::Play,
             kind: BattleKind::Online,
@@ -1256,6 +1259,7 @@ impl Play {
                 players: agreed.names.clone(),
             }),
             modern_preset,
+            player_names,
         });
         self.close_random_prep(shell);
         self.stage = Stage::Loading { seed: agreed.seed, gate, presentation: recorded_presentation };
@@ -2025,6 +2029,11 @@ impl Play {
 
     fn set_opponent_hp_position(&mut self, shell: &mut Shell, pos: crate::settings::OpponentHpPositionPref) {
         settings::set_opponent_hp_position(shell, pos);
+        self.show_match(shell);
+    }
+
+    fn set_opponent_name_display(&mut self, shell: &mut Shell, mode: crate::settings::OpponentNameDisplayPref) {
+        settings::set_opponent_name_display(shell, mode);
         self.show_match(shell);
     }
 
@@ -3766,6 +3775,10 @@ impl Screen for Play {
                 let next = crate::settings::OpponentHpPositionPref::from_index(shell.settings.opponent_hp_position.as_index() as i32 + 1);
                 self.set_opponent_hp_position(shell, next);
             }
+            "menu.set.opponent-name-display" => {
+                let next = crate::settings::OpponentNameDisplayPref::from_index(shell.settings.opponent_name_display.as_index() as i32 + 1);
+                self.set_opponent_name_display(shell, next);
+            }
             "menu.set.tournament-intro-color" => settings::open_tournament_color_dialog(shell),
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, !shell.settings.keyboard_only_custom),
             "menu.set.watch-inputs" => self.set_watch_inputs(shell, !self.watch_inputs),
@@ -3837,6 +3850,10 @@ impl Screen for Play {
                 let next = crate::settings::OpponentHpPositionPref::from_index(shell.settings.opponent_hp_position.as_index() as i32 + by);
                 self.set_opponent_hp_position(shell, next);
             }
+            "menu.set.opponent-name-display" => {
+                let next = crate::settings::OpponentNameDisplayPref::from_index(shell.settings.opponent_name_display.as_index() as i32 + by);
+                self.set_opponent_name_display(shell, next);
+            }
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, by > 0),
             "menu.set.watch-inputs" => self.set_watch_inputs(shell, by > 0),
             "name.version" => self.step_version(shell, by),
@@ -3887,6 +3904,9 @@ impl Screen for Play {
             }
             "menu.set.opponent-hp-position" => {
                 self.set_opponent_hp_position(shell, crate::settings::OpponentHpPositionPref::from_index(choice));
+            }
+            "menu.set.opponent-name-display" => {
+                self.set_opponent_name_display(shell, crate::settings::OpponentNameDisplayPref::from_index(choice));
             }
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, choice == 1),
             "menu.set.watch-inputs" => self.set_watch_inputs(shell, choice == 1),

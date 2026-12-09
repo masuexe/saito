@@ -85,6 +85,7 @@ export global SettingsView {
     in property <int> exe3-hud-style: 0;
     // Opponent navi HP position: 0 = Original, 1 = Above, 2 = Below.
     in property <int> opponent-hp-position: 0;
+    in property <int> opponent-name-display: 0;
     // Tournament hologram intro color (`S-224`).
     in property <color> tournament-intro-swatch: #00ff00;
     in property <color> tournament-intro-hue-color: #00ff00;
@@ -832,6 +833,26 @@ component SettingsPage inherits Page {
                         second: I18n.upper(@tr("Above"));
                         third: I18n.upper(@tr("Below"));
                         chosen: SettingsView.opponent-hp-position;
+                    }
+                }
+
+                Rectangle {
+                    height: opponent-name-row.height;
+                    opponent-name-row := SettingLabel {
+                        label: @tr("Opponent name");
+                        note: @tr("What to show in the top-right corner on the first turn's custom screen: character name, player ID, or hidden.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.opponent-name-display";
+                        first: I18n.upper(@tr("opponent name" => "Navi"));
+                        second: I18n.upper(@tr("opponent name" => "Player ID"));
+                        third: I18n.upper(@tr("opponent name" => "Hidden"));
+                        chosen: SettingsView.opponent-name-display;
                     }
                 }
 

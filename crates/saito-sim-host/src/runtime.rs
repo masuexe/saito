@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use saito_battle::BattleResult;
 use saito_extract::RomSource;
-use saito_frontend::game::{Enhancements, Exe3HudStyle, OpponentHpPosition};
+use saito_frontend::game::{Enhancements, Exe3HudStyle, OpponentHpPosition, OpponentNameDisplay};
 use saito_frontend::player::time_of;
 use saito_frontend::replay::{End, Info, MatchKind, Outcome};
 use saito_frontend::viewer::Speed;
 use saito_sim_abi::{
-    ABI_VERSION, EnhancementsConfig, Exe3HudStyleConfig, OpponentHpPositionConfig, PartySnapshot, PlayOutRequest, PlayOutResponse, RomMount, StillRequest,
+    ABI_VERSION, EnhancementsConfig, Exe3HudStyleConfig, OpponentHpPositionConfig, OpponentNameDisplayConfig, PartySnapshot, PlayOutRequest, PlayOutResponse, RomMount, StillRequest,
     VFS_CONTENT, VFS_POOL_PREFIX, VFS_ROMS, ViewerOpenRequest, ViewerOpenResponse, ViewerState,
 };
 
@@ -33,6 +33,11 @@ fn enhancements_config(e: Enhancements) -> EnhancementsConfig {
             OpponentHpPosition::Original => OpponentHpPositionConfig::Original,
             OpponentHpPosition::Above => OpponentHpPositionConfig::Above,
             OpponentHpPosition::Below => OpponentHpPositionConfig::Below,
+        },
+        opponent_name_display: match e.opponent_name_display {
+            OpponentNameDisplay::Original => OpponentNameDisplayConfig::Original,
+            OpponentNameDisplay::PlayerId => OpponentNameDisplayConfig::PlayerId,
+            OpponentNameDisplay::Hidden => OpponentNameDisplayConfig::Hidden,
         },
         tournament_intro_color: (!e.tournament_intro_color.is_default()).then(|| e.tournament_intro_color.to_rgb()),
     }
