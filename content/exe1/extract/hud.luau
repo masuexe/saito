@@ -35,7 +35,7 @@ local GAUGE_FRAME = pointer_in_each({ 0x0801_57B4, 0x0801_5738 })
 hud.HUD_OBJ_TILES = pointer_in_each({ 0x0800_5A10, 0x0800_5A00 })
 local HUD_OBJ_TILES = hud.HUD_OBJ_TILES
 local HUD_OBJ_DIGIT_PAL = pointer_in_each({ 0x0801_5EA4, 0x0801_5E28 }) -- FRAME_PAL: #282828 outline (idx 3) + cream/white digits (idx 1,5,6)
-local CUSTOM_ICON_PAL = pointer_in_each({ 0x0801_5EBC, 0x0801_5E40 })
+local BATTLE_ICON_PAL = pointer_in_each({ 0x0801_5ED4, 0x0801_5E58 }) -- OBJ pal 11 (0x02004B20): index 3 = #000000 black outer border
 local CUSTOM_OBJ_PAL12 = pointer_in_each({ 0x0801_5EC8, 0x0801_5E4C })
 local DIALOGUE_FONT_PAL = pointer_in_each({ 0x0801_A204, 0x0801_A120 })
 local CHATBOX_TILES = pointer_in_each({ 0x0801_3968, 0x0801_38EC })
@@ -321,7 +321,7 @@ function hud.hud(set: Set, names: AssetNames): Hud
     local enemy_digits = gba.tiles(rom, obj_at, 0x40 * 10)
     h.enemy_digits = { enemy_digits, enemy_digits, enemy_digits }
     h.enemy_palette = obj_digit_pal
-    h.icon_palette = hud.palette(rom, at(rom, CUSTOM_ICON_PAL))
+    h.icon_palette = hud.palette(rom, at(rom, BATTLE_ICON_PAL))
     h.pause = hud.pause(rom)
     h.waiting, h.waiting_palette = hud.waiting(rom)
 
