@@ -163,7 +163,9 @@ struct MathSection {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CustomScreenSection {
-    slots: [SlotSection; 12],
+    slots: Vec<SlotSection>,
+    #[serde(default)]
+    add_mode: super::custom::AddMode,
     // (The neighbors' scans: a screen whose slots list their moves has
     // none.)
     #[serde(default)]
@@ -175,9 +177,9 @@ struct CustomScreenSection {
     #[serde(default)]
     right_scan_bottom: Vec<u8>,
     #[serde(default)]
-    left_scan_start: [u8; 12],
+    left_scan_start: Vec<u8>,
     #[serde(default)]
-    right_scan_start: [u8; 12],
+    right_scan_start: Vec<u8>,
     /// (None listed: a re-deal keeps none, whatever the hand.)
     #[serde(default)]
     redeal_kept: Vec<u8>,
@@ -289,7 +291,7 @@ enum Neighbor {
 impl SlotSection {
     /// The slot as the layout keeps it: a slot with `keys` lists its moves,
     /// one without names its neighbors.
-    fn layout(self, at: &str) -> Result<SlotLayout, String> {
+    fn layout(self, slot_count: u8, at: &str) -> Result<SlotLayout, String> {
         let moves = match self.keys {
             Some(keys) => {
                 if self.vertical.is_some() {
@@ -303,9 +305,9 @@ impl SlotSection {
                 let (left, right) = (list(self.left, "left")?, list(self.right, "right")?);
                 let moves = SlotMoves::Candidates { keys, up: self.up.unwrap_or_default(), down: self.down.unwrap_or_default(), left, right };
                 if let SlotMoves::Candidates { up, down, left, right, .. } = &moves
-                    && up.iter().chain(down).chain(left).chain(right).any(|&s| s as usize >= 12)
+                    && up.iter().chain(down).chain(left).chain(right).any(|&s| s >= slot_count)
                 {
-                    return Err(format!("{at}: a move goes to a slot of 0 to 11"));
+                    return Err(format!("{at}: a move goes to a slot of 0 to {}", slot_count - 1));
                 }
                 moves
             }
@@ -824,6 +826,10 @@ fn section(stated: &mut Stated, name: &str, spec: &Data, at: &str, r: &SpecReade
             }
             "custom_screen" => {
                 let s: CustomScreenSection = r.read(spec, &at).map_err(e)?;
+                let slot_count = s.slots.len();
+                if slot_count != 12 && slot_count != super::custom::MAX_CUSTOM_SLOTS {
+                    return Err(e(format!("{at}: slots must have 12 or {} entries, got {slot_count}", super::custom::MAX_CUSTOM_SLOTS)));
+                }
                 if let Some(list) = &s.form_list {
                     if list.opens_from.iter().any(|&slot| slot >= 12) || list.opening == 0 || list.closing == 0 {
                         return Err(e(format!("{at}: form_list opens from slots 0 to 11, and opens and closes in a tick at least")));
@@ -832,9 +838,9 @@ fn section(stated: &mut Stated, name: &str, spec: &Data, at: &str, r: &SpecReade
                 if s.talking_characters.only.is_some() == s.talking_characters.all_but.is_some() {
                     return Err(e(format!("{at}: talking_characters states `only` or `all_but`, one of the two")));
                 }
-                let mut slots = Vec::with_capacity(12);
+                let mut slots = Vec::with_capacity(super::custom::MAX_CUSTOM_SLOTS);
                 for (i, slot) in s.slots.into_iter().enumerate() {
-                    slots.push(slot.layout(&format!("{at}.slots[{}]", i + 1)).map_err(e)?);
+                    slots.push(slot.layout(slot_count as u8, &format!("{at}.slots[{}]", i + 1)).map_err(e)?);
                 }
                 let neighbors = slots.iter().filter(|s| s.moves.neighbors().is_some()).count();
                 if neighbors != 0 && neighbors != slots.len() {
@@ -843,8 +849,32 @@ fn section(stated: &mut Stated, name: &str, spec: &Data, at: &str, r: &SpecReade
                 if neighbors == 0 && [&s.left_scan_top, &s.left_scan_bottom, &s.right_scan_top, &s.right_scan_bottom].iter().any(|l| !l.is_empty()) {
                     return Err(e(format!("{at}: the neighbors' scans go with slots that name their neighbors")));
                 }
+                let pad_slot = if neighbors == 0 {
+                    SlotLayout {
+                        kind: TemplateSlot::Hidden,
+                        moves: SlotMoves::Candidates { keys: Vec::new(), up: Vec::new(), down: Vec::new(), left: Vec::new(), right: Vec::new() },
+                    }
+                } else {
+                    SlotLayout { kind: TemplateSlot::Hidden, moves: SlotMoves::Neighbors { vertical: 0, left: 0, right: 0 } }
+                };
+                while slots.len() < super::custom::MAX_CUSTOM_SLOTS {
+                    slots.push(pad_slot.clone());
+                }
+                let scan_starts = |v: Vec<u8>, field: &str| -> Result<[u8; super::custom::MAX_CUSTOM_SLOTS], ContentError> {
+                    if !v.is_empty() && v.len() != slot_count {
+                        return Err(e(format!("{at}: {field} must be empty or have {slot_count} entries")));
+                    }
+                    let mut out = [0u8; super::custom::MAX_CUSTOM_SLOTS];
+                    for (dst, src) in out.iter_mut().zip(v) {
+                        *dst = src;
+                    }
+                    Ok(out)
+                };
+                let left_scan_start = scan_starts(s.left_scan_start, "left_scan_start")?;
+                let right_scan_start = scan_starts(s.right_scan_start, "right_scan_start")?;
                 stated.custom_screen = Some(CustomScreenLayout {
-                    slots: slots.try_into().unwrap_or_else(|_| unreachable!("twelve slots")),
+                    slots: slots.try_into().unwrap_or_else(|_| unreachable!("seventeen slots")),
+                    add_mode: s.add_mode,
                     first_choosing_tick_reads_keys: s.first_choosing_tick_reads_keys,
                     run_message_at_key: s.run_message_at_key,
                     invalid_picks: s.invalid_picks,
@@ -867,8 +897,8 @@ fn section(stated: &mut Stated, name: &str, spec: &Data, at: &str, r: &SpecReade
                     left_scan_bottom: s.left_scan_bottom,
                     right_scan_top: s.right_scan_top,
                     right_scan_bottom: s.right_scan_bottom,
-                    left_scan_start: s.left_scan_start,
-                    right_scan_start: s.right_scan_start,
+                    left_scan_start,
+                    right_scan_start,
                     redeal_kept: s.redeal_kept,
                     emblem_at_window_return: s.emblem_at_window_return,
                     chatbox_commands_wait_for_text: s.chatbox_commands_wait_for_text,

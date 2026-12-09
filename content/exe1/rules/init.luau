@@ -1,0 +1,75 @@
+--!strict
+-- EXE1 rules definition: save/build setup, Armor form selection, folder checks, ADD hand_size, roles, and rule sections.
+
+local add = require("@self/add")
+local api = require("@self/api")
+local armors = require("@self/armors")
+local folder = require("@self/folder")
+local fresh_stats = require("@self/fresh_stats")
+local legality = require("@self/legality")
+local save = require("@self/save")
+
+require("@self/builds")
+require("@self/rulesets")
+
+local exe1_rules: Rules = {
+    state = api.STATE,
+    setup = {
+        navi = "navi",
+        folder = schema.list({ chip = "chip", code = "code" }, 30),
+        regular_chip = "u8?",
+        hp = save.schema.hp,
+        buster_attack = save.schema.buster_attack,
+        buster_rapid = save.schema.buster_rapid,
+        buster_charge = save.schema.buster_charge,
+        armor = armors.schema.armor,
+    },
+    setup_defaults = {
+        navi = "megaman",
+        hp = save.defaults.hp,
+        buster_attack = save.defaults.buster_attack,
+        buster_rapid = save.defaults.buster_rapid,
+        buster_charge = save.defaults.buster_charge,
+        armor = armors.defaults.armor,
+    },
+    stats = {},
+    buttons = add.buttons,
+    custom = {
+        hand_size = add.hand_size,
+    },
+    hooks = {
+        round_setup = function(side: number)
+            save.round_setup(side)
+            armors.round_setup(side)
+        end,
+        folder_check = folder.check,
+        folder_view = folder.view,
+        validate = function(side: number): { SetupProblem }
+            local out: { SetupProblem } = {}
+            local function problem(p: SetupProblem)
+                table.insert(out, p)
+            end
+            save.validate(side, problem)
+            legality.validate(side, rules.setup_of(side), problem)
+            folder.validate(side, problem)
+            return out
+        end,
+    },
+    banners = require("@self/banners"),
+    buster = require("@self/buster"),
+    chip_use = require("@self/chip_use"),
+    custom_screen = require("@self/custom_screen"),
+    effects = require("@self/effects"),
+    elements = require("@self/elements"),
+    flow = require("@self/flow"),
+    fresh_stats = fresh_stats,
+    link_pick = require("@self/link_pick"),
+    math = require("@self/math"),
+    panels = require("@self/panels"),
+    pools = require("@self/pools"),
+    reactions = require("@self/reactions"),
+    roles = require("@self/roles"),
+    status = require("@self/status").rules,
+}
+
+return exe1_rules

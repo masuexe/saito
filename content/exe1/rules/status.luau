@@ -1,0 +1,100 @@
+--!strict
+-- EXE1 status effects (`paralyze`, `confuse`, `blind`, `immobilize`, `freeze`, `bubble`) and status intake rules.
+
+local status = {}
+
+status.paralyze = new.status {
+    id = "paralyze",
+    requests = 0x0020,
+    duration = 120,
+    timer = "paralyze",
+}
+
+status.confuse = new.status {
+    id = "confuse",
+    requests = 0x0040,
+    duration = 300,
+    timer = "confuse",
+}
+
+status.blind = new.status {
+    id = "blind",
+    requests = 0x8000,
+    duration = 300,
+    timer = "blind",
+}
+
+status.immobilize = new.status {
+    id = "immobilize",
+    requests = 0x0020,
+    duration = 120,
+    timer = "immobilize",
+}
+
+status.freeze = new.status {
+    id = "freeze",
+    requests = 0x10000,
+    duration = 120,
+    timer = "freeze",
+    cancels_flinch = true,
+}
+
+status.bubble = new.status {
+    id = "bubble",
+    requests = 0x20000,
+    duration = 120,
+    timer = "bubble",
+    survives_counter = true,
+}
+
+status.rules = {
+    hp_drain = { periods = "stat", stops_while_paused = false },
+    custom_drain = { periods = "stat", status = 1 },
+    form_tick = false,
+    form_keeps_back_special = false,
+    flash_hides_on_clear = false,
+    invis_hides_from_opponent = true,
+    mercy_white_flash_ticks = 60,
+    flinch_restarts = false,
+    missing_collision_status = 0xE55EC002,
+    reactions = "flash_timer_first",
+    reaction_actions = "plain",
+    drag = { poses = { otherwise = 1 }, ending = "keeps_pose" },
+    bugs_before_drain = false,
+    no_charge_drive = false,
+    hp_loss = "hp_alone",
+    hit_sound = "by_navi",
+    barrier = {
+        stops_while_paused = true,
+        ticks_while_dimmed = false,
+        wind = "takes_away",
+        types = {
+            { id = 0x04, wind_pops = false, threshold_aura = false },
+        },
+    },
+    anti_traps = {
+        damage_min = 0,
+        armed_swallows_below = false,
+        sword_spares = 0x10000,
+        drops_requests = 0,
+        before_barrier = true,
+    },
+    chip_destruction = "hand",
+    pierce_ends_flash = true,
+    paralyze_clears_flash = true,
+    hit_ends_submerged = true,
+    direct_damage_judged = true,
+    emotion = { enabled = false },
+    counter_hits = false,
+    form_break = "any_form",
+    weakness_hit_breaks_form = false,
+    weakness_mark = "weak_element_damage",
+    paused_navi = "stops_at_control",
+    timers_while_paused = false,
+    idle_stands = true,
+    idle_asks_controller = false,
+    link_body_damage = nil,
+    link_body_hit_mod = 0,
+}
+
+return status

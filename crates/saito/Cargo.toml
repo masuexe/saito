@@ -84,6 +84,7 @@ exe5-compat = { path = "../exe5-compat" }
 exe4-compat = { path = "../exe4-compat" }
 exe3-compat = { path = "../exe3-compat" }
 exe2-compat = { path = "../exe2-compat" }
+exe1-compat = { path = "../exe1-compat" }
 # The builds' and the settings' files.
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
@@ -198,6 +199,7 @@ exe5-compat = { path = "../exe5-compat", features = ["builtin"] }
 exe4-compat = { path = "../exe4-compat", features = ["builtin"] }
 exe3-compat = { path = "../exe3-compat", features = ["builtin"] }
 exe2-compat = { path = "../exe2-compat", features = ["builtin"] }
+exe1-compat = { path = "../exe1-compat", features = ["builtin"] }
 saito-signaling = { path = "../saito-signaling", features = ["testing"] }
 # The tests: the content of the repository.
 saito-match = { path = "../saito-match", features = ["testing"] }

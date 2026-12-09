@@ -43,6 +43,7 @@ fn folders(content: &Arc<saito_battle::Content>, seed: u32) -> Vec<ChipHandle> {
         let ok = match &pa.recipe {
             saito_battle::content::Recipe::CodeRun { chip, .. } => chips.contains(&chip.0),
             saito_battle::content::Recipe::Sequence(v) => v.iter().all(|c| chips.contains(&c.0)),
+            saito_battle::content::Recipe::CodedSequence(v) => v.iter().all(|c| chips.contains(&c.id.0)),
         };
         if ok {
             chips.insert(pa.result.0);

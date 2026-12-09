@@ -1460,6 +1460,12 @@ impl Defs {
                     super::PaRecipe::Sequence(keys) => {
                         super::Recipe::Sequence(keys.iter().map(|k| chip_handle(k, &at)).collect::<Result<_, _>>()?)
                     }
+                    super::PaRecipe::CodedSequence(items) => super::Recipe::CodedSequence(
+                        items
+                            .iter()
+                            .map(|c| Ok(crate::custom::FolderChip::new(chip_handle(&c.chip, &at)?, c.code)))
+                            .collect::<Result<Vec<_>, ContentError>>()?,
+                    ),
                 };
                 let operation_battle_only = r.operation_battle_only;
                 advances.push((r.order, super::ProgramAdvance { result: ChipHandle(i as u16), recipe, operation_battle_only }));

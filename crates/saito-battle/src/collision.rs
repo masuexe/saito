@@ -779,6 +779,10 @@ impl Battle {
         let emotion_enabled = self.game_rules().emotion.enabled;
         let counter_counts = self.game_rules().emotion.hit_mood == crate::content::HitMood::CounterCounts;
         let max_index_hit_mod = matches!(self.game_rules().hit_modifier, crate::content::HitModifierMode::MaxIndexTable { .. });
+        let armor_halve = rd
+            .parent
+            .filter(|&p| self.objects.get(p).actor.is_some_and(|a| self.actors.get(a).actor_type == crate::actor::ActorType::Player))
+            .is_some_and(|p| self.form(self.objects.get(p).alliance as usize & 1).traits.has(crate::content::FormTraits::ARMOR_HALVE_NON_WEAK));
         let rm = self.collision.get_mut(r);
         if counter_hits && rm.counter_timer != 0 && c & 0x7F != 0 && c & 0x80 == 0 {
             rm.acc.hit_flags |= 0x40;
@@ -823,15 +827,18 @@ impl Battle {
             rm.acc.inflicted_bugs = hd.bugs;
         }
         // Multiplier.
-        // (The hit kernel's table.)
-        let w1 = self
-            .content
-            .rules()
-            .element_weakness
-            .get(rd.element as usize)
-            .and_then(|row| row.get(hd.element as usize))
-            .copied()
-            .unwrap_or(0);
+        // (The hit kernel's table; EXE1 Armor takes 1x weakness instead of 2x.)
+        let w1 = if armor_halve {
+            0
+        } else {
+            self.content
+                .rules()
+                .element_weakness
+                .get(rd.element as usize)
+                .and_then(|row| row.get(hd.element as usize))
+                .copied()
+                .unwrap_or(0)
+        };
         let w2 = (rd.secondary_weakness & hd.secondary_element != 0 || (rd.secondary_weakness == 0x80 && hs & 0x2000 != 0))
             as u8;
         let mut m = 1 + w1 + w2;

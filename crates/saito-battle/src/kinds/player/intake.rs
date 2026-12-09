@@ -67,6 +67,7 @@ pub(super) fn collect_hits(b: &mut Battle, r: ObjectRef) {
     }
     lose_chip(b, r);
     drain_heal(b, r);
+    armor_halve_non_weak(b, r);
     final_damage(b, r);
     tick_counter_window(b, r);
     count_stun_ticks(b, r);
@@ -867,6 +868,28 @@ fn drain_credit(b: &mut Battle, r: ObjectRef) {
     o.drain_heal_credits = o.drain_heal_credits.wrapping_add(hits as u8);
 }
 
+/// EXE1 `CalcMegaManArmorDamage` (`AREE 0x08002EEC`): when wearing an elemental
+/// armor (`ARMOR_HALVE_NON_WEAK` and `def_elem != 0`), halve `(d + 1) >> 1` all
+/// non-weakness element buckets (`Null` included) after barriers and guards.
+fn armor_halve_non_weak(b: &mut Battle, r: ObjectRef) {
+    if !form_of(b, r).traits.has(crate::content::FormTraits::ARMOR_HALVE_NON_WEAK) {
+        return;
+    }
+    let def_elem = coll(b, r).element as usize;
+    if def_elem == 0 {
+        return;
+    }
+    let Some(weak_row) = b.content.rules().element_weakness.get(def_elem).copied() else {
+        return;
+    };
+    let c = coll_mut(b, r);
+    for (e, d) in c.acc.element_damage[..5].iter_mut().enumerate() {
+        if weak_row[e] == 0 && *d != 0 {
+            *d = (*d + 1) >> 1;
+        }
+    }
+}
+
 /// `object_calculateFinalDamage1`: sum the element damage (divided,
 /// rounding up, per element by the shift of the panel's type under the
 /// object: holy's halving), through the side's damage-carry record.
@@ -1445,5 +1468,40 @@ mod tests {
         assert_eq!(coll(&b, r).barrier, 0);
         assert_eq!(coll(&b, r).acc.element_damage[1], 80, "Fire pierces LeafShld");
         assert_eq!(b.objects.get(r).hp, 580, "Fire hit does not heal owner");
+    }
+
+    #[test]
+    fn armor_halve_non_weak_halves_non_weakness_including_null_and_leaves_weakness_at_1x() {
+        let (mut b, r) = fight_with(|rules| {
+            rules.element_weakness = [
+                [0, 0, 0, 0, 0, 0],
+                [0, 0, 0, 0, 1, 0], // Elec weak to Wood
+                [0, 0, 0, 1, 0, 0], // Fire (Heat) weak to Aqua
+                [0, 1, 0, 0, 0, 0], // Aqua weak to Elec
+                [0, 0, 1, 0, 0, 0], // Wood weak to Fire
+                [0, 0, 0, 0, 0, 0],
+            ];
+        });
+        let mut c = (*b.content).clone();
+        c.defs.forms[0].record.traits.0 |= crate::content::FormTraits::ARMOR_HALVE_NON_WEAK;
+        b.content = Arc::new(c);
+        b.objects.get_mut(r).hp = 500;
+        b.objects.get_mut(r).max_hp = 500;
+
+        // element 0 (Normal Armor): no halving at all.
+        coll_mut(&mut b, r).element = 0;
+        coll_mut(&mut b, r).acc.element_damage[0] = 35;
+        armor_halve_non_weak(&mut b, r);
+        assert_eq!(coll(&b, r).acc.element_damage[0], 35);
+
+        // element 2 (HeatArmor, weak to Aqua = 3): Null(35)->18, Fire(21)->11, Aqua(50)->50 (1x weakness).
+        coll_mut(&mut b, r).element = 2;
+        coll_mut(&mut b, r).acc.element_damage[0] = 35;
+        coll_mut(&mut b, r).acc.element_damage[2] = 21;
+        coll_mut(&mut b, r).acc.element_damage[3] = 50;
+        armor_halve_non_weak(&mut b, r);
+        assert_eq!(coll(&b, r).acc.element_damage[0], 18);
+        assert_eq!(coll(&b, r).acc.element_damage[2], 11);
+        assert_eq!(coll(&b, r).acc.element_damage[3], 50);
     }
 }

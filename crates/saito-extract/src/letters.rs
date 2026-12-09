@@ -930,10 +930,18 @@ pub fn custom_letters(c: &CustomScreen, say: &mut dyn FnMut(String)) -> CustomLe
     };
     let codes = glyphs(&c.codes, &|k| Picture::glyphs(&c.codes, k, 1), &Picture::to_glyphs);
     let slot_codes = glyphs(&c.slot_codes, &|k| Picture::grid(&c.slot_codes, 2 * k, 2, 1), &Picture::to_grid);
-    // (The letters every game's code glyphs have: A to Z and '*'.)
-    for (what, set) in [("the chip window's", &codes), ("the slots'", &slot_codes)] {
-        let missing: Vec<usize> = (0..CODE_LETTERS.min(set.glyphs.len())).filter(|&k| set.glyphs[k].is_none()).collect();
-        if !missing.is_empty() || set.glyphs.len() < CODE_LETTERS {
+    // (The letters every game's code glyphs have: A to Z and optionally '*'.)
+    for (what, raw, set) in [("the chip window's", &c.codes, &codes), ("the slots'", &c.slot_codes, &slot_codes)] {
+        if raw.is_empty() {
+            continue;
+        }
+        let has_star_glyph = raw
+            .pixels
+            .get(26 * 2 * Tiles::TILE..27 * 2 * Tiles::TILE)
+            .is_some_and(|slice| slice.iter().any(|&v| v != slice[0]));
+        let needed = if has_star_glyph { CODE_LETTERS } else { CODE_LETTERS - 1 };
+        let missing: Vec<usize> = (0..needed.min(set.glyphs.len())).filter(|&k| set.glyphs[k].is_none()).collect();
+        if !missing.is_empty() || set.glyphs.len() < needed {
             say(format!("no letter found in {what} chip code glyphs {missing:?} (of {})", set.glyphs.len()));
         }
     }

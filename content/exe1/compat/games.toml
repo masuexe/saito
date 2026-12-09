@@ -1,0 +1,5 @@
+# EXE1's Japanese ROM (AREJ) relative to US (AREE).
+
+[jp]
+code_shift = -16
+save_shift = -396

@@ -2287,3 +2287,68 @@ fn add_mode_free_picks_discards_empties_hand_expands_capacity_and_persists() {
 fn choose_req(p: &mut Player, choice: ScreenChoice) -> Option<Request> {
     p.step_input(PlayerTick { choice: Some(choice), ..PlayerTick::buttons(0) }).0
 }
+
+#[test]
+fn temporary_expand_add_and_row3_picks_reset_after_chip_confirm() {
+    use crate::content::{AddMode, TemplateSlot};
+    let chips: Vec<(ChipId, u8)> = (0..15).map(|i| (SHOT, (i % 4) as u8)).collect();
+    let mut p = Player::new(&chips);
+    p.lib.layout.add_mode = AddMode::TemporaryExpand { step: 5, max_hand: 15 };
+    for s in 12..17 {
+        p.lib.layout.slots[s].kind = TemplateSlot::ChipPosition;
+    }
+
+    // Turn 1: opens at hand_size=5, slots 12..17 are absent. Confirm ADD -> 0 chips discarded,
+    // empty turn hand sent, add_bonus becomes 5 (next open deals 10).
+    p.open();
+    assert_eq!(p.screen().hand_size, 5);
+    p.wait(10);
+    p.step(0);
+    p.side.screen.as_mut().unwrap().start_add(None);
+    assert_eq!(choose_req(&mut p, ScreenChoice::Ok), Some(Request::ConfirmAdd));
+    for _ in 0..20 {
+        p.step(0);
+    }
+    assert_eq!(p.side.round.add_bonus, 5);
+    assert_eq!(p.side.folder.count(), 30, "EXE1 ADD discards 0 chips");
+
+    // Turn 2: opens at hand_size=10. Second ADD -> hand_size becomes 15 on Turn 3.
+    p.open();
+    assert_eq!(p.screen().hand_size, 10);
+    p.wait(10);
+    p.step(0);
+    p.side.screen.as_mut().unwrap().start_add(None);
+    assert_eq!(choose_req(&mut p, ScreenChoice::Ok), Some(Request::ConfirmAdd));
+    for _ in 0..20 {
+        p.step(0);
+    }
+    assert_eq!(p.side.round.add_bonus, 10);
+    assert_eq!(p.side.folder.count(), 30);
+
+    // Turn 3: opens at hand_size=15; Row 3 slots 12..=16 hold chips 10..14.
+    // Confirming OK with 0 picks keeps add_bonus = 10 for Turn 4.
+    p.open();
+    assert_eq!(p.screen().hand_size, 15);
+    assert!(matches!(p.screen().slots[16].kind, SlotKind::Chip { index: 14, .. }));
+    p.wait(10);
+    p.step(0);
+    assert_eq!(choose_req(&mut p, ScreenChoice::Ok), Some(Request::Confirm));
+    for _ in 0..20 {
+        p.step(0);
+    }
+    assert_eq!(p.side.round.add_bonus, 10, "confirming 0 chips retains expanded hand size");
+
+    // Turn 4: still opens at 15; pick Row 3 slot 16 (`Pick(16)`) and confirm -> resets add_bonus to 0.
+    p.open();
+    assert_eq!(p.screen().hand_size, 15);
+    p.wait(10);
+    p.step(0);
+    choose(&mut p, ScreenChoice::Pick(16));
+    assert_eq!(p.screen().selection(), &[16]);
+    assert_eq!(choose_req(&mut p, ScreenChoice::Ok), Some(Request::Confirm));
+    for _ in 0..20 {
+        p.step(0);
+    }
+    assert_eq!(p.side.round.add_bonus, 0, "confirming >= 1 chip resets ADD expansion");
+    assert_eq!(p.side.folder.count(), 29);
+}

@@ -262,6 +262,13 @@ fn expand_recipe(
             }
             out
         }
+        Recipe::CodedSequence(items) => {
+            if items.is_empty() || !items.iter().all(|fc| allow_code(fc.id, fc.code)) {
+                Vec::new()
+            } else {
+                vec![PaVariant { kind: VariantKind::Sequence, items: items.clone() }]
+            }
+        }
     }
 }
 

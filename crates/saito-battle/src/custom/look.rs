@@ -44,10 +44,10 @@ pub struct ScreenLook {
     /// The chips the slots' tiles show, as checked when the screen last
     /// drew them (`sub_8028250`, on opening and after every pick or take
     /// back: the chips OK takes out of the folder stay drawn).
-    pub slot_chips: [Option<super::FolderChip>; 12],
+    pub slot_chips: [Option<super::FolderChip>; super::screen::MAX_SLOTS],
     /// And which of them were picked then (their tiles show the empty
     /// icon until the slots are drawn again).
-    pub slot_picked: [bool; 12],
+    pub slot_picked: [bool; super::screen::MAX_SLOTS],
     /// The form whose face the emotion window shows while the screen is up:
     /// the Beast Out or Cross chosen (`sub_802A040`, `sub_802A088`;
     /// `sub_802A0EC` takes it back).
@@ -402,8 +402,8 @@ impl ScreenLook {
             form_list_tab,
             column: [None; 5],
             column_kept: None,
-            slot_chips: [None; 12],
-            slot_picked: [false; 12],
+            slot_chips: [None; super::screen::MAX_SLOTS],
+            slot_picked: [false; super::screen::MAX_SLOTS],
             face: None,
             late_turns,
             pa_ticks: 0,

@@ -293,7 +293,7 @@ impl Battle {
         use crate::custom::screen::SlotKind;
         let h = self.own_button(button)?;
         let screen = self.custom_screen(side)?;
-        (0..crate::custom::screen::SLOTS as u8)
+        (0..crate::custom::screen::MAX_SLOTS as u8)
             .find(|&s| matches!(screen.slots[s as usize].kind, SlotKind::Button { button, cell } if button == h && cell != crate::custom::ButtonCell::Right))
             .ok_or_else(|| ApiError::Other(format!("{what}: {button:?} isn't on the screen")))
     }
@@ -991,7 +991,8 @@ impl CoreApi for Battle {
     }
 
     fn custom_set_add_bonus(&mut self, side: u8, bonus: u8) -> ApiResult<()> {
-        self.custom.sides[side as usize & 1].round.add_bonus = bonus.min(crate::custom::screen::MAX_ADD_HAND_SIZE);
+        let cap = self.content.rules().custom_screen.max_hand_size();
+        self.custom.sides[side as usize & 1].round.add_bonus = bonus.min(cap);
         Ok(())
     }
 

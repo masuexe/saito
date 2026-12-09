@@ -100,6 +100,11 @@ pub fn dir(game: &str) -> Option<PathBuf> {
     }
 }
 
+/// Whether EXE1 is exposed as a playable game (gated behind `SAITO_ENABLE_EXE1` during implementation).
+pub fn exe1_enabled() -> bool {
+    option_env!("SAITO_ENABLE_EXE1").is_some() || std::env::var_os("SAITO_ENABLE_EXE1").is_some()
+}
+
 /// Whether EXE2 is exposed as a playable game (enabled by default since v0.14.0).
 pub fn exe2_enabled() -> bool {
     true
@@ -111,7 +116,9 @@ pub fn exe3_enabled() -> bool {
 }
 
 fn is_playable_game(game: &str) -> bool {
-    (game != exe2_compat::ROOT || exe2_enabled()) && (game != "exe3" || exe3_enabled())
+    (game != exe1_compat::ROOT || exe1_enabled())
+        && (game != exe2_compat::ROOT || exe2_enabled())
+        && (game != "exe3" || exe3_enabled())
 }
 
 /// The games, by id: development's content's, else the catalog's as last read: each one's content is in the store,
@@ -952,5 +959,14 @@ mod tests {
         let bg_pool = saito_content::locale::background_pool_of(&pool);
         assert!(bg_pool.keys().any(|k| k == "exe3:acdc-net"), "EXE3 backgrounds available in pool");
         assert!(bg_pool.keys().any(|k| k == "exe3:alpha-final"), "EXE3 final background available in pool");
+    }
+
+    #[test]
+    fn exe1_playable_entry_is_gated_behind_env_by_default() {
+        if std::env::var_os("SAITO_ENABLE_EXE1").is_none() && option_env!("SAITO_ENABLE_EXE1").is_none() {
+            assert!(!exe1_enabled());
+            let games = crate::contents::games().expect("dev content lists games");
+            assert!(!games.iter().any(|g| g == "exe1"), "exe1 must remain hidden when SAITO_ENABLE_EXE1 is unset: {games:?}");
+        }
     }
 }

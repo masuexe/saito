@@ -1,0 +1,15 @@
+# EXE1's 12 NetBattle arenas (`gBattleState +0x0D` = FrameCounter % 12, AREE 0x080050F4 / 0x08005128).
+# Backgrounds map across EXE1's Area 0xF0 `BgBattleTable` entries (`comp`..`rocket-comp`).
+
+arena-0 = { index = 0, background = 0, name = "comp" }
+arena-1 = { index = 1, background = 1, name = "school-comp" }
+arena-2 = { index = 2, background = 2, name = "waterworks-comp" }
+arena-3 = { index = 3, background = 3, name = "traffic-comp" }
+arena-4 = { index = 4, background = 4, name = "power-plant-comp" }
+arena-5 = { index = 5, background = 5, name = "www-comp" }
+arena-6 = { index = 6, background = 6, name = "internet" }
+arena-7 = { index = 7, background = 7, name = "lans-pc" }
+arena-8 = { index = 8, background = 8, name = "dexs-pc" }
+arena-9 = { index = 9, background = 9, name = "mayls-pc" }
+arena-10 = { index = 10, background = 10, name = "yais-pc" }
+arena-11 = { index = 11, background = 16, name = "rocket-comp" }

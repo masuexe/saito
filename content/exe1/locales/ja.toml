@@ -1,0 +1,182 @@
+language = "ja"
+
+[game]
+name = "EXE1"
+
+[battle_themes]
+operation = "オペレーション"
+net-battle = "ネットバトル"
+final-battle = "VS. ドリームウイルス"
+
+[backgrounds]
+comp = { name = "でんのうせかい" }
+school-comp = { name = "がっこうのパソコン" }
+waterworks-comp = { name = "すいどうきょく" }
+traffic-comp = { name = "しんごうき" }
+power-plant-comp = { name = "はつでんしょ" }
+www-comp = { name = "WWWのサーバー" }
+internet = { name = "インターネット" }
+lans-pc = { name = "ねっとのパソコン" }
+dexs-pc = { name = "デカオのパソコン" }
+mayls-pc = { name = "メイルのパソコン" }
+yais-pc = { name = "やいとのパソコン" }
+sals-comp = { name = "サロマのサーバー" }
+gov-comp = { name = "かがくしょう" }
+restaurant-comp = { name = "レストラン" }
+antique-comp = { name = "こっとうひんてん" }
+fish-stand-comp = { name = "さかなや" }
+rocket-comp = { name = "ロケット" }
+
+[builds]
+"armor" = "アーマー"
+"armor.normal" = "ノーマル"
+"armor.heat" = "ヒートアーマー"
+"armor.aqua" = "アクアアーマー"
+"armor.wood" = "ウッドアーマー"
+"hp" = "さいだいHP"
+"buster_attack" = "アタック"
+"buster_rapid" = "ラピッド"
+"buster_charge" = "チャージ"
+
+[rulesets]
+unrestricted = "むせいげん"
+
+[navis.megaman]
+name = "ロックマン"
+long_name = "ロックマン"
+run_message = "ネットバトルからは にげられない!"
+
+[forms.base]
+name = "ノーマル"
+long_name = "ノーマルスタイル"
+description = "ひょうじゅんの すがた"
+
+[forms.heat]
+name = "ヒートアーマー"
+long_name = "ヒートアーマー"
+description = "みずいがいを はんげん"
+
+[forms.aqua]
+name = "アクアアーマー"
+long_name = "アクアアーマー"
+description = "でんきいがいを はんげん"
+
+[forms.wood]
+name = "ウッドアーマー"
+long_name = "ウッドアーマー"
+description = "ほのおいがいを はんげん"
+
+[chips.zeroed]
+name = "バスター"
+long_name = "ロックバスター"
+description = "からスロット"
+
+[chips.invalid]
+name = "むこう"
+long_name = "むこう"
+description = "えらべない チップ"
+
+[chips.cannon]
+name = "キャノン"
+long_name = "キャノン"
+description = "てき1たいを こうげき"
+
+[chips.sword]
+name = "ソード"
+long_name = "ソード"
+description = "まえ1マスを きりさく"
+
+[chips.wideswrd]
+name = "ワイドソード"
+long_name = "ワイドソード"
+description = "たて3マスを きりさく"
+
+[chips.longswrd]
+name = "ロングソード"
+long_name = "ロングソード"
+description = "まえ2マスを きりさく"
+
+[chips.fireswrd]
+name = "ファイアソード"
+long_name = "ファイアソード"
+description = "ほのおの ワイドソード"
+
+[chips.elecswrd]
+name = "エレキソード"
+long_name = "エレキソード"
+description = "でんきの ワイドソード"
+
+[chips.aquaswrd]
+name = "アクアソード"
+long_name = "アクアソード"
+description = "みずの ワイドソード"
+
+[chips.firetowr]
+name = "ファイアタワー"
+long_name = "ファイアタワー"
+description = "ほのおが まっすぐすすむ"
+
+[chips.aquatowr]
+name = "アクアタワー"
+long_name = "アクアタワー"
+description = "みずばしらが すすむ"
+
+[chips.woodtowr]
+name = "ウッドタワー"
+long_name = "ウッドタワー"
+description = "きりかぶが すすむ"
+
+[chips.recov10]
+name = "リカバリー10"
+long_name = "リカバリー10"
+description = "HPを 10 かいふく"
+
+[chips.steal]
+name = "スチール"
+long_name = "スチール"
+description = "てきの エリアを うばう"
+
+[chips.escape]
+name = "エスケープ"
+long_name = "エスケープ"
+description = "バトルから にげる"
+
+[chips.slogauge]
+name = "スローゲージ"
+long_name = "スローゲージ"
+description = "ゲージが おそくなる"
+
+[chips.fstgauge]
+name = "ファストゲージ"
+long_name = "ファストゲージ"
+description = "ゲージが はやくなる"
+
+[chips.barrier]
+name = "バリアー"
+long_name = "バリアー"
+description = "1かい ダメージを ふせぐ"
+
+[chips.roll]
+name = "ロール"
+long_name = "ロール"
+description = "こうげきして HPかいふく"
+
+[chips.gutsman]
+name = "ガッツマン"
+long_name = "ガッツマン"
+description = "てきエリアに ヒビを いれる"
+
+[chips.z-canon1]
+name = "Zキャノン1"
+long_name = "ゼータキャノン1"
+description = "むてきで キャノンれんしゃ"
+
+[chips.o-canon1]
+name = "Oキャノン1"
+long_name = "オメガキャノン1"
+description = "ながく キャノンれんしゃ"
+
+[chips.b-sword]
+name = "Bソード"
+long_name = "ベータソード"
+description = "むてきで ソードれんぞくぎり"

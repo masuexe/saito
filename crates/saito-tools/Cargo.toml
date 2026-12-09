@@ -20,6 +20,7 @@ saito-video = { path = "../saito-video" }
 exe6-compat = { path = "../exe6-compat", features = ["trace"] }
 exe5-compat = { path = "../exe5-compat", features = ["trace"] }
 exe4-compat = { path = "../exe4-compat", features = ["trace"] }
+exe1-compat = { path = "../exe1-compat", features = ["builtin"] }
 saito-assets = { path = "../saito-assets" }
 # The sound's lookups and the audit's mixing (no audio device).
 saito-audio = { path = "../saito-audio", default-features = false }

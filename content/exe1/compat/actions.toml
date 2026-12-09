@@ -1,0 +1,11 @@
+# EXE1's MegaMan chip action families (gMegaManChipActionJumpTable: AREE 0x08057698 / AREJ 0x08057440, 30 entries; ChipTable +0x06 stores family * 4).
+"buster" = 1
+"cannon" = 2
+"sword" = 3
+"tower" = 9
+"barrier" = 10
+"recov" = 12
+"dim-std" = 13
+"pa-zeta" = 15
+"dim-navi" = 16
+"pa-beta" = 20

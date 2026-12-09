@@ -1,0 +1,32 @@
+# EXE1 vertical-slice library ordering for Standard, Mega (Navi), and Program Advance chips.
+
+[chips]
+standard = [
+    "cannon",
+    "sword",
+    "wideswrd",
+    "longswrd",
+    "fireswrd",
+    "aquaswrd",
+    "elecswrd",
+    "firetowr",
+    "aquatowr",
+    "woodtowr",
+    "recov10",
+    "steal",
+    "escape",
+    "slogauge",
+    "fstgauge",
+    "barrier",
+]
+
+mega = [
+    "roll",
+    "gutsman",
+]
+
+program_advance = [
+    "z-canon1",
+    "o-canon1",
+    "b-sword",
+]

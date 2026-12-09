@@ -1,0 +1,55 @@
+--!strict
+-- EXE1 builds: single-version game (`groups = {}`), MegaMan Armor choices (`normal`, `heat`, `aqua`, `wood`),
+-- and a legal 30-chip vertical-slice folder (no `*` codes, no Regular chip, <=10 standard, <=5 Navi total).
+
+return {
+    groups = {},
+    choices = {
+        {
+            id = "armor",
+            navi = "megaman",
+            fact = "armor",
+            presets = {
+                { id = "normal", set = { armor = "normal" } },
+                { id = "heat", set = { armor = "heat" } },
+                { id = "aqua", set = { armor = "aqua" } },
+                { id = "wood", set = { armor = "wood" } },
+            },
+        },
+    },
+    at_defaults = { "hp", "buster_attack", "buster_rapid", "buster_charge" },
+    new = {
+        folder = {
+            { chip = "cannon", code = "A" },
+            { chip = "cannon", code = "B" },
+            { chip = "cannon", code = "C" },
+            { chip = "cannon", code = "D" },
+            { chip = "cannon", code = "E" },
+            { chip = "sword", code = "S" },
+            { chip = "sword", code = "S" },
+            { chip = "sword", code = "B" },
+            { chip = "wideswrd", code = "S" },
+            { chip = "wideswrd", code = "S" },
+            { chip = "longswrd", code = "S" },
+            { chip = "longswrd", code = "S" },
+            { chip = "fireswrd", code = "B" },
+            { chip = "fireswrd", code = "F" },
+            { chip = "elecswrd", code = "E" },
+            { chip = "elecswrd", code = "S" },
+            { chip = "aquaswrd", code = "A" },
+            { chip = "aquaswrd", code = "P" },
+            { chip = "firetowr", code = "F" },
+            { chip = "aquatowr", code = "A" },
+            { chip = "woodtowr", code = "B" },
+            { chip = "recov10", code = "A" },
+            { chip = "recov10", code = "C" },
+            { chip = "recov10", code = "E" },
+            { chip = "steal", code = "A" },
+            { chip = "steal", code = "S" },
+            { chip = "barrier", code = "S" },
+            { chip = "barrier", code = "R" },
+            { chip = "roll", code = "R" },
+            { chip = "gutsman", code = "G" },
+        },
+    },
+}

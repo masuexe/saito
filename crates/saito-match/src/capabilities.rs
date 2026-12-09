@@ -60,6 +60,31 @@ impl Default for GameCapabilities {
     }
 }
 
+const EXE1: GameCapabilities = GameCapabilities {
+    mb_tier_copy_limits: false,
+    flat_standard_copy_limit: true,
+    default_standard_copies: 10,
+    default_mega_copies: 5,
+    default_giga_copies: 0,
+    star_code_limit: false,
+    regular_mb_limit: false,
+    tag_mb_limit: false,
+    dark_chip_limits: false,
+    patch_card_mb_limit: false,
+    all_guard_toggle: false,
+    dark_cut_in_fix: false,
+    cut_in_toggle: false,
+    dimming_counter_toggle: false,
+    stage_weight_class: false,
+    foldrbak_once_toggle: false,
+    pa_limit_toggle: false,
+    ruleset_sub_modes: false,
+    random_battle: false,
+    practice_dark_invs: false,
+    ds_sun_toggle: false,
+    ds_shout_toggle: false,
+};
+
 const EXE2: GameCapabilities = GameCapabilities {
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
@@ -274,6 +299,7 @@ pub fn same_sim(a: &str, b: &str, game: &str) -> bool {
 /// Capabilities for the given game ID.
 pub fn for_game(game: &str) -> GameCapabilities {
     match game {
+        "exe1" => EXE1,
         "exe2" => EXE2,
         "exe3" => EXE3,
         "exe4" => EXE4,
@@ -289,6 +315,16 @@ mod tests {
 
     #[test]
     fn known_games_match_expected_capabilities() {
+        let e1 = for_game("exe1");
+        assert!(e1.flat_standard_copy_limit);
+        assert_eq!(e1.default_standard_copies, 10);
+        assert_eq!(e1.default_mega_copies, 5);
+        assert_eq!(e1.default_giga_copies, 0);
+        assert!(!e1.star_code_limit);
+        assert!(!e1.regular_mb_limit);
+        assert!(!e1.mb_tier_copy_limits);
+        assert!(!e1.cut_in_toggle);
+
         let e2 = for_game("exe2");
         assert!(e2.flat_standard_copy_limit);
         assert_eq!(e2.default_standard_copies, 5);
