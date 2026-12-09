@@ -471,8 +471,7 @@ impl Battle {
         let rules = &self.content.rules().panels;
         let roles = rules.roles;
         let expires = rules.rule(p.kind).expires;
-        if p.kind == roles.missing {
-        } else if p.kind == roles.broken {
+        if p.kind == roles.broken {
             let p = &mut self.field.panels[y as usize][x as usize];
             p.hole_timer = p.hole_timer.wrapping_sub(1);
             if p.hole_timer == 0 {
@@ -484,6 +483,7 @@ impl Battle {
             // Blinks back to normal in its last second.
             let blink = p.hole_timer <= 60 && p.hole_timer & 2 != 0;
             p.display_kind = if blink { roles.normal } else { roles.broken };
+        } else if p.kind == roles.missing {
         } else if p.kind == roles.cracked {
             let occupied = self.content.rules().panels.occupied_mask;
             let p = &mut self.field.panels[y as usize][x as usize];
@@ -655,9 +655,9 @@ impl Battle {
     pub fn set_panel_type(&mut self, x: u8, y: u8, t: PanelType) {
         let rules = &self.content.rules().panels;
         assert!((t.0 as usize) < rules.types.len(), "panel type {} is none of its game's ({})", t.0, rules.names.join(", "));
-        let missing = rules.roles.missing;
+        let roles = rules.roles;
         let Some(p) = self.field.panel_mut(x, y) else { return };
-        if p.kind == missing {
+        if roles.missing != roles.broken && p.kind == roles.missing {
             return;
         }
         p.kind = t;
@@ -673,9 +673,9 @@ impl Battle {
 
     /// `object_setPanelAlliance`.
     pub fn set_panel_alliance(&mut self, x: u8, y: u8, alliance: u8) {
-        let missing = self.content.rules().panels.roles.missing;
+        let roles = self.content.rules().panels.roles;
         let Some(p) = self.field.panel_mut(x, y) else { return };
-        if p.kind == missing {
+        if roles.missing != roles.broken && p.kind == roles.missing {
             return;
         }
         p.alliance = alliance;

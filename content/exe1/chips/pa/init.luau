@@ -74,7 +74,7 @@ local bsword_fx = new.effect {
     sprite = WIDE_SLASH,
     anim = 0,
     palette = 0,
-    steps = 10,
+    steps = 14,
 }
 
 local function rapid_sword_action(id: string): Action
@@ -97,7 +97,8 @@ local function rapid_sword_action(id: string): Action
                 local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 local tx = me.panel_x + me.facing
                 local cx, cy = field.center(tx, me.panel_y)
-                battle.effect(Vec3.new(cx, cy, 0), bsword_fx, bit32.bxor(me.alliance, me.flip))
+                local cz = int.i32(me.pos.z + 0x08_0000)
+                battle.effect(Vec3.new(cx, cy, cz), bsword_fx, bit32.bxor(me.alliance, me.flip))
                 hitbox.spawn(me, {
                     panel_x = tx,
                     panel_y = me.panel_y,

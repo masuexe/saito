@@ -82,8 +82,9 @@ function stage.field(rom: Rom): Field
         0, 2, 4, 1, 3, 5,
         -- cracked: red r0,r1,r2 then blue r0,r1,r2
         19, 20, 21, 22, 23, 24,
-        -- broken: use stage broken rim block 6 across rows/owners (uses tiles 0x20A..0x20D)
-        6, 6, 6, 6, 6, 6,
+        -- broken: stage block 25 (`0x08006538`, 15x `0x0200` empty void — no crater/platform in EXE1;
+        -- solid panels above a broken void draw their own 3D front ledge via `front_edges`).
+        25, 25, 25, 25, 25, 25,
     }
     local panels: { Map } = {}
     for _, idx in block_indices do

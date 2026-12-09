@@ -1,6 +1,8 @@
 --!strict
 -- EXE1 sword slash action (`Sword`, `WideSwrd`, `LongSwrd`, `FireSwrd`, `ElecSwrd`, `AquaSwrd`, `B-Sword`).
--- Uses EXE1 `sword` (`00-6c`, 1 anim) attachment and `wide-slash` (`00-72`, anims 0..5) slash effect.
+-- AREE `Act00_Chip03_Sword` (`0x080578CE`) + `Atk03_SwordSlash` (`0x0806FA88`) + `Eff07_SwordOverlay` (`0x0807BF00`):
+--   - MegaMan `anim 6` (22f; keyframe 0x01 at 6f -> slash spawns at 8f) -> `anim 7` (7f recovery).
+--   - `wide-slash` (`00-79`) spawns at `(user.x + facing*40, user.y, user.z + 8)` (`0x0806FB0E..0x0806FB1A`) for `14`f (`0x0807BF64`).
 
 local attachment = require("@exelib/attachment")
 local obj_attachment = require("../objects/attachment")
@@ -55,14 +57,15 @@ function swords.action(spec: Spec): Action
         sprite = spec.slash_sprite or WIDE_SLASH,
         anim = spec.slash_anim or 0,
         palette = 0,
-        steps = 12,
+        steps = 14,
     }
     local sound = spec.sound or SWORD_SOUND
     local spark = spec.spark or sparks.sword
     local elem_name = spec.element or "null"
     local elem_num = ELEM_NUM[elem_name] or 0
     local lockout = spec.lockout or (if spec.rapid then 2 else 16)
-    local swing_ticks = if spec.rapid then 10 else 18
+    local swing_ticks = if spec.rapid then 10 else 22
+    local recover_ticks = if spec.rapid then 10 else 29
     local hit_tick = if spec.rapid then 4 else 8
 
     return new.action {
@@ -85,7 +88,8 @@ function swords.action(spec: Spec): Action
                 local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 local tx = me.panel_x + me.facing
                 local cx, cy = field.center(tx, me.panel_y)
-                battle.effect(Vec3.new(cx, cy, 0), fx, bit32.bxor(me.alliance, me.flip))
+                local cz = int.i32(me.pos.z + 0x08_0000)
+                battle.effect(Vec3.new(cx, cy, cz), fx, bit32.bxor(me.alliance, me.flip))
                 hitbox.spawn(me, {
                     panel_x = tx,
                     panel_y = me.panel_y,
@@ -99,7 +103,11 @@ function swords.action(spec: Spec): Action
                     hit_mod = 2,
                 })
             end
-            if s.timer >= swing_ticks then
+            if not spec.rapid and s.timer == swing_ticks then
+                me.related1 = nil
+                me:set_animation(7)
+            end
+            if s.timer >= recover_ticks then
                 me.related1 = nil
                 me.attack_lockout = lockout
                 me:exit_attack()
