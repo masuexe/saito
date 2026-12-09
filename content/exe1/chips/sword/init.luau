@@ -60,7 +60,7 @@ return {
     fireswrd = {
         codes = { "B", "F", "G", "N", "P" },
         element = "fire",
-        family = "sword",
+        family = "fire",
         class = "standard",
         rarity = 1,
         mb = 0,
@@ -74,7 +74,7 @@ return {
     elecswrd = {
         codes = { "E", "G", "L", "O", "S" },
         element = "elec",
-        family = "sword",
+        family = "elec",
         class = "standard",
         rarity = 2,
         mb = 0,
@@ -88,7 +88,7 @@ return {
     aquaswrd = {
         codes = { "A", "M", "N", "O", "P" },
         element = "aqua",
-        family = "sword",
+        family = "aqua",
         class = "standard",
         rarity = 2,
         mb = 0,

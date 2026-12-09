@@ -4,11 +4,11 @@
 local anims = {}
 
 function anims.idle(_me: Object): number
-    return 0
+    return 1
 end
 
 function anims.reaction(_me: Object): number
-    return 3
+    return 5
 end
 
 function anims.buster_shoot(_me: Object): number

@@ -6,7 +6,7 @@ local navi_status = require("@exelib/navi_status")
 
 local deletion = {}
 
-local DELETED_SOUND = asset.sound("navi-deleted")
+local DELETED_SOUND = asset.sound("deleted")
 local EXPLOSION = new.effect {
     id = "deletion-effect",
     sprite = asset.sprite("deletion"),

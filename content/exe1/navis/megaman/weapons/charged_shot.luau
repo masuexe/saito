@@ -6,7 +6,7 @@ local anims = require("../../../lib/anims")
 
 local charged_shot = {}
 
-local CHARGE_SHOT_SOUND = asset.sound("charge-shot")
+local CHARGE_SHOT_SOUND = asset.sound("buster")
 
 type State = { timer: number, total: number }
 
