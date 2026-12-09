@@ -1,5 +1,6 @@
 --!strict
--- EXE1 charge glow effect (`00-a9`, anims 0..5) over a charging navi.
+-- EXE1 charge glow effect (`00-72`, anims 0..5) over a charging navi.
+-- AREE `Act00_ChargeTick` (`0x08056CA0`): plays SFX 0xB5 once on charge start; reaching full charge plays no sound.
 
 local visibility = require("@exelib/visibility")
 

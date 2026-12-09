@@ -13,6 +13,7 @@ return {
         element = "null",
         buster_bonus = 0,
         palette = 0,
+        idle_anim = 1,
         weapons = {
             buster = buster.weapon,
             charge_shot = charged_shot.weapon,

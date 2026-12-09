@@ -34,6 +34,7 @@ local HP_BOX = pointer_in_each({ 0x0801_5618, 0x0801_559C })
 local GAUGE_FRAME = pointer_in_each({ 0x0801_57B4, 0x0801_5738 })
 hud.HUD_OBJ_TILES = pointer_in_each({ 0x0800_5A10, 0x0800_5A00 })
 local HUD_OBJ_TILES = hud.HUD_OBJ_TILES
+local HUD_OBJ_DIGIT_PAL = pointer_in_each({ 0x0801_5EA4, 0x0801_5E28 }) -- FRAME_PAL: #282828 outline (idx 3) + cream/white digits (idx 1,5,6)
 local CUSTOM_ICON_PAL = pointer_in_each({ 0x0801_5EBC, 0x0801_5E40 })
 local CUSTOM_OBJ_PAL12 = pointer_in_each({ 0x0801_5EC8, 0x0801_5E4C })
 local DIALOGUE_FONT_PAL = pointer_in_each({ 0x0801_A204, 0x0801_A120 })
@@ -77,24 +78,24 @@ local HUD_TEXT_STRINGS = {
     " COUNTER HIT ",
 }
 
--- Crisp 8x16 glyphs using nibbles {0=clear, 3=outline, 6=face} matching HudObjTiles/HpPalNormal:
+-- Crisp 8x16 glyphs using nibbles {0=clear, 2=outline, f=orange, e=gold, 6=white shine} matching `HpTiles[51..70]` / `HpPalNormal`:
 local GLYPH_PLUS_HEX = table.concat({
     -- top 8x8
-    "00000000", "00000000", "00000000", "00000000", "00000000", "00033000", "00036300", "00036300",
+    "00000000", "00000000", "00000000", "00000000", "00022200", "0002f200", "0002e200", "02226222",
     -- bot 8x8
-    "03336333", "03666663", "00336330", "00036300", "00033300", "00000000", "00000000", "00000000",
+    "02666662", "0222e222", "0002f200", "0002f200", "00022200", "00000000", "00000000", "00000000",
 })
 local GLYPH_QUEST_HEX = table.concat({
-    "00000000", "00333300", "03666630", "03633630", "00003630", "00036300", "00036300", "00033000",
-    "00036300", "00033000", "00000000", "00033000", "00036300", "00033000", "00000000", "00000000",
+    "00000000", "00222200", "02ffff20", "02f22f20", "00002e20", "00026200", "00026200", "0002e200",
+    "0002f200", "00022000", "00000000", "00022200", "0002f200", "00022200", "00000000", "00000000",
 })
 local GLYPH_TIMES_HEX = table.concat({
-    "00000000", "00000000", "00000000", "00000000", "00000000", "00000000", "03300330", "03633630",
-    "00366300", "00366300", "03633630", "03300330", "00000000", "00000000", "00000000", "00000000",
+    "00000000", "00000000", "00000000", "00000000", "00000000", "02200220", "02f22f20", "002ee200",
+    "00266200", "002ee200", "02f22f20", "02200220", "00000000", "00000000", "00000000", "00000000",
 })
 local GLYPH_COLON_HEX = table.concat({
-    "00000000", "00000000", "00000000", "00033000", "00036300", "00033000", "00000000", "00000000",
-    "00033000", "00036300", "00033000", "00000000", "00000000", "00000000", "00000000", "00000000",
+    "00000000", "00000000", "00000000", "00022200", "0002f200", "0002e200", "00022200", "00000000",
+    "00022200", "0002e200", "0002f200", "00022200", "00000000", "00000000", "00000000", "00000000",
 })
 
 local function row_str_to_4bpp(rows16: string): Tiles
@@ -174,24 +175,29 @@ function hud.chip_ids(names: AssetNames): { number }
     return ids
 end
 
--- Interleave EXE1 top-row (`cols` tiles) + bottom-row (`cols` tiles) banner into stacked 8x16 glyphs:
+-- Reorder EXE1's 4x2 (32x16) GBA OAM banner blocks into stacked 8x16 glyph columns:
 function hud.banner(rom: Rom, id: number): BannerLayout
     local rom_idx = BANNER_ROM_MAP[id + 1] or 0
     local spec = BANNER_PTRS[rom_idx + 1]
     local raw = gba.tiles(rom, at(rom, spec.place), spec.tiles * 2 * 0x20)
     local order: { number } = {}
-    for k = 0, spec.tiles - 1 do
-        table.insert(order, k)
-        table.insert(order, k + spec.tiles)
+    for block = 0, (spec.tiles // 4) - 1 do
+        local base = block * 8
+        for c = 0, 3 do
+            table.insert(order, base + c)
+            table.insert(order, base + 4 + c)
+        end
     end
     local x = math.max(0, 120 - spec.tiles * 4)
     return { x = x, y = 40, kind = 0, glyphs = raw:pick(order), number_at = nil }
 end
 
 function hud.waiting(rom: Rom): (Tiles, Palette)
-    local spec = BANNER_PTRS[6] -- BUSY (8x2 row-major grid)
+    local spec = BANNER_PTRS[6] -- BUSY (two 4x2 OAM blocks -> row-major 8x2 grid)
     local pal = hud.palette(rom, at(rom, BANNER_PALETTE1))
-    return gba.tiles(rom, at(rom, spec.place), spec.tiles * 2 * 0x20), pal
+    local raw = gba.tiles(rom, at(rom, spec.place), spec.tiles * 2 * 0x20)
+    local order = { 0, 1, 2, 3, 8, 9, 10, 11, 4, 5, 6, 7, 12, 13, 14, 15 }
+    return raw:pick(order), pal
 end
 
 function hud.pause(rom: Rom): Tiles
@@ -243,13 +249,16 @@ function hud.hud(set: Set, names: AssetNames): Hud
     local hp_at = at(rom, HP_TILES)
     local obj_at = at(rom, HUD_OBJ_TILES)
     -- Remap nibble 1 -> 8 (unused in HpTiles 0..70) so index 1 becomes white text ink (`HpPalNormal[7]`).
+    -- Authentic EXE1 battle chip damage digits live at `HpTiles[51..70]` (nibbles `{0, 2, 6, 14, 15}`: dark outline,
+    -- orange/gold gradient, white center shine) in `HpPalNormal` — no remapping needed.
     local hp_remap: { [number]: number } = { [1] = 8 }
-    local two_glyph = gba.tiles(rom, obj_at + 0x40 * 2, 0x40)
+    local damage_digits = gba.tiles(rom, hp_at + 51 * 0x20, 0x40 * 10)
+    local two_glyph = gba.tiles(rom, hp_at + (51 + 2 * 2) * 0x20, 0x40)
     h.tiles = gba.join({
         remap_tiles(rom, hp_at, 0x40 * 10, hp_remap), -- 0..9 HP digits (tiles 0..19)
         remap_tiles(rom, hp_at + 0x20 * 22, 0x40, hp_remap), -- 10 HP_BLANK interior (tiles 20..21)
         remap_tiles(rom, hp_at + 0x20 * 24, 0x40, hp_remap), -- 11 HP box edge (tiles 22..23)
-        gba.tiles(rom, obj_at, 0x40 * 10), -- 12..21 DAMAGE_DIGIT 0..9 (tiles 24..43)
+        damage_digits, -- 12..21 DAMAGE_DIGIT 0..9 (tiles 24..43)
         row_str_to_4bpp(GLYPH_QUEST_HEX), -- 22 HIDDEN_GLYPH '?' (44..45)
         row_str_to_4bpp(GLYPH_PLUS_HEX), -- 23 PLUS_GLYPH '+' (46..47)
         row_str_to_4bpp(GLYPH_COLON_HEX), -- 24 ':' (48..49)
@@ -308,9 +317,10 @@ function hud.hud(set: Set, names: AssetNames): Hud
     end
     h.gauge_frame = gba.map(bytes.hex(table.concat(gf_hex)), 0, 36)
 
+    local obj_digit_pal = hud.palette(rom, at(rom, HUD_OBJ_DIGIT_PAL))
     local enemy_digits = gba.tiles(rom, obj_at, 0x40 * 10)
     h.enemy_digits = { enemy_digits, enemy_digits, enemy_digits }
-    h.enemy_palette = clone_palette(hp_pals[1])
+    h.enemy_palette = obj_digit_pal
     h.icon_palette = hud.palette(rom, at(rom, CUSTOM_ICON_PAL))
     h.pause = hud.pause(rom)
     h.waiting, h.waiting_palette = hud.waiting(rom)
@@ -353,7 +363,7 @@ function hud.hud(set: Set, names: AssetNames): Hud
         telop = {
             places = { { 0, 24 }, { 120, 24 } },
             glyphs = gba.join({
-                enemy_digits,
+                damage_digits,
                 row_str_to_4bpp(GLYPH_PLUS_HEX),
                 row_str_to_4bpp(GLYPH_TIMES_HEX),
                 two_glyph,

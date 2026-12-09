@@ -20,6 +20,7 @@ local function armor_form(element: ElementName): FormDef
         element = element,
         buster_bonus = 0,
         palette = 0,
+        idle_anim = 1,
         change = armor_change,
         weapons = {
             buster = buster.weapon,

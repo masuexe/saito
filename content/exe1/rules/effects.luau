@@ -51,5 +51,6 @@ return {
     draw_order = "slots",
     sprite_depth = "ground_and_priority",
     sprite_budget = { tiles = 0x2FF, palettes = 10 },
-    player_anims = { flinch = 1, reaction = 2, move_arrive = 4, move_depart = 5 },
+    -- AREE `Act00_MegaMan`: move_depart = 3 (`0x08056A96`), move_arrive = 2 (`0x08056AB0`), flinch/reaction = 5 (`0x080566F8`).
+    player_anims = { flinch = 5, reaction = 5, move_arrive = 2, move_depart = 3 },
 }

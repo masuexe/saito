@@ -11,8 +11,8 @@ local regions = require("@exelib/regions")
 local grab = {}
 
 local SPRITE = asset.sprite("steal-pod")
-local LAND_SOUND = asset.sound("panel-crack")
-local FALL_SOUND = asset.sound("warp")
+local LAND_SOUND = asset.sound("steal-land")
+local FALL_SOUND = asset.sound("steal-fall")
 
 local START_Z, FALL_SPEED = 0x100_0000, 0x8_0000
 local HOLD_TICKS, WAIT = 20, 60
@@ -30,7 +30,7 @@ local pod_kind = new.kind {
         local s = me.state :: PodState
         if l == "init" then
             me.sprite:load(SPRITE)
-            me.sprite.shadow = "ground"
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(0)
             me.visible = true
             local cx, cy = field.center(me.panel_x, me.panel_y)
@@ -52,6 +52,7 @@ local pod_kind = new.kind {
             end
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             me:set_action(4)
+            me.sprite:set_animation(1)
             s.timer = HOLD_TICKS
             battle.play_sound(LAND_SOUND)
             local x, y = me.panel_x, me.panel_y
