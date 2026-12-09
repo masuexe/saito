@@ -1054,8 +1054,9 @@ component GroundLayer inherits Rectangle {
 // changes, the new game's ground sweeps in over the one before from the side its arrow was pressed on (`Ground`'s
 // `from`), behind a lit edge, over the theme's `settle`; a second change while one sweeps sweeps over both.
 export component Backdrop inherits Rectangle {
-    property <float> drift: Theme.motion ? animation-tick() / 1s : 0;
-    property <float> pulse: Theme.motion ? clamp(mod(animation-tick(), 9s) / 2.8s, 0, 1) : 1;
+    in property <bool> paused: false;
+    property <float> drift: Theme.motion && !root.paused ? animation-tick() / 1s : 0;
+    property <float> pulse: Theme.motion && !root.paused ? clamp(mod(animation-tick(), 9s) / 2.8s, 0, 1) : 1;
     rush := Pulse {
         seq: Shell.rush-seq;
         duration: Theme.set-piece;

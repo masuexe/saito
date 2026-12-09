@@ -61,6 +61,12 @@ msgstr "全屏"
 msgid "Reduce motion"
 msgstr "减少动态效果"
 
+msgid "Performance mode"
+msgstr "性能模式"
+
+msgid "Cap render resolution and skip extra effects for handhelds and low-power CPUs."
+msgstr "限制渲染倍率并关闭多余特效，提升掌机与低配设备流畅度。"
+
 msgid "Graphics enhancements"
 msgstr "画面增强"
 

@@ -1209,7 +1209,7 @@ impl Replays {
             (Ok(s), Some((on, _, compat))) if reason.is_none() => {
                 if !made && self.still.asked.as_ref() != Some(&entry.path) {
                     self.still.asked = Some(entry.path.clone());
-                    let enhancements = shell.settings.enhancements();
+                    let enhancements = shell.effective_enhancements();
                     if let Some(ctx) = wasm_ctx.clone()
                         && let Some(roms) = shell.games.rom_source().cloned()
                     {
@@ -1336,7 +1336,7 @@ impl Replays {
             self.opening = Some(path.to_path_buf());
             self.opening_ready = other;
             let lang = shell.i18n.code.to_string();
-            let enhancements = shell.settings.enhancements();
+            let enhancements = shell.effective_enhancements();
             shell.start_wasm_replay(
                 ScreenId::Replays,
                 cards,

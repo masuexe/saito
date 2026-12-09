@@ -159,6 +159,7 @@ pub struct Player {
     session: Session,
     renderer: Renderer,
     text: Option<TextRenderer>,
+    present_scratch: saito_render::present::PresentScratch,
     audio: Option<BattleAudio>,
     /// Presentation-only EXE5DS battle voice observer (no-op unless EXE5 + DS voice bank + enabled).
     ds_voices: crate::ds_voices::DsVoiceObserver,
@@ -242,6 +243,7 @@ impl Player {
             session: Session::new(driver),
             renderer,
             text,
+            present_scratch: saito_render::present::PresentScratch::default(),
             audio,
             ds_voices: crate::ds_voices::DsVoiceObserver::new(),
             presentation: None,
@@ -1066,7 +1068,7 @@ impl Player {
     /// Nothing else is drawn.
     pub fn present(&mut self, buffer: &mut [u32], width: usize, height: usize) {
         let frame = self.frame();
-        saito_render::present::present(&frame, self.text.as_mut(), buffer, width, height);
+        saito_render::present::present_with_scratch(&frame, self.text.as_mut(), buffer, width, height, &mut self.present_scratch);
     }
 
     /// The host's levels for the battle's sound, each 0 to 1 (1: as the

@@ -462,6 +462,10 @@ pub struct Settings {
     pub input_display: InputDisplayPref,
     /// Motion turned down: everything is a cut. None: as the system asks.
     pub reduce_motion: Option<bool>,
+    /// Performance mode for handhelds and low-power CPUs: caps CPU render density, skips multi-pass
+    /// smooth motion, and hides animated UI backdrops during battle.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub performance_mode: bool,
     /// An installed app asks saito's GitHub releases at start whether a newer one is out (saito-updater).
     pub check_updates: bool,
     /// Match item descriptions and card effect text in build/ruleset library searches (default `false`, `S-197`).
@@ -646,6 +650,7 @@ impl Default for Settings {
             keyboard_only_custom: false,
             input_display: InputDisplayPref::Off,
             reduce_motion: None,
+            performance_mode: false,
             check_updates: true,
             search_match_description: false,
             search_fuzzy_multilang: true,
@@ -748,6 +753,16 @@ impl Settings {
             opponent_hp_position: self.opponent_hp_position.to_render(),
             tournament_intro_color: self.tournament_intro_color.to_render(),
         }
+    }
+
+    /// Enhancements actually used for live rendering: when [`Settings::performance_mode`] is active,
+    /// disables multi-pass `smooth_motion` without overwriting the player's saved toggle.
+    pub fn effective_enhancements(&self) -> saito_frontend::game::Enhancements {
+        let mut e = self.enhancements();
+        if self.performance_mode {
+            e.motion = false;
+        }
+        e
     }
 
     pub fn set_enhancements(&mut self, e: saito_frontend::game::Enhancements) {
@@ -1529,5 +1544,27 @@ mod tests {
         let decoded: Settings = toml::from_str(&encoded).unwrap();
         assert_eq!(decoded.touch_pad_layout.portrait.back_special, sanitized.back_special);
         assert_eq!(decoded.touch_pad_layout.portrait.modern, sanitized.modern);
+    }
+
+    #[test]
+    fn performance_mode_disables_effective_smooth_motion_without_overwriting_saved_toggle() {
+        let mut s = Settings::default();
+        assert!(!s.performance_mode);
+        assert!(s.smooth_motion);
+        assert!(s.effective_enhancements().motion);
+        // Default false is omitted when serialized.
+        let encoded_off = toml::to_string(&s).unwrap();
+        assert!(!encoded_off.contains("performance_mode"));
+
+        s.performance_mode = true;
+        assert!(s.smooth_motion, "saved smooth_motion toggle stays intact");
+        assert!(!s.effective_enhancements().motion, "effective enhancements skip multi-pass smooth motion");
+        assert!(s.effective_enhancements().text);
+        assert!(s.effective_enhancements().hud);
+
+        let encoded_on = toml::to_string(&s).unwrap();
+        let decoded: Settings = toml::from_str(&encoded_on).unwrap();
+        assert!(decoded.performance_mode);
+        assert!(decoded.smooth_motion);
     }
 }

@@ -61,6 +61,12 @@ msgstr "전체 화면"
 msgid "Reduce motion"
 msgstr "동작 줄이기"
 
+msgid "Performance mode"
+msgstr "성능 모드"
+
+msgid "Cap render resolution and skip extra effects for handhelds and low-power CPUs."
+msgstr "휴대용 기기와 저사양 CPU를 위해 렌더링 해상도를 제한하고 추가 효과를 생략합니다."
+
 msgid "Graphics enhancements"
 msgstr "그래픽 향상"
 

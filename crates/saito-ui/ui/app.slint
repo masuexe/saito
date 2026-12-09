@@ -47,6 +47,15 @@ export component AppWindow inherits Window {
     // the battle.
     property <bool> in-battle: Shell.battle != BattleKind.none && Shell.battle-full;
     property <bool> covered: Shell.loading || Shell.versus || root.in-battle;
+    // Skip drawing the animated backdrop when an opaque fullscreen battle covers the whole window
+    // (zero pixels of backdrop visible) or while Performance mode is active in battle.
+    property <bool> battle-covers-window: root.in-battle
+        && Shell.picture-shown
+        && root.safe-left <= 0px && root.safe-top <= 0px && root.safe-right <= 0px && root.safe-bottom <= 0px
+        && Shell.picture-x <= 0px && Shell.picture-y <= 0px
+        && Shell.picture-width >= root.width - 0.5px
+        && Shell.picture-height >= root.height - 0.5px;
+    property <bool> hide-backdrop: root.battle-covers-window || (root.in-battle && Theme.performance-mode);
     // The safe area's insets, in the UI's units, for the app (`Shell::fit_window`): Slint's, or on Android the app's
     // (Slint has none there: crates/saito/src/activity.rs).
     in-out property <length> safe-left: self.safe-area-insets.left;
@@ -63,8 +72,10 @@ export component AppWindow inherits Window {
     default-font-size: 14px;
     default-font-weight: 400;
     // (Behind everything, a battle that fills the window too: the user, "the backdrop should be behind the game at all
-    // times". Its pattern costs about a millisecond a frame there.)
+    // times". Skipped automatically when completely occluded by a full-window battle picture or in Performance mode.)
     Backdrop {
+        visible: !root.hide-backdrop;
+        paused: root.hide-backdrop;
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 

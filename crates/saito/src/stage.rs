@@ -134,6 +134,17 @@ pub fn mobile_density(width: f32, height: f32, factor: f32, sharp: bool, enhance
 /// window scale the rest).
 pub const MOST_DENSITY: u32 = 6;
 
+/// Maximum CPU render density when Performance mode is active: 2x keeps sharp CJK text/HUD
+/// legible while cutting CPU pixel work and texture upload bandwidth by 4x at 720p and 9x at 1080p.
+pub const PERFORMANCE_MAX_DENSITY: u32 = 2;
+
+/// Cap `fit.density` to `max_density` (at least 1) without changing display `scale` or frame size.
+pub fn cap_density(mut fit: Fit, max_density: u32) -> Fit {
+    let cap = max_density.max(1);
+    fit.density = fit.density.min(cap).max(1);
+    fit
+}
+
 /// What the picture costs and how late it is (`SAITO_PLAY_STATS`).
 #[derive(Default)]
 pub struct Stats {
@@ -262,8 +273,10 @@ pub fn image_of(buffer: &[u32], w: usize, h: usize) -> Image {
 /// Presented pixels (0x00RRGGBB) as opaque RGBA, which every renderer uploads as it is (wgpu has no RGB format,
 /// and OpenGL ES takes RGBA from any driver); opaque, it is the same premultiplied, which Skia keeps.
 fn rgba(buffer: &[u32], out: &mut [Rgba8Pixel]) {
-    for (out, &px) in out.iter_mut().zip(buffer) {
-        *out = Rgba8Pixel { r: (px >> 16) as u8, g: (px >> 8) as u8, b: px as u8, a: 0xFF };
+    let len = buffer.len().min(out.len());
+    for (out, &px) in out[..len].iter_mut().zip(&buffer[..len]) {
+        let [_, r, g, b] = px.to_be_bytes();
+        *out = Rgba8Pixel { r, g, b, a: 0xFF };
     }
 }
 
@@ -610,5 +623,22 @@ mod tests {
         assert_eq!(mobile_density(2400.0, 1080.0, 3.0, false, Enhancements { fill: false, ..Enhancements::ALL }, landscape), 3);
         assert_eq!(mobile_density(2400.0, 1080.0, 3.0, true, Enhancements { fill: false, ..Enhancements::ALL }, landscape), 7);
         assert_eq!(mobile_density(2400.0, 1080.0, 3.0, false, Enhancements::NONE, landscape), 1);
+    }
+
+    #[test]
+    fn cap_density_limits_cpu_render_resolution_without_changing_display_scale() {
+        // Switch handheld 720p at factor 1.0: normally scale 4, density 4 (1280x720 CPU render).
+        let sw720 = fit(1280.0, 720.0, 1.0, false, Enhancements::ALL);
+        assert_eq!(sw720, Fit { scale: 4, density: 4, columns: 320, rows: 180 });
+        let capped = cap_density(sw720, PERFORMANCE_MAX_DENSITY);
+        assert_eq!(capped, Fit { scale: 4, density: 2, columns: 320, rows: 180 });
+        assert_eq!(capped.presented(), (640, 360));
+        // Switch docked 1080p at factor 1.0: normally scale 6, density 6 (1920x1080 CPU render).
+        let sw1080 = fit(1920.0, 1080.0, 1.0, false, Enhancements::ALL);
+        assert_eq!(cap_density(sw1080, PERFORMANCE_MAX_DENSITY), Fit { scale: 6, density: 2, columns: 320, rows: 180 });
+        // Already at density 1 stays 1.
+        let plain = fit(1280.0, 720.0, 1.0, false, Enhancements::NONE);
+        assert_eq!(cap_density(plain, PERFORMANCE_MAX_DENSITY).density, 1);
+        assert_eq!(cap_density(sw720, 0).density, 1);
     }
 }

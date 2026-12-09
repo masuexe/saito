@@ -31,6 +31,7 @@ debug = false
 
 [profile.release]
 debug = 1
+lto = "thin"
 
 # Sandboxed historical WASM simulation kernels (`saito-sim-<line>.wasm`): stripped and LTO-optimized for
 # compact distribution and fast Wasmtime/Pulley64 compilation.
