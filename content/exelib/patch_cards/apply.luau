@@ -136,16 +136,63 @@ local function listed(e: PatchCardEffect): boolean
     return e.group == "ability" or e.kind == "body"
 end
 
+-- NaviCust effect kinds that only contribute to compiled numeric stats or non-battle flags
+-- (kept in sync with @exelib/navicust/compile's `NUMBERS` so we know whether a NaviCust program
+-- still provides any active ability after a patch card disables one).
+local NAVICUST_NUMBERS: { [string]: boolean } = {
+    hp = true,
+    attack = true,
+    rapid = true,
+    charge = true,
+    attack_max = true,
+    rapid_max = true,
+    charge_max = true,
+    custom = true,
+    mega_folder = true,
+    giga_folder = true,
+    soul_time = true,
+    switches = true,
+    outside = true,
+}
+
+-- Whether a patch card's held effects disable NaviCust ability `kind` (matching the original
+-- EXE5 0x08138148 / EXE6 0x08142630 Mod Card status screen, which only lists nonzero NaviStats).
+local function disabled_by_card(kind: string, held: { [string]: PatchCardEffect }): boolean
+    if kind == "number_open" then
+        local shuf = held.chip_shuffle
+        return shuf ~= nil and shuf.on == true
+    end
+    local e = held[kind]
+    if e == nil then
+        return false
+    end
+    local any = e :: any
+    return e.on == false
+        or (kind == "first_barrier" and any.barrier == nil)
+        or (kind == "back_special" and any.weapon == nil)
+end
+
+-- Whether a non-bug-slot card effect marked as a drawback (`e.bug == true`) still represents a
+-- real active non-default ability on the original ROCKMAN Mod Card status screen (EXE5 0x081381CE /
+-- EXE6 0x081426B6: SlowGauge is nonzero in NaviStats+0x08 and listed under Abilities, whereas
+-- ability-disabling drawbacks such as FloatShoes OFF or BackSpecial none leave the stat at its
+-- default/zero value and are omitted from both Abilities and Bugs).
+local function active_drawback_ability(e: PatchCardEffect): boolean
+    return e.kind == "gauge" and (e :: any).gauge == "slow"
+end
+
 -- A game's `overview`'s part: of the cards `installed`, into `out`, what its card screen lists under their
 -- abilities (an effect's `group`) and the body's element (`listed`): the abilities, each as its card's effect; and
 -- the bugs. A bug effect (`bug_kinds`, the game's bug slots) that the card marks as a bug is listed as the bug it
 -- is, by the same name the NaviCust's would have, with its level or its amount (`card_bug`, the game's: its
--- rules/navicust knows the bugs' levels); any other effect a card marks as a bug (an ordinary one that is a
--- drawback: Super Armor off, a lost shield) as its card's effect, the card's own line; and a bug slot's value that
--- is neither a bug nor its fix (a holy trail) is an ability. Of two cards' effects of one kind the later is listed,
--- as its write is the one that holds. And the list itself: its cards' MB together against the most a list holds
--- (`mb`), a card once. A card's effects are those its variant has (`apply.has`); an effect is
--- named by its place in the card's list.
+-- rules/navicust knows the bugs' levels). Non-bug-slot card drawbacks that disable an ability or reset a slot to
+-- default (e.g. FloatShoes OFF, Super Armor OFF, BackSpecial none) are NOT real NaviStats bugs (EXE5 0x08138148 /
+-- EXE6 0x08142630 omit disabled/default abilities on the compiled ROCKMAN status screen and never count them toward
+-- `bug_count`), so they are omitted from `out.bugs` and also filter out any NaviCust program whose only ability they
+-- turn off; SlowGauge (`active_drawback_ability`) is listed as an ability. A bug slot's value that is neither a bug
+-- nor its fix (a holy trail) is an ability. Of two cards' effects of one kind the later is listed, as its write is
+-- the one that holds. And the list itself: its cards' MB together against the most a list holds (`mb`), a card once.
+-- A card's effects are those its variant has (`apply.has`); an effect is named by its place in the card's list.
 --
 -- The cards' effects are listed only where the cards apply (`applies`: the navi that changes form, as each game's
 -- `apply` has it), and their bug effects only where no card's BugStop holds them back (the copy's `bug_stop`). Where
@@ -181,6 +228,33 @@ function apply.overview(
     if not applies then
         return
     end
+    -- Drop any NaviCust ability whose non-number effect(s) were all disabled by a patch card.
+    local kept_abilities: { SetupSource } = {}
+    for _, src in out.abilities do
+        local effects = if src.effect == nil then (src.entry :: any).effects else nil
+        if effects ~= nil then
+            local has_ability = false
+            local any_active = false
+            for _, e in effects do
+                if not NAVICUST_NUMBERS[e.kind] then
+                    has_ability = true
+                    if not disabled_by_card(e.kind, held) then
+                        any_active = true
+                        break
+                    end
+                end
+            end
+            if not has_ability or any_active then
+                table.insert(kept_abilities, src)
+            end
+        else
+            table.insert(kept_abilities, src)
+        end
+    end
+    table.clear(out.abilities)
+    for _, src in kept_abilities do
+        table.insert(out.abilities, src)
+    end
     local stopper = held.bug_stopper
     local stopped = stopper ~= nil and stopper.amount == 1
     -- The NaviCust's bugs as the cards leave them, and the drains of theirs a card raised.
@@ -207,8 +281,9 @@ function apply.overview(
                 local line: SetupSource = { entry = c, effect = at }
                 if not bug_kinds[e.kind] then
                     if e.bug then
-                        local drawback: SetupBug = { entry = c, effect = at }
-                        table.insert(out.bugs, drawback)
+                        if active_drawback_ability(e) then
+                            table.insert(out.abilities, line)
+                        end
                     else
                         table.insert(out.abilities, line)
                     end

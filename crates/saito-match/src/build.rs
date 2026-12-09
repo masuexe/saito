@@ -1900,10 +1900,10 @@ mod tests {
         let text = |key: &str| content.strings.text(BUGS_TABLE, key);
         assert_eq!(text("step_bug"), Some("いどうバグ"));
         // A patch card's effect of the kind that writes the bug's stat takes
-        // its place: BomBoy's fixes the step bug (no bug of it left; the card's
-        // own bug line is its charged shot's, an ordinary effect marked as a
-        // drawback, which stays the card's line), and BeastMan's is the step
-        // bug again, the same bug by the same name. A fix is no ability.
+        // its place: BomBoy's fixes the step bug (no bug of it left; its
+        // charged-shot reset drawback is not a real NaviStats bug and is
+        // omitted, S-295), and BeastMan's is the step bug again, the same bug
+        // by the same name. A fix is no ability.
         let card = |name: &str| ids::entry(&content, "exe6", "patch_cards", name).unwrap();
         let with = |cards: &str| {
             let mut side = side.clone();
@@ -1911,7 +1911,7 @@ mod tests {
             overview(&side)
         };
         let fixed = with("bomboy");
-        assert_eq!(fixed.bugs, [Bug::From(Source::Effect(card("bomboy"), 1))]);
+        assert_eq!(fixed.bugs, Vec::new());
         assert_eq!(fixed.abilities, [Source::Effect(card("bomboy"), 0)]);
         assert_eq!(with("beastman").bugs, [level("step_bug", 1)]);
         // The NaviCust's HP bug (an HP program on the command line) is two
@@ -1979,10 +1979,34 @@ mod tests {
         assert_eq!(with("volcano"), [level("emotion_bug", 1)]);
         assert_eq!((with("cragger"), text("hit_status.hp_bug")), (vec![level("hit_status.hp_bug", 1)], Some("ダメージHPバグ")));
         assert_eq!((with("bombcorn"), text("hit_status.confuse")), (vec![level("hit_status.confuse", 1)], Some("ダメージこんらん")));
-        // The battle start's bug at 1 and at 2; ColorMan's other bug line is
-        // its lost shield, the card's own.
+        // The battle start's bug at 1 and at 2; ColorMan's lost B+Back shield
+        // is an ability removal, not a bug (S-295).
         assert_eq!(with("count"), [level("status_bug", 2)]);
-        assert_eq!(with("colorman"), [Bug::From(Source::Effect(card("colorman"), 2)), level("status_bug", 1)]);
+        assert_eq!(with("colorman"), [level("status_bug", 1)]);
+        // Ability-disabling drawbacks (FloatShoes/AirShoes/SuperArmor OFF) are
+        // omitted from bugs (matching EXE6 0x08142630); SlowGauge is an active
+        // non-default ability, not a bug.
+        assert_eq!(with("miney"), Vec::new());
+        assert_eq!(with("bowlman"), Vec::new());
+        assert_eq!(with("jelly"), Vec::new());
+        let jelly_side = {
+            let mut s = clean.clone();
+            s.set_fact(&content, "patch_cards", &patch_cards(&content, "exe6", "jelly")).unwrap();
+            s
+        };
+        let jelly_ov = Checked::of(&content, "exe6", &jelly_side).overview(&content, &jelly_side).unwrap();
+        assert!(jelly_ov.abilities.contains(&Source::Effect(card("jelly"), 3)), "SlowGauge is listed as an ability: {:?}", jelly_ov.abilities);
+        // When a patch card disables a NaviCust ability (FloatShoes), the
+        // disabled NaviCust program is removed from compiled abilities too.
+        let flotshoe = ids::entry(&content, "exe6", "navicust_programs", "flotshoe").unwrap();
+        let mut with_float = clean.clone();
+        let float_color = program_colors(&content, flotshoe).iter().position(|c| *c == "pink").unwrap() as u8;
+        set_navicust(&content, &mut with_float, &[PlacedProgram { program: flotshoe, color: float_color, x: 3, y: 3, rotation: 0, compressed: true }], 2);
+        assert_eq!(Checked::of(&content, "exe6", &with_float).overview(&content, &with_float).unwrap().abilities, [Source::Entry(flotshoe)]);
+        with_float.set_fact(&content, "patch_cards", &patch_cards(&content, "exe6", "bowlman")).unwrap();
+        let disabled_ov = Checked::of(&content, "exe6", &with_float).overview(&content, &with_float).unwrap();
+        assert!(!disabled_ov.abilities.contains(&Source::Entry(flotshoe)), "BowlMan disables NaviCust FlotShoe: {:?}", disabled_ov.abilities);
+        assert_eq!(disabled_ov.bugs, Vec::new());
         // The drains at their own levels: of two cards', the later is the
         // one that holds (as its write is).
         assert_eq!((with("japanman"), text("custom_hp_drain")), (vec![level("custom_hp_drain", 2)], Some("カスタムHPバグ")));
@@ -2026,8 +2050,15 @@ mod tests {
             bugs(&side).unwrap()
         };
         assert_eq!(with(&bugged, "bugtank").0, [amount("custom_damage", 50, None)]);
-        // Cloudy clears it; its own bug line is its lost Super Armor.
-        assert_eq!(with(&bugged, "cloudy").0, [Bug::From(Source::Effect(card("cloudy"), 1))]);
+        // Cloudy clears the custom bug; its Super Armor OFF drawback is not a
+        // bug (S-295).
+        assert_eq!(with(&bugged, "cloudy").0, Vec::new());
+        // EXE5 FloatShoes OFF (Mettaur/Gaia) is omitted from bugs, while
+        // SnowBlow's SlowGauge is listed under abilities (matching 0x0813814C).
+        assert_eq!(with(&clean, "gaia").0, Vec::new());
+        let (snow_bugs, snow_abilities) = with(&clean, "snowblow");
+        assert_eq!(snow_bugs, Vec::new());
+        assert!(snow_abilities.contains(&Source::Effect(card("snowblow"), 2)), "EXE5 SlowGauge is listed as an ability: {snow_abilities:?}");
         // The buster bug's own shots (4 blank, 2 charged) are its level 1;
         // any others, the blank shots of 16.
         assert_eq!(with(&clean, "zomon").0, [level("buster_blanks", 1)]);
