@@ -4083,7 +4083,9 @@ impl Screen for Play {
         if self.result_shown() {
             self.go_on(shell);
         } else if self.rules.is_some() {
-            self.close_rules(shell);
+            if !self.rules.as_mut().is_some_and(RulesPage::defer_close) {
+                self.close_rules(shell);
+            }
         } else if self.naming.is_some() {
             self.close_dialog(shell);
         } else if self.boxes.is_some() {
@@ -4321,10 +4323,13 @@ impl Screen for Play {
                 }
             }
         }
-        if let Some(outcome) = self.rules.as_mut().map(|p| p.frame(shell))
-            && !matches!(outcome, Outcome::Nothing)
-        {
-            self.ruleset_outcome(shell, outcome);
+        if let Some(frame) = self.rules.as_mut().map(|p| p.frame(shell)) {
+            if !matches!(frame.outcome, Outcome::Nothing) {
+                self.ruleset_outcome(shell, frame.outcome);
+            }
+            if frame.close {
+                self.close_rules(shell);
+            }
         }
         if self.spectate_dir.is_open() && self.spectate_dir.poll(now) {
             self.show_room_browser(shell);

@@ -161,6 +161,13 @@ pub enum Outcome {
     Deleted,
 }
 
+/// Result of [`Page::frame`]: any completed ruleset change plus whether a deferred Back close should run now.
+#[derive(Debug)]
+pub struct FrameOutcome {
+    pub outcome: Outcome,
+    pub close: bool,
+}
+
 /// A ruleset's page, open.
 pub struct Page {
     kit: Rc<Kit>,
@@ -186,8 +193,8 @@ pub struct Page {
     keys: Vec<Option<u16>>,
     key: Option<u16>,
     programs: Vec<Item>,
-    /// In-flight online moderation check for a custom ruleset rename: `(candidate_name, outcome_slot)`.
-    pending_rename: Option<(String, Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
+    /// In-flight online moderation check for a custom ruleset rename, with any deferred Back close.
+    pending_rename: Option<crate::moderation::PendingRename<()>>,
 }
 
 /// Update limit rows in place when row count is unchanged so stepping one row only updates that row
@@ -258,8 +265,19 @@ impl Page {
 
     /// Close the page: the focus goes back where it was under it.
     pub fn close(self, shell: &mut Shell) {
+        shell.ui().global::<RulesetView>().set_renaming(false);
         shell.swap_page(false);
         shell.nav.close(PREFIX);
+    }
+
+    /// Defer closing the page if an online ruleset-rename check is still in flight.
+    /// Returns `true` if the close was deferred until [`Page::frame`] settles the check.
+    pub fn defer_close(&mut self) -> bool {
+        let Some(pending) = self.pending_rename.as_mut() else {
+            return false;
+        };
+        pending.defer_exit(());
+        true
     }
 
     /// Whether the controls `id` names are the page's.
@@ -522,7 +540,9 @@ impl Page {
         let kit = self.kit.clone();
         let names = Names::of(kit.content(), &graphics);
         let ruleset = &self.shown.ruleset;
-        view.set_name(shown_name(&names, &ruleset.name).into());
+        let display_name = self.pending_rename.as_ref().map_or_else(|| shown_name(&names, &ruleset.name), |p| p.candidate().to_string());
+        view.set_name(display_name.into());
+        view.set_renaming(self.pending_rename.is_some());
         view.set_preset(matches!(ruleset.name, Name::Preset(_)));
         view.set_editable(self.editable());
         view.set_deletable(self.editable());
@@ -1264,6 +1284,8 @@ impl Page {
                 let name = clean_name(text);
                 view.set_name(name.as_str().into());
                 if !done {
+                    self.pending_rename = None;
+                    view.set_renaming(false);
                     return Outcome::Nothing;
                 }
                 let name = name.trim_end();
@@ -1286,10 +1308,11 @@ impl Page {
                     return Outcome::Nothing;
                 };
                 let candidate = name.to_string();
-                let slot = Rc::new(std::cell::RefCell::new(None));
-                let slot_bg = slot.clone();
+                let (pending, slot_bg) = crate::moderation::PendingRename::start(candidate.clone());
                 let candidate_bg = candidate.clone();
-                self.pending_rename = Some((candidate, slot));
+                self.pending_rename = Some(pending);
+                view.set_name(candidate.as_str().into());
+                view.set_renaming(true);
                 let _ = slint::spawn_local(async move {
                     let outcome = crate::moderation::check_text_online(&base, &candidate_bg, "ruleset").await;
                     *slot_bg.borrow_mut() = Some(outcome);
@@ -1317,28 +1340,24 @@ impl Page {
     }
 
     /// Poll any pending online moderation check for a custom ruleset rename.
-    pub fn frame(&mut self, shell: &mut Shell) -> Outcome {
-        let arrived = self.pending_rename.as_ref().and_then(|(_, slot)| slot.borrow_mut().take());
-        if let Some(outcome) = arrived {
-            let (candidate, _) = self.pending_rename.take().unwrap();
-            return match outcome {
-                crate::moderation::NameCheckOutcome::Allowed(clean) => {
-                    let final_name = if clean.is_empty() { candidate } else { clean };
-                    self.apply_rename(shell, &final_name)
-                }
-                crate::moderation::NameCheckOutcome::Blocked => {
-                    shell.fail(crate::errors::UserError::NameNotAllowed);
-                    self.show(shell);
-                    Outcome::Nothing
-                }
-                crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
-                    shell.fail(crate::errors::UserError::ServerUnreachable);
-                    self.show(shell);
-                    Outcome::Nothing
-                }
-            };
+    pub fn frame(&mut self, shell: &mut Shell) -> FrameOutcome {
+        match crate::moderation::PendingRename::poll(&mut self.pending_rename) {
+            crate::moderation::RenamePoll::Waiting => FrameOutcome { outcome: Outcome::Nothing, close: false },
+            crate::moderation::RenamePoll::Approved { final_name, exit } => {
+                let outcome = self.apply_rename(shell, &final_name);
+                FrameOutcome { outcome, close: exit.is_some() }
+            }
+            crate::moderation::RenamePoll::Blocked => {
+                shell.fail(crate::errors::UserError::NameNotAllowed);
+                self.show(shell);
+                FrameOutcome { outcome: Outcome::Nothing, close: false }
+            }
+            crate::moderation::RenamePoll::Unavailable => {
+                shell.fail(crate::errors::UserError::ServerUnreachable);
+                self.show(shell);
+                FrameOutcome { outcome: Outcome::Nothing, close: false }
+            }
         }
-        Outcome::Nothing
     }
 
     /// The focus moved: along the categories, the category under it is shown.

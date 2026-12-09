@@ -1239,6 +1239,8 @@ export component Header inherits Rectangle {
     // The title is a name changed in place (the build editor's build's, the player's own ruleset's): a text field of
     // this name in the title's place, always drawn as one (docs/design/app-ui.md §2.74).
     in property <string> title-nav;
+    // An online moderation check for a title rename is in flight: lock editing and show a subtle progress bar.
+    in property <bool> title-busy;
     // Optional square action button attached to the right edge of the title field (e.g. build quick-naming helper).
     in property <string> title-action-nav;
     in property <bool> title-action-active;
@@ -1413,6 +1415,25 @@ export component Header inherits Rectangle {
             nav: root.title-nav;
             text: root.title;
             heading: true;
+            enabled: !root.title-busy;
+        }
+
+        if root.title-busy: Rectangle {
+            x: 1px;
+            y: parent.height - 3px;
+            width: max(0px, max(40px, root.field-width - parent.action-w) - 2px);
+            height: 2px;
+            clip: true;
+            background: Theme.cursor.with-alpha(0.2);
+
+            Rectangle {
+                property <float> phase: Theme.motion ? mod(animation-tick() / 1ms, 900) / 900 : 0;
+                x: Theme.motion ? (self.phase * 1.4 - 0.4) * parent.width : 0px;
+                y: 0px;
+                width: Theme.motion ? parent.width * 0.4 : parent.width;
+                height: parent.height;
+                background: Theme.cursor;
+            }
         }
 
         if root.title-action-nav != "": Rectangle {
@@ -1431,7 +1452,7 @@ export component Header inherits Rectangle {
                 height: 6px;
                 viewbox-width: 10;
                 viewbox-height: 6;
-                stroke: root.title-action-active || action-hit.pressed || action-reach.pressed ? Theme.action-ink : Theme.cursor;
+                stroke: root.title-busy ? Theme.dim : (root.title-action-active || action-hit.pressed || action-reach.pressed ? Theme.action-ink : Theme.cursor);
                 stroke-width: 1.8px;
                 commands: root.title-action-active ? "M 1.5 4.8 L 5 1.2 L 8.5 4.8" : "M 1.5 1.2 L 5 4.8 L 8.5 1.2";
             }
@@ -1439,10 +1460,12 @@ export component Header inherits Rectangle {
             action-reach := Reach {
                 box-width: parent.width;
                 box-height: parent.height;
+                enabled: !root.title-busy;
                 nav: root.title-action-nav;
             }
 
             action-hit := Focusable {
+                enabled: !root.title-busy;
                 nav: root.title-action-nav;
             }
         }
@@ -1678,6 +1701,7 @@ export component Page inherits Rectangle {
     // The header's tag after the title, and its title a field of this name (a name changed in place).
     in property <VersionTag> tag;
     in property <string> title-nav;
+    in property <bool> title-busy;
     in property <string> title-action-nav;
     in property <bool> title-action-active;
     in property <[Hint]> hints;
@@ -1704,6 +1728,7 @@ export component Page inherits Rectangle {
         game: root.game;
         tag: root.tag;
         title-nav: root.title-nav;
+        title-busy: root.title-busy;
         title-action-nav: root.title-action-nav;
         title-action-active: root.title-action-active;
         title-most: root.title-most;

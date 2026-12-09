@@ -10,6 +10,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
+use std::sync::OnceLock;
 
 /// How long a connection may take to be made (the name looked up, TCP, TLS), and a response may go without a byte,
 /// before the request fails.
@@ -27,9 +28,9 @@ pub async fn get(url: &str, limit: u64) -> Result<Vec<u8>, String> {
 /// Fast direct GET with short timeouts, bypassing ordinary HTTP system proxies on native targets.
 pub async fn get_direct_fast(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let client = direct_client(Duration::from_secs(3), Duration::from_secs(5))?;
+    let client = direct_fast_client().await?;
     #[cfg(target_arch = "wasm32")]
-    let client = client()?;
+    let client = shared_client()?;
     get_with(&client, url, limit, |_| {}).await
 }
 
@@ -45,9 +46,9 @@ pub async fn post_json(url: &str, body: Vec<u8>, limit: u64) -> Result<Vec<u8>, 
 /// POST a JSON `body` to `url` and return `(status_code, body_bytes)` for any HTTP status.
 pub async fn post_json_status(url: &str, body: Vec<u8>, limit: u64) -> Result<(u16, Vec<u8>), String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let client = client(Duration::from_secs(5), Duration::from_secs(8))?;
+    let client = api_client().await?;
     #[cfg(target_arch = "wasm32")]
-    let client = client()?;
+    let client = shared_client()?;
     post_json_with(&client, url, body, limit).await
 }
 
@@ -79,9 +80,9 @@ async fn post_json_with(client: &reqwest::Client, url: &str, body: Vec<u8>, limi
 /// [`get`], telling `progress` how many bytes of the body have come as they come (a download's bar).
 pub async fn get_reporting(url: &str, limit: u64, progress: impl FnMut(u64)) -> Result<Vec<u8>, String> {
     #[cfg(not(target_arch = "wasm32"))]
-    let client = client(CONNECT_WAIT, READ_WAIT)?;
+    let client = download_client().await?;
     #[cfg(target_arch = "wasm32")]
-    let client = client()?;
+    let client = shared_client()?;
     get_with(&client, url, limit, progress).await
 }
 
@@ -133,10 +134,46 @@ fn install_tls_provider() {
     PROVIDER.call_once(|| drop(rustls::crypto::ring::default_provider().install_default()));
 }
 
-/// The browser's client: its `fetch`.
+/// Initialize and cache a native HTTP client off the UI thread so loading system root certificates
+/// never stalls frames or audio playback, and subsequent requests reuse TLS config and connection pools.
+#[cfg(not(target_arch = "wasm32"))]
+async fn cached_client(slot: &'static OnceLock<reqwest::Client>, build: fn() -> Result<reqwest::Client, String>) -> Result<reqwest::Client, String> {
+    if let Some(c) = slot.get() {
+        return Ok(c.clone());
+    }
+    let built = tokio::task::spawn_blocking(build)
+        .await
+        .map_err(|e| format!("an HTTP client task: {e}"))??;
+    Ok(slot.get_or_init(|| built).clone())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn api_client() -> Result<reqwest::Client, String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    cached_client(&CLIENT, || client(Duration::from_secs(5), Duration::from_secs(8))).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn download_client() -> Result<reqwest::Client, String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    cached_client(&CLIENT, || client(CONNECT_WAIT, READ_WAIT)).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn direct_fast_client() -> Result<reqwest::Client, String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    cached_client(&CLIENT, || direct_client(Duration::from_secs(3), Duration::from_secs(5))).await
+}
+
+/// The browser's client: its `fetch`, cached once.
 #[cfg(target_arch = "wasm32")]
-fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().build().map_err(|e| format!("an HTTP client: {e}"))
+fn shared_client() -> Result<reqwest::Client, String> {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    if let Some(c) = CLIENT.get() {
+        return Ok(c.clone());
+    }
+    let built = reqwest::Client::builder().build().map_err(|e| format!("an HTTP client: {e}"))?;
+    Ok(CLIENT.get_or_init(|| built).clone())
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

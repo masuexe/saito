@@ -796,6 +796,15 @@ struct CopyDialogState {
     selected: HashSet<PathBuf>,
 }
 
+/// Exit action deferred while an online build-rename moderation check is in flight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PendingExit {
+    /// Return to the screen that opened the build editor (Play or Practice).
+    Back,
+    /// Launch a practice battle with the open build.
+    Practice,
+}
+
 /// The editor's frame: the build, the game's tabs, and the one shown.
 pub struct Editor {
     pub draft: Draft,
@@ -811,8 +820,8 @@ pub struct Editor {
     name_helper: Option<NameHelperState>,
     /// The row a drag was let go over, which the pointer rests on (`hovered`).
     rest: Option<crate::nav::Key>,
-    /// In-flight strict moderation check for a build rename `(candidate, result_slot)`.
-    pending_rename: Option<(String, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
+    /// In-flight strict moderation check for a build rename, with any deferred exit action.
+    pending_rename: Option<crate::moderation::PendingRename<PendingExit>>,
 }
 
 impl Editor {
@@ -887,9 +896,11 @@ impl Editor {
             })
             .collect();
         let (ruleset, missing) = self.draft.ruleset_shown(shell);
+        let shown_name = self.pending_rename.as_ref().map_or(self.draft.build.name.as_str(), |p| p.candidate());
         view.set_ruleset(ruleset.into());
         view.set_ruleset_missing(missing);
-        view.set_name(self.draft.build.name.as_str().into());
+        view.set_name(shown_name.into());
+        view.set_renaming(self.pending_rename.is_some());
         view.set_tabs(ModelRc::new(VecModel::from(tabs)));
         view.set_tab(self.at as i32);
         view.set_shown(self.tabs[self.at].id());
@@ -922,11 +933,23 @@ impl Editor {
         if let Some(page) = self.rules.take() {
             page.close(shell);
         }
+        self.pending_rename = None;
+        shell.ui().global::<BuildsView>().set_renaming(false);
         shell.ui().global::<saito_ui::Drag>().invoke_end();
         let (tab, draft) = self.tab();
         tab.hide(shell, draft);
         self.save(shell);
         shell.lock_game(false);
+    }
+
+    /// Defer leaving the editor when an online build-rename check is still in flight.
+    /// Returns `true` if exit was deferred (caller must stay in the editor until [`Editor::frame`] returns it).
+    pub fn defer_exit(&mut self, target: PendingExit) -> bool {
+        let Some(pending) = self.pending_rename.as_mut() else {
+            return false;
+        };
+        pending.defer_exit(target);
+        true
     }
 
     /// Keep the build if it changed, and show what follows from it: the header, the tabs' marks.
@@ -948,7 +971,11 @@ impl Editor {
     fn rename(&mut self, shell: &mut Shell, text: &str, done: bool) {
         let name = store::clean_name(text);
         if !done {
-            shell.ui().global::<BuildsView>().set_name(name.as_str().into());
+            self.pending_rename = None;
+            let ui = shell.ui();
+            let view = ui.global::<BuildsView>();
+            view.set_name(name.as_str().into());
+            view.set_renaming(false);
             return;
         }
         let name = name.trim_end();
@@ -971,19 +998,25 @@ impl Editor {
             return;
         };
         let candidate = name.to_string();
-        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
-        let slot_bg = slot.clone();
+        let (pending, slot_bg) = crate::moderation::PendingRename::start(candidate.clone());
         let candidate_bg = candidate.clone();
-        self.pending_rename = Some((candidate, slot));
+        self.pending_rename = Some(pending);
+        {
+            let ui = shell.ui();
+            let view = ui.global::<BuildsView>();
+            view.set_name(candidate.as_str().into());
+            view.set_renaming(true);
+        }
         let _ = slint::spawn_local(async move {
             let outcome = crate::moderation::check_text_online(&base, &candidate_bg, "build").await;
             *slot_bg.borrow_mut() = Some(outcome);
         });
     }
 
-    fn apply_rename(&mut self, shell: &mut Shell, name: &str) {
+    fn apply_rename(&mut self, shell: &mut Shell, name: &str) -> bool {
         let game = self.draft.kit.game.clone();
         let from = self.draft.build.name.clone();
+        let mut ok = true;
         if !name.is_empty() && name != from {
             let taken: Vec<String> = store::list(&game).into_iter().filter(|l| l.path != self.draft.path).map(|l| l.name).collect();
             let renamed = self.draft.build.named(&store::new_name(name, &taken));
@@ -1002,36 +1035,44 @@ impl Editor {
                 Err(why) => {
                     crate::errors::log("renaming a build", &why);
                     shell.fail(UserError::Other);
+                    ok = false;
                 }
             }
         }
         self.show_frame(shell);
+        ok
     }
 
-    pub fn frame(&mut self, shell: &mut Shell) {
-        let arrived = self.pending_rename.as_ref().and_then(|(_, slot)| slot.borrow_mut().take());
-        if let Some(outcome) = arrived {
-            let (candidate, _) = self.pending_rename.take().unwrap();
-            match outcome {
-                crate::moderation::NameCheckOutcome::Allowed(clean) => {
-                    let final_name = if clean.is_empty() { candidate } else { clean };
-                    self.apply_rename(shell, &final_name);
-                }
-                crate::moderation::NameCheckOutcome::Blocked => {
-                    shell.fail(UserError::NameNotAllowed);
-                    self.show_frame(shell);
-                }
-                crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
-                    shell.fail(UserError::ServerUnreachable);
-                    self.show_frame(shell);
+    pub fn frame(&mut self, shell: &mut Shell) -> Option<PendingExit> {
+        match crate::moderation::PendingRename::poll(&mut self.pending_rename) {
+            crate::moderation::RenamePoll::Waiting => {}
+            crate::moderation::RenamePoll::Approved { final_name, exit } => {
+                if self.apply_rename(shell, &final_name) && exit.is_some() {
+                    return exit;
                 }
             }
+            crate::moderation::RenamePoll::Blocked => {
+                shell.fail(UserError::NameNotAllowed);
+                self.show_frame(shell);
+            }
+            crate::moderation::RenamePoll::Unavailable => {
+                shell.fail(UserError::ServerUnreachable);
+                self.show_frame(shell);
+            }
         }
-        if let Some(outcome) = self.rules.as_mut().map(|p| p.frame(shell))
-            && !matches!(outcome, Outcome::Nothing)
-        {
-            self.ruleset_outcome(shell, outcome);
+        if let Some(frame) = self.rules.as_mut().map(|p| p.frame(shell)) {
+            if !matches!(frame.outcome, Outcome::Nothing) {
+                self.ruleset_outcome(shell, frame.outcome);
+            }
+            if frame.close
+                && let Some(page) = self.rules.take()
+            {
+                page.close(shell);
+                let (tab, draft) = self.tab();
+                tab.show(shell, draft);
+            }
         }
+        None
     }
 
     /// After a tab's call: record an undo step, save the build if it changed, and refresh the frame.
@@ -1651,7 +1692,9 @@ impl Editor {
             return self.ruleset_outcome(shell, outcome);
         }
         if id == "name.helper" {
-            self.open_name_helper(shell, false);
+            if self.pending_rename.is_none() {
+                self.open_name_helper(shell, false);
+            }
             return;
         }
         if id == "ruleset" || id == "ruleset-edit" {
@@ -1906,7 +1949,11 @@ impl Editor {
             self.close_copy_dialog(shell, true);
             return true;
         }
-        if let Some(page) = self.rules.take() {
+        if let Some(page) = self.rules.as_mut() {
+            if page.defer_close() {
+                return true;
+            }
+            let page = self.rules.take().unwrap();
             page.close(shell);
             let (tab, draft) = self.tab();
             tab.show(shell, draft);
