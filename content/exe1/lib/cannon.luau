@@ -12,8 +12,8 @@ local function attach_arm(owner: Object, look: any, which: Slot, anim: number): 
 end
 
 local cannon = cannon_action.make {
-    raise_anim = 6,
-    lower_anim = 0,
+    raise_anim = 8,
+    lower_anim = 9,
     attach = attach_arm,
     spawn_shot = projectile.spawn,
     fire_sound = asset.sound("cannon"),

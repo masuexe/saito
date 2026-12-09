@@ -19,8 +19,8 @@ local MAP_CELLS = 15 * 20
 local WINDOW_TILES: Block = { place = pointer_in_each({ 0x0801_5E98, 0x0801_5E1C }), len = 0x4E0 } -- 39 tiles
 local FRAME_PALETTES = pointer_in_each({ 0x0801_5EA4, 0x0801_5E28 })
 local AUX_TILES: Block = { place = pointer_in_each({ 0x0801_5EB0, 0x0801_5E34 }), len = 0xA20 } -- 81 tiles
-local ICON_PALETTE = pointer_in_each({ 0x0801_5EC8, 0x0801_5E4C })
-local CURSOR_PALETTE = pointer_in_each({ 0x0801_5ED4, 0x0801_5E58 })
+local ICON_PALETTE = pointer_in_each({ 0x0801_5EBC, 0x0801_5E40 }) -- BG13/14: active + grayed chip icon palettes
+local CURSOR_PALETTE = pointer_in_each({ 0x0801_5EC8, 0x0801_5E4C }) -- OBJ pal: orange/red cursor corners (12..14)
 local CUSTOM_CODES = pointer_in_each({ 0x0801_67C0, 0x0801_6744 }) -- 26 glyphs 'A'..'Z'
 local EMPTY_ICON = pointer_in_each({ 0x0801_637C, 0x0801_6300 })
 local ELEMENT_ICONS = pointer_in_each({ 0x0801_6790, 0x0801_6714 })
@@ -171,8 +171,8 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
     local window_patches: PatchList = {
         first_tile = 0x150,
         patches = {
-            { x = 3, y = 10, width = 2, height = 2, palette = 11, by_column = false }, -- Element (4t)
-            { x = 6, y = 10, width = 3, height = 2, palette = 11, by_column = true }, -- Power digits (6t)
+            { x = 3, y = 10, width = 2, height = 2, palette = 9, by_column = false }, -- Element (4t, FRAME_PAL)
+            { x = 6, y = 10, width = 3, height = 2, palette = 9, by_column = true }, -- Power digits (6t, FRAME_PAL)
             -- 15 dealt slots (rows y=13,15,17 x cols 1,3,5,7,9, 2x2 each = 60t):
             { x = 1, y = 13, width = 2, height = 2, palette = 9, by_column = false },
             { x = 3, y = 13, width = 2, height = 2, palette = 9, by_column = false },
@@ -195,7 +195,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
             { x = 12, y = 7, width = 2, height = 2, palette = 11, by_column = false },
             { x = 12, y = 9, width = 2, height = 2, palette = 11, by_column = false },
             { x = 12, y = 11, width = 2, height = 2, palette = 11, by_column = false },
-            { x = 1, y = 10, width = 1, height = 2, palette = 11, by_column = true }, -- Chip code (2t)
+            { x = 1, y = 10, width = 1, height = 2, palette = 9, by_column = true }, -- Chip code (2t, FRAME_PAL)
             { x = 1, y = 1, width = 8, height = 2, palette = 9, by_column = true }, -- Chip name (16t)
             { x = 1, y = 3, width = 8, height = 7, palette = 10, by_column = false }, -- Chip art (56t)
         },
@@ -209,7 +209,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
         local row = cell // 15
         local v: number
         if col == 5 and (row == 10 or row == 11) then
-            v = 0x9027
+            v = 0x9016 -- tile 0x295 (solid nibble 3 = #282828 dark charcoal spacer)
         elseif col >= 11 and col <= 13 and row >= 14 and row <= 16 then
             v = 0x9028 + 3 * (row - 14) + (col - 11)
         else
@@ -223,36 +223,29 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
     end
     local window_map = gba.map(bytes.hex(table.concat(map_hex)), 0, MAP_CELLS)
 
-    -- Populate BG11 (`icon_palette`) unused slots {3,4,5,15} for codes/digits & use slots 10..15 for elements:
-    local icon_pal = clone_palette(palette(rom, at(rom, ICON_PALETTE)))
-    icon_pal[4] = raw_frame_pal[4] -- index 3 (`detail_blank`): #282828 dark charcoal
-    icon_pal[5] = raw_frame_pal[6] -- index 4: white/cream text face
-    icon_pal[6] = raw_frame_pal[3] -- index 5: gray outline/shadow
-    icon_pal[16] = raw_frame_pal[5] -- index 15: yellow highlight
+    -- Active & grayed-out chip icon palettes (`BG13` + `BG14`, unmodified ROM palettes).
+    -- Element icons, codes, and power digits live on `FRAME_PAL` (palette 9), matching the original ROM;
+    -- `element_colors` mirrors `icon_pal[11..16]` so renderer slot-10..15 writes are a lossless no-op on chip icons.
+    local icon_pal_addr = at(rom, ICON_PALETTE)
+    local icon_pal = palette(rom, icon_pal_addr)
+    local gray_pal = palette(rom, icon_pal_addr + 0x20)
+    local icon_tail: { number } = { icon_pal[11], icon_pal[12], icon_pal[13], icon_pal[14], icon_pal[15], icon_pal[16] }
 
     local elem_icons: { Tiles } = {}
     local elem_colors: { { number } } = {}
     local elem_base = at(rom, ELEMENT_ICONS)
     for _, rom_el in FAMILY_TO_ROM_ELEMENT do
-        local extras = ELEM_EXTRA_NIBBLES[rom_el]
-        local remap: { [number]: number } = { [2] = 10, [10] = 11, [15] = 12 }
-        local cols: { number } = { raw_frame_pal[3], raw_frame_pal[11], raw_frame_pal[16], icon_pal[14], icon_pal[15], icon_pal[16] }
-        for k, nib in extras do
-            remap[nib] = 13 + (k - 1)
-            cols[4 + (k - 1)] = raw_frame_pal[nib + 1]
-        end
-        table.insert(elem_icons, remap_tiles(rom, elem_base + 0x80 * rom_el, 0x80, remap))
-        table.insert(elem_colors, cols)
+        table.insert(elem_icons, gba.tiles(rom, elem_base + 0x80 * rom_el, 0x80))
+        table.insert(elem_colors, icon_tail)
     end
 
-    -- Power digits (AUX + 0x1C0): nibbles [1,2,3,5,6] -> keep 3=detail_blank, map {1->5, 2->5, 5->15, 6->4}:
-    local digits_remap: { [number]: number } = { [1] = 5, [2] = 5, [5] = 15, [6] = 4 }
+    -- Power digits (`AUX + 0x1C0`, native `FRAME_PAL` nibbles) + blank fallback (`AUX + 0x440`):
     local digits_strip = gba.join({
-        remap_tiles(rom, aux_addr + 0x1C0, 0x40 * 10, digits_remap),
-        remap_tiles(rom, aux_addr + 0x440, 0x40, digits_remap),
+        gba.tiles(rom, aux_addr + 0x1C0, 0x40 * 10),
+        gba.tiles(rom, aux_addr + 0x440, 0x40),
     })
 
-    -- Codes (26 letters 'A'..'Z' + blank for '*' and blank): nibbles [3,4] -> keep 3=detail_blank, 4->4:
+    -- Codes (26 letters 'A'..'Z' + blank for '*' and blank, native `FRAME_PAL` nibbles):
     local blank_code = gba.tiles(rom, aux_addr + 0x440, 0x40)
     local codes_strip = gba.join({
         gba.tiles(rom, at(rom, CUSTOM_CODES), 0x40 * 26),
@@ -267,7 +260,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
         y = 0,
         width = 2,
         height = 3,
-        first_tile = 63,
+        first_tile = 0,
         tiles = custom.tiles(rom, AUX_TILES),
         frames = {
             gba.map(bytes.hex("3f9040904190429043904490"), 0, 6),
@@ -302,9 +295,9 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
             column_icons = 0x196,
             name_bar = 0,
             form_names = 0,
-            slot_blank = 1,
+            slot_blank = 15,
             detail_blank = 3,
-            empty_palette = 9,
+            empty_palette = 11,
             ok_cursor = { x = 0x58 + 3, y = 0x72 + 3, corners = ok_corners },
             regular = { 2, 100 },
             column_columns = { 11, 14 },
@@ -320,7 +313,7 @@ function custom.custom(set: Set, names: AssetNames): CustomScreen
         column_cells = column_cells,
         frame_palettes = { raw_frame_pal },
         icon_palette = icon_pal,
-        gray_palette = raw_frame_pal,
+        gray_palette = gray_pal,
         chip_art = chip_arts,
         pictures = {
             ok = custom.picture(rom, custom.OK),

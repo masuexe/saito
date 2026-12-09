@@ -64,7 +64,7 @@ function stage.field(rom: Rom): Field
     local tiles = gba.tiles(rom, ft_src, ft_words * 4)
 
     local bg0_pal = rom:u32(at(rom, BG_AREA_F0) + 4)
-    local raw_palettes = gba.palettes(rom, bg0_pal + 32, 8)
+    local raw_palettes = gba.palettes(rom, bg0_pal + 4 + 32, 8)
     local palettes: { Palette } = {}
     for _, p in raw_palettes do
         table.insert(palettes, colors.masked(p))
@@ -90,7 +90,7 @@ function stage.field(rom: Rom): Field
     end
 
     local hl = block_at(11)
-    local blank_edge = gba.map(bytes.hex("01120112011201120112"), 0, 5)
+    local front_edge = gba.map(bytes.hex("0a820b820c820b860a86"), 0, 5)
 
     return {
         tiles = tiles,
@@ -100,7 +100,7 @@ function stage.field(rom: Rom): Field
         palette_anims = {},
         panel_types = panel_types,
         panels = panels,
-        front_edges = { blank_edge, blank_edge },
+        front_edges = { front_edge, front_edge },
         highlights = { hl, hl },
     }
 end

@@ -8,7 +8,7 @@ local sparks = require("../lib/sparks")
 local regions = require("@exelib/regions")
 
 local ROLL_SPRITE = asset.sprite("roll")
-local HEART_SPRITE = asset.sprite("roll-heart")
+local HEART_SPRITE = asset.sprite("heal")
 local GUTSMAN_SPRITE = asset.sprite("gutsman")
 
 local APPEAR_SOUND = asset.sound("navi-appear")

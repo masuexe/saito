@@ -16,6 +16,7 @@ export type Spec = {
     region: Region,
     element: string?,
     spark: Spark?,
+    hilt_sprite: SpriteAsset?,
     slash_sprite: SpriteAsset?,
     slash_anim: number?,
     sound: Sound?,
@@ -27,11 +28,15 @@ local SWORD_SPRITE = asset.sprite("sword")
 local WIDE_SLASH = asset.sprite("wide-slash")
 local SWORD_SOUND = asset.sound("sword")
 
-local ARM_LOOK = attachment.look {
-    sprite = SWORD_SPRITE,
-    palette = 0,
-    attach_point = 7,
-}
+local function make_arm_look(sprite: SpriteAsset)
+    return attachment.look {
+        sprite = sprite,
+        palette = 0,
+        attach_point = 7,
+    }
+end
+
+local DEFAULT_ARM_LOOK = make_arm_look(SWORD_SPRITE)
 
 type State = { timer: number, fired: boolean }
 
@@ -44,12 +49,13 @@ local ELEM_NUM = {
 }
 
 function swords.action(spec: Spec): Action
+    local arm_look = if spec.hilt_sprite then make_arm_look(spec.hilt_sprite) else DEFAULT_ARM_LOOK
     local fx = new.effect {
         id = spec.id .. "-slash",
         sprite = spec.slash_sprite or WIDE_SLASH,
         anim = spec.slash_anim or 0,
         palette = 0,
-        steps = 10,
+        steps = 12,
     }
     local sound = spec.sound or SWORD_SOUND
     local spark = spec.spark or sparks.sword
@@ -66,7 +72,7 @@ function swords.action(spec: Spec): Action
             if me.step_init == 0 then
                 me:set_animation(anims.sword_swing(me))
                 me:set_status("using_action", true)
-                attachment.attach(obj_attachment.kind, me, ARM_LOOK, "related", { anim = 0 })
+                attachment.attach(obj_attachment.kind, me, arm_look, "related", { anim = 0 })
                 battle.play_sound(sound)
                 s.timer = 0
                 s.fired = false

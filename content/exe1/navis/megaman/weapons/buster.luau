@@ -2,6 +2,7 @@
 -- EXE1 MegaMan standard Buster weapon and firing action.
 
 local projectile = require("../../../lib/projectile")
+local anims = require("../../../lib/anims")
 
 local buster = {}
 
@@ -14,7 +15,7 @@ buster.action = new.action {
     state = { timer = "u16", total = "u16" },
     update = function(me: Object, s: State)
         if me.step_init == 0 then
-            me:set_animation(6)
+            me:set_animation(anims.buster_shoot(me))
             me:set_status("using_action", true)
             battle.play_sound(BUSTER_SOUND)
             local dmg = me:buster_damage()

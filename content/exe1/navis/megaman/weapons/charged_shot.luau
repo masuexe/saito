@@ -2,6 +2,7 @@
 -- EXE1 MegaMan Charged Shot (`10 * Attack`, elemental variant follows equipped Armor).
 
 local projectile = require("../../../lib/projectile")
+local anims = require("../../../lib/anims")
 
 local charged_shot = {}
 
@@ -21,7 +22,7 @@ charged_shot.action = new.action {
     state = { timer = "u16", total = "u16" },
     update = function(me: Object, s: State)
         if me.step_init == 0 then
-            me:set_animation(6)
+            me:set_animation(anims.buster_shoot(me))
             me:set_status("using_action", true)
             battle.play_sound(CHARGE_SHOT_SOUND)
             local stats = battle.navi(me.alliance)
