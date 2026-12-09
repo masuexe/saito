@@ -13,10 +13,12 @@ local mod = linear.make(projectile_obj.kind, buster_rules.recovery)
 mod.variant = common.variant
 
 mod.variants = {
+    -- AREE `Atk12_BusterCannonShot` (`0x080711E0`) uses identical `ColAttr[1]` for uncharged Buster, Charged Shot, and
+    -- Cannon; `Act00_TickAndIntake` (`0x08056E3C`) / `Act00_Hurt` (`0x080566E6`) flinch + mercy-flash on any nonzero hit.
     buster = common.variant {
         id = "buster",
         collision = { is = collision.attack, hits = collision.ally_and_obstacle },
-        hit_mod = 0,
+        hit_mod = 2,
         element = "null",
         spark = sparks.plain,
     },

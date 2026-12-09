@@ -658,16 +658,8 @@ fn exe1_mirror_symmetry() {
     assert_eq!(b.objects.get(p0).panel.x + b.objects.get(p1).panel.x, 7);
     assert_eq!(b.objects.get(p0).panel.y, b.objects.get(p1).panel.y);
 
-    // Mirror step forward (`RIGHT` on both sides) + up + simultaneous buster shots:
-    for _ in 0..12 {
-        b.tick(
-            &[
-                PlayerTick { held: keys::RIGHT, ..Default::default() },
-                PlayerTick { held: keys::RIGHT, ..Default::default() },
-            ],
-            TickEvents { link_closed: true, ..Default::default() },
-        );
-    }
+    // Mirror step up (`(2,1)` vs `(5,1)`), fire simultaneous uncharged busters (both travel across and
+    // flinch each other symmetrically, matching EXE1 `Atk12` + `Act00_Hurt`), wait out flinch, then step forward:
     for _ in 0..12 {
         b.tick(
             &[
@@ -684,8 +676,25 @@ fn exe1_mirror_symmetry() {
         ],
         TickEvents { link_closed: true, ..Default::default() },
     );
+    let mut flinched = [false, false];
     for _ in 0..45 {
         b.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        if b.objects.get(p0).anim == 5 {
+            flinched[0] = true;
+        }
+        if b.objects.get(p1).anim == 5 {
+            flinched[1] = true;
+        }
+    }
+    assert_eq!(flinched, [true, true], "EXE1 uncharged buster must flinch (anim 5) both navis symmetrically");
+    for _ in 0..12 {
+        b.tick(
+            &[
+                PlayerTick { held: keys::RIGHT, ..Default::default() },
+                PlayerTick { held: keys::RIGHT, ..Default::default() },
+            ],
+            TickEvents { link_closed: true, ..Default::default() },
+        );
     }
 
     let o0 = b.objects.get(p0);

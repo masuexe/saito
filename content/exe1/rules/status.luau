@@ -59,7 +59,7 @@ status.rules = {
     missing_collision_status = 0xE55EC002,
     reactions = "flash_timer_first",
     reaction_actions = "plain",
-    drag = { poses = { otherwise = 1 }, ending = "keeps_pose" },
+    drag = { poses = { otherwise = 5 }, ending = "keeps_pose" },
     bugs_before_drain = false,
     no_charge_drive = false,
     hp_loss = "hp_alone",
