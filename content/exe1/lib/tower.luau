@@ -82,6 +82,7 @@ tower_kind = new.kind {
             local sfx = if s.element == 1 then FIRE_SOUND elseif s.element == 2 then AQUA_SOUND else WOOD_SOUND
             me.sprite:load(asset_sp)
             me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(bit32.bxor(me.alliance, 1))
             me.sprite:set_animation(0)
             battle.play_sound(sfx)
             s.timer = 0

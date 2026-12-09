@@ -815,3 +815,114 @@ fn exe1_all_chips_charge_shot_and_deletion_no_crash() {
     }
     assert!(ended.is_some(), "KO must complete cleanly into RoundEnd");
 }
+
+#[test]
+fn exe1_navi_chip_flip_polarity_and_user_hiding() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    let sprite_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+
+    for (chip, code, expected_spr, side0_hflip, also_wave) in [
+        ("roll", 'R', "roll", false, false),
+        ("gutsman", 'G', "gutsman", true, true),
+    ] {
+        let mut entries: Vec<(&str, char)> = vec![(chip, code); 5];
+        entries.extend(vec![("cannon", 'A'); 10]);
+        entries.extend(vec![("sword", 'S'); 10]);
+        entries.extend(vec![("wideswrd", 'S'); 5]);
+        let mut deck = base.clone();
+        deck.set_folder(&content, &make_folder(&content, &entries, None)).unwrap();
+
+        let chip_h = ids::chip(&content, "exe1", chip).unwrap();
+        for side in 0..=1usize {
+            let (s0, s1) = if side == 0 { (&deck, &base) } else { (&base, &deck) };
+            let (mut b, slot) = (1..=100u32)
+                .find_map(|seed| {
+                    let b = open_custom_screen(&content, s0, s1, seed);
+                    let slot = (0..5).find(|&i| slot_chip(&b, side, i).is_some_and(|fc| fc.id == chip_h))?;
+                    Some((b, slot))
+                })
+                .expect("must deal navi chip in opening hand within 100 seeds");
+            // Confirm both sides (picking the navi chip on `side`).
+            let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+            let start_time = b.round.battle_time;
+            let mut picked = false;
+            let mut entered = false;
+            for _ in 0..500 {
+                let mut ticks = [PlayerTick::default(), PlayerTick::default()];
+                for s in 0..2 {
+                    if let Some(scr) = b.custom.sides[s].screen.as_ref().filter(|sc| sc.phase.chooses()) {
+                        if s == side && scr.phase.is_picking() && !picked {
+                            picked = true;
+                            ticks[s].choice = Some(ScreenChoice::Pick(slot as u8));
+                        } else {
+                            ticks[s] = ok.clone();
+                        }
+                    }
+                }
+                b.tick(&ticks, TickEvents { link_closed: true, ..Default::default() });
+                if !b.paused && b.round.battle_time > start_time + 15 {
+                    b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+                    entered = true;
+                    break;
+                }
+            }
+            assert!(entered, "battle failed to enter fight phase for {chip} side {side}");
+            let mut press = [PlayerTick::default(), PlayerTick::default()];
+            press[side].held = keys::A;
+            b.tick(&press, TickEvents { link_closed: true, ..Default::default() });
+
+            let user = b.player(side as u8).unwrap();
+            let want_hflip = if side == 0 { side0_hflip } else { !side0_hflip };
+            let mut saw_navi = false;
+            let mut saw_user_hidden = false;
+            let mut saw_wave = false;
+            let mut navi_ticks = 0u32;
+            let mut wave_cols = std::collections::BTreeSet::new();
+            for _ in 0..480 {
+                for r in b.objects.in_order() {
+                    let sp = b.objects.sprite(r);
+                    if sprite_name(sp) == Some(expected_spr) && b.visible_to(r, 0) {
+                        saw_navi = true;
+                        navi_ticks += 1;
+                        assert_eq!(
+                            sp.look.hflip, want_hflip,
+                            "{chip} on side {side} must have hflip={want_hflip}"
+                        );
+                        if !b.visible_to(user, 0) {
+                            saw_user_hidden = true;
+                        }
+                    }
+                    if also_wave && sprite_name(sp) == Some("guts-wave") && b.visible_to(r, 0) {
+                        saw_wave = true;
+                        wave_cols.insert(b.objects.get(r).panel.x);
+                        assert_eq!(
+                            sp.look.hflip, want_hflip,
+                            "guts-wave on side {side} must have hflip={want_hflip}"
+                        );
+                    }
+                }
+                b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+            }
+            assert!(saw_navi, "{chip} on side {side} must spawn visible `{expected_spr}` sprite");
+            assert!(
+                navi_ticks >= 180,
+                "{chip} on side {side} must follow authentic ROM pacing (got {navi_ticks} visible ticks)"
+            );
+            assert!(saw_user_hidden, "{chip} on side {side} must hide user MegaMan during summon");
+            assert!(b.visible_to(user, 0), "{chip} on side {side} must restore user MegaMan after summon");
+            if also_wave {
+                assert!(saw_wave, "gutsman on side {side} must spawn visible `guts-wave` sprites");
+                assert!(
+                    wave_cols.len() >= 3,
+                    "gutsman waves on side {side} must march column-by-column across multiple panels (got {wave_cols:?})"
+                );
+            }
+        }
+    }
+}
