@@ -157,6 +157,8 @@ fn reach_of(dir: &Path, only: Option<&[&str]>) -> Result<Vec<Problem>, String> {
     if let Some(missing) = only.into_iter().flatten().find(|id| !all.contains_key(**id)) {
         problems.push(format!("no pack {missing} in {}", dir.display()));
     }
+    let mut edges: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    let mut pack_modules: std::collections::BTreeMap<String, Vec<(String, String)>> = std::collections::BTreeMap::new();
     for p in all.values().filter(|p| named(&p.id)) {
         if let Err(e) = packs::with_depends(&all, &p.id) {
             problems.push(e);
@@ -167,12 +169,16 @@ fn reach_of(dir: &Path, only: Option<&[&str]>) -> Result<Vec<Problem>, String> {
             let file = format!("{}.luau", keys::module_path(&m));
             problems.push(format!("{file}: game pack {} has no top module: its {}.luau requires what the game has", p.id, packs::INIT));
         }
-        for (path, source) in modules(&dir.join(&p.id)).map_err(|e| e.to_string())? {
+        let mods = modules(&dir.join(&p.id)).map_err(|e| e.to_string())?;
+        let mut names = Vec::with_capacity(mods.len());
+        for (path, source) in mods {
             let name = p.module(path.trim_end_matches(".luau"));
             let file = format!("{}/{path}", p.id);
+            names.push((name.clone(), file.clone()));
             let recipe = packs::is_extract_module(&name);
             // (A game's top module, which gives its recipe.)
             let top = p.kind == saito_content_api::PackKind::Game && keys::local(&name) == packs::INIT;
+            let reqs = edges.entry(name.clone()).or_default();
             for written in packs::requires(&source) {
                 match packs::find(&files, &all, &name, &written) {
                     Err(e) => problems.push(e),
@@ -190,7 +196,7 @@ fn reach_of(dir: &Path, only: Option<&[&str]>) -> Result<Vec<Problem>, String> {
                             packs::EXTRACT
                         ))
                     }
-                    Ok(_) => {}
+                    Ok(target) => reqs.push(target),
                 }
             }
             if recipe {
@@ -214,6 +220,49 @@ fn reach_of(dir: &Path, only: Option<&[&str]>) -> Result<Vec<Problem>, String> {
                         "{file}:{line}: support pack {} reaches for the game's context by itself, {what}; a maker takes it from the game's caller",
                         p.id
                     ));
+                }
+            }
+        }
+        pack_modules.insert(p.id.clone(), names);
+    }
+    // Dead/orphan module detection: every module in a game pack must be
+    // reachable from its top module (`init.luau`), and on a full check
+    // (`only.is_none()`) every support pack module must be reached by at least
+    // one game pack.
+    let mut reached_any_game = std::collections::BTreeSet::new();
+    let mut has_game_entry = false;
+    for p in all.values().filter(|p| named(&p.id) && p.kind == saito_content_api::PackKind::Game) {
+        let Some(entry) = p.entry().and_then(|m| packs::module(&files, &m)) else { continue };
+        has_game_entry = true;
+        let mut visited = std::collections::BTreeSet::new();
+        let mut queue = std::collections::VecDeque::new();
+        visited.insert(entry.clone());
+        queue.push_back(entry);
+        while let Some(cur) = queue.pop_front() {
+            if let Some(targets) = edges.get(&cur) {
+                for target in targets {
+                    if visited.insert(target.clone()) {
+                        queue.push_back(target.clone());
+                    }
+                }
+            }
+        }
+        if let Some(mods) = pack_modules.get(&p.id) {
+            for (name, file) in mods {
+                if !visited.contains(name) {
+                    problems.push(format!("{file}: unreachable module (not required from {}/{}.luau)", p.id, packs::INIT));
+                }
+            }
+        }
+        reached_any_game.extend(visited);
+    }
+    if only.is_none() && has_game_entry {
+        for p in all.values().filter(|p| p.kind == saito_content_api::PackKind::Support) {
+            if let Some(mods) = pack_modules.get(&p.id) {
+                for (name, file) in mods {
+                    if !reached_any_game.contains(name) {
+                        problems.push(format!("{file}: unreachable support module (not required by any game pack)"));
+                    }
                 }
             }
         }

@@ -2640,7 +2640,9 @@ export type FormEffect =
 --     B+Left special) and no charge counts, under the per-button controls
 --     (EXE4's dark soul);
 --   emotions_as_base: its side's emotion is found as out of a form (EXE4's
---     dark soul).
+--     dark soul);
+--   armor_halve_non_weak: incoming non-weak hits (including Null) halve with
+--     ceiling `(d + 1) >> 1` (EXE1's Heat/Aqua/Wood Armors).
 export type FormTrait =
     "status_immune"
     | "erases"
@@ -2656,6 +2658,7 @@ export type FormTrait =
     | "emotions_as_base"
     | "stats_element"
     | "stats_charge_shot"
+    | "armor_halve_non_weak"
 -- One of MegaMan's forms (§3.2).
 export type FormDef = {
     -- Its id, its key in the game's root (`chips.cannon`): the loader's to

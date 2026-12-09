@@ -29,19 +29,21 @@ folder.RULES = {
 
 local function append_exe1_problems(problems: { SetupProblem }, f: CheckedFolder)
     if f.regular ~= nil then
-        table.insert(problems, {
+        local problem: SetupProblem = {
             kind = "regular_entry",
             entry = f.regular,
             field = "folder",
             text = "folder: EXE1 does not support Regular chips",
-        })
+        }
+        table.insert(problems, problem)
     end
     if f.tags ~= nil then
-        table.insert(problems, {
+        local problem: SetupProblem = {
             kind = "no_tags",
             field = "folder",
             text = "folder: EXE1 does not support tag chips",
-        })
+        }
+        table.insert(problems, problem)
     end
 end
 

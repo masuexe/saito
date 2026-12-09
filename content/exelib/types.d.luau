@@ -2303,3 +2303,17 @@ export type SunMeteor = {
 -- area stands in (EXE6's).
 export type FistTargetTest = { [number]: { require: number, forbid: number } }
 export type FistTargets = { body: FistTargetTest, area_fallback: boolean }
+
+-- Shared build legality spec (@exelib/legality): items present in ROM data tables (so replays and `validate` still
+-- understand them) that cannot be obtained in normal play.
+export type LegalityGroup = {
+    chip_codes: { [string]: { string } }?,
+    navicust_colors: { [string]: { string } }?,
+    navicust_programs: { string }?,
+    facts: { string }?,
+}
+
+export type LegalitySpec = {
+    unobtainable: LegalityGroup?,
+    ds_only: LegalityGroup?,
+}

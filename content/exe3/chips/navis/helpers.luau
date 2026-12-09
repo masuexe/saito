@@ -35,11 +35,7 @@ helpers.ENEMY_OR_OBJECT_MASK = { [0] = 0x3780_0000, [1] = 0x3B80_0000 }
 helpers.ENEMY_ACTOR_AND_OBJECT_MASK = { [0] = 0x1580_0000, [1] = 0x2A80_0000 }
 
 -- BN3 CollisionTable row 0x22 (`0x80000095` / `0x40000095`): thrown + piercing + breaking (`BassGS` & `Guardian` retaliation only).
-helpers.THROWN_PIERCING_BREAK = new.collision {
-    side0 = 0x8000000e,
-    side1 = 0x4000000e,
-    row_offset = 0xd0,
-}
+helpers.THROWN_PIERCING_BREAK = collision.thrown_piercing_break
 
 local MEGAMAN_SPRITE = asset.sprite("megaman")
 local HIT_SPARKS = asset.sprite("hit-sparks")

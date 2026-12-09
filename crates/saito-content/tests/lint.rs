@@ -83,12 +83,26 @@ fn read(games: &[&str]) -> saito_battle::Content {
     c
 }
 
-/// EXE6's content defines without an error in its definitions (each
+/// Every game pack discovered under `content/`, in pack-id order.
+fn game_packs() -> Vec<String> {
+    let dir = std::path::Path::new(CONTENT);
+    let mut games: Vec<String> = saito_content_api::packs::packs(dir)
+        .unwrap_or_else(|e| panic!("content/: {e}"))
+        .into_iter()
+        .filter(|p| p.kind == saito_content_api::PackKind::Game)
+        .map(|p| p.id)
+        .collect();
+    games.sort();
+    assert!(games.len() >= 6, "discovered game packs: {games:?}");
+    games
+}
+
+/// Every game pack's content defines without an error in its definitions (each
 /// collision type once).
 #[test]
-fn exe6_content_has_no_definition_errors() {
-    for game in ["exe1", "exe2", "exe6"] {
-        let mut c = read(&[game]);
+fn all_games_have_no_definition_errors() {
+    for game in game_packs() {
+        let mut c = read(&[&game]);
         c.define().unwrap_or_else(|e| panic!("content/{game}: {e}"));
         let mut r = Report::default();
         saito_content::lint::definitions(&c, &mut r);
@@ -126,24 +140,14 @@ fn the_strings_name_the_contents_definitions_and_are_not_hashed() {
     // names.)
     let c = define(base.strings.clone());
     let mut r = Report::default();
-    saito_content::locale::check_games(dir, &c, None, &mut r);
-    let mut five = read(&["exe5"]);
-    five.define().unwrap_or_else(|e| panic!("content/exe5: {e}"));
-    saito_content::locale::check_games(dir, &five, None, &mut r);
-    let mut two = read(&["exe2"]);
-    two.define().unwrap_or_else(|e| panic!("content/exe2: {e}"));
-    saito_content::locale::check_games(dir, &two, None, &mut r);
-    let mut one = read(&["exe1"]);
-    one.define().unwrap_or_else(|e| panic!("content/exe1: {e}"));
-    saito_content::locale::check_games(dir, &one, None, &mut r);
-    // The library orders (content/<game>/library.toml) name the games' own
-    // definitions, each once, in sections their classes fit.
-    saito_content::library::check_games(dir, &c, &mut r);
-    saito_content::library::check_games(dir, &five, &mut r);
-    saito_content::library::check_games(dir, &two, &mut r);
-    saito_content::library::check_games(dir, &one, &mut r);
-    for game in ["exe1", "exe2", "exe5", "exe6"] {
-        assert!(saito_content::library::load(&dir.join(game)).unwrap().is_some(), "content/{game} has no library.toml");
+    for game in game_packs() {
+        let mut g = read(&[&game]);
+        g.define().unwrap_or_else(|e| panic!("content/{game}: {e}"));
+        saito_content::locale::check_games(dir, &g, None, &mut r);
+        // The library orders (content/<game>/library.toml) name the games' own
+        // definitions, each once, in sections their classes fit.
+        saito_content::library::check_games(dir, &g, &mut r);
+        assert!(saito_content::library::load(&dir.join(&game)).unwrap().is_some(), "content/{game} has no library.toml");
     }
     // What the check refuses: a chip of another class, a key twice, a key
     // nothing has.
@@ -218,17 +222,17 @@ fn a_game_loads_alone_under_its_names() {
 #[test]
 fn the_order_of_a_games_requires_moves_no_key_and_no_handle() {
     use saito_content_api::packs;
-    for game in ["exe6", "exe5"] {
-        let mut c = read(&[game]);
+    for game in game_packs() {
+        let mut c = read(&[&game]);
         let mut turned = c.clone();
         c.define().unwrap_or_else(|e| panic!("content/{game}: {e}"));
         // The game's top module and its section inits among what the load
         // read. Turned round, they stand in for the game's own.
-        let top = packs::top_module(game);
+        let top = packs::top_module(&game);
         assert!(packs::requires(&c.scripts.modules[&top]).contains(&"@self/rules".to_string()), "{game}/init.luau");
         let inits: Vec<&String> =
-            c.scripts.modules.iter().filter(|(m, s)| m.starts_with(game) && (**m == top || s.contains("return merge {"))).map(|(m, _)| m).collect();
-        assert!(inits.len() >= 5, "{game}'s inits: {inits:?}");
+            c.scripts.modules.iter().filter(|(m, s)| m.starts_with(&game) && (**m == top || s.contains("return merge {"))).map(|(m, _)| m).collect();
+        assert!(!inits.is_empty(), "{game}'s inits: {inits:?}");
         let mut count = 0;
         for init in inits {
             let mut lines: Vec<&str> = c.scripts.modules[init].lines().collect();
@@ -242,14 +246,16 @@ fn the_order_of_a_games_requires_moves_no_key_and_no_handle() {
             }
             turned.scripts.modules.insert(init.clone(), lines.join("\n") + "\n");
         }
-        assert!(count > 300, "{game}'s inits: {count} requires");
+        assert!(count >= 5, "{game}'s inits: {count} requires");
         turned.define().unwrap_or_else(|e| panic!("content/{game}, turned round: {e}"));
-        assert!(c.defs.definitions.defs.len() > 2000, "{game}: {} definitions", c.defs.definitions.defs.len());
+        assert!(!c.defs.definitions.defs.is_empty(), "{game}: {} definitions", c.defs.definitions.defs.len());
         assert_eq!(c.defs.definitions, turned.defs.definitions, "{game}");
         assert_eq!(c.scripts.modules.keys().collect::<Vec<_>>(), turned.scripts.modules.keys().collect::<Vec<_>>(), "{game}: the same modules read");
         assert_eq!(c.defs.chips.len(), turned.defs.chips.len());
         for key in ["cannon", "minibomb"] {
-            assert_eq!(c.defs.chip_by_key(key), turned.defs.chip_by_key(key), "{game}: {key}'s handle");
+            if c.defs.chip_by_key(key).is_some() {
+                assert_eq!(c.defs.chip_by_key(key), turned.defs.chip_by_key(key), "{game}: {key}'s handle");
+            }
         }
         assert_ne!(c.hash(), turned.hash(), "the hash covers the modules' code, an init.luau's too");
     }

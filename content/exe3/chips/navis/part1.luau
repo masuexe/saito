@@ -37,11 +37,7 @@ local FLASHMAN_REGION_SIDE1 = new.region {
     field = { require = 0x08000000, forbid = 0 },
 }
 
-local FLASHMAN_TARGET = new.collision {
-    side0 = 0x04000000,
-    side1 = 0x08000000,
-    row_offset = 0x0,
-}
+local FLASHMAN_TARGET = collision.hits_enemy_navi_only
 
 local FLASHMAN_KIND = new.kind {
     id = "navis/flashman-controller",
