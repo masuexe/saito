@@ -44,5 +44,5 @@ pub mod textlayer;
 pub mod numbers;
 pub mod vfont;
 
-pub use render::{Enhancements, Exe3HudStyle, Frame, Glide, OpponentHpPosition, Renderer, TournamentIntroColor};
+pub use render::{Enhancements, Exe3HudStyle, Frame, Glide, OpponentHpPosition, OpponentNameDisplay, Renderer, TournamentIntroColor};
 pub use seat::Consoles;

@@ -347,6 +347,21 @@ msgstr "上"
 msgid "Below"
 msgstr "下"
 
+msgid "Opponent name"
+msgstr "相手の名前表示"
+
+msgctxt "opponent name"
+msgid "Navi"
+msgstr "キャラ名"
+
+msgctxt "opponent name"
+msgid "Player ID"
+msgstr "プレイヤーID"
+
+msgctxt "opponent name"
+msgid "Hidden"
+msgstr "非表示"
+
 msgid "HD chip art"
 msgstr "高解像度チップ画像"
 

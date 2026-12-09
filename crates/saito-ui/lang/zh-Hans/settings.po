@@ -137,6 +137,24 @@ msgstr "上方"
 msgid "Below"
 msgstr "下方"
 
+msgid "Opponent name"
+msgstr "对手名称显示"
+
+msgid "What to show in the top-right corner on the first turn's custom screen: character name, player ID, or hidden."
+msgstr "第 1 回合选卡画面右上角显示的内容：角色名（原版）、对手玩家 ID，或隐藏。"
+
+msgctxt "opponent name"
+msgid "Navi"
+msgstr "角色名"
+
+msgctxt "opponent name"
+msgid "Player ID"
+msgstr "玩家 ID"
+
+msgctxt "opponent name"
+msgid "Hidden"
+msgstr "隐藏"
+
 msgid "The stage reaches the window's edges, the HUD with it."
 msgstr "场景延伸到窗口边缘，HUD 也随之靠边。"
 

@@ -239,6 +239,57 @@ impl OpponentHpPositionPref {
     }
 }
 
+/// Top-right turn-1 opponent name display mode (`Settings::opponent_name_display`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpponentNameDisplayPref {
+    /// Show the opponent's character (Navi) name as in the original games.
+    #[default]
+    Original,
+    /// Show the opponent's player ID / nickname (falls back to character name when unavailable).
+    PlayerId,
+    /// Hide the top-right opponent name completely.
+    Hidden,
+}
+
+impl OpponentNameDisplayPref {
+    pub fn as_index(self) -> usize {
+        match self {
+            Self::Original => 0,
+            Self::PlayerId => 1,
+            Self::Hidden => 2,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Self {
+        match index.rem_euclid(3) {
+            1 => Self::PlayerId,
+            2 => Self::Hidden,
+            _ => Self::Original,
+        }
+    }
+
+    pub fn is_original(&self) -> bool {
+        *self == Self::Original
+    }
+
+    pub fn to_render(self) -> saito_frontend::game::OpponentNameDisplay {
+        match self {
+            Self::Original => saito_frontend::game::OpponentNameDisplay::Original,
+            Self::PlayerId => saito_frontend::game::OpponentNameDisplay::PlayerId,
+            Self::Hidden => saito_frontend::game::OpponentNameDisplay::Hidden,
+        }
+    }
+
+    pub fn from_render(mode: saito_frontend::game::OpponentNameDisplay) -> Self {
+        match mode {
+            saito_frontend::game::OpponentNameDisplay::Original => Self::Original,
+            saito_frontend::game::OpponentNameDisplay::PlayerId => Self::PlayerId,
+            saito_frontend::game::OpponentNameDisplay::Hidden => Self::Hidden,
+        }
+    }
+}
+
 /// Tournament hologram intro color preference (`Settings::tournament_intro_color`, `S-224`).
 ///
 /// Serializes cleanly as a preset name (`"red"`, `"yellow"`, `"blue"`, ...) or `"#RRGGBB"`,
@@ -500,6 +551,8 @@ pub struct Settings {
     /// Opponent navi HP position (`original` per game, always `above`, or always `below`).
     #[serde(skip_serializing_if = "OpponentHpPositionPref::is_original")]
     pub opponent_hp_position: OpponentHpPositionPref,
+    #[serde(skip_serializing_if = "OpponentNameDisplayPref::is_original")]
+    pub opponent_name_display: OpponentNameDisplayPref,
     /// Color for EXE4's tournament hologram intro (preset name or `#RRGGBB`, `S-224`).
     #[serde(skip_serializing_if = "TournamentIntroColorPref::is_default")]
     pub tournament_intro_color: TournamentIntroColorPref,
@@ -666,6 +719,7 @@ impl Default for Settings {
             sync_dark_buster_arm: false,
             exe3_hud_style: Exe3HudStylePref::Auto,
             opponent_hp_position: OpponentHpPositionPref::Original,
+            opponent_name_display: OpponentNameDisplayPref::Original,
             tournament_intro_color: TournamentIntroColorPref::DEFAULT,
             hd_chip_art: false,
             music: 80,
@@ -751,6 +805,7 @@ impl Settings {
             hd_chip_art: self.hd_chip_art,
             exe3_hud_style: self.exe3_hud_style.to_render(),
             opponent_hp_position: self.opponent_hp_position.to_render(),
+            opponent_name_display: self.opponent_name_display.to_render(),
             tournament_intro_color: self.tournament_intro_color.to_render(),
         }
     }
@@ -770,6 +825,7 @@ impl Settings {
             (e.text, e.hud, e.motion, e.fill, e.reduce_flashes, e.hide_aura_number, e.sync_dark_buster_arm, e.hd_chip_art);
         self.exe3_hud_style = Exe3HudStylePref::from_render(e.exe3_hud_style);
         self.opponent_hp_position = OpponentHpPositionPref::from_render(e.opponent_hp_position);
+        self.opponent_name_display = OpponentNameDisplayPref::from_render(e.opponent_name_display);
         self.tournament_intro_color = TournamentIntroColorPref::from_render(e.tournament_intro_color);
     }
 
@@ -1132,6 +1188,7 @@ mod tests {
         assert!(!other.sync_dark_buster_arm, "default EXE5 dark buster arm sync off");
         assert_eq!(other.exe3_hud_style, Exe3HudStylePref::Auto, "default EXE3 HUD style is Auto");
         assert_eq!(other.opponent_hp_position, OpponentHpPositionPref::Original, "default opponent HP position is Original");
+        assert_eq!(other.opponent_name_display, OpponentNameDisplayPref::Original, "default opponent name display is Original");
         assert_eq!(other.tournament_intro_color, TournamentIntroColorPref::DEFAULT, "default tournament intro color is Green");
         assert!(!other.hd_chip_art, "default HD chip art off");
         let custom_tcolor = TournamentIntroColorPref::from_render(saito_frontend::game::TournamentIntroColor::from_rgb(0xFF, 0x80, 0x20));
@@ -1140,6 +1197,7 @@ mod tests {
             sync_dark_buster_arm: true,
             exe3_hud_style: Exe3HudStylePref::Black,
             opponent_hp_position: OpponentHpPositionPref::Above,
+            opponent_name_display: OpponentNameDisplayPref::PlayerId,
             tournament_intro_color: custom_tcolor,
             hd_chip_art: true,
             ..Settings::default()
@@ -1148,6 +1206,7 @@ mod tests {
         assert!(toggled.enhancements().sync_dark_buster_arm);
         assert_eq!(toggled.enhancements().exe3_hud_style, saito_frontend::game::Exe3HudStyle::Black);
         assert_eq!(toggled.enhancements().opponent_hp_position, saito_frontend::game::OpponentHpPosition::Above);
+        assert_eq!(toggled.enhancements().opponent_name_display, saito_frontend::game::OpponentNameDisplay::PlayerId);
         assert_eq!(toggled.enhancements().tournament_intro_color, custom_tcolor.to_render());
         assert!(toggled.enhancements().hd_chip_art);
         let toggled_toml = toml::to_string(&toggled).unwrap();
@@ -1162,6 +1221,7 @@ mod tests {
         assert!(!toggled.sync_dark_buster_arm);
         assert_eq!(toggled.exe3_hud_style, Exe3HudStylePref::Auto);
         assert_eq!(toggled.opponent_hp_position, OpponentHpPositionPref::Original);
+        assert_eq!(toggled.opponent_name_display, OpponentNameDisplayPref::Original);
         assert_eq!(toggled.tournament_intro_color, TournamentIntroColorPref::DEFAULT);
         assert!(!toggled.hd_chip_art);
         assert_eq!(other.signaling_server, "");

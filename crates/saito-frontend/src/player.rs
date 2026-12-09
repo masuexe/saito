@@ -1196,6 +1196,11 @@ impl Player {
         self.text = font.map(TextRenderer::new);
     }
 
+    /// Set the display player IDs / nicknames for side 0 and side 1.
+    pub fn set_player_names(&mut self, names: [String; 2]) {
+        self.renderer.set_player_names(names);
+    }
+
     // ---- What a host may show ------------------------------------------------
 
     /// How the connection to the other player is doing, in a netplay match

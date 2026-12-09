@@ -688,6 +688,9 @@ impl Viewer {
         renderer.graphics().wait_backgrounds(content, saito_render::graphics::set_backgrounds(&session.battle.setup));
         renderer.reset();
         renderer.console_version = session.driver.console_version();
+        if renderer.player_names().iter().all(String::is_empty) {
+            renderer.set_player_names(replay.info.names.clone());
+        }
         let mut viewer = Viewer {
             session,
             renderer,
@@ -1534,6 +1537,11 @@ impl Viewer {
         let font = font.filter(|_| enhancements.wants_font());
         self.renderer.set_enhancements(enhancements, font.clone());
         self.text = font.map(TextRenderer::new);
+    }
+
+    /// Set the display player IDs / nicknames for side 0 and side 1.
+    pub fn set_player_names(&mut self, names: [String; 2]) {
+        self.renderer.set_player_names(names);
     }
 
     /// The renderer (what it looked up and didn't find, its graphics mode).

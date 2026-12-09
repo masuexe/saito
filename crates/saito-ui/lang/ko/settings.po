@@ -137,6 +137,24 @@ msgstr "위"
 msgid "Below"
 msgstr "아래"
 
+msgid "Opponent name"
+msgstr "상대 이름 표시"
+
+msgid "What to show in the top-right corner on the first turn's custom screen: character name, player ID, or hidden."
+msgstr "1턴 커스텀 화면 오른쪽 위에 표시할 내용(캐릭터명, 플레이어 ID, 숨김)을 선택합니다."
+
+msgctxt "opponent name"
+msgid "Navi"
+msgstr "캐릭터명"
+
+msgctxt "opponent name"
+msgid "Player ID"
+msgstr "플레이어 ID"
+
+msgctxt "opponent name"
+msgid "Hidden"
+msgstr "숨김"
+
 msgid "The stage reaches the window's edges, the HUD with it."
 msgstr "스테이지와 HUD가 창 가장자리까지 채워집니다."
 

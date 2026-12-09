@@ -84,6 +84,16 @@ pub enum OpponentHpPositionConfig {
     Below,
 }
 
+/// Top-right turn-1 opponent name display mode passed across the guest ABI.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OpponentNameDisplayConfig {
+    #[default]
+    Original,
+    PlayerId,
+    Hidden,
+}
+
 /// Rendering enhancement flags passed to the guest renderer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnhancementsConfig {
@@ -107,6 +117,8 @@ pub struct EnhancementsConfig {
     pub exe3_hud_style: Exe3HudStyleConfig,
     #[serde(default)]
     pub opponent_hp_position: OpponentHpPositionConfig,
+    #[serde(default)]
+    pub opponent_name_display: OpponentNameDisplayConfig,
     /// Optional custom/preset sRGB color `[r, g, b]` for EXE4's tournament hologram intro (`None` = original green).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tournament_intro_color: Option<[u8; 3]>,

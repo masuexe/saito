@@ -136,6 +136,24 @@ msgstr "上"
 msgid "Below"
 msgstr "下"
 
+msgid "Opponent name"
+msgstr "相手の名前表示"
+
+msgid "What to show in the top-right corner on the first turn's custom screen: character name, player ID, or hidden."
+msgstr "1ターン目のカスタム画面右上に表示する内容（キャラ名・プレイヤーID・非表示）を選びます。"
+
+msgctxt "opponent name"
+msgid "Navi"
+msgstr "キャラ名"
+
+msgctxt "opponent name"
+msgid "Player ID"
+msgstr "プレイヤーID"
+
+msgctxt "opponent name"
+msgid "Hidden"
+msgstr "非表示"
+
 msgid "The stage reaches the window's edges, the HUD with it."
 msgstr "ステージをウィンドウの端まで広げ、HUDも端に寄せます。"
 

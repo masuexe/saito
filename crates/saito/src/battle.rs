@@ -111,6 +111,8 @@ pub struct BattleStart {
     pub abd_log: Option<crate::abd_stats::AbdLogContext>,
     /// Locked Modern Mode command preset for the local player (`None` = Classic or disabled by host rules).
     pub modern_preset: Option<&'static saito_frontend::modern::Preset>,
+    /// Display player IDs / nicknames for side 0 and side 1 (for `OpponentNameDisplay::PlayerId`).
+    pub player_names: [String; 2],
 }
 
 /// What a battle's owner hears of it.
@@ -463,6 +465,7 @@ impl Shell {
                 let graphics = ready.graphics(self.i18n.code);
                 let font = ready.loaded.font_in(self.i18n.code).filter(|_| enhancements.wants_font());
                 let mut renderer = graphics.renderer(enhancements, font.clone());
+                renderer.set_player_names(start.player_names.clone());
                 let pres = start.presentation.take();
                 let (music, rounds) = if pres.is_some() {
                     let bg_music = crate::music::Music::Background;

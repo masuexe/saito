@@ -124,6 +124,11 @@ fn enhancements_of(cfg: EnhancementsConfig) -> Enhancements {
             saito_sim_abi::OpponentHpPositionConfig::Above => saito_frontend::game::OpponentHpPosition::Above,
             saito_sim_abi::OpponentHpPositionConfig::Below => saito_frontend::game::OpponentHpPosition::Below,
         },
+        opponent_name_display: match cfg.opponent_name_display {
+            saito_sim_abi::OpponentNameDisplayConfig::Original => saito_frontend::game::OpponentNameDisplay::Original,
+            saito_sim_abi::OpponentNameDisplayConfig::PlayerId => saito_frontend::game::OpponentNameDisplay::PlayerId,
+            saito_sim_abi::OpponentNameDisplayConfig::Hidden => saito_frontend::game::OpponentNameDisplay::Hidden,
+        },
         tournament_intro_color: cfg
             .tournament_intro_color
             .map_or(saito_frontend::game::TournamentIntroColor::GREEN, |[r, g, b]| saito_frontend::game::TournamentIntroColor::from_rgb(r, g, b)),
@@ -173,7 +178,7 @@ fn load_game(
         game.to_string(),
         content_dir.to_string(),
         format!(
-            "{roms_key}|{lang}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{want_sound}",
+            "{roms_key}|{lang}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{want_sound}",
             enhancements.text,
             enhancements.hud,
             enhancements.motion,
@@ -183,6 +188,7 @@ fn load_game(
             enhancements.sync_dark_buster_arm,
             enhancements.exe3_hud_style.as_str(),
             enhancements.opponent_hp_position.as_str(),
+            enhancements.opponent_name_display.as_str(),
             enhancements.tournament_intro_color.to_hex()
         ),
     );
