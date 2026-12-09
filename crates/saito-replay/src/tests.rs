@@ -372,3 +372,85 @@ fn streaming_header_and_tick_chunks_match_full_replay() {
     assert_eq!(dec.count(), ticks.len());
     assert_eq!(decoded, Replay::read(&full).unwrap().ticks);
 }
+
+#[test]
+fn malformed_and_mutated_replays_never_panic() {
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+        fn byte(&mut self) -> u8 {
+            self.next() as u8
+        }
+        fn usize(&mut self, bound: usize) -> usize {
+            (self.next() as usize) % bound.max(1)
+        }
+    }
+
+    let mut rng = Rng(0x5A17_0F02_1234_5678);
+    let valid = written(&ticks());
+
+    // 1. Pure random byte buffers of varied sizes must never panic.
+    for _ in 0..500 {
+        let len = rng.usize(512);
+        let mut buf = vec![0u8; len];
+        for b in &mut buf {
+            *b = rng.byte();
+        }
+        let _ = Head::read(&buf);
+        let _ = Header::read(&buf);
+        let _ = Replay::read(&buf);
+        let mut dec = TickDecoder::new();
+        let _ = dec.decode_chunk(&buf);
+    }
+
+    // 2. Random single/multi-byte mutations and truncations of a valid replay
+    // must either decode cleanly or return Err without panicking.
+    for _ in 0..500 {
+        let mut buf = valid.clone();
+        let mutations = 1 + rng.usize(6);
+        for _ in 0..mutations {
+            if buf.is_empty() {
+                break;
+            }
+            match rng.usize(4) {
+                0 => {
+                    let i = rng.usize(buf.len());
+                    buf[i] ^= 1u8 << rng.usize(8);
+                }
+                1 => {
+                    let i = rng.usize(buf.len());
+                    buf[i] = rng.byte();
+                }
+                2 => {
+                    let cut = rng.usize(buf.len());
+                    buf.truncate(cut);
+                }
+                _ => {
+                    let extra = 1 + rng.usize(16);
+                    for _ in 0..extra {
+                        buf.push(rng.byte());
+                    }
+                }
+            }
+        }
+        let _ = Head::read(&buf);
+        let _ = Header::read(&buf);
+        let _ = Replay::read(&buf);
+        let mut dec = TickDecoder::new();
+        let mut at = 0;
+        while at < buf.len() {
+            let step = 1 + rng.usize((buf.len() - at).min(32));
+            if dec.decode_chunk(&buf[at..at + step]).is_err() {
+                break;
+            }
+            at += step;
+        }
+    }
+}
