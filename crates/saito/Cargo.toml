@@ -137,7 +137,7 @@ objc2-avf-audio = { version = "0.3", default-features = false, features = ["std"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The program runs under tokio (main.rs: `#[tokio::main]`, Slint's loop in `block_in_place`), so the futures the
 # window's loop runs can use reqwest (`http.rs`).
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync"] }
 # The TLS provider reqwest is given (`http.rs`): ring's, as the tree's rustls has (saito-signaling's).
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 # In-process H.264 decoder for the Legacy Collection animated menu backdrop video (`backdrop.rs`, S-279).

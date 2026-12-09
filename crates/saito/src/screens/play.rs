@@ -369,9 +369,15 @@ struct WatchViewCache {
 }
 
 pub struct Play {
-    /// The builds listed, and the game they are of.
+    /// The builds listed, the game they are of, and the UI language their rows were formatted in.
     builds: Vec<shelf::Shelved>,
     builds_of: Option<String>,
+    builds_lang: Option<&'static str>,
+    /// True if a custom ruleset was edited, renamed, or deleted while inside the current room.
+    rulesets_changed_in_room: bool,
+    /// One-shot hint set by `leave()` / `ended()` so `show()` reuses `self.builds` instead of
+    /// synchronously re-reading every build file and external saves folder from disk.
+    reuse_builds_once: bool,
     chosen: usize,
     /// The dialog for a build's name open (`list`), and what the last import made, where that is worth saying
     /// (quietly, in the space beside JOIN).
@@ -475,6 +481,9 @@ impl Default for Play {
         Play {
             builds: Vec::new(),
             builds_of: None,
+            builds_lang: None,
+            rulesets_changed_in_room: false,
+            reuse_builds_once: false,
             chosen: 0,
             naming: None,
             menu_actions: Vec::new(),
@@ -611,6 +620,7 @@ impl Play {
         };
         self.builds = shelved(shell, &kit);
         self.builds_of = Some(game.to_string());
+        self.builds_lang = Some(shell.i18n.code);
         self.chosen = before_path
             .and_then(|path| self.builds.iter().position(|b| b.listed.path == path))
             .or_else(|| [before, remembered(shell, game)].into_iter().flatten().find_map(|name| self.builds.iter().position(|b| b.name() == name)))
@@ -831,6 +841,8 @@ impl Play {
         self.stage = if session.way == Way::Host { Stage::Waiting } else { Stage::Meeting };
         self.session = Some(session);
         self.ended = None;
+        self.rulesets_changed_in_room = false;
+        self.reuse_builds_once = false;
         shell.stay_awake = true;
         if matches!(self.stage, Stage::Waiting) {
             self.wait(shell);
@@ -902,6 +914,7 @@ impl Play {
             session.leave();
         }
         self.drop_session(shell);
+        self.reuse_builds_once = !self.rulesets_changed_in_room;
         self.show(shell);
     }
 
@@ -918,6 +931,7 @@ impl Play {
         self.direct = None;
         shell.nav.close("direct.");
         self.close_room_browser(shell);
+        self.reuse_builds_once = !self.rulesets_changed_in_room;
         self.show(shell);
         if let Some(error) = error {
             let button = shell.ui().global::<PlayView>().get_back_to_play();
@@ -1967,14 +1981,19 @@ impl Play {
     fn ruleset_outcome(&mut self, shell: &mut Shell, outcome: Outcome) {
         match outcome {
             Outcome::Nothing => {}
-            Outcome::Changed(picked) => self.set_ruleset(shell, &picked),
+            Outcome::Changed(picked) => {
+                self.rulesets_changed_in_room = true;
+                self.set_ruleset(shell, &picked);
+            }
             Outcome::Renamed { from, to } => {
+                self.rulesets_changed_in_room = true;
                 for build in &mut self.builds {
                     build.follow_rename(&from, &to);
                 }
                 self.set_ruleset(shell, &to);
             }
             Outcome::Deleted => {
+                self.rulesets_changed_in_room = true;
                 self.rules = None;
                 if let Some(first) = builds::kit(shell).and_then(|kit| rulesets::pickable(&kit).into_iter().next()) {
                     self.set_ruleset(shell, &first);
@@ -3308,16 +3327,26 @@ impl Screen for Play {
             }
         }
         // (While a link is up nothing is read or checked here: a link nobody polls reads as dropped.)
+        let reuse = std::mem::take(&mut self.reuse_builds_once);
         if self.session.is_none()
             && let Some((game, ready)) = shell.ready()
         {
             let _ = ready;
-            self.read_builds(shell, &game);
+            if reuse
+                && self.builds_of.as_deref() == Some(game.as_str())
+                && self.builds_lang == Some(shell.i18n.code)
+                && !self.builds.is_empty()
+            {
+                self.check_builds_for(shell, None, saito_match::AbdMode::Original);
+            } else {
+                self.read_builds(shell, &game);
+            }
         }
         // (A game being loaded again on the other player's content, in the lobby, keeps its builds and its link.)
         if shell.ready().is_none() && self.session.is_none() {
             self.builds.clear();
             self.builds_of = None;
+            self.builds_lang = None;
         }
         let part = self.part();
         let (name, main) = self.view();
@@ -3412,6 +3441,8 @@ impl Screen for Play {
         self.close_dialog(shell);
         self.problem = None;
         self.notice.clear();
+        self.reuse_builds_once = false;
+        self.rulesets_changed_in_room = false;
         self.fresh = true;
     }
 

@@ -9,7 +9,7 @@
 /// docs ask of `#[tokio::main]`: this thread's share of tokio's work is handed to another, and the worker thread
 /// drives the I/O.
 #[cfg(not(target_arch = "wasm32"))]
-#[tokio::main(flavor = "multi_thread", worker_threads = 1)]
+#[tokio::main(flavor = "multi_thread", worker_threads = 2)]
 async fn main() -> Result<(), slint::PlatformError> {
     tokio::task::block_in_place(saito::run)
 }

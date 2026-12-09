@@ -154,24 +154,27 @@ pub fn base64_encode(input: &[u8]) -> String {
     out
 }
 
+fn parse_list_bytes(bytes: &[u8]) -> Result<Vec<FeedItem>, String> {
+    let parsed: ListResponse = serde_json::from_slice(bytes).map_err(|e| format!("invalid replay list JSON: {e}"))?;
+    Ok(parsed.replays.into_iter().filter(|r| is_valid_id(&r.id)).collect())
+}
+
 /// Fetch the recent replays list for `game` from `{base}/replays`.
 pub async fn fetch_list(base: &str, game: &str, limit: usize) -> Result<Vec<FeedItem>, String> {
     let base = base.trim_end_matches('/');
     let url = format!("{base}/replays?game={game}&limit={limit}");
     let bytes = crate::http::get(&url, MAX_LIST_BYTES).await?;
-    let parsed: ListResponse = serde_json::from_slice(&bytes).map_err(|e| format!("invalid replay list JSON: {e}"))?;
-    Ok(parsed.replays.into_iter().filter(|r| is_valid_id(&r.id)).collect())
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        tokio::task::spawn_blocking(move || parse_list_bytes(&bytes))
+            .await
+            .map_err(|e| format!("parsing replay list task: {e}"))?
+    }
+    #[cfg(target_arch = "wasm32")]
+    parse_list_bytes(&bytes)
 }
 
-/// Download replay `id` from `{base}/replays/{id}` into the feed cache (or return the existing cached file).
-pub async fn download_replay(base: &str, id: &str) -> Result<PathBuf, String> {
-    let target = cached_path(id).ok_or_else(|| format!("invalid replay id: {id}"))?;
-    if target.is_file() {
-        return Ok(target);
-    }
-    let base = base.trim_end_matches('/');
-    let url = format!("{base}/replays/{id}");
-    let bytes = crate::http::get(&url, MAX_REPLAY_BYTES).await?;
+fn store_downloaded_replay(target: PathBuf, bytes: Vec<u8>) -> Result<PathBuf, String> {
     if bytes.len() < 5 || &bytes[..4] != saito_replay::MAGIC || bytes[4] != saito_replay::LAYOUT {
         return Err("downloaded file is not a valid saito replay".into());
     }
@@ -181,6 +184,34 @@ pub async fn download_replay(base: &str, id: &str) -> Result<PathBuf, String> {
     saito_files::write(&tmp, &bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
     saito_files::rename(&tmp, &target).map_err(|e| format!("{}: {e}", target.display()))?;
     Ok(target)
+}
+
+/// Download replay `id` from `{base}/replays/{id}` into the feed cache (or return the existing cached file).
+pub async fn download_replay(base: &str, id: &str) -> Result<PathBuf, String> {
+    let target = cached_path(id).ok_or_else(|| format!("invalid replay id: {id}"))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    let already_cached = {
+        let check = target.clone();
+        tokio::task::spawn_blocking(move || check.is_file())
+            .await
+            .map_err(|e| format!("checking replay cache task: {e}"))?
+    };
+    #[cfg(target_arch = "wasm32")]
+    let already_cached = target.is_file();
+    if already_cached {
+        return Ok(target);
+    }
+    let base = base.trim_end_matches('/');
+    let url = format!("{base}/replays/{id}");
+    let bytes = crate::http::get(&url, MAX_REPLAY_BYTES).await?;
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        tokio::task::spawn_blocking(move || store_downloaded_replay(target, bytes))
+            .await
+            .map_err(|e| format!("storing downloaded replay task: {e}"))?
+    }
+    #[cfg(target_arch = "wasm32")]
+    store_downloaded_replay(target, bytes)
 }
 
 /// Copy a cached feed replay into the user's local replays folder so it stays permanently available offline.
@@ -199,8 +230,7 @@ pub fn save_to_local(cached: &Path, item: &FeedItem) -> Result<PathBuf, String> 
     Ok(dest)
 }
 
-/// Upload a finished local online replay file to `{base}/replays`.
-pub async fn upload_file(base: &str, path: &Path, outcome: UploadOutcome) -> Result<(), String> {
+fn prepare_upload_body(path: &Path, outcome: UploadOutcome) -> Result<Vec<u8>, String> {
     let bytes = saito_files::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if bytes.is_empty() || bytes.len() as u64 > MAX_REPLAY_BYTES {
         return Err(format!("replay size {} out of bounds", bytes.len()));
@@ -222,7 +252,20 @@ pub async fn upload_file(base: &str, path: &Path, outcome: UploadOutcome) -> Res
         result: outcome.result,
         data_b64: base64_encode(&bytes),
     };
-    let body = serde_json::to_vec(&payload).map_err(|e| format!("serializing upload payload: {e}"))?;
+    serde_json::to_vec(&payload).map_err(|e| format!("serializing upload payload: {e}"))
+}
+
+/// Upload a finished local online replay file to `{base}/replays`.
+pub async fn upload_file(base: &str, path: &Path, outcome: UploadOutcome) -> Result<(), String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    let body = {
+        let path = path.to_path_buf();
+        tokio::task::spawn_blocking(move || prepare_upload_body(&path, outcome))
+            .await
+            .map_err(|e| format!("preparing replay upload task: {e}"))??
+    };
+    #[cfg(target_arch = "wasm32")]
+    let body = prepare_upload_body(path, outcome)?;
     let url = format!("{}/replays", base.trim_end_matches('/'));
     crate::http::post_json(&url, body, MAX_UPLOAD_RESPONSE_BYTES).await?;
     Ok(())
