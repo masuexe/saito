@@ -3,26 +3,28 @@
 
 #![cfg(windows)]
 
-use crate::install::{self, Strings};
-use std::path::PathBuf;
+use crate::elevate_win32::{self, ElevationResult};
+use crate::install::{self, INTERNAL_ELEVATED_INSTALL_ARG, INTERNAL_PREPARE_DIR_ARG, Strings, ValidateError};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
-    COLOR_BTNFACE, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH, DeleteObject, FW_NORMAL, FW_SEMIBOLD, HFONT,
-    OUT_DEFAULT_PRECIS, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_BTNFACE, CreateFontW, DEFAULT_CHARSET, DEFAULT_PITCH, DeleteObject,
+    FW_NORMAL, FW_SEMIBOLD, HFONT, OUT_DEFAULT_PRECIS,
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows_sys::Win32::UI::Controls::{BST_CHECKED, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx};
+use windows_sys::Win32::UI::Controls::{
+    BCM_SETSHIELD, BST_CHECKED, ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
+};
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CW_USEDEFAULT,
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL,
-    GWLP_USERDATA, GetMessageW, GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
-    IDC_ARROW, LoadCursorW, MB_ICONERROR, MB_OK, MSG, MessageBoxW, PostMessageW, PostQuitMessage,
-    RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW, SendMessageW, SetProcessDPIAware, SetWindowLongPtrW,
-    SetWindowTextW, ShowWindow, TranslateMessage, WM_APP, WM_CLOSE, WM_COMMAND, WM_CREATE, WM_DESTROY,
-    WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_MINIMIZEBOX, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CW_USEDEFAULT, CreateWindowExW,
+    DefWindowProcW, DestroyWindow, DispatchMessageW, EN_CHANGE, ES_AUTOHSCROLL, GWLP_USERDATA, GetMessageW,
+    GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, IDC_ARROW, LoadCursorW, MB_ICONERROR,
+    MB_OK, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
+    SendMessageW, SetProcessDPIAware, SetWindowLongPtrW, SetWindowTextW, ShowWindow, TranslateMessage, WM_APP,
+    WM_CLOSE, WM_COMMAND, WM_CREATE, WM_DESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+    WS_MINIMIZEBOX, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 
 const ID_PATH_EDIT: isize = 101;
@@ -32,6 +34,10 @@ const ID_INSTALL_BTN: isize = 104;
 const ID_CANCEL_BTN: isize = 105;
 
 const WM_INSTALL_DONE: u32 = WM_APP + 1;
+const WM_SET_STATUS: u32 = WM_APP + 2;
+
+const STATUS_REQUESTING_ADMIN: WPARAM = 1;
+const STATUS_INSTALLING: WPARAM = 2;
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -78,6 +84,17 @@ fn get_edit_text(hwnd: HWND) -> String {
 fn set_font(hwnd: HWND, font: HFONT) {
     unsafe {
         SendMessageW(hwnd, WM_SETFONT, font as WPARAM, 1);
+    }
+}
+
+fn update_install_shield(state: &UiState) {
+    if state.install_hwnd.is_null() || state.edit_hwnd.is_null() {
+        return;
+    }
+    let path = install::normalize_install_path(&get_edit_text(state.edit_hwnd));
+    let needs_uac = elevate_win32::dir_needs_elevation_hint(&path);
+    unsafe {
+        SendMessageW(state.install_hwnd, BCM_SETSHIELD, 0, isize::from(needs_uac));
     }
 }
 
@@ -322,7 +339,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             );
             set_font(state.status_hwnd, state.font_regular);
 
-            let btn_w = scale(100, dpi);
+            let btn_w = scale(110, dpi);
             let btn_h = scale(32, dpi);
             let btn_y = scale(198, dpi);
 
@@ -360,6 +377,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             );
             set_font(state.cancel_hwnd, state.font_regular);
 
+            update_install_shield(state);
+
             0
         },
         WM_COMMAND => unsafe {
@@ -369,12 +388,17 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             }
             let state = &mut *state_ptr;
             let control_id = (wparam & 0xffff) as isize;
+            let notify_code = ((wparam >> 16) & 0xffff) as u32;
             match control_id {
+                ID_PATH_EDIT if notify_code == EN_CHANGE && !state.installing => {
+                    update_install_shield(state);
+                }
                 ID_BROWSE_BTN if !state.installing => {
                     if let Some(picked) = rfd::FileDialog::new().pick_folder() {
                         let resolved = install::resolve_install_target(&picked);
                         let txt = wide(&resolved.to_string_lossy());
                         SetWindowTextW(state.edit_hwnd, txt.as_ptr());
+                        update_install_shield(state);
                     }
                 }
                 ID_INSTALL_BTN if !state.installing => {
@@ -385,6 +409,21 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 }
                 _ => {}
             }
+            0
+        },
+        WM_SET_STATUS => unsafe {
+            let state_ptr = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut UiState;
+            if state_ptr.is_null() {
+                return 0;
+            }
+            let state = &*state_ptr;
+            let text = match wparam {
+                STATUS_REQUESTING_ADMIN => state.strings.requesting_admin,
+                STATUS_INSTALLING => state.strings.installing,
+                _ => "",
+            };
+            let txt_w = wide(text);
+            SetWindowTextW(state.status_hwnd, txt_w.as_ptr());
             0
         },
         WM_INSTALL_DONE => unsafe {
@@ -404,8 +443,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 EnableWindow(state.cancel_hwnd, 1);
                 let empty = wide("");
                 SetWindowTextW(state.status_hwnd, empty.as_ptr());
-                let detail = state.last_error.take().unwrap_or_default();
-                let msg = format!("{}\n\n{detail}", state.strings.err_setup_failed);
+                update_install_shield(state);
+                let msg = state.last_error.take().unwrap_or_else(|| state.strings.err_setup_failed.to_string());
                 message_box_error(state.strings.err_title, &msg);
             }
             0
@@ -439,19 +478,13 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 
 unsafe fn start_install(hwnd: HWND, state: &mut UiState) {
     let raw_path = get_edit_text(state.edit_hwnd);
-    let trimmed = raw_path.trim();
-    if trimmed.is_empty() {
+    let install_dir = install::normalize_install_path(&raw_path);
+    if install_dir.as_os_str().is_empty() || !install_dir.is_absolute() {
         message_box_error(state.strings.err_title, state.strings.err_invalid_path);
         return;
     }
-    let install_dir = PathBuf::from(trimmed);
-    if !install_dir.is_absolute() {
-        message_box_error(state.strings.err_title, state.strings.err_invalid_path);
-        return;
-    }
-    if let Err(err) = install::validate_install_dir(&install_dir) {
-        let msg = format!("{} {err}", state.strings.err_not_writable);
-        message_box_error(state.strings.err_title, &msg);
+    if install::is_root_path(&install_dir) {
+        message_box_error(state.strings.err_title, state.strings.err_root_path);
         return;
     }
 
@@ -467,36 +500,139 @@ unsafe fn start_install(hwnd: HWND, state: &mut UiState) {
         SetWindowTextW(state.status_hwnd, status_txt.as_ptr());
     }
 
+    let lang = install::system_lang();
     let hwnd_raw = hwnd as usize;
     let state_raw = state as *mut UiState as usize;
     std::thread::spawn(move || {
+        let s = install::strings(lang);
+        let finish_err = |msg: String| unsafe {
+            (*(state_raw as *mut UiState)).last_error = Some(msg);
+            PostMessageW(hwnd_raw as HWND, WM_INSTALL_DONE, 1, 0);
+        };
+        let post_status = |code: WPARAM| unsafe {
+            PostMessageW(hwnd_raw as HWND, WM_SET_STATUS, code, 0);
+        };
+
+        let already_elevated = elevate_win32::is_process_elevated();
+        let user_sid = elevate_win32::current_user_sid();
         let default_data = install::default_data_dir();
+        let local_data = install_dir.join("data");
+
+        // Determine whether the destination (or its parent, if overwriting a non-empty folder)
+        // requires UAC elevation.
+        let non_empty_existing = install_dir.is_dir() && install::is_dir_non_empty(&install_dir);
+        let parent_protected = non_empty_existing && !install::is_parent_writable(&install_dir);
+        let validate_res = install::validate_install_dir(&install_dir);
+
+        let needs_elevated_setup = match &validate_res {
+            Ok(()) => parent_protected && !already_elevated,
+            Err(ValidateError::PermissionDenied(_)) if !already_elevated => non_empty_existing || parent_protected,
+            Err(ValidateError::PermissionDenied(e)) => {
+                finish_err(format!("{} {e}", s.err_not_writable));
+                return;
+            }
+            Err(ValidateError::NotAbsolute) => {
+                finish_err(s.err_invalid_path.to_string());
+                return;
+            }
+            Err(ValidateError::RootDirectory) => {
+                finish_err(s.err_root_path.to_string());
+                return;
+            }
+            Err(ValidateError::Io(e)) => {
+                finish_err(format!("{} {e}", s.err_not_writable));
+                return;
+            }
+        };
+
+        let error_file = std::env::temp_dir().join(format!("saito-installer-elev-{}.err", std::process::id()));
+
+        // Case 1: Fresh/empty install folder inside a protected parent (e.g. `D:\Program Files\saito`).
+        // Request UAC once to create `<install_dir>` and grant the current user SID `(OI)(CI)F`, then
+        // run Velopack `Setup.exe` normally (non-elevated) so shortcuts, HKCU Uninstall, `<dir>\data`,
+        // first-run launch, and future Velopack auto-updates all work cleanly for the logged-in user.
+        if !needs_elevated_setup && matches!(validate_res, Err(ValidateError::PermissionDenied(_))) {
+            post_status(STATUS_REQUESTING_ADMIN);
+            let args = install::build_internal_args(
+                INTERNAL_PREPARE_DIR_ARG,
+                &install_dir,
+                user_sid.as_deref(),
+                &error_file,
+            );
+            match elevate_win32::run_elevated_self(hwnd_raw as HWND, &args, &error_file, false) {
+                ElevationResult::Ok => {}
+                ElevationResult::Cancelled => {
+                    finish_err(s.err_admin_cancelled.to_string());
+                    return;
+                }
+                ElevationResult::Failed(detail) => {
+                    finish_err(format!("{}\n\n{detail}", s.err_admin_failed));
+                    return;
+                }
+            }
+            if let Err(err) = install::validate_install_dir(&install_dir) {
+                finish_err(format!("{} {err}", s.err_not_writable));
+                return;
+            }
+        }
+
+        // Write `data-dir.txt` in the current (non-elevated) user's `%APPDATA%\saito` before running
+        // Setup.exe so first-run `saito.exe` picks it up immediately, without pre-creating `<dir>\data`.
         let mut wrote_pointer: Option<Option<String>> = None;
         if store_local {
-            let local_data = install_dir.join("data");
             match install::write_data_dir_pointer(&default_data, &local_data) {
                 Ok(prev) => wrote_pointer = Some(prev),
                 Err(err) => {
-                    unsafe {
-                        (*(state_raw as *mut UiState)).last_error = Some(err.to_string());
-                        PostMessageW(hwnd_raw as HWND, WM_INSTALL_DONE, 1, 0);
-                    }
+                    finish_err(format!("{}\n\n{err}", s.err_setup_failed));
                     return;
                 }
             }
         }
-        match install::run_velopack_setup(Some(&install_dir), &[]) {
-            Ok(()) => unsafe {
-                PostMessageW(hwnd_raw as HWND, WM_INSTALL_DONE, 0, 0);
-            },
-            Err(err) => {
+
+        // Case 2: Overwriting an existing non-empty folder inside a protected parent requires running
+        // Velopack `Setup.exe` elevated (so its rename/rollback inside the parent succeeds), followed
+        // by granting the original user SID full control on `<install_dir>`.
+        let run_result = if needs_elevated_setup {
+            post_status(STATUS_REQUESTING_ADMIN);
+            let args = install::build_internal_args(
+                INTERNAL_ELEVATED_INSTALL_ARG,
+                &install_dir,
+                user_sid.as_deref(),
+                &error_file,
+            );
+            match elevate_win32::run_elevated_self(hwnd_raw as HWND, &args, &error_file, true) {
+                ElevationResult::Ok => Ok(()),
+                ElevationResult::Cancelled => Err(s.err_admin_cancelled.to_string()),
+                ElevationResult::Failed(detail) => Err(format!("{}\n\n{detail}", s.err_setup_failed)),
+            }
+        } else {
+            post_status(STATUS_INSTALLING);
+            install::run_velopack_setup(Some(&install_dir), &[])
+                .map_err(|err| format!("{}\n\n{err}", s.err_setup_failed))
+        };
+
+        match run_result {
+            Ok(()) => {
+                // If the user started Setup.exe directly via "Run as Administrator", ensure the
+                // target folder remains writable when `saito.exe` later runs non-elevated.
+                if already_elevated
+                    && elevate_win32::should_grant_user_acl_after_elevated_install(&install_dir)
+                    && let Some(sid) = user_sid.as_deref()
+                {
+                    let _ = elevate_win32::grant_dir_full_control(&install_dir, sid);
+                }
+                if store_local {
+                    let _ = std::fs::create_dir_all(&local_data);
+                }
+                unsafe {
+                    PostMessageW(hwnd_raw as HWND, WM_INSTALL_DONE, 0, 0);
+                }
+            }
+            Err(err_msg) => {
                 if let Some(prev) = wrote_pointer {
                     install::restore_data_dir_pointer(&default_data, prev);
                 }
-                unsafe {
-                    (*(state_raw as *mut UiState)).last_error = Some(err);
-                    PostMessageW(hwnd_raw as HWND, WM_INSTALL_DONE, 1, 0);
-                }
+                finish_err(err_msg);
             }
         }
     });
