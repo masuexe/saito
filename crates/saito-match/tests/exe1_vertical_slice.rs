@@ -926,3 +926,73 @@ fn exe1_navi_chip_flip_polarity_and_user_hiding() {
         }
     }
 }
+
+#[test]
+fn exe1_cracked_panels_break_on_step_off_and_broken_panels_mend_after_900f() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+    let mut b = open_custom_screen(&content, &base, &base, 42);
+    confirm_into_fight(&mut b, &[]);
+
+    let roles = content.rules().panels.roles;
+    for y in 1..=3u8 {
+        for x in 1..=6u8 {
+            assert!(b.crack_panel(x, y), "panel ({x},{y}) should crack");
+        }
+    }
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+    // Settle one tick so latch captures both MegaMans standing on (2,2) and (5,2).
+    b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+
+    let step = |b: &mut Battle, side: usize, dir: u16| {
+        let mut press = [PlayerTick::default(), PlayerTick::default()];
+        press[side].held = dir;
+        for _ in 0..4 {
+            b.tick(&press, TickEvents { link_closed: true, ..Default::default() });
+        }
+        for _ in 0..16 {
+            b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+        }
+    };
+
+    // Walk P0: (2,2) -> (2,1) -> (1,1) -> (1,2) -> (1,3) -> (2,3)
+    step(&mut b, 0, keys::UP);
+    assert_eq!(b.field.panel(2, 2).unwrap().kind, roles.broken, "(2,2) should break on step-off");
+    step(&mut b, 0, keys::LEFT);
+    assert_eq!(b.field.panel(2, 1).unwrap().kind, roles.broken, "(2,1) should break on step-off");
+    step(&mut b, 0, keys::DOWN);
+    assert_eq!(b.field.panel(1, 1).unwrap().kind, roles.broken, "(1,1) should break on step-off");
+    step(&mut b, 0, keys::DOWN);
+    assert_eq!(b.field.panel(1, 2).unwrap().kind, roles.broken, "(1,2) should break on step-off");
+    step(&mut b, 0, keys::RIGHT);
+    assert_eq!(b.field.panel(1, 3).unwrap().kind, roles.broken, "(1,3) should break on step-off");
+
+    // Walk P1 (keys are player-local, so LEFT = back/col+1, RIGHT = forward/col-1):
+    // (5,2) -> (6,2) -> (6,3) -> (5,3) -> (4,3)
+    let p1 = b.player(1).unwrap();
+    step(&mut b, 1, keys::LEFT);
+    assert_eq!(b.objects.get(p1).panel, saito_battle::object::PanelPos { x: 6, y: 2 }, "P1 should move to (6,2)");
+    assert_eq!(b.field.panel(5, 2).unwrap().kind, roles.broken, "(5,2) should break on P1 step-off");
+    step(&mut b, 1, keys::DOWN);
+    assert_eq!(b.objects.get(p1).panel, saito_battle::object::PanelPos { x: 6, y: 3 }, "P1 should move to (6,3)");
+    assert_eq!(b.field.panel(6, 2).unwrap().kind, roles.broken, "(6,2) should break on P1 step-off");
+    step(&mut b, 1, keys::RIGHT);
+    assert_eq!(b.objects.get(p1).panel, saito_battle::object::PanelPos { x: 5, y: 3 }, "P1 should move to (5,3)");
+    assert_eq!(b.field.panel(6, 3).unwrap().kind, roles.broken, "(6,3) should break on P1 step-off");
+    step(&mut b, 1, keys::RIGHT);
+    assert_eq!(b.objects.get(p1).panel, saito_battle::object::PanelPos { x: 4, y: 3 }, "P1 should move to (4,3)");
+    assert_eq!(b.field.panel(5, 3).unwrap().kind, roles.broken, "(5,3) should break on P1 step-off");
+
+    // Broken panels in EXE1 must still be stealable & repairable and must mend after 900f.
+    b.set_panel_alliance(1, 1, 1);
+    assert_eq!(b.field.panel(1, 1).unwrap().alliance, 1, "EXE1 broken panel must allow alliance change (Steal)");
+    b.set_panel_type(1, 1, roles.normal);
+    assert_eq!(b.field.panel(1, 1).unwrap().kind, roles.normal, "EXE1 broken panel must allow repair");
+
+    // Advance 900 ticks and confirm (2,2) mends back to normal.
+    for _ in 0..900 {
+        b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+    }
+    assert_eq!(b.field.panel(2, 2).unwrap().kind, roles.normal, "(2,2) broken panel must mend after 900f");
+}

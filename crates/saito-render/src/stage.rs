@@ -375,6 +375,11 @@ impl<'a> Stage<'a> {
                 }
             }
         };
+        let void_broken = b.content.rules().panels.roles.broken == b.content.rules().panels.roles.missing;
+        let broken_kind = b.content.rules().panels.roles.broken;
+        let is_void = |panel: &field::Panel| {
+            !panel.visible || (void_broken && panel.blink.map_or(panel.display_kind, |(k, _)| k) == broken_kind)
+        };
         for y in 0..5u8 {
             for x in 0..8u8 {
                 if !field::is_valid(x, y) {
@@ -399,7 +404,12 @@ impl<'a> Stage<'a> {
                 if let Some((entries, tinted)) = shown(&b.content, &self.art, f, p, local_side, y, problems) {
                     block(layer, entries, col, row, 5, tinted);
                 }
-                if p.front_edge {
+                let draw_edge = if void_broken {
+                    !is_void(p) && (p.front_edge || (y < 3 && is_void(&b.field.panels[(y + 1) as usize][x as usize])))
+                } else {
+                    p.front_edge
+                };
+                if draw_edge {
                     let owner = (p.display_alliance ^ local_side) as usize & 1;
                     block(layer, &f.front_edges[owner], col, edge_row, 5, false);
                 }
@@ -750,6 +760,65 @@ mod tests {
         assert_eq!(panel_palette(&a, 4).unwrap()[0], 2);
         assert_eq!(panel_palette(&a, 7).unwrap()[0], 2);
         assert_eq!(panel_palette(&a, 8).unwrap()[0], 0);
+    }
+
+    #[test]
+    fn void_broken_panels_draw_front_edges_only_under_solid_panels() {
+        const EDGE: u16 = 0x7FE0;
+        let mut b = battle(["normal", "normal", "normal"]);
+        let mut c = (*b.content).clone();
+        // EXE1-style field: no permanent `missing` role distinct from `broken`.
+        let broken = c.rules().panels.roles.broken;
+        c.rules_mut().panels.roles.missing = broken;
+        b.content = std::sync::Arc::new(c);
+
+        // Mark Row 3 panels with front_edge = true (matches EXE1 panels.luau).
+        b.field.panels[2][1].highlight = 0;
+        for x in 1..=6 {
+            b.field.panels[3][x].front_edge = true;
+        }
+        // Col 1: Row 1 broken, Row 2 broken, Row 3 solid.
+        b.field.panels[1][1].display_kind = broken;
+        b.field.panels[2][1].display_kind = broken;
+        // Col 2: Row 1 solid, Row 2 broken, Row 3 solid.
+        b.field.panels[2][2].display_kind = broken;
+        // Col 3: Row 1 solid, Row 2 solid, Row 3 broken.
+        b.field.panels[3][3].display_kind = broken;
+
+        let c = &b.content;
+        let types: Vec<&str> = c.rules().panels.names.iter().map(String::as_str).collect();
+        let mut f = field(&types, 0, [RED, EDGE]);
+        // Broken block uses tile < first_tile (0x0000 < 0xA3), like EXE1 block[25] (`0x0200`).
+        let empty = MapEntry { tile: 0, hflip: false, vflip: false, palette: 0 };
+        let broken_idx = broken.0 as usize;
+        for slot in &mut f.panels[6 * broken_idx..6 * (broken_idx + 1)] {
+            *slot = [empty; 15];
+        }
+        let edge_entry = MapEntry { tile: 0xA3, hflip: false, vflip: false, palette: 2 };
+        f.front_edges = [[edge_entry; 5]; 2];
+
+        let a = Bundle { field: f, ..Bundle::default() };
+        let graphics = Graphics::of(&a);
+        let stage = Stage::new(&graphics, c, None, StageClock::default(), false);
+        let mut layer = Layer::new(2, 2);
+        let view = crate::objects::View { camera: (0, 0, 0), mirror: false, fade: Default::default() };
+        stage.draw_field(&b, &mut layer, 0, &view, &mut Problems::default());
+
+        let at = |x: usize, y: usize| layer.pixels[y * WIDTH + x];
+        // Panel centers: col 1 -> x=20, col 2 -> x=60, col 3 -> x=100.
+        // Rows: r1 y=72..96, r2 y=96..120 (r1 edge at y=96..104), r3 y=120..144 (r2 edge at y=120..128), r3 edge at y=144..152.
+        assert_eq!(at(20, 84), crate::compose::CLEAR, "col 1 row 1 broken is pure void");
+        assert_eq!(at(20, 100), crate::compose::CLEAR, "col 1 row 2 below broken row 1 has no floating ledge");
+        assert_eq!(at(20, 148), EDGE, "col 1 solid row 3 draws bottom front edge");
+
+        assert_eq!(at(60, 84), RED, "col 2 row 1 is solid");
+        assert_eq!(at(60, 100), EDGE, "col 2 solid row 1 above broken row 2 draws its front ledge");
+        assert_eq!(at(60, 112), crate::compose::CLEAR, "col 2 broken row 2 below ledge is pure void");
+
+        assert_eq!(at(100, 108), RED, "col 3 row 2 is solid");
+        assert_eq!(at(100, 124), EDGE, "col 3 solid row 2 above broken row 3 draws its front ledge");
+        assert_eq!(at(100, 136), crate::compose::CLEAR, "col 3 broken row 3 below ledge is pure void");
+        assert_eq!(at(100, 148), crate::compose::CLEAR, "col 3 broken row 3 suppresses bottom front edge");
     }
 
     #[test]
