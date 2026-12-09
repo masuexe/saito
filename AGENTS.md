@@ -62,19 +62,8 @@ The project uses a Tencent Docs SmartSheet to collect and track feature requests
 
 ## ROM Reverse-Engineering Knowledge Base (`rockmanexe-reverse`)
 
-All Rockman EXE / Mega Man Battle Network ROM reverse-engineering results are shared in `https://github.com/masuexe/rockmanexe-reverse` (sibling checkout: `../rockmanexe-reverse` or `$ROCKMANEXE_REVERSE_DIR`, also documented in the global `rockmanexe-reverse` skill).
+Shared Rockman EXE / Battle Network, DoJa, and Star Force reverse-engineering findings live in `https://github.com/masuexe/rockmanexe-reverse` (local sibling checkout: `../rockmanexe-reverse` or `$ROCKMANEXE_REVERSE_DIR`). Follow the `rockmanexe-reverse` skill for the full lookup/disasm/write-back workflow.
 
-Whenever a task requires verifying original ROM mechanics, chip/Navi behavior, structs, jump tables, sprites, audio, or `0x08xxxxxx` / `0x0300xxxx` addresses:
-
-1. **Lookup First (Mandatory)**:
-   - Sync the local checkout (`git -C ../rockmanexe-reverse pull --ff-only || true`, or `$ROCKMANEXE_REVERSE_DIR`) and query existing verified data **before** touching any ROM binary:
-     ```bash
-     python3 ../rockmanexe-reverse/scripts/rom_re.py lookup <game> <addr_or_keyword>
-     ```
-   - Also check `docs/<game>/` (`symbols.tsv`, `rom-map.md`, `extract-map.md`, `chips.md`, `notes/`).
-   - If already marked `verified`, **reuse it directly** — do not re-disassemble unless gameplay/emulator evidence contradicts the record.
-2. **Disassemble Only Missing Pieces**:
-   - Use `../rockmanexe-reverse/scripts/rom_re.py disasm` / `table` (zero-dependency Thumb-1 disassembler with automatic literal-pool & `symbols.tsv` annotation) instead of writing throwaway disassemblers in `scratch/`.
-3. **Record & Push Back**:
-   - Before finishing the task, register newly verified symbols via `scripts/rom_re.py add-symbol`, document non-trivial mechanics/frame counts/structs under `docs/<game>/notes/<topic>.md`, verify **no** ROMs/saves/local `/home/...` paths are staged (the repo is **public**), commit, and `git push origin main`.
-   - For parallel subagents/swarm workers, have workers return new symbol rows and note snippets so the coordinator performs a single clean merge & push.
+Key invariants:
+- Check `../rockmanexe-reverse` before disassembling ROMs so verified symbols and mechanics are reused directly instead of redone.
+- Push newly verified symbols and notes back to `origin main`, and never stage ROMs, save dumps, or local `/home/...` paths (the repository is public).
