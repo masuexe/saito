@@ -91,8 +91,11 @@ impl Builds {
     /// build, as it is kept once the editor is left (`practice::open`), whose EXIT comes back here on it. A build
     /// that can't be played under its ruleset is refused where it is, why in a dialog.
     fn practice(&mut self, shell: &mut Shell) {
-        let Some(editor) = &self.editor else { return };
+        let Some(editor) = &mut self.editor else { return };
         if self.back_to == Some(ScreenId::Practice) {
+            return;
+        }
+        if editor.defer_exit(editor::PendingExit::Practice) {
             return;
         }
         let draft = &editor.draft;
@@ -193,9 +196,13 @@ impl Screen for Builds {
     }
 
     /// Back within the tab (out of its library, a piece put away), else straight back to the screen that opened
-    /// the editor: leaving this one closes it, the build kept.
+    /// the editor: leaving this one closes it, the build kept. If an online rename check is still in flight, wait
+    /// for it to settle before leaving so the rename isn't dropped.
     fn back(&mut self, shell: &mut Shell) -> bool {
         if self.editor.as_mut().is_some_and(|editor| editor.back(shell)) {
+            return true;
+        }
+        if self.editor.as_mut().is_some_and(|editor| editor.defer_exit(editor::PendingExit::Back)) {
             return true;
         }
         shell.go(self.back_to.unwrap_or(ScreenId::Play));
@@ -216,8 +223,11 @@ impl Screen for Builds {
     }
 
     fn frame(&mut self, shell: &mut Shell, _now: web_time::Instant, _shown: bool) {
-        if let Some(editor) = &mut self.editor {
-            editor.frame(shell);
+        let exit = self.editor.as_mut().and_then(|editor| editor.frame(shell));
+        match exit {
+            Some(editor::PendingExit::Back) => shell.go(self.back_to.unwrap_or(ScreenId::Play)),
+            Some(editor::PendingExit::Practice) => self.practice(shell),
+            None => {}
         }
     }
 }

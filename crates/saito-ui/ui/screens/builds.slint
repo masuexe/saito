@@ -63,6 +63,8 @@ export global BuildsView {
     // Back goes to Practice, which opened the editor; else to Play: the header says so.
     in property <bool> to-practice;
     in property <string> name;
+    // An online moderation check for a build rename is in flight.
+    in property <bool> renaming;
     // The ruleset the build is made for, by its name: the build is marked against it, and what it has against the build
     // (an item it doesn't allow, a mix of versions) is said in the strip of each item it is about (docs/design/app-ui.md
     // §2.66). `ruleset-missing`: the one it names is no longer there (the player's own, deleted), which the select says
@@ -459,6 +461,7 @@ export component BuildsScreen inherits Page {
     property <length> mobile-history-width: Theme.handheld ? undo-handheld.width + 6px + redo-handheld.width : 0px;
     title: BuildsView.name;
     title-nav: "name";
+    title-busy: BuildsView.renaming;
     title-action-nav: "name.helper";
     title-action-active: BuildsView.name-popup-open || BuildsView.name-dialog-open;
     title-most: Theme.sideways ? 152px : Theme.phone ? max(80px, root.body-width - 72px - root.mobile-history-width) : 10000px;

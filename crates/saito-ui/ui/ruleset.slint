@@ -100,6 +100,8 @@ export global RulesetView {
     // changed) with PRESET as its tag for a preset.
     in property <string> back;
     in property <string> name;
+    // An online moderation check for a ruleset rename is in flight.
+    in property <bool> renaming;
     in property <bool> preset;
     // It can be changed (the player's own; not a preset, not the host's ruleset viewed), and deleted.
     in property <bool> editable;
@@ -557,6 +559,7 @@ export component RulesetPage inherits Page {
     // name/ruleset name from the edit screen in the header". The game, locked, as the build editor shows it.)
     title: RulesetView.name;
     title-nav: RulesetView.editable ? "rules.name" : "";
+    title-busy: RulesetView.renaming;
     title-most: Theme.sideways ? 152px : 10000px;
     back: RulesetView.back;
     game: !Theme.phone;

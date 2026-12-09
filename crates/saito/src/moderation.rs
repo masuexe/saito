@@ -118,6 +118,63 @@ pub enum NameCheckOutcome {
     Unavailable(String),
 }
 
+/// Result of polling an in-flight [`PendingRename`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RenamePoll<E> {
+    /// Still waiting for the server response, or no rename check is active.
+    Waiting,
+    /// Server approved the rename; apply `final_name` and then perform `exit` if one was deferred.
+    Approved { final_name: String, exit: Option<E> },
+    /// Server rejected the candidate as disallowed; stay on the screen and report `NameNotAllowed`.
+    Blocked,
+    /// Server was rate-limited or unreachable; stay on the screen and report `ServerUnreachable`.
+    Unavailable,
+}
+
+/// Tracks an in-flight online moderation check for a build or ruleset rename together with any
+/// exit/close action the user triggered before the check completed.
+pub struct PendingRename<E> {
+    candidate: String,
+    slot: std::rc::Rc<std::cell::RefCell<Option<NameCheckOutcome>>>,
+    deferred_exit: Option<E>,
+}
+
+impl<E> PendingRename<E> {
+    /// Create a new pending rename check for `candidate`, returning `(state, background_slot)`.
+    pub fn start(candidate: String) -> (Self, std::rc::Rc<std::cell::RefCell<Option<NameCheckOutcome>>>) {
+        let slot = std::rc::Rc::new(std::cell::RefCell::new(None));
+        let slot_bg = slot.clone();
+        (Self { candidate, slot, deferred_exit: None }, slot_bg)
+    }
+
+    /// Candidate name currently being checked, kept visible in the header while waiting.
+    pub fn candidate(&self) -> &str {
+        &self.candidate
+    }
+
+    /// Record an exit/close intent to execute once this rename check succeeds.
+    pub fn defer_exit(&mut self, exit: E) {
+        self.deferred_exit = Some(exit);
+    }
+
+    /// Poll the slot; consumes `pending` as soon as a server outcome has arrived.
+    pub fn poll(pending: &mut Option<Self>) -> RenamePoll<E> {
+        let arrived = pending.as_ref().and_then(|p| p.slot.borrow_mut().take());
+        let Some(outcome) = arrived else {
+            return RenamePoll::Waiting;
+        };
+        let state = pending.take().expect("checked above");
+        match outcome {
+            NameCheckOutcome::Allowed(clean) => {
+                let final_name = if clean.is_empty() { state.candidate } else { clean };
+                RenamePoll::Approved { final_name, exit: state.deferred_exit }
+            }
+            NameCheckOutcome::Blocked => RenamePoll::Blocked,
+            NameCheckOutcome::RateLimited | NameCheckOutcome::Unavailable(_) => RenamePoll::Unavailable,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct CheckNameRequest<'a> {
     name: &'a str,
@@ -220,5 +277,48 @@ mod tests {
         assert_eq!(sanitize_loaded_name("nettai"), "Player");
         assert_eq!(sanitize_loaded_name("W.e.e.n.i.e"), "Player");
         assert_eq!(sanitize_loaded_name("Lan\u{200B}"), "Lan");
+    }
+
+    #[test]
+    fn pending_rename_defers_exit_until_approved_and_cancels_on_rejection() {
+        // Immediate Back while rename is in flight waits, then approves with deferred exit.
+        let (pending, slot) = PendingRename::<&str>::start("GrassSeed-EXE6".into());
+        let mut active = Some(pending);
+        assert_eq!(active.as_ref().unwrap().candidate(), "GrassSeed-EXE6");
+        active.as_mut().unwrap().defer_exit("practice");
+        active.as_mut().unwrap().defer_exit("back");
+        assert_eq!(PendingRename::poll(&mut active), RenamePoll::Waiting);
+        assert!(active.is_some());
+
+        *slot.borrow_mut() = Some(NameCheckOutcome::Allowed(String::new()));
+        assert_eq!(
+            PendingRename::poll(&mut active),
+            RenamePoll::Approved { final_name: "GrassSeed-EXE6".into(), exit: Some("back") }
+        );
+        assert!(active.is_none());
+
+        // Server-normalized allowed name takes precedence over candidate.
+        let (pending, slot) = PendingRename::<&str>::start("  GrassSeed  ".into());
+        let mut active = Some(pending);
+        *slot.borrow_mut() = Some(NameCheckOutcome::Allowed("GrassSeed".into()));
+        assert_eq!(
+            PendingRename::poll(&mut active),
+            RenamePoll::Approved { final_name: "GrassSeed".into(), exit: None }
+        );
+
+        // Blocked or unavailable cancels any deferred exit so the user stays on the editor.
+        let (mut pending, slot) = PendingRename::<&str>::start("bad".into());
+        pending.defer_exit("back");
+        let mut active = Some(pending);
+        *slot.borrow_mut() = Some(NameCheckOutcome::Blocked);
+        assert_eq!(PendingRename::poll(&mut active), RenamePoll::Blocked);
+        assert!(active.is_none());
+
+        let (mut pending, slot) = PendingRename::<&str>::start("offline".into());
+        pending.defer_exit("back");
+        let mut active = Some(pending);
+        *slot.borrow_mut() = Some(NameCheckOutcome::Unavailable("timeout".into()));
+        assert_eq!(PendingRename::poll(&mut active), RenamePoll::Unavailable);
+        assert!(active.is_none());
     }
 }
