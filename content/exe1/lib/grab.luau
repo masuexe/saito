@@ -31,6 +31,7 @@ local pod_kind = new.kind {
         if l == "init" then
             me.sprite:load(SPRITE)
             me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(me.alliance)
             me.sprite:set_animation(0)
             me.visible = true
             local cx, cy = field.center(me.panel_x, me.panel_y)
