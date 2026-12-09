@@ -1871,7 +1871,8 @@ impl Window {
     /// a sprite has none: EXE4's, `CustomScreen::element_sprite`).
     fn blank_element(&mut self, a: &CustomScreen) {
         if a.element_sprite.is_none() {
-            self.tiles.fill(self.layout.element, 4, BLANK_7);
+            let blank = if self.layout.name_uses_dialogue_font { self.layout.detail_blank } else { BLANK_7 };
+            self.tiles.fill(self.layout.element, 4, blank);
         }
     }
 

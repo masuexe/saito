@@ -696,3 +696,113 @@ fn exe1_mirror_symmetry() {
     assert_eq!(o0.hp, o1.hp, "mirrored buster shots must deal symmetric HP damage");
     assert!(o0.hp < 1000 && o1.hp < 1000, "both shots must connect");
 }
+
+#[test]
+fn exe1_all_chips_charge_shot_and_deletion_no_crash() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    // 1. Hold B to full charge and release on all 4 Armors (exercises charge_glow + charged_shot).
+    for armor in ["normal", "heat", "aqua", "wood"] {
+        let mut s0 = base.clone();
+        builds.take_preset(&content, &mut s0, "armor", armor).unwrap();
+        let mut b = open_custom_screen(&content, &s0, &base, 42);
+        confirm_into_fight(&mut b, &[]);
+        let p1 = b.player(1).unwrap();
+        let hp_before = b.objects.get(p1).hp;
+        for _ in 0..145 {
+            b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+            assert!(!b.is_stopped(), "engine stopped while charging ({armor})");
+        }
+        // Release B to fire charged shot and let it travel/hit:
+        for _ in 0..45 {
+            b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+            assert!(!b.is_stopped(), "engine stopped after charged shot ({armor})");
+        }
+        assert!(b.objects.get(p1).hp < hp_before, "charged shot ({armor}) must deal damage");
+    }
+
+    // 2. Execute every playable non-PA chip in the vertical slice without any engine stop.
+    let single_chips = [
+        "cannon", "sword", "wideswrd", "longswrd", "fireswrd", "elecswrd", "aquaswrd",
+        "firetowr", "aquatowr", "woodtowr", "recov10", "steal", "escape", "slogauge",
+        "fstgauge", "barrier", "roll", "gutsman",
+    ];
+    for chip_key in single_chips {
+        let mut b = start_fight_with_chip(&content, &base, &base, chip_key);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        for _ in 0..120 {
+            b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+            assert!(!b.is_stopped(), "engine stopped running chip `{chip_key}`");
+        }
+    }
+
+    // 3. Execute all 3 Program Advances (`z-canon1`, `o-canon1`, `b-sword`) in live combat.
+    for (pa_name, recipe) in [
+        ("z-canon1", &[("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C')][..]),
+        ("o-canon1", &[("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C'), ("cannon", 'D'), ("cannon", 'E')][..]),
+        ("b-sword", &[("sword", 'S'), ("wideswrd", 'S'), ("longswrd", 'S')][..]),
+    ] {
+        let mut entries = Vec::new();
+        let copies = if recipe.len() == 5 { 2 } else { 3 };
+        for _ in 0..copies {
+            for &(k, c) in recipe {
+                entries.push((k, c));
+            }
+        }
+        let mut s0 = base.clone();
+        s0.set_folder(&content, &make_folder(&content, &entries, None)).unwrap();
+        let mut found = false;
+        for seed in 1..=200u32 {
+            let mut b = open_custom_screen(&content, &s0, &base, seed);
+            // Use ADD for 5-chip PAs (`o-canon1`) so the hand expands to 15 cards.
+            if recipe.len() == 5 {
+                for _ in 0..2 {
+                    confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
+                    open_next_custom_turn(&mut b);
+                }
+            }
+            let hand_n = b.custom.sides[0].screen.as_ref().unwrap().hand_size as usize;
+            let mut picks = Vec::new();
+            let mut used = vec![false; hand_n];
+            for &(k, c) in recipe {
+                let h = ids::chip(&content, "exe1", k).unwrap();
+                let cc = chip_code(c);
+                if let Some(i) = (0..hand_n).find(|&i| !used[i] && slot_chip(&b, 0, i).is_some_and(|fc| fc.id == h && fc.code == cc)) {
+                    used[i] = true;
+                    picks.push(ScreenChoice::Pick(i as u8));
+                }
+            }
+            if picks.len() == recipe.len() {
+                confirm_into_fight(&mut b, &picks);
+                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+                for _ in 0..180 {
+                    b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+                    assert!(!b.is_stopped(), "engine stopped running PA `{pa_name}`");
+                }
+                found = true;
+                break;
+            }
+        }
+        assert!(found, "failed to deal PA `{pa_name}` within 200 seeds");
+    }
+
+    // 4. Full KO / deletion sequence: drop P1 HP to 1 and finish with a buster shot.
+    let mut b = open_custom_screen(&content, &base, &base, 7);
+    confirm_into_fight(&mut b, &[]);
+    let p1 = b.player(1).unwrap();
+    b.objects.get_mut(p1).hp = 1;
+    b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+    let mut ended = None;
+    for _ in 0..240 {
+        b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+        assert!(!b.is_stopped(), "engine stopped during deletion sequence");
+        if let Some(end) = b.round_end().cloned() {
+            ended = Some(end);
+            break;
+        }
+    }
+    assert!(ended.is_some(), "KO must complete cleanly into RoundEnd");
+}

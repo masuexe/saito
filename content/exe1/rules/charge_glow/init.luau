@@ -1,45 +1,71 @@
 --!strict
--- EXE1 charge glow effect (`00-a9`, anims 0..5).
+-- EXE1 charge glow effect (`00-a9`, anims 0..5) over a charging navi.
+
+local visibility = require("@exelib/visibility")
 
 local glow = {}
 
-local CHARGE_GLOW = asset.sprite("charge-glow")
-local CHARGE_SOUND = asset.sound("buster-charge")
-local CHARGED_SOUND = asset.sound("gauge-full")
+local B_GLOW = asset.sprite("charge-glow")
+local CHARGING = asset.sound("buster-charge")
+
+export type State = {
+    source: number,
+    shown: boolean,
+}
+
+local function finish(me: Object, navi: Object)
+    navi.charge_glow = nil
+    me:free()
+end
+
+local function tick(me: Object)
+    local navi = me.related1 :: Object
+    local state = me.state :: State
+    me.visible = true
+    visibility.hide_from_blind(me)
+    if not state.shown then
+        me.visible = false
+    end
+    if navi.charge_source ~= state.source or navi.charge_level == 0 then
+        return finish(me, navi)
+    end
+    me.anim = if navi.charge_level == 2 then 2 else 0
+    me.pos = navi.pos
+    me:update_sprite()
+end
+
+local function init(me: Object)
+    local navi = me.related1 :: Object
+    local state = me.state :: State
+    local source = navi.charge_source
+    state.source = source
+    if source == 0 then
+        return finish(me, navi)
+    end
+    local sprite = me.sprite
+    sprite:load(B_GLOW)
+    sprite.shadow = "with_sprite"
+    me.anim, me.anim_loaded = 0, 0
+    sprite:set_animation(0)
+    me.visible = true
+    battle.play_sound(CHARGING)
+    me:set_lifecycle("update")
+    tick(me)
+end
 
 glow.kind = new.kind {
     id = "charge-glow",
     pool = "effect",
+    state = { source = "u8", shown = "bool" },
     update = function(me: Object)
-        local owner = me.related1
-        if not owner then
-            me:set_lifecycle("destroy")
-            return
+        local l = me.lifecycle
+        if l == "init" then
+            init(me)
+        elseif l == "update" then
+            tick(me)
+        else
+            me:free()
         end
-        if me.lifecycle == "init" then
-            me.sprite:load(CHARGE_GLOW)
-            me.sprite.palette = 0
-            me.anim = 0
-            me.sprite:set_animation(0)
-            me:set_lifecycle("update")
-        end
-        local b = owner.charge_level or 0
-        me.pos = owner.pos
-        me.visible = owner.visible and b > 0
-        local target_anim = if b >= 2 then 2 else 0
-        if target_anim ~= me.anim then
-            me.anim = target_anim
-            me.sprite:set_animation(target_anim)
-            if b == 1 then
-                battle.play_sound(CHARGE_SOUND)
-            elseif b >= 2 then
-                battle.play_sound(CHARGED_SOUND)
-            end
-        end
-        if not owner.visible then
-            return
-        end
-        me.sprite:step()
     end,
 }
 

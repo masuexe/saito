@@ -10,9 +10,6 @@ local sparks = require("./sparks")
 
 local mod = linear.make(projectile_obj.kind, buster_rules.recovery)
 
-local CANNON_SPRITE = asset.sprite("cannon")
-local PUFF_SPRITE = asset.sprite("small-puff")
-
 mod.variant = common.variant
 
 mod.variants = {
@@ -28,9 +25,7 @@ mod.variants = {
         collision = { is = collision.attack, hits = collision.ally_and_obstacle },
         hit_mod = 2,
         element = "null",
-        spark = sparks.plain,
-        sprite = PUFF_SPRITE,
-        anim = 0,
+        spark = sparks.charge,
     },
     charged_fire = common.variant {
         id = "charged-fire",
@@ -38,8 +33,6 @@ mod.variants = {
         hit_mod = 2,
         element = "fire",
         spark = sparks.fire,
-        sprite = PUFF_SPRITE,
-        anim = 1,
     },
     charged_aqua = common.variant {
         id = "charged-aqua",
@@ -47,8 +40,6 @@ mod.variants = {
         hit_mod = 2,
         element = "aqua",
         spark = sparks.aqua,
-        sprite = PUFF_SPRITE,
-        anim = 2,
     },
     charged_wood = common.variant {
         id = "charged-wood",
@@ -56,17 +47,13 @@ mod.variants = {
         hit_mod = 2,
         element = "wood",
         spark = sparks.wood,
-        sprite = PUFF_SPRITE,
-        anim = 3,
     },
     cannon = common.variant {
         id = "cannon-shot",
         collision = { is = collision.attack, hits = collision.ally_and_obstacle },
         hit_mod = 2,
         element = "null",
-        spark = sparks.plain,
-        sprite = CANNON_SPRITE,
-        anim = 1,
+        spark = sparks.cannon,
     },
 }
 

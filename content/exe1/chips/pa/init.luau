@@ -31,7 +31,7 @@ local function rapid_cannon_action(id: string, duration_ticks: number): Action
         state = { timer = "u16", shots = "u8" },
         update = function(me: Object, s: PaState)
             if me.step_init == 0 then
-                me:set_animation(6)
+                me:set_animation(anims.cannon_raise(me))
                 me:set_status("using_action", true)
                 me:set_status("invulnerable", true)
                 attachment.attach(obj_attachment.kind, me, cannon_lib.arm_look, "related", { anim = 0 })

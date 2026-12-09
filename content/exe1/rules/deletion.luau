@@ -1,38 +1,102 @@
 --!strict
--- EXE1 deletion reaction action (`roles.actions.deletion`).
+-- EXE1 player navi deletion action (`roles.actions.deletion`).
+
+local anims = require("../lib/anims")
+local navi_status = require("@exelib/navi_status")
 
 local deletion = {}
 
-local EXPLOSION = asset.sprite("deletion")
-local DELETED_SOUND = asset.sound("deleted")
-
-type State = { timer: number }
-
-deletion.effect = new.effect {
+local DELETED_SOUND = asset.sound("navi-deleted")
+local EXPLOSION = new.effect {
     id = "deletion-effect",
-    sprite = EXPLOSION,
+    sprite = asset.sprite("deletion"),
     anim = 0,
     palette = 0,
-    steps = 20,
+    steps = 22,
 }
+
+local START, EXPLODE, WAIT, FADE = 0x0, 0x4, 0x8, 0xC
+
+local function go(me: Object, phase: number)
+    me.phase, me.phase_init = phase, 0
+end
+
+local function start(me: Object)
+    battle.set_alive_count(me.alliance, battle.alive_count(me.alliance) - 1)
+    me.collision:set_region(nil)
+    me.collision.confusion_visual = nil
+    me.collision.blindness_visual = nil
+    me:set_status_timer("submerged", 0)
+    me:set_status("submerged", false)
+    navi_status.reset_charge(me)
+    me.chip = nil
+    me.anim = anims.reaction(me)
+    me:unreserve_panel(me.future_panel_x, me.future_panel_y)
+    me.barrier_visual = nil
+    me.collision.barrier = "none"
+    go(me, EXPLODE)
+end
+
+local function explode(me: Object)
+    if battle.dimmed() then
+        return
+    end
+    me.related1 = nil
+    me.prevent_anim = 0
+    me.full_synchro_aura = nil
+    battle.play_sound(DELETED_SOUND)
+    battle.effect(me.pos, EXPLOSION)
+    me.timer = 21
+    go(me, WAIT)
+end
+
+local function wait(me: Object)
+    local t = me.timer - 1
+    me.timer = t
+    if t == 0 then
+        go(me, FADE)
+    end
+end
+
+local function fade(me: Object)
+    local t = me.timer + 1
+    me.timer = t
+    local sprite = me.sprite
+    if t ~= 32 then
+        local half = bit32.rshift(t, 1)
+        sprite.mosaic = if half ~= 0 then half else nil
+        sprite.alpha = 16 - half
+        return
+    end
+    sprite.mosaic = nil
+    sprite.alpha = nil
+    local side = me.alliance
+    local carry = battle.damage_carry(side)
+    if carry.target == me then
+        carry.target = nil
+        battle.set_damage_carry(side, carry)
+    end
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
+
+deletion.effect = EXPLOSION
 
 deletion.action = new.action {
     id = "deletion",
-    state = { timer = "u16" },
-    update = function(me: Object, s: State)
-        if me.step == 0 then
-            me:set_status("using_action", false)
-            me.visible = true
-            battle.play_sound(DELETED_SOUND)
-            battle.effect(me.pos, deletion.effect, me.alliance)
-            s.timer = 90
-            me.step = 4
-            return
-        end
-        s.timer -= 1
-        me.visible = (s.timer % 4) < 2
-        if s.timer == 0 then
-            me:finish_deletion()
+    update = function(me: Object)
+        me.sprite.white = true
+        local phase = me.phase
+        if phase == START then
+            start(me)
+        elseif phase == EXPLODE then
+            explode(me)
+        elseif phase == WAIT then
+            wait(me)
+        elseif phase == FADE then
+            fade(me)
+        else
+            error(string.format("deletion phase %#x out of range", phase))
         end
     end,
 }
