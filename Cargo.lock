@@ -5809,7 +5809,7 @@ dependencies = [
 
 [[package]]
 name = "saito"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "block2 0.6.2",
  "cc",
@@ -5975,7 +5975,7 @@ dependencies = [
 
 [[package]]
 name = "saito-extract"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "log",
  "m4a",
@@ -6011,7 +6011,7 @@ dependencies = [
 
 [[package]]
 name = "saito-frontend"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "log",
  "m4a",
@@ -6055,7 +6055,7 @@ dependencies = [
 
 [[package]]
 name = "saito-installer"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "rfd",
  "tempfile",
@@ -6177,7 +6177,7 @@ dependencies = [
 
 [[package]]
 name = "saito-sim-abi"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6185,7 +6185,7 @@ dependencies = [
 
 [[package]]
 name = "saito-sim-guest"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "saito-battle",
  "saito-content",
@@ -6200,7 +6200,7 @@ dependencies = [
 
 [[package]]
 name = "saito-sim-host"
-version = "0.16.0"
+version = "0.17.0"
 dependencies = [
  "flate2",
  "saito-battle",
