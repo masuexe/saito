@@ -805,6 +805,7 @@ pub fn setup_chips(content: &Content, setup: &saito_battle::setup::RoundSetup) -
         let made = match &pa.recipe {
             saito_battle::content::Recipe::CodeRun { chip, .. } => chips.contains(&chip.0),
             saito_battle::content::Recipe::Sequence(v) => v.iter().all(|c| chips.contains(&c.0)),
+            saito_battle::content::Recipe::CodedSequence(v) => v.iter().all(|c| chips.contains(&c.id.0)),
         };
         if made {
             chips.insert(pa.result.0);

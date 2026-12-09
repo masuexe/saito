@@ -1,0 +1,341 @@
+--!strict
+-- EXE1's 15-slot (3x5) Custom Screen graphics (`AREE` 0x08015E90.. / `AREJ` 0x08015E14..).
+
+local place = require("@exelib/extract/place")
+local colors = require("@exelib/extract/colors")
+local hud = require("./hud")
+
+local band, bor, lshift, rshift = bit32.band, bit32.bor, bit32.lshift, bit32.rshift
+local at = place.at
+local pointer_in_each = place.pointer_in_each
+
+local custom = {}
+
+type Block = { place: Place, len: number }
+type Details = { gfx: Place, palette: Place }
+
+local WINDOW_MAP = pointer_in_each({ 0x0801_5EE8, 0x0801_5E6C })
+local MAP_CELLS = 15 * 20
+local WINDOW_TILES: Block = { place = pointer_in_each({ 0x0801_5E98, 0x0801_5E1C }), len = 0x4E0 } -- 39 tiles
+local FRAME_PALETTES = pointer_in_each({ 0x0801_5EA4, 0x0801_5E28 })
+local AUX_TILES: Block = { place = pointer_in_each({ 0x0801_5EB0, 0x0801_5E34 }), len = 0xA20 } -- 81 tiles
+local ICON_PALETTE = pointer_in_each({ 0x0801_5EC8, 0x0801_5E4C })
+local CURSOR_PALETTE = pointer_in_each({ 0x0801_5ED4, 0x0801_5E58 })
+local CUSTOM_CODES = pointer_in_each({ 0x0801_67C0, 0x0801_6744 }) -- 26 glyphs 'A'..'Z'
+local EMPTY_ICON = pointer_in_each({ 0x0801_637C, 0x0801_6300 })
+local ELEMENT_ICONS = pointer_in_each({ 0x0801_6790, 0x0801_6714 })
+local CURSOR_TABLE = pointer_in_each({ 0x0801_6554, 0x0801_64D8 })
+local PA_CYCLING_PAL = pointer_in_each({ 0x0801_74C0, 0x0801_7444 })
+local PICTURE_BYTES = 0x700
+
+custom.OK = {
+    gfx = pointer_in_each({ 0x0801_606C, 0x0801_5FF0 }),
+    palette = pointer_in_each({ 0x0801_6070, 0x0801_5FF4 }),
+} :: Details
+custom.OK_PICKED = {
+    gfx = pointer_in_each({ 0x0801_6074, 0x0801_5FF8 }),
+    palette = pointer_in_each({ 0x0801_6078, 0x0801_5FFC }),
+} :: Details
+custom.ADD_PICTURE = {
+    gfx = pointer_in_each({ 0x0801_607C, 0x0801_6000 }),
+    palette = pointer_in_each({ 0x0801_6080, 0x0801_6004 }),
+} :: Details
+custom.ADD_BUTTON = "add"
+
+local FAMILY_TO_ROM_ELEMENT: { number } = { 2, 3, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+local ELEM_EXTRA_NIBBLES: { [number]: { number } } = {
+    [0] = {},
+    [1] = { 4, 12 },
+    [2] = { 8, 9, 12 },
+    [3] = { 7 },
+    [4] = { 13 },
+}
+
+local function signed_byte(n: number): number
+    local b = band(n, 0xFF)
+    return if b >= 0x80 then b - 0x100 else b
+end
+
+local function clone_palette(p: Palette): Palette
+    local out: { number } = {}
+    for i = 1, 16 do
+        out[i] = p[i]
+    end
+    return out
+end
+
+local function remap_byte_hex(b: number, map: { [number]: number }): string
+    local lo = band(b, 0x0F)
+    local hi = rshift(b, 4)
+    local nlo = map[lo] or lo
+    local nhi = map[hi] or hi
+    return string.format("%02x", bor(nlo, lshift(nhi, 4)))
+end
+
+local function remap_tiles(rom: Rom, addr: number, len: number, map: { [number]: number }): Tiles
+    local hex_parts: { string } = {}
+    for i = 0, len - 1 do
+        table.insert(hex_parts, remap_byte_hex(rom:u8(addr + i), map))
+    end
+    return gba.tiles(bytes.hex(table.concat(hex_parts)), 0, len)
+end
+
+local function exe1_corners(rom: Rom, a: number): { { { any } } }
+    local frames: { { { any } } } = {}
+    for f = 0, 1 do
+        local four: { { any } } = {}
+        for k = 0, 3 do
+            local w = rom:u32(a + 16 * f + 4 * k)
+            local x = signed_byte(w)
+            local y = signed_byte(rshift(w, 8))
+            local hi = rshift(w, 16)
+            table.insert(four, { y, x, band(hi, 0x1000) ~= 0, band(hi, 0x2000) ~= 0 } :: { any })
+        end
+        table.insert(frames, four)
+    end
+    return frames
+end
+
+local function palette(rom: Rom, a: number): Palette
+    return colors.masked(gba.palette(rom, a))
+end
+
+function custom.tiles(rom: Rom, b: Block): Tiles
+    return gba.tiles(rom, at(rom, b.place), b.len)
+end
+
+function custom.picture(rom: Rom, d: Details): Picture
+    return {
+        tiles = gba.tiles(rom, at(rom, d.gfx), PICTURE_BYTES),
+        palette = palette(rom, at(rom, d.palette)),
+    }
+end
+
+local function chip_art(rom: Rom, names: AssetNames): { ChipArt }
+    local keys = names.chips or {}
+    local chips_base = at(rom, hud.CHIPS)
+    local out: { ChipArt } = {}
+    for _, id in hud.chip_ids(names) do
+        local record = chips_base + hud.CHIP_STRIDE * id
+        local gfx, pal = rom:u32(record + 0x14), rom:u32(record + 0x18)
+        local picture: Picture = if rom:holds(gfx)
+            then {
+                tiles = gba.tiles(rom, gfx, PICTURE_BYTES),
+                palette = if rom:holds(pal) then palette(rom, pal) else nil,
+            } :: Picture
+            else {} :: Picture
+        table.insert(out, { key = keys[id] :: string, picture = picture })
+    end
+    return out
+end
+
+function custom.custom(set: Set, names: AssetNames): CustomScreen
+    local rom = set.AREE
+    local chip_arts = chip_art(rom, names)
+    local cursor_tbl = at(rom, CURSOR_TABLE)
+    local ok_corners = exe1_corners(rom, rom:u32(cursor_tbl + 4))
+    local add_corners = exe1_corners(rom, rom:u32(cursor_tbl + 8))
+
+    local raw_frame_pal = palette(rom, at(rom, FRAME_PALETTES))
+    local aux_addr = at(rom, AUX_TILES.place)
+
+    -- 39 window tiles (0x01..0x27) + 9 OK button tiles (AUX + 0x500 -> 0x28..0x30):
+    local window_tiles = gba.join({
+        custom.tiles(rom, WINDOW_TILES),
+        gba.tiles(rom, aux_addr + 0x500, 0x120),
+    })
+
+    -- Picked column border cells (AUX + 0x480, 4 tiles = 0x80 B: 2 empty + 2 filled)
+    local column_cells = gba.tiles(rom, aux_addr + 0x480, 0x80)
+
+    -- ADD button (3x2 at col 11, row 17, palette 9): selectable (AUX+0x620) + unavail (AUX+0x6E0) + hidden fill
+    local blank_dark = gba.tiles(rom, aux_addr + 62 * 0x20, 0x20)
+    local add_tiles = gba.join({
+        gba.tiles(rom, aux_addr + 0x620, 0x180),
+        blank_dark, blank_dark, blank_dark, blank_dark, blank_dark, blank_dark,
+    })
+    local add_picture = custom.picture(rom, custom.ADD_PICTURE)
+    local add_button: ButtonPictures = {
+        width = 3,
+        height = 2,
+        tiles = add_tiles,
+        sets = "other",
+        hidden = 2,
+        cursor = { x = 0x58 + 3, y = 0x8A + 3, corners = add_corners },
+        palettes = { add_picture.palette :: Palette },
+        picture = add_picture,
+        place = { x = 11, y = 17, first_tile = 0xB0, palette = 9 },
+    }
+
+    -- EXE1 3x5 slot layout (15 slots of 2x2 icons, NO per-slot code rows):
+    local window_patches: PatchList = {
+        first_tile = 0x150,
+        patches = {
+            { x = 3, y = 10, width = 2, height = 2, palette = 11, by_column = false }, -- Element (4t)
+            { x = 6, y = 10, width = 3, height = 2, palette = 11, by_column = true }, -- Power digits (6t)
+            -- 15 dealt slots (rows y=13,15,17 x cols 1,3,5,7,9, 2x2 each = 60t):
+            { x = 1, y = 13, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 3, y = 13, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 5, y = 13, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 7, y = 13, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 9, y = 13, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 1, y = 15, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 3, y = 15, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 5, y = 15, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 7, y = 15, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 9, y = 15, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 1, y = 17, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 3, y = 17, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 5, y = 17, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 7, y = 17, width = 2, height = 2, palette = 9, by_column = false },
+            { x = 9, y = 17, width = 2, height = 2, palette = 9, by_column = false },
+            -- 5 picked column icons (20t):
+            { x = 12, y = 3, width = 2, height = 2, palette = 11, by_column = false },
+            { x = 12, y = 5, width = 2, height = 2, palette = 11, by_column = false },
+            { x = 12, y = 7, width = 2, height = 2, palette = 11, by_column = false },
+            { x = 12, y = 9, width = 2, height = 2, palette = 11, by_column = false },
+            { x = 12, y = 11, width = 2, height = 2, palette = 11, by_column = false },
+            { x = 1, y = 10, width = 1, height = 2, palette = 11, by_column = true }, -- Chip code (2t)
+            { x = 1, y = 1, width = 8, height = 2, palette = 9, by_column = true }, -- Chip name (16t)
+            { x = 1, y = 3, width = 8, height = 7, palette = 10, by_column = false }, -- Chip art (56t)
+        },
+    }
+
+    -- Remap CustomWindowMap: subtract 0x27F (0x280..0x2A6 -> 0x01..0x27), set palette 9, stamp OK (0x28..0x30):
+    local map_addr = at(rom, WINDOW_MAP)
+    local map_hex: { string } = {}
+    for cell = 0, MAP_CELLS - 1 do
+        local col = cell % 15
+        local row = cell // 15
+        local v: number
+        if col == 5 and (row == 10 or row == 11) then
+            v = 0x9027
+        elseif col >= 11 and col <= 13 and row >= 14 and row <= 16 then
+            v = 0x9028 + 3 * (row - 14) + (col - 11)
+        else
+            local raw = rom:u16(map_addr + 2 * cell)
+            local tile = band(raw, 0x3FF)
+            local flips = band(raw, 0x0C00)
+            local rel = if tile >= 0x280 then tile - 0x27F else tile
+            v = bor(0x9000, flips, rel)
+        end
+        table.insert(map_hex, string.format("%02x%02x", band(v, 0xFF), rshift(v, 8)))
+    end
+    local window_map = gba.map(bytes.hex(table.concat(map_hex)), 0, MAP_CELLS)
+
+    -- Populate BG11 (`icon_palette`) unused slots {3,4,5,15} for codes/digits & use slots 10..15 for elements:
+    local icon_pal = clone_palette(palette(rom, at(rom, ICON_PALETTE)))
+    icon_pal[4] = raw_frame_pal[4] -- index 3 (`detail_blank`): #282828 dark charcoal
+    icon_pal[5] = raw_frame_pal[6] -- index 4: white/cream text face
+    icon_pal[6] = raw_frame_pal[3] -- index 5: gray outline/shadow
+    icon_pal[16] = raw_frame_pal[5] -- index 15: yellow highlight
+
+    local elem_icons: { Tiles } = {}
+    local elem_colors: { { number } } = {}
+    local elem_base = at(rom, ELEMENT_ICONS)
+    for _, rom_el in FAMILY_TO_ROM_ELEMENT do
+        local extras = ELEM_EXTRA_NIBBLES[rom_el]
+        local remap: { [number]: number } = { [2] = 10, [10] = 11, [15] = 12 }
+        local cols: { number } = { raw_frame_pal[3], raw_frame_pal[11], raw_frame_pal[16], icon_pal[14], icon_pal[15], icon_pal[16] }
+        for k, nib in extras do
+            remap[nib] = 13 + (k - 1)
+            cols[4 + (k - 1)] = raw_frame_pal[nib + 1]
+        end
+        table.insert(elem_icons, remap_tiles(rom, elem_base + 0x80 * rom_el, 0x80, remap))
+        table.insert(elem_colors, cols)
+    end
+
+    -- Power digits (AUX + 0x1C0): nibbles [1,2,3,5,6] -> keep 3=detail_blank, map {1->5, 2->5, 5->15, 6->4}:
+    local digits_remap: { [number]: number } = { [1] = 5, [2] = 5, [5] = 15, [6] = 4 }
+    local digits_strip = gba.join({
+        remap_tiles(rom, aux_addr + 0x1C0, 0x40 * 10, digits_remap),
+        remap_tiles(rom, aux_addr + 0x440, 0x40, digits_remap),
+    })
+
+    -- Codes (26 letters 'A'..'Z' + blank for '*' and blank): nibbles [3,4] -> keep 3=detail_blank, 4->4:
+    local blank_code = gba.tiles(rom, aux_addr + 0x440, 0x40)
+    local codes_strip = gba.join({
+        gba.tiles(rom, at(rom, CUSTOM_CODES), 0x40 * 26),
+        blank_code,
+        blank_code,
+    })
+
+    -- Cursor (0 = chip slot, 3x 8x8 -> padded or kept) & OK/ADD corners:
+    local slot_cursor_word_pal = palette(rom, at(rom, CURSOR_PALETTE))
+    local emblem: WindowEmblem = {
+        x = 12,
+        y = 0,
+        width = 2,
+        height = 3,
+        first_tile = 63,
+        tiles = custom.tiles(rom, AUX_TILES),
+        frames = {
+            gba.map(bytes.hex("3f9040904190429043904490"), 0, 6),
+            gba.map(bytes.hex("459046904790489049904a90"), 0, 6),
+            gba.map(bytes.hex("4b904c904d904e904f905090"), 0, 6),
+        },
+        steps = { [0] = 0, [1] = 1, [2] = 2, [3] = 1, n = 4 },
+    }
+
+    local pa_pal = palette(rom, at(rom, PA_CYCLING_PAL))
+    local advance_name_colors: { { number } } = {
+        { 0, raw_frame_pal[6], raw_frame_pal[4], 0 },
+        { 0, pa_pal[8], raw_frame_pal[4], 0 },
+        { 0, pa_pal[5], raw_frame_pal[4], 0 },
+    }
+
+    local cursor_tiles = gba.join({
+        gba.tiles(rom, at(rom, hud.HUD_OBJ_TILES) + 24 * 0x20, 4 * 0x20),
+    })
+
+    return {
+        layout = {
+            column_cells = 0xC2,
+            turn_limit = 0,
+            turn_limit_palette = 9,
+            name = 0x1AC,
+            art = 0x1BC,
+            code = 0x1AA,
+            element = 0x150,
+            digits = 0x154,
+            slots = 0x15A,
+            column_icons = 0x196,
+            name_bar = 0,
+            form_names = 0,
+            slot_blank = 1,
+            detail_blank = 3,
+            empty_palette = 9,
+            ok_cursor = { x = 0x58 + 3, y = 0x72 + 3, corners = ok_corners },
+            regular = { 2, 100 },
+            column_columns = { 11, 14 },
+            column_row = 3,
+            form_names_at = { 1, 1 },
+            name_uses_dialogue_font = true,
+        },
+        labels = { { name = "chip-select", first = 0x17, last = 0x1D, top = 2, bottom = 6, letters = { 6 } } },
+        buttons = { { name = custom.ADD_BUTTON, value = add_button } },
+        window_tiles = window_tiles,
+        window_maps = { window_map },
+        window_patches = window_patches,
+        column_cells = column_cells,
+        frame_palettes = { raw_frame_pal },
+        icon_palette = icon_pal,
+        gray_palette = raw_frame_pal,
+        chip_art = chip_arts,
+        pictures = {
+            ok = custom.picture(rom, custom.OK),
+            ok_picked = custom.picture(rom, custom.OK_PICKED),
+        },
+        codes = codes_strip,
+        elements = gba.join(elem_icons),
+        element_colors = elem_colors,
+        digits = digits_strip,
+        empty_icon = gba.tiles(rom, at(rom, EMPTY_ICON), 0x80),
+        cursor = cursor_tiles,
+        cursor_palette = slot_cursor_word_pal,
+        advance_name_colors = advance_name_colors,
+        window_emblem = emblem,
+    }
+end
+
+return custom

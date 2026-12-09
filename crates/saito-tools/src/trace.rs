@@ -175,6 +175,10 @@ pub fn trace_rounds(path: &std::path::Path, content: &Arc<Content>, viewer: Opti
             let rounds = Exe4TracePlayer::load(path, content, viewer)?;
             Ok(rounds.into_iter().map(|r| (r.round_number, Box::new(r) as Box<dyn Driver>)).collect())
         }
+        exe1_compat::ROOT => {
+            let rounds = Exe1TracePlayer::load(path, content, viewer)?;
+            Ok(rounds.into_iter().map(|r| (r.round_number, Box::new(r) as Box<dyn Driver>)).collect())
+        }
         other => Err(format!("a recording of {other}: no game this frontend replays recordings of")),
     }
 }
@@ -442,6 +446,109 @@ impl Driver for Exe4TracePlayer {
     fn feed_shift(&self) -> FeedShift {
         let round = &self.round;
         // (The drawn console's own OK: its screen took it then.)
+        self.current().map_or_else(FeedShift::default, |f| match self.viewer {
+            Some(v) => feed_shift(f.frame, round.ok_of(f.frame, v as usize), round.first_ok_of(v as usize), round.link_delay()),
+            None => feed_shift(f.frame, round.local_ok(f.frame), round.first_local_ok(), round.link_delay()),
+        })
+    }
+
+    fn position(&self) -> String {
+        match self.current() {
+            Some(f) => format!("round {} frame {}", self.round_number, f.frame),
+            None => format!("round {} start", self.round_number),
+        }
+    }
+}
+
+// ---- EXE1's recordings -------------------------------------------------------
+
+/// Replays one round of an EXE1 recording (read by exe1-compat): its setup on
+/// EXE1's content, then each battle frame's buttons.
+pub struct Exe1TracePlayer {
+    round: exe1_compat::trace::Round,
+    content: Arc<Content>,
+    compat: &'static exe1_compat::Compat,
+    frames: Vec<usize>,
+    pos: usize,
+    pub round_number: usize,
+    viewer: Option<u8>,
+    layers: Option<Lockstep>,
+}
+
+impl Exe1TracePlayer {
+    pub fn load(path: &std::path::Path, content: &Arc<Content>, viewer: Option<u8>) -> Result<Vec<Exe1TracePlayer>, String> {
+        let compat = exe1_compat::Compat::exe1();
+        let mut out = Vec::new();
+        for (i, round) in exe1_compat::trace::rounds(path)?.into_iter().enumerate() {
+            round.round_setup(content, compat).map_err(|e| format!("round {}: {e}", i + 1))?;
+            let start = round.setup.frame;
+            let frames = round
+                .frames
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.frame >= start)
+                .take_while(|(_, f)| f.state[0] == 4 || f.state[0] == 8)
+                .map(|(i, _)| i)
+                .collect();
+            out.push(Exe1TracePlayer { round, content: content.clone(), compat, frames, pos: 0, round_number: i + 1, viewer, layers: None });
+        }
+        Ok(out)
+    }
+
+    fn current(&self) -> Option<&exe1_compat::trace::Frame> {
+        self.pos.checked_sub(1).and_then(|p| self.frames.get(p)).map(|&i| &self.round.frames[i])
+    }
+}
+
+impl Driver for Exe1TracePlayer {
+    fn start(&mut self) -> Battle {
+        self.pos = 0;
+        self.layers = None;
+        drawn_for(self.round.start(self.content.clone(), self.compat).unwrap_or_else(|e| panic!("round {}: {e}", self.round_number)), self.viewer)
+    }
+
+    fn next(&mut self, b: &Battle, _: PlayerTick) -> Option<Step> {
+        let &i = self.frames.get(self.pos)?;
+        let mut window = Vec::with_capacity(2);
+        if let Some(&h) = self.pos.checked_sub(1).and_then(|p| self.frames.get(p)) {
+            window.push(&self.round.frames[h]);
+        }
+        let at = window.len();
+        window.push(&self.round.frames[i]);
+        let (input, events) = self.round.tick_inputs(at, &window);
+        let input = self.layers.get_or_insert_with(|| Lockstep::new(b)).input(b, &input);
+        self.pos += 1;
+        Some(Step { input, events, frame: Some(self.round.frames[i].frame) })
+    }
+
+    fn layers(&self) -> [Option<&Layer>; 2] {
+        match &self.layers {
+            Some(l) => [Some(&l.layers[0]), Some(&l.layers[1])],
+            None => [None, None],
+        }
+    }
+
+    fn follow(&mut self, b: &Battle) {
+        if let Some(l) = &mut self.layers {
+            l.follow(b);
+        }
+    }
+
+    fn check(&self, b: &Battle) -> Vec<String> {
+        self.current().map(|f| exe1_compat::trace::compare_at(b, &self.round, &[f], 0, self.compat)).unwrap_or_default()
+    }
+
+    fn console_version(&self) -> Option<&'static str> {
+        None
+    }
+
+    fn frame_range(&self) -> Option<(u32, u32)> {
+        let f = |i: usize| self.round.frames[self.frames[i]].frame;
+        (!self.frames.is_empty()).then(|| (f(0), f(self.frames.len() - 1)))
+    }
+
+    fn feed_shift(&self) -> FeedShift {
+        let round = &self.round;
         self.current().map_or_else(FeedShift::default, |f| match self.viewer {
             Some(v) => feed_shift(f.frame, round.ok_of(f.frame, v as usize), round.first_ok_of(v as usize), round.link_delay()),
             None => feed_shift(f.frame, round.local_ok(f.frame), round.first_local_ok(), round.link_delay()),

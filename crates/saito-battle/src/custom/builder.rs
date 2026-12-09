@@ -194,6 +194,25 @@ fn find_program_advance(
         return None;
     }
     let once = once_total || pa_limit == crate::setup::PaLimit::OnceEach || library.layout().program_advances.once_a_round;
+    if library.layout().program_advances.longest_first {
+        for target_len in (3..=chips.len().min(5)).rev() {
+            for start in 0..=chips.len() - target_len {
+                let window = &chips[start..start + target_len];
+                for pa in library.program_advances() {
+                    if pa.operation_battle_only && !own_gauges {
+                        continue;
+                    }
+                    if pa.recipe.len() != target_len || !recipe_matches(&pa.recipe, window) {
+                        continue;
+                    }
+                    if !once || used.spend(library.advance_index(pa.result)) {
+                        return Some((pa.result, start, target_len));
+                    }
+                }
+            }
+        }
+        return None;
+    }
     for start in 0..chips.len().saturating_sub(2) {
         let rest = &chips[start..];
         for pa in library.program_advances() {
@@ -216,6 +235,7 @@ fn recipe_matches(recipe: &Recipe, chips: &[FolderChip]) -> bool {
     match *recipe {
         Recipe::Sequence(ref ids) => chips.iter().zip(ids).all(|(c, &id)| c.id == id),
         Recipe::CodeRun { chip, .. } => chips.iter().all(|c| c.id == chip) && codes_run(chips),
+        Recipe::CodedSequence(ref items) => chips.len() == items.len() && chips.iter().zip(items).all(|(c, req)| c.id == req.id && c.code == req.code),
     }
 }
 
@@ -659,5 +679,83 @@ mod tests {
         assert_eq!(cleared_pa_bonus.hand.ids[..3], ids([GAIA, 0x140, NONE]));
         assert_eq!(cleared_pa_bonus.hand.damage[0], 100);
         assert_eq!(cleared_pa_bonus.hand.attack_bonus[..2], [0, 0]);
+    }
+
+    #[test]
+    fn coded_sequence_and_longest_first_scan_5_then_4_then_3() {
+        let mut lib = library();
+        lib.layout.program_advances.longest_first = true;
+        lib.chips.push((0x142, chip(ChipClass::ProgramAdvance, EVERY_CODE, ChipFlags::HAS_DAMAGE, 500)));
+        lib.chips.push((0x143, chip(ChipClass::ProgramAdvance, EVERY_CODE, ChipFlags::HAS_DAMAGE, 400)));
+        lib.program_advances = vec![
+            ProgramAdvance {
+                result: ChipHandle(0x141),
+                recipe: Recipe::CodedSequence(vec![
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(0)),
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(1)),
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(2)),
+                ]),
+                operation_battle_only: false,
+            },
+            ProgramAdvance {
+                result: ChipHandle(0x143),
+                recipe: Recipe::CodedSequence(vec![
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(0)),
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(1)),
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(2)),
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(3)),
+                ]),
+                operation_battle_only: false,
+            },
+            ProgramAdvance {
+                result: ChipHandle(0x142),
+                recipe: Recipe::CodedSequence(vec![
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(0)),
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(1)),
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(2)),
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(3)),
+                    FolderChip::new(ChipHandle(CANNON), ChipCode(4)),
+                ]),
+                operation_battle_only: false,
+            },
+        ];
+
+        // 5 chips (A,B,C,D,E): longest_first prefers 5-chip PA 0x142 over 3-chip 0x141 & 4-chip 0x143
+        // even though 3-chip appears earlier in table order.
+        let five = build(
+            &[pick(CANNON, 0), pick(CANNON, 1), pick(CANNON, 2), pick(CANNON, 3), pick(CANNON, 4)],
+            1,
+            &mut ProgramAdvancesUsed::default(),
+            &lib,
+            false,
+            crate::setup::PaLimit::Default,
+            |id| lib.chip(id).damage,
+        );
+        assert_eq!(five.program_advance.map(|p| p.chip), Some(ChipHandle(0x142)));
+        assert_eq!(five.hand.ids[..2], ids([0x142, NONE]));
+
+        // 4 chips with leading unrelated pick: matches 4-chip PA 0x143 over 3-chip.
+        let four = build(
+            &[pick(QUIET, 0), pick(CANNON, 0), pick(CANNON, 1), pick(CANNON, 2), pick(CANNON, 3)],
+            1,
+            &mut ProgramAdvancesUsed::default(),
+            &lib,
+            false,
+            crate::setup::PaLimit::Default,
+            |id| lib.chip(id).damage,
+        );
+        assert_eq!(four.program_advance.map(|p| p.chip), Some(ChipHandle(0x143)));
+
+        // Reversed code order (C,B,A) must NOT match CodedSequence.
+        let reversed = build(
+            &[pick(CANNON, 2), pick(CANNON, 1), pick(CANNON, 0)],
+            1,
+            &mut ProgramAdvancesUsed::default(),
+            &lib,
+            false,
+            crate::setup::PaLimit::Default,
+            |id| lib.chip(id).damage,
+        );
+        assert_eq!(reversed.program_advance, None);
     }
 }

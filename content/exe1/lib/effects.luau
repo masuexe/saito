@@ -1,0 +1,18 @@
+--!strict
+-- EXE1 shared one-shot battle effects (all sprite anim indices verified in bn1.gba).
+
+local DELETION = asset.sprite("deletion")
+local HEAL = asset.sprite("heal")
+local PUFF = asset.sprite("small-puff")
+local EXPLOSION = asset.sprite("explosion")
+local WIDE_SLASH = asset.sprite("wide-slash")
+
+return {
+    deletion = new.effect { id = "deletion", sprite = DELETION, anim = 0, palette = 0, steps = 20 },
+    heal = new.effect { id = "heal", sprite = HEAL, anim = 0, palette = 0, steps = 12 },
+    cut_in_flash = new.effect { id = "cut-in-flash", sprite = PUFF, anim = 0, palette = 0, steps = 12 },
+    trap_mark = new.effect { id = "trap-mark", sprite = PUFF, anim = 1, palette = 0, steps = 16 },
+    burst = new.effect { id = "burst", sprite = EXPLOSION, anim = 0, palette = 0, steps = 16 },
+    muzzle_flash = new.effect { id = "muzzle-flash", sprite = PUFF, anim = 0, palette = 0, steps = 8 },
+    wide_slash = new.effect { id = "wide-slash", sprite = WIDE_SLASH, anim = 0, palette = 0, steps = 10 },
+}

@@ -737,9 +737,12 @@ pub fn pack_letters(c: &Content, hud: &Hud, a: &CustomScreen, text: &crate::stri
     }
     let cl = &a.letters;
     need(cl.digits.is_some(), "the chip window's damage digits", p);
-    for (what, set) in [("the chip window's", &cl.codes), ("the slots'", &cl.slot_codes)] {
-        // (A to Z, then '*'.)
-        need((0..27).all(|k| set.glyphs.get(k).is_some_and(Option::is_some)), &format!("{what} chip codes"), p);
+    let has_star = c.defs.chips.iter().any(|d| d.record.codes.contains(&saito_battle::content::ChipCode::ASTERISK));
+    let needed_codes = if has_star { 27 } else { 26 };
+    need((0..needed_codes).all(|k| cl.codes.glyphs.get(k).is_some_and(Option::is_some)), "the chip window's chip codes", p);
+    let has_slot_codes = c.rules.as_ref().is_none_or(|r| r.custom_screen.chip_rows() != 3);
+    if has_slot_codes {
+        need((0..needed_codes).all(|k| cl.slot_codes.glyphs.get(k).is_some_and(Option::is_some)), "the slots' chip codes", p);
     }
     for (k, label) in a.labels.iter().enumerate() {
         if let Some(said) = text.lettering(c, &format!("window.{}", label.name)) {

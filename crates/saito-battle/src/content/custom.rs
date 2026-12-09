@@ -94,12 +94,42 @@ impl ScreenKey {
     }
 }
 
+/// Maximum total slots across all supported Custom Screen layouts:
+/// 2-row (`0..=9`, `10` = OK, `11` = Special) and 3-row EXE1 (`12..=16` = row 3).
+pub const MAX_CUSTOM_SLOTS: usize = 17;
+
+/// How the custom screen's `ADD` button modifies the folder and hand size.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
+pub enum AddMode {
+    /// EXE2/EXE3: discards picked chips permanently and expands `hand_size` up to `10`
+    /// for the rest of the round.
+    #[default]
+    DiscardPermanent,
+    /// EXE1 (`AREE 0x08015C34`): discards `0` chips, sends an empty hand for the round,
+    /// temporarily adds `step` (`+5`) slots up to `max_hand` (`15`), and resets to base
+    /// on the next turn after confirming `>= 1` chip.
+    TemporaryExpand { step: u8, max_hand: u8 },
+}
+
+impl AddMode {
+    pub const fn max_hand_size(self) -> u8 {
+        match self {
+            AddMode::DiscardPermanent => 10,
+            AddMode::TemporaryExpand { max_hand, .. } => max_hand,
+        }
+    }
+}
+
 /// The custom screen's slot grid (`dword_802A7CC`) and the lists its
 /// neighbor fix-up scans (`sub_8027F42`): slots 0-4 are the top row,
-/// 5-9 the bottom row, 10 OK and 11 the special button under it.
+/// 5-9 the second row, 10 OK, 11 the special button under it, and
+/// 12-16 the third row when `chip_rows() == 3`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct CustomScreenLayout {
-    pub slots: [SlotLayout; 12],
+    pub slots: [SlotLayout; MAX_CUSTOM_SLOTS],
+    /// How `ADD` expands hand capacity.
+    pub add_mode: AddMode,
     /// Where the next slot to the left is looked for: from the top row
     /// and OK, and from the bottom row and slot 11.
     pub left_scan_top: Vec<u8>,
@@ -108,8 +138,8 @@ pub struct CustomScreenLayout {
     pub right_scan_top: Vec<u8>,
     pub right_scan_bottom: Vec<u8>,
     /// By slot: where its left and right scans start in their lists.
-    pub left_scan_start: [u8; 12],
-    pub right_scan_start: [u8; 12],
+    pub left_scan_start: [u8; MAX_CUSTOM_SLOTS],
+    pub right_scan_start: [u8; MAX_CUSTOM_SLOTS],
     /// The re-deal (`sub_8029788`): by how many of the hand's chips it deals
     /// again, how many of them stay in the hand (`byte_80298C8`: EXE6's are
     /// all zeros, as none listed; EXE5's 0x080254C8).
@@ -363,6 +393,11 @@ pub struct ProgramAdvanceRules {
     /// tick only starts it and whose end takes a tick more (EXE6's
     /// `sub_802B734`: `sub_802B75C`, `sub_802B766`).
     pub in_screen_state: bool,
+    /// EXE1 (`PA_ScanWindow`, `0x0807C7B0`): try longer windows (`5 -> 4 -> 3`)
+    /// first across the selection before checking shorter sub-windows so a 5-chip
+    /// or 4-chip PA beats an earlier 3-chip PA.
+    #[serde(default)]
+    pub longest_first: bool,
 }
 
 /// Until when a player's console says its custom screen is open.
@@ -406,17 +441,35 @@ impl TalkingCharacters {
     }
 }
 
+impl CustomScreenLayout {
+    /// Number of chip rows shown on the left tray (`2` for EXE2–6, `3` for EXE1).
+    pub fn chip_rows(&self) -> u8 {
+        if self.slots[12..].iter().any(|s| s.kind == TemplateSlot::ChipPosition) { 3 } else { 2 }
+    }
+
+    /// Maximum dealt chip slots supported by this layout (`10` or `15`).
+    pub fn chip_slot_capacity(&self) -> u8 {
+        if self.chip_rows() == 3 { 15 } else { 10 }
+    }
+
+    /// Maximum hand size reachable through `ADD`.
+    pub fn max_hand_size(&self) -> u8 {
+        self.add_mode.max_hand_size()
+    }
+}
+
 impl Default for CustomScreenLayout {
     fn default() -> CustomScreenLayout {
         let slot = SlotLayout { kind: TemplateSlot::Hidden, moves: SlotMoves::Neighbors { vertical: 0, left: 0, right: 0 } };
         CustomScreenLayout {
             slots: std::array::from_fn(|_| slot.clone()),
+            add_mode: AddMode::default(),
             left_scan_top: Vec::new(),
             left_scan_bottom: Vec::new(),
             right_scan_top: Vec::new(),
             right_scan_bottom: Vec::new(),
-            left_scan_start: [0; 12],
-            right_scan_start: [0; 12],
+            left_scan_start: [0; MAX_CUSTOM_SLOTS],
+            right_scan_start: [0; MAX_CUSTOM_SLOTS],
             redeal_kept: Vec::new(),
             emblem_at_window_return: false,
             chatbox_commands_wait_for_text: false,
@@ -430,6 +483,7 @@ impl Default for CustomScreenLayout {
                 keeps_regular: true,
                 clears_past_end: false,
                 in_screen_state: false,
+                longest_first: false,
             },
             modifier_passes_regular: false,
             giga_holdback: true,
@@ -464,6 +518,8 @@ pub enum PaRecipe {
     /// These chips (by key) in this order, whatever their codes
     /// (`sub_802961A`).
     Sequence(Vec<String>),
+    /// Exact `(chip, code)` pairs in pick order (EXE1 `ProgramAdvanceTable`).
+    CodedSequence(Vec<CodedChip>),
 }
 
 impl PaRecipe {
@@ -472,6 +528,7 @@ impl PaRecipe {
         match self {
             PaRecipe::CodeRun { count, .. } => *count as usize,
             PaRecipe::Sequence(ids) => ids.len(),
+            PaRecipe::CodedSequence(items) => items.len(),
         }
     }
 
@@ -498,6 +555,8 @@ pub enum Recipe {
     CodeRun { chip: ChipHandle, count: u8 },
     /// These chips in this order, whatever their codes.
     Sequence(Vec<ChipHandle>),
+    /// Exact `(chip, code)` pairs in pick order (EXE1).
+    CodedSequence(Vec<crate::custom::FolderChip>),
 }
 
 impl Recipe {
@@ -506,6 +565,7 @@ impl Recipe {
         match self {
             Recipe::CodeRun { count, .. } => *count as usize,
             Recipe::Sequence(ids) => ids.len(),
+            Recipe::CodedSequence(items) => items.len(),
         }
     }
 

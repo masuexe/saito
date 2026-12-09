@@ -1,0 +1,37 @@
+# EXE1's 17 battle backgrounds and 12 NetBattle arenas (`AREE` 0x080050F4).
+
+stage = "comp"
+
+link_battle = [
+    "comp",
+    "school-comp",
+    "waterworks-comp",
+    "traffic-comp",
+    "power-plant-comp",
+    "www-comp",
+    "internet",
+    "lans-pc",
+    "dexs-pc",
+    "mayls-pc",
+    "yais-pc",
+    "rocket-comp",
+]
+
+[backgrounds]
+comp = { music = "operation" }
+school-comp = { music = "operation" }
+waterworks-comp = { music = "operation" }
+traffic-comp = { music = "operation" }
+power-plant-comp = { music = "operation" }
+www-comp = { music = "net-battle" }
+internet = { music = "operation" }
+lans-pc = { music = "operation" }
+dexs-pc = { music = "operation" }
+mayls-pc = { music = "operation" }
+yais-pc = { music = "operation" }
+sals-comp = { music = "net-battle" }
+gov-comp = { music = "operation" }
+restaurant-comp = { music = "operation" }
+antique-comp = { music = "net-battle" }
+fish-stand-comp = { music = "net-battle" }
+rocket-comp = { music = "final-battle" }

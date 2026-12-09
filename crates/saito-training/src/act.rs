@@ -230,7 +230,7 @@ impl Picked {
         Picked {
             selected: screen.selected,
             selection: screen.selection,
-            states: screen.slots.map(|s| s.state),
+            states: std::array::from_fn(|i| screen.slots[i].state),
             phase: std::mem::discriminant(&screen.phase),
             form: screen.form,
             cursor,

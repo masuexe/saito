@@ -1,0 +1,182 @@
+language = "en"
+
+[game]
+name = "BN1"
+
+[battle_themes]
+operation = "Operation!"
+net-battle = "Net Battle"
+final-battle = "VS. LifeVirus"
+
+[backgrounds]
+comp = { name = "Comp" }
+school-comp = { name = "School Comp" }
+waterworks-comp = { name = "Waterworks Comp" }
+traffic-comp = { name = "Traffic Comp" }
+power-plant-comp = { name = "Power Plant Comp" }
+www-comp = { name = "WWW Comp" }
+internet = { name = "Internet" }
+lans-pc = { name = "Lan PC" }
+dexs-pc = { name = "Dex PC" }
+mayls-pc = { name = "Mayl PC" }
+yais-pc = { name = "Yai PC" }
+sals-comp = { name = "Sal Comp" }
+gov-comp = { name = "Gov Comp" }
+restaurant-comp = { name = "Restaurant Comp" }
+antique-comp = { name = "Antique Comp" }
+fish-stand-comp = { name = "Fish Stand Comp" }
+rocket-comp = { name = "Rocket Comp" }
+
+[builds]
+"armor" = "Armor"
+"armor.normal" = "Normal"
+"armor.heat" = "HeatArmr"
+"armor.aqua" = "AquaArmr"
+"armor.wood" = "WoodArmr"
+"hp" = "Max HP"
+"buster_attack" = "Buster Attack"
+"buster_rapid" = "Buster Rapid"
+"buster_charge" = "Buster Charge"
+
+[rulesets]
+unrestricted = "Unrestricted"
+
+[navis.megaman]
+name = "MegaMan"
+long_name = "MegaMan"
+run_message = "Cannot run from NetBattle"
+
+[forms.base]
+name = "Normal"
+long_name = "Normal Armor"
+description = "Standard MegaMan form"
+
+[forms.heat]
+name = "HeatArmr"
+long_name = "Heat Armor"
+description = "Halves non-Aqua hits"
+
+[forms.aqua]
+name = "AquaArmr"
+long_name = "Aqua Armor"
+description = "Halves non-Elec hits"
+
+[forms.wood]
+name = "WoodArmr"
+long_name = "Wood Armor"
+description = "Halves non-Fire hits"
+
+[chips.zeroed]
+name = "Buster"
+long_name = "MegaBuster"
+description = "Empty chip slot"
+
+[chips.invalid]
+name = "Invalid"
+long_name = "Invalid"
+description = "Illegal chip selection"
+
+[chips.cannon]
+name = "Cannon"
+long_name = "Cannon"
+description = "Cannon attack to 1 enemy"
+
+[chips.sword]
+name = "Sword"
+long_name = "Sword"
+description = "Cut enemies 1sq ahead"
+
+[chips.wideswrd]
+name = "WideSwrd"
+long_name = "WideSword"
+description = "Cut 3sq vertical column"
+
+[chips.longswrd]
+name = "LongSwrd"
+long_name = "LongSword"
+description = "Cut 2sq forward reach"
+
+[chips.fireswrd]
+name = "FireSwrd"
+long_name = "FireSword"
+description = "Fire cut 3sq column"
+
+[chips.elecswrd]
+name = "ElecSwrd"
+long_name = "ElecSword"
+description = "Elec cut 3sq column"
+
+[chips.aquaswrd]
+name = "AquaSwrd"
+long_name = "AquaSword"
+description = "Aqua cut 3sq column"
+
+[chips.firetowr]
+name = "FireTowr"
+long_name = "FireTower"
+description = "Fire wave across row"
+
+[chips.aquatowr]
+name = "AquaTowr"
+long_name = "AquaTower"
+description = "Aqua wave across row"
+
+[chips.woodtowr]
+name = "WoodTowr"
+long_name = "WoodTower"
+description = "Wood wave across row"
+
+[chips.recov10]
+name = "Recov10"
+long_name = "Recover 10"
+description = "Recovers 10 HP"
+
+[chips.steal]
+name = "Steal"
+long_name = "Steal"
+description = "Steals left enemy area"
+
+[chips.escape]
+name = "Escape"
+long_name = "Escape"
+description = "Battle escape chip"
+
+[chips.slogauge]
+name = "SloGauge"
+long_name = "Slow Gauge"
+description = "Custom gauge slows down"
+
+[chips.fstgauge]
+name = "FstGauge"
+long_name = "Fast Gauge"
+description = "Custom gauge speeds up"
+
+[chips.barrier]
+name = "Barrier"
+long_name = "Barrier"
+description = "Nullifies 1 enemy hit"
+
+[chips.roll]
+name = "Roll"
+long_name = "Roll"
+description = "Attack and recover HP"
+
+[chips.gutsman]
+name = "GutsMan"
+long_name = "GutsMan"
+description = "Cracks enemy area panels"
+
+[chips.z-canon1]
+name = "Z-Canon1"
+long_name = "Zeta Cannon 1"
+description = "Rapid Cannon attack"
+
+[chips.o-canon1]
+name = "O-Canon1"
+long_name = "Omega Cannon 1"
+description = "Long rapid Cannon attack"
+
+[chips.b-sword]
+name = "B-Sword"
+long_name = "Beta Sword"
+description = "Rapid Sword slashes"

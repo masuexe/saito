@@ -87,7 +87,7 @@ fn read(games: &[&str]) -> saito_battle::Content {
 /// collision type once).
 #[test]
 fn exe6_content_has_no_definition_errors() {
-    for game in ["exe2", "exe6"] {
+    for game in ["exe1", "exe2", "exe6"] {
         let mut c = read(&[game]);
         c.define().unwrap_or_else(|e| panic!("content/{game}: {e}"));
         let mut r = Report::default();
@@ -133,12 +133,16 @@ fn the_strings_name_the_contents_definitions_and_are_not_hashed() {
     let mut two = read(&["exe2"]);
     two.define().unwrap_or_else(|e| panic!("content/exe2: {e}"));
     saito_content::locale::check_games(dir, &two, None, &mut r);
+    let mut one = read(&["exe1"]);
+    one.define().unwrap_or_else(|e| panic!("content/exe1: {e}"));
+    saito_content::locale::check_games(dir, &one, None, &mut r);
     // The library orders (content/<game>/library.toml) name the games' own
     // definitions, each once, in sections their classes fit.
     saito_content::library::check_games(dir, &c, &mut r);
     saito_content::library::check_games(dir, &five, &mut r);
     saito_content::library::check_games(dir, &two, &mut r);
-    for game in ["exe2", "exe5", "exe6"] {
+    saito_content::library::check_games(dir, &one, &mut r);
+    for game in ["exe1", "exe2", "exe5", "exe6"] {
         assert!(saito_content::library::load(&dir.join(game)).unwrap().is_some(), "content/{game} has no library.toml");
     }
     // What the check refuses: a chip of another class, a key twice, a key

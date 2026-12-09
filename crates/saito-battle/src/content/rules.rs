@@ -107,6 +107,11 @@ pub struct FlowRules {
     /// only updates `dimmed_pad`, preserving B's release edge until the first undimmed tick).
     #[serde(default = "default_true")]
     pub dimmed_updates_pad: bool,
+    /// Optional 1-based custom screen turn at which a link battle immediately
+    /// ends in a Draw after custom exchange without a Damage Judge (EXE1 turn 16,
+    /// `AREE 0x080061AC`). Defaults to `None`.
+    #[serde(default)]
+    pub turn_draw: Option<u8>,
 }
 
 /// Low-HP alarm cadence (`FlowRules::low_hp_sound`).

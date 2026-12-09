@@ -1,0 +1,13 @@
+# EXE1's 3 active panel states (only Normal, Cracked, and Broken exist in AREE/AREJ; verified from PanelBlockOffsets 0x08006624).
+
+[types.0]
+name = "normal"
+flags = 0x01
+
+[types.1]
+name = "cracked"
+flags = 0x04
+
+[types.2]
+name = "broken"
+flags = 0x00

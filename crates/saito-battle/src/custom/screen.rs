@@ -23,16 +23,24 @@ use crate::kinds::player::Emotion;
 use crate::content::FormTraits;
 use crate::setup::NaviStats;
 
-/// Slots: 0-4 the top row, 5-9 the bottom row, then these two.
+/// Standard 2-row slot count (`0..=4` top row, `5..=9` bottom row, `10` OK, `11` Special).
 pub const SLOTS: usize = 12;
+/// Maximum slot count including EXE1's third chip row (`12..=16`).
+pub const MAX_SLOTS: usize = crate::content::MAX_CUSTOM_SLOTS;
 /// The OK button, at the right end of the top row.
 pub const OK_SLOT: u8 = 10;
-/// The button under OK (Beast Out).
+/// The button under OK (Beast Out / ADD).
 pub const SPECIAL_SLOT: u8 = 11;
 /// Chips (and Beast Out) a player can pick per screen.
 pub const MAX_SELECTIONS: usize = 5;
 /// Maximum hand size reachable through EXE3's ADD mode expansion.
 pub const MAX_ADD_HAND_SIZE: u8 = 10;
+
+/// Map a dealt hand index (`0..15`) to its slot index (`0..=9` rows 0-1, `12..=16` row 2).
+#[inline]
+pub const fn chip_slot(index: u8) -> u8 {
+    if index < 10 { index } else { index + 2 }
+}
 /// The entries a form list's window shows at most (EXE6's Cross window:
 /// a version's five Crosses).
 pub const FORM_LIST_ENTRIES: usize = 5;
@@ -329,7 +337,7 @@ pub enum Request {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Screen {
     pub phase: Phase,
-    pub slots: [Slot; SLOTS],
+    pub slots: [Slot; MAX_SLOTS],
     /// The slot of the rules' button whose `pressed` runs (the choice's
     /// slot: what `custom.cursor_state`, `custom.pick`, `custom.sacrifice`
     /// and `custom.redeal` mean), while it runs.
@@ -381,7 +389,7 @@ pub struct Screen {
     pub look: ScreenLook,
     /// The chips the side's rules offer as the screen deals (`custom.offer`),
     /// by slot: the slots show them once laid out.
-    pub offers: [Option<Offer>; SLOTS],
+    pub offers: [Option<Offer>; MAX_SLOTS],
     /// The member of the party the screen is for, where the player switched
     /// to another than the one on the field (EXE5 DS's screen +0x10, the
     /// screen's navi): OK asks the turn's switch to it.
@@ -496,7 +504,7 @@ impl Screen {
                 marks: 0,
                 attached: None,
                 face: None,
-            }; SLOTS],
+            }; MAX_SLOTS],
             pressed: None,
             selection: [0; MAX_SELECTIONS],
             selected: 0,
@@ -513,7 +521,7 @@ impl Screen {
             hud: Banner::default(),
             fade: super::look::CLEAR_FADE,
             look: ScreenLook::new(view.late_turns, false),
-            offers: [None; SLOTS],
+            offers: [None; MAX_SLOTS],
             member: None,
         };
         // The side's rules as the screen deals, on the folder as the last
@@ -552,9 +560,9 @@ impl Screen {
     /// switch lays the slots out again (the first slot there): the player's
     /// layer's, which reads it of the screen.
     pub fn first_cursor(&self, folder: &BattleFolder, view: &PlayerView, opening: bool) -> u8 {
-        let first = (0..SLOTS as u8).find(|&s| !self.slots[s as usize].kind.is_absent()).unwrap_or(OK_SLOT);
+        let first = (0..MAX_SLOTS as u8).find(|&s| !self.slots[s as usize].kind.is_absent()).unwrap_or(OK_SLOT);
         if opening && first == 0 {
-            if let Some(s) = (0..OK_SLOT).find(|&s| self.chip_in(s, folder).is_some_and(|c| is_dark(within_limit(c, view), view))) {
+            if let Some(s) = (0..10u8).chain(12..MAX_SLOTS as u8).find(|&s| self.chip_in(s, folder).is_some_and(|c| is_dark(within_limit(c, view), view))) {
                 return s;
             }
         }
@@ -587,17 +595,17 @@ impl Screen {
                 face: None,
             };
         }
-        let dealt = self.chips_left.min(self.hand_size);
+        let dealt = self.chips_left.min(self.hand_size).min(layout.chip_slot_capacity());
         for i in 0..dealt {
-            self.slots[i as usize].kind = SlotKind::Chip { index: i, regular: i == 0 && view.regular_pending };
+            self.slots[chip_slot(i) as usize].kind = SlotKind::Chip { index: i, regular: i == 0 && view.regular_pending };
         }
         // The side's rules' buttons (EXE6's: DustCross's scrap,
         // `sub_8027F10`, else ChpShufl's re-deal, `sub_80280E0`), over the
         // chips dealt; the first to claim a slot keeps it.
-        let mut taken = [false; SLOTS];
+        let mut taken = [false; MAX_SLOTS];
         for place in extras.buttons(self) {
             let cells = place.slot as usize..(place.slot + place.cells) as usize;
-            if cells.end > SLOTS || taken[cells.clone()].iter().any(|&t| t) {
+            if cells.end > MAX_SLOTS || taken[cells.clone()].iter().any(|&t| t) {
                 continue;
             }
             taken[cells].fill(true);
@@ -680,7 +688,7 @@ impl Screen {
     /// `sub_8027F42`: point neighbors that are absent at the next slot
     /// present along the row's scan list.
     fn fix_neighbors(&mut self, layout: &CustomScreenLayout) {
-        let absent = |slots: &[Slot; SLOTS], s: u8| slots[s as usize].kind.is_absent();
+        let absent = |slots: &[Slot; MAX_SLOTS], s: u8| slots[s as usize].kind.is_absent();
         for s in (0..SLOTS as u8).rev() {
             let d = self.slots[s as usize];
             if d.kind.is_absent() {
@@ -709,7 +717,7 @@ impl Screen {
 
     /// The chips dealt, by slot.
     pub fn dealt<'a>(&'a self, folder: &'a BattleFolder) -> impl Iterator<Item = (u8, FolderChip)> + 'a {
-        (0..SLOTS as u8).filter_map(move |s| self.chip_in(s, folder).map(|c| (s, c)))
+        (0..MAX_SLOTS as u8).filter_map(move |s| self.chip_in(s, folder).map(|c| (s, c)))
     }
 
     /// EXE5 DS's 0x0200C82C (state 4's check each tick): the member of the
@@ -1342,7 +1350,7 @@ impl Screen {
         self.look.play(ScreenSound::Pick);
         let full = self.selected as usize >= MAX_SELECTIONS;
         if !full {
-            for s in 0..10usize {
+            for s in (0..10usize).chain(12..MAX_SLOTS) {
                 if matches!(self.slots[s].kind, SlotKind::Chip { .. } | SlotKind::Offered(_))
                     && self.slots[s].state == SlotState::Unavailable
                 {
@@ -1371,7 +1379,7 @@ impl Screen {
     /// The rules' buttons that say (EXE6's Beast Out, `sub_8028F48`; its
     /// scrap, `sub_8028F84`), unless used up or picked.
     pub(crate) fn refresh_buttons(&mut self, extras: &mut dyn super::Extras) {
-        for s in 0..SLOTS {
+        for s in 0..MAX_SLOTS {
             if let SlotKind::Button { button, cell: ButtonCell::Only | ButtonCell::Left } = self.slots[s].kind
                 && self.slots[s].state != SlotState::Selected
                 && let Some(state) = extras.button_state(self, button)
@@ -1575,7 +1583,7 @@ impl Screen {
     /// entry, 0x0801EF4C: the chip's icon and code, selectable to look at).
     fn draw_slots(&mut self, folder: &BattleFolder, view: &PlayerView) {
         let as_it_is = view.library.layout().invalid_picks == InvalidPicks::Refused;
-        for s in 0..SLOTS as u8 {
+        for s in 0..MAX_SLOTS as u8 {
             self.look.slot_chips[s as usize] = self.chip_in(s, folder).map(|c| if as_it_is { c } else { checked(c, view) });
             self.look.slot_picked[s as usize] = self.slots[s as usize].state == SlotState::Selected;
         }
@@ -1842,9 +1850,10 @@ impl Screen {
                         folder.put_in_first_gap(*c);
                     }
                     let dealt = folder.count().min(self.hand_size as usize);
-                    for slot in self.slots[..dealt].iter_mut() {
-                        if slot.state == SlotState::Selected {
-                            slot.state = SlotState::Selectable;
+                    for i in 0..dealt {
+                        let s = chip_slot(i as u8) as usize;
+                        if s < MAX_SLOTS && self.slots[s].state == SlotState::Selected {
+                            self.slots[s].state = SlotState::Selectable;
                         }
                     }
                     self.phase = Phase::Scrapping { button, tick, done: true, scrapped, count };
@@ -1934,16 +1943,21 @@ impl Screen {
     /// How many of [`Screen::redeal_places`] are the hand's (its first
     /// walk's: the chip slots not picked, the Regular chip apart).
     fn redeal_hand_places(&self) -> usize {
-        self.slots[..(self.hand_size as usize).min(SLOTS)]
-            .iter()
-            .filter(|slot| matches!(slot.kind, SlotKind::Chip { regular: false, .. }) && slot.state != SlotState::Selected)
+        (0..self.hand_size)
+            .map(chip_slot)
+            .take_while(|&s| (s as usize) < MAX_SLOTS)
+            .filter(|&s| {
+                let slot = self.slots[s as usize];
+                matches!(slot.kind, SlotKind::Chip { regular: false, .. }) && slot.state != SlotState::Selected
+            })
             .count()
     }
 
     fn redeal_places(&self, tag_pair: Option<u8>) -> Vec<usize> {
         let mut places = Vec::new();
         let mut at = 0usize;
-        for slot in &self.slots[..(self.hand_size as usize).min(SLOTS)] {
+        for s in (0..self.hand_size).map(chip_slot).take_while(|&s| (s as usize) < MAX_SLOTS) {
+            let slot = self.slots[s as usize];
             if let SlotKind::Chip { regular, .. } = slot.kind {
                 if slot.state != SlotState::Selected && !regular {
                     places.push(at);
@@ -1971,7 +1985,7 @@ impl Screen {
         let together = self.together(None, view, folder);
         // updateCustomScreen_WhenUnselectingChip_8028EC8
         let full = self.selected as usize >= MAX_SELECTIONS;
-        for s in 0..10u8 {
+        for s in (0..10u8).chain(12..MAX_SLOTS as u8) {
             let Some(c) = self.chip_in(s, folder) else { continue };
             if self.slots[s as usize].state == SlotState::Selected {
                 continue;
@@ -2198,7 +2212,7 @@ fn hand_size(view: &PlayerView, turn: u8) -> u8 {
     }
     let n = n as u8;
     if view.round.add_bonus > 0 {
-        n.saturating_add(view.round.add_bonus).min(MAX_ADD_HAND_SIZE)
+        n.saturating_add(view.round.add_bonus).min(view.library.layout().max_hand_size())
     } else {
         n
     }

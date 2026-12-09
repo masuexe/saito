@@ -156,12 +156,13 @@ pub enum ScreenChoice {
 
 impl ScreenChoice {
     /// How many numbers the choices take, none's 0 with them.
-    pub const CODES: u32 = 50;
+    pub const CODES: u32 = 55;
 
     /// The choice's number (none is 0), below [`ScreenChoice::CODES`].
     pub const fn code(self) -> u32 {
         match self {
-            ScreenChoice::Pick(s) => 1 + (s as u32 % 12),
+            ScreenChoice::Pick(s) if s < 12 => 1 + s as u32,
+            ScreenChoice::Pick(s) => 50 + (s as u32 - 12) % 5,
             ScreenChoice::Press(s) => 13 + (s as u32 % 12),
             ScreenChoice::Ok => 25,
             ScreenChoice::TakeBack => 26,
@@ -183,6 +184,7 @@ impl ScreenChoice {
             32..=36 => ScreenChoice::Unpick(code as u8 - 32),
             37 => ScreenChoice::Unchoose,
             38..=49 => ScreenChoice::Release(code as u8 - 38),
+            50..=54 => ScreenChoice::Pick(12 + (code as u8 - 50)),
             _ => return None,
         })
     }
@@ -196,7 +198,7 @@ impl ScreenChoice {
             "ok" => Some(ScreenChoice::Ok),
             "take_back" => Some(ScreenChoice::TakeBack),
             "unchoose" => Some(ScreenChoice::Unchoose),
-            _ => number("pick", 11)
+            _ => number("pick", 16)
                 .map(ScreenChoice::Pick)
                 .or_else(|| number("press", 11).map(ScreenChoice::Press))
                 .or_else(|| number("form", 4).map(ScreenChoice::ChooseForm))
@@ -386,6 +388,7 @@ mod tests {
             .chain((0..5).map(ScreenChoice::Unpick))
             .chain([ScreenChoice::Unchoose])
             .chain((0..12).map(ScreenChoice::Release))
+            .chain((12..17).map(ScreenChoice::Pick))
             .collect();
         for (i, c) in all.iter().enumerate() {
             assert_eq!(ScreenChoice::from_code(c.code()), Some(*c));
@@ -400,6 +403,8 @@ mod tests {
         assert_eq!(ScreenChoice::named("unchoose"), Some(ScreenChoice::Unchoose));
         assert_eq!(ScreenChoice::named("release9"), Some(ScreenChoice::Release(9)));
         assert_eq!(ScreenChoice::named("pick3"), Some(ScreenChoice::Pick(3)));
+        assert_eq!(ScreenChoice::named("pick16"), Some(ScreenChoice::Pick(16)));
+        assert_eq!(ScreenChoice::named("pick17"), None);
         assert_eq!(ScreenChoice::named("press11"), Some(ScreenChoice::Press(11)));
         assert_eq!(ScreenChoice::named("form2"), Some(ScreenChoice::ChooseForm(2)));
         assert_eq!(ScreenChoice::named("form5"), None);

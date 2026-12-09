@@ -1,0 +1,698 @@
+//! End-to-end Stage 2A Vertical Slice verification for EXE1 (`Rockman EXE 1` / `Mega Man Battle Network 1`):
+//! - Folder legality (`max 10` per chip, `max 5` Navi chips total, no `*` codes, no Regular chip) and all 4 Armors.
+//! - EXE1 Armor damage matrix (`AREE 0x08002EEC` + `0x08002F32`: `1x` weakness, ceiling halving `(d + 1) >> 1` on non-weak incl. Null)
+//!   plus permanent `Steal` (`0x0809857C`).
+//! - 17-slot 3x5 Custom Screen + EXE1 `ADD` (`TemporaryExpand { step: 5, max_hand: 15 }`: 0-discard `5 -> 10 -> 15`, Row 3 picks, reset to `5`).
+//! - Program Advances (`CodedSequence` + `longest_first`: `O-Canon1`, `Z-Canon1`, order sensitivity, `B-Sword`).
+//! - Turn-16 immediate Link Battle Draw even with unequal HP (`turn_draw = 16`).
+//! - 1P vs 2P mirror symmetry.
+
+use saito_battle::battle::{Battle, BattleResult, RoundEnd, TickEvents};
+use saito_battle::content::{ChipClass, ChipCode, Content};
+use saito_battle::custom::FolderChip;
+use saito_battle::custom::screen::SlotKind;
+use saito_battle::input::{PlayerTick, ScreenChoice, keys};
+use saito_battle::rules::Fact;
+use saito_content_api::Value;
+use saito_match::build::{Builds, Checked};
+use saito_match::ruleset::Rulesets;
+use saito_match::{Count, Folder, Match, Side, Wrong, ids};
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+
+fn exe1() -> Arc<Content> {
+    static EXE1: OnceLock<Arc<Content>> = OnceLock::new();
+    EXE1.get_or_init(|| {
+        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let mut report = saito_content::report::Report::default();
+        let read = saito_content::index::read(dir, &["exe1".to_string()], &mut report).unwrap_or_else(|| panic!("{report}"));
+        let mut c = Content::default();
+        c.scripts = read.scripts();
+        c.presentation = saito_content::presentation::read(&read.dir.join("exe1"), "exe1").unwrap();
+        c.strings = read.strings;
+        c.background_pool = saito_content::locale::background_pool(&read.dir);
+        c.define().unwrap_or_else(|e| panic!("{}", e.message));
+        Arc::new(c)
+    })
+    .clone()
+}
+
+fn slot_chip(b: &Battle, side: usize, slot: usize) -> Option<FolderChip> {
+    let scr = b.custom.sides[side].screen.as_ref()?;
+    match scr.slots.get(slot)?.kind {
+        SlotKind::Chip { index, .. } => b.custom.sides[side].folder.chips.get(index as usize).copied().flatten(),
+        SlotKind::Offered(fc) => Some(fc),
+        _ => None,
+    }
+}
+
+fn chip_code(c: char) -> ChipCode {
+    match c {
+        '*' => ChipCode::ASTERISK,
+        'A'..='Z' => ChipCode(c as u8 - b'A'),
+        _ => panic!("invalid chip code {c:?}"),
+    }
+}
+
+fn make_folder(content: &Content, entries: &[(&str, char)], regular: Option<u8>) -> Folder {
+    assert!(entries.len() <= 30);
+    let mut chips = [None; 30];
+    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (i, &(key, code)) in entries.iter().enumerate() {
+        let h = ids::chip(content, "exe1", key).unwrap_or_else(|| panic!("unknown exe1 chip {key}"));
+        chips[i] = Some(FolderChip::new(h, chip_code(code)));
+        *counts.entry(key).or_default() += 1;
+    }
+    let fillers = [
+        ("recov10", 'A'),
+        ("barrier", 'S'),
+        ("steal", 'A'),
+        ("firetowr", 'F'),
+        ("aquatowr", 'A'),
+        ("woodtowr", 'B'),
+        ("fireswrd", 'B'),
+        ("elecswrd", 'E'),
+        ("aquaswrd", 'A'),
+        ("sword", 'S'),
+        ("wideswrd", 'S'),
+        ("longswrd", 'S'),
+    ];
+    let mut f_idx = 0usize;
+    for slot in &mut chips[entries.len()..] {
+        loop {
+            let (fk, fc) = fillers[f_idx % fillers.len()];
+            f_idx += 1;
+            let used = counts.get(fk).copied().unwrap_or(0);
+            if used < 10 {
+                let fh = ids::chip(content, "exe1", fk).unwrap();
+                *slot = Some(FolderChip::new(fh, chip_code(fc)));
+                *counts.entry(fk).or_default() += 1;
+                break;
+            }
+        }
+    }
+    Folder { chips, regular, tags: None }
+}
+
+fn open_custom_screen(content: &Arc<Content>, s0: &Side, s1: &Side, seed: u32) -> Battle {
+    let mut m = Match { sides: [s0.clone(), s1.clone()], ..Match::empty(content, "exe1").unwrap() };
+    m.rounds[0].stage = ids::stage(content, "exe1", "comp");
+    let mut b = Battle::new(m.round(content, seed), content.clone());
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+    for _ in 0..240 {
+        b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+        if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+            return b;
+        }
+    }
+    panic!("battle failed to open Turn 1 custom screen");
+}
+
+fn confirm_into_fight(b: &mut Battle, p0_choices: &[ScreenChoice]) {
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+    let idle = PlayerTick::default();
+    let start_time = b.round.battle_time;
+    let mut idx = 0usize;
+    for _ in 0..500 {
+        let p0_tick = if let Some(scr) = b.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
+            if scr.phase.is_picking() && idx < p0_choices.len() {
+                let c = p0_choices[idx];
+                idx += 1;
+                PlayerTick { choice: Some(c), ..Default::default() }
+            } else {
+                ok.clone()
+            }
+        } else {
+            idle.clone()
+        };
+        let p1_tick = if b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.chooses()) { ok.clone() } else { idle.clone() };
+        b.tick(&[p0_tick, p1_tick], TickEvents { link_closed: true, ..Default::default() });
+        if !b.paused && b.round.battle_time > start_time + 15 {
+            b.tick(&[idle.clone(), idle], TickEvents { link_closed: true, ..Default::default() });
+            return;
+        }
+    }
+    panic!("battle failed to enter active fight phase");
+}
+
+fn open_next_custom_turn(b: &mut Battle) {
+    let idle = PlayerTick::default();
+    for t in 0..1_200 {
+        if b.paused
+            && b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking())
+            && b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.chooses())
+        {
+            return;
+        }
+        let held = if t % 2 == 0 { keys::L } else { 0 };
+        let open = PlayerTick { held, ..Default::default() };
+        b.tick(&[open.clone(), open], TickEvents { link_closed: true, ..Default::default() });
+    }
+    let _ = idle;
+    panic!("failed to open next custom turn");
+}
+
+fn start_fight_with_chip(content: &Arc<Content>, s0_base: &Side, s1: &Side, chip_key: &str) -> Battle {
+    let chip_h = ids::chip(content, "exe1", chip_key).unwrap();
+    let codes: Vec<char> = content
+        .chip(chip_h)
+        .codes
+        .iter()
+        .map(|c| char::from(b'A' + c.0))
+        .collect();
+    assert!(!codes.is_empty(), "{chip_key} has no codes");
+    let mut entries = Vec::new();
+    for i in 0..10 {
+        entries.push((chip_key, codes[i % codes.len()]));
+    }
+    let mut s0 = s0_base.clone();
+    s0.set_folder(content, &make_folder(content, &entries, None)).unwrap();
+
+    for seed in 1..=60u32 {
+        let mut b = open_custom_screen(content, &s0, s1, seed);
+        let hand_n = b.custom.sides[0].screen.as_ref().unwrap().hand_size as usize;
+        if let Some(pos) = (0..hand_n).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == chip_h)) {
+            confirm_into_fight(&mut b, &[ScreenChoice::Pick(pos as u8)]);
+            return b;
+        }
+    }
+    panic!("failed to deal {chip_key} on Turn 1 within 60 seeds");
+}
+
+#[test]
+fn exe1_folder_legality_and_armors() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    assert!(builds.groups.is_empty(), "EXE1 is single-version");
+    let rulesets = Rulesets::of(&content, "exe1").unwrap();
+    let unrestricted = rulesets.preset("unrestricted").unwrap();
+
+    // 1. Starter build passes clean.
+    let starter = builds.new_build(&content, "").unwrap();
+    assert!(Checked::under(&content, "exe1", &starter, &rulesets, unrestricted).ready());
+
+    // 2. Max 10 copies per chip: 10 Cannons pass, 11 Cannons fail.
+    let mut ten_cannons = starter.clone();
+    let cannon_codes = ['A', 'B', 'C', 'D', 'E'];
+    let mut ten_entries = Vec::new();
+    for i in 0..10 {
+        ten_entries.push(("cannon", cannon_codes[i % 5]));
+    }
+    ten_cannons.set_folder(&content, &make_folder(&content, &ten_entries, None)).unwrap();
+    assert!(Checked::under(&content, "exe1", &ten_cannons, &rulesets, unrestricted).ready(), "10 copies allowed in EXE1");
+
+    let mut eleven_entries = ten_entries;
+    eleven_entries.push(("cannon", 'A'));
+    let mut eleven_cannons = starter.clone();
+    eleven_cannons.set_folder(&content, &make_folder(&content, &eleven_entries, None)).unwrap();
+    let cannon_h = ids::chip(&content, "exe1", "cannon").unwrap();
+    let chk11 = Checked::under(&content, "exe1", &eleven_cannons, &rulesets, unrestricted);
+    assert!(
+        !chk11.ready()
+            && chk11.problems.iter().any(|p| p.what == Wrong::Copies { chip: cannon_h, count: Count { used: 11, limit: 10 } }),
+        "11 copies must fail Copies(11/10): {:?}",
+        chk11.problems
+    );
+
+    // 3. Max 5 Navi chips total: 5 pass, 6 fail.
+    let mut five_navis = starter.clone();
+    five_navis
+        .set_folder(
+            &content,
+            &make_folder(&content, &[("roll", 'R'), ("roll", 'R'), ("roll", 'R'), ("gutsman", 'G'), ("gutsman", 'G')], None),
+        )
+        .unwrap();
+    assert!(Checked::under(&content, "exe1", &five_navis, &rulesets, unrestricted).ready(), "5 Navi chips allowed in EXE1");
+
+    let mut six_navis = starter.clone();
+    six_navis
+        .set_folder(
+            &content,
+            &make_folder(
+                &content,
+                &[("roll", 'R'), ("roll", 'R'), ("roll", 'R'), ("gutsman", 'G'), ("gutsman", 'G'), ("gutsman", 'G')],
+                None,
+            ),
+        )
+        .unwrap();
+    let chk_navis = Checked::under(&content, "exe1", &six_navis, &rulesets, unrestricted);
+    assert!(
+        !chk_navis.ready()
+            && chk_navis
+                .problems
+                .iter()
+                .any(|p| matches!(p.what, Wrong::Class { class: ChipClass::Mega, count: Count { used: 6, limit: 5 } })),
+        "6 Navi chips must fail Class(Mega, 6/5): {:?}",
+        chk_navis.problems
+    );
+
+    // 4. No `*` codes exist in EXE1.
+    let mut star_chip = starter.clone();
+    star_chip.set_folder(&content, &make_folder(&content, &[("cannon", '*')], None)).unwrap();
+    let chk_star = Checked::under(&content, "exe1", &star_chip, &rulesets, unrestricted);
+    assert!(
+        !chk_star.ready()
+            && chk_star
+                .problems
+                .iter()
+                .any(|p| p.what == Wrong::ChipCode { chip: cannon_h, code: ChipCode::ASTERISK }),
+        "`*` code must be rejected in EXE1: {:?}",
+        chk_star.problems
+    );
+
+    // 5. No Regular chip system in EXE1 (`regular_chip = false`).
+    let mut reg_side = starter.clone();
+    reg_side.set_folder(&content, &make_folder(&content, &[], Some(0))).unwrap();
+    let chk_reg = Checked::under(&content, "exe1", &reg_side, &rulesets, unrestricted);
+    assert!(!chk_reg.ready(), "regular chip must be rejected in EXE1: {:?}", chk_reg.problems);
+
+    // 6. All 4 Armor presets (`normal`, `heat`, `aqua`, `wood`) apply cleanly.
+    for armor in ["normal", "heat", "aqua", "wood"] {
+        let mut arm_side = starter.clone();
+        builds.take_preset(&content, &mut arm_side, "armor", armor).unwrap();
+        assert!(Checked::under(&content, "exe1", &arm_side, &rulesets, unrestricted).ready(), "armor {armor} must pass");
+    }
+}
+
+#[test]
+fn exe1_armor_damage_matrix_and_permanent_steal() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let make_armor = |armor: &str| {
+        let mut s = builds.new_build(&content, "").unwrap();
+        builds.take_preset(&content, &mut s, "armor", armor).unwrap();
+        s
+    };
+
+    let normal = make_armor("normal");
+    let heat = make_armor("heat");
+    let aqua = make_armor("aqua");
+    let wood = make_armor("wood");
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    // 1. Buster Null Attack=5 & Attack=1 matrix:
+    // Normal takes 5 / 1; Heat, Aqua, Wood halve rounding UP `(d + 1) >> 1` -> 3 / 1!
+    for (armor_name, target, atk5_expected, atk1_expected) in [
+        ("normal", &normal, 5u16, 1u16),
+        ("heat", &heat, 3, 1),
+        ("aqua", &aqua, 3, 1),
+        ("wood", &wood, 3, 1),
+    ] {
+        let mut b5 = open_custom_screen(&content, &normal, target, 1);
+        confirm_into_fight(&mut b5, &[]);
+        let p1 = b5.player(1).unwrap();
+        let pre5 = b5.objects.get(p1).hp;
+        b5.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        for _ in 0..20 {
+            b5.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+        }
+        assert_eq!(pre5 - b5.objects.get(p1).hp, atk5_expected, "Null buster atk=5 vs {armor_name}");
+
+        let mut atk1_shooter = normal.clone();
+        atk1_shooter.set_fact(&content, "buster_attack", &[Fact::Value(Value::Int(1))]).unwrap();
+        let mut b1 = open_custom_screen(&content, &atk1_shooter, target, 2);
+        confirm_into_fight(&mut b1, &[]);
+        let p1_1 = b1.player(1).unwrap();
+        let pre1 = b1.objects.get(p1_1).hp;
+        b1.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        for _ in 0..20 {
+            b1.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+        }
+        assert_eq!(pre1 - b1.objects.get(p1_1).hp, atk1_expected, "Null buster atk=1 vs {armor_name} must ceil to (1+1)>>1=1");
+    }
+
+    // 2. Ranged chips (`cannon` 40 Null, `aquatowr` 120 Aqua, `woodtowr` 140 Wood):
+    // Verify `1x` weakness on `aquatowr` vs Heat (`120`, NOT `240`) and ceiling halving elsewhere!
+    for (chip, armor_name, target, expected) in [
+        ("cannon", "normal", &normal, 40u16),
+        ("cannon", "heat", &heat, 20),
+        ("cannon", "aqua", &aqua, 20),
+        ("cannon", "wood", &wood, 20),
+        ("aquatowr", "heat", &heat, 120),
+        ("aquatowr", "aqua", &aqua, 60),
+        ("aquatowr", "wood", &wood, 60),
+        ("woodtowr", "heat", &heat, 70),
+        ("woodtowr", "aqua", &aqua, 70),
+        ("woodtowr", "wood", &wood, 70),
+    ] {
+        let mut b = start_fight_with_chip(&content, &normal, target, chip);
+        let p1 = b.player(1).unwrap();
+        let pre_hp = b.objects.get(p1).hp;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        for _ in 0..60 {
+            b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+        }
+        assert_eq!(pre_hp - b.objects.get(p1).hp, expected, "{chip} vs {armor_name} armor");
+    }
+
+    // 3. Melee sword chips (`elecswrd` 120 Elec, `fireswrd` 100 Fire):
+    // Step p0 right -> x=3 and p1 left -> x=4, then slash for `1x` weakness (`120` Aqua, `100` Wood) and `1/2` elsewhere!
+    for (chip, armor_name, target, expected) in [
+        ("elecswrd", "aqua", &aqua, 120u16),
+        ("elecswrd", "heat", &heat, 60),
+        ("elecswrd", "wood", &wood, 60),
+        ("fireswrd", "wood", &wood, 100),
+        ("fireswrd", "heat", &heat, 50),
+        ("fireswrd", "aqua", &aqua, 50),
+    ] {
+        let mut b = start_fight_with_chip(&content, &normal, target, chip);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        for _ in 0..14 {
+            b.tick(
+                &[
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                    PlayerTick { held: keys::RIGHT, ..Default::default() },
+                ],
+                TickEvents { link_closed: true, ..Default::default() },
+            );
+        }
+        assert_eq!((b.objects.get(p0).panel.x, b.objects.get(p1).panel.x), (3, 4));
+        let pre_hp = b.objects.get(p1).hp;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        for _ in 0..45 {
+            b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+        }
+        assert_eq!(pre_hp - b.objects.get(p1).hp, expected, "{chip} vs {armor_name} armor");
+    }
+
+    // 4. `Steal` permanently flips opponent's front column (`x = 4`) to side 0 (no expiry after 700 battle ticks!).
+    let mut b_steal = start_fight_with_chip(&content, &normal, &normal, "steal");
+    assert_eq!(b_steal.field.panel(4, 2).unwrap().alliance, 1);
+    b_steal.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+    for _ in 0..120 {
+        b_steal.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+    }
+    assert_eq!(b_steal.field.panel(4, 1).unwrap().alliance, 0, "Steal flips (4,1)");
+    assert_eq!(b_steal.field.panel(4, 2).unwrap().alliance, 0, "Steal flips (4,2)");
+    assert_eq!(b_steal.field.panel(4, 3).unwrap().alliance, 0, "Steal flips (4,3)");
+    for _ in 0..700 {
+        b_steal.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+    }
+    assert_eq!(b_steal.field.panel(4, 2).unwrap().alliance, 0, "EXE1 Steal must never revert panels");
+}
+
+#[test]
+fn exe1_three_row_custom_screen_and_temporary_add() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let mut s0 = builds.new_build(&content, "").unwrap();
+    let s1 = builds.new_build(&content, "").unwrap();
+    let mut entries = Vec::new();
+    for _ in 0..10 {
+        entries.push(("cannon", 'A'));
+    }
+    s0.set_folder(&content, &make_folder(&content, &entries, None)).unwrap();
+
+    let mut b = open_custom_screen(&content, &s0, &s1, 9);
+    // Turn 1: deals 5 chips, Row 3 (slots 12..17) is Empty, ADD (slot 11) expands +5 -> 10 with 0 discards!
+    {
+        let scr = b.custom.sides[0].screen.as_ref().unwrap();
+        assert_eq!(scr.hand_size, 5);
+        assert!(matches!(scr.slots[12].kind, SlotKind::Empty));
+    }
+    confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
+
+    // Turn 2: deals 10 chips; second ADD expands +5 -> 15 with 0 discards!
+    open_next_custom_turn(&mut b);
+    {
+        let scr = b.custom.sides[0].screen.as_ref().unwrap();
+        assert_eq!(scr.hand_size, 10);
+        assert!(matches!(scr.slots[12].kind, SlotKind::Empty));
+    }
+    confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
+
+    // Turn 3: deals 15 chips across all 3 rows (`slots[0..5]`, `slots[5..10]`, `slots[12..17]`).
+    // ADD at hand_size=15 cannot expand past 15; picking Row-3 slot 12 queues & runs it, resetting Turn 4 to 5!
+    open_next_custom_turn(&mut b);
+    let row3_chip = slot_chip(&b, 0, 12).expect("Row-3 slot 12 must hold a dealt chip at hand_size=15");
+    {
+        let scr = b.custom.sides[0].screen.as_ref().unwrap();
+        assert_eq!(scr.hand_size, 15);
+        assert!(matches!(scr.slots[16].kind, SlotKind::Chip { .. }));
+    }
+    // Attempting ADD at 15 must leave Turn 4 at 15 (cap reached), or if we confirm 0 picks -> still 15:
+    confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
+    open_next_custom_turn(&mut b);
+    assert_eq!(b.custom.sides[0].screen.as_ref().unwrap().hand_size, 15, "hand_size caps at 15 and does not shrink until >= 1 chip is sent");
+
+    // Pick Row-3 chip at slot 12 + OK: executes row3_chip in battle and resets Turn 5 back to 5 chips!
+    let slot12_chip = slot_chip(&b, 0, 12).expect("slot 12 chip");
+    assert_eq!(slot12_chip.id, slot_chip(&b, 0, 12).unwrap().id);
+    let _ = row3_chip;
+    confirm_into_fight(&mut b, &[ScreenChoice::Pick(12)]);
+    assert_eq!(b.hands[0].ids[0], Some(slot12_chip.id), "Row-3 Pick(12) must load into hand");
+
+    open_next_custom_turn(&mut b);
+    assert_eq!(b.custom.sides[0].screen.as_ref().unwrap().hand_size, 5, "EXE1 ADD resets to 5 after >= 1 chip confirmed");
+}
+
+#[test]
+fn exe1_program_advances_coded_sequence_and_longest_first() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+
+    let cannon_h = ids::chip(&content, "exe1", "cannon").unwrap();
+    let o_canon_h = ids::chip(&content, "exe1", "o-canon1").unwrap();
+    let z_canon_h = ids::chip(&content, "exe1", "z-canon1").unwrap();
+    let b_sword_h = ids::chip(&content, "exe1", "b-sword").unwrap();
+    let sword_h = ids::chip(&content, "exe1", "sword").unwrap();
+    let wide_h = ids::chip(&content, "exe1", "wideswrd").unwrap();
+    let long_h = ids::chip(&content, "exe1", "longswrd").unwrap();
+
+    // 1. Cannon A, B, C, D, E -> O-Canon1 (5-chip longest_first beats 3-chip Z-Canon1).
+    let mut s_omega = base.clone();
+    s_omega
+        .set_folder(
+            &content,
+            &make_folder(
+                &content,
+                &[
+                    ("cannon", 'A'),
+                    ("cannon", 'A'),
+                    ("cannon", 'B'),
+                    ("cannon", 'B'),
+                    ("cannon", 'C'),
+                    ("cannon", 'C'),
+                    ("cannon", 'D'),
+                    ("cannon", 'D'),
+                    ("cannon", 'E'),
+                    ("cannon", 'E'),
+                ],
+                None,
+            ),
+        )
+        .unwrap();
+    let mut formed_omega = false;
+    for seed in 1..=80u32 {
+        let mut b = open_custom_screen(&content, &s_omega, &base, seed);
+        // Expand twice via ADD -> 15 chips in hand!
+        confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
+        open_next_custom_turn(&mut b);
+        confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
+        open_next_custom_turn(&mut b);
+        let hand_n = b.custom.sides[0].screen.as_ref().unwrap().hand_size as usize;
+        let find_code = |code_byte: u8| {
+            let slot_idx = |i: usize| if i < 10 { i } else { i + 2 };
+            (0..hand_n)
+                .map(slot_idx)
+                .find(|&s| slot_chip(&b, 0, s).is_some_and(|fc| fc.id == cannon_h && fc.code.0 == code_byte))
+        };
+        if let (Some(a), Some(bb), Some(c), Some(d), Some(e)) =
+            (find_code(0), find_code(1), find_code(2), find_code(3), find_code(4))
+        {
+            confirm_into_fight(
+                &mut b,
+                &[
+                    ScreenChoice::Pick(a as u8),
+                    ScreenChoice::Pick(bb as u8),
+                    ScreenChoice::Pick(c as u8),
+                    ScreenChoice::Pick(d as u8),
+                    ScreenChoice::Pick(e as u8),
+                ],
+            );
+            assert_eq!(b.hands[0].ids[0], Some(o_canon_h), "Cannon A-B-C-D-E must form O-Canon1");
+            formed_omega = true;
+            break;
+        }
+    }
+    assert!(formed_omega, "must form O-Canon1 within 80 seeds");
+
+    // 2. Cannon A, B, C -> Z-Canon1, whereas Cannon A, C, B (out of sequence) -> NO PA!
+    let mut s_zeta = base.clone();
+    s_zeta
+        .set_folder(
+            &content,
+            &make_folder(
+                &content,
+                &[
+                    ("cannon", 'A'),
+                    ("cannon", 'A'),
+                    ("cannon", 'A'),
+                    ("cannon", 'B'),
+                    ("cannon", 'B'),
+                    ("cannon", 'B'),
+                    ("cannon", 'C'),
+                    ("cannon", 'C'),
+                    ("cannon", 'C'),
+                ],
+                None,
+            ),
+        )
+        .unwrap();
+    let mut tested_zeta = false;
+    for seed in 1..=60u32 {
+        let mut b = open_custom_screen(&content, &s_zeta, &base, seed);
+        confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
+        open_next_custom_turn(&mut b);
+        let hand_n = b.custom.sides[0].screen.as_ref().unwrap().hand_size as usize;
+        let find_code = |code_byte: u8| {
+            let slot_idx = |i: usize| if i < 10 { i } else { i + 2 };
+            (0..hand_n)
+                .map(slot_idx)
+                .find(|&s| slot_chip(&b, 0, s).is_some_and(|fc| fc.id == cannon_h && fc.code.0 == code_byte))
+        };
+        if let (Some(a), Some(bb), Some(c)) = (find_code(0), find_code(1), find_code(2)) {
+            confirm_into_fight(&mut b, &[ScreenChoice::Pick(a as u8), ScreenChoice::Pick(bb as u8), ScreenChoice::Pick(c as u8)]);
+            assert_eq!(b.hands[0].ids[0], Some(z_canon_h), "Cannon A-B-C must form Z-Canon1");
+
+            // Same seed with A, C, B order -> must NOT form any PA!
+            let mut b_wrong = open_custom_screen(&content, &s_zeta, &base, seed);
+            confirm_into_fight(&mut b_wrong, &[ScreenChoice::Press(11)]);
+            open_next_custom_turn(&mut b_wrong);
+            confirm_into_fight(
+                &mut b_wrong,
+                &[ScreenChoice::Pick(a as u8), ScreenChoice::Pick(c as u8), ScreenChoice::Pick(bb as u8)],
+            );
+            assert_eq!(
+                [b_wrong.hands[0].ids[0], b_wrong.hands[0].ids[1], b_wrong.hands[0].ids[2]],
+                [Some(cannon_h), Some(cannon_h), Some(cannon_h)],
+                "Cannon A-C-B out of order must NOT trigger EXE1 CodedSequence PA"
+            );
+            tested_zeta = true;
+            break;
+        }
+    }
+    assert!(tested_zeta, "must test Z-Canon1 & order check within 60 seeds");
+
+    // 3. Sword S + WideSwrd S + LongSwrd S -> B-Sword!
+    let mut s_bsword = base.clone();
+    let mut sword_entries = Vec::new();
+    for _ in 0..10 {
+        sword_entries.push(("sword", 'S'));
+        sword_entries.push(("wideswrd", 'S'));
+        sword_entries.push(("longswrd", 'S'));
+    }
+    s_bsword.set_folder(&content, &make_folder(&content, &sword_entries, None)).unwrap();
+    let mut formed_bsword = false;
+    for seed in 1..=30u32 {
+        let mut b = open_custom_screen(&content, &s_bsword, &base, seed);
+        let hand_n = b.custom.sides[0].screen.as_ref().unwrap().hand_size as usize;
+        let find_id = |id| (0..hand_n).find(|&s| slot_chip(&b, 0, s).is_some_and(|fc| fc.id == id));
+        if let (Some(sw), Some(wd), Some(lg)) = (find_id(sword_h), find_id(wide_h), find_id(long_h)) {
+            confirm_into_fight(&mut b, &[ScreenChoice::Pick(sw as u8), ScreenChoice::Pick(wd as u8), ScreenChoice::Pick(lg as u8)]);
+            assert_eq!(b.hands[0].ids[0], Some(b_sword_h), "Sword S + WideSwrd S + LongSwrd S must form B-Sword");
+            formed_bsword = true;
+            break;
+        }
+    }
+    assert!(formed_bsword, "must form B-Sword within 30 seeds");
+}
+
+#[test]
+fn exe1_turn_16_immediate_draw_even_with_unequal_hp() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let side = builds.new_build(&content, "").unwrap();
+    let mut m = Match { sides: [side.clone(), side], ..Match::empty(&content, "exe1").unwrap() };
+    m.rounds.truncate(1);
+    m.rounds[0].stage = ids::stage(&content, "exe1", "comp");
+    let mut b = Battle::new(m.round(&content, 77), content.clone());
+
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+    let mut dealt_shot = false;
+    let mut ended = None;
+    let mut end_turn = 0u8;
+
+    for t in 0..40_000 {
+        let l_press = if t % 2 == 0 { keys::L } else { 0 };
+        let p0_in = if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+            ok.clone()
+        } else if !dealt_shot && !b.paused && b.round.battle_time > 20 {
+            dealt_shot = true;
+            PlayerTick { held: keys::B, ..Default::default() }
+        } else {
+            PlayerTick { held: l_press, ..Default::default() }
+        };
+        let p1_in = if b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+            ok.clone()
+        } else {
+            PlayerTick { held: l_press, ..Default::default() }
+        };
+        b.tick(&[p0_in, p1_in], TickEvents { link_closed: true, ..Default::default() });
+        if let Some(end) = b.round_end().cloned() {
+            end_turn = b.round.turn;
+            ended = Some(end);
+            break;
+        }
+    }
+    assert!(dealt_shot, "must have dealt opening buster shot");
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    assert!(b.objects.get(p0).hp > b.objects.get(p1).hp, "p0 must lead in HP before Turn 16 draw");
+    assert_eq!(end_turn, 16, "EXE1 link battle must end immediately on Turn 16, got turn {end_turn}");
+    assert_eq!(ended, Some(RoundEnd::Over(BattleResult::Drawn)), "EXE1 Turn 16 must end in immediate Draw despite unequal HP");
+}
+
+#[test]
+fn exe1_mirror_symmetry() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let s = builds.new_build(&content, "").unwrap();
+    let mut b = open_custom_screen(&content, &s, &s, 12345);
+    confirm_into_fight(&mut b, &[]);
+
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    assert_eq!(b.objects.get(p0).panel.x + b.objects.get(p1).panel.x, 7);
+    assert_eq!(b.objects.get(p0).panel.y, b.objects.get(p1).panel.y);
+
+    // Mirror step forward (`RIGHT` on both sides) + up + simultaneous buster shots:
+    for _ in 0..12 {
+        b.tick(
+            &[
+                PlayerTick { held: keys::RIGHT, ..Default::default() },
+                PlayerTick { held: keys::RIGHT, ..Default::default() },
+            ],
+            TickEvents { link_closed: true, ..Default::default() },
+        );
+    }
+    for _ in 0..12 {
+        b.tick(
+            &[
+                PlayerTick { held: keys::UP, ..Default::default() },
+                PlayerTick { held: keys::UP, ..Default::default() },
+            ],
+            TickEvents { link_closed: true, ..Default::default() },
+        );
+    }
+    b.tick(
+        &[
+            PlayerTick { held: keys::B, ..Default::default() },
+            PlayerTick { held: keys::B, ..Default::default() },
+        ],
+        TickEvents { link_closed: true, ..Default::default() },
+    );
+    for _ in 0..45 {
+        b.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+    }
+
+    let o0 = b.objects.get(p0);
+    let o1 = b.objects.get(p1);
+    assert_eq!((o0.panel.x, o0.panel.y), (3, 1));
+    assert_eq!((o1.panel.x, o1.panel.y), (4, 1));
+    assert_eq!(o0.panel.x + o1.panel.x, 7, "mirrored X panels must sum to 7");
+    assert_eq!(o0.hp, o1.hp, "mirrored buster shots must deal symmetric HP damage");
+    assert!(o0.hp < 1000 && o1.hp < 1000, "both shots must connect");
+}

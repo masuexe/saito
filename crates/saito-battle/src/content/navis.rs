@@ -812,6 +812,10 @@ impl FormTraits {
     /// the form's fixed `weapons.charge_shot` (falling back to the form's when
     /// stats hold none).
     pub const STATS_CHARGE_SHOT: u16 = 0x2000;
+    /// EXE1 Armor damage matrix (`CalcMegaManArmorDamage`, `AREE 0x08002EEC`):
+    /// takes `1×` from weakness (no `2×`) and `(d + 1) >> 1` from all other
+    /// elements (when active element != `Null`).
+    pub const ARMOR_HALVE_NON_WEAK: u16 = 0x4000;
     pub(crate) const NAMES: &[(u32, &str)] = &[
         (0x001, "status_immune"),
         (0x002, "erases"),
@@ -827,6 +831,7 @@ impl FormTraits {
         (0x800, "emotions_as_base"),
         (0x1000, "stats_element"),
         (0x2000, "stats_charge_shot"),
+        (0x4000, "armor_halve_non_weak"),
     ];
 
     pub fn has(self, bit: u16) -> bool {

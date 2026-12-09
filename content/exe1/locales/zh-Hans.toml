@@ -1,0 +1,182 @@
+language = "zh-Hans"
+
+[game]
+name = "EXE1"
+
+[battle_themes]
+operation = "战斗开始"
+net-battle = "网络对战"
+final-battle = "VS 生命病毒"
+
+[backgrounds]
+comp = { name = "电脑世界" }
+school-comp = { name = "学校的电脑" }
+waterworks-comp = { name = "自来水厂电脑" }
+traffic-comp = { name = "交通灯电脑" }
+power-plant-comp = { name = "发电厂电脑" }
+www-comp = { name = "WWW服务器" }
+internet = { name = "因特网" }
+lans-pc = { name = "光热斗的电脑" }
+dexs-pc = { name = "迪卡欧的电脑" }
+mayls-pc = { name = "美露的电脑" }
+yais-pc = { name = "雅伊朵的电脑" }
+sals-comp = { name = "莎露玛的服务器" }
+gov-comp = { name = "科学省电脑" }
+restaurant-comp = { name = "餐厅电脑" }
+antique-comp = { name = "古董店电脑" }
+fish-stand-comp = { name = "鱼店电脑" }
+rocket-comp = { name = "火箭电脑" }
+
+[builds]
+"armor" = "装甲"
+"armor.normal" = "普通装甲"
+"armor.heat" = "火炎装甲"
+"armor.aqua" = "水流装甲"
+"armor.wood" = "木叶装甲"
+"hp" = "最大HP"
+"buster_attack" = "威力"
+"buster_rapid" = "连射"
+"buster_charge" = "蓄力"
+
+[rulesets]
+unrestricted = "无限制"
+
+[navis.megaman]
+name = "洛克人"
+long_name = "洛克人"
+run_message = "网络对战无法逃跑"
+
+[forms.base]
+name = "普通"
+long_name = "普通装甲"
+description = "标准洛克人形态"
+
+[forms.heat]
+name = "火炎装甲"
+long_name = "火炎装甲"
+description = "水以外攻击减半"
+
+[forms.aqua]
+name = "水流装甲"
+long_name = "水流装甲"
+description = "电以外攻击减半"
+
+[forms.wood]
+name = "木叶装甲"
+long_name = "木叶装甲"
+description = "火以外攻击减半"
+
+[chips.zeroed]
+name = "洛克炮"
+long_name = "洛克破坏炮"
+description = "空晶片槽位"
+
+[chips.invalid]
+name = "无效"
+long_name = "无效"
+description = "非法晶片选择"
+
+[chips.cannon]
+name = "加农炮"
+long_name = "加农炮"
+description = "攻击前方1名敌人"
+
+[chips.sword]
+name = "光剑"
+long_name = "光剑"
+description = "斩击前方1格敌人"
+
+[chips.wideswrd]
+name = "宽刃剑"
+long_name = "宽刃剑"
+description = "斩击前方纵列3格"
+
+[chips.longswrd]
+name = "长光剑"
+long_name = "长光剑"
+description = "斩击前方2格范围"
+
+[chips.fireswrd]
+name = "火焰剑"
+long_name = "火焰剑"
+description = "火属性纵列3格斩"
+
+[chips.elecswrd]
+name = "雷电剑"
+long_name = "雷电剑"
+description = "电属性纵列3格斩"
+
+[chips.aquaswrd]
+name = "流水剑"
+long_name = "流水剑"
+description = "水属性纵列3格斩"
+
+[chips.firetowr]
+name = "火炎塔"
+long_name = "火炎塔"
+description = "沿同行推进的火焰柱"
+
+[chips.aquatowr]
+name = "流水塔"
+long_name = "流水塔"
+description = "沿同行推进的水柱"
+
+[chips.woodtowr]
+name = "木叶塔"
+long_name = "木叶塔"
+description = "沿同行推进的木桩"
+
+[chips.recov10]
+name = "恢复10"
+long_name = "恢复10"
+description = "恢复10点HP"
+
+[chips.steal]
+name = "窃取"
+long_name = "地域窃取"
+description = "永久夺取敌方最左一列"
+
+[chips.escape]
+name = "逃脱"
+long_name = "逃脱"
+description = "退出当前战斗"
+
+[chips.slogauge]
+name = "缓速槽"
+long_name = "缓速槽"
+description = "减慢自定义槽充能速度"
+
+[chips.fstgauge]
+name = "快速槽"
+long_name = "快速槽"
+description = "加快自定义槽充能速度"
+
+[chips.barrier]
+name = "护盾"
+long_name = "护盾"
+description = "抵挡1次攻击"
+
+[chips.roll]
+name = "萝露"
+long_name = "萝露"
+description = "攻击敌人并恢复自身HP"
+
+[chips.gutsman]
+name = "气力人"
+long_name = "气力人"
+description = "冲击敌方全区域并产生裂缝"
+
+[chips.z-canon1]
+name = "Z加农1"
+long_name = "Z加农炮1"
+description = "无敌连射加农炮"
+
+[chips.o-canon1]
+name = "O加农1"
+long_name = "O加农炮1"
+description = "长时间无敌连射加农炮"
+
+[chips.b-sword]
+name = "B光剑"
+long_name = "B光剑"
+description = "无敌连续斩击"

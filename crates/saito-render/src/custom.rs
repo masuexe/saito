@@ -1008,6 +1008,8 @@ struct Window {
     element_framed: Option<usize>,
     /// The form list window's map it lays (`form_list_map`), if it lays one.
     form_list: Option<usize>,
+    /// True when `CustomScreenLayout::chip_rows() == 3` (EXE1 15-slot 3x5 tray without per-slot codes).
+    three_row: bool,
 }
 
 /// A slot's state as the original's byte holds it.
@@ -1200,6 +1202,7 @@ impl Window {
             buttons: Vec::new(),
             element_framed: None,
             form_list,
+            three_row: v.b.content.rules().custom_screen.chip_rows() == 3,
         };
         // sub_8026840: the window's map, with the form list's tab (EXE6's
         // Cross tab) or without; or the form list window's.
@@ -2023,30 +2026,38 @@ impl Window {
     /// their state.
     fn slots(&mut self, v: &View, problems: &mut Problems) {
         let a = v.assets;
+        let slot_count = if self.three_row { saito_battle::custom::screen::MAX_SLOTS } else { saito_battle::custom::screen::SLOTS };
         let mut at = self.layout.slots;
-        for (s, slot) in v.screen.slots.iter().enumerate() {
+        for (s, &slot) in v.screen.slots.iter().enumerate().take(slot_count) {
             let state = state_number(slot.state);
+            let chip_at = if self.three_row && is_chip_slot(s, true) {
+                self.layout.slots + 4 * visual_chip_slot(s) as u16
+            } else {
+                at
+            };
             match slot.kind {
                 SlotKind::Chip { .. } | SlotKind::Offered(_) => {
                     let Some(c) = v.screen.look.slot_chips[s] else { continue };
                     if v.screen.look.slot_picked[s] {
-                        self.tiles.put(at, &a.empty_icon);
+                        self.tiles.put(chip_at, &a.empty_icon);
                         self.empty_icon_at(s);
                     } else if let Some(icon) = v.icon(c, problems) {
-                        self.tiles.put(at, icon);
+                        self.tiles.put(chip_at, icon);
                     }
-                    // sub_8028214: the code's glyph; the special codes
-                    // show blank.
-                    match c.code.0 {
-                        0x1B | 0x1C => self.tiles.fill(at + 4, 2, self.layout.slot_blank),
-                        code => {
-                            self.tiles.put_part(at + 4, &a.slot_codes, 2 * code.min(EMPTY_SLOT_CODE) as usize, 2);
-                            if let Some(letter) = code_letter(code) {
-                                self.codes.push((at + 4, 2, letter, true, code.min(EMPTY_SLOT_CODE) as usize));
+                    if !self.three_row {
+                        // sub_8028214: the code's glyph; the special codes
+                        // show blank.
+                        match c.code.0 {
+                            0x1B | 0x1C => self.tiles.fill(at + 4, 2, self.layout.slot_blank),
+                            code => {
+                                self.tiles.put_part(at + 4, &a.slot_codes, 2 * code.min(EMPTY_SLOT_CODE) as usize, 2);
+                                if let Some(letter) = code_letter(code) {
+                                    self.codes.push((at + 4, 2, letter, true, code.min(EMPTY_SLOT_CODE) as usize));
+                                }
                             }
                         }
+                        at += 6;
                     }
-                    at += 6;
                 }
                 SlotKind::Ok | SlotKind::Button { cell: ButtonCell::Right, .. } => {}
                 SlotKind::Button { button, .. } => {
@@ -2055,13 +2066,15 @@ impl Window {
                         // 0x08024114): a chip's slot, its icon the empty
                         // one once it is used, its code blank.
                         if slot.state == SlotState::Selected {
-                            self.tiles.put(at, &a.empty_icon);
+                            self.tiles.put(chip_at, &a.empty_icon);
                             self.empty_icon_at(s);
                         } else if let Some((icon, _)) = crate::lookups::chip_icon(&v.graphics, &v.b.content, chip, problems) {
-                            self.tiles.put(at, icon);
+                            self.tiles.put(chip_at, icon);
                         }
-                        self.tiles.fill(at + 4, 2, self.layout.slot_blank);
-                        at += 6;
+                        if !self.three_row {
+                            self.tiles.fill(at + 4, 2, self.layout.slot_blank);
+                            at += 6;
+                        }
                     } else if crate::lookups::button(a, v.buttons, &v.b.content, button, problems).is_some()
                         && let Some(look) = v.button_look(button)
                     {
@@ -2078,20 +2091,24 @@ impl Window {
                             // (The slots after it start past its tiles; the
                             // special slot is the last.)
                             None => {
-                                self.tiles.put_part(at, &look.pack.tiles, look.set(state), look.count);
-                                self.buttons_laid.push((at, look.count, name, set));
-                                self.buttons.push((at, look.count));
-                                at += look.count as u16;
+                                self.tiles.put_part(chip_at, &look.pack.tiles, look.set(state), look.count);
+                                self.buttons_laid.push((chip_at, look.count, name, set));
+                                self.buttons.push((chip_at, look.count));
+                                if !self.three_row {
+                                    at += look.count as u16;
+                                }
                             }
                         }
                     }
                 }
                 SlotKind::Empty => {
-                    self.tiles.put(at, &a.empty_icon);
+                    self.tiles.put(chip_at, &a.empty_icon);
                     self.empty_icon_at(s);
-                    self.tiles.put_part(at + 4, &a.slot_codes, 2 * EMPTY_SLOT_CODE as usize, 2);
-                    self.blank_plates.push(at + 4);
-                    at += 6;
+                    if !self.three_row {
+                        self.tiles.put_part(at + 4, &a.slot_codes, 2 * EMPTY_SLOT_CODE as usize, 2);
+                        self.blank_plates.push(at + 4);
+                        at += 6;
+                    }
                 }
                 // (The special slot's button's hidden look, if it has one;
                 // else the window's fill, as a hidden slot's.)
@@ -2111,16 +2128,21 @@ impl Window {
                             }
                         }
                     }
-                    None => self.tiles.fill(at, 6, self.layout.slot_blank),
+                    None if !self.three_row => self.tiles.fill(at, 6, self.layout.slot_blank),
+                    None => {}
                 },
                 SlotKind::Hidden => {
-                    self.tiles.fill(at, 6, self.layout.slot_blank);
-                    at += 6;
+                    if self.three_row {
+                        self.tiles.fill(chip_at, 4, self.layout.slot_blank);
+                    } else {
+                        self.tiles.fill(at, 6, self.layout.slot_blank);
+                        at += 6;
+                    }
                 }
             }
         }
-        // The icons' palettes (the 2x2 icon cells of slots 0-9).
-        for s in 0..10usize {
+        // The icons' palettes (the 2x2 icon cells of all chip slots).
+        for s in (0..slot_count).filter(|&s| is_chip_slot(s, self.three_row)) {
             let slot = v.screen.slots[s];
             // (The empty icon in the game's graphics' palette for it: EXE4's 9.)
             let empty = self.layout.empty_palette.unwrap_or(11);
@@ -2140,18 +2162,18 @@ impl Window {
                 }
                 _ => 9,
             };
-            let (x, y) = slot_cell(s);
+            let (x, y) = slot_cell_in(s, self.three_row);
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 self.map[(y + dy) * COLUMNS + x + dx].palette = palette;
             }
         }
     }
 
-    /// Slot `s`'s icon cells (the first ten slots': `slots`' palettes'),
+    /// Slot `s`'s icon cells (the chip slots': `slots`' palettes'),
     /// where its empty box was laid.
     fn empty_icon_at(&mut self, s: usize) {
-        if s < HAND_SLOTS {
-            self.empty_icons.push(slot_cell(s));
+        if is_chip_slot(s, self.three_row) {
+            self.empty_icons.push(slot_cell_in(s, self.three_row));
         }
     }
 
@@ -2238,9 +2260,11 @@ impl Window {
             out.push(block);
         }
         let mut boxes: Vec<crate::seat::Block> = Vec::new();
-        let (x0, y0) = slot_cell(0);
-        let (x1, y1) = slot_cell(HAND_SLOTS - 1);
-        boxes.push(inked([x0, y0, x1 + 2, y1 + 3]));
+        let (x0, y0) = slot_cell_in(0, self.three_row);
+        let last_slot = if self.three_row { saito_battle::custom::screen::MAX_SLOTS - 1 } else { HAND_SLOTS - 1 };
+        let (x1, y1) = slot_cell_in(last_slot, self.three_row);
+        let slot_h = if self.three_row { 2 } else { 3 };
+        boxes.push(inked([x0, y0, x1 + 2, y1 + slot_h]));
         boxes.extend(self.buttons.iter().filter_map(|&(first, n)| tiles_box(first..first + n as u16)).map(inked));
         boxes.push(inked(cursor_cells(&l.ok_cursor)));
         for (k, label) in assets.labels.iter().enumerate() {
@@ -2366,11 +2390,13 @@ impl Window {
     /// differences.
     fn known_icons(&self, v: &View, place: Placement, problems: &mut Problems) {
         let other = |c: FolderChip| crate::lookups::other_versions_icon(&v.graphics, v.b, c.id);
-        for (s, slot) in v.screen.slots.iter().enumerate().take(10) {
+        for s in (0..v.screen.slots.len()).filter(|&s| is_chip_slot(s, self.three_row)) {
+            let slot = v.screen.slots[s];
             let shown = matches!(slot.kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) && !v.screen.look.slot_picked[s];
             if shown && v.screen.look.slot_chips[s].is_some_and(other) {
                 // (The slot's 2x2 icon cells: `slots`.)
-                let first = self.map[(13 + 3 * (s / 5)) * COLUMNS + 1 + 2 * (s % 5)].tile;
+                let (cx, cy) = slot_cell_in(s, self.three_row);
+                let first = self.map[cy * COLUMNS + cx].tile;
                 self.known_tiles(place, first..first + 4, crate::lookups::OTHER_VERSIONS_ART, problems);
             }
         }
@@ -2390,11 +2416,13 @@ impl Window {
             return;
         }
         let mut cells: Vec<(u16, String)> = Vec::new();
-        for (s, slot) in v.screen.slots.iter().enumerate().take(10) {
+        for s in (0..v.screen.slots.len()).filter(|&s| is_chip_slot(s, self.three_row)) {
+            let slot = v.screen.slots[s];
             let shown = matches!(slot.kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) && !v.screen.look.slot_picked[s];
             if let (true, Some(c)) = (shown, v.screen.look.slot_chips[s]) {
                 // (The slot's 2x2 icon cells: `slots`.)
-                cells.push((self.map[(13 + 3 * (s / 5)) * COLUMNS + 1 + 2 * (s % 5)].tile, crate::lookups::chip_icon_mark(&v.b.content, c.id)));
+                let (cx, cy) = slot_cell_in(s, self.three_row);
+                cells.push((self.map[cy * COLUMNS + cx].tile, crate::lookups::chip_icon_mark(&v.b.content, c.id)));
             }
         }
         for i in 0..5usize {
@@ -2818,8 +2846,23 @@ const CHIP_CURSOR: CursorShape = CursorShape {
 /// in all and a row apart from the next).
 const HAND_SLOTS: usize = 10;
 
+const fn visual_chip_slot(s: usize) -> usize {
+    if s >= 12 { s - 2 } else { s }
+}
+
+const fn is_chip_slot(s: usize, three_row: bool) -> bool {
+    s < HAND_SLOTS || (three_row && s >= 12 && s < saito_battle::custom::screen::MAX_SLOTS)
+}
+
+#[cfg(test)]
 fn slot_cell(s: usize) -> (usize, usize) {
-    (1 + 2 * (s % 5), 13 + 3 * (s / 5))
+    slot_cell_in(s, false)
+}
+
+fn slot_cell_in(s: usize, three_row: bool) -> (usize, usize) {
+    let vs = visual_chip_slot(s);
+    let step = if three_row { 2 } else { 3 };
+    (1 + 2 * (vs % 5), 13 + step * (vs / 5))
 }
 
 /// The cells a cursor at `p` goes about (its corners sit 3 pixels out from
@@ -2889,7 +2932,8 @@ fn targets(v: &View, w: &Window, place: Placement) -> Vec<(Target, Rect)> {
         }
         return out;
     }
-    for (s, slot) in v.screen.slots.iter().enumerate() {
+    let slot_count = if w.three_row { saito_battle::custom::screen::MAX_SLOTS } else { saito_battle::custom::screen::SLOTS };
+    for (s, slot) in v.screen.slots.iter().enumerate().take(slot_count) {
         if slot.kind.is_absent() {
             continue;
         }
@@ -2906,9 +2950,12 @@ fn targets(v: &View, w: &Window, place: Placement) -> Vec<(Target, Rect)> {
             }),
             _ => None,
         };
-        let r = if chip || (s < HAND_SLOTS && placed_box.is_none()) {
-            let (x, y) = (16 * (s % 5) as i32 + 8, 0x68 + 0x18 * (s / 5) as i32);
-            [x, y, x + 16, y + 24]
+        let r = if chip || (is_chip_slot(s, w.three_row) && placed_box.is_none()) {
+            let vs = visual_chip_slot(s) as i32;
+            let row_step = if w.three_row { 0x10 } else { 0x18 };
+            let row_h = if w.three_row { 16 } else { 24 };
+            let (x, y) = (16 * (vs % 5) + 8, 0x68 + row_step * (vs / 5));
+            [x, y, x + 16, y + row_h]
         } else {
             let [x0, y0, x1, y1] = placed_box.unwrap_or_else(|| shape_box(x, y, &shape));
             let mid = (x0 + x1) / 2;
@@ -2985,9 +3032,12 @@ fn form_list_cursor_parts<'a>(v: &View, a: &'a CustomScreen, frame: u8) -> Vec<S
 /// (the slot's cell, `true`), or OK's or a button's own.
 fn cursor_place(v: &View, a: &CustomScreen, slot: u8) -> (i32, i32, CursorShape, bool) {
     let s = v.screen;
+    let three_row = v.b.content.rules().custom_screen.chip_rows() == 3;
     let chip = || {
-        let (col, row) = ((slot % 5) as i32, (slot / 5) as i32);
-        (16 * col + 8, 0x68 + 0x18 * row, CHIP_CURSOR, true)
+        let vs = visual_chip_slot(slot as usize) as i32;
+        let row_step = if three_row { 0x10 } else { 0x18 };
+        let (col, row) = (vs % 5, vs / 5);
+        (16 * col + 8, 0x68 + row_step * row, CHIP_CURSOR, true)
     };
     match s.slots[slot as usize].kind {
         SlotKind::Chip { .. } | SlotKind::Offered(_) | SlotKind::Empty | SlotKind::Hidden => chip(),
@@ -3648,6 +3698,7 @@ mod tests {
         assert_eq!(cursor_cells(&exe3_ok), [11, 14, 14, 17]);
         assert_eq!(cursor_cells(&exe3_add), [11, 17, 14, 19]);
         assert_eq!((slot_cell(0), slot_cell(HAND_SLOTS - 1)), ((1, 13), (9, 16)));
+        assert_eq!((slot_cell_in(12, true), slot_cell_in(16, true)), ((1, 17), (9, 17)));
     }
 
     #[test]
@@ -3731,6 +3782,7 @@ mod tests {
                 buttons: Vec::new(),
                 element_framed: None,
                 form_list: None,
+                three_row: false,
             };
             w.palettes[10] = palette;
             w.put_picture(&picture);
@@ -3844,6 +3896,7 @@ mod tests {
             buttons: Vec::new(),
             element_framed: None,
             form_list: None,
+            three_row: false,
         };
         let mut assets = CustomScreen::default();
         assets.labels.push(saito_assets::WindowLabel { name: "chip-select".into(), first: 0x0F, last: 0x15, top: 3, bottom: 6, letters: vec![4] });
@@ -3965,6 +4018,7 @@ mod tests {
             buttons: Vec::new(),
             element_framed: None,
             form_list: None,
+            three_row: false,
         };
         let vf = crate::vfont::VectorFont::bundled();
         let mut sink = TextSink::new(crate::textlayer::Enhancements::ALL, Some(&vf));

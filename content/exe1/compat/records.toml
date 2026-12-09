@@ -1,0 +1,25 @@
+# EXE1's record numbers (armors, elements, navis, barriers).
+
+[navis]
+"megaman" = 0
+
+# Armors (gPlayerState +0x17 = key_item - 0x42; ElecArmr does not exist in EXE1).
+[armors]
+"normal" = 0
+"heat" = 2
+"aqua" = 3
+"wood" = 4
+
+# Elements (obj +0x1A and ChipTable +0x05).
+[elements]
+"null" = 0
+"elec" = 1
+"fire" = 2
+"aqua" = 3
+"wood" = 4
+
+# Barriers & Auras in EXE1 (`Act00_BarrierAuraIntake` 0x08056F22: 0x80=Barrier, 0x81=BblWrap, 0x82=LeafShld, 0x00..=0x03=Auras).
+[barriers]
+"barrier" = 0x80
+"bblwrap" = 0x81
+"leafshld" = 0x82

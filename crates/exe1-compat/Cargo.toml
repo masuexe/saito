@@ -1,0 +1,22 @@
+[package]
+name = "exe1-compat"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The original games' numbers for EXE1's content (content/exe1/compat), and what reads them: codecs of EXE1's records (BattleNaviStats, SIO link packets, 0x1C-byte ChipDataTable), Armor packing (Normal, Heat, Aqua, Wood), EXE1 save file parsing (US AREE and JP AREJ), and mGBA differential trace oracle. The engine never depends on it."
+
+[dependencies]
+saito-files = { path = "../saito-files" }
+saito-battle.workspace = true
+saito-content-api = { path = "../saito-content-api" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+[dev-dependencies]
+exe1-compat = { path = ".", features = ["builtin"] }
+
+[features]
+# This repository's content/exe1/compat compiled in (`Compat::exe1`), for tools and tests: the app reads the compat of
+# the content it plays at run time (`Compat::of_content`), and builds without content/.
+builtin = []

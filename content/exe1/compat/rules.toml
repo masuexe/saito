@@ -1,0 +1,5 @@
+# EXE1's battle status flags (`obj +0x6C`, Act00_DamageIntake 0x08056E90).
+
+[statuses]
+"stun" = 0x20
+"drain" = 0x04

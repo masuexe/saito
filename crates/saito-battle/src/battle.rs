@@ -1736,6 +1736,14 @@ impl Battle {
             }
         }
         self.custom.committed = false;
+        if self.setup.settings.effects & effects::LINK != 0
+            && self.game_rules().flow.turn_draw.is_some_and(|t| self.round.turn >= t)
+        {
+            self.enter_mode(mode::FIGHTING);
+            self.round.init = 4;
+            self.fight = FightMachine { state: fight::DRAW, ..Default::default() };
+            return;
+        }
         self.enter_mode(mode::FIGHTING);
     }
 
@@ -3451,5 +3459,26 @@ mod tests {
         }
         b.fight_judge();
         assert_eq!((b.fight.sub, b.fight.init), (4, 0));
+    }
+
+    #[test]
+    fn turn_draw_ends_link_battle_in_draw_on_screen_close() {
+        let mut b = Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(500)), testing::content());
+        let mut c_owned = (*b.content).clone();
+        c_owned.rules_mut().flow.turn_draw = Some(16);
+        b.content = Arc::new(c_owned);
+        tick(&mut b);
+
+        // Turn 15 closes cleanly into FIGHTING.
+        b.round.turn = 15;
+        b.close_custom_screens();
+        assert_eq!(b.round.mode, mode::FIGHTING);
+        assert_ne!(b.fight.state, fight::DRAW);
+
+        // Turn 16 closes immediately into fight::DRAW without HP judge.
+        b.round.turn = 16;
+        b.close_custom_screens();
+        assert_eq!(b.round.mode, mode::FIGHTING);
+        assert_eq!((b.round.init, b.fight.state), (4, fight::DRAW));
     }
 }

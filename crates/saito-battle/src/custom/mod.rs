@@ -530,6 +530,9 @@ impl Side {
                 *t = t.wrapping_sub(1);
             }
         }
+        if matches!(ctx.library.layout().add_mode, crate::content::AddMode::TemporaryExpand { .. }) && !screen.selection().is_empty() {
+            self.round.add_bonus = 0;
+        }
         screen.program_advance = built.program_advance;
         let hand = (!screen.selection().is_empty()).then_some(built.hand);
         self.built = Some((hand, transform));
@@ -547,26 +550,38 @@ impl Side {
         console: &mut Console,
         extras: &mut dyn Extras,
     ) {
-        let mut discarded: u8 = 0;
-        for &slot in screen.selection() {
-            match screen.slots[slot as usize].kind {
-                SlotKind::Chip { index, regular } => {
-                    folder.take(index as usize);
-                    if regular {
-                        folder.regular_pending = false;
+        match ctx.library.layout().add_mode {
+            crate::content::AddMode::DiscardPermanent => {
+                let mut discarded: u8 = 0;
+                for &slot in screen.selection() {
+                    match screen.slots[slot as usize].kind {
+                        SlotKind::Chip { index, regular } => {
+                            folder.take(index as usize);
+                            if regular {
+                                folder.regular_pending = false;
+                            }
+                            if let Some(t) = &mut console.tag_pair {
+                                *t = t.wrapping_sub(1);
+                            }
+                            discarded = discarded.saturating_add(1);
+                        }
+                        SlotKind::Offered(_) => {
+                            discarded = discarded.saturating_add(1);
+                        }
+                        _ => {}
                     }
-                    if let Some(t) = &mut console.tag_pair {
-                        *t = t.wrapping_sub(1);
-                    }
-                    discarded = discarded.saturating_add(1);
                 }
-                SlotKind::Offered(_) => {
-                    discarded = discarded.saturating_add(1);
-                }
-                _ => {}
+                let max_hand = ctx.library.layout().max_hand_size();
+                self.round.add_bonus = self.round.add_bonus.saturating_add(discarded).min(max_hand);
+            }
+            crate::content::AddMode::TemporaryExpand { step, max_hand } => {
+                // EXE1 `ADD` (`AREE 0x08015C34` / `0x08015E48`): discard 0 chips, clear any prior
+                // picks, and expand hand size by `step` up to `max_hand`.
+                screen.selected = 0;
+                let cap = max_hand.saturating_sub(ctx.stats.custom_level.min(max_hand));
+                self.round.add_bonus = self.round.add_bonus.saturating_add(step).min(cap);
             }
         }
-        self.round.add_bonus = self.round.add_bonus.saturating_add(discarded).min(screen::MAX_ADD_HAND_SIZE);
         extras.confirmed(screen, folder);
         screen.program_advance = None;
         let mut pa_used = self.program_advances;
