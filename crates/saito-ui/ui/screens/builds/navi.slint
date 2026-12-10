@@ -690,21 +690,22 @@ component OverviewAbilitiesBox inherits Rectangle {
             spacing-vertical: 5px;
             for item in NaviView.overview-abilities: Rectangle {
                 width: min(inner.width, ab-txt.preferred-width + 14px);
-                height: 22px;
+                height: max(22px, ab-txt.preferred-height + 8px);
                 background: Theme.raised;
                 border-width: 1px;
                 border-color: Theme.line.with-alpha(0.28);
                 ab-txt := Text {
                     x: 7px;
+                    y: (parent.height - self.height) / 2;
                     width: max(0px, parent.width - 14px);
-                    height: parent.height;
+                    height: self.preferred-height;
                     text: item;
                     color: Theme.text;
                     font-family: Theme.body;
                     font-size: 12px;
                     font-weight: 600;
                     vertical-alignment: center;
-                    overflow: elide;
+                    wrap: word-wrap;
                 }
             }
         }
