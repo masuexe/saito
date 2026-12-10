@@ -4023,7 +4023,7 @@ mod tests {
             0,
         );
         let ov_giga_stop = Checked::of(&content, "exe3", &giga_side).overview(&content, &giga_side).unwrap();
-        assert!(ov_giga_stop.bugs.is_empty(), "BugStop must cancel GigFldr1 inherent bug: {:?}", ov_giga_stop.bugs);
+        assert_eq!(ov_giga_stop.bugs, [Bug::From(Source::Named("style.bug_drawbacks".into()))], "BugStop cancels GigFldr1 inherent bug while Bug Style's innate random bug stays");
         let stats_giga_stop = crate::check::round_stats(&content, &Match { sides: [giga_side, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
         assert_eq!(stats_giga_stop[0].bugs.panel_trail_kind, 0xFF, "BugStop clears GigFldr1 poison trail");
 
@@ -4051,7 +4051,7 @@ mod tests {
             0,
         );
         let ov_dark_stop = Checked::of(&content, "exe3", &dark_side).overview(&content, &dark_side).unwrap();
-        assert!(ov_dark_stop.bugs.is_empty(), "BugStop must cancel DarkLcns inherent bug: {:?}", ov_dark_stop.bugs);
+        assert_eq!(ov_dark_stop.bugs, [Bug::From(Source::Named("style.bug_drawbacks".into()))], "BugStop cancels DarkLcns inherent bug while Bug Style's innate random bug stays");
         let stats_dark_stop = crate::check::round_stats(&content, &Match { sides: [dark_side, base.clone()], ..Match::empty(&content, "exe3").unwrap() }).unwrap();
         assert_eq!(stats_dark_stop[0].custom_level, 5, "BugStop restores custom_level to 5");
 
@@ -4529,7 +4529,9 @@ mod tests {
             assert_eq!(shadow.abilities, [named("style.charge_invis")]);
 
             let bug = ov_style("bug", "elec");
-            assert_eq!(bug.abilities, [named("style.random_bug")]);
+            assert_eq!(bug.abilities, [named("style.bug_perks")]);
+            assert_eq!(bug.bugs, [Bug::From(named("style.bug_drawbacks"))]);
+            assert!(content.strings.text(ABILITIES_TABLE, "style.bug_drawbacks").is_some(), "exe3 missing locale for style.bug_drawbacks");
             assert_eq!(guts.b_button, Some(named("b_button.guts_machine_gun")));
             assert_eq!(guts.charge_shot, Some(named("charge_shot.heat")));
             assert_eq!(shadow.charge_shot, Some(named("charge_shot.shadow")));

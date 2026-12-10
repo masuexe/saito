@@ -197,7 +197,8 @@ function styles.overview(side: number, out: SetupOverview)
             table.insert(out.abilities, { name = "style.charge_invis" })
         end
     elseif st == "bug" then
-        table.insert(out.abilities, { name = "style.random_bug" })
+        table.insert(out.abilities, { name = "style.bug_perks" })
+        table.insert(out.bugs, { name = "style.bug_drawbacks" })
     end
 end
 
