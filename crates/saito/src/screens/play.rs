@@ -694,16 +694,15 @@ impl Play {
         view.set_change_search(self.change_search.as_str().into());
     }
 
-    /// Expand the Plan C build list search field and enter edit mode so the player can type right away.
+    /// Expand the Plan C build list search field and enter edit mode once it is enabled and laid out.
     fn open_build_search(&mut self, shell: &mut Shell) {
         if self.builds.is_empty() || shell.scale.phone {
             return;
         }
         self.build_search_open = true;
         self.sync_build_list(shell);
-        shell.nav.focus("search", 0);
         let ui = shell.ui();
-        shell.nav.begin_edit(&ui, "");
+        shell.nav.focus_editing(&ui, "search", 0);
     }
 
     /// Clear the build search query and collapse the search bar back into the compact Search button.
@@ -730,8 +729,7 @@ impl Play {
         let ui = shell.ui();
         shell.nav.list_to_top(&ui, "builds");
         if self.build_search_open {
-            shell.nav.focus("search", 0);
-            shell.nav.begin_edit(&ui, "");
+            shell.nav.focus_editing(&ui, "search", 0);
         }
     }
 
@@ -4214,9 +4212,8 @@ impl Screen for Play {
                 || (!key.primary && !shell.nav.editing() && key.text.as_deref() == Some("/")));
         if is_find_shortcut {
             if self.changing {
-                shell.nav.focus("change.search", 0);
                 let ui = shell.ui();
-                shell.nav.begin_edit(&ui, "");
+                shell.nav.focus_editing(&ui, "change.search", 0);
                 return true;
             }
             if self.part() == PlayPart::Builds
