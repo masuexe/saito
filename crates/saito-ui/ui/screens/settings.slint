@@ -89,6 +89,7 @@ export global SettingsView {
     in property <[ColorSlotItem]> ui-color-slots;
     in property <int> ui-color-slot: 0;
     in property <bool> animated-backdrop: true;
+    in property <bool> animated-backdrop-in-battle: false;
     in property <bool> animated-backdrop-available: false;
     pure public function ui-color-name(idx: int) -> string {
         if idx == 1 { return @tr("Cyber Cyan"); }
@@ -839,7 +840,7 @@ component SettingsPage inherits Page {
                     spacing: 4px;
                     alignment: start;
 
-                if (SettingsView.custom-themes-allowed && (root.row-shown(7) || root.row-shown(8))) || root.row-shown(9) || root.row-shown(10) || root.row-shown(11): SubTitle {
+                if (SettingsView.custom-themes-allowed && (root.row-shown(7) || root.row-shown(8))) || root.row-shown(9) || root.row-shown(10) || root.row-shown(60) || root.row-shown(11): SubTitle {
                     text: @tr("Interface");
                 }
 
@@ -923,6 +924,25 @@ component SettingsPage inherits Page {
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
                         chosen: SettingsView.animated-backdrop ? 1 : 0;
+                    }
+                }
+
+                if root.row-shown(60): Rectangle {
+                    height: anim-bg-battle-row.height;
+                    anim-bg-battle-row := SettingLabel {
+                        label: @tr("Animated backdrop in battle");
+                        note: @tr("Keep the animated backdrop playing during battles instead of pausing it.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.animated-backdrop-in-battle";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.animated-backdrop-in-battle ? 1 : 0;
                     }
                 }
 

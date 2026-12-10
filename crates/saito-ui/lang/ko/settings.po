@@ -845,6 +845,12 @@ msgstr "티타늄 실버"
 msgid "Animated backdrop"
 msgstr "동적 배경"
 
+msgid "Animated backdrop in battle"
+msgstr "배틀 중 동적 배경 유지"
+
+msgid "Keep the animated backdrop playing during battles instead of pausing it."
+msgstr "켜면 배틀 중에도 동적 배경을 일시정지하지 않고 계속 재생합니다."
+
 msgid "Play the Legacy Collection animated backdrop, tinted to match your UI color."
 msgstr "컬렉션에서 추출한 동적 배경을 현재 UI 색상에 맞춰 재생합니다."
 

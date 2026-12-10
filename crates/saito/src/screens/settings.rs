@@ -108,7 +108,7 @@ fn group_of(id: &str) -> Option<i32> {
     Some(match id {
         "set.name" | "set.language" | "set.updates" | "set.check-now" => 0,
         "set.search-fuzzy" | "set.search-desc" | "set.folder-merge-codes" => 1,
-        "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
+        "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.animated-backdrop-in-battle" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
         "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" => 3,
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
@@ -960,6 +960,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_ui_theme(if shell.custom_themes_allowed { theme_label(shell).into() } else { Default::default() });
     sync_ui_color_view(shell);
     view.set_animated_backdrop(s.animated_backdrop);
+    view.set_animated_backdrop_in_battle(s.animated_backdrop_in_battle);
     view.set_animated_backdrop_available(shell.looks.has_animated_backdrop() || shell.games.backdrop_source().is_some());
     view.set_picture_size(if s.picture_size == 0 { Default::default() } else { size_label(s.picture_size).into() });
     view.set_full_screen(s.full_screen);
@@ -1934,6 +1935,10 @@ impl Screen for Settings {
                 shell.set_animated_backdrop(!shell.settings.animated_backdrop);
                 self.show(shell);
             }
+            "set.animated-backdrop-in-battle" => {
+                shell.set_animated_backdrop_in_battle(!shell.settings.animated_backdrop_in_battle);
+                self.show(shell);
+            }
             "set.picture" => pick_picture_size(shell, id),
             "set.fullscreen" => {
                 set_full_screen(shell, !shell.settings.full_screen);
@@ -2099,6 +2104,10 @@ impl Screen for Settings {
                 shell.set_animated_backdrop(by > 0);
                 self.show(shell);
             }
+            "set.animated-backdrop-in-battle" => {
+                shell.set_animated_backdrop_in_battle(by > 0);
+                self.show(shell);
+            }
             "set.picture" => {
                 step_picture_size(shell, by);
                 self.show(shell);
@@ -2239,6 +2248,10 @@ impl Screen for Settings {
             }
             "set.animated-backdrop" => {
                 shell.set_animated_backdrop(choice == 1);
+                self.show(shell);
+            }
+            "set.animated-backdrop-in-battle" => {
+                shell.set_animated_backdrop_in_battle(choice == 1);
                 self.show(shell);
             }
             "set.picture" => {

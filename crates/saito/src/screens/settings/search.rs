@@ -6,7 +6,7 @@ use crate::builds::search::{Query, SearchOptions};
 pub const GROUP_COUNT: usize = 9;
 
 /// Total number of searchable row slots in `SettingsPage` (`0..ROW_COUNT`).
-pub const ROW_COUNT: usize = 60;
+pub const ROW_COUNT: usize = 61;
 
 /// Runtime visibility flags matching the conditional `if ...:` blocks in `settings.slint`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -148,6 +148,8 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     // ---- 8. About -----------------------------------------------------------------------------
     RowMeta { group: 8, nav: "", top_room: 40.0, cond: Cond::Always, en: "Version build", keywords: "版本 バージョン 버전" },
     RowMeta { group: 8, nav: "set.about", top_room: 92.0, cond: Cond::Always, en: "Made with Show licenses open source credits", keywords: "开源许可 许可 致谢 ライセンス 오픈소스 라이선스" },
+    // Appended slot (60) rendered in group 2 directly below `set.animated-backdrop` (`S-311`).
+    RowMeta { group: 2, nav: "set.animated-backdrop-in-battle", top_room: 72.0, cond: Cond::Always, en: "Animated backdrop in battle keep playing pause", keywords: "界面外观 动态背景 对战动态背景 对战中不暂停 暂停 背景 视频 バトル中動的背景 배틀 중 동적 배경" },
 ];
 
 /// Evaluated visibility & counts for the current settings search query.
