@@ -1960,34 +1960,69 @@ mod tests {
         assert!(bundle.custom.name_bar.is_empty());
         let font = Arc::new(VectorFont::bundled());
 
-        // 1) Original mode draws the opponent Navi name even without `name_bar` (S-292).
+        // 1) Original mode draws the opponent Navi name even without `name_bar` (S-292),
+        //    using `Role::Cell` so Latin descenders (g, j, p, q, y) are not squashed (S-297).
         let mut r = Renderer::new(bundle.clone());
         r.set_enhancements(Enhancements::ALL, Some(font.clone()));
         let frame = r.render(&b, Layers::default());
-        let top_right_texts: Vec<&str> = frame.text.iter().filter(|t| t.rect.y == 0 && t.rect.x >= 160).map(|t| t.text.as_str()).collect();
-        assert_eq!(top_right_texts, vec!["MegaMan"], "turn-1 opponent Navi name should render even when name_bar is empty");
+        let top_right_items: Vec<_> = frame.text.iter().filter(|t| t.rect.y == 0 && t.rect.x >= 160).collect();
+        assert_eq!(top_right_items.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), vec!["MegaMan"], "turn-1 opponent Navi name should render even when name_bar is empty");
+        assert_eq!(top_right_items[0].role, crate::vfont::Role::Cell);
 
-        // 2) PlayerId mode shows the opponent's player ID when configured (S-293).
-        r.set_player_names(["LocalPlayer".into(), "FME-514".into()]);
+        // 2) PlayerId mode shows the opponent's player ID when configured (S-293)
+        //    without descender squashing or horizontal narrowing (S-297).
+        r.set_player_names(["LocalPlayer".into(), "OrigamiK-Phone".into()]);
         r.set_enhancements(Enhancements { opponent_name_display: OpponentNameDisplay::PlayerId, ..Enhancements::ALL }, Some(font.clone()));
+        let frame = r.render(&b, Layers::default());
+        let origami_item = frame.text.iter().find(|t| t.rect.y == 0 && t.rect.x >= 160).expect("Origami player ID item");
+        assert_eq!(origami_item.role, crate::vfont::Role::Cell, "opponent player ID must not use FittedCell descender squashing");
+        assert!(origami_item.rect.x >= 240 - 72, "player ID must not overlap HP box: rect={:?}", origami_item.rect);
+        // Verify natural width fits inside rect.w - 1px margin so glyphs are not horizontally narrowed.
+        let mut tr = crate::vfont::TextRenderer::new(font.clone());
+        let natural_w = tr.fitted_width(&origami_item.text, crate::vfont::Role::Cell, i32::MAX);
+        assert!(natural_w <= (origami_item.rect.w as f32 - 1.0) + 1e-3, "player ID {:?} width {natural_w} exceeded rect.w-1 {}", origami_item.text, origami_item.rect.w - 1);
+        // Verify descender letters (g, j, p, q, y) render with full descender depth (below row 15) rather than squashed to 1px.
+        for sample in ["Origami", "gjpqy"] {
+            r.set_player_names(["LocalPlayer".into(), sample.into()]);
+            let sample_frame = r.render(&b, Layers::default());
+            let sample_item = sample_frame.text.iter().find(|t| t.rect.y == 0 && t.rect.x >= 160).expect("sample player ID item");
+            assert_eq!(sample_item.role, crate::vfont::Role::Cell);
+            let scale = 4;
+            let (w, h) = (crate::compose::WIDTH * scale, crate::compose::HEIGHT * scale);
+            let mut out = vec![0u32; w * h];
+            let isolated = crate::render::Frame {
+                pixels: vec![0; crate::compose::WIDTH * crate::compose::HEIGHT],
+                depth: vec![u32::MAX; crate::compose::WIDTH * crate::compose::HEIGHT],
+                text: vec![crate::textlayer::TextItem { shadow: None, ..sample_item.clone() }],
+                glide: None,
+                ..crate::render::Frame::default()
+            };
+            crate::present::present(&isolated, Some(&mut tr), &mut out, w, h);
+            let max_y = (0..w * h).filter(|&i| out[i] != 0).map(|i| i / w).max().unwrap();
+            // Baseline is row 14; unshortened descenders extend > 2 frame pixels below baseline (max_y >= 16 * scale).
+            assert!(max_y >= 16 * scale, "{sample}: descender appears squashed (max_y={max_y}, baseline_y={})", 14 * scale);
+        }
+
+        // 3) Short PlayerId renders verbatim.
+        r.set_player_names(["LocalPlayer".into(), "FME-514".into()]);
         let frame = r.render(&b, Layers::default());
         let top_right_texts: Vec<&str> = frame.text.iter().filter(|t| t.rect.y == 0 && t.rect.x >= 160).map(|t| t.text.as_str()).collect();
         assert_eq!(top_right_texts, vec!["FME-514"]);
 
-        // 3) PlayerId mode truncates overly long names so they stay within the 9-cell (72px) right slot.
+        // 4) PlayerId mode truncates overly long names so they stay within the 9-cell (72px) right slot.
         r.set_player_names(["LocalPlayer".into(), "VeryLongOpponentPlayerIdName12345".into()]);
         let frame = r.render(&b, Layers::default());
         let long_item = frame.text.iter().find(|t| t.rect.y == 0 && t.rect.x >= 160).expect("truncated player ID item");
         assert!(long_item.rect.x >= 240 - 72, "player ID must not overlap HP box: rect={:?}", long_item.rect);
         assert!(long_item.text.ends_with('…') || long_item.text.ends_with("..."), "long player ID should be truncated: {:?}", long_item.text);
 
-        // 4) PlayerId mode falls back to Navi name when opponent player ID is empty.
+        // 5) PlayerId mode falls back to Navi name when opponent player ID is empty.
         r.set_player_names(["LocalPlayer".into(), "   ".into()]);
         let frame = r.render(&b, Layers::default());
         let top_right_texts: Vec<&str> = frame.text.iter().filter(|t| t.rect.y == 0 && t.rect.x >= 160).map(|t| t.text.as_str()).collect();
         assert_eq!(top_right_texts, vec!["MegaMan"]);
 
-        // 5) Hidden mode suppresses the opponent name completely.
+        // 6) Hidden mode suppresses the opponent name completely.
         r.set_player_names(["LocalPlayer".into(), "FME-514".into()]);
         r.set_enhancements(Enhancements { opponent_name_display: OpponentNameDisplay::Hidden, ..Enhancements::ALL }, Some(font));
         let frame = r.render(&b, Layers::default());
