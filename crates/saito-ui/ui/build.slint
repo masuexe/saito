@@ -7,7 +7,7 @@
 // Build cost (docs/app.md §14): the rows are leaves, each under one `for`.
 
 import { Theme, Audit, I18n } from "theme.slint";
-import { Label, Pill, PanelBack, Mono, RowTouch, ProblemMark } from "widgets.slint";
+import { Label, Pill, PanelBack, Mono, RowTouch, ProblemMark, Thumb } from "widgets.slint";
 
 // A version's tag: the version's name as the game's strings have it, in capitals, in the version's own color
 // (the game's builds data's groups state both: `crate::builds::Kit::version_tags`). No text: no tag.
@@ -1452,7 +1452,7 @@ export component BuildOverview inherits Rectangle {
     TouchArea {
         x: root.pad;
         y: root.column-top;
-        width: root.column-width + 8px;
+        width: root.column-width - 2px;
         height: root.view;
         enabled: root.span > 0;
         scroll-event(e) => {
@@ -1469,14 +1469,17 @@ export component BuildOverview inherits Rectangle {
         }
     }
 
-    // Where the column is, as a thumb along its right edge.
-    Rectangle {
-        x: root.pad + 244px;
-        y: root.column-top + root.view * (-max(root.scroll, -root.span)) / max(1px, root.column-height);
-        width: 4px;
-        height: root.view * root.view / max(1px, root.column-height);
-        visible: root.span > 0.5px;
-        background: Theme.line;
+    // Where the column is, as a thumb along its right edge: dragging it or clicking its track scrolls (S-307).
+    if root.span > 0.5px: Thumb {
+        x: root.pad + 238px;
+        y: root.column-top;
+        height: root.view;
+        view: root.view;
+        content: root.column-height;
+        scroll: -max(root.scroll, -root.span);
+        scroll-to(y) => {
+            root.scroll = -clamp(y, 0px, root.span);
+        }
     }
 
     // The folder: two columns of fifteen.
