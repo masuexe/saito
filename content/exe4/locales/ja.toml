@@ -799,3 +799,6 @@ language = "ja"
 "window.ok" = "OK"
 "window.shuffle" = "SHUFFLE"
 "window.unite" = "UNI\nSON"
+
+[abilities]
+"charge_shot.buster" = "チャージショット"

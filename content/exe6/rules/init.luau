@@ -311,6 +311,17 @@ local rules: Rules = {
             local out: SetupOverview = { abilities = {}, bugs = {}, lists = {} }
             navicust.overview(side, out)
             patch_cards.overview(side, navicust.card_bug, out)
+            local navi = battle.navi(side).navi
+            if out.charge_shot == nil then
+                if navi.forms ~= nil then
+                    out.charge_shot = { name = "charge_shot.buster" }
+                elseif navi.id ~= nil then
+                    out.charge_shot = { name = "charge_shot." .. navi.id }
+                end
+            end
+            if out.back_special == nil and navi.forms == nil and navi.weapons ~= nil and navi.weapons.back_special ~= nil and navi.id ~= nil then
+                out.back_special = { name = "back_special." .. navi.id }
+            end
             return out
         end,
         -- What is wrong with a side's setup, which tools ask (the simulation never does): what the save brings, the

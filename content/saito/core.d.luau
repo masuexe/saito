@@ -2915,6 +2915,9 @@ export type SetupOverview = {
     lists: { SetupList },
     switches: number?,
     attack_mult: number?,
+    charge_shot: SetupSource?,
+    b_button: SetupSource?,
+    back_special: SetupSource?,
     stats: { SetupStat }?,
     members: { SetupMember }?,
 }

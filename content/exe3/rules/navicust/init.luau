@@ -647,6 +647,7 @@ local function overview(side: number, out: SetupOverview)
                     end
                 elseif e.kind == "back_special" then
                     if last_back_special == i then
+                        out.back_special = { entry = p.program }
                         show = true
                         break
                     end

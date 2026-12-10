@@ -116,6 +116,13 @@ function patch_cards.overview(side: number, out: SetupOverview)
             if not NUMBERS[e.kind] then
                 local source: SetupSource = { entry = c.card, effect = at }
                 table.insert(out.abilities, source)
+                if e.kind == "charged_shot" then
+                    out.charge_shot = source
+                elseif e.kind == "b_button" then
+                    out.b_button = source
+                elseif e.kind == "b_left" then
+                    out.back_special = source
+                end
             end
         end
     end

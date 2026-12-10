@@ -45,7 +45,7 @@ local exe1_rules: Rules = {
         folder_check = folder.check,
         folder_view = folder.view,
         overview = function(side: number): SetupOverview?
-            local out: SetupOverview = { abilities = {}, bugs = {}, lists = {} }
+            local out: SetupOverview = { abilities = {}, bugs = {}, lists = {}, charge_shot = { name = "charge_shot.buster" } }
             armors.overview(side, out)
             return out
         end,
