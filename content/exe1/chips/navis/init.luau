@@ -38,7 +38,7 @@ local function is_panel_solid(x: number, y: number): boolean
     if not p then
         return false
     end
-    return p.state ~= 2 and p.state ~= 3
+    return p.kind ~= "broken" and p.kind ~= "missing"
 end
 
 -- Marching GutsWave (`Atk0E_GutsWave`, `AREE 0x08070800`):

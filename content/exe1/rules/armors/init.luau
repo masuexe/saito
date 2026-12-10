@@ -41,7 +41,8 @@ end
 function armors.overview(side: number, out: SetupOverview)
     local choice: string = rules.setup_of(side).armor or "normal"
     if choice == "heat" or choice == "aqua" or choice == "wood" then
-        table.insert(out.abilities, { name = "armor." .. choice })
+        local src: SetupSource = { name = "armor." .. choice }
+        table.insert(out.abilities, src)
     end
 end
 

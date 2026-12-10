@@ -141,6 +141,11 @@ function styles.navi_palette(side: number, _navi: Object): number?
     return base + (ELEMENT_PALETTE_OFFSET[el] or 0)
 end
 
+local function add_ability(out: SetupOverview, name: string)
+    local src: SetupSource = { name = name }
+    table.insert(out.abilities, src)
+end
+
 function styles.overview(side: number, out: SetupOverview)
     local stats = battle.navi(side)
     if stats.navi.forms == nil then
@@ -159,19 +164,19 @@ function styles.overview(side: number, out: SetupOverview)
         out.charge_shot = { name = "charge_shot.buster" }
     end
     if st == "guts" then
-        table.insert(out.abilities, { name = "style.buster_2x" })
-        table.insert(out.abilities, { name = "style.rapid_1" })
-        table.insert(out.abilities, { name = "style.super_armor" })
+        add_ability(out, "style.buster_2x")
+        add_ability(out, "style.rapid_1")
+        add_ability(out, "style.super_armor")
     elseif st == "shield" then
-        table.insert(out.abilities, { name = "style.first_barrier" })
-        table.insert(out.abilities, { name = "style.back_shield" })
+        add_ability(out, "style.first_barrier")
+        add_ability(out, "style.back_shield")
         out.back_special = { name = "back_special.shield" }
     elseif st == "hub" then
-        table.insert(out.abilities, { name = "style.buster_2x" })
-        table.insert(out.abilities, { name = "style.rapid_1" })
-        table.insert(out.abilities, { name = "style.super_armor" })
-        table.insert(out.abilities, { name = "style.first_barrier" })
-        table.insert(out.abilities, { name = "style.back_shield" })
+        add_ability(out, "style.buster_2x")
+        add_ability(out, "style.rapid_1")
+        add_ability(out, "style.super_armor")
+        add_ability(out, "style.first_barrier")
+        add_ability(out, "style.back_shield")
         out.back_special = { name = "back_special.shield" }
     end
 end

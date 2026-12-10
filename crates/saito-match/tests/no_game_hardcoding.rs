@@ -63,7 +63,7 @@ const ALLOWLIST: &[(&str, usize)] = &[
     ("crates/saito/src/screens/builds/auto_battle.rs", 3),
     ("crates/saito/src/screens/builds/folder.rs", 6),
     ("crates/saito/src/screens/practice.rs", 1),
-    ("crates/saito/src/screens/settings.rs", 5),
+    ("crates/saito/src/screens/settings.rs", 2),
     ("crates/saito/src/screens/settings/music.rs", 16),
     ("crates/saito/src/settings.rs", 2),
     ("crates/saito/src/themes.rs", 5),
