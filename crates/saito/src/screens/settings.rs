@@ -483,7 +483,8 @@ fn choose_ui_theme(shell: &mut Shell, choice: i32) {
     }
 }
 
-const UI_COLOR_GAMES: [&str; 5] = ["exe2", "exe3", "exe4", "exe5", "exe6"];
+const DEFAULT_GAME: &str = "exe6";
+const UI_COLOR_GAMES: [&str; 5] = MODERN_GAMES;
 
 /// Live editing state while `UiColorDialog` is open (`S-302`, `S-303`).
 #[derive(Clone, Debug)]
@@ -519,7 +520,7 @@ fn ui_color_active_game(shell: &Shell) -> Option<&str> {
 
 fn ui_color_target_spec(shell: &Shell) -> &str {
     if shell.settings.ui_color_per_game {
-        let g = ui_color_active_game(shell).unwrap_or("exe6");
+        let g = ui_color_active_game(shell).unwrap_or(DEFAULT_GAME);
         shell.settings.ui_colors_by_game.get(g).map(|s| s.as_str()).unwrap_or("")
     } else {
         &shell.settings.ui_color
@@ -528,7 +529,7 @@ fn ui_color_target_spec(shell: &Shell) -> &str {
 
 fn set_ui_color_target_spec(shell: &mut Shell, spec: String) {
     if shell.settings.ui_color_per_game {
-        let g = ui_color_active_game(shell).unwrap_or("exe6").to_string();
+        let g = ui_color_active_game(shell).unwrap_or(DEFAULT_GAME).to_string();
         if spec.is_empty() {
             shell.settings.ui_colors_by_game.remove(&g);
         } else {
@@ -1038,7 +1039,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
         view.invoke_music_favorites_count(fav_count as i32)
     });
     view.set_favorite_battle_bgm(s.favorite_battle_bgm.as_index() as i32);
-    let active_game = shell.game().unwrap_or("exe6");
+    let active_game = shell.game().unwrap_or(DEFAULT_GAME);
     view.set_menu_bgm_game(Shell::game_name(active_game).into());
     view.set_menu_bgm(
         s.menu_bgm_for(active_game)
@@ -1610,7 +1611,7 @@ impl Settings {
                 None => default_label.clone(),
             })
             .collect();
-        let active_game = shell.game().unwrap_or("exe6");
+        let active_game = shell.game().unwrap_or(DEFAULT_GAME);
         let cur = shell.settings.menu_bgm_for(active_game);
         let chosen = options.iter().position(|o| o.as_deref() == cur).unwrap_or(0);
         shell.pick(id, 0, labels, chosen);
@@ -1618,7 +1619,7 @@ impl Settings {
 
     fn set_menu_bgm_choice(&mut self, shell: &mut Shell, choice: i32) {
         let options = Self::menu_bgm_options(shell);
-        let active_game = shell.game().unwrap_or("exe6").to_string();
+        let active_game = shell.game().unwrap_or(DEFAULT_GAME).to_string();
         if let Some(picked) = options.get(choice.max(0) as usize) {
             shell.settings.set_menu_bgm_for(&active_game, picked.clone());
             shell.save_settings();
@@ -1629,7 +1630,7 @@ impl Settings {
 
     fn step_menu_bgm(&mut self, shell: &mut Shell, by: i32) {
         let options = Self::menu_bgm_options(shell);
-        let active_game = shell.game().unwrap_or("exe6").to_string();
+        let active_game = shell.game().unwrap_or(DEFAULT_GAME).to_string();
         let cur_key = shell.settings.menu_bgm_for(&active_game);
         let cur = options.iter().position(|o| o.as_deref() == cur_key).unwrap_or(0);
         let next = (cur as i32 + by).rem_euclid(options.len() as i32) as usize;

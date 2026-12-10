@@ -159,6 +159,16 @@ function styles.navi_palette(side: number, _navi: Object): number?
     return ELEMENT_PALETTE[el] or STYLE_PALETTE[st] or 0
 end
 
+local function add_ability(out: SetupOverview, name: string)
+    local src: SetupSource = { name = name }
+    table.insert(out.abilities, src)
+end
+
+local function add_bug(out: SetupOverview, name: string)
+    local bug: SetupBug = { name = name }
+    table.insert(out.bugs, bug)
+end
+
 function styles.overview(side: number, out: SetupOverview)
     local stats = battle.navi(side)
     if stats.navi.forms == nil then
@@ -185,20 +195,20 @@ function styles.overview(side: number, out: SetupOverview)
         out.charge_shot = { name = "charge_shot.buster" }
     end
     if st == "guts" then
-        table.insert(out.abilities, { name = "style.buster_2x" })
-        table.insert(out.abilities, { name = "style.guts_machine_gun" })
+        add_ability(out, "style.buster_2x")
+        add_ability(out, "style.guts_machine_gun")
         out.b_button = { name = "b_button.guts_machine_gun" }
     elseif st == "shield" then
-        table.insert(out.abilities, { name = "style.first_barrier" })
+        add_ability(out, "style.first_barrier")
     elseif st == "ground" then
-        table.insert(out.abilities, { name = "style.charge_crack" })
+        add_ability(out, "style.charge_crack")
     elseif st == "shadow" then
         if (stats.weapon_level or 0) == 0 then
-            table.insert(out.abilities, { name = "style.charge_invis" })
+            add_ability(out, "style.charge_invis")
         end
     elseif st == "bug" then
-        table.insert(out.abilities, { name = "style.bug_perks" })
-        table.insert(out.bugs, { name = "style.bug_drawbacks" })
+        add_ability(out, "style.bug_perks")
+        add_bug(out, "style.bug_drawbacks")
     end
 end
 
