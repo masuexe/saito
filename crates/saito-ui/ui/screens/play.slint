@@ -1950,6 +1950,7 @@ export component PlayScreen inherits Page {
             }
 
             // Plan C collapsible build list search (S-296): stays tucked away as a ghost button until activated or Ctrl+F / `/`.
+            // Keep `nav` constant so `Focusable::init` registers each control in `Nav`; `visible`/`enabled` gate focusability.
             Button {
                 x: parent.top-x + parent.top-w - self.width;
                 y: parent.top-y;
@@ -1960,7 +1961,7 @@ export component PlayScreen inherits Page {
                 kind: ButtonKind.ghost;
                 visible: !Theme.phone && !root.none && !parent.searching;
                 enabled: !Theme.phone && !root.none && !parent.searching;
-                nav: !Theme.phone && !root.none && !parent.searching ? "search.open" : "";
+                nav: "search.open";
                 text: I18n.upper(@tr("Search"));
             }
 
@@ -1974,7 +1975,7 @@ export component PlayScreen inherits Page {
                 kind: ButtonKind.ghost;
                 visible: parent.searching;
                 enabled: parent.searching;
-                nav: parent.searching ? "search.close" : "";
+                nav: "search.close";
                 text: "×";
             }
 
@@ -1985,7 +1986,7 @@ export component PlayScreen inherits Page {
                 height: 40px;
                 visible: parent.searching;
                 enabled: parent.searching;
-                nav: parent.searching ? "search" : "";
+                nav: "search";
                 text: PlayView.search;
                 placeholder: @tr("Search builds");
             }
