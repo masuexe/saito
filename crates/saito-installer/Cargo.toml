@@ -9,6 +9,9 @@ description = "Lightweight Windows installer wrapper for saito (custom install &
 name = "saito-installer"
 path = "src/main.rs"
 
+[dependencies]
+saito-guard = { path = "../saito-guard" }
+
 [target.'cfg(windows)'.dependencies]
 rfd = { version = "0.15", default-features = false }
 windows-sys = { version = "0.59", features = [

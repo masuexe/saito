@@ -16,6 +16,7 @@ path = "src/main.rs"
 saito-files = { path = "../saito-files" }
 saito-threads = { path = "../saito-threads" }
 saito-dialogs = { path = "../saito-dialogs" }
+saito-guard = { path = "../saito-guard" }
 # Time: std's natively, the browser's `performance.now()` there (std's panics).
 web-time = "1"
 # Files over HTTP(S) (`http.rs`: the games' content, the dummy's network): reqwest, hyper and rustls natively (no
