@@ -86,7 +86,7 @@ pub fn source(words: &Words, source: &Source) -> String {
     match source {
         Source::Entry(entry) => words.names.entry(*entry),
         Source::Effect(entry, index) => effect_line(words, *entry, *index).unwrap_or_else(|| words.names.entry(*entry)),
-        Source::Named(key) => words.names.text(build::ABILITIES_TABLE, key).unwrap_or_else(|| key.clone()),
+        Source::Named(key) => words.names.multiline_text(build::ABILITIES_TABLE, key).unwrap_or_else(|| key.clone()),
     }
 }
 

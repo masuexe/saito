@@ -1341,6 +1341,11 @@ impl<'a> Names<'a> {
         self.strings.and_then(|s| s.text(table, key)).or_else(|| self.content.strings.text(table, key)).map(Names::line)
     }
 
+    /// Key `key` of the game's text table `table`, preserving explicit `\n` line breaks.
+    pub fn multiline_text(&self, table: &str, key: &str) -> Option<String> {
+        self.strings.and_then(|s| s.text(table, key)).or_else(|| self.content.strings.text(table, key)).map(str::to_string)
+    }
+
     /// A definition of a registry, by its handle.
     pub fn def(&self, registry: saito_content_api::Registry, h: u16) -> String {
         use saito_content_api::Registry;
