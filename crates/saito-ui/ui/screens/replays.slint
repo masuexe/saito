@@ -361,6 +361,8 @@ component ReplayRowView inherits Rectangle {
     in property <string> nav;
     in property <int> nav-index;
     in property <bool> compact;
+    // When true (e.g. Recent Replays feed), `replay.opponent` is already a complete "P1 vs P2" title.
+    in property <bool> raw-title;
     property <bool> narrow: Theme.phone || root.compact;
     property <length> date-width: root.narrow ? 76px : 124px;
     property <length> score-width: Theme.handheld ? 56px : 76px;
@@ -388,7 +390,7 @@ component ReplayRowView inherits Rectangle {
     Value {
         x: 24px + root.date-width;
         width: root.rest - root.score-width - root.length-width - 24px;
-        text: root.plays ? @tr("vs {}", root.replay.opponent) : "";
+        text: root.plays ? (root.raw-title ? root.replay.opponent : @tr("vs {}", root.replay.opponent)) : "";
     }
 
     Mono {
@@ -1300,6 +1302,7 @@ component ListPage inherits Page {
                 replay: ReplaysView.feed[self.at];
                 nav: feed-list.nav;
                 nav-index: self.at;
+                raw-title: true;
 
                 Rectangle { }  // (Copied in: docs/app.md §14.)
             }
