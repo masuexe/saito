@@ -576,3 +576,11 @@ language = "ko"
 "logo.program-advance" = "프로그램 어드밴스"
 "window.ok" = "OK"
 "window.add" = "ADD"
+
+[abilities]
+"style.buster_2x" = "버스터 위력×2 [S]"
+"style.guts_machine_gun" = "거츠 머신건 [S]"
+"style.first_barrier" = "퍼스트 배리어 [S]"
+"style.charge_crack" = "차지 샷 패널 균열 [S]"
+"style.charge_invis" = "차지 인비저블 [S]"
+"style.random_bug" = "랜덤 배틀 버그 [S]"

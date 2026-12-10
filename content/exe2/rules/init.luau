@@ -420,8 +420,10 @@ local rules_def: Rules = {
         end,
         folder_check = folder.check,
         folder_view = folder.view,
-        overview = function(_side: number): SetupOverview?
-            return { abilities = {}, bugs = {}, lists = {} }
+        overview = function(side: number): SetupOverview?
+            local out: SetupOverview = { abilities = {}, bugs = {}, lists = {} }
+            styles.overview(side, out)
+            return out
         end,
     },
     banners = require("@self/banners"),

@@ -38,4 +38,11 @@ function armors.round_setup(side: number)
     stats.element = ELEM_BY_ARMOR[choice] or 0
 end
 
+function armors.overview(side: number, out: SetupOverview)
+    local choice: string = rules.setup_of(side).armor or "normal"
+    if choice == "heat" or choice == "aqua" or choice == "wood" then
+        table.insert(out.abilities, { name = "armor." .. choice })
+    end
+end
+
 return armors

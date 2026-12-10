@@ -81,11 +81,12 @@ pub fn items<S: Into<SharedString>>(list: impl IntoIterator<Item = S>) -> ModelR
     ModelRc::new(VecModel::from(list.into_iter().map(Into::into).collect::<Vec<_>>()))
 }
 
-/// What gives an ability or a bug, by name: a program's name, or a card's line.
-pub fn source(words: &Words, source: Source) -> String {
+/// What gives an ability or a bug, by name: a program's name, a card's line, or a named passive ability.
+pub fn source(words: &Words, source: &Source) -> String {
     match source {
-        Source::Entry(entry) => words.names.entry(entry),
-        Source::Effect(entry, index) => effect_line(words, entry, index).unwrap_or_else(|| words.names.entry(entry)),
+        Source::Entry(entry) => words.names.entry(*entry),
+        Source::Effect(entry, index) => effect_line(words, *entry, *index).unwrap_or_else(|| words.names.entry(*entry)),
+        Source::Named(key) => words.names.text(build::ABILITIES_TABLE, key).unwrap_or_else(|| key.clone()),
     }
 }
 
@@ -105,7 +106,7 @@ pub fn stat_line(label: String, stat: Stat) -> StatLine {
 pub fn bug(words: &Words, bug: &Bug) -> (String, String) {
     match bug {
         Bug::Named { key, extent } => (words.names.text(build::BUGS_TABLE, key).unwrap_or_else(|| key.clone()), words.extent(*extent)),
-        Bug::From(from) => (source(words, *from), String::new()),
+        Bug::From(from) => (source(words, from), String::new()),
     }
 }
 
@@ -218,7 +219,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         // (The round doesn't start: nothing is known of its numbers.)
         None => vec![StatLine::default(); 8],
     };
-    let abilities: Vec<String> = overview.iter().flat_map(|o| o.abilities.iter()).map(|&s| source(words, s)).collect();
+    let abilities: Vec<String> = overview.iter().flat_map(|o| o.abilities.iter()).map(|s| source(words, s)).collect();
     let bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();
     // The build's forms (the user: "is there a way to fit selected crosses and souls and beast form into the stats
     // view for a build?"): each fact of forms it chooses, in the setup's order (the side's version's form first), in

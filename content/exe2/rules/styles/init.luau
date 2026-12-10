@@ -141,4 +141,27 @@ function styles.navi_palette(side: number, _navi: Object): number?
     return base + (ELEMENT_PALETTE_OFFSET[el] or 0)
 end
 
+function styles.overview(side: number, out: SetupOverview)
+    local stats = battle.navi(side)
+    if stats.navi.forms == nil then
+        return
+    end
+    local st: string = rules.setup_of(side).style_type or "normal"
+    out.attack_mult = stats.buster_mult or 1
+    if st == "guts" then
+        table.insert(out.abilities, { name = "style.buster_2x" })
+        table.insert(out.abilities, { name = "style.rapid_1" })
+        table.insert(out.abilities, { name = "style.super_armor" })
+    elseif st == "shield" then
+        table.insert(out.abilities, { name = "style.first_barrier" })
+        table.insert(out.abilities, { name = "style.back_shield" })
+    elseif st == "hub" then
+        table.insert(out.abilities, { name = "style.buster_2x" })
+        table.insert(out.abilities, { name = "style.rapid_1" })
+        table.insert(out.abilities, { name = "style.super_armor" })
+        table.insert(out.abilities, { name = "style.first_barrier" })
+        table.insert(out.abilities, { name = "style.back_shield" })
+    end
+end
+
 return styles

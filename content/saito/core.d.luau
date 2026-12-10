@@ -2894,7 +2894,7 @@ export type FolderView = {
 -- the buster's three, the custom screen's chips, the Mega and Giga limits, the Regular memory), which a tool shows
 -- after them (none: those eight alone): each by its name in the game's locales' `stats` table, its `value` as the
 -- setup leaves it and what the setup `added` to it (EXE5's Soul Unison's turns).
-export type SetupSource = { entry: any, effect: number? }
+export type SetupSource = { entry: any?, effect: number?, name: string? }
 export type SetupBug = {
     name: string?,
     level: number?,
@@ -2914,6 +2914,7 @@ export type SetupOverview = {
     bugs: { SetupBug },
     lists: { SetupList },
     switches: number?,
+    attack_mult: number?,
     stats: { SetupStat }?,
     members: { SetupMember }?,
 }

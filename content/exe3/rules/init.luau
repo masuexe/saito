@@ -362,6 +362,7 @@ local rules: Rules = {
         folder_view = folder.view,
         overview = function(side: number): SetupOverview?
             local out: SetupOverview = { abilities = {}, bugs = {}, lists = {} }
+            styles.overview(side, out)
             navicust.overview(side, out)
             return out
         end,

@@ -396,3 +396,10 @@ language = "en"
 "logo.program-advance" = "Program Advance"
 "window.ok" = "OK"
 "window.add" = "ADD"
+
+[abilities]
+"style.buster_2x" = "Buster ×2 [S]"
+"style.rapid_1" = "Rapid Lv1 [S]"
+"style.super_armor" = "SuperArmor [S]"
+"style.first_barrier" = "FirstBarrier [S]"
+"style.back_shield" = "B+Left Shield [S]"

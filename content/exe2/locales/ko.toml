@@ -396,3 +396,10 @@ language = "ko"
 "logo.program-advance" = "프로그램 어드밴스"
 "window.ok" = "OK"
 "window.add" = "ADD"
+
+[abilities]
+"style.buster_2x" = "버스터 위력×2 [S]"
+"style.rapid_1" = "래피드 Lv1 고정 [S]"
+"style.super_armor" = "슈퍼 아머 [S]"
+"style.first_barrier" = "퍼스트 배리어 [S]"
+"style.back_shield" = "Ⓑ+← 실드 [S]"

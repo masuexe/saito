@@ -180,3 +180,8 @@ description = "ながく キャノンれんしゃ"
 name = "Bソード"
 long_name = "ベータソード"
 description = "むてきで ソードれんぞくぎり"
+
+[abilities]
+"armor.heat" = "水属性以外のダメージ半減"
+"armor.aqua" = "電気属性以外のダメージ半減"
+"armor.wood" = "炎属性以外のダメージ半減"

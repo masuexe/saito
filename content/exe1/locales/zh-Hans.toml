@@ -180,3 +180,8 @@ description = "长时间无敌连射加农炮"
 name = "B光剑"
 long_name = "B光剑"
 description = "无敌连续斩击"
+
+[abilities]
+"armor.heat" = "除水属性外伤害减半"
+"armor.aqua" = "除雷属性外伤害减半"
+"armor.wood" = "除火属性外伤害减半"

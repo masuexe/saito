@@ -44,6 +44,11 @@ local exe1_rules: Rules = {
         end,
         folder_check = folder.check,
         folder_view = folder.view,
+        overview = function(side: number): SetupOverview?
+            local out: SetupOverview = { abilities = {}, bugs = {}, lists = {} }
+            armors.overview(side, out)
+            return out
+        end,
         validate = function(side: number): { SetupProblem }
             local out: { SetupProblem } = {}
             local function problem(p: SetupProblem)

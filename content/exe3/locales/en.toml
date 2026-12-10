@@ -576,3 +576,11 @@ language = "en"
 "logo.program-advance" = "PROGRAM ADVANCE"
 "window.ok" = "OK"
 "window.add" = "ADD"
+
+[abilities]
+"style.buster_2x" = "Buster ×2 [S]"
+"style.guts_machine_gun" = "Guts Machine Gun [S]"
+"style.first_barrier" = "FirstBarrier [S]"
+"style.charge_crack" = "Charge Shot Cracks Panels [S]"
+"style.charge_invis" = "Charge Invis [S]"
+"style.random_bug" = "Random Battle Bug [S]"

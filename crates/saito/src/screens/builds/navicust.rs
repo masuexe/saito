@@ -229,7 +229,7 @@ pub(super) fn effect_panels(shell: &Shell, draft: &Draft, alone: Option<&Overvie
             })
             .collect();
         effects.extend(alone.iter().flat_map(|o| o.stats.iter()).filter(|s| s.stat.added() != 0).map(|s| format!("{} {:+}", overview::stat_name(words, s), s.stat.added())));
-        effects.extend(alone.iter().flat_map(|o| o.abilities.iter()).map(|&s| overview::source(words, s)));
+        effects.extend(alone.iter().flat_map(|o| o.abilities.iter()).map(|s| overview::source(words, s)));
         let bugs: Vec<(String, String, String)> = alone
             .iter()
             .flat_map(|o| o.bugs.iter())
