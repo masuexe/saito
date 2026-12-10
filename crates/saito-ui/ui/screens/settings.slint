@@ -26,6 +26,18 @@ export struct ModernPresetRow {
 
 // What the settings show: src/screens/settings.rs sets these.
 export global SettingsView {
+    // Settings search (`S-301`).
+    in property <string> search-query: "";
+    in property <[bool]> search-row-visible;
+    in property <[bool]> search-group-visible;
+    in property <[int]> search-group-counts;
+    in property <int> search-total: 0;
+    out property <string> search-placeholder: @tr("Search settings…");
+    out property <string> search-empty-title: @tr("No matching settings");
+    out property <string> search-empty-hint: @tr("Try another keyword such as BGM, ROM, delay, or controls.");
+    pure public function search-matches-note(count: int) -> string {
+        return @tr("{n} match" | "{n} matches" % count);
+    }
     // The group the list marks: the one the focus is in, or the one scrolled to.
     in property <int> group;
     callback scrolled(length, length, length, [length]);
@@ -368,17 +380,38 @@ export component BindBox inherits Rectangle {
 }
 
 component SettingsPage inherits Page {
-    property <[string]> groups: [@tr("General"), @tr("Video"), @tr("Audio"), @tr("Online"), @tr("Controls"), @tr("About")];
+    property <[string]> groups: [
+        @tr("General"),
+        @tr("Builds"),
+        @tr("Video"),
+        @tr("Battle"),
+        @tr("Audio"),
+        @tr("Controls"),
+        @tr("Online"),
+        @tr("Data & Assets"),
+        @tr("About"),
+    ];
     // (A pad's A and B are the menus' confirm and back too: they say so. The keyboard's are Enter and Esc.)
     property <[string]> actions: [@tr("Up"), @tr("Down"), @tr("Left"), @tr("Right"), @tr("A · Pad confirms"), @tr("B · Pad goes back"), "L", "R", "START", "SELECT", @tr("Navi change left"), @tr("Navi change right"), @tr("Quick shout"), @tr("Modern command"), @tr("B+← shortcut")];
-    // (A phone has the page alone.)
+    // (A phone uses the top horizontal pill bar instead of the left list.)
     property <[string]> shown-groups: Theme.phone ? [] : root.groups;
     property <length> list-width: Theme.phone ? 0px : Theme.sideways ? 172px : 260px;
     // (The groups' rows: the list's width less the gap to the page.)
     property <length> group-width: root.list-width - (Theme.sideways ? 12px : 40px);
+    // Top bar height above ScrollPage: search bar on desktop/handheld, search bar + horizontal group jump pills on phone.
+    property <length> page-y: Theme.phone ? 86px : 52px;
     // Where a row's control is, and how wide its column.
     property <length> control-x: Theme.phone ? 124px : Theme.sideways ? 170px : 224px;
     property <length> control-width: Theme.phone ? page.view-width - 124px : Theme.sideways ? min(260px, page.view-width - 170px) : 320px;
+    pure function searching() -> bool {
+        return SettingsView.search-query != "";
+    }
+    pure function row-shown(idx: int) -> bool {
+        return !root.searching() || SettingsView.search-row-visible[idx];
+    }
+    pure function group-shown(g: int) -> bool {
+        return !root.searching() || SettingsView.search-group-visible[g];
+    }
     title: I18n.upper(@tr("Settings"));
     back: I18n.upper(@tr("Menu"));
     game: false;
@@ -389,40 +422,179 @@ component SettingsPage inherits Page {
         { key: "Tab", text: @tr("Next") },
     ];
 
-    // The groups: the mark of the one the focus is in slides between them.
+    // The desktop/handheld left group list (scrollable on short handheld screens): the mark slides between groups.
     Arrive {
         order: 0;
-        Marker {
+        Flickable {
             x: 0;
-            y: SettingsView.group * (Theme.row + 2px);
+            y: 0;
             width: root.group-width;
-            height: Theme.row;
+            height: root.body-height;
             visible: !Theme.phone;
-            animate y {
-                duration: Theme.quick;
-                easing: ease-out;
+            content-width: self.width;
+            content-height: root.shown-groups.length * (Theme.row + 2px);
+            interactive: self.content-height > self.height;
+
+            Marker {
+                x: 0;
+                y: SettingsView.group * (Theme.row + 2px);
+                width: root.group-width;
+                height: Theme.row;
+                visible: !Theme.phone;
+                animate y {
+                    duration: Theme.quick;
+                    easing: ease-out;
+                }
+
+                Rectangle { }  // (Copied in: docs/app.md §14.)
             }
 
-            Rectangle { }  // (Copied in: docs/app.md §14.)
+            for group[i] in root.shown-groups: Rectangle {
+                x: 0;
+                y: i * (Theme.row + 2px);
+                width: root.group-width;
+                height: Theme.row;
+                opacity: root.searching() && !root.group-shown(i) ? 0.35 : 1.0;
+
+                Row {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    nav: "group";
+                    nav-index: i;
+                    text: group;
+
+                    Rectangle { }  // (Copied in: docs/app.md §14.)
+                }
+
+                if root.searching() && SettingsView.search-group-counts[i] > 0: Text {
+                    x: parent.width - 34px;
+                    y: 0;
+                    width: 26px;
+                    height: parent.height;
+                    text: "\{SettingsView.search-group-counts[i]}";
+                    color: Theme.cursor;
+                    font-family: Theme.mono;
+                    font-size: 11px;
+                    font-weight: 700;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Search bar (all form factors) + Mobile horizontal group jump pill bar (`S-301`).
+    Arrive {
+        order: 1;
+        Rectangle {
+            property <length> clear-w: root.searching() ? max(64px, clear-btn.natural-width) : 0px;
+            property <length> clear-gap: root.searching() ? 8px : 0px;
+            property <length> count-w: !Theme.phone && root.searching() ? min(130px, count-note.preferred-width + 8px) : 0px;
+            property <length> count-gap: !Theme.phone && root.searching() ? 10px : 0px;
+            x: root.list-width;
+            y: 0;
+            width: root.body-width - root.list-width;
+            height: 44px;
+
+            Field {
+                x: 0;
+                y: 2px;
+                width: max(120px, parent.width - parent.clear-w - parent.clear-gap - parent.count-w - parent.count-gap);
+                nav: "set.search";
+                text: SettingsView.search-query;
+                placeholder: SettingsView.search-placeholder;
+            }
+
+            clear-btn := Button {
+                visible: root.searching();
+                enabled: root.searching();
+                x: parent.width - parent.clear-w - parent.count-w - parent.count-gap;
+                y: 2px;
+                width: parent.clear-w;
+                nav: root.searching() ? "set.search-clear" : "";
+                kind: ButtonKind.ghost;
+                text: I18n.upper(@tr("Clear"));
+            }
+
+            count-note := Note {
+                visible: !Theme.phone && root.searching();
+                x: parent.width - parent.count-w;
+                y: 0;
+                width: parent.count-w;
+                height: parent.height;
+                text: SettingsView.search-matches-note(SettingsView.search-total);
+                horizontal-alignment: right;
+            }
         }
 
-        for group[i] in root.shown-groups: Row {
+        if Theme.phone: Flickable {
             x: 0;
-            y: i * (Theme.row + 2px);
-            width: root.group-width;
-            nav: "group";
-            nav-index: i;
-            text: group;
+            y: 48px;
+            width: root.body-width;
+            height: 32px;
+            content-width: mobile-pills.preferred-width;
+            content-height: self.height;
+            interactive: mobile-pills.preferred-width > self.width;
 
-            Rectangle { }  // (Copied in: docs/app.md §14.)
+            mobile-pills := HorizontalLayout {
+                x: 0;
+                y: 0;
+                width: self.preferred-width;
+                height: parent.height;
+                spacing: 6px;
+                alignment: start;
+
+                for group[i] in root.groups: Rectangle {
+                    property <bool> active: SettingsView.group == i;
+                    property <bool> dimmed: root.searching() && !root.group-shown(i);
+                    property <string> pill-text: root.searching() && SettingsView.search-group-counts[i] > 0
+                        ? "\{group} (\{SettingsView.search-group-counts[i]})"
+                        : group;
+                    width: pill-lbl.preferred-width + 20px;
+                    height: 30px;
+                    border-radius: 4px;
+                    background: self.active ? Theme.tint : (pill-hit.has-hover ? Theme.tint-hover : Theme.inset);
+                    border-width: 1px;
+                    border-color: self.active ? Theme.cursor : Theme.line;
+                    opacity: self.dimmed ? 0.35 : 1.0;
+
+                    pill-lbl := Text {
+                        x: 10px;
+                        y: 0;
+                        width: self.preferred-width;
+                        height: parent.height;
+                        text: parent.pill-text;
+                        color: parent.active ? Theme.cursor : Theme.text;
+                        font-family: Theme.body;
+                        font-size: 12px;
+                        font-weight: parent.active ? 700 : 600;
+                        vertical-alignment: center;
+                    }
+
+                    Reach {
+                        box-width: parent.width;
+                        box-height: parent.height;
+                        nav: "group";
+                        nav-index: i;
+                    }
+
+                    pill-hit := Focusable {
+                        nav: "group";
+                        nav-index: i;
+                    }
+                }
+            }
         }
     }
 
     Arrive {
-        order: 1;
+        order: 2;
         page := ScrollPage {
             x: root.list-width;
+            y: root.page-y;
             width: root.body-width - root.list-width;
+            height: max(0px, root.body-height - root.page-y);
             nav: "set.";
             content-height: column.preferred-height;
             user-scrolled => {
@@ -430,14 +602,44 @@ component SettingsPage inherits Page {
                     self.scroll,
                     self.height,
                     column.preferred-height,
-                    [g-general.y, g-video.y, g-audio.y, g-online.y, g-controls.y, g-about.y],
+                    [g-general.y, g-builds.y, g-video.y, g-battle.y, g-audio.y, g-controls.y, g-online.y, g-data.y, g-about.y],
                 );
             }
             column := VerticalLayout {
                 width: page.view-width;
                 spacing: 4px;
                 alignment: start;
-                g-general := GroupTitle {
+
+                if root.searching() && SettingsView.search-total == 0: Rectangle {
+                    height: 112px;
+                    Text {
+                        x: 0;
+                        y: 28px;
+                        width: parent.width;
+                        height: 24px;
+                        text: SettingsView.search-empty-title;
+                        color: Theme.text;
+                        font-family: Theme.body;
+                        font-size: 15px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    Note {
+                        x: 0;
+                        y: 56px;
+                        width: parent.width;
+                        height: 36px;
+                        text: SettingsView.search-empty-hint;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+
+                // ---- 0. General ------------------------------------------------------------------
+                g-general := Rectangle { height: 0px; }
+                if root.group-shown(0): GroupTitle {
                     text: I18n.upper(@tr("General"));
                     first: true;
                 }
@@ -445,12 +647,12 @@ component SettingsPage inherits Page {
                 // Split each section into its own conditional VerticalLayout so Slint allocates each section
                 // sequentially instead of building one ~800 KB monolithic SettingsPage struct on the stack
                 // (which overflowed the 1 MB default stack on Windows and Android in v0.11.0: S-182, S-184).
-                if !SettingsView.about: VerticalLayout {
+                if !SettingsView.about && root.group-shown(0): VerticalLayout {
                     width: page.view-width;
                     spacing: 4px;
                     alignment: start;
 
-                Rectangle {
+                if root.row-shown(0): Rectangle {
                     height: row1.height;
                     row1 := SettingLabel {
                         label: @tr("Name");
@@ -469,7 +671,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(1): Rectangle {
                     height: row2.height;
                     row2 := SettingLabel {
                         label: @tr("Language");
@@ -486,7 +688,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(2): Rectangle {
                     height: row16.height;
                     row16 := SettingLabel {
                         label: @tr("Check for updates");
@@ -504,7 +706,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if SettingsView.can-update: Rectangle {
+                if SettingsView.can-update && root.row-shown(3): Rectangle {
                     height: check-now-row.height;
                     check-now-row := SettingLabel {
                         note: SettingsView.update-note;
@@ -519,8 +721,20 @@ component SettingsPage inherits Page {
                         text: I18n.upper(@tr("Check now"));
                     }
                 }
+                }
 
-                Rectangle {
+                // ---- 1. Builds -------------------------------------------------------------------
+                g-builds := Rectangle { height: 0px; }
+                if root.group-shown(1): GroupTitle {
+                    text: I18n.upper(@tr("Builds"));
+                }
+
+                if !SettingsView.about && root.group-shown(1): VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
+
+                if root.row-shown(4): Rectangle {
                     height: search-fuzzy-row.height;
                     search-fuzzy-row := SettingLabel {
                         label: @tr("Fuzzy & cross-language search");
@@ -539,7 +753,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(5): Rectangle {
                     height: search-desc-row.height;
                     search-desc-row := SettingLabel {
                         label: @tr("Search descriptions");
@@ -558,7 +772,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(6): Rectangle {
                     height: folder-merge-row.height;
                     folder-merge-row := SettingLabel {
                         label: @tr("Merge chip codes in folder");
@@ -578,16 +792,22 @@ component SettingsPage inherits Page {
                 }
                 }
 
-                g-video := GroupTitle {
+                // ---- 2. Video --------------------------------------------------------------------
+                g-video := Rectangle { height: 0px; }
+                if root.group-shown(2): GroupTitle {
                     text: I18n.upper(@tr("Video"));
                 }
 
-                if !SettingsView.about: VerticalLayout {
+                if !SettingsView.about && root.group-shown(2): VerticalLayout {
                     width: page.view-width;
                     spacing: 4px;
                     alignment: start;
 
-                if SettingsView.custom-themes-allowed: Rectangle {
+                if (SettingsView.custom-themes-allowed && (root.row-shown(7) || root.row-shown(8))) || root.row-shown(9) || root.row-shown(10) || root.row-shown(11): SubTitle {
+                    text: @tr("Interface");
+                }
+
+                if SettingsView.custom-themes-allowed && root.row-shown(7): Rectangle {
                     height: theme-row.height;
                     theme-row := SettingLabel {
                         label: @tr("UI theme");
@@ -605,7 +825,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if SettingsView.custom-themes-allowed: Rectangle {
+                if SettingsView.custom-themes-allowed && root.row-shown(8): Rectangle {
                     height: theme-import-row.height;
                     theme-import-row := SettingLabel {
                         note: @tr("Import a .saitotheme file.");
@@ -621,7 +841,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(9): Rectangle {
                     height: ui-color-row.height;
                     ui-color-row := SettingLabel {
                         label: @tr("UI color");
@@ -649,7 +869,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(10): Rectangle {
                     height: anim-bg-row.height;
                     anim-bg-row := SettingLabel {
                         label: @tr("Animated backdrop");
@@ -670,7 +890,29 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(11): Rectangle {
+                    height: row14.height;
+                    row14 := SettingLabel {
+                        label: @tr("Reduce motion");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.motion";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.reduce-motion ? 1 : 0;
+                    }
+                }
+
+                if root.row-shown(12) || root.row-shown(13) || (SettingsView.is-android && (root.row-shown(14) || root.row-shown(15))) || root.row-shown(16) || root.row-shown(17): SubTitle {
+                    text: @tr("Window & performance");
+                }
+
+                if root.row-shown(12): Rectangle {
                     height: row3.height;
                     row3 := SettingLabel {
                         label: @tr("Picture size");
@@ -687,7 +929,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(13): Rectangle {
                     height: row4.height;
                     row4 := SettingLabel {
                         label: @tr("Full screen");
@@ -705,7 +947,25 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if SettingsView.is-android: Rectangle {
+                if SettingsView.is-android && root.row-shown(14): Rectangle {
+                    height: orientation-row.height;
+                    orientation-row := SettingLabel {
+                        label: @tr("Screen orientation");
+                        note: @tr("Lock portrait or landscape, auto-rotate in battle only, or follow gravity.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Select {
+                        x: root.control-x;
+                        y: 4px;
+                        width: root.control-width;
+                        nav: "set.orientation";
+                        value: SettingsView.orientation-name(SettingsView.screen-orientation);
+                    }
+                }
+
+                if SettingsView.is-android && root.row-shown(15): Rectangle {
                     height: status-bar-row.height;
                     status-bar-row := SettingLabel {
                         label: @tr("Hide status bar in landscape");
@@ -724,43 +984,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if SettingsView.is-android: Rectangle {
-                    height: orientation-row.height;
-                    orientation-row := SettingLabel {
-                        label: @tr("Screen orientation");
-                        note: @tr("Lock portrait or landscape, auto-rotate in battle only, or follow gravity.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Select {
-                        x: root.control-x;
-                        y: 4px;
-                        width: root.control-width;
-                        nav: "set.orientation";
-                        value: SettingsView.orientation-name(SettingsView.screen-orientation);
-                    }
-                }
-
-                Rectangle {
-                    height: row14.height;
-                    row14 := SettingLabel {
-                        label: @tr("Reduce motion");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.motion";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.reduce-motion ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
+                if root.row-shown(16): Rectangle {
                     height: perf-row.height;
                     perf-row := SettingLabel {
                         label: @tr("Performance mode");
@@ -779,7 +1003,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(17): Rectangle {
                     height: flashes-row.height;
                     flashes-row := SettingLabel {
                         label: @tr("Reduce flashes");
@@ -797,12 +1021,22 @@ component SettingsPage inherits Page {
                         chosen: SettingsView.reduce-flashes ? 1 : 0;
                     }
                 }
+                }
 
-                if SettingsView.show-exe3-settings: Rectangle {
-                    height: exe3-hud-row.height;
-                    exe3-hud-row := SettingLabel {
-                        label: @tr("HUD & Custom style (EXE3)");
-                        note: @tr("Auto switches White/Black HUD and Custom Screen from the build, or forces White or Black.");
+                if !SettingsView.about && root.group-shown(2) && (root.row-shown(18) || root.row-shown(19) || root.row-shown(20) || root.row-shown(21) || root.row-shown(22)): VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
+
+                SubTitle {
+                    text: @tr("Graphics enhancements");
+                }
+
+                if root.row-shown(18): Rectangle {
+                    height: row5.height;
+                    row5 := SettingLabel {
+                        label: @tr("Sharp text");
+                        note: @tr("Chip names and messages drawn at full resolution.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -810,15 +1044,106 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.exe3-hud-style";
-                        first: I18n.upper(@tr("Auto"));
-                        second: I18n.upper(@tr("White"));
-                        third: I18n.upper(@tr("Black"));
-                        chosen: SettingsView.exe3-hud-style;
+                        nav: "set.text";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.sharp-text ? 1 : 0;
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(19): Rectangle {
+                    height: row17.height;
+                    row17 := SettingLabel {
+                        label: @tr("Sharp HUD");
+                        note: @tr("Frames, banners and numbers redrawn at full resolution.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.hud";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.sharp-hud ? 1 : 0;
+                    }
+                }
+
+                if root.row-shown(20): Rectangle {
+                    height: row18.height;
+                    row18 := SettingLabel {
+                        label: @tr("Smooth motion");
+                        note: @tr("Scrolling, gauges and banners move between the game's pixels.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.smooth";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.smooth-motion ? 1 : 0;
+                    }
+                }
+
+                if root.row-shown(21): Rectangle {
+                    height: row19.height;
+                    row19 := SettingLabel {
+                        label: @tr("Fill the window");
+                        note: @tr("The stage reaches the window's edges, the HUD with it.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.fill";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.fill-window ? 1 : 0;
+                    }
+                }
+
+                if root.row-shown(22): Rectangle {
+                    height: hd-art-row.height;
+                    hd-art-row := SettingLabel {
+                        label: @tr("HD chip art");
+                        note: @tr("Use Legacy Collection high-resolution chip artwork and element icons when available.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.hd-chip-art";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.hd-chip-art ? 1 : 0;
+                    }
+                }
+                }
+
+                // ---- 3. Battle -------------------------------------------------------------------
+                g-battle := Rectangle { height: 0px; }
+                if root.group-shown(3): GroupTitle {
+                    text: I18n.upper(@tr("Battle"));
+                }
+
+                if !SettingsView.about && root.group-shown(3): VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
+
+                if root.row-shown(23) || root.row-shown(24) || root.row-shown(25): SubTitle {
+                    text: @tr("General display");
+                }
+
+                if root.row-shown(23): Rectangle {
                     height: opponent-hp-row.height;
                     opponent-hp-row := SettingLabel {
                         label: @tr("Opponent HP position");
@@ -838,7 +1163,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(24): Rectangle {
                     height: opponent-name-row.height;
                     opponent-name-row := SettingLabel {
                         label: @tr("Opponent name");
@@ -858,45 +1183,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
-                    height: aura-number-row.height;
-                    aura-number-row := SettingLabel {
-                        label: @tr("Hide aura number (EXE4-5)");
-                        note: @tr("Hide the 200 number on LifeAura (EXE4-5 only).");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.hide-aura-number";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.hide-aura-number ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: dark-arm-row.height;
-                    dark-arm-row := SettingLabel {
-                        label: @tr("Dark buster arm (EXE5)");
-                        note: @tr("Match EXE5 MegaMan's buster arm palette to his light/dark body (Normal, Sol Cross, and Bass Cross).");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.sync-dark-buster-arm";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.sync-dark-buster-arm ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
+                if root.row-shown(25): Rectangle {
                     height: tournament-color-row.height;
                     tournament-color-row := SettingLabel {
                         label: @tr("Tournament intro color");
@@ -915,23 +1202,16 @@ component SettingsPage inherits Page {
                         value: SettingsView.tournament-color-name(SettingsView.tournament-intro-preset, SettingsView.tournament-intro-hex);
                     }
                 }
+
+                if (SettingsView.show-exe3-settings && root.row-shown(26)) || root.row-shown(27) || root.row-shown(28): SubTitle {
+                    text: @tr("Game-specific");
                 }
 
-                if !SettingsView.about: VerticalLayout {
-                    width: page.view-width;
-                    spacing: 4px;
-                    alignment: start;
-
-                // (Video's graphics enhancements: a part of the group, under a title of their own.)
-                SubTitle {
-                    text: @tr("Graphics enhancements");
-                }
-
-                Rectangle {
-                    height: row5.height;
-                    row5 := SettingLabel {
-                        label: @tr("Sharp text");
-                        note: @tr("Chip names and messages drawn at full resolution.");
+                if SettingsView.show-exe3-settings && root.row-shown(26): Rectangle {
+                    height: exe3-hud-row.height;
+                    exe3-hud-row := SettingLabel {
+                        label: @tr("HUD & Custom style (EXE3)");
+                        note: @tr("Auto switches White/Black HUD and Custom Screen from the build, or forces White or Black.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -939,18 +1219,19 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.text";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.sharp-text ? 1 : 0;
+                        nav: "set.exe3-hud-style";
+                        first: I18n.upper(@tr("Auto"));
+                        second: I18n.upper(@tr("White"));
+                        third: I18n.upper(@tr("Black"));
+                        chosen: SettingsView.exe3-hud-style;
                     }
                 }
 
-                Rectangle {
-                    height: row17.height;
-                    row17 := SettingLabel {
-                        label: @tr("Sharp HUD");
-                        note: @tr("Frames, banners and numbers redrawn at full resolution.");
+                if root.row-shown(27): Rectangle {
+                    height: aura-number-row.height;
+                    aura-number-row := SettingLabel {
+                        label: @tr("Hide aura number (EXE4-5)");
+                        note: @tr("Hide the 200 number on LifeAura (EXE4-5 only).");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -958,18 +1239,18 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.hud";
+                        nav: "set.hide-aura-number";
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.sharp-hud ? 1 : 0;
+                        chosen: SettingsView.hide-aura-number ? 1 : 0;
                     }
                 }
 
-                Rectangle {
-                    height: row18.height;
-                    row18 := SettingLabel {
-                        label: @tr("Smooth motion");
-                        note: @tr("Scrolling, gauges and banners move between the game's pixels.");
+                if root.row-shown(28): Rectangle {
+                    height: dark-arm-row.height;
+                    dark-arm-row := SettingLabel {
+                        label: @tr("Dark buster arm (EXE5)");
+                        note: @tr("Match EXE5 MegaMan's buster arm palette to his light/dark body (Normal, Sol Cross, and Bass Cross).");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
@@ -977,135 +1258,26 @@ component SettingsPage inherits Page {
                     Seg {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.smooth";
+                        nav: "set.sync-dark-buster-arm";
                         first: I18n.upper(@tr("Off"));
                         second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.smooth-motion ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: row19.height;
-                    row19 := SettingLabel {
-                        label: @tr("Fill the window");
-                        note: @tr("The stage reaches the window's edges, the HUD with it.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.fill";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.fill-window ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: hd-art-row.height;
-                    hd-art-row := SettingLabel {
-                        label: @tr("HD chip art");
-                        note: @tr("Use Legacy Collection high-resolution chip artwork and element icons when available.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.hd-chip-art";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.hd-chip-art ? 1 : 0;
-                    }
-                }
-
-                if !SettingsView.has-hd-art: Rectangle {
-                    height: hd-art-import-row.height;
-                    hd-art-import-row := SettingLabel {
-                        label: @tr("HD art archive");
-                        note: @tr("Select launcher/data/vol1.dat (Vol. 1) or launcher/data/vol2.dat, exe/data/exe6.dat, or exe/data/exe6f.dat (Vol. 2) from Battle Network Legacy Collection.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Button {
-                        x: root.control-x;
-                        y: 4px;
-                        width: min(self.natural-width, root.control-width);
-                        nav: "set.hd-chip-art-import";
-                        enabled: !SettingsView.importing-hd-art;
-                        text: I18n.upper(SettingsView.importing-hd-art ? @tr("Importing…") : @tr("Choose file"));
-                    }
-                }
-
-                Rectangle {
-                    height: collection-row.height;
-                    collection-row := SettingLabel {
-                        label: @tr("Collection folder");
-                        note: @tr("Choose a Vol. 1 / Vol. 2 install folder, or one folder holding exe*.dat and vol1.dat / vol2.dat (ROMs & HD art together).");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Button {
-                        x: root.control-x;
-                        y: 4px;
-                        width: min(self.natural-width, root.control-width);
-                        nav: "set.collection";
-                        text: Errors.choose-folder();
-                    }
-                }
-
-                Rectangle {
-                    property <length> browse-w: min(max(Theme.phone ? 84px : 0px, exe5ds-browse.natural-width), root.control-width);
-                    property <length> clear-w: min(max(Theme.phone ? 56px : 0px, exe5ds-clear.natural-width), root.control-width);
-                    property <bool> stack-exe5ds: SettingsView.exe5ds-rom-clearable && (self.browse-w + 8px + self.clear-w > root.control-width);
-                    height: exe5ds-rom-row.height;
-                    exe5ds-rom-row := SettingLabel {
-                        label: @tr("EXE5DS ROM");
-                        note: SettingsView.exe5ds-rom == "" ? @tr("Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)") : SettingsView.exe5ds-rom;
-                        cut: SettingsView.exe5ds-rom != "";
-                        row-height: parent.stack-exe5ds ? 94px : 48px;
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    exe5ds-browse := Button {
-                        x: root.control-x;
-                        y: 4px;
-                        tight: Theme.phone;
-                        width: parent.browse-w;
-                        nav: "set.exe5ds-rom";
-                        text: I18n.upper(@tr("Choose file"));
-                    }
-
-                    exe5ds-clear := Button {
-                        visible: SettingsView.exe5ds-rom-clearable;
-                        enabled: SettingsView.exe5ds-rom-clearable;
-                        x: parent.stack-exe5ds ? root.control-x : exe5ds-browse.x + exe5ds-browse.width + 8px;
-                        y: parent.stack-exe5ds ? 48px : 4px;
-                        tight: Theme.phone;
-                        width: parent.clear-w;
-                        nav: SettingsView.exe5ds-rom-clearable ? "set.exe5ds-rom-clear" : "";
-                        kind: ButtonKind.ghost;
-                        text: I18n.upper(@tr("Clear"));
+                        chosen: SettingsView.sync-dark-buster-arm ? 1 : 0;
                     }
                 }
                 }
 
-                g-audio := GroupTitle {
+                // ---- 4. Audio --------------------------------------------------------------------
+                g-audio := Rectangle { height: 0px; }
+                if root.group-shown(4): GroupTitle {
                     text: I18n.upper(@tr("Audio"));
                 }
 
-                if !SettingsView.about: VerticalLayout {
+                if !SettingsView.about && root.group-shown(4): VerticalLayout {
                     width: page.view-width;
                     spacing: 4px;
                     alignment: start;
 
-                Rectangle {
+                if root.row-shown(29): Rectangle {
                     height: row6.height;
                     row6 := SettingLabel {
                         label: @tr("Music");
@@ -1124,7 +1296,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(30): Rectangle {
                     height: row7.height;
                     row7 := SettingLabel {
                         label: @tr("Sound effects");
@@ -1143,66 +1315,11 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
-                    height: exe4-cut-in-sfx-row.height;
-                    exe4-cut-in-sfx-row := SettingLabel {
-                        label: @tr("EXE4 cut-in sound");
-                        note: @tr("Play the dimming sparkle sound on EXE4 cut-ins (silent in the original GBA game).");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.exe4-cut-in-sfx";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.exe4-cut-in-sfx ? 1 : 0;
-                    }
+                if root.row-shown(31) || root.row-shown(32) || root.row-shown(33): SubTitle {
+                    text: @tr("Background music");
                 }
 
-                Rectangle {
-                    height: exe5ds-music-row.height;
-                    exe5ds-music-row := SettingLabel {
-                        label: @tr("EXE5DS battle music");
-                        note: @tr("Use arranged DS battle themes by default in EXE5 (requires EXE5DS ROM).");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.exe5ds-music";
-                        enabled: SettingsView.exe5ds-rom != "";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.exe5ds-music ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
-                    height: exe5ds-voices-row.height;
-                    exe5ds-voices-row := SettingLabel {
-                        label: @tr("EXE5DS battle voices");
-                        note: @tr("Play DS battle voices in EXE5 (requires EXE5DS ROM).");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.exe5ds-voices";
-                        enabled: SettingsView.exe5ds-rom != "";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.exe5ds-voices ? 1 : 0;
-                    }
-                }
-
-                Rectangle {
+                if root.row-shown(31): Rectangle {
                     height: music-lib-row.height;
                     music-lib-row := SettingLabel {
                         label: @tr("Music library");
@@ -1219,7 +1336,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(32): Rectangle {
                     height: fav-bgm-row.height;
                     fav-bgm-row := SettingLabel {
                         label: @tr("Battle favorite BGM");
@@ -1239,7 +1356,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(33): Rectangle {
                     height: menu-bgm-row.height;
                     menu-bgm-row := SettingLabel {
                         label: SettingsView.menu-bgm-game != "" ? @tr("Main menu BGM ({})", SettingsView.menu-bgm-game) : @tr("Main menu BGM");
@@ -1256,9 +1373,72 @@ component SettingsPage inherits Page {
                         value: SettingsView.menu-bgm == "" ? SettingsView.menu-bgm-default : SettingsView.menu-bgm;
                     }
                 }
+
+                if root.row-shown(34) || root.row-shown(35) || root.row-shown(36): SubTitle {
+                    text: @tr("Game audio");
                 }
 
-                if !SettingsView.about: VerticalLayout {
+                if root.row-shown(34): Rectangle {
+                    height: exe4-cut-in-sfx-row.height;
+                    exe4-cut-in-sfx-row := SettingLabel {
+                        label: @tr("EXE4 cut-in sound");
+                        note: @tr("Play the dimming sparkle sound on EXE4 cut-ins (silent in the original GBA game).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.exe4-cut-in-sfx";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.exe4-cut-in-sfx ? 1 : 0;
+                    }
+                }
+
+                if root.row-shown(35): Rectangle {
+                    height: exe5ds-music-row.height;
+                    exe5ds-music-row := SettingLabel {
+                        label: @tr("EXE5DS battle music");
+                        note: @tr("Use arranged DS battle themes by default in EXE5 (requires EXE5DS ROM).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.exe5ds-music";
+                        enabled: SettingsView.exe5ds-rom != "";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.exe5ds-music ? 1 : 0;
+                    }
+                }
+
+                if root.row-shown(36): Rectangle {
+                    height: exe5ds-voices-row.height;
+                    exe5ds-voices-row := SettingLabel {
+                        label: @tr("EXE5DS battle voices");
+                        note: @tr("Play DS battle voices in EXE5 (requires EXE5DS ROM).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.exe5ds-voices";
+                        enabled: SettingsView.exe5ds-rom != "";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.exe5ds-voices ? 1 : 0;
+                    }
+                }
+                }
+
+                if !SettingsView.about && root.group-shown(4) && (root.row-shown(37) || root.row-shown(38) || root.row-shown(39) || root.row-shown(40)): VerticalLayout {
                     width: page.view-width;
                     spacing: 4px;
                     alignment: start;
@@ -1267,7 +1447,7 @@ component SettingsPage inherits Page {
                     text: @tr("EXE5DS Crisis Microphone");
                 }
 
-                Rectangle {
+                if root.row-shown(37): Rectangle {
                     height: mic-shout-row.height;
                     mic-shout-row := SettingLabel {
                         label: @tr("Danger microphone");
@@ -1287,7 +1467,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(38): Rectangle {
                     height: mic-sens-row.height;
                     mic-sens-row := SettingLabel {
                         label: @tr("Mic sensitivity");
@@ -1306,7 +1486,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(39): Rectangle {
                     property <length> mic-btn-w: min(max(Theme.phone ? 84px : 0px, mic-test-btn.natural-width), root.control-width);
                     property <bool> stack-mic: self.mic-btn-w + 10px + 72px > root.control-width;
                     height: mic-test-row.height;
@@ -1389,7 +1569,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(40): Rectangle {
                     height: quick-shout-row.height;
                     quick-shout-row := SettingLabel {
                         label: @tr("Quick-Shout tier");
@@ -1410,83 +1590,18 @@ component SettingsPage inherits Page {
                 }
                 }
 
-                g-online := GroupTitle {
-                    text: I18n.upper(@tr("Online"));
-                }
-
-                if !SettingsView.about: VerticalLayout {
-                    width: page.view-width;
-                    spacing: 4px;
-                    alignment: start;
-
-                Rectangle {
-                    height: row8.height;
-                    row8 := SettingLabel {
-                        label: @tr("Input delay");
-                        note: @tr("In frames (Auto picks from ping). Lower feels faster; higher rolls back less.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Stepper {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.delay";
-                        value: SettingsView.auto-input-delay ? @tr("Auto") : "\{SettingsView.input-delay}";
-                        value-width: 72px;
-                        numeric: !SettingsView.auto-input-delay;
-                    }
-                }
-
-                Rectangle {
-                    height: row20.height;
-                    row20 := SettingLabel {
-                        label: @tr("Signaling server");
-                        note: @tr("Leave blank for the default server. Include ws:// or wss://.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Field {
-                        x: root.control-x;
-                        y: 4px;
-                        width: root.control-width;
-                        nav: "set.server";
-                        text: SettingsView.signaling-server;
-                        placeholder: SettingsView.default-signaling-server;
-                    }
-                }
-
-                Rectangle {
-                    height: row-auto-upload.height;
-                    row-auto-upload := SettingLabel {
-                        label: @tr("Auto-upload replays");
-                        note: @tr("Automatically upload finished online replays to the server's Recent Replays feed. On by default.");
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    Seg {
-                        x: root.control-x;
-                        y: 6px;
-                        nav: "set.auto-upload";
-                        first: I18n.upper(@tr("Off"));
-                        second: I18n.upper(@tr("On"));
-                        chosen: SettingsView.auto-upload-replays ? 1 : 0;
-                    }
-                }
-                }
-
-                g-controls := GroupTitle {
+                // ---- 5. Controls -----------------------------------------------------------------
+                g-controls := Rectangle { height: 0px; }
+                if root.group-shown(5): GroupTitle {
                     text: I18n.upper(@tr("Controls"));
                 }
 
-                if !SettingsView.about: VerticalLayout {
+                if !SettingsView.about && root.group-shown(5): VerticalLayout {
                     width: page.view-width;
                     spacing: 4px;
                     alignment: start;
 
-                Rectangle {
+                if root.row-shown(41): Rectangle {
                     height: row9.height;
                     row9 := SettingLabel {
                         row-height: 24px;
@@ -1508,7 +1623,9 @@ component SettingsPage inherits Page {
                 }
 
                 for action[i] in root.actions: Rectangle {
-                    height: row10.height;
+                    visible: root.row-shown(41);
+                    height: root.row-shown(41) ? row10.height : 0px;
+                    clip: true;
                     row10 := SettingLabel {
                         label: action;
                         control-x: root.control-x;
@@ -1519,7 +1636,7 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 4px;
                         width: (root.control-width - 24px) / 2;
-                        nav: "set.key";
+                        nav: root.row-shown(41) ? "set.key" : "";
                         nav-index: i;
                         value: SettingsView.keys[i];
                         asking: SettingsView.asking-key == i;
@@ -1530,7 +1647,7 @@ component SettingsPage inherits Page {
                         x: root.control-x + (root.control-width + 24px) / 2;
                         y: 4px;
                         width: (root.control-width - 24px) / 2;
-                        nav: "set.button";
+                        nav: root.row-shown(41) ? "set.button" : "";
                         nav-index: i;
                         value: SettingsView.buttons[i].text;
                         face: SettingsView.buttons[i].face;
@@ -1539,7 +1656,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(41): Rectangle {
                     height: row11.height;
                     row11 := SettingLabel {
                         control-x: root.control-x;
@@ -1554,7 +1671,11 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(42) || root.row-shown(43): SubTitle {
+                    text: @tr("Control options");
+                }
+
+                if root.row-shown(42): Rectangle {
                     height: keyboard-only-row.height;
                     keyboard-only-row := SettingLabel {
                         label: @tr("Keyboard-only custom screen");
@@ -1573,7 +1694,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(43): Rectangle {
                     height: input-display-row.height;
                     input-display-row := SettingLabel {
                         label: @tr("Input display");
@@ -1593,7 +1714,11 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(44) || root.row-shown(45): SubTitle {
+                    text: @tr("Modern command mode");
+                }
+
+                if root.row-shown(44): Rectangle {
                     height: modern-mode-row.height;
                     modern-mode-row := SettingLabel {
                         label: @tr("Modern command mode");
@@ -1613,7 +1738,9 @@ component SettingsPage inherits Page {
                 }
 
                 for row[i] in SettingsView.modern-presets: Rectangle {
-                    height: modern-preset-row.height;
+                    visible: root.row-shown(45);
+                    height: root.row-shown(45) ? modern-preset-row.height : 0px;
+                    clip: true;
                     modern-preset-row := SettingLabel {
                         label: @tr("Modern preset ({})", row.game);
                         note: (Theme.handheld ? i == SettingsView.modern-presets.length - 1 : i == 0)
@@ -1627,13 +1754,17 @@ component SettingsPage inherits Page {
                         x: root.control-x;
                         y: 4px;
                         width: root.control-width;
-                        nav: "set.modern-preset";
+                        nav: root.row-shown(45) ? "set.modern-preset" : "";
                         nav-index: i;
                         value: row.preset;
                     }
                 }
 
-                if Theme.phone-app: Rectangle {
+                if (Theme.phone-app && root.row-shown(46)) || ((Theme.phone-app || Theme.phone) && root.row-shown(47)): SubTitle {
+                    text: @tr("Touch controls");
+                }
+
+                if Theme.phone-app && root.row-shown(46): Rectangle {
                     height: landscape-pad-row.height;
                     landscape-pad-row := SettingLabel {
                         label: @tr("Landscape touch pad");
@@ -1652,7 +1783,7 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if Theme.phone-app || Theme.phone: Rectangle {
+                if (Theme.phone-app || Theme.phone) && root.row-shown(47): Rectangle {
                     height: touch-layout-row.height;
                     touch-layout-row := SettingLabel {
                         label: @tr("Touch pad layout");
@@ -1670,120 +1801,164 @@ component SettingsPage inherits Page {
                 }
                 }
 
-                g-about := GroupTitle {
-                    text: I18n.upper(@tr("About"));
+                // ---- 6. Online -------------------------------------------------------------------
+                g-online := Rectangle { height: 0px; }
+                if root.group-shown(6): GroupTitle {
+                    text: I18n.upper(@tr("Online"));
                 }
 
-                if !SettingsView.about: VerticalLayout {
+                if !SettingsView.about && root.group-shown(6): VerticalLayout {
                     width: page.view-width;
                     spacing: 4px;
                     alignment: start;
 
-                Rectangle {
-                    height: row12.height;
-                    row12 := SettingLabel {
-                        label: @tr("Version");
+                if root.row-shown(48): Rectangle {
+                    height: row8.height;
+                    row8 := SettingLabel {
+                        label: @tr("Input delay");
+                        note: @tr("In frames (Auto picks from ping). Lower feels faster; higher rolls back less.");
                         control-x: root.control-x;
                         control-width: root.control-width;
                     }
 
-                    Mono {
-                        x: root.control-x;
-                        y: 0;
-                        width: root.control-width;
-                        height: 48px;
-                        text: Shell.version;
-                    }
-                }
-
-                Rectangle {
-                    property <bool> stack-data: SettingsView.can-move-data && (Theme.phone || data-show-btn.width + 8px + data-move-btn.width > root.control-width);
-                    height: row13.height;
-                    row13 := SettingLabel {
-                        label: @tr("Your files");
-                        note: SettingsView.data-folder;
-                        cut: true;
-                        row-height: parent.stack-data ? 94px : 48px;
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    data-show-btn := Button {
-                        x: root.control-x;
-                        y: 4px;
-                        nav: "set.folder";
-                        text: I18n.upper(@tr("Show folder"));
-                    }
-
-                    data-move-btn := Button {
-                        visible: SettingsView.can-move-data;
-                        x: parent.stack-data ? root.control-x : data-show-btn.x + data-show-btn.width + 8px;
-                        y: parent.stack-data ? 48px : 4px;
-                        nav: SettingsView.can-move-data ? "set.folder-move" : "";
-                        enabled: !SettingsView.migration-busy;
-                        text: I18n.upper(@tr("Move folder"));
-                    }
-                }
-
-                if SettingsView.can-move-install: Rectangle {
-                    property <bool> stack-install: Theme.phone || install-show-btn.width + 8px + install-move-btn.width > root.control-width;
-                    height: row-install.height;
-                    row-install := SettingLabel {
-                        label: @tr("App location");
-                        note: SettingsView.install-folder;
-                        cut: true;
-                        row-height: parent.stack-install ? 94px : 48px;
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    install-show-btn := Button {
-                        x: root.control-x;
-                        y: 4px;
-                        nav: "set.install-folder";
-                        text: I18n.upper(@tr("Show folder"));
-                    }
-
-                    install-move-btn := Button {
-                        x: parent.stack-install ? root.control-x : install-show-btn.x + install-show-btn.width + 8px;
-                        y: parent.stack-install ? 48px : 4px;
-                        nav: "set.install-move";
-                        enabled: !SettingsView.migration-busy;
-                        text: I18n.upper(@tr("Move app"));
-                    }
-                }
-
-                Rectangle {
-                    property <bool> stack-abd: Theme.phone || abd-fmt.width + 8px + abd-export.width > root.control-width;
-                    height: row-abd-stats.height;
-                    row-abd-stats := SettingLabel {
-                        label: @tr("ABD usage stats");
-                        note: SettingsView.abd-stats-summary;
-                        row-height: parent.stack-abd ? 94px : 48px;
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    abd-fmt := Seg {
+                    Stepper {
                         x: root.control-x;
                         y: 6px;
-                        nav: "set.abd-format";
-                        first: "LOG";
-                        second: "CSV";
-                        third: "JSONL";
-                        chosen: SettingsView.abd-stats-format;
-                    }
-
-                    abd-export := Button {
-                        x: parent.stack-abd ? root.control-x : abd-fmt.x + abd-fmt.width + 8px;
-                        y: parent.stack-abd ? 48px : 4px;
-                        nav: "set.abd-export";
-                        enabled: SettingsView.abd-stats-has-records;
-                        text: I18n.upper(@tr("verb" => "Export"));
+                        nav: "set.delay";
+                        value: SettingsView.auto-input-delay ? @tr("Auto") : "\{SettingsView.input-delay}";
+                        value-width: 72px;
+                        numeric: !SettingsView.auto-input-delay;
                     }
                 }
 
-                if SettingsView.can-send-nearby: Rectangle {
+                if root.row-shown(49): Rectangle {
+                    height: row20.height;
+                    row20 := SettingLabel {
+                        label: @tr("Signaling server");
+                        note: @tr("Leave blank for the default server. Include ws:// or wss://.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Field {
+                        x: root.control-x;
+                        y: 4px;
+                        width: root.control-width;
+                        nav: "set.server";
+                        text: SettingsView.signaling-server;
+                        placeholder: SettingsView.default-signaling-server;
+                    }
+                }
+
+                if root.row-shown(50): Rectangle {
+                    height: row-auto-upload.height;
+                    row-auto-upload := SettingLabel {
+                        label: @tr("Auto-upload replays");
+                        note: @tr("Automatically upload finished online replays to the server's Recent Replays feed. On by default.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.auto-upload";
+                        first: I18n.upper(@tr("Off"));
+                        second: I18n.upper(@tr("On"));
+                        chosen: SettingsView.auto-upload-replays ? 1 : 0;
+                    }
+                }
+                }
+
+                // ---- 7. Data & Assets ------------------------------------------------------------
+                g-data := Rectangle { height: 0px; }
+                if root.group-shown(7): GroupTitle {
+                    text: I18n.upper(@tr("Data & Assets"));
+                }
+
+                if !SettingsView.about && root.group-shown(7): VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
+
+                if root.row-shown(51) || (!SettingsView.has-hd-art && root.row-shown(52)) || root.row-shown(53) || (SettingsView.can-send-nearby && root.row-shown(54)): SubTitle {
+                    text: @tr("Game assets");
+                }
+
+                if root.row-shown(51): Rectangle {
+                    height: collection-row.height;
+                    collection-row := SettingLabel {
+                        label: @tr("Collection folder");
+                        note: @tr("Choose a Vol. 1 / Vol. 2 install folder, or one folder holding exe*.dat and vol1.dat / vol2.dat (ROMs & HD art together).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Button {
+                        x: root.control-x;
+                        y: 4px;
+                        width: min(self.natural-width, root.control-width);
+                        nav: "set.collection";
+                        text: Errors.choose-folder();
+                    }
+                }
+
+                if !SettingsView.has-hd-art && root.row-shown(52): Rectangle {
+                    height: hd-art-import-row.height;
+                    hd-art-import-row := SettingLabel {
+                        label: @tr("HD art archive");
+                        note: @tr("Select launcher/data/vol1.dat (Vol. 1) or launcher/data/vol2.dat, exe/data/exe6.dat, or exe/data/exe6f.dat (Vol. 2) from Battle Network Legacy Collection.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Button {
+                        x: root.control-x;
+                        y: 4px;
+                        width: min(self.natural-width, root.control-width);
+                        nav: "set.hd-chip-art-import";
+                        enabled: !SettingsView.importing-hd-art;
+                        text: I18n.upper(SettingsView.importing-hd-art ? @tr("Importing…") : @tr("Choose file"));
+                    }
+                }
+
+                if root.row-shown(53): Rectangle {
+                    property <length> browse-w: min(max(Theme.phone ? 84px : 0px, exe5ds-browse.natural-width), root.control-width);
+                    property <length> clear-w: min(max(Theme.phone ? 56px : 0px, exe5ds-clear.natural-width), root.control-width);
+                    property <bool> stack-exe5ds: SettingsView.exe5ds-rom-clearable && (self.browse-w + 8px + self.clear-w > root.control-width);
+                    height: exe5ds-rom-row.height;
+                    exe5ds-rom-row := SettingLabel {
+                        label: @tr("EXE5DS ROM");
+                        note: SettingsView.exe5ds-rom == "" ? @tr("Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)") : SettingsView.exe5ds-rom;
+                        cut: SettingsView.exe5ds-rom != "";
+                        row-height: parent.stack-exe5ds ? 94px : 48px;
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    exe5ds-browse := Button {
+                        x: root.control-x;
+                        y: 4px;
+                        tight: Theme.phone;
+                        width: parent.browse-w;
+                        nav: "set.exe5ds-rom";
+                        text: I18n.upper(@tr("Choose file"));
+                    }
+
+                    exe5ds-clear := Button {
+                        visible: SettingsView.exe5ds-rom-clearable;
+                        enabled: SettingsView.exe5ds-rom-clearable;
+                        x: parent.stack-exe5ds ? root.control-x : exe5ds-browse.x + exe5ds-browse.width + 8px;
+                        y: parent.stack-exe5ds ? 48px : 4px;
+                        tight: Theme.phone;
+                        width: parent.clear-w;
+                        nav: SettingsView.exe5ds-rom-clearable ? "set.exe5ds-rom-clear" : "";
+                        kind: ButtonKind.ghost;
+                        text: I18n.upper(@tr("Clear"));
+                    }
+                }
+
+                if SettingsView.can-send-nearby && root.row-shown(54): Rectangle {
                     property <length> send-w: min(max(Theme.phone ? 64px : 0px, send-btn.natural-width), root.control-width);
                     property <bool> stack-nearby: root.control-width - self.send-w - 8px < 120px;
                     height: row21.height;
@@ -1814,7 +1989,127 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                Rectangle {
+                if root.row-shown(55) || (SettingsView.can-move-install && root.row-shown(56)) || root.row-shown(57): SubTitle {
+                    text: @tr("Storage & export");
+                }
+
+                if root.row-shown(55): Rectangle {
+                    property <bool> stack-data: SettingsView.can-move-data && (Theme.phone || data-show-btn.width + 8px + data-move-btn.width > root.control-width);
+                    height: row13.height;
+                    row13 := SettingLabel {
+                        label: @tr("Your files");
+                        note: SettingsView.data-folder;
+                        cut: true;
+                        row-height: parent.stack-data ? 94px : 48px;
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    data-show-btn := Button {
+                        x: root.control-x;
+                        y: 4px;
+                        nav: "set.folder";
+                        text: I18n.upper(@tr("Show folder"));
+                    }
+
+                    data-move-btn := Button {
+                        visible: SettingsView.can-move-data;
+                        x: parent.stack-data ? root.control-x : data-show-btn.x + data-show-btn.width + 8px;
+                        y: parent.stack-data ? 48px : 4px;
+                        nav: SettingsView.can-move-data ? "set.folder-move" : "";
+                        enabled: !SettingsView.migration-busy;
+                        text: I18n.upper(@tr("Move folder"));
+                    }
+                }
+
+                if SettingsView.can-move-install && root.row-shown(56): Rectangle {
+                    property <bool> stack-install: Theme.phone || install-show-btn.width + 8px + install-move-btn.width > root.control-width;
+                    height: row-install.height;
+                    row-install := SettingLabel {
+                        label: @tr("App location");
+                        note: SettingsView.install-folder;
+                        cut: true;
+                        row-height: parent.stack-install ? 94px : 48px;
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    install-show-btn := Button {
+                        x: root.control-x;
+                        y: 4px;
+                        nav: "set.install-folder";
+                        text: I18n.upper(@tr("Show folder"));
+                    }
+
+                    install-move-btn := Button {
+                        x: parent.stack-install ? root.control-x : install-show-btn.x + install-show-btn.width + 8px;
+                        y: parent.stack-install ? 48px : 4px;
+                        nav: "set.install-move";
+                        enabled: !SettingsView.migration-busy;
+                        text: I18n.upper(@tr("Move app"));
+                    }
+                }
+
+                if root.row-shown(57): Rectangle {
+                    property <bool> stack-abd: Theme.phone || abd-fmt.width + 8px + abd-export.width > root.control-width;
+                    height: row-abd-stats.height;
+                    row-abd-stats := SettingLabel {
+                        label: @tr("ABD usage stats");
+                        note: SettingsView.abd-stats-summary;
+                        row-height: parent.stack-abd ? 94px : 48px;
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    abd-fmt := Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.abd-format";
+                        first: "LOG";
+                        second: "CSV";
+                        third: "JSONL";
+                        chosen: SettingsView.abd-stats-format;
+                    }
+
+                    abd-export := Button {
+                        x: parent.stack-abd ? root.control-x : abd-fmt.x + abd-fmt.width + 8px;
+                        y: parent.stack-abd ? 48px : 4px;
+                        nav: "set.abd-export";
+                        enabled: SettingsView.abd-stats-has-records;
+                        text: I18n.upper(@tr("verb" => "Export"));
+                    }
+                }
+                }
+
+                // ---- 8. About --------------------------------------------------------------------
+                g-about := Rectangle { height: 0px; }
+                if root.group-shown(8): GroupTitle {
+                    text: I18n.upper(@tr("About"));
+                }
+
+                if !SettingsView.about && root.group-shown(8): VerticalLayout {
+                    width: page.view-width;
+                    spacing: 4px;
+                    alignment: start;
+
+                if root.row-shown(58): Rectangle {
+                    height: row12.height;
+                    row12 := SettingLabel {
+                        label: @tr("Version");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Mono {
+                        x: root.control-x;
+                        y: 0;
+                        width: root.control-width;
+                        height: 48px;
+                        text: Shell.version;
+                    }
+                }
+
+                if root.row-shown(59): Rectangle {
                     height: row15.height;
                     row15 := SettingLabel {
                         label: @tr("Made with");

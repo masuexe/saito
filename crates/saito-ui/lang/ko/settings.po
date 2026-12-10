@@ -850,3 +850,52 @@ msgstr "컬렉션에서 추출한 동적 배경을 현재 UI 색상에 맞춰 �
 
 msgid "Requires Legacy Collection video data (v1.dat or v2.dat)."
 msgstr "컬렉션 동영상 데이터(v1.dat 또는 v2.dat)가 필요합니다."
+
+msgid "Battle"
+msgstr "배틀 표시"
+
+msgid "Data & Assets"
+msgstr "데이터 및 리소스"
+
+msgid "Interface"
+msgstr "인터페이스"
+
+msgid "Window & performance"
+msgstr "창 및 성능"
+
+msgid "General display"
+msgstr "일반 표시"
+
+msgid "Game-specific"
+msgstr "타이틀별"
+
+msgid "Background music"
+msgstr "배경 음악"
+
+msgid "Game audio"
+msgstr "타이틀별 오디오"
+
+msgid "Control options"
+msgstr "조작 옵션"
+
+msgid "Touch controls"
+msgstr "터치 조작"
+
+msgid "Game assets"
+msgstr "게임 리소스"
+
+msgid "Storage & export"
+msgstr "저장소 및 내보내기"
+
+msgid "Search settings…"
+msgstr "설정 검색…"
+
+msgid "No matching settings"
+msgstr "일치하는 설정이 없습니다"
+
+msgid "Try another keyword such as BGM, ROM, delay, or controls."
+msgstr "BGM, ROM, 지연, 조작 등 다른 키워드로 검색해 보세요."
+
+msgid "{n} match"
+msgid_plural "{n} matches"
+msgstr[0] "{n}개 일치"

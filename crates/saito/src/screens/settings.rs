@@ -1,4 +1,5 @@
-//! Settings (docs/design/app-ui.md §6): General, Video, Audio, Online, Controls, About, on one scrolling page.
+//! Settings (docs/design/app-ui.md §6): General, Builds, Video, Battle, Audio, Controls, Online, Data & Assets,
+//! About, on one scrolling page with live search and a mobile horizontal group jump bar (`S-301`).
 //! Every change is applied and kept at once (`crate::settings`). The About group's SHOW LICENSES opens About in
 //! the page's place (`about`), and Back there comes back to the page.
 //!
@@ -8,6 +9,7 @@
 
 mod about;
 mod music;
+mod search;
 
 use crate::errors::UserError;
 use crate::input::{Action, Bindings, KeyPress, Scroll, bind_cap, key_name, mouse_name, pad_cap, pad_name};
@@ -20,15 +22,11 @@ use saito_gamepad::Button;
 use saito_ui::{ModernPresetRow, PadBinding, PadButton, SettingsView};
 use i_slint_backend_winit::winit::event::MouseButton;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 /// Where a font's or a package's row is in About's list (the screenshot pass reads Slint's license).
 #[cfg(any(test, feature = "tour"))]
 pub(crate) use about::place_of;
-
-/// Each group's first control, and the room over it for what the group has above it (its title; in Controls the
-/// columns' heads, in About the version's row): where the list at the left jumps to.
-const GROUPS: [(&str, f32); 6] = [("set.name", 40.0), ("set.picture", 40.0), ("set.music", 40.0), ("set.delay", 40.0), ("set.key", 68.0), ("set.folder", 92.0)];
 
 /// The picture sizes offered besides the largest that fits: 1 to 8 times 240 by 160.
 const SIZES: u32 = 8;
@@ -55,13 +53,44 @@ pub fn group_for_scroll(scroll: f32, view_height: f32, content_height: f32, tops
     tops.iter().rposition(|&top| top <= scroll + SCROLL_TOP_LEAD).unwrap_or(0) as i32
 }
 
+/// Variant of [`group_for_scroll`] that skips groups hidden by an active search filter (`S-301`).
+pub fn group_for_scroll_visible(scroll: f32, view_height: f32, content_height: f32, tops: &[f32], visible: &[bool]) -> i32 {
+    if tops.is_empty() || view_height <= 0.0 || content_height <= 0.0 {
+        return 0;
+    }
+    let first_visible = visible.iter().position(|&v| v);
+    let last_visible = visible.iter().rposition(|&v| v);
+    let (Some(first), Some(last)) = (first_visible, last_visible) else {
+        return 0;
+    };
+    let max_scroll = (content_height - view_height).max(0.0);
+    if max_scroll > 0.5 && scroll >= max_scroll - SCROLL_BOTTOM_MARGIN {
+        return last as i32;
+    }
+    tops.iter()
+        .enumerate()
+        .rev()
+        .find(|&(i, &top)| visible.get(i).copied().unwrap_or(false) && top <= scroll + SCROLL_TOP_LEAD)
+        .map_or(first as i32, |(i, _)| i as i32)
+}
+
 /// Update `SettingsView.group` from the page's scroll position when Settings is on screen and laid out.
 pub fn scrolled(ui: &saito_ui::AppWindow, scroll: f32, view_height: f32, content_height: f32, tops: &[f32]) {
     let view = ui.global::<SettingsView>();
-    if view.get_about() || view.get_music_library() || view.get_touch_editor() || !laid_out(view_height, content_height, tops) {
+    if view.get_about() || view.get_music_library() || view.get_touch_editor() {
         return;
     }
-    let group = group_for_scroll(scroll, view_height, content_height, tops);
+    let searching = !view.get_search_query().is_empty();
+    let group = if searching {
+        let model = view.get_search_group_visible();
+        let visible: Vec<bool> = (0..model.row_count()).map(|i| model.row_data(i).unwrap_or(false)).collect();
+        group_for_scroll_visible(scroll, view_height, content_height, tops, &visible)
+    } else {
+        if !laid_out(view_height, content_height, tops) {
+            return;
+        }
+        group_for_scroll(scroll, view_height, content_height, tops)
+    };
     if view.get_group() != group {
         view.set_group(group);
     }
@@ -74,15 +103,18 @@ fn mark_group(shell: &Shell, id: &str) {
     }
 }
 
-/// The group a control of the page is in.
+/// The group a control of the page is in (`S-301`: 9 groups).
 fn group_of(id: &str) -> Option<i32> {
     Some(match id {
-        "set.name" | "set.language" | "set.updates" | "set.check-now" | "set.search-fuzzy" | "set.search-desc" => 0,
-        "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.performance-mode" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
-        "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
-        "set.delay" | "set.server" | "set.auto-upload" => 3,
-        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 4,
-        "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" | "set.nearby" | "set.nearby.send" | "set.about" => 5,
+        "set.name" | "set.language" | "set.updates" | "set.check-now" => 0,
+        "set.search-fuzzy" | "set.search-desc" | "set.folder-merge-codes" => 1,
+        "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.motion" | "set.picture" | "set.fullscreen" | "set.orientation" | "set.status-bar" | "set.performance-mode" | "set.reduce-flashes" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" => 2,
+        "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.exe3-hud-style" | "set.hide-aura-number" | "set.sync-dark-buster-arm" => 3,
+        "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
+        "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
+        "set.delay" | "set.server" | "set.auto-upload" => 6,
+        "set.collection" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
+        "set.about" => 8,
         _ => return None,
     })
 }
@@ -832,9 +864,69 @@ pub struct Settings {
     name_error: bool,
     /// Transient status/error note under the Name field (empty shows the default note).
     name_note: String,
+    /// Live search query filtering the Settings page (`S-301`).
+    search_query: String,
+    /// Last evaluated search filter result (`S-301`).
+    search_result: search::SearchResult,
 }
 
 impl Settings {
+    fn availability(shell: &Shell) -> search::Availability {
+        let ui = shell.ui();
+        let theme = ui.global::<saito_ui::Theme>();
+        search::Availability {
+            can_update: saito_updater::supported(),
+            custom_themes_allowed: shell.custom_themes_allowed,
+            is_android: cfg!(target_os = "android"),
+            show_exe3_settings: crate::contents::exe3_enabled(),
+            is_phone_app: theme.get_phone_app(),
+            is_phone: theme.get_phone(),
+            has_hd_art: shell.games.has_all_hd_art(),
+            can_send_nearby: saito_nearby::can_offer() && shell.games.rom_source().is_some(),
+            can_move_install: crate::storage::detect_windows_install_root().is_some(),
+        }
+    }
+
+    fn sync_search(&mut self, shell: &Shell) {
+        let avail = Self::availability(shell);
+        self.search_result = search::evaluate(&self.search_query, &avail);
+        let ui = shell.ui();
+        let view = ui.global::<SettingsView>();
+        view.set_search_query(self.search_query.as_str().into());
+        view.set_search_row_visible(ModelRc::new(VecModel::from(self.search_result.row_visible.to_vec())));
+        view.set_search_group_visible(ModelRc::new(VecModel::from(self.search_result.group_visible.to_vec())));
+        view.set_search_group_counts(ModelRc::new(VecModel::from(self.search_result.group_counts.to_vec())));
+        view.set_search_total(self.search_result.total);
+        if !self.search_query.trim().is_empty() {
+            if let Some(first_group) = self.search_result.group_visible.iter().position(|&v| v) {
+                view.set_group(first_group as i32);
+            }
+        }
+    }
+
+    fn clear_search(&mut self, shell: &mut Shell) {
+        if self.search_query.is_empty() {
+            return;
+        }
+        self.search_query.clear();
+        self.sync_search(shell);
+        shell.ui().global::<SettingsView>().set_group(0);
+    }
+
+    fn jump_to_group(&self, shell: &mut Shell, index: i32, focus_control: bool) {
+        let group = index.clamp(0, search::GROUP_COUNT as i32 - 1) as usize;
+        let avail = Self::availability(shell);
+        let active_search = (!self.search_query.trim().is_empty()).then_some(&self.search_result);
+        let Some((first, room)) = search::first_anchor(group, &avail, active_search) else {
+            return;
+        };
+        let ui = shell.ui();
+        ui.global::<SettingsView>().set_group(group as i32);
+        shell.nav.reveal_at_top(&ui, first, 0, room);
+        if focus_control {
+            shell.nav.focus(first, 0);
+        }
+    }
     fn open_touch_editor(&mut self, shell: &mut Shell) {
         self.touch_editor = true;
         let ui = shell.ui();
@@ -1291,6 +1383,7 @@ impl Screen for Settings {
         view.set_migration_busy(self.running_migration.is_some());
         self.sync_mic_test_ui(shell);
         self.show_abd_stats(shell);
+        self.sync_search(shell);
         if self.about.is_open() {
             self.about.show(shell);
         }
@@ -1310,6 +1403,7 @@ impl Screen for Settings {
         if self.music.is_open() {
             self.music.close(shell);
         }
+        self.clear_search(shell);
         shell.ui().global::<SettingsView>().set_group(0);
     }
 
@@ -1325,7 +1419,11 @@ impl Screen for Settings {
         }
         mark_group(shell, id);
         match id {
-            "group" => shell.nav.focus(GROUPS[index.clamp(0, GROUPS.len() as i32 - 1) as usize].0, 0),
+            "group" => self.jump_to_group(shell, index, true),
+            "set.search-clear" => {
+                self.clear_search(shell);
+                shell.nav.focus("set.search", 0);
+            }
             "set.language" => pick_language(shell, id),
             "set.ui-theme" if shell.custom_themes_allowed => pick_ui_theme(shell, id),
             "set.ui-theme-import" if shell.custom_themes_allowed => {
@@ -1832,6 +1930,22 @@ impl Screen for Settings {
                     shell.save_settings();
                 }
             }
+            "set.search" => {
+                let clean: String = text
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(crate::builds::search::MAX_QUERY_LEN)
+                    .collect();
+                self.search_query = clean;
+                self.sync_search(shell);
+                if let Some(first_group) = self.search_result.group_visible.iter().position(|&v| v) {
+                    let avail = Self::availability(shell);
+                    let active = (!self.search_query.trim().is_empty()).then_some(&self.search_result);
+                    if let Some((first, room)) = search::first_anchor(first_group, &avail, active) {
+                        shell.nav.reveal_at_top(&ui, first, 0, room);
+                    }
+                }
+            }
             "set.nearby" => {
                 let clean: String = text.chars().filter(|c| !c.is_control() && !c.is_whitespace()).collect();
                 self.nearby_target = clean;
@@ -1861,9 +1975,7 @@ impl Screen for Settings {
         let view = ui.global::<SettingsView>();
         if id == "group" {
             // The list's row under the cursor: its group comes to the page's top.
-            view.set_group(index);
-            let (first, room) = GROUPS[index.clamp(0, GROUPS.len() as i32 - 1) as usize];
-            shell.nav.reveal_at_top(&ui, first, 0, room);
+            self.jump_to_group(shell, index, false);
         } else if let Some(group) = group_of(id) {
             view.set_group(group);
         }
@@ -1908,6 +2020,10 @@ impl Screen for Settings {
             return true;
         }
         if !self.about.is_open() {
+            if !self.search_query.is_empty() {
+                self.clear_search(shell);
+                return true;
+            }
             return false;
         }
         if !self.about.back(shell) {
@@ -2272,6 +2388,29 @@ mod tests {
         assert_eq!(group_for_scroll(100.0, 650.0, 0.0, &SAMPLE_TOPS), 0);
         assert_eq!(group_for_scroll(100.0, 650.0, SAMPLE_CONTENT, &[0.0, 0.0, 0.0]), 0);
         assert_eq!(group_for_scroll(100.0, 650.0, SAMPLE_CONTENT, &[]), 0);
+    }
+
+    #[test]
+    fn scroll_spy_visible_skips_hidden_groups_when_searching() {
+        let tops = [0.0, 120.0, 120.0, 240.0, 240.0, 360.0, 360.0, 480.0, 480.0];
+        let visible = [false, true, false, true, false, false, false, true, false];
+        assert_eq!(group_for_scroll_visible(0.0, 300.0, 700.0, &tops, &visible), 1);
+        assert_eq!(group_for_scroll_visible(220.0, 300.0, 700.0, &tops, &visible), 3);
+        assert_eq!(group_for_scroll_visible(400.0, 300.0, 700.0, &tops, &visible), 7);
+    }
+
+    #[test]
+    fn group_of_maps_all_nine_groups() {
+        assert_eq!(group_of("set.name"), Some(0));
+        assert_eq!(group_of("set.folder-merge-codes"), Some(1));
+        assert_eq!(group_of("set.ui-color"), Some(2));
+        assert_eq!(group_of("set.tournament-intro-color"), Some(3));
+        assert_eq!(group_of("set.music"), Some(4));
+        assert_eq!(group_of("set.modern-mode"), Some(5));
+        assert_eq!(group_of("set.delay"), Some(6));
+        assert_eq!(group_of("set.collection"), Some(7));
+        assert_eq!(group_of("set.folder"), Some(7));
+        assert_eq!(group_of("set.about"), Some(8));
     }
 
     #[test]

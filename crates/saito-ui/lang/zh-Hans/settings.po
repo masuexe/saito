@@ -850,3 +850,52 @@ msgstr "播放从合集提取的动态背景，色调随当前 UI 颜色同步�
 
 msgid "Requires Legacy Collection video data (v1.dat or v2.dat)."
 msgstr "需要合集视频文件（v1.dat 或 v2.dat）。"
+
+msgid "Battle"
+msgstr "对战显示"
+
+msgid "Data & Assets"
+msgstr "数据与资源"
+
+msgid "Interface"
+msgstr "界面外观"
+
+msgid "Window & performance"
+msgstr "窗口与性能"
+
+msgid "General display"
+msgstr "通用显示"
+
+msgid "Game-specific"
+msgstr "各作专属"
+
+msgid "Background music"
+msgstr "背景音乐"
+
+msgid "Game audio"
+msgstr "各作音频"
+
+msgid "Control options"
+msgstr "操作选项"
+
+msgid "Touch controls"
+msgstr "触屏操作"
+
+msgid "Game assets"
+msgstr "游戏资源"
+
+msgid "Storage & export"
+msgstr "存储与统计"
+
+msgid "Search settings…"
+msgstr "搜索设置项…"
+
+msgid "No matching settings"
+msgstr "没有找到匹配的设置项"
+
+msgid "Try another keyword such as BGM, ROM, delay, or controls."
+msgstr "试试换个关键词，例如 BGM、ROM、延迟或按键。"
+
+msgid "{n} match"
+msgid_plural "{n} matches"
+msgstr[0] "找到 {n} 项"
