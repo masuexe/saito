@@ -411,7 +411,7 @@ export component TournamentColorDialog inherits DialogFrame {
         property <length> header-h: 18px;
         property <length> slots-top: root.phone-portrait ? 0px : self.header-h + 4px;
         property <length> action-w: root.phone-portrait ? 0px : 144px;
-        property <length> grid-w: max(120px, parent.width - self.action-w - (root.phone-portrait ? 0px : 8px));
+        property <length> grid-w: max(120px, root.inner-width - self.action-w - (root.phone-portrait ? 0px : 8px));
         property <length> cell-w: (self.grid-w - (self.cols - 1) * self.gap) / self.cols;
         x: 0px;
         y: root.slots-y;
