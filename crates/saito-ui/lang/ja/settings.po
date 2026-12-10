@@ -293,6 +293,9 @@ msgstr "選択したフォルダはすでに使用中です。"
 msgid "The selected folder cannot be inside or contain the current folder."
 msgstr "移動先フォルダを現在のフォルダ内または親フォルダにすることはできません。"
 
+msgid "Cannot move to Program Files or a protected system folder. Please choose another writable location (e.g. D:\\saito)."
+msgstr "Program Files などの保護されたシステムフォルダには移動できません。別の書き込み可能な場所（例：D:\\saito）を選択してください。"
+
 msgid "Cannot write to the selected folder. Please choose another location."
 msgstr "選択したフォルダに書き込めません。別の場所を選択してください。"
 

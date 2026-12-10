@@ -61,6 +61,7 @@ struct UiState {
     cancel_hwnd: HWND,
     font_regular: HFONT,
     font_bold: HFONT,
+    has_old_data: bool,
     installing: bool,
     last_error: Option<String>,
 }
@@ -87,14 +88,26 @@ fn set_font(hwnd: HWND, font: HFONT) {
     }
 }
 
-fn update_install_shield(state: &UiState) {
+fn update_path_feedback(state: &UiState) {
     if state.install_hwnd.is_null() || state.edit_hwnd.is_null() {
         return;
     }
     let path = install::normalize_install_path(&get_edit_text(state.edit_hwnd));
-    let needs_uac = elevate_win32::dir_needs_elevation_hint(&path);
+    let is_protected = install::is_protected_windows_dir(&path);
+    let needs_uac = !is_protected && elevate_win32::dir_needs_elevation_hint(&path);
     unsafe {
         SendMessageW(state.install_hwnd, BCM_SETSHIELD, 0, isize::from(needs_uac));
+        if !state.status_hwnd.is_null() {
+            let status = if is_protected {
+                state.strings.err_protected_dir
+            } else if state.has_old_data {
+                state.strings.existing_data_hint
+            } else {
+                ""
+            };
+            let txt = wide(status);
+            SetWindowTextW(state.status_hwnd, txt.as_ptr());
+        }
     }
 }
 
@@ -143,6 +156,7 @@ pub fn run_gui() {
             cancel_hwnd: null_mut(),
             font_regular: null_mut(),
             font_bold: null_mut(),
+            has_old_data: false,
             installing: false,
             last_error: None,
         });
@@ -318,6 +332,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             set_font(state.check_hwnd, state.font_regular);
 
             let has_old_data = install::has_existing_default_data(&install::default_data_dir());
+            state.has_old_data = has_old_data;
             if !has_old_data {
                 SendMessageW(state.check_hwnd, BM_SETCHECK, BST_CHECKED as WPARAM, 0);
             }
@@ -377,7 +392,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             );
             set_font(state.cancel_hwnd, state.font_regular);
 
-            update_install_shield(state);
+            update_path_feedback(state);
 
             0
         },
@@ -391,14 +406,18 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let notify_code = ((wparam >> 16) & 0xffff) as u32;
             match control_id {
                 ID_PATH_EDIT if notify_code == EN_CHANGE && !state.installing => {
-                    update_install_shield(state);
+                    update_path_feedback(state);
                 }
                 ID_BROWSE_BTN if !state.installing => {
                     if let Some(picked) = rfd::FileDialog::new().pick_folder() {
                         let resolved = install::resolve_install_target(&picked);
-                        let txt = wide(&resolved.to_string_lossy());
-                        SetWindowTextW(state.edit_hwnd, txt.as_ptr());
-                        update_install_shield(state);
+                        if install::is_protected_windows_dir(&resolved) {
+                            message_box_error(state.strings.err_title, state.strings.err_protected_dir);
+                        } else {
+                            let txt = wide(&resolved.to_string_lossy());
+                            SetWindowTextW(state.edit_hwnd, txt.as_ptr());
+                            update_path_feedback(state);
+                        }
                     }
                 }
                 ID_INSTALL_BTN if !state.installing => {
@@ -441,9 +460,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 EnableWindow(state.check_hwnd, 1);
                 EnableWindow(state.install_hwnd, 1);
                 EnableWindow(state.cancel_hwnd, 1);
-                let empty = wide("");
-                SetWindowTextW(state.status_hwnd, empty.as_ptr());
-                update_install_shield(state);
+                update_path_feedback(state);
                 let msg = state.last_error.take().unwrap_or_else(|| state.strings.err_setup_failed.to_string());
                 message_box_error(state.strings.err_title, &msg);
             }
@@ -485,6 +502,10 @@ unsafe fn start_install(hwnd: HWND, state: &mut UiState) {
     }
     if install::is_root_path(&install_dir) {
         message_box_error(state.strings.err_title, state.strings.err_root_path);
+        return;
+    }
+    if install::is_protected_windows_dir(&install_dir) {
+        message_box_error(state.strings.err_title, state.strings.err_protected_dir);
         return;
     }
 
@@ -537,6 +558,10 @@ unsafe fn start_install(hwnd: HWND, state: &mut UiState) {
             }
             Err(ValidateError::RootDirectory) => {
                 finish_err(s.err_root_path.to_string());
+                return;
+            }
+            Err(ValidateError::ProtectedDirectory) => {
+                finish_err(s.err_protected_dir.to_string());
                 return;
             }
             Err(ValidateError::Io(e)) => {

@@ -1682,6 +1682,7 @@ impl Settings {
             crate::storage::MigrationError::InsideCurrent | crate::storage::MigrationError::ContainsCurrent => {
                 view.get_migrate_err_nested().to_string()
             }
+            crate::storage::MigrationError::ProtectedFolder => view.get_migrate_err_protected().to_string(),
             crate::storage::MigrationError::NotWritable(_) | crate::storage::MigrationError::NotAbsolute => {
                 view.get_migrate_err_writable().to_string()
             }

@@ -109,7 +109,11 @@ fn existing_dir_denies_write(dir: &Path) -> bool {
 /// Non-mutating hint for whether installing into `target` will require UAC elevation (for showing
 /// the UAC shield icon on the Install button). Never creates files or probes UNC network paths.
 pub fn dir_needs_elevation_hint(target: &Path) -> bool {
-    if is_process_elevated() || !target.is_absolute() || install::is_root_path(target) {
+    if is_process_elevated()
+        || !target.is_absolute()
+        || install::is_root_path(target)
+        || install::is_protected_windows_dir(target)
+    {
         return false;
     }
     let raw = target.to_string_lossy();
@@ -262,7 +266,7 @@ pub fn run_internal_command(cmd: InternalCommand) -> i32 {
 }
 
 fn prepare_dir_elevated(dir: &Path, grant_sid: Option<&str>) -> Result<(), String> {
-    if !dir.is_absolute() || install::is_root_path(dir) {
+    if !dir.is_absolute() || install::is_root_path(dir) || install::is_protected_windows_dir(dir) {
         return Err(format!("invalid target directory: {}", dir.display()));
     }
     std::fs::create_dir_all(dir).map_err(|e| format!("create_dir_all {}: {e}", dir.display()))?;
@@ -273,7 +277,7 @@ fn prepare_dir_elevated(dir: &Path, grant_sid: Option<&str>) -> Result<(), Strin
 }
 
 fn install_elevated(dir: &Path, grant_sid: Option<&str>) -> Result<(), String> {
-    if !dir.is_absolute() || install::is_root_path(dir) {
+    if !dir.is_absolute() || install::is_root_path(dir) || install::is_protected_windows_dir(dir) {
         return Err(format!("invalid target directory: {}", dir.display()));
     }
     install::run_velopack_setup(Some(dir), &[])?;

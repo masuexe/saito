@@ -294,6 +294,9 @@ msgstr "所选目录已是当前目录。"
 msgid "The selected folder cannot be inside or contain the current folder."
 msgstr "目标目录不能位于当前目录内部，也不能包含当前目录。"
 
+msgid "Cannot move to Program Files or a protected system folder. Please choose another writable location (e.g. D:\\saito)."
+msgstr "禁止迁移至 Program Files 等系统受保护目录，请更换其他可写路径（例如 D:\\saito）。"
+
 msgid "Cannot write to the selected folder. Please choose another location."
 msgstr "所选目录无法写入，请更换其他位置。"
 
