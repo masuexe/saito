@@ -164,11 +164,30 @@ function styles.overview(side: number, out: SetupOverview)
     if stats.navi.forms == nil then
         return
     end
-    local st: string = rules.setup_of(side).style_type or "normal"
+    local setup = rules.setup_of(side)
+    local st: string = setup.style_type or "normal"
+    local el: string = if st == "normal" then "null" else (setup.style_element or "null")
     out.attack_mult = stats.buster_mult or 1
+    local wbug: number = stats.weapon_bug or 0
+    if wbug == 1 then
+        out.charge_shot = { name = "charge_shot.bug_rock_cube" }
+    elseif wbug == 2 then
+        out.charge_shot = { name = "charge_shot.bug_bubble" }
+    elseif wbug >= 3 then
+        out.charge_shot = { name = "charge_shot.bug_taunt" }
+    elseif (stats.weapon_level or 0) == 0 then
+        out.charge_shot = { name = "charge_shot.shadow" }
+    elseif ELEMENT_CHARGE[el] ~= nil then
+        out.charge_shot = { name = "charge_shot." .. el }
+    elseif st == "ground" then
+        out.charge_shot = { name = "charge_shot.ground" }
+    else
+        out.charge_shot = { name = "charge_shot.buster" }
+    end
     if st == "guts" then
         table.insert(out.abilities, { name = "style.buster_2x" })
         table.insert(out.abilities, { name = "style.guts_machine_gun" })
+        out.b_button = { name = "b_button.guts_machine_gun" }
     elseif st == "shield" then
         table.insert(out.abilities, { name = "style.first_barrier" })
     elseif st == "ground" then

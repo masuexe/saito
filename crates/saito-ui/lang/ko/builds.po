@@ -134,6 +134,15 @@ msgstr[0] "내비 {n}기"
 msgid "Element"
 msgstr "속성"
 
+msgid "Charge Shot"
+msgstr "차지 샷"
+
+msgid "B Button"
+msgstr "B 버튼"
+
+msgid "B+Left"
+msgstr "B+←"
+
 msgid "Base HP"
 msgstr "기본 HP"
 

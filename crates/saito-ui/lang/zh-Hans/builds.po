@@ -134,6 +134,15 @@ msgstr[0] "{n} 名领航员"
 msgid "Element"
 msgstr "属性"
 
+msgid "Charge Shot"
+msgstr "集气攻击"
+
+msgid "B Button"
+msgstr "B键"
+
+msgid "B+Left"
+msgstr "B+←"
+
 msgid "Base HP"
 msgstr "基础 HP"
 

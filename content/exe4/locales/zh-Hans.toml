@@ -775,3 +775,6 @@ language = "zh-Hans"
 "window.ok" = "OK"
 "window.shuffle" = "SHUFFLE"
 "window.unite" = "UNI\nSON"
+
+[abilities]
+"charge_shot.buster" = "蓄力射击"

@@ -330,6 +330,9 @@ local rules: Rules = {
             local out: SetupOverview = { abilities = {}, bugs = {}, lists = {} }
             navicust.overview(side, out)
             patch_cards.overview(side, out)
+            if out.charge_shot == nil then
+                out.charge_shot = { name = "charge_shot.buster" }
+            end
             return out
         end,
         -- The NaviCust bug a hit inflicts, by its code (./navicust/bugs).

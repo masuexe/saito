@@ -280,6 +280,13 @@ function apply.overview(
             if apply.has(e, installed_card.variant) and listed(e) and last[e.kind] == i and not (stopped and bug_kinds[e.kind]) then
                 local line: SetupSource = { entry = c, effect = at }
                 if not bug_kinds[e.kind] then
+                    if e.kind == "charged_shot" then
+                        out.charge_shot = if e.bug then nil else line
+                    elseif e.kind == "b_button" then
+                        out.b_button = if e.bug then nil else line
+                    elseif e.kind == "back_special" then
+                        out.back_special = if e.bug then nil else line
+                    end
                     if e.bug then
                         if active_drawback_ability(e) then
                             table.insert(out.abilities, line)

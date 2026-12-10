@@ -134,6 +134,15 @@ msgstr[0] "ナビ {n}体"
 msgid "Element"
 msgstr "属性"
 
+msgid "Charge Shot"
+msgstr "ためうち"
+
+msgid "B Button"
+msgstr "Bボタン"
+
+msgid "B+Left"
+msgstr "B+←"
+
 msgid "Base HP"
 msgstr "ベースHP"
 

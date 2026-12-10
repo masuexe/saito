@@ -543,11 +543,15 @@ local function overview(side: number, out: SetupOverview)
     end
     for i, p in parts do
         if (at_work[i] or (not on_line[i] and p.program.plus)) then
+            local added = false
             for _, e in p.program.effects or {} do
-                if not NUMBERS[e.kind] then
+                if e.kind == "back_special" then
+                    out.back_special = { entry = p.program }
+                end
+                if not added and not NUMBERS[e.kind] then
                     local source: SetupSource = { entry = p.program }
                     table.insert(out.abilities, source)
-                    break
+                    added = true
                 end
             end
         end

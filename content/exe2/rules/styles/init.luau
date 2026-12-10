@@ -146,8 +146,18 @@ function styles.overview(side: number, out: SetupOverview)
     if stats.navi.forms == nil then
         return
     end
-    local st: string = rules.setup_of(side).style_type or "normal"
+    local setup = rules.setup_of(side)
+    local st: string = setup.style_type or "normal"
+    local is_null_style = st == "normal" or st == "hub"
+    local el: string = if is_null_style then "null" else (setup.style_element or "null")
     out.attack_mult = stats.buster_mult or 1
+    if is_null_style then
+        out.charge_shot = { name = if stats.charge == 0 then "charge_shot.none" else "charge_shot.buster" }
+    elseif ELEMENT_CHARGE[el] ~= nil then
+        out.charge_shot = { name = "charge_shot." .. el }
+    else
+        out.charge_shot = { name = "charge_shot.buster" }
+    end
     if st == "guts" then
         table.insert(out.abilities, { name = "style.buster_2x" })
         table.insert(out.abilities, { name = "style.rapid_1" })
@@ -155,12 +165,14 @@ function styles.overview(side: number, out: SetupOverview)
     elseif st == "shield" then
         table.insert(out.abilities, { name = "style.first_barrier" })
         table.insert(out.abilities, { name = "style.back_shield" })
+        out.back_special = { name = "back_special.shield" }
     elseif st == "hub" then
         table.insert(out.abilities, { name = "style.buster_2x" })
         table.insert(out.abilities, { name = "style.rapid_1" })
         table.insert(out.abilities, { name = "style.super_armor" })
         table.insert(out.abilities, { name = "style.first_barrier" })
         table.insert(out.abilities, { name = "style.back_shield" })
+        out.back_special = { name = "back_special.shield" }
     end
 end
 

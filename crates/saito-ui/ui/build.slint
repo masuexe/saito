@@ -394,6 +394,16 @@ export global BuildWords {
     public pure function megabytes(n: int) -> string {
         return @tr("{} MB", n);
     }
+    // ---- Navi weapon summary rows under Element (Charge Shot / B Button / B+Left).
+    public pure function charge-shot() -> string {
+        return @tr("Charge Shot");
+    }
+    public pure function b-button() -> string {
+        return @tr("B Button");
+    }
+    public pure function back-special() -> string {
+        return @tr("B+Left");
+    }
     // ---- A chip's class, and its facts in the folder's strip.
     public pure function class(kind: ChipKind, dark: bool) -> string {
         if dark {

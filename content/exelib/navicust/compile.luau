@@ -585,11 +585,15 @@ local NUMBERS: { [string]: boolean } = {
 function compile.overview(side: number, game: NaviCustGame, expansions: number?, parts: { PlacedProgram }, out: SetupOverview)
     local ran, bugs = compile.at_work(side, game, expansions, parts)
     for _, p in ran do
+        local added = false
         for _, e in p.program.effects or {} do
-            if not NUMBERS[e.kind] then
+            if e.kind == "back_special" then
+                out.back_special = { entry = p.program }
+            end
+            if not added and not NUMBERS[e.kind] then
                 local source: SetupSource = { entry = p.program }
                 table.insert(out.abilities, source)
-                break
+                added = true
             end
         end
     end

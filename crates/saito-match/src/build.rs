@@ -1172,6 +1172,9 @@ impl Checked {
             stats: items(answer.field("stats")).iter().filter_map(named_stat).collect(),
             tag_memory,
             abilities: items(answer.field("abilities")).iter().filter_map(source).collect(),
+            charge_shot: source(answer.field("charge_shot")),
+            b_button: source(answer.field("b_button")),
+            back_special: source(answer.field("back_special")),
             bugs,
             lists,
             switches: answer.field("switches").int().and_then(|n| u32::try_from(n).ok()),
@@ -1391,6 +1394,10 @@ pub struct Overview {
     pub tag_memory: Option<u32>,
     /// What gives the navi its abilities.
     pub abilities: Vec<Source>,
+    /// The navi's compiled Charge Shot, B button override, and B+Back special (if any).
+    pub charge_shot: Option<Source>,
+    pub b_button: Option<Source>,
+    pub back_special: Option<Source>,
     /// The navi's bugs, as the NaviCust and the patch cards together leave
     /// them: a bug that both bring is there once.
     pub bugs: Vec<Bug>,
@@ -4523,6 +4530,58 @@ mod tests {
 
             let bug = ov_style("bug", "elec");
             assert_eq!(bug.abilities, [named("style.random_bug")]);
+            assert_eq!(guts.b_button, Some(named("b_button.guts_machine_gun")));
+            assert_eq!(guts.charge_shot, Some(named("charge_shot.heat")));
+            assert_eq!(shadow.charge_shot, Some(named("charge_shot.shadow")));
+        }
+
+        // Weapon summary across EXE1, EXE2, EXE5, EXE6 (Charge Shot, B Button, B+Back).
+        {
+            let content = Arc::new(crate::testing::defined(&["exe1"]).unwrap());
+            let side = Side::fresh(&content, "exe1").unwrap();
+            let o = Checked::of(&content, "exe1", &side).overview(&content, &side).unwrap();
+            assert_eq!(o.charge_shot, Some(named("charge_shot.buster")));
+            assert_eq!((o.b_button, o.back_special), (None, None));
+        }
+        {
+            let content = crate::testing::exe2_content();
+            let mut side = Side::fresh(&content, "exe2").unwrap();
+            side.set_fact(&content, "style_type", &[Fact::Name("shield")]).unwrap();
+            side.set_fact(&content, "style_element", &[Fact::Name("aqua")]).unwrap();
+            let o = Checked::of(&content, "exe2", &side).overview(&content, &side).unwrap();
+            assert_eq!(o.charge_shot, Some(named("charge_shot.aqua")));
+            assert_eq!(o.back_special, Some(named("back_special.shield")));
+        }
+        {
+            let content = exe6_content();
+            let builds = Builds::of(&content, "exe6").unwrap();
+            let mut side = builds.new_build(&content, "falzar").unwrap();
+            set_navicust(&content, &mut side, &[], 2);
+            let o = Checked::of(&content, "exe6", &side).overview(&content, &side).unwrap();
+            assert_eq!(o.charge_shot, Some(named("charge_shot.buster")));
+            assert_eq!((o.b_button, o.back_special), (None, None));
+
+            // Patch card overrides Charge Shot, B Button, and B+Back.
+            side.set_fact(&content, "patch_cards", &patch_cards(&content, "exe6", "canodumb, mettfire, metrid")).unwrap();
+            let o = Checked::of(&content, "exe6", &side).overview(&content, &side).unwrap();
+            let card = |name: &str| ids::entry(&content, "exe6", "patch_cards", name).unwrap();
+            assert!(matches!(o.charge_shot, Some(Source::Effect(h, _)) if h == card("canodumb")), "{:?}", o.charge_shot);
+            assert!(matches!(o.b_button, Some(Source::Effect(h, _)) if h == card("mettfire")), "{:?}", o.b_button);
+            assert!(matches!(o.back_special, Some(Source::Effect(h, _)) if h == card("metrid")), "{:?}", o.back_special);
+
+            // ColorMan's back_special(nil) clears B+Back.
+            side.set_fact(&content, "patch_cards", &patch_cards(&content, "exe6", "metrid, colorman")).unwrap();
+            let o = Checked::of(&content, "exe6", &side).overview(&content, &side).unwrap();
+            assert_eq!(o.back_special, None);
+
+            // Link Navi TenguMan reports its own Charge Shot and B+Back.
+            let mut tengu = builds.new_build(&content, "falzar").unwrap();
+            builds.set_navi(&content, &mut tengu, ids::navi(&content, "exe6", "tenguman").unwrap()).unwrap();
+            let o = Checked::of(&content, "exe6", &tengu).overview(&content, &tengu).unwrap();
+            assert_eq!(o.charge_shot, Some(named("charge_shot.tenguman")));
+            assert_eq!(o.back_special, Some(named("back_special.tenguman")));
+            assert!(content.strings.text(ABILITIES_TABLE, "charge_shot.tenguman").is_some());
+            assert!(content.strings.text(ABILITIES_TABLE, "back_special.tenguman").is_some());
         }
     }
 }

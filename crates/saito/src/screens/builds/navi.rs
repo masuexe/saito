@@ -224,6 +224,19 @@ impl Tab for Navi {
 
             // Combined build overview (NaviCust + Patch cards merged, S-175).
             let say = ui.global::<BuildWords>();
+            let mut weapons: Vec<StatLine> = Vec::new();
+            if let Some(o) = &overview {
+                if let Some(cs) = &o.charge_shot {
+                    weapons.push(StatLine { label: say.invoke_charge_shot(), value: source(words, cs).into(), added: Default::default() });
+                }
+                if let Some(bb) = &o.b_button {
+                    weapons.push(StatLine { label: say.invoke_b_button(), value: source(words, bb).into(), added: Default::default() });
+                }
+                if let Some(bs) = &o.back_special {
+                    weapons.push(StatLine { label: say.invoke_back_special(), value: source(words, bs).into(), added: Default::default() });
+                }
+            }
+            view.set_weapons(ModelRc::new(VecModel::from(weapons)));
             let overview_stats: Vec<StatLine> = match &overview {
                 Some(o) => {
                     let line = |stat: Stat, megabytes: bool| StatLine {

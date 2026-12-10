@@ -113,6 +113,8 @@ export global NaviView {
     in property <image> face;
     in property <[StatLine]> stats;
     in property <image> element;
+    // Weapon summary lines directly under Element (Charge Shot, B Button override, B+Left special).
+    in property <[StatLine]> weapons;
     // The selector: each fact of forms the build chooses (none of a list for a navi that doesn't change form).
     in property <[NaviFormGroup]> form-groups;
     // The ruleset the build is made for, by its name (`ruleset-missing`: no longer there, "(missing)" after it): on a
@@ -1292,7 +1294,8 @@ export component NaviTab inherits Rectangle {
     property <length> facts-y: Theme.phone ? 16px : 12px;
     property <length> stat-pitch: Theme.handheld ? 20px : 22px;
     property <length> element-y: root.facts-y + 28px + NaviView.stats.length * root.stat-pitch;
-    property <length> fault-y: root.element-y + root.stat-pitch + 4px;
+    property <length> weapons-y: root.element-y + root.stat-pitch;
+    property <length> fault-y: root.weapons-y + NaviView.weapons.length * root.stat-pitch + 4px;
     property <length> body-y: root.fault-y + (Theme.sideways ? 24px : 28px);
     property <length> label-width: Theme.handheld ? 84px : 110px;
     property <[string]> stat-labels: [@tr("HP")];
@@ -1523,6 +1526,36 @@ export component NaviTab inherits Rectangle {
         height: 16px;
         source: NaviView.element;
         image-rendering: pixelated;
+    }
+
+    for weapon[i] in NaviView.weapons: Rectangle {
+        x: root.facts-x;
+        y: root.weapons-y + i * root.stat-pitch;
+        width: max(0px, root.panel-x + root.panel-width - root.pad - self.x);
+        height: 16px;
+
+        Text {
+            x: 0;
+            width: root.label-width;
+            text: weapon.label;
+            color: Theme.muted;
+            font-family: Theme.body;
+            font-size: 13px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            x: root.label-width;
+            width: max(0px, parent.width - self.x);
+            text: weapon.value;
+            color: Theme.text;
+            font-family: Theme.body;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
     }
 
     ProblemNote {
