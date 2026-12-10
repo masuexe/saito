@@ -899,3 +899,32 @@ msgstr "试试换个关键词，例如 BGM、ROM、延迟或按键。"
 msgid "{n} match"
 msgid_plural "{n} matches"
 msgstr[0] "找到 {n} 项"
+
+msgid "Global"
+msgstr "全局统一"
+
+msgid "Per game"
+msgstr "分世代独立"
+
+msgctxt "ui tone"
+msgid "Dark"
+msgstr "深色"
+
+msgctxt "ui tone"
+msgid "Light"
+msgstr "浅色"
+
+msgid "Tone"
+msgstr "明暗微调"
+
+msgid "Custom color"
+msgstr "自定义颜色"
+
+msgid "Saved colors"
+msgstr "自选色保存槽"
+
+msgid "Each game keeps its own color and plays the game-switch transition."
+msgstr "各世代独立配色，切换作品时会播放切色转场特效。"
+
+msgid "One accent color is shared across all games."
+msgstr "所有作品共用同一套界面主题色。"

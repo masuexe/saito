@@ -899,3 +899,32 @@ msgstr "BGM, ROM, 지연, 조작 등 다른 키워드로 검색해 보세요."
 msgid "{n} match"
 msgid_plural "{n} matches"
 msgstr[0] "{n}개 일치"
+
+msgid "Global"
+msgstr "전체 공통"
+
+msgid "Per game"
+msgstr "타이틀별"
+
+msgctxt "ui tone"
+msgid "Dark"
+msgstr "다크"
+
+msgctxt "ui tone"
+msgid "Light"
+msgstr "라이트"
+
+msgid "Tone"
+msgstr "명암 미세 조정"
+
+msgid "Custom color"
+msgstr "사용자 색상"
+
+msgid "Saved colors"
+msgstr "저장 슬롯"
+
+msgid "Each game keeps its own color and plays the game-switch transition."
+msgstr "타이틀별 색상을 따로 유지하며 전환 시 색상 전환 효과가 재생됩니다."
+
+msgid "One accent color is shared across all games."
+msgstr "모든 타이틀에서 하나의 UI 색상을 공유합니다."

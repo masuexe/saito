@@ -828,6 +828,24 @@ slot_border = "#123456"
             assert!(luma(look.active_top) > 160, "preset {} active_top too dark", preset.id);
         }
     }
+
+    #[test]
+    fn ui_color_supports_hex_light_mode_and_brightness_shift() {
+        let base = pet_hd_look(Some("exe6"));
+        let luma = |c: Color| (2126 * c.red() as u32 + 7152 * c.green() as u32 + 722 * c.blue() as u32) / 10000;
+        let hex_dark = apply_ui_color_styled(&base, "#FF6633", false, 0);
+        assert!(luma(hex_dark.text) > 210);
+        assert!(luma(hex_dark.ground_bottom) < 60);
+
+        let light = apply_ui_color_styled(&base, "#3388FF", true, 0);
+        assert!(luma(light.ground_top) > 195, "light mode ground_top should be bright");
+        assert!(luma(light.text) < 40, "light mode text should be dark ink");
+        assert!(luma(light.action_ink) > 220, "light mode action_ink should be bright");
+
+        let darker = apply_ui_color_styled(&base, "#3388FF", false, -20);
+        let brighter = apply_ui_color_styled(&base, "#3388FF", false, 20);
+        assert!(luma(brighter.ground_top) > luma(darker.ground_top));
+    }
 }
 
 /// Built-in UI color preset selectable in Settings (`""` = follow active game, S-279).
@@ -853,6 +871,90 @@ pub const UI_COLOR_PRESETS: &[UiColorPreset] = &[
     UiColorPreset { id: "silver", swatch: 0xD0DCE8, hue_deg: 210.0, sat: 0.12 },
 ];
 
+/// Parse a `#RRGGBB` hex string into `(r, g, b)`.
+pub fn parse_hex_rgb(spec: &str) -> Option<(u8, u8, u8)> {
+    let trimmed = spec.trim();
+    let hex = trimmed.strip_prefix('#')?;
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let v = u32::from_str_radix(hex, 16).ok()?;
+    Some((((v >> 16) & 0xFF) as u8, ((v >> 8) & 0xFF) as u8, (v & 0xFF) as u8))
+}
+
+/// Format `(r, g, b)` as uppercase `#RRGGBB`.
+pub fn format_hex_rgb(r: u8, g: u8, b: u8) -> String {
+    format!("#{r:02X}{g:02X}{b:02X}")
+}
+
+/// Convert RGB (`0..=255`) to HSV (`h: 0..360`, `s: 0..=100`, `v: 0..=100`).
+pub fn rgb_to_hsv(r: u8, g: u8, b: u8) -> (u16, u8, u8) {
+    let rf = r as f32 / 255.0;
+    let gf = g as f32 / 255.0;
+    let bf = b as f32 / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let d = max - min;
+    let h = if d <= 1e-6 {
+        0.0
+    } else if (max - rf).abs() <= 1e-6 {
+        60.0 * (((gf - bf) / d).rem_euclid(6.0))
+    } else if (max - gf).abs() <= 1e-6 {
+        60.0 * (((bf - rf) / d) + 2.0)
+    } else {
+        60.0 * (((rf - gf) / d) + 4.0)
+    };
+    let s = if max <= 1e-6 { 0.0 } else { (d / max) * 100.0 };
+    let v = max * 100.0;
+    ((h.round() as i32).rem_euclid(360) as u16, s.round().clamp(0.0, 100.0) as u8, v.round().clamp(0.0, 100.0) as u8)
+}
+
+/// Convert HSV (`h: 0..360`, `s: 0..=100`, `v: 0..=100`) to RGB (`0..=255`).
+pub fn hsv_to_rgb(h: u16, s: u8, v: u8) -> (u8, u8, u8) {
+    let hf = (h % 360) as f32 / 60.0;
+    let sf = (s.min(100) as f32) / 100.0;
+    let vf = (v.min(100) as f32) / 100.0;
+    let c = vf * sf;
+    let x = c * (1.0 - ((hf % 2.0) - 1.0).abs());
+    let (r1, g1, b1) = if hf < 1.0 {
+        (c, x, 0.0)
+    } else if hf < 2.0 {
+        (x, c, 0.0)
+    } else if hf < 3.0 {
+        (0.0, c, x)
+    } else if hf < 4.0 {
+        (0.0, x, c)
+    } else if hf < 5.0 {
+        (x, 0.0, c)
+    } else {
+        (c, 0.0, x)
+    };
+    let m = vf - c;
+    let to_u8 = |val: f32| ((val + m).clamp(0.0, 1.0) * 255.0).round() as u8;
+    (to_u8(r1), to_u8(g1), to_u8(b1))
+}
+
+fn rgb_to_hsl_hs(r: u8, g: u8, b: u8) -> (f32, f32) {
+    let rf = r as f32 / 255.0;
+    let gf = g as f32 / 255.0;
+    let bf = b as f32 / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let d = max - min;
+    let l = (max + min) * 0.5;
+    let s = if d <= 1e-6 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-6) };
+    let h = if d <= 1e-6 {
+        0.0
+    } else if (max - rf).abs() <= 1e-6 {
+        60.0 * (((gf - bf) / d).rem_euclid(6.0))
+    } else if (max - gf).abs() <= 1e-6 {
+        60.0 * (((bf - rf) / d) + 2.0)
+    } else {
+        60.0 * (((rf - gf) / d) + 4.0)
+    };
+    (h.rem_euclid(360.0), s.clamp(0.0, 1.0))
+}
+
 /// Return the preview swatch color for `ui_color` (or `fallback` when following the active game).
 pub fn ui_color_swatch(ui_color: &str, fallback: Color) -> Color {
     if ui_color.is_empty() {
@@ -861,6 +963,9 @@ pub fn ui_color_swatch(ui_color: &str, fallback: Color) -> Color {
     if let Some(p) = UI_COLOR_PRESETS.iter().find(|p| p.id == ui_color) {
         return ThemeRgb::from_u32(p.swatch).color();
     }
+    if let Some((r, g, b)) = parse_hex_rgb(ui_color) {
+        return Color::from_rgb_u8(r, g, b);
+    }
     if let Some((h, s)) = parse_hue_spec(ui_color) {
         return hsl_color(h, s.max(0.2), 0.65);
     }
@@ -868,18 +973,36 @@ pub fn ui_color_swatch(ui_color: &str, fallback: Color) -> Color {
 }
 
 /// Derive a full [`Look`] palette from `base` when `ui_color` is non-empty (`""` = keep `base`).
+#[cfg(test)]
 pub fn apply_ui_color(base: &Look, ui_color: &str) -> Look {
-    if ui_color.is_empty() {
+    apply_ui_color_styled(base, ui_color, false, 0)
+}
+
+/// Derive a full [`Look`] palette from `base` with optional `ui_color` override, Dark/Light surface
+/// preset (`light`), and brightness fine-tune `shift` (`-20..=20`, `S-302`).
+pub fn apply_ui_color_styled(base: &Look, ui_color: &str, light: bool, shift: i8) -> Look {
+    let shift = shift.clamp(-20, 20);
+    if ui_color.is_empty() && !light && shift == 0 {
         return base.clone();
     }
-    let (h, s) = if let Some(p) = UI_COLOR_PRESETS.iter().find(|p| p.id == ui_color) {
+    let (h, s) = if ui_color.is_empty() {
+        rgb_to_hsl_hs(base.cursor.red(), base.cursor.green(), base.cursor.blue())
+    } else if let Some(p) = UI_COLOR_PRESETS.iter().find(|p| p.id == ui_color) {
         (p.hue_deg, p.sat)
+    } else if let Some((r, g, b)) = parse_hex_rgb(ui_color) {
+        rgb_to_hsl_hs(r, g, b)
     } else if let Some(hs) = parse_hue_spec(ui_color) {
         hs
-    } else {
+    } else if !light && shift == 0 {
         return base.clone();
+    } else {
+        rgb_to_hsl_hs(base.cursor.red(), base.cursor.green(), base.cursor.blue())
     };
-    derive_look_from_hsl(base, h, s)
+    if light {
+        derive_light_look_from_hsl(base, h, s, shift)
+    } else {
+        derive_dark_look_from_hsl(base, h, s, shift)
+    }
 }
 
 fn parse_hue_spec(spec: &str) -> Option<(f32, f32)> {
@@ -888,21 +1011,24 @@ fn parse_hue_spec(spec: &str) -> Option<(f32, f32)> {
     Some((deg.rem_euclid(360.0), 0.86))
 }
 
-fn derive_look_from_hsl(base: &Look, hue: f32, sat: f32) -> Look {
+fn derive_dark_look_from_hsl(base: &Look, hue: f32, sat: f32, shift: i8) -> Look {
     let s = sat.clamp(0.0, 1.0);
     let bg_s = (s * 0.72).clamp(0.08, 0.72);
     let panel_s = (s * 0.65).clamp(0.08, 0.66);
     let accent_s = (s * 0.95).clamp(0.14, 0.96);
     let text_s = (s * 0.35).clamp(0.05, 0.35);
+    // Fine-tune dark surface lightness within safe legible bounds (-0.06..=+0.08).
+    let dl = (shift as f32) * 0.0035;
+    let clamp_dark = |l: f32| (l + dl).clamp(0.04, 0.34);
 
     Look {
-        ground_top: hsl_color(hue, bg_s, 0.24),
-        ground_bottom: hsl_color(hue, bg_s, 0.10),
+        ground_top: hsl_color(hue, bg_s, clamp_dark(0.24)),
+        ground_bottom: hsl_color(hue, bg_s, clamp_dark(0.10)),
         ground_glow: hsl_color(hue, accent_s, 0.62).with_alpha(0.18),
-        panel: hsl_color(hue, panel_s, 0.14),
-        raised: hsl_color(hue, panel_s, 0.19),
+        panel: hsl_color(hue, panel_s, clamp_dark(0.14)),
+        raised: hsl_color(hue, panel_s, clamp_dark(0.19)),
         line: hsl_color(hue, accent_s, 0.66),
-        inset: hsl_color(hue, panel_s, 0.09),
+        inset: hsl_color(hue, panel_s, clamp_dark(0.09)),
         text: hsl_color(hue, text_s, 0.96),
         muted: hsl_color(hue, (s * 0.45).clamp(0.08, 0.45), 0.74),
         dim: hsl_color(hue, (s * 0.38).clamp(0.08, 0.38), 0.50),
@@ -912,16 +1038,55 @@ fn derive_look_from_hsl(base: &Look, hue: f32, sat: f32) -> Look {
         pattern: base.pattern,
         pattern_color: hsl_color(hue, accent_s, 0.66),
         pattern_strength: base.pattern_strength,
-        frame_stroke: hsl_color(hue, bg_s, 0.34),
-        btn_shadow: hsl_color(hue, panel_s, 0.07),
+        frame_stroke: hsl_color(hue, bg_s, clamp_dark(0.34)),
+        btn_shadow: hsl_color(hue, panel_s, clamp_dark(0.07)),
         active_top: hsl_color(hue, accent_s, 0.78),
         active_bot: hsl_color(hue, accent_s, 0.56),
         active_border: hsl_color(hue, (accent_s * 0.75).clamp(0.10, 0.75), 0.91),
-        active_shadow: hsl_color(hue, bg_s, 0.26),
-        slot_bg: hsl_color(hue, panel_s, 0.24),
+        active_shadow: hsl_color(hue, bg_s, clamp_dark(0.26)),
+        slot_bg: hsl_color(hue, panel_s, clamp_dark(0.24)),
         slot_border: hsl_color(hue, accent_s, 0.72),
         bar_start: hsl_color(hue, accent_s, 0.52),
         bar_end: hsl_color(hue, accent_s, 0.72),
+    }
+}
+
+fn derive_light_look_from_hsl(base: &Look, hue: f32, sat: f32, shift: i8) -> Look {
+    let s = sat.clamp(0.0, 1.0);
+    let bg_s = (s * 0.36).clamp(0.06, 0.38);
+    let panel_s = (s * 0.28).clamp(0.05, 0.30);
+    let accent_s = (s * 0.88).clamp(0.22, 0.90);
+    // Fine-tune light surface lightness within crisp high-contrast bounds.
+    let dl = (shift as f32) * 0.0032;
+    let clamp_light = |l: f32| (l + dl).clamp(0.74, 0.98);
+
+    Look {
+        ground_top: hsl_color(hue, bg_s, clamp_light(0.93)),
+        ground_bottom: hsl_color(hue, bg_s, clamp_light(0.84)),
+        ground_glow: hsl_color(hue, accent_s, 0.50).with_alpha(0.14),
+        panel: hsl_color(hue, panel_s, clamp_light(0.95)),
+        raised: hsl_color(hue, panel_s, clamp_light(0.88)),
+        line: hsl_color(hue, accent_s, 0.42),
+        inset: hsl_color(hue, panel_s, clamp_light(0.98)),
+        text: hsl_color(hue, (s * 0.25).clamp(0.05, 0.25), 0.10),
+        muted: hsl_color(hue, (s * 0.30).clamp(0.08, 0.30), 0.34),
+        dim: hsl_color(hue, (s * 0.22).clamp(0.06, 0.22), 0.50),
+        cursor: hsl_color(hue, accent_s, 0.36),
+        action: hsl_color(hue, accent_s, 0.40),
+        action_ink: hsl_color(hue, 0.10, 0.98),
+        pattern: base.pattern,
+        pattern_color: hsl_color(hue, accent_s, 0.40),
+        pattern_strength: (base.pattern_strength * 0.85).clamp(0.05, 0.14),
+        frame_stroke: hsl_color(hue, accent_s, 0.52),
+        btn_shadow: hsl_color(hue, bg_s, clamp_light(0.76)),
+        active_top: hsl_color(hue, accent_s, 0.46),
+        active_bot: hsl_color(hue, accent_s, 0.36),
+        active_border: hsl_color(hue, accent_s, 0.28),
+        active_shadow: hsl_color(hue, bg_s, clamp_light(0.72)),
+        slot_bg: hsl_color(hue, panel_s, clamp_light(0.86)),
+        slot_border: hsl_color(hue, accent_s, 0.44),
+        bar_start: hsl_color(hue, accent_s, 0.44),
+        bar_end: hsl_color(hue, accent_s, 0.34),
     }
 }
 

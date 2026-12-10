@@ -290,6 +290,77 @@ impl OpponentNameDisplayPref {
     }
 }
 
+/// Number of user-saved custom color slots in UI color and Tournament intro color pickers (`S-303`).
+pub const COLOR_SLOT_COUNT: usize = 6;
+
+/// Minimum and maximum UI surface brightness fine-tuning percentage (`S-302`).
+pub const UI_SURFACE_SHIFT_MIN: i8 = -20;
+pub const UI_SURFACE_SHIFT_MAX: i8 = 20;
+
+/// UI background/panel tone preset (`Settings::ui_surface_tone`, `S-302`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiSurfaceTone {
+    /// Default dark PET cyber surfaces.
+    #[default]
+    Dark,
+    /// High-contrast light surfaces tinted with the active accent color.
+    Light,
+}
+
+impl UiSurfaceTone {
+    pub fn is_dark(&self) -> bool {
+        *self == Self::Dark
+    }
+
+    pub fn is_light(self) -> bool {
+        self == Self::Light
+    }
+
+    pub fn as_index(self) -> i32 {
+        match self {
+            Self::Dark => 0,
+            Self::Light => 1,
+        }
+    }
+
+    pub fn from_index(index: i32) -> Self {
+        if index == 1 { Self::Light } else { Self::Dark }
+    }
+}
+
+fn is_zero_i8(v: &i8) -> bool {
+    *v == 0
+}
+
+fn all_slots_empty(slots: &[String]) -> bool {
+    slots.iter().all(|s| s.trim().is_empty())
+}
+
+fn normalize_color_slots(raw: &[String]) -> [Option<String>; COLOR_SLOT_COUNT] {
+    let mut out: [Option<String>; COLOR_SLOT_COUNT] = Default::default();
+    for (dst, src) in out.iter_mut().zip(raw.iter()) {
+        let trimmed = src.trim();
+        if !trimmed.is_empty() {
+            *dst = Some(trimmed.to_string());
+        }
+    }
+    out
+}
+
+fn set_color_slot(slots: &mut Vec<String>, index: usize, value: Option<String>) {
+    if index >= COLOR_SLOT_COUNT {
+        return;
+    }
+    if slots.len() < COLOR_SLOT_COUNT {
+        slots.resize(COLOR_SLOT_COUNT, String::new());
+    }
+    slots[index] = value.map(|s| s.trim().to_string()).unwrap_or_default();
+    while slots.last().is_some_and(|s| s.is_empty()) {
+        slots.pop();
+    }
+}
+
 /// Tournament hologram intro color preference (`Settings::tournament_intro_color`, `S-224`).
 ///
 /// Serializes cleanly as a preset name (`"red"`, `"yellow"`, `"blue"`, ...) or `"#RRGGBB"`,
@@ -491,8 +562,26 @@ pub struct Settings {
     pub language: Option<String>,
     /// Active UI theme ID (`pet-hd` or a user `.saitotheme` ID).
     pub ui_theme: String,
-    /// Optional UI accent color override (`""` = follow active game, preset ID like `"cyan"` / `"crimson"`, or `"hue:<deg>"`; S-279).
+    /// Optional UI accent color override (`""` = follow active game, preset ID like `"cyan"`, `"hue:<deg>"`, or `"#RRGGBB"`; S-279, S-302).
     pub ui_color: String,
+    /// When true, each game generation (`exe2`..`exe6`) uses its own color from [`Settings::ui_colors_by_game`] (`S-302`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ui_color_per_game: bool,
+    /// Per-game UI accent color overrides (`"exe2"`..`"exe6"` -> preset ID or `"#RRGGBB"`, absent/empty = follow game; `S-302`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ui_colors_by_game: BTreeMap<String, String>,
+    /// UI surface tone preset (`dark` or `light`, `S-302`).
+    #[serde(default, skip_serializing_if = "UiSurfaceTone::is_dark")]
+    pub ui_surface_tone: UiSurfaceTone,
+    /// UI surface brightness fine-tune offset in percent (`-20..=20`, default `0`; `S-302`).
+    #[serde(default, skip_serializing_if = "is_zero_i8")]
+    pub ui_surface_shift: i8,
+    /// User-saved custom color slots for the UI color picker (`COLOR_SLOT_COUNT` slots, empty string = unused; `S-303`).
+    #[serde(default, skip_serializing_if = "all_slots_empty")]
+    pub ui_color_slots: Vec<String>,
+    /// User-saved custom color slots for the tournament intro color picker (`COLOR_SLOT_COUNT` slots, empty string = unused; `S-303`).
+    #[serde(default, skip_serializing_if = "all_slots_empty")]
+    pub tournament_intro_color_slots: Vec<String>,
     /// Play the Legacy Collection looping animated backdrop video when available (`v1.dat` / `v2.dat`, S-279).
     pub animated_backdrop: bool,
     /// The game last used: the one the app opens on.
@@ -698,6 +787,12 @@ impl Default for Settings {
             language: None,
             ui_theme: crate::themes::DEFAULT_THEME.into(),
             ui_color: String::new(),
+            ui_color_per_game: false,
+            ui_colors_by_game: BTreeMap::new(),
+            ui_surface_tone: UiSurfaceTone::Dark,
+            ui_surface_shift: 0,
+            ui_color_slots: Vec::new(),
+            tournament_intro_color_slots: Vec::new(),
             animated_backdrop: true,
             game: None,
             picture_size: 0,
@@ -770,6 +865,48 @@ impl Settings {
             match_description: self.search_match_description,
             fuzzy_multilang: self.search_fuzzy_multilang,
         }
+    }
+
+    /// Snapshot of all UI color & surface tone settings for [`crate::look::Looks`] (`S-302`).
+    pub fn ui_color_config(&self) -> crate::look::UiColorConfig {
+        crate::look::UiColorConfig {
+            global: self.ui_color.clone(),
+            per_game: self.ui_color_per_game,
+            by_game: self.ui_colors_by_game.clone(),
+            light: self.ui_surface_tone.is_light(),
+            shift: self.ui_surface_shift.clamp(UI_SURFACE_SHIFT_MIN, UI_SURFACE_SHIFT_MAX),
+        }
+    }
+
+    /// Effective UI color spec for `game` (`""` = follow game default).
+    pub fn ui_color_for_game(&self, game: Option<&str>) -> &str {
+        if self.ui_color_per_game {
+            game.and_then(|g| self.ui_colors_by_game.get(g))
+                .map(|s| s.as_str())
+                .unwrap_or("")
+        } else {
+            &self.ui_color
+        }
+    }
+
+    /// Normalized fixed-length slice of saved UI color slots (`COLOR_SLOT_COUNT`).
+    pub fn normalized_ui_color_slots(&self) -> [Option<String>; COLOR_SLOT_COUNT] {
+        normalize_color_slots(&self.ui_color_slots)
+    }
+
+    /// Normalized fixed-length slice of saved tournament intro color slots (`COLOR_SLOT_COUNT`).
+    pub fn normalized_tournament_color_slots(&self) -> [Option<String>; COLOR_SLOT_COUNT] {
+        normalize_color_slots(&self.tournament_intro_color_slots)
+    }
+
+    /// Store or clear a saved UI color slot (`0..COLOR_SLOT_COUNT`).
+    pub fn set_ui_color_slot(&mut self, index: usize, value: Option<String>) {
+        set_color_slot(&mut self.ui_color_slots, index, value);
+    }
+
+    /// Store or clear a saved tournament intro color slot (`0..COLOR_SLOT_COUNT`).
+    pub fn set_tournament_color_slot(&mut self, index: usize, value: Option<String>) {
+        set_color_slot(&mut self.tournament_intro_color_slots, index, value);
     }
 
     /// All deduplicated Legacy Collection folders configured by the player (`legacy_collection` plus any
@@ -1650,5 +1787,38 @@ mod tests {
         let decoded: Settings = toml::from_str(&encoded_on).unwrap();
         assert!(decoded.performance_mode);
         assert!(decoded.smooth_motion);
+    }
+
+    #[test]
+    fn ui_color_per_game_tone_and_save_slots_round_trip() {
+        let mut s = Settings::default();
+        let default_toml = toml::to_string(&s).unwrap();
+        assert!(!default_toml.contains("ui_color_per_game"));
+        assert!(!default_toml.contains("ui_surface_tone"));
+        assert!(!default_toml.contains("ui_surface_shift"));
+        assert!(!default_toml.contains("ui_color_slots"));
+        assert!(!default_toml.contains("tournament_intro_color_slots"));
+
+        s.ui_color_per_game = true;
+        s.ui_colors_by_game.insert("exe2".into(), "#3AE4C2".into());
+        s.ui_colors_by_game.insert("exe6".into(), "#FF5C7A".into());
+        s.ui_surface_tone = UiSurfaceTone::Light;
+        s.ui_surface_shift = 12;
+        s.set_ui_color_slot(0, Some("#5AF4FF".into()));
+        s.set_ui_color_slot(3, Some("#FFBE42".into()));
+        s.set_tournament_color_slot(2, Some("#00E5FF".into()));
+
+        let encoded = toml::to_string(&s).unwrap();
+        let decoded: Settings = toml::from_str(&encoded).unwrap();
+        assert!(decoded.ui_color_per_game);
+        assert_eq!(decoded.ui_color_for_game(Some("exe2")), "#3AE4C2");
+        assert_eq!(decoded.ui_color_for_game(Some("exe6")), "#FF5C7A");
+        assert_eq!(decoded.ui_color_for_game(Some("exe4")), "");
+        assert_eq!(decoded.ui_surface_tone, UiSurfaceTone::Light);
+        assert_eq!(decoded.ui_surface_shift, 12);
+        assert_eq!(decoded.normalized_ui_color_slots()[0].as_deref(), Some("#5AF4FF"));
+        assert_eq!(decoded.normalized_ui_color_slots()[1], None);
+        assert_eq!(decoded.normalized_ui_color_slots()[3].as_deref(), Some("#FFBE42"));
+        assert_eq!(decoded.normalized_tournament_color_slots()[2].as_deref(), Some("#00E5FF"));
     }
 }

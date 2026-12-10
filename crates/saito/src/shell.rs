@@ -276,6 +276,7 @@ pub struct Shell {
     pub(crate) dialog: Option<Asked>,
     picking: Option<Picking>,
     pub(crate) tournament_color_dialog: Option<crate::screens::settings::TournamentColorDialogState>,
+    pub(crate) ui_color_dialog: Option<crate::screens::settings::UiColorDialogState>,
     pub battle: Option<Battle>,
     pub(crate) loading: Option<Loading>,
     /// The practice session on, if one is: any screen may start one (`crate::screens::practice::start`).
@@ -681,13 +682,15 @@ impl Shell {
         self.save_settings();
     }
 
-    /// Switch the UI accent color override (`""` = follow active game, or preset ID; S-279).
-    pub fn set_ui_color(&mut self, color_id: &str) {
+    /// Apply the current UI color, per-game overrides, and surface tone settings to `Looks` (`S-279`, `S-302`).
+    pub fn apply_ui_color_settings(&mut self, preview_game: Option<&str>, save: bool) {
         let ui = self.ui();
-        let current = self.game.clone();
-        self.looks.set_ui_color(&ui, color_id, current.as_deref());
-        self.settings.ui_color = color_id.to_string();
-        self.save_settings();
+        let target_game = preview_game.map(str::to_string).or_else(|| self.game.clone());
+        let cfg = self.settings.ui_color_config();
+        self.looks.set_ui_color_config(&ui, cfg, target_game.as_deref());
+        if save {
+            self.save_settings();
+        }
     }
 
     /// Toggle the Legacy Collection animated menu backdrop video (S-279).
@@ -1535,7 +1538,7 @@ impl App {
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
         let initial_backdrop = if still { None } else { games.backdrop_source() };
-        let looks = crate::look::Looks::new(ui, initial_theme, &settings.ui_color, settings.animated_backdrop, initial_backdrop);
+        let looks = crate::look::Looks::new(ui, initial_theme, settings.ui_color_config(), settings.animated_backdrop, initial_backdrop);
         ui.global::<Theme>().set_performance_mode(settings.performance_mode);
         if custom_themes_allowed && !still && settings.ui_theme != looks.theme_id() {
             settings.ui_theme = looks.theme_id().to_string();
@@ -1576,6 +1579,7 @@ impl App {
             dialog: None,
             picking: None,
             tournament_color_dialog: None,
+            ui_color_dialog: None,
             battle: None,
             loading: None,
             practice: Default::default(),
@@ -1748,6 +1752,7 @@ impl App {
         self.call(from, |s, shell| s.hide(shell));
         self.shell.close_picker();
         crate::screens::settings::close_tournament_color_dialog(&mut self.shell);
+        crate::screens::settings::close_ui_color_dialog(&mut self.shell);
         // (What was shown this frame is the screen before's.)
         self.shell.showing.reset();
         self.shell.screen = to;
@@ -1809,6 +1814,9 @@ impl App {
                     id if id.starts_with("tcolor.") => {
                         crate::screens::settings::activate_tournament_color(&mut self.shell, id, key.index);
                     }
+                    id if id.starts_with("ucolor.") => {
+                        crate::screens::settings::activate_ui_color(&mut self.shell, id, key.index);
+                    }
                     id => {
                         let hearer = self.hearer_of(id);
                         self.call(hearer, |s, shell| s.activate(shell, id, key.index));
@@ -1823,6 +1831,8 @@ impl App {
                     self.shell.step_game(by);
                 } else if key.id.starts_with("tcolor.") {
                     crate::screens::settings::step_tournament_color(&mut self.shell, &key.id, by);
+                } else if key.id.starts_with("ucolor.") {
+                    crate::screens::settings::step_ui_color_dialog(&mut self.shell, &key.id, by);
                 } else {
                     let hearer = self.hearer_of(&key.id);
                     self.call(hearer, |s, shell| s.step(shell, &key.id, key.index, by));
@@ -1831,6 +1841,8 @@ impl App {
             Did::Edit { key, text, done } => {
                 if key.id.starts_with("tcolor.") {
                     crate::screens::settings::edit_tournament_color(&mut self.shell, &key.id, &text, done);
+                } else if key.id.starts_with("ucolor.") {
+                    crate::screens::settings::edit_ui_color(&mut self.shell, &key.id, &text, done);
                 } else {
                     let hearer = self.hearer_of(&key.id);
                     self.call(hearer, |s, shell| s.edit(shell, &key.id, key.index, &text, done));
@@ -1935,6 +1947,9 @@ impl App {
         } else if self.shell.tournament_color_dialog.is_some() {
             crate::screens::settings::close_tournament_color_dialog(&mut self.shell);
             self.shell.sound.play(Cue::Back);
+        } else if self.shell.ui_color_dialog.is_some() {
+            crate::screens::settings::close_ui_color_dialog(&mut self.shell);
+            self.shell.sound.play(Cue::Back);
         } else if self.shell.battle.as_ref().is_some_and(Battle::menu_open) {
             if !crate::screens::practice::close_cs_prob_dialog(&mut self.shell) {
                 self.shell.close_menu();
@@ -1960,6 +1975,7 @@ impl App {
         let has_overlay = self.shell.picking.is_some()
             || self.shell.dialog.is_some()
             || self.shell.tournament_color_dialog.is_some()
+            || self.shell.ui_color_dialog.is_some()
             || self.shell.nav.editing()
             || self.shell.nav.grabbed()
             || self.shell.battle.as_ref().is_some_and(Battle::menu_open);
@@ -2020,7 +2036,8 @@ impl App {
         let ui = self.shell.ui();
         let over = self.shell.dialog.is_some()
             || self.shell.picking.is_some()
-            || self.shell.tournament_color_dialog.is_some();
+            || self.shell.tournament_color_dialog.is_some()
+            || self.shell.ui_color_dialog.is_some();
         // (A view whose keys are its own takes them first: `Screen::claim`.)
         if !over && !self.shell.nav.grabbed() {
             let hearer = self.hearer();
@@ -2124,6 +2141,8 @@ impl App {
             NavInput::Choose(id, index, choice) => {
                 if id.starts_with("tcolor.") {
                     crate::screens::settings::choose_tournament_color(&mut self.shell, &id, index, choice);
+                } else if id.starts_with("ucolor.") {
+                    crate::screens::settings::choose_ui_color_dialog(&mut self.shell, &id, index, choice);
                 } else {
                     let hearer = self.hearer_of(&id);
                     self.call(hearer, |s, shell| s.choose(shell, &id, index, choice));
@@ -2160,6 +2179,7 @@ impl App {
                 // (Enter, which is what ends an edit here: the field's purpose follows.)
                 if let Some(key) = entered
                     && !key.id.starts_with("tcolor.")
+                    && !key.id.starts_with("ucolor.")
                 {
                     let hearer = self.hearer_of(&key.id);
                     self.call(hearer, |s, shell| s.submitted(shell, &key.id, key.index));
@@ -2597,7 +2617,8 @@ impl App {
         }
         let over = self.shell.dialog.is_some()
             || self.shell.picking.is_some()
-            || self.shell.tournament_color_dialog.is_some();
+            || self.shell.tournament_color_dialog.is_some()
+            || self.shell.ui_color_dialog.is_some();
         if self.shell.chord {
             if press.primary && !over {
                 let hearer = self.hearer();
@@ -2851,7 +2872,8 @@ impl App {
         }
         let over = self.shell.dialog.is_some()
             || self.shell.picking.is_some()
-            || self.shell.tournament_color_dialog.is_some();
+            || self.shell.tournament_color_dialog.is_some()
+            || self.shell.ui_color_dialog.is_some();
         let mut taken = false;
         if !over && !self.shell.nav.editing() {
             for button in &events.buttons {
@@ -2879,7 +2901,8 @@ impl App {
         }
         let over = self.shell.dialog.is_some()
             || self.shell.picking.is_some()
-            || self.shell.tournament_color_dialog.is_some();
+            || self.shell.tournament_color_dialog.is_some()
+            || self.shell.ui_color_dialog.is_some();
         let hearer = self.hearer();
         let mine = if over { None } else { self.call(hearer, |s, shell| s.scroll_view(shell, by)).flatten() };
         let moved = mine.unwrap_or_else(|| {

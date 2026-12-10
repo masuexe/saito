@@ -7,10 +7,33 @@
 
 use saito_ui::{AppWindow, Ground, Look, PatternPaths, Theme};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, VecModel};
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::rc::Rc;
 use std::time::Duration;
 use web_time::Instant;
+
+/// UI color & surface tone configuration passed from `Settings` into [`Looks`] (`S-279`, `S-302`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UiColorConfig {
+    pub global: String,
+    pub per_game: bool,
+    pub by_game: BTreeMap<String, String>,
+    pub light: bool,
+    pub shift: i8,
+}
+
+impl UiColorConfig {
+    pub fn spec_for(&self, game: Option<&str>) -> &str {
+        if self.per_game {
+            game.and_then(|g| self.by_game.get(g))
+                .map(|s| s.as_str())
+                .unwrap_or("")
+        } else {
+            &self.global
+        }
+    }
+}
 
 /// The most grounds there are at once: a change over a change over a change; one more drops the oldest.
 const MOST_GROUNDS: usize = 4;
@@ -23,8 +46,8 @@ const SWEPT: Duration = Duration::from_millis(60);
 pub struct Looks {
     /// The active resolved theme.
     active: crate::themes::ResolvedTheme,
-    /// Optional UI accent color override (`""` = follow active game, S-279).
-    ui_color: String,
+    /// Optional UI accent color & surface tone configuration (`S-279`, `S-302`).
+    ui_color: UiColorConfig,
     /// Whether the Legacy Collection animated backdrop video is enabled.
     animated_backdrop: bool,
     /// Current animated backdrop video player, if a Legacy Collection video source was found.
@@ -47,13 +70,18 @@ impl Looks {
     pub fn new(
         ui: &AppWindow,
         theme_id: &str,
-        ui_color: &str,
+        ui_color: UiColorConfig,
         animated_backdrop: bool,
         backdrop_source: Option<saito_extract::BackdropSource>,
     ) -> Looks {
         let active = crate::themes::resolve_in(&crate::paths::themes(), theme_id);
         apply_theme_globals(ui, &active);
-        let plain = crate::themes::apply_ui_color(&active.default_look, ui_color);
+        let plain = crate::themes::apply_ui_color_styled(
+            &active.default_look,
+            ui_color.spec_for(None),
+            ui_color.light,
+            ui_color.shift,
+        );
         let theme = ui.global::<Theme>();
         theme.set_was(plain.clone());
         theme.set_look(plain.clone());
@@ -76,7 +104,7 @@ impl Looks {
         }
         Looks {
             active,
-            ui_color: ui_color.to_string(),
+            ui_color,
             animated_backdrop,
             backdrop_player,
             failed_backdrop,
@@ -95,13 +123,18 @@ impl Looks {
         self.apply_immediate(ui, current_game);
     }
 
-    /// Hot-switch the UI accent color override (`""` = follow active game, S-279).
-    pub fn set_ui_color(&mut self, ui: &AppWindow, ui_color: &str, current_game: Option<&str>) {
-        if self.ui_color == ui_color {
-            return;
+    /// Hot-switch the UI accent color & surface tone configuration (`S-279`, `S-302`).
+    pub fn set_ui_color_config(&mut self, ui: &AppWindow, ui_color: UiColorConfig, preview_game: Option<&str>) {
+        self.ui_color = ui_color;
+        self.apply_immediate(ui, preview_game);
+    }
+
+    /// Return the base theme's cursor color for `game` (used as fallback swatch when "Follow game" is selected).
+    pub fn base_cursor_color(&self, game: Option<&str>) -> Color {
+        match game {
+            Some(g) => self.active.games.get(g).unwrap_or(&self.active.default_look).cursor,
+            None => self.active.default_look.cursor,
         }
-        self.ui_color = ui_color.to_string();
-        self.apply_immediate(ui, current_game);
     }
 
     /// Toggle the Legacy Collection animated backdrop video live (S-279).
@@ -270,7 +303,7 @@ impl Looks {
             Some(g) => self.active.games.get(g).cloned().unwrap_or_else(|| self.active.default_look.clone()),
             None => self.active.default_look.clone(),
         };
-        crate::themes::apply_ui_color(&base, &self.ui_color)
+        crate::themes::apply_ui_color_styled(&base, self.ui_color.spec_for(game), self.ui_color.light, self.ui_color.shift)
     }
 }
 
