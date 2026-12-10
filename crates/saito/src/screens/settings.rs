@@ -14,12 +14,12 @@ mod search;
 use crate::errors::UserError;
 use crate::input::{Action, Bindings, KeyPress, Scroll, bind_cap, key_name, mouse_name, pad_cap, pad_name};
 use crate::screens::{Screen, ScreenId};
-use crate::settings::{DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, OpponentNameDisplayPref, ScreenOrientation, clean_name, clean_signaling_server, clean_signaling_server_draft};
+use crate::settings::{COLOR_SLOT_COUNT, DEFAULT_SIGNAL_SERVER, Exe3HudStylePref, FavoriteBgmMode, OpponentHpPositionPref, OpponentNameDisplayPref, ScreenOrientation, UI_SURFACE_SHIFT_MAX, UI_SURFACE_SHIFT_MIN, UiSurfaceTone, clean_name, clean_signaling_server, clean_signaling_server_draft};
 use crate::shell::Shell;
 use crate::sound::Cue;
 use saito_frontend::game::Enhancements;
 use saito_gamepad::Button;
-use saito_ui::{ModernPresetRow, PadBinding, PadButton, SettingsView};
+use saito_ui::{ColorSlotItem, ModernPresetRow, PadBinding, PadButton, SettingsView, UiGenColorItem};
 use i_slint_backend_winit::winit::event::MouseButton;
 use i_slint_backend_winit::winit::keyboard::KeyCode;
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
@@ -168,7 +168,7 @@ pub fn set_opponent_name_display(shell: &mut Shell, mode: OpponentNameDisplayPre
     shell.set_enhancements(e);
 }
 
-/// Live editing state while `TournamentColorDialog` is open (`S-224`).
+/// Live editing state while `TournamentColorDialog` is open (`S-224`, `S-303`).
 /// Keeps HSV separately so dragging saturation to 0% (white/gray) does not lose the current hue.
 #[derive(Clone, Debug)]
 pub(crate) struct TournamentColorDialogState {
@@ -177,6 +177,7 @@ pub(crate) struct TournamentColorDialogState {
     val: u8,
     hex_draft: String,
     hex_invalid: bool,
+    selected_slot: usize,
     dirty: bool,
 }
 
@@ -185,11 +186,11 @@ pub fn sync_tournament_intro_color_view(shell: &Shell) {
     let ui = shell.ui();
     let view = ui.global::<SettingsView>();
     let color = shell.settings.tournament_intro_color.to_render();
-    let (hue, sat, val, hex_draft, hex_invalid) = match shell.tournament_color_dialog.as_ref() {
-        Some(st) => (st.hue, st.sat, st.val, st.hex_draft.as_str(), st.hex_invalid),
+    let (hue, sat, val, hex_draft, hex_invalid, selected_slot) = match shell.tournament_color_dialog.as_ref() {
+        Some(st) => (st.hue, st.sat, st.val, st.hex_draft.as_str(), st.hex_invalid, st.selected_slot),
         None => {
             let (h, s, v) = color.to_hsv();
-            (if s == 0 { 120 } else { h }, s, v.max(25), "", false)
+            (if s == 0 { 120 } else { h }, s, v.max(25), "", false, 0)
         }
     };
     let hue_color = saito_frontend::game::TournamentIntroColor::from_hsv(hue, 100, 100);
@@ -207,6 +208,25 @@ pub fn sync_tournament_intro_color_view(shell: &Shell) {
     view.set_tournament_intro_hue(hue as i32);
     view.set_tournament_intro_sat(sat as i32);
     view.set_tournament_intro_val(val as i32);
+    let slots: Vec<ColorSlotItem> = shell
+        .settings
+        .normalized_tournament_color_slots()
+        .into_iter()
+        .map(|entry| match entry.as_deref().and_then(saito_frontend::game::TournamentIntroColor::parse) {
+            Some(c) => ColorSlotItem {
+                filled: true,
+                swatch: slint::Color::from_rgb_u8(c.r, c.g, c.b),
+                hex: c.to_hex().into(),
+            },
+            None => ColorSlotItem {
+                filled: false,
+                swatch: slint::Color::default(),
+                hex: Default::default(),
+            },
+        })
+        .collect();
+    view.set_tournament_intro_slots(ModelRc::new(VecModel::from(slots)));
+    view.set_tournament_intro_slot(selected_slot as i32);
     view.set_tournament_color_dialog(shell.tournament_color_dialog.is_some());
 }
 
@@ -234,6 +254,7 @@ pub fn open_tournament_color_dialog(shell: &mut Shell) {
         val: v.max(25),
         hex_draft: color.to_hex(),
         hex_invalid: false,
+        selected_slot: 0,
         dirty: false,
     });
     let focus_preset = color.preset_index().unwrap_or(0) as i32;
@@ -279,6 +300,47 @@ pub(crate) fn activate_tournament_color(shell: &mut Shell, id: &str, index: i32)
                 st.dirty = false;
             }
             set_tournament_intro_color(shell, color, true);
+        }
+        "tcolor.slot" => {
+            let idx = (index.clamp(0, COLOR_SLOT_COUNT as i32 - 1)) as usize;
+            if let Some(st) = shell.tournament_color_dialog.as_mut() {
+                st.selected_slot = idx;
+            }
+            let existing = shell.settings.normalized_tournament_color_slots()[idx]
+                .as_deref()
+                .and_then(saito_frontend::game::TournamentIntroColor::parse);
+            if let Some(color) = existing {
+                if let Some(st) = shell.tournament_color_dialog.as_mut() {
+                    let (h, s, v) = color.to_hsv();
+                    if s > 0 {
+                        st.hue = h;
+                    }
+                    st.sat = s;
+                    st.val = v.max(25);
+                    st.hex_draft = color.to_hex();
+                    st.hex_invalid = false;
+                    st.dirty = false;
+                }
+                set_tournament_intro_color(shell, color, true);
+            } else {
+                let hex = shell.settings.tournament_intro_color.to_render().to_hex();
+                shell.settings.set_tournament_color_slot(idx, Some(hex));
+                shell.save_settings();
+                sync_tournament_intro_color_view(shell);
+            }
+        }
+        "tcolor.slot-save" => {
+            let idx = shell.tournament_color_dialog.as_ref().map_or(0, |st| st.selected_slot);
+            let hex = shell.settings.tournament_intro_color.to_render().to_hex();
+            shell.settings.set_tournament_color_slot(idx, Some(hex));
+            shell.save_settings();
+            sync_tournament_intro_color_view(shell);
+        }
+        "tcolor.slot-clear" => {
+            let idx = shell.tournament_color_dialog.as_ref().map_or(0, |st| st.selected_slot);
+            shell.settings.set_tournament_color_slot(idx, None);
+            shell.save_settings();
+            sync_tournament_intro_color_view(shell);
         }
         "tcolor.reset" => {
             let color = saito_frontend::game::TournamentIntroColor::GREEN;
@@ -421,30 +483,470 @@ fn choose_ui_theme(shell: &mut Shell, choice: i32) {
     }
 }
 
-fn ui_color_index_of(id: &str) -> usize {
-    crate::themes::UI_COLOR_PRESETS.iter().position(|p| p.id == id).unwrap_or(0)
+const UI_COLOR_GAMES: [&str; 5] = ["exe2", "exe3", "exe4", "exe5", "exe6"];
+
+/// Live editing state while `UiColorDialog` is open (`S-302`, `S-303`).
+#[derive(Clone, Debug)]
+pub(crate) struct UiColorDialogState {
+    gen_index: usize,
+    hue: u16,
+    sat: u8,
+    val: u8,
+    hex_draft: String,
+    hex_invalid: bool,
+    selected_slot: usize,
+    dirty: bool,
 }
 
-fn pick_ui_color(shell: &mut Shell, id: &str) {
+fn ui_color_preset_index(spec: &str) -> i32 {
+    if spec.is_empty() {
+        return 0;
+    }
+    crate::themes::UI_COLOR_PRESETS
+        .iter()
+        .position(|p| p.id == spec)
+        .map_or(-1, |i| i as i32)
+}
+
+fn ui_color_active_game(shell: &Shell) -> Option<&str> {
+    if let Some(st) = shell.ui_color_dialog.as_ref() {
+        if shell.settings.ui_color_per_game {
+            return Some(UI_COLOR_GAMES[st.gen_index.min(UI_COLOR_GAMES.len() - 1)]);
+        }
+    }
+    shell.game()
+}
+
+fn ui_color_target_spec(shell: &Shell) -> &str {
+    if shell.settings.ui_color_per_game {
+        let g = ui_color_active_game(shell).unwrap_or("exe6");
+        shell.settings.ui_colors_by_game.get(g).map(|s| s.as_str()).unwrap_or("")
+    } else {
+        &shell.settings.ui_color
+    }
+}
+
+fn set_ui_color_target_spec(shell: &mut Shell, spec: String) {
+    if shell.settings.ui_color_per_game {
+        let g = ui_color_active_game(shell).unwrap_or("exe6").to_string();
+        if spec.is_empty() {
+            shell.settings.ui_colors_by_game.remove(&g);
+        } else {
+            shell.settings.ui_colors_by_game.insert(g, spec);
+        }
+    } else {
+        shell.settings.ui_color = spec;
+    }
+}
+
+fn ui_color_resolved_rgb(shell: &Shell, spec: &str, game: Option<&str>) -> (u8, u8, u8) {
+    let fallback = shell.looks.base_cursor_color(game);
+    let c = crate::themes::ui_color_swatch(spec, fallback);
+    (c.red(), c.green(), c.blue())
+}
+
+fn load_ui_dialog_hsv_from_current(shell: &mut Shell) {
+    let game = ui_color_active_game(shell).map(str::to_string);
+    let spec = ui_color_target_spec(shell).to_string();
+    let (r, g, b) = ui_color_resolved_rgb(shell, &spec, game.as_deref());
+    let (h, s, v) = crate::themes::rgb_to_hsv(r, g, b);
+    let hex = crate::themes::format_hex_rgb(r, g, b);
+    if let Some(st) = shell.ui_color_dialog.as_mut() {
+        st.hue = if s == 0 { 190 } else { h };
+        st.sat = s;
+        st.val = v.max(25);
+        st.hex_draft = hex;
+        st.hex_invalid = false;
+    }
+}
+
+/// Sync all UI color, per-game, surface tone, and save-slot properties into `SettingsView`.
+pub fn sync_ui_color_view(shell: &Shell) {
     let ui = shell.ui();
     let view = ui.global::<SettingsView>();
-    let count = crate::themes::UI_COLOR_PRESETS.len();
-    let options: Vec<String> = (0..count).map(|i| view.invoke_ui_color_name(i as i32).into()).collect();
-    let chosen = ui_color_index_of(&shell.settings.ui_color);
-    shell.pick(id, 0, options, chosen);
+    let s = &shell.settings;
+    let active_game = ui_color_active_game(shell);
+    let spec = ui_color_target_spec(shell);
+    let (r, g, b) = ui_color_resolved_rgb(shell, spec, active_game);
+    let hex = crate::themes::format_hex_rgb(r, g, b);
+    let preset_idx = ui_color_preset_index(spec);
+
+    let (gen_idx, hue, sat, val, hex_draft, hex_invalid, selected_slot) = match shell.ui_color_dialog.as_ref() {
+        Some(st) => (st.gen_index, st.hue, st.sat, st.val, st.hex_draft.as_str(), st.hex_invalid, st.selected_slot),
+        None => {
+            let (h, sv, vv) = crate::themes::rgb_to_hsv(r, g, b);
+            let gi = shell
+                .game()
+                .and_then(|cur| UI_COLOR_GAMES.iter().position(|&k| k == cur))
+                .unwrap_or(4);
+            (gi, if sv == 0 { 190 } else { h }, sv, vv.max(25), "", false, 0)
+        }
+    };
+
+    let (hr, hg, hb) = crate::themes::hsv_to_rgb(hue, 100, 100);
+    view.set_ui_color_index(preset_idx.max(0));
+    view.set_ui_color_preset(preset_idx);
+    view.set_ui_color_swatch(slint::Color::from_rgb_u8(r, g, b));
+    view.set_ui_color_hue_color(slint::Color::from_rgb_u8(hr, hg, hb));
+    view.set_ui_color_hex(hex.as_str().into());
+    view.set_ui_color_hex_draft(if hex_draft.is_empty() && shell.ui_color_dialog.is_none() {
+        hex.as_str().into()
+    } else {
+        hex_draft.into()
+    });
+    view.set_ui_color_hex_invalid(hex_invalid);
+    view.set_ui_color_hue(hue as i32);
+    view.set_ui_color_sat(sat as i32);
+    view.set_ui_color_val(val as i32);
+    view.set_ui_color_per_game(s.ui_color_per_game);
+    view.set_ui_color_gen(gen_idx as i32);
+    view.set_ui_color_tone(s.ui_surface_tone.as_index());
+    view.set_ui_color_shift(s.ui_surface_shift.clamp(UI_SURFACE_SHIFT_MIN, UI_SURFACE_SHIFT_MAX) as i32);
+
+    let gens: Vec<UiGenColorItem> = UI_COLOR_GAMES
+        .iter()
+        .map(|&game_id| {
+            let g_spec = s.ui_colors_by_game.get(game_id).map(|v| v.as_str()).unwrap_or("");
+            let (gr, gg, gb) = ui_color_resolved_rgb(shell, g_spec, Some(game_id));
+            UiGenColorItem {
+                game: game_id.to_ascii_uppercase().into(),
+                swatch: slint::Color::from_rgb_u8(gr, gg, gb),
+                custom: !g_spec.is_empty(),
+            }
+        })
+        .collect();
+    view.set_ui_color_gens(ModelRc::new(VecModel::from(gens)));
+
+    let slots: Vec<ColorSlotItem> = s
+        .normalized_ui_color_slots()
+        .into_iter()
+        .map(|entry| match entry.as_deref() {
+            Some(slot_spec) => {
+                let (sr, sg, sb) = ui_color_resolved_rgb(shell, slot_spec, active_game);
+                ColorSlotItem {
+                    filled: true,
+                    swatch: slint::Color::from_rgb_u8(sr, sg, sb),
+                    hex: crate::themes::format_hex_rgb(sr, sg, sb).into(),
+                }
+            }
+            None => ColorSlotItem {
+                filled: false,
+                swatch: slint::Color::default(),
+                hex: Default::default(),
+            },
+        })
+        .collect();
+    view.set_ui_color_slots(ModelRc::new(VecModel::from(slots)));
+    view.set_ui_color_slot(selected_slot as i32);
+
+    // Concise summary shown on the Settings page's "UI color" row.
+    let color_label: String = if preset_idx >= 0 {
+        view.invoke_ui_color_name(preset_idx).into()
+    } else {
+        hex
+    };
+    let mut parts = vec![color_label];
+    if s.ui_surface_tone.is_light() {
+        parts.push("Light".into());
+    }
+    if s.ui_surface_shift != 0 {
+        parts.push(format!("{:+}%", s.ui_surface_shift));
+    }
+    view.set_ui_color_summary(parts.join(" · ").into());
+    view.set_ui_color_dialog(shell.ui_color_dialog.is_some());
+}
+
+/// Open the UI theme color & surface tone picker dialog (`S-302`, `S-303`).
+pub fn open_ui_color_dialog(shell: &mut Shell) {
+    if shell.ui_color_dialog.is_some() {
+        return;
+    }
+    let gen_index = shell
+        .game()
+        .and_then(|g| UI_COLOR_GAMES.iter().position(|&k| k == g))
+        .unwrap_or(4);
+    shell.ui_color_dialog = Some(UiColorDialogState {
+        gen_index,
+        hue: 190,
+        sat: 65,
+        val: 100,
+        hex_draft: String::new(),
+        hex_invalid: false,
+        selected_slot: 0,
+        dirty: false,
+    });
+    load_ui_dialog_hsv_from_current(shell);
+    let focus_preset = ui_color_preset_index(ui_color_target_spec(shell)).max(0);
+    shell.nav.open("ucolor.", crate::nav::Key::new("ucolor.preset", focus_preset));
+    sync_ui_color_view(shell);
+}
+
+/// Close the UI theme color picker dialog if open, flushing any pending drag edit to disk.
+pub fn close_ui_color_dialog(shell: &mut Shell) -> bool {
+    let Some(state) = shell.ui_color_dialog.take() else {
+        return false;
+    };
+    if state.dirty {
+        shell.save_settings();
+    }
+    // Restore Looks to the actual active game (in case the user previewed another generation tab).
+    shell.apply_ui_color_settings(None, false);
+    shell.nav.close("ucolor.");
+    sync_ui_color_view(shell);
+    true
+}
+
+fn apply_ui_dialog_hsv(shell: &mut Shell, save: bool) {
+    let (h, s, v) = match shell.ui_color_dialog.as_ref() {
+        Some(st) => (st.hue, st.sat, st.val),
+        None => return,
+    };
+    let (r, g, b) = crate::themes::hsv_to_rgb(h, s, v);
+    let hex = crate::themes::format_hex_rgb(r, g, b);
+    if let Some(st) = shell.ui_color_dialog.as_mut() {
+        st.hex_draft = hex.clone();
+        st.hex_invalid = false;
+        st.dirty = !save;
+    }
+    set_ui_color_target_spec(shell, hex);
+    let preview_game = ui_color_active_game(shell).map(str::to_string);
+    shell.apply_ui_color_settings(preview_game.as_deref(), save);
+    sync_ui_color_view(shell);
+}
+
+pub(crate) fn activate_ui_color(shell: &mut Shell, id: &str, index: i32) {
+    match id {
+        "ucolor.scope" => {
+            shell.settings.ui_color_per_game = !shell.settings.ui_color_per_game;
+            load_ui_dialog_hsv_from_current(shell);
+            let preview_game = ui_color_active_game(shell).map(str::to_string);
+            shell.apply_ui_color_settings(preview_game.as_deref(), true);
+            sync_ui_color_view(shell);
+        }
+        "ucolor.gen" => {
+            let idx = index.clamp(0, UI_COLOR_GAMES.len() as i32 - 1) as usize;
+            if let Some(st) = shell.ui_color_dialog.as_mut() {
+                st.gen_index = idx;
+            }
+            load_ui_dialog_hsv_from_current(shell);
+            let preview_game = ui_color_active_game(shell).map(str::to_string);
+            shell.apply_ui_color_settings(preview_game.as_deref(), false);
+            sync_ui_color_view(shell);
+        }
+        "ucolor.tone" => {
+            shell.settings.ui_surface_tone = if shell.settings.ui_surface_tone.is_light() {
+                UiSurfaceTone::Dark
+            } else {
+                UiSurfaceTone::Light
+            };
+            let preview_game = ui_color_active_game(shell).map(str::to_string);
+            shell.apply_ui_color_settings(preview_game.as_deref(), true);
+            sync_ui_color_view(shell);
+        }
+        "ucolor.preset" => {
+            if let Some(preset) = crate::themes::UI_COLOR_PRESETS.get(index.max(0) as usize) {
+                set_ui_color_target_spec(shell, preset.id.to_string());
+                load_ui_dialog_hsv_from_current(shell);
+                if let Some(st) = shell.ui_color_dialog.as_mut() {
+                    st.dirty = false;
+                }
+                let preview_game = ui_color_active_game(shell).map(str::to_string);
+                shell.apply_ui_color_settings(preview_game.as_deref(), true);
+                sync_ui_color_view(shell);
+            }
+        }
+        "ucolor.slot" => {
+            let idx = index.clamp(0, COLOR_SLOT_COUNT as i32 - 1) as usize;
+            if let Some(st) = shell.ui_color_dialog.as_mut() {
+                st.selected_slot = idx;
+            }
+            let existing = shell.settings.normalized_ui_color_slots()[idx].clone();
+            if let Some(saved) = existing {
+                set_ui_color_target_spec(shell, saved);
+                load_ui_dialog_hsv_from_current(shell);
+                if let Some(st) = shell.ui_color_dialog.as_mut() {
+                    st.dirty = false;
+                }
+                let preview_game = ui_color_active_game(shell).map(str::to_string);
+                shell.apply_ui_color_settings(preview_game.as_deref(), true);
+                sync_ui_color_view(shell);
+            } else {
+                let active_game = ui_color_active_game(shell).map(str::to_string);
+                let spec = ui_color_target_spec(shell).to_string();
+                let (r, g, b) = ui_color_resolved_rgb(shell, &spec, active_game.as_deref());
+                let hex = crate::themes::format_hex_rgb(r, g, b);
+                shell.settings.set_ui_color_slot(idx, Some(hex));
+                shell.save_settings();
+                sync_ui_color_view(shell);
+            }
+        }
+        "ucolor.slot-save" => {
+            let idx = shell.ui_color_dialog.as_ref().map_or(0, |st| st.selected_slot);
+            let active_game = ui_color_active_game(shell).map(str::to_string);
+            let spec = ui_color_target_spec(shell).to_string();
+            let (r, g, b) = ui_color_resolved_rgb(shell, &spec, active_game.as_deref());
+            let hex = crate::themes::format_hex_rgb(r, g, b);
+            shell.settings.set_ui_color_slot(idx, Some(hex));
+            shell.save_settings();
+            sync_ui_color_view(shell);
+        }
+        "ucolor.slot-clear" => {
+            let idx = shell.ui_color_dialog.as_ref().map_or(0, |st| st.selected_slot);
+            shell.settings.set_ui_color_slot(idx, None);
+            shell.save_settings();
+            sync_ui_color_view(shell);
+        }
+        "ucolor.reset" => {
+            set_ui_color_target_spec(shell, String::new());
+            shell.settings.ui_surface_tone = UiSurfaceTone::Dark;
+            shell.settings.ui_surface_shift = 0;
+            load_ui_dialog_hsv_from_current(shell);
+            if let Some(st) = shell.ui_color_dialog.as_mut() {
+                st.dirty = false;
+            }
+            let preview_game = ui_color_active_game(shell).map(str::to_string);
+            shell.apply_ui_color_settings(preview_game.as_deref(), true);
+            sync_ui_color_view(shell);
+        }
+        "ucolor.close" => {
+            close_ui_color_dialog(shell);
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn choose_ui_color_dialog(shell: &mut Shell, id: &str, index: i32, choice: i32) {
+    if shell.ui_color_dialog.is_none() {
+        return;
+    }
+    match id {
+        "ucolor.scope" => {
+            shell.settings.ui_color_per_game = choice == 1;
+            load_ui_dialog_hsv_from_current(shell);
+            let preview_game = ui_color_active_game(shell).map(str::to_string);
+            shell.apply_ui_color_settings(preview_game.as_deref(), true);
+            sync_ui_color_view(shell);
+        }
+        "ucolor.tone" => {
+            shell.settings.ui_surface_tone = UiSurfaceTone::from_index(choice);
+            let preview_game = ui_color_active_game(shell).map(str::to_string);
+            shell.apply_ui_color_settings(preview_game.as_deref(), true);
+            sync_ui_color_view(shell);
+        }
+        "ucolor.shift" => {
+            shell.settings.ui_surface_shift = (choice - 20).clamp(UI_SURFACE_SHIFT_MIN as i32, UI_SURFACE_SHIFT_MAX as i32) as i8;
+            if let Some(st) = shell.ui_color_dialog.as_mut() {
+                st.dirty = true;
+            }
+            let preview_game = ui_color_active_game(shell).map(str::to_string);
+            shell.apply_ui_color_settings(preview_game.as_deref(), false);
+            sync_ui_color_view(shell);
+        }
+        "ucolor.sv" => {
+            if let Some(st) = shell.ui_color_dialog.as_mut() {
+                st.sat = index.clamp(0, 100) as u8;
+                st.val = choice.clamp(25, 100) as u8;
+            }
+            apply_ui_dialog_hsv(shell, false);
+        }
+        "ucolor.hue" => {
+            if let Some(st) = shell.ui_color_dialog.as_mut() {
+                st.hue = choice.rem_euclid(360) as u16;
+            }
+            apply_ui_dialog_hsv(shell, false);
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn step_ui_color_dialog(shell: &mut Shell, id: &str, by: i32) {
+    if shell.ui_color_dialog.is_none() {
+        return;
+    }
+    match id {
+        "ucolor.scope" => choose_ui_color_dialog(shell, id, 0, i32::from(by > 0)),
+        "ucolor.tone" => choose_ui_color_dialog(shell, id, 0, i32::from(by > 0)),
+        "ucolor.shift" => {
+            let next = (shell.settings.ui_surface_shift as i32 + by * 2).clamp(UI_SURFACE_SHIFT_MIN as i32, UI_SURFACE_SHIFT_MAX as i32) as i8;
+            shell.settings.ui_surface_shift = next;
+            if let Some(st) = shell.ui_color_dialog.as_mut() {
+                st.dirty = false;
+            }
+            let preview_game = ui_color_active_game(shell).map(str::to_string);
+            shell.apply_ui_color_settings(preview_game.as_deref(), true);
+            sync_ui_color_view(shell);
+        }
+        "ucolor.hue" => {
+            if let Some(st) = shell.ui_color_dialog.as_mut() {
+                st.hue = (st.hue as i32 + by * 10).rem_euclid(360) as u16;
+            }
+            apply_ui_dialog_hsv(shell, true);
+        }
+        _ => {}
+    }
+}
+
+pub(crate) fn edit_ui_color(shell: &mut Shell, id: &str, text: &str, done: bool) {
+    if id != "ucolor.hex" {
+        return;
+    }
+    let cleaned: String = text
+        .chars()
+        .filter(|c| *c == '#' || c.is_ascii_hexdigit())
+        .take(7)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let normalized = if cleaned.len() == 6 && !cleaned.starts_with('#') {
+        format!("#{cleaned}")
+    } else {
+        cleaned.clone()
+    };
+    if let Some((r, g, b)) = crate::themes::parse_hex_rgb(&normalized) {
+        let hex = crate::themes::format_hex_rgb(r, g, b);
+        let (h, s, v) = crate::themes::rgb_to_hsv(r, g, b);
+        if let Some(st) = shell.ui_color_dialog.as_mut() {
+            if s > 0 {
+                st.hue = h;
+            }
+            st.sat = s;
+            st.val = v.max(25);
+            st.hex_draft = if done { hex.clone() } else { cleaned };
+            st.hex_invalid = false;
+            st.dirty = false;
+        }
+        set_ui_color_target_spec(shell, hex);
+        let preview_game = ui_color_active_game(shell).map(str::to_string);
+        shell.apply_ui_color_settings(preview_game.as_deref(), true);
+        sync_ui_color_view(shell);
+    } else {
+        let fallback_hex = if done {
+            let active_game = ui_color_active_game(shell).map(str::to_string);
+            let spec = ui_color_target_spec(shell).to_string();
+            let (r, g, b) = ui_color_resolved_rgb(shell, &spec, active_game.as_deref());
+            Some(crate::themes::format_hex_rgb(r, g, b))
+        } else {
+            None
+        };
+        if let Some(st) = shell.ui_color_dialog.as_mut() {
+            if let Some(hex) = fallback_hex {
+                st.hex_draft = hex;
+                st.hex_invalid = false;
+            } else {
+                st.hex_draft = cleaned;
+                st.hex_invalid = !st.hex_draft.is_empty() && st.hex_draft != "#";
+            }
+        }
+        sync_ui_color_view(shell);
+    }
 }
 
 fn step_ui_color(shell: &mut Shell, by: i32) {
     let count = crate::themes::UI_COLOR_PRESETS.len() as i32;
-    let at = ui_color_index_of(&shell.settings.ui_color) as i32;
+    let cur = ui_color_target_spec(shell);
+    let at = ui_color_preset_index(cur).max(0);
     let next = (at + by).rem_euclid(count) as usize;
-    shell.set_ui_color(crate::themes::UI_COLOR_PRESETS[next].id);
-}
-
-fn choose_ui_color(shell: &mut Shell, choice: i32) {
-    if let Some(preset) = crate::themes::UI_COLOR_PRESETS.get(choice.max(0) as usize) {
-        shell.set_ui_color(preset.id);
-    }
+    set_ui_color_target_spec(shell, crate::themes::UI_COLOR_PRESETS[next].id.to_string());
+    shell.apply_ui_color_settings(None, true);
 }
 
 /// What the settings' controls show of the settings (`SettingsView`), and the bindings as `binding` asks.
@@ -456,9 +958,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_language(crate::lang::name(shell.i18n.code).into());
     view.set_custom_themes_allowed(shell.custom_themes_allowed);
     view.set_ui_theme(if shell.custom_themes_allowed { theme_label(shell).into() } else { Default::default() });
-    view.set_ui_color_index(ui_color_index_of(&s.ui_color) as i32);
-    let fallback_swatch = ui.global::<saito_ui::Theme>().get_cursor();
-    view.set_ui_color_swatch(crate::themes::ui_color_swatch(&s.ui_color, fallback_swatch));
+    sync_ui_color_view(shell);
     view.set_animated_backdrop(s.animated_backdrop);
     view.set_animated_backdrop_available(shell.looks.has_animated_backdrop() || shell.games.backdrop_source().is_some());
     view.set_picture_size(if s.picture_size == 0 { Default::default() } else { size_label(s.picture_size).into() });
@@ -1429,7 +1929,7 @@ impl Screen for Settings {
             "set.ui-theme-import" if shell.custom_themes_allowed => {
                 shell.choose_files("saito theme (*.saitotheme)", &[crate::themes::EXTENSION], "ui-theme");
             }
-            "set.ui-color" => pick_ui_color(shell, id),
+            "set.ui-color" => open_ui_color_dialog(shell),
             "set.animated-backdrop" => {
                 shell.set_animated_backdrop(!shell.settings.animated_backdrop);
                 self.show(shell);
@@ -1735,10 +2235,6 @@ impl Screen for Settings {
             "set.language" => choose_language(shell, choice),
             "set.ui-theme" if shell.custom_themes_allowed => {
                 choose_ui_theme(shell, choice);
-                self.show(shell);
-            }
-            "set.ui-color" => {
-                choose_ui_color(shell, choice);
                 self.show(shell);
             }
             "set.animated-backdrop" => {

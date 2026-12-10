@@ -150,11 +150,14 @@ export component TournamentColorDialog inherits DialogFrame {
 
     property <bool> show-sliders: !self.phone-portrait && !self.compact-layout;
     property <length> sliders-y: self.hue-y + self.hue-h + 12px;
-    property <length> footer-y: self.phone-portrait
+    property <length> slots-y: self.phone-portrait
         ? self.hex-y + 40px + 10px
         : self.show-sliders
             ? self.sliders-y + 84px + 10px
-            : self.hue-y + self.hue-h + 12px;
+            : self.hue-y + self.hue-h + 10px;
+    property <length> slot-h: self.compact-layout ? 32px : 38px;
+    property <length> slots-h: self.phone-portrait ? self.slot-h * 2 + 6px + 34px : self.slot-h + 22px;
+    property <length> footer-y: self.slots-y + self.slots-h + 10px;
     property <length> footer-h: self.compact-layout ? 36px : 40px;
 
     title: @tr("Tournament intro color");
@@ -401,7 +404,106 @@ export component TournamentColorDialog inherits DialogFrame {
         }
     }
 
-    // 7. Footer: Reset (Original Green) + Done.
+    // 7. Saved custom color slots (`S-303`: 6 slots + Save / Clear).
+    Rectangle {
+        property <int> cols: root.phone-portrait ? 3 : 6;
+        property <length> gap: 6px;
+        property <length> header-h: 18px;
+        property <length> slots-top: root.phone-portrait ? 0px : self.header-h + 4px;
+        property <length> action-w: root.phone-portrait ? 0px : 144px;
+        property <length> grid-w: max(120px, parent.width - self.action-w - (root.phone-portrait ? 0px : 8px));
+        property <length> cell-w: (self.grid-w - (self.cols - 1) * self.gap) / self.cols;
+        x: 0px;
+        y: root.slots-y;
+        width: root.inner-width;
+        height: root.slots-h;
+
+        if !root.phone-portrait: Label {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.header-h;
+            text: I18n.upper(@tr("Saved colors"));
+            font-size: 11px;
+        }
+
+        for slot[i] in SettingsView.tournament-intro-slots: Focusable {
+            property <int> slot-col: Math.mod(i, parent.cols);
+            property <int> slot-row: Math.floor(i / parent.cols);
+            property <bool> selected: SettingsView.tournament-intro-slot == i;
+            property <bool> hot: self.focused || slot-hit.has-hover;
+            x: self.slot-col * (parent.cell-w + parent.gap);
+            y: parent.slots-top + self.slot-row * (root.slot-h + parent.gap);
+            width: parent.cell-w;
+            height: root.slot-h;
+            nav: "tcolor.slot";
+            nav-index: i;
+            kind: NavKind.button;
+
+            Rectangle {
+                background: parent.selected ? Theme.tint : parent.hot ? Theme.raised-hover : Theme.inset;
+                border-width: parent.selected ? 2px : 1px;
+                border-color: parent.selected || parent.hot ? Theme.cursor : Theme.line;
+            }
+
+            if slot.filled: Rectangle {
+                x: 6px;
+                y: (parent.height - 14px) / 2;
+                width: 14px;
+                height: 14px;
+                background: slot.swatch;
+                border-width: 1px;
+                border-color: #00000090;
+            }
+
+            Text {
+                x: slot.filled ? 24px : 4px;
+                y: 0px;
+                width: max(0px, parent.width - (slot.filled ? 28px : 8px));
+                height: parent.height;
+                text: slot.filled ? slot.hex : "+\{i + 1}";
+                color: parent.selected ? Theme.cursor : slot.filled ? Theme.text : Theme.dim;
+                font-family: Theme.mono;
+                font-size: 10px;
+                font-weight: parent.selected ? 700 : 500;
+                horizontal-alignment: slot.filled ? left : center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            slot-hit := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Nav.activate("tcolor.slot", i);
+                }
+            }
+        }
+
+        Button {
+            x: root.phone-portrait ? 0px : parent.grid-w + 8px;
+            y: root.phone-portrait ? root.slot-h * 2 + 12px : parent.slots-top;
+            width: root.phone-portrait ? (parent.width - 8px) / 2 : 68px;
+            height: root.phone-portrait ? 28px : root.slot-h;
+            compact: true;
+            tight: true;
+            nav: "tcolor.slot-save";
+            text: I18n.upper(@tr("Save"));
+        }
+
+        Button {
+            x: root.phone-portrait ? (parent.width - 8px) / 2 + 8px : parent.grid-w + 8px + 74px;
+            y: root.phone-portrait ? root.slot-h * 2 + 12px : parent.slots-top;
+            width: root.phone-portrait ? (parent.width - 8px) / 2 : 68px;
+            height: root.phone-portrait ? 28px : root.slot-h;
+            compact: true;
+            tight: true;
+            nav: "tcolor.slot-clear";
+            kind: ButtonKind.ghost;
+            text: I18n.upper(@tr("Clear"));
+        }
+    }
+
+    // 8. Footer: Reset (Original Green) + Done.
     Button {
         x: 0px;
         y: root.footer-y;

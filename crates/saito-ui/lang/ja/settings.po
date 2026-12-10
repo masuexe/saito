@@ -900,3 +900,32 @@ msgstr "BGM・ROM・遅延・操作など別のキーワードをお試しくだ
 msgid "{n} match"
 msgid_plural "{n} matches"
 msgstr[0] "{n} 件一致"
+
+msgid "Global"
+msgstr "全作共通"
+
+msgid "Per game"
+msgstr "タイトル別"
+
+msgctxt "ui tone"
+msgid "Dark"
+msgstr "ダーク"
+
+msgctxt "ui tone"
+msgid "Light"
+msgstr "ライト"
+
+msgid "Tone"
+msgstr "明暗調整"
+
+msgid "Custom color"
+msgstr "カスタムカラー"
+
+msgid "Saved colors"
+msgstr "保存スロット"
+
+msgid "Each game keeps its own color and plays the game-switch transition."
+msgstr "タイトルごとに個別の色を持ち、切替時にトランジション演出が再生されます。"
+
+msgid "One accent color is shared across all games."
+msgstr "全タイトルで同じUIカラーを共有します。"

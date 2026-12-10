@@ -21,6 +21,7 @@ import { ReplaysScreen, ReplaysOverlay, ReplaysView } from "screens/replays.slin
 import { RulesetPage, RulesetView } from "ruleset.slint";
 import { CsProbDialog, CsProbEntry } from "cs_prob.slint";
 import { TournamentColorDialog } from "tournament_color.slint";
+import { UiColorDialog } from "ui_color.slint";
 
 export { Theme, Audit, Nav, NavKind }
 export { Drag } from "nav.slint";
@@ -31,7 +32,7 @@ export { ButtonKind } from "widgets.slint";
 export { BuildWords } from "build.slint";
 // What each screen's Rust module sets: its view.
 export { MenuView } from "screens/menu.slint";
-export { SettingsView } from "screens/settings.slint";
+export { SettingsView, ColorSlotItem, UiGenColorItem } from "screens/settings.slint";
 export { PlayView } from "screens/play.slint";
 export { PracticeView } from "screens/practice.slint";
 export { BuildsView, NaviView, FolderView, NavicustView, PatchCardsView, AutoBattleView, PartyView } from "screens/builds.slint";
@@ -201,6 +202,9 @@ export component AppWindow inherits Window {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         if SettingsView.tournament-color-dialog: TournamentColorDialog {
+            Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        if SettingsView.ui-color-dialog: UiColorDialog {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
         if Shell.picker: PickerLayer {

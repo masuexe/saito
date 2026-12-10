@@ -1,0 +1,542 @@
+// UI Theme Color & Surface Tone Picker Dialog (`S-302`, `S-303`):
+// - Scope: Global unified color vs Per-game independent color (EXE2–EXE6 tabs with live color dots)
+// - Surface tone preset: Dark / Light + Brightness fine-tune slider (-20% .. +20%)
+// - Built-in presets (Follow game + 9 accent presets)
+// - 2D SV color palette, Hue spectrum bar, and #RRGGBB Hex input
+// - 6 saved custom color slots with Save & Clear controls (`S-303`)
+// Mounted once in `AppWindow` alongside `TournamentColorDialog`.
+
+import { Theme, I18n } from "theme.slint";
+import { Focusable, Nav, NavKind } from "nav.slint";
+import { DialogFrame } from "shell.slint";
+import { Button, ButtonKind, Field, Label, Seg, Slider } from "widgets.slint";
+import { SettingsView } from "screens/settings.slint";
+
+struct UiColorPresetChip {
+    swatch: color,
+    name: string,
+}
+
+export component UiColorDialog inherits DialogFrame {
+    property <[UiColorPresetChip]> presets: [
+        { swatch: Theme.cursor, name: @tr("Follow game") },
+        { swatch: #5af4ff, name: @tr("Cyber Cyan") },
+        { swatch: #6ea8ff, name: @tr("Deep Blue") },
+        { swatch: #45e0a0, name: @tr("Emerald") },
+        { swatch: #9ae84a, name: @tr("Volt Green") },
+        { swatch: #ffbe42, name: @tr("Amber Gold") },
+        { swatch: #ff5c7a, name: @tr("Crimson Red") },
+        { swatch: #ff7ec8, name: @tr("Sakura Pink") },
+        { swatch: #b980ff, name: @tr("Neon Violet") },
+        { swatch: #d0dce8, name: @tr("Titanium Silver") },
+    ];
+    property <bool> phone-portrait: Theme.phone && !Theme.sideways;
+    property <bool> compact-layout: Theme.sideways;
+    property <length> row-gap: self.compact-layout ? 6px : 10px;
+
+    // 1. Scope row (Global / Per-game + optional EXE2–EXE6 tabs).
+    property <length> scope-y: 0px;
+    property <length> scope-h: SettingsView.ui-color-per-game
+        ? (self.phone-portrait ? 74px : 36px)
+        : 36px;
+
+    // 2. Surface tone row (Dark / Light + brightness fine-tune slider).
+    property <length> tone-y: self.scope-y + self.scope-h + self.row-gap;
+    property <length> tone-h: self.phone-portrait ? 76px : 40px;
+
+    // 3. Built-in preset chips (2 rows × 5 cols on desktop/handheld, 4+3+3 on phone).
+    property <length> presets-y: self.tone-y + self.tone-h + self.row-gap;
+    property <int> preset-cols: self.phone-portrait ? 3 : 5;
+    property <length> preset-h: self.compact-layout ? 28px : 30px;
+    property <length> presets-h: self.phone-portrait ? self.preset-h * 4 + 15px : self.preset-h * 2 + 5px;
+
+    // 4. 2D SV Palette + Hue Bar + Hex input.
+    property <length> picker-y: self.presets-y + self.presets-h + self.row-gap;
+    property <length> left-w: self.phone-portrait ? self.inner-width : (self.inner-width - 14px) * 0.56;
+    property <length> right-x: self.left-w + 14px;
+    property <length> right-w: self.inner-width - self.right-x;
+    property <length> sv-h: self.phone-portrait ? 96px : self.compact-layout ? 86px : 104px;
+    property <length> hue-y: self.picker-y + self.sv-h + 6px;
+    property <length> hue-h: self.compact-layout ? 22px : 24px;
+    property <length> hex-y: self.phone-portrait ? self.hue-y + self.hue-h + 8px : self.picker-y + 24px;
+    property <length> picker-bottom: self.phone-portrait ? self.hex-y + 40px : self.hue-y + self.hue-h;
+
+    // 5. Saved custom color slots (`S-303`: 6 slots + Save / Clear).
+    property <length> slots-y: self.picker-bottom + self.row-gap;
+    property <length> slot-h: self.compact-layout ? 30px : 36px;
+    property <length> slots-h: self.phone-portrait ? self.slot-h * 2 + 6px + 34px : self.slot-h + 22px;
+
+    // 6. Footer.
+    property <length> footer-y: self.slots-y + self.slots-h + self.row-gap;
+    property <length> footer-h: self.compact-layout ? 34px : 38px;
+
+    title: @tr("UI color");
+    wide: true;
+    panel-width: 580px;
+    content-height: self.footer-y + self.footer-h;
+
+    // ---- 1. Scope: Global vs Per-game + EXE2–EXE6 tabs -----------------------------------------
+    Rectangle {
+        x: 0px;
+        y: root.scope-y;
+        width: root.inner-width;
+        height: root.scope-h;
+
+        scope-seg := Seg {
+            x: 0px;
+            y: 0px;
+            nav: "ucolor.scope";
+            first: I18n.upper(@tr("Global"));
+            second: I18n.upper(@tr("Per game"));
+            chosen: SettingsView.ui-color-per-game ? 1 : 0;
+        }
+
+        if SettingsView.ui-color-per-game: Rectangle {
+            property <length> tabs-x: root.phone-portrait ? 0px : scope-seg.width + 10px;
+            property <length> tabs-y: root.phone-portrait ? 40px : 2px;
+            property <length> tabs-w: max(120px, parent.width - self.tabs-x);
+            property <length> gap: 4px;
+            property <int> count: max(1, SettingsView.ui-color-gens.length);
+            property <length> tab-w: (self.tabs-w - (self.count - 1) * self.gap) / self.count;
+            x: self.tabs-x;
+            y: self.tabs-y;
+            width: self.tabs-w;
+            height: 32px;
+
+            for item[i] in SettingsView.ui-color-gens: Focusable {
+                property <bool> chosen: SettingsView.ui-color-gen == i;
+                property <bool> hot: self.focused || gen-hit.has-hover;
+                x: i * (parent.tab-w + parent.gap);
+                y: 0px;
+                width: parent.tab-w;
+                height: parent.height;
+                nav: "ucolor.gen";
+                nav-index: i;
+                kind: NavKind.button;
+
+                Rectangle {
+                    background: parent.chosen ? Theme.tint : parent.hot ? Theme.raised-hover : Theme.inset;
+                    border-width: parent.chosen ? 2px : 1px;
+                    border-color: parent.chosen || parent.hot ? Theme.cursor : Theme.line;
+                }
+
+                Rectangle {
+                    x: 5px;
+                    y: (parent.height - 10px) / 2;
+                    width: 10px;
+                    height: 10px;
+                    border-radius: 5px;
+                    background: item.swatch;
+                    border-width: 1px;
+                    border-color: #00000080;
+                }
+
+                Text {
+                    x: 18px;
+                    y: 0px;
+                    width: max(0px, parent.width - 21px);
+                    height: parent.height;
+                    text: item.game;
+                    color: parent.chosen ? Theme.cursor : Theme.text;
+                    font-family: Theme.mono;
+                    font-size: 11px;
+                    font-weight: parent.chosen ? 700 : 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                gen-hit := TouchArea {
+                    mouse-cursor: MouseCursor.pointer;
+                    clicked => {
+                        Nav.activate("ucolor.gen", i);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- 2. Surface tone: Dark / Light + Brightness fine-tune (-20% .. +20%) -------------------
+    Rectangle {
+        x: 0px;
+        y: root.tone-y;
+        width: root.inner-width;
+        height: root.tone-h;
+
+        tone-seg := Seg {
+            x: 0px;
+            y: 2px;
+            nav: "ucolor.tone";
+            first: I18n.upper(@tr("ui tone" => "Dark"));
+            second: I18n.upper(@tr("ui tone" => "Light"));
+            chosen: SettingsView.ui-color-tone;
+        }
+
+        Label {
+            x: root.phone-portrait ? 0px : tone-seg.width + 12px;
+            y: root.phone-portrait ? 40px : 0px;
+            width: 84px;
+            height: 36px;
+            text: I18n.upper(@tr("Tone"));
+            font-size: 11px;
+        }
+
+        Slider {
+            property <length> sx: root.phone-portrait ? 86px : tone-seg.width + 96px;
+            x: self.sx;
+            y: root.phone-portrait ? 38px : 0px;
+            width: max(100px, parent.width - self.sx - 44px);
+            nav: "ucolor.shift";
+            value: SettingsView.ui-color-shift + 20;
+            maximum: 40;
+        }
+
+        Text {
+            x: parent.width - 42px;
+            y: root.phone-portrait ? 40px : 0px;
+            width: 42px;
+            height: 36px;
+            text: SettingsView.ui-color-shift > 0 ? "+\{SettingsView.ui-color-shift}%" : "\{SettingsView.ui-color-shift}%";
+            color: Theme.cursor;
+            font-family: Theme.mono;
+            font-size: 11px;
+            font-weight: 700;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+
+    // ---- 3. Built-in presets (Follow game + 9 colors) ------------------------------------------
+    Rectangle {
+        property <length> gap: 5px;
+        property <length> cell-w: (parent.width - (root.preset-cols - 1) * self.gap) / root.preset-cols;
+        x: 0px;
+        y: root.presets-y;
+        width: root.inner-width;
+        height: root.presets-h;
+
+        for item[i] in root.presets: Focusable {
+            property <int> item-col: Math.mod(i, root.preset-cols);
+            property <int> item-row: Math.floor(i / root.preset-cols);
+            property <bool> chosen: SettingsView.ui-color-preset == i;
+            property <bool> hot: self.focused || preset-hit.has-hover;
+            x: self.item-col * (parent.cell-w + parent.gap);
+            y: self.item-row * (root.preset-h + parent.gap);
+            width: parent.cell-w;
+            height: root.preset-h;
+            nav: "ucolor.preset";
+            nav-index: i;
+            kind: NavKind.button;
+
+            Rectangle {
+                background: parent.chosen ? Theme.tint : parent.hot ? Theme.raised-hover : Theme.inset;
+                border-width: parent.chosen ? 2px : 1px;
+                border-color: parent.chosen || parent.hot ? Theme.cursor : Theme.line;
+            }
+
+            Rectangle {
+                x: 6px;
+                y: (parent.height - 12px) / 2;
+                width: 12px;
+                height: 12px;
+                background: item.swatch;
+                border-width: 1px;
+                border-color: #00000080;
+            }
+
+            Text {
+                x: 22px;
+                y: 0px;
+                width: max(0px, parent.width - 26px);
+                height: parent.height;
+                text: item.name;
+                color: parent.chosen ? Theme.cursor : Theme.text;
+                font-family: Theme.body;
+                font-size: 11px;
+                font-weight: parent.chosen ? 700 : 500;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            preset-hit := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Nav.activate("ucolor.preset", i);
+                }
+            }
+        }
+    }
+
+    // ---- 4. 2D SV Palette + Hue Bar + Hex Input ------------------------------------------------
+    sv-box := Rectangle {
+        x: 0px;
+        y: root.picker-y;
+        width: root.left-w;
+        height: root.sv-h;
+        background: @linear-gradient(90deg, #ffffff 0%, SettingsView.ui-color-hue-color 100%);
+        border-width: 1px;
+        border-color: Theme.line;
+        clip: true;
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: @linear-gradient(180deg, #00000000 0%, #000000bf 100%);
+        }
+
+        Rectangle {
+            property <float> sx: clamp(SettingsView.ui-color-sat / 100.0, 0.0, 1.0);
+            property <float> vy: clamp((100.0 - SettingsView.ui-color-val) / 75.0, 0.0, 1.0);
+            x: self.sx * parent.width - 7px;
+            y: self.vy * parent.height - 7px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            border-width: 2px;
+            border-color: #ffffff;
+            background: SettingsView.ui-color-swatch;
+            drop-shadow-blur: 4px;
+            drop-shadow-color: #000000cc;
+        }
+
+        sv-touch := TouchArea {
+            mouse-cursor: MouseCursor.crosshair;
+            function pick() {
+                let s = round(clamp(self.mouse-x / max(1px, self.width), 0, 1) * 100);
+                let v = round(25 + (1 - clamp(self.mouse-y / max(1px, self.height), 0, 1)) * 75);
+                Nav.choose("ucolor.sv", s, v);
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    pick();
+                }
+            }
+            moved => {
+                if self.pressed {
+                    pick();
+                }
+            }
+        }
+    }
+
+    hue-bar := Rectangle {
+        x: 0px;
+        y: root.hue-y;
+        width: root.left-w;
+        height: root.hue-h;
+        border-width: 1px;
+        border-color: hue-focus.focused ? Theme.cursor : Theme.line;
+
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: parent.width - 2px;
+            height: parent.height - 2px;
+            background: @linear-gradient(90deg, #ff0000 0%, #ffff00 16.67%, #00ff00 33.33%, #00ffff 50%, #0000ff 66.67%, #ff00ff 83.33%, #ff0000 100%);
+        }
+
+        Rectangle {
+            x: clamp(SettingsView.ui-color-hue / 359.0, 0.0, 1.0) * (parent.width - 8px);
+            y: -2px;
+            width: 8px;
+            height: parent.height + 4px;
+            background: #ffffff;
+            border-width: 1px;
+            border-color: #000000cc;
+        }
+
+        hue-focus := Focusable {
+            nav: "ucolor.hue";
+            kind: NavKind.stepper;
+        }
+
+        hue-touch := TouchArea {
+            mouse-cursor: MouseCursor.pointer;
+            function pick() {
+                let h = round(clamp(self.mouse-x / max(1px, self.width), 0, 1) * 359);
+                Nav.choose("ucolor.hue", 0, h);
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    Nav.point("ucolor.hue", 0);
+                    pick();
+                }
+            }
+            moved => {
+                if self.pressed {
+                    pick();
+                }
+            }
+        }
+    }
+
+    if !root.phone-portrait: Label {
+        x: root.right-x;
+        y: root.picker-y;
+        width: root.right-w;
+        height: 20px;
+        text: I18n.upper(@tr("Custom color"));
+        font-size: 11px;
+    }
+
+    Rectangle {
+        x: root.phone-portrait ? 0px : root.right-x;
+        y: root.hex-y;
+        width: root.phone-portrait ? root.inner-width : root.right-w;
+        height: 40px;
+
+        Rectangle {
+            x: 0px;
+            y: 4px;
+            width: 32px;
+            height: 32px;
+            background: SettingsView.ui-color-swatch;
+            border-width: 1px;
+            border-color: Theme.line;
+        }
+
+        Field {
+            x: 40px;
+            y: 0px;
+            width: parent.width - 40px;
+            nav: "ucolor.hex";
+            code: true;
+            text: SettingsView.ui-color-hex-draft;
+            placeholder: "#5AF4FF";
+            error: SettingsView.ui-color-hex-invalid;
+        }
+    }
+
+    if !root.phone-portrait: Text {
+        x: root.right-x;
+        y: root.hex-y + 46px;
+        width: root.right-w;
+        height: 54px;
+        text: SettingsView.ui-color-per-game
+            ? @tr("Each game keeps its own color and plays the game-switch transition.")
+            : @tr("One accent color is shared across all games.");
+        color: Theme.muted;
+        font-family: Theme.body;
+        font-size: 11px;
+        wrap: word-wrap;
+    }
+
+    // ---- 5. Saved custom color slots (`S-303`: 6 slots + Save / Clear) -------------------------
+    Rectangle {
+        property <int> cols: root.phone-portrait ? 3 : 6;
+        property <length> gap: 6px;
+        property <length> header-h: 18px;
+        property <length> slots-top: root.phone-portrait ? 0px : self.header-h + 4px;
+        property <length> action-w: root.phone-portrait ? 0px : 144px;
+        property <length> grid-w: max(120px, parent.width - self.action-w - (root.phone-portrait ? 0px : 8px));
+        property <length> cell-w: (self.grid-w - (self.cols - 1) * self.gap) / self.cols;
+        x: 0px;
+        y: root.slots-y;
+        width: root.inner-width;
+        height: root.slots-h;
+
+        if !root.phone-portrait: Label {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.header-h;
+            text: I18n.upper(@tr("Saved colors"));
+            font-size: 11px;
+        }
+
+        for slot[i] in SettingsView.ui-color-slots: Focusable {
+            property <int> slot-col: Math.mod(i, parent.cols);
+            property <int> slot-row: Math.floor(i / parent.cols);
+            property <bool> selected: SettingsView.ui-color-slot == i;
+            property <bool> hot: self.focused || slot-hit.has-hover;
+            x: self.slot-col * (parent.cell-w + parent.gap);
+            y: parent.slots-top + self.slot-row * (root.slot-h + parent.gap);
+            width: parent.cell-w;
+            height: root.slot-h;
+            nav: "ucolor.slot";
+            nav-index: i;
+            kind: NavKind.button;
+
+            Rectangle {
+                background: parent.selected ? Theme.tint : parent.hot ? Theme.raised-hover : Theme.inset;
+                border-width: parent.selected ? 2px : 1px;
+                border-color: parent.selected || parent.hot ? Theme.cursor : Theme.line;
+            }
+
+            if slot.filled: Rectangle {
+                x: 6px;
+                y: (parent.height - 14px) / 2;
+                width: 14px;
+                height: 14px;
+                background: slot.swatch;
+                border-width: 1px;
+                border-color: #00000090;
+            }
+
+            Text {
+                x: slot.filled ? 24px : 4px;
+                y: 0px;
+                width: max(0px, parent.width - (slot.filled ? 28px : 8px));
+                height: parent.height;
+                text: slot.filled ? slot.hex : "+\{i + 1}";
+                color: parent.selected ? Theme.cursor : slot.filled ? Theme.text : Theme.dim;
+                font-family: Theme.mono;
+                font-size: 10px;
+                font-weight: parent.selected ? 700 : 500;
+                horizontal-alignment: slot.filled ? left : center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            slot-hit := TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => {
+                    Nav.activate("ucolor.slot", i);
+                }
+            }
+        }
+
+        Button {
+            x: root.phone-portrait ? 0px : parent.grid-w + 8px;
+            y: root.phone-portrait ? root.slot-h * 2 + 12px : parent.slots-top;
+            width: root.phone-portrait ? (parent.width - 8px) / 2 : 68px;
+            height: root.phone-portrait ? 28px : root.slot-h;
+            compact: true;
+            tight: true;
+            nav: "ucolor.slot-save";
+            text: I18n.upper(@tr("Save"));
+        }
+
+        Button {
+            x: root.phone-portrait ? (parent.width - 8px) / 2 + 8px : parent.grid-w + 8px + 74px;
+            y: root.phone-portrait ? root.slot-h * 2 + 12px : parent.slots-top;
+            width: root.phone-portrait ? (parent.width - 8px) / 2 : 68px;
+            height: root.phone-portrait ? 28px : root.slot-h;
+            compact: true;
+            tight: true;
+            nav: "ucolor.slot-clear";
+            kind: ButtonKind.ghost;
+            text: I18n.upper(@tr("Clear"));
+        }
+    }
+
+    // ---- 6. Footer: Reset + Done ---------------------------------------------------------------
+    Button {
+        x: 0px;
+        y: root.footer-y;
+        height: root.footer-h;
+        compact: root.compact-layout;
+        nav: "ucolor.reset";
+        text: I18n.upper(@tr("Reset"));
+        kind: ButtonKind.ghost;
+    }
+
+    Button {
+        x: root.inner-width - self.width;
+        y: root.footer-y;
+        height: root.footer-h;
+        compact: root.compact-layout;
+        nav: "ucolor.close";
+        text: I18n.upper(@tr("Done"));
+        kind: ButtonKind.main;
+    }
+}
