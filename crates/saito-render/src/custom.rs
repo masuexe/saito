@@ -2770,12 +2770,13 @@ fn names_shown(b: &Battle, s: &Screen, layer: Option<&ScreenLayer>) -> bool {
         && !matches!(s.phase, Phase::Opening { .. } | Phase::Closing { tick: 1.. } | Phase::ProgramAdvance { .. } | Phase::Sending { .. })
 }
 
-/// Truncate a player ID so it fits inside `max_cells * 8` pixels without
-/// colliding with the HP box on the left.
+/// Truncate a player ID so it fits inside `max_cells * 8` pixels (leaving room
+/// for `Role::Cell`'s 1px right margin so `vfont` never horizontally narrows
+/// the glyphs) without colliding with the HP box on the left.
 fn fit_player_name(text: &TextSink, raw: &str, max_cells: usize) -> String {
-    let max_px = (max_cells * 8) as f32;
-    let ellipsis = if text.has_font_for("…") || text.takes("…", Role::FittedCell) { "…" } else { "..." };
-    if let Some(w) = text.fitted_width(raw, Role::FittedCell, i32::MAX) {
+    let max_px = (max_cells * 8) as f32 - 1.0;
+    let ellipsis = if text.has_font_for("…") || text.takes("…", Role::Cell) { "…" } else { "..." };
+    if let Some(w) = text.fitted_width(raw, Role::Cell, i32::MAX) {
         if w <= max_px {
             return raw.to_string();
         }
@@ -2783,7 +2784,7 @@ fn fit_player_name(text: &TextSink, raw: &str, max_cells: usize) -> String {
         for keep in (1..chars.len()).rev() {
             let mut candidate: String = chars[..keep].iter().collect();
             candidate.push_str(ellipsis);
-            if text.fitted_width(&candidate, Role::FittedCell, i32::MAX).is_some_and(|cw| cw <= max_px) {
+            if text.fitted_width(&candidate, Role::Cell, i32::MAX).is_some_and(|cw| cw <= max_px) {
                 return candidate;
             }
         }
@@ -2795,11 +2796,20 @@ fn fit_player_name(text: &TextSink, raw: &str, max_cells: usize) -> String {
     if chars.len() <= max_cells {
         raw.to_string()
     } else {
-        let keep = max_cells.saturating_sub(1).max(1);
+        let keep = max_cells.saturating_sub(ellipsis.chars().count()).max(1);
         let mut candidate: String = chars[..keep].iter().collect();
         candidate.push_str(ellipsis);
         candidate
     }
+}
+
+/// Cells needed for a `Role::Cell` opponent name so `rect.w - margin` fits its
+/// natural width without horizontal narrowing.
+fn player_name_cells(text: &TextSink, display: &str) -> usize {
+    let cells = text
+        .fitted_width(display, Role::Cell, i32::MAX)
+        .map_or_else(|| display.chars().count(), |w| ((w + 1.0) / 8.0).ceil() as usize);
+    cells.clamp(1, ENEMY_NAME_CELLS)
 }
 
 fn draw_name_bar(v: &View, w: &Window, hud_layer: &mut Layer, text: &mut TextSink, palette: &Palette, len: usize) {
@@ -2846,12 +2856,12 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
     if text.opponent_name_display() == crate::render::OpponentNameDisplay::PlayerId
         && let Some(raw_player_name) = text.player_name(side)
     {
-        if text.takes(raw_player_name, Role::FittedCell) {
+        if text.takes(raw_player_name, Role::Cell) {
             let display = fit_player_name(text, raw_player_name, ENEMY_NAME_CELLS);
-            let len = fonts::box_cells(text, &display, display.chars().count(), Role::FittedCell).clamp(1, ENEMY_NAME_CELLS);
+            let len = player_name_cells(text, &display);
             let name_col = 0x1E - len as i32;
             draw_name_bar(v, w, hud_layer, text, palette, len);
-            let item = fonts::cell_item(v.hud, display, Role::FittedCell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
+            let item = fonts::cell_item(v.hud, display, Role::Cell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
             text.push(Plane::Bg0, TextItem { align: Align::Right, ..item });
             return Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16);
         }
@@ -2866,10 +2876,10 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
         }
         if text.has_font_for(raw_player_name) {
             let display = fit_player_name(text, raw_player_name, ENEMY_NAME_CELLS);
-            let len = fonts::box_cells(text, &display, display.chars().count(), Role::FittedCell).clamp(1, ENEMY_NAME_CELLS);
+            let len = player_name_cells(text, &display);
             let name_col = 0x1E - len as i32;
             draw_name_bar(v, w, hud_layer, text, palette, len);
-            let item = fonts::cell_item(v.hud, display, Role::FittedCell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
+            let item = fonts::cell_item(v.hud, display, Role::Cell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
             text.push(Plane::Bg0, TextItem { align: Align::Right, ..item });
             return Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16);
         }
@@ -2889,10 +2899,10 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
     let glyphs = crate::lookups::navi_name(v.hud, other, variant.is_some(), name, problems);
     // (On the text layer as wide as the name is, which still ends at column
     // 30: right-aligned in its cells.)
-    let len = if text.takes(name, Role::FittedCell) { fonts::box_cells(text, name, glyphs.len(), Role::FittedCell) } else { glyphs.len() };
+    let len = if text.takes(name, Role::Cell) { fonts::box_cells(text, name, glyphs.len(), Role::Cell) } else { glyphs.len() };
     let name_col = 0x1E - len as i32;
     draw_name_bar(v, w, hud_layer, text, palette, len);
-    fonts::layer_text(text, Plane::Bg0, names_layer, v.hud, name, &glyphs, ENEMY_NAME_CELLS, palette, (8 * name_col, 0), (Role::FittedCell, Align::Right));
+    fonts::layer_text(text, Plane::Bg0, names_layer, v.hud, name, &glyphs, ENEMY_NAME_CELLS, palette, (8 * name_col, 0), (Role::Cell, Align::Right));
     Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16)
 }
 
