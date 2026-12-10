@@ -584,6 +584,9 @@ pub struct Settings {
     pub tournament_intro_color_slots: Vec<String>,
     /// Play the Legacy Collection looping animated backdrop video when available (`v1.dat` / `v2.dat`, S-279).
     pub animated_backdrop: bool,
+    /// Keep the animated backdrop playing during battles instead of pausing it (`S-311`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub animated_backdrop_in_battle: bool,
     /// The game last used: the one the app opens on.
     pub game: Option<String>,
     /// The most the battle's picture is, in multiples of 240 by 160; 0: the largest that fits.
@@ -794,6 +797,7 @@ impl Default for Settings {
             ui_color_slots: Vec::new(),
             tournament_intro_color_slots: Vec::new(),
             animated_backdrop: true,
+            animated_backdrop_in_battle: false,
             game: None,
             picture_size: 0,
             full_screen: false,

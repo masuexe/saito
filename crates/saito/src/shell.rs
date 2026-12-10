@@ -702,6 +702,12 @@ impl Shell {
         self.save_settings();
     }
 
+    /// Toggle whether the animated backdrop keeps playing during battles instead of pausing (`S-311`).
+    pub fn set_animated_backdrop_in_battle(&mut self, enabled: bool) {
+        self.settings.animated_backdrop_in_battle = enabled;
+        self.save_settings();
+    }
+
     /// Apply a mainland China region verdict for custom UI themes.
     ///
     /// Uses a soft override: when disallowed, forces `pet-hd` at runtime and hides theme UI without
@@ -2752,8 +2758,9 @@ impl App {
             let source = self.shell.games.backdrop_source();
             self.shell.looks.sync_backdrop_source(&self.shell.ui(), source);
         }
-        let in_battle = self.shell.battle.as_ref().is_some_and(|b| b.full);
-        self.shell.looks.frame(&self.shell.ui(), now, in_battle);
+        let pause_backdrop = self.shell.battle.as_ref().is_some_and(|b| b.full)
+            && !self.shell.settings.animated_backdrop_in_battle;
+        self.shell.looks.frame(&self.shell.ui(), now, pause_backdrop);
         let shown = self.shell.screen;
         for id in ScreenId::ALL {
             self.call(id, |s, shell| s.frame(shell, now, id == shown && shell.battle.as_ref().is_none_or(|b| !b.full)));

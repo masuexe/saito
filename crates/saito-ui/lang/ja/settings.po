@@ -846,6 +846,12 @@ msgstr "チタンシルバー"
 msgid "Animated backdrop"
 msgstr "動的背景"
 
+msgid "Animated backdrop in battle"
+msgstr "バトル中も動的背景を再生"
+
+msgid "Keep the animated backdrop playing during battles instead of pausing it."
+msgstr "オンにすると、バトル中も動的背景を一時停止せず再生し続けます。"
+
 msgid "Play the Legacy Collection animated backdrop, tinted to match your UI color."
 msgstr "コレクションから抽出した動的背景を、UI カラーに合わせた色調で再生します。"
 

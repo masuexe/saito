@@ -845,6 +845,12 @@ msgstr "钛银灰"
 msgid "Animated backdrop"
 msgstr "动态背景"
 
+msgid "Animated backdrop in battle"
+msgstr "对战时保持动态背景"
+
+msgid "Keep the animated backdrop playing during battles instead of pausing it."
+msgstr "开启后，对战中不再暂停动态背景视频（性能模式或减弱动态效果开启时仍会停用）。"
+
 msgid "Play the Legacy Collection animated backdrop, tinted to match your UI color."
 msgstr "播放从合集提取的动态背景，色调随当前 UI 颜色同步变化。"
 
