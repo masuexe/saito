@@ -319,13 +319,14 @@ impl Games {
             return Some(found);
         }
         let dir = copies();
+        let stowed = saito_files::stowed(&dir);
         let mp4 = dir.join(saito_extract::BACKDROP_COPY_FILE);
-        if saito_files::is_file(&mp4) {
+        if saito_files::is_file(&mp4) || stowed.contains(&mp4) {
             return Some(saito_extract::BackdropSource::Mp4(mp4));
         }
         for name in [saito_extract::V1_FILE, saito_extract::V2_FILE] {
             let candidate = dir.join(name);
-            if saito_files::is_file(&candidate) {
+            if saito_files::is_file(&candidate) || stowed.contains(&candidate) {
                 return Some(saito_extract::BackdropSource::VDat(candidate));
             }
         }
@@ -446,6 +447,7 @@ impl Games {
     /// Returns `true` if the folder unlocked at least one game or added new archives / HD art.
     pub fn import_collection(&mut self, install: Install, folder: &Path, keep_copies: bool) -> bool {
         let had_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
+        let had_backdrop = self.backdrop_source().is_some();
         if keep_copies {
             let incoming = RomSource::Collection(install);
             let codes = self.rom_codes();
@@ -453,7 +455,13 @@ impl Games {
             let has_art = incoming.vol1_dat().is_some()
                 || incoming.vol2_dat().is_some()
                 || saito_extract::hd_art::has_cross_sheets(Some(&incoming), &copies());
-            if !has_roms && !has_art {
+            let fallback_backdrop = if incoming.backdrop_source().is_none() {
+                saito_extract::backdrop::find_backdrop_in_folder(folder)
+            } else {
+                None
+            };
+            let has_backdrop = incoming.backdrop_source().is_some() || fallback_backdrop.is_some();
+            if !has_roms && !has_art && !has_backdrop {
                 let _ = saito_files::remove_dir_all(folder);
                 return false;
             }
@@ -467,6 +475,11 @@ impl Games {
                     return false;
                 }
             }
+            if let Some(backdrop) = fallback_backdrop {
+                if let Err(why) = saito_extract::backdrop::stow_backdrop(&backdrop, &copies()) {
+                    crate::errors::log("keeping the Legacy Collection's animated backdrop", &why);
+                }
+            }
             if let Err(why) = saito_files::remove_dir_all(folder) {
                 crate::errors::log("letting the Legacy Collection's archives go", &why);
             }
@@ -476,13 +489,14 @@ impl Games {
             let unlocked = self.check_roms();
             let now_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
             let gained_art = now_art != had_art;
+            let gained_backdrop = !had_backdrop && self.backdrop_source().is_some();
             if gained_art {
                 self.reload_all();
             }
             let any_playable = unlocked > 0 || !self.playable().is_empty();
-            if any_playable || gained_art {
+            if any_playable || gained_art || gained_backdrop {
                 self.load_extra_sound();
-                return unlocked > 0 || gained_art || prev.is_some();
+                return unlocked > 0 || gained_art || gained_backdrop || prev.is_some();
             }
             self.source = prev;
             return false;
@@ -500,7 +514,8 @@ impl Games {
         let unlocked = self.check_roms();
         let now_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
         let gained_art = now_art != had_art;
-        let useful = unlocked > 0 || (before.is_some() && (grew_archives || gained_art));
+        let gained_backdrop = !had_backdrop && self.backdrop_source().is_some();
+        let useful = unlocked > 0 || (before.is_some() && (grew_archives || gained_art || gained_backdrop));
         if !useful {
             self.source = before;
             return false;

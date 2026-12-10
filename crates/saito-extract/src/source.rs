@@ -37,11 +37,63 @@ use std::path::{Path, PathBuf};
 /// The environment variable that names the ROMs for the tools and development ([`RomSource::from_env`]).
 pub const ROMS: &str = "SAITO_ROMS";
 
-/// The per-game archives and optional HD chip art archives (`vol1.dat` / `vol2.dat`) of a folder chosen as
-/// the install: the phone and browser pickers read only these from the folder chosen (`saito_dialogs::open_folder`).
+/// The per-game archives, optional HD chip art archives (`vol1.dat` / `vol2.dat`), and (on native/mobile)
+/// optional launcher video archives (`v1.dat` / `v2.dat` / `backdrop.mp4`) of a folder chosen as the install:
+/// the phone and browser pickers read only these from the folder chosen (`saito_dialogs::open_folder`).
 /// Supports a single volume root, its `exe` / `data` folder, a flat folder containing both volumes' `.dat` files,
 /// or a parent folder holding arbitrarily named Vol. 1 / Vol. 2 subfolders.
-/// (`exe?*`: not the shared `exe.dat`, which holds no ROM and is large.)
+/// (`exe?*`: not the shared `exe.dat`, which holds no ROM and is large; on `wasm32`, `v1.dat`/`v2.dat` are
+/// omitted because the web picker buffers files into 32-bit WASM memory and animated backdrops are native-only.)
+#[cfg(not(target_arch = "wasm32"))]
+pub const ARCHIVES: [&str; 44] = [
+    "exe/data/exe?*.dat",
+    "data/exe?*.dat",
+    "exe?*.dat",
+    "launcher/data/vol1.dat",
+    "exe/data/vol1.dat",
+    "data/vol1.dat",
+    "vol1.dat",
+    "launcher/data/vol2.dat",
+    "exe/data/vol2.dat",
+    "data/vol2.dat",
+    "vol2.dat",
+    "launcher/data/v1.dat",
+    "exe/data/v1.dat",
+    "exe/v1.dat",
+    "data/v1.dat",
+    "v1.dat",
+    "launcher/data/v2.dat",
+    "exe/data/v2.dat",
+    "exe/v2.dat",
+    "data/v2.dat",
+    "v2.dat",
+    "backdrop.mp4",
+    "*/exe/data/exe?*.dat",
+    "*/data/exe?*.dat",
+    "*/exe?*.dat",
+    "*/launcher/data/vol1.dat",
+    "*/exe/data/vol1.dat",
+    "*/data/vol1.dat",
+    "*/vol1.dat",
+    "*/launcher/data/vol2.dat",
+    "*/exe/data/vol2.dat",
+    "*/data/vol2.dat",
+    "*/vol2.dat",
+    "*/launcher/data/v1.dat",
+    "*/exe/data/v1.dat",
+    "*/exe/v1.dat",
+    "*/data/v1.dat",
+    "*/v1.dat",
+    "*/launcher/data/v2.dat",
+    "*/exe/data/v2.dat",
+    "*/exe/v2.dat",
+    "*/data/v2.dat",
+    "*/v2.dat",
+    "*/backdrop.mp4",
+];
+
+/// Browser (`wasm32`) subset of [`ARCHIVES`] excluding large `v1.dat` / `v2.dat` launcher video archives.
+#[cfg(target_arch = "wasm32")]
 pub const ARCHIVES: [&str; 22] = [
     "exe/data/exe?*.dat",
     "data/exe?*.dat",
@@ -207,14 +259,16 @@ impl Install {
         dirs
     }
 
-    /// Locate a launcher art archive (`vol1.dat` or `vol2.dat`) beside any volume directory represented
-    /// in this install (`self.data` plus any merged volume's archive parent directories).
+    /// Locate a launcher art/video archive (`vol1.dat`, `vol2.dat`, `v1.dat`, `v2.dat`, or `backdrop.mp4`)
+    /// beside any volume directory represented in this install (`self.data` plus any merged volume's archive
+    /// parent directories).
     fn vol_dat_file(&self, file_name: &str) -> Option<PathBuf> {
         for data in self.data_dirs() {
-            let mut candidates = Vec::with_capacity(5);
+            let mut candidates = Vec::with_capacity(6);
             if let Some(root) = data.parent().and_then(Path::parent) {
                 candidates.push(root.join("launcher").join("data").join(file_name));
             }
+            candidates.push(data.join("launcher").join("data").join(file_name));
             candidates.push(data.join(file_name));
             if let Some(parent) = data.parent() {
                 candidates.push(parent.join(file_name));
@@ -246,6 +300,11 @@ impl Install {
     /// Path to Legacy Collection's `v1.dat` or `v2.dat` (launcher video archive) if present.
     pub fn v_dat(&self) -> Option<PathBuf> {
         self.vol_dat_file(crate::backdrop::V1_FILE).or_else(|| self.vol_dat_file(crate::backdrop::V2_FILE))
+    }
+
+    /// Path to a standalone `backdrop.mp4` placed inside the collection folder, if present.
+    pub fn backdrop_mp4(&self) -> Option<PathBuf> {
+        self.vol_dat_file(crate::backdrop::BACKDROP_COPY_FILE)
     }
 }
 
@@ -449,20 +508,32 @@ impl RomSource {
                 log::warn!("compacting {} for HD chip art: {e}", vol2.display());
             }
         }
+        if let Some(backdrop) = self.backdrop_source() {
+            if let Err(e) = crate::backdrop::stow_backdrop(&backdrop, dir) {
+                log::warn!("keeping animated backdrop video from {backdrop:?}: {e}");
+            }
+        }
         Ok(roms.len())
     }
 
     /// Copies of the ROMs of the game codes `codes` this source has (those it hasn't are passed over), as
     /// [`RomSource::Copies`] keeps them: each its file's name there (`BR6E.zip`) and its bytes ([`copy_of`]),
-    /// plus EXE6 HD cross-selection sheets (`cross_*.zip`) and compacted HD chip art archives
-    /// (`vol1.dat` / `vol2.dat`) when available. What a device that has the collection sends one that hasn't
-    /// (saito-nearby), which checks each ([`check_copy`], [`crate::hd_art::is_valid_cross_copy`],
-    /// [`crate::hd_art::is_valid_vol_copy`]).
+    /// plus EXE6 HD cross-selection sheets (`cross_*.zip`), compacted HD chip art archives
+    /// (`vol1.dat` / `vol2.dat`), and the extracted animated menu backdrop (`backdrop.mp4`) when available.
+    /// What a device that has the collection sends one that hasn't (saito-nearby), which checks each
+    /// ([`check_copy`], [`crate::hd_art::is_valid_cross_copy`], [`crate::hd_art::is_valid_vol_copy`],
+    /// [`crate::backdrop::is_valid_backdrop_copy`]).
     pub fn copies(&self, codes: &[String]) -> Result<Vec<(String, Vec<u8>)>, Error> {
         let roms = self.find(codes).unwrap_or_else(|(_, found)| found);
         let mut copies: Vec<(String, Vec<u8>)> = roms.iter().map(|rom| Ok((format!("{}.zip", rom.code), copy_of(rom)?))).collect::<Result<_, Error>>()?;
         copies.extend(crate::hd_art::cross_copies(self));
         copies.extend(crate::hd_art::vol_art_copies(self));
+        if let Some(backdrop) = self.backdrop_source() {
+            match crate::backdrop::read_backdrop_mp4(&backdrop) {
+                Ok(mp4) => copies.push((crate::backdrop::BACKDROP_COPY_FILE.to_string(), mp4)),
+                Err(e) => log::warn!("reading animated backdrop video for transfer from {backdrop:?}: {e}"),
+            }
+        }
         Ok(copies)
     }
 
@@ -504,7 +575,10 @@ impl RomSource {
     /// Locate the Legacy Collection animated menu backdrop video (`v1.dat`, `v2.dat`, or stowed `backdrop.mp4`).
     pub fn backdrop_source(&self) -> Option<crate::backdrop::BackdropSource> {
         match self {
-            RomSource::Collection(install) => install.v_dat().map(crate::backdrop::BackdropSource::VDat),
+            RomSource::Collection(install) => install
+                .v_dat()
+                .map(crate::backdrop::BackdropSource::VDat)
+                .or_else(|| install.backdrop_mp4().map(crate::backdrop::BackdropSource::Mp4)),
             RomSource::Copies(dir) => {
                 let stowed = saito_files::stowed(dir);
                 let mp4 = dir.join(crate::backdrop::BACKDROP_COPY_FILE);
@@ -939,6 +1013,52 @@ mod tests {
         assert_eq!(from_flat.find(&codes(&["A6BE", "BR6E"])).unwrap().len(), 2);
         assert_eq!(from_flat.vol1_dat(), Some(flat.path().join("vol1.dat")));
         assert_eq!(from_flat.vol2_dat(), Some(flat.path().join("vol2.dat")));
+    }
+
+    #[test]
+    fn keep_copies_and_nearby_copies_extract_backdrop_mp4_from_v2_dat() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("exe").join("data");
+        archive(&data.join("exe6.dat"), &[("exe6/rom_e.srl", &fake_rom("BR6E", 0x200))]);
+        let mp4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom";
+        let mut v2_bytes = Vec::new();
+        v2_bytes.extend_from_slice(&1u32.to_le_bytes());
+        v2_bytes.extend_from_slice(&crate::backdrop::BACKDROP_HASH.to_le_bytes());
+        v2_bytes.extend_from_slice(&16u32.to_le_bytes());
+        v2_bytes.extend_from_slice(&(mp4.len() as u32).to_le_bytes());
+        v2_bytes.extend_from_slice(mp4);
+        // Place v2.dat directly in the collection root (and also verify flat & launcher/data layouts).
+        let v2_path = dir.path().join("v2.dat");
+        saito_files::write(&v2_path, &v2_bytes).unwrap();
+
+        let source = RomSource::at(dir.path()).unwrap();
+        assert_eq!(source.backdrop_source(), Some(crate::backdrop::BackdropSource::VDat(v2_path)));
+
+        let kept = tempfile::tempdir().unwrap();
+        assert_eq!(source.keep_copies(&codes(&["BR6E"]), kept.path()).unwrap(), 1);
+        let copies_source = RomSource::Copies(kept.path().to_path_buf());
+        assert_eq!(
+            copies_source.backdrop_source(),
+            Some(crate::backdrop::BackdropSource::Mp4(kept.path().join(crate::backdrop::BACKDROP_COPY_FILE)))
+        );
+        assert_eq!(saito_files::read(kept.path().join(crate::backdrop::BACKDROP_COPY_FILE)).unwrap(), mp4);
+
+        let transferred = source.copies(&codes(&["BR6E"])).unwrap();
+        let (_, transferred_mp4) = transferred
+            .iter()
+            .find(|(name, _)| name == crate::backdrop::BACKDROP_COPY_FILE)
+            .expect("nearby copies should include backdrop.mp4");
+        assert!(crate::backdrop::is_valid_backdrop_copy(crate::backdrop::BACKDROP_COPY_FILE, transferred_mp4));
+        assert_eq!(transferred_mp4, mp4);
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            assert!(ARCHIVES.contains(&"v2.dat"));
+            assert!(ARCHIVES.contains(&"launcher/data/v2.dat"));
+            assert!(ARCHIVES.contains(&"exe/data/v2.dat"));
+            assert!(ARCHIVES.contains(&"*/v2.dat"));
+            assert!(ARCHIVES.contains(&"*/launcher/data/v2.dat"));
+        }
     }
 
     /// Smoke test against a real Legacy Collection Vol. 1 install pointed to by `$SAITO_ROMS`:

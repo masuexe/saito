@@ -1988,6 +1988,12 @@ impl Screen for Settings {
                         Ok(n) => imported += n,
                         Err(e) => last_err = Some(e.to_string()),
                     }
+                } else if saito_extract::backdrop::find_backdrop_in_v_dat(src).ok().flatten().is_some() {
+                    let source = saito_extract::BackdropSource::VDat(src.clone());
+                    match saito_extract::backdrop::stow_backdrop(&source, &copies_dir) {
+                        Ok(_) => imported += 1,
+                        Err(e) => last_err = Some(e.to_string()),
+                    }
                 } else {
                     match saito_extract::hd_art::stow_cross_archive(src, &copies_dir) {
                         Ok(n) => imported += n,
@@ -2109,6 +2115,11 @@ impl Screen for Settings {
                 self.importing_hd_art = None;
                 crate::errors::log("importing HD art archives", &format_args!("imported {count} HD art entries"));
                 shell.games.reload_all();
+                shell.looks.reset_backdrop_retry();
+                if !shell.still {
+                    let source = shell.games.backdrop_source();
+                    shell.looks.sync_backdrop_source(&shell.ui(), source);
+                }
                 shell.sound.play(Cue::Pick);
                 if shown {
                     self.show(shell);

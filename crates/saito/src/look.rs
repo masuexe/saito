@@ -29,6 +29,8 @@ pub struct Looks {
     animated_backdrop: bool,
     /// Current animated backdrop video player, if a Legacy Collection video source was found.
     backdrop_player: Option<crate::backdrop::BackdropPlayer>,
+    /// Last backdrop source that failed to start, to avoid retrying every frame until replaced.
+    failed_backdrop: Option<saito_extract::BackdropSource>,
     /// The look shown, or being changed to.
     target: Look,
     /// The colors' cross-fade under way: since when.
@@ -58,10 +60,16 @@ impl Looks {
         theme.set_fade(1.0);
         let grounds = Rc::new(VecModel::from(vec![Ground { look: plain.clone(), from: 0 }]));
         ui.global::<saito_ui::Shell>().set_grounds(ModelRc::from(grounds.clone()));
-        let backdrop_player = if animated_backdrop {
-            backdrop_source.and_then(crate::backdrop::BackdropPlayer::start)
+        let (backdrop_player, failed_backdrop) = if animated_backdrop {
+            match backdrop_source {
+                Some(src) => match crate::backdrop::BackdropPlayer::start(src.clone()) {
+                    Some(p) => (Some(p), None),
+                    None => (None, Some(src)),
+                },
+                None => (None, None),
+            }
         } else {
-            None
+            (None, None)
         };
         if backdrop_player.is_none() {
             theme.set_animated_backdrop_opacity(0.0);
@@ -71,6 +79,7 @@ impl Looks {
             ui_color: ui_color.to_string(),
             animated_backdrop,
             backdrop_player,
+            failed_backdrop,
             target: plain,
             fading: None,
             coming: None,
@@ -103,14 +112,25 @@ impl Looks {
         backdrop_source: Option<saito_extract::BackdropSource>,
     ) {
         self.animated_backdrop = enabled;
+        self.failed_backdrop = None;
         if !enabled {
             self.backdrop_player = None;
             let theme = ui.global::<Theme>();
             theme.set_animated_backdrop_opacity(0.0);
             theme.set_animated_backdrop(Image::default());
         } else if self.backdrop_player.is_none() {
-            self.backdrop_player = backdrop_source.and_then(crate::backdrop::BackdropPlayer::start);
+            if let Some(src) = backdrop_source {
+                self.backdrop_player = crate::backdrop::BackdropPlayer::start(src.clone());
+                if self.backdrop_player.is_none() {
+                    self.failed_backdrop = Some(src);
+                }
+            }
         }
+    }
+
+    /// Clear any cached backdrop start failure (e.g. after importing a fresh `v1.dat` / `v2.dat`).
+    pub fn reset_backdrop_retry(&mut self) {
+        self.failed_backdrop = None;
     }
 
     /// Attach or swap the Legacy Collection animated backdrop source when ROMs / collection paths change.
@@ -121,12 +141,23 @@ impl Looks {
         let same = match (&self.backdrop_player, &source) {
             (Some(p), Some(s)) => p.source() == s,
             (None, None) => true,
+            (None, Some(s)) => self.failed_backdrop.as_ref() == Some(s),
             _ => false,
         };
         if same {
             return;
         }
-        self.backdrop_player = source.and_then(crate::backdrop::BackdropPlayer::start);
+        self.failed_backdrop = None;
+        self.backdrop_player = match source {
+            Some(src) => match crate::backdrop::BackdropPlayer::start(src.clone()) {
+                Some(p) => Some(p),
+                None => {
+                    self.failed_backdrop = Some(src);
+                    None
+                }
+            },
+            None => None,
+        };
         if self.backdrop_player.is_none() {
             let theme = ui.global::<Theme>();
             theme.set_animated_backdrop_opacity(0.0);

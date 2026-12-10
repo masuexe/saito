@@ -362,6 +362,7 @@ fn keep(files: Vec<File>, codes: Vec<String>) -> Receiver<Result<(usize, bool), 
         let mut kept = 0;
         let mut kept_cross = 0;
         let mut kept_vol_art = 0;
+        let mut kept_backdrop = false;
         for file in files {
             if saito_extract::hd_art::is_valid_cross_copy(&file.name, &file.bytes) {
                 match saito_files::stow(&dir.join(&file.name), file.bytes) {
@@ -377,6 +378,13 @@ fn keep(files: Vec<File>, codes: Vec<String>) -> Receiver<Result<(usize, bool), 
                 }
                 continue;
             }
+            if saito_extract::backdrop::is_valid_backdrop_copy(&file.name, &file.bytes) {
+                match saito_files::stow(&dir.join(&file.name), file.bytes) {
+                    Ok(()) => kept_backdrop = true,
+                    Err(why) => crate::errors::log("keeping an animated backdrop received", &format_args!("{}: {why}", file.name)),
+                }
+                continue;
+            }
             let checked = saito_extract::source::check_copy(&file.name, &file.bytes, &codes).map_err(|e| e.to_string());
             match checked.and_then(|_| saito_files::stow(&dir.join(&file.name), file.bytes).map_err(|e| e.to_string())) {
                 Ok(()) => kept += 1,
@@ -389,8 +397,11 @@ fn keep(files: Vec<File>, codes: Vec<String>) -> Receiver<Result<(usize, bool), 
         if kept_vol_art > 0 {
             crate::errors::log("keeping the Legacy Collection's HD chip art", &format_args!("{kept_vol_art} archive(s) kept"));
         }
+        if kept_backdrop {
+            crate::errors::log("keeping the Legacy Collection's animated backdrop", &"backdrop.mp4 kept");
+        }
         let gained_art = kept_cross > 0 || kept_vol_art > 0;
-        let _ = tell.send(if kept > 0 || gained_art {
+        let _ = tell.send(if kept > 0 || gained_art || kept_backdrop {
             Ok((kept, gained_art))
         } else {
             Err("none of the files received is a ROM or HD art archive a game wants".into())
