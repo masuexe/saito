@@ -360,6 +360,8 @@ export global PlayView {
     in property <[PlayControl]> controls;
     in property <int> music;
     in property <int> effects;
+    in property <bool> music-muted;
+    in property <bool> effects-muted;
 
     // ---- After a match -----------------------------------------------------------------------------------
     // The set is over: how it went for this player, over the picture until they go on (`MatchResult`). Its
@@ -2913,6 +2915,8 @@ export component MatchMenu inherits MenuOverlay {
                 y: (14 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
                 nav: "menu.set.music";
+                mute-nav: "menu.set.music-mute";
+                muted: PlayView.music-muted;
                 value: PlayView.music;
             }
 
@@ -2921,6 +2925,8 @@ export component MatchMenu inherits MenuOverlay {
                 y: (15 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 2px;
                 width: settings-page.control-width;
                 nav: "menu.set.effects";
+                mute-nav: "menu.set.effects-mute";
+                muted: PlayView.effects-muted;
                 value: PlayView.effects;
             }
 

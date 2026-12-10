@@ -152,6 +152,8 @@ export global SettingsView {
     in property <bool> exe5ds-voices: true;
     in property <int> music;
     in property <int> effects;
+    in property <bool> music-muted;
+    in property <bool> effects-muted;
     // Music library & favorites (`S-135`).
     in property <bool> music-library;
     in property <string> music-favorites-note;
@@ -1116,6 +1118,8 @@ component SettingsPage inherits Page {
                         y: 4px;
                         width: root.control-width;
                         nav: "set.music";
+                        mute-nav: "set.music-mute";
+                        muted: SettingsView.music-muted;
                         value: SettingsView.music;
                     }
                 }
@@ -1133,6 +1137,8 @@ component SettingsPage inherits Page {
                         y: 4px;
                         width: root.control-width;
                         nav: "set.effects";
+                        mute-nav: "set.effects-mute";
+                        muted: SettingsView.effects-muted;
                         value: SettingsView.effects;
                     }
                 }

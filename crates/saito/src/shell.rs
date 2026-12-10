@@ -1528,7 +1528,7 @@ impl App {
         let mut settings = if still { Settings::default() } else { Settings::load() };
         let i18n = crate::lang::select(ui, crate::lang::initial(settings.language.as_deref()));
         let mut sound = if still { Sound::silent() } else { Sound::open() };
-        sound.set_levels(settings.music, settings.effects);
+        sound.set_levels(settings.effective_music(), settings.effective_effects());
         let bindings = settings.bindings();
         // (The screenshot pass leaves the player's data folder as it is.)
         let games = Games::find(&settings.legacy_collection_paths(), !still);

@@ -2184,12 +2184,31 @@ impl Play {
 
     fn set_levels(&mut self, shell: &mut Shell, music: u32, effects: u32) {
         (shell.settings.music, shell.settings.effects) = (music.min(100), effects.min(100));
-        shell.set_sound_levels(shell.settings.music, shell.settings.effects);
+        shell.set_sound_levels(shell.settings.effective_music(), shell.settings.effective_effects());
         shell.save_settings();
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         view.set_music(shell.settings.music as i32);
         view.set_effects(shell.settings.effects as i32);
+        view.set_music_muted(shell.settings.music_muted);
+        view.set_effects_muted(shell.settings.effects_muted);
+    }
+
+    fn toggle_mute(&mut self, shell: &mut Shell, music: bool) {
+        if music {
+            shell.settings.music_muted = !shell.settings.music_muted;
+        } else {
+            shell.settings.effects_muted = !shell.settings.effects_muted;
+        }
+        shell.set_sound_levels(shell.settings.effective_music(), shell.settings.effective_effects());
+        shell.save_settings();
+        if !shell.settings.effects_muted {
+            shell.sound.play(Cue::Pick);
+        }
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        view.set_music_muted(shell.settings.music_muted);
+        view.set_effects_muted(shell.settings.effects_muted);
     }
 
     // ---- What is shown -----------------------------------------------------------------------------------
@@ -2983,6 +3002,8 @@ impl Play {
         }
         view.set_music(shell.settings.music as i32);
         view.set_effects(shell.settings.effects as i32);
+        view.set_music_muted(shell.settings.music_muted);
+        view.set_effects_muted(shell.settings.effects_muted);
         view.set_auto_input_delay(shell.settings.auto_input_delay);
         view.set_input_delay(shell.settings.input_delay as i32);
         if matches!(self.stage, Stage::Match { .. }) {
@@ -3930,6 +3951,8 @@ impl Screen for Play {
                 self.set_opponent_name_display(shell, next);
             }
             "menu.set.tournament-intro-color" => settings::open_tournament_color_dialog(shell),
+            "menu.set.music-mute" => self.toggle_mute(shell, true),
+            "menu.set.effects-mute" => self.toggle_mute(shell, false),
             "menu.set.keyboard-only" => self.set_keyboard_only_custom(shell, !shell.settings.keyboard_only_custom),
             "menu.set.watch-inputs" => self.set_watch_inputs(shell, !self.watch_inputs),
             "menu.keys.key" | "menu.keys.button" => self.binding.ask(shell, index, id == "menu.keys.button"),

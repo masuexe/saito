@@ -561,6 +561,11 @@ pub struct Settings {
     /// 0 to 100.
     pub music: u32,
     pub effects: u32,
+    /// Independent one-tap mute toggles preserving the configured `music` / `effects` slider levels (`S-304`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub music_muted: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub effects_muted: bool,
     /// Play the dimming-sparkle SFX (`0x10D`) on EXE4 cut-ins, which are silent in the original GBA game (`S-180`).
     pub exe4_cut_in_sfx: bool,
     /// Ordered list of favorited looping tracks (`"<game>/<song>"`, `S-135`).
@@ -724,6 +729,8 @@ impl Default for Settings {
             hd_chip_art: false,
             music: 80,
             effects: 100,
+            music_muted: false,
+            effects_muted: false,
             exe4_cut_in_sfx: true,
             favorite_music: Vec::new(),
             favorite_battle_bgm: FavoriteBgmMode::Off,
@@ -850,6 +857,16 @@ impl Settings {
         } else {
             self.input_delay
         }
+    }
+
+    /// Effective music output volume (`0` while `music_muted`, else `music`).
+    pub fn effective_music(&self) -> u32 {
+        if self.music_muted { 0 } else { self.music.min(100) }
+    }
+
+    /// Effective sound effects output volume (`0` while `effects_muted`, else `effects`).
+    pub fn effective_effects(&self) -> u32 {
+        if self.effects_muted { 0 } else { self.effects.min(100) }
     }
 
     /// Whether canonical track key `"<game>/<song>"` is currently in `favorite_music`.
@@ -1180,6 +1197,13 @@ mod tests {
         assert_eq!(toml::from_str::<Settings>(&text).unwrap(), s);
         let other: Settings = toml::from_str("music = 40\nunknown = 1\n").unwrap();
         assert_eq!(other, Settings { music: 40, ..Settings::default() });
+        assert!(!other.music_muted && !other.effects_muted, "default mute toggles off");
+        assert_eq!((other.effective_music(), other.effective_effects()), (40, 100));
+        let muted = Settings { music: 65, effects: 45, music_muted: true, effects_muted: true, ..Settings::default() };
+        assert_eq!((muted.effective_music(), muted.effective_effects()), (0, 0));
+        assert_eq!((muted.music, muted.effects), (65, 45), "muting preserves slider levels");
+        let muted_text = toml::to_string(&muted).unwrap();
+        assert_eq!(toml::from_str::<Settings>(&muted_text).unwrap(), muted);
         assert!(other.landscape_touch_pad, "default landscape touch pad on");
         assert!(!other.hide_landscape_status_bar, "default landscape status bar visible");
         assert!(!other.keyboard_only_custom, "default mouse custom selection enabled");
