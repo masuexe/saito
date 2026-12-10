@@ -230,7 +230,7 @@ mod tests {
         let under_5ds = Checked::under(&content, "exe5", &ds_side, &r, r.preset("masters_5ds").unwrap());
         assert!(under_5ds.problems.is_empty(), "{:?}", under_5ds.problems);
 
-        // 3. DS-only NaviCust color (hp-500 yellow) and program (spport): rejected in GBA, allowed in 5DS;
+        // 3. DS-only NaviCust color (hp-500 yellow) and programs (navchg-1, navchg-2, spport): rejected in GBA, allowed in 5DS;
         //    Unobtainable NaviCust program (hubbatc white): rejected in both.
         let hp500 = ids::entry(&content, "exe5", "navicust_programs", "hp-500").unwrap();
         let yellow = program_colors(&content, hp500).iter().position(|c| *c == "yellow").unwrap() as u8;
@@ -238,6 +238,29 @@ mod tests {
         set_navicust(&content, &mut nc_side, &[PlacedProgram { program: hp500, color: yellow, x: 3, y: 3, rotation: 0, compressed: false }], 2);
         assert!(Checked::under(&content, "exe5", &nc_side, &r, r.preset("masters").unwrap()).problems.iter().any(|p| p.what == Wrong::DsOnly));
         assert!(Checked::under(&content, "exe5", &nc_side, &r, r.preset("masters_5ds").unwrap()).problems.is_empty());
+
+        for name in ["navchg-1", "navchg-2", "spport"] {
+            let prog = ids::entry(&content, "exe5", "navicust_programs", name).unwrap();
+            let colors = program_colors(&content, prog);
+            assert!(!colors.is_empty(), "{name} should have at least one color");
+            for color in &colors {
+                assert!(!r.legality.navicust_color_allowed(prog, color, false), "{name} ({color}) should be hidden in GBA");
+                assert!(r.legality.navicust_color_allowed(prog, color, true), "{name} ({color}) should be allowed in 5DS");
+            }
+            let mut ds_nc_side = Builds::of(&content, "exe5").unwrap().new_build(&content, "protoman").unwrap();
+            set_navicust(&content, &mut ds_nc_side, &[PlacedProgram { program: prog, color: 0, x: 3, y: 3, rotation: 0, compressed: false }], 2);
+            assert!(
+                Checked::under(&content, "exe5", &ds_nc_side, &r, r.preset("masters").unwrap())
+                    .problems
+                    .iter()
+                    .any(|p| p.what == Wrong::DsOnly),
+                "{name} should be flagged DsOnly under masters"
+            );
+            assert!(
+                Checked::under(&content, "exe5", &ds_nc_side, &r, r.preset("masters_5ds").unwrap()).problems.is_empty(),
+                "{name} should be allowed under masters_5ds"
+            );
+        }
 
         let hubbatc = ids::entry(&content, "exe5", "navicust_programs", "hubbatc").unwrap();
         assert!(!r.legality.navicust_color_allowed(hubbatc, "white", true));

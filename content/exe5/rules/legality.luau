@@ -35,8 +35,8 @@ return {
             ["hp-500"] = { "yellow" },
         },
         navicust_programs = {
-            "navchg_1",
-            "navchg_2",
+            "navchg-1",
+            "navchg-2",
             "spport",
         },
         patch_cards = {
