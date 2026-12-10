@@ -618,8 +618,11 @@ export component PracticeInputs inherits Rectangle {
     property <length> desktop-bottom: Shell.battle-full
         ? (PracticeView.getting-ready.shown ? self.height - 16px - 30px - 6px : self.height - 16px)
         : Shell.picture-room-y + Shell.picture-y + Shell.picture-height - 8px;
+    // Keep the landscape input column hugged to the outer left edge (aligned with Pad at `3 * u`
+    // and leaving a clear gap from the battle picture, `S-312`).
+    property <length> col-w: 94px;
     property <length> col-x: root.overlay-no-pad
-        ? max(2 * root.u, (root.left-gutter - 112px) / 2)
+        ? min(3 * root.u, max(0px, root.left-gutter - self.col-w - 16px))
         : 3 * root.u;
     property <length> overlay-top: root.overlay-no-pad
         ? 3 * root.u
@@ -659,7 +662,7 @@ export component PracticeInputs inherits Rectangle {
         overlay-pill := InputTogglePill {
             expanded: Shell.battle-inputs-expanded;
             opens-down: true;
-            width: 112px;
+            width: root.col-w;
             height: 22px;
             x: root.col-x;
             y: root.overlay-top;
