@@ -238,14 +238,14 @@ component CompactInputRow inherits Rectangle {
     }
 }
 
-// Narrow 2-tier GBA input pad (102 by 28) sized for mobile landscape side gutters.
+// Narrow 2-tier GBA input pad (86 by 28) sized for mobile landscape side gutters.
 component NarrowInputPad inherits Rectangle {
     in property <int> held;
     in property <color> tone;
     pure function on(bit: int) -> bool {
         return Math.mod(Math.floor(root.held / Math.pow(2, bit)), 2) > 0.5;
     }
-    width: 102px;
+    width: 86px;
     height: 28px;
     Rectangle {
         x: 0;
@@ -255,9 +255,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 5px;
+        x: 4px;
         y: 0;
-        width: 13px;
+        width: 12px;
         height: 13px;
         key-font-size: 9px;
         text: "←";
@@ -266,9 +266,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 19px;
+        x: 17px;
         y: 0;
-        width: 13px;
+        width: 12px;
         height: 13px;
         key-font-size: 9px;
         text: "↑";
@@ -277,9 +277,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 33px;
+        x: 30px;
         y: 0;
-        width: 13px;
+        width: 12px;
         height: 13px;
         key-font-size: 9px;
         text: "↓";
@@ -288,9 +288,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 47px;
+        x: 43px;
         y: 0;
-        width: 13px;
+        width: 12px;
         height: 13px;
         key-font-size: 9px;
         text: "→";
@@ -299,9 +299,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 66px;
+        x: 58px;
         y: 0;
-        width: 17px;
+        width: 13px;
         height: 13px;
         key-font-size: 9px;
         text: "L";
@@ -310,9 +310,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 85px;
+        x: 72px;
         y: 0;
-        width: 17px;
+        width: 13px;
         height: 13px;
         key-font-size: 9px;
         text: "R";
@@ -321,9 +321,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 5px;
+        x: 4px;
         y: 15px;
-        width: 17px;
+        width: 15px;
         height: 13px;
         key-font-size: 9px;
         text: "A";
@@ -332,9 +332,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 24px;
+        x: 20px;
         y: 15px;
-        width: 17px;
+        width: 15px;
         height: 13px;
         key-font-size: 9px;
         text: "B";
@@ -343,9 +343,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 46px;
+        x: 38px;
         y: 15px;
-        width: 27px;
+        width: 23px;
         height: 13px;
         key-font-size: 8px;
         text: "SEL";
@@ -354,9 +354,9 @@ component NarrowInputPad inherits Rectangle {
     }
 
     InputKey {
-        x: 75px;
+        x: 62px;
         y: 15px;
-        width: 27px;
+        width: 23px;
         height: 13px;
         key-font-size: 8px;
         text: "STA";
@@ -366,7 +366,7 @@ component NarrowInputPad inherits Rectangle {
 }
 
 // The input display: one side's buttons over the other's. Standard size (259 by 52) is preserved for replays;
-// `compact` (188 by 42) and `narrow` (112 by 70) fit cleanly in battle corners and mobile gutters. Takes no clicks.
+// `compact` (188 by 42) and `narrow` (94 by 70) fit cleanly in battle corners and mobile gutters. Takes no clicks.
 export component InputDisplay inherits Rectangle {
     // The buttons each row's side holds (the GBA's bits), and its color.
     in property <int> held-top;
@@ -375,7 +375,7 @@ export component InputDisplay inherits Rectangle {
     in property <color> tone-bottom: Theme.p2;
     in property <bool> compact: false;
     in property <bool> narrow: false;
-    width: root.narrow ? 112px : root.compact ? 188px : 259px;
+    width: root.narrow ? 94px : root.compact ? 188px : 259px;
     height: root.narrow ? 70px : root.compact ? 42px : 52px;
     Rectangle {
         background: Theme.shade;
@@ -385,14 +385,14 @@ export component InputDisplay inherits Rectangle {
         // anew only when a button changes.)
         cache-rendering-hint: true;
         if root.narrow: NarrowInputPad {
-            x: 5px;
+            x: 4px;
             y: 5px;
             held: root.held-top;
             tone: root.tone-top;
         }
 
         if root.narrow: NarrowInputPad {
-            x: 5px;
+            x: 4px;
             y: 37px;
             held: root.held-bottom;
             tone: root.tone-bottom;
@@ -433,7 +433,7 @@ export component SingleInputDisplay inherits Rectangle {
     in property <int> held;
     in property <color> tone: Theme.p1;
     in property <bool> narrow: false;
-    width: root.narrow ? 112px : 188px;
+    width: root.narrow ? 94px : 188px;
     height: root.narrow ? 38px : 24px;
     Rectangle {
         background: Theme.shade;
@@ -441,7 +441,7 @@ export component SingleInputDisplay inherits Rectangle {
         border-color: Theme.line;
         cache-rendering-hint: true;
         if root.narrow: NarrowInputPad {
-            x: 5px;
+            x: 4px;
             y: 5px;
             held: root.held;
             tone: root.tone;
@@ -612,7 +612,7 @@ export component InputHistoryList inherits Rectangle {
     property <length> pad: root.compact || root.narrow ? 4px : 5px;
     property <length> row-h: root.compact || root.narrow ? 13px : 16px;
     property <length> pitch: root.compact || root.narrow ? 15px : 18px;
-    width: root.narrow ? 112px : root.compact ? 188px : 259px;
+    width: root.narrow ? 94px : root.compact ? 188px : 259px;
     height: root.shown-count > 0 ? root.shown-count * root.pitch + 2 * root.pad - (root.pitch - root.row-h) : 0px;
     visible: root.shown-count > 0;
     clip: true;
@@ -622,7 +622,7 @@ export component InputHistoryList inherits Rectangle {
         border-color: Theme.line;
         for item[i] in root.items: Rectangle {
             visible: i < root.max-rows;
-            x: root.compact || root.narrow ? 5px : 8px;
+            x: root.narrow ? 4px : root.compact ? 5px : 8px;
             y: root.pad + i * root.pitch;
             width: parent.width - 2 * self.x;
             height: root.row-h;
@@ -641,8 +641,8 @@ export component InputHistoryList inherits Rectangle {
             }
 
             Text {
-                x: root.narrow ? 18px : root.compact ? 30px : 48px;
-                width: root.narrow ? 56px : root.compact ? 112px : 148px;
+                x: root.narrow ? 17px : root.compact ? 30px : 48px;
+                width: root.narrow ? 44px : root.compact ? 112px : 148px;
                 height: root.row-h;
                 text: item.buttons;
                 color: i == 0 ? Theme.text : Theme.muted;
@@ -655,8 +655,8 @@ export component InputHistoryList inherits Rectangle {
             }
 
             Text {
-                x: root.narrow ? 74px : root.compact ? 142px : 198px;
-                width: root.narrow ? 28px : root.compact ? 36px : 45px;
+                x: root.narrow ? 62px : root.compact ? 142px : 198px;
+                width: root.narrow ? 24px : root.compact ? 36px : 45px;
                 height: root.row-h;
                 text: item.frames > 99 ? "99+f" : item.frames + "f";
                 color: i == 0 ? Theme.code : Theme.dim;
@@ -744,8 +744,11 @@ export component BattleInputs inherits Rectangle {
         0px,
         self.height,
     ) + self.l-h;
+    // Keep the landscape input column hugged to the outer left edge (aligned with Pad at `3 * u`
+    // and leaving a clear gap from the battle picture, `S-312`).
+    property <length> col-w: 94px;
     property <length> col-x: root.overlay-no-pad
-        ? max(2 * root.u, (root.left-gutter - 112px) / 2)
+        ? min(3 * root.u, max(0px, root.left-gutter - self.col-w - 16px))
         : 3 * root.u;
     property <length> overlay-top: root.overlay-no-pad
         ? 3 * root.u
@@ -774,7 +777,7 @@ export component BattleInputs inherits Rectangle {
         overlay-pill := InputTogglePill {
             expanded: Shell.battle-inputs-expanded;
             opens-down: true;
-            width: 112px;
+            width: root.col-w;
             height: 22px;
             x: root.col-x;
             y: root.overlay-top;
