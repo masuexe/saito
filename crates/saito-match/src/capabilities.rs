@@ -270,6 +270,8 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     // split title/submenu & 3-stage escalating BGM / match-point pools, EXE2/EXE3 ROM battle/VFX/PA/Mole fixes, and practice/input UI polish (S-179, S-259, S-261..S-273).
     // 0.16 -> 0.17 adds EXE1 vertical slice & ROM battle fixes, EXE2/EXE3 poison judge & Geddon/PoisPhar/Catcher/Mine fixes,
     // EXE3/5/6 LC localization alignment, performance mode & async HTTP/replay offload, and turn-1 opponent Navi/Player ID/Hidden display (S-289..S-293).
+    // 0.17 -> 0.18 adds EXE1 ROM battle/MegaBuster charge/sprite/panel fixes, UI color palette & per-game colors/tone presets/save slots,
+    // 9-group Settings with search & mobile jump bar, build list search, audio mute toggles, EXE1-3 build overview details, and Notepad++ launch guard (S-294..S-306).
     saito_replay::SimEpoch { line: "0.1", game: Some("exe5"), version: 1 },
     saito_replay::SimEpoch { line: "0.2", game: Some("exe5"), version: 2 },
     saito_replay::SimEpoch { line: "0.3", game: Some("exe5"), version: 3 },
@@ -292,6 +294,7 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     saito_replay::SimEpoch { line: "0.15", game: None, version: 15 },
     saito_replay::SimEpoch { line: "0.16", game: None, version: 16 },
     saito_replay::SimEpoch { line: "0.17", game: None, version: 17 },
+    saito_replay::SimEpoch { line: "0.18", game: None, version: 18 },
 ];
 
 /// Whether two engine versions share identical simulation behavior for `game`.
@@ -466,5 +469,13 @@ mod tests {
         assert!(same_sim("0.17.0", "0.17.1", "exe2"));
         assert!(same_sim("0.17.0", "0.17.1", "exe3"));
         assert!(same_sim("0.17.0", "0.17.1", "exe6"));
+        assert!(!same_sim("0.17.0", "0.18.0", "exe2"));
+        assert!(!same_sim("0.17.0", "0.18.0", "exe3"));
+        assert!(!same_sim("0.17.0", "0.18.0", "exe4"));
+        assert!(!same_sim("0.17.0", "0.18.0", "exe5"));
+        assert!(!same_sim("0.17.0", "0.18.0", "exe6"));
+        assert!(same_sim("0.18.0", "0.18.1", "exe2"));
+        assert!(same_sim("0.18.0", "0.18.1", "exe3"));
+        assert!(same_sim("0.18.0", "0.18.1", "exe6"));
     }
 }
