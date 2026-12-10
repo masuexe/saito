@@ -294,6 +294,9 @@ msgstr "선택한 폴더는 이미 사용 중입니다."
 msgid "The selected folder cannot be inside or contain the current folder."
 msgstr "대상 폴더는 현재 폴더 내부에 있거나 현재 폴더를 포함할 수 없습니다."
 
+msgid "Cannot move to Program Files or a protected system folder. Please choose another writable location (e.g. D:\\saito)."
+msgstr "Program Files 등 보호된 시스템 폴더로는 이동할 수 없습니다. 쓰기 가능한 다른 위치(예: D:\\saito)를 선택해 주세요."
+
 msgid "Cannot write to the selected folder. Please choose another location."
 msgstr "선택한 폴더에 쓸 수 없습니다. 다른 위치를 선택해 주세요."
 

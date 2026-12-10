@@ -30,6 +30,7 @@ pub struct Strings {
     pub err_title: &'static str,
     pub err_invalid_path: &'static str,
     pub err_root_path: &'static str,
+    pub err_protected_dir: &'static str,
     pub err_not_writable: &'static str,
     pub err_admin_cancelled: &'static str,
     pub err_admin_failed: &'static str,
@@ -53,6 +54,7 @@ pub fn strings(lang: &'static str) -> Strings {
             err_title: "安装失败",
             err_invalid_path: "请选择一个有效的绝对安装路径。",
             err_root_path: "不能直接安装到磁盘根目录，请选择或创建一个子文件夹（例如 D:\\saito）。",
+            err_protected_dir: "禁止安装至 Program Files 等系统受保护目录，请更换其他可写路径（例如 D:\\saito）。",
             err_not_writable: "目标目录无法写入，请更换其他路径：",
             err_admin_cancelled: "需要管理员权限才能写入所选目录，请允许管理员授权或更换其他路径。",
             err_admin_failed: "使用管理员权限准备安装目录失败：",
@@ -72,6 +74,7 @@ pub fn strings(lang: &'static str) -> Strings {
             err_title: "インストールエラー",
             err_invalid_path: "有効な絶対パスを指定してください。",
             err_root_path: "ドライブのルート直下にはインストールできません。サブフォルダ（例：D:\\saito）を指定してください。",
+            err_protected_dir: "Program Files などの保護されたシステムフォルダにはインストールできません。別の場所（例：D:\\saito）を選択してください。",
             err_not_writable: "指定されたフォルダに書き込めません：",
             err_admin_cancelled: "選択したフォルダに書き込むには管理者権限が必要です。許可するか別のパスを選択してください。",
             err_admin_failed: "管理者権限でのフォルダ準備に失敗しました：",
@@ -91,6 +94,7 @@ pub fn strings(lang: &'static str) -> Strings {
             err_title: "설치 오류",
             err_invalid_path: "유효한 절대 경로를 선택해 주세요.",
             err_root_path: "드라이브 루트 폴더에는 직접 설치할 수 없습니다. 하위 폴더(예: D:\\saito)를 선택해 주세요.",
+            err_protected_dir: "Program Files 등 보호된 시스템 폴더에는 설치할 수 없습니다. 쓰기 가능한 다른 위치(예: D:\\saito)를 선택해 주세요.",
             err_not_writable: "선택한 폴더에 쓸 수 없습니다:",
             err_admin_cancelled: "선택한 폴더에 쓰려면 관리자 권한이 필요합니다. 권한을 허용하거나 다른 경로를 선택해 주세요.",
             err_admin_failed: "관리자 권한으로 설치 폴더를 준비하지 못했습니다:",
@@ -110,6 +114,7 @@ pub fn strings(lang: &'static str) -> Strings {
             err_title: "Installation Failed",
             err_invalid_path: "Please choose a valid absolute folder path.",
             err_root_path: "Cannot install directly into a drive root. Please choose a subfolder (e.g. D:\\saito).",
+            err_protected_dir: "Cannot install to Program Files or a protected system folder. Please choose another writable location (e.g. D:\\saito).",
             err_not_writable: "Cannot write to the selected folder:",
             err_admin_cancelled: "Administrator privileges are required to write to the selected folder. Please approve the prompt or choose another folder.",
             err_admin_failed: "Failed to prepare the install folder with administrator privileges:",
@@ -168,7 +173,9 @@ pub fn default_data_dir() -> PathBuf {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn default_install_dir() -> PathBuf {
     #[cfg(windows)]
-    if let Some(existing) = read_existing_install_location() {
+    if let Some(existing) = read_existing_install_location()
+        && !is_protected_windows_dir(&existing)
+    {
         return existing;
     }
     std::env::var_os("LOCALAPPDATA")
@@ -246,6 +253,114 @@ pub fn is_root_path(dir: &Path) -> bool {
     trimmed.len() == 2 && trimmed.as_bytes()[0].is_ascii_alphabetic() && trimmed.as_bytes()[1] == b':'
 }
 
+/// Parse a rooted Windows drive path (`C:\...`, `D:/...`, or `\\?\C:\...`) into its lowercase
+/// drive letter and lexically normalized lowercase path segments.
+fn parse_windows_drive_segments(path: &Path) -> Option<(u8, Vec<String>)> {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim();
+    let s = trimmed
+        .strip_prefix(r"\\?\")
+        .or_else(|| trimmed.strip_prefix("//?/"))
+        .unwrap_or(trimmed);
+    let bytes = s.as_bytes();
+    if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
+        return None;
+    }
+    let rest = &s[2..];
+    if !rest.starts_with('\\') && !rest.starts_with('/') {
+        return None;
+    }
+    let drive = bytes[0].to_ascii_lowercase();
+    let mut segments = Vec::new();
+    for part in rest.split(['\\', '/']) {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            segments.pop();
+            continue;
+        }
+        let clean = part.trim_end_matches([' ', '.']);
+        if !clean.is_empty() {
+            segments.push(clean.to_ascii_lowercase());
+        }
+    }
+    Some((drive, segments))
+}
+
+/// Resolve existing ancestor symlinks/junctions while preserving non-existent trailing segments.
+fn canonicalize_with_suffix(path: &Path) -> Option<PathBuf> {
+    if let Ok(canon) = std::fs::canonicalize(path) {
+        return Some(canon);
+    }
+    let mut existing = path.to_path_buf();
+    let mut suffix = Vec::new();
+    while !existing.exists() {
+        let name = existing.file_name()?.to_os_string();
+        suffix.push(name);
+        if !existing.pop() {
+            return None;
+        }
+    }
+    let mut base = std::fs::canonicalize(&existing).ok()?;
+    for part in suffix.into_iter().rev() {
+        base.push(part);
+    }
+    Some(base)
+}
+
+fn is_protected_windows_path_lexical(path: &Path, env_roots: &[PathBuf]) -> bool {
+    let Some((drive, segs)) = parse_windows_drive_segments(path) else {
+        return false;
+    };
+    if let Some(first) = segs.first().map(String::as_str)
+        && matches!(first, "program files" | "program files (x86)" | "windows")
+    {
+        return true;
+    }
+    for root in env_roots {
+        if let Some((r_drive, r_segs)) = parse_windows_drive_segments(root)
+            && !r_segs.is_empty()
+            && drive == r_drive
+            && segs.len() >= r_segs.len()
+            && segs[..r_segs.len()] == r_segs[..]
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether `path` is inside a Windows protected system directory (`Program Files`,
+/// `Program Files (x86)`, `Windows`, or any of `env_roots`), including via symlinks/junctions.
+pub fn is_protected_windows_dir_with_roots(path: &Path, env_roots: &[PathBuf]) -> bool {
+    if is_protected_windows_path_lexical(path, env_roots) {
+        return true;
+    }
+    canonicalize_with_suffix(path).is_some_and(|resolved| is_protected_windows_path_lexical(&resolved, env_roots))
+}
+
+fn windows_protected_env_roots() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot", "WINDIR"]
+            .into_iter()
+            .filter_map(|key| std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from))
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// Whether `path` is inside `Program Files`, `Program Files (x86)`, `Windows`, or another
+/// administrator-protected Windows system directory.
+pub fn is_protected_windows_dir(path: &Path) -> bool {
+    let roots = windows_protected_env_roots();
+    is_protected_windows_dir_with_roots(path, &roots)
+}
+
 /// Resolve a picked folder: always append `saito` for drive roots, and append `saito` if the
 /// folder is non-empty and not already named `saito`.
 pub fn resolve_install_target(picked: &Path) -> PathBuf {
@@ -269,6 +384,7 @@ pub fn resolve_install_target(picked: &Path) -> PathBuf {
 pub enum ValidateError {
     NotAbsolute,
     RootDirectory,
+    ProtectedDirectory,
     PermissionDenied(String),
     Io(String),
 }
@@ -278,6 +394,7 @@ impl std::fmt::Display for ValidateError {
         match self {
             Self::NotAbsolute => write!(f, "path is not absolute"),
             Self::RootDirectory => write!(f, "path is a root directory"),
+            Self::ProtectedDirectory => write!(f, "path is inside a protected system directory (e.g. Program Files)"),
             Self::PermissionDenied(e) | Self::Io(e) => write!(f, "{e}"),
         }
     }
@@ -292,8 +409,11 @@ fn classify_io_error(err: std::io::Error) -> ValidateError {
     }
 }
 
-/// Validate that `dir` is an absolute non-root path and writable by the current process.
+/// Validate that `dir` is an absolute, non-root, non-protected path and writable by the current process.
 pub fn validate_install_dir(dir: &Path) -> Result<(), ValidateError> {
+    if is_protected_windows_dir(dir) {
+        return Err(ValidateError::ProtectedDirectory);
+    }
     if !dir.is_absolute() {
         return Err(ValidateError::NotAbsolute);
     }
@@ -702,5 +822,44 @@ mod tests {
     fn detects_cli_passthrough() {
         assert!(!should_passthrough_cli(&[OsString::from("Setup.exe")]));
         assert!(should_passthrough_cli(&[OsString::from("Setup.exe"), OsString::from("--silent")]));
+    }
+
+    #[test]
+    fn blocks_program_files_and_protected_windows_dirs() {
+        for blocked in [
+            r"C:\Program Files",
+            r"C:\Program Files\",
+            r"C:\Program Files\saito",
+            r"C:\Program Files\saito\data",
+            r"C:\Program Files (x86)",
+            r"C:\Program Files (x86)\saito",
+            r"D:\Program Files",
+            r"D:\Program Files\saito",
+            r"d:/program files (x86)/saito",
+            r"\\?\C:\Program Files\saito",
+            r"C:\Temp\..\Program Files\saito",
+            r"C:\Program Files .\saito",
+            r"C:\Windows",
+            r"C:\Windows\System32\saito",
+        ] {
+            assert!(is_protected_windows_dir(Path::new(blocked)), "expected blocked: {blocked}");
+            assert_eq!(validate_install_dir(Path::new(blocked)), Err(ValidateError::ProtectedDirectory));
+        }
+
+        for allowed in [
+            r"D:\programs\saito",
+            r"C:\Users\alice\AppData\Local\saito",
+            r"C:\Program Files Backup\saito",
+            r"D:\Games\Program Files\saito",
+            r"C:\Program Files\..\saito",
+            "/opt/saito",
+        ] {
+            assert!(!is_protected_windows_dir(Path::new(allowed)), "expected allowed: {allowed}");
+        }
+
+        // Custom env-configured protected root (e.g. relocated %ProgramFiles%).
+        let custom_roots = vec![PathBuf::from(r"E:\Custom Program Files")];
+        assert!(is_protected_windows_dir_with_roots(Path::new(r"E:\Custom Program Files\saito"), &custom_roots));
+        assert!(!is_protected_windows_dir_with_roots(Path::new(r"E:\Custom Program Files 2\saito"), &custom_roots));
     }
 }

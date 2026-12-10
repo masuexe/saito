@@ -24,6 +24,7 @@ pub enum MigrationError {
     SameFolder,
     InsideCurrent,
     ContainsCurrent,
+    ProtectedFolder,
     NotWritable(String),
     CopyFailed(String),
     PointerFailed(String),
@@ -37,6 +38,7 @@ impl std::fmt::Display for MigrationError {
             Self::SameFolder => write!(f, "target folder is the same as the current folder"),
             Self::InsideCurrent => write!(f, "target folder cannot be inside the current folder"),
             Self::ContainsCurrent => write!(f, "target folder cannot contain the current folder"),
+            Self::ProtectedFolder => write!(f, "target folder is inside a protected system directory (e.g. Program Files)"),
             Self::NotWritable(e) => write!(f, "target folder is not writable: {e}"),
             Self::CopyFailed(e) => write!(f, "failed to copy files: {e}"),
             Self::PointerFailed(e) => write!(f, "failed to save new data folder pointer: {e}"),
@@ -104,13 +106,107 @@ fn path_starts_with(child: &Path, parent: &Path) -> bool {
     }
 }
 
+/// Parse a rooted Windows drive path (`C:\...`, `D:/...`, or `\\?\C:\...`) into its lowercase
+/// drive letter and lexically normalized lowercase path segments.
+fn parse_windows_drive_segments(path: &Path) -> Option<(u8, Vec<String>)> {
+    let raw = path.to_string_lossy();
+    let trimmed = raw.trim();
+    let s = trimmed
+        .strip_prefix(r"\\?\")
+        .or_else(|| trimmed.strip_prefix("//?/"))
+        .unwrap_or(trimmed);
+    let bytes = s.as_bytes();
+    if bytes.len() < 2 || !bytes[0].is_ascii_alphabetic() || bytes[1] != b':' {
+        return None;
+    }
+    let rest = &s[2..];
+    if !rest.starts_with('\\') && !rest.starts_with('/') {
+        return None;
+    }
+    let drive = bytes[0].to_ascii_lowercase();
+    let mut segments = Vec::new();
+    for part in rest.split(['\\', '/']) {
+        if part.is_empty() || part == "." {
+            continue;
+        }
+        if part == ".." {
+            segments.pop();
+            continue;
+        }
+        let clean = part.trim_end_matches([' ', '.']);
+        if !clean.is_empty() {
+            segments.push(clean.to_ascii_lowercase());
+        }
+    }
+    Some((drive, segments))
+}
+
+fn is_protected_windows_path_lexical(path: &Path, env_roots: &[PathBuf]) -> bool {
+    let Some((drive, segs)) = parse_windows_drive_segments(path) else {
+        return false;
+    };
+    if let Some(first) = segs.first().map(String::as_str)
+        && matches!(first, "program files" | "program files (x86)" | "windows")
+    {
+        return true;
+    }
+    for root in env_roots {
+        if let Some((r_drive, r_segs)) = parse_windows_drive_segments(root)
+            && !r_segs.is_empty()
+            && drive == r_drive
+            && segs.len() >= r_segs.len()
+            && segs[..r_segs.len()] == r_segs[..]
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn windows_protected_env_roots() -> Vec<PathBuf> {
+    #[cfg(windows)]
+    {
+        ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "SystemRoot", "WINDIR"]
+            .into_iter()
+            .filter_map(|key| std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from))
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// Whether `path` is inside a Windows protected system directory (`Program Files`,
+/// `Program Files (x86)`, `Windows`, or any of `env_roots`), including via symlinks/junctions.
+pub fn is_protected_windows_dir_with_roots(path: &Path, env_roots: &[PathBuf]) -> bool {
+    if is_protected_windows_path_lexical(path, env_roots) {
+        return true;
+    }
+    let normalized = normalize_for_compare(path);
+    is_protected_windows_path_lexical(&normalized, env_roots)
+}
+
+/// Whether `path` is inside `Program Files`, `Program Files (x86)`, `Windows`, or another
+/// administrator-protected Windows system directory.
+pub fn is_protected_windows_dir(path: &Path) -> bool {
+    let roots = windows_protected_env_roots();
+    is_protected_windows_dir_with_roots(path, &roots)
+}
+
 /// Validate that `target` is a safe destination to migrate `source` into.
 pub fn validate_target_dir(source: &Path, target: &Path) -> Result<(), MigrationError> {
+    if is_protected_windows_dir(target) {
+        return Err(MigrationError::ProtectedFolder);
+    }
     if !target.is_absolute() {
         return Err(MigrationError::NotAbsolute);
     }
     let src = normalize_for_compare(source);
     let dst = normalize_for_compare(target);
+    if is_protected_windows_dir(&dst) {
+        return Err(MigrationError::ProtectedFolder);
+    }
     if crate::paths::same_path(&src, &dst) {
         return Err(MigrationError::SameFolder);
     }
@@ -563,5 +659,42 @@ mod tests {
         // Cleans up a real Velopack root.
         assert!(cleanup_old_install_dir_with_retries(&root, 1, std::time::Duration::from_millis(1)));
         assert!(!root.exists());
+    }
+
+    #[test]
+    fn rejects_program_files_and_protected_windows_targets() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("saito");
+        std::fs::create_dir_all(&src).unwrap();
+
+        for blocked in [
+            r"C:\Program Files",
+            r"C:\Program Files\",
+            r"C:\Program Files\saito",
+            r"C:\Program Files (x86)\saito",
+            r"D:\Program Files",
+            r"D:\Program Files\saito",
+            r"d:/program files/saito",
+            r"\\?\C:\Program Files\saito",
+            r"C:\Temp\..\Program Files\saito",
+            r"C:\Windows\saito",
+        ] {
+            assert!(is_protected_windows_dir(Path::new(blocked)), "expected blocked: {blocked}");
+            assert_eq!(validate_target_dir(&src, Path::new(blocked)), Err(MigrationError::ProtectedFolder));
+        }
+
+        for allowed in [
+            r"D:\programs\saito",
+            r"C:\Program Files Backup\saito",
+            r"D:\Games\Program Files\saito",
+            r"C:\Program Files\..\saito",
+            "/tmp/saito",
+        ] {
+            assert!(!is_protected_windows_dir(Path::new(allowed)), "expected allowed: {allowed}");
+        }
+
+        let custom_roots = vec![PathBuf::from(r"E:\Custom Program Files")];
+        assert!(is_protected_windows_dir_with_roots(Path::new(r"E:\Custom Program Files\saito"), &custom_roots));
+        assert!(!is_protected_windows_dir_with_roots(Path::new(r"E:\Custom Program Files 2\saito"), &custom_roots));
     }
 }
