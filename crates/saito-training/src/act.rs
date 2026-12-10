@@ -20,11 +20,12 @@
 use crate::spec;
 use saito_battle::Battle;
 use saito_battle::battle::mode;
-use saito_battle::content::{CustomScreenLayout, ScreenKey, WindowHandle, WindowView};
+use saito_battle::content::{ButtonHandle, CustomScreenLayout, ScreenKey, WindowHandle, WindowView};
 use saito_battle::custom::layer::{ListStage, Sub};
 use saito_battle::custom::screen::{ButtonCell, MAX_SELECTIONS, OK_SLOT, Phase, SLOTS, Screen, SlotKind, SlotState};
 use saito_battle::custom::Layer;
 use saito_battle::input::keys;
+use saito_battle::kinds::player::EmotionRole;
 use std::collections::VecDeque;
 
 /// The directions of a fight action, by its index's quotient by 4: none,
@@ -127,17 +128,27 @@ pub fn chooses(screen: &Screen, layer: &Layer) -> bool {
     screen.phase == Phase::Choosing && !layer.is_up()
 }
 
+/// Whether pressing `button` on side `side`'s custom screen would enter
+/// EXE6's Beast Over (Beast Out pressed while tired: locks out player
+/// control for the turn and leaves the navi exhausted, draining 1 HP/tick
+/// for the rest of the round).
+fn triggers_beast_over(b: &Battle, side: u8, button: ButtonHandle) -> bool {
+    let emotion = b.custom.sides[side as usize & 1].emotion;
+    b.game_rules().emotion.role(emotion) == Some(EmotionRole::Tired)
+        && b.content.defs.buttons.get(button.0 as usize).is_some_and(|def| def.name == "beast_out")
+}
+
 /// The slots a pointer may be at (§4.2): while the screen is choosing
 /// (`choosing`: [`chooses`]), a chip it can still pick (selectable, the
 /// selection not full) or a button of the rules with uses left, or OK,
 /// that the cursor can reach and the screen hasn't refused (`refused`, a
 /// bit a slot); with `only_ok`, OK alone. Otherwise none.
-pub fn legal_slots(screen: &Screen, choosing: bool, steps: &[Option<u8>; SLOTS], refused: u16, only_ok: bool) -> [bool; SLOTS] {
+pub fn legal_slots(b: &Battle, side: u8, screen: &Screen, choosing: bool, steps: &[Option<u8>; SLOTS], refused: u16, only_ok: bool) -> [bool; SLOTS] {
     let mut out = [false; SLOTS];
     if !choosing {
         return out;
     }
-    for (i, s) in screen.slots.iter().enumerate() {
+    for (i, s) in screen.slots.iter().take(SLOTS).enumerate() {
         let wanted = match s.kind {
             SlotKind::Ok => true,
             _ if only_ok => false,
@@ -145,8 +156,10 @@ pub fn legal_slots(screen: &Screen, choosing: bool, steps: &[Option<u8>; SLOTS],
             // (A button is its cell that holds its state: one cell wide, or
             // the left of two. One that counts its uses turns itself off as
             // they run out; one that counts none, as the souls' and Beast
-            // Out's, keeps 0 uses.)
-            SlotKind::Button { cell, .. } => cell != ButtonCell::Right && s.state == SlotState::Selectable,
+            // Out's, keeps 0 uses. Beast Out while tired enters Beast Over.)
+            SlotKind::Button { button, cell } => {
+                cell != ButtonCell::Right && s.state == SlotState::Selectable && !triggers_beast_over(b, side, button)
+            }
             SlotKind::Empty | SlotKind::Hidden => false,
         };
         out[i] = wanted && steps[i].is_some() && refused & (1 << i) == 0;
@@ -206,7 +219,7 @@ pub fn legal_screen(b: &Battle, side: u8, layer: &Layer, nav: &Navigator, only_o
     let mut out = [false; spec::SCREEN_ACTIONS];
     let Some(screen) = b.custom.sides[side as usize].screen.as_ref().filter(|s| chooses(s, layer)) else { return out };
     let steps = steps(screen, layer.cursor, &b.game_rules().custom_screen);
-    out[..SLOTS].copy_from_slice(&legal_slots(screen, true, &steps, nav.refused, only_ok));
+    out[..SLOTS].copy_from_slice(&legal_slots(b, side, screen, true, &steps, nav.refused, only_ok));
     if !only_ok {
         out[SLOTS..].copy_from_slice(&legal_forms(b, side, &steps, nav));
     }
@@ -536,7 +549,7 @@ pub fn scripted_pointer(b: &Battle, side: u8, layer: &Layer, nav: &Navigator) ->
         return -1;
     }
     let layout = &b.game_rules().custom_screen;
-    let legal = legal_slots(screen, true, &steps(screen, layer.cursor, layout), nav.refused, false);
+    let legal = legal_slots(b, side, screen, true, &steps(screen, layer.cursor, layout), nav.refused, false);
     let last = screen.selection().last().and_then(|&slot| screen.chip_in(slot, &s.folder)).map(|c| c.id);
     let pick = (0..SLOTS).find(|&i| {
         legal[i]

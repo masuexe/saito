@@ -947,7 +947,7 @@ fn encode_chips(v: &View, extra: &Extra, out: &mut Obs) {
         let cursor = extra.layer.map_or(0, |l| l.cursor);
         let choosing = screen.phase == Phase::Choosing && extra.layer.is_none_or(|l| !l.is_up());
         let steps = crate::act::steps(&screen, cursor, layout);
-        let legal = crate::act::legal_slots(&screen, choosing, &steps, extra.refused, extra.only_ok);
+        let legal = crate::act::legal_slots(b, v.me, &screen, choosing, &steps, extra.refused, extra.only_ok);
         let base = picks(b, v.me, &screen, None);
         let base_built = would_build(b, v.me, &base);
         let base_damage = hand_damage(&base_built);

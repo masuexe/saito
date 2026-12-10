@@ -546,7 +546,54 @@ fn the_rules_buttons_without_uses_can_be_pressed() {
         }
         println!("{game}: forms {seen:?}");
         assert!(seen.iter().any(|k| k.contains(wanted) && k != "darksoul"), "{game}: no {wanted} form taken: {seen:?}");
+        if game == "exe6" {
+            assert!(!seen.iter().any(|k| k.contains("beast-over")), "exe6: random screen picks must not enter beast-over: {seen:?}");
+        }
     }
+}
+
+/// EXE6's Beast Out button (slot 11) is legal while normal, and masked
+/// once the navi is tired (when pressing it would enter Beast Over); the
+/// observation's pointer flag agrees with `legal_screen`.
+#[test]
+fn beast_out_is_masked_while_tired_to_prevent_beast_over() {
+    use saito_battle::kinds::player::EmotionRole;
+    for seed in 1..20 {
+        let (mut b, layers) = at_the_custom_screen("exe6", seed);
+        let screen = b.custom.sides[1].screen.unwrap();
+        let beast_slot = (0..SLOTS).find(|&i| {
+            matches!(screen.slots[i].kind, SlotKind::Button { button, .. }
+                if b.content.defs.buttons.get(button.0 as usize).is_some_and(|d| d.name == "beast_out"))
+                && screen.slots[i].state == saito_battle::custom::screen::SlotState::Selectable
+        });
+        let Some(slot) = beast_slot else { continue };
+        let nav = Navigator::default();
+        let names = Names::of(&b.content);
+        let extra = Extra { layer: Some(layers[1]), ..Extra::default() };
+        let mut obs = Obs::new();
+
+        // While not tired, Beast Out is legal and encoded as pointer-legal.
+        assert_ne!(b.game_rules().emotion.role(b.custom.sides[1].emotion), Some(EmotionRole::Tired));
+        let legal_normal = act::legal_screen(&b, 1, &layers[1], &nav, false);
+        assert!(legal_normal[slot], "seed {seed}: beast_out should be legal when not tired");
+        observe::encode(&b, 1, &names, &extra, &mut obs);
+        let w = spec::chips::WIDTH;
+        assert_eq!(obs.sets[spec::SLOTS].x[slot * w + spec::chips::pointer], 1.0);
+
+        // Once tired (when slot 11 would enter Beast Over), Beast Out is masked out while OK stays legal.
+        let tired = (0u8..16)
+            .map(saito_battle::kinds::player::Emotion)
+            .find(|&e| b.game_rules().emotion.role(e) == Some(EmotionRole::Tired))
+            .expect("exe6 has a tired emotion");
+        b.custom.sides[1].emotion = tired;
+        let legal_tired = act::legal_screen(&b, 1, &layers[1], &nav, false);
+        assert!(!legal_tired[slot], "seed {seed}: beast_out must be masked while tired");
+        assert!(legal_tired[OK_SLOT as usize], "seed {seed}: OK must stay legal");
+        observe::encode(&b, 1, &names, &extra, &mut obs);
+        assert_eq!(obs.sets[spec::SLOTS].x[slot * w + spec::chips::pointer], 0.0);
+        return;
+    }
+    panic!("no exe6 seed had a selectable beast_out button on turn 1");
 }
 
 /// Fixed builds: every round's sides are of that many builds, made once
