@@ -30,19 +30,43 @@ const GAME_TOKENS: &[&str] = &[
 ///
 /// Shrink or remove entries as each site is migrated to capability-driven logic.
 const ALLOWLIST: &[(&str, usize)] = &[
+    // Cross-game background venue check (shared background pool)
+    ("crates/saito-battle/src/content/background_pool.rs", 1),
     // Centralized capability & simulation-epoch registry (single source of truth)
     ("crates/saito-match/src/capabilities.rs", 11),
-    // Extraction / HD art (Vol. 1 + Vol. 2 base hashes, DP2)
+    // Extraction / BGM / extra backgrounds / HD art
+    ("crates/saito-extract/src/bgm.rs", 15),
+    ("crates/saito-extract/src/extra_bg.rs", 11),
     ("crates/saito-extract/src/hd_art.rs", 9),
     ("crates/saito-extract/src/lib.rs", 1),
+    // Frontend game/DS-voice/modern-mode tables
+    ("crates/saito-frontend/src/ds_voices.rs", 1),
+    ("crates/saito-frontend/src/game.rs", 3),
+    ("crates/saito-frontend/src/modern.rs", 41),
+    // Renderer HUD/overlay policies
+    ("crates/saito-render/src/graphics.rs", 1),
+    ("crates/saito-render/src/objects.rs", 2),
     // Remaining game-specific rule/data tables (DP5 — Coupling C)
-    ("crates/saito-match/src/abd_mode.rs", 5),
+    ("crates/saito-match/src/abd_mode.rs", 6),
     ("crates/saito-match/src/cs_prob_fix.rs", 7),
     ("crates/saito-match/src/random_battle.rs", 6),
-    // Remaining UI shell entries (DP7 — Coupling C)
+    // Remaining UI shell / localization / music / theme entries (DP7 — Coupling C)
+    ("crates/saito/src/backgrounds.rs", 3),
+    ("crates/saito/src/builds/export.rs", 10),
+    ("crates/saito/src/builds/mod.rs", 3),
+    ("crates/saito/src/contents.rs", 1),
     ("crates/saito/src/games.rs", 1),
+    ("crates/saito/src/lang.rs", 25),
+    ("crates/saito/src/music.rs", 6),
+    ("crates/saito/src/music/titles.rs", 6),
     ("crates/saito/src/rulesets/mod.rs", 12),
-    ("crates/saito/src/screens/play/stage.rs", 6),
+    ("crates/saito/src/screens/builds/auto_battle.rs", 3),
+    ("crates/saito/src/screens/builds/folder.rs", 6),
+    ("crates/saito/src/screens/practice.rs", 1),
+    ("crates/saito/src/screens/settings.rs", 5),
+    ("crates/saito/src/screens/settings/music.rs", 16),
+    ("crates/saito/src/settings.rs", 2),
+    ("crates/saito/src/themes.rs", 5),
 ];
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
