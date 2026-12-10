@@ -958,7 +958,7 @@ dependencies = [
 
 [[package]]
 name = "saito-extract"
-version = "0.15.0"
+version = "0.17.0"
 dependencies = [
  "log",
  "m4a",
