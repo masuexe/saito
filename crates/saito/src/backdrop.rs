@@ -201,9 +201,22 @@ mod native {
     impl BackdropPlayer {
         /// Spawn a player for `source`, returning `None` if the file or MP4 track cannot be opened.
         pub fn start(source: BackdropSource) -> Option<Self> {
-            let (file, base_offset, mp4_size) = open_mp4_slice(&source).ok()?;
-            let track = parse_mp4_video_track(&file, base_offset, mp4_size).ok()?;
+            let (file, base_offset, mp4_size) = match open_mp4_slice(&source) {
+                Ok(v) => v,
+                Err(why) => {
+                    log::warn!("backdrop: failed to open {source:?}: {why}");
+                    return None;
+                }
+            };
+            let track = match parse_mp4_video_track(&file, base_offset, mp4_size) {
+                Ok(t) => t,
+                Err(why) => {
+                    log::warn!("backdrop: failed to parse MP4 track in {source:?}: {why}");
+                    return None;
+                }
+            };
             if track.samples.is_empty() {
+                log::warn!("backdrop: empty video track in {source:?}");
                 return None;
             }
             let control = Arc::new(Control {

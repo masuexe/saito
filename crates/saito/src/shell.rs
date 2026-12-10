@@ -1874,13 +1874,24 @@ impl App {
     /// else said (a collection that lacks some is told as the games' notice: `Notice::Incomplete`).
     fn source_chosen(&mut self, folder: std::path::PathBuf) {
         let keep_copies = !saito_dialogs::FOLDERS_READ_AGAIN;
+        let mut save_collection_dir = !keep_copies;
         let accepted = match saito_extract::Install::at(&folder) {
             Some(install) => self.shell.games.import_collection(install, &folder, keep_copies),
             None => {
+                let mut backdrop_ok = false;
+                if let Some(backdrop) = saito_extract::backdrop::find_backdrop_in_folder(&folder) {
+                    match saito_extract::backdrop::stow_backdrop(&backdrop, &crate::games::copies()) {
+                        Ok(_) => {
+                            backdrop_ok = true;
+                            save_collection_dir = false;
+                        }
+                        Err(why) => crate::errors::log("keeping the Legacy Collection's animated backdrop", &why),
+                    }
+                }
                 if keep_copies {
                     let _ = saito_files::remove_dir_all(&folder);
                 }
-                false
+                backdrop_ok
             }
         };
         if !accepted {
@@ -1890,9 +1901,14 @@ impl App {
             }
             return;
         }
-        if !keep_copies {
+        if save_collection_dir {
             self.shell.settings.add_legacy_collection(folder);
             self.shell.save_settings();
+        }
+        self.shell.looks.reset_backdrop_retry();
+        if !self.shell.still {
+            let source = self.shell.games.backdrop_source();
+            self.shell.looks.sync_backdrop_source(&self.shell.ui(), source);
         }
         let shown = self.shell.screen;
         if shown == ScreenId::Settings {

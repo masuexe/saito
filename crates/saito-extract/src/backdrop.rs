@@ -104,6 +104,80 @@ pub fn read_backdrop_mp4(source: &BackdropSource) -> io::Result<Vec<u8>> {
     }
 }
 
+/// Validate a transferred/stowed `backdrop.mp4` copy (`name == BACKDROP_COPY_FILE`, valid MP4 `ftyp` header,
+/// and within [`MAX_VIDEO_BYTES`]).
+pub fn is_valid_backdrop_copy(name: &str, bytes: &[u8]) -> bool {
+    name == BACKDROP_COPY_FILE
+        && bytes.len() >= 16
+        && (bytes.len() as u64) <= MAX_VIDEO_BYTES
+        && &bytes[4..8] == b"ftyp"
+}
+
+/// Extract the animated backdrop MP4 from `source` and stow it as `backdrop.mp4` inside `dir`.
+pub fn stow_backdrop(source: &BackdropSource, dir: &Path) -> io::Result<PathBuf> {
+    let mp4 = read_backdrop_mp4(source)?;
+    let dst = dir.join(BACKDROP_COPY_FILE);
+    saito_files::stow(&dst, mp4)?;
+    Ok(dst)
+}
+
+/// Case-insensitively find a file named `target` directly inside `dir`.
+fn find_file_in_dir(dir: &Path, target: &str) -> Option<PathBuf> {
+    let exact = dir.join(target);
+    if saito_files::is_file(&exact) {
+        return Some(exact);
+    }
+    let read = saito_files::read_dir(dir).ok()?;
+    for entry in read.flatten() {
+        let path = entry.path();
+        if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(target)) && saito_files::is_file(&path) {
+            return Some(path);
+        }
+    }
+    None
+}
+
+/// Search `folder` (its common Legacy Collection paths and immediate subfolders, matching filenames
+/// case-insensitively) for a valid `v1.dat`, `v2.dat`, or `backdrop.mp4`.
+pub fn find_backdrop_in_folder(folder: &Path) -> Option<BackdropSource> {
+    let mut dirs = vec![
+        folder.join("launcher").join("data"),
+        folder.join("exe").join("data"),
+        folder.join("exe"),
+        folder.join("data"),
+        folder.to_path_buf(),
+    ];
+    if let Ok(read) = saito_files::read_dir(folder) {
+        let mut subdirs: Vec<PathBuf> = read.flatten().map(|e| e.path()).filter(|p| saito_files::is_dir(p)).collect();
+        subdirs.sort();
+        for sub in subdirs {
+            dirs.push(sub.join("launcher").join("data"));
+            dirs.push(sub.join("exe").join("data"));
+            dirs.push(sub.join("exe"));
+            dirs.push(sub.join("data"));
+            dirs.push(sub);
+        }
+    }
+    for dir in &dirs {
+        for name in [V1_FILE, V2_FILE] {
+            if let Some(path) = find_file_in_dir(dir, name)
+                && find_backdrop_in_v_dat(&path).ok().flatten().is_some()
+            {
+                return Some(BackdropSource::VDat(path));
+            }
+        }
+    }
+    for dir in &dirs {
+        if let Some(path) = find_file_in_dir(dir, BACKDROP_COPY_FILE) {
+            let source = BackdropSource::Mp4(path);
+            if read_backdrop_mp4(&source).is_ok() {
+                return Some(source);
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,5 +223,27 @@ mod tests {
         let raw = fake_v_dat(&[(0xdead_beef, b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00")]);
         let mut cursor = Cursor::new(raw);
         assert_eq!(find_backdrop_in_reader(&mut cursor).unwrap(), None);
+    }
+
+    #[test]
+    fn finds_and_stows_backdrop_from_folder_case_insensitively() {
+        let dir = tempfile::tempdir().unwrap();
+        let mp4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom";
+        let vdat = fake_v_dat(&[(BACKDROP_HASH, mp4)]);
+        let path = dir.path().join("Vol2").join("V2.DAT");
+        saito_files::create_dir_all(path.parent().unwrap()).unwrap();
+        saito_files::write(&path, &vdat).unwrap();
+
+        let found = find_backdrop_in_folder(dir.path()).expect("should find V2.DAT inside subfolder");
+        assert_eq!(found, BackdropSource::VDat(path));
+
+        let dst_dir = tempfile::tempdir().unwrap();
+        let stowed = stow_backdrop(&found, dst_dir.path()).unwrap();
+        assert_eq!(stowed, dst_dir.path().join(BACKDROP_COPY_FILE));
+        let bytes = saito_files::read(&stowed).unwrap();
+        assert_eq!(bytes, mp4);
+        assert!(is_valid_backdrop_copy(BACKDROP_COPY_FILE, &bytes));
+        assert!(!is_valid_backdrop_copy("other.mp4", &bytes));
+        assert!(!is_valid_backdrop_copy(BACKDROP_COPY_FILE, b"not an mp4 at all!!"));
     }
 }
