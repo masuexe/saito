@@ -851,3 +851,52 @@ msgstr "コレクションから抽出した動的背景を、UI カラーに合
 
 msgid "Requires Legacy Collection video data (v1.dat or v2.dat)."
 msgstr "コレクションの動画データ（v1.dat または v2.dat）が必要です。"
+
+msgid "Battle"
+msgstr "バトル表示"
+
+msgid "Data & Assets"
+msgstr "データと素材"
+
+msgid "Interface"
+msgstr "インターフェース"
+
+msgid "Window & performance"
+msgstr "ウィンドウとパフォーマンス"
+
+msgid "General display"
+msgstr "一般表示"
+
+msgid "Game-specific"
+msgstr "タイトル別"
+
+msgid "Background music"
+msgstr "BGM"
+
+msgid "Game audio"
+msgstr "タイトル別オーディオ"
+
+msgid "Control options"
+msgstr "操作オプション"
+
+msgid "Touch controls"
+msgstr "タッチ操作"
+
+msgid "Game assets"
+msgstr "ゲーム素材"
+
+msgid "Storage & export"
+msgstr "ストレージとエクスポート"
+
+msgid "Search settings…"
+msgstr "設定を検索…"
+
+msgid "No matching settings"
+msgstr "一致する設定がありません"
+
+msgid "Try another keyword such as BGM, ROM, delay, or controls."
+msgstr "BGM・ROM・遅延・操作など別のキーワードをお試しください。"
+
+msgid "{n} match"
+msgid_plural "{n} matches"
+msgstr[0] "{n} 件一致"
