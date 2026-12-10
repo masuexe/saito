@@ -996,3 +996,164 @@ fn exe1_cracked_panels_break_on_step_off_and_broken_panels_mend_after_900f() {
     }
     assert_eq!(b.field.panel(2, 2).unwrap().kind, roles.normal, "(2,2) broken panel must mend after 900f");
 }
+
+#[test]
+fn exe1_three_stage_buster_charge_and_spark_parity() {
+    use saito_battle::sound::SoundCue;
+
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+    let hold_b = [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()];
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    let sprite_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let sound_name = |cue: &SoundCue| -> Option<&str> {
+        match cue {
+            SoundCue::Effect(id) => content.assets.sounds.get(id.0 as usize).map(String::as_str),
+            _ => None,
+        }
+    };
+
+    // 1. Default Lv.5 buster stats map to 0-based `4` in `NaviStats` (displayed as `5` in build overview).
+    {
+        let b0 = open_custom_screen(&content, &base, &base, 1);
+        assert_eq!((b0.stats[0].attack, b0.stats[0].rapid, b0.stats[0].charge), (4, 4, 4));
+    }
+
+    // 2. Charge Lv.1 (`buster_charge = 1`, raw `0`) disables charging across all 4 Armors and fires on B press.
+    for armor in ["normal", "heat", "aqua", "wood"] {
+        let mut s0 = base.clone();
+        builds.take_preset(&content, &mut s0, "armor", armor).unwrap();
+        s0.set_fact(&content, "buster_charge", &[Fact::Value(Value::Int(1))]).unwrap();
+        let mut b = open_custom_screen(&content, &s0, &base, 11);
+        confirm_into_fight(&mut b, &[]);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        let p1 = b.player(1).unwrap();
+        let hp_before = b.objects.get(p1).hp;
+        assert!(b.actors.get(a0).charge_shot.is_none(), "Charge Lv.1 ({armor}) must disable charge_shot");
+        for _ in 0..20 {
+            b.tick(&hold_b, TickEvents { link_closed: true, ..Default::default() });
+            assert_eq!(b.actors.get(a0).charge_level, 0, "Charge Lv.1 ({armor}) must never enter charge");
+            assert!(b.actors.get(a0).charge_glow.is_none(), "Charge Lv.1 ({armor}) must never spawn charge glow");
+        }
+        assert_eq!(hp_before - b.objects.get(p1).hp, 5, "Charge Lv.1 ({armor}) must fire uncharged 1x buster on press");
+    }
+
+    // 3. Exact 3-stage timing across Charge Lv.2..=5 (`AREE` `BusterChargeIncTable` `[0, 262, 327, 436, 655, 655]`):
+    //    - Ticks 1..=10: level 0, no glow
+    //    - Ticks 11..=half-1: level 1, glow anim 0, SFX 0xB5 plays ONCE on tick 11
+    //    - Ticks half..=full-1: level 2, glow anim 1, no extra SFX
+    //    - Ticks full+: level 3, glow anim 2, no extra SFX
+    for (charge_lv, half_tick, full_tick) in [(2i64, 136u16, 261u16), (3, 111, 211), (4, 86, 161), (5, 61, 111)] {
+        let mut s0 = base.clone();
+        s0.set_fact(&content, "buster_charge", &[Fact::Value(Value::Int(charge_lv))]).unwrap();
+        let mut b = open_custom_screen(&content, &s0, &base, 20 + charge_lv as u32);
+        confirm_into_fight(&mut b, &[]);
+        let p0 = b.player(0).unwrap();
+        let a0 = b.objects.get(p0).actor.unwrap();
+        let mut charge_sfx_ticks = Vec::new();
+        for tick in 1..=(full_tick + 5) {
+            b.tick(&hold_b, TickEvents { link_closed: true, ..Default::default() });
+            for cue in b.sound_cues() {
+                if sound_name(&cue) == Some("buster-charge") {
+                    charge_sfx_ticks.push(tick);
+                }
+            }
+            let lv = b.actors.get(a0).charge_level;
+            let glow = b.actors.get(a0).charge_glow;
+            if tick <= 10 {
+                assert_eq!(lv, 0, "Lv.{charge_lv} tick {tick}: level must be 0");
+                assert!(glow.is_none(), "Lv.{charge_lv} tick {tick}: no glow during 10f hold delay");
+            } else if tick < half_tick {
+                assert_eq!(lv, 1, "Lv.{charge_lv} tick {tick}: level must be 1 (Stage 1)");
+                let g = glow.expect("Stage 1 glow must be active");
+                assert_eq!(b.objects.get(g).anim, 0, "Lv.{charge_lv} tick {tick}: Stage 1 glow must use anim 0");
+            } else if tick < full_tick {
+                assert_eq!(lv, 2, "Lv.{charge_lv} tick {tick}: level must be 2 (Stage 2 half)");
+                let g = glow.expect("Stage 2 glow must be active");
+                assert_eq!(b.objects.get(g).anim, 1, "Lv.{charge_lv} tick {tick}: Stage 2 glow must use anim 1");
+            } else {
+                assert_eq!(lv, 3, "Lv.{charge_lv} tick {tick}: level must be 3 (Stage 3 full)");
+                let g = glow.expect("Stage 3 glow must be active");
+                assert_eq!(b.objects.get(g).anim, 2, "Lv.{charge_lv} tick {tick}: Stage 3 glow must use anim 2");
+            }
+        }
+        assert_eq!(
+            charge_sfx_ticks,
+            vec![11],
+            "Lv.{charge_lv}: SFX 0xB5 (`buster-charge`) must play once on tick 11 and never on half/full transition"
+        );
+    }
+
+    // 4. Exact multipliers (`1x` / `8x` / `16x`) & hit sparks (`hit-spark a0`, `charge-spark a0`, `charge-spark a1`):
+    for (atk, hold_ticks, expected_dmg, expected_spark, expected_anim) in [
+        (5i64, 25u16, 5u16, "hit-spark", 0u8),
+        (5, 61, 40, "charge-spark", 0),
+        (5, 111, 80, "charge-spark", 1),
+        (3, 61, 24, "charge-spark", 0),
+        (3, 111, 48, "charge-spark", 1),
+        (1, 61, 8, "charge-spark", 0),
+        (1, 111, 16, "charge-spark", 1),
+    ] {
+        let mut s0 = base.clone();
+        s0.set_fact(&content, "buster_attack", &[Fact::Value(Value::Int(atk))]).unwrap();
+        let mut b = open_custom_screen(&content, &s0, &base, 50);
+        confirm_into_fight(&mut b, &[]);
+        let p1 = b.player(1).unwrap();
+        let hp_before = b.objects.get(p1).hp;
+        for _ in 0..hold_ticks {
+            b.tick(&hold_b, TickEvents { link_closed: true, ..Default::default() });
+        }
+        let mut saw_spark = false;
+        for _ in 0..30 {
+            b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+            for r in b.objects.in_order() {
+                let sp = b.objects.sprite(r);
+                if sprite_name(sp) == Some(expected_spark) {
+                    assert_eq!(
+                        b.objects.get(r).anim, expected_anim,
+                        "atk={atk} hold={hold_ticks}: `{expected_spark}` must play anim {expected_anim}"
+                    );
+                    assert_eq!(sp.look.palette, 0, "atk={atk} hold={hold_ticks}: `{expected_spark}` must use palette 0");
+                    saw_spark = true;
+                }
+            }
+        }
+        assert_eq!(
+            hp_before - b.objects.get(p1).hp,
+            expected_dmg,
+            "atk={atk} hold={hold_ticks} must deal {expected_dmg} Null damage"
+        );
+        assert!(saw_spark, "atk={atk} hold={hold_ticks} must spawn `{expected_spark}` anim {expected_anim}");
+    }
+
+    // 5. Charged Shot is ALWAYS Null regardless of shooter's equipped Armor (`AREE 0x080711DC`):
+    //    Shooting a Heat/Aqua/Wood Armor target halves both 8x (40 -> 20) and 16x (80 -> 40) even from weakness Armor.
+    for (shooter_armor, target_armor) in [("heat", "wood"), ("aqua", "heat"), ("wood", "aqua")] {
+        let mut s0 = base.clone();
+        builds.take_preset(&content, &mut s0, "armor", shooter_armor).unwrap();
+        let mut s1 = base.clone();
+        builds.take_preset(&content, &mut s1, "armor", target_armor).unwrap();
+        for (hold_ticks, expected_dmg) in [(61u16, 20u16), (111, 40)] {
+            let mut b = open_custom_screen(&content, &s0, &s1, 99);
+            confirm_into_fight(&mut b, &[]);
+            let p1 = b.player(1).unwrap();
+            let hp_before = b.objects.get(p1).hp;
+            for _ in 0..hold_ticks {
+                b.tick(&hold_b, TickEvents { link_closed: true, ..Default::default() });
+            }
+            for _ in 0..30 {
+                b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
+            }
+            assert_eq!(
+                hp_before - b.objects.get(p1).hp,
+                expected_dmg,
+                "{shooter_armor} shooter vs {target_armor} target at hold={hold_ticks} must remain Null (halved to {expected_dmg})"
+            );
+        }
+    }
+}

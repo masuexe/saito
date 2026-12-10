@@ -82,6 +82,11 @@ pub struct WeaponDef {
     /// Ticks to a full charge by Charge stat (past the original's five,
     /// what the game reads on into).
     pub charge_ticks: Vec<u16>,
+    /// Optional ticks to a half-charge stage by Charge stat (empty for
+    /// standard 2-stage weapons; non-zero enables 3-stage charging where
+    /// `charge_level` reaches 2 at `half_charge_ticks` and 3 at `charge_ticks`,
+    /// matching EXE1's 1x / 8x / 16x accumulator tiers).
+    pub half_charge_ticks: Vec<u16>,
     /// The instant effect its action (the instant chips' action) runs: a
     /// chip's (the arm chips' weapons'), or one no chip has (TenguCross's
     /// wind).
@@ -1318,6 +1323,17 @@ impl Defs {
                     .collect::<Result<_, _>>()?,
                 other => return Err(what(format!("`charge_ticks` is {other:?}, not a list"))),
             };
+            let half_charge_ticks: Vec<u16> = match d.spec.field("half_charge_ticks") {
+                Data::Nil => Vec::new(),
+                Data::List(items) => items
+                    .iter()
+                    .map(|t| match t {
+                        Data::Int(i) if (0..=0xFFFF).contains(i) => Ok(*i as u16),
+                        other => Err(what(format!("`half_charge_ticks` holds {other:?}, not a tick count"))),
+                    })
+                    .collect::<Result<_, _>>()?,
+                other => return Err(what(format!("`half_charge_ticks` is {other:?}, not a list"))),
+            };
             let flag = |field: &str| -> Result<bool, ContentError> {
                 match d.spec.field(field) {
                     Data::Nil => Ok(false),
@@ -1358,6 +1374,7 @@ impl Defs {
                 key: d.key.clone(),
                 setup,
                 charge_ticks,
+                half_charge_ticks,
                 instant,
                 instant_waits: flag("instant_waits")?,
                 sticky: flag("sticky")?,

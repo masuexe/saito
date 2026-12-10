@@ -599,6 +599,9 @@ declare extern type Object with
     charge_level: number
     charge_source: number
     charge_counter: number
+    -- Latched charge level when a B charge was released (for 3-stage weapons
+    -- such as EXE1's: 2 = half 8x, 3 = full 16x; 0 = uncharged).
+    charge_released: number
     -- Writable: EXE4's rapid presses (AIData +0x12, +0x11), the B presses
     -- counted toward a form's `rapid_presses` and the ticks left for the
     -- next (the forced charged shot clears both as it ends).
@@ -2300,6 +2303,9 @@ export type WeaponSpec = {
     -- Ticks to a full charge, by Charge stat 0 to 7 (past 4, what the
     -- original reads on into: the next routine's row).
     charge_ticks: { number },
+    -- Optional ticks to a half-charge stage by Charge stat (enables 3-stage
+    -- charging where `charge_level` reaches 2 at half and 3 at full).
+    half_charge_ticks: { number }?,
     -- `off_80117D4[n]`: prepare the attack, name its action (an `Action`).
     -- A weapon with an `instant` effect names none: the instant chips'
     -- action runs it. None only for an A-charge that is its chip

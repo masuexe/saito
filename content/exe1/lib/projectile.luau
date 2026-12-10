@@ -13,8 +13,8 @@ local mod = linear.make(projectile_obj.kind, buster_rules.recovery)
 mod.variant = common.variant
 
 mod.variants = {
-    -- AREE `Atk12_BusterCannonShot` (`0x080711E0`) uses identical `ColAttr[1]` for uncharged Buster, Charged Shot, and
-    -- Cannon; `Act00_TickAndIntake` (`0x08056E3C`) / `Act00_Hurt` (`0x080566E6`) flinch + mercy-flash on any nonzero hit.
+    -- AREE `Atk12_BusterCannonShot` (`0x080711DC`): Buster, 8x half-charge, 16x full-charge, and Cannon are all Null (`elem = 0`)
+    -- with identical `ColAttr[1]`; sparks come from `Atk12_Cfg[1..3]` -> `Fx00[25]` (`hit-spark`), `Fx00[7]` (`Spr 0xD9 a0`), `Fx00[8]` (`Spr 0xD9 a1`).
     buster = common.variant {
         id = "buster",
         collision = { is = collision.attack, hits = collision.ally_and_obstacle },
@@ -22,33 +22,19 @@ mod.variants = {
         element = "null",
         spark = sparks.plain,
     },
-    charged_null = common.variant {
-        id = "charged-null",
+    charged_half = common.variant {
+        id = "charged-half",
         collision = { is = collision.attack, hits = collision.ally_and_obstacle },
         hit_mod = 2,
         element = "null",
         spark = sparks.charge,
     },
-    charged_fire = common.variant {
-        id = "charged-fire",
+    charged_full = common.variant {
+        id = "charged-full",
         collision = { is = collision.attack, hits = collision.ally_and_obstacle },
         hit_mod = 2,
-        element = "fire",
-        spark = sparks.fire,
-    },
-    charged_aqua = common.variant {
-        id = "charged-aqua",
-        collision = { is = collision.attack, hits = collision.ally_and_obstacle },
-        hit_mod = 2,
-        element = "aqua",
-        spark = sparks.aqua,
-    },
-    charged_wood = common.variant {
-        id = "charged-wood",
-        collision = { is = collision.attack, hits = collision.ally_and_obstacle },
-        hit_mod = 2,
-        element = "wood",
-        spark = sparks.wood,
+        element = "null",
+        spark = sparks.charge_full,
     },
     cannon = common.variant {
         id = "cannon-shot",

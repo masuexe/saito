@@ -30,7 +30,8 @@ local function tick(me: Object)
     if navi.charge_source ~= state.source or navi.charge_level == 0 then
         return finish(me, navi)
     end
-    me.anim = if navi.charge_level == 2 then 2 else 0
+    -- AREE `Act00_ChargeTick` (`0x08056CEE`): `Atk0B->anim` = tier (`0` charging `<0x8000`, `1` half `8x`, `2` full `16x`).
+    me.anim = math.clamp(navi.charge_level - 1, 0, 2)
     me.pos = navi.pos
     me:update_sprite()
 end

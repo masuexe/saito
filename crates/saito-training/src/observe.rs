@@ -416,7 +416,7 @@ fn encode_general(v: &View, extra: &Extra, out: &mut Obs) {
     if let Some(r) = own {
         row[general::own_hp..general::own_hp + 3].copy_from_slice(&hp(r));
         if let Some(a) = b.objects.get(r).actor.map(|a| b.actors.get(a)) {
-            one_hot(row, general::own_charge, 3, a.charge_level as usize);
+            one_hot(row, general::own_charge, 3, (a.charge_level as usize).min(2));
             one_hot(row, general::own_charge + 3, 3, a.charge_source as usize);
             row[general::own_charge + 6] = clip(a.charge_counter as f32 / 200.0, 0.0, 2.0);
         }
@@ -429,7 +429,7 @@ fn encode_general(v: &View, extra: &Extra, out: &mut Obs) {
             && a.charge_glow.is_some_and(|g| b.objects.is_allocated(g) && b.visible_to(g, v.me))
         {
             row[general::other_charge] = 1.0;
-            one_hot(row, general::other_charge + 1, 3, a.charge_level as usize);
+            one_hot(row, general::other_charge + 1, 3, (a.charge_level as usize).min(2));
         }
     }
     let s = &b.stats[v.me as usize];
