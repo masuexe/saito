@@ -113,7 +113,14 @@ export global PlayView {
     // DELETE act on): its row, and its overview. A build whose file doesn't read as one (not `readable`)
     // can only be deleted.
     in property <[BuildEntry]> builds;
+    in property <int> total-builds;
     in property <int> chosen;
+    in property <bool> has-chosen;
+    in property <bool> search-open;
+    in property <string> search;
+    in property <[BuildEntry]> change-builds;
+    in property <int> change-chosen;
+    in property <string> change-search;
     in property <BuildEntry> build;
     in property <BuildSheet> sheet;
     in property <bool> readable;
@@ -1897,13 +1904,13 @@ export component PlayScreen inherits Page {
     property <length> row-y: Theme.phone ? 188px : root.message-y - 6px - 40px;
     property <length> sheet-height: max(540px, root.row-y - 16px);
     property <length> more-width: 40px;
-    property <bool> none: PlayView.builds.length == 0;
-    property <bool> usable: PlayView.chosen >= 0 && !root.none && PlayView.readable;
+    property <bool> none: PlayView.total-builds == 0;
+    property <bool> usable: PlayView.has-chosen && !root.none && PlayView.readable;
     title: PlayView.part == PlayPart.spectate ? I18n.upper(@tr("Spectate")) : PlayView.part == PlayPart.lobby ? I18n.upper(@tr("Lobby")) : I18n.upper(@tr("Play"));
     back: PlayView.part == PlayPart.builds ? I18n.upper(@tr("Menu")) : I18n.upper(@tr("Play"));
     hints: PlayView.part == PlayPart.spectate ? [] : PlayView.part == PlayPart.lobby ? (PlayView.waiting ? root.hints-waiting : root.hints-lobby) : root.hints-builds;
     // (The builds of the game while they show; active spectator count in lobby/spectate.)
-    status: PlayView.part == PlayPart.builds ? @tr("{n} build" | "{n} builds" % PlayView.builds.length) : PlayView.part == PlayPart.spectate ? (PlayView.watch-spectators > 0 ? @tr("{} watching", PlayView.watch-spectators) : "") : (PlayView.spectators > 0 ? @tr("{} watching", PlayView.spectators) : "");
+    status: PlayView.part == PlayPart.builds ? (PlayView.search != "" ? "\{PlayView.builds.length} / \{PlayView.total-builds}" : @tr("{n} build" | "{n} builds" % PlayView.total-builds)) : PlayView.part == PlayPart.spectate ? (PlayView.watch-spectators > 0 ? @tr("{} watching", PlayView.watch-spectators) : "") : (PlayView.spectators > 0 ? @tr("{} watching", PlayView.spectators) : "");
 
     // ---- The builds, what is done with them, and the row that makes a link ----
     // (One conditional a part, and what differs on a phone by its place and by `visible`: each conditional is a
@@ -1918,6 +1925,11 @@ export component PlayScreen inherits Page {
         // on a row opens its menu); on a phone the chosen one in a box, which opens them as a sheet.
         Arrive {
             order: 0;
+            property <length> top-x: Theme.sideways ? 12px : 0px;
+            property <length> top-y: Theme.sideways ? 12px : 0px;
+            property <length> top-w: Theme.phone ? root.body-width : root.list-width - (Theme.sideways ? 24px : 0px);
+            property <bool> searching: !Theme.phone && !root.none && PlayView.search-open;
+
             PanelBack {
                 x: 0;
                 y: 0;
@@ -1928,12 +1940,54 @@ export component PlayScreen inherits Page {
             }
 
             Button {
-                x: Theme.sideways ? 12px : 0px;
-                y: Theme.sideways ? 12px : 0px;
-                width: Theme.phone ? root.body-width : self.natural-width;
+                x: parent.top-x;
+                y: parent.top-y;
+                width: Theme.phone ? root.body-width : parent.searching ? 40px : self.natural-width;
+                tight: parent.searching;
                 nav: "new";
-                text: Theme.phone ? I18n.upper(@tr("+ New / Import build")) : I18n.upper(@tr("+ New build"));
+                text: Theme.phone ? I18n.upper(@tr("+ New / Import build")) : parent.searching ? "+" : I18n.upper(@tr("+ New build"));
                 kind: root.none ? ButtonKind.main : ButtonKind.normal;
+            }
+
+            // Plan C collapsible build list search (S-296): stays tucked away as a ghost button until activated or Ctrl+F / `/`.
+            Button {
+                x: parent.top-x + parent.top-w - self.width;
+                y: parent.top-y;
+                height: 40px;
+                width: self.natural-width;
+                compact: Theme.sideways;
+                tight: Theme.sideways;
+                kind: ButtonKind.ghost;
+                visible: !Theme.phone && !root.none && !parent.searching;
+                enabled: !Theme.phone && !root.none && !parent.searching;
+                nav: !Theme.phone && !root.none && !parent.searching ? "search.open" : "";
+                text: I18n.upper(@tr("Search"));
+            }
+
+            search-close := Button {
+                x: parent.top-x + parent.top-w - self.width;
+                y: parent.top-y;
+                height: 40px;
+                width: 36px;
+                compact: true;
+                tight: true;
+                kind: ButtonKind.ghost;
+                visible: parent.searching;
+                enabled: parent.searching;
+                nav: parent.searching ? "search.close" : "";
+                text: "×";
+            }
+
+            Field {
+                x: parent.top-x + 48px;
+                y: parent.top-y;
+                width: max(80px, search-close.x - self.x - 6px);
+                height: 40px;
+                visible: parent.searching;
+                enabled: parent.searching;
+                nav: parent.searching ? "search" : "";
+                text: PlayView.search;
+                placeholder: @tr("Search builds");
             }
 
             list := ListView {
@@ -1941,7 +1995,7 @@ export component PlayScreen inherits Page {
                 y: Theme.sideways ? 64px : 52px;
                 width: root.list-width - (Theme.sideways ? 8px : 0px);
                 height: Theme.sideways ? root.body-height - self.y - 48px : root.sheet-height - self.y;
-                visible: !Theme.phone;
+                visible: !Theme.phone && PlayView.builds.length > 0;
                 nav: "builds";
                 count: Theme.phone ? 0 : PlayView.builds.length;
                 row-height: 52px;
@@ -1956,6 +2010,35 @@ export component PlayScreen inherits Page {
                     nav: list.nav;
                     nav-index: self.at;
                     menu: true;
+                }
+            }
+
+            if !Theme.phone && !root.none && PlayView.builds.length == 0: Rectangle {
+                x: list.x;
+                y: list.y;
+                width: list.width;
+                height: list.height;
+
+                Text {
+                    x: 16px;
+                    y: parent.height / 2 - 36px;
+                    width: parent.width - 32px;
+                    height: 22px;
+                    text: @tr("No matching builds");
+                    color: Theme.dim;
+                    font-family: Theme.body;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                Button {
+                    x: (parent.width - self.width) / 2;
+                    y: parent.height / 2;
+                    compact: true;
+                    kind: ButtonKind.ghost;
+                    nav: "search.clear";
+                    text: I18n.upper(@tr("Clear search"));
                 }
             }
 
@@ -2140,7 +2223,7 @@ export component PlayScreen inherits Page {
                 visible: !Theme.phone && !root.none;
                 nav: "delete";
                 text: PlayView.chosen-external ? PlayView.locate-word : PlayView.delete-word;
-                enabled: !Theme.phone && !root.none && PlayView.chosen >= 0 && (!PlayView.chosen-external || !Theme.web);
+                enabled: !Theme.phone && !root.none && PlayView.has-chosen && (!PlayView.chosen-external || !Theme.web);
             }
 
             more-btn := Button {
@@ -2152,7 +2235,7 @@ export component PlayScreen inherits Page {
                 visible: Theme.phone && !root.none;
                 nav: "more";
                 text: "⋯";
-                enabled: Theme.phone && !root.none && PlayView.chosen >= 0;
+                enabled: Theme.phone && !root.none && PlayView.has-chosen;
             }
         }
 
@@ -4022,26 +4105,53 @@ export component PlayOverlay inherits Rectangle {
     // Another build for the lobby: the player's builds of the game.
     if PlayView.changing: change := DialogFrame {
         // (Four rows shown on a phone held sideways, five elsewhere.)
-        property <length> list-height: Theme.sideways ? 216px : 268px;
+        property <length> search-h: Theme.sideways ? 36px : 40px;
+        property <length> list-y: self.search-h + 8px;
+        property <length> list-height: Theme.sideways ? 180px : 268px;
         title: @tr("Change build");
         panel-width: 460px;
-        content-height: self.list-height + 54px;
-        list := ListView {
+        content-height: self.list-y + self.list-height + 54px;
+
+        Field {
             x: 0;
             y: 0;
             width: change.inner-width;
+            height: change.search-h;
+            nav: "change.search";
+            text: PlayView.change-search;
+            placeholder: @tr("Search builds");
+        }
+
+        if PlayView.change-builds.length == 0 && PlayView.total-builds > 0: Text {
+            x: 16px;
+            y: change.list-y;
+            width: change.inner-width - 32px;
             height: change.list-height;
+            text: @tr("No matching builds");
+            color: Theme.dim;
+            font-family: Theme.body;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        list := ListView {
+            x: 0;
+            y: change.list-y;
+            width: change.inner-width;
+            height: change.list-height;
+            visible: PlayView.change-builds.length > 0;
             nav: "change.builds";
-            count: PlayView.builds.length;
+            count: PlayView.change-builds.length;
             row-height: 52px;
-            chosen: PlayView.chosen;
+            chosen: PlayView.change-chosen;
             for slot in list.shown: BuildRow {
                 property <int> at: list.first + slot;
                 x: 0;
                 y: self.at * list.pitch;
                 width: list.row-width;
                 height: list.row-height;
-                build: PlayView.builds[self.at];
+                build: PlayView.change-builds[self.at];
                 nav: list.nav;
                 nav-index: self.at;
             }
@@ -4049,7 +4159,7 @@ export component PlayOverlay inherits Rectangle {
 
         Button {
             x: change.inner-width - self.width;
-            y: change.list-height + 14px;
+            y: change.list-y + change.list-height + 14px;
             nav: "change.cancel";
             text: I18n.upper(@tr("Cancel"));
             kind: ButtonKind.ghost;

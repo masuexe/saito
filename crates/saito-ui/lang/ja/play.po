@@ -692,3 +692,17 @@ msgstr "許可"
 
 msgid "Control: {}"
 msgstr "操作タイプ：{}"
+
+# ---- Build list search (S-296) ----
+
+msgid "Search"
+msgstr "検索"
+
+msgid "Search builds"
+msgstr "ビルドを検索"
+
+msgid "No matching builds"
+msgstr "一致するビルドがありません"
+
+msgid "Clear search"
+msgstr "検索をクリア"

@@ -89,6 +89,58 @@ pub(super) struct Naming {
     version: usize,
 }
 
+/// Sanitize a build-search query string (strip control characters and cap length).
+pub(super) fn clean_search_query(text: &str) -> String {
+    text.chars()
+        .filter(|c| !c.is_control())
+        .take(crate::builds::search::MAX_QUERY_LEN)
+        .collect()
+}
+
+/// Filter `(name, status, ruleset, subpath)` build rows by `raw` query.
+/// Preserves original list order within each match-quality tier.
+fn filter_build_rows<'a>(
+    rows: impl ExactSizeIterator<Item = (&'a str, &'a str, &'a str, &'a str)>,
+    raw: &str,
+    fuzzy_multilang: bool,
+) -> Vec<usize> {
+    let query = crate::builds::search::Query::with_options(
+        raw,
+        crate::builds::search::SearchOptions { match_description: false, fuzzy_multilang },
+    );
+    if query.is_empty() {
+        return (0..rows.len()).collect();
+    }
+    let mut ranked: Vec<(crate::builds::search::Tier, usize)> = rows
+        .enumerate()
+        .filter_map(|(idx, (name, status, ruleset, subpath))| {
+            let secondary = [status, ruleset, subpath];
+            let tier = query.match_item(name, &secondary, None, &[]).or_else(|| {
+                (!fuzzy_multilang
+                    && secondary
+                        .iter()
+                        .any(|&s| !s.is_empty() && query.match_item(s, &[], None, &[]).is_some()))
+                .then_some(crate::builds::search::Tier::OtherLanguage)
+            })?;
+            Some((tier, idx))
+        })
+        .collect();
+    ranked.sort_by_key(|&(tier, _)| tier);
+    ranked.into_iter().map(|(_, idx)| idx).collect()
+}
+
+/// Filter `builds` by `raw` query across build name, status (navi), ruleset, and external subpath.
+/// Preserves original list order within each match-quality tier.
+pub(super) fn filter_build_indices(builds: &[crate::builds::shelf::Shelved], raw: &str, fuzzy_multilang: bool) -> Vec<usize> {
+    filter_build_rows(
+        builds
+            .iter()
+            .map(|b| (b.name(), b.row.status.as_str(), b.row.ruleset.as_str(), b.row.source_subpath.as_str())),
+        raw,
+        fuzzy_multilang,
+    )
+}
+
 /// The ruleset a new build of `kit`'s game is made for (NEW BUILD's, an import's): the game's first preset
 /// (Masters class), so creating a new build never inherits an arbitrary ruleset used for a previous fun/custom build.
 fn made_for_new(kit: &Kit) -> Option<saito_match::ruleset::Name> {
@@ -407,6 +459,9 @@ impl Play {
         if let (Some(game), Some(name)) = (self.builds_of.clone(), name) {
             shell.settings.remembered.insert(remembered_build(&game), name);
             shell.save_settings();
+            // Ensure a newly created, duplicated, or imported build isn't hidden by an old search filter.
+            self.build_search.clear();
+            self.build_search_open = false;
         }
         // (No build is chosen until they are read: then the one remembered is.)
         self.chosen = usize::MAX;
@@ -414,7 +469,17 @@ impl Play {
         match (self.builds.is_empty(), shell.scale.phone) {
             (true, _) => shell.nav.focus("new", 0),
             (false, true) => shell.nav.focus("build", 0),
-            (false, false) => shell.nav.focus("builds", self.chosen as i32),
+            (false, false) => {
+                if let Some(row) = self.visible_chosen() {
+                    shell.nav.focus("builds", row as i32);
+                } else if !self.visible_builds.is_empty() {
+                    shell.nav.focus("builds", 0);
+                } else if self.build_search_open {
+                    shell.nav.focus("search", 0);
+                } else {
+                    shell.nav.focus("new", 0);
+                }
+            }
         }
     }
 
@@ -721,7 +786,7 @@ impl Play {
 
 #[cfg(test)]
 mod tests {
-    use super::{MenuAction, build_menu_actions};
+    use super::{MenuAction, build_menu_actions, clean_search_query, filter_build_rows};
 
     /// S-113: New builds in EXE4, EXE5, and EXE6 always default to Masters (`preset:masters`), never inheriting
     /// whatever custom/fun ruleset was last selected on another build.
@@ -752,5 +817,30 @@ mod tests {
             build_menu_actions(true, true, false, true, false),
             vec![MenuAction::Practice, MenuAction::Duplicate, MenuAction::ExportTactic, MenuAction::ExportSav, MenuAction::Delete]
         );
+    }
+
+    #[test]
+    fn build_search_filters_and_ranks_by_name_then_secondary() {
+        let rows = [
+            ("格雷加 · 溜冰斩", "洛克人 · 就绪", "EXE6 锦标赛", ""),
+            ("Alpha Folder", "布鲁斯 · 就绪", "EXE6 无限制", "tournament/"),
+            ("Tournament Gregar", "洛克人 · 就绪", "EXE6 锦标赛", ""),
+        ];
+        // Empty query returns all rows in original order.
+        assert_eq!(filter_build_rows(rows.iter().copied(), "   ", true), vec![0, 1, 2]);
+        // Direct name match ("Tournament Gregar") ranks ahead of subpath match ("tournament/").
+        assert_eq!(filter_build_rows(rows.iter().copied(), "tournament", true), vec![2, 1]);
+        // Pinyin fuzzy match works when fuzzy_multilang is enabled.
+        assert_eq!(filter_build_rows(rows.iter().copied(), "glj", true), vec![0]);
+        // When fuzzy_multilang is disabled, pinyin does not match, but direct secondary match still works.
+        assert_eq!(filter_build_rows(rows.iter().copied(), "glj", false), Vec::<usize>::new());
+        assert_eq!(filter_build_rows(rows.iter().copied(), "布鲁斯", false), vec![1]);
+    }
+
+    #[test]
+    fn clean_search_query_strips_controls_and_caps_length() {
+        assert_eq!(clean_search_query("abc\n\t123"), "abc123");
+        let long = "a".repeat(crate::builds::search::MAX_QUERY_LEN + 20);
+        assert_eq!(clean_search_query(&long).chars().count(), crate::builds::search::MAX_QUERY_LEN);
     }
 }
