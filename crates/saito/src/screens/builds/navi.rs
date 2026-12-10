@@ -237,7 +237,7 @@ impl Tab for Navi {
                 None => vec![StatLine::default(); 8],
             };
             view.set_overview_stats(ModelRc::new(VecModel::from(overview_stats)));
-            let overview_abilities: Vec<String> = overview.iter().flat_map(|o| o.abilities.iter()).map(|&s| source(words, s)).collect();
+            let overview_abilities: Vec<String> = overview.iter().flat_map(|o| o.abilities.iter()).map(|s| source(words, s)).collect();
             view.set_overview_abilities(items(overview_abilities));
             let overview_bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();
             view.set_overview_bugs(items(overview_bugs));

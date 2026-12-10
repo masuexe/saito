@@ -159,4 +159,27 @@ function styles.navi_palette(side: number, _navi: Object): number?
     return ELEMENT_PALETTE[el] or STYLE_PALETTE[st] or 0
 end
 
+function styles.overview(side: number, out: SetupOverview)
+    local stats = battle.navi(side)
+    if stats.navi.forms == nil then
+        return
+    end
+    local st: string = rules.setup_of(side).style_type or "normal"
+    out.attack_mult = stats.buster_mult or 1
+    if st == "guts" then
+        table.insert(out.abilities, { name = "style.buster_2x" })
+        table.insert(out.abilities, { name = "style.guts_machine_gun" })
+    elseif st == "shield" then
+        table.insert(out.abilities, { name = "style.first_barrier" })
+    elseif st == "ground" then
+        table.insert(out.abilities, { name = "style.charge_crack" })
+    elseif st == "shadow" then
+        if (stats.weapon_level or 0) == 0 then
+            table.insert(out.abilities, { name = "style.charge_invis" })
+        end
+    elseif st == "bug" then
+        table.insert(out.abilities, { name = "style.random_bug" })
+    end
+end
+
 return styles

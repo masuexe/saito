@@ -180,3 +180,8 @@ description = "Long rapid Cannon attack"
 name = "B-Sword"
 long_name = "Beta Sword"
 description = "Rapid Sword slashes"
+
+[abilities]
+"armor.heat" = "Halves non-Aqua damage"
+"armor.aqua" = "Halves non-Elec damage"
+"armor.wood" = "Halves non-Fire damage"

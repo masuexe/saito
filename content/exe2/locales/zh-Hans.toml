@@ -396,3 +396,10 @@ language = "zh-Hans"
 "logo.program-advance" = "程序强化"
 "window.ok" = "OK"
 "window.add" = "ADD"
+
+[abilities]
+"style.buster_2x" = "子弹威力×2 [S]"
+"style.rapid_1" = "连射固定Lv1 [S]"
+"style.super_armor" = "超级装甲 [S]"
+"style.first_barrier" = "初始屏障 [S]"
+"style.back_shield" = "Ⓑ+←盾 [S]"

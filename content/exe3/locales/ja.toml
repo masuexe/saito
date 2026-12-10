@@ -576,3 +576,11 @@ language = "ja"
 "logo.program-advance" = "プログラムアドバンス"
 "window.ok" = "OK"
 "window.add" = "ADD"
+
+[abilities]
+"style.buster_2x" = "バスター威力×2 [S]"
+"style.guts_machine_gun" = "ガッツマシンガン [S]"
+"style.first_barrier" = "ファーストバリア [S]"
+"style.charge_crack" = "チャージでヒビ割れ [S]"
+"style.charge_invis" = "チャージインビジ [S]"
+"style.random_bug" = "ランダムバグ [S]"

@@ -1119,6 +1119,9 @@ impl Checked {
             _ => None,
         };
         let source = |d: &Data| {
+            if let Data::Str(key) = d.field("name") {
+                return Some(Source::Named(key.clone()));
+            }
             let e = entry(d)?;
             Some(match d.field("effect").int() {
                 Some(n) if n >= 1 => Source::Effect(e, n as usize - 1),
@@ -1156,9 +1159,10 @@ impl Checked {
             })
             .collect();
         let tag_memory = self.folder_view(content, &side.folder(content)).and_then(|v| v.tag_memory);
+        let attack_mult = answer.field("attack_mult").int().and_then(|n| i32::try_from(n).ok()).filter(|&n| n >= 1).unwrap_or(1);
         Some(Overview {
             hp: stat(|s| s.max_hp as i32),
-            attack: stat(|s| s.attack as i32 + 1),
+            attack: Stat { base: alone.attack as i32 + 1, value: (with.attack as i32 + 1) * attack_mult },
             rapid: stat(|s| s.rapid as i32 + 1),
             charge: stat(|s| s.charge as i32 + 1),
             custom: stat(|s| s.custom_level as i32),
@@ -1219,6 +1223,10 @@ fn without_entries(content: &Content, side: &Side) -> Side {
             let _ = bare.set_fact(content, f.name, &[]);
         } else if matches!(f.ty, FieldType::Ref(Registry::Entry, _)) {
             let _ = bare.set_fact(content, f.name, &[Fact::Value(Value::Nil)]);
+        } else if f.name == "style_type" {
+            let _ = bare.set_fact(content, f.name, &[Fact::Name("normal")]);
+        } else if f.name == "style_element" {
+            let _ = bare.set_fact(content, f.name, &[Fact::Name("null")]);
         }
     }
     bare
@@ -1242,13 +1250,19 @@ impl Stat {
 
 /// What gives a navi an ability or a bug, of the entries a build installs:
 /// an entry of one of the game's collections (a NaviCust program at work: a
-/// screen shows its name), or one effect of an entry that lists its effects
-/// (a patch card's line: its place in the entry's `effects`, from 0).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// screen shows its name), one effect of an entry that lists its effects
+/// (a patch card's line: its place in the entry's `effects`, from 0), or a
+/// named passive ability from the game's strings' `abilities` table (e.g.
+/// EXE1 Armor / EXE2-3 Style passives, `S-299`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     Entry(EntryHandle),
     Effect(EntryHandle, usize),
+    Named(String),
 }
+
+/// The strings' text table a named ability's key is of.
+pub const ABILITIES_TABLE: &str = "abilities";
 
 /// A stat the game's rules give of a build beyond the eight every game's
 /// have, by its name's key in the game's strings' `stats` table (EXE5's
@@ -1833,7 +1847,7 @@ mod tests {
                     .iter()
                     .map(|s| match *s {
                         Source::Effect(h, i) if h == card => kind_at(i),
-                        Source::Effect(..) | Source::Entry(_) => "another's".to_string(),
+                        Source::Effect(..) | Source::Entry(_) | Source::Named(_) => "another's".to_string(),
                     })
                     .collect();
                 ((o.hp.value, o.mega.value, abilities), charge)
@@ -4396,6 +4410,120 @@ mod tests {
         assert!(ChipAttack::Fixed(300) > ChipAttack::Fixed(260));
         assert!(ChipAttack::Fixed(10) > ChipAttack::Variable);
         assert!(ChipAttack::Variable > ChipAttack::None);
+    }
+
+    /// S-299: EXE1 Armors and EXE2/EXE3 Styles list their innate passive abilities
+    /// in the build overview's `abilities` (resolved from each game's `abilities`
+    /// locale table), reflect Guts/HubStyle 2x buster attack in `attack`, and show
+    /// style stat changes as `added` deltas against the Normal-style baseline.
+    #[test]
+    fn s299_exe123_style_and_armor_overview_abilities_and_stat_deltas() {
+        let named = |k: &str| Source::Named(k.to_string());
+
+        // EXE1 Armors.
+        {
+            let content = Arc::new(crate::testing::defined(&["exe1"]).unwrap());
+            let mut side = Side::fresh(&content, "exe1").unwrap();
+            let ov = |s: &Side| Checked::of(&content, "exe1", s).overview(&content, s).unwrap();
+            assert_eq!(ov(&side).abilities, Vec::new());
+            for armor in ["heat", "aqua", "wood"] {
+                side.set_fact(&content, "armor", &[Fact::Name(armor)]).unwrap();
+                let key = format!("armor.{armor}");
+                assert_eq!(ov(&side).abilities, [named(&key)]);
+                assert!(content.strings.text(ABILITIES_TABLE, &key).is_some(), "exe1 missing locale for {key}");
+            }
+        }
+
+        // EXE2 Styles.
+        {
+            let content = crate::testing::exe2_content();
+            let base_side = Side::fresh(&content, "exe2").unwrap();
+            let ov_style = |st: &str, el: &str| {
+                let mut side = base_side.clone();
+                side.set_fact(&content, "style_type", &[Fact::Name(st)]).unwrap();
+                side.set_fact(&content, "style_element", &[Fact::Name(el)]).unwrap();
+                let o = Checked::of(&content, "exe2", &side).overview(&content, &side).unwrap();
+                for src in &o.abilities {
+                    if let Source::Named(k) = src {
+                        assert!(content.strings.text(ABILITIES_TABLE, k).is_some(), "exe2 missing locale for {k}");
+                    }
+                }
+                o
+            };
+            let norm = ov_style("normal", "null");
+            assert_eq!(norm.abilities, Vec::new());
+            assert_eq!(norm.attack.added(), 0);
+
+            let guts = ov_style("guts", "elec");
+            assert_eq!(guts.attack, Stat { base: norm.attack.base, value: norm.attack.base * 2 });
+            assert_eq!(guts.rapid, Stat { base: norm.rapid.base, value: 1 });
+            assert_eq!(guts.abilities, [named("style.buster_2x"), named("style.rapid_1"), named("style.super_armor")]);
+
+            let cust = ov_style("custom", "aqua");
+            assert_eq!(cust.custom, Stat { base: 5, value: 7 });
+            assert_eq!(cust.abilities, Vec::new());
+
+            let team = ov_style("team", "wood");
+            assert_eq!((team.mega, team.giga), (Stat { base: 5, value: 8 }, Stat { base: 5, value: 8 }));
+            assert_eq!(team.abilities, Vec::new());
+
+            let shield = ov_style("shield", "heat");
+            assert_eq!(shield.abilities, [named("style.first_barrier"), named("style.back_shield")]);
+
+            let hub = ov_style("hub", "null");
+            assert_eq!(hub.hp, Stat { base: norm.hp.base, value: norm.hp.base / 2 });
+            assert_eq!(hub.attack, Stat { base: norm.attack.base, value: norm.attack.base * 2 });
+            assert_eq!(hub.custom, Stat { base: 5, value: 10 });
+            assert_eq!((hub.mega, hub.giga), (Stat { base: 5, value: 8 }, Stat { base: 5, value: 8 }));
+            assert_eq!(
+                hub.abilities,
+                [named("style.buster_2x"), named("style.rapid_1"), named("style.super_armor"), named("style.first_barrier"), named("style.back_shield")]
+            );
+        }
+
+        // EXE3 Styles.
+        {
+            let content = crate::testing::exe3_content();
+            let base_side = Side::fresh(&content, "exe3").unwrap();
+            let ov_style = |st: &str, el: &str| {
+                let mut side = base_side.clone();
+                side.set_fact(&content, "style_type", &[Fact::Name(st)]).unwrap();
+                side.set_fact(&content, "style_element", &[Fact::Name(el)]).unwrap();
+                let o = Checked::of(&content, "exe3", &side).overview(&content, &side).unwrap();
+                for src in &o.abilities {
+                    if let Source::Named(k) = src {
+                        assert!(content.strings.text(ABILITIES_TABLE, k).is_some(), "exe3 missing locale for {k}");
+                    }
+                }
+                o
+            };
+            let norm = ov_style("normal", "null");
+            assert_eq!(norm.abilities, Vec::new());
+
+            let guts = ov_style("guts", "heat");
+            assert_eq!(guts.attack, Stat { base: norm.attack.base, value: norm.attack.base * 2 });
+            assert_eq!(guts.abilities, [named("style.buster_2x"), named("style.guts_machine_gun")]);
+
+            let cust = ov_style("custom", "aqua");
+            assert_eq!(cust.custom, Stat { base: 5, value: 6 });
+            assert_eq!(cust.abilities, Vec::new());
+
+            let team = ov_style("team", "wood");
+            assert_eq!(team.mega, Stat { base: 5, value: 6 });
+            assert_eq!(team.abilities, Vec::new());
+
+            let shield = ov_style("shield", "elec");
+            assert_eq!(shield.abilities, [named("style.first_barrier")]);
+
+            let ground = ov_style("ground", "heat");
+            assert_eq!(ground.abilities, [named("style.charge_crack")]);
+
+            let shadow = ov_style("shadow", "aqua");
+            assert_eq!(shadow.abilities, [named("style.charge_invis")]);
+
+            let bug = ov_style("bug", "elec");
+            assert_eq!(bug.abilities, [named("style.random_bug")]);
+        }
     }
 }
 

@@ -396,3 +396,10 @@ language = "ja"
 "logo.program-advance" = "プログラムアドバンス"
 "window.ok" = "OK"
 "window.add" = "ADD"
+
+[abilities]
+"style.buster_2x" = "バスター威力×2 [S]"
+"style.rapid_1" = "ラピッドLv1固定 [S]"
+"style.super_armor" = "スーパーアーマー [S]"
+"style.first_barrier" = "ファーストバリア [S]"
+"style.back_shield" = "Ⓑ+←シールド [S]"
