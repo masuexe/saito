@@ -488,11 +488,12 @@ mod tests {
                 image[0x554C + at + i * 2..0x554C + at + i * 2 + 2].copy_from_slice(&h.to_le_bytes());
             }
         };
-        // As a battle's end writes it: place 2 (of the first three), the
-        // most used standard chips from place 4, a pattern in place 34, its
+        // As a legal save holds it: `first` (places 1..3) empty, the most used
+        // standard chips in valid 4x-2x-1x blocks from place 4 (lance x4 in
+        // places 4..7, sidebub3 x4 in places 8..11), a pattern in place 34, its
         // record the first; the second record zeros.
-        put(&mut image, 2, &[number("areagrab")]);
-        put(&mut image, 6, &[number("lance"), number("lance"), number("lance"), number("lance"), number("sidebub3")]);
+        put(&mut image, 6, &[number("lance"), number("lance"), number("lance"), number("lance")]);
+        put(&mut image, 14, &[number("sidebub3"), number("sidebub3"), number("sidebub3"), number("sidebub3")]);
         put(&mut image, 66, &[0x8000]);
         image[0x554C + 0x58..0x554C + 0x5A].copy_from_slice(&[0xFD, 0x01]);
         put(&mut image, 0x5A, &[number("sword"), number("wideswrd")]);
@@ -501,11 +502,12 @@ mod tests {
         let mut m = saito_match::Match::empty(&content, "exe5").unwrap();
         let notes = import_file(&content, &mut m, 1, &image).unwrap();
         let mut want = AutoBattleBlock { places: [AUTO_BATTLE_EMPTY; 42], patterns: [BLANK; RECORDS] };
-        want.places[1] = number("areagrab");
         for i in 3..7 {
             want.places[i] = number("lance");
         }
-        want.places[7] = number("sidebub3");
+        for i in 7..11 {
+            want.places[i] = number("sidebub3");
+        }
         want.places[33] = AUTO_BATTLE_PATTERN;
         want.patterns[0] = AutoBattlePattern { dx: -3, dy: 1, chips: [number("sword"), number("wideswrd"), AUTO_BATTLE_EMPTY, AUTO_BATTLE_EMPTY, AUTO_BATTLE_EMPTY], score: 7 };
         want.patterns[1] = AutoBattlePattern { dx: 0, dy: 0, chips: [0; 5], score: 0 };
@@ -515,6 +517,16 @@ mod tests {
         let nothing = AutoBattleBlock { places: [AUTO_BATTLE_EMPTY; 42], patterns: [AutoBattlePattern { dx: 0, dy: 0, chips: [0; 5], score: 0 }; RECORDS] };
         assert_eq!(block_of(&content, &m.sides[0]), nothing);
         assert!(!saito_match::check_match(&content, &m).iter().any(|p| p.contains("auto battle")), "{:?}", saito_match::check_match(&content, &m));
+        // A legacy/hacked save with a chip in `first` (place 2) still imports
+        // faithfully and is caught by `check_match`.
+        put(&mut image, 2, &[number("areagrab")]);
+        import_file(&content, &mut m, 1, &image).unwrap();
+        assert_eq!(block_of(&content, &m.sides[1]).places[1], number("areagrab"));
+        assert!(
+            saito_match::check_match(&content, &m).iter().any(|p| p.contains("cannot be set in the original game")),
+            "{:?}",
+            saito_match::check_match(&content, &m)
+        );
         // What a match can't state: a chip number the game has no chip for
         // (among the places, and in a record), a pattern past the eighth.
         put(&mut image, 8, &[0x1FF, 0, 0x8009]);
