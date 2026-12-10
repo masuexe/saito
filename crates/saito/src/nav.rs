@@ -626,6 +626,16 @@ impl Nav {
         }
     }
 
+    /// Put the focus on text field `id` and start editing it once it is enabled and laid out.
+    pub fn focus_editing(&mut self, ui: &AppWindow, id: &str, index: i32) {
+        self.focus(id, index);
+        if self.wanted.is_none() && self.on_field() {
+            self.begin_edit(ui, "");
+        } else {
+            self.edit_due = true;
+        }
+    }
+
     /// The row the focus comes to list `id` at, the next time it comes from outside it: where the row is the
     /// screen's to say, not the one the focus last left (a box of a code's characters).
     pub fn set_row(&mut self, id: &str, row: i32) {
