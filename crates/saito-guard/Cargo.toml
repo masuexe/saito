@@ -1,0 +1,9 @@
+[package]
+name = "saito-guard"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Shared launch guard detecting prohibited software (nettai, Notepad++) across desktop platforms"
+
+[dev-dependencies]
+tempfile = "3"
