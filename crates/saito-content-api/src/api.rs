@@ -331,6 +331,9 @@ named_fields! {
         ChargeLevel = "charge_level", U8, rw;
         ChargeSource = "charge_source", U8, rw;
         ChargeCounter = "charge_counter", U16, rw;
+        /// Latched charge level when a B charge was released (for multi-stage
+        /// charge shots such as EXE1's 2 = half 8x, 3 = full 16x; 0 = none).
+        ChargeReleased = "charge_released", U8, rw;
         /// EXE4's rapid presses (AIData +0x12, +0x11): the B presses
         /// counted toward a form's `rapid_presses`, and the ticks left for
         /// the next (the forced charged shot clears both as it ends).

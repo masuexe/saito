@@ -1,9 +1,9 @@
 --!strict
 -- EXE1 MegaMan Armor forms (`heat`, `aqua`, `wood`):
--- All three carry `armor_halve_non_weak` so incoming non-weak hits (including Null) halve `(d + 1) >> 1`.
+-- All three carry `armor_halve_non_weak` so incoming non-weak hits (including Null) halve `(d + 1) >> 1`,
+-- and `stats_charge_shot` with `charge_shot = nil` so Charge Lv.1 (`stats.charge == 0`) disables charging.
 
 local buster = require("../weapons/buster")
-local charged_shot = require("../weapons/charged_shot")
 
 local MEGAMAN = asset.sprite("megaman")
 
@@ -24,9 +24,9 @@ local function armor_form(element: ElementName): FormDef
         change = armor_change,
         weapons = {
             buster = buster.weapon,
-            charge_shot = charged_shot.weapon,
+            charge_shot = nil,
         },
-        traits = { "armor_halve_non_weak" },
+        traits = { "armor_halve_non_weak", "stats_charge_shot" },
     }
 end
 

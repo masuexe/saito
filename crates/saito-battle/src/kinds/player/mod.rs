@@ -998,7 +998,9 @@ fn end_attack_with(b: &mut Battle, r: ObjectRef, hands_on: bool) {
 /// `sub_8012EA8`: drop the buster charge and the hold flags.
 pub(crate) fn reset_charge(b: &mut Battle, r: ObjectRef) {
     reset_charge_counters(b, r);
-    ai_mut(b, r).requests &= !request::HOLDS;
+    let a = ai_mut(b, r);
+    a.charge_released = 0;
+    a.requests &= !request::HOLDS;
 }
 
 /// The charge counter, level and source back to zero.

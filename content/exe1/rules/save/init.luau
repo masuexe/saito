@@ -1,5 +1,9 @@
 --!strict
 -- EXE1 save/build setup schema, bounds validation, and NaviStats initialization.
+-- Buster stats `1..=5` map to 0-based `0..=4` in `NaviStats` (matching `gPlayerState +0x14..+0x16`
+-- and `BattleNaviStats +0x09..+0x0B`); Charge Lv.1 (`stats.charge == 0`) disables MegaBuster charging.
+
+local charged_shot = require("../navis/megaman/weapons/charged_shot")
 
 local save = {}
 
@@ -55,9 +59,10 @@ function save.round_setup(side: number)
     stats.max_base_hp = s.hp
     stats.max_hp = s.hp
     stats.hp = s.hp
-    stats.attack = s.buster_attack
-    stats.rapid = s.buster_rapid
-    stats.charge = s.buster_charge
+    stats.attack = math.clamp(s.buster_attack, save.MIN_BUSTER, save.MAX_BUSTER) - 1
+    stats.rapid = math.clamp(s.buster_rapid, save.MIN_BUSTER, save.MAX_BUSTER) - 1
+    stats.charge = math.clamp(s.buster_charge, save.MIN_BUSTER, save.MAX_BUSTER) - 1
+    stats.charge_shot_weapon = if stats.charge == 0 then nil else charged_shot.weapon
     stats.mega_level = 5
     stats.giga_level = 0
     stats.custom_level = 5

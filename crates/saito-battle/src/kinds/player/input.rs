@@ -260,7 +260,9 @@ fn decode_buster(b: &mut Battle, r: ObjectRef, f0: u32) {
     if edge & keys::B == 0 {
         return;
     }
-    let bit = if a.charge_source != 2 || a.charge_level != 2 {
+    let charged = a.charge_source == 2 && a.charge_level >= 2;
+    let released_level = if charged { a.charge_level } else { 0 };
+    let bit = if !charged {
         request::BUSTER
     } else if a.b_charge_time.is_some() {
         // The rules' own B charge (EXE5's Chaos Unison, 0x0801086E: in the
@@ -272,7 +274,9 @@ fn decode_buster(b: &mut Battle, r: ObjectRef, f0: u32) {
     } else {
         request::CHARGED_SHOT
     };
-    ai_mut(b, r).requests |= bit;
+    let a = ai_mut(b, r);
+    a.charge_released = released_level;
+    a.requests |= bit;
 }
 
 /// A chip: on A press (A release when A charges). A full A charge makes
@@ -301,7 +305,7 @@ fn accumulate_charge(b: &mut Battle, r: ObjectRef) {
         super::reset_charge_counters(b, r);
         return;
     }
-    let threshold = charge_threshold(b, r, ai(b, r).charge_source);
+    let (half, threshold) = charge_thresholds(b, r, ai(b, r).charge_source);
     let f = ai(b, r).requests;
     if f & request::HOLDS == 0 {
         super::reset_charge_counters(b, r);
@@ -317,14 +321,23 @@ fn accumulate_charge(b: &mut Battle, r: ObjectRef) {
     }
     let count = a.charge_counter as u32 + 1;
     a.charge_counter = count as u16;
-    a.charge_level = if count < 10 {
-        0
+    if count < 10 {
+        a.charge_level = 0;
+    } else if half > 0 {
+        if count < half as u32 {
+            a.charge_level = 1;
+        } else if count < threshold as u32 {
+            a.charge_level = 2;
+        } else {
+            a.charge_counter = threshold;
+            a.charge_level = 3;
+        }
     } else if count < threshold as u32 {
-        1
+        a.charge_level = 1;
     } else {
         a.charge_counter = threshold;
-        2
-    };
+        a.charge_level = 2;
+    }
 }
 
 // ---- A charge per button (EXE4's) -----------------------------------------------
@@ -375,14 +388,16 @@ fn decode_per_button(b: &mut Battle, r: ObjectRef) {
 /// The B button's part of EXE4's decode (0x0800BE2C to 0x0800BECA): the
 /// buster, a form's rapid presses, the B+Left special.
 fn decode_b(b: &mut Battle, r: ObjectRef, f0: u32) {
-    let (pressed, released, source, level) = {
+    let (pressed, released, source, level, can_charge) = {
         let a = ai(b, r);
-        (a.pad.pressed, a.pad.released, a.charge_source, a.charge_level)
+        (a.pad.pressed, a.pad.released, a.charge_source, a.charge_level, a.charge_shot.is_some())
     };
-    if f0 & (request::BUSTER | request::CHARGED_SHOT) == 0 && released & keys::B != 0 {
-        let full = source == 2 && level == 2;
+    let edge = if can_charge { released } else { pressed };
+    if f0 & (request::BUSTER | request::CHARGED_SHOT) == 0 && edge & keys::B != 0 {
+        let charged = source == 2 && level >= 2;
         let a = ai_mut(b, r);
-        a.requests |= if full { request::CHARGED_SHOT } else { request::BUSTER };
+        a.charge_released = if charged { level } else { 0 };
+        a.requests |= if charged { request::CHARGED_SHOT } else { request::BUSTER };
     }
     // (0x0800BE50: a form's rapid presses, GutsSoul's. A press counts and
     // opens the window; the window running out drops the count; at the
@@ -445,7 +460,12 @@ fn accumulate_per_button(b: &mut Battle, r: ObjectRef) {
     let start = b.game_rules().effects.charge_start_tick;
     if form_of(b, r).traits.has(crate::content::FormTraits::IGNORES_B) {
         let source = ai(b, r).charge_source;
-        let level = if source == 0 { 0 } else { charge_level(ai(b, r).charge_counter, charge_threshold(b, r, source), start) };
+        let level = if source == 0 {
+            0
+        } else {
+            let (half, full) = charge_thresholds(b, r, source);
+            charge_level(ai(b, r).charge_counter, half, full, start)
+        };
         ai_mut(b, r).charge_level = level;
         return;
     }
@@ -476,15 +496,25 @@ fn accumulate_per_button(b: &mut Battle, r: ObjectRef) {
         n if n >> 1 > 255 => 510,
         n => n,
     };
-    let threshold = charge_threshold(b, r, next);
+    let (half, threshold) = charge_thresholds(b, r, next);
     let a = ai_mut(b, r);
-    a.charge_level = charge_level(a.charge_counter, threshold, start);
+    a.charge_level = charge_level(a.charge_counter, half, threshold, start);
 }
 
-/// 0x0800BB50: a charge's level by its count: full at the source's
-/// threshold, else charging from `start` ticks (default 10; 11 in EXE2).
-fn charge_level(counter: u16, threshold: u16, start: u16) -> u8 {
-    if counter >= threshold {
+/// 0x0800BB50 (2-stage: 0/1/2) & EXE1 `Act00_ChargeTick` / `Act00_ChargeMultiplier`
+/// (3-stage when `half > 0`: 0=none, 1=charging 1x, 2=half 8x, 3=full 16x).
+fn charge_level(counter: u16, half: u16, threshold: u16, start: u16) -> u8 {
+    if half > 0 {
+        if counter >= threshold {
+            3
+        } else if counter >= half {
+            2
+        } else if counter >= start {
+            1
+        } else {
+            0
+        }
+    } else if counter >= threshold {
         2
     } else if counter >= start {
         1
@@ -504,16 +534,17 @@ pub(crate) fn chip_charges_on_a(b: &Battle, r: ObjectRef) -> bool {
     next_chip(b, r).is_some_and(|chip| chip_charges(b, r, chip))
 }
 
-/// `sub_8012F62`: ticks to a full charge for the charge routine of
-/// `source` (the charge shot's for B, the A-charge's otherwise) at the
-/// navi's Charge stat; 0xFF without a routine.
-fn charge_threshold(b: &Battle, r: ObjectRef, source: u8) -> u16 {
+/// `sub_8012F62`: ticks to half charge (0 for standard 2-stage weapons) and
+/// full charge for the charge routine of `source` (the charge shot's for B,
+/// the A-charge's otherwise) at the navi's Charge stat; `(0, 0xFF)` without
+/// a routine.
+fn charge_thresholds(b: &Battle, r: ObjectRef, source: u8) -> (u16, u16) {
     let s = stats(b, r);
     let a = ai(b, r);
     // The rules' own B charge's time (EXE5's armed Chaos Unison charge,
     // 0x0801067E: the chaos weapon's by the chaos level).
     if source == 2 && let Some(ticks) = a.b_charge_time {
-        return ticks as u16;
+        return (0, ticks as u16);
     }
     let routine = if source == 2 {
         a.charge_shot
@@ -522,14 +553,16 @@ fn charge_threshold(b: &Battle, r: ObjectRef, source: u8) -> u16 {
     } else {
         a.a_charge
     };
-    let Some(routine) = routine else { return 0xFF };
+    let Some(routine) = routine else { return (0, 0xFF) };
     // The weapon's own charge times, by Charge stat (those past its row
     // the next routine's, as the game reads them).
     let w = b.content.weapon(routine);
-    match w.charge_ticks.get(s.charge as usize) {
+    let full = match w.charge_ticks.get(s.charge as usize) {
         Some(&ticks) => ticks,
         None => panic!("content error: weapon {:?} has no charge time at Charge {}", w.key, s.charge),
-    }
+    };
+    let half = w.half_charge_ticks.get(s.charge as usize).copied().unwrap_or(0);
+    (half, full)
 }
 
 /// Whether the next chip is of the Null family, which uses the

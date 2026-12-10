@@ -304,11 +304,13 @@ pub struct ActorData {
     pub lockout: u8,
     /// Buffered auto-move.
     pub buffered_move: u8,
-    /// Charge counter, level (0 none, 1 charging, 2 full) and source
-    /// (0 none, 1 A, 2 B).
+    /// Charge counter, level (0 none, 1 charging, 2 full — or 2 half, 3 full
+    /// for 3-stage weapons with `half_charge_ticks`), source (0 none, 1 A, 2 B),
+    /// and the level latched when B was released.
     pub charge_counter: u16,
     pub charge_level: u8,
     pub charge_source: u8,
+    pub charge_released: u8,
     /// EXE4's rapid presses (AIData +0x12, the count, and +0x11, the
     /// ticks left for the next): a form's `rapid_presses` asks for the
     /// forced charged shot at its count (GutsSoul's, 0x0800BE50); the shot
