@@ -79,7 +79,7 @@ fn group_of(id: &str) -> Option<i32> {
     Some(match id {
         "set.name" | "set.language" | "set.updates" | "set.check-now" | "set.search-fuzzy" | "set.search-desc" => 0,
         "set.picture" | "set.ui-theme" | "set.ui-theme-import" | "set.ui-color" | "set.animated-backdrop" | "set.fullscreen" | "set.status-bar" | "set.orientation" | "set.motion" | "set.performance-mode" | "set.reduce-flashes" | "set.hide-aura-number" | "set.sync-dark-buster-arm" | "set.exe3-hud-style" | "set.opponent-hp-position" | "set.opponent-name-display" | "set.tournament-intro-color" | "set.text" | "set.hud" | "set.smooth" | "set.fill" | "set.hd-chip-art" | "set.hd-chip-art-import" | "set.collection" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" => 1,
-        "set.music" | "set.effects" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
+        "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 2,
         "set.delay" | "set.server" | "set.auto-upload" => 3,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 4,
         "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" | "set.nearby" | "set.nearby.send" | "set.about" => 5,
@@ -496,6 +496,8 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_exe5ds_voices(s.exe5ds_voices);
     view.set_music(s.music as i32);
     view.set_effects(s.effects as i32);
+    view.set_music_muted(s.music_muted);
+    view.set_effects_muted(s.effects_muted);
     let fav_count = s.favorite_music.len();
     view.set_music_favorites_note(if fav_count == 0 {
         view.get_music_favorites_empty()
@@ -878,8 +880,22 @@ impl Settings {
 
     fn set_levels(&mut self, shell: &mut Shell, music: u32, effects: u32) {
         (shell.settings.music, shell.settings.effects) = (music.min(100), effects.min(100));
-        shell.set_sound_levels(shell.settings.music, shell.settings.effects);
+        shell.set_sound_levels(shell.settings.effective_music(), shell.settings.effective_effects());
         shell.save_settings();
+        self.show(shell);
+    }
+
+    fn toggle_mute(&mut self, shell: &mut Shell, music: bool) {
+        if music {
+            shell.settings.music_muted = !shell.settings.music_muted;
+        } else {
+            shell.settings.effects_muted = !shell.settings.effects_muted;
+        }
+        shell.set_sound_levels(shell.settings.effective_music(), shell.settings.effective_effects());
+        shell.save_settings();
+        if !shell.settings.effects_muted {
+            shell.sound.play(Cue::Pick);
+        }
         self.show(shell);
     }
 
@@ -1393,6 +1409,8 @@ impl Screen for Settings {
                 shell.games.reload_where(|id| saito_match::capabilities::for_game(id).ds_shout_toggle);
                 self.show(shell);
             }
+            "set.music-mute" => self.toggle_mute(shell, true),
+            "set.effects-mute" => self.toggle_mute(shell, false),
             "set.exe4-cut-in-sfx" => {
                 shell.settings.exe4_cut_in_sfx = !shell.settings.exe4_cut_in_sfx;
                 saito_frontend::session::set_exe4_cut_in_sfx(shell.settings.exe4_cut_in_sfx);

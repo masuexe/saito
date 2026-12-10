@@ -1011,24 +1011,94 @@ export component Seg inherits Rectangle {
 }
 
 // A level from 0 to `maximum`: taken (Enter), Left and Right step it; a click or a drag sets it. Its number has a box of its
-// own, so the bar keeps its length.
+// own, so the bar keeps its length. When `mute-nav` is set (S-304), a one-tap speaker mute toggle sits on the left
+// without altering `value`, dimming the bar and readout while muted.
 export component Slider inherits Rectangle {
     in property <string> nav;
     in property <int> nav-index;
     in property <int> value;
     in property <int> maximum: 100;
+    in property <string> mute-nav;
+    in property <bool> muted: false;
     out property <bool> focused: hit.focused;
-    property <length> track: self.width - 48px;
+    property <bool> has-mute: root.mute-nav != "";
+    property <length> mute-gap: root.has-mute ? 42px : 0px;
+    property <length> track: max(40px, self.width - root.mute-gap - 48px);
     property <length> filled: root.track * clamp(root.value / root.maximum, 0, 1);
     height: 40px;
+
+    if root.has-mute: Rectangle {
+        x: 0;
+        y: 3px;
+        width: 34px;
+        height: 34px;
+        background: root.muted ? Theme.inset : (mute-reach.has-hover ? Theme.panel : Theme.raised);
+        border-width: 1px;
+        border-color: mute-hit.focused ? Theme.cursor : (root.muted ? Theme.bad : Theme.line);
+
+        mute-hit := Focusable {
+            nav: root.mute-nav;
+            nav-index: root.nav-index;
+        }
+
+        // Speaker cone.
+        Path {
+            x: 8px;
+            y: 8px;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 18;
+            viewbox-height: 18;
+            fill: root.muted ? Theme.muted : (root.value > 0 ? Theme.text : Theme.muted);
+            commands: "M 2 6.5 L 5.5 6.5 L 9.5 3 L 9.5 15 L 5.5 11.5 L 2 11.5 Z";
+        }
+
+        // Sound waves when unmuted and level > 0.
+        if !root.muted && root.value > 0: Path {
+            x: 8px;
+            y: 8px;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 18;
+            viewbox-height: 18;
+            stroke: Theme.cursor;
+            stroke-width: 1.5px;
+            commands: "M 12 6.2 Q 14.2 9 12 11.8 M 14.2 3.8 Q 17.5 9 14.2 14.2";
+        }
+
+        // Cross mark when muted.
+        if root.muted: Path {
+            x: 8px;
+            y: 8px;
+            width: 18px;
+            height: 18px;
+            viewbox-width: 18;
+            viewbox-height: 18;
+            stroke: Theme.bad;
+            stroke-width: 1.6px;
+            commands: "M 12.2 6.2 L 16.8 11.8 M 16.8 6.2 L 12.2 11.8";
+        }
+
+        mute-reach := Reach {
+            box-width: 34px;
+            box-height: 34px;
+            nav: root.mute-nav;
+            nav-index: root.nav-index;
+        }
+    }
+
     hit := Focusable {
+        x: root.mute-gap;
+        y: 0;
+        width: max(0px, root.width - root.mute-gap);
+        height: root.height;
         nav: root.nav;
         nav-index: root.nav-index;
         kind: NavKind.stepper;
     }
 
     Rectangle {
-        x: 0;
+        x: root.mute-gap;
         y: 15px;
         width: root.track;
         height: 10px;
@@ -1038,36 +1108,37 @@ export component Slider inherits Rectangle {
     }
 
     Rectangle {
-        x: 1px;
+        x: root.mute-gap + 1px;
         y: 16px;
         width: max(0px, root.filled - 2px);
         height: 8px;
-        background: @linear-gradient(90deg, Theme.bar-start 0%, Theme.bar-end 100%);
-        drop-shadow-blur: 8px;
+        background: root.muted ? Theme.dim : @linear-gradient(90deg, Theme.bar-start 0%, Theme.bar-end 100%);
+        drop-shadow-blur: root.muted ? 0px : 8px;
         drop-shadow-color: Theme.glow;
     }
 
     Rectangle {
-        x: root.filled - 4px;
+        x: root.mute-gap + root.filled - 4px;
         y: 10px;
         width: 8px;
         height: 20px;
-        background: Theme.cursor;
+        background: root.muted ? Theme.muted : Theme.cursor;
         border-width: 1px;
         border-color: Theme.inset;
     }
 
     Mono {
-        x: root.track + 12px;
+        x: root.mute-gap + root.track + 12px;
         width: 36px;
         text: root.value;
+        color: root.muted ? Theme.dim : Theme.text;
         horizontal-alignment: right;
     }
 
     // (A phone's reaches past the track's 40 to 44 tall.)
     drag := TouchArea {
         mouse-cursor: self.enabled ? MouseCursor.pointer : MouseCursor.default;
-        x: 0;
+        x: root.mute-gap;
         y: Theme.handheld ? -2px : 0px;
         width: root.track;
         height: root.height + (Theme.handheld ? 4px : 0px);
