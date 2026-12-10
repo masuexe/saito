@@ -692,3 +692,17 @@ msgstr "허용"
 
 msgid "Control: {}"
 msgstr "조작 타입: {}"
+
+# ---- Build list search (S-296) ----
+
+msgid "Search"
+msgstr "검색"
+
+msgid "Search builds"
+msgstr "빌드 검색"
+
+msgid "No matching builds"
+msgstr "일치하는 빌드가 없습니다"
+
+msgid "Clear search"
+msgstr "검색 지우기"

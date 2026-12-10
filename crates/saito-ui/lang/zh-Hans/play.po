@@ -692,3 +692,17 @@ msgstr "允许"
 
 msgid "Control: {}"
 msgstr "操作模式：{}"
+
+# ---- Build list search (S-296) ----
+
+msgid "Search"
+msgstr "搜索"
+
+msgid "Search builds"
+msgstr "搜索构筑"
+
+msgid "No matching builds"
+msgstr "未找到匹配的构筑"
+
+msgid "Clear search"
+msgstr "清除搜索"

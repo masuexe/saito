@@ -379,6 +379,13 @@ pub struct Play {
     /// synchronously re-reading every build file and external saves folder from disk.
     reuse_builds_once: bool,
     chosen: usize,
+    /// Plan C collapsible build list search state (S-296).
+    build_search: String,
+    build_search_open: bool,
+    visible_builds: Vec<usize>,
+    /// Search state for the lobby "Change build" dialog (S-296).
+    change_search: String,
+    change_visible: Vec<usize>,
     /// The dialog for a build's name open (`list`), and what the last import made, where that is worth saying
     /// (quietly, in the space beside JOIN).
     naming: Option<Naming>,
@@ -485,6 +492,11 @@ impl Default for Play {
             rulesets_changed_in_room: false,
             reuse_builds_once: false,
             chosen: 0,
+            build_search: String::new(),
+            build_search_open: false,
+            visible_builds: Vec::new(),
+            change_search: String::new(),
+            change_visible: Vec::new(),
             naming: None,
             menu_actions: Vec::new(),
             notice: String::new(),
@@ -638,9 +650,89 @@ impl Play {
         for build in &mut self.builds {
             build.check_under_abd(&words, under, abd_mode);
         }
+        self.sync_build_list(shell);
+        if self.changing {
+            self.sync_change_list(shell);
+        }
+    }
+
+    /// The visible row index of `self.chosen` inside `self.visible_builds`, if not filtered out.
+    pub(super) fn visible_chosen(&self) -> Option<usize> {
+        self.visible_builds.iter().position(|&idx| idx == self.chosen)
+    }
+
+    /// The visible row index of `self.chosen` inside `self.change_visible`, if not filtered out.
+    fn change_visible_chosen(&self) -> Option<usize> {
+        self.change_visible.iter().position(|&idx| idx == self.chosen)
+    }
+
+    /// Recompute `self.visible_builds` from `self.build_search` and push the filtered list to `PlayView`.
+    pub(super) fn sync_build_list(&mut self, shell: &Shell) {
+        self.visible_builds = list::filter_build_indices(&self.builds, &self.build_search, shell.settings.search_fuzzy_multilang);
+        let ui = shell.ui();
         let view = ui.global::<PlayView>();
-        view.set_builds(ModelRc::new(VecModel::from(self.builds.iter().map(|b| b.row.clone()).collect::<Vec<_>>())));
+        view.set_builds(ModelRc::new(VecModel::from(
+            self.visible_builds.iter().map(|&i| self.builds[i].row.clone()).collect::<Vec<_>>(),
+        )));
+        view.set_total_builds(self.builds.len() as i32);
+        view.set_chosen(self.visible_chosen().map_or(-1, |i| i as i32));
+        view.set_has_chosen(self.build().is_some());
+        view.set_search_open(self.build_search_open);
+        view.set_search(self.build_search.as_str().into());
         view.set_build(self.build().map(|b| b.row.clone()).unwrap_or_default());
+    }
+
+    /// Recompute `self.change_visible` from `self.change_search` and push the filtered lobby list to `PlayView`.
+    fn sync_change_list(&mut self, shell: &Shell) {
+        self.change_visible = list::filter_build_indices(&self.builds, &self.change_search, shell.settings.search_fuzzy_multilang);
+        let ui = shell.ui();
+        let view = ui.global::<PlayView>();
+        view.set_change_builds(ModelRc::new(VecModel::from(
+            self.change_visible.iter().map(|&i| self.builds[i].row.clone()).collect::<Vec<_>>(),
+        )));
+        view.set_change_chosen(self.change_visible_chosen().map_or(-1, |i| i as i32));
+        view.set_change_search(self.change_search.as_str().into());
+    }
+
+    /// Expand the Plan C build list search field and enter edit mode so the player can type right away.
+    fn open_build_search(&mut self, shell: &mut Shell) {
+        if self.builds.is_empty() || shell.scale.phone {
+            return;
+        }
+        self.build_search_open = true;
+        self.sync_build_list(shell);
+        shell.nav.focus("search", 0);
+        let ui = shell.ui();
+        shell.nav.begin_edit(&ui, "");
+    }
+
+    /// Clear the build search query and collapse the search bar back into the compact Search button.
+    fn close_build_search(&mut self, shell: &mut Shell) {
+        if !self.build_search_open && self.build_search.is_empty() {
+            return;
+        }
+        self.build_search_open = false;
+        self.build_search.clear();
+        self.sync_build_list(shell);
+        if let Some(row) = self.visible_chosen() {
+            shell.nav.focus("builds", row as i32);
+        } else if !self.visible_builds.is_empty() {
+            shell.nav.focus("builds", 0);
+        } else {
+            shell.nav.focus("new", 0);
+        }
+    }
+
+    /// Clear the active search text while keeping the search bar open and ready for a new query.
+    fn clear_build_search(&mut self, shell: &mut Shell) {
+        self.build_search.clear();
+        self.sync_build_list(shell);
+        let ui = shell.ui();
+        shell.nav.list_to_top(&ui, "builds");
+        if self.build_search_open {
+            shell.nav.focus("search", 0);
+            shell.nav.begin_edit(&ui, "");
+        }
     }
 
     /// The chosen build's overview, beside the list (made again only when the build or the language shown
@@ -711,7 +803,11 @@ impl Play {
         self.remember_chosen(shell);
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
-        view.set_chosen(index as i32);
+        view.set_chosen(self.visible_chosen().map_or(-1, |i| i as i32));
+        view.set_has_chosen(true);
+        if self.changing {
+            view.set_change_chosen(self.change_visible_chosen().map_or(-1, |i| i as i32));
+        }
         view.set_build(self.builds[index].row.clone());
         view.set_chosen_external(self.builds[index].is_external());
         self.show_sheet(shell);
@@ -3319,6 +3415,9 @@ impl Screen for Play {
         // Another game was selected: its builds, and no link of the one before (nor what an import made).
         if self.builds_of.as_deref() != shell.game() {
             self.notice.clear();
+            self.build_search.clear();
+            self.build_search_open = false;
+            self.change_search.clear();
             if !matches!(self.stage, Stage::Idle | Stage::Spectating) {
                 if let Some(session) = self.session.take() {
                     session.leave();
@@ -3348,10 +3447,18 @@ impl Screen for Play {
             self.builds_of = None;
             self.builds_lang = None;
         }
+        if self.builds.is_empty() {
+            self.build_search.clear();
+            self.build_search_open = false;
+        }
         let part = self.part();
         let (name, main) = self.view();
         shell.nav.enter(name, main);
         shell.lock_game(part != PlayPart::Builds);
+        self.sync_build_list(shell);
+        if self.changing {
+            self.sync_change_list(shell);
+        }
         // The list's cursor is on the chosen build (the chosen one is the one under it): as the screen is
         // shown, and when the list was read again under the cursor. With no build, NEW BUILD.
         if part == PlayPart::Builds && self.naming.is_none() {
@@ -3364,7 +3471,17 @@ impl Screen for Play {
                 match shell.scale.phone {
                     // (On a phone the builds are one box.)
                     true => shell.nav.focus("build", 0),
-                    false => shell.nav.focus("builds", self.chosen as i32),
+                    false => {
+                        if let Some(row) = self.visible_chosen() {
+                            shell.nav.focus("builds", row as i32);
+                        } else if !self.visible_builds.is_empty() {
+                            shell.nav.focus("builds", 0);
+                        } else if self.build_search_open {
+                            shell.nav.focus("search", 0);
+                        } else {
+                            shell.nav.focus("new", 0);
+                        }
+                    }
                 }
             }
         }
@@ -3372,9 +3489,6 @@ impl Screen for Play {
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         view.set_part(part);
-        view.set_builds(ModelRc::new(VecModel::from(self.builds.iter().map(|b| b.row.clone()).collect::<Vec<_>>())));
-        view.set_chosen(self.chosen as i32);
-        view.set_build(self.build().map(|b| b.row.clone()).unwrap_or_default());
         self.show_saves_folder(shell);
         self.show_sheet(shell);
         if let Some(kit) = builds::kit(shell) {
@@ -3455,7 +3569,7 @@ impl Screen for Play {
         // (A control of a part that isn't shown any more does nothing: a press may come as the part changes.)
         let part = self.part();
         let of_its_part = match id {
-            "builds" | "build" | "new" | "edit" | "practice" | "duplicate" | "export" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
+            "builds" | "build" | "new" | "search.open" | "search.close" | "search.clear" | "search" | "edit" | "practice" | "duplicate" | "export" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
             "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
             "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.tournament-intro-color" | "lobby.modern-mode" | "lobby.my-modern" | "lobby.my-modern-preset" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
@@ -3483,10 +3597,15 @@ impl Screen for Play {
                 shell.pick("build", 0, names, self.chosen);
             }
             "builds" => {
-                self.choose_build(shell, index.max(0) as usize);
-                shell.nav.focus("invite", 0);
+                if let Some(&real) = self.visible_builds.get(index.max(0) as usize) {
+                    self.choose_build(shell, real);
+                    shell.nav.focus("invite", 0);
+                }
             }
             "new" => self.ask_new(shell),
+            "search.open" => self.open_build_search(shell),
+            "search.close" => self.close_build_search(shell),
+            "search.clear" => self.clear_build_search(shell),
             "edit" => self.edit_chosen(shell),
             "practice" => self.practice(shell),
             "duplicate" => self.duplicate(shell),
@@ -3718,13 +3837,15 @@ impl Screen for Play {
                     practice::stop(shell);
                 }
                 self.changing = true;
-                shell.nav.open("change.", Key::new("change.builds", self.chosen as i32));
+                self.change_search.clear();
+                self.sync_change_list(shell);
+                shell.nav.open("change.", Key::new("change.builds", self.change_visible_chosen().unwrap_or(0) as i32));
                 shell.ui().global::<PlayView>().set_changing(true);
             }
             // Another build: any whose file reads. (One that can't be played as the match's settings stand is
             // the lobby's to say: it can't be made ready, and the line says why.)
             "change.builds" => {
-                let index = index.max(0) as usize;
+                let Some(&index) = self.change_visible.get(index.max(0) as usize) else { return };
                 let abd_mode = self
                     .session
                     .as_mut()
@@ -3960,6 +4081,22 @@ impl Screen for Play {
                 view.set_room_error(Default::default());
                 view.set_room_quiet(false);
             }
+            "search" => {
+                let next = list::clean_search_query(text);
+                if self.build_search != next {
+                    self.build_search = next;
+                    self.sync_build_list(shell);
+                    shell.nav.list_to_top(&ui, "builds");
+                }
+            }
+            "change.search" => {
+                let next = list::clean_search_query(text);
+                if self.change_search != next {
+                    self.change_search = next;
+                    self.sync_change_list(shell);
+                    shell.nav.list_to_top(&ui, "change.builds");
+                }
+            }
             "name.name" => self.edit_name(shell, text, done),
             "direct.address" => {
                 if let Some(direct) = &mut self.direct {
@@ -3977,6 +4114,18 @@ impl Screen for Play {
     /// Enter in the code's field joins with it, and in the direct connection's address connects, as CONNECT does.
     fn submitted(&mut self, shell: &mut Shell, id: &str, index: i32) {
         match id {
+            "search" => {
+                if !self.visible_builds.is_empty() {
+                    let row = self.visible_chosen().unwrap_or(0) as i32;
+                    shell.nav.focus("builds", row);
+                }
+            }
+            "change.search" => {
+                if !self.change_visible.is_empty() {
+                    let row = self.change_visible_chosen().unwrap_or(0) as i32;
+                    shell.nav.focus("change.builds", row);
+                }
+            }
             "rooms.code" => self.activate(shell, "rooms.join-code", index),
             "direct.address" => self.activate(shell, "direct.connect", index),
             _ => {}
@@ -3990,8 +4139,10 @@ impl Screen for Play {
         // (A binding asked for is asked no more once the focus moves, as on the Settings screen.)
         self.binding.stop(shell);
         // The list's row under the cursor is the build chosen: the overview beside it follows.
-        if id == "builds" {
-            self.choose_build(shell, index.max(0) as usize);
+        if id == "builds"
+            && let Some(&real) = self.visible_builds.get(index.max(0) as usize)
+        {
+            self.choose_build(shell, real);
         }
         // A box of the code's: the character the focus is on in it.
         if let Some(at) = id.strip_prefix("boxes.").and_then(|at| at.parse::<usize>().ok()) {
@@ -4038,7 +4189,7 @@ impl Screen for Play {
         match action {
             Action::Right if shell.nav.focused().is_some_and(|k| k.id == "builds") => shell.nav.focus_first(&ui, &["edit", "practice", "duplicate", "export", "delete"]),
             Action::NextFocus | Action::PreviousFocus => {
-                shell.nav.tab_in(&ui, action == Action::PreviousFocus, &["new", "builds", "folder.pick", "folder.refresh", "folder.clear", "edit", "practice", "duplicate", "export", "delete", "invite", "rooms", "direct"]);
+                shell.nav.tab_in(&ui, action == Action::PreviousFocus, &["new", "search.open", "search", "search.close", "builds", "search.clear", "folder.pick", "folder.refresh", "folder.clear", "edit", "practice", "duplicate", "export", "delete", "invite", "rooms", "direct"]);
                 true
             }
             _ => false,
@@ -4057,6 +4208,28 @@ impl Screen for Play {
         }
         if key.code == KeyCode::Tab && self.menu_open(shell) {
             return true;
+        }
+        let is_find_shortcut = !key.repeat
+            && ((key.primary && key.code == KeyCode::KeyF)
+                || (!key.primary && !shell.nav.editing() && key.text.as_deref() == Some("/")));
+        if is_find_shortcut {
+            if self.changing {
+                shell.nav.focus("change.search", 0);
+                let ui = shell.ui();
+                shell.nav.begin_edit(&ui, "");
+                return true;
+            }
+            if self.part() == PlayPart::Builds
+                && !shell.scale.phone
+                && self.naming.is_none()
+                && self.direct.is_none()
+                && self.boxes.is_none()
+                && !self.spectate_dir.is_open()
+                && !self.builds.is_empty()
+            {
+                self.open_build_search(shell);
+                return true;
+            }
         }
         if matches!(self.stage, Stage::Spectating) && !self.watch_menu && !key.repeat && key.code == KeyCode::KeyI {
             self.set_watch_inputs(shell, !self.watch_inputs);
@@ -4183,6 +4356,8 @@ impl Screen for Play {
             });
         } else if !matches!(self.stage, Stage::Idle) {
             self.leave(shell);
+        } else if self.part() == PlayPart::Builds && self.build_search_open {
+            self.close_build_search(shell);
         } else {
             return false;
         }
@@ -4532,10 +4707,12 @@ impl Play {
 
     fn close_change(&mut self, shell: &mut Shell) {
         self.changing = false;
+        self.change_search.clear();
         shell.nav.close("change.");
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
         view.set_changing(false);
+        view.set_change_search(Default::default());
         view.set_build(self.build().map(|b| b.row.clone()).unwrap_or_default());
         if matches!(self.stage, Stage::Waiting) && !shell.scale.handheld() {
             self.train(shell);
