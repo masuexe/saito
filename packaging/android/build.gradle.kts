@@ -21,6 +21,7 @@ fun setting(name: String): String = providers.gradleProperty(name).orNull ?: err
 
 val out = file(setting("saito.out"))
 val crates = rootDir.resolve("../../crates").canonicalFile
+val isCanary = providers.gradleProperty("saito.canary").orNull == "1"
 
 layout.buildDirectory.set(out.resolve("gradle"))
 
@@ -30,11 +31,16 @@ android {
 
     defaultConfig {
         applicationId = "top.exessrhub.saito"
+        if (isCanary) {
+            applicationIdSuffix = ".canary"
+        }
         // Android 8 (the oldest whose AAudio cpal plays through).
         minSdk = 26
         targetSdk = 34
         versionName = setting("saito.version")
         versionCode = setting("saito.versionCode").toInt()
+        manifestPlaceholders["appLabel"] = if (isCanary) "Saito Canary" else "saito"
+        manifestPlaceholders["stableProviderEnabled"] = if (isCanary) "false" else "true"
     }
 
     sourceSets["main"].apply {

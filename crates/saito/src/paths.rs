@@ -31,11 +31,30 @@ fn env_var(primary: &str, secondary: &str) -> Option<PathBuf> {
 }
 
 /// The platform's default data folder (ignoring `$SAITO_DATA` and custom pointers).
+/// On desktop Canary builds this resolves to `<app_data>/saito-canary` so settings, logs, and replays stay
+/// completely isolated from Stable (`<app_data>/saito`). Android/iOS already isolate per application ID.
 pub fn default_data() -> PathBuf {
     if cfg!(target_arch = "wasm32") {
         return PathBuf::from("/data");
     }
-    saito_files::folders::app_data().map(|d| d.join("saito")).unwrap_or_default()
+    let dir_name = if cfg!(any(target_os = "android", target_os = "ios")) {
+        crate::canary::STABLE_DATA_DIR_NAME
+    } else {
+        crate::canary::DESKTOP_DATA_DIR_NAME
+    };
+    saito_files::folders::app_data().map(|d| d.join(dir_name)).unwrap_or_default()
+}
+
+/// Resolved data folder of the Stable desktop installation (honoring Stable's `data-dir.txt` pointer if present).
+/// Used by Canary builds to discover and import ROMs/builds without modifying Stable's data.
+#[cfg_attr(any(target_arch = "wasm32", target_os = "android", target_os = "ios"), allow(dead_code))]
+pub fn stable_data() -> Option<PathBuf> {
+    if cfg!(any(target_arch = "wasm32", target_os = "android", target_os = "ios")) {
+        return None;
+    }
+    let default_stable = saito_files::folders::app_data()?.join(crate::canary::STABLE_DATA_DIR_NAME);
+    let resolved = resolve_data_from(&default_stable, None);
+    resolved.exists().then_some(resolved)
 }
 
 /// Whether `$SAITO_DATA` currently overrides the data folder via environment variable.

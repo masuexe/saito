@@ -297,6 +297,8 @@ pub struct Shell {
     pub updates: saito_updater::Updater,
     /// True while a user-initiated check from Settings is running so Checking does not cover Settings with the full loading screen.
     pub manual_update: bool,
+    /// Timestamp of the last Canary background update check (polled every 5 minutes outside battles).
+    last_bg_update_check: Instant,
     awake: Option<crate::lifecycle::Awake>,
     /// This frame is being drawn (the window's rendering runs it). When the window isn't drawn (minimized,
     /// hidden, covered), a timer runs the frames instead, and no picture is presented in them: there is no
@@ -930,6 +932,24 @@ impl Shell {
                 view.set_update_note(note);
             }
         }
+    }
+
+    pub fn apply_update_prompt(&mut self) {
+        let ui = self.ui();
+        let shell = ui.global::<saito_ui::Shell>();
+        shell.set_update_prompt_title("".into());
+        shell.set_update_prompt_summary("".into());
+        shell.set_update_prompt_action("".into());
+        self.updates.apply_prompted();
+    }
+
+    pub fn dismiss_update_prompt(&mut self) {
+        let ui = self.ui();
+        let shell = ui.global::<saito_ui::Shell>();
+        shell.set_update_prompt_title("".into());
+        shell.set_update_prompt_summary("".into());
+        shell.set_update_prompt_action("".into());
+        self.updates.dismiss_prompt();
     }
 
     /// Tell the UI which of the on-screen pad's buttons are held, if that changed: it draws them pressed.
@@ -1595,12 +1615,17 @@ impl App {
             probe_motion: false,
             stay_awake: false,
             // (saito's releases: Cloudflare R2 mirror first, falling back to GitHub's masuexe/saito.)
-            updates: saito_updater::Updater::new(
-                saito_updater::Releases::github("masuexe", "saito")
-                    .with_mirror("https://releases.saito.exessrhub.top"),
-            )
-            .with_current_version(env!("CARGO_PKG_VERSION")),
+            updates: {
+                let mut releases = saito_updater::Releases::github("masuexe", "saito")
+                    .with_mirror("https://releases.saito.exessrhub.top")
+                    .with_mirror_channel(crate::canary::MIRROR_CHANNEL);
+                if let Some(tag) = crate::canary::RELEASE_TAG {
+                    releases = releases.with_release_tag(tag);
+                }
+                saito_updater::Updater::new(releases).with_current_version(crate::canary::VERSION)
+            },
             manual_update: false,
+            last_bg_update_check: Instant::now(),
             awake: None,
             drawing: true,
             chord: false,
@@ -1635,7 +1660,8 @@ impl App {
     pub fn start(&mut self) {
         let ui = self.shell.ui();
         let shell = ui.global::<saito_ui::Shell>();
-        shell.set_version(format!("v{}", env!("CARGO_PKG_VERSION")).into());
+        shell.set_canary(crate::canary::IS_CANARY);
+        shell.set_version(crate::canary::display_version().into());
         shell.set_player(self.shell.settings.name.as_str().into());
         shell.set_landscape_pad(self.shell.settings.landscape_touch_pad);
         shell.set_search_match_description(self.shell.settings.search_match_description);
@@ -2950,6 +2976,19 @@ impl App {
     /// checked for, downloaded and installed (saito-updater): the bar the download's, and the line the update's. An
     /// update that failed is said in the footer; the app goes on as it is.
     fn follow_games(&mut self) {
+        if crate::canary::IS_CANARY
+            && self.shell.settings.check_updates
+            && !self.shell.still
+            && self.shell.last_bg_update_check.elapsed() >= Duration::from_secs(300)
+        {
+            let ui = self.shell.ui();
+            let shell_ui = ui.global::<saito_ui::Shell>();
+            let in_active_match = shell_ui.get_battle() != saito_ui::BattleKind::None || shell_ui.get_versus() || shell_ui.get_loading();
+            if !in_active_match {
+                self.shell.last_bg_update_check = Instant::now();
+                let _ = self.shell.updates.check_background();
+            }
+        }
         let status = self.shell.updates.poll();
         let held = matches!(status, Status::Downloading { .. } | Status::Installing { .. }) || (status == Status::Checking && !self.shell.manual_update);
         self.follow_game_loading(held);
@@ -2960,6 +2999,11 @@ impl App {
         match status {
             Status::Idle => {
                 shell.set_update_line("".into());
+                if !shell.get_update_prompt_title().is_empty() {
+                    shell.set_update_prompt_title("".into());
+                    shell.set_update_prompt_summary("".into());
+                    shell.set_update_prompt_action("".into());
+                }
                 if self.shell.manual_update {
                     self.shell.manual_update = false;
                     ui.global::<saito_ui::SettingsView>().set_update_note("".into());
@@ -3001,9 +3045,32 @@ impl App {
                     shell.set_update_line(words.get_checking());
                 }
             }
+            Status::Available { version, summary } => {
+                shell.set_update_line("".into());
+                let title = words.invoke_available_title(version.into());
+                if shell.get_update_prompt_title() != title {
+                    shell.set_update_prompt_title(title);
+                    shell.set_update_prompt_summary(summary.into());
+                    shell.set_update_prompt_action(words.get_update_now());
+                }
+            }
+            Status::ReadyToRestart { version, summary } => {
+                shell.set_update_line("".into());
+                let title = words.invoke_ready_title(version.into());
+                if shell.get_update_prompt_title() != title {
+                    shell.set_update_prompt_title(title);
+                    shell.set_update_prompt_summary(summary.into());
+                    shell.set_update_prompt_action(words.get_restart_now());
+                }
+            }
             Status::Downloading { version, progress } => {
                 if std::mem::take(&mut self.shell.manual_update) {
                     ui.global::<saito_ui::SettingsView>().set_update_note("".into());
+                }
+                if !shell.get_update_prompt_title().is_empty() {
+                    shell.set_update_prompt_title("".into());
+                    shell.set_update_prompt_summary("".into());
+                    shell.set_update_prompt_action("".into());
                 }
                 shell.set_loading(true);
                 shell.set_loading_progress(progress);
@@ -3012,6 +3079,11 @@ impl App {
             Status::Installing { version } => {
                 if std::mem::take(&mut self.shell.manual_update) {
                     ui.global::<saito_ui::SettingsView>().set_update_note("".into());
+                }
+                if !shell.get_update_prompt_title().is_empty() {
+                    shell.set_update_prompt_title("".into());
+                    shell.set_update_prompt_summary("".into());
+                    shell.set_update_prompt_action("".into());
                 }
                 shell.set_loading(true);
                 shell.set_loading_progress(1.0);

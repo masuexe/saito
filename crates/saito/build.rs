@@ -80,6 +80,9 @@ fn main() {
     let target = std::env::var("TARGET").expect("cargo sets it");
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=SAITO_CANARY");
+    println!("cargo:rerun-if-env-changed=SAITO_VERSION");
+    println!("cargo:rerun-if-env-changed=SAITO_GIT_SHA");
     println!("cargo:rerun-if-changed={}", root.join("Cargo.lock").display());
     println!("cargo:rerun-if-changed={}", manifest.join("Cargo.toml").display());
     for file in FONTS.iter().flat_map(|(_, _, files)| files.iter()) {

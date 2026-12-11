@@ -5357,6 +5357,7 @@ pub(crate) fn room_is_joinable(room: &RoomSummary) -> bool {
 pub(crate) fn visible_rooms<'a>(rooms: &'a [RoomSummary], current_game: Option<&str>, only_current_game: bool) -> Vec<&'a RoomSummary> {
     let mut out: Vec<&RoomSummary> = rooms
         .iter()
+        .filter(|r| saito_frontend::lobby::is_canary_version(&r.meta.engine) == crate::canary::IS_CANARY)
         .filter(|r| !only_current_game || current_game.is_none_or(|g| r.meta.game == g))
         .collect();
     out.sort_by(|a, b| {

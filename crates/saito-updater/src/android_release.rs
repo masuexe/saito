@@ -19,6 +19,8 @@ pub struct Found {
     pub size: u64,
     /// The APK's SHA-256, in hexadecimal (lowercase).
     pub sha256: String,
+    /// Optional concise summary of changes (populated from Canary manifests when present).
+    pub summary: String,
 }
 
 impl Found {
@@ -26,9 +28,14 @@ impl Found {
     pub fn version(&self) -> &str {
         &self.version
     }
+
+    #[cfg_attr(not(android), allow(dead_code))]
+    pub fn summary(&self) -> &str {
+        &self.summary
+    }
 }
 
-/// Lightweight Android release manifest served at `<mirror>/latest/android.json`.
+/// Lightweight Android release manifest served at `<mirror>/<channel>/android.json`.
 #[derive(Deserialize)]
 struct MirrorAndroidManifest {
     tag: String,
@@ -38,6 +45,8 @@ struct MirrorAndroidManifest {
     #[serde(default)]
     size: u64,
     sha256: String,
+    #[serde(default)]
+    summary: String,
 }
 
 fn normalize_sha256(raw: &str) -> Option<String> {
@@ -59,10 +68,11 @@ pub fn parse_mirror_android(json: &[u8], installed: &str, releases: &Releases) -
         return Err("the mirror's android.json has an empty tag or version".into());
     }
     let tag_version = tag.strip_prefix('v').unwrap_or(tag);
-    if tag_version != version {
+    let pinned_tag_matches = releases.release_tag().is_some_and(|pinned| pinned == tag);
+    if tag_version != version && !pinned_tag_matches {
         return Err(format!("the mirror's android.json tag {tag} does not match version {version}"));
     }
-    if !is_newer_tag(tag, installed)? {
+    if !is_newer_tag(version, installed)? {
         return Ok(None);
     }
     let apk_name = manifest.apk_name.trim();
@@ -83,6 +93,7 @@ pub fn parse_mirror_android(json: &[u8], installed: &str, releases: &Releases) -
         fallback_url,
         size: manifest.size,
         sha256,
+        summary: manifest.summary.trim().to_owned(),
     }))
 }
 
@@ -150,6 +161,7 @@ pub fn newer(json: &[u8], installed: &str) -> Result<Option<Found>, String> {
         fallback_url: None,
         size: apk.size,
         sha256,
+        summary: String::new(),
     }))
 }
 
@@ -182,6 +194,7 @@ pub fn parse_expanded_assets(html: &str, tag: &str, releases: &Releases) -> Resu
         fallback_url: None,
         size: 0,
         sha256,
+        summary: String::new(),
     })
 }
 
@@ -209,6 +222,13 @@ pub async fn check_android_releases(
                 log::warn!("mirror android release check failed ({mirror_err}); falling back to GitHub");
             }
         }
+    }
+    if let Some(pinned_tag) = releases.release_tag() {
+        // Pinned rolling channel (e.g. Canary): fetch its android.json asset directly from the rolling tag
+        // instead of GitHub's Stable `/releases/latest`.
+        let fallback_manifest_url = releases.tag_download(pinned_tag, "android.json");
+        let json = clients.get_bytes(&fallback_manifest_url, MAX_RELEASE).await?;
+        return parse_mirror_android(&json, installed, releases);
     }
     match fetch_web_latest(clients, releases, installed).await {
         Ok(found) => Ok(found),
@@ -266,15 +286,87 @@ fn extract_html_digest(html: &str, asset_name: &str) -> Option<String> {
     (hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hex)
 }
 
-/// A version's numbers: major, minor, patch, and whether it is a stable release (no `-prerelease` suffix).
-fn numbers(version: &str) -> Option<(u64, u64, u64, bool)> {
-    let (core, is_stable) = match version.split_once('-') {
-        Some((core, _)) => (core, false),
-        None => (version, true),
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum PreIdent {
+    Numeric(u64),
+    Alpha(String),
+}
+
+impl Ord for PreIdent {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) {
+            (PreIdent::Numeric(a), PreIdent::Numeric(b)) => a.cmp(b),
+            (PreIdent::Numeric(_), PreIdent::Alpha(_)) => std::cmp::Ordering::Less,
+            (PreIdent::Alpha(_), PreIdent::Numeric(_)) => std::cmp::Ordering::Greater,
+            (PreIdent::Alpha(a), PreIdent::Alpha(b)) => a.cmp(b),
+        }
+    }
+}
+
+impl PartialOrd for PreIdent {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ParsedVersion {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    prerelease: Vec<PreIdent>,
+}
+
+impl Ord for ParsedVersion {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.major, self.minor, self.patch).cmp(&(other.major, other.minor, other.patch)).then_with(|| {
+            match (self.prerelease.is_empty(), other.prerelease.is_empty()) {
+                (true, true) => std::cmp::Ordering::Equal,
+                (true, false) => std::cmp::Ordering::Greater,
+                (false, true) => std::cmp::Ordering::Less,
+                (false, false) => self.prerelease.cmp(&other.prerelease),
+            }
+        })
+    }
+}
+
+impl PartialOrd for ParsedVersion {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Parse a SemVer 2.0 version (`major.minor.patch[-pre.ident...][+build]`).
+fn numbers(version: &str) -> Option<ParsedVersion> {
+    let without_build = version.split_once('+').map_or(version, |(v, _)| v);
+    let (core, pre_raw) = match without_build.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (without_build, None),
     };
-    let mut parts = core.split('.').map(|part| part.parse().ok());
-    let numbers = (parts.next()??, parts.next()??, parts.next()??, is_stable);
-    parts.next().is_none().then_some(numbers)
+    let mut parts = core.split('.').map(|part| part.parse::<u64>().ok());
+    let major = parts.next()??;
+    let minor = parts.next()??;
+    let patch = parts.next()??;
+    if parts.next().is_some() {
+        return None;
+    }
+    let prerelease = match pre_raw {
+        None => Vec::new(),
+        Some("") => return None,
+        Some(pre) => pre
+            .split('.')
+            .map(|seg| {
+                if seg.is_empty() {
+                    None
+                } else if seg.bytes().all(|b| b.is_ascii_digit()) {
+                    seg.parse::<u64>().ok().map(PreIdent::Numeric)
+                } else {
+                    Some(PreIdent::Alpha(seg.to_owned()))
+                }
+            })
+            .collect::<Option<Vec<_>>>()?,
+    };
+    Some(ParsedVersion { major, minor, patch, prerelease })
 }
 
 #[cfg(test)]
@@ -315,6 +407,7 @@ mod tests {
                 fallback_url: None,
                 size: 97_122_818,
                 sha256: SUM.into(),
+                summary: String::new(),
             })
         );
     }
@@ -360,6 +453,11 @@ mod tests {
         assert!(newer(&with_apk("v0.20.0"), "0.20.0-rc1").unwrap().is_some());
         assert_eq!(newer(&with_apk("v0.20.0-rc1"), "0.20.0").unwrap(), None);
         assert!(newer(&with_apk("v0.21.0-rc1"), "0.20.0").unwrap().is_some());
+        assert!(is_newer_tag("0.19.0-canary.43", "0.19.0-canary.42").unwrap());
+        assert!(is_newer_tag("0.19.0-canary.100", "0.19.0-canary.99").unwrap());
+        assert!(!is_newer_tag("0.19.0-canary.42", "0.19.0-canary.42").unwrap());
+        assert!(!is_newer_tag("0.19.0-canary.41", "0.19.0-canary.42").unwrap());
+        assert!(is_newer_tag("0.19.0", "0.19.0-canary.999").unwrap());
     }
 
     #[test]
@@ -394,6 +492,7 @@ mod tests {
                 fallback_url: None,
                 size: 0,
                 sha256: sum.into(),
+                summary: String::new(),
             }
         );
     }
@@ -420,8 +519,29 @@ mod tests {
                 fallback_url: Some("https://github.com/masuexe/saito/releases/download/v0.5.0/saito-android.apk".into()),
                 size: 97_122_818,
                 sha256: SUM.into(),
+                summary: String::new(),
             })
         );
+
+        // Canary rolling tag ("canary") with prerelease version and summary.
+        let canary_releases = Releases::github("masuexe", "saito")
+            .with_mirror("https://releases.saito.exessrhub.top")
+            .with_mirror_channel("canary")
+            .with_release_tag("canary");
+        let canary_manifest = serde_json::json!({
+            "tag": "canary",
+            "version": "0.19.0-canary.43",
+            "apk_name": "saito-canary-android.apk",
+            "apk_url": "https://releases.saito.exessrhub.top/canary/builds/0.19.0-canary.43/saito-canary-android.apk",
+            "size": 55_000_000u64,
+            "sha256": SUM,
+            "summary": "fix(exe2): chip timings",
+        })
+        .to_string();
+        let canary_found = parse_mirror_android(canary_manifest.as_bytes(), "0.19.0-canary.42", &canary_releases).unwrap().unwrap();
+        assert_eq!(canary_found.version, "0.19.0-canary.43");
+        assert_eq!(canary_found.summary, "fix(exe2): chip timings");
+        assert_eq!(parse_mirror_android(canary_manifest.as_bytes(), "0.19.0-canary.43", &canary_releases).unwrap(), None);
         assert_eq!(parse_mirror_android(manifest.as_bytes(), "0.5.0", &releases).unwrap(), None);
 
         // Missing/invalid SHA-256 must fail (never downgrade security).

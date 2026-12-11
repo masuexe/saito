@@ -473,3 +473,18 @@ msgstr "別の名前を入力してください。"
 
 msgid "Inputs"
 msgstr "入力"
+
+msgid "Canary {} ready"
+msgstr "Canary {} の準備完了"
+
+msgid "Canary {} available"
+msgstr "Canary {} が利用可能"
+
+msgid "Restart & Update"
+msgstr "再起動して更新"
+
+msgid "Update Now"
+msgstr "今すぐ更新"
+
+msgid "Later"
+msgstr "あとで"

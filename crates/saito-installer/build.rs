@@ -2,6 +2,7 @@ fn main() {
     println!("cargo:rustc-check-cfg=cfg(has_embedded_setup)");
     println!("cargo:rerun-if-env-changed=SAITO_VELOPACK_SETUP");
     println!("cargo:rerun-if-env-changed=SAITO_WINDOWS_ICON");
+    println!("cargo:rerun-if-env-changed=SAITO_CANARY");
 
     if let Ok(setup_path) = std::env::var("SAITO_VELOPACK_SETUP")
         && !setup_path.trim().is_empty()

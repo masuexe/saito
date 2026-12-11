@@ -4,11 +4,17 @@
 use crate::{Releases, Told};
 use std::sync::mpsc::Sender;
 
+pub const BACKGROUND_PREFETCH: bool = false;
+
 /// An update, which there never is.
 pub enum Found {}
 
 impl Found {
     pub fn version(&self) -> &str {
+        match *self {}
+    }
+
+    pub fn summary(&self) -> &str {
         match *self {}
     }
 }

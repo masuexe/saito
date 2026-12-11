@@ -235,6 +235,14 @@ export global Shell {
     // the game's (src/updates.rs; empty: none), and whether it is the check (no percentage then).
     in property <string> update-line;
     in property <bool> update-checking;
+    // Whether this build is the Canary channel (displays Canary window title, icon, and version badge).
+    in property <bool> canary;
+    // Non-blocking in-app update banner shown outside battles when a background check finds a newer build.
+    in property <string> update-prompt-title;
+    in property <string> update-prompt-summary;
+    in property <string> update-prompt-action;
+    callback apply-update-prompt();
+    callback dismiss-update-prompt();
     in property <Screen> screen;
     // The screen shown is leaving for another: its body slides and fades for the theme's `leave`, and then the
     // other is shown. (A press meanwhile cuts it short.)
@@ -559,6 +567,15 @@ export global UpdateWords {
         return @tr("Updating to saito {}", version);
     }
     out property <string> failed: @tr("The update couldn't be downloaded. It's tried again next start.");
+    public pure function ready-title(version: string) -> string {
+        return @tr("Canary {} ready", version);
+    }
+    public pure function available-title(version: string) -> string {
+        return @tr("Canary {} available", version);
+    }
+    out property <string> restart-now: @tr("Restart & Update");
+    out property <string> update-now: @tr("Update Now");
+    out property <string> later: @tr("Later");
 }
 
 export global Errors {
