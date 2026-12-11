@@ -223,13 +223,16 @@ impl Looks {
 
     /// Show game `game`'s look, its ground sweeping in from side `from` (-1 the left, 1 the right); `from` 0, or
     /// motion turned off, and it is there at once.
+    /// Even when two games resolve to identical looks (e.g. unified global UI color between EXE2 and EXE6, which
+    /// share `PatternKind::PetGrid`), an explicit directional switch (`from != 0` with motion enabled) still plays
+    /// the sweep transition (`S-315`).
     pub fn show(&mut self, ui: &AppWindow, game: Option<&str>, from: i32) {
         let look = self.look_of_opt(game);
-        if look == self.target {
-            return;
-        }
         let theme = ui.global::<Theme>();
         let at_once = from == 0 || theme.get_settle() <= 0;
+        if should_skip_show(at_once, &look, &self.target) {
+            return;
+        }
         let shown = blend(&theme.get_look(), &theme.get_was(), theme.get_fade());
         theme.set_was(shown);
         theme.set_look(look.clone());
@@ -450,6 +453,11 @@ fn starfield(width: i32, height: i32) -> [String; 3] {
     [layer(4.0, (0.0, 0.0), 1.2), layer(3.0, (31.0, 17.0), 1.2), layer(2.0, (55.0, 44.0), 1.55)]
 }
 
+/// Whether `Looks::show` can safely no-op without queueing a new ground sweep (`S-315`).
+fn should_skip_show(at_once: bool, look: &Look, target: &Look) -> bool {
+    at_once && look == target
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -488,5 +496,17 @@ mod tests {
         assert_eq!((half.panel.red(), half.panel.green(), half.panel.blue()), (100, 50, 0));
         assert_eq!((half.frame_stroke.red(), half.frame_stroke.green(), half.frame_stroke.blue()), (50, 100, 25));
         assert_eq!((half.pattern, half.pattern_strength), (PatternKind::Starfield, 0.22));
+    }
+
+    /// Directional game switches still play the sweep transition even when two games resolve to the
+    /// exact same `Look` (e.g. EXE2 <-> EXE6 under unified global UI color) (`S-315`).
+    #[test]
+    fn identical_look_only_skips_when_at_once() {
+        let look = Look { pattern: PatternKind::PetGrid, ..Default::default() };
+        assert!(should_skip_show(true, &look, &look));
+        assert!(!should_skip_show(false, &look, &look));
+        let other = Look { pattern: PatternKind::Hexagons, ..Default::default() };
+        assert!(!should_skip_show(true, &other, &look));
+        assert!(!should_skip_show(false, &other, &look));
     }
 }
