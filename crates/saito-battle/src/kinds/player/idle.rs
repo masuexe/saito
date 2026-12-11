@@ -31,7 +31,7 @@ pub(super) fn control(b: &mut Battle, r: ObjectRef) {
     // counter for a navi in auto battle alone, 0x080EB0D6, and its idle
     // starts it in its turn: `decide`.)
     let traps = request::ANTI_DAMAGE_TRIGGERED | request::ANTI_SWORD_TRIGGERED | request::BODY_GUARD_TRIGGERED;
-    if b.game_rules().idle_entry_counter && f & traps != 0 {
+    if !b.game_rules().intake.anti_traps.interrupts_actions && b.game_rules().idle_entry_counter && f & traps != 0 {
         return reactive_chip(b, r);
     }
     if f & request::STUN_STRIKE != 0 {
@@ -156,8 +156,15 @@ fn decide(b: &mut Battle, r: ObjectRef) {
         }
         return;
     }
-    // (The rules' guard too: EXE5 DS's 0x0207773A.)
-    if ai(b, r).requests & (request::ANTI_DAMAGE_TRIGGERED | request::ANTI_SWORD_TRIGGERED | request::GUARD) != 0 {
+    // (The rules' guard too: EXE5 DS's 0x0207773A. When `interrupts_actions` is enabled,
+    // Gen-1 trap dispatch is owned by `status::try_interrupt_for_anti_trap` so its sliding
+    // and reaction-state gates cannot be bypassed by idle.)
+    let idle_traps = if b.game_rules().intake.anti_traps.interrupts_actions {
+        request::GUARD
+    } else {
+        request::ANTI_DAMAGE_TRIGGERED | request::ANTI_SWORD_TRIGGERED | request::GUARD
+    };
+    if ai(b, r).requests & idle_traps != 0 {
         return reactive_chip(b, r);
     }
     if low_hp_support(b, r) {

@@ -168,6 +168,7 @@ function swords.step_slash(spec: SlashSpec): Action
                     s.swings_left = spec.swings or 1
                     s.stage = 0
                     me:reserve_panel(s.orig_x, s.orig_y)
+                    me.future_panel_x, me.future_panel_y = s.orig_x, s.orig_y
                     battle.effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x10_0000)), STEP_DEPART_FX)
                     me.panel_x, me.panel_y = tx, ty
                     me:set_coordinates_from_panel()

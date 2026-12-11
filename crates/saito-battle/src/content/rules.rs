@@ -1491,6 +1491,12 @@ pub struct AntiTraps {
     /// Auras, Invis, Shadow, and Mole remain intact. `false` in EXE4–6.
     #[serde(default)]
     pub before_barrier: bool,
+    /// Immediately interrupt active non-dimming chip/weapon/move actions when
+    /// AntiDmg or AntiSwrd catches a hit outside dimming, forced slides, and
+    /// hit-reaction states (EXE2 `AE2E 0x08085D64..0x08085DC4` / `0x08085E34..0x08085E94`,
+    /// EXE3 `A6BE 0x080B502C..0x080B508C` / `0x080B50FA..0x080B515C`). `false` in EXE4–6.
+    #[serde(default)]
+    pub interrupts_actions: bool,
 }
 
 /// How a navi's barrier takes the tick's hits (`IntakeRules::barrier`:

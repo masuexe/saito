@@ -10,8 +10,12 @@
 
 use crate::actor::{request, status};
 use crate::battle::Battle;
+use crate::collision::f1;
 use crate::content::ActionRole;
-use crate::kinds::player::{NaviAction, ai, ai_mut, clear_flag2, coll_mut, set_attack};
+use crate::kinds::player::{
+    EngineAction, NaviAction, ai, ai_mut, clear_flag1, clear_flag2, coll_mut, navi_action,
+    reset_charge, set_attack, set_coordinates_from_panel, snap_to_future_panel,
+};
 use crate::object::ObjectRef;
 
 /// The counter action a trap's request starts: AntiDmg's, AntiSwrd's, the
@@ -92,6 +96,61 @@ pub(crate) fn counter(b: &mut Battle, r: ObjectRef) {
     }
     if b.game_rules().trap_counter == crate::content::StanceCounter::AtOnce {
         super::dispatch(b, r, action);
+    }
+}
+
+/// Gen-1 (EXE2 `AE2E 0x08085D76..0x08085DC4` / `0x08085E46..0x08085E94`, EXE3
+/// `A6BE 0x080B503E..0x080B508C` / `0x080B510C..0x080B515C`): an armed trap
+/// immediately interrupts the navi's current non-dimming action or move,
+/// runs `PlayerInterruptCleanup` (`0x080B572A`/`0x080B5750`, `0x080861D2`/
+/// `0x080861F8`), clears the trap slot, and installs the counter action so
+/// Stage B's `dispatch` executes step 0 on the same tick.
+pub(crate) fn interrupt_counter(b: &mut Battle, r: ObjectRef) {
+    let requests = ai(b, r).requests;
+    if navi_action(b, r) == NaviAction::Engine(EngineAction::Move) {
+        let (panel, fp) = {
+            let o = b.objects.get(r);
+            (o.panel, o.future_panel)
+        };
+        b.unreserve_panel(r, fp.x, fp.y);
+        b.objects.get_mut(r).future_panel = panel;
+        set_coordinates_from_panel(b, r);
+        b.update_collision_panels(r);
+    } else {
+        snap_to_future_panel(b, r);
+    }
+    b.objects.get_mut(r).pos.z = 0;
+    clear_flag1(b, r, f1::GUARD | f1::USING_ACTION | f1::MOVING | f1::UNTOUCHABLE);
+    reset_charge(b, r);
+    ai_mut(b, r).status &= !(status::MOVE_DIRECTIONS | status::CHIP_IN_PROGRESS);
+    drop_everything(b, r);
+    let side = b.objects.get(r).alliance as usize & 1;
+    let rec = if requests & request::GUARD != 0 {
+        b.linked[side]
+    } else {
+        let rec = b.triggered_linked[side].take().unwrap_or(b.linked[side]);
+        b.clear_linked(side as u8);
+        rec
+    };
+    let anti_dmg_variant = b.game_rules().intake.anti_traps.anti_damage_chip_variant;
+    let a = &mut ai_mut(b, r).attack;
+    a.damage = rec.damage as u16;
+    a.hit_param = (rec.damage >> 16) as u16;
+    a.extra = rec.bonus;
+    a.chip = rec.chip;
+    a.element = 0;
+    a.lockout = 0;
+    a.variant = if requests & request::ANTI_DAMAGE_TRIGGERED != 0 && rec.chip.is_some() {
+        anti_dmg_variant
+    } else {
+        0
+    };
+    let action = counter_action(b, requests, true);
+    set_attack(b, r, action, 0);
+    if let Some(chip) = rec.chip
+        && requests & request::GUARD == 0
+    {
+        b.show_used_chip(side as u8, chip, rec.damage as u16, rec.bonus);
     }
 }
 
