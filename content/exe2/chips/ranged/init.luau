@@ -21,7 +21,7 @@ local TRIDENT_SPRITE = asset.sprite("arrows-bow") -- `"0c-15"` (`anim 0..2` bow,
 local ZAPRING_SPRITE = asset.sprite("zapring-ring") -- `"10-06"`
 local YOYO_BLADE_SPRITE = asset.sprite("yoyo-blade") -- `"10-36"`
 local MAGBOMB_SPRITE = asset.sprite("magbomb") -- `"0c-27"`
-local TORNADO_SPRITE = asset.sprite("tornado") -- `"0c-2e"` (`pal 0/1/2`)
+local TORNADO_SPRITE = asset.sprite("tornado") -- `"0c-2e"` (`pal 1/3/0`)
 local TWISTER_SPRITE = asset.sprite("twister") -- `"0c-18"`
 local CRSSHLD_SPRITE = asset.sprite("crsshld") -- `"0c-2f"` (`pal 0/1/2`)
 
@@ -884,7 +884,6 @@ end
 --    `8` rapid hits `2` panels ahead (`"0c-2e"` vortex, `"0c-18"` arm, `hit_mod = 1`, NO terrain multiplier!).
 -- =============================================================================
 type VortexState = { hits: number, tick: number, style: number }
-
 local VORTEX_KIND = new.kind {
     id = "ranged/vortex",
     pool = "attack",
@@ -902,7 +901,8 @@ local VORTEX_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(TORNADO_SPRITE)
-            sprite.palette = s.style
+            -- AE2E `0x080AE97C`: Tornado `pal 1` white, Twister `pal 3` green, Blower `pal 0` red.
+            sprite.palette = if s.style == 0 then 1 elseif s.style == 1 then 3 else 0
             sprite.shadow = "with_sprite"
             sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF

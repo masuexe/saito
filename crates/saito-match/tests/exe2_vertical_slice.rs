@@ -4461,6 +4461,72 @@ fn exe2_sprite_sfx_shadow_and_visual_parity_regressions() {
     }
 }
 
+/// S-324 `KnightMn` mace layering: `Act2D` is a Pool 1 actor drawn before the Pool 3 `Atk4A` mace
+/// (`0x08002F38` then `0x08003370`), so the mace sits one row behind (`dy = dz = -1`) while
+/// `obj[+0xC]` is set and ties KnightMan's depth (drawn in front) once it clears, in the same frame.
+#[test]
+fn exe2_knightman_mace_layering_rom_fidelity() {
+    use saito_battle::object::Pool;
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let mut base = builds.new_build(&content, "").unwrap();
+    builds.take_preset(&content, &mut base, "style_type", "custom").unwrap();
+    builds.take_preset(&content, &mut base, "style_element", "heat").unwrap();
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+    let sprite_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let mut p0_side = base.clone();
+    p0_side.set_folder(&content, &make_folder(&content, &[("knightmn", 'K'); 5], ("cannon", 'A'), None)).unwrap();
+    let kn_h = ids::chip(&content, "exe2", "knightmn").unwrap();
+    for seed in 1..=60u32 {
+        let mut m = Match { sides: [p0_side.clone(), base.clone()], ..Match::empty(&content, "exe2").unwrap() };
+        m.rounds[0].stage = ids::stage(&content, "exe2", "comp");
+        let mut probe = Battle::new(m.round(&content, seed), content.clone());
+        for _ in 0..200 {
+            probe.tick(&idle, TickEvents::default());
+            if probe.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                break;
+            }
+        }
+        let h0 = probe.custom.sides[0].screen.as_ref().map_or(0, |s| s.hand_size as usize);
+        let Some(slot) = (0..h0).find(|&i| slot_chip(&probe, 0, i).is_some_and(|fc| fc.id == kn_h)) else { continue };
+        let (mut b, _, _) = start_fight_with_picks(&content, &p0_side, &base, &[ScreenChoice::Pick(slot as u8)], seed);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        let (mut behind_checked, mut tie_checked, mut swung) = (0, 0, false);
+        for _ in 0..450 {
+            b.tick(&idle, TickEvents::default());
+            let km = b.objects.in_order().find(|&r| sprite_name(b.objects.sprite(r)) == Some("knightman"));
+            let mace = b.objects.in_order().find(|&r| {
+                sprite_name(b.objects.sprite(r)) == Some("gater-4") && b.objects.get(r).anim < 13
+            });
+            let (Some(km), Some(mace)) = (km, mace) else { continue };
+            assert_eq!(km.pool, Pool::Actor, "KnightMan (Act2D) must be drawn in the actor pass");
+            assert_eq!(mace.pool, Pool::Attack, "idle mace (Atk4A) must be drawn in the attack pass");
+            let (k, o) = (b.objects.get(km), b.objects.get(mace));
+            if k.flags & saito_battle::object::flags::VISIBLE == 0 {
+                continue;
+            }
+            assert_eq!(o.anim, k.anim, "Atk4A mirrors KnightMan's anim the same frame");
+            swung |= k.anim == 7;
+            if swung {
+                assert_eq!((o.pos.x, o.pos.y, o.pos.z), (k.pos.x, k.pos.y, k.pos.z), "mace ties KnightMan after +0xC clears");
+                tie_checked += 1;
+            } else {
+                assert_eq!(
+                    (o.pos.x, o.pos.y, o.pos.z),
+                    (k.pos.x, k.pos.y - 0x10000, k.pos.z - 0x10000),
+                    "mace sits one row behind while +0xC is set"
+                );
+                behind_checked += 1;
+            }
+        }
+        assert!(behind_checked > 20 && tie_checked > 20, "behind={behind_checked} tie={tie_checked}");
+        return;
+    }
+    panic!("must draw KnightMn within 60 seeds");
+}
+
 /// Batch 0 ROM-fidelity regressions:
 /// - S-245 `BodyGrd`: undims after ShadowMan vanishes; 18 shurikens rain in real time and are dodgeable;
 /// - `KnightMn`: full ~230+f ROM cadence (`Atk4A` idle mace, 28f gravity drop, 30f land pause, `anim 7`+30f, `anim 9` 60f, jump exit);
@@ -8401,5 +8467,231 @@ fn exe2_s290_s291_poison_judge_geddon_poisphar_catcher_and_mine_no_stack() {
             .collect();
         mine_panels.sort();
         assert_eq!(mine_panels, vec![(4, 1), (4, 3)], "Two armed Mines must occupy the two distinct free panels without stacking!");
+    }
+}
+
+#[test]
+fn exe2_s325_catcher_smiling_ufo_and_vortex_palettes() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let idle = PlayerTick::default();
+    let idle_pair = [idle.clone(), idle.clone()];
+    let base = builds.new_build(&content, "").unwrap();
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+
+    // 1. S-325 #2 (`Catcher`, AE2E `Atk67` `0x080B34A6`): the `04-24` UFO plays `anim 1` (smiling) for its whole flight.
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p0 = b.player(0).unwrap();
+        let catcher_h = ids::chip(&content, "exe2", "catcher").unwrap();
+        b.hands[0].ids = [Some(catcher_h), None, None, None, None, None];
+        b.hands[0].cursor = 0;
+        b.objects.get_mut(p0).chips_held = 1;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut ufo_anims: Vec<u8> = Vec::new();
+        for _ in 0..60 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                if b.objects.get(r).flags != 0 && b.local_kind_key(r) == "support/catcher-ufo" {
+                    let sp = b.objects.sprite(r);
+                    assert_eq!(spr_name(sp), Some("catcher-ufo"));
+                    ufo_anims.push(sp.anim);
+                }
+            }
+        }
+        assert!(!ufo_anims.is_empty(), "Catcher must spawn support/catcher-ufo");
+        assert!(ufo_anims.iter().all(|&a| a == 1), "S-325: Catcher UFO must always use smiling anim 1, got {ufo_anims:?}");
+    }
+
+    // 2. S-325 #3 (`Atk49` palette table AE2E `0x080AE97C` = `{1, 3, 0}`): Tornado white, Twister green, Blower red.
+    for (chip, pal) in [("tornado", 1u8), ("twister", 3), ("blower", 0)] {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p0 = b.player(0).unwrap();
+        let h = ids::chip(&content, "exe2", chip).unwrap();
+        b.hands[0].ids = [Some(h), None, None, None, None, None];
+        b.hands[0].cursor = 0;
+        b.objects.get_mut(p0).chips_held = 1;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut seen: Option<u8> = None;
+        for _ in 0..40 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                if b.objects.get(r).flags != 0 && b.local_kind_key(r) == "ranged/vortex" {
+                    seen = Some(b.objects.sprite(r).look.palette);
+                }
+            }
+        }
+        assert_eq!(seen, Some(pal), "S-325: {chip} vortex (0c-2e) must use palette {pal}");
+    }
+}
+
+#[test]
+fn exe2_s324_s325_remobit_satelit_cloud_and_meteor_rom_fidelity() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let idle = PlayerTick::default();
+    let idle_pair = [idle.clone(), idle.clone()];
+    let base = builds.new_build(&content, "").unwrap();
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let cast = |chip: &str| -> Battle {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p0 = b.player(0).unwrap();
+        let h = ids::chip(&content, "exe2", chip).unwrap();
+        b.hands[0].ids = [Some(h), None, None, None, None, None];
+        b.hands[0].cursor = 0;
+        b.objects.get_mut(p0).chips_held = 1;
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        b
+    };
+
+    // 1. S-325 #1 (`Remobit1`, AE2E `Atk6D` `0x080B4354`): heavy landing triggers `shake_camera(2, 30)` + `SFX 0x7E` + antenna overlay during 90f dim.
+    {
+        let mut b = cast("remobit1");
+        let (mut saw_shake_dimmed, mut saw_land_sfx, mut saw_antenna) = (false, false, false);
+        for _ in 0..170 {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() && b.consoles[0].camera.primary.magnitude == 2 && b.consoles[0].camera.primary.ticks > 0 {
+                saw_shake_dimmed = true;
+            }
+            for cue in b.sound_cues() {
+                if let saito_battle::sound::SoundCue::Effect(id) = cue {
+                    if content.assets.sounds.get(id.0 as usize).map(String::as_str) == Some("prism-land") {
+                        saw_land_sfx = true;
+                    }
+                }
+            }
+            for r in b.objects.in_order() {
+                if b.objects.get(r).flags != 0 && b.local_kind_key(r) == "field/remobit-antenna" {
+                    saw_antenna = true;
+                }
+            }
+        }
+        assert!(saw_shake_dimmed, "S-325: Remobit heavy landing must shake camera (mag=2, 30f) during dim");
+        assert!(saw_land_sfx, "S-325: Remobit heavy landing must play prism-land SFX 0x7E");
+        assert!(saw_antenna, "S-325: Remobit landed box must attach Eff29[2] remobit-antenna overlay");
+    }
+
+    // 2. S-325 #4 (`Satelit1`, AE2E `Atk33` `0x080ABE3E`): spawns right in front at `(user.x+1, user.y)` with `z == 0`, appear flash during dim, then sine-wave flight.
+    {
+        let mut b = cast("satelit1");
+        let p0 = b.player(0).unwrap();
+        let (ux, uy) = {
+            let o = b.objects.get(p0);
+            (o.panel.x, o.panel.y)
+        };
+        let mut spawn_pos: Option<(u8, u8, i32)> = None;
+        let mut saw_appear_flash = false;
+        let (mut min_y, mut max_y) = (i32::MAX, i32::MIN);
+        for _ in 0..180 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                if o.flags == 0 {
+                    continue;
+                }
+                if b.local_kind_key(r) == "field/satellite-orbiter" {
+                    if spawn_pos.is_none() {
+                        spawn_pos = Some((o.panel.x, o.panel.y, o.pos.z));
+                    }
+                    min_y = min_y.min(o.pos.y);
+                    max_y = max_y.max(o.pos.y);
+                } else if spr_name(b.objects.sprite(r)) == Some("navi-warp-beam") {
+                    saw_appear_flash = true;
+                }
+            }
+        }
+        assert_eq!(spawn_pos, Some((ux + 1, uy, 0)), "S-325: Satelit must spawn at (user.x+1, user.y) with z == 0");
+        assert!(saw_appear_flash, "S-325: Satelit must spawn Eff00[0x15] appear flash");
+        assert!(max_y - min_y >= 24 * 0x10000, "S-325: Satelit must oscillate vertically in sine-wave flight");
+    }
+
+    // 3. S-324 #2 (`BigCloud`, AE2E `DimChip1D` `0x080C5558` + `Atk52` `0x080AF812`): drifts forward to enemy column DURING dimming, then stops on anim 1 and undims 30f later.
+    {
+        let mut b = cast("bigcloud");
+        let mut dimmed_cols: Vec<u8> = Vec::new();
+        let mut stopped_col_while_dimmed: Option<u8> = None;
+        for _ in 0..180 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                if o.flags != 0 && b.local_kind_key(r) == "field/rain-cloud" && b.is_dimmed() {
+                    if dimmed_cols.last() != Some(&o.panel.x) {
+                        dimmed_cols.push(o.panel.x);
+                    }
+                    if o.anim == 1 && stopped_col_while_dimmed.is_none() {
+                        stopped_col_while_dimmed = Some(o.panel.x);
+                    }
+                }
+            }
+        }
+        assert!(dimmed_cols.len() >= 2, "S-324: RainCloud must drift forward across columns while dimmed, saw cols={dimmed_cols:?}");
+        // P1 starts at col 5 -> cloud must fly past empty col 4 and stop on col 5 (enemy's column) while dimmed!
+        assert_eq!(stopped_col_while_dimmed, Some(5), "S-324: RainCloud must reach enemy col 5 and enter anim 1 during dim");
+    }
+
+    // 4. S-324 #3 (`Meteor18`, AE2E `DimChip07` `0x080C3A28` + `Atk30` `0x080AB5F8`): rod completes `anim 0 -> anim 1` DURING dimming; no meteors spawn while dimmed.
+    {
+        let mut b = cast("meteor18");
+        let mut rod_anim_at_undim: Option<u8> = None;
+        let mut meteor_while_dimmed = false;
+        let mut was_dimmed = false;
+        for _ in 0..150 {
+            b.tick(&idle_pair, TickEvents::default());
+            let dimmed = b.is_dimmed();
+            if dimmed {
+                was_dimmed = true;
+            }
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                if o.flags == 0 {
+                    continue;
+                }
+                if b.local_kind_key(r) == "field/meteor-fall" && dimmed {
+                    meteor_while_dimmed = true;
+                }
+                if b.local_kind_key(r) == "field/meteor-rod" && was_dimmed && !dimmed && rod_anim_at_undim.is_none() {
+                    rod_anim_at_undim = Some(o.anim);
+                }
+            }
+        }
+        assert_eq!(rod_anim_at_undim, Some(1), "S-324: Meteor18 rod must finish anim 0 -> anim 1 during dimming");
+        assert!(!meteor_while_dimmed, "S-324: Meteor18 rod must NOT drop meteors while dimmed");
+    }
+
+    // 5. S-324 #4 (`Meteors`, AE2E `DimChip2D` `0x080C6810` + `Atk0A` `0x080A69B4`): matches EXE3 (back-to-front enemy sweep, 30f warning, shake on impact, 90f linger).
+    {
+        let mut b = cast("meteors");
+        let mut first_panels: Vec<(u8, u8)> = Vec::new();
+        let mut seen_slots = std::collections::HashSet::new();
+        let (mut saw_shake, mut dim_ticks) = (false, 0u32);
+        for _ in 0..500 {
+            b.tick(&idle_pair, TickEvents::default());
+            if b.is_dimmed() {
+                dim_ticks += 1;
+            }
+            if b.consoles[0].camera.primary.magnitude == 1 && b.consoles[0].camera.primary.ticks > 0 {
+                saw_shake = true;
+            }
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                if o.flags != 0 && b.local_kind_key(r) == "field/meteor-fall" {
+                    let key = (r.slot, o.panel.x, o.panel.y);
+                    if seen_slots.insert(key) && first_panels.len() < 4 {
+                        first_panels.push((o.panel.x, o.panel.y));
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            first_panels,
+            vec![(6, 1), (6, 2), (6, 3), (5, 1)],
+            "S-324: Meteors must sweep enemy panels back-to-front like EXE3"
+        );
+        assert!(saw_shake, "S-324: Meteors impacts must trigger camera shake (1, 15)");
+        assert!(dim_ticks >= 420, "S-324: Meteors dim must include 30*10f spawns + 90f linger (got {dim_ticks}f)");
     }
 }
