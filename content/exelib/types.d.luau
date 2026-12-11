@@ -18,6 +18,7 @@ export type SonicBoomLook = {
     is: CollisionType,
     hits: CollisionType,
     spark: Spark?,
+    linger_on_hit: ((Object, number) -> boolean)?,
 }
 
 -- What a game's sword slash (@exelib/swords/slash) asks of the user's form: the blade's animation where a chip doesn't

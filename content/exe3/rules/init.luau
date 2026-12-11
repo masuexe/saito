@@ -32,6 +32,14 @@ local DARK_CHIPS: { [string]: boolean } = {
     ["bass-137"] = true,
 }
 
+-- E3-04a (JP GBA / Legacy Collection): Program Advances recordable and recyclable by NavRcycl
+-- without gaining `ChipFlags::NAVI` (so Navi+20/40 still does not boost them).
+local NAVRCYCL_PAS: { [string]: boolean } = {
+    bigheart = true,
+    prixpowr = true,
+    bodygrd = true,
+}
+
 local STYLE_ELEMENT_CHIPS: { [string]: string } = {
     standout = "heat",
     salamndr = "heat",
@@ -334,9 +342,10 @@ local rules: Rules = {
         end,
         chip_used = function(_side: number, navi: Object, chip: Chip, _weapon: Weapon?)
             local cid = chip.id or ""
-            -- ROM 0x08007938: NavRcycl records ONLY Navi chips (`flags` has `"navi"`) in a single
-            -- global slot across both sides, preserving Atk+/Navi+ boosted bonus!
-            if cid ~= "" and cid ~= "navrcycl" and has_flag(chip, "navi") then
+            -- JP GBA / Legacy Collection (E3-04a): NavRcycl records Navi chips (`flags` has `"navi"`)
+            -- plus BigHeart, PrixPowr, and BodyGrd in a single global slot across both sides,
+            -- preserving Atk+/Navi+ boosted bonus.
+            if cid ~= "" and cid ~= "navrcycl" and (has_flag(chip, "navi") or NAVRCYCL_PAS[cid] == true) then
                 api.set_last_navi_chip(chip, navi.extra)
             end
         end,

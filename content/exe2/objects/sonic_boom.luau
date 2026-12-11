@@ -4,6 +4,10 @@
 local collision = require("../rules/collision")
 local common = require("@exelib/swords/sonic_boom")
 
+local BALLOON_999_BIT = 0x0000_1000
+local HITS_MASK = 0x3F80_0000
+local ELEMBALL_ONLY_HITS = 0x0300_0000
+
 local sonic_boom = {}
 
 sonic_boom.kind = common.make_kind("sonic-boom", {
@@ -14,6 +18,12 @@ sonic_boom.kind = common.make_kind("sonic-boom", {
     palettes = { [0] = 0, [1] = 5, [2] = 4, [3] = 2, [4] = 8 },
     is = collision.slash,
     hits = collision.hits_navis,
+    linger_on_hit = function(_me: Object, hit_flags: number): boolean
+        -- When the EXE2 Balloon 999 toggle is enabled, linger ONLY when hitting AquaBall/ElecBall/HeatBall
+        -- (never on Prism, RockCube, or Navis).
+        return bit32.btest(battle.effects(), BALLOON_999_BIT)
+            and bit32.band(hit_flags, HITS_MASK) == ELEMBALL_ONLY_HITS
+    end,
 })
 
 function sonic_boom.throw(

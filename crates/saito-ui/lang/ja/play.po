@@ -706,3 +706,14 @@ msgstr "一致するビルドがありません"
 
 msgid "Clear search"
 msgstr "検索をクリア"
+
+# ---- EXE2 Prism Flash & Balloon 999 toggles (S-326) ----
+
+msgid "Prism Flash: {}"
+msgstr "プリズム無敵：{}"
+
+msgid "On (LC)"
+msgstr "あり (アドコレ)"
+
+msgid "Balloon 999: {}"
+msgstr "バルーン999：{}"

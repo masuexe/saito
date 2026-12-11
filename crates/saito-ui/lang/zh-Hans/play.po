@@ -706,3 +706,14 @@ msgstr "未找到匹配的构筑"
 
 msgid "Clear search"
 msgstr "清除搜索"
+
+# ---- EXE2 Prism Flash & Balloon 999 toggles (S-326) ----
+
+msgid "Prism Flash: {}"
+msgstr "棱镜闪烁：{}"
+
+msgid "On (LC)"
+msgstr "开启（合集）"
+
+msgid "Balloon 999: {}"
+msgstr "气球叠999：{}"

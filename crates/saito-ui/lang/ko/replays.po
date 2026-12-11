@@ -448,3 +448,15 @@ msgstr "모던: P1"
 
 msgid "Modern: P2"
 msgstr "모던: P2"
+
+msgid "Prism Flash: LC"
+msgstr "프리즘 무적: LC"
+
+msgid "Prism Flash: Off"
+msgstr "프리즘 무적: 끄기"
+
+msgid "Balloon 999: On"
+msgstr "벌룬 999: 켜기"
+
+msgid "Balloon 999: Off"
+msgstr "벌룬 999: 끄기"

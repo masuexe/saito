@@ -135,7 +135,8 @@ local CONDOR_ACTION = new.action {
             if s.timer >= 7 then
                 s.stage = 2
                 s.timer = 0
-                s.hit_cd = 2
+                -- E3-08: initial cooldown 3t then 2t at 14 px/t reproduces original GBA/LC `[M][1][1][2][1][1]` (double-hit at distance 3).
+                s.hit_cd = 3
                 me:set_animation(anims.DASH_FLY)
                 if me.related1 then
                     me.related1.anim, me.related1.anim_loaded = 2, 0xFF

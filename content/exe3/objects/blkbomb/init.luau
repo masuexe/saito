@@ -129,9 +129,17 @@ BLKBOMB_KIND = new.kind {
             me.visible = true
             me.sprite.white = false
             local s = me.state :: BlkBombState
-            -- ROM 0x080DE0C6: run `take_hits` first so Lava burn converts into Fire damage before checking detonation!
+            -- ROM 0x080DE0C6 & E3-14 (JP v1.1 / Legacy Collection):
+            -- BlackBombs standing on a Lava panel ignite immediately — even during pre-fight intro
+            -- before the first Custom Screen opens (e.g. SetLava on a preset BlackBomb).
             obstacle.take_hits(me, "keeps_damage")
-            local fire_hit = me.has_collision and me.collision:element_damage(1) > 0
+            local cur_panel_check = field.panel(me.panel_x, me.panel_y)
+            local lava_hit = not battle.dimmed() and cur_panel_check ~= nil and cur_panel_check.kind == "lava"
+            if lava_hit then
+                field.set_type(me.panel_x, me.panel_y, "normal")
+                battle.spark(me, Vec3.new(me.pos.x, me.pos.y, 0x10_0000), sparks.fire)
+            end
+            local fire_hit = lava_hit or (me.has_collision and me.collision:element_damage(1) > 0)
             if fire_hit then
                 s.pending_blast = true
                 if me.has_collision then
@@ -151,19 +159,36 @@ BLKBOMB_KIND = new.kind {
                 local attacker_side = bit32.bxor(target_side, 1)
                 me.alliance, me.flip = attacker_side, 0
                 local blast_area = regions.other_area[attacker_side]
-                hitbox.spawn(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = 1, -- fire
-                    z = 0,
-                    region = blast_area,
-                    hit_effect = sparks.fire,
-                    target = collision.hits_navis,
-                    self_type = collision.attack,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
+                if battle.paused() or not battle.fighting() then
+                    -- Pre-fight / intro detonation (before Turn 1 Custom Screen): players have not entered
+                    -- fight hit-intake yet, so resolve Fire blast damage against any Navi in target_side's area.
+                    for sid = 0, 1 do
+                        local navi = battle.player(sid)
+                        if navi and navi.active and not navi:status("dead") and not navi:status("invulnerable") then
+                            local np = field.panel(navi.panel_x, navi.panel_y)
+                            if np and np.alliance == target_side then
+                                local mult = bit32.lshift(1, battle.weakness(navi.element, 1))
+                                local dmg = math.min(0xFFFF, me.damage * mult)
+                                navi:subtract_hp(dmg)
+                                battle.spark(navi, navi.pos, sparks.fire)
+                            end
+                        end
+                    end
+                else
+                    hitbox.spawn(me, {
+                        panel_x = me.panel_x,
+                        panel_y = me.panel_y,
+                        element = 1, -- fire
+                        z = 0,
+                        region = blast_area,
+                        hit_effect = sparks.fire,
+                        target = collision.hits_navis,
+                        self_type = collision.attack,
+                        damage = me.damage,
+                        stamina = me.stamina,
+                        hit_mod = 3,
+                    })
+                end
                 battle.region_effects(me.panel_x, me.panel_y, blast_area, attacker_side, BLAST_FX, 0)
                 battle.play_sound(BONUS_SOUND)
                 battle.shake_camera(1, 60)

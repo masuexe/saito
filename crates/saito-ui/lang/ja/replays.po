@@ -460,3 +460,15 @@ msgstr "モダン：P1"
 
 msgid "Modern: P2"
 msgstr "モダン：P2"
+
+msgid "Prism Flash: LC"
+msgstr "プリズム無敵：アドコレ"
+
+msgid "Prism Flash: Off"
+msgstr "プリズム無敵：なし"
+
+msgid "Balloon 999: On"
+msgstr "バルーン999：オン"
+
+msgid "Balloon 999: Off"
+msgstr "バルーン999：オフ"

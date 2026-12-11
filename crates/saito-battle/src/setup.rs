@@ -46,6 +46,12 @@ pub mod effects {
     pub const LINK: u32 = 0x8;
     /// Multi-round set.
     pub const SET: u32 = 0x400;
+    /// EXE2 Legacy Collection PvP rule: Prism splash damage causes mercy
+    /// invincibility flashing (`hit_mod = 3`) instead of GBA non-flashing (`hit_mod = 0`).
+    pub const PRISM_FLASH: u32 = 0x0000_0100;
+    /// EXE2 Balloon 999 rule: non-piercing SonicBoom waves linger when hitting
+    /// AquaBall/ElecBall/HeatBall so Balloons can stack to 999 (does NOT apply to Prism).
+    pub const BALLOON_999: u32 = 0x0000_1000;
     /// Enables EXE3 Timing Guard: pressing Back (`keys::LEFT`) while dimmed opens
     /// a 3-tick window (with a 30-tick cooldown) that halves incoming damage with
     /// ceiling rounding (`(d + 1) >> 1`) and plays the Timing Guard effect/sound.

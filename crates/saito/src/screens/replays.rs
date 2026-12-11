@@ -300,6 +300,12 @@ fn room_settings(shell: &Shell, view: &ReplaysView, game: &str, ready: &Ready, i
     if caps.cut_in_toggle {
         parts.push(view.invoke_cut_in_word(m.cut_in_enabled).into());
     }
+    if caps.prism_flash_toggle && m.prism_flash {
+        parts.push(view.invoke_prism_flash_word(m.prism_flash).into());
+    }
+    if caps.balloon_999_toggle && m.balloon_999 {
+        parts.push(view.invoke_balloon_999_word(m.balloon_999).into());
+    }
     if caps.dimming_counter_toggle {
         parts.push(view.invoke_dimming_counter_word(m.dimming_counter.as_u8() as i32).into());
     }

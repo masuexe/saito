@@ -48,7 +48,7 @@ end
 -- `sub_80CF8B0`: the hits against it resolve (no spark); the battle's end
 -- ends it, and so does a hit, unless it goes through (its region off until
 -- its next panel); it moves.
-local function tick(me: Object)
+local function tick(me: Object, look: Look)
     local s = me.state :: State
     local c = me.collision
     c:remove()
@@ -61,10 +61,13 @@ local function tick(me: Object)
     end
     if bit32.band(c.hit_flags, HITS) ~= 0 then
         if not s.pierces then
-            finish(me)
-            return
+            if not (look.linger_on_hit and look.linger_on_hit(me, c.hit_flags)) then
+                finish(me)
+                return
+            end
+        else
+            c:set_region(nil)
         end
-        c:set_region(nil)
     end
     local x, y = me.panel_x, me.panel_y
     move(me)
@@ -116,7 +119,7 @@ local function init(me: Object, look: Look)
     me.collision:set_region(regions.wide)
     me.collision:present()
     me:set_lifecycle("update")
-    tick(me)
+    tick(me, look)
 end
 
 -- A sonic boom kind (`id`) of `look`.
@@ -131,7 +134,7 @@ function sonic_boom.make_kind(id: string, look: Look): Kind
             if l == "init" then
                 init(me, look)
             elseif l == "update" then
-                tick(me)
+                tick(me, look)
             else
                 me:destroy()
             end

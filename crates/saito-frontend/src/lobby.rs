@@ -470,6 +470,10 @@ pub struct Settings {
     pub dark_cut_in_fix: bool,
     /// EXE2 screen-dimming Cut-In rule (`false` = Original EXE2 without Cut-In, `true` = Cut-In enabled).
     pub cut_in_enabled: bool,
+    /// EXE2 Prism splash mercy-flashing rule (`false` = Original GBA no flash, `true` = Legacy Collection PvP flashing).
+    pub prism_flash: bool,
+    /// EXE2 Balloon 999 rule (`false` = Off, `true` = SonicBoom lingers on AquaBall/ElecBall/HeatBall only to stack 999).
+    pub balloon_999: bool,
     /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
     pub dimming_counter: saito_match::DimmingCounterMode,
     /// EXE3 NetBattle stage weight-class pool (`TriBattle` / `Light` / `Middle` / `Heavy` / `All`).
@@ -513,6 +517,8 @@ impl Settings {
             all_guard_disabled: false,
             dark_cut_in_fix: false,
             cut_in_enabled: false,
+            prism_flash: false,
+            balloon_999: false,
             dimming_counter: saito_match::DimmingCounterMode::TimingGuard,
             stage_weight_class: saito_match::StageWeightClass::TriBattle,
             sun_enabled: true,
@@ -551,6 +557,8 @@ impl Settings {
             all_guard_disabled: m.all_guard_disabled,
             dark_cut_in_fix: m.dark_cut_in_fix,
             cut_in_enabled: m.cut_in_enabled,
+            prism_flash: m.prism_flash,
+            balloon_999: m.balloon_999,
             dimming_counter: m.dimming_counter,
             stage_weight_class: m.stage_weight_class,
             sun_enabled: m.sun_enabled,
@@ -637,6 +645,12 @@ impl Settings {
         }
         if self.cut_in_enabled && caps.cut_in_toggle {
             w.put(&0x4Bu8);
+        }
+        if self.prism_flash && caps.prism_flash_toggle {
+            w.put(&0x4Du8);
+        }
+        if self.balloon_999 && caps.balloon_999_toggle {
+            w.put(&0x4Eu8);
         }
         if !self.sun_enabled && caps.ds_sun_toggle {
             w.put(&0x43u8);
@@ -793,6 +807,8 @@ impl Settings {
         let mut all_guard_disabled = false;
         let mut dark_cut_in_fix = false;
         let mut cut_in_enabled = false;
+        let mut prism_flash = false;
+        let mut balloon_999 = false;
         let mut dimming_counter = saito_match::DimmingCounterMode::TimingGuard;
         let mut stage_weight_class = saito_match::StageWeightClass::TriBattle;
         let mut sun_enabled = true;
@@ -861,6 +877,16 @@ impl Settings {
                     return Err(format!("cut-in option is not supported for {game}"));
                 }
                 cut_in_enabled = true;
+            } else if v == 0x4D {
+                if !saito_match::capabilities::for_game(&game).prism_flash_toggle {
+                    return Err(format!("prism flash option is not supported for {game}"));
+                }
+                prism_flash = true;
+            } else if v == 0x4E {
+                if !saito_match::capabilities::for_game(&game).balloon_999_toggle {
+                    return Err(format!("balloon 999 option is not supported for {game}"));
+                }
+                balloon_999 = true;
             } else if v & 0xF0 == 0x50 {
                 let cap = v & 0x0F;
                 if !saito_match::abd_mode::chip_cap_allowed(&game, Some(cap)) {
@@ -953,7 +979,7 @@ impl Settings {
         if let Some(problem) = saito_match::check::check_rounds(content, &game, &rounds).into_iter().next() {
             return Err(problem);
         }
-        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro, modern_mode })
+        Ok(Settings { game, rounds, backgrounds, ruleset, open_setups, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, prism_flash, balloon_999, dimming_counter, stage_weight_class, sun_enabled, ds_shout_max_only, tournament_intro, modern_mode })
     }
 
     /// The settings' hash, of their bytes.
@@ -1614,6 +1640,22 @@ impl Lobby {
             return false;
         }
         self.propose(Settings { cut_in_enabled, ..self.mine.clone() })
+    }
+
+    /// Change whether EXE2 Prism splash damage causes mercy flashing (`false` = Original GBA, `true` = Legacy Collection), the host alone.
+    pub fn set_prism_flash(&mut self, prism_flash: bool) -> bool {
+        if !saito_match::capabilities::for_game(&self.mine.game).prism_flash_toggle {
+            return false;
+        }
+        self.propose(Settings { prism_flash, ..self.mine.clone() })
+    }
+
+    /// Change whether EXE2 SonicBoom lingers on AquaBall/ElecBall/HeatBall to stack 999 (`false` = Off, `true` = On), the host alone.
+    pub fn set_balloon_999(&mut self, balloon_999: bool) -> bool {
+        if !saito_match::capabilities::for_game(&self.mine.game).balloon_999_toggle {
+            return false;
+        }
+        self.propose(Settings { balloon_999, ..self.mine.clone() })
     }
 
     /// Change the EXE3 screen-dimming counter rule (`TimingGuard`, `CutIn`, or `Both`), the host alone.

@@ -512,6 +512,8 @@ PRISM_KIND = new.kind {
                 local relay_dmg = math.min(9999, took)
                 local opp_side = bit32.bxor(me.alliance, 1)
                 local dimmed_now = battle.dimmed()
+                -- E2-01a toggle: 0 = GBA non-flashing splash (`AE2E`), 3 = Legacy Collection PvP mercy flashing (`PRISM_FLASH`).
+                local splash_hit_mod = if bit32.btest(battle.effects(), 0x0000_0100) then 3 else 0
                 for dy = -1, 1 do
                     for dx = -1, 1 do
                         if dx ~= 0 or dy ~= 0 then
@@ -521,7 +523,7 @@ PRISM_KIND = new.kind {
                                     panel_x = tx, panel_y = ty, element = 0, z = 0x10_0000,
                                     region = regions.single, hit_effect = sparks.prism,
                                     target = collision.hits_navis, self_type = collision.attack,
-                                    damage = relay_dmg, stamina = 0, hit_mod = 0, -- NO Mercy iframes (`AE2E`)
+                                    damage = relay_dmg, stamina = 0, hit_mod = splash_hit_mod,
                                 }
                                 if dimmed_now then
                                     hitbox.dim(me, spec)

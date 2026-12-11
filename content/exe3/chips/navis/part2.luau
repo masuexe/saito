@@ -866,12 +866,12 @@ local DRILL_HORIZ_KIND = new.kind {
     end,
 }
 
-type VertDrillState = { is_navi: boolean, sub: number, timer: number }
+type VertDrillState = { is_navi: boolean, sub: number, timer: number, mole_multi: boolean }
 
 local DRILL_VERT_KIND = new.kind {
     id = "navis/drillman-vert",
     pool = "attack",
-    state = { is_navi = "bool", sub = "u8", timer = "u8" },
+    state = { is_navi = "bool", sub = "u8", timer = "u8", mole_multi = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -902,6 +902,7 @@ local DRILL_VERT_KIND = new.kind {
             local s = me.state :: VertDrillState
             s.sub = 0
             s.timer = 31
+            s.mole_multi = false
             me:set_lifecycle("update")
         elseif l == "update" then
             local c = me.collision
@@ -912,10 +913,10 @@ local DRILL_VERT_KIND = new.kind {
                 me:set_lifecycle("destroy")
                 return
             end
-            if c.hit_flags ~= 0 then
+            local s = me.state :: VertDrillState
+            if c.hit_flags ~= 0 and not s.mole_multi then
                 c:set_region(nil)
             end
-            local s = me.state :: VertDrillState
             local ctrl = me.related1
             if s.sub == 0 then
                 local elapsed = 31 - s.timer
@@ -932,6 +933,22 @@ local DRILL_VERT_KIND = new.kind {
                     end
                     battle.play_sound(h.DRILL_ERUPT_SOUND)
                     battle.play_sound(h.DRILL_SPIN_SOUND)
+                    -- E3-09 (JP GBA / Legacy Collection): vertical drill continuously multi-hits (14x) an
+                    -- underground (`Mole` / `submerged`) enemy Navi on this panel without mercy flashing.
+                    local opp = battle.player(bit32.bxor(me.alliance, 1))
+                    if
+                        opp
+                        and opp.active
+                        and not opp:status("dead")
+                        and opp.panel_x == me.panel_x
+                        and opp.panel_y == me.panel_y
+                        and opp:status("submerged")
+                    then
+                        s.mole_multi = true
+                        me:reset_collision_types(collision.thrown_break, collision.hits_navis, 0)
+                        c.hits_while_dimmed = true
+                        c.hit_effect = sparks.shock
+                    end
                     c:set_region(regions.single)
                     local p = field.panel(me.panel_x, me.panel_y)
                     if p and field.solid(me.panel_x, me.panel_y) and p.kind ~= "metal" then
@@ -939,13 +956,13 @@ local DRILL_VERT_KIND = new.kind {
                         h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x01_0000), h.CLAW_OUT_FX)
                     end
                     s.sub = 1
-                    s.timer = 15
+                    s.timer = if s.mole_multi then 14 else 15
                 end
             elseif s.sub == 1 then
                 s.timer -= 1
                 if s.timer == 0 then
                     me.anim, me.anim_loaded = 12, 0xFF
-                    if s.is_navi then
+                    if s.is_navi or s.mole_multi then
                         c:set_region(nil)
                     end
                     s.sub = 2
