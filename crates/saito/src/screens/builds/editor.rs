@@ -824,6 +824,24 @@ pub struct Editor {
     pending_rename: Option<crate::moderation::PendingRename<PendingExit>>,
 }
 
+fn remembered_editor_abd_mode(game: &str) -> String {
+    format!("builds.abd-mode.{game}")
+}
+
+/// Initial ABD profile tab for the build editor: uses the player's last chosen environment for `game`,
+/// defaulting to Legacy Collection (`合集`) for EXE4/EXE5 when not yet remembered (`S-314`).
+fn initial_abd_mode(remembered: &std::collections::BTreeMap<String, String>, game: &str) -> saito_match::AbdMode {
+    if !saito_match::abd_mode::supported(game) {
+        return saito_match::AbdMode::Original;
+    }
+    remembered
+        .get(&remembered_editor_abd_mode(game))
+        .and_then(|v| v.parse::<u8>().ok())
+        .and_then(saito_match::AbdMode::from_u8)
+        .filter(|m| m.allowed_for(game))
+        .unwrap_or_else(|| saito_match::AbdMode::default_for(game))
+}
+
 impl Editor {
     /// Open `build` (kept at `path`) in the editor: settled as every build is, on its first tab, the Navi's,
     /// every time (the user: "don't remember the tab").
@@ -832,7 +850,7 @@ impl Editor {
         let navi_only = navi_only_fields(&content);
         let settled = build.settle(&content, &kit.builds, &navi_only);
         let ruleset = rulesets::made_for(&rulesets::pickable(&kit), build.ruleset.as_ref());
-        let abd_mode = saito_match::AbdMode::Original;
+        let abd_mode = initial_abd_mode(&shell.settings.remembered, &kit.game);
         let active_side = build.side_for(&content, abd_mode);
         let checked = checked(&kit, &active_side, ruleset.as_ref().map(|made| &made.pick));
         let tabs: Vec<Box<dyn Tab>> = all().into_iter().filter(|t| has(&content, t.as_ref())).collect();
@@ -1714,6 +1732,13 @@ impl Editor {
             if let Some(mode) = saito_match::AbdMode::from_u8(index.max(0) as u8)
                 && self.draft.set_abd_mode(mode)
             {
+                if saito_match::abd_mode::supported(&self.draft.kit.game) {
+                    shell.settings.remembered.insert(
+                        remembered_editor_abd_mode(&self.draft.kit.game),
+                        mode.as_u8().to_string(),
+                    );
+                    shell.save_settings();
+                }
                 shell.sound.play(crate::sound::Cue::Pick);
                 self.show_frame(shell);
                 let (tab, draft) = self.tab();
@@ -2282,5 +2307,25 @@ mod tests {
             cur = next;
         }
         assert_eq!(capped.past.len(), HISTORY_LIMIT);
+    }
+
+    /// EXE4/EXE5 build editor defaults to Legacy Collection (`合集`) and remembers the player's last choice (`S-314`).
+    #[test]
+    fn initial_abd_mode_defaults_to_lc_and_remembers_selection() {
+        use saito_match::AbdMode;
+        let mut remembered = std::collections::BTreeMap::new();
+        assert_eq!(initial_abd_mode(&remembered, "exe4"), AbdMode::LegacyCollection);
+        assert_eq!(initial_abd_mode(&remembered, "exe5"), AbdMode::LegacyCollection);
+        assert_eq!(initial_abd_mode(&remembered, "exe6"), AbdMode::Original);
+
+        // Remembered valid choice overrides default per game.
+        remembered.insert(remembered_editor_abd_mode("exe4"), AbdMode::Original.as_u8().to_string());
+        remembered.insert(remembered_editor_abd_mode("exe5"), AbdMode::DoubleTeamDs.as_u8().to_string());
+        assert_eq!(initial_abd_mode(&remembered, "exe4"), AbdMode::Original);
+        assert_eq!(initial_abd_mode(&remembered, "exe5"), AbdMode::DoubleTeamDs);
+
+        // Disallowed mode for EXE4 (5DS) falls back to EXE4's default (LegacyCollection).
+        remembered.insert(remembered_editor_abd_mode("exe4"), AbdMode::DoubleTeamDs.as_u8().to_string());
+        assert_eq!(initial_abd_mode(&remembered, "exe4"), AbdMode::LegacyCollection);
     }
 }
