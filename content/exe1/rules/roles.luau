@@ -69,6 +69,7 @@ local roles: RolesSpec = {
         cut_in_flash = effects.cut_in_flash,
         trap_mark = effects.trap_mark,
         burst = effects.burst,
+        max_mode = effects.max_mode,
     },
     sparks = {
         plain = sparks.plain,
@@ -158,6 +159,7 @@ local roles: RolesSpec = {
         win_judged = asset.banner("win-judged"),
         lose_judged = asset.banner("lose-judged"),
         judge = asset.banner("judge"),
+        max_mode = asset.banner("max-mode"),
         program_advance = asset.banner("program-advance"),
         program_advance_empty = asset.banner("ok"),
     },

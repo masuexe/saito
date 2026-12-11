@@ -107,11 +107,12 @@ pub struct FlowRules {
     /// only updates `dimmed_pad`, preserving B's release edge until the first undimmed tick).
     #[serde(default = "default_true")]
     pub dimmed_updates_pad: bool,
-    /// Optional 1-based custom screen turn at which a link battle immediately
-    /// ends in a Draw after custom exchange without a Damage Judge (EXE1 turn 16,
-    /// `AREE 0x080061AC`). Defaults to `None`.
+    /// Optional 1-based custom screen turn at which a link battle activates
+    /// EXE1 `MAX MODE` (`AREE 0x080061AC` / `AREJ 0x0800619C`, turn 16): forces
+    /// both sides' Buster Attack/Rapid/Charge to index `5` (`Atk=6`, `Rapid=2f`,
+    /// `Charge=655/f` + no-flinch) and resumes active battle without a turn limit.
     #[serde(default)]
-    pub turn_draw: Option<u8>,
+    pub max_mode_turn: Option<u8>,
 }
 
 /// Low-HP alarm cadence (`FlowRules::low_hp_sound`).
@@ -442,6 +443,10 @@ pub struct EffectsRules {
 #[serde(deny_unknown_fields)]
 pub struct PlayerAnims {
     pub flinch: u8,
+    /// Active ticks spent in `NaviAction::Flinch` before returning to idle
+    /// (defaults to `0x17` = `23` ticks matching EXE1 `Sprite[0] anim 5` and EXE2–6).
+    #[serde(default)]
+    pub flinch_ticks: Option<u16>,
     pub reaction: u8,
     pub move_arrive: u8,
     pub move_depart: u8,
@@ -449,7 +454,7 @@ pub struct PlayerAnims {
 
 impl Default for PlayerAnims {
     fn default() -> Self {
-        Self { flinch: 1, reaction: 2, move_arrive: 3, move_depart: 4 }
+        Self { flinch: 1, flinch_ticks: None, reaction: 2, move_arrive: 3, move_depart: 4 }
     }
 }
 
@@ -2255,11 +2260,14 @@ pub struct Rules {
     pub flash_hides_on_clear: bool,
     /// Whether `INVISIBLE` hides the navi from the opponent console's view (`A6BE 0x080B0550`).
     pub invis_hides_from_opponent: bool,
+    /// Total duration of mercy invulnerability (`FLASHING`, rule section `status`):
+    /// `120` ticks in EXE2–6; `78` ticks (`0x4E`, `AREE 0x080566E8`) in EXE1.
+    pub mercy_flash_ticks: u16,
     /// Leading ticks of mercy invulnerability (`FLASHING` without `INVISIBLE`)
     /// that render as a 2-tick white palette flash instead of hiding, followed
     /// by a 1-tick visibility blink (`0x080B5270` in EXE3: 60 white-flash ticks
     /// then 60 1-tick blink ticks). `0` uses the plain `flash_hides_on_clear`
-    /// 2-tick blink throughout (EXE4–6).
+    /// 2-tick blink throughout (EXE1, EXE4–6).
     pub mercy_white_flash_ticks: u16,
     /// Whether a flinching hit received while already in `NaviAction::Flinch`
     /// restarts the flinch animation and 23-tick timer (`true` in EXE4–6;

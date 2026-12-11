@@ -4,10 +4,11 @@
 //!   plus permanent `Steal` (`0x0809857C`).
 //! - 17-slot 3x5 Custom Screen + EXE1 `ADD` (`TemporaryExpand { step: 5, max_hand: 15 }`: 0-discard `5 -> 10 -> 15`, Row 3 picks, reset to `5`).
 //! - Program Advances (`CodedSequence` + `longest_first`: `O-Canon1`, `Z-Canon1`, order sensitivity, `B-Sword`).
-//! - Turn-16 immediate Link Battle Draw even with unequal HP (`turn_draw = 16`).
+//! - Turn-16 Link Battle `MAX MODE` (`max_mode_turn = 16`, `Attack/Rapid/Charge = 5`, no-flinch, no Turn-16 Draw).
+//! - Normal (`anim 5`, `23`f) vs Elemental Armor (`anim 14`, `19`f) flinch, `78`f mercy blink, and `BusterRapidTable`.
 //! - 1P vs 2P mirror symmetry.
 
-use saito_battle::battle::{Battle, BattleResult, RoundEnd, TickEvents};
+use saito_battle::battle::{Battle, TickEvents};
 use saito_battle::content::{ChipClass, ChipCode, Content};
 use saito_battle::custom::FolderChip;
 use saito_battle::custom::screen::SlotKind;
@@ -601,27 +602,28 @@ fn exe1_program_advances_coded_sequence_and_longest_first() {
 }
 
 #[test]
-fn exe1_turn_16_immediate_draw_even_with_unequal_hp() {
+fn exe1_turn_16_activates_max_mode_and_continues_battle() {
     let content = exe1();
     let builds = Builds::of(&content, "exe1").unwrap();
-    let side = builds.new_build(&content, "").unwrap();
+    let mut side = builds.new_build(&content, "").unwrap();
+    // Start with Lv.1 Buster stats so MAX MODE's forced 5/5/5 upgrade is unmistakable.
+    side.set_fact(&content, "buster_attack", &[Fact::Value(Value::Int(1))]).unwrap();
+    side.set_fact(&content, "buster_rapid", &[Fact::Value(Value::Int(1))]).unwrap();
+    side.set_fact(&content, "buster_charge", &[Fact::Value(Value::Int(1))]).unwrap();
     let mut m = Match { sides: [side.clone(), side], ..Match::empty(&content, "exe1").unwrap() };
     m.rounds.truncate(1);
     m.rounds[0].stage = ids::stage(&content, "exe1", "comp");
     let mut b = Battle::new(m.round(&content, 77), content.clone());
 
     let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
-    let mut dealt_shot = false;
-    let mut ended = None;
-    let mut end_turn = 0u8;
+    let max_banner = content.defs.roles().banner(saito_battle::content::BannerRole::MaxMode);
+    let mut saw_max_banner = false;
+    let mut reached_turn_16_fight = false;
 
     for t in 0..40_000 {
         let l_press = if t % 2 == 0 { keys::L } else { 0 };
         let p0_in = if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
             ok.clone()
-        } else if !dealt_shot && !b.paused && b.round.battle_time > 20 {
-            dealt_shot = true;
-            PlayerTick { held: keys::B, ..Default::default() }
         } else {
             PlayerTick { held: l_press, ..Default::default() }
         };
@@ -631,18 +633,144 @@ fn exe1_turn_16_immediate_draw_even_with_unequal_hp() {
             PlayerTick { held: l_press, ..Default::default() }
         };
         b.tick(&[p0_in, p1_in], TickEvents { link_closed: true, ..Default::default() });
-        if let Some(end) = b.round_end().cloned() {
-            end_turn = b.round.turn;
-            ended = Some(end);
+        assert!(b.round_end().is_none(), "EXE1 Turn 16 must NOT end in a Draw");
+        if b.banner.active && b.banner.id == Some(max_banner) {
+            saw_max_banner = true;
+        }
+        if b.round.turn == 16 && !b.paused && b.round.max_mode {
+            reached_turn_16_fight = true;
             break;
         }
     }
-    assert!(dealt_shot, "must have dealt opening buster shot");
-    let p0 = b.player(0).unwrap();
+    assert!(saw_max_banner, "Turn 16 must show MAX MODE banner (BannerRole::MaxMode)");
+    assert!(reached_turn_16_fight, "Turn 16 must activate MAX MODE and resume active fighting");
+    for s in 0..2 {
+        assert_eq!(
+            (b.stats[s].attack, b.stats[s].rapid, b.stats[s].charge),
+            (5, 5, 5),
+            "MAX MODE must force Attack/Rapid/Charge = 5 on side {s}"
+        );
+    }
+
+    // Fire uncharged MegaBuster in MAX MODE: must deal 6 damage (Atk=5), suppress flinch, and still grant 78f mercy.
     let p1 = b.player(1).unwrap();
-    assert!(b.objects.get(p0).hp > b.objects.get(p1).hp, "p0 must lead in HP before Turn 16 draw");
-    assert_eq!(end_turn, 16, "EXE1 link battle must end immediately on Turn 16, got turn {end_turn}");
-    assert_eq!(ended, Some(RoundEnd::Over(BattleResult::Drawn)), "EXE1 Turn 16 must end in immediate Draw despite unequal HP");
+    let hp_before = b.objects.get(p1).hp;
+    b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+    let mut p1_flinched = false;
+    let mut max_flash_timer = 0u16;
+    for _ in 0..30 {
+        b.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        if matches!(b.objects.get(p1).anim, 5 | 14) {
+            p1_flinched = true;
+        }
+        if let Some(c) = b.objects.get(p1).collision {
+            max_flash_timer = max_flash_timer.max(b.collision.get(c).status_timers[saito_battle::collision::timer::FLASH]);
+        }
+    }
+    assert_eq!(hp_before - b.objects.get(p1).hp, 6, "MAX MODE uncharged buster (Atk=5) must deal 6 damage");
+    assert!(!p1_flinched, "MAX MODE (Charge=5) must suppress flinch animation (`AREE 0x080566EC`)");
+    assert_eq!(max_flash_timer, 77, "MAX MODE hit must still grant 78f mercy invincibility (77 after first tick)");
+
+    // Advance to Turn 17: battle must still not draw and MAX MODE must remain active.
+    let mut reached_turn_17 = false;
+    for t in 0..4_000 {
+        let l_press = if t % 2 == 0 { keys::L } else { 0 };
+        let p0_in = if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+            ok.clone()
+        } else {
+            PlayerTick { held: l_press, ..Default::default() }
+        };
+        let p1_in = if b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+            ok.clone()
+        } else {
+            PlayerTick { held: l_press, ..Default::default() }
+        };
+        b.tick(&[p0_in, p1_in], TickEvents { link_closed: true, ..Default::default() });
+        assert!(b.round_end().is_none(), "Turn 17 must continue fighting in MAX MODE");
+        if b.round.turn == 17 && !b.paused {
+            reached_turn_17 = true;
+            break;
+        }
+    }
+    assert!(reached_turn_17, "must reach Turn 17 active fighting");
+    assert!(b.round.max_mode, "MAX MODE must persist into Turn 17+");
+    assert_eq!((b.stats[0].attack, b.stats[0].rapid, b.stats[0].charge), (5, 5, 5));
+}
+
+#[test]
+fn exe1_armor_flinch_anims_mercy_78f_and_rapid_table() {
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+
+    // 1. Normal Armor uses anim 5 (23 ticks); Heat/Aqua/Wood Armors use anim 14 (19 ticks);
+    //    all grant 78f mercy invincibility with no white-palette flash (`AREE 0x080566FE`, `0x08056DDA`).
+    for (armor, expected_anim, expected_ticks) in [
+        ("normal", 5u8, 23u32),
+        ("heat", 14u8, 19u32),
+        ("aqua", 14u8, 19u32),
+        ("wood", 14u8, 19u32),
+    ] {
+        let mut defender = base.clone();
+        builds.take_preset(&content, &mut defender, "armor", armor).unwrap();
+        let mut b = open_custom_screen(&content, &base, &defender, 55);
+        confirm_into_fight(&mut b, &[]);
+
+        let p1 = b.player(1).unwrap();
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        let mut flinch_ticks = 0u32;
+        let mut saw_expected_anim = false;
+        let mut saw_wrong_anim = false;
+        let mut flash_ticks = 0u32;
+        let mut hidden_during_mercy = 0u32;
+        for _ in 0..120 {
+            b.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+            let o1 = b.objects.get(p1);
+            if o1.anim == expected_anim {
+                saw_expected_anim = true;
+                flinch_ticks += 1;
+            } else if o1.anim == 5 || o1.anim == 14 {
+                saw_wrong_anim = true;
+            }
+            if let Some(c) = o1.collision
+                && b.collision.get(c).status_timers[saito_battle::collision::timer::FLASH] > 0
+            {
+                flash_ticks += 1;
+                if o1.flags & saito_battle::object::flags::VISIBLE == 0 {
+                    hidden_during_mercy += 1;
+                }
+            }
+        }
+        assert!(saw_expected_anim && !saw_wrong_anim, "{armor} armor must play flinch anim {expected_anim}");
+        assert_eq!(flinch_ticks, expected_ticks, "{armor} armor flinch duration must be {expected_ticks} ticks");
+        assert_eq!(flash_ticks, 77, "{armor} armor mercy invincibility must count 78->1 (77 visible nonzero ticks)");
+        // EXE1 (`AREE 0x08056DDA`: `lsr r0, #2`) hides sprite on half of all 78 mercy ticks (~38 ticks),
+        // unlike EXE2/3's 60-tick solid white-flash phase (~9 hidden ticks).
+        assert!(
+            (35..=41).contains(&hidden_during_mercy),
+            "{armor} armor must visibility-blink throughout all 78f mercy (got {hidden_during_mercy} hidden ticks)"
+        );
+    }
+
+    // 2. BusterRapidTable (`AREE 0x08058B96`): P0 at (2,2), P1 at (5,2) -> 2 open panels ahead (`x=3,4`),
+    //    Rapid Lv.1 (`rapid=0`) -> BusterRapidTable[0][2] = 12 recovery ticks in step 4 (`RECOVER`),
+    //    Rapid Lv.5 (`rapid=4`) -> BusterRapidTable[4][2] = 6 recovery ticks in step 4 (`RECOVER`).
+    for (rapid_lv, expected_recov) in [(1i64, 12u32), (5i64, 6u32)] {
+        let mut shooter = base.clone();
+        shooter.set_fact(&content, "buster_rapid", &[Fact::Value(Value::Int(rapid_lv))]).unwrap();
+        let mut b = open_custom_screen(&content, &shooter, &base, 99);
+        confirm_into_fight(&mut b, &[]);
+        let a0 = b.player_actor(0).unwrap();
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        let mut recover_ticks = 0u32;
+        for _ in 0..40 {
+            b.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+            if b.actors.get(a0).attack.step == 4 {
+                recover_ticks += 1;
+            }
+        }
+        assert_eq!(recover_ticks, expected_recov, "Rapid Lv.{rapid_lv} with 2 open panels must recover for {expected_recov} ticks");
+    }
 }
 
 #[test]

@@ -930,7 +930,7 @@ fn tick_flash(b: &mut Battle, r: ObjectRef) {
         return;
     }
     if coll(b, r).status_timers[timer::FLASH] == 0 && flag2(b, r) & 2 != 0 {
-        coll_mut(b, r).status_timers[timer::FLASH] = 120;
+        coll_mut(b, r).status_timers[timer::FLASH] = b.game_rules().mercy_flash_ticks;
     }
     clear_flag2(b, r, 2);
     let t = coll(b, r).status_timers[timer::FLASH];
@@ -1420,9 +1420,10 @@ fn update_visibility(b: &mut Battle, r: ObjectRef) {
         return;
     }
     let rem = coll(b, r).status_timers[timer::FLASH];
+    let total_flash = b.game_rules().mercy_flash_ticks;
     let white_ticks = b.game_rules().mercy_white_flash_ticks;
     if white_ticks > 0 {
-        if f & f1::FLASHING != 0 && f & f1::INVISIBLE == 0 && rem > 120u16.saturating_sub(white_ticks) {
+        if f & f1::FLASHING != 0 && f & f1::INVISIBLE == 0 && rem > total_flash.saturating_sub(white_ticks) {
             // Gen-1 mercy invulnerability phase 1 (A6BE 0x080B5284..0x080B52A4):
             // stays visible and forces white palette while `battle_time & 2 != 0`.
             if b.round.battle_time & 2 != 0 {

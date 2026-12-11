@@ -1,7 +1,7 @@
 --!strict
--- EXE1 battle flow rules (`AREE` 0x080061AC):
---   - NO Damage Judge (`final_turn = false`).
---   - Turn-16 immediate Draw (`turn_draw = 16`).
+-- EXE1 battle flow rules (`AREE` 0x080061AC / `AREJ` 0x0800619C):
+--   - NO Damage Judge (`final_turn = false`) and NO Turn-16 Draw.
+--   - Turn-16 activates `MAX MODE` (`max_mode_turn = 16`): forces Attack/Rapid/Charge = 5 + no-flinch and continues fighting.
 
 return {
     result_words = 37,
@@ -15,7 +15,7 @@ return {
     custom_request = "joypads",
     fight_cycles = { 10, 2 },
     final_turn = false,
-    turn_draw = 16,
+    max_mode_turn = 16,
     banner_updates_inputs = false,
     dimmed_updates_pad = false,
 }

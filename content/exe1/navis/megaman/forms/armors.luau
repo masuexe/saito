@@ -21,6 +21,9 @@ local function armor_form(element: ElementName): FormDef
         buster_bonus = 0,
         palette = 0,
         idle_anim = 1,
+        -- AREE `0x080566FE..0x08056706`: elemental Armors (`obj[+0x1A] != 0`) use `Sprite[0] anim 14` (`19`f) on non-knockback flinch.
+        flinch_anim = 14,
+        flinch_ticks = 19,
         change = armor_change,
         weapons = {
             buster = buster.weapon,

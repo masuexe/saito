@@ -54,7 +54,9 @@ status.rules = {
     form_keeps_back_special = false,
     flash_hides_on_clear = false,
     invis_hides_from_opponent = true,
-    mercy_white_flash_ticks = 60,
+    -- AREE `0x080566E8` (`navi[+0x00] = 0x4E` = 78f) & `0x08056DDA` (`lsr #2` = 2-on/2-off visibility blink throughout).
+    mercy_flash_ticks = 78,
+    mercy_white_flash_ticks = 0,
     flinch_restarts = false,
     missing_collision_status = 0xE55EC002,
     reactions = "flash_timer_first",

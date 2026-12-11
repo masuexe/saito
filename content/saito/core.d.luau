@@ -2687,6 +2687,9 @@ export type FormDef = {
     palette: number?,
     -- Idle animation index on the form's sprite sheet (default 0; EXE3 uses 0..=7 per Style on 00-00).
     idle_anim: number?,
+    -- Optional form-specific flinch animation and duration in ticks (EXE1 elemental armors use anim 14, 19 ticks).
+    flinch_anim: number?,
+    flinch_ticks: number?,
     -- Its face in the emotion window, or its faces by its navi's emotion.
     mugshot: (Mugshot | MugshotFaces)?,
     -- The version of its game it belongs to (EXE6's "gregar" or "falzar":
@@ -3163,6 +3166,7 @@ export type RolesSpec = {
         encased: Effect?,
         burst: Effect?,
         timing_guard: Effect?,
+        max_mode: Effect?,
     }?,
     -- The hit sparks the rules show themselves: a new registration's until
     -- its owner names another, a blocked hit's, a thrown obstacle's
@@ -3287,6 +3291,7 @@ export type RolesSpec = {
         lose_judged: Banner?,
         judge: Banner?,
         time_up: Banner?,
+        max_mode: Banner?,
         telop: Banner?,
         telop_remote: Banner?,
         program_advance: Banner?,

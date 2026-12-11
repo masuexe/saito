@@ -330,6 +330,13 @@ pub struct FormData {
     /// 7 Styles share `00-00` and each Style has its own idle animation).
     #[serde(default)]
     pub idle_anim: u8,
+    /// Optional form-specific flinch animation override (e.g. EXE1 Heat/Aqua/Wood
+    /// Armors use `Sprite[0] anim 14` on non-knockback hits, `AREE 0x08056704`).
+    #[serde(default)]
+    pub flinch_anim: Option<u8>,
+    /// Optional form-specific flinch duration in ticks (EXE1 `anim 14` is `19` ticks).
+    #[serde(default)]
+    pub flinch_ticks: Option<u16>,
     /// Its faces in the emotion window (`sub_801E6A8`), by emotion.
     /// Presentation only.
     #[serde(default, deserialize_with = "faces")]

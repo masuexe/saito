@@ -345,6 +345,10 @@ fn default_true() -> bool {
     true
 }
 
+fn default_mercy_flash_ticks() -> u16 {
+    120
+}
+
 fn default_occupied_mask() -> u32 {
     crate::field::pflags::OCCUPIED
 }
@@ -359,6 +363,8 @@ struct StatusSection {
     flash_hides_on_clear: bool,
     #[serde(default)]
     invis_hides_from_opponent: bool,
+    #[serde(default = "default_mercy_flash_ticks")]
+    mercy_flash_ticks: u16,
     #[serde(default)]
     mercy_white_flash_ticks: u16,
     #[serde(default = "default_true")]
@@ -507,6 +513,7 @@ impl Stated {
                 form_keeps_back_special: r.form_keeps_back_special,
                 flash_hides_on_clear: r.flash_hides_on_clear,
                 invis_hides_from_opponent: r.invis_hides_from_opponent,
+                mercy_flash_ticks: r.mercy_flash_ticks,
                 mercy_white_flash_ticks: r.mercy_white_flash_ticks,
                 flinch_restarts: r.flinch_restarts,
                 missing_collision_status: r.missing_collision_status.0,
@@ -579,6 +586,7 @@ impl Stated {
             form_keeps_back_special: status.form_keeps_back_special,
             flash_hides_on_clear: status.flash_hides_on_clear,
             invis_hides_from_opponent: status.invis_hides_from_opponent,
+            mercy_flash_ticks: status.mercy_flash_ticks,
             mercy_white_flash_ticks: status.mercy_white_flash_ticks,
             flinch_restarts: status.flinch_restarts,
             missing_collision_status: super::rules::MissingCollisionStatus(status.missing_collision_status),

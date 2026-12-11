@@ -82,6 +82,8 @@ pub mod fight {
     /// sequencer before the screen): the rules may hold the flow before
     /// the custom screen's reversions.
     pub const CUSTOM_HOLD: u8 = 0x24;
+    /// EXE1 Turn-16 MAX MODE activation sequence (`AREE 0x080061AC` / `AREJ 0x0800619C`).
+    pub const MAX_MODE: u8 = 0x28;
 }
 
 /// Round-level state (the game's BattleState).
@@ -119,6 +121,9 @@ pub struct RoundState {
     pub result: u8,
     /// Low-HP music latch per side (`sub_8009158`).
     pub low_hp_music: [bool; 2],
+    /// EXE1 Turn-16 MAX MODE active (`AREE` event flag `0x32`: forces both
+    /// sides' Buster Attack/Rapid/Charge to index `5` and suppresses flinch).
+    pub max_mode: bool,
     /// Small countdown used by banners and the end state.
     pub delay: i16,
     pub flags: u16,
@@ -1736,15 +1741,29 @@ impl Battle {
             }
         }
         self.custom.committed = false;
+        if self.round.max_mode {
+            self.apply_max_mode_stats();
+        }
         if self.setup.settings.effects & effects::LINK != 0
-            && self.game_rules().flow.turn_draw.is_some_and(|t| self.round.turn >= t)
+            && !self.round.max_mode
+            && self.game_rules().flow.max_mode_turn.is_some_and(|t| self.round.turn == t)
         {
             self.enter_mode(mode::FIGHTING);
             self.round.init = 4;
-            self.fight = FightMachine { state: fight::DRAW, ..Default::default() };
+            self.fight = FightMachine { state: fight::MAX_MODE, ..Default::default() };
             return;
         }
         self.enter_mode(mode::FIGHTING);
+    }
+
+    /// EXE1 `Act00_MegaMan` (`AREE 0x08057164`): while MAX MODE flag `0x32` is
+    /// set, both players' Buster Attack, Rapid, and Charge stats are forced to `5`.
+    fn apply_max_mode_stats(&mut self) {
+        for s in &mut self.stats {
+            s.attack = 5;
+            s.rapid = 5;
+            s.charge = 5;
+        }
     }
 
     /// `sub_800B3D8`: both results are in: each hand with chips replaces
@@ -1757,6 +1776,9 @@ impl Battle {
             }
             self.stats[side] = r.navi_stats;
             self.transform_requests[side] = r.transform;
+        }
+        if self.round.max_mode {
+            self.apply_max_mode_stats();
         }
     }
 
@@ -1811,6 +1833,7 @@ impl Battle {
             fight::CUSTOM_REVERT => self.fight_custom_revert(),
             fight::CUSTOM_SEQUENCE if self.game_rules().flow.sequencer_before_custom => self.fight_custom_sequence(),
             fight::CUSTOM_HOLD => self.fight_custom_hold(),
+            fight::MAX_MODE => self.fight_max_mode(),
             s => panic!("fighting state {s:#x} reads past its table (sub_80080D2)"),
         }
     }
@@ -2162,6 +2185,61 @@ impl Battle {
             self.fight.state = fight::FIGHTING;
             self.fight.sub = 0;
             self.fight.init = 0;
+        }
+    }
+
+    /// EXE1 `BattleTurn16MaxMode` (`AREE 0x080061AC` / `AREJ 0x0800619C`):
+    /// darken screen -> spawn `Fx00[0x2C]` (`00-bc`) on both navis & set MAX MODE
+    /// flag `0x32` (forcing Attack/Rapid/Charge = 5 + no-flinch) -> wait 30 ticks
+    /// -> show Banner `0x0C` (`"MAX MODE"`) -> restore screen -> resume `fight::FIGHTING`.
+    fn fight_max_mode(&mut self) {
+        match self.fight.sub {
+            0 => {
+                self.fade.start(FadeMode::Dim, 4);
+                self.fight.sub = 4;
+            }
+            4 => {
+                if self.fade.active() {
+                    return;
+                }
+                if let Some(look) = self.roles().try_effect(crate::content::EffectRole::MaxMode) {
+                    for side in 0..2u8 {
+                        if let Some(r) = self.player(side) {
+                            let pos = self.objects.get(r).pos;
+                            crate::kinds::effect::spawn(self, pos, look, side, 0, 0);
+                        }
+                    }
+                }
+                self.round.max_mode = true;
+                self.apply_max_mode_stats();
+                self.fight.timer = 0x1E;
+                self.fight.sub = 8;
+            }
+            8 => {
+                self.fight.timer = self.fight.timer.saturating_sub(1);
+                if self.fight.timer == 0 {
+                    if let Some(banner) = self.roles().try_banner(BannerRole::MaxMode) {
+                        self.start_banner(banner);
+                    }
+                    self.fight.sub = 0x0C;
+                }
+            }
+            0x0C => {
+                if self.banner_status() == BannerStatus::Done {
+                    self.fade.start(FadeMode::Undim, 4);
+                    self.fight.sub = 0x10;
+                }
+            }
+            _ => {
+                if self.fade.active() {
+                    return;
+                }
+                self.window_navis = [None; 2];
+                for side in 0..2u8 {
+                    self.notify_side(side, RulesHook::FightStarted);
+                }
+                self.set_fight_state(fight::FIGHTING);
+            }
         }
     }
 
@@ -3462,23 +3540,45 @@ mod tests {
     }
 
     #[test]
-    fn turn_draw_ends_link_battle_in_draw_on_screen_close() {
+    fn max_mode_turn_activates_max_mode_and_continues_fight() {
         let mut b = Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(500)), testing::content());
         let mut c_owned = (*b.content).clone();
-        c_owned.rules_mut().flow.turn_draw = Some(16);
+        c_owned.rules_mut().flow.max_mode_turn = Some(16);
         b.content = Arc::new(c_owned);
         tick(&mut b);
 
-        // Turn 15 closes cleanly into FIGHTING.
+        // Turn 15 closes cleanly into normal FIGHTING without MAX MODE.
         b.round.turn = 15;
         b.close_custom_screens();
         assert_eq!(b.round.mode, mode::FIGHTING);
-        assert_ne!(b.fight.state, fight::DRAW);
+        assert_ne!(b.fight.state, fight::MAX_MODE);
+        assert!(!b.round.max_mode);
 
-        // Turn 16 closes immediately into fight::DRAW without HP judge.
+        // Turn 16 closes into fight::MAX_MODE, activates MAX MODE stats (5/5/5), and resumes FIGHTING.
         b.round.turn = 16;
         b.close_custom_screens();
         assert_eq!(b.round.mode, mode::FIGHTING);
-        assert_eq!((b.round.init, b.fight.state), (4, fight::DRAW));
+        assert_eq!((b.round.init, b.fight.state), (4, fight::MAX_MODE));
+        for _ in 0..200 {
+            if b.fight.state == fight::FIGHTING {
+                break;
+            }
+            tick(&mut b);
+        }
+        assert_eq!(b.fight.state, fight::FIGHTING);
+        assert!(b.round.max_mode);
+        for side in 0..2 {
+            assert_eq!((b.stats[side].attack, b.stats[side].rapid, b.stats[side].charge), (5, 5, 5));
+        }
+
+        // Turn 17+ keeps MAX MODE active without re-entering fight::MAX_MODE.
+        b.round.turn = 17;
+        b.close_custom_screens();
+        assert_eq!(b.round.mode, mode::FIGHTING);
+        assert_ne!(b.fight.state, fight::MAX_MODE);
+        assert!(b.round.max_mode);
+        for side in 0..2 {
+            assert_eq!((b.stats[side].attack, b.stats[side].rapid, b.stats[side].charge), (5, 5, 5));
+        }
     }
 }
