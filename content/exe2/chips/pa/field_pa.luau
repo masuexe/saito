@@ -28,7 +28,7 @@ local spawn_rising_puff = S.spawn_rising_puff
 --    `3 x 60f + 30f ("0" anim 4, SFX 0x8B) = 210f` countdown -> `500` Null `collision.attack` (`hit_mod = 3`)
 --    across all panels currently owned by `(me.panel_x, me.panel_y)`'s side!
 -- =============================================================================
-type TimeBomPlusState = { sub: number, ticks: number, owner_side: number } & poltrgst.PoltrgstState
+type TimeBomPlusState = { sub: number, ticks: number, owner_side: number } & PoltrgstState
 
 local function timebom_plus_destroy(me: Object)
     poltrgst.cleanup(me.state)
@@ -437,7 +437,7 @@ local HVYSTAMP_CTRL = new.kind {
 local POISPHAR_FALL_HEIGHT = 0xA0_0000
 local POISPHAR_FALL_SPEED = 0x08_0000
 
-type PoisPharState = poltrgst.PoltrgstState
+type PoisPharState = PoltrgstState
 
 local function poisphar_destroy(me: Object)
     poltrgst.cleanup(me.state)

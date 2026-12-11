@@ -551,7 +551,7 @@ local REMOBIT_ANTENNA_OBJ = new.kind {
     end,
 }
 
-type RemobitBoxState = { tier: number, drop_ticks: number } & poltrgst.PoltrgstState
+type RemobitBoxState = { tier: number, drop_ticks: number } & PoltrgstState
 
 local function destroy_remobit_box_blast(me: Object, s: RemobitBoxState)
     poltrgst.cleanup(s)

@@ -28,19 +28,6 @@ local LIFT_TICKS = 32
 local SHAKE_TICKS = 30
 local FLY_SPEED_PX = 8
 
-export type PoltrgstState = {
-    pg_phase: number,
-    pg_timer: number,
-    pg_orig_side: number,
-    pg_tx: number,
-    pg_ty: number,
-    pg_ox: number,
-    pg_oz: number,
-    pg_vx: number,
-    pg_vy: number,
-    pg_vz: number,
-}
-
 function poltrgst.mixin(schema_tbl: StateSchema): StateSchema
     schema_tbl.pg_phase = "u8"
     schema_tbl.pg_timer = "u8"
