@@ -12,7 +12,7 @@
 **彩斗 saito** is a community-maintained rollback netplay client for the Mega Man Battle Network (Rockman EXE) series by **EXESSR Hub**, forked from the upstream project (`v0.26.1`) under MPL-2.0 with:
 
 - **Strict isolation from upstream services & formats:** upstream endpoints are removed, builds/rulesets/replays use dedicated `.saitotactic` / `.saitoruleset` / `.saitoreplay` formats (`STRP`), and netplay/nearby protocols are isolated so legacy `saito` formats and peers are rejected even if renamed.
-- **Bundled offline CJK game content:** self-contained `content/` tables without remote catalog fetching (EXE3, EXE4, EXE5, and EXE6 playable; EXE2 in active development).
+- **Bundled offline CJK game content:** self-contained `content/` tables without remote catalog fetching (EXE3, EXE4, EXE5, and EXE6 playable; EXE2 feature-complete and in testing; EXE1 in active development).
 - **CJK-only localization:** 简体中文 (`zh-Hans`), 日本語 (`ja`), and 한국어 (`ko`, with Japanese battle-text fallback).
 - **Online & Direct Connect:** make a room with a friend (with your own signaling server URL or direct IP:port), choose your input delay, reconnect dropped matches seamlessly.
 - **Builds & Practice:** pick a navi, customize your folder, NaviCust, Style/Souls/Crosses, Beast Out, patch cards, or fight an AI/second-pad practice dummy.
@@ -21,8 +21,8 @@
 ## Roadmap
 
 ### Mainline 1v1 Battles
-- **Playable:** `EXE6` · `EXE5` · `EXE4` · `EXE3` *(ongoing ROM accuracy polish)*
-- **Planned order:** `EXE3` → `EXE2` *(in progress)* → `EXE1 + OSS` → `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
+- **Playable:** `EXE6` · `EXE5` · `EXE4` · `EXE3` *(ongoing ROM accuracy polish)* · `EXE2` *(in testing)*
+- **Planned order:** `EXE3` → `EXE2` *(in testing)* → `EXE1 + OSS` *(in progress)* → `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
 
 ### Multiplayer Arena / Party Modes
 1. **OSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after `EXE1 + OSS`, reusing OSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
@@ -30,7 +30,7 @@
 
 ## Playing
 
-1. Own [Mega Man Battle Network Legacy Collection Vol. 1](https://store.steampowered.com/app/1798010/) (for EXE3/EXE2) and/or [Vol. 2](https://store.steampowered.com/app/1798020/) (for EXE4/EXE5/EXE6) on Steam.
+1. Own [Mega Man Battle Network Legacy Collection Vol. 1](https://store.steampowered.com/app/1798010/) (for EXE1/EXE2/EXE3) and/or [Vol. 2](https://store.steampowered.com/app/1798020/) (for EXE4/EXE5/EXE6) on Steam.
    **saito** extracts graphics and sound directly from your legal copy at launch. No game ROMs or copyrighted assets are included.
 2. Download a build from [masuexe/saito Releases](https://github.com/masuexe/saito/releases), or build from source below.
 3. Point **saito** to your `exe` folder when prompted (or drag-and-drop it onto the window).
@@ -106,8 +106,8 @@ SAITO_SIGNAL=ws://127.0.0.1:8787 cargo run --release -p saito --bin saito
 | `crates/saito-updater` | App updates from `masuexe/saito` GitHub releases |
 | `crates/saito-tools` | `saito-tool`, the command line |
 | `crates/saito-training`, `training/` | AI opponent crate and trainer |
-| `crates/exe2-compat` .. `exe6-compat` | Original IDs, save import and trace formats |
-| `content/` | Bundled game content definitions (`exe2`, `exe3`, `exe4`, `exe5`, `exe6`, `exelib`) |
+| `crates/exe1-compat` .. `exe6-compat` | Original IDs, save import and trace formats |
+| `content/` | Bundled game content definitions (`exe1`, `exe2`, `exe3`, `exe4`, `exe5`, `exe6`, `exelib`) |
 | `signaling/` | Matchmaking server (Cloudflare Worker) |
 | `packaging/` | Installers and release packages (`top.exessrhub.saito`) |
 | `docs/` | Logo assets and `.saitotheme` plugin specification ([ui-themes.md](docs/ui-themes.md)) |
