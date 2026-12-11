@@ -212,7 +212,7 @@ local function sensor_destroy(me: Object, _s: any?)
     me:set_lifecycle("destroy")
 end
 
-type SensorState = poltrgst.PoltrgstState & { double_diag: boolean, fire_delay: number, deploy_ticks: number }
+type SensorState = PoltrgstState & { double_diag: boolean, fire_delay: number, deploy_ticks: number }
 
 local SENSOR_OBJ = new.kind {
     id = "field/sensor",

@@ -322,7 +322,7 @@ end
 --      `Atk25` WoodTower row; expiry erupts `16`f/panel `0c-0d` WoodTower row; direct actor/Prism hit
 --      deals `1x` Wood with Wood hit spark only and vanishes immediately).
 -- =============================================================================
-type PrismState = poltrgst.PoltrgstState & {
+type PrismState = PoltrgstState & {
     land_px: number, land_py: number, ticks_left: number, settle_ticks: number, vz: number, landed: boolean,
 }
 
@@ -891,7 +891,8 @@ local TURF_BLAST_FX_KIND = new.kind {
                 for x = 1, 6 do
                     local p = field.panel(x, y)
                     if p and p.alliance == s.turf_side then
-                        table.insert(list, panels.pack(x, y))
+                        local packed: number = panels.pack(x, y)
+                        table.insert(list, packed)
                     end
                 end
             end
@@ -954,7 +955,7 @@ end
 -- 4. BlkBomb (`blkbomb`, Chip 255): Class-1 40-HP Fire-detonated bomb (`45`f arc,
 --    Poltrgst-eligible, 1-panel push-slide, dimming wait, staggered `Eff1A[1]` blast)!
 -- =============================================================================
-type BlkBombState = poltrgst.PoltrgstState & {
+type BlkBombState = PoltrgstState & {
     land_px: number, land_py: number, ticks_left: number, vz: number, landed: boolean, blast_dmg: number,
     slide_dir: number, step_ticks: number, target_x: number, ignite_pending: boolean, destroy_pending: boolean,
 }

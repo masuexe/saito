@@ -460,7 +460,7 @@ type MeteorRodState = {
     init_hp: number,
     blink_ticks: number,
     anim_ticks: number,
-} & poltrgst.PoltrgstState
+} & PoltrgstState
 
 local function destroy_meteor_rod_blast(me: Object, s: MeteorRodState)
     poltrgst.cleanup(s)
