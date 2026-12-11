@@ -1077,7 +1077,7 @@ msgstr "灵魂时间"
 
 msgctxt "card-filter"
 msgid "B←"
-msgstr "B←"
+msgstr "B+←"
 
 msgctxt "card-filter"
 msgid "Charge Shot"
@@ -1093,23 +1093,23 @@ msgstr "超级装甲"
 
 msgctxt "card-filter"
 msgid "Status Guard"
-msgstr "状态防御"
+msgstr "状态异常防护"
 
 msgctxt "card-filter"
 msgid "Float Shoes"
-msgstr "浮空鞋"
+msgstr "漂浮鞋"
 
 msgctxt "card-filter"
 msgid "Air Shoes"
-msgstr "空中鞋"
+msgstr "飞行鞋"
 
 msgctxt "card-filter"
 msgid "Undershirt"
-msgstr "保命衣"
+msgstr "紧身衣"
 
 msgctxt "card-filter"
 msgid "First Barrier"
-msgstr "开局护盾"
+msgstr "初始防护罩"
 
 msgctxt "card-filter"
 msgid "Chip Recovery"
@@ -1117,7 +1117,7 @@ msgstr "芯片回复"
 
 msgctxt "card-filter"
 msgid "Gauge"
-msgstr "计量槽"
+msgstr "量表"
 
 msgctxt "card-filter"
 msgid "Support"
@@ -1129,7 +1129,7 @@ msgstr "地面效果"
 
 msgctxt "card-filter"
 msgid "Chip Shuffle"
-msgstr "芯片洗牌"
+msgstr "随机切换"
 
 msgctxt "card-filter"
 msgid "Soul"
@@ -1137,7 +1137,7 @@ msgstr "灵魂"
 
 msgctxt "card-filter"
 msgid "All Guard"
-msgstr "全防御"
+msgstr "全部防御"
 
 msgctxt "card-filter"
 msgid "Full Synchro"
@@ -1145,7 +1145,7 @@ msgstr "完全同步"
 
 msgctxt "card-filter"
 msgid "Bug Stop"
-msgstr "BUG停止"
+msgstr "BUG停止器"
 
 msgctxt "card-filter"
 msgid "Has Bug"

@@ -209,7 +209,13 @@ impl PatchCards {
     fn list(&mut self, shell: &Shell, draft: &Draft, budget: Option<&Budget>) {
         let content = draft.content();
         let slots = draft.kit.builds.slots.clone();
-        let query = Query::with_options(&self.search, shell.settings.search_options());
+        let opts = shell.settings.search_options();
+        let query = Query::with_options(&self.search, opts);
+        let alias_tags = cards::search_alias_tags(&self.search);
+        let alias_queries: Vec<Query> = cards::expand_search_aliases(&self.search)
+            .into_iter()
+            .map(|q| Query::with_options(&q, crate::builds::search::SearchOptions { match_description: true, ..opts }))
+            .collect();
         let slot_filter = slots.as_ref().filter(|s| s.field == FIELD).map(|s| (s, self.slot));
         let rows: Vec<Card> = draft.with_words(shell, |words| {
             let extra = if query.is_empty() { &[] } else { words.kit.extra_locales() };
@@ -233,9 +239,14 @@ impl PatchCards {
                         .into_iter()
                         .filter_map(|v| {
                             let card = (h, v);
+                            let card_tags = if !self.active_filters.is_empty() || !alias_tags.is_empty() {
+                                Some(cards::filter_tags(content, card.0, card.1.as_deref()))
+                            } else {
+                                None
+                            };
                             if !self.active_filters.is_empty() {
-                                let tags = cards::filter_tags(content, card.0, card.1.as_deref());
-                                if !cards::matches_filters(&tags, &self.active_filters) {
+                                let tags = card_tags.as_deref().unwrap_or(&[]);
+                                if !cards::matches_filters(tags, &self.active_filters) {
                                     return None;
                                 }
                             }
@@ -252,6 +263,19 @@ impl PatchCards {
                                 query
                                     .match_entry(words.names, extra, card.0, Some(display.as_str()), (!effects.is_empty()).then_some(effects.as_str()))
                                     .or_else(|| {
+                                        if !alias_tags.is_empty() {
+                                            let tags = card_tags.as_deref().unwrap_or(&[]);
+                                            if alias_tags.iter().any(|t| tags.contains(t)) {
+                                                return Some(Tier::Description);
+                                            }
+                                        }
+                                        if !alias_queries.is_empty() && !effects.is_empty() {
+                                            for aq in &alias_queries {
+                                                if aq.match_item("", &[], Some(effects.as_str()), &[]).is_some() {
+                                                    return Some(Tier::Description);
+                                                }
+                                            }
+                                        }
                                         if !query.can_match_other_description() {
                                             return None;
                                         }
