@@ -1059,3 +1059,290 @@ fn exe3_navi_warp_out_runs_when_user_has_invis() {
         );
     }
 }
+
+/// S-323: In both EXE3 (`A6BE 0x080B4FFA` / `0x080B50C8`) and EXE2 (`AE2E 0x08085D32` /
+/// `0x08085E00`), when an armed AntiDmg or AntiSwrd trap catches a hit during a non-dimming
+/// chip action (e.g. VarSwrd, DashAtk windup, StepSwrd), it immediately interrupts the
+/// current action, runs interrupt cleanup (dropping weapon attachments and snapping StepSwrd
+/// back to its origin panel), and starts the counter on the same tick instead of waiting
+/// until the chip finishes.
+#[test]
+fn exe3_and_exe2_antidmg_and_antiswrd_interrupt_non_dimming_actions() {
+    use saito_battle::kinds::player::{NaviAction, navi_action, running_content_action};
+
+    let use_dimming_chip = |b: &mut saito_battle::Battle, side: usize, chip: saito_content_api::ChipHandle, dmg: u16| {
+        give_chip(b, side, chip, dmg, 0);
+        let mut ticks = [PlayerTick::default(); 2];
+        ticks[side].held = keys::A;
+        b.tick(&ticks, Default::default());
+        for _ in 0..450 {
+            b.tick(&Default::default(), Default::default());
+            let r = b.player(side as u8).unwrap();
+            if !b.is_dimmed()
+                && b.dimming.iter().all(|d| d.state == DimmingState::Idle)
+                && navi_action(b, r) == NaviAction::Idle
+            {
+                break;
+            }
+        }
+    };
+
+    let action_key = |b: &saito_battle::Battle, r: saito_battle::object::ObjectRef| -> Option<String> {
+        running_content_action(b, r).map(|h| crate::ids::local(&b.content.defs.action(h).key).to_owned())
+    };
+
+    // 1. EXE3: AntiDmg interrupts DashAtk mid-windup (30t windup); DashAtk never dashes, shurikens hit P1.
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let antidmg = crate::ids::chip(&content, "exe3", "antidmg").unwrap();
+        let dashatk = crate::ids::chip(&content, "exe3", "dashatk").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_dimming_chip(&mut b, 0, antidmg, 100);
+        assert_eq!(b.linked[0].chip, Some(antidmg));
+
+        give_chip(&mut b, 0, dashatk, 90, 0);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, Default::default()], Default::default());
+        for _ in 0..4 {
+            b.tick(&Default::default(), Default::default());
+        }
+        assert_eq!(action_key(&b, p0).as_deref(), Some("dashatk/action"), "P0 must be mid-DashAtk windup");
+        assert!(b.objects.get(p0).related[0].is_some(), "DashAtk windup holds its attachment");
+
+        // P1 fires a 1-dmg Buster while P0 still has ~25 ticks of DashAtk windup left.
+        let mut interrupted_at: Option<u32> = None;
+        for t in 0..140u32 {
+            let held1 = if t == 0 { keys::B } else { 0 };
+            b.tick(&[Default::default(), PlayerTick { held: held1, ..Default::default() }], Default::default());
+            if interrupted_at.is_none() && action_key(&b, p0).as_deref() == Some("anti/anti-damage-counter") {
+                interrupted_at = Some(t);
+                assert!(b.objects.get(p0).related[0].is_none(), "DashAtk attachment must be dropped on interrupt");
+            }
+        }
+        let t = interrupted_at.expect("EXE3 AntiDmg must interrupt DashAtk");
+        assert!(t < 10, "EXE3 AntiDmg must interrupt DashAtk immediately on hit tick, not wait for windup (t={t})");
+        assert_eq!(b.linked[0].chip, None, "AntiDmg trap must be consumed");
+        assert_eq!(b.objects.get(p1).hp, p1_hp0 - 300, "Only 3x100 AntiDmg shurikens must hit P1 (DashAtk never fired)");
+    }
+
+    // 2. EXE3: AntiDmg interrupts VarSwrd while holding A in its 48t command window (matching S-323 video).
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let antidmg = crate::ids::chip(&content, "exe3", "antidmg").unwrap();
+        let varswrd = crate::ids::chip(&content, "exe3", "varswrd").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_dimming_chip(&mut b, 0, antidmg, 100);
+        give_chip(&mut b, 0, varswrd, 160, 0);
+        // Hold A to stay in VarSwrd's 48-tick command window.
+        for _ in 0..5 {
+            b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, Default::default()], Default::default());
+        }
+        assert_eq!(action_key(&b, p0).as_deref(), Some("varswrd/action"), "P0 must be inside VarSwrd command window");
+
+        let mut interrupted_at: Option<u32> = None;
+        for t in 0..140u32 {
+            let held1 = if t == 0 { keys::B } else { 0 };
+            b.tick(
+                &[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick { held: held1, ..Default::default() }],
+                Default::default(),
+            );
+            if interrupted_at.is_none() && action_key(&b, p0).as_deref() == Some("anti/anti-damage-counter") {
+                interrupted_at = Some(t);
+            }
+        }
+        let t = interrupted_at.expect("EXE3 AntiDmg must interrupt VarSwrd");
+        assert!(t < 10, "EXE3 AntiDmg must interrupt VarSwrd immediately (t={t})");
+        assert_eq!(b.objects.get(p1).hp, p1_hp0 - 300, "EXE3 AntiDmg counter must hit P1 for 300");
+    }
+
+    // 3. EXE3: AntiDmg interrupts StepSwrd while stepped onto enemy side -> snaps back to origin panel, slash never hits.
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let antidmg = crate::ids::chip(&content, "exe3", "antidmg").unwrap();
+        let stepswrd = crate::ids::chip(&content, "exe3", "stepswrd").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let orig = b.objects.get(p0).panel;
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_dimming_chip(&mut b, 0, antidmg, 100);
+        give_chip(&mut b, 0, stepswrd, 130, 0);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, Default::default()], Default::default());
+        b.tick(&Default::default(), Default::default());
+        assert_eq!(action_key(&b, p0).as_deref(), Some("stepswrd/action"));
+        assert_eq!(b.objects.get(p0).panel.x, orig.x + 2, "P0 must have stepped 2 panels forward");
+
+        // P1 shoots Buster on tick 0 (well before StepSwrd's tick-8 strike).
+        let mut interrupted_at: Option<u32> = None;
+        for t in 0..140u32 {
+            let held1 = if t == 0 { keys::B } else { 0 };
+            b.tick(&[Default::default(), PlayerTick { held: held1, ..Default::default() }], Default::default());
+            if interrupted_at.is_none() && action_key(&b, p0).as_deref() == Some("anti/anti-damage-counter") {
+                interrupted_at = Some(t);
+                assert_eq!(
+                    b.objects.get(p0).panel, orig,
+                    "EXE3 StepSwrd interrupted by AntiDmg must snap back to origin panel"
+                );
+            }
+        }
+        let t = interrupted_at.expect("EXE3 AntiDmg must interrupt StepSwrd");
+        assert!(t < 6, "EXE3 AntiDmg must interrupt StepSwrd before strike tick (t={t})");
+        assert_eq!(b.objects.get(p0).panel, orig, "P0 must finish AntiDmg on origin panel");
+        assert_eq!(b.objects.get(p1).hp, p1_hp0 - 300, "StepSwrd 130 slash must NOT land; only 3x100 shurikens");
+    }
+
+    // 4. EXE3: AntiSwrd interrupts DashAtk windup when hit by opponent Sword.
+    {
+        let content = crate::testing::exe3_content();
+        let mut b = start_fight(&content, "exe3");
+        let antiswrd = crate::ids::chip(&content, "exe3", "antiswrd").unwrap();
+        let dashatk = crate::ids::chip(&content, "exe3", "dashatk").unwrap();
+        let sword = crate::ids::chip(&content, "exe3", "sword").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        // Place adjacent across the boundary: P0 at (3,2), P1 at (4,2).
+        for (r, x) in [(p0, 3u8), (p1, 4u8)] {
+            b.objects.get_mut(r).panel.x = x;
+            b.objects.get_mut(r).future_panel.x = x;
+            let (px, py) = saito_battle::kinds::player::panel_coordinates(x, 2);
+            b.objects.get_mut(r).pos.x = px;
+            b.objects.get_mut(r).pos.y = py;
+            b.update_collision_panels(r);
+        }
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_dimming_chip(&mut b, 0, antiswrd, 100);
+        give_chip(&mut b, 0, dashatk, 90, 0);
+        give_chip(&mut b, 1, sword, 80, 0);
+        b.tick(
+            &[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick { held: keys::A, ..Default::default() }],
+            Default::default(),
+        );
+        let mut interrupted_at: Option<u32> = None;
+        for t in 0..140u32 {
+            b.tick(&Default::default(), Default::default());
+            if interrupted_at.is_none() && action_key(&b, p0).as_deref() == Some("anti/anti-sword-counter") {
+                interrupted_at = Some(t);
+            }
+        }
+        let t = interrupted_at.expect("EXE3 AntiSwrd must interrupt DashAtk");
+        assert!(t < 15, "EXE3 AntiSwrd must interrupt DashAtk on Sword hit tick, not after 37t windup (t={t})");
+        assert!(b.objects.get(p1).hp <= p1_hp0 - 100, "EXE3 AntiSwrd SonicBooms must hit P1");
+    }
+
+    // 5. EXE2: AntiDmg interrupts DashAtk mid-windup (30t windup); DashAtk never dashes, shuriken hits P1 for 100.
+    {
+        let content = crate::testing::exe2_content();
+        let mut b = start_fight(&content, "exe2");
+        let antidmg = crate::ids::chip(&content, "exe2", "antidmg").unwrap();
+        let dashatk = crate::ids::chip(&content, "exe2", "dashatk").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_dimming_chip(&mut b, 0, antidmg, 100);
+        assert_eq!(b.linked[0].chip, Some(antidmg));
+
+        give_chip(&mut b, 0, dashatk, 90, 0);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, Default::default()], Default::default());
+        for _ in 0..4 {
+            b.tick(&Default::default(), Default::default());
+        }
+        assert_eq!(action_key(&b, p0).as_deref(), Some("dashatk/action"), "EXE2 P0 must be mid-DashAtk windup");
+
+        let mut interrupted_at: Option<u32> = None;
+        for t in 0..140u32 {
+            let held1 = if t == 0 { keys::B } else { 0 };
+            b.tick(&[Default::default(), PlayerTick { held: held1, ..Default::default() }], Default::default());
+            if interrupted_at.is_none() && action_key(&b, p0).as_deref() == Some("anti/anti-damage-counter") {
+                interrupted_at = Some(t);
+            }
+        }
+        let t = interrupted_at.expect("EXE2 AntiDmg must interrupt DashAtk");
+        assert!(t < 10, "EXE2 AntiDmg must interrupt DashAtk immediately on hit tick (t={t})");
+        assert_eq!(b.linked[0].chip, None, "EXE2 AntiDmg trap must be consumed");
+        assert_eq!(b.objects.get(p1).hp, p1_hp0 - 100, "EXE2 AntiDmg must hit P1 for 100 (DashAtk never fired)");
+    }
+
+    // 6. EXE2: AntiDmg interrupts StepSwrd while stepped forward -> snaps back to origin panel, slash never hits.
+    {
+        let content = crate::testing::exe2_content();
+        let mut b = start_fight(&content, "exe2");
+        let antidmg = crate::ids::chip(&content, "exe2", "antidmg").unwrap();
+        let stepswrd = crate::ids::chip(&content, "exe2", "stepswrd").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        let orig = b.objects.get(p0).panel;
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_dimming_chip(&mut b, 0, antidmg, 100);
+        give_chip(&mut b, 0, stepswrd, 150, 0);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, Default::default()], Default::default());
+        b.tick(&Default::default(), Default::default());
+        assert_eq!(action_key(&b, p0).as_deref(), Some("stepswrd/action"));
+        assert_eq!(b.objects.get(p0).panel.x, orig.x + 2, "EXE2 P0 must have stepped 2 panels forward");
+
+        let mut interrupted_at: Option<u32> = None;
+        for t in 0..140u32 {
+            let held1 = if t == 0 { keys::B } else { 0 };
+            b.tick(&[Default::default(), PlayerTick { held: held1, ..Default::default() }], Default::default());
+            if interrupted_at.is_none() && action_key(&b, p0).as_deref() == Some("anti/anti-damage-counter") {
+                interrupted_at = Some(t);
+                assert_eq!(
+                    b.objects.get(p0).panel, orig,
+                    "EXE2 StepSwrd interrupted by AntiDmg must snap back to origin panel"
+                );
+            }
+        }
+        let t = interrupted_at.expect("EXE2 AntiDmg must interrupt StepSwrd");
+        assert!(t < 6, "EXE2 AntiDmg must interrupt StepSwrd before strike tick (t={t})");
+        assert_eq!(b.objects.get(p0).panel, orig, "EXE2 P0 must finish AntiDmg on origin panel");
+        assert_eq!(b.objects.get(p1).hp, p1_hp0 - 100, "EXE2 StepSwrd 150 slash must NOT land; only 100 shuriken");
+    }
+
+    // 7. EXE2: AntiSwrd interrupts DashAtk windup when hit by opponent Sword.
+    {
+        let content = crate::testing::exe2_content();
+        let mut b = start_fight(&content, "exe2");
+        let antiswrd = crate::ids::chip(&content, "exe2", "antiswrd").unwrap();
+        let dashatk = crate::ids::chip(&content, "exe2", "dashatk").unwrap();
+        let sword = crate::ids::chip(&content, "exe2", "sword").unwrap();
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        for (r, x) in [(p0, 3u8), (p1, 4u8)] {
+            b.objects.get_mut(r).panel.x = x;
+            b.objects.get_mut(r).future_panel.x = x;
+            let (px, py) = saito_battle::kinds::player::panel_coordinates(x, 2);
+            b.objects.get_mut(r).pos.x = px;
+            b.objects.get_mut(r).pos.y = py;
+            b.update_collision_panels(r);
+        }
+        let p1_hp0 = b.objects.get(p1).hp;
+
+        use_dimming_chip(&mut b, 0, antiswrd, 100);
+        give_chip(&mut b, 0, dashatk, 90, 0);
+        give_chip(&mut b, 1, sword, 80, 0);
+        b.tick(
+            &[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick { held: keys::A, ..Default::default() }],
+            Default::default(),
+        );
+        let mut interrupted_at: Option<u32> = None;
+        for t in 0..140u32 {
+            b.tick(&Default::default(), Default::default());
+            if interrupted_at.is_none() && action_key(&b, p0).as_deref() == Some("anti/anti-sword-counter") {
+                interrupted_at = Some(t);
+            }
+        }
+        let t = interrupted_at.expect("EXE2 AntiSwrd must interrupt DashAtk");
+        assert!(t < 15, "EXE2 AntiSwrd must interrupt DashAtk on Sword hit tick (t={t})");
+        assert!(b.objects.get(p1).hp <= p1_hp0 - 100, "EXE2 AntiSwrd SonicBooms must hit P1");
+    }
+}

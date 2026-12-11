@@ -180,6 +180,7 @@ local status = {
             -- minimum (so 0-dmg NrthWind triggers AntiDmg while `element == 5` drain/wind/status
             -- attacks strip `0xFF800000` in collision registration and never trigger it).
             before_barrier = true,
+            interrupts_actions = true,
             damage_min = 0,
             armed_swallows_below = false,
             sword_spares = 0,

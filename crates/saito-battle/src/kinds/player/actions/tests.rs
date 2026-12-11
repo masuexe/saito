@@ -2604,3 +2604,93 @@ fn an_unfilled_role_names_itself() {
     ai_mut(&mut b, p0).requests |= request::BODY_GUARD_TRIGGERED;
     super::reactive::counter(&mut b, p0);
 }
+
+#[test]
+fn anti_trap_interrupts_active_action_only_when_rule_enabled_and_unblocked() {
+    use std::sync::Arc;
+    let setup_battle = |interrupts: bool| {
+        let mut c = testing::with_test_pack();
+        c.rules_mut().intake.anti_traps.interrupts_actions = interrupts;
+        let c = Arc::new(c);
+        let stats = NaviStats {
+            weapons: NaviWeapons {
+                buster: testing::weapon_in(&c, "megaman/buster"),
+                charge_shot: testing::weapon_in(&c, "megaman/charged-shot"),
+                ..megaman().weapons
+            },
+            ..megaman()
+        };
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, stats);
+        testing::on(&mut setup, &c);
+        setup.settings.stage = c.stage_by_key(testing::LINK_BATTLE);
+        setup.settings.effects = 0xE8C;
+        let mut b = Battle::new(setup, c);
+        b.spawn_actors();
+        b.run_objects();
+        b.round.flags |= crate::battle::battle_flags::FIGHTING;
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        super::super::set_action(&mut b, p0, NaviAction::Idle);
+        super::super::set_action(&mut b, p1, NaviAction::Idle);
+        (b, p0, p1)
+    };
+
+    let run_case = |interrupts: bool| {
+        let (mut b, p0, p1) = setup_battle(interrupts);
+        let sword_chip = b.content.defs.chip_by_key("sword").unwrap();
+        let sword_action = match b.content.defs.chip(sword_chip).usage {
+            crate::content::ChipUsage::Action(a) => a,
+            _ => panic!("sword has action"),
+        };
+        let counter_role = b.roles().action(crate::content::ActionRole::AntiDamageCounter);
+        super::super::set_attack(&mut b, p0, NaviAction::Content(sword_action), 2);
+        tick(&mut b, p0, p1, 0);
+        assert_eq!(super::super::running_content_action(&b, p0), Some(sword_action));
+
+        // Latch ANTI_DAMAGE_TRIGGERED mid-action.
+        ai_mut(&mut b, p0).requests |= request::ANTI_DAMAGE_TRIGGERED;
+        tick(&mut b, p0, p1, 0);
+        let after_one_tick = super::super::running_content_action(&b, p0);
+
+        // If it interrupted, ticking through the counter must let it finish cleanly
+        // (test/anti-damage-counter runs 4 ticks total; tick 1 already ran on the interrupt tick).
+        let mut ended = false;
+        for _ in 0..10 {
+            tick(&mut b, p0, p1, 0);
+            if super::super::running_content_action(&b, p0) != Some(counter_role) {
+                ended = true;
+                break;
+            }
+        }
+        (after_one_tick == Some(counter_role), ended)
+    };
+
+    // Default (EXE4-6): waits for the non-dimming action to finish.
+    assert!(!run_case(false).0, "interrupts_actions=false must NOT interrupt running sword action");
+    // Gen-1 (EXE2/EXE3): immediately interrupts sword into AntiDamageCounter and advances to completion.
+    let (interrupted, ended) = run_case(true);
+    assert!(interrupted, "interrupts_actions=true must immediately interrupt running sword action");
+    assert!(ended, "counter must advance and finish without restarting while ANTI_DAMAGE_TRIGGERED is set");
+
+    // Gate check: sliding defers the interrupt until SLIDING clears.
+    let (mut b, p0, p1) = setup_battle(true);
+    let counter_role = b.roles().action(crate::content::ActionRole::AntiDamageCounter);
+    super::super::set_flag1(&mut b, p0, f1::SLIDING);
+    b.objects.get_mut(p0).slide_state = super::super::slide_state::SLIDING;
+    b.objects.get_mut(p0).slide_timer = 3;
+    ai_mut(&mut b, p0).requests |= request::ANTI_DAMAGE_TRIGGERED;
+    tick(&mut b, p0, p1, 0);
+    assert_ne!(
+        super::super::running_content_action(&b, p0),
+        Some(counter_role),
+        "must defer AntiDmg interrupt while sliding"
+    );
+    super::super::clear_flag1(&mut b, p0, f1::SLIDING);
+    b.objects.get_mut(p0).slide_state = super::super::slide_state::START;
+    tick(&mut b, p0, p1, 0);
+    assert_eq!(
+        super::super::running_content_action(&b, p0),
+        Some(counter_role),
+        "must trigger AntiDmg immediately once sliding ends"
+    );
+}

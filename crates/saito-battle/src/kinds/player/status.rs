@@ -94,6 +94,7 @@ fn apply(b: &mut Battle, r: ObjectRef) -> Flow {
     if let Some(flow) = action_requests(b, r) {
         return flow;
     }
+    try_interrupt_for_anti_trap(b, r);
     if b.game_rules().reactions == crate::content::Reactions::FlashTimerFirst {
         return flash_timer_first_reactions(b, r);
     }
@@ -653,6 +654,43 @@ fn action_requests(b: &mut Battle, r: ObjectRef) -> Option<Flow> {
         }
     }
     None
+}
+
+/// Gen-1 (EXE2 `AE2E 0x08085D64..0x08085D74` / `0x08085E34..0x08085E44`, EXE3
+/// `A6BE 0x080B502C..0x080B503C` / `0x080B50FA..0x080B510A`): when a triggered
+/// AntiDmg/AntiSwrd trap is latched and the navi is undimmed, not sliding
+/// (`[r5+0x1F] == 0`), and in normal active battle state (`[r5+0x09] == 0x24`,
+/// `[r5+0x1E] == 0`), immediately interrupt any active non-dimming action or
+/// move and switch into the counter action for this tick's `dispatch`.
+fn try_interrupt_for_anti_trap(b: &mut Battle, r: ObjectRef) {
+    use crate::content::ActionRole;
+    if !b.game_rules().intake.anti_traps.interrupts_actions {
+        return;
+    }
+    if ai(b, r).requests & actions::reactive::TRIGGERS == 0 {
+        return;
+    }
+    if super::runs_role(b, r, ActionRole::AntiDamageCounter)
+        || super::runs_role(b, r, ActionRole::AntiSwordCounter)
+        || super::runs_role(b, r, ActionRole::BodyGuardCounter)
+    {
+        return;
+    }
+    const BLOCKING_F1: u32 =
+        f1::DEAD | f1::DRAG | f1::SLIDING | f1::FLINCHING | f1::PARALYZED | f1::FROZEN | f1::BUBBLED;
+    if flag1(b, r) & BLOCKING_F1 != 0 {
+        return;
+    }
+    let action = navi_action(b, r);
+    match action {
+        NaviAction::Idle
+        | NaviAction::Content(_)
+        | NaviAction::Engine(super::EngineAction::Move | super::EngineAction::InstantChip) => {}
+        NaviAction::Engine(super::EngineAction::DimmingChip | super::EngineAction::HandOffChip)
+            if ai(b, r).attack.step_init != 0 => {}
+        _ => return,
+    }
+    actions::reactive::interrupt_counter(b, r);
 }
 
 /// A game with no transformation sequencer at a turn's start (EXE4's): a
