@@ -63,14 +63,14 @@ local status = {
     },
     freeze = new.status {
         id = "freeze",
-        requests = 0x00000010,
+        requests = 0x00010000,
         duration = 180,
         timer = "freeze",
         cancels_flinch = true,
     },
     bubble = new.status {
         id = "bubble",
-        requests = 0x00000020,
+        requests = 0x00020000,
         duration = 180,
         timer = "bubble",
         survives_counter = true,
