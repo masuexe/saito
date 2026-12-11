@@ -35,8 +35,11 @@ sparks.guard = new.spark { sprite = HIT_SPARK, anim = 1, palette = 0, steps = 11
 sparks.chip_destruction = new.spark { sprite = HIT_MARKER, anim = 0, palette = 0, steps = 18 }
 sparks.breaking = new.spark { sprite = HIT_SPARK, anim = 8, palette = 0, steps = 5 }
 sparks.shock = new.spark { sprite = HIT_SPARK, anim = 8, palette = 0, steps = 5 }
+sparks.stun = new.spark { sprite = HIT_SPARK, anim = 6, palette = 0, steps = 17 }
 sparks.blast = new.spark { sprite = EXPLOSION, anim = 0, palette = 0, steps = 29 }
 sparks.cannon = new.spark { sprite = asset.sprite("cannon-spark"), anim = 0, palette = 0, steps = 26 }
+sparks.prism = new.spark { sprite = asset.sprite("prism-spark"), anim = 0, palette = 0, steps = 16 }
+sparks.poltrgst = new.spark { sprite = asset.sprite("cannon"), anim = 1, palette = 0, steps = 12 }
 
 function sparks.of_element(element: number): Spark
     return BY_ELEMENT[element] or BY_ELEMENT[0]

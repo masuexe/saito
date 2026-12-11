@@ -643,6 +643,13 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
                 && let Some(&entry) = table.get(hm as usize)
             {
                 if !b.round.max_mode
+                    && entry.knockback
+                    && (entry.ignores_super_armor || flag1(b, r) & (f1::SUPERARMOR | f1::ANGER) == 0)
+                {
+                    set_flag2(b, r, 0x100);
+                    clear_flag2(b, r, 0x4);
+                    b.objects.get_mut(r).slide_type = 4;
+                } else if !b.round.max_mode
                     && entry.flinch
                     && (entry.ignores_super_armor || flag1(b, r) & (f1::SUPERARMOR | f1::ANGER) == 0)
                 {
@@ -1223,9 +1230,9 @@ mod tests {
         use crate::content::{HitModifierEntry, HitModifierMode, SlideVector};
         let table = vec![
             HitModifierEntry::default(),
-            HitModifierEntry { flinch: true, flash: true, ignores_super_armor: false, requests: 0 },
-            HitModifierEntry { flinch: true, flash: true, ignores_super_armor: true, requests: 0 },
-            HitModifierEntry { flinch: false, flash: false, ignores_super_armor: false, requests: 0x100 },
+            HitModifierEntry { flinch: true, flash: true, ignores_super_armor: false, knockback: false, requests: 0 },
+            HitModifierEntry { flinch: true, flash: true, ignores_super_armor: true, knockback: false, requests: 0 },
+            HitModifierEntry { flinch: false, flash: false, ignores_super_armor: false, knockback: false, requests: 0x100 },
         ];
         let run = |hm: u8, super_armor: bool| {
             let (mut b, r) = fight_with(|rules| {
@@ -1393,7 +1400,7 @@ mod tests {
                 table: vec![Default::default(); 6],
                 read_pushes: false,
             };
-            rules.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0, actor_left: 0 });
+            rules.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0, actor_left: 0, obstacles_only: false });
         });
         b.raise_barrier(r, BarrierSpec { id: Some(1), behavior: 0, hp: 100, threshold: 0, timer: 0xFFFF, weak_element: 0 }).unwrap();
 

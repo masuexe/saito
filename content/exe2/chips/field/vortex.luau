@@ -7,11 +7,11 @@ local regions = require("@exelib/regions")
 local sparks = require("../../lib/sparks")
 local statuses = require("../../rules/status")
 local panels = require("@exelib/panels")
-local TIMEBOMB_SPRITE = asset.sprite("timebomb") -- `"10-05"`
-local MAGBOMB_SPRITE = asset.sprite("magbomb") -- `"0c-27"` (`Whirlpl`/`Blckhole` thrown orb)
+local MAGBOMB_SPRITE = asset.sprite("magbomb") -- `"0c-27"` (`Geyser`/`Whirlpl`/`Blckhole` thrown orb)
+local GEYSER_SPRITE = asset.sprite("bomb-cube-arm") -- `"0c-0b"` (`Geyser` center pillar `anim 0/1/2`)
 local VORTEX_SPRITE = asset.sprite("vortex") -- `"10-35"`
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
-local GEYSER_FX = new.effect { sprite = asset.sprite("bomb-cube-arm"), anim = 0, palette = 0, steps = 20 }
+local BUBBLER_BURST_FX = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 26 }
 local GEYSER_SOUND = asset.sound("geyser") -- SFX `0xB2`
 local FREEZE_SOUND = asset.sound("freeze") -- SFX `0xAE`
 local VORTEX_OPEN_SOUND = asset.sound("vortex-open") -- SFX `0x11B`
@@ -22,12 +22,38 @@ local THROW_SOUND = asset.sound("minibomb-throw") -- SFX `0x77`
 -- =============================================================================
 type ThrowTimer = { timer: number }
 
-type GeyserBallState = { land_px: number, land_py: number, ticks_left: number, vz: number, stage2_wait: number }
+local GEYSER_ORTHO: { { number } } = { { 0, -1 }, { 0, 1 }, { 1, 0 }, { -1, 0 } }
+local GEYSER_DIAGS: { { number } } = { { 1, -1 }, { -1, 1 }, { 1, 1 }, { -1, -1 } }
+
+local function spawn_geyser_ring(me: Object, lx: number, ly: number, offsets: { { number } })
+    for _, off in offsets do
+        local nx, ny = lx + off[1], ly + off[2]
+        if field.valid(nx, ny) then
+            hitbox.spawn(me, {
+                panel_x = nx,
+                panel_y = ny,
+                element = 2, -- aqua
+                z = 0,
+                region = regions.single,
+                hit_effect = nil,
+                target = collision.hits_navis,
+                self_type = collision.attack,
+                damage = me.damage,
+                stamina = me.stamina,
+                hit_mod = 3,
+            })
+            local cx, cy = field.center(nx, ny)
+            battle.effect(Vec3.new(cx, cy, 0), BUBBLER_BURST_FX)
+        end
+    end
+end
+
+type GeyserBallState = { land_px: number, land_py: number, ticks_left: number, vz: number, erupt_stage: number, stage_wait: number }
 
 local GEYSER_BALL_KIND = new.kind {
     id = "field/geyser-ball",
     pool = "attack",
-    state = { land_px = "i8", land_py = "i8", ticks_left = "u8", vz = "i32", stage2_wait = "u8" },
+    state = { land_px = "i8", land_py = "i8", ticks_left = "u8", vz = "i32", erupt_stage = "u8", stage_wait = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -38,13 +64,16 @@ local GEYSER_BALL_KIND = new.kind {
             local s = me.state :: GeyserBallState
             me.visible = true
             local sp = me.sprite
-            sp:load(TIMEBOMB_SPRITE)
-            sp.shadow = "ground"
+            sp:load(MAGBOMB_SPRITE)
+            sp.shadow = "with_sprite"
+            sp.palette = 0
+            sp:set_flip(0)
             me.anim, me.anim_loaded = 0, 0xFF
             s.ticks_left = 43
             s.vz = 0x02_72EF
-            s.stage2_wait = 0
-            me.vel = Vec3.new(me.facing * 0x02_C800, 0, 0x02_72EF)
+            s.erupt_stage = 0
+            s.stage_wait = 0
+            me.vel = Vec3.new(me.facing * 0x02_E666, 0, 0x02_72EF)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
@@ -57,26 +86,27 @@ local GEYSER_BALL_KIND = new.kind {
                 return
             end
             local s = me.state :: GeyserBallState
-            if s.stage2_wait > 0 then
-                s.stage2_wait -= 1
-                if s.stage2_wait == 0 then
-                    hitbox.spawn(me, {
-                        panel_x = s.land_px,
-                        panel_y = s.land_py,
-                        element = 2, -- aqua
-                        z = 0,
-                        region = regions.square,
-                        hit_effect = sparks.aqua,
-                        target = collision.hits_navis,
-                        self_type = collision.thrown,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    battle.region_effects(s.land_px, s.land_py, regions.square, me.alliance, GEYSER_FX, 0)
-                    battle.play_sound(FREEZE_SOUND)
-                    me:set_lifecycle("destroy")
+            if s.erupt_stage > 0 then
+                s.stage_wait -= 1
+                if s.stage_wait == 0 then
+                    if s.erupt_stage == 1 then
+                        me.anim, me.anim_loaded = 1, 0xFF
+                        spawn_geyser_ring(me, s.land_px, s.land_py, GEYSER_ORTHO)
+                        s.erupt_stage = 2
+                        s.stage_wait = 15
+                    elseif s.erupt_stage == 2 then
+                        me.anim, me.anim_loaded = 2, 0xFF
+                        battle.play_sound(FREEZE_SOUND)
+                        spawn_geyser_ring(me, s.land_px, s.land_py, GEYSER_DIAGS)
+                        s.erupt_stage = 3
+                        s.stage_wait = 20
+                    else
+                        me.visible = false
+                        me:set_lifecycle("destroy")
+                        return
+                    end
                 end
+                me:update_sprite()
                 return
             end
             s.ticks_left -= 1
@@ -91,31 +121,43 @@ local GEYSER_BALL_KIND = new.kind {
                 end
             end
             local lx, ly = s.land_px, s.land_py
-            me.visible = false
-            -- AE2E `Atk2F` (`0x080AB428`): erupts ONLY when `(lx, ly)` is a HOLE (`not field.solid(lx, ly)`)!
+            -- AE2E `Atk2F` (`0x080AB428`): erupts ONLY on an in-bounds HOLE (`not field.solid(lx, ly)`)!
             if field.valid(lx, ly) and not field.solid(lx, ly) then
+                me.panel_x, me.panel_y = lx, ly
+                me:set_coordinates_from_panel()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                me.visible = true
+                local sp = me.sprite
+                sp:load(GEYSER_SPRITE)
+                sp.shadow = "with_sprite"
+                sp.palette = 0
+                sp:set_flip(0)
+                me.anim, me.anim_loaded = 0, 0xFF
                 hitbox.spawn(me, {
                     panel_x = lx,
                     panel_y = ly,
                     element = 2, -- aqua
                     z = 0,
-                    region = regions.plus,
-                    hit_effect = sparks.aqua,
+                    region = regions.single,
+                    hit_effect = nil,
                     target = collision.hits_navis,
-                    self_type = collision.thrown,
+                    self_type = collision.attack,
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 3,
                 })
-                battle.region_effects(lx, ly, regions.plus, me.alliance, GEYSER_FX, 0)
                 battle.play_sound(GEYSER_SOUND)
-                s.stage2_wait = 15
+                s.erupt_stage = 1
+                s.stage_wait = 20
+                me:update_sprite()
                 return
             end
+            me.visible = false
+            local cx, cy = me.pos.x, me.pos.y
             if field.valid(lx, ly) then
-                local cx, cy = field.center(lx, ly)
-                battle.effect(Vec3.new(cx, cy, 0), PUFF_FX)
+                cx, cy = field.center(lx, ly)
             end
+            battle.effect(Vec3.new(cx, cy, 0), PUFF_FX)
             me:set_lifecycle("destroy")
         else
             me:destroy()
@@ -139,7 +181,7 @@ local GEYSER_ACTION = new.action {
         if s.timer == 7 then
             battle.play_sound(THROW_SOUND)
             local p = me.pos
-            local origin = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
+            local origin = Vec3.new(int.i32(p.x - me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
             local g = battle.spawn(GEYSER_BALL_KIND, origin)
             if g then
                 g.panel_x, g.panel_y = me.panel_x, me.panel_y
@@ -383,7 +425,7 @@ local geyser: Chip = {
     mb = 40,
     damage = 200,
     hit_param = 0,
-    lockout = 30,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 local whirlpl: Chip = {

@@ -42,6 +42,12 @@ export type BattleSideState = {
     zeta_chip: Chip?,
     zeta_canon_tier: number,
     zeta_extra: number,
+    air_shoes_state: number,
+    cloud_col_mask: number,
+    poltrgst_active: boolean,
+    poltrgst_side: number,
+    poltrgst_lifted: number,
+    poltrgst_busy: boolean,
 }
 
 local TRAP_ALIASES: { [string]: TrapKind } = {
@@ -212,6 +218,79 @@ function api.start_zeta(side: number, chip: Chip?, ticks: number?, tier: number?
             navi:set_status("invisible", true)
         end
     end
+end
+
+function api.arm_air_shoes(side: number)
+    local s = api.state(side)
+    s.air_shoes_state = 1
+    local navi = battle.player(side)
+    if navi then
+        navi:set_status("air_shoe", true)
+    end
+    battle.navi(side).air_shoes = true
+end
+
+function api.cloud_col_busy(col: number): boolean
+    if col < 1 or col > 6 then
+        return false
+    end
+    return bit32.btest(api.state(0).cloud_col_mask, bit32.lshift(1, col))
+end
+
+function api.cloud_col_set(col: number, busy: boolean)
+    if col < 1 or col > 6 then
+        return
+    end
+    local s0 = api.state(0)
+    local bit = bit32.lshift(1, col)
+    if busy then
+        s0.cloud_col_mask = bit32.bor(s0.cloud_col_mask, bit)
+    else
+        s0.cloud_col_mask = bit32.band(s0.cloud_col_mask, bit32.bnot(bit))
+    end
+end
+
+function api.poltrgst_start(side: number)
+    local s0 = api.state(0)
+    s0.poltrgst_active = true
+    s0.poltrgst_side = side
+end
+
+function api.poltrgst_stop()
+    local s0 = api.state(0)
+    s0.poltrgst_active = false
+end
+
+function api.poltrgst_active(): boolean
+    return api.state(0).poltrgst_active
+end
+
+function api.poltrgst_side(): number
+    return api.state(0).poltrgst_side
+end
+
+function api.poltrgst_lifted(): number
+    return api.state(0).poltrgst_lifted
+end
+
+function api.poltrgst_inc_lifted()
+    local s0 = api.state(0)
+    s0.poltrgst_lifted = math.min(255, s0.poltrgst_lifted + 1)
+end
+
+function api.poltrgst_dec_lifted()
+    local s0 = api.state(0)
+    if s0.poltrgst_lifted > 0 then
+        s0.poltrgst_lifted -= 1
+    end
+end
+
+function api.poltrgst_busy(): boolean
+    return api.state(0).poltrgst_busy
+end
+
+function api.poltrgst_set_busy(busy: boolean)
+    api.state(0).poltrgst_busy = busy
 end
 
 function api.arm_zeta(side: number, ticks: number, chip: Chip?, tier: number, extra: number)

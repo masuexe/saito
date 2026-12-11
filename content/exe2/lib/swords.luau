@@ -9,7 +9,6 @@ local anims = require("./anims")
 local api = require("../rules/api")
 local attachment = require("../objects/attachment")
 local hitbox = require("./hitbox")
-local sparks = require("./sparks")
 
 local sword_sprite = asset.sprite("sword")
 local WARP_BEAM_SPRITE = asset.sprite("navi-warp-beam") -- AE2E `Eff00[0x16/0x17]`: `"14-0e"` `anim 2/3`
@@ -32,15 +31,12 @@ local STEP_REQUIRE = 0x00010000
 local STEP_FORBID = 0x3F800000
 
 local function spawn_sword_hit(me: Object, x: number, y: number, z: number, h: SwordHit, word: number)
-    local elem = bit32.band(me.attack_element, 0x07)
-    local spark = if elem == 0 then sparks.shock else sparks.of_element(elem)
     hitbox.spawn(me, {
         panel_x = x,
         panel_y = y,
         element = me.attack_element,
         z = z,
         region = h.region,
-        hit_effect = spark,
         target = h.collision.hits,
         self_type = h.collision.is,
         damage = bit32.band(word, 0xFFFF),

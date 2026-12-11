@@ -194,6 +194,23 @@ local TOAD_NOTE_KIND = new.kind {
 -- =============================================================================
 type HoleSnakeState = { phase: number, tx: number, ty: number, vx: number, vy: number }
 
+-- Deterministic integer sqrt (`floor(sqrt(n))`) for exact Euclidean velocity without `math.sqrt`/`math.atan2`.
+local function isqrt(n: number): number
+    if n <= 0 then
+        return 0
+    end
+    local x = 65536
+    if x * x < n then
+        x = n
+    end
+    local y = math.floor((x + math.floor(n / x)) / 2)
+    while y < x do
+        x = y
+        y = math.floor((x + math.floor(n / x)) / 2)
+    end
+    return x
+end
+
 local SNAKE_HOLE_KIND = new.kind {
     id = "navis/snakeman-hole-snake",
     pool = "attack",
@@ -237,25 +254,34 @@ local SNAKE_HOLE_KIND = new.kind {
                     s.phase = 3
                     local opp_side = bit32.bxor(me.alliance, 1)
                     local best: Object? = nil
+                    local best_dy, best_dx, best_y = 99, 99, 99
                     for _, opp in battle.alive_actors(opp_side) do
-                        if (opp.panel_x - me.panel_x) * me.facing > 0 then
-                            if not best or math.abs(opp.panel_x - me.panel_x) < math.abs(best.panel_x - me.panel_x) then
+                        local ahead_dx = (opp.panel_x - me.panel_x) * me.facing
+                        if ahead_dx > 0 then
+                            local dy = math.abs(opp.panel_y - me.panel_y)
+                            local dx = ahead_dx
+                            local ey = opp.panel_y
+                            if
+                                not best
+                                or dy < best_dy
+                                or (dy == best_dy and dx < best_dx)
+                                or (dy == best_dy and dx == best_dx and ey < best_y)
+                            then
                                 best = opp
+                                best_dy, best_dx, best_y = dy, dx, ey
                             end
                         end
                     end
                     if best then
                         s.tx, s.ty = best.panel_x, best.panel_y
                         local ex, ey = field.center(s.tx, s.ty)
-                        local dx = ex - me.pos.x
-                        local dy = ey - me.pos.y
-                        local adx = math.floor(math.abs(dx) / 0x10000)
-                        local ady = math.floor(math.abs(dy) / 0x10000)
-                        local approx_dist = math.max(1, adx + math.floor(ady / 2))
-                        local steps = math.max(1, math.ceil(approx_dist / 16))
-                        s.vx = math.floor(dx / steps)
-                        s.vy = math.floor(dy / steps)
-                        me.timer = steps
+                        local dx_px = (ex - me.pos.x) / 0x10000
+                        local dy_px = (ey - me.pos.y) / 0x10000
+                        local dist_q8 = math.max(1, isqrt((dx_px * dx_px + dy_px * dy_px) * 65536))
+                        -- Exact Euclidean `16 px/f` (`0x10_0000` fixed-point speed)
+                        s.vx = int.i32(math.round((dx_px * 0x10_0000 * 256) / dist_q8))
+                        s.vy = int.i32(math.round((dy_px * 0x10_0000 * 256) / dist_q8))
+                        me.timer = math.max(1, math.ceil(dist_q8 / (16 * 256)))
                     else
                         s.tx = 0
                         s.vx = me.facing * 0x10_0000
@@ -264,7 +290,7 @@ local SNAKE_HOLE_KIND = new.kind {
                     end
                 end
             else
-                me.pos = Vec3.new(int.i32(me.pos.x + s.vx), int.i32(me.pos.y + s.vy), 0x08_0000)
+                me.pos = Vec3.new(int.i32(me.pos.x + s.vx), int.i32(me.pos.y + s.vy), 0x0A_0000)
                 me.timer -= 1
                 if me.timer <= 0 then
                     if s.tx ~= 0 and field.valid(s.tx, s.ty) then
@@ -272,7 +298,7 @@ local SNAKE_HOLE_KIND = new.kind {
                             panel_x = s.tx,
                             panel_y = s.ty,
                             element = 4, -- Wood
-                            z = 0x08_0000,
+                            z = 0x0A_0000,
                             region = regions.single,
                             hit_effect = sparks.wood,
                             target = collision.hits_navis,
@@ -284,7 +310,6 @@ local SNAKE_HOLE_KIND = new.kind {
                         local ex, ey = field.center(s.tx, s.ty)
                         h.dim_effect(Vec3.new(ex, ey, 0), FX.splash, me.alliance)
                     end
-                    dec_owner_snakes(me)
                     me.visible = false
                     me:set_lifecycle("destroy")
                     return

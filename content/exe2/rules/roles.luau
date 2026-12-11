@@ -39,13 +39,13 @@ local roles: RolesSpec = {
     sparks = {
         plain = sparks.plain,
         guard = sparks.guard,
-        thrown_obstacle = sparks.plain,
+        thrown_obstacle = sparks.poltrgst,
     },
     collision = {
         navi = collision.navi,
         floating_navi = collision.floating_navi,
         navi_target = collision.navi_target,
-        thrown_obstacle = collision.breaking,
+        thrown_obstacle = collision.attack,
         thrown_obstacle_target = collision.hits_navis,
     },
     regions = {
@@ -124,7 +124,7 @@ local roles: RolesSpec = {
         full_synchro_aura = charge_glow_sprite,
         confusion = confuse_fx_sprite,
         blindness = blind_fx_sprite,
-        immobilized = magbomb_field_sprite,
+        immobilized = blind_fx_sprite,
         ice = cube_sprite,
         bubble = bubble_sprite,
         hit_marker = hit_marker_sprite,

@@ -198,7 +198,14 @@ end
 -- AE2E `0x08094488` / `0x1E100000` (`0x2E100000` side 1):
 -- Checks `(x, y)` is in-bounds, (optionally) solid, has no obstacle, and has no living actor
 -- EXCEPT the warped-out summoner (`user`), whose collision bit stays on their panel while hidden.
-function helpers.panel_free_for_navi(me: Object, x: number, y: number, require_solid: boolean): boolean
+-- Pass `allow_reserved = true` for checks (like ProtoMan `0x1E100000`) that do NOT reject `0x80` RESERVED.
+function helpers.panel_free_for_navi(
+    me: Object,
+    x: number,
+    y: number,
+    require_solid: boolean,
+    allow_reserved: boolean?
+): boolean
     if not field.valid(x, y) then
         return false
     end
@@ -209,13 +216,37 @@ function helpers.panel_free_for_navi(me: Object, x: number, y: number, require_s
     if require_solid and not field.solid(x, y) then
         return false
     end
-    if bit32.btest(field.flags(x, y), helpers.OBSTACLE_BITS) then
+    local user = me.related1 or battle.player(me.alliance)
+    local on_user = user ~= nil and user.panel_x == x and user.panel_y == y
+    local flag_mask = if allow_reserved
+        then (if on_user then 0x30800000 else 0x30900000)
+        else helpers.OBSTACLE_BITS
+    if bit32.btest(field.flags(x, y), flag_mask) then
         return false
     end
-    local user = me.related1 or battle.player(me.alliance)
     for s = 0, 1 do
         for _, act in battle.alive_actors(s) do
             if act ~= user and act.panel_x == x and act.panel_y == y then
+                return false
+            end
+        end
+    end
+    return true
+end
+
+-- AE2E `forbid = 0x3E100080` (SnakeMan Phase 1 holes & Phase 2 pot teleport):
+-- Allows Broken & Missing panels (no `field.solid` / `p.kind ~= "missing"` check) and makes no
+-- alliance check; rejects any obstacle, floating, reserved (`0x30900080`), or living actor.
+function helpers.panel_unoccupied_any_kind(x: number, y: number): boolean
+    if not field.valid(x, y) then
+        return false
+    end
+    if bit32.btest(field.flags(x, y), 0x30900080) then
+        return false
+    end
+    for s = 0, 1 do
+        for _, act in battle.alive_actors(s) do
+            if act.panel_x == x and act.panel_y == y then
                 return false
             end
         end
@@ -288,7 +319,8 @@ function helpers.begin_navi(
     sprite: SpriteAsset,
     keep_user_shown: boolean?,
     shadow_mode: ("with_sprite" | "ground" | "hidden")?,
-    appear_sfx: Sound?
+    appear_sfx: Sound?,
+    silent: boolean?
 )
     local user = me.related1 or battle.player(me.alliance)
     if user then
@@ -313,7 +345,9 @@ function helpers.begin_navi(
     me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
     me.visible = true
     me.anim, me.anim_loaded = 0, 0xFF
-    battle.play_sound(appear_sfx or helpers.SFX.navi_appear)
+    if not silent then
+        battle.play_sound(appear_sfx or helpers.SFX.navi_appear)
+    end
 end
 
 function helpers.move_navi(me: Object, px: number, py: number, z: number?)
@@ -449,7 +483,7 @@ type CompanionSpec = {
 local COMPANION_SPECS: { [number]: CompanionSpec } = {
     [1] = { sprite = helpers.SPR.heatman_back, shadow = "with_sprite", faces_right = false, dy = 0, dz = 0, sync_anim = true, sync_shader = false },
     [2] = { sprite = helpers.SPR.toadman_lilypad, shadow = "with_sprite", faces_right = true, dy = -1, dz = -1, sync_anim = false, sync_shader = false },
-    [3] = { sprite = helpers.SPR.snakeman_pot, shadow = "ground", faces_right = false, dy = -1, dz = 0, sync_anim = false, sync_shader = false },
+    [3] = { sprite = helpers.SPR.snakeman_pot, shadow = "ground", faces_right = false, dy = -1, dz = -1, sync_anim = false, sync_shader = false },
     [4] = { sprite = helpers.SPR.thunderman_cloud, shadow = "with_sprite", faces_right = false, dy = -1, dz = -1, sync_anim = true, sync_shader = false },
     [5] = { sprite = helpers.SPR.bass_cape, shadow = "with_sprite", faces_right = false, dy = 0, dz = 0, sync_anim = true, sync_shader = false },
     [6] = { sprite = helpers.SPR.gospel_body_1, shadow = "ground", faces_right = false, dy = -2, dz = -2, sync_anim = true, sync_shader = true },

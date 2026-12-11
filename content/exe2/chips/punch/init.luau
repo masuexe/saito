@@ -9,7 +9,7 @@ local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
-local panels = require("@exelib/panels")
+local statuses = require("../rules/status")
 
 local BOXING_GLOVE_SPRITE = asset.sprite("ratton-arm") -- AE2E `ChipAct18` (`0x08087354`) & `Atk8D`: `"0c-13"`
 local HAMMER_SPRITE = asset.sprite("guts-punch") -- AE2E `ChipAct20` (`0x080875C4`): `"0c-14"`
@@ -25,8 +25,6 @@ local GOLD_GLOVE_LOOK = attachment.look { sprite = BOXING_GLOVE_SPRITE, palette 
 local HAMMER_LOOK = attachment.look { sprite = HAMMER_SPRITE, palette = 0 }
 local ZEUS_HAMMER_LOOK = attachment.look { sprite = ZEUS_HAMMER_SPRITE, palette = 0 }
 local DASH_AURA_LOOK = attachment.look { sprite = DASH_AURA_SPRITE, palette = 0 }
-
-local CANNON_SPARK_FX = new.effect { sprite = asset.sprite("cannon-spark"), anim = 0, palette = 0, steps = 26 }
 
 local PUNCH_SOUND = asset.sound("charge-shot") -- SFX `0x7F`
 local CMD_CHIME_SOUND = asset.sound("custom-ok") -- AE2E `0x08088B38`: SFX `0x6D`
@@ -60,24 +58,8 @@ local function has_target_on_panel(px: number, py: number): boolean
     return false
 end
 
-local function push_actor_at(tx: number, ty: number, step_dx: number, opp_side: number)
-    for _, opp in battle.alive_actors(opp_side) do
-        if opp.panel_x == tx and opp.panel_y == ty and not opp:status("dead") then
-            local nx = opp.panel_x + step_dx
-            if field.valid(nx, ty) then
-                local p = field.panel(nx, ty)
-                if p and p.alliance == opp.alliance and field.check(nx, ty, panels.SOLID, panels.OCCUPIED) and opp:can_move() then
-                    opp.panel_x = nx
-                    opp.future_panel_x, opp.future_panel_y = nx, ty
-                    opp:set_coordinates_from_panel()
-                end
-            end
-        end
-    end
-end
-
 -- =============================================================================
--- 1. GutPunch (`Chip 45`, non-Break) & ColdPnch (`Chip 46`, Break):
+-- 1. GutPunch (`Chip 45`, non-Break) & ColdPnch (`Chip 46`, non-Break):
 --    AE2E `ChipAct18` (`0x080872FE`): NO command input! `1x1` melee punch (`hit_mod = 4` push).
 -- =============================================================================
 type TimerState = { timer: number }
@@ -108,15 +90,16 @@ local function make_punch_action(id: string, element: number, look: AttachmentLo
                         element = element,
                         z = 0x18_0000,
                         region = regions.single,
-                        hit_effect = if element == 2 then sparks.aqua else sparks.heavy,
+                        hit_effect = if element == 2 then sparks.aqua else sparks.breaking,
                         target = collision.hits_navis,
                         self_type = if is_break then collision.pushing_break else collision.pushing,
                         damage = bit32.band(word, 0xFFFF),
                         stamina = bit32.rshift(word, 16),
                         hit_mod = 4,
                     })
-                    push_actor_at(tx, me.panel_y, me.facing, bit32.bxor(me.alliance, 1))
                 end
+            elseif s.timer == 23 then
+                me.related1 = nil
             elseif s.timer >= 30 then
                 me.related1 = nil
                 me:exit_attack()
@@ -127,7 +110,7 @@ end
 
 -- =============================================================================
 -- 2. BrnzFist / SilvFist / GoldFist (Chips 118..120, AE2E `ChipAct50` `0x08088A5C` & `Atk8D` `0x080B848C`):
---    - Base melee (no command): `1x1` single-panel Break + knockback punch (`hit_mod = 4`, SFX `0x7F`)!
+--    - Base melee (no command): `1x1` single-panel Break + Confuse + knockback punch (`hit_mod = 4`, SFX `0x7F`)!
 --    - 48f Hold-A Command Input (Side-1 mirrors Left `0x20` <-> Right `0x10`):
 --      * BrnzFist: `Down+A, Down+Fwd+A, Fwd+A` -> 1 Rocket Fist down `me.panel_y`
 --      * SilvFist: `Fwd+A, Back+A, Down+A, Fwd+A` -> 3 Rocket Fists (`10`f apart) down `y = 3, 2, 1`
@@ -150,17 +133,18 @@ local ROCKET_FIST_KIND = new.kind {
             me.visible = true
             local sprite = me.sprite
             sprite:load(BOXING_GLOVE_SPRITE)
-            sprite.shadow = "with_sprite"
+            sprite.shadow = "ground"
             sprite.palette = s.rocket_pal
             sprite:set_flip(me.alliance)
             me.anim, me.anim_loaded = 2, 0xFF
             me:set_coordinates_from_panel()
-            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x14_0000)
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
             if not me:create_collision() then
                 me:free()
                 return
             end
             me:setup_collision(collision.pushing_break, collision.hits_navis, 3)
+            me.collision.status_base = statuses.confuse
             me.collision:set_hit_effect(sparks.breaking)
             me.collision:set_region(regions.single)
             me.collision:present()
@@ -181,7 +165,6 @@ local ROCKET_FIST_KIND = new.kind {
             me.pos = Vec3.new(int.i32(p.x + me.facing * 0x10_0000), p.y, p.z)
             me:set_panel_from_coordinates()
             if not field.valid(me.panel_x, me.panel_y) then
-                battle.effect(p, CANNON_SPARK_FX)
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -257,28 +240,31 @@ local function make_fist_action(id: string, tier: number, glove_look: Attachment
             end
             local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
             if s.phase == 0 then
-                s.timer -= 1
-                if s.timer > 0 then
-                    local held = fist_held_word(me)
-                    if bit32.btest(held, 0x001) then
-                        local seq = FIST_SEQS[tier][me.flip] or FIST_SEQS[tier][0]
-                        local want = seq[s.cmd_step + 1]
-                        if want == 0 then
-                            battle.play_sound(CMD_CHIME_SOUND)
-                            me:open_counter_window()
-                            s.phase = 2
-                            s.timer = 0
-                            s.fired = 0
-                            me:set_animation(anims.PUNCH_COMBO)
-                            return
-                        end
-                        if held == want then
-                            s.cmd_step += 1
-                        end
+                local held = fist_held_word(me)
+                if s.timer > 0 and bit32.btest(held, 0x001) then
+                    s.timer -= 1
+                    local seq = FIST_SEQS[tier][me.flip] or FIST_SEQS[tier][0]
+                    local want = seq[s.cmd_step + 1]
+                    if held == want then
+                        s.cmd_step += 1
+                        want = seq[s.cmd_step + 1]
+                    end
+                    if want == 0 then
+                        battle.play_sound(CMD_CHIME_SOUND)
+                        battle.play_sound(PUNCH_SOUND)
+                        me:open_counter_window()
+                        s.phase = 2
+                        s.timer = 0
+                        s.fired = 0
+                        me:set_animation(anims.PUNCH_COMBO)
+                        attachment.attach(me, glove_look, "related", 0)
+                        return
+                    end
+                    if s.timer > 0 then
                         return
                     end
                 end
-                -- Fallback base melee (`ChipAct18` `sub=2..4`): `1x1` Break + 1-panel knockback!
+                -- Fallback base melee (`ChipAct18` `sub=2..4`): `1x1` Break + Confuse + 1-panel knockback!
                 s.phase = 1
                 s.timer = 0
                 me:open_counter_window()
@@ -305,15 +291,23 @@ local function make_fist_action(id: string, tier: number, glove_look: Attachment
                             damage = bit32.band(word, 0xFFFF),
                             stamina = bit32.rshift(word, 16),
                             hit_mod = 4,
+                            status = statuses.confuse,
                         })
-                        push_actor_at(tx, me.panel_y, me.facing, bit32.bxor(me.alliance, 1))
                     end
+                elseif s.timer == 23 then
+                    me.related1 = nil
                 elseif s.timer >= 30 then
                     me.related1 = nil
                     me:exit_attack()
                 end
-            else
-                if s.fired < total_rockets and (s.timer == 1 or (s.timer > 1 and (s.timer - 1) % 10 == 0)) then
+            elseif s.phase == 2 then
+                if s.timer == 4 then
+                    me.related1 = nil
+                end
+                local should_fire = if tier == 1
+                    then (s.fired == 0 and s.timer == 4)
+                    else (s.fired < total_rockets and s.timer >= 5 and (s.timer - 5) % 10 == 0)
+                if should_fire then
                     local idx = s.fired
                     s.fired += 1
                     local row_y = if tier == 1 then me.panel_y else (3 - (idx % 3))
@@ -329,7 +323,14 @@ local function make_fist_action(id: string, tier: number, glove_look: Attachment
                         end
                     end
                 end
-                if s.fired >= total_rockets and s.timer >= (total_rockets - 1) * 10 + 18 then
+                if s.fired >= total_rockets and s.timer >= 14 then
+                    s.phase = 3
+                    s.timer = 0
+                    me.related1 = nil
+                    me:set_animation(anims.PANLOUT_END)
+                end
+            else
+                if s.timer >= 5 then
                     me.related1 = nil
                     me:exit_attack()
                 end
@@ -690,7 +691,7 @@ local gutpunch: Chip = {
 }
 
 local coldpnch: Chip = {
-    action = make_punch_action("coldpnch/action", 2, COLD_GLOVE_LOOK, true),
+    action = make_punch_action("coldpnch/action", 2, COLD_GLOVE_LOOK, false),
     codes = { "B", "D", "L", "P", "S", "*" },
     element = "aqua",
     family = "break",

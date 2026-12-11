@@ -703,6 +703,7 @@ pub(super) fn slide_vector(b: &Battle, r: ObjectRef) -> SlideVector {
             }
             b.game_rules().panels.rule(kind).carries.unwrap_or(SlideVector::NONE)
         }
+        4 => SlideVector { dx: -front, dy: 0, tiles: 1 },
         t => panic!("slide type {t} reads past its table"),
     };
     let p = o.panel;

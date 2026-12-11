@@ -659,6 +659,11 @@ pub struct StepControls {
     /// `byte_800FAA4`: up and down swapped, right and left; EXE4's
     /// 0x0800B550 the same).
     pub confused: ConfusedKeys,
+    /// When true (EXE2 `AE2E 0x08085928`), each confused step rotates the
+    /// pressed direction randomly by `90°`, `180°`, or `270°` (`1 + rng % 3`)
+    /// instead of using the fixed `confused` mapping.
+    #[serde(default)]
+    pub confused_random: bool,
     /// The idle starts a step only toward a panel the navi may step to
     /// (EXE4's idle, 0x080EEC82: 0x0800B4B0 tests the panel); else (EXE6's
     /// `sub_80F0354`) a held direction starts the step, which, blocked,
@@ -1207,15 +1212,19 @@ pub struct CollisionPushBits {
     pub actor_right: u32,
     #[serde(default)]
     pub actor_left: u32,
+    /// When true (EXE2 `AE2E`), `right`/`left` push obstacles only; actor pushes
+    /// use `actor_right`/`actor_left` exclusively (without ORing `right`/`left`).
+    #[serde(default)]
+    pub obstacles_only: bool,
 }
 
 impl CollisionPushBits {
     pub const fn actor_right_mask(self) -> u32 {
-        self.right | self.actor_right
+        if self.obstacles_only { self.actor_right } else { self.right | self.actor_right }
     }
 
     pub const fn actor_left_mask(self) -> u32 {
-        self.left | self.actor_left
+        if self.obstacles_only { self.actor_left } else { self.left | self.actor_left }
     }
 
     pub const fn all_mask(self) -> u32 {
@@ -1401,6 +1410,11 @@ pub struct HitModifierEntry {
     /// If true, `flinch` triggers even through SuperArmor/Anger.
     #[serde(default)]
     pub ignores_super_armor: bool,
+    /// If true (EXE2 `hit_mod` 4/5, `AE2E 0x08085BE8`/`0x080854A0`), knocks the
+    /// navi back 1 panel away from front (`drag` slide + flinch, resisted by
+    /// SuperArmor/Anger unless `ignores_super_armor`).
+    #[serde(default)]
+    pub knockback: bool,
     /// Additional `f2` request flags raised directly by this entry.
     #[serde(default)]
     pub requests: u32,
@@ -2361,6 +2375,10 @@ pub struct Rules {
     /// `byte_8017F24`); else an obstacle slides anywhere open (EXE5's
     /// 0x08014894 keeps no bounds).
     pub obstacle_slide_bounds: bool,
+    /// When true (EXE2 `AE2E 0x08084C52`), a sliding obstacle only forbids
+    /// other obstacles (`0x0080_0000`) and may slide onto body-occupied panels
+    /// to collide and shatter.
+    pub obstacle_slide_enters_bodies: bool,
     /// The slide a panel's move end starts by rows (slide type 2, by the
     /// direction of the move: none, up, down, back, forward, other; `dx`
     /// toward the body's front): EXE6's `byte_800E4E8`, EXE5's 0x0800C988

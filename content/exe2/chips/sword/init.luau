@@ -18,7 +18,7 @@ local varswrd_lib = require("@self/varswrd")
 local HIT = { hits = collision.hits_navis, is = collision.slash }
 local SLASH_ARC_SPRITE = asset.sprite("dash") -- AE2E `Atk06` (`0x080A6454`): `"0c-09"`
 local LIFESWRD_ARC_SPRITE = asset.sprite("lifeswrd-slash") -- AE2E `Atk06` (`0x080A6490`): `"0c-2a"`
-local KUNAI_FX = new.effect { sprite = asset.sprite("kunai"), anim = 0, palette = 0, steps = 12 }
+local KUNAI_SPRITE = asset.sprite("kunai") -- AE2E `Atk70` (`0x080B47C8`): `"10-43"`
 local SLASHER_AURA_LOOK = attachment.look { sprite = asset.sprite("bass-cape"), palette = 0 } -- AE2E `Atk9C`: `"10-46"`
 local KUNAI_SOUND = asset.sound("kunai-throw") -- SFX `0xF1`
 local SLASHER_HOLD_SOUND = asset.sound("slasher-hold") -- SFX `0x109`
@@ -57,9 +57,94 @@ end
 
 -- =============================================================================
 -- Kunai1..3 (Chips 35..37, AE2E `ChipAct07` `0x08086B1E` & `Atk70` `0x080B47C8`):
--- MegaMan plays `anim 54` (`SFX 0xF1`), `1`f lockout, and spawns kunai ONLY at
--- `(x + col_offset*facing, y - 1)` and `(x + col_offset*facing, y + 1)` — NEVER row `y`!
+-- MegaMan plays `anim 54` (`32`f total, `1`f lockout), spawning `Atk70_Kunai` at
+-- `(x + col_offset*facing, y - 1)` and `(x + col_offset*facing, y + 1)` on tick 2 — NEVER row `y`!
+-- Each valid kunai plays `SFX 0xF1` on init and lasts `30`f across three `10`f hit windows
+-- (`hit_mod = 1, 1, 3`, max `3 x 40 = 120` damage).
 -- =============================================================================
+type KunaiObjState = { timer: number, hits_left: number, armed: boolean }
+
+local KUNAI_OBJ_KIND = new.kind {
+    id = "sword/kunai",
+    pool = "attack",
+    state = { timer = "u8", hits_left = "u8", armed = "bool" },
+    update = function(me: Object)
+        local l = me.lifecycle
+        if l == "init" then
+            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            me.visible = true
+            local sp = me.sprite
+            sp:load(KUNAI_SPRITE)
+            sp.shadow = "with_sprite"
+            sp.palette = 0
+            sp:set_flip(bit32.bxor(me.alliance, 1))
+            me.anim, me.anim_loaded = 0, 0xFF
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.slash, collision.hits_navis, 1)
+            me.collision:set_hit_effect(sparks.shock)
+            me.collision:set_region(regions.single)
+            me.collision:present()
+            battle.play_sound(KUNAI_SOUND)
+            local s = me.state :: KunaiObjState
+            s.timer = 0
+            s.hits_left = 2
+            s.armed = true
+            me:set_lifecycle("update")
+            me:update_sprite()
+        elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            if battle.over() then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            local s = me.state :: KunaiObjState
+            if s.armed and c.hit_flags ~= 0 then
+                me:hit_spark()
+                s.armed = false
+                c:set_region(nil)
+            end
+            if battle.dimmed() then
+                return
+            end
+            s.timer += 1
+            if s.timer >= 30 then
+                c:set_region(nil)
+                me.visible = false
+                me:set_lifecycle("destroy")
+                return
+            end
+            if s.timer == 10 then
+                s.hits_left = 1
+                s.armed = true
+                c.hit_mod_base = 1
+                c:set_region(regions.single)
+            elseif s.timer == 20 then
+                s.hits_left = 0
+                s.armed = true
+                c.hit_mod_base = 3
+                c:set_region(regions.single)
+            end
+            if s.armed then
+                c:present()
+            end
+            me:update_sprite()
+        else
+            me:destroy()
+        end
+    end,
+}
+
 type KunaiState = { timer: number }
 
 local function make_kunai_action(id: string, col_offset: number): Action
@@ -71,38 +156,27 @@ local function make_kunai_action(id: string, col_offset: number): Action
                 me:set_animation(anims.KUNAI_THROW)
                 me:open_counter_window()
                 me:set_status("using_action", true)
-                battle.play_sound(KUNAI_SOUND)
                 s.timer = 0
                 me.step_init = 4
                 return
             end
             s.timer += 1
-            if s.timer == 6 then
+            if s.timer == 2 then
                 local tx = me.panel_x + me.facing * col_offset
                 local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 for _, dy in { -1, 1 } do
                     local ty = me.panel_y + dy
                     if field.valid(tx, ty) then
-                        hitbox.spawn(me, {
-                            panel_x = tx,
-                            panel_y = ty,
-                            element = 0,
-                            z = 0x10_0000,
-                            region = regions.single,
-                            hit_effect = sparks.shock,
-                            target = HIT.hits,
-                            self_type = HIT.is,
-                            damage = bit32.band(word, 0xFFFF),
-                            stamina = bit32.rshift(word, 16),
-                            hit_mod = 1,
-                        })
-                        local cx, cy = field.center(tx, ty)
-                        battle.effect(Vec3.new(cx, cy, 0x10_0000), KUNAI_FX, bit32.bxor(me.alliance, 1))
+                        local k = battle.spawn(KUNAI_OBJ_KIND)
+                        if k then
+                            k.panel_x, k.panel_y = tx, ty
+                            k.alliance, k.flip = me.alliance, me.flip
+                            k.element = 0
+                            k:set_damage_word(word)
+                        end
                     end
                 end
-            elseif s.timer == 18 then
-                me:set_animation(anims.SWORD_RECOVER)
-            elseif s.timer >= 24 then
+            elseif s.timer >= 32 then
                 me:exit_attack()
             end
         end,

@@ -255,7 +255,7 @@ fn decide(b: &mut Battle, r: ObjectRef) {
     if b.game_rules().idle_asks_controller && b.rules_controller_answer(side as u8, r).is_some() {
         return;
     }
-    let dir = held_direction(b, r);
+    let dir = held_direction_for_step(b, r);
     // (Where the rules say so, a blocked step starts nothing: EXE4's.)
     let blocked = |b: &Battle| {
         b.game_rules().effects.steps.idle_checks_target && movement::step_target(b, r, dir).is_none()
@@ -634,6 +634,36 @@ fn summon_support(b: &mut Battle, host: ObjectRef, support: Support, chip: Optio
         crate::behavior::set_state_field(b, c, "eaten", eaten);
     }
     b.start_dimming(side, true, controller, host);
+}
+
+/// Like [`held_direction`], but when `effects.steps.confused_random` is enabled
+/// (EXE2 `AE2E 0x08085928`), rotates a confused player's pressed direction by
+/// `90°`, `180°`, or `270°` using the battle RNG.
+fn held_direction_for_step(b: &mut Battle, r: ObjectRef) -> u8 {
+    use crate::content::StepKey;
+    if flag1(b, r) & f1::CONFUSED == 0 || !b.game_rules().effects.steps.confused_random {
+        return held_direction(b, r);
+    }
+    let sliding = flag1(b, r) & f1::SLIDING != 0;
+    let held = if sliding { 0 } else { ai(b, r).pad.held };
+    let bit = |k: StepKey| match k {
+        StepKey::Up => keys::UP,
+        StepKey::Down => keys::DOWN,
+        StepKey::Left => keys::LEFT,
+        StepKey::Right => keys::RIGHT,
+    };
+    let Some(key) = b.game_rules().effects.steps.keys.iter().copied().find(|&k| held & bit(k) != 0) else {
+        return held_direction(b, r);
+    };
+    const RING: [StepKey; 4] = [StepKey::Up, StepKey::Right, StepKey::Down, StepKey::Left];
+    let idx = match key {
+        StepKey::Up => 0,
+        StepKey::Right => 1,
+        StepKey::Down => 2,
+        StepKey::Left => 3,
+    };
+    let rot = 1 + (b.rng.next_positive() % 3) as usize;
+    direction_code(RING[(idx + rot) % 4])
 }
 
 /// `sub_800FA54` (EXE4's 0x0800B4B0): the held direction, its keys read in

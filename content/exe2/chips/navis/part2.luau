@@ -28,6 +28,7 @@ type Pack2State = {
     a4: number,
     a5: number,
     active_snakes: number,
+    hole_mask: number,
 }
 
 local PACK2_SPRITES: { [number]: SpriteAsset } = {
@@ -64,6 +65,7 @@ local PACK2_CTRL = new.kind {
         a4 = "u8",
         a5 = "u8",
         active_snakes = "u8",
+        hole_mask = "u32",
     },
     update = h.navi_phases {
         name = "NaviPack2",
@@ -97,7 +99,9 @@ local PACK2_CTRL = new.kind {
                     h.spawn_companion(me, h.COMPANION.BASS_CAPE)
                     me.anim, me.anim_loaded = 4, 0xFF
                 end
-                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), FX.warp, me.alliance)
+                if s.mode ~= 4 then
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, 0x10_0000), FX.warp, me.alliance)
+                end
                 me.timer = 0
                 me.phase_init = 4
             end
@@ -146,6 +150,7 @@ local PACK2_CTRL = new.kind {
                 s.step_n = 0
                 s.sub_phase = 0
                 s.active_snakes = 0
+                s.hole_mask = 0
                 if s.mode == 1 then
                     -- AE2E `Act30_HeatMan` (`0x08098E60`): plays `anim 3` (`86`t), spawns `1-3-3` cone at `t = 17, 27, 37`,
                     -- returns to `anim 0` at `t = 86` and holds `50`f (`0x08098EB2`).
@@ -172,26 +177,25 @@ local PACK2_CTRL = new.kind {
                     s.max_steps = 3
                     me.timer = 5
                 elseif s.mode == 4 then
-                    -- SnakeMan Phase 1: collect unoccupied Broken/Missing holes on user's OWN territory!
-                    local holes: { number } = {}
-                    local start_x, end_x, step_x = if side == 0 then 6 else 1, if side == 0 then 1 else 6, if side == 0 then -1 else 1
-                    local x = start_x
-                    while (step_x > 0 and x <= end_x) or (step_x < 0 and x >= end_x) do
+                    -- SnakeMan Phase 1: collect ALL unoccupied Broken OR Missing holes on user's OWN territory
+                    -- (up to 17 holes, waves of up to 3, excluding panels occupied by any actor/obstacle).
+                    local mask = 0
+                    for col_idx = 0, 5 do
+                        local x = if side == 0 then (6 - col_idx) else (1 + col_idx)
                         for y = 1, 3 do
                             local p = field.panel(x, y)
-                            if p and p.alliance == side and not field.solid(x, y) and h.panel_free_for_navi(me, x, y, false) then
-                                table.insert(holes, x * 16 + y)
+                            if
+                                p
+                                and p.alliance == side
+                                and (p.kind == "broken" or p.kind == "missing")
+                                and h.panel_unoccupied_any_kind(x, y)
+                            then
+                                mask = bit32.bor(mask, bit32.lshift(1, col_idx * 3 + (y - 1)))
                             end
                         end
-                        x += step_x
                     end
                     s.active_snakes = 0
-                    s.max_steps = math.min(#holes, 5)
-                    s.a1 = holes[1] or 0
-                    s.a2 = holes[2] or 0
-                    s.a3 = holes[3] or 0
-                    s.a4 = holes[4] or 0
-                    s.a5 = holes[5] or 0
+                    s.hole_mask = mask
                     me.timer = 1
                 elseif s.mode == 5 then
                     -- GateMan V1..V3 (`Act4C` `0x080A1850`): opens chest `anim 5` (`0x113`), waits 6f + 1f, dispatches 3/4/5 soldiers!

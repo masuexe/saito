@@ -42,6 +42,7 @@ type Pack2State = {
     a4: number,
     a5: number,
     active_snakes: number,
+    hole_mask: number,
 }
 
 local effects = {}
@@ -207,44 +208,62 @@ function effects.step(me: Object, s: Pack2State, side: number, opp_side: number,
                 me:update_sprite_while_dimmed()
                 return
             end
-            if s.step_n < s.max_steps then
+            if s.hole_mask ~= 0 then
                 local wave = 0
-                while s.step_n < s.max_steps and wave < 3 do
-                    s.step_n += 1
-                    wave += 1
-                    local pk = if s.step_n == 1
-                        then s.a1
-                        elseif s.step_n == 2 then s.a2
-                        elseif s.step_n == 3 then s.a3
-                        elseif s.step_n == 4 then s.a4
-                        else s.a5
-                    local hx, hy = math.floor(pk / 16), pk % 16
-                    local sn = battle.spawn(SNAKE_HOLE_KIND)
-                    if sn then
-                        sn.related1 = me
-                        sn.panel_x, sn.panel_y = hx, hy
-                        sn.alliance, sn.flip = side, me.flip
-                        sn.element = 4
-                        sn.run_while_dimmed = true
-                        sn:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
-                        s.active_snakes += 1
+                for bit_idx = 0, 17 do
+                    if wave >= 3 then
+                        break
+                    end
+                    local bit = bit32.lshift(1, bit_idx)
+                    if bit32.btest(s.hole_mask, bit) then
+                        s.hole_mask = bit32.band(s.hole_mask, bit32.bnot(bit))
+                        local col_idx = math.floor(bit_idx / 3)
+                        local hx = if side == 0 then (6 - col_idx) else (1 + col_idx)
+                        local hy = (bit_idx % 3) + 1
+                        local sn = battle.spawn(SNAKE_HOLE_KIND)
+                        if sn then
+                            sn.related1 = me
+                            sn.panel_x, sn.panel_y = hx, hy
+                            sn.alliance, sn.flip = side, me.flip
+                            sn.element = 4
+                            sn.run_while_dimmed = true
+                            sn:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                            s.active_snakes += 1
+                        end
+                        wave += 1
                     end
                 end
                 me.timer = 1
                 me:update_sprite_while_dimmed()
                 return
             end
-            local px, py = 0, 0
+            -- Phase 2 target priority: `(min |dy|, min |dx|, min ey)`.
+            -- Pot teleport (`forbid = 0x3E100080`): allows enemy territory and Broken/Missing panels!
+            local enemies: { Object } = {}
             for _, opp in battle.alive_actors(opp_side) do
+                table.insert(enemies, opp)
+            end
+            table.sort(enemies, function(a: Object, b: Object): boolean
+                local ady = math.abs(a.panel_y - me.panel_y)
+                local bdy = math.abs(b.panel_y - me.panel_y)
+                if ady ~= bdy then
+                    return ady < bdy
+                end
+                local adx = math.abs(a.panel_x - me.panel_x)
+                local bdx = math.abs(b.panel_x - me.panel_x)
+                if adx ~= bdx then
+                    return adx < bdx
+                end
+                return a.panel_y < b.panel_y
+            end)
+            local px, py = 0, 0
+            for _, opp in enemies do
                 for _, d in { 3, 2, 1 } do
                     local cand_x = opp.panel_x - d * dir
                     local cand_y = opp.panel_y
-                    if field.valid(cand_x, cand_y) then
-                        local cp = field.panel(cand_x, cand_y)
-                        if cp and cp.alliance == side and h.panel_free_for_navi(me, cand_x, cand_y, false) then
-                            px, py = cand_x, cand_y
-                            break
-                        end
+                    if h.panel_unoccupied_any_kind(cand_x, cand_y) then
+                        px, py = cand_x, cand_y
+                        break
                     end
                 end
                 if px ~= 0 then
@@ -266,7 +285,6 @@ function effects.step(me: Object, s: Pack2State, side: number, opp_side: number,
             if pot and pot.active then
                 pot.anim, pot.anim_loaded = 2, 0xFF
             end
-            battle.play_sound(SFX.warp)
             s.sub_phase = 2
             me.timer = 23
         elseif s.sub_phase == 2 then
@@ -288,7 +306,7 @@ function effects.step(me: Object, s: Pack2State, side: number, opp_side: number,
                         panel_x = sx,
                         panel_y = sy,
                         element = 4, -- Wood
-                        z = 0x18_0000,
+                        z = 0x08_0000,
                         region = regions.single,
                         hit_effect = sparks.wood,
                         target = collision.hits_navis,
@@ -598,8 +616,9 @@ function effects.step(me: Object, s: Pack2State, side: number, opp_side: number,
             return
         end
     end
-    me:update_sprite_while_dimmed()
-    me:update_sprite_while_dimmed()
+    if me.visible then
+        me:update_sprite_while_dimmed()
+    end
 end
 
 return effects
