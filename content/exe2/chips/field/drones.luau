@@ -13,7 +13,8 @@ local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, pale
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 local WARP_APPEAR_FX = new.effect { sprite = asset.sprite("navi-warp-beam"), anim = 1, palette = 0, steps = 4 }
 local WARP_DEPART_FX = new.effect { sprite = asset.sprite("navi-warp-beam"), anim = 2, palette = 0, steps = 4 }
-local REMOBIT_BOLT_FX = new.effect { sprite = asset.sprite("thunderman-bolt"), anim = 0, palette = 0, steps = 8 }
+-- AE2E `Eff00[0x3D]` (`0x080BA1CC + 0x3D*4`, `r4 = 0x0010003D`): `"04-13"` `anim 2`, `16`f.
+local REMOBIT_BOLT_FX = new.effect { sprite = REMOBIT_SPRITE, anim = 2, palette = 0, steps = 16 }
 local BLAST_SOUND = asset.sound("hit-bomb") -- SFX `0x76`
 local CRACK_SOUND = asset.sound("panel-crack") -- SFX `0x7B`
 local PRISM_LAND_SOUND = asset.sound("prism-land") -- SFX `0x7E`
@@ -359,13 +360,14 @@ local REMOBIT_DRONE_OBJ = new.kind {
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
+            -- AE2E `Atk6C` (`0x080B3D88..0x080B3DBE`): start at `z = 0x28_0000` (40 px) and descend 1 px/f to `z = 0`.
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x28_0000)
-            s.phase = 4
+            s.phase = 0
             s.step_idx = 0
             s.vert_dir = 0
             s.horiz_dir = 0
             s.axis = 0
-            s.timer = 30
+            s.timer = 0
             s.target_coord = 0
             s.vel = 0
             me:set_lifecycle("update")
@@ -373,6 +375,11 @@ local REMOBIT_DRONE_OBJ = new.kind {
         elseif l == "update" then
             local box = me.related1
             if battle.over() or box == nil or not box.active or box.hp <= 0 then
+                if not battle.over() then
+                    -- AE2E `Atk6C` (`0x080B3D1C..0x080B3D2C`): spawn `Eff00[0]` blast at `z + 0x48_0000`.
+                    local p = me.pos
+                    battle.effect(Vec3.new(p.x, p.y, int.i32(p.z + 0x48_0000)), BLAST_FX)
+                end
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
@@ -397,7 +404,18 @@ local REMOBIT_DRONE_OBJ = new.kind {
                 end
             end
 
-            if s.phase == 1 then
+            if s.phase == 0 then
+                -- AE2E `Atk6C` (`0x080B3DAC..0x080B3DBE`): descend `z` by `1` px/f (`40`f) until `z == 0`.
+                local p = me.pos
+                local nz = int.i32(p.z - 0x01_0000)
+                if nz <= 0 then
+                    me.pos = Vec3.new(p.x, p.y, 0)
+                    s.phase = 4
+                    s.timer = 30
+                else
+                    me.pos = Vec3.new(p.x, p.y, nz)
+                end
+            elseif s.phase == 1 then
                 local moved = false
                 if tier == 1 then
                     for _ = 1, #REMOBIT_T1_STEPS do
@@ -447,12 +465,12 @@ local REMOBIT_DRONE_OBJ = new.kind {
                 local nx = int.i32(p.x + s.vel)
                 local arrived = (s.vel > 0 and nx >= s.target_coord) or (s.vel < 0 and nx <= s.target_coord) or s.vel == 0
                 if arrived then
-                    me.pos = Vec3.new(s.target_coord, p.y, 0x28_0000)
+                    me.pos = Vec3.new(s.target_coord, p.y, 0)
                     me:set_panel_from_coordinates()
                     s.phase = 4
                     s.timer = 30
                 else
-                    me.pos = Vec3.new(nx, p.y, 0x28_0000)
+                    me.pos = Vec3.new(nx, p.y, 0)
                     me:set_panel_from_coordinates()
                 end
             elseif s.phase == 3 then
@@ -460,12 +478,12 @@ local REMOBIT_DRONE_OBJ = new.kind {
                 local ny = int.i32(p.y + s.vel)
                 local arrived = (s.vel > 0 and ny >= s.target_coord) or (s.vel < 0 and ny <= s.target_coord) or s.vel == 0
                 if arrived then
-                    me.pos = Vec3.new(p.x, s.target_coord, 0x28_0000)
+                    me.pos = Vec3.new(p.x, s.target_coord, 0)
                     me:set_panel_from_coordinates()
                     s.phase = 4
                     s.timer = 30
                 else
-                    me.pos = Vec3.new(p.x, ny, 0x28_0000)
+                    me.pos = Vec3.new(p.x, ny, 0)
                     me:set_panel_from_coordinates()
                 end
             elseif s.phase == 4 then
