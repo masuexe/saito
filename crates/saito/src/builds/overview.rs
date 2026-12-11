@@ -81,6 +81,96 @@ pub fn items<S: Into<SharedString>>(list: impl IntoIterator<Item = S>) -> ModelR
     ModelRc::new(VecModel::from(list.into_iter().map(Into::into).collect::<Vec<_>>()))
 }
 
+/// Whether a NaviCust program effect record represents a distinct non-stat battle ability (`S-322`).
+fn is_ability_effect(effect: &Data) -> bool {
+    let Data::Str(kind) = effect.field("kind") else {
+        return false;
+    };
+    !matches!(
+        kind.as_str(),
+        "hp" | "attack"
+            | "rapid"
+            | "charge"
+            | "attack_max"
+            | "rapid_max"
+            | "charge_max"
+            | "custom"
+            | "mega_folder"
+            | "giga_folder"
+            | "reg_up"
+            | "weapon_level"
+            | "soul_time"
+            | "outside"
+    )
+}
+
+/// Expand a multi-ability NaviCust program (such as `bodypack` in EXE4/5/6 or `hubbatc` in EXE3/4/5)
+/// into the localized names of its constituent abilities (`S-322`), returning `None` for single-ability entries.
+fn expand_entry_abilities(names: &Names, entry: EntryHandle) -> Option<Vec<String>> {
+    let c = names.content;
+    let entry_def = c.defs.entry(entry);
+    let def = c.defs.definitions.get(Registry::Entry, &entry_def.key)?;
+    let Data::List(effects) = def.spec.field(cards::FIELD) else {
+        return None;
+    };
+    let ability_effects: Vec<&Data> = effects.iter().filter(|e| is_ability_effect(e)).collect();
+    if ability_effects.len() < 2 {
+        return None;
+    }
+    let siblings = saito_match::ids::all_of(c, Registry::Entry, Some(&entry_def.collection));
+    let mut out = Vec::with_capacity(ability_effects.len());
+    for effect in ability_effects {
+        let matched = siblings.iter().copied().find(|&h| {
+            let sibling_def = c.defs.entry(EntryHandle(h));
+            c.defs
+                .definitions
+                .get(Registry::Entry, &sibling_def.key)
+                .and_then(|d| match d.spec.field(cards::FIELD) {
+                    Data::List(list) if list.len() == 1 => Some(&list[0]),
+                    _ => None,
+                })
+                .is_some_and(|sole| sole == effect)
+        });
+        let label = matched
+            .map(|h| names.entry(EntryHandle(h)))
+            .or_else(|| cards::key(effect).and_then(|k| names.text(cards::TABLE, &k)));
+        if let Some(label) = label
+            && !out.contains(&label)
+        {
+            out.push(label);
+        }
+    }
+    (out.len() >= 2).then_some(out)
+}
+
+/// Format an overview's ability sources into human-readable localized labels, expanding multi-ability
+/// NaviCust bundles (like `bodypack` / `hubbatc`) into their concrete effects without duplicates (`S-322`).
+pub fn ability_list(words: &Words, sources: &[Source]) -> Vec<String> {
+    let mut out = Vec::new();
+    for s in sources {
+        let expanded = match s {
+            Source::Entry(entry) => expand_entry_abilities(words.names, *entry),
+            _ => None,
+        };
+        match expanded {
+            Some(list) => {
+                for item in list {
+                    if !out.contains(&item) {
+                        out.push(item);
+                    }
+                }
+            }
+            None => {
+                let item = source(words, s);
+                if !out.contains(&item) {
+                    out.push(item);
+                }
+            }
+        }
+    }
+    out
+}
+
 /// What gives an ability or a bug, by name: a program's name, a card's line, or a named passive ability.
 pub fn source(words: &Words, source: &Source) -> String {
     match source {
@@ -219,7 +309,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
         // (The round doesn't start: nothing is known of its numbers.)
         None => vec![StatLine::default(); 8],
     };
-    let abilities: Vec<String> = overview.iter().flat_map(|o| o.abilities.iter()).map(|s| source(words, s)).collect();
+    let abilities: Vec<String> = overview.as_ref().map_or_else(Vec::new, |o| ability_list(words, &o.abilities));
     let bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();
     // The build's forms (the user: "is there a way to fit selected crosses and souls and beast form into the stats
     // view for a build?"): each fact of forms it chooses, in the setup's order (the side's version's form first), in
@@ -311,7 +401,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
 
 #[cfg(test)]
 mod tests {
-    use super::chip_mb_text;
+    use super::{chip_mb_text, expand_entry_abilities};
 
     #[test]
     fn chip_mb_text_formats_positive_mb_and_hides_zero() {
@@ -324,5 +414,30 @@ mod tests {
         let cannon = saito_match::ids::chip(&exe6, "exe6", "cannon").expect("EXE6 Cannon exists");
         assert!(exe6.chip(cannon).mb > 0);
         assert_eq!(chip_mb_text(exe6.chip(cannon).mb, fmt).as_str(), format!("{} MB", exe6.chip(cannon).mb));
+    }
+
+    /// EXE4/EXE5/EXE6 BodyPack expands into its four constituent abilities (SuperArmor, FloatShoes, AirShoes,
+    /// Undershirt), while single-ability programs stay untouched (`S-322`).
+    #[test]
+    fn bodypack_expands_to_four_constituent_abilities_across_exe4_exe5_exe6() {
+        let cases = [
+            ("exe4", saito_match::testing::exe4_content(), "sprarmr"),
+            ("exe5", saito_match::testing::exe5_content(), "sprarmr"),
+            ("exe6", saito_match::testing::exe6_content(), "suprarmr"),
+        ];
+        for (game, content, super_armor_id) in cases {
+            let names = crate::games::Names { content: &content, strings: None };
+            let prog = |id: &str| saito_match::ids::entry(&content, game, "navicust_programs", id).unwrap_or_else(|| panic!("{game}: missing {id}"));
+            let bodypack = prog("bodypack");
+            let expected = vec![
+                names.entry(prog(super_armor_id)),
+                names.entry(prog("flotshoe")),
+                names.entry(prog("airshoes")),
+                names.entry(prog("undersht")),
+            ];
+            assert_eq!(expand_entry_abilities(&names, bodypack), Some(expected), "{game}: bodypack should expand");
+            // Single-ability program does not expand.
+            assert_eq!(expand_entry_abilities(&names, prog("undersht")), None, "{game}: undersht stays single");
+        }
     }
 }

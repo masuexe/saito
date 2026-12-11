@@ -34,7 +34,7 @@
 //! (`navi-pick`): a navi chosen in it, a tap on the shade or Back shuts it, the focus back on the card. The selector's
 //! rows are one to a row there too, their names whole, scrolling in the room the panel has.
 
-use crate::builds::overview::{bug_line, items, source, stat_line, stat_name};
+use crate::builds::overview::{ability_list, bug_line, items, source, stat_line, stat_name};
 use crate::builds::{cards, grid};
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
@@ -250,7 +250,7 @@ impl Tab for Navi {
                 None => vec![StatLine::default(); 8],
             };
             view.set_overview_stats(ModelRc::new(VecModel::from(overview_stats)));
-            let overview_abilities: Vec<String> = overview.iter().flat_map(|o| o.abilities.iter()).map(|s| source(words, s)).collect();
+            let overview_abilities: Vec<String> = overview.as_ref().map_or_else(Vec::new, |o| ability_list(words, &o.abilities));
             view.set_overview_abilities(items(overview_abilities));
             let overview_bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();
             view.set_overview_bugs(items(overview_bugs));
