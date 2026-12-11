@@ -706,3 +706,14 @@ msgstr "일치하는 빌드가 없습니다"
 
 msgid "Clear search"
 msgstr "검색 지우기"
+
+# ---- EXE2 Prism Flash & Balloon 999 toggles (S-326) ----
+
+msgid "Prism Flash: {}"
+msgstr "프리즘 무적: {}"
+
+msgid "On (LC)"
+msgstr "켜기 (LC)"
+
+msgid "Balloon 999: {}"
+msgstr "벌룬 999: {}"

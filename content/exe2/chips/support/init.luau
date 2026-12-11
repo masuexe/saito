@@ -2070,11 +2070,12 @@ local CATCHER_UFO_KIND = new.kind {
                 return
             end
 
-            -- AE2E `0x080B34F8..0x080B3522`: advance `vx` and home vertically at `±2 px/f` toward opponent!
+            -- Legacy Collection fix (E2-04): advance `vx` and home vertically at `±2 px/f` toward caster's own row!
+            local owner = battle.player(me.alliance)
             local pos = me.pos
             local ny = pos.y
-            if opp and opp.active and not opp:status("dead") then
-                local dy = opp.pos.y - ny
+            if owner and owner.active and not owner:status("dead") then
+                local dy = owner.pos.y - ny
                 if dy > 0 then
                     ny = int.i32(ny + math.min(dy, 0x02_0000))
                 elseif dy < 0 then

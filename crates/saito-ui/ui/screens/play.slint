@@ -283,6 +283,12 @@ export global PlayView {
     // EXE2 screen-dimming Cut-In toggle (false = Off / Original, true = On / Cut-In).
     in property <bool> cut-in-supported: false;
     in property <bool> cut-in-enabled: false;
+    // EXE2 Prism splash mercy-flashing toggle (false = Off / Original, true = On / LC).
+    in property <bool> prism-flash-supported: false;
+    in property <bool> prism-flash: false;
+    // EXE2 Balloon 999 toggle (false = Off, true = On / Balloon-only SonicBoom linger).
+    in property <bool> balloon-999-supported: false;
+    in property <bool> balloon-999: false;
     // EXE3 screen-dimming counter mode (0 = Timing Guard, 1 = Cut-In, 2 = Guard + Cut-In).
     in property <bool> dimming-counter-supported: false;
     in property <int> dimming-counter-mode: 0;
@@ -1488,6 +1494,8 @@ component LobbyBody inherits Rectangle {
             property <bool> show-abd: PlayView.abd-supported;
             property <bool> show-cs-prob: PlayView.cs-prob-supported;
             property <bool> show-extra-rule: PlayView.all-guard-supported || PlayView.dark-cut-in-supported || PlayView.cut-in-supported || PlayView.dimming-counter-supported;
+            property <bool> show-prism-flash: PlayView.prism-flash-supported;
+            property <bool> show-balloon-999: PlayView.balloon-999-supported;
             property <bool> show-weight-class: PlayView.stage-weight-class-supported;
             property <bool> show-sun: PlayView.ds-sun-supported;
             property <bool> show-shout-mode: PlayView.ds-shout-supported;
@@ -1536,11 +1544,23 @@ component LobbyBody inherits Rectangle {
             property <length> x5: self.fit5 ? self.end4 + self.gap : 0px;
             property <length> end5: self.show-extra-rule ? self.x5 + extra-rule-btn.width : self.end4;
 
+            // 5a1: prism-flash-btn (EXE2 Prism splash flashing toggle)
+            property <bool> fit5a1: self.end5 + self.gap + prism-flash-btn.width <= self.max-w;
+            property <int> r5a1: self.show-prism-flash ? (self.fit5a1 ? self.r5 : self.r5 + 1) : self.r5;
+            property <length> x5a1: self.fit5a1 ? self.end5 + self.gap : 0px;
+            property <length> end5a1: self.show-prism-flash ? self.x5a1 + prism-flash-btn.width : self.end5;
+
+            // 5a2: balloon-999-btn (EXE2 Balloon 999 toggle)
+            property <bool> fit5a2: self.end5a1 + self.gap + balloon-999-btn.width <= self.max-w;
+            property <int> r5a2: self.show-balloon-999 ? (self.fit5a2 ? self.r5a1 : self.r5a1 + 1) : self.r5a1;
+            property <length> x5a2: self.fit5a2 ? self.end5a1 + self.gap : 0px;
+            property <length> end5a2: self.show-balloon-999 ? self.x5a2 + balloon-999-btn.width : self.end5a1;
+
             // 5b: weight-class-btn (EXE3 NetBattle stage weight class)
-            property <bool> fit5b: self.end5 + self.gap + weight-class-btn.width <= self.max-w;
-            property <int> r5b: self.show-weight-class ? (self.fit5b ? self.r5 : self.r5 + 1) : self.r5;
-            property <length> x5b: self.fit5b ? self.end5 + self.gap : 0px;
-            property <length> end5b: self.show-weight-class ? self.x5b + weight-class-btn.width : self.end5;
+            property <bool> fit5b: self.end5a2 + self.gap + weight-class-btn.width <= self.max-w;
+            property <int> r5b: self.show-weight-class ? (self.fit5b ? self.r5a2 : self.r5a2 + 1) : self.r5a2;
+            property <length> x5b: self.fit5b ? self.end5a2 + self.gap : 0px;
+            property <length> end5b: self.show-weight-class ? self.x5b + weight-class-btn.width : self.end5a2;
 
             // 6: sun-btn (EXE5 Outdoor / Indoor sunlight)
             property <bool> fit6: self.end5b + self.gap + sun-btn.width <= self.max-w;
@@ -1602,6 +1622,8 @@ component LobbyBody inherits Rectangle {
                     : self.r7 == r ? self.end7
                     : self.r6 == r ? self.end6
                     : self.r5b == r ? self.end5b
+                    : self.r5a2 == r ? self.end5a2
+                    : self.r5a1 == r ? self.end5a1
                     : self.r5 == r ? self.end5
                     : self.r4 == r ? self.end4
                     : self.r3 == r ? self.end3
@@ -1710,6 +1732,30 @@ component LobbyBody inherits Rectangle {
                         : PlayView.cut-in-supported
                             ? @tr("Cut-In: {}", PlayView.cut-in-enabled ? @tr("On") : @tr("Off (Original)"))
                             : @tr("Dimming: {}", PlayView.dimming-counter-mode == 0 ? @tr("Timing Guard") : PlayView.dimming-counter-mode == 1 ? @tr("Cut-In") : @tr("Guard + Cut-In"));
+            }
+
+            prism-flash-btn := Button {
+                x: parent.row-x(parent.r5a1) + parent.x5a1;
+                y: parent.r5a1 * parent.row-step;
+                height: parent.btn-h;
+                compact: true;
+                visible: parent.show-prism-flash;
+                enabled: parent.show-prism-flash && PlayView.host;
+                nav: parent.show-prism-flash && PlayView.host ? "lobby.prism-flash" : "";
+                kind: PlayView.prism-flash ? ButtonKind.normal : ButtonKind.ghost;
+                text: @tr("Prism Flash: {}", PlayView.prism-flash ? @tr("On (LC)") : @tr("Off (Original)"));
+            }
+
+            balloon-999-btn := Button {
+                x: parent.row-x(parent.r5a2) + parent.x5a2;
+                y: parent.r5a2 * parent.row-step;
+                height: parent.btn-h;
+                compact: true;
+                visible: parent.show-balloon-999;
+                enabled: parent.show-balloon-999 && PlayView.host;
+                nav: parent.show-balloon-999 && PlayView.host ? "lobby.balloon-999" : "";
+                kind: PlayView.balloon-999 ? ButtonKind.normal : ButtonKind.ghost;
+                text: @tr("Balloon 999: {}", PlayView.balloon-999 ? @tr("On") : @tr("Off"));
             }
 
             weight-class-btn := Button {

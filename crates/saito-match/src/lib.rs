@@ -268,6 +268,10 @@ pub struct Match {
     pub dark_cut_in_fix: bool,
     /// EXE2 screen-dimming Cut-In rule (`false` = Original EXE2 without Cut-In, `true` = EXE4/5/6-style Cut-In enabled).
     pub cut_in_enabled: bool,
+    /// EXE2 Prism splash mercy-flashing rule (`false` = Original GBA no flash, `true` = Legacy Collection PvP flashing).
+    pub prism_flash: bool,
+    /// EXE2 Balloon 999 rule (`false` = Off, `true` = SonicBoom lingers on AquaBall/ElecBall/HeatBall only to stack 999).
+    pub balloon_999: bool,
     /// EXE3 screen-dimming counter rule (`TimingGuard` = Original EXE3, `CutIn` = Cut-In only, `Both` = Timing Guard + Cut-In).
     pub dimming_counter: DimmingCounterMode,
     /// EXE3 NetBattle stage weight-class pool selection (`TriBattle` = Light/Middle/Heavy by round, or single pool / All).
@@ -477,6 +481,8 @@ impl Match {
             all_guard_disabled: false,
             dark_cut_in_fix: false,
             cut_in_enabled: false,
+            prism_flash: false,
+            balloon_999: false,
             dimming_counter: DimmingCounterMode::TimingGuard,
             stage_weight_class: StageWeightClass::TriBattle,
             foldrbak_once: false,
@@ -587,6 +593,12 @@ impl Match {
         let caps = capabilities::for_game(&self.game);
         if caps.cut_in_toggle && !self.cut_in_enabled {
             effects |= saito_battle::setup::effects::NO_CUT_IN;
+        }
+        if caps.prism_flash_toggle && self.prism_flash {
+            effects |= saito_battle::setup::effects::PRISM_FLASH;
+        }
+        if caps.balloon_999_toggle && self.balloon_999 {
+            effects |= saito_battle::setup::effects::BALLOON_999;
         }
         if caps.dimming_counter_toggle {
             match self.dimming_counter {

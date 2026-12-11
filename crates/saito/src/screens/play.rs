@@ -134,6 +134,8 @@ const REMEMBERED_RANDOM_BATTLE: &str = "play.random-battle";
 const REMEMBERED_SUN_ENABLED: &str = "play.sun-enabled";
 const REMEMBERED_DS_SHOUT_MAX_ONLY: &str = "play.ds-shout-max-only";
 const REMEMBERED_CUT_IN_ENABLED: &str = "play.cut-in-enabled";
+const REMEMBERED_PRISM_FLASH: &str = "play.prism-flash";
+const REMEMBERED_BALLOON_999: &str = "play.balloon-999";
 const REMEMBERED_DIMMING_COUNTER: &str = "play.dimming-counter";
 const REMEMBERED_STAGE_WEIGHT_CLASS: &str = "play.stage-weight-class";
 const REMEMBERED_TOURNAMENT_INTRO: &str = "play.tournament-intro";
@@ -324,6 +326,10 @@ struct Live {
     dark_cut_in_fix: bool,
     /// EXE2 screen-dimming Cut-In rule (`false` = Original, `true` = Cut-In).
     cut_in_enabled: bool,
+    /// EXE2 Prism splash mercy-flashing rule (`false` = Original GBA, `true` = Legacy Collection).
+    prism_flash: bool,
+    /// EXE2 Balloon 999 rule (`false` = Off, `true` = SonicBoom lingers on Balloons only).
+    balloon_999: bool,
     /// EXE3 screen-dimming counter rule (Timing Guard / Cut-In / Both).
     dimming_counter: saito_match::DimmingCounterMode,
     /// EXE3 NetBattle stage weight-class pool (Tri-Battle / Light / Middle / Heavy / All).
@@ -1177,6 +1183,12 @@ impl Play {
         if caps.cut_in_toggle {
             settings.cut_in_enabled = remembered(REMEMBERED_CUT_IN_ENABLED).and_then(|r| r.parse().ok()).unwrap_or(false);
         }
+        if caps.prism_flash_toggle {
+            settings.prism_flash = remembered(REMEMBERED_PRISM_FLASH).and_then(|r| r.parse().ok()).unwrap_or(false);
+        }
+        if caps.balloon_999_toggle {
+            settings.balloon_999 = remembered(REMEMBERED_BALLOON_999).and_then(|r| r.parse().ok()).unwrap_or(false);
+        }
         if caps.dimming_counter_toggle {
             settings.dimming_counter = remembered(REMEMBERED_DIMMING_COUNTER)
                 .and_then(|r| r.parse::<u8>().ok())
@@ -1234,6 +1246,12 @@ impl Play {
         }
         if caps.cut_in_toggle {
             remembered.insert(REMEMBERED_CUT_IN_ENABLED.into(), settings.cut_in_enabled.to_string());
+        }
+        if caps.prism_flash_toggle {
+            remembered.insert(REMEMBERED_PRISM_FLASH.into(), settings.prism_flash.to_string());
+        }
+        if caps.balloon_999_toggle {
+            remembered.insert(REMEMBERED_BALLOON_999.into(), settings.balloon_999.to_string());
         }
         if caps.dimming_counter_toggle {
             remembered.insert(REMEMBERED_DIMMING_COUNTER.into(), settings.dimming_counter.as_u8().to_string());
@@ -1642,6 +1660,28 @@ impl Play {
                 s.cut_in_enabled = !s.cut_in_enabled;
             } else if caps.dimming_counter_toggle {
                 s.dimming_counter = s.dimming_counter.next();
+            }
+        });
+    }
+
+    fn toggle_prism_flash(&mut self, shell: &mut Shell) {
+        if !self.is_host() {
+            return;
+        }
+        self.change_settings(shell, |s| {
+            if saito_match::capabilities::for_game(&s.game).prism_flash_toggle {
+                s.prism_flash = !s.prism_flash;
+            }
+        });
+    }
+
+    fn toggle_balloon_999(&mut self, shell: &mut Shell) {
+        if !self.is_host() {
+            return;
+        }
+        self.change_settings(shell, |s| {
+            if saito_match::capabilities::for_game(&s.game).balloon_999_toggle {
+                s.balloon_999 = !s.balloon_999;
             }
         });
     }
@@ -2336,6 +2376,8 @@ impl Play {
             all_guard_disabled: settings.all_guard_disabled,
             dark_cut_in_fix: settings.dark_cut_in_fix,
             cut_in_enabled: settings.cut_in_enabled,
+            prism_flash: settings.prism_flash,
+            balloon_999: settings.balloon_999,
             dimming_counter: settings.dimming_counter,
             stage_weight_class: settings.stage_weight_class,
             sun_enabled: settings.sun_enabled,
@@ -2466,6 +2508,10 @@ impl Play {
         view.set_dark_cut_in_fix(live.dark_cut_in_fix);
         view.set_cut_in_supported(caps.cut_in_toggle);
         view.set_cut_in_enabled(live.cut_in_enabled);
+        view.set_prism_flash_supported(caps.prism_flash_toggle);
+        view.set_prism_flash(live.prism_flash);
+        view.set_balloon_999_supported(caps.balloon_999_toggle);
+        view.set_balloon_999(live.balloon_999);
         view.set_dimming_counter_supported(caps.dimming_counter_toggle);
         view.set_dimming_counter_mode(live.dimming_counter.as_u8() as i32);
         view.set_stage_weight_class_supported(caps.stage_weight_class);
@@ -3594,7 +3640,7 @@ impl Screen for Play {
             "builds" | "build" | "new" | "search.open" | "search.close" | "search.clear" | "search" | "edit" | "practice" | "duplicate" | "export" | "delete" | "more" | "folder.pick" | "folder.refresh" | "folder.clear" | "invite" | "rooms" | "direct" => part == PlayPart::Builds,
             "wait.copy" | "wait.cancel" | "wait.train" => matches!(self.stage, Stage::Waiting),
             // (The match's settings and the player's own are the host's to set while it waits too.)
-            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.tournament-intro-color" | "lobby.modern-mode" | "lobby.my-modern" | "lobby.my-modern-preset" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
+            "lobby.first-to" | "lobby.open" | "lobby.custom-time" | "lobby.ruleset" | "lobby.ruleset-sub" | "lobby.ruleset-mixed" | "lobby.rules" | "lobby.delay" | "lobby.spectate" | "lobby.spectate-delay" | "lobby.stage" | "lobby.random-battle" | "lobby.abd-mode" | "lobby.abd-guide" | "lobby.abd-cap" | "lobby.cs-prob" | "lobby.extra-rule" | "lobby.prism-flash" | "lobby.balloon-999" | "lobby.weight-class" | "lobby.sun" | "lobby.shout-mode" | "lobby.tournament-intro" | "lobby.tournament-intro-color" | "lobby.modern-mode" | "lobby.my-modern" | "lobby.my-modern-preset" | "lobby.change" | "lobby.card-change" => matches!(self.stage, Stage::Lobby | Stage::Waiting),
             _ if id.starts_with("abd-guide.") => self.abd_guide_dialog,
             _ if id.starts_with("stage.") => self.stage_dialog,
             _ if id.starts_with("cs-prob.") => self.cs_prob_dialog,
@@ -3791,6 +3837,8 @@ impl Screen for Play {
             "lobby.abd-guide" => self.open_abd_guide_dialog(shell),
             "abd-guide.close" => self.close_abd_guide_dialog(shell),
             "lobby.extra-rule" => self.toggle_extra_rule(shell),
+            "lobby.prism-flash" => self.toggle_prism_flash(shell),
+            "lobby.balloon-999" => self.toggle_balloon_999(shell),
             "lobby.weight-class" => self.cycle_stage_weight_class(shell),
             "lobby.sun" => self.toggle_sun_enabled(shell),
             "lobby.shout-mode" => self.toggle_ds_shout_max_only(shell),

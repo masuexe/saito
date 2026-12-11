@@ -64,9 +64,9 @@ fn new_match(content: &Arc<Content>, game: &str) -> Match {
     m
 }
 
-fn start_fight_game(content: &Arc<Content>, game: &str, seed: u32, configure: impl FnOnce(&mut [Side; 2])) -> Battle {
+fn start_fight_match(content: &Arc<Content>, game: &str, seed: u32, configure: impl FnOnce(&mut Match)) -> Battle {
     let mut m = new_match(content, game);
-    configure(&mut m.sides);
+    configure(&mut m);
     let mut setup = m.round(content, seed);
     setup.custom_screen_limit = Some(1);
     let mut b = Battle::new(setup, content.clone());
@@ -84,6 +84,10 @@ fn start_fight_game(content: &Arc<Content>, game: &str, seed: u32, configure: im
         b.stats[side].support = None;
     }
     b
+}
+
+fn start_fight_game(content: &Arc<Content>, game: &str, seed: u32, configure: impl FnOnce(&mut [Side; 2])) -> Battle {
+    start_fight_match(content, game, seed, |m| configure(&mut m.sides))
 }
 
 fn set_pos(b: &mut Battle, r: ObjectRef, x: u8, y: u8) {
@@ -223,9 +227,11 @@ fn exe2_audit_prism_treebomb_and_varswrd_sonicboom() {
     let cannon = ids::chip(&content, "exe2", "cannon").unwrap();
     let varswrd = ids::chip(&content, "exe2", "varswrd").unwrap();
 
-    // (A) Consecutive hits on Prism -> splash deals damage WITHOUT mercy flashing!
-    {
-        let mut b = start_fight_game(&content, "exe2", 0x101, |_| {});
+    // (A) Consecutive hits on Prism -> toggleable:
+    //     prism_flash = false (GBA default): splash deals damage WITHOUT mercy flashing!
+    //     prism_flash = true  (LC PvP):      splash deals damage WITH mercy flashing (`hit_mod = 3`), blocking immediate 2nd hit!
+    for prism_flash in [false, true] {
+        let mut b = start_fight_match(&content, "exe2", 0x101, |m| m.prism_flash = prism_flash);
         clear_barriers_and_set_hp(&mut b, 2000);
         let p0 = b.player(0).unwrap();
         let p1 = b.player(1).unwrap();
@@ -246,14 +252,19 @@ fn exe2_audit_prism_treebomb_and_varswrd_sonicboom() {
         use_chip_and_settle(&mut b, 0, cannon, 40, 10);
         let hp_after_2 = b.objects.get(p1).hp;
         println!(
-            "[EXE2 Prism Splash] 1st Cannon: dmg={} flashing={}, 2nd Cannon: total_dmg={}",
+            "[EXE2 Prism Splash prism_flash={prism_flash}] 1st Cannon: dmg={} flashing={}, 2nd Cannon: total_dmg={}",
             2000 - hp_after_1,
             flashing_after_1,
             2000 - hp_after_2
         );
         assert_eq!(2000 - hp_after_1, 40, "Prism relays 1st Cannon 40 dmg");
-        assert!(!flashing_after_1, "EXE2 Prism splash currently uses hit_mod=0 (NO flashing in PvP)");
-        assert_eq!(2000 - hp_after_2, 80, "2nd Cannon hits immediately without mercy iframes");
+        if prism_flash {
+            assert!(flashing_after_1, "LC toggle: Prism splash must trigger mercy flashing");
+            assert_eq!(2000 - hp_after_2, 40, "LC toggle: 2nd Cannon blocked by mercy flashing");
+        } else {
+            assert!(!flashing_after_1, "GBA default: Prism splash uses hit_mod=0 (NO flashing)");
+            assert_eq!(2000 - hp_after_2, 80, "GBA default: 2nd Cannon hits immediately without mercy iframes");
+        }
     }
 
     // (B) TreeBom1 thrown onto Prism -> NA single-hit rule (100 dmg, vanishes immediately, NO infinite combo).
@@ -272,9 +283,10 @@ fn exe2_audit_prism_treebomb_and_varswrd_sonicboom() {
         assert_eq!(dealt, 100, "Saito EXE2 follows AE2E/NA rule: TreeBom1 vanishes on 1st Prism hit (100 dmg, not infinite combo)");
     }
 
-    // (C) VarSwrd SonicBoom (Back, A+B, Fwd, A+B -> 3 waves of 160) into Prism.
-    {
-        let mut b = start_fight_game(&content, "exe2", 0x103, |_| {});
+    // (C) VarSwrd SonicBoom (Back, A+B, Fwd, A+B -> 3 waves of 160) into Prism:
+    //     Even with `balloon_999 = true`, SonicBoom MUST NOT linger on Prism (stays 3x160 = 480)!
+    for balloon_999 in [false, true] {
+        let mut b = start_fight_match(&content, "exe2", 0x103, |m| m.balloon_999 = balloon_999);
         clear_barriers_and_set_hp(&mut b, 2000);
         let p0 = b.player(0).unwrap();
         let p1 = b.player(1).unwrap();
@@ -291,37 +303,66 @@ fn exe2_audit_prism_treebomb_and_varswrd_sonicboom() {
             b.tick(&Default::default(), TickEvents::default());
         }
         let dealt = 2000 - b.objects.get(p1).hp;
-        println!("[EXE2 VarSwrd SonicBoom + Prism] total damage dealt to adjacent P1 = {dealt}");
-        assert_eq!(dealt, 480, "Each of 3 non-piercing SonicBoom waves hits Prism once (3x160=480, does NOT linger/multi-hit)");
+        println!("[EXE2 VarSwrd SonicBoom + Prism balloon_999={balloon_999}] total damage dealt to adjacent P1 = {dealt}");
+        assert_eq!(dealt, 480, "SonicBoom must hit Prism once per wave (3x160=480) even with balloon_999={balloon_999}");
     }
 }
 
-/// EXE2 #2: Balloon Chip oversight (AquaBall/ElecBall/HeatBall + VarSwrd SonicBoom).
+/// EXE2 #2: Balloon Chip oversight (AquaBall/ElecBall/HeatBall + VarSwrd SonicBoom) & binary roundtrip for E2-01a/E2-01c toggles.
 #[test]
 fn exe2_audit_balloon_varswrd_sonicboom() {
     let content = exe2();
     let aquaball = ids::chip(&content, "exe2", "aquaball").unwrap();
     let varswrd = ids::chip(&content, "exe2", "varswrd").unwrap();
 
-    let mut b = start_fight_game(&content, "exe2", 0x104, |_| {});
-    clear_barriers_and_set_hp(&mut b, 2000);
-    let p0 = b.player(0).unwrap();
-    let p1 = b.player(1).unwrap();
-    set_pos(&mut b, p0, 1, 2);
-    set_pos(&mut b, p1, 5, 2);
+    for balloon_999 in [false, true] {
+        let mut b = start_fight_match(&content, "exe2", 0x104, |m| m.balloon_999 = balloon_999);
+        clear_barriers_and_set_hp(&mut b, 2000);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        set_pos(&mut b, p0, 1, 2);
+        set_pos(&mut b, p1, 5, 2);
 
-    use_chip_and_settle(&mut b, 0, aquaball, 10, 0);
-    give_chip(&mut b, 0, varswrd, 160, 0);
-    let seq = [keys::A, keys::A | keys::LEFT, keys::A | keys::B, keys::A | keys::RIGHT, keys::A | keys::B, keys::A];
-    for held in seq {
-        b.tick(&[PlayerTick { held, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        use_chip_and_settle(&mut b, 0, aquaball, 10, 0);
+        give_chip(&mut b, 0, varswrd, 160, 0);
+        let seq = [keys::A, keys::A | keys::LEFT, keys::A | keys::B, keys::A | keys::RIGHT, keys::A | keys::B, keys::A];
+        for held in seq {
+            b.tick(&[PlayerTick { held, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        }
+        // Step through the 3 VarSwrd waves (AquaBall is still drifting across cols 2..4), then reset P1 HP
+        // before AquaBall reaches P1 at (5,2) so we measure AquaBall's own detonation damage cleanly.
+        for _ in 0..85 {
+            b.tick(&Default::default(), TickEvents::default());
+        }
+        assert!(
+            b.objects.in_order().any(|r| b.local_kind_key(r) == "bomb/elemball"),
+            "AquaBall should still be drifting toward P1 after VarSwrd finishes"
+        );
+        b.objects.get_mut(p1).hp = 2000;
+        if let Some(c) = b.objects.get(p1).collision {
+            b.collision.get_mut(c).status_timers[timer::FLASH] = 0;
+            b.collision.get_mut(c).f1 &= !f1::FLASHING;
+        }
+        for _ in 0..200 {
+            b.tick(&Default::default(), TickEvents::default());
+        }
+        let dealt = 2000 - b.objects.get(p1).hp;
+        println!("[EXE2 AquaBall + VarSwrd SonicBoom balloon_999={balloon_999}] AquaBall detonation damage to P1 = {dealt}");
+        if balloon_999 {
+            assert_eq!(dealt, 999, "With balloon_999=true, SonicBoom lingers on AquaBall and stacks it to 999");
+        } else {
+            assert_eq!(dealt, 490, "With balloon_999=false, AquaBall absorbs 1x per SonicBoom wave (10 + 3*160 = 490)");
+        }
     }
-    for _ in 0..260 {
-        b.tick(&Default::default(), TickEvents::default());
-    }
-    let dealt = 2000 - b.objects.get(p1).hp;
-    println!("[EXE2 AquaBall + VarSwrd SonicBoom] damage dealt to P1 = {dealt}");
-    assert_eq!(dealt, 490, "AquaBall absorbs 1x per SonicBoom wave (10 + 3*160 = 490, NOT 999)");
+
+    // Verify Match binary codec roundtrip for both new EXE2 toggles.
+    let mut m = new_match(&content, "exe2");
+    m.seed = Some(0x1234);
+    m.prism_flash = true;
+    m.balloon_999 = true;
+    let bytes = saito_match::binary::match_bytes(&content, &m).unwrap();
+    let back = saito_match::binary::read_match(&content, &bytes).unwrap();
+    assert!(back.prism_flash && back.balloon_999, "binary codec must roundtrip prism_flash and balloon_999");
 }
 
 /// EXE2 #3: Paralyze + FreezeBomb glitch!
@@ -448,7 +489,7 @@ fn exe2_audit_catcher_tracking_p0_and_p1() {
     let content = exe2();
     let catcher = ids::chip(&content, "exe2", "catcher").unwrap();
 
-    let run = |caster_side: usize| {
+    let run = |caster_side: usize, move_caster_to_y: Option<u8>| {
         let mut b = start_fight_game(&content, "exe2", 0x106 + caster_side as u32, |_| {});
         let p0 = b.player(0).unwrap();
         let p1 = b.player(1).unwrap();
@@ -459,7 +500,14 @@ fn exe2_audit_catcher_tracking_p0_and_p1() {
         press[caster_side].held = keys::A;
         b.tick(&press, TickEvents::default());
         let mut last_y = 0u8;
-        for _ in 0..80 {
+        for t in 0..80 {
+            if t == 10
+                && let Some(ny) = move_caster_to_y
+            {
+                let caster = if caster_side == 0 { p0 } else { p1 };
+                let cx = b.objects.get(caster).panel.x;
+                set_pos(&mut b, caster, cx, ny);
+            }
             b.tick(&Default::default(), TickEvents::default());
             if let Some(u) = b.objects.in_order().find(|&r| b.local_kind_key(r) == "support/catcher-ufo") {
                 last_y = b.objects.get(u).panel.y;
@@ -468,13 +516,17 @@ fn exe2_audit_catcher_tracking_p0_and_p1() {
         last_y
     };
 
-    let p0_y = run(0);
-    let p1_y = run(1);
+    let p0_y = run(0, None);
+    let p1_y = run(1, None);
+    let p0_moved_y = run(0, Some(3));
+    let p1_moved_y = run(1, Some(1));
     println!(
-        "[EXE2 Catcher] P0(y=1) Catcher ended at row={p0_y} (opp P1 at y=3) | P1(y=3) Catcher ended at row={p1_y} (opp P0 at y=1)"
+        "[EXE2 Catcher LC] P0(y=1)->{p0_y} (moved->3:{p0_moved_y}) | P1(y=3)->{p1_y} (moved->1:{p1_moved_y})"
     );
-    assert_eq!(p0_y, 3, "Saito P0 Catcher homes toward opponent (row 3), not user (row 1)");
-    assert_eq!(p1_y, 1, "Saito P1 Catcher homes toward opponent (row 1), not user (row 3)");
+    assert_eq!(p0_y, 1, "LC fix: P0 Catcher tracks P0's own row (1), not opponent P1's row (3)");
+    assert_eq!(p1_y, 3, "LC fix: P1 Catcher tracks P1's own row (3), not opponent P0's row (1)");
+    assert_eq!(p0_moved_y, 3, "LC fix: P0 Catcher follows when P0 moves to row 3");
+    assert_eq!(p1_moved_y, 1, "LC fix: P1 Catcher follows when P1 moves to row 1");
 }
 
 /// EXE2 #5: Wind/Fan obstacle push/knockback behavior vs RockCube.
@@ -800,12 +852,16 @@ fn exe3_audit_pa_navi_assignment_matrix() {
             key, has_navi_flag, navrcycl_works, antinavi_triggered
         );
         assert!(!has_navi_flag, "{key} must not have ChipFlags::NAVI");
-        assert!(!navrcycl_works, "Saito currently rejects NavRcycl on {key} (NA behavior)");
-        if key == "prixpowr" {
-            assert!(antinavi_triggered, "PrixPowr triggers AntiNavi in Saito");
-        } else {
-            assert!(!antinavi_triggered, "{key} currently skips AntiNavi in Saito");
-        }
+        let want_navrcycl = matches!(key, "bigheart" | "prixpowr" | "bodygrd");
+        let want_antinavi = matches!(key, "bigheart" | "prixpowr");
+        assert_eq!(
+            navrcycl_works, want_navrcycl,
+            "LC/JP behavior (E3-04a): NavRcycl on {key} must be {want_navrcycl}"
+        );
+        assert_eq!(
+            antinavi_triggered, want_antinavi,
+            "TREZ behavior (E3-04b): AntiNavi on {key} must be {want_antinavi}"
+        );
     }
 }
 
@@ -917,15 +973,17 @@ fn exe3_audit_condor_double_hit() {
         println!("[EXE3 Condor trace (t, hit_col, lc, timer, p0_col)] = {:?}", trace);
     }
 
-    let mut hits_no_flash = Vec::new();
+    let mut hits_no_flash_p0 = Vec::new();
+    let mut hits_no_flash_p1 = Vec::new();
     let mut hits_normal = Vec::new();
-    for target_x in 2..=6u8 {
+    for dist in 1..=5u8 {
+        // Side 0 dashing right from col 1 -> target at col 1 + dist
         let mut b = start_fight_game(&content, "exe3", 0x206, |_| {});
         clear_barriers_and_set_hp(&mut b, 2000);
         let p0 = b.player(0).unwrap();
         let p1 = b.player(1).unwrap();
         set_pos(&mut b, p0, 1, 2);
-        set_pos(&mut b, p1, target_x, 2);
+        set_pos(&mut b, p1, 1 + dist, 2);
         give_chip(&mut b, 0, condor, 180, 0);
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
         for _ in 0..100 {
@@ -936,21 +994,45 @@ fn exe3_audit_condor_double_hit() {
             }
             b.tick(&Default::default(), TickEvents::default());
         }
-        hits_no_flash.push((target_x - 1, (2000 - b.objects.get(p1).hp) / 180));
+        hits_no_flash_p0.push((dist, (2000 - b.objects.get(p1).hp) / 180));
 
+        // Side 1 dashing left from col 6 -> target at col 6 - dist
+        let mut b_p1 = start_fight_game(&content, "exe3", 0x206, |_| {});
+        clear_barriers_and_set_hp(&mut b_p1, 2000);
+        let p0_m = b_p1.player(0).unwrap();
+        let p1_m = b_p1.player(1).unwrap();
+        set_pos(&mut b_p1, p1_m, 6, 2);
+        set_pos(&mut b_p1, p0_m, 6 - dist, 2);
+        give_chip(&mut b_p1, 1, condor, 180, 0);
+        b_p1.tick(&[PlayerTick::default(), PlayerTick { held: keys::A, ..Default::default() }], TickEvents::default());
+        for _ in 0..100 {
+            if let Some(c) = b_p1.objects.get(p0_m).collision {
+                let cd = b_p1.collision.get_mut(c);
+                cd.status_timers[timer::FLASH] = 0;
+                cd.f1 &= !f1::FLASHING;
+            }
+            b_p1.tick(&Default::default(), TickEvents::default());
+        }
+        hits_no_flash_p1.push((dist, (2000 - b_p1.objects.get(p0_m).hp) / 180));
+
+        // Normal PvP Navi (with mercy flashing)
         let mut b2 = start_fight_game(&content, "exe3", 0x207, |_| {});
         clear_barriers_and_set_hp(&mut b2, 2000);
         let p0_2 = b2.player(0).unwrap();
         let p1_2 = b2.player(1).unwrap();
         set_pos(&mut b2, p0_2, 1, 2);
-        set_pos(&mut b2, p1_2, target_x, 2);
+        set_pos(&mut b2, p1_2, 1 + dist, 2);
         use_chip_and_settle(&mut b2, 0, condor, 180, 20);
-        hits_normal.push((target_x - 1, (2000 - b2.objects.get(p1_2).hp) / 180));
+        hits_normal.push((dist, (2000 - b2.objects.get(p1_2).hp) / 180));
     }
     println!(
-        "[EXE3 Condor Damage Hits] no-flash (dist->hits)={:?} | normal PvP Navi (dist->hits)={:?}",
-        hits_no_flash, hits_normal
+        "[EXE3 Condor Damage Hits] P0 no-flash={:?} | P1 no-flash={:?} | normal PvP Navi={:?}",
+        hits_no_flash_p0, hits_no_flash_p1, hits_normal
     );
+    let expected_gba = vec![(1, 1), (2, 1), (3, 2), (4, 1), (5, 1)];
+    assert_eq!(hits_no_flash_p0, expected_gba, "E3-08: P0 Condor must match GBA/LC [M][1][1][2][1][1]");
+    assert_eq!(hits_no_flash_p1, expected_gba, "E3-08: P1 Condor must match GBA/LC [M][1][1][2][1][1] symmetrically");
+    assert_eq!(hits_normal, vec![(1, 1), (2, 1), (3, 1), (4, 1), (5, 1)], "Normal flashing PvP Navi takes 1 hit at every distance");
 }
 
 /// EXE3 #9: DrillMan Underground (Mole) damage & Talk-page Mole removal behavior.
@@ -984,7 +1066,27 @@ fn exe3_audit_drillman_underground_mole() {
         hits_seen.push(dealt);
     }
     println!("[EXE3 DrillMan vs Mole1] damage across 12 seeds = {:?} (max={max_dealt})", hits_seen);
-    assert!(max_dealt <= 210, "DrillMan vertical drill clears region on 1st hit (no GBA JP/LC continuous multi-hit)");
+    assert_eq!(
+        max_dealt, 980,
+        "E3-09 (JP/LC): DrillMan vertical drill must multi-hit (14x70=980) underground Mole1 target"
+    );
+
+    // Verify normal above-ground P1 (WITHOUT Mole1) STILL takes single-hit per drill (no 14x burst).
+    let mut max_normal_dealt = 0u16;
+    for seed in 1..=12u32 {
+        let mut b = start_fight_game(&content, "exe3", 0x210 + seed, |_| {});
+        clear_barriers_and_set_hp(&mut b, 2000);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        set_pos(&mut b, p0, 2, 2);
+        set_pos(&mut b, p1, 5, 2);
+        give_chip(&mut b, 0, drillman, 70, 0);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        wait_undimmed(&mut b, 800);
+        max_normal_dealt = max_normal_dealt.max(2000 - b.objects.get(p1).hp);
+    }
+    println!("[EXE3 DrillMan vs normal above-ground P1] max_dealt={max_normal_dealt}");
+    assert!(max_normal_dealt <= 210, "Above-ground target must NOT take 14x multi-hit (got {max_normal_dealt})");
 
     // Talk-page check: Mole defense stays active if hit without flinch/stun (e.g. SuperArmor + thrown MetaGel1).
     let mut b = start_fight_game(&content, "exe3", 0x230, |_| {});
@@ -1348,4 +1450,25 @@ fn exe3_audit_blackbomb_lava_panel_oversight() {
     println!(
         "[EXE3 SetLava + preset BlkBomb] at first Custom Screen: bombs={bombs_at_custom} hp=({p0_hp_custom},{p1_hp_custom}) | after Turn 1 starts: bombs={bombs_after_fight} hp=({p0_hp_fight},{p1_hp_fight})"
     );
+    assert_eq!(bombs_at_custom, 0, "E3-14 (JP v1.1 / LC): preset BlkBombs on Lava must detonate BEFORE the first Custom Screen opens");
+    assert_eq!(p0_hp_custom, 850, "E3-14: Side 0 preset BlkBomb (150 Fire) must damage P0 before Turn 1");
+    assert_eq!(p1_hp_custom, 850, "E3-14: Side 1 preset BlkBomb (150 Fire) must damage P1 before Turn 1");
+    assert_eq!(bombs_after_fight, 0);
+    assert_eq!((p0_hp_fight, p1_hp_fight), (850, 850));
+
+    // Also verify thrown BlkBomb1 landing on a Lava panel during active fight detonates immediately!
+    let blkbomb1 = ids::chip(&content, "exe3", "blkbomb1").unwrap();
+    let mut b2 = start_fight_game(&content, "exe3", 0x261, |_| {});
+    clear_barriers_and_set_hp(&mut b2, 1000);
+    let p0 = b2.player(0).unwrap();
+    let p1 = b2.player(1).unwrap();
+    set_pos(&mut b2, p0, 2, 2);
+    set_pos(&mut b2, p1, 6, 2);
+    b2.set_panel_type(5, 2, lava);
+    use_chip_and_settle(&mut b2, 0, blkbomb1, 120, 60);
+    let p1_dealt = 1000 - b2.objects.get(p1).hp;
+    let bombs_left = b2.objects.in_order().filter(|&r| b2.local_kind_key(r) == "trap/blkbomb").count();
+    println!("[EXE3 Thrown BlkBomb1 onto Lava] bombs_left={bombs_left} p1_dealt={p1_dealt}");
+    assert_eq!(bombs_left, 0, "Thrown BlkBomb1 landing on Lava must detonate");
+    assert_eq!(p1_dealt, 120, "Thrown BlkBomb1 Lava blast must deal 120 Fire to P1");
 }

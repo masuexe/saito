@@ -209,6 +209,14 @@ pub fn match_bytes(content: &Content, m: &Match) -> Result<Vec<u8>, String> {
         out.push(b'U');
         out.push(1);
     }
+    if m.prism_flash && crate::capabilities::for_game(&m.game).prism_flash_toggle {
+        out.push(b'X');
+        out.push(1);
+    }
+    if m.balloon_999 && crate::capabilities::for_game(&m.game).balloon_999_toggle {
+        out.push(b'B');
+        out.push(1);
+    }
     if m.dimming_counter != crate::DimmingCounterMode::TimingGuard
         && crate::capabilities::for_game(&m.game).dimming_counter_toggle
     {
@@ -280,6 +288,8 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut all_guard_disabled = false;
     let mut dark_cut_in_fix = false;
     let mut cut_in_enabled = false;
+    let mut prism_flash = false;
+    let mut balloon_999 = false;
     let mut dimming_counter = crate::DimmingCounterMode::TimingGuard;
     let mut stage_weight_class = crate::StageWeightClass::TriBattle;
     let mut foldrbak_once = false;
@@ -295,6 +305,8 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
     let mut seen_all_guard = false;
     let mut seen_dark_cut_in = false;
     let mut seen_cut_in = false;
+    let mut seen_prism_flash = false;
+    let mut seen_balloon_999 = false;
     let mut seen_dimming_counter = false;
     let mut seen_stage_weight_class = false;
     let mut seen_foldrbak_once = false;
@@ -363,6 +375,22 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
                 seen_cut_in = true;
                 at += 2;
             }
+            b'X' if !seen_prism_flash => {
+                if !crate::capabilities::for_game(content.game()).prism_flash_toggle {
+                    return Err(format!("prism flash option is not supported for {}", content.game()));
+                }
+                prism_flash = bytes[at + 1] != 0;
+                seen_prism_flash = true;
+                at += 2;
+            }
+            b'B' if !seen_balloon_999 => {
+                if !crate::capabilities::for_game(content.game()).balloon_999_toggle {
+                    return Err(format!("balloon 999 option is not supported for {}", content.game()));
+                }
+                balloon_999 = bytes[at + 1] != 0;
+                seen_balloon_999 = true;
+                at += 2;
+            }
             b'T' if !seen_dimming_counter => {
                 if !crate::capabilities::for_game(content.game()).dimming_counter_toggle {
                     return Err(format!("dimming counter option is not supported for {}", content.game()));
@@ -426,7 +454,7 @@ pub fn read_match(content: &Content, bytes: &[u8]) -> Result<Match, String> {
         }
     }
     finished(bytes, at)?;
-    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only, tournament_intro })
+    Ok(Match { game: content.game().to_string(), seed: Some(seed), rounds, sides, backgrounds: crate::BackgroundPick::Game, custom_screen_time, random_battle, abd_mode, abd_chip_cap, cs_prob_fix, all_guard_disabled, dark_cut_in_fix, cut_in_enabled, prism_flash, balloon_999, dimming_counter, stage_weight_class, foldrbak_once, pa_limit, sun_enabled, ds_shout_enabled, ds_shout_max_only, tournament_intro })
 }
 
 

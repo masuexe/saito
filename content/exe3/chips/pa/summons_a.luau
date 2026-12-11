@@ -89,12 +89,12 @@ local BODYGRD_CTRL = new.kind {
 }
 
 -- =============================================================================
--- 21. BigHeart (0x15A): DimDispatch[0x07] Param1=5 (skips AntiNavi at 0x08008F86)!
+-- 21. BigHeart (0x15A, E3-04b: triggers AntiNavi per TREZ):
 --     Summons Roll (`10-14`), sky-teleports in front of nearest enemy ahead, performs
 --     3 rounds of 3 whip hits (`9x50 = 450`, `collision.attack`, `hit_mod = 3`),
 --     sky-leaps out, recalls MegaMan, and drops giant `10-17` heart healing 300 HP!
 -- =============================================================================
-local BIGHEART_KIND = navi_helpers.make_roll_controller("pa/bigheart-controller", "BigHeart", true, 3, 300)
+local BIGHEART_KIND = navi_helpers.make_roll_controller("pa/bigheart-controller", "BigHeart", false, 3, 300)
 
 -- =============================================================================
 -- 22. GtsShoot (0x15B, `0x080FC2C4` -> ActorObj 0x42 `0x080C8688` -> AttackObj 0x72 `0x080E4FA8`):

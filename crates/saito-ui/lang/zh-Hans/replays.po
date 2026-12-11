@@ -459,3 +459,15 @@ msgstr "现代：P1"
 
 msgid "Modern: P2"
 msgstr "现代：P2"
+
+msgid "Prism Flash: LC"
+msgstr "棱镜闪烁：合集"
+
+msgid "Prism Flash: Off"
+msgstr "棱镜闪烁：关闭"
+
+msgid "Balloon 999: On"
+msgstr "气球叠999：开启"
+
+msgid "Balloon 999: Off"
+msgstr "气球叠999：关闭"

@@ -618,6 +618,8 @@ impl Maker {
             all_guard_disabled: false,
             dark_cut_in_fix: false,
             cut_in_enabled: false,
+            prism_flash: false,
+            balloon_999: false,
             dimming_counter: saito_match::DimmingCounterMode::TimingGuard,
             stage_weight_class: saito_match::StageWeightClass::TriBattle,
             foldrbak_once: false,

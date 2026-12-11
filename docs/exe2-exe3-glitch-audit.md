@@ -29,24 +29,24 @@
 
 ---
 
-### 🟡 P1：对战机制 / 原版 vs 合集（LC）差异——需折纸拍板保留或修改
+### 🟢 P1（全部已按确认结果落地）：对战机制 / 原版 vs 合集（LC）差异
 
-| 编号 | 作品 | 条目 | GBA 原版（JP / NA） | 合集（LC 单机 / LC 对战） | Saito 当前实测表现 | 需确认问题 |
+| 编号 | 作品 | 条目 | GBA 原版（JP / NA） | 合集（LC 单机 / LC 对战） | 最终决策 | Saito 落地实现 |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **E2-01a** | **EXE2** | **Prism Obstacle oversight（棱镜溅射是否无敌闪烁）** | JP & NA：溅射命中敌方洛克人**无无敌闪烁**（可连段秒杀） | LC 单机：无闪烁；**LC 对战：改为会触发无敌闪烁**（同 EXE3） | **无无敌闪烁**（`hit_mod = 0`，实测连打 2 发 Cannon 共 80 伤且 `flashing=false`） | Saito EXE2 是否要跟进 LC 对战改为溅射触发无敌闪烁，或维持 GBA 原版 / 做成规则开关？ |
-| **E2-01b** | **EXE2** | **TreeBomb Prism oversight（树炸弹+棱镜无限连）** | JP：1 颗树炸弹反复触发无限连；**NA / EU：修复为仅 1 段** | LC 单机：基于日版可无限连；LC 对战：因棱镜溅射闪烁而不会无限连 | **遵循 NA 单段规则**（实测 `TreeBom1 + Prism` 对相邻对手仅 100 伤） | 维持当前 NA 单段规则是否 OK？ |
-| **E2-01c** | **EXE2** | **VarSwrd 音爆 / Balloon + SonicBoom** | 原版音爆（SonicBoom）撞到棱镜/气球后滞留多段判定，可让 `AquaBall` 直接叠到 999 或多段溅射 | 同 GBA | `exelib/swords/sonic_boom.luau` 非穿透音爆首次命中即销毁，3 道音爆打棱镜为 `3×160 = 480`、打 `AquaBall` 为 `10 + 480 = 490`（无法叠 999） | 是否维持单段音爆（防 999 气球 Bug），还是还原原版滞留判定？ |
-| **E2-04** | **EXE2** | **Catcher Network Duel glitch（捕虫网追踪目标）** | **GBA**：1P 追踪 1P（自己），**2P 错误追踪 1P（对手）** | **LC**：修复为双边均追踪**使用者自己**所在行 | **P0 和 P1 双边都自动追踪对手所在行**！（实测 P0 在 y=1 时 Catcher 跑到 y=3 追 P1；P1 在 y=3 时跑到 y=1 追 P0） | **与 GBA/LC 均不一致**：Saito 代码 `content/exe2/chips/support/init.luau:2074` 写成了追踪 `opp_side`。建议确认应改为 LC 修复版（双方各自追踪自己所在行）。 |
-| **E3-03** | **EXE3** | **Shake Attack Power glitch（震动人偶继承下一张芯片攻击力）** | JP & NA：被硬直取消投掷后用空气鞋/灵气/病毒/加攻等芯片，落地后的 Shake 会继承异常攻击力（9999/10000/3000） | **LC 仍保留该 Bug** | **无法复现**（Saito 在投掷第 7 帧将 `attack_damage` 快照写入 `SHAKE_THROW_KIND`，实测落地仍为 `90`） | 维持当前不继承（防 9999 秒杀）是否 OK？ |
-| **E3-04a** | **EXE3** | **Program Advance Navi assignment — `NavRcycl` 回收 PA** | **JP**：`BigHeart` / `PrixPowr` / `BodyGrd` **可被 NavRcycl 回收**；**NA**：全部 6 个 PA 均不可回收 | **LC（基于日版）**：`BigHeart` / `PrixPowr` / `BodyGrd` **可回收** | **全部 6 个 PA 均不可回收**（当前对齐 NA 美版） | **重要对战差异**：Saito EXE3 是否要按日版/LC 允许 `NavRcycl` 回收 `BigHeart`/`PrixPowr`/`BodyGrd`，还是维持美版禁止回收？ |
-| **E3-04b** | **EXE3** | **Program Advance Navi assignment — `BigHeart` 触发 `AntiNavi`** | TREZ 表格标明 `BigHeart` **会触发 `AntiNavi`**（JP/NA/LC 均标为 Yes），`PrixPowr` 也为 Yes，其余 4 个为 No | TREZ 标为 Yes | Saito 仅 `PrixPowr` 触发 `AntiNavi`，**`BigHeart` 不触发**（代码注释引 `0x08008F86` Param1=5 设 `no_anti_navi=true`） | **存在资料与代码注释分歧**：建议实机/ROM 复核 `BigHeart` 是否触发 `AntiNavi` 并确认目标行为。 |
-| **E3-05** | **EXE3** | **BugStyle Buster Blank glitch（洛克炮空枪）** | JP & NA：寄存器写错，空枪 Bug 实际无效 | **LC 修复**：25% 场次抽中 3/8 概率空枪 | **采用 LC 修复版**（300 组随机种子实测 73 组抽中 `buster_blanks = 6`，约 24.3%） | 确认是否继续保留 LC 修复版（还是还原 GBA 空枪失效）？ |
-| **E3-06** | **EXE3** | **BugStyle Positive Bug RNG carryover（正面 Bug 概率异常）** | JP & NA：RNG 残留导致 `战斗掉血 + 无敌 + Custom10` 概率为 0% 且部分组合偏斜 | **LC 仍保留该 Bug** | **使用干净独立随机**（实测 300 组种子可抽中 `战斗掉血 + 无敌 + Custom10`） | 维持干净独立随机，还是还原 GBA/LC 的 RNG 残留概率表？ |
-| **E3-08** | **EXE3** | **Condor Double Hit error（秃鹰双段判定格位置）** | JP / NA / LC：格位判定模式为 **`[M][1][1][2][1][1]`**（距离 **3 格**双段；正常 PvP 洛克人受无敌闪烁保护只吃 1 段，非闪烁目标吃 2 段） | 同 GBA | **Saito 实测判定模式为 `[M][1][2][1][2][1]`**！对非闪烁目标在距离 **2 格和 4 格**各命中 **2 段**，距离 1/3/5 格各 1 段（对正常 PvP 洛克人均为 1 段） | **与原版判定格位不同**：因 `condor/init.luau` 冲刺速度 `14 px/t` + `hit_cd = 2` 导致在 col 3 与 col 5 各生成了 2 个判定框。需确认是否校准回原版 `[M][1][1][2][1][1]` 或单段。 |
-| **E3-09** | **EXE3** | **DrillMan Underground Damage（钻头人对地底 Mole 多段伤害）** | **JP v1.0/v1.1**：垂直钻头命中 Mole 状态下持续多段掉血；**NA**：仅命中 1 段 | **LC（基于日版）**：保留多段掉血 | **对齐 NA 单段**（`DRILL_VERT_KIND` 命中即清空 region，12 组种子实测最高仅 70 伤） | 维持 NA 单段，还是按 JP/LC 还原多段？ |
-| **E3-11** | **EXE3** | **Wraparound Chip Range quirk（英雄剑贴边跨行绕回）** | JP / NA / LC：`HeroSwrd` 在最右/最左列使用时会越界绕回下一行/上一行产生隐形判定 | 同 GBA | **边界裁剪，不跨行绕回**（实测 P0 `(6,1)` 打 P1 `(1,2)` 与 P1 `(1,3)` 打 P0 `(6,2)` 均 0 伤） | 维持边界裁剪不绕回是否 OK？ |
-| **E3-12** | **EXE3** | **Wrong Obstacle Count glitch（障碍物槽位错乱）** | JP / NA / LC：`Plasma1..3` / `MomQuake` 自然消失未清槽位计数，后续放的 `RockCube` 会继承其 1-slot 类别并被新障碍物顶掉 | 同 GBA | **已干净修复**（实测 `Plasma1` / `MomQuake` 自然结束后，再放 `RockCube` + `Sensor1` 两者共存） | 维持已修复状态是否 OK？ |
-| **E3-14** | **EXE3** | **BlackBomb Lava Panel oversight（SetLava + 预设黑炸弹）** | **JP v1.1 / LC**：首回合开选卡界面前即引爆；**NA v1.0**：首回合开打后才引爆 | LC 同 JP v1.1 | NetBattle 预设黑炸弹场地（`heavy-25`/`heavy-26`）地板为草地，`SetLava` 不覆盖非普通格；即使手动将 `(1,2)`/`(6,2)` 设为熔岩格，当前 `trap/blkbomb` 在选卡前与开打后均未因熔岩自爆（见下文说明） | 需确认 EXE3 预设黑炸弹是否应在踩熔岩格时被引爆（以及时机对齐 NA 还是 JP/LC）。 |
+| **E2-01a** | **EXE2** | **Prism Obstacle oversight（棱镜溅射无敌闪烁）** | JP & NA：无无敌闪烁 | LC 单机无闪烁；**LC 对战有闪烁** | **做开关** | 已接入 `prism_flash` 对战开关（`effects::PRISM_FLASH = 0x100`、大厅按钮/联机/录像全链路），默认关（GBA `hit_mod=0`），开启为 LC（`hit_mod=3`）。 |
+| **E2-01b** | **EXE2** | **TreeBomb Prism oversight（树炸弹+棱镜）** | JP 无限连；**NA 单段** | LC 单机无限连 | **维持 NA 单段** | 保持 `AE2E` 单段（100 伤）。 |
+| **E2-01c** | **EXE2** | **Balloon Chip oversight（音爆叠气球 999）** | 音爆滞留多段（气球叠 999） | 同 GBA | **做开关，仅允许气球叠 999** | 已接入 `balloon_999` 对战开关（`effects::BALLOON_999 = 0x1000`），开启时非穿透音爆**仅在命中 `AquaBall`/`ElecBall`/`HeatBall` 时滞留叠至 999**，命中棱镜/洛克人仍单段（Prism 保持 480）。 |
+| **E2-04** | **EXE2** | **Catcher Network Duel glitch（捕虫网行追踪）** | GBA：2P 错追 1P | **LC：双边均追踪使用者己方行** | **走合集** | 已改为追踪 `battle.player(me.alliance)`（双方均跟踪使用者自身行）。 |
+| **E3-03** | **EXE3** | **Shake Attack Power glitch（震动人偶继承攻击力）** | 继承异常攻击力 | LC 仍保留 | **维持当前，防异常秒杀** | 保持投掷快照（90 伤）。 |
+| **E3-04a** | **EXE3** | **PA Navi assignment — `NavRcycl` 回收 PA** | JP 可回收 3 个 PA；NA 不可 | **LC：可回收 `BigHeart`/`PrixPowr`/`BodyGrd`** | **走合集** | 已允许 `NavRcycl` 记录并回收 `BigHeart`/`PrixPowr`/`BodyGrd`（不加 `ChipFlags::NAVI`，`Navi+` 仍不加成）。 |
+| **E3-04b** | **EXE3** | **PA Navi assignment — `BigHeart` 触发 `AntiNavi`** | TREZ 标为 Yes | TREZ 标为 Yes | **触发 AntiNavi** | 已将 `BIGHEART_KIND` 的 `no_anti_navi` 改为 `false`，`BigHeart` 与 `PrixPowr` 均触发 `AntiNavi`。 |
+| **E3-05** | **EXE3** | **BugStyle Buster Blank glitch（空枪 Bug）** | GBA 失效 | **LC 修复（25% 抽中 3/8 空枪）** | **继续走合集修复版** | 保持 LC 修复版（`buster_blanks = 6`）。 |
+| **E3-06** | **EXE3** | **BugStyle Positive Bug RNG** | RNG 残留偏斜 | LC 仍保留 | **维持干净独立随机** | 保持独立加权随机。 |
+| **E3-08** | **EXE3** | **Condor Double Hit error（秃鹰双段格位）** | **`[M][1][1][2][1][1]`**（距离 3 格双段） | 同 GBA | **校准回原版** | 已将 `condor/init.luau` 初始 `hit_cd` 校准为 `3`（后续 `2`、速度 `14 px/t`），双边实测均为精确 `[M][1][1][2][1][1]`。 |
+| **E3-09** | **EXE3** | **DrillMan Underground Damage（钻头人打地底 Mole）** | JP 持续多段（14 倍）；NA 单段 | **LC：持续多段掉血** | **走合集多段掉血** | 已实现 `DRILL_VERT_KIND` 命中地底 `Mole` 目标时无闪烁持续 14 段伤害（V1 `14×70 = 980`），对地面目标保持单段 `70`。 |
+| **E3-11** | **EXE3** | **Wraparound Chip Range quirk（英雄剑跨行绕回）** | 越界绕回 | 同 GBA | **维持不绕回 OK** | 保持边界裁剪。 |
+| **E3-12** | **EXE3** | **Wrong Obstacle Count glitch（障碍物槽位错乱）** | 槽位错乱 | 同 GBA | **维持已修复** | 保持自然消亡正确注销槽位。 |
+| **E3-14** | **EXE3** | **BlackBomb Lava Panel oversight（预设黑炸弹踩熔岩）** | JP v1.1 选卡前引爆；NA 开打后 | **LC：开打前即引爆** | **开打前即引爆，时机对齐 LC** | 已实现 `trap/blkbomb` 踩熔岩即刻引爆（入场阶段首回合选卡界面打开前即引爆并扣血，战斗中投掷/遇熔岩同样引爆）。 |
 
 ---
 

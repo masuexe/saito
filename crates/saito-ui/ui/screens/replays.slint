@@ -332,6 +332,12 @@ export global ReplaysView {
     pure public function cut-in-word(enabled: bool) -> string {
         return enabled ? @tr("Cut-In: On") : @tr("Cut-In: Off");
     }
+    pure public function prism-flash-word(enabled: bool) -> string {
+        return enabled ? @tr("Prism Flash: LC") : @tr("Prism Flash: Off");
+    }
+    pure public function balloon-999-word(enabled: bool) -> string {
+        return enabled ? @tr("Balloon 999: On") : @tr("Balloon 999: Off");
+    }
     pure public function dimming-counter-word(mode: int) -> string {
         return mode == 0 ? @tr("Dimming: Timing Guard") : mode == 1 ? @tr("Dimming: Cut-In") : @tr("Dimming: Guard + Cut-In");
     }
