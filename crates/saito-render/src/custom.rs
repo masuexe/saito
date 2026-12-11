@@ -2812,6 +2812,124 @@ fn player_name_cells(text: &TextSink, display: &str) -> usize {
     cells.clamp(1, ENEMY_NAME_CELLS)
 }
 
+/// Whether `text` contains a glyph with a visible descender below the baseline (`g`, `j`, `p`, `q`, `y`,
+/// punctuation/Greek/Latin descenders) that needs a taller nameplate strip behind it (`S-313`).
+fn has_descender(text: &str) -> bool {
+    text.chars().any(|c| {
+        matches!(
+            c,
+            'g' | 'j'
+                | 'p'
+                | 'q'
+                | 'y'
+                | ','
+                | ';'
+                | '_'
+                | 'ç'
+                | 'Ç'
+                | 'ğ'
+                | 'ģ'
+                | 'į'
+                | 'ĵ'
+                | 'ķ'
+                | 'ļ'
+                | 'ņ'
+                | 'ŋ'
+                | 'ŗ'
+                | 'ş'
+                | 'Ş'
+                | 'ţ'
+                | 'Ţ'
+                | 'ý'
+                | 'ÿ'
+                | 'ŷ'
+                | 'ą'
+                | 'ę'
+                | 'ų'
+                | 'μ'
+                | 'ρ'
+                | 'φ'
+                | 'χ'
+                | 'ψ'
+                | 'р'
+                | 'у'
+                | 'ф'
+                | 'ц'
+                | 'щ'
+                | 'д'
+                | '，'
+                | '；'
+        )
+    })
+}
+
+/// Cached continuous slanted trapezoid backing bar for EXE5/EXE6 vector opponent names (`S-313`).
+/// Keeps the original 2:1 left slant with `y = 2` top edge (clearing tall ascenders / `i` dots / CJK tops)
+/// while fully backing `Role::Cell` text (height `16` normally; stretched to `19` when the display text
+/// contains descenders like `g/y/p/j`).
+fn fitted_name_bar_drawing(w: u16, h: u16, top_left_halfpx: u16) -> Option<saito_assets::shapes::Drawing> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<(u16, u16, u16), saito_assets::shapes::Drawing>>> = OnceLock::new();
+    let key = (w, h, top_left_halfpx);
+    let cache = CACHE.get_or_init(Default::default);
+    if let Ok(map) = cache.lock()
+        && let Some(d) = map.get(&key)
+    {
+        return Some(d.clone());
+    }
+    let top_left = top_left_halfpx as f32 * 0.5;
+    let slant = (h as f32 - 2.0) * 0.5;
+    let bot_left = (top_left - slant).max(0.0);
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}\" height=\"{}\" viewBox=\"0 0 {w} {h}\">\
+         <polygon points=\"{top_left:.1},2 {w},2 {w},{h} {bot_left:.1},{h}\" fill=\"#292929\" data-color=\"2\"/>\
+         </svg>",
+        w as u32 * 8,
+        h as u32 * 8,
+    );
+    let drawing = saito_assets::shapes::from_svg(&svg).ok()?;
+    if let Ok(mut map) = cache.lock() {
+        map.insert(key, drawing.clone());
+    }
+    Some(drawing)
+}
+
+/// Compute `(bar_x, bar_w, bar_h, top_left_halfpx)` for the continuous fitted name bar backing
+/// a right-aligned `Role::Cell` label ending at `x = 239` (`S-313`).
+fn fitted_name_bar_bounds(text: &TextSink, display: &str, name_col: i32, len: usize) -> (i32, u16, u16, u16) {
+    let screen_w = crate::compose::WIDTH as f32;
+    let h: u16 = if has_descender(display) { 19 } else { 16 };
+    let slant = (h as f32 - 2.0) * 0.5;
+    let text_w = text
+        .fitted_width(display, Role::Cell, 8 * ENEMY_NAME_CELLS as i32)
+        .unwrap_or((8 * len) as f32);
+    let text_left = (screen_w - 1.0 - text_w).max((8 * name_col) as f32);
+    // Keep at least 3px dark backing to the left of the first glyph's top before the diagonal slant begins.
+    let bar_top_left = (text_left - 3.0).floor().max(120.0);
+    let bar_x = (bar_top_left - slant).floor().max(120.0) as i32;
+    let bar_w = (crate::compose::WIDTH as i32 - bar_x).max(8) as u16;
+    let top_left_halfpx = (((bar_top_left - bar_x as f32).max(0.0)) * 2.0).round() as u16;
+    (bar_x, bar_w, h, top_left_halfpx)
+}
+
+/// Draw the EXE5/EXE6 dark slanted backing bar sized cleanly around a vector `Role::Cell` name (`S-313`),
+/// returning the bounding box `(x, h)` covered by the bar (or `None` if this game has no `name_bar`).
+fn draw_fitted_name_bar(v: &View, text: &mut TextSink, palette: &Palette, display: &str, name_col: i32, len: usize) -> Option<(i32, i32)> {
+    if v.assets.name_bar.is_empty() {
+        return None;
+    }
+    let (bar_x, bar_w, bar_h, top_left_halfpx) = fitted_name_bar_bounds(text, display, name_col, len);
+    let drawing = fitted_name_bar_drawing(bar_w, bar_h, top_left_halfpx)?;
+    let item = crate::shapes::item(
+        crate::shapes::drawn(&drawing, |_, c| palette[c as usize & 15], (false, false), None),
+        (bar_x, 0),
+        (bar_w as i32, bar_h as i32),
+    );
+    text.push(Plane::Hud, item);
+    Some((bar_x, bar_h as i32))
+}
+
 fn draw_name_bar(v: &View, w: &Window, hud_layer: &mut Layer, text: &mut TextSink, palette: &Palette, len: usize) {
     if v.assets.name_bar.is_empty() {
         return;
@@ -2860,10 +2978,18 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
             let display = fit_player_name(text, raw_player_name, ENEMY_NAME_CELLS);
             let len = player_name_cells(text, &display);
             let name_col = 0x1E - len as i32;
-            draw_name_bar(v, w, hud_layer, text, palette, len);
+            let bar_box = if v.assets.shapes.name_bar.len() >= 2 || !v.assets.name_bar.is_empty() {
+                draw_fitted_name_bar(v, text, palette, &display, name_col, len)
+            } else {
+                None
+            };
+            if bar_box.is_none() {
+                draw_name_bar(v, w, hud_layer, text, palette, len);
+            }
             let item = fonts::cell_item(v.hud, display, Role::Cell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
             text.push(Plane::Bg0, TextItem { align: Align::Right, ..item });
-            return Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16);
+            let (left, height) = bar_box.map_or((8 * name_col, 16), |(bx, bh)| (bx.min(8 * name_col), bh.max(16)));
+            return Rect::new(left, 0, crate::compose::WIDTH as i32 - left, height);
         }
         let (mut glyphs, missing) = fonts::cell_glyphs(v.hud, raw_player_name);
         if missing.is_empty() && !glyphs.is_empty() {
@@ -2878,10 +3004,14 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
             let display = fit_player_name(text, raw_player_name, ENEMY_NAME_CELLS);
             let len = player_name_cells(text, &display);
             let name_col = 0x1E - len as i32;
-            draw_name_bar(v, w, hud_layer, text, palette, len);
+            let bar_box = draw_fitted_name_bar(v, text, palette, &display, name_col, len);
+            if bar_box.is_none() {
+                draw_name_bar(v, w, hud_layer, text, palette, len);
+            }
             let item = fonts::cell_item(v.hud, display, Role::Cell, Rect::new(8 * name_col, 0, 8 * len as i32, 16), palette[1], palette[2]);
             text.push(Plane::Bg0, TextItem { align: Align::Right, ..item });
-            return Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16);
+            let (left, height) = bar_box.map_or((8 * name_col, 16), |(bx, bh)| (bx.min(8 * name_col), bh.max(16)));
+            return Rect::new(left, 0, crate::compose::WIDTH as i32 - left, height);
         }
     }
 
@@ -2901,9 +3031,17 @@ fn draw_names(v: &View, w: &Window, hud_layer: &mut Layer, names_layer: &mut Lay
     // 30: right-aligned in its cells.)
     let len = if text.takes(name, Role::Cell) { fonts::box_cells(text, name, glyphs.len(), Role::Cell) } else { glyphs.len() };
     let name_col = 0x1E - len as i32;
-    draw_name_bar(v, w, hud_layer, text, palette, len);
+    let bar_box = if text.takes(name, Role::Cell) && text.draws_shapes() {
+        draw_fitted_name_bar(v, text, palette, name, name_col, len)
+    } else {
+        None
+    };
+    if bar_box.is_none() {
+        draw_name_bar(v, w, hud_layer, text, palette, len);
+    }
     fonts::layer_text(text, Plane::Bg0, names_layer, v.hud, name, &glyphs, ENEMY_NAME_CELLS, palette, (8 * name_col, 0), (Role::Cell, Align::Right));
-    Rect::new(8 * name_col, 0, crate::compose::WIDTH as i32 - 8 * name_col, 16)
+    let (left, height) = bar_box.map_or((8 * name_col, 16), |(bx, bh)| (bx.min(8 * name_col), bh.max(16)));
+    Rect::new(left, 0, crate::compose::WIDTH as i32 - left, height)
 }
 
 /// The cursor's corners (`sub_8028820`): where its slot's frame is
