@@ -2030,6 +2030,96 @@ mod tests {
         assert!(top_right_texts.is_empty(), "Hidden mode should suppress opponent name: {top_right_texts:?}");
     }
 
+    /// EXE5/EXE6 player ID nameplate strip fully backs the rendered text and stretches vertically for
+    /// descenders (`g`, `y`, `p`, `j`, `q`) so glyphs never dangle outside the dark bar (`S-313`).
+    #[test]
+    fn exe5_exe6_player_id_name_bar_fully_backs_text_and_stretches_for_descenders() {
+        let mut c: saito_battle::content::Content = testing::build();
+        c.define().unwrap_or_else(|e| panic!("{e}"));
+        let content = Arc::new(c);
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&content));
+        testing::on(&mut setup, &content);
+        let mut b = Battle::new(setup, content);
+        for _ in 0..120 {
+            b.tick(&[saito_battle::input::PlayerTick::default(); 2], Default::default());
+            if b.round.turn == 1
+                && b.custom.sides[0].screen.as_ref().is_some_and(|s| matches!(s.phase, saito_battle::custom::screen::Phase::Choosing { .. }))
+            {
+                break;
+            }
+        }
+
+        // Construct a CustomScreen with non-empty `name_bar` + palette[2] dark bar color (like EXE5/EXE6).
+        let mut raw_bundle = Bundle::default();
+        raw_bundle.custom.window_tiles = saito_assets::Tiles { pixels: vec![0; saito_assets::Tiles::TILE] };
+        raw_bundle.custom.name_bar = saito_assets::Tiles { pixels: vec![2; 4 * saito_assets::Tiles::TILE] };
+        raw_bundle.hud.hp_palettes[0][1] = 0x7FFF;
+        raw_bundle.hud.hp_palettes[0][2] = 0x14A5; // dark gray (#292929)
+        let bundle = Arc::new(raw_bundle);
+        let font = Arc::new(VectorFont::bundled());
+
+        let mut r = Renderer::new(bundle);
+        r.set_enhancements(Enhancements { opponent_name_display: OpponentNameDisplay::PlayerId, ..Enhancements::ALL }, Some(font.clone()));
+
+        let check_backing = |r: &mut Renderer, name: &str, expected_bar_h: i32| {
+            r.set_player_names(["LocalPlayer".into(), name.into()]);
+            let frame = r.render(&b, Layers::default());
+            let bar = frame
+                .text
+                .iter()
+                .find(|t| t.drawn.is_some() && t.rect.y == 0 && t.rect.x + t.rect.w == crate::compose::WIDTH as i32)
+                .unwrap_or_else(|| panic!("{name}: missing fitted name bar shape"));
+            let label = frame
+                .text
+                .iter()
+                .find(|t| t.is_string() && t.rect.y == 0 && t.rect.x >= 120)
+                .unwrap_or_else(|| panic!("{name}: missing player ID text"));
+            assert_eq!(bar.rect.h, expected_bar_h, "{name}: unexpected bar height");
+            assert!(bar.rect.x <= label.rect.x, "{name}: bar left {} should cover text left {}", bar.rect.x, label.rect.x);
+
+            // Rasterize bar and text independently at 4x and confirm every painted text pixel sits inside the bar.
+            let scale = 4usize;
+            let (w, h) = (crate::compose::WIDTH * scale, crate::compose::HEIGHT * scale);
+            let mut tr = crate::vfont::TextRenderer::new(font.clone());
+            let mut bar_out = vec![0u32; w * h];
+            let bar_frame = crate::render::Frame {
+                pixels: vec![0; crate::compose::WIDTH * crate::compose::HEIGHT],
+                depth: vec![u32::MAX; crate::compose::WIDTH * crate::compose::HEIGHT],
+                text: vec![bar.clone()],
+                ..crate::render::Frame::default()
+            };
+            crate::present::present(&bar_frame, Some(&mut tr), &mut bar_out, w, h);
+
+            let mut text_out = vec![0u32; w * h];
+            let text_frame = crate::render::Frame {
+                pixels: vec![0; crate::compose::WIDTH * crate::compose::HEIGHT],
+                depth: vec![u32::MAX; crate::compose::WIDTH * crate::compose::HEIGHT],
+                text: vec![label.clone()],
+                ..crate::render::Frame::default()
+            };
+            crate::present::present(&text_frame, Some(&mut tr), &mut text_out, w, h);
+
+            let bar_bg = bar_out[0];
+            let text_bg = text_out[0];
+            let mut painted = 0usize;
+            let mut outside = 0usize;
+            for i in 0..w * h {
+                if text_out[i] != text_bg {
+                    painted += 1;
+                    if bar_out[i] == bar_bg {
+                        outside += 1;
+                    }
+                }
+            }
+            assert!(painted > 0, "{name}: text should paint pixels");
+            assert_eq!(outside, 0, "{name}: {outside}/{painted} ink pixels fell outside the dark name bar");
+        };
+
+        check_backing(&mut r, "Diiive", 16);
+        check_backing(&mut r, "OrigamiK", 19);
+        check_backing(&mut r, "gypj", 19);
+    }
+
     #[test]
     fn tournament_intro_renders_scanlines_grid_flash_and_widescreen() {
         use saito_battle::kinds::intro::{GRID_H_ROWS, GRID_V_COLS, TournamentIntro, TournamentPhase};
