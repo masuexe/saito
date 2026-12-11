@@ -1029,7 +1029,7 @@ local KNIGHT_IDLE_BALL_KIND = new.kind {
             sp.shadow = "with_sprite"
             sp:set_flip(bit32.bxor(owner.alliance, 1))
             me.anim, me.anim_loaded = owner.anim, 0xFF
-            me.pos = owner.pos
+            me.pos = if (owner.state :: KnightManState).behind_body then Vec3.new(owner.pos.x, int.i32(owner.pos.y - 0x10000), int.i32(owner.pos.z - 0x10000)) else owner.pos
             me.run_while_dimmed = true
             me:set_lifecycle("update")
             if me.visible then
@@ -1063,7 +1063,7 @@ local KNIGHT_IDLE_BALL_KIND = new.kind {
 
 local KNIGHTMAN_CTRL = new.kind {
     id = "navis/knightman-controller",
-    pool = "effect",
+    pool = "actor", -- AE2E `Act2D` (Pool 1): draws before Pool 3 `Atk4A`/`Atk4D` mace when `behind_body` is false.
     state = { stage = "u8", vz = "i32", behind_body = "bool", ball_active = "bool" },
     update = h.navi_phases {
         name = "KnightMn",

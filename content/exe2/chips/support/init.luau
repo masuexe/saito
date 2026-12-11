@@ -1700,7 +1700,8 @@ local CATCHER_UFO_KIND = new.kind {
             sp:load(CATCHER_UFO_SPRITE)
             sp.shadow = "ground"
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            me.anim, me.anim_loaded = 0, 0xFF
+            -- AE2E `0x080B34A6`: the first update switches to `anim 1` (neutral -> smiling face, held); `anim 0` is the frown.
+            me.anim, me.anim_loaded = 1, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
             me.hp, me.max_hp = 1, 1
