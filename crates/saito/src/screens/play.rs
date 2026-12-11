@@ -470,6 +470,8 @@ pub struct Play {
     their_name_check: Option<(String, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
     /// In-flight pre-room moderation gate `(way, result_slot)` before Host/Join opens a room.
     pending_connect: Option<(Way, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
+    /// Deferred cross-game public room join `(target_game, room_code)` waiting for `target_game` to finish loading (`S-320`).
+    pending_room_join: Option<(String, String)>,
     /// In-flight moderation gate `(name, version, result_slot)` before creating a custom-named build.
     pending_create: Option<(String, usize, std::rc::Rc<std::cell::RefCell<Option<crate::moderation::NameCheckOutcome>>>)>,
 }
@@ -544,6 +546,7 @@ impl Default for Play {
             their_name_verdicts: std::collections::HashMap::new(),
             their_name_check: None,
             pending_connect: None,
+            pending_room_join: None,
             pending_create: None,
         }
     }
@@ -4526,26 +4529,52 @@ impl Screen for Play {
     /// The loop's first half: what the link brought, to the lobby.
     fn frame(&mut self, shell: &mut Shell, now: Instant, _shown: bool) {
         tour::frame(shell, now);
+        if let Some((game, _)) = self.pending_room_join.as_ref() {
+            let game = game.clone();
+            if !self.spectate_dir.is_open() || shell.game() != Some(game.as_str()) {
+                self.pending_room_join = None;
+            } else if shell.ready().is_some_and(|(g, _)| g == game) {
+                let (_, code) = self.pending_room_join.take().unwrap();
+                self.read_builds(shell, &game);
+                self.room_error.clear();
+                if let Err(err) = self.connect(shell, Way::Code(code)) {
+                    self.room_error = err.line(&shell.ui());
+                    shell.sound.play(Cue::Refused);
+                }
+                self.show(shell);
+            } else if shell.games.get(&game).is_none_or(|e| {
+                matches!(
+                    e.state,
+                    crate::games::State::NoRoms | crate::games::State::Failed | crate::games::State::NoContent { .. }
+                )
+            }) {
+                self.pending_room_join = None;
+                self.room_error = UserError::OtherGame { game: Shell::game_name(&game) }.line(&shell.ui());
+                shell.sound.play(Cue::Refused);
+                self.show_room_browser(shell);
+            }
+        }
         let connect_arrived = self.pending_connect.as_ref().and_then(|(_, slot)| slot.borrow_mut().take());
         if let Some(outcome) = connect_arrived {
             let (way, _) = self.pending_connect.take().unwrap();
-            match outcome {
-                crate::moderation::NameCheckOutcome::Allowed(_) => {
-                    if let Err(err) = self.open_session(shell, way) {
-                        self.problem = Some(err);
-                        self.refuse_or_show(shell);
-                    } else {
-                        self.show(shell);
-                    }
-                }
-                crate::moderation::NameCheckOutcome::Blocked => {
-                    self.problem = Some(UserError::NameNotAllowed);
-                    self.refuse_or_show(shell);
-                }
+            let err = match outcome {
+                crate::moderation::NameCheckOutcome::Allowed(_) => self.open_session(shell, way).err(),
+                crate::moderation::NameCheckOutcome::Blocked => Some(UserError::NameNotAllowed),
                 crate::moderation::NameCheckOutcome::RateLimited | crate::moderation::NameCheckOutcome::Unavailable(_) => {
-                    self.problem = Some(UserError::ServerUnreachable);
+                    Some(UserError::ServerUnreachable)
+                }
+            };
+            if let Some(err) = err {
+                if self.spectate_dir.is_open() {
+                    self.room_error = err.line(&shell.ui());
+                    shell.sound.play(Cue::Refused);
+                    self.show_room_browser(shell);
+                } else {
+                    self.problem = Some(err);
                     self.refuse_or_show(shell);
                 }
+            } else {
+                self.show(shell);
             }
         }
         let create_arrived = self.pending_create.as_ref().and_then(|(_, _, slot)| slot.borrow_mut().take());
@@ -4941,6 +4970,10 @@ impl Play {
             return;
         }
         // Cancel an in-flight code join started from the room list when dismissing the browser.
+        self.pending_room_join = None;
+        if self.pending_connect.as_ref().is_some_and(|(w, _)| matches!(w, Way::Code(_))) {
+            self.pending_connect = None;
+        }
         if matches!(self.stage, Stage::Meeting) && self.session.as_ref().is_some_and(|s| matches!(s.way, Way::Code(_))) {
             self.session = None;
             self.drop_session(shell);
@@ -4966,17 +4999,42 @@ impl Play {
         }
         // Ignore duplicate clicks while already joining the same room so a second
         // attempt doesn't race ahead of the first socket's `leave` and get RoomFull.
-        if matches!(self.stage, Stage::Meeting)
-            && self.session.as_ref().is_some_and(|s| matches!(&s.way, Way::Code(c) if c == &code))
+        if (matches!(self.stage, Stage::Meeting)
+            && self.session.as_ref().is_some_and(|s| matches!(&s.way, Way::Code(c) if c == &code)))
+            || self.pending_room_join.as_ref().is_some_and(|(_, c)| c == &code)
+            || self.pending_connect.as_ref().is_some_and(|(w, _)| matches!(w, Way::Code(c) if c == &code))
         {
             return;
         }
-        if let Some(game) = known_game.filter(|g| !g.is_empty() && shell.game() != Some(*g)) {
-            self.room_error = UserError::OtherGame { game: Shell::game_name(game) }.line(&shell.ui());
-            shell.sound.play(Cue::Refused);
-            self.show_room_browser(shell);
-            return;
+        let target_game = resolve_room_game(known_game, &code, self.spectate_dir.rooms()).map(str::to_string);
+        if let Some(game) = target_game.as_deref()
+            && shell.game() != Some(game)
+        {
+            if !shell.games.playable().iter().any(|g| g == game) {
+                self.room_error = UserError::OtherGame { game: Shell::game_name(game) }.line(&shell.ui());
+                shell.sound.play(Cue::Refused);
+                self.show_room_browser(shell);
+                return;
+            }
+            // Auto-switch to the public room's generation before joining (`S-320`).
+            self.pending_room_join = None;
+            self.pending_connect = None;
+            self.drop_session(shell);
+            self.room_error.clear();
+            self.notice.clear();
+            shell.select_game(game);
+            if shell.ready().is_some_and(|(g, _)| g == game) {
+                self.read_builds(shell, game);
+            } else {
+                self.builds.clear();
+                self.builds_of = None;
+                self.builds_lang = None;
+                self.pending_room_join = Some((game.to_string(), code));
+                self.show(shell);
+                return;
+            }
         }
+        self.pending_room_join = None;
         self.room_error.clear();
         if let Err(err) = self.connect(shell, Way::Code(code)) {
             self.room_error = err.line(&shell.ui());
@@ -4993,7 +5051,10 @@ impl Play {
         if !open {
             return;
         }
-        let meeting = matches!(self.stage, Stage::Meeting) && self.session.as_ref().is_some_and(|s| matches!(s.way, Way::Code(_)));
+        let meeting = (matches!(self.stage, Stage::Meeting)
+            && self.session.as_ref().is_some_and(|s| matches!(s.way, Way::Code(_))))
+            || self.pending_room_join.is_some()
+            || self.pending_connect.as_ref().is_some_and(|(w, _)| matches!(w, Way::Code(_)));
         view.set_room_loading(self.spectate_dir.loading());
         view.set_room_filter_current(self.room_filter_current);
         view.set_room_code(code_shown(&self.code).into());
@@ -5271,6 +5332,14 @@ pub(crate) fn visible_rooms<'a>(rooms: &'a [RoomSummary], current_game: Option<&
     out
 }
 
+/// Resolve the target game ID for a room join from an explicit room entry or by matching `code`
+/// against the cached public room directory (`S-320`).
+fn resolve_room_game<'a>(known_game: Option<&'a str>, code: &str, rooms: &'a [RoomSummary]) -> Option<&'a str> {
+    known_game
+        .filter(|g| !g.is_empty())
+        .or_else(|| rooms.iter().find(|r| r.code == code).map(|r| r.meta.game.as_str()).filter(|g| !g.is_empty()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5417,6 +5486,19 @@ mod tests {
         assert_eq!(Play::parse_spectate_visibility(Some("public")), Visibility::Public);
         assert_eq!(Play::parse_spectate_visibility(Some("code-only")), Visibility::CodeOnly);
         assert_eq!(Play::parse_spectate_visibility(Some("off")), Visibility::Off);
+    }
+
+    /// Public room joins resolve the target game from either the clicked entry or a typed code in the directory (`S-320`).
+    #[test]
+    fn resolve_room_game_finds_cross_game_public_rooms() {
+        let rooms = vec![
+            summary("R6P6K6", "exe3", "Diiive", "", RoomStage::Lobby, 0),
+            summary("ABC123", "exe6", "Lan", "", RoomStage::Lobby, 0),
+        ];
+        assert_eq!(resolve_room_game(Some("exe3"), "R6P6K6", &rooms), Some("exe3"));
+        assert_eq!(resolve_room_game(None, "R6P6K6", &rooms), Some("exe3"));
+        assert_eq!(resolve_room_game(Some(""), "ABC123", &rooms), Some("exe6"));
+        assert_eq!(resolve_room_game(None, "ZZZ999", &rooms), None);
     }
 }
 
