@@ -1725,6 +1725,7 @@ impl Replays {
         w.hide_builds(shell);
         let (path, side) = (w.path().to_path_buf(), w.side());
         self.export = Some(Export::open(shell, &path, summary, side, w.both(), w.ready_of_replay(), w.compat(), w.wasm_context()));
+        self.sync_export_preview(shell);
         self.hud = None;
     }
 
@@ -1732,6 +1733,16 @@ impl Replays {
     fn leave_export(&mut self, shell: &mut Shell) {
         if let Some(e) = self.export.take() {
             e.close(shell);
+        }
+        if let Some(w) = &mut self.watching {
+            w.clear_export_preview(shell);
+        }
+    }
+
+    /// Sync the live replay viewer preview with the export panel's layout (`Sides`) and BGM mute options (`S-321`).
+    fn sync_export_preview(&mut self, shell: &mut Shell) {
+        if let (Some(w), Some(e)) = (&mut self.watching, &self.export) {
+            w.set_export_preview(shell, e.sides(), e.mute_bgm());
         }
     }
 
@@ -1951,10 +1962,12 @@ impl Screen for Replays {
             if self.export_with_viewer(shell, what, index, (what == "view").then_some((other, false))) {
                 return;
             }
-            if let Some(e) = &mut self.export
-                && e.activate(shell, what)
-            {
-                self.leave_export(shell);
+            if let Some(e) = &mut self.export {
+                if e.activate(shell, what) {
+                    self.leave_export(shell);
+                } else {
+                    self.sync_export_preview(shell);
+                }
             }
             return;
         }
@@ -2052,6 +2065,7 @@ impl Screen for Replays {
                 self.export_with_viewer(shell, what, index, Some(((by > 0) as i32, false)));
             } else if let Some(e) = &mut self.export {
                 e.step(shell, what, by);
+                self.sync_export_preview(shell);
             }
             return;
         }
@@ -2083,6 +2097,7 @@ impl Screen for Replays {
             }
             if let Some(e) = &mut self.export {
                 e.choose(shell, what, choice);
+                self.sync_export_preview(shell);
             }
             return;
         }

@@ -254,6 +254,16 @@ impl Export {
         self.running.is_some()
     }
 
+    /// The currently selected video layout (`One`, `Both`, or `SideBySide`) (`S-321`).
+    pub fn sides(&self) -> Sides {
+        SIDES[self.sides]
+    }
+
+    /// Whether background music is currently muted in export options (`S-321`).
+    pub fn mute_bgm(&self) -> bool {
+        self.mute_bgm
+    }
+
     /// The replay's ticks.
     fn length(&self) -> u32 {
         self.summary.ticks.max(1)

@@ -1088,6 +1088,31 @@ impl Shell {
         self.place_picture(fit, shown);
     }
 
+    /// Show a side-by-side 480×160 (two 240×160 consoles) preview in the picture room (`S-321`).
+    pub fn show_surface_side_by_side(&mut self, surface: &mut Surface, present: impl FnOnce(saito_render::compose::Size, &mut [u32], usize, usize)) {
+        if !self.drawing {
+            return;
+        }
+        let ui = self.ui();
+        let shell = ui.global::<saito_ui::Shell>();
+        let factor = ui.window().scale_factor();
+        let (width, height) = (shell.get_picture_room_width() * factor, shell.get_picture_room_height() * factor);
+        if width < 1.0 || height < 1.0 || self.leaving() {
+            return;
+        }
+        self.showing.show(surface);
+        let enhancements = self.effective_enhancements();
+        let mut fit = stage::fit_side_by_side(width, height, self.scale.os, self.sharp, enhancements);
+        if self.fill_mobile_aspect() && enhancements.fine() {
+            fit.density = stage::mobile_density(width, height, self.scale.os, self.sharp, enhancements, fit);
+        }
+        if let Some(cap) = self.density_cap() {
+            fit = stage::cap_density(fit, cap);
+        }
+        let shown = surface.picture(fit, present);
+        self.place_picture(fit, shown);
+    }
+
     /// A second, small picture over the window's one (the replay viewer's other console): `multiple` times the
     /// frame in the display's pixels, presented at the window's density as the picture is (`stage::fit`), as an
     /// image of its own, when `surface` is out of date or its size changed. Its image when there is a new one to

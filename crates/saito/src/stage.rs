@@ -104,6 +104,22 @@ pub fn fit(width: f32, height: f32, factor: f32, sharp: bool, enhancements: Enha
     Fit { scale, density, columns, rows }
 }
 
+/// How a side-by-side 480×160 (two 240×160 consoles) export preview fits a space of `width` by `height`
+/// display pixels (`S-321`).
+pub fn fit_side_by_side(width: f32, height: f32, factor: f32, sharp: bool, enhancements: Enhancements) -> Fit {
+    let columns = (WIDTH * 2) as u32;
+    let rows = HEIGHT as u32;
+    let scale = ((width / columns as f32).min(height / rows as f32).floor() as u32).max(1);
+    if !enhancements.fine() {
+        return Fit { scale, density: 1, columns, rows };
+    }
+    if sharp {
+        return Fit { scale, density: scale, columns, rows };
+    }
+    let density = ((scale as f32 / factor.max(1.0)).ceil() as u32).clamp(1, scale).min(MOST_DENSITY);
+    Fit { scale, density, columns, rows }
+}
+
 /// The size (in display pixels) the picture is drawn at inside a `width` by `height` room: at `fit.scale` per frame
 /// pixel, or maximized with the frame's exact aspect ratio (`fill_aspect`: mobile 3:2 display enlargement without
 /// stretching).
@@ -640,5 +656,21 @@ mod tests {
         let plain = fit(1280.0, 720.0, 1.0, false, Enhancements::NONE);
         assert_eq!(cap_density(plain, PERFORMANCE_MAX_DENSITY).density, 1);
         assert_eq!(cap_density(sw720, 0).density, 1);
+    }
+
+    #[test]
+    fn side_by_side_preview_fits_3_to_1_box() {
+        let desktop = fit_side_by_side(1920.0, 1080.0, 1.0, false, Enhancements::ALL);
+        assert_eq!(desktop, Fit { scale: 4, density: 4, columns: 480, rows: 160 });
+        assert_eq!(display_size(desktop, 1920.0, 1080.0, false), (1920.0, 640.0));
+
+        let phone = fit_side_by_side(1080.0, 720.0, 3.0, false, Enhancements::ALL);
+        assert_eq!(phone.columns, 480);
+        assert_eq!(phone.rows, 160);
+        assert_eq!(phone.scale, 2);
+        assert_eq!(display_size(phone, 1080.0, 720.0, true), (1080.0, 360.0));
+
+        let plain = fit_side_by_side(1080.0, 720.0, 3.0, false, Enhancements::NONE);
+        assert_eq!(plain.density, 1);
     }
 }
