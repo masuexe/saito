@@ -442,6 +442,17 @@ pub struct Watching {
     /// The game as the replay plays it, where it isn't the game's own: other content of it (the revision the
     /// replay was made on, `Games::other_ready`).
     ready: Option<std::rc::Rc<crate::games::Ready>>,
+    /// Live preview override while export mode is open (`S-321`): reflects export `Sides` and BGM mute toggle.
+    export_preview: Option<ExportPreview>,
+    /// Reusable per-side presentation buffers for `Sides::SideBySide` live preview.
+    side_by_side_scratch: [Vec<u32>; 2],
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ExportPreview {
+    sides: saito_video::Sides,
+    mute_bgm: bool,
+    saved_both: bool,
 }
 
 impl Watching {
@@ -451,7 +462,7 @@ impl Watching {
         if let Some(speed) = std::env::var("SAITO_REPLAY_SPEED").ok().and_then(|s| ["half", "1", "2", "4"].iter().position(|name| *name == s)) {
             viewer.set_speed(Speed::ALL[speed]);
         }
-        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("SAITO_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, parties: Default::default(), party_sides: None, ready }
+        Watching { viewer, surface: Surface::new(), path, last: None, queue: Vec::new(), quiet: 0.0, drag: None, indexing: IndexThread::Unstarted, whole: false, told: None, stats: std::env::var_os("SAITO_PLAY_STATS").map(|_| Stats::default()), probe: Probe::of_env(), sides, builds: false, overlays, inset: Surface::new(), held: None, ended: None, thumbs: None, parties: Default::default(), party_sides: None, ready, export_preview: None, side_by_side_scratch: [Vec::new(), Vec::new()] }
     }
 
     /// The WASM kernel context if this replay is running in a sandboxed historical simulation kernel.
@@ -544,9 +555,9 @@ impl Watching {
                 v.set_language(shell.i18n.code);
             }
         }
-        // (Settings' Music and Sound effects: the difference between the two is the viewer's, as a battle's.)
-        let (music, effects) = shell.sound.battle_levels();
-        self.viewer.set_sound_levels(music, effects);
+        // (Settings' Music and Sound effects: the difference between the two is the viewer's, as a battle's;
+        // muted while export preview has BGM turned off (`S-321`).)
+        self.apply_sound_levels(shell);
         if shell.still && self.told.is_none() {
             // (The screenshot pass: one picture, the same each time. A seek lands where it is asked for, at once:
             // the replay indexed whole first, as here.)
@@ -871,9 +882,48 @@ impl Watching {
         }
     }
 
+    /// Apply Settings' music/SFX volumes, silencing BGM while export preview has BGM muted (`S-321`).
+    fn apply_sound_levels(&mut self, shell: &Shell) {
+        let (music, effects) = shell.sound.battle_levels();
+        let muted = self.export_preview.is_some_and(|p| p.mute_bgm);
+        self.viewer.set_sound_levels(if muted { 0.0 } else { music }, effects);
+    }
+
+    /// Preview export layout (`One`, `Both`, `SideBySide`) and BGM mute live in the viewer (`S-321`).
+    pub fn set_export_preview(&mut self, shell: &mut Shell, sides: saito_video::Sides, mute_bgm: bool) {
+        let saved_both = self.export_preview.map_or_else(|| self.viewer.both(), |p| p.saved_both);
+        let prev = self.export_preview;
+        self.export_preview = Some(ExportPreview { sides, mute_bgm, saved_both });
+        let want_both = sides == saito_video::Sides::Both;
+        if self.viewer.both() != want_both {
+            self.viewer.set_both(want_both);
+            self.landed();
+        } else if prev.map(|p| p.sides) != Some(sides) {
+            self.surface.stale = true;
+            self.inset.stale = true;
+        }
+        self.apply_sound_levels(shell);
+        self.show_overlays(&shell.ui().global::<ReplaysView>());
+    }
+
+    /// Restore the viewer's normal layout and BGM volume when leaving export mode (`S-321`).
+    pub fn clear_export_preview(&mut self, shell: &mut Shell) {
+        let Some(prev) = self.export_preview.take() else { return };
+        if self.viewer.both() != prev.saved_both {
+            self.viewer.set_both(prev.saved_both);
+            self.landed();
+        } else if prev.sides == saito_video::Sides::SideBySide {
+            self.surface.stale = true;
+            self.inset.stale = true;
+        }
+        self.apply_sound_levels(shell);
+        self.show_overlays(&shell.ui().global::<ReplaysView>());
+    }
+
     fn show_overlays(&self, view: &ReplaysView) {
         view.set_inputs(self.overlays.inputs);
-        view.set_inset_on(self.overlays.inset);
+        let side_by_side = self.export_preview.is_some_and(|p| p.sides == saito_video::Sides::SideBySide);
+        view.set_inset_on(self.overlays.inset && !side_by_side);
     }
 
     /// Show both builds, or put them away (a match whose setups weren't open: refused).
@@ -1069,19 +1119,50 @@ impl Watching {
         self.viewer.take_samples(&mut self.queue);
         self.measure_sound(had);
         self.hand_sound(shell, elapsed, playing);
-        let Watching { viewer, surface, inset, .. } = self;
+        let side_by_side = self.export_preview.is_some_and(|p| p.sides == saito_video::Sides::SideBySide);
+        let Watching { viewer, surface, inset, side_by_side_scratch, .. } = self;
         let (stale, began) = (surface.stale, Instant::now());
         // (The other console's picture is of the same tick: out of date when this one is.)
         inset.stale |= stale;
-        shell.show_surface(surface, true, |size, buffer, width, height| match viewer {
-            ReplayViewer::Native(v) => {
-                v.renderer().size = size;
-                v.present(buffer, width, height)
+        if side_by_side {
+            let left_side = viewer.view();
+            let right_side = left_side ^ 1;
+            shell.show_surface_side_by_side(surface, |_, buffer, full_w, h| {
+                let half_w = full_w / 2;
+                let need = half_w * h;
+                let [left_buf, right_buf] = side_by_side_scratch;
+                left_buf.resize(need, 0);
+                right_buf.resize(need, 0);
+                match viewer {
+                    ReplayViewer::Native(v) => {
+                        let prev = std::mem::replace(&mut v.renderer().size, saito_render::compose::Size::ORIGINAL);
+                        v.present_view(left_side, left_buf, half_w, h);
+                        v.present_view(right_side, right_buf, half_w, h);
+                        v.renderer().size = prev;
+                    }
+                    ReplayViewer::Wasm(v, _) => {
+                        v.present_view(left_side, left_buf, half_w, h);
+                        v.present_view(right_side, right_buf, half_w, h);
+                    }
+                }
+                for y in 0..h {
+                    let dst = y * full_w;
+                    let src = y * half_w;
+                    buffer[dst..dst + half_w].copy_from_slice(&left_buf[src..src + half_w]);
+                    buffer[dst + half_w..dst + 2 * half_w].copy_from_slice(&right_buf[src..src + half_w]);
+                }
+            });
+        } else {
+            shell.show_surface(surface, true, |size, buffer, width, height| match viewer {
+                ReplayViewer::Native(v) => {
+                    v.renderer().size = size;
+                    v.present(buffer, width, height)
+                }
+                ReplayViewer::Wasm(v, _) => v.present(buffer, width, height),
+            });
+            if self.overlays.inset {
+                self.show_inset(shell);
             }
-            ReplayViewer::Wasm(v, _) => v.present(buffer, width, height),
-        });
-        if self.overlays.inset {
-            self.show_inset(shell);
         }
         if let (Some(s), true) = (self.stats.as_mut(), stale) {
             add(&mut s.pictures, began.elapsed());
