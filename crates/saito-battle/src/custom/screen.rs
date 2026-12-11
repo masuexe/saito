@@ -455,6 +455,8 @@ pub struct PlayerView<'a> {
     pub late_turns: bool,
     /// L is the screen's run key (not in a round whose host took it).
     pub run_key: bool,
+    /// Practice-only all-chips (`*`) sandbox flag.
+    pub unrestricted_chips: bool,
 }
 
 /// What a player's screens remember through a round (`dword_20349A0`,
@@ -530,7 +532,9 @@ impl Screen {
         // size, 0x08025BE4, before the folder closes up, 0x080250E6; the
         // hand size its rules give, NumberSoul's ten, comes after here,
         // which no deal sees: a MegaMan in a soul is dealt no dark chip).
-        extras.dealing(&mut screen, folder, console);
+        if !view.unrestricted_chips {
+            extras.dealing(&mut screen, folder, console);
+        }
         folder.compact();
         screen.chips_left = folder.count() as u8;
         // The side's rules as the screen opens (EXE6's: the round's
@@ -539,7 +543,11 @@ impl Screen {
         extras.opened(&mut screen);
         // sub_802A40C: the side's rules' hand size (EXE6's rules/cross's,
         // with ChargeCross's chips), else the framework's.
-        screen.hand_size = extras.hand_size(&screen).unwrap_or_else(|| hand_size(view, turn));
+        screen.hand_size = if view.unrestricted_chips {
+            view.library.layout().chip_slot_capacity()
+        } else {
+            extras.hand_size(&screen).unwrap_or_else(|| hand_size(view, turn))
+        };
         screen.lay_out(view, extras);
         // EXE5's offer of a team navi's own chip (0x08023EFE) picks between
         // its table's two entries for the navi, the same chip, with a draw
@@ -561,7 +569,7 @@ impl Screen {
     /// layer's, which reads it of the screen.
     pub fn first_cursor(&self, folder: &BattleFolder, view: &PlayerView, opening: bool) -> u8 {
         let first = (0..MAX_SLOTS as u8).find(|&s| !self.slots[s as usize].kind.is_absent()).unwrap_or(OK_SLOT);
-        if opening && first == 0 {
+        if opening && first == 0 && !view.unrestricted_chips {
             if let Some(s) = (0..10u8).chain(12..MAX_SLOTS as u8).find(|&s| self.chip_in(s, folder).is_some_and(|c| is_dark(within_limit(c, view), view))) {
                 return s;
             }
@@ -637,7 +645,9 @@ impl Screen {
                     Slot { kind: SlotKind::Button { button: place.button, cell: ButtonCell::Right }, left: place.left.or(d.left), ..d };
             }
         }
-        if let Some(chip) = navi_chip(view) {
+        if !view.unrestricted_chips
+            && let Some(chip) = navi_chip(view)
+        {
             // sub_80280A2: a link navi's own chip, once a round.
             self.slots[9].kind = SlotKind::Offered(chip);
         }
@@ -761,7 +771,11 @@ impl Screen {
                 let stats = view.party.member(member).unwrap_or(view.stats);
                 let navi_view = PlayerView { stats, ..*view };
                 self.megaman = navi_view.megaman();
-                self.hand_size = extras.hand_size(self).unwrap_or_else(|| hand_size(&navi_view, view.turn));
+                self.hand_size = if navi_view.unrestricted_chips {
+                    navi_view.library.layout().chip_slot_capacity()
+                } else {
+                    extras.hand_size(self).unwrap_or_else(|| hand_size(&navi_view, view.turn))
+                };
                 self.selection = [0; MAX_SELECTIONS];
                 self.selected = 0;
                 self.trade = None;
@@ -2151,6 +2165,9 @@ pub fn checked(c: FolderChip, view: &PlayerView) -> FolderChip {
 /// Whether a chip counts as the invalid chip ([`checked`]): past the
 /// navi's limit, or in a code the chip doesn't come in.
 pub(crate) fn is_invalid(c: FolderChip, view: &PlayerView) -> bool {
+    if view.unrestricted_chips {
+        return false;
+    }
     // (The original also skips the check for chips past its chip table,
     // which no folder holds.)
     past_limit(c, view) || (c.code != INVALID_CODE && !view.library.chip(c.id).codes.contains(&c.code))
@@ -2165,6 +2182,9 @@ fn within_limit(c: FolderChip, view: &PlayerView) -> FolderChip {
 
 /// Whether a Mega or Giga chip is past the navi's limit for the battle.
 fn past_limit(c: FolderChip, view: &PlayerView) -> bool {
+    if view.unrestricted_chips {
+        return false;
+    }
     let d = view.library.chip(c.id);
     if SPECIAL_CODES.contains(&c.code) {
         return false;

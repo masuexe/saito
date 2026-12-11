@@ -234,3 +234,45 @@ msgstr "现代模式"
 
 msgid "Modern preset"
 msgstr "现代预设"
+
+msgid "All chips (*)"
+msgstr "全芯片 (*)"
+
+msgid "Chip category"
+msgstr "芯片分类"
+
+msgid "Start chip"
+msgstr "起始芯片"
+
+msgid "Chip queue"
+msgstr "出牌推进"
+
+msgctxt "chip category"
+msgid "Standard"
+msgstr "标准"
+
+msgctxt "chip category"
+msgid "Mega"
+msgstr "MEGA"
+
+msgctxt "chip category"
+msgid "Giga"
+msgstr "GIGA"
+
+msgctxt "chip category"
+msgid "Secret"
+msgstr "隐藏"
+
+msgctxt "chip category"
+msgid "Dark"
+msgstr "黑暗芯片"
+
+msgctxt "chip category"
+msgid "Program Advance"
+msgstr "程序强化 (PA)"
+
+msgid "Sequential"
+msgstr "顺序推进"
+
+msgid "Keep"
+msgstr "无限复用"

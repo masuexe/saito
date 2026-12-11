@@ -1619,7 +1619,8 @@ fn while_dimmed(b: &mut Battle, r: ObjectRef) {
         // before the use is prepared.
         let chip = super::next_chip(b, r);
         let freezes = chip.is_some_and(|c| b.content.chip(c).flags.has(crate::content::ChipFlags::DIMMING));
-        if can_cut_in(b, r) && freezes && !b.rules_cut_in_barred(side, r, chip) {
+        let unrestricted = b.custom.sides[side as usize & 1].unrestricted_chips;
+        if can_cut_in(b, r) && freezes && (unrestricted || !b.rules_cut_in_barred(side, r, chip)) {
             cut_in(b, r);
         }
         // The ask goes, with what the rules clear beside it (EXE6's and

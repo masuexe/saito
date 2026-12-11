@@ -230,3 +230,45 @@ msgstr "모던 모드"
 
 msgid "Modern preset"
 msgstr "모던 프리셋"
+
+msgid "All chips (*)"
+msgstr "전체 칩 (*)"
+
+msgid "Chip category"
+msgstr "칩 분류"
+
+msgid "Start chip"
+msgstr "시작 칩"
+
+msgid "Chip queue"
+msgstr "칩 진행"
+
+msgctxt "chip category"
+msgid "Standard"
+msgstr "스탠다드"
+
+msgctxt "chip category"
+msgid "Mega"
+msgstr "메가"
+
+msgctxt "chip category"
+msgid "Giga"
+msgstr "기가"
+
+msgctxt "chip category"
+msgid "Secret"
+msgstr "시크릿"
+
+msgctxt "chip category"
+msgid "Dark"
+msgstr "다크"
+
+msgctxt "chip category"
+msgid "Program Advance"
+msgstr "프로그램 어드밴스"
+
+msgid "Sequential"
+msgstr "순차 진행"
+
+msgid "Keep"
+msgstr "무한 재사용"

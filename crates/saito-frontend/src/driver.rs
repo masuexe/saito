@@ -8,7 +8,9 @@ use saito_battle::battle::mode;
 use saito_battle::console::ConsoleSetup;
 use saito_battle::cues::CueAction;
 use saito_battle::content::{ChipCode, Content};
+use saito_battle::custom::folder::FOLDER_SIZE;
 use saito_battle::custom::{self, BattleFolder, FolderChip, Layer, Phase, PlayerSetup, SavedFolder, SlotKind, SlotState};
+use saito_content_api::ChipHandle;
 use saito_battle::hud::CustomGauge;
 use saito_battle::input::keys;
 use saito_battle::setup::{BattleSettings, RoundSetup, SetScore};
@@ -553,6 +555,99 @@ pub enum ChipDraw {
     FolderOrder,
 }
 
+/// How the Practice all-chips (`*`) catalog advances after a custom screen closes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum CatalogAdvance {
+    /// Picked chips rotate to the back of the catalog queue so subsequent custom
+    /// screens deal the next chips in library ID order (wrapping smoothly).
+    #[default]
+    Sequential,
+    /// Chips stay in place so the same window of chips can be practiced repeatedly.
+    Keep,
+}
+
+/// Practice-only all-chips (`*`) virtual deck ordered by library ID.
+///
+/// Fed dynamically into the local player's 30-slot `BattleFolder` between custom
+/// screens so any game's full chip library (Standard, Mega, Giga, Secret, Dark,
+/// Program Advance) can be tested without leaving battle or altering `FOLDER_SIZE`.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ChipCatalog {
+    /// Ordered chip handles to cycle through.
+    pub chips: Vec<ChipHandle>,
+    /// Index into `chips` for the current head of the queue.
+    pub cursor: usize,
+    /// Whether picked chips advance the queue or stay available.
+    pub advance: CatalogAdvance,
+}
+
+struct CatalogState {
+    catalog: ChipCatalog,
+    queue: std::collections::VecDeque<usize>,
+    was_in_custom: bool,
+    window_len: usize,
+    synced: bool,
+}
+
+impl CatalogState {
+    fn new(mut catalog: ChipCatalog) -> CatalogState {
+        let n = catalog.chips.len();
+        let start = if n == 0 { 0 } else { catalog.cursor % n };
+        catalog.cursor = start;
+        let queue = (start..n).chain(0..start).collect();
+        CatalogState { catalog, queue, was_in_custom: false, window_len: 0, synced: false }
+    }
+
+    fn reset_round(&mut self) {
+        self.was_in_custom = false;
+        self.window_len = 0;
+        self.synced = false;
+    }
+
+    fn expected_first(&self) -> Option<FolderChip> {
+        let &idx = self.queue.front()?;
+        Some(FolderChip::new(self.catalog.chips[idx], ChipCode::ASTERISK))
+    }
+
+    fn write_folder(&mut self, b: &mut Battle, side: usize) {
+        let count = self.queue.len().min(FOLDER_SIZE);
+        let folder = &mut b.custom.sides[side].folder;
+        folder.chips = [None; FOLDER_SIZE];
+        for i in 0..count {
+            folder.chips[i] = Some(FolderChip::new(self.catalog.chips[self.queue[i]], ChipCode::ASTERISK));
+        }
+        folder.regular_pending = false;
+        b.consoles[side].tag_pair = None;
+        self.window_len = count;
+        self.synced = true;
+    }
+
+    fn advance_consumed(&mut self, b: &Battle, side: usize) {
+        if self.catalog.advance != CatalogAdvance::Sequential || self.window_len == 0 || self.queue.is_empty() {
+            return;
+        }
+        let folder = &b.custom.sides[side].folder;
+        let taken: Vec<usize> = (0..self.window_len.min(self.queue.len()))
+            .filter(|&i| folder.chips[i].is_none())
+            .collect();
+        if taken.is_empty() {
+            return;
+        }
+        let mut rotated = Vec::with_capacity(taken.len());
+        for &pos in taken.iter().rev() {
+            if let Some(idx) = self.queue.remove(pos) {
+                rotated.push(idx);
+            }
+        }
+        for idx in rotated.into_iter().rev() {
+            self.queue.push_back(idx);
+        }
+        if let Some(&head) = self.queue.front() {
+            self.catalog.cursor = head;
+        }
+    }
+}
+
 /// How long a navi with refills goes with no HP lost before its HP is full
 /// again: a second and a half. The HUD's HP number rolls down to what a hit
 /// left in under a second (an eighth of the way and 2 more a tick), so a
@@ -590,6 +685,10 @@ pub struct LivePlayer {
     refill: [Refill; 2],
     /// The order each side's battle folder is in this round.
     arranged: [ChipDraw; 2],
+    /// Practice-only all-chips (`*`) virtual catalog queue (local side).
+    catalog: Option<CatalogState>,
+    /// True once `catalog` has modified the active battle's local side.
+    catalog_applied: bool,
     /// Whether the practice DarkInvs drive is currently held on the opponent.
     dark_invs_active: bool,
     /// Whether practice ABD Inspect mode is active on the opponent, and whether
@@ -664,6 +763,8 @@ impl LivePlayer {
             training: Training::default(),
             refill: Default::default(),
             arranged: [ChipDraw::Shuffled; 2],
+            catalog: None,
+            catalog_applied: false,
             dark_invs_active: false,
             abd_inspect_active: false,
             abd_inspect_press_a: false,
@@ -699,6 +800,23 @@ impl LivePlayer {
     pub fn with_training(mut self, training: Training) -> LivePlayer {
         self.training = training;
         self
+    }
+
+    /// The same, with a Practice all-chips (`*`) catalog queue from its first tick.
+    pub fn with_chip_catalog(mut self, catalog: Option<ChipCatalog>) -> LivePlayer {
+        self.catalog = catalog.filter(|c| !c.chips.is_empty()).map(CatalogState::new);
+        self
+    }
+
+    /// The active Practice all-chips (`*`) catalog, with its live `cursor` head index.
+    pub fn chip_catalog(&self) -> Option<&ChipCatalog> {
+        self.catalog.as_ref().map(|s| &s.catalog)
+    }
+
+    /// Enable, update, or disable the Practice all-chips (`*`) catalog on `b`.
+    pub fn set_chip_catalog(&mut self, catalog: Option<ChipCatalog>, b: &mut Battle) {
+        self.catalog = catalog.filter(|c| !c.chips.is_empty()).map(CatalogState::new);
+        self.apply_training(b);
     }
 
     /// The set it plays.
@@ -753,8 +871,37 @@ impl LivePlayer {
         if self.training.full_gauge && b.gauge.enabled && b.gauge.value < CustomGauge::FULL {
             b.gauge.value = CustomGauge::FULL;
         }
+        let local = b.setup.local_side as usize;
+        if let Some(state) = &mut self.catalog {
+            b.custom.sides[local].unrestricted_chips = true;
+            self.catalog_applied = true;
+            if b.round.mode == mode::CUSTOM {
+                state.was_in_custom = true;
+                state.synced = false;
+            } else {
+                if state.was_in_custom {
+                    state.was_in_custom = false;
+                    state.advance_consumed(b, local);
+                    state.synced = false;
+                }
+                if !state.synced || b.custom.sides[local].folder.chips[0] != state.expected_first() {
+                    state.write_folder(b, local);
+                }
+            }
+        } else if self.catalog_applied {
+            b.custom.sides[local].unrestricted_chips = false;
+            if b.round.mode != mode::CUSTOM {
+                b.custom.sides[local].folder = b.setup.players[local].folder;
+                b.consoles[local].tag_pair = b.setup.players[local].console.tag_pair;
+                self.arranged[local] = ChipDraw::Shuffled;
+                self.catalog_applied = false;
+            }
+        }
         // (A custom screen being shown deals from where its folder's chips are: it keeps them there.)
         for side in 0..2 {
+            if side == local && self.catalog.is_some() {
+                continue;
+            }
             if self.arranged[side] != self.training.chip_draw && b.round.mode != mode::CUSTOM {
                 arrange(b, side, self.training.chip_draw, &self.set.folders()[side]);
                 self.arranged[side] = self.training.chip_draw;
@@ -899,6 +1046,10 @@ impl Driver for LivePlayer {
         }
         self.refill = Default::default();
         self.arranged = [ChipDraw::Shuffled; 2];
+        self.catalog_applied = false;
+        if let Some(state) = &mut self.catalog {
+            state.reset_round();
+        }
         self.dark_invs_active = false;
         self.abd_inspect_active = false;
         self.abd_inspect_press_a = false;
@@ -913,6 +1064,8 @@ impl Driver for LivePlayer {
     fn prepare(&mut self, b: &mut Battle) {
         if self.training == Training::default()
             && self.arranged == [ChipDraw::Shuffled; 2]
+            && self.catalog.is_none()
+            && !self.catalog_applied
             && !matches!(self.opponent.in_fight, InFight::DarkInvs | InFight::AbdInspect)
             && !self.dark_invs_active
             && !self.abd_inspect_active
@@ -976,6 +1129,10 @@ impl Driver for LivePlayer {
             self.round += 1;
             // (The next round's folders are shuffled as its start, and its navis are new; so are its layers.)
             self.arranged = [ChipDraw::Shuffled; 2];
+            self.catalog_applied = false;
+            if let Some(state) = &mut self.catalog {
+                state.reset_round();
+            }
             self.dark_invs_active = false;
             self.abd_inspect_active = false;
             self.abd_inspect_press_a = false;
@@ -992,7 +1149,7 @@ impl Driver for LivePlayer {
     /// (A set changed by a training session's options is no match's: it
     /// isn't recorded.)
     fn record(&mut self) -> bool {
-        self.ticks == 0 && self.training == Training::default()
+        self.ticks == 0 && self.training == Training::default() && self.catalog.is_none()
     }
 
     fn live(&self) -> Option<&LivePlayer> {
@@ -2611,5 +2768,208 @@ mod tests {
             assert!(!b.is_stopped(), "leaving ABD Inspect must not stop");
         }
         assert_ne!(b.stats[1].form, darksoul, "leaving ABD Inspect must revert Dark Soul");
+    }
+
+    /// Practice all-chips (`*`) catalog:
+    /// - deals chips in order with `*` code across >30 chips and wraps cleanly;
+    /// - auto-expands hand slots to full capacity (10 in EXE2–6, 15 in EXE1);
+    /// - allows direct Program Advance and Dark Chip usage (even on Light MegaMan);
+    /// - `Keep` mode retains the same window across turns;
+    /// - disabling restores the original folder, and `record()` stays false while enabled.
+    #[test]
+    fn practice_chip_catalog_sequential_keep_pa_and_dark_across_games() {
+        let step_prepared = |live: &mut LivePlayer, b: &mut Battle, input: PlayerTick| {
+            live.prepare(b);
+            step(live, b, input)
+        };
+        // 1) EXE6: verify 35-chip virtual queue (> FOLDER_SIZE), sequential advance, wrap, Keep mode, and PA direct cast.
+        let content6 = saito_match::testing::exe6_content();
+        let m6 = long_match(&content6);
+        let pa_key = content6.defs.chips.iter().find(|d| d.record.class == saito_battle::content::ChipClass::ProgramAdvance).expect("EXE6 PA").key.clone();
+        let pa6 = content6.defs.chip_by_key(&pa_key).unwrap();
+        let mut list6: Vec<ChipHandle> = (0..content6.defs.chips.len() as u16)
+            .map(ChipHandle)
+            .filter(|&id| content6.chip(id).class == saito_battle::content::ChipClass::Standard && saito_match::ids::in_game(&content6, "exe6", &content6.defs.chip(id).key))
+            .take(34)
+            .collect();
+        list6.insert(0, pa6);
+        assert_eq!(list6.len(), 35);
+
+        let cat6 = ChipCatalog { chips: list6.clone(), cursor: 0, advance: CatalogAdvance::Sequential };
+        let mut live = LivePlayer::against(Set::of(&content6, &m6, 7), Opponent::default(), 9)
+            .with_training(Training { full_gauge: true, ..Training::default() })
+            .with_chip_catalog(Some(cat6));
+        assert!(!live.record(), "catalog sessions must not be recorded");
+        let mut b = live.start();
+
+        // Advance to Turn 1 custom screen Choosing phase.
+        while !(b.round.mode == mode::CUSTOM
+            && b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase == Phase::Choosing))
+        {
+            step_prepared(&mut live, &mut b, PlayerTick::default());
+        }
+        let s1 = b.custom.sides[0].screen.as_ref().unwrap();
+        assert_eq!(s1.hand_size, 10, "EXE6 auto-expands to 10 slots");
+        assert_eq!(s1.chip_in(0, &b.custom.sides[0].folder), Some(FolderChip::new(pa6, ChipCode::ASTERISK)));
+        assert_eq!(s1.chip_in(9, &b.custom.sides[0].folder), Some(FolderChip::new(list6[9], ChipCode::ASTERISK)));
+
+        // Pick 5 chips (slots 0..5, including direct PA at slot 0) and confirm OK.
+        let mut pick_step = 0usize;
+        while b.round.mode == mode::CUSTOM {
+            let tick = if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase == Phase::Choosing) {
+                let choice = if pick_step < 5 {
+                    let c = ScreenChoice::Pick(pick_step as u8);
+                    pick_step += 1;
+                    Some(c)
+                } else {
+                    Some(ScreenChoice::Ok)
+                };
+                PlayerTick::default().with_choice(choice)
+            } else {
+                PlayerTick::default()
+            };
+            step_prepared(&mut live, &mut b, tick);
+        }
+        assert_eq!(b.hands[0].ids[0], Some(pa6), "direct PA chip enters hand without forming recipe");
+        // Verify cursor advanced by 5 after leaving custom screen.
+        live.prepare(&mut b);
+        assert_eq!(live.chip_catalog().unwrap().cursor, 5, "picked 5 chips -> cursor moves to index 5");
+
+        // Open Turn 2 custom screen (pulse L once gauge is full).
+        for tick in 0..400u32 {
+            if b.round.mode == mode::CUSTOM
+                && b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase == Phase::Choosing)
+            {
+                break;
+            }
+            let input = if b.round.mode == mode::FIGHTING && b.gauge.value >= CustomGauge::FULL && tick % 2 == 1 {
+                PlayerTick::buttons(keys::L)
+            } else {
+                PlayerTick::default()
+            };
+            step_prepared(&mut live, &mut b, input);
+        }
+        assert_eq!(b.round.mode, mode::CUSTOM);
+        let s2 = b.custom.sides[0].screen.as_ref().unwrap();
+        assert_eq!(s2.chip_in(0, &b.custom.sides[0].folder), Some(FolderChip::new(list6[5], ChipCode::ASTERISK)));
+
+        // Switch to Keep mode from index 33 (testing wraparound across 35 chips: 33, 34, 0, 1...).
+        live.set_chip_catalog(
+            Some(ChipCatalog { chips: list6.clone(), cursor: 33, advance: CatalogAdvance::Keep }),
+            &mut b,
+        );
+        // Exit Turn 2 custom screen, then open Turn 3 -> Keep mode deals 33, 34, 0...
+        while b.round.mode == mode::CUSTOM {
+            let input = ok_tick(&b, 0, b.round.ticks);
+            step_prepared(&mut live, &mut b, input);
+        }
+        for tick in 0..400u32 {
+            if b.round.mode == mode::CUSTOM
+                && b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase == Phase::Choosing)
+            {
+                break;
+            }
+            let input = if b.round.mode == mode::FIGHTING && b.gauge.value >= CustomGauge::FULL && tick % 2 == 1 {
+                PlayerTick::buttons(keys::L)
+            } else {
+                PlayerTick::default()
+            };
+            step_prepared(&mut live, &mut b, input);
+        }
+        let s3 = b.custom.sides[0].screen.as_ref().unwrap();
+        assert_eq!(s3.chip_in(0, &b.custom.sides[0].folder), Some(FolderChip::new(list6[33], ChipCode::ASTERISK)));
+        assert_eq!(s3.chip_in(1, &b.custom.sides[0].folder), Some(FolderChip::new(list6[34], ChipCode::ASTERISK)));
+        assert_eq!(s3.chip_in(2, &b.custom.sides[0].folder), Some(FolderChip::new(list6[0], ChipCode::ASTERISK)));
+        // Pick slot 0 and confirm -> Keep mode must keep cursor at 33!
+        let mut picked = false;
+        while b.round.mode == mode::CUSTOM {
+            let tick = if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase == Phase::Choosing) {
+                if !picked {
+                    picked = true;
+                    PlayerTick::default().with_choice(Some(ScreenChoice::Pick(0)))
+                } else {
+                    PlayerTick::default().with_choice(Some(ScreenChoice::Ok))
+                }
+            } else {
+                PlayerTick::default()
+            };
+            step_prepared(&mut live, &mut b, tick);
+        }
+        live.prepare(&mut b);
+        assert_eq!(live.chip_catalog().unwrap().cursor, 33, "Keep mode preserves cursor after picking");
+
+        // Disabling catalog restores original folder and clears unrestricted_chips.
+        live.set_chip_catalog(None, &mut b);
+        assert!(!b.custom.sides[0].unrestricted_chips);
+        assert_eq!(b.custom.sides[0].folder, b.setup.players[0].folder);
+
+        // 2) EXE5: Light MegaMan can directly deal & cast a Dark Chip without fizzling into Invalid!
+        let content5 = saito_match::testing::exe5_content();
+        let m5 = saito_match::pick::live(&content5, "exe5", 7, None).unwrap();
+        let drksword5 = content5.defs.chip_by_key("drksword").unwrap();
+        let invalid5 = content5.defs.chip_by_key("invalid").unwrap();
+        let mut live5 = LivePlayer::against(Set::of(&content5, &m5, 7), Opponent::default(), 9)
+            .with_chip_catalog(Some(ChipCatalog { chips: vec![drksword5], cursor: 0, advance: CatalogAdvance::Keep }));
+        let mut b5 = live5.start();
+        while !(b5.round.mode == mode::CUSTOM
+            && b5.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase == Phase::Choosing))
+        {
+            step_prepared(&mut live5, &mut b5, PlayerTick::default());
+        }
+        assert_eq!(b5.custom.sides[0].screen.as_ref().unwrap().hand_size, 10);
+        let mut picked5 = false;
+        while b5.round.mode == mode::CUSTOM {
+            let tick = if b5.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase == Phase::Choosing) {
+                if !picked5 {
+                    picked5 = true;
+                    PlayerTick::default().with_choice(Some(ScreenChoice::Pick(0)))
+                } else {
+                    PlayerTick::default().with_choice(Some(ScreenChoice::Ok))
+                }
+            } else {
+                PlayerTick::default()
+            };
+            step_prepared(&mut live5, &mut b5, tick);
+        }
+        assert_eq!(b5.hands[0].ids[0], Some(drksword5));
+        // Pulse A in fight to cast DarkSword — must NOT be replaced with `invalid5`!
+        let mut cast_chip = None;
+        for tick in 0..240u32 {
+            let input = if b5.round.mode == mode::FIGHTING && cast_chip.is_none() && tick % 2 == 1 {
+                PlayerTick::buttons(keys::A)
+            } else {
+                PlayerTick::default()
+            };
+            step_prepared(&mut live5, &mut b5, input);
+            if let Some(r) = b5.player(0)
+                && let Some(c) = b5.actors.get(b5.objects.get(r).actor.unwrap()).attack.chip
+            {
+                cast_chip = Some(c);
+                break;
+            }
+        }
+        assert_eq!(cast_chip, Some(drksword5), "EXE5 Light MegaMan must cast DarkSword directly without fizzling");
+        assert_ne!(cast_chip, Some(invalid5));
+
+        // 3) EXE1: auto-expands to full 15 chip slots (3 rows) with `*` code.
+        let content1 = saito_match::testing::exe1_content();
+        let m1 = saito_match::pick::live(&content1, "exe1", 7, None).unwrap();
+        let chips1: Vec<ChipHandle> = (0..content1.defs.chips.len() as u16)
+            .map(ChipHandle)
+            .filter(|&id| content1.chip(id).class != saito_battle::content::ChipClass::Special && saito_match::ids::in_game(&content1, "exe1", &content1.defs.chip(id).key))
+            .take(15)
+            .collect();
+        assert_eq!(chips1.len(), 15);
+        let mut live1 = LivePlayer::against(Set::of(&content1, &m1, 7), Opponent::default(), 9)
+            .with_chip_catalog(Some(ChipCatalog { chips: chips1.clone(), cursor: 0, advance: CatalogAdvance::Sequential }));
+        let mut b1 = live1.start();
+        while !(b1.round.mode == mode::CUSTOM
+            && b1.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase == Phase::Choosing))
+        {
+            step_prepared(&mut live1, &mut b1, PlayerTick::default());
+        }
+        let s1 = b1.custom.sides[0].screen.as_ref().unwrap();
+        assert_eq!(s1.hand_size, 15, "EXE1 auto-expands to 15 slots across 3 rows");
+        assert_eq!(s1.chip_in(16, &b1.custom.sides[0].folder), Some(FolderChip::new(chips1[14], ChipCode::ASTERISK)));
     }
 }

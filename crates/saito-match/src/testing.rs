@@ -62,6 +62,12 @@ pub fn exe2_content() -> Arc<Content> {
     EXE2.get_or_init(|| Arc::new(defined(&["exe2"]).unwrap_or_else(|e| panic!("content/exe2: {e}")))).clone()
 }
 
+/// content/'s EXE1, defined once per test process.
+pub fn exe1_content() -> Arc<Content> {
+    static EXE1: OnceLock<Arc<Content>> = OnceLock::new();
+    EXE1.get_or_init(|| Arc::new(defined(&["exe1"]).unwrap_or_else(|e| panic!("content/exe1: {e}")))).clone()
+}
+
 /// The rulesets of `game` (exe2..exe6) on its content above, read
 /// once per test process.
 pub fn rulesets(game: &str) -> Arc<crate::ruleset::Rulesets> {
