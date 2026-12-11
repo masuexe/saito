@@ -40,6 +40,7 @@ return {
     steps = {
         keys = { "right", "left", "up", "down" },
         confused = { up = "down", down = "up", left = "right", right = "left" },
+        confused_random = true,
         idle_checks_target = true,
         bug = { stat = "move_bug", confused = 180 },
     },

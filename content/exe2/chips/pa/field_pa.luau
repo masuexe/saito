@@ -1,12 +1,14 @@
 --!strict
 
 local S = require("./shared")
+local api = S.api
 local collision = S.collision
 local dimming_chips = S.dimming_chips
 local hitbox = S.hitbox
 local looks = S.looks
 local navi_helpers = S.navi_helpers
 local panels = S.panels
+local poltrgst = require("../../lib/poltrgst")
 local regions = S.regions
 local sparks = S.sparks
 local DRAIN_ELEMENT = S.DRAIN_ELEMENT
@@ -26,9 +28,10 @@ local spawn_rising_puff = S.spawn_rising_puff
 --    `3 x 60f + 30f ("0" anim 4, SFX 0x8B) = 210f` countdown -> `500` Null `collision.attack` (`hit_mod = 3`)
 --    across all panels currently owned by `(me.panel_x, me.panel_y)`'s side!
 -- =============================================================================
-type TimeBomPlusState = { sub: number, ticks: number, owner_side: number }
+type TimeBomPlusState = { sub: number, ticks: number, owner_side: number } & poltrgst.PoltrgstState
 
 local function timebom_plus_destroy(me: Object)
+    poltrgst.cleanup(me.state)
     if me.has_collision then
         me.collision:set_region(nil)
     end
@@ -37,7 +40,10 @@ local function timebom_plus_destroy(me: Object)
     obstacle.unregister(me)
     if me.hp == 0 then
         battle.play_sound(SFX.blast)
-        battle.effect(me.pos, FX.blast)
+        local fx = battle.effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x10_0000)), FX.blast)
+        if fx and battle.dimmed() then
+            fx.run_while_dimmed = true
+        end
     end
     me.visible = false
     me:set_lifecycle("destroy")
@@ -122,7 +128,7 @@ TIMEBOM_PLUS_ACTIONS[8] = TIMEBOM_PLUS_ACTIONS[6]
 local TIMEBOM_PLUS_OBJ = new.kind {
     id = "pa/timebom-plus-bomb",
     pool = "attack",
-    state = { sub = "u8", ticks = "u16", owner_side = "u8" },
+    state = poltrgst.mixin({ sub = "u8", ticks = "u16", owner_side = "u8" }),
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -132,6 +138,7 @@ local TIMEBOM_PLUS_OBJ = new.kind {
                 return
             end
             me.visible = true
+            me.run_while_dimmed = true
             local sp = me.sprite
             sp:load(SPR.timebomb_plus)
             sp.palette = 0
@@ -165,6 +172,21 @@ local TIMEBOM_PLUS_OBJ = new.kind {
         elseif l == "update" then
             me.visible = true
             me.sprite.white = false
+            local s = me.state :: TimeBomPlusState
+            local can_lift = me.action ~= 0 and me.action ~= 2
+            if s.pg_phase > 0 or (can_lift and battle.dimmed() and api.poltrgst_active() and me.hp > 0) then
+                if s.pg_phase == 0 and me.has_collision then
+                    me.collision:remove()
+                end
+                if poltrgst.step(me, s, can_lift, function(obj: Object)
+                    timebom_plus_destroy(obj)
+                end) then
+                    if me.lifecycle ~= "destroy" then
+                        me:update_sprite_while_dimmed()
+                    end
+                    return
+                end
+            end
             obstacle.take_hits(me)
             me:hit_spark()
             if not battle.time_up() and not battle.dimmed() then
@@ -181,6 +203,7 @@ local TIMEBOM_PLUS_OBJ = new.kind {
                 me.collision:present()
             end
         else
+            poltrgst.cleanup(me.state)
             me:destroy()
         end
     end,
@@ -414,7 +437,10 @@ local HVYSTAMP_CTRL = new.kind {
 local POISPHAR_FALL_HEIGHT = 0xA0_0000
 local POISPHAR_FALL_SPEED = 0x08_0000
 
+type PoisPharState = poltrgst.PoltrgstState
+
 local function poisphar_destroy(me: Object)
+    poltrgst.cleanup(me.state)
     if me.has_collision then
         me.collision:set_region(nil)
     end
@@ -423,7 +449,10 @@ local function poisphar_destroy(me: Object)
     obstacle.unregister(me)
     -- AE2E `Atk75` (`0x080B53CA..0x080B53DE`): `SFX 0x76` + `Eff00[0x00]` explosion at `z + 16`.
     battle.play_sound(SFX.blast)
-    battle.effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x10_0000)), FX.blast)
+    local fx = battle.effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x10_0000)), FX.blast)
+    if fx and battle.dimmed() then
+        fx.run_while_dimmed = true
+    end
     me.visible = false
     me:set_lifecycle("destroy")
 end
@@ -495,6 +524,7 @@ local POISPHAR_ACTIONS: { [number]: (Object) -> () } = {
 local POISPHAR_OBJ = new.kind {
     id = "pa/poisphar-statue",
     pool = "attack",
+    state = poltrgst.mixin({}),
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -504,6 +534,7 @@ local POISPHAR_OBJ = new.kind {
                 return
             end
             me.visible = true
+            me.run_while_dimmed = true
             local sp = me.sprite
             sp:load(SPR.pharaohman)
             sp.shadow = "ground"
@@ -536,6 +567,21 @@ local POISPHAR_OBJ = new.kind {
         elseif l == "update" then
             me.visible = true
             me.sprite.white = false
+            local s = me.state :: PoisPharState
+            local can_lift = me.action ~= 0 and me.action ~= 2
+            if s.pg_phase > 0 or (can_lift and battle.dimmed() and api.poltrgst_active() and me.hp > 0) then
+                if s.pg_phase == 0 and me.has_collision then
+                    me.collision:remove()
+                end
+                if poltrgst.step(me, s, can_lift, function(obj: Object)
+                    poisphar_destroy(obj)
+                end) then
+                    if me.lifecycle ~= "destroy" then
+                        me:update_sprite_while_dimmed()
+                    end
+                    return
+                end
+            end
             obstacle.take_hits(me, "keeps_damage")
             me:hit_spark()
             obstacle.tick_lifetime(me)
@@ -555,6 +601,7 @@ local POISPHAR_OBJ = new.kind {
                 me.collision:present()
             end
         else
+            poltrgst.cleanup(me.state)
             me:destroy()
         end
     end,

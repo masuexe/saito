@@ -35,6 +35,8 @@ type CloudObjState = {
     sfx_ticks: number,
     row_dir: number,
     last_row: number,
+    claimed_col: number,
+    row_hit_armed: boolean,
 }
 type MeteorRodState = { shots_left: number, interval: number, wait: number, init_hp: number, blink_ticks: number, anim_ticks: number }
 type MeteorFallState = { run_dim: boolean, tick: number, tx: number, ty: number }
@@ -71,22 +73,18 @@ local SUMMON_PLACE_CTRL = new.kind {
                 local tx, ty = s.tx, s.ty
                 local word = dimming_chips.damage_plus(me, s.bonus)
                 if s.which == 0 then
-                    -- AE2E `DimChip09_Satellite` (`0x080C3BF8`): spawn `Atk33`, `SFX 0x92`, hold `30`f!
-                    if field.valid(tx, ty) then
-                        local o = battle.spawn(SATELIT_OBJ)
-                        if o then
-                            o.panel_x, o.panel_y = tx, ty
-                            o.alliance, o.flip = me.alliance, me.flip
-                            o.element = 3
-                            o:set_damage_word(word)
-                            o.run_while_dimmed = true
-                            ;(o.state :: SatelitObjState).tier = s.tier
-                            obstacle.register(o, me.alliance, 1)
-                        end
-                        battle.play_sound(TRANSFORM_SOUND)
-                    else
-                        battle.play_sound(FIZZLE_SHOT_SOUND)
+                    -- AE2E `DimChip09_Satellite` (`0x080C3BF8`): always spawn `Atk33` (even OOB), `SFX 0x92`, hold `30`f!
+                    local o = battle.spawn(SATELIT_OBJ)
+                    if o then
+                        o.panel_x, o.panel_y = tx, ty
+                        o.alliance, o.flip = me.alliance, me.flip
+                        o.element = 3
+                        o:set_damage_word(word)
+                        o.run_while_dimmed = true
+                        ;(o.state :: SatelitObjState).tier = s.tier
+                        obstacle.register(o, me.alliance, 1)
                     end
+                    battle.play_sound(TRANSFORM_SOUND)
                     me.timer = 30
                 elseif s.which == 1 then
                     -- AE2E `DimChip23_Remobit` (`0x080C5D20`): spawn `Atk6D` (drops 20f, shakes `(2, 30)`), hold `90`f!
@@ -125,25 +123,22 @@ local SUMMON_PLACE_CTRL = new.kind {
                     end
                     me.timer = 30
                 else
-                    -- AE2E `DimChip07_MeteorRod` (`0x080C3A28`): spawn `Atk30`, `SFX 0x92`, hold `30`f so 13f summon completes dimmed!
-                    if field.valid(tx, ty) and field.check(tx, ty, panels.SOLID, panels.OCCUPIED) then
-                        local o = battle.spawn(METEOR_ROD_OBJ)
-                        if o then
-                            o.panel_x, o.panel_y = tx, ty
-                            o.alliance, o.flip = me.alliance, me.flip
-                            o.element = 1
-                            o:set_damage_word(word)
-                            o.run_while_dimmed = true
-                            local ms = o.state :: MeteorRodState
-                            ms.shots_left = s.shots
-                            ms.interval = s.interval
-                            ms.init_hp = s.hp
-                            obstacle.register(o, me.alliance, 1)
-                        end
-                        battle.play_sound(TRANSFORM_SOUND)
-                    else
-                        battle.play_sound(FIZZLE_SHOT_SOUND)
+                    -- AE2E `DimChip07_MeteorRod` (`0x080C3A28`): always spawn `Atk30` with `SFX 0x92`, hold `30`f;
+                    -- `Atk30` materializes `13`f (`anim 0`) and vanishes silently if OOB/hole/occupied!
+                    local o = battle.spawn(METEOR_ROD_OBJ)
+                    if o then
+                        o.panel_x, o.panel_y = tx, ty
+                        o.alliance, o.flip = me.alliance, me.flip
+                        o.element = 1
+                        o:set_damage_word(word)
+                        o.run_while_dimmed = true
+                        local ms = o.state :: MeteorRodState
+                        ms.shots_left = s.shots
+                        ms.interval = s.interval
+                        ms.init_hp = s.hp
+                        obstacle.register(o, me.alliance, 1)
                     end
+                    battle.play_sound(TRANSFORM_SOUND)
                     me.timer = 30
                 end
                 s.stage = 1
@@ -240,6 +235,11 @@ local METEORS_CTRL = new.kind {
             if t > 0 then
                 return
             end
+            if s.spawned >= 30 then
+                -- Wait `10`f after 30th spawn before starting `90`f linger (`10 + 90 = 100`f total)!
+                s.linger = 90
+                return
+            end
             me.timer = 10
             local tx, ty, ncol, nrow = next_meteor_panel(me.alliance, s.col, s.row)
             s.col, s.row = ncol, nrow
@@ -258,9 +258,6 @@ local METEORS_CTRL = new.kind {
                 m.run_while_dimmed = true
                 m:set_damage_word(dimming_chips.damage_plus(me, s.bonus))
                 ;(m.state :: MeteorFallState).run_dim = true
-            end
-            if s.spawned >= 30 then
-                s.linger = 90 -- AE2E `0x080C6902`: 90f (`0x5A`) linger after 30th meteor
             end
         end,
     },

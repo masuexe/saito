@@ -1303,7 +1303,7 @@ mod tests {
         let setup = |element: u8| {
             let (mut b, [h, r]) = fight(HitTest { element_5_bypasses_guard: true, ..tests()[0] });
             let mut c = (*b.content).clone();
-            c.rules_mut().push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0, actor_left: 0 });
+            c.rules_mut().push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0, actor_left: 0, obstacles_only: false });
             b.content = Arc::new(c);
             b.collision.get_mut(r).f1 |= f1::GUARD;
             b.collision.get_mut(h).self_flags = 0x8000_0400;

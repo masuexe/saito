@@ -1044,12 +1044,13 @@ fn step_from(p: PanelPos, dx: i8, dy: i8) -> Option<PanelPos> {
 /// slide's bounds; `sub_800F50C` for a knockback).
 fn can_enter(b: &Battle, r: ObjectRef, kind: Slide, to: Option<PanelPos>) -> bool {
     let Some(p) = to else { return false };
+    let blockers = if b.game_rules().obstacle_slide_enters_bodies { 0x0080_0000 } else { SLIDE_BLOCKERS };
     let (require, forbid) = match (kind, b.objects.get(r).slide_bounds) {
         (Slide::KnockedBack, _) => (pflags::SOLID, b.game_rules().panels.occupied_mask),
-        (Slide::Bounded, SlideBounds::Anywhere) => (pflags::SOLID, SLIDE_BLOCKERS),
+        (Slide::Bounded, SlideBounds::Anywhere) => (pflags::SOLID, blockers),
         // byte_800F588.
-        (Slide::Bounded, SlideBounds::Area(1)) => (pflags::SOLID | pflags::ALLIANCE_1, SLIDE_BLOCKERS),
-        (Slide::Bounded, SlideBounds::Area(_)) => (pflags::SOLID, SLIDE_BLOCKERS | pflags::ALLIANCE_1),
+        (Slide::Bounded, SlideBounds::Area(1)) => (pflags::SOLID | pflags::ALLIANCE_1, blockers),
+        (Slide::Bounded, SlideBounds::Area(_)) => (pflags::SOLID, blockers | pflags::ALLIANCE_1),
     };
     b.field.check(p.x, p.y, require, forbid)
 }
@@ -1338,7 +1339,7 @@ mod tests {
                 table: vec![Default::default(); 6],
                 read_pushes: false,
             };
-            r.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0x0008_0000, actor_left: 0x0000_0080 });
+            r.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0x0008_0000, actor_left: 0x0000_0080, obstacles_only: false });
         }
         let c = Arc::new(c);
         let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&c));

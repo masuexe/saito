@@ -3,6 +3,7 @@
 local collision = require("../../rules/collision")
 local crack = require("../../lib/crack")
 local hitbox = require("../../lib/hitbox")
+local poltrgst = require("../../lib/poltrgst")
 local regions = require("@exelib/regions")
 local sparks = require("../../lib/sparks")
 local panels = require("@exelib/panels")
@@ -56,9 +57,9 @@ end
 
 local function satelit_orbit_pos(cx: number, cy: number, angle: number): (number, number)
     local idx = bit32.rshift(bit32.band(angle, 0x00FFFFFF), 16)
-    -- AE2E `0x080AC072..0x080AC086`: `x = cx + ((cos * 24 << 16) >> 8) * 0x1AA >> 8`, `y = cy - ((sin * 24 << 16) >> 8)`.
+    -- AE2E `0x08000DE4` / `0x080AC072..0x080AC086`: clockwise orbit (`+sin` in screen +Y down).
     local ox = int.i32(math.floor((gba_cos(idx) * 24 * 0x1AA) / 256) * 256)
-    local oy = int.i32(-gba_sin(idx) * 24 * 256)
+    local oy = int.i32(gba_sin(idx) * 24 * 256)
     return int.i32(cx + ox), int.i32(cy + oy)
 end
 
@@ -66,7 +67,7 @@ local function gba_orbit_angle(dx: number, dy: number): number
     local best_a, best_dot = 0, -0x7FFFFFFF
     local px, py = dx // 0x10000, dy // 0x10000
     for a = 0, 255 do
-        local dot = gba_cos(a) * px - gba_sin(a) * py
+        local dot = gba_cos(a) * px + gba_sin(a) * py
         if dot > best_dot then
             best_dot = dot
             best_a = a
@@ -86,6 +87,26 @@ type SatelitObjState = {
     cy: number,
 }
 
+local function satelit_try_orbit(me: Object, s: SatelitObjState, c: Collision, old_px: number, old_py: number, cur_px: number, cur_py: number): boolean
+    if field.valid(cur_px, cur_py) and bit32.btest(field.flags(cur_px, cur_py), 0x0080_0000) then
+        local ocx, ocy = field.center(cur_px, cur_py)
+        local px0, py0 = field.center(old_px, old_py)
+        s.cx, s.cy = ocx, ocy
+        s.angle = gba_orbit_angle(px0 - ocx, py0 - ocy)
+        local tx, ty = satelit_orbit_pos(ocx, ocy, s.angle)
+        s.vx = int.i32((tx - me.pos.x) // 8)
+        s.vy = int.i32((ty - me.pos.y) // 8)
+        s.slide_ticks = 8
+        me.timer = 300
+        me.panel_x, me.panel_y = old_px, old_py
+        c.panel_x, c.panel_y = old_px, old_py
+        s.mode = 2
+        return true
+    end
+    c.panel_x, c.panel_y = cur_px, cur_py
+    return false
+end
+
 local SATELIT_OBJ = new.kind {
     id = "field/satellite-orbiter",
     pool = "attack",
@@ -102,7 +123,7 @@ local SATELIT_OBJ = new.kind {
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if battle.over() then
                 obstacle.unregister(me)
                 me:free()
                 return
@@ -133,10 +154,13 @@ local SATELIT_OBJ = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack_object, collision.everything, 3)
+            -- AE2E `Atk33`: immune to own-side attacks (`hit_by_other_side`), NOT dim-active (`self=0x19` lacks `0x00010000`).
+            me:setup_collision(collision.attack_object, collision.hit_by_other_side, 3)
             me.collision:set_hit_effect(sparks.elec)
             me.collision:set_region(regions.single)
-            me.collision:present()
+            if not battle.dimmed() then
+                me.collision:present()
+            end
             local fx = battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), WARP_APPEAR_FX)
             if fx then
                 fx.run_while_dimmed = true
@@ -152,23 +176,29 @@ local SATELIT_OBJ = new.kind {
                 -- AE2E `0x080ABEAC`: hitting a target disables collision until panel transition (no self-destruct!).
                 c:set_region(nil)
             end
-            if me:take_damage(0) < 0 then
+            if bit32.btest(raw_flags, 0x02) then
+                -- Saito Break bit `0x02` instant-kills Satelit with `SFX 0x76` + `BLAST_FX`!
+                me.hp = 0
+            elseif me:take_damage(0) < 0 then
                 me.hp = 0
             end
             me:hit_spark()
-            if battle.over() or me.hp <= 0 or bit32.btest(raw_flags, 0x40) then
+            if battle.over() or me.hp <= 0 then
                 c:set_region(nil)
                 obstacle.unregister(me)
                 if me.hp <= 0 then
                     battle.play_sound(BLAST_SOUND)
-                    battle.effect(me.pos, BLAST_FX)
+                    local fx = battle.effect(me.pos, BLAST_FX)
+                    if fx and battle.dimmed() then
+                        fx.run_while_dimmed = true
+                    end
                 end
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
             if battle.dimmed() then
-                c:present()
+                -- Do NOT present collision during dimming (`self=0x19` lacks dim-active bit `0x00010000`).
                 return
             end
             local s = me.state :: SatelitObjState
@@ -198,21 +228,7 @@ local SATELIT_OBJ = new.kind {
                 if cur_px ~= old_px or cur_py ~= old_py then
                     c:set_region(regions.single)
                     -- AE2E `0x0808CE04`: neutral obstacle (`0x0080_0000` in Saito) triggers 300f orbit!
-                    if field.valid(cur_px, cur_py) and bit32.btest(field.flags(cur_px, cur_py), 0x0080_0000) then
-                        local ocx, ocy = field.center(cur_px, cur_py)
-                        local px0, py0 = field.center(old_px, old_py)
-                        s.cx, s.cy = ocx, ocy
-                        s.angle = gba_orbit_angle(px0 - ocx, py0 - ocy)
-                        local tx, ty = satelit_orbit_pos(ocx, ocy, s.angle)
-                        s.vx = int.i32((tx - me.pos.x) // 8)
-                        s.vy = int.i32((ty - me.pos.y) // 8)
-                        s.slide_ticks = 8
-                        me.timer = 300
-                        me.panel_x, me.panel_y = old_px, old_py
-                        s.mode = 2
-                    else
-                        c.panel_x, c.panel_y = cur_px, cur_py
-                    end
+                    satelit_try_orbit(me, s, c, old_px, old_py, cur_px, cur_py)
                 end
                 if field.valid(me.panel_x, me.panel_y) then
                     field.highlight(me.panel_x, me.panel_y)
@@ -228,24 +244,28 @@ local SATELIT_OBJ = new.kind {
                     s.mode = 3
                 end
             else
-                -- AE2E `0x080AC05C`: 300f elliptical orbit around obstacle, departing with `Eff00[0x16]`.
+                -- AE2E `0x080AC05C`: 300f elliptical orbit around obstacle, chaining onto a 2nd neutral obstacle if encountered!
                 s.angle = bit32.band(s.angle + (SATELIT_ORBIT_STEP[tier] or 0x01B4E8), 0x00FFFFFF)
                 local ox, oy = satelit_orbit_pos(s.cx, s.cy, s.angle)
                 me.pos = Vec3.new(ox, oy, 0)
                 local old_px, old_py = me.panel_x, me.panel_y
                 me:set_panel_from_coordinates()
-                if me.panel_x ~= old_px or me.panel_y ~= old_py then
+                local cur_px, cur_py = me.panel_x, me.panel_y
+                local chained = false
+                if cur_px ~= old_px or cur_py ~= old_py then
                     c:set_region(regions.single)
-                    c.panel_x, c.panel_y = me.panel_x, me.panel_y
+                    chained = satelit_try_orbit(me, s, c, old_px, old_py, cur_px, cur_py)
                 end
-                me.timer -= 1
-                if me.timer <= 0 then
-                    c:set_region(nil)
-                    obstacle.unregister(me)
-                    battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), WARP_DEPART_FX)
-                    me.visible = false
-                    me:set_lifecycle("destroy")
-                    return
+                if not chained then
+                    me.timer -= 1
+                    if me.timer <= 0 then
+                        c:set_region(nil)
+                        obstacle.unregister(me)
+                        battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x20_0000), WARP_DEPART_FX)
+                        me.visible = false
+                        me:set_lifecycle("destroy")
+                        return
+                    end
                 end
                 if field.valid(me.panel_x, me.panel_y) then
                     field.highlight(me.panel_x, me.panel_y)
@@ -531,12 +551,27 @@ local REMOBIT_ANTENNA_OBJ = new.kind {
     end,
 }
 
-type RemobitBoxState = { tier: number, drop_ticks: number }
+type RemobitBoxState = { tier: number, drop_ticks: number } & poltrgst.PoltrgstState
+
+local function destroy_remobit_box_blast(me: Object, s: RemobitBoxState)
+    poltrgst.cleanup(s)
+    if me.has_collision then
+        me.collision:set_region(nil)
+    end
+    obstacle.unregister(me)
+    battle.play_sound(BLAST_SOUND)
+    local fx = battle.effect(me.pos, BLAST_FX)
+    if fx and battle.dimmed() then
+        fx.run_while_dimmed = true
+    end
+    me.visible = false
+    me:set_lifecycle("destroy")
+end
 
 local REMOBIT_BOX_OBJ = new.kind {
     id = "field/remobit-box",
     pool = "attack",
-    state = { tier = "u8", drop_ticks = "u8" },
+    state = poltrgst.mixin({ tier = "u8", drop_ticks = "u8" }),
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -562,6 +597,7 @@ local REMOBIT_BOX_OBJ = new.kind {
             me.hp, me.max_hp = hp, hp
             me.timer = 6000
             s.drop_ticks = 20
+            s.pg_phase = 0
             if not me:create_collision() then
                 obstacle.unregister(me)
                 me:free()
@@ -579,6 +615,12 @@ local REMOBIT_BOX_OBJ = new.kind {
             c:remove()
             me.sprite.white = false
             local s = me.state :: RemobitBoxState
+            if poltrgst.step(me, s, s.drop_ticks == 0, destroy_remobit_box_blast) then
+                if me.lifecycle == "update" and me.visible then
+                    me:update_sprite_while_dimmed()
+                end
+                return
+            end
             if s.drop_ticks > 0 then
                 s.drop_ticks -= 1
                 me.pos = Vec3.new(me.pos.x, me.pos.y, s.drop_ticks * 0x08_0000)
@@ -586,15 +628,7 @@ local REMOBIT_BOX_OBJ = new.kind {
                     -- AE2E `0x080B4354..0x080B439A`: heavy landing always shakes `(2, 30)` before solid check!
                     battle.shake_camera(2, 30)
                     if not field.solid(me.panel_x, me.panel_y) then
-                        c:set_region(nil)
-                        obstacle.unregister(me)
-                        battle.play_sound(BLAST_SOUND)
-                        local fx = battle.effect(me.pos, BLAST_FX)
-                        if fx and battle.dimmed() then
-                            fx.run_while_dimmed = true
-                        end
-                        me.visible = false
-                        me:set_lifecycle("destroy")
+                        destroy_remobit_box_blast(me, s)
                         return
                     end
                     c:set_region(regions.single)
@@ -629,12 +663,7 @@ local REMOBIT_BOX_OBJ = new.kind {
             end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
-                c:set_region(nil)
-                obstacle.unregister(me)
-                battle.play_sound(BLAST_SOUND)
-                battle.effect(me.pos, BLAST_FX)
-                me.visible = false
-                me:set_lifecycle("destroy")
+                destroy_remobit_box_blast(me, s)
                 return
             end
             if battle.dimmed() then
@@ -644,6 +673,7 @@ local REMOBIT_BOX_OBJ = new.kind {
             end
             me.timer -= 1
             if me.timer <= 0 then
+                poltrgst.cleanup(s)
                 c:set_region(nil)
                 obstacle.unregister(me)
                 battle.effect(me.pos, PUFF_FX)
@@ -654,6 +684,7 @@ local REMOBIT_BOX_OBJ = new.kind {
             c:present()
             me:update_sprite()
         else
+            poltrgst.cleanup(me.state)
             me:destroy()
         end
     end,

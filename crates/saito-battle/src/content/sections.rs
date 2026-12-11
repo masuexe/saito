@@ -138,6 +138,8 @@ struct ReactionsSection {
     hit_test: super::rules::HitTest,
     obstacle_slide_bounds: bool,
     #[serde(default)]
+    obstacle_slide_enters_bodies: bool,
+    #[serde(default)]
     slide_rows: Option<[SlideVector; 6]>,
     move_direction: super::rules::MoveDirection,
     bubble_bob: [i8; 32],
@@ -487,6 +489,7 @@ impl Stated {
                 hit_modifier: r.hit_modifier.clone(),
                 hit_test: r.hit_test,
                 obstacle_slide_bounds: r.obstacle_slide_bounds,
+                obstacle_slide_enters_bodies: r.obstacle_slide_enters_bodies,
                 slide_rows: r.slide_rows,
                 move_direction: r.move_direction,
                 bubble_bob: r.bubble_bob,
@@ -633,6 +636,7 @@ impl Stated {
             hit_modifier: reactions.hit_modifier,
             hit_test: reactions.hit_test,
             obstacle_slide_bounds: reactions.obstacle_slide_bounds,
+            obstacle_slide_enters_bodies: reactions.obstacle_slide_enters_bodies,
             slide_rows: reactions.slide_rows,
             move_direction: reactions.move_direction,
             slide_speed: reactions.slide_speed,

@@ -5,6 +5,7 @@ local dimming_chips = require("@exelib/dimming")
 local hitbox = require("../../lib/hitbox")
 local land_mine = require("@exelib/mine/land_mine")
 local looks = require("@exelib/looks")
+local poltrgst = require("../../lib/poltrgst")
 local regions = require("@exelib/regions")
 local sparks = require("../../lib/sparks")
 local panels = require("@exelib/panels")
@@ -53,7 +54,7 @@ type TimeBomState = { sub: number, ticks: number, init_hp: number, tier: number 
 local TIMEBOM_OBJ = new.kind {
     id = "field/timebomb",
     pool = "attack",
-    state = { sub = "u8", ticks = "u16", init_hp = "u16", tier = "u8" },
+    state = poltrgst.mixin({ sub = "u8", ticks = "u16", init_hp = "u16", tier = "u8" }),
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -94,6 +95,19 @@ local TIMEBOM_OBJ = new.kind {
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
+            local s = me.state :: TimeBomState
+            if poltrgst.step(me, s, true, function(obj)
+                if obj.has_collision then
+                    obj.collision:set_region(nil)
+                end
+                obstacle.unregister(obj)
+                battle.effect(obj.pos, BLAST_FX)
+                battle.play_sound(BLAST_SOUND)
+                obj.visible = false
+                obj:set_lifecycle("destroy")
+            end) then
+                return
+            end
             local c = me.collision
             c:remove()
             me.sprite.white = false
@@ -102,6 +116,7 @@ local TIMEBOM_OBJ = new.kind {
             end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
+                poltrgst.cleanup(s)
                 c:set_region(nil)
                 obstacle.unregister(me)
                 battle.effect(me.pos, PUFF_FX)
@@ -113,7 +128,6 @@ local TIMEBOM_OBJ = new.kind {
                 c:present()
                 return
             end
-            local s = me.state :: TimeBomState
             s.ticks -= 1
             if s.ticks == 0 then
                 if s.sub < 2 then

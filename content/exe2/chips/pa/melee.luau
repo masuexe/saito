@@ -14,7 +14,6 @@ local SPR = S.SPR
 local LOOKS = S.LOOKS
 local FX = S.FX
 local SFX = S.SFX
-local push_target_one_panel = S.push_target_one_panel
 
 -- =============================================================================
 -- 5. LifeSrd1..3 (`290..292`): `400 / 500 / 600` Null `2x3` (`regions.wide_long`),
@@ -33,7 +32,7 @@ end
 -- =============================================================================
 -- 6. Punch (`293`): AE2E `ChipAct52_Punch` (`0x08088E52`) + `Atk 0x8D` (`0x080B848C` `sub = 3`):
 --    `6` row-traveling rocket-fist projectiles (`0c-13` `anim 1`, `8.0` px/f, `10`f apart, `SFX 0x7F`),
---    `Break + Confuse (180f) + 1-panel Knockback`, `hit_mod = 1` on all 6, `20`f lockout!
+--    `Break + Confuse (180f)` (obstacle push via `collision.pushing_break`, NO actor knockback), `hit_mod = 1` on all 6, `20`f lockout!
 -- =============================================================================
 local PUNCH_ROCKET_KIND = new.kind {
     id = "pa/punch-rocket",
@@ -70,7 +69,6 @@ local PUNCH_ROCKET_KIND = new.kind {
             c:remove()
             me:hit_spark()
             if c.hit_flags ~= 0 then
-                push_target_one_panel(me, me.panel_x, me.panel_y)
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -118,7 +116,9 @@ local PUNCH_PA_ACTION = new.action {
         s.timer += 1
         if s.hits < 6 and s.timer >= 4 and (s.timer - 4) % 10 == 0 then
             s.hits += 1
-            if s.hits > 1 then
+            if s.hits == 1 then
+                me.related1 = nil
+            else
                 battle.play_sound(SFX.charge_shot)
             end
             local sx = me.panel_x + me.facing
@@ -132,7 +132,6 @@ local PUNCH_PA_ACTION = new.action {
                 end
             end
             if s.hits == 6 then
-                me.related1 = nil
                 me:set_animation(anims.PANLOUT_END)
             end
         end

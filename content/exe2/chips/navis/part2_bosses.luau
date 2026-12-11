@@ -1,6 +1,7 @@
 --!strict
 
 local h = require("./helpers")
+local poltrgst = require("../../lib/poltrgst")
 local statuses = require("../../rules/status")
 
 local SPR, FX, SFX = h.SPR, h.FX, h.SFX
@@ -106,7 +107,7 @@ type PharaohCubeState = { dropping: boolean, slide_dir: number, slide_tick: numb
 local PHARAOH_CUBE_KIND = new.kind {
     id = "navis/pharaoh-cube",
     pool = "attack",
-    state = { dropping = "bool", slide_dir = "i8", slide_tick = "u8" },
+    state = poltrgst.mixin({ dropping = "bool", slide_dir = "i8", slide_tick = "u8" }),
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -144,17 +145,28 @@ local PHARAOH_CUBE_KIND = new.kind {
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
+            local s = me.state :: PharaohCubeState
+            if poltrgst.step(me, s, not s.dropping, function(obj)
+                if obj.has_collision then
+                    obj.collision:set_region(nil)
+                end
+                obstacle.unregister(obj)
+                h.dim_effect(obj.pos, FX.puff, obj.alliance)
+                battle.play_sound(SFX.stone_break)
+                obj.visible = false
+                obj:set_lifecycle("destroy")
+            end) then
+                return
+            end
             local c = me.collision
             c:remove()
             me.sprite.white = false
-            local s = me.state :: PharaohCubeState
             if s.dropping then
                 field.highlight(me.panel_x, me.panel_y)
                 local nz = math.max(0, int.i32(me.pos.z - 0x05_0000))
                 me.pos = Vec3.new(me.pos.x, me.pos.y, nz)
                 if nz <= 0 then
                     s.dropping = false
-                    me.run_while_dimmed = false
                     battle.shake_camera(1, 10)
                     battle.play_sound(SFX.prism_land)
                     h.dim_hitbox(me, {
@@ -181,6 +193,7 @@ local PHARAOH_CUBE_KIND = new.kind {
             end
             me:hit_spark()
             if battle.over() or me.hp <= 0 or not field.solid(me.panel_x, me.panel_y) then
+                poltrgst.cleanup(s)
                 c:set_region(nil)
                 obstacle.unregister(me)
                 h.dim_effect(me.pos, FX.puff, me.alliance)

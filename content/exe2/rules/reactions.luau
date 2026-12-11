@@ -15,9 +15,9 @@ return {
             -- 3: standard flinch + mercy flash (Cannon, Sword, Bombs, Charge Shots)
             { flinch = true, flash = true },
             -- 4: heavy stagger / knockback without mercy flash (SuperArmor resists in EXE2, `0x08085C20`)
-            { flinch = true, flash = false },
+            { flinch = true, flash = false, knockback = true },
             -- 5: heavy stagger / knockback + mercy flash (SuperArmor resists in EXE2, `0x08085C20`)
-            { flinch = true, flash = true },
+            { flinch = true, flash = true, knockback = true },
         },
     },
     push_reading = {
@@ -34,6 +34,7 @@ return {
             { dx = 0, dy = 0, panels = 0 },
         },
         obstacle_move_end = true,
+        collision_pushes = { right = 0x0400, left = 0x0800, actor_right = 0, actor_left = 0, obstacles_only = true },
     },
     hit_test = {
         float_shoe_needs_self_bit = false,
@@ -47,6 +48,7 @@ return {
     },
     move_direction = "by_side",
     obstacle_slide_bounds = false,
+    obstacle_slide_enters_bodies = true,
     request_clears = {
         attack = {},
         paralysis = { "anti_sword_triggered" },

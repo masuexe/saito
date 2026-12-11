@@ -69,6 +69,15 @@ local state: StateSchema = {
     zeta_chip = "chip",
     zeta_canon_tier = "u8",
     zeta_extra = "u16",
+    -- AE2E `mm_runtime[+0x17]`: 0 = inactive, 1 = armed (AirShoes), 2 = currently airborne over hole(s).
+    air_shoes_state = "u8",
+    -- AE2E `BattleFlagBit(col + 10)` (`0x080AF960`): bitmask (bit col) of columns occupied by a stopped RainCloud.
+    cloud_col_mask = "u8",
+    -- AE2E `DimChip3C_Poltrgst` (`0x080C7B9C`) & `ObstaclePoltrgstStateUpdate` (`0x08084D18`) shared coordination (side 0).
+    poltrgst_active = "bool",
+    poltrgst_side = "u8",
+    poltrgst_lifted = "u8",
+    poltrgst_busy = "bool",
 }
 
 local function is_sword_hit(c: Collision): boolean
@@ -278,6 +287,18 @@ local rules_def: Rules = {
                 navi:update_collision_panels()
             end
             local s = api.state(side)
+            -- AE2E `MegaManHitIntakeMain` (`0x08085B36..0x08085B60`): one-time AirShoes (`mm_runtime[+0x17]`).
+            -- `1` (armed) -> `2` upon standing over a non-solid panel; `2` -> `0` (consumed) upon returning to a solid panel.
+            if s.air_shoes_state ~= 0 then
+                local on_solid = field.solid(navi.panel_x, navi.panel_y)
+                if not on_solid and s.air_shoes_state == 1 then
+                    s.air_shoes_state = 2
+                elseif on_solid and s.air_shoes_state == 2 then
+                    s.air_shoes_state = 0
+                    navi:set_status("air_shoe", false)
+                    battle.navi(side).air_shoes = false
+                end
+            end
             -- Step-Shock (`AE2E` `0x0808342A..0x08083454`, `obj+0x2E & 0x1000`):
             -- On panel arrival (`move_complete` or panel change during forced slide),
             -- deals +10 Null damage and sets `recv_hit_mod >= 1` (flinch without mercy flash).

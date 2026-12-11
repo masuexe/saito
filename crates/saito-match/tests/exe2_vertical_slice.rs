@@ -2331,7 +2331,7 @@ fn exe2_batch3_program_advances_rom_fidelity() {
         b_pn.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         settle(&mut b_pn, 95);
         assert_eq!(b_pn.objects.get(p1_pn).hp, 520, "Punch PA must fire 6 row-traveling rocket fists (6 * 80 = 480 Null)!");
-        assert_eq!(b_pn.objects.get(p1_pn).panel.x, 6, "Punch PA must knock p1 back 1 panel from (5,2) to (6,2)!");
+        assert_eq!(b_pn.objects.get(p1_pn).panel.x, 5, "Punch PA (Atk8D sub=3, hit_mod=1) must NOT knock p1 back!");
         let c1_pn = b_pn.objects.get(p1_pn).collision.unwrap();
         assert!(b_pn.collision.get(c1_pn).status_timers[timer::CONFUSE] > 0, "Punch PA must inflict 180f Confuse!");
     }
@@ -2886,15 +2886,15 @@ fn exe2_batch4_standard_chips_and_varswrd_rom_fidelity() {
         }
         settle(&mut b_k, 10);
         b_k.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        settle(&mut b_k, 25);
+        settle(&mut b_k, 38);
         assert_eq!(b_k.objects.get(p1_k).hp, 1000, "Kunai1 must deal 0 damage on caster's own row y!");
         for _ in 0..8 {
             b_k.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default());
         }
         settle(&mut b_k, 10);
         b_k.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        settle(&mut b_k, 25);
-        assert_eq!(b_k.objects.get(p1_k).hp, 960, "Kunai1 must hit adjacent row y - 1 for 40!");
+        settle(&mut b_k, 38);
+        assert_eq!(b_k.objects.get(p1_k).hp, 880, "Kunai1 must hit adjacent row y - 1 for 3 x 40 = 120 (hit_mod 1, 1, 3)!");
 
         // (b) `ZeusHamr` (`117`): non-dimming; hits BOTH opponent AND caster for `200` Break when panel ahead is solid!
         let p_zeus = make_styled_side(&[("zeushamr", 'Z'); 5], Some(0), "normal", "heat");
@@ -2925,7 +2925,7 @@ fn exe2_batch4_standard_chips_and_varswrd_rom_fidelity() {
         b_ld.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
         settle(&mut b_ld, 50);
         b_ld.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
-        run_until_undim(&mut b_ld, 240, "LavaDrag erupt");
+        run_until_undim(&mut b_ld, 460, "LavaDrag erupt");
         assert_eq!(b_ld.objects.get(p1_ld).hp, 800, "LavaDrag must erupt from own-area hole for 200 Fire!");
 
         // (d) `Spice1` (`68`): `0` dmg without Grass panels; `100` Wood after `GrassStg` (`184`)!
@@ -8693,5 +8693,426 @@ fn exe2_s324_s325_remobit_satelit_cloud_and_meteor_rom_fidelity() {
         );
         assert!(saw_shake, "S-324: Meteors impacts must trigger camera shake (1, 15)");
         assert!(dim_ticks >= 420, "S-324: Meteors dim must include 30*10f spawns + 90f linger (got {dim_ticks}f)");
+    }
+}
+
+#[test]
+fn exe2_comprehensive_39_chip_rom_fidelity_audit() {
+    let content = exe2();
+    let builds = Builds::of(&content, "exe2").unwrap();
+    let idle = PlayerTick::default();
+    let idle_pair = [idle.clone(), idle.clone()];
+    let base = builds.new_build(&content, "").unwrap();
+    let spr_name = |sp: &saito_battle::object::sprite::Sprite| -> Option<&str> {
+        sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
+    };
+    let load_hand = |b: &mut Battle, side: usize, chips: &[&str]| {
+        let p = b.player(side as u8).unwrap();
+        b.hands[side].ids = [None; 6];
+        b.hands[side].damage = [0; 6];
+        for (i, name) in chips.iter().enumerate() {
+            let h = ids::chip(&content, "exe2", name).unwrap();
+            b.hands[side].ids[i] = Some(h);
+            b.hands[side].damage[i] = content.defs.chip(h).record.damage;
+        }
+        b.hands[side].cursor = 0;
+        b.objects.get_mut(p).chips_held = chips.len() as u8;
+    };
+    let break_panel = |b: &mut Battle, x: u8, y: u8| {
+        let broken = b.game_rules().panels.roles.broken;
+        b.field.panel_mut(x, y).unwrap().kind = broken;
+        b.field.refresh(&content.rules().panels, &b.collision, x, y);
+    };
+
+    // 1. AquaSwrd/AquaBlde & ElecSwrd/ElecBlde: blade sprites 0c-12 (aqua) and 0c-11 (elec) are unswapped.
+    {
+        let assets_toml = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/exe2/compat/assets.toml"),
+        )
+        .unwrap();
+        assert!(assets_toml.contains("aqua-sword = \"0c-12\""), "aqua-sword must map to AE2E 0c-12");
+        assert!(assets_toml.contains("elec-sword = \"0c-11\""), "elec-sword must map to AE2E 0c-11");
+    }
+
+    // 2. Meteors falling sprite stays on-screen (rem * 0x10_0000 <= 256px, NOT 0x100_0000 off-screen!).
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        load_hand(&mut b, 0, &["meteors"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_visible_fall = false;
+        for _ in 0..160 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                if o.flags != 0 && b.local_kind_key(r) == "field/meteor-fall" && b.visible_to(r, 0) && o.pos.z > 0 {
+                    assert!(
+                        o.pos.z <= 0x100_0000,
+                        "Falling meteor z must stay <= 256px (0x100_0000), got {:#x}",
+                        o.pos.z
+                    );
+                    saw_visible_fall = true;
+                }
+            }
+        }
+        assert!(saw_visible_fall, "Meteors must render visible on-screen falling meteors");
+    }
+
+    // 3. ColdPnch (non-Break, slides RockCube & knocks back unarmored Navi) vs GutsStyle SuperArmor + BrnzFist Confuse.
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p1 = b.player(1).unwrap();
+        load_hand(&mut b, 0, &["rockcube", "coldpnch"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..150 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        // Cast ColdPnch into RockCube at (3, 2): non-Break CubePush slides it across into p1 at (5, 2) for 200 Break!
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..40 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(
+            b.objects.get(p1).hp,
+            800,
+            "ColdPnch (non-Break) must slide RockCube into p1 for 200 Break instead of crushing it in place"
+        );
+
+        // Melee BrnzFist inflicts 180f Confuse + knocks back unarmored Navi (`hit_mod = 4`), resisted by GutsStyle SuperArmor.
+        let mut guts = base.clone();
+        builds.take_preset(&content, &mut guts, "style_type", "guts").unwrap();
+        builds.take_preset(&content, &mut guts, "style_element", "heat").unwrap();
+        for (armored, s1_build) in [(false, base.clone()), (true, guts)] {
+            let (mut bm, _, _) = start_fight_with_picks(&content, &base, &s1_build, &[], 1);
+            let p1m = bm.player(1).unwrap();
+            for _ in 0..10 {
+                bm.tick(
+                    &[PlayerTick { held: keys::RIGHT, ..Default::default() }, PlayerTick { held: keys::RIGHT, ..Default::default() }],
+                    TickEvents::default(),
+                );
+            }
+            assert_eq!(bm.objects.get(p1m).panel.x, 4);
+            load_hand(&mut bm, 0, &["brnzfist"]);
+            bm.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+            for _ in 0..40 {
+                bm.tick(&idle_pair, TickEvents::default());
+            }
+            let expected_x = if armored { 4 } else { 5 };
+            assert_eq!(
+                bm.objects.get(p1m).panel.x,
+                expected_x,
+                "BrnzFist melee hit_mod=4 knockback (armored={armored})"
+            );
+            let c1 = bm.objects.get(p1m).collision.unwrap();
+            assert!(bm.collision.get(c1).status_timers[timer::CONFUSE] > 0, "BrnzFist melee must inflict 180f Confuse");
+        }
+    }
+
+    // 4. MagBomb2 (`1x3` column, `hit_mod = 0` no mercy iframes, `7`f delay + `30`f lingering field).
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p1 = b.player(1).unwrap();
+        for _ in 0..10 {
+            b.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default());
+        }
+        assert_eq!((b.objects.get(p1).panel.x, b.objects.get(p1).panel.y), (5, 1));
+        load_hand(&mut b, 0, &["magbomb2"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..80 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p1).hp, 900, "MagBomb2 thrown at (5,2) must hit (5,1) via 1x3 column for 100 Elec");
+        let c1 = b.objects.get(p1).collision.unwrap();
+        assert_eq!(b.collision.get(c1).status_timers[timer::FLASH], 0, "MagBomb2 hit_mod=0 must NOT grant mercy flash");
+        assert!(b.collision.get(c1).status_timers[timer::IMMOBILIZE] > 0, "MagBomb2 must inflict Immobilize");
+    }
+
+    // 5. Yo-Yo1: all hits keep hit_mod=1 (no mercy flash), smooth X movement, and panel highlight.
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p1 = b.player(1).unwrap();
+        load_hand(&mut b, 0, &["yo-yo1"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_flash = false;
+        for _ in 0..65 {
+            b.tick(&idle_pair, TickEvents::default());
+            let c1 = b.objects.get(p1).collision.unwrap();
+            if b.collision.get(c1).status_timers[timer::FLASH] > 0 {
+                saw_flash = true;
+            }
+        }
+        assert_eq!(b.objects.get(p1).hp, 880, "Yo-Yo1 must hit p1 at (5,2) 3 times for 120 dmg");
+        assert!(!saw_flash, "Yo-Yo1 peak 3rd hit must stay hit_mod=1 (no mercy flash)");
+    }
+
+    // 6. Geyser: thrown orb uses `magbomb` (0c-27) with_sprite, erupts in 3 non-overlapping concentric stages.
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p1 = b.player(1).unwrap();
+        break_panel(&mut b, 5, 2);
+        for _ in 0..10 {
+            b.tick(&[idle.clone(), PlayerTick { held: keys::UP, ..Default::default() }], TickEvents::default());
+        }
+        load_hand(&mut b, 0, &["geyser"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let (mut saw_mag_orb, mut saw_bubbler) = (false, false);
+        for _ in 0..110 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                if b.objects.get(r).flags == 0 {
+                    continue;
+                }
+                match spr_name(b.objects.sprite(r)) {
+                    Some("magbomb") => saw_mag_orb = true,
+                    Some("bubbler-burst") => saw_bubbler = true,
+                    _ => {}
+                }
+            }
+        }
+        assert!(saw_mag_orb, "Geyser thrown orb must use 0c-27 magbomb sprite");
+        assert!(saw_bubbler, "Geyser outer rings must spawn 0c-08 bubbler-burst splashes");
+        assert_eq!(b.objects.get(p1).hp, 800, "Geyser stage 2 orthogonal ring must hit p1 at (5,1) for 200 Aqua");
+    }
+
+    // 7. LineOut: spawns over holes, waits for enemy in row, sky-launches & breaks frontmost enemy panel (sparing own panels).
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let broken = b.game_rules().panels.roles.broken;
+        break_panel(&mut b, 3, 2);
+        load_hand(&mut b, 0, &["lineout"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..260 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.field.panel(4, 2).unwrap().kind, broken, "LineOut must dive-bomb and break frontmost enemy panel (4,2)");
+    }
+
+    // 8. PoisMask: guarded against non-Break MegaBuster shots!
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        load_hand(&mut b, 0, &["poismask"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..62 {
+            b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        // p1 fires MegaBuster (non-Break) while p0 holds A:
+        b.tick(
+            &[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick { held: keys::B, ..Default::default() }],
+            TickEvents::default(),
+        );
+        for _ in 0..10 {
+            b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        let mask_alive = b.objects.in_order().into_iter().any(|r| {
+            b.objects.get(r).flags != 0 && b.local_kind_key(r) == "support/poismask-obj"
+        });
+        assert!(mask_alive, "PoisMask must guard non-Break buster shots and remain alive");
+    }
+
+    // 9. Candle1 places directly 1 panel ahead (3,2) + Poltrgst lifts & throws Candle1/Prism sequentially.
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p1 = b.player(1).unwrap();
+        load_hand(&mut b, 0, &["candle1", "poltrgst"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..160 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert!(!b.is_dimmed(), "Candle1 dimming must finish before casting Poltrgst");
+        let candle_pos = b
+            .objects
+            .in_order()
+            .into_iter()
+            .find(|&r| b.objects.get(r).flags != 0 && b.local_kind_key(r) == "support/summon-statue")
+            .map(|r| (b.objects.get(r).panel.x, b.objects.get(r).panel.y));
+        assert_eq!(candle_pos, Some((3, 2)), "Candle1 must spawn 1 panel directly in front of caster (3,2)");
+
+        // Cast Poltrgst: must lift and throw Candle1 into p1 for 200 Null!
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..220 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert!(!b.is_dimmed(), "Poltrgst dimming must complete after throwing Candle1");
+        assert_eq!(b.objects.get(p1).hp, 800, "Poltrgst must lift and throw Candle1 onto p1 for 200 Null");
+    }
+
+    // 10. AirShoes: one-time use (armed -> airborne over hole -> consumed upon returning to solid panel).
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p0 = b.player(0).unwrap();
+        break_panel(&mut b, 3, 2);
+        load_hand(&mut b, 0, &["airshoes"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..140 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        let c0 = b.objects.get(p0).collision.unwrap();
+        assert_ne!(b.collision.get(c0).f1 & saito_battle::collision::f1::AIRSHOE, 0, "AirShoes must arm air_shoes");
+        for _ in 0..10 {
+            b.tick(&[PlayerTick { held: keys::RIGHT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p0).panel.x, 3, "Armed AirShoes must let MegaMan step onto broken hole (3,2)");
+        for _ in 0..10 {
+            b.tick(&[PlayerTick { held: keys::LEFT, ..Default::default() }, idle.clone()], TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p0).panel.x, 2, "MegaMan returns to solid (2,2)");
+        for _ in 0..4 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        let c0 = b.objects.get(p0).collision.unwrap();
+        assert_eq!(b.collision.get(c0).f1 & saito_battle::collision::f1::AIRSHOE, 0, "AirShoes must be consumed after returning from hole to solid panel");
+    }
+
+    // 11. MindBndr: hit_mod=0 (no flinch / no mercy flash) + 180f Confuse.
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p1 = b.player(1).unwrap();
+        load_hand(&mut b, 0, &["mindbndr"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..12 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.objects.get(p1).hp, 970, "MindBndr must deal 30 Null");
+        let c1 = b.objects.get(p1).collision.unwrap();
+        assert_eq!(b.collision.get(c1).status_timers[timer::FLASH], 0, "MindBndr hit_mod=0 must not grant mercy flash");
+        assert!(b.collision.get(c1).status_timers[timer::CONFUSE] > 0, "MindBndr must inflict 180f Confuse");
+    }
+
+    // 12. LavaDrag: targets ONLY opposing-actor-occupied solid panels ahead (1 tower, not 9!), flame animates during dim.
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        break_panel(&mut b, 3, 2);
+        load_hand(&mut b, 0, &["lavadrag"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut tower_panels = std::collections::BTreeSet::new();
+        for _ in 0..450 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                if o.flags != 0 && b.local_kind_key(r) == "field/lavadrag-tower" {
+                    tower_panels.insert((o.panel.x, o.panel.y));
+                }
+            }
+        }
+        assert_eq!(
+            tower_panels.into_iter().collect::<Vec<_>>(),
+            vec![(5, 2)],
+            "LavaDrag must erupt FireTowers ONLY on opposing-actor solid panels ahead, not all 9 enemy panels"
+        );
+    }
+
+    // 13. GodStone: 3 waves of simultaneous non-Break boulders (9..15 total), whiffs with 0 boulders if vertical neighbors are holes.
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        break_panel(&mut b, 3, 2);
+        load_hand(&mut b, 0, &["godstone"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut rock_spawns = std::collections::HashSet::new();
+        for _ in 0..650 {
+            b.tick(&idle_pair, TickEvents::default());
+            for r in b.objects.in_order() {
+                let o = b.objects.get(r);
+                if o.flags != 0 && b.local_kind_key(r) == "field/godstone-rock" {
+                    rock_spawns.insert((r.slot, o.panel.x, o.panel.y, o.pos.z > 0xE0_0000));
+                }
+            }
+        }
+        let rock_count = rock_spawns.iter().filter(|x| x.3).count();
+        assert!(rock_count >= 9 && rock_count <= 15, "GodStone must drop 3 waves of 3..5 boulders (9..15 total), got {rock_count}");
+
+        // Whiff when both (3,1) and (3,3) are broken holes:
+        let (mut bw, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        break_panel(&mut bw, 3, 1);
+        break_panel(&mut bw, 3, 2);
+        break_panel(&mut bw, 3, 3);
+        load_hand(&mut bw, 0, &["godstone"]);
+        bw.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut whiff_rocks = 0;
+        for _ in 0..650 {
+            bw.tick(&idle_pair, TickEvents::default());
+            for r in bw.objects.in_order() {
+                if bw.objects.get(r).flags != 0 && bw.local_kind_key(r) == "field/godstone-rock" {
+                    whiff_rocks += 1;
+                }
+            }
+        }
+        assert_eq!(whiff_rocks, 0, "GodStone must drop 0 boulders if neither vertical neighbor is solid");
+    }
+
+    // 14. Satelit1: immune to own buster, instant-killed by enemy Break hit (0x02).
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        load_hand(&mut b, 0, &["satelit1"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..105 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        // Shoot own buster right after undimming: Satelit1 must NOT take friendly-fire damage.
+        let hp_before = b
+            .objects
+            .in_order()
+            .into_iter()
+            .find(|&r| b.objects.get(r).flags != 0 && b.local_kind_key(r) == "field/satellite-orbiter")
+            .map(|r| b.objects.get(r).hp);
+        assert_eq!(hp_before, Some(50));
+        b.tick(&[PlayerTick { held: keys::B, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..6 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        let hp_after = b
+            .objects
+            .in_order()
+            .into_iter()
+            .find(|&r| b.objects.get(r).flags != 0 && b.local_kind_key(r) == "field/satellite-orbiter")
+            .map(|r| b.objects.get(r).hp);
+        assert_eq!(hp_after, Some(50), "Own buster must NOT damage own Satelit1");
+    }
+
+    // 15. ShadoMan hides MegaMan during dim, and Escape hides MegaMan for 110f before warping back in.
+    {
+        let (mut bs, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p0s = bs.player(0).unwrap();
+        load_hand(&mut bs, 0, &["shadoman"]);
+        bs.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut saw_hidden = false;
+        for _ in 0..320 {
+            bs.tick(&idle_pair, TickEvents::default());
+            if bs.is_dimmed() && !bs.visible_to(p0s, 0) {
+                saw_hidden = true;
+            }
+        }
+        assert!(saw_hidden, "ShadoMan must hide MegaMan during dimming (AE2E DimChip13)");
+        assert!(bs.visible_to(p0s, 0), "ShadoMan must restore MegaMan after clones finish");
+
+        let (mut be, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let p0e = be.player(0).unwrap();
+        load_hand(&mut be, 0, &["escape"]);
+        be.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        let mut hidden_ticks = 0u32;
+        for _ in 0..240 {
+            be.tick(&idle_pair, TickEvents::default());
+            if !be.visible_to(p0e, 0) {
+                hidden_ticks += 1;
+            }
+        }
+        assert!(hidden_ticks >= 105, "Escape PvP must warp MegaMan out for ~110f before warping back in (got {hidden_ticks}f)");
+        assert!(be.visible_to(p0e, 0), "Escape PvP must restore MegaMan before undimming");
+    }
+
+    // 16. Repair flashes for 64f before mutating broken own panels to normal.
+    {
+        let (mut b, _, _) = start_fight_with_picks(&content, &base, &base, &[], 1);
+        let broken = b.game_rules().panels.roles.broken;
+        let normal = b.game_rules().panels.roles.normal;
+        b.field.panel_mut(3, 2).unwrap().kind = broken;
+        load_hand(&mut b, 0, &["repair"]);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, idle.clone()], TickEvents::default());
+        for _ in 0..85 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.field.panel(3, 2).unwrap().kind, broken, "Repair must still be flashing (not mutated yet) mid-64f flash");
+        for _ in 0..120 {
+            b.tick(&idle_pair, TickEvents::default());
+        }
+        assert_eq!(b.field.panel(3, 2).unwrap().kind, normal, "Repair must restore broken own panel to normal after 64f flash");
     }
 }

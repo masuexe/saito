@@ -411,18 +411,34 @@ local GUTSMAN_CTRL = new.kind {
 -- =============================================================================
 -- 3. ProtoMan / V2 / V3 (200..202):
 --    AE2E `Dim 0x15` (`0x080C4B50`) + `Actor 0x23` (`0x08094108`):
---    - Warps (`0xA8`) to each living enemy's `(ex - dir, ey)` if in-bounds + solid + unoccupied,
---      swinging `1x3` WideSwrd (`collision.slash`, `"0c-09"` `anim 0`, `0x75`). Fizzles if `0` valid!
+--    - Appear: `SFX 0xDE` + `anim 4` (3f warp-in) -> `anim 0` (30f) = 33f total.
+--    - Per valid target `(ex - dir, ey)` (solid, no obstacle/other-actor, ignores own MegaMan & `0x80` RESERVED):
+--      `SFX 0xA8` + `anim 3` (3f) -> teleport + `anim 4` (3f) -> `anim 5` (24f, `SFX 0x75` @ tick 0;
+--      WideSwrd `1x3` `collision.slash` `hit_mod=3` `z=32` + `0c-09 anim 0` at `pos.x + 44*dir` @ tick 12) -> 1f pause.
+--    - Fizzles if `0` valid!
 -- =============================================================================
-type ProtoState = { count: number, idx: number, t1: number, t2: number, t3: number }
+type ProtoState = { count: number, idx: number, step: number, t1: number, t2: number, t3: number }
 
 local PROTOMAN_CTRL = new.kind {
     id = "navis/protoman-controller",
     pool = "effect",
-    state = { count = "u8", idx = "u8", t1 = "u8", t2 = "u8", t3 = "u8" },
+    state = { count = "u8", idx = "u8", step = "u8", t1 = "u8", t2 = "u8", t3 = "u8" },
     update = h.navi_phases {
         name = "ProtoMan",
-        appear = h.appear_standard(SPR.protoman, false, "ground"),
+        appear = function(me: Object): boolean
+            if me.phase_init == 0 then
+                h.begin_navi(me, SPR.protoman, false, "ground", SFX.navi_appear)
+                me.anim, me.anim_loaded = 4, 0xFF
+                me.timer = 0
+                me.phase_init = 4
+            end
+            if me.timer == 3 then
+                me.anim, me.anim_loaded = 0, 0xFF
+            end
+            me:update_sprite_while_dimmed()
+            me.timer += 1
+            return me.timer >= 33
+        end,
         leave = h.leave_anim(3),
         effect = function(me: Object)
             local s = me.state :: ProtoState
@@ -436,7 +452,7 @@ local PROTOMAN_CTRL = new.kind {
                 for _, opp in battle.alive_actors(opp_side) do
                     local sx = opp.panel_x - dir
                     local sy = opp.panel_y
-                    if h.panel_free_for_navi(me, sx, sy, true) then
+                    if h.panel_free_for_navi(me, sx, sy, true, true) then
                         local key = sx * 8 + sy
                         local bit = bit32.lshift(1, key)
                         if not bit32.btest(seen, bit) then
@@ -459,12 +475,17 @@ local PROTOMAN_CTRL = new.kind {
                     return
                 end
                 s.count = n
-                s.idx = 0
+                s.idx = 1
+                s.step = 0
                 s.t1 = stands[1] or 0
                 s.t2 = stands[2] or 0
                 s.t3 = stands[3] or 0
-                me.timer = 4
+                -- Step 0: `SFX 0xA8` + `anim 3` (3f warp-out)
+                me.anim, me.anim_loaded = 3, 0xFF
+                battle.play_sound(SFX.warp)
+                me.timer = 3
                 me.phase_init = 4
+                me:update_sprite_while_dimmed()
                 return
             end
 
@@ -474,39 +495,59 @@ local PROTOMAN_CTRL = new.kind {
                 return
             end
 
-            s.idx += 1
-            if s.idx > s.count then
-                h.end_navi(me)
-                return
+            if s.step == 0 then
+                -- Step 1: teleport to `(sx, sy)` + `anim 4` (3f warp-in)
+                local packed = if s.idx == 1 then s.t1 elseif s.idx == 2 then s.t2 else s.t3
+                local sx = math.floor(packed / 16)
+                local sy = packed % 16
+                h.move_navi(me, sx, sy)
+                me.anim, me.anim_loaded = 4, 0xFF
+                s.step = 1
+                me.timer = 3
+            elseif s.step == 1 then
+                -- Step 2: start `anim 5` (24f swing) + `SFX 0x75` on tick 0; hit spawns at tick 12
+                me.anim, me.anim_loaded = 5, 0xFF
+                battle.play_sound(SFX.sword)
+                s.step = 2
+                me.timer = 12
+            elseif s.step == 2 then
+                -- Step 3 (tick 12 of `anim 5`): WideSwrd `1x3` hitbox + `0c-09 anim 0` slash VFX; finish remaining 12f
+                local hx = me.panel_x + dir
+                local hy = me.panel_y
+                if field.valid(hx, hy) then
+                    h.dim_hitbox(me, {
+                        panel_x = hx,
+                        panel_y = hy,
+                        element = 0,
+                        z = 0x20_0000,
+                        region = regions.wide,
+                        hit_effect = nil,
+                        target = collision.hits_navis,
+                        self_type = collision.slash,
+                        damage = me.damage,
+                        stamina = me.stamina,
+                        hit_mod = 3,
+                    })
+                    local px = int.i32(me.pos.x + dir * 0x2C_0000)
+                    h.dim_effect(Vec3.new(px, me.pos.y, 0), FX.slash, side)
+                end
+                s.step = 3
+                me.timer = 12
+            elseif s.step == 3 then
+                -- Step 4: 1f pause after `anim 5` finishes before next target / leave
+                s.step = 4
+                me.timer = 1
+            else
+                s.idx += 1
+                if s.idx > s.count then
+                    h.end_navi(me)
+                    return
+                end
+                me.anim, me.anim_loaded = 3, 0xFF
+                battle.play_sound(SFX.warp)
+                s.step = 0
+                me.timer = 3
             end
-
-            local packed = if s.idx == 1 then s.t1 elseif s.idx == 2 then s.t2 else s.t3
-            local sx = math.floor(packed / 16)
-            local sy = packed % 16
-            h.move_navi(me, sx, sy)
-            me.anim, me.anim_loaded = 5, 0xFF
-            battle.play_sound(SFX.warp)
-
-            local hx = sx + dir
-            if field.valid(hx, sy) then
-                h.dim_hitbox(me, {
-                    panel_x = hx,
-                    panel_y = sy,
-                    element = 0,
-                    z = 0x20_0000,
-                    region = regions.wide,
-                    hit_effect = nil,
-                    target = collision.hits_navis,
-                    self_type = collision.slash,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                local px = int.i32(me.pos.x + dir * 0x2C_0000)
-                h.dim_effect(Vec3.new(px, me.pos.y, 0), FX.slash, side)
-            end
-            battle.play_sound(SFX.sword)
-            me.timer = 25
             me:update_sprite_while_dimmed()
         end,
     },
@@ -713,15 +754,31 @@ local QUICK_BOOMERANG_KIND = new.kind {
 -- =============================================================================
 -- 7. ShadoMan / V2 / V3 (212..214):
 --    AE2E `Dim 0x13` (`0x080C47D4`) + `Actor 0x20` (`0x08093964`) + `Atk 0x3D` (`0x080AD494`):
---    - User stays visible; spawns 3 airborne `"08-03"` clones (`z = 48`) on back col `(1, 1..3)`/`(6, 1..3)`.
---    - Staggered `"10-1c"` shurikens (`20, 30, 40`f, `0xB7`, `10`f flight -> `0x7B`, `collision.slash`).
+--    - Hides MegaMan (`user_stays = false`, `pre_wait = 30`, `DimCanSpawnAtUserPanel` check),
+--      spawns 3 airborne `"08-03"` clones (`z = 48`) on back col `(1, 1..3)`/`(6, 1..3)`.
+--    - Clones play `SFX 0xDE` + `anim 4` (6f) -> `anim 0` (`40/30/20`f) -> `anim 5` (5f) ->
+--      `SFX 0xB7` + `Atk3D` -> hold 60f -> `FX.puff` at `(x, y, z + 32 = 80)` + move to `z = 160` -> 30f -> free.
+--    - Shurikens drop 10f (visible last 7f) -> `SFX 0x7B` + 1f `1x1` `collision.slash` (even over holes!) ->
+--      30f hold (staying in `anim 0`) -> 60f blink (`bit32.btest(timer, 2)`) -> free.
 -- =============================================================================
-type ShadowCloneState = { delay: number, tx: number, ty: number, has_target: boolean }
+type ShadowCtrlState = { active_clones: number }
+type ShadowCloneState = { stage: number, delay: number, tx: number, ty: number, has_target: boolean }
+type ShadowShurikenState = { stage: number }
+
+local function dec_shadow_clones(me: Object)
+    local owner = me.related1
+    if owner and owner.active then
+        local os = owner.state :: ShadowCtrlState
+        if os.active_clones > 0 then
+            os.active_clones -= 1
+        end
+    end
+end
 
 local SHADOW_SHURIKEN_KIND = new.kind {
     id = "navis/shadow-shuriken",
     pool = "attack",
-    state = { stuck = "bool" },
+    state = { stage = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -740,20 +797,20 @@ local SHADOW_SHURIKEN_KIND = new.kind {
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            ;(me.state :: { stuck: boolean }).stuck = false
+            ;(me.state :: ShadowShurikenState).stage = 0
             me.timer = 10
             me.run_while_dimmed = true
             me:set_lifecycle("update")
         elseif l == "update" then
-            local s = me.state :: { stuck: boolean }
-            if not s.stuck then
+            local s = me.state :: ShadowShurikenState
+            if s.stage == 0 then
                 if me.timer == 7 then
                     me.visible = true
                     me.anim, me.anim_loaded = 0, 0xFF
                 end
                 me.timer -= 1
                 if me.timer <= 0 then
-                    s.stuck = true
+                    s.stage = 1
                     battle.play_sound(SFX.crack)
                     h.dim_hitbox(me, {
                         panel_x = me.panel_x,
@@ -768,14 +825,15 @@ local SHADOW_SHURIKEN_KIND = new.kind {
                         stamina = me.stamina,
                         hit_mod = 3,
                     })
-                    if not field.solid(me.panel_x, me.panel_y) then
-                        h.dim_effect(me.pos, FX.puff, me.alliance)
-                        me.visible = false
-                        me:set_lifecycle("destroy")
-                        return
-                    end
-                    me.anim, me.anim_loaded = 1, 0xFF
+                    -- Let `anim 0` finish its settle frames (do NOT cut to `anim 1` and do NOT check `field.solid`).
                     me.timer = 30
+                end
+            elseif s.stage == 1 then
+                me.timer -= 1
+                if me.timer <= 0 then
+                    s.stage = 2
+                    me.timer = 60
+                    me.visible = bit32.btest(me.timer, 2)
                 end
             else
                 me.timer -= 1
@@ -784,6 +842,7 @@ local SHADOW_SHURIKEN_KIND = new.kind {
                     me:set_lifecycle("destroy")
                     return
                 end
+                me.visible = bit32.btest(me.timer, 2)
             end
             if me.visible then
                 me:update_sprite_while_dimmed()
@@ -797,7 +856,7 @@ local SHADOW_SHURIKEN_KIND = new.kind {
 local SHADOW_CLONE_KIND = new.kind {
     id = "navis/shadowman-clone",
     pool = "effect",
-    state = { delay = "u8", tx = "u8", ty = "u8", has_target = "bool" },
+    state = { stage = "u8", delay = "u8", tx = "u8", ty = "u8", has_target = "bool" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -806,41 +865,63 @@ local SHADOW_CLONE_KIND = new.kind {
             sp:load(SPR.shadoman)
             sp.shadow = "ground"
             sp:set_flip(bit32.bxor(me.alliance, 1))
-            -- AE2E `Act20` (`0x08093A12`): appear `anim 4` (6f) -> `anim 0` (idle)
+            -- AE2E `Act20` (`0x08093A12`): `SFX 0xDE` + appear `anim 4` (6f) -> `anim 0` (`delay`f)
             me.anim, me.anim_loaded = 4, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x30_0000)
-            me.timer = 0
+            battle.play_sound(SFX.navi_appear)
+            ;(me.state :: ShadowCloneState).stage = 0
+            me.timer = 6
             me.run_while_dimmed = true
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
         elseif l == "update" then
             local s = me.state :: ShadowCloneState
-            me.timer += 1
-            if me.timer == 6 then
-                me.anim, me.anim_loaded = 0, 0xFF
-            end
-            if s.has_target and me.timer == s.delay then
-                -- AE2E `Act20` (`0x08093A76`): throw `anim 5`, spawns `Atk3D` 5f later (`0x08093A8E`)
-                me.anim, me.anim_loaded = 5, 0xFF
-            elseif s.has_target and me.timer == s.delay + 5 then
-                battle.play_sound(SFX.shuriken_throw)
-                local sh = battle.spawn(SHADOW_SHURIKEN_KIND)
-                if sh then
-                    sh.panel_x, sh.panel_y = s.tx, s.ty
-                    sh.alliance, sh.flip = me.alliance, me.flip
-                    sh.element = 0
-                    sh.run_while_dimmed = true
-                    sh:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+            me.timer -= 1
+            if me.timer <= 0 then
+                if s.stage == 0 then
+                    -- Finish `anim 4` (6f) -> idle `anim 0` for `delay` (`40/30/20`f)
+                    me.anim, me.anim_loaded = 0, 0xFF
+                    s.stage = 1
+                    me.timer = s.delay
+                elseif s.stage == 1 then
+                    if s.has_target then
+                        -- AE2E `Act20` (`0x08093A76`): throw `anim 5` (5f windup), spawns `Atk3D` 5f later
+                        me.anim, me.anim_loaded = 5, 0xFF
+                        s.stage = 2
+                        me.timer = 5
+                    else
+                        h.dim_effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x20_0000)), FX.puff, me.alliance)
+                        me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
+                        s.stage = 4
+                        me.timer = 30
+                    end
+                elseif s.stage == 2 then
+                    battle.play_sound(SFX.shuriken_throw)
+                    local sh = battle.spawn(SHADOW_SHURIKEN_KIND)
+                    if sh then
+                        sh.panel_x, sh.panel_y = s.tx, s.ty
+                        sh.alliance, sh.flip = me.alliance, me.flip
+                        sh.element = 0
+                        sh.run_while_dimmed = true
+                        sh:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+                    end
+                    s.stage = 3
+                    me.timer = 60
+                elseif s.stage == 3 then
+                    h.dim_effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x20_0000)), FX.puff, me.alliance)
+                    me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
+                    s.stage = 4
+                    me.timer = 30
+                else
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
                 end
-            elseif me.timer >= (if s.has_target then s.delay + 45 else 65) then
-                h.dim_effect(Vec3.new(me.pos.x, me.pos.y, int.i32(me.pos.z + 0x20_0000)), FX.puff, me.alliance)
-                me.visible = false
-                me:set_lifecycle("destroy")
-                return
             end
             me:update_sprite_while_dimmed()
         else
+            dec_shadow_clones(me)
             me:destroy()
         end
     end,
@@ -849,12 +930,14 @@ local SHADOW_CLONE_KIND = new.kind {
 local SHADOMAN_CTRL = new.kind {
     id = "navis/shadoman-controller",
     pool = "effect",
+    state = { active_clones = "u8" },
     update = h.navi_phases {
         name = "ShadoMan",
-        user_stays = true,
-        pre_wait = 16,
+        user_stays = false,
+        pre_wait = 30,
         post_wait = 15,
         effect = function(me: Object)
+            local st = me.state :: ShadowCtrlState
             if me.phase_init == 0 then
                 local side = me.alliance
                 local opp_side = bit32.bxor(side, 1)
@@ -872,10 +955,12 @@ local SHADOMAN_CTRL = new.kind {
                 elseif #enemies >= 3 then
                     targets = { enemies[1], enemies[2], enemies[3] }
                 end
+                st.active_clones = 0
                 local delays = { 40, 30, 20 }
                 for y = 1, 3 do
                     local cl = battle.spawn(SHADOW_CLONE_KIND)
                     if cl then
+                        cl.related1 = me
                         cl.panel_x, cl.panel_y = back_x, y
                         cl.alliance, cl.flip = side, me.flip
                         cl.run_while_dimmed = true
@@ -889,15 +974,13 @@ local SHADOMAN_CTRL = new.kind {
                         else
                             cs.has_target = false
                         end
+                        st.active_clones += 1
                     end
                 end
-                battle.play_sound(SFX.navi_appear)
-                me.timer = 110
                 me.phase_init = 4
                 return
             end
-            me.timer -= 1
-            if me.timer <= 0 then
+            if st.active_clones <= 0 then
                 h.end_navi(me)
             end
         end,
@@ -916,27 +999,35 @@ local KNIGHT_ORBIT_XY: { { number } } = {
     { 40, 0 }, { 38, 7 }, { 35, 14 }, { 29, 20 }, { 22, 24 }, { 13, 28 }, { 3, 29 },
     { -6, 29 }, { -15, 27 }, { -23, 24 }, { -30, 19 }, { -36, 12 }, { -39, 5 }, { -39, -2 },
     { -38, -9 }, { -34, -15 }, { -28, -21 }, { -20, -25 }, { -11, -28 }, { -2, -29 },
-    { 7, -29 }, { 16, -27 }, { 25, -23 }, { 31, -17 }, { 36, -11 }, { 39, -4 }, { 40, 0 },
-}
-local KNIGHT_RING_STEPS: { { number } } = {
-    { -1, 0 },
-    { -1, 1 },
-    { 0, 1 },
-    { 1, 1 },
-    { 1, 0 },
-    { 1, -1 },
-    { 0, -1 },
-    { -1, -1 },
-    { -1, 0 },
+    { 7, -29 }, { 16, -27 }, { 25, -23 }, { 31, -17 }, { 36, -11 }, { 39, -4 },
 }
 
-type KnightBallState = { kx: number, ky: number, tick: number, step_idx: number }
+type KnightBallState = { kx: number, ky: number, tick: number, last_px: number, last_py: number }
 type KnightManState = { stage: number, vz: number, behind_body: boolean, ball_active: boolean }
+
+local function position_knight_ball(me: Object, s: KnightBallState, c: Collision, tick: number)
+    local dir = if me.alliance == 0 then 1 else -1
+    local cx, cy = field.center(s.kx, s.ky)
+    local orb = KNIGHT_ORBIT_XY[tick]
+    local ox = -dir * orb[1] * 0x10000
+    local oy = orb[2] * 0x10000
+    me.pos = Vec3.new(int.i32(cx + ox), int.i32(cy + oy), 0x1C_0000)
+    me:set_panel_from_coordinates()
+    if me.panel_x ~= s.last_px or me.panel_y ~= s.last_py then
+        s.last_px, s.last_py = me.panel_x, me.panel_y
+        if field.valid(me.panel_x, me.panel_y) then
+            c.panel_x, c.panel_y = me.panel_x, me.panel_y
+            c:set_region(regions.single)
+        else
+            c:set_region(nil)
+        end
+    end
+end
 
 local KNIGHT_BALL_KIND = new.kind {
     id = "navis/knight-ball",
     pool = "attack",
-    state = { kx = "u8", ky = "u8", tick = "u8", step_idx = "u8" },
+    state = { kx = "u8", ky = "u8", tick = "u8", last_px = "u8", last_py = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -948,8 +1039,9 @@ local KNIGHT_BALL_KIND = new.kind {
             sp:set_flip(bit32.bxor(me.alliance, 1))
             me.anim, me.anim_loaded = 13, 0xFF
             me.run_while_dimmed = true
-            s.tick = 0
-            s.step_idx = 0
+            s.tick = 1
+            s.last_px = 0xFF
+            s.last_py = 0xFF
             if not me:create_collision() then
                 me:free()
                 return
@@ -957,7 +1049,7 @@ local KNIGHT_BALL_KIND = new.kind {
             me:setup_collision(collision.breaking, collision.hits_navis, 3)
             me.collision.status_base = statuses.confuse
             me.collision:set_hit_effect(sparks.breaking)
-            me.collision:set_region(nil)
+            position_knight_ball(me, s, me.collision, 1)
             me.collision:present()
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
@@ -970,33 +1062,13 @@ local KNIGHT_BALL_KIND = new.kind {
             end
             local s = me.state :: KnightBallState
             s.tick += 1
-            if s.tick > 27 then
+            if s.tick > 26 then
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
-            local idx = math.clamp(math.floor((s.tick - 1) / 3) + 1, 1, 9)
-            local dir = if me.alliance == 0 then 1 else -1
-            local cx, cy = field.center(s.kx, s.ky)
-            local orb = KNIGHT_ORBIT_XY[math.clamp(s.tick, 1, #KNIGHT_ORBIT_XY)]
-            local ox = -dir * orb[1] * 0x10000
-            local oy = orb[2] * 0x10000
-            me.pos = Vec3.new(int.i32(cx + ox), int.i32(cy + oy), 0x1C_0000)
-            if idx ~= s.step_idx then
-                s.step_idx = idx
-                local off = KNIGHT_RING_STEPS[idx]
-                local bx = s.kx + off[1] * dir
-                local by = s.ky + off[2]
-                if field.valid(bx, by) then
-                    me.panel_x, me.panel_y = bx, by
-                    c.panel_x, c.panel_y = bx, by
-                    c:set_region(regions.single)
-                    field.highlight(bx, by)
-                else
-                    c:set_region(nil)
-                end
-            end
+            position_knight_ball(me, s, c, s.tick)
             c:present()
             me:update_sprite_while_dimmed()
         else
@@ -1071,9 +1143,9 @@ local KNIGHTMAN_CTRL = new.kind {
             local s = me.state :: KnightManState
             if me.phase_init == 0 then
                 -- AE2E `Act2D_KnightMan` (`0x08097B5C` + `0x08097BE4`):
-                -- Spawn `Atk4A` idle mace, drop from `z = 100` with `vz = 0, g = 0.25 px/f^2` (`0x4000`, 28f),
-                -- then `SFX 0x7E` + `shake_camera(1, 15)` + `anim 12` + `30`f landing pause!
-                h.begin_navi(me, SPR.knightman, false, "ground", SFX.navi_appear)
+                -- Spawn `Atk4A` idle mace (NO appear SFX `0xDE`), drop from `z = 100` with `vz = 0, g = 0.25 px/f^2`
+                -- (`0x4000`, 28f), then `SFX 0x7E` + `shake_camera(1, 15)` + `anim 12` + `30`f landing pause!
+                h.begin_navi(me, SPR.knightman, false, "ground", nil, true)
                 me.anim, me.anim_loaded = 11, 0xFF
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0x64_0000)
                 s.stage = 0
@@ -1088,6 +1160,8 @@ local KNIGHTMAN_CTRL = new.kind {
                     idle_ball.run_while_dimmed = true
                 end
                 me.phase_init = 4
+                me:update_sprite_while_dimmed()
+                return false
             end
             if s.stage == 0 then
                 s.vz = int.i32(s.vz + 0x4000)
@@ -1133,8 +1207,7 @@ local KNIGHTMAN_CTRL = new.kind {
                 local nz = int.i32(p.z + 0x08_0000)
                 me.pos = Vec3.new(p.x, p.y, nz)
                 if nz > 140 * 0x10000 then
-                    me.visible = false
-                    me.timer = 30 -- AE2E `0x08097D66`: 30f wait after leaving screen
+                    me.timer = 30 -- AE2E `0x08097D66`: 30f wait offscreen (keep visible so `Atk4A` stays alive at `z > 140`)
                     s.stage = 2
                 end
             else

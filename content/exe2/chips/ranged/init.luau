@@ -10,6 +10,7 @@ local api = require("../rules/api")
 local attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
+local looks = require("@exelib/looks")
 local regions = require("@exelib/regions")
 local sparks = require("../lib/sparks")
 local statuses = require("../rules/status")
@@ -32,6 +33,7 @@ local TRIDENT_BOW = attachment.look { sprite = TRIDENT_SPRITE, palette = 0 }
 local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 29 }
 local PUFF_FX = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 local MAGBOMB_FIELD_FX = new.effect { sprite = asset.sprite("magbomb-field"), anim = 0, palette = 0, steps = 9 }
+local MAGBOMB_FIELD_LOOP_FX = new.effect { sprite = asset.sprite("magbomb-field"), anim = 1, palette = 0, steps = 30 }
 local BURNER_PILLAR_FX = new.effect { sprite = asset.sprite("heatman-pillar"), anim = 1, palette = 0, steps = 20 }
 local SPICE_SPORE_FX = new.effect { sprite = asset.sprite("spice-bloom"), anim = 0, palette = 0, steps = 15 }
 local SPARKER_FX = new.effect { sprite = asset.sprite("sparker-fx"), anim = 0, palette = 0, steps = 30 } -- AE2E `Eff00[0x46]`: `"10-54"`
@@ -613,19 +615,41 @@ end
 
 -- =============================================================================
 -- 4. Yo-Yo1..3 (Chips 74..76, `Atk44` `0x080ADEC4`):
---    `"10-36"` blade (`"0c-2b"` arm, `SFX 0xBD`, `8`f/panel) out to `x+3*facing` (`1` hit/panel),
---    lingers spinning at `x+3*facing` for `2` extra `8`f hit-resets (`= 3` hits on 3rd panel!), then returns!
+--    `"10-36"` blade (`SFX 0xBD` once on throw, smooth `±5 px/f` for `16`f out / `16`f linger / `16`f return),
+--    re-arms persistent `hit_mod = 1` collision on panel transitions & at `+8`f/`+16`f linger (`3` hits on peak panel),
+--    highlights active panel in bounds, allows flying off-grid, and syncs MegaMan's action lock to the live Yo-Yo!
 -- =============================================================================
-type YoYoState = { stage: number, tick: number, extra_hits: number, max_x: number, tier: number }
+local YOYO_SPEED = 0x05_0000
+type YoYoState = { stage: number, tick: number, extra_hits: number, tier: number }
+
+local function yoyo_step_x(me: Object, c: Collision, vx: number)
+    local p = me.pos
+    local nx = int.i32(p.x + vx)
+    me.pos = Vec3.new(nx, p.y, p.z)
+    local col = (field.panel_at(nx, 0, me.alliance))
+    if col ~= me.panel_x then
+        me.panel_x = col
+        c.panel_x = col
+        if field.valid(col, me.panel_y) then
+            c:set_region(regions.single)
+        else
+            c:set_region(nil)
+        end
+    end
+end
 
 local YOYO_KIND = new.kind {
     id = "ranged/yoyo",
     pool = "attack",
-    state = { stage = "u8", tick = "u8", extra_hits = "u8", max_x = "i8", tier = "u8" },
+    state = { stage = "u8", tick = "u8", extra_hits = "u8", tier = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
+            if battle.over() then
+                local owner = me.related1
+                if owner and owner.related1 == me then
+                    owner.related1 = nil
+                end
                 me:free()
                 return
             end
@@ -643,12 +667,22 @@ local YOYO_KIND = new.kind {
             s.tick = 0
             s.extra_hits = 0
             if not me:create_collision() then
+                local owner = me.related1
+                if owner and owner.related1 == me then
+                    owner.related1 = nil
+                end
                 me:free()
                 return
             end
             me:setup_collision(collision.slash, collision.hits_navis, 1)
             me.collision:set_hit_effect(sparks.shock)
-            me.collision:set_region(regions.single)
+            me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
+            if field.valid(me.panel_x, me.panel_y) then
+                me.collision:set_region(regions.single)
+                field.highlight(me.panel_x, me.panel_y)
+            else
+                me.collision:set_region(nil)
+            end
             me.collision:present()
             battle.play_sound(YOYO_SOUND)
             me:set_lifecycle("update")
@@ -657,71 +691,76 @@ local YOYO_KIND = new.kind {
             local c = me.collision
             c:remove()
             me:hit_spark()
-            if battle.over() then
+            local owner = me.related1
+            local interrupted = not owner
+                or not owner.active
+                or owner:status("dead")
+                or not owner:status("using_action")
+                or type(owner:navi_action()) == "string"
+            if battle.over() or interrupted then
+                if owner and owner.related1 == me then
+                    owner.related1 = nil
+                end
                 c:set_region(nil)
                 me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
-            if battle.dimmed() then
-                c:present()
-                return
-            end
             if c.hit_flags ~= 0 then
                 c:set_region(nil)
+            end
+            if battle.dimmed() then
+                if c.region ~= nil and field.valid(me.panel_x, me.panel_y) then
+                    field.highlight(me.panel_x, me.panel_y)
+                end
+                c:present()
+                return
             end
             local s = me.state :: YoYoState
             s.tick += 1
             if s.stage == 0 then
-                if s.tick >= 8 then
+                yoyo_step_x(me, c, me.facing * YOYO_SPEED)
+                if s.tick >= 16 then
+                    s.stage = 1
                     s.tick = 0
-                    if me.panel_x == s.max_x or not field.valid(me.panel_x + me.facing, me.panel_y) then
-                        s.stage = 1
-                        s.extra_hits = 0
-                    else
-                        me.panel_x += me.facing
-                        me:set_coordinates_from_panel()
-                        me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z)
-                        me:setup_collision(collision.slash, collision.hits_navis, 1)
-                        c:set_hit_effect(sparks.shock)
-                        c:set_region(regions.single)
-                    end
+                    s.extra_hits = 0
                 end
             elseif s.stage == 1 then
-                -- Already dealt 1st hit on arrival at `max_x`; re-arm twice every `8`f for `3` total peak hits!
+                -- Peak linger: already armed on arrival; re-arm at `+8`f and `+16`f (`hit_mod = 1`) for 3 peak hits!
                 if s.tick >= 8 then
                     s.tick = 0
                     s.extra_hits += 1
-                    me:setup_collision(collision.slash, collision.hits_navis, if s.extra_hits >= 2 then 3 else 1)
-                    c:set_hit_effect(sparks.shock)
-                    c:set_region(regions.single)
-                    battle.play_sound(YOYO_SOUND)
+                    if field.valid(me.panel_x, me.panel_y) then
+                        c:set_region(regions.single)
+                    else
+                        c:set_region(nil)
+                    end
                     if s.extra_hits >= 2 then
                         s.stage = 2
                     end
                 end
             else
-                if s.tick >= 8 then
-                    s.tick = 0
-                    local nx = me.panel_x - me.facing
-                    local owner = me.related1
-                    if not field.valid(nx, me.panel_y) or (owner and nx == owner.panel_x) then
-                        c:set_region(nil)
-                        me.visible = false
-                        me:set_lifecycle("destroy")
-                        return
+                yoyo_step_x(me, c, -me.facing * YOYO_SPEED)
+                if s.tick >= 16 then
+                    if owner and owner.related1 == me then
+                        owner.related1 = nil
                     end
-                    me.panel_x = nx
-                    me:set_coordinates_from_panel()
-                    me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z)
-                    me:setup_collision(collision.slash, collision.hits_navis, 1)
-                    c:set_hit_effect(sparks.shock)
-                    c:set_region(regions.single)
+                    c:set_region(nil)
+                    me.visible = false
+                    me:set_lifecycle("destroy")
+                    return
                 end
+            end
+            if c.region ~= nil and field.valid(me.panel_x, me.panel_y) then
+                field.highlight(me.panel_x, me.panel_y)
             end
             c:present()
             me:update_sprite()
         else
+            local owner = me.related1
+            if owner and owner.related1 == me then
+                owner.related1 = nil
+            end
             me:destroy()
         end
     end,
@@ -740,23 +779,26 @@ local function make_yoyo_action(id: string, tier: number): Action
                 me.step_init = 4
                 return
             end
-            s.timer += 1
-            if s.timer == 1 then
-                local sx = me.panel_x + me.facing
-                if field.valid(sx, me.panel_y) then
-                    local y = battle.spawn(YOYO_KIND, Vec3.new(0, 0, int.i32(me.pos.z + 0x08_0000)))
-                    if y then
-                        y.panel_x, y.panel_y = sx, me.panel_y
-                        y.alliance, y.flip = me.alliance, me.flip
-                        y.element = 0
-                        y.related1 = me
-                        y:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
-                        local ys = y.state :: YoYoState
-                        ys.max_x = math.clamp(me.panel_x + me.facing * 3, 1, 6)
-                        ys.tier = tier
-                    end
+            if s.timer == 0 then
+                s.timer = 1
+                local sx = int.u8(me.panel_x + me.facing)
+                local y = battle.spawn(YOYO_KIND, Vec3.new(0, 0, int.i32(me.pos.z + 0x08_0000)))
+                if y then
+                    y.panel_x, y.panel_y = sx, me.panel_y
+                    y.alliance, y.flip = me.alliance, me.flip
+                    y.element = 0
+                    y.related1 = me
+                    y:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
+                    ;(y.state :: YoYoState).tier = tier
+                    me.related1 = y
+                else
+                    me:exit_attack()
                 end
-            elseif s.timer >= 54 then
+                return
+            end
+            local yo = me.related1
+            if yo == nil or not yo.active then
+                me.related1 = nil
                 me:exit_attack()
             end
         end,
@@ -765,14 +807,21 @@ end
 
 -- =============================================================================
 -- 5. MagBomb1..3 (Chips 77..79, `Atk63` `0x080B2658`):
---    `"0c-27"` thrown `3` panels ahead (`43`f arc, `SFX 0x77`) -> `SFX 0x8F` + `300`f `immobilize_300`!
+--    `"0c-27"` thrown `3` panels ahead (`45`f arc, `SFX 0x77`) -> `SFX 0x8F` + `0c-2c` `anim 0` (`9`f)
+--    -> `7`f wait -> `30`f persistent `hit_mod = 0` no-spark Elec hitbox (`1x1` / `1x3` / `+`) + `0c-2c` `anim 1` (`300`f `immobilize_300`)!
 -- =============================================================================
-type MagBombState = { land_px: number, land_py: number, ticks_left: number, vz: number }
+local MAGBOMB_REGIONS: { [number]: Region } = {
+    [1] = regions.single,
+    [2] = regions.wide,
+    [3] = regions.plus,
+}
+
+type MagBombState = { land_px: number, land_py: number, ticks_left: number, vz: number, tier: number, stage: number }
 
 local MAGBOMB_KIND = new.kind {
     id = "ranged/magbomb",
     pool = "attack",
-    state = { land_px = "i8", land_py = "i8", ticks_left = "u8", vz = "i32" },
+    state = { land_px = "i8", land_py = "i8", ticks_left = "u8", vz = "i32", tier = "u8", stage = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -787,12 +836,38 @@ local MAGBOMB_KIND = new.kind {
             sprite.shadow = "ground"
             sprite.palette = 0
             me.anim, me.anim_loaded = 0, 0xFF
-            s.ticks_left = 43
+            s.ticks_left = 45
             s.vz = 0x02_72EF
-            me.vel = Vec3.new(me.facing * 0x02_C800, 0, 0x02_72EF)
+            s.stage = 0
+            me.vel = Vec3.new(me.facing * 0x02_C000, 0, 0x02_72EF)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
+            local s = me.state :: MagBombState
+            if s.stage == 2 then
+                local c = me.collision
+                c:remove()
+                if battle.over() then
+                    c:set_region(nil)
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                if c.hit_flags ~= 0 then
+                    c:set_region(nil)
+                end
+                if battle.dimmed() then
+                    c:present()
+                    return
+                end
+                s.ticks_left -= 1
+                if s.ticks_left <= 0 then
+                    c:set_region(nil)
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                c:present()
+                return
+            end
             if battle.over() then
                 me.visible = false
                 me:set_lifecycle("destroy")
@@ -801,7 +876,28 @@ local MAGBOMB_KIND = new.kind {
             if battle.dimmed() then
                 return
             end
-            local s = me.state :: MagBombState
+            if s.stage == 1 then
+                s.ticks_left -= 1
+                if s.ticks_left > 0 then
+                    return
+                end
+                local region = MAGBOMB_REGIONS[s.tier] or regions.single
+                battle.region_effects(me.panel_x, me.panel_y, region, me.alliance, MAGBOMB_FIELD_LOOP_FX, 0)
+                if not me:create_collision() then
+                    me:set_lifecycle("destroy")
+                    return
+                end
+                me.element = 3
+                me:setup_collision(collision.thrown, collision.hits_navis, 0)
+                me.collision:set_hit_effect(nil)
+                me.collision.status_base = IMMOBILIZE_300
+                me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
+                me.collision:set_region(region)
+                me.collision:present()
+                s.stage = 2
+                s.ticks_left = 30
+                return
+            end
             s.ticks_left -= 1
             if s.ticks_left > 0 then
                 s.vz = int.i32(s.vz - 0x2800)
@@ -814,29 +910,23 @@ local MAGBOMB_KIND = new.kind {
                 end
             end
             local lx, ly = s.land_px, s.land_py
-            if field.valid(lx, ly) and field.solid(lx, ly) then
-                hitbox.spawn(me, {
-                    panel_x = lx,
-                    panel_y = ly,
-                    element = 3, -- elec
-                    z = 0,
-                    region = regions.single,
-                    hit_effect = sparks.elec,
-                    target = collision.hits_navis,
-                    self_type = collision.thrown,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                    status = IMMOBILIZE_300,
-                })
-                local cx, cy = field.center(lx, ly)
-                battle.effect(Vec3.new(cx, cy, 0), MAGBOMB_FIELD_FX)
-                battle.play_sound(MAGBOMB_LAND_SOUND)
-            else
-                local cx, cy = field.center(math.clamp(lx, 1, 6), math.clamp(ly, 1, 3))
-                battle.effect(Vec3.new(cx, cy, 0), PUFF_FX)
-            end
             me.visible = false
+            if field.valid(lx, ly) and field.solid(lx, ly) then
+                local region = MAGBOMB_REGIONS[s.tier] or regions.single
+                me.panel_x, me.panel_y = lx, ly
+                me:set_coordinates_from_panel()
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+                battle.play_sound(MAGBOMB_LAND_SOUND)
+                battle.region_effects(lx, ly, region, me.alliance, MAGBOMB_FIELD_FX, 0)
+                s.stage = 1
+                s.ticks_left = 7
+                return
+            end
+            local cx, cy = me.pos.x, me.pos.y
+            if field.valid(lx, ly) then
+                cx, cy = field.center(lx, ly)
+            end
+            battle.effect(Vec3.new(cx, cy, 0), PUFF_FX)
             me:set_lifecycle("destroy")
         else
             me:destroy()
@@ -844,7 +934,7 @@ local MAGBOMB_KIND = new.kind {
     end,
 }
 
-local function make_magbomb_action(id: string): Action
+local function make_magbomb_action(id: string, tier: number): Action
     return new.action {
         id = id,
         state = { timer = "u16" },
@@ -861,7 +951,7 @@ local function make_magbomb_action(id: string): Action
             if s.timer == 7 then
                 battle.play_sound(THROW_SOUND)
                 local p = me.pos
-                local origin = Vec3.new(int.i32(p.x + me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
+                local origin = Vec3.new(int.i32(p.x - me.facing * 0x04_0000), p.y, int.i32(p.z + 0x30_0000))
                 local o = battle.spawn(MAGBOMB_KIND, origin)
                 if o then
                     o.panel_x, o.panel_y = me.panel_x, me.panel_y
@@ -871,6 +961,7 @@ local function make_magbomb_action(id: string): Action
                     local st = o.state :: MagBombState
                     st.land_px = me.panel_x + me.facing * 3
                     st.land_py = me.panel_y
+                    st.tier = tier
                 end
             elseif s.timer >= 22 then
                 me:exit_attack()
@@ -881,13 +972,14 @@ end
 
 -- =============================================================================
 -- 6. Tornado (61, Null), Twister (62, Wood), Blower (63, Fire):
---    `8` rapid hits `2` panels ahead (`"0c-2e"` vortex, `"0c-18"` arm, `hit_mod = 1`, NO terrain multiplier!).
+--    `8` continuous `4`f hit windows `2` panels ahead (`"0c-2e"` unmirrored vortex, `"0c-18"` arm `0->1->2->3`,
+--    `hit_mod = 1`, `sparks.shock` for Null Tornado, `SFX 0xC9` once on spawn, NO terrain multiplier!).
 -- =============================================================================
-type VortexState = { hits: number, tick: number, style: number }
+type VortexState = { tick: number, style: number }
 local VORTEX_KIND = new.kind {
     id = "ranged/vortex",
     pool = "attack",
-    state = { hits = "u8", tick = "u8", style = "u8" },
+    state = { tick = "u8", style = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -896,54 +988,60 @@ local VORTEX_KIND = new.kind {
                 return
             end
             local s = me.state :: VortexState
-            s.hits = 0
             s.tick = 0
             me.visible = true
             local sprite = me.sprite
             sprite:load(TORNADO_SPRITE)
-            -- AE2E `0x080AE97C`: Tornado `pal 1` white, Twister `pal 3` green, Blower `pal 0` red.
+            -- AE2E `0x080AE97C`: Tornado `pal 1` white, Twister `pal 3` green, Blower `pal 0` red; SpriteNoMirrorFlip.
             sprite.palette = if s.style == 0 then 1 elseif s.style == 1 then 3 else 0
             sprite.shadow = "with_sprite"
-            sprite:set_flip(me.alliance)
+            sprite:set_flip(0)
+            looks.by_console(sprite, "hflip", false, true)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:setup_collision(collision.attack, collision.hits_navis, 1)
+            local hit_fx = if me.element == 0 then sparks.shock else sparks.of_element(me.element)
+            me.collision:set_hit_effect(hit_fx)
+            me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
+            me.collision:set_region(regions.single)
+            me.collision:present()
             battle.play_sound(TWISTER_SOUND)
             me:set_lifecycle("update")
             me:update_sprite()
         elseif l == "update" then
+            local c = me.collision
+            c:remove()
+            me:hit_spark()
             if battle.over() then
+                c:set_region(nil)
+                me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
+            if c.hit_flags ~= 0 then
+                c:set_region(nil)
+            end
             if battle.dimmed() then
+                c:present()
                 return
             end
             local s = me.state :: VortexState
-            if s.tick % 4 == 0 and s.hits < 8 then
-                s.hits += 1
-                hitbox.spawn(me, {
-                    panel_x = me.panel_x,
-                    panel_y = me.panel_y,
-                    element = me.element,
-                    z = 0,
-                    region = regions.single,
-                    hit_effect = sparks.of_element(me.element),
-                    target = collision.hits_navis,
-                    self_type = collision.attack,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 1,
-                })
-                if s.hits == 5 then
-                    battle.play_sound(TWISTER_SOUND)
-                end
-            end
             s.tick += 1
             if s.tick >= 32 then
+                c:set_region(nil)
+                me.visible = false
                 me:set_lifecycle("destroy")
                 return
             end
+            if s.tick % 4 == 0 then
+                c:set_region(regions.single)
+            end
+            c:present()
             me:update_sprite()
         else
             me:destroy()
@@ -968,8 +1066,10 @@ local function make_vortex_action(id: string, elem: number, style: number): Acti
             s.timer += 1
             if s.timer == 11 then
                 me:set_animation(anims.TWISTER_OPEN)
+                attachment.attach(me, TWISTER_ARM, "related", 1)
             elseif s.timer == 12 then
                 me:set_animation(anims.TWISTER_HOLD)
+                attachment.attach(me, TWISTER_ARM, "related", 2)
                 local tx = me.panel_x + me.facing * 2
                 if field.valid(tx, me.panel_y) then
                     local o = battle.spawn(VORTEX_KIND)
@@ -983,6 +1083,7 @@ local function make_vortex_action(id: string, elem: number, style: number): Acti
                 end
             elseif s.timer == 44 then
                 me:set_animation(anims.TWISTER_CLOSE)
+                attachment.attach(me, TWISTER_ARM, "related", 3)
             elseif s.timer >= 49 then
                 me.related1 = nil
                 me:exit_attack()
@@ -1569,7 +1670,7 @@ local yo_yo3: Chip = {
 }
 
 local magbomb1: Chip = {
-    action = make_magbomb_action("magbomb1/action"),
+    action = make_magbomb_action("magbomb1/action", 1),
     codes = { "F", "G", "J", "M", "N", "*" },
     element = "elec",
     family = "elec",
@@ -1578,12 +1679,12 @@ local magbomb1: Chip = {
     mb = 10,
     damage = 80,
     hit_param = 0,
-    lockout = 30,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
 local magbomb2: Chip = {
-    action = make_magbomb_action("magbomb2/action"),
+    action = make_magbomb_action("magbomb2/action", 2),
     codes = { "B", "D", "I", "R", "T", "*" },
     element = "elec",
     family = "elec",
@@ -1592,12 +1693,12 @@ local magbomb2: Chip = {
     mb = 14,
     damage = 100,
     hit_param = 0,
-    lockout = 30,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
 local magbomb3: Chip = {
-    action = make_magbomb_action("magbomb3/action"),
+    action = make_magbomb_action("magbomb3/action", 3),
     codes = { "H", "K", "O", "Q", "S", "*" },
     element = "elec",
     family = "elec",
@@ -1606,7 +1707,7 @@ local magbomb3: Chip = {
     mb = 18,
     damage = 120,
     hit_param = 0,
-    lockout = 30,
+    lockout = 60,
     flags = { "has_damage", "standard_library", "library" },
 }
 
