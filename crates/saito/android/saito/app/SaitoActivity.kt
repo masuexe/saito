@@ -20,6 +20,11 @@ import android.view.WindowManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.CompletionInfo
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedText
+import android.view.inputmethod.ExtractedTextRequest
+import android.view.inputmethod.InputMethodManager
+import android.view.inputmethod.SurroundingText
+import androidx.annotation.RequiresApi
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -64,6 +69,13 @@ class SaitoActivity : GameActivity() {
 
     @Volatile
     private var readyForNative: Boolean = false
+
+    /** Active Slint TextInput snapshot synced from Rust (UTF-16 offsets) for IME cursor drag (`S-316`). */
+    private var fieldText: String = ""
+    private var fieldSelStart: Int = 0
+    private var fieldSelEnd: Int = 0
+    private var activeTyping: Typing? = null
+    private var keySurfaceView: View? = null
 
     fun isNettaiInstalled(): Boolean = isNettaiInstalled(this)
 
@@ -226,6 +238,32 @@ class SaitoActivity : GameActivity() {
      */
     private external fun typed(before: Int, text: String, after: Int)
 
+    /** Relative cursor movement (`-1` left, `+1` right, `Int.MIN_VALUE` Home, `Int.MAX_VALUE` End) (`S-316`). */
+    private external fun moveCursor(delta: Int)
+
+    /** Direct UTF-16 selection update from `InputConnection.setSelection(start, end)` (`S-316`). */
+    private external fun selectRange(start: Int, end: Int)
+
+    /** Called from Rust (`activity.rs`) whenever the focused Slint TextInput's text or cursor changes (`S-316`). */
+    fun syncInputState(text: String, selStart: Int, selEnd: Int) {
+        runOnUiThread {
+            val s = selStart.coerceIn(0, text.length)
+            val e = selEnd.coerceIn(0, text.length)
+            if (text == fieldText && s == fieldSelStart && e == fieldSelEnd) {
+                return@runOnUiThread
+            }
+            fieldText = text
+            fieldSelStart = s
+            fieldSelEnd = e
+            val view = keySurfaceView ?: return@runOnUiThread
+            val typing = activeTyping
+            if (typing == null || !typing.isComposingNow()) {
+                val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+                imm?.updateSelection(view, s, e, -1, -1)
+            }
+        }
+    }
+
     /**
      * The surface the app draws on, and what the soft keyboard types into it ([Typing]). GameTextInput's key
      * listener is taken off it, so a key (a hardware keyboard's) reaches GameActivity's `onKeyDown`, and so winit,
@@ -236,15 +274,21 @@ class SaitoActivity : GameActivity() {
     private inner class KeySurface : InputEnabledSurfaceView(this@SaitoActivity) {
         init {
             setOnKeyListener(null)
+            keySurfaceView = this
         }
 
         override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
             val field = textField()
             outAttrs.inputType = field.inputType
             outAttrs.imeOptions = field.imeOptions
-            outAttrs.initialSelStart = 0
-            outAttrs.initialSelEnd = 0
-            return Typing(this)
+            val s = fieldSelStart.coerceIn(0, fieldText.length)
+            val e = fieldSelEnd.coerceIn(0, fieldText.length)
+            outAttrs.initialSelStart = s
+            outAttrs.initialSelEnd = e
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                outAttrs.setInitialSurroundingText(fieldText)
+            }
+            return Typing(this).also { activeTyping = it }
         }
     }
 
@@ -269,7 +313,7 @@ class SaitoActivity : GameActivity() {
      * the same way, in order with the rest; any other (the arrows) is the activity's, as a hardware keyboard's.
      * (Winit 0.30 reads none of GameTextInput's state, which is why the app hears it this way.)
      */
-    private inner class Typing(view: View) : InputConnection(this@SaitoActivity, view, Settings(textField(), false)) {
+    private inner class Typing(private val targetView: View) : InputConnection(this@SaitoActivity, targetView, Settings(textField(), false)) {
         /** The keyboard's text (GameTextInput's, the same throughout). */
         private val own: Editable = editable!!
 
@@ -278,7 +322,112 @@ class SaitoActivity : GameActivity() {
 
         init {
             // (GameTextInput's connection takes the view's keys as it is made: they stay the activity's.)
-            view.setOnKeyListener(null)
+            targetView.setOnKeyListener(null)
+        }
+
+        fun isComposingNow(): Boolean = own.isNotEmpty() || BaseInputConnection.getComposingSpanStart(own) >= 0
+
+        override fun closeConnection() {
+            if (activeTyping === this) activeTyping = null
+            super.closeConnection()
+        }
+
+        private fun fieldSelectionBounds(): Pair<Int, Int> {
+            val len = fieldText.length
+            val a = fieldSelStart.coerceIn(0, len)
+            val b = fieldSelEnd.coerceIn(0, len)
+            return minOf(a, b) to maxOf(a, b)
+        }
+
+        override fun getTextBeforeCursor(length: Int, flags: Int): CharSequence? {
+            if (isComposingNow()) return super.getTextBeforeCursor(length, flags)
+            if (length <= 0) return ""
+            val (start, _) = fieldSelectionBounds()
+            val from = (start - length).coerceAtLeast(0)
+            return fieldText.substring(from, start)
+        }
+
+        override fun getTextAfterCursor(length: Int, flags: Int): CharSequence? {
+            if (isComposingNow()) return super.getTextAfterCursor(length, flags)
+            if (length <= 0) return ""
+            val (_, end) = fieldSelectionBounds()
+            val to = (end + length).coerceAtMost(fieldText.length)
+            return fieldText.substring(end, to)
+        }
+
+        override fun getSelectedText(flags: Int): CharSequence? {
+            if (isComposingNow()) return super.getSelectedText(flags)
+            val (start, end) = fieldSelectionBounds()
+            return if (start < end) fieldText.substring(start, end) else null
+        }
+
+        @RequiresApi(Build.VERSION_CODES.S)
+        override fun getSurroundingText(beforeLength: Int, afterLength: Int, flags: Int): SurroundingText? {
+            if (isComposingNow()) return super.getSurroundingText(beforeLength, afterLength, flags)
+            val (start, end) = fieldSelectionBounds()
+            val from = (start - beforeLength.coerceAtLeast(0)).coerceAtLeast(0)
+            val to = (end + afterLength.coerceAtLeast(0)).coerceAtMost(fieldText.length)
+            return SurroundingText(fieldText.substring(from, to), start - from, end - from, from)
+        }
+
+        override fun getExtractedText(request: ExtractedTextRequest?, flags: Int): ExtractedText? {
+            if (isComposingNow()) return super.getExtractedText(request, flags)
+            val s = fieldSelStart.coerceIn(0, fieldText.length)
+            val e = fieldSelEnd.coerceIn(0, fieldText.length)
+            return ExtractedText().apply {
+                text = fieldText
+                startOffset = 0
+                selectionStart = s
+                selectionEnd = e
+            }
+        }
+
+        override fun setSelection(start: Int, end: Int): Boolean {
+            if (isComposingNow()) return edited { super.setSelection(start, end) }
+            val s = start.coerceIn(0, fieldText.length)
+            val e = end.coerceIn(0, fieldText.length)
+            fieldSelStart = s
+            fieldSelEnd = e
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.updateSelection(targetView, s, e, -1, -1)
+            selectRange(s, e)
+            return true
+        }
+
+        private fun stepCursor(delta: Int) {
+            if (isComposingNow()) {
+                edited { super.finishComposingText() }
+            }
+            val (start, end) = fieldSelectionBounds()
+            val next = when (delta) {
+                Int.MIN_VALUE -> 0
+                Int.MAX_VALUE -> fieldText.length
+                else -> {
+                    val base = if (start != end) {
+                        if (delta < 0) start else end
+                    } else {
+                        end
+                    }
+                    if (delta < 0) {
+                        var pos = base
+                        repeat((-delta).coerceAtMost(256)) {
+                            if (pos > 0) pos = fieldText.offsetByCodePoints(pos, -1)
+                        }
+                        pos
+                    } else {
+                        var pos = base
+                        repeat(delta.coerceAtMost(256)) {
+                            if (pos < fieldText.length) pos = fieldText.offsetByCodePoints(pos, 1)
+                        }
+                        pos
+                    }
+                }
+            }
+            fieldSelStart = next
+            fieldSelEnd = next
+            val imm = getSystemService(INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.updateSelection(targetView, next, next, -1, -1)
+            moveCursor(delta)
         }
 
         override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
@@ -305,7 +454,23 @@ class SaitoActivity : GameActivity() {
             val (start, end) = cursor()
             val length = own.length
             edited { super.deleteSurroundingText(before, after) }
-            erasePast(before - start, after - (length - end))
+            val pastBefore = before - start
+            val pastAfter = after - (length - end)
+            val cpBefore = if (pastBefore > 0 && !isComposingNow() && fieldText.isNotEmpty()) {
+                val (s, _) = fieldSelectionBounds()
+                val from = (s - pastBefore).coerceAtLeast(0)
+                fieldText.codePointCount(from, s).coerceAtLeast(1)
+            } else {
+                pastBefore
+            }
+            val cpAfter = if (pastAfter > 0 && !isComposingNow() && fieldText.isNotEmpty()) {
+                val (_, e) = fieldSelectionBounds()
+                val to = (e + pastAfter).coerceAtMost(fieldText.length)
+                fieldText.codePointCount(e, to).coerceAtLeast(1)
+            } else {
+                pastAfter
+            }
+            erasePast(cpBefore, cpAfter)
             return true
         }
 
@@ -331,6 +496,10 @@ class SaitoActivity : GameActivity() {
                 event.keyCode == KeyEvent.KEYCODE_FORWARD_DEL -> if (down) deleteSurroundingText(0, 1)
                 event.keyCode == KeyEvent.KEYCODE_ENTER || event.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ->
                     if (down) performEditorAction(EditorInfo.IME_ACTION_DONE)
+                event.keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> if (down) stepCursor(-1)
+                event.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> if (down) stepCursor(1)
+                event.keyCode == KeyEvent.KEYCODE_MOVE_HOME -> if (down) stepCursor(Int.MIN_VALUE)
+                event.keyCode == KeyEvent.KEYCODE_MOVE_END -> if (down) stepCursor(Int.MAX_VALUE)
                 // (A letter's key: its letter, after what was being composed. A dead key's accent, flagged in the
                 // top bit, is no letter.)
                 char > 0 && !Character.isISOControl(char) -> if (down) {

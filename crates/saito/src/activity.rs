@@ -38,16 +38,18 @@ static ACTIVITY: OnceLock<AndroidApp> = OnceLock::new();
 /// ([`safe_area`]): none till it first has.
 static SAFE_AREA: Mutex<Option<[i32; 4]>> = Mutex::new(None);
 
-/// What the soft keyboard typed (`SaitoActivity.typed`, on Android's main thread), in the order it came, till the
-/// app's thread takes it ([`type_in`]).
-static TYPED: Mutex<Vec<Typed>> = Mutex::new(Vec::new());
+/// What the soft keyboard sent (`SaitoActivity.typed`, `moveCursor`, `selectRange`, on Android's main thread),
+/// kept in strict FIFO order till the app's thread applies it ([`type_in`]).
+static IME_ACTIONS: Mutex<Vec<ImeAction>> = Mutex::new(Vec::new());
 
-/// An edit of the field being typed in: `before` letters before the cursor and `after` after it erased, then `text`
-/// typed.
-struct Typed {
-    before: u32,
-    after: u32,
-    text: String,
+/// An edit or cursor movement from Android's soft keyboard (`S-316`).
+enum ImeAction {
+    /// `before` letters before the cursor and `after` after it erased, then `text` typed.
+    Typed { before: u32, after: u32, text: String },
+    /// Relative arrow/home/end cursor movement (`i32::MIN` = Home, `i32::MAX` = End, else delta steps).
+    MoveCursor(i32),
+    /// Direct UTF-16 selection range from `InputConnection.setSelection(start, end)`.
+    SelectRange(i32, i32),
 }
 
 thread_local! {
@@ -105,6 +107,23 @@ pub(crate) fn java<T>(call: impl FnOnce(&mut jni::Env, &JObject) -> jni::errors:
         call(env, &activity)
     })
     .map_err(|e: jni::errors::Error| e.to_string())
+}
+
+/// Sync the active Slint `TextInput`'s text and UTF-16 selection offsets to `SaitoActivity` (`S-316`).
+pub(crate) fn sync_input_state(text: &str, sel_start: i32, sel_end: i32) {
+    let result = java(|env, activity| {
+        let jtext = env.new_string(text)?;
+        env.call_method(
+            activity,
+            jni_str!("syncInputState"),
+            jni_sig!("(Ljava/lang/String;II)V"),
+            &[JValue::Object(&jtext), JValue::Int(sel_start), JValue::Int(sel_end)],
+        )?;
+        Ok(())
+    });
+    if let Err(why) = result {
+        crate::errors::log("syncing Android IME input state", &why);
+    }
 }
 
 /// Ask Android's activity to hide or show the top status bar when in landscape orientation.
@@ -244,32 +263,72 @@ extern "system" fn Java_saito_app_SaitoActivity_microphonePermissionResult<'loca
 #[unsafe(no_mangle)]
 extern "system" fn Java_saito_app_SaitoActivity_typed<'local>(mut env: EnvUnowned<'local>, _activity: JObject<'local>, before: jint, text: JString<'local>, after: jint) {
     let text = env.with_env(|env| text.try_to_string(env)).resolve::<jni::errors::LogErrorAndDefault>();
-    let typed = Typed { before: before.max(0) as u32, after: after.max(0) as u32, text };
-    TYPED.lock().unwrap_or_else(|e| e.into_inner()).push(typed);
+    push_ime_action(ImeAction::Typed { before: before.max(0) as u32, after: after.max(0) as u32, text });
+}
+
+/// `SaitoActivity.moveCursor`: DPAD/Home/End cursor movement from the soft keyboard (`S-316`).
+#[unsafe(no_mangle)]
+extern "system" fn Java_saito_app_SaitoActivity_moveCursor<'local>(_env: EnvUnowned<'local>, _activity: JObject<'local>, delta: jint) {
+    push_ime_action(ImeAction::MoveCursor(delta));
+}
+
+/// `SaitoActivity.selectRange`: direct UTF-16 selection update from `InputConnection.setSelection` (`S-316`).
+#[unsafe(no_mangle)]
+extern "system" fn Java_saito_app_SaitoActivity_selectRange<'local>(_env: EnvUnowned<'local>, _activity: JObject<'local>, start: jint, end: jint) {
+    push_ime_action(ImeAction::SelectRange(start, end));
+}
+
+fn push_ime_action(action: ImeAction) {
+    IME_ACTIONS.lock().unwrap_or_else(|e| e.into_inner()).push(action);
     if let Err(why) = slint::invoke_from_event_loop(type_in) {
-        crate::errors::log("typing the soft keyboard's text", &why);
+        crate::errors::log("dispatching soft keyboard event", &why);
     }
 }
 
-/// The soft keyboard's edits, in order, to the field being typed in, as Slint's keys: Backspace and Delete for the
-/// letters erased, then the text (Enter's is a line break). These aren't winit's keys, which the app's menus hear
-/// first (`App::key`): a field being edited takes the keys that type anyway, and an IME's text has no key.
+/// The soft keyboard's edits and cursor moves, in FIFO order, to the focused Slint `TextInput`: Backspace, Delete,
+/// Arrow/Home/End keys, text commits, and direct selection offsets (`S-316`).
 fn type_in() {
-    let edits = std::mem::take(&mut *TYPED.lock().unwrap_or_else(|e| e.into_inner()));
+    let actions = std::mem::take(&mut *IME_ACTIONS.lock().unwrap_or_else(|e| e.into_inner()));
     with_window(|ui| {
         let press = |text: slint::SharedString| {
             ui.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
             ui.window().dispatch_event(WindowEvent::KeyReleased { text });
         };
-        for edit in edits {
-            for _ in 0..edit.before {
-                press(Key::Backspace.into());
-            }
-            for _ in 0..edit.after {
-                press(Key::Delete.into());
-            }
-            if !edit.text.is_empty() {
-                press(edit.text.into());
+        for action in actions {
+            match action {
+                ImeAction::Typed { before, after, text } => {
+                    for _ in 0..before {
+                        press(Key::Backspace.into());
+                    }
+                    for _ in 0..after {
+                        press(Key::Delete.into());
+                    }
+                    if !text.is_empty() {
+                        press(text.into());
+                    }
+                }
+                ImeAction::MoveCursor(delta) => match delta {
+                    i32::MIN => press(Key::Home.into()),
+                    i32::MAX => press(Key::End.into()),
+                    d if d < 0 => {
+                        for _ in 0..d.unsigned_abs().min(256) {
+                            press(Key::LeftArrow.into());
+                        }
+                    }
+                    d if d > 0 => {
+                        for _ in 0..(d as u32).min(256) {
+                            press(Key::RightArrow.into());
+                        }
+                    }
+                    _ => {}
+                },
+                ImeAction::SelectRange(start_utf16, end_utf16) => {
+                    let (start_byte, end_byte) = crate::ime::resolve_utf16_selection(start_utf16, end_utf16);
+                    let nav = ui.global::<saito_ui::Nav>();
+                    nav.set_edit_sel_start(start_byte);
+                    nav.set_edit_sel_end(end_byte);
+                    nav.set_edit_sel_seq(nav.get_edit_sel_seq().wrapping_add(1));
+                }
             }
         }
     });

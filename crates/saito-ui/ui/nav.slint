@@ -48,6 +48,10 @@ export global Nav {
     in property <int> edit-seq;
     in property <int> edit-heard;
     in property <string> edit-seed;
+    // Imperative cursor/selection update from the platform IME (e.g. Android keyboard cursor drag, S-316).
+    in property <int> edit-sel-seq;
+    in property <int> edit-sel-start;
+    in property <int> edit-sel-end;
     // A scrolling page or list is asked to move by `reveal-dy`: to bring the focused control into view, or as a
     // scroll that leaves the focus where it is (the right stick, Shift with Page Up and Down, Home and End:
     // `reveal-free`). It slides there, unless `reveal-slides` is false (the stick, each frame).
@@ -79,6 +83,8 @@ export global Nav {
     callback edit-began(string, int, string);
     callback edited(string, int, string);
     callback edit-done(string, int, string);
+    // Active field's current text and UTF-8 `(anchor, cursor)` byte offsets for platform IME cursor sync (`S-316`).
+    callback edit-selection(string, int, int);
     // In a browser, the field being edited holds this now (what the app kept of what was typed: a code in capitals,
     // a name at its length): the input laid over it is told (the app's page::text_entry). The field says it each
     // time `edit-heard` counts a change the app heard.
