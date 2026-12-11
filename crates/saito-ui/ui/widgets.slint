@@ -590,6 +590,7 @@ export component Stepper inherits Rectangle {
     out property <bool> editing: root.editable && root.enabled && !root.locked && hit.focused && Nav.editing;
     property <int> seq: Nav.edit-seq;
     property <int> heard: Nav.edit-heard;
+    property <int> sel-seq: Nav.edit-sel-seq;
     // The value before this one, and the way it left.
     property <string> last;
     property <string> old;
@@ -769,9 +770,15 @@ export component Stepper inherits Rectangle {
                     self.text = root.edit-text;
                     self.set-selection-offsets(100000, 100000);
                 }
+                Nav.edit-selection(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
             }
             accepted => {
                 Nav.edit-done(root.nav, root.nav-index, self.text);
+            }
+            cursor-position-changed(_) => {
+                if root.editing && !Theme.web {
+                    Nav.edit-selection(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
+                }
             }
         }
     }
@@ -832,17 +839,27 @@ export component Stepper inherits Rectangle {
             } else {
                 input.set-selection-offsets(100000, 100000);
             }
+            Nav.edit-selection(input.text, input.anchor-position-byte-offset, input.cursor-position-byte-offset);
         }
     }
     changed editing => {
         if !root.editing {
             input.clear-focus();
+            if !Nav.editing {
+                Nav.edit-selection("", 0, 0);
+            }
+        }
+    }
+    changed sel-seq => {
+        if root.editing && !Theme.web {
+            input.set-selection-offsets(Nav.edit-sel-start, Nav.edit-sel-end);
         }
     }
     changed edit-text => {
         if root.editing && input.text != root.edit-text {
             input.text = root.edit-text;
             input.set-selection-offsets(100000, 100000);
+            Nav.edit-selection(input.text, input.anchor-position-byte-offset, input.cursor-position-byte-offset);
         }
     }
     changed heard => {
@@ -1386,6 +1403,7 @@ export component Field inherits Rectangle {
                     self.set-selection-offsets(100000, 100000);
                 }
                 flick.content-x = min(0px, max(flick.width - self.width, flick.content-x));
+                Nav.edit-selection(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
             }
             accepted => {
                 Nav.edit-done(root.nav, root.nav-index, self.text);
@@ -1395,6 +1413,9 @@ export component Field inherits Rectangle {
                     flick.content-x = min(0px, flick.scroll-margin - at.x);
                 } else if at.x + flick.content-x > flick.width - flick.scroll-margin {
                     flick.content-x = max(flick.width - self.width, flick.width - flick.scroll-margin - at.x);
+                }
+                if root.editing && !Theme.web {
+                    Nav.edit-selection(self.text, self.anchor-position-byte-offset, self.cursor-position-byte-offset);
                 }
             }
         }
@@ -1414,12 +1435,23 @@ export component Field inherits Rectangle {
             } else {
                 input.set-selection-offsets(100000, 100000);
             }
+            Nav.edit-selection(input.text, input.anchor-position-byte-offset, input.cursor-position-byte-offset);
         }
     }
     // It ends: the keys go back to the app.
     changed editing => {
         if !root.editing {
             input.clear-focus();
+            if !Nav.editing {
+                Nav.edit-selection("", 0, 0);
+            }
+        }
+    }
+    // Platform IME cursor/selection drag (`S-316`).
+    property <int> sel-seq: Nav.edit-sel-seq;
+    changed sel-seq => {
+        if root.editing && !Theme.web {
+            input.set-selection-offsets(Nav.edit-sel-start, Nav.edit-sel-end);
         }
     }
     // The app kept another text than was typed (cut, or in capitals): the field holds what was kept.
@@ -1428,6 +1460,7 @@ export component Field inherits Rectangle {
             input.text = root.text;
             input.set-selection-offsets(100000, 100000);
             flick.content-x = min(0px, max(flick.width - input.width, flick.content-x));
+            Nav.edit-selection(input.text, input.anchor-position-byte-offset, input.cursor-position-byte-offset);
         }
     }
     // (In a browser the input laid over the field is told what the app kept of each change it heard, whether or not

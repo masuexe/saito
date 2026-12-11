@@ -13,6 +13,7 @@
 
 #[cfg(target_os = "android")]
 mod activity;
+mod ime;
 mod abd_stats;
 mod backdrop;
 mod backgrounds;
@@ -431,6 +432,7 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     nav.on_edited(move |_, _, text| tell(&a, NavInput::Edited(text.into())));
     let a = app.clone();
     nav.on_edit_done(move |_, _, text| tell(&a, NavInput::EditDone(text.into())));
+    nav.on_edit_selection(|text, anchor, cursor| ime::sync_selection(&text, anchor, cursor));
     let a = app.clone();
     ui.global::<saito_ui::Shell>().on_touch(move |bit, down| tell(&a, NavInput::Touch(bit, down)));
     let a = app.clone();
