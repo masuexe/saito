@@ -37,11 +37,12 @@ use crate::screens::{Screen, ScreenId};
 use crate::settings::MAX_INPUT_DELAY;
 use crate::shell::Shell;
 use crate::sound::Cue;
-use saito_frontend::driver::{ChipDraw, InFight, LivePlayer, OnCustomScreen, Opponent, Training as Options};
+use saito_frontend::driver::{CatalogAdvance, ChipCatalog, ChipDraw, InFight, LivePlayer, OnCustomScreen, Opponent, Training as Options};
 use saito_match::build::Builds;
 use saito_battle::Content;
-use saito_battle::content::{ActorEntry, Emotion, EmotionWhen, StageData};
-use saito_content_api::StageHandle;
+use saito_battle::content::{ActorEntry, ChipClass, ChipFlags, Emotion, EmotionWhen, StageData};
+use saito_content::library::Section as LibrarySection;
+use saito_content_api::{ChipHandle, StageHandle};
 use saito_match::{Match, RoundSettings, Set, Side};
 use saito_ui::{BattleKind, GettingReady, PracticeOption, PracticeRow, PracticeView, VersusCard};
 use i_slint_backend_winit::winit::keyboard::KeyCode;
@@ -215,6 +216,10 @@ struct Kept {
     dummys: Option<String>,
     music: crate::music::Music,
     ds_sea_step_cry: bool,
+    all_chips: bool,
+    chip_category: usize,
+    chip_start: usize,
+    chip_advance: CatalogAdvance,
 }
 
 /// A visit to Practice: from the build editor's PRACTICE until Practice is left other than by the menu's EDIT. The editor is part of it: the menu's EDIT goes there, and its Back comes back.
@@ -254,6 +259,10 @@ struct MenuChoices {
     emotions: [Option<String>; 2],
     full_gauge: bool,
     folder_order: bool,
+    all_chips: bool,
+    chip_category: usize,
+    chip_start: usize,
+    chip_advance: CatalogAdvance,
     random_battle: Option<saito_match::RandomRank>,
     abd_mode: Option<saito_match::AbdMode>,
     abd_chip_cap: Option<u8>,
@@ -378,6 +387,11 @@ struct Session {
     opponent: Opponent,
     level: usize,
     options: Options,
+    catalog_deck: CatalogDeck,
+    all_chips: bool,
+    chip_category: usize,
+    chip_start: usize,
+    chip_advance: CatalogAdvance,
     inputs: bool,
     /// The game's emotions a side can be held in, in the menu's order, with their words ([`emotions_of`]): the
     /// Emotion row's values after Normal, each side's.
@@ -405,7 +419,7 @@ struct Session {
 /// does in [`values`], [`value`] and `Practice::change_option`. The dummy's Level is shown under its Action while
 /// that is Fights alone, and its build and EDIT in a session of Practice's own ([`shown_rows`]). A row of two
 /// columns ([`paired`]) is under the Columns row, its headings.
-pub(crate) const ROWS: [PracticeOption; 31] = [
+pub(crate) const ROWS: [PracticeOption; 35] = [
     PracticeOption::Dummy,
     // (Who the dummy is, then what it does: the user, "add Dummy's build to its DUMMY group".)
     PracticeOption::DummysBuild,
@@ -421,6 +435,10 @@ pub(crate) const ROWS: [PracticeOption; 31] = [
     PracticeOption::Emotion,
     PracticeOption::CustomGauge,
     PracticeOption::ChipDraw,
+    PracticeOption::AllChips,
+    PracticeOption::ChipCategory,
+    PracticeOption::ChipStart,
+    PracticeOption::ChipAdvance,
     PracticeOption::RandomBattle,
     PracticeOption::AbdMode,
     PracticeOption::AbdCap,
@@ -484,7 +502,7 @@ fn side_of(id: &str) -> usize {
 /// How many values a row steps through, each side's of a row of two columns (none: a group's title, the columns'
 /// headings, or EDIT; Arena and Background the game's `places` and Random; Emotion Normal and the game's
 /// `emotions` it can hold a side in).
-fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: usize, actions: usize) -> usize {
+fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: usize, actions: usize, chip_categories: usize) -> usize {
     match option {
         PracticeOption::Emotion => 1 + emotions,
         PracticeOption::WeightClass => 4,
@@ -492,10 +510,11 @@ fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: u
         PracticeOption::Background => places.len(BACKGROUND),
         // (The battle's music steps through what `crate::music` offers, and the dummy's build through the session's
         // builds: `Practice::change_option`.)
-        PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset => 1,
+        PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset | PracticeOption::ChipStart => 1,
         PracticeOption::Action => actions,
         PracticeOption::Level => LEVEL_COUNT,
-        PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::ModernMode | PracticeOption::InputDisplay => 2,
+        PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::AllChips | PracticeOption::ChipAdvance | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::ModernMode | PracticeOption::InputDisplay => 2,
+        PracticeOption::ChipCategory => chip_categories.max(1),
         PracticeOption::TournamentIntro => 3,
         PracticeOption::RandomBattle => 4,
         PracticeOption::AbdMode => abd_modes,
@@ -512,6 +531,9 @@ fn value(
     opponent: Opponent,
     level: usize,
     options: Options,
+    all_chips: bool,
+    chip_category: usize,
+    chip_advance: CatalogAdvance,
     random_battle: Option<saito_match::RandomRank>,
     abd_mode: saito_match::AbdMode,
     abd_chip_cap: Option<u8>,
@@ -534,10 +556,13 @@ fn value(
         PracticeOption::WeightClass => arena_weight_filter as usize,
         PracticeOption::Arena => place[ARENA],
         PracticeOption::Background => place[BACKGROUND],
-        PracticeOption::Music | PracticeOption::DummysBuild => 0,
+        PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ChipStart => 0,
         PracticeOption::Action => actions.iter().position(|a| *a == opponent.in_fight).unwrap_or(0),
         PracticeOption::CustomGauge => options.full_gauge as usize,
         PracticeOption::ChipDraw => (options.chip_draw == ChipDraw::FolderOrder) as usize,
+        PracticeOption::AllChips => all_chips as usize,
+        PracticeOption::ChipCategory => chip_category,
+        PracticeOption::ChipAdvance => (chip_advance == CatalogAdvance::Keep) as usize,
         PracticeOption::RandomBattle => random_battle.map_or(0, |r| r.as_u8() as usize),
         PracticeOption::AbdMode => abd_mode.as_u8() as usize,
         PracticeOption::AbdCap => abd_chip_cap.map_or(0, usize::from),
@@ -581,7 +606,25 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
     if option == PracticeOption::ModernPreset {
         return PracticeRow { option, text: session.modern_preset_label.as_str().into(), ..Default::default() };
     }
-    let [value, dummys] = value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game));
+    if option == PracticeOption::ChipCategory {
+        let kind = match session.catalog_deck.category_section(session.chip_category) {
+            None => 0,
+            Some(LibrarySection::Standard) => 1,
+            Some(LibrarySection::Mega) => 2,
+            Some(LibrarySection::Giga) => 3,
+            Some(LibrarySection::Secret) => 4,
+            Some(LibrarySection::Dark) => 5,
+            Some(LibrarySection::ProgramAdvance) => 6,
+        };
+        return PracticeRow { option, value: kind, ..Default::default() };
+    }
+    if option == PracticeOption::ChipStart {
+        let chips = session.catalog_deck.chips_for(session.chip_category);
+        let at = if chips.is_empty() { 0 } else { session.chip_start % chips.len() };
+        let text = session.catalog_deck.label_for(chips, at);
+        return PracticeRow { option, value: at as i32, text: text.into(), ..Default::default() };
+    }
+    let [value, dummys] = value(option, session.opponent, session.level, session.options, session.all_chips, session.chip_category, session.chip_advance, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game));
     let part = match option {
         PracticeOption::Arena => Some(ARENA),
         PracticeOption::Background => Some(BACKGROUND),
@@ -610,12 +653,15 @@ fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay
 /// (`beside`, the user: "practice menu in the matchmaking waiting screen should be the same as the usual
 /// practice menu") for EDIT alone, whose editor would leave the screen that holds the invite (Play leaves its link
 /// as it is hidden).
-fn shown_rows(in_fight: InFight, beside: bool, builds: bool, weight_class_supported: bool, random_supported: bool, abd_supported: bool, cs_prob_supported: bool, sun_supported: bool, ds_supported: bool, ds_shout_enabled: bool, ds_voices_available: bool, modern_supported: bool, modern_enabled: bool) -> Vec<PracticeOption> {
+fn shown_rows(in_fight: InFight, beside: bool, builds: bool, all_chips_supported: bool, all_chips_enabled: bool, all_chips_multi_category: bool, weight_class_supported: bool, random_supported: bool, abd_supported: bool, cs_prob_supported: bool, sun_supported: bool, ds_supported: bool, ds_shout_enabled: bool, ds_voices_available: bool, modern_supported: bool, modern_enabled: bool) -> Vec<PracticeOption> {
     ROWS.into_iter()
         .filter(|o| match o {
             PracticeOption::Level => in_fight == InFight::Ai,
             PracticeOption::DummysBuild => builds,
             PracticeOption::EditDummy => builds && !beside,
+            PracticeOption::AllChips => all_chips_supported,
+            PracticeOption::ChipCategory => all_chips_supported && all_chips_enabled && all_chips_multi_category,
+            PracticeOption::ChipStart | PracticeOption::ChipAdvance => all_chips_supported && all_chips_enabled,
             PracticeOption::WeightClass => weight_class_supported,
             PracticeOption::RandomBattle => random_supported,
             PracticeOption::AbdMode | PracticeOption::AbdCap => abd_supported,
@@ -650,6 +696,9 @@ fn lay_out_rows(shell: &Shell, session: &mut Session) {
         session.opponent.in_fight,
         session.from.is_some(),
         !session.builds.is_empty(),
+        !session.catalog_deck.all.is_empty(),
+        session.all_chips,
+        session.catalog_deck.sections.len() > 1,
         caps.stage_weight_class,
         saito_match::random_battle::supported(&session.game),
         saito_match::abd_mode::supported(&session.game),
@@ -894,7 +943,22 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     });
     let inputs = shell.practice.visit.menu.inputs;
     let place_labels = places.labels_with(content, |tier, n| view.invoke_arena_weight_label(tier as i32, n as i32).into());
-    let emotions = emotions_of(content, &Names::of(content, &ready.graphics(shell.i18n.code)));
+    let graphics = ready.graphics(shell.i18n.code);
+    let names = Names::of(content, &graphics);
+    let emotions = emotions_of(content, &names);
+    let catalog_deck = CatalogDeck::of(&ready.loaded.game.dir, &start.game, content, &names);
+    let (all_chips, chip_category, chip_start, chip_advance) = if let Some(k) = &kept {
+        (k.all_chips, k.chip_category, k.chip_start, k.chip_advance)
+    } else if start.from.is_none() {
+        let m = &shell.practice.visit.menu;
+        (m.all_chips, m.chip_category, m.chip_start, m.chip_advance)
+    } else {
+        (false, 0, 0, CatalogAdvance::Sequential)
+    };
+    let all_chips = all_chips && !catalog_deck.all.is_empty();
+    let chip_category = chip_category.min(catalog_deck.sections.len());
+    let chip_len = catalog_deck.chips_for(chip_category).len();
+    let chip_start = if chip_len == 0 { 0 } else { chip_start % chip_len };
     // (Practice's own: the emotions this visit holds the sides in, by name, of those the game has.)
     if start.from.is_none() {
         let named = |name: &Option<String>| name.as_deref().and_then(|n| emotions.iter().map(|(e, _)| *e).find(|e| content.rules().emotion.name(*e) == n));
@@ -949,6 +1013,9 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
             start.opponent.in_fight,
             start.from.is_some(),
             !start.builds.is_empty(),
+            !catalog_deck.all.is_empty(),
+            all_chips,
+            catalog_deck.sections.len() > 1,
             caps.stage_weight_class,
             saito_match::random_battle::supported(&start.game),
             saito_match::abd_mode::supported(&start.game),
@@ -963,6 +1030,11 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         opponent: start.opponent,
         level: start.level,
         options: start.options,
+        catalog_deck,
+        all_chips,
+        chip_category,
+        chip_start,
+        chip_advance,
         inputs,
         emotions,
         #[cfg(feature = "ai")]
@@ -996,6 +1068,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
     #[cfg_attr(not(feature = "ai"), allow(unused_mut))] // (the dummy's AI plugged in)
     let mut driver = LivePlayer::against(set_of(content, &session.m, start.seed), start.opponent, start.seed as u64)
         .with_training(start.options)
+        .with_chip_catalog(session.active_chip_catalog())
         .with_input_delay(shell.settings.input_delay);
     #[cfg(feature = "ai")]
     ai::replug(&mut driver, &mut session, &mut shell.practice.weights);
@@ -1133,7 +1206,7 @@ pub fn stop(shell: &mut Shell) {
     let kept = shell.practice.session.as_ref().and_then(|s| {
         let (from, _) = s.from?;
         let dummys = s.builds.get(s.dummys).map(|p| p.build.name.clone());
-        Some(Kept { from, opponent: s.opponent, level: s.level, options: s.options, place: s.place, dummys, music: shell.battle_music(), ds_sea_step_cry: s.ds_sea_step_cry })
+        Some(Kept { from, opponent: s.opponent, level: s.level, options: s.options, place: s.place, dummys, music: shell.battle_music(), ds_sea_step_cry: s.ds_sea_step_cry, all_chips: s.all_chips, chip_category: s.chip_category, chip_start: s.chip_start, chip_advance: s.chip_advance })
     });
     end(shell);
     shell.practice.waiting = kept;
@@ -1225,6 +1298,9 @@ fn restart_set(shell: &mut Shell, session: &mut Session) {
         }
         if let Some(live) = b.stage.player.live_mut() {
             live.play_set(set);
+        }
+        b.stage.player.set_chip_catalog(session.active_chip_catalog());
+        if b.stage.player.live().is_some() {
             b.restart();
         }
     }
@@ -1359,6 +1435,167 @@ fn as_title(key: &str) -> String {
         first.make_ascii_uppercase();
     }
     name
+}
+
+/// All chips of the active game grouped by library section in canonical `library.toml` order,
+/// plus any extra `ChipFlags::DARK` chips (such as EXE4's 8 Dark Chips) under `LibrarySection::Dark`.
+#[derive(Clone, Default)]
+struct CatalogDeck {
+    sections: Vec<(LibrarySection, Vec<ChipHandle>)>,
+    all: Vec<ChipHandle>,
+    names: std::collections::HashMap<ChipHandle, String>,
+}
+
+impl CatalogDeck {
+    fn of(dir: &std::path::Path, game: &str, content: &Content, names: &Names) -> CatalogDeck {
+        let lib = saito_content::library::load(&dir.join(game)).ok().flatten();
+        CatalogDeck::from_library(lib.as_ref(), game, content, names)
+    }
+
+    fn from_library(lib: Option<&saito_content::library::Library>, game: &str, content: &Content, names: &Names) -> CatalogDeck {
+        let mut sections: Vec<(LibrarySection, Vec<ChipHandle>)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let in_game = |id: ChipHandle| saito_match::ids::in_game(content, game, &content.defs.chip(id).key);
+
+        if let Some(lib) = lib {
+            for (section, keys) in &lib.chips {
+                let mut handles = Vec::new();
+                for key in keys {
+                    if let Some(id) = content.defs.chip_by_key(key)
+                        && in_game(id)
+                        && seen.insert(id)
+                    {
+                        handles.push(id);
+                    }
+                }
+                if !handles.is_empty() {
+                    sections.push((*section, handles));
+                }
+            }
+            // Include game dark chips that are omitted from `library.toml` (e.g. EXE4's 8 Dark Chips).
+            let extra_dark: Vec<ChipHandle> = (0..content.defs.chips.len() as u16)
+                .map(ChipHandle)
+                .filter(|&id| {
+                    in_game(id)
+                        && !seen.contains(&id)
+                        && content.chip(id).flags.has(ChipFlags::DARK)
+                        && content.chip(id).class != ChipClass::Special
+                })
+                .collect();
+            if !extra_dark.is_empty() {
+                for &id in &extra_dark {
+                    seen.insert(id);
+                }
+                if let Some((_, list)) = sections.iter_mut().find(|(s, _)| *s == LibrarySection::Dark) {
+                    list.extend(extra_dark);
+                } else {
+                    sections.push((LibrarySection::Dark, extra_dark));
+                }
+            }
+        } else {
+            // Fallback for packs without `library.toml`: group non-special chips by class/dark in handle order.
+            for section in [
+                LibrarySection::Standard,
+                LibrarySection::Mega,
+                LibrarySection::Giga,
+                LibrarySection::Dark,
+                LibrarySection::ProgramAdvance,
+            ] {
+                let handles: Vec<ChipHandle> = (0..content.defs.chips.len() as u16)
+                    .map(ChipHandle)
+                    .filter(|&id| {
+                        if !in_game(id) || seen.contains(&id) {
+                            return false;
+                        }
+                        let r = content.chip(id);
+                        match section {
+                            LibrarySection::Dark => r.flags.has(ChipFlags::DARK) && r.class != ChipClass::Special,
+                            LibrarySection::Standard => r.class == ChipClass::Standard && !r.flags.has(ChipFlags::DARK),
+                            LibrarySection::Mega => r.class == ChipClass::Mega && !r.flags.has(ChipFlags::DARK),
+                            LibrarySection::Giga => r.class == ChipClass::Giga && !r.flags.has(ChipFlags::DARK),
+                            LibrarySection::ProgramAdvance => r.class == ChipClass::ProgramAdvance,
+                            LibrarySection::Secret => false,
+                        }
+                    })
+                    .collect();
+                if !handles.is_empty() {
+                    for &id in &handles {
+                        seen.insert(id);
+                    }
+                    sections.push((section, handles));
+                }
+            }
+        }
+
+        let mut all = Vec::new();
+        let mut chip_names = std::collections::HashMap::new();
+        for (_, list) in &sections {
+            for &id in list {
+                all.push(id);
+                chip_names.entry(id).or_insert_with(|| names.chip(id));
+            }
+        }
+        CatalogDeck { sections, all, names: chip_names }
+    }
+
+    fn category_count(&self) -> usize {
+        1 + self.sections.len()
+    }
+
+    fn category_section(&self, category: usize) -> Option<LibrarySection> {
+        category.checked_sub(1).and_then(|i| self.sections.get(i)).map(|(s, _)| *s)
+    }
+
+    fn chips_for(&self, category: usize) -> &[ChipHandle] {
+        category
+            .checked_sub(1)
+            .and_then(|i| self.sections.get(i))
+            .map(|(_, list)| list.as_slice())
+            .unwrap_or(&self.all)
+    }
+
+    fn label_for(&self, chips: &[ChipHandle], idx: usize) -> String {
+        let Some(&id) = chips.get(idx) else { return String::new() };
+        let name = self.names.get(&id).map(String::as_str).unwrap_or("");
+        format!("#{:03} {name}", idx + 1)
+    }
+
+    fn picker_labels(&self, category: usize) -> Vec<String> {
+        let chips = self.chips_for(category);
+        (0..chips.len()).map(|i| self.label_for(chips, i)).collect()
+    }
+}
+
+impl Session {
+    fn active_chip_catalog(&self) -> Option<ChipCatalog> {
+        if !self.all_chips {
+            return None;
+        }
+        let chips = self.catalog_deck.chips_for(self.chip_category);
+        if chips.is_empty() {
+            return None;
+        }
+        Some(ChipCatalog {
+            chips: chips.to_vec(),
+            cursor: self.chip_start % chips.len(),
+            advance: self.chip_advance,
+        })
+    }
+}
+
+/// Apply `session`'s active all-chips catalog to the running battle, restarting when the custom screen is
+/// currently open behind the menu so the new chips and full hand slots appear immediately.
+fn apply_chip_catalog(shell: &mut Shell, session: &mut Session) {
+    let in_custom = shell
+        .battle
+        .as_ref()
+        .filter(|b| b.owner == ScreenId::Practice)
+        .is_some_and(|b| b.stage.player.battle().round.mode == saito_battle::battle::mode::CUSTOM);
+    if in_custom {
+        restart_set(shell, session);
+    } else if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) {
+        b.stage.player.set_chip_catalog(session.active_chip_catalog());
+    }
 }
 
 // ---- The places -----------------------------------------------------------------------------------------------
@@ -1817,6 +2054,13 @@ impl Practice {
                     shell.pick("menu.rows.option", index, options, chosen);
                 }
             }
+            Some(PracticeOption::ChipStart) => {
+                let labels = session.catalog_deck.picker_labels(session.chip_category);
+                if !labels.is_empty() {
+                    let at = session.chip_start % labels.len();
+                    shell.pick("menu.rows.option", index, labels, at);
+                }
+            }
             _ => self.change_option(shell, index, side, Change::By(1)),
         }
     }
@@ -1909,6 +2153,24 @@ impl Practice {
             shell.practice.session = Some(session);
             return;
         }
+        if option == Some(PracticeOption::ChipStart) {
+            let len = session.catalog_deck.chips_for(session.chip_category).len();
+            if len > 0 {
+                let cur = session.chip_start % len;
+                let picked = match change {
+                    Change::By(by) => (cur as i32 + by).rem_euclid(len as i32) as usize,
+                    Change::To(idx) => idx.min(len - 1),
+                };
+                session.chip_start = picked;
+                if session.from.is_none() {
+                    shell.practice.visit.menu.chip_start = picked;
+                }
+                apply_chip_catalog(shell, &mut session);
+                tell_rows(shell, &session, &[PracticeOption::ChipStart]);
+            }
+            shell.practice.session = Some(session);
+            return;
+        }
         // The Input delay: netplay's, saved, and the battle's player taking it at once (Play's lobby shows it too),
         // stepped within its range, not round it.
         if option == Some(PracticeOption::InputDelay) {
@@ -1958,7 +2220,7 @@ impl Practice {
             return;
         }
         let count = |o: PracticeOption, session: &Session| {
-            values(o, &session.places, session.emotions.len(), saito_match::abd_mode::available(&session.game).len(), actions_for(&session.game).len())
+            values(o, &session.places, session.emotions.len(), saito_match::abd_mode::available(&session.game).len(), actions_for(&session.game).len(), session.catalog_deck.category_count())
         };
         if let Some(option) = option.filter(|o| count(*o, &session) > 0) {
             let next = if option == PracticeOption::Arena {
@@ -1979,7 +2241,7 @@ impl Practice {
                         let current = if option == PracticeOption::ModernMode {
                             session.modern_preset.is_some() as usize
                         } else {
-                            value(option, session.opponent, session.level, session.options, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game))[side]
+                            value(option, session.opponent, session.level, session.options, session.all_chips, session.chip_category, session.chip_advance, session.random_battle, session.abd_mode, session.abd_chip_cap, session.sun_enabled, session.ds_shout_enabled, session.ds_shout_max_only, session.ds_sea_step_cry, session.tournament_intro, session.inputs, session.place, session.arena_weight_filter, &session.emotions, actions_for(&session.game))[side]
                         };
                         (current as i32 + by).rem_euclid(count(option, &session) as i32) as usize
                     }
@@ -2061,6 +2323,39 @@ impl Practice {
                             shell.practice.visit.menu.folder_order = next == 1;
                         }
                         restart_set(shell, &mut session);
+                    }
+                }
+                PracticeOption::AllChips => {
+                    let on = next == 1 && !session.catalog_deck.all.is_empty();
+                    if on != session.all_chips {
+                        session.all_chips = on;
+                        if keep {
+                            shell.practice.visit.menu.all_chips = on;
+                        }
+                        apply_chip_catalog(shell, &mut session);
+                    }
+                }
+                PracticeOption::ChipCategory => {
+                    let cat = next.min(session.catalog_deck.sections.len());
+                    if cat != session.chip_category {
+                        session.chip_category = cat;
+                        session.chip_start = 0;
+                        if keep {
+                            shell.practice.visit.menu.chip_category = cat;
+                            shell.practice.visit.menu.chip_start = 0;
+                        }
+                        apply_chip_catalog(shell, &mut session);
+                        tell_rows(shell, &session, &[PracticeOption::ChipStart]);
+                    }
+                }
+                PracticeOption::ChipAdvance => {
+                    let adv = if next == 1 { CatalogAdvance::Keep } else { CatalogAdvance::Sequential };
+                    if adv != session.chip_advance {
+                        session.chip_advance = adv;
+                        if keep {
+                            shell.practice.visit.menu.chip_advance = adv;
+                        }
+                        apply_chip_catalog(shell, &mut session);
                     }
                 }
                 PracticeOption::RandomBattle => {
@@ -2163,7 +2458,7 @@ impl Practice {
                     view.set_held_dummys(0);
                 }
                 // (Above.)
-                PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset | PracticeOption::InputDelay => {}
+                PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset | PracticeOption::ChipStart | PracticeOption::InputDelay => {}
                 PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo | PracticeOption::TournamentIntroColor => {}
             }
             // (At once, on the battle as it stands behind the menu, the dummy's AI with it.)
@@ -2393,17 +2688,32 @@ impl Screen for Practice {
         // Its menu opens on RESUME, every time (the user: "when opening the pause menu in training, focus should
         // always default to the resume button").
         let open = shell.battle.as_ref().is_some_and(|b| b.owner == ScreenId::Practice && b.menu_open());
+        let live_cursor = open
+            .then(|| shell.battle.as_ref().and_then(|b| b.stage.player.chip_catalog()).map(|c| c.cursor))
+            .flatten();
+        let mut cursor_synced = false;
         if let Some(session) = &mut shell.practice.session
             && session.menu_open != open
         {
             session.menu_open = open;
             if open {
+                if let Some(cur) = live_cursor {
+                    session.chip_start = cur;
+                    if session.from.is_none() {
+                        shell.practice.visit.menu.chip_start = cur;
+                    }
+                    cursor_synced = true;
+                }
                 shell.nav.focus("menu.resume", 0);
             }
         }
         // (The input delay as the setting has it now: Play's lobby changes it too, beside a waiting invite.)
         if open && let Some(session) = shell.practice.session.as_ref() {
-            tell_rows(shell, session, &[PracticeOption::InputDelay]);
+            if cursor_synced {
+                tell_rows(shell, session, &[PracticeOption::InputDelay, PracticeOption::ChipStart]);
+            } else {
+                tell_rows(shell, session, &[PracticeOption::InputDelay]);
+            }
         }
         // A screen other than Practice and Builds ends the visit (except while a waiting practice session is running on it).
         if !shell.practice.session.as_ref().is_some_and(|s| s.from.is_some()) {
@@ -2460,9 +2770,9 @@ mod tests {
         let (opponent, options, places, mut seen) = (Opponent::default(), Options::default(), Places::of(&content, "exe6"), 0);
         let emotions = emotions_of(&content, &Names { content: &content, strings: None });
         let value = |option, opponent, level, options, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, inputs, place| {
-            value(option, opponent, level, options, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, saito_battle::setup::TournamentIntroMode::Off, inputs, place, 0, &emotions, &ACTIONS)
+            value(option, opponent, level, options, false, 0, CatalogAdvance::Sequential, random_battle, abd_mode, abd_chip_cap, sun_enabled, ds_shout_enabled, ds_shout_max_only, ds_sea_step_cry, saito_battle::setup::TournamentIntroMode::Off, inputs, place, 0, &emotions, &ACTIONS)
         };
-        let values = |option, places: &Places| values(option, places, emotions.len(), 3, ACTIONS.len());
+        let values = |option, places: &Places| values(option, places, emotions.len(), 3, ACTIONS.len(), 6);
         for option in ROWS {
             if values(option, &places) > 0 {
                 let sides = 1 + paired(option) as usize;
@@ -2472,11 +2782,15 @@ mod tests {
             }
             // (A session another screen starts has the battle's options at their normal values and the places
             // Random: the first.)
-            if matches!(option, PracticeOption::WeightClass | PracticeOption::Arena | PracticeOption::Background | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::RandomBattle | PracticeOption::AbdMode | PracticeOption::AbdCap | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::TournamentIntro) {
+            if matches!(option, PracticeOption::WeightClass | PracticeOption::Arena | PracticeOption::Background | PracticeOption::Hp | PracticeOption::Emotion | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::AllChips | PracticeOption::ChipCategory | PracticeOption::ChipAdvance | PracticeOption::RandomBattle | PracticeOption::AbdMode | PracticeOption::AbdCap | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::TournamentIntro) {
                 assert_eq!(value(option, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [0; 2]), [0, 0], "{option:?}");
             }
         }
-        assert_eq!(seen, 25, "Dummy's build, Action, Level, Weight class, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, Random Battle, Dark Soul AI, ABD Chip Cap, Sunlight, Battle rules, Shout Volume, Sea step cry, Tournament Intro, Modern mode, Modern preset, Input display, Input delay");
+        assert_eq!(seen, 29, "Dummy's build, Action, Level, Weight class, Arena, Background, Music, HP and Emotion each side's, Custom gauge, Chip draw, All chips, Chip category, Start chip, Chip queue, Random Battle, Dark Soul AI, ABD Chip Cap, Sunlight, Battle rules, Shout Volume, Sea step cry, Tournament Intro, Modern mode, Modern preset, Input display, Input delay");
+        assert_eq!(values(PracticeOption::AllChips, &places), 2);
+        assert_eq!(values(PracticeOption::ChipCategory, &places), 6);
+        assert_eq!(values(PracticeOption::ChipStart, &places), 1);
+        assert_eq!(values(PracticeOption::ChipAdvance, &places), 2);
         assert_eq!(values(PracticeOption::ModernMode, &places), 2);
         assert_eq!(values(PracticeOption::ModernPreset, &places), 1);
         // (Normal, then the game's emotions; a held one is its place after Normal, on its side.)
@@ -2503,8 +2817,8 @@ mod tests {
         assert_eq!(value(PracticeOption::DsShoutMode, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, true, true, false, false, [0; 2]), [1, 0]);
         assert_eq!(value(PracticeOption::SeaStepCry, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, true, false, [0; 2]), [1, 0]);
         assert_eq!(values(PracticeOption::TournamentIntro, &places), 3);
-        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, saito_battle::setup::TournamentIntroMode::Auto, false, [0; 2], 0, &emotions, &ACTIONS), [1, 0]);
-        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, saito_battle::setup::TournamentIntroMode::On, false, [0; 2], 0, &emotions, &ACTIONS), [2, 0]);
+        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, false, 0, CatalogAdvance::Sequential, None, saito_match::AbdMode::Original, None, true, false, false, false, saito_battle::setup::TournamentIntroMode::Auto, false, [0; 2], 0, &emotions, &ACTIONS), [1, 0]);
+        assert_eq!(super::value(PracticeOption::TournamentIntro, opponent, NORMAL, options, false, 0, CatalogAdvance::Sequential, None, saito_match::AbdMode::Original, None, true, false, false, false, saito_battle::setup::TournamentIntroMode::On, false, [0; 2], 0, &emotions, &ACTIONS), [2, 0]);
         assert_eq!(value(PracticeOption::InputDisplay, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, true, [0; 2]), [1, 0]);
         assert_eq!(value(PracticeOption::Background, opponent, NORMAL, options, None, saito_match::AbdMode::Original, None, true, false, false, false, false, [3, 2]), [2, 0]);
         // (The arenas and the backgrounds after Random.)
@@ -2552,40 +2866,42 @@ mod tests {
     fn the_dummys_action_brings_its_own_row() {
         // (How many rows it shows, and the one under the Action.)
         let under = |in_fight| {
-            let rows = shown_rows(in_fight, false, true, true, true, true, true, true, true, true, true, true, true);
+            let rows = shown_rows(in_fight, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true);
             let at = rows.iter().position(|o| *o == PracticeOption::Action).unwrap();
             (rows.len(), rows.get(at + 1).copied())
         };
         let (none, one) = (ROWS.len() - 1, ROWS.len());
         assert_eq!(under(InFight::StandsStill), (none, Some(PracticeOption::Options)));
-        assert_eq!(shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "non-EXE3 hides Weight class");
-        assert!(shown_rows(InFight::StandsStill, false, true, true, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "EXE3 shows Weight class");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "non-EXE6 hides Random Battle");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "EXE6 shows Random Battle");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE6 hides Dark Soul AI");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE4/EXE5 show Dark Soul AI");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, false, false, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE4 hides CS Prob Fix");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE5/EXE6 show CS Prob Fix");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::Sunlight), "non-EXE5 hides Sunlight");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::Sunlight), "EXE5 shows Sunlight");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::DsRules), "non-EXE5 hides Battle rules");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::DsRules), "EXE5 shows Battle rules");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::DsShoutMode), "pure GBA EXE5 hides Shout Volume");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, true, false, false, false).contains(&PracticeOption::DsShoutMode), "EXE5DS shows Shout Volume");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, true, false, false, false).contains(&PracticeOption::SeaStepCry), "without DS voice bank hides Sea step cry");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, true, true, true, true, false, true, false, false).contains(&PracticeOption::SeaStepCry), "EXE5 with DS voice bank shows Sea step cry");
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, false, true).contains(&PracticeOption::ModernMode), "EXE1 hides Modern mode");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernMode));
-        assert!(!shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernPreset), "Classic hides Modern preset");
-        assert!(shown_rows(InFight::StandsStill, false, true, false, false, false, false, false, false, false, false, true, true).contains(&PracticeOption::ModernPreset), "Modern shows preset row");
+        assert_eq!(shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true)[..4], [PracticeOption::Dummy, PracticeOption::DummysBuild, PracticeOption::EditDummy, PracticeOption::Action]);
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::ChipStart), "All chips Off hides Start chip");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, true, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::ChipStart), "All chips On shows Start chip");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "non-EXE3 hides Weight class");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, true, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::WeightClass), "EXE3 shows Weight class");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "non-EXE6 hides Random Battle");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::RandomBattle), "EXE6 shows Random Battle");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE6 hides Dark Soul AI");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::AbdMode), "EXE4/EXE5 show Dark Soul AI");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, false, false, false, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE4 hides CS Prob Fix");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::CsProbFix), "EXE5/EXE6 show CS Prob Fix");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::Sunlight), "non-EXE5 hides Sunlight");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::Sunlight), "EXE5 shows Sunlight");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, true, false, true, false, false, false, false, false, false).contains(&PracticeOption::DsRules), "non-EXE5 hides Battle rules");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::DsRules), "EXE5 shows Battle rules");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, false, false, false).contains(&PracticeOption::DsShoutMode), "pure GBA EXE5 hides Shout Volume");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, true, false, false, false).contains(&PracticeOption::DsShoutMode), "EXE5DS shows Shout Volume");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, true, false, false, false).contains(&PracticeOption::SeaStepCry), "without DS voice bank hides Sea step cry");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, true, true, true, true, false, true, false, false).contains(&PracticeOption::SeaStepCry), "EXE5 with DS voice bank shows Sea step cry");
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, false, true).contains(&PracticeOption::ModernMode), "EXE1 hides Modern mode");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernMode));
+        assert!(!shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, true, false).contains(&PracticeOption::ModernPreset), "Classic hides Modern preset");
+        assert!(shown_rows(InFight::StandsStill, false, true, true, false, true, false, false, false, false, false, false, false, false, true, true).contains(&PracticeOption::ModernPreset), "Modern shows preset row");
         // Beside a waiting invite the usual menu, including Music, but for EDIT (which would leave the waiting room).
-        let beside = shown_rows(InFight::StandsStill, true, true, true, true, true, true, true, true, true, true, true, true);
-        let usual: Vec<PracticeOption> = shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true).into_iter().filter(|o| !matches!(o, PracticeOption::EditDummy)).collect();
+        let beside = shown_rows(InFight::StandsStill, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true);
+        let usual: Vec<PracticeOption> = shown_rows(InFight::StandsStill, false, true, true, true, true, true, true, true, true, true, true, true, true, true, true).into_iter().filter(|o| !matches!(o, PracticeOption::EditDummy)).collect();
         assert_eq!(beside, usual, "beside a waiting invite");
         assert!(beside.contains(&PracticeOption::Music));
         assert!(beside.contains(&PracticeOption::DummysBuild));
-        assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
+        assert_eq!(shown_rows(InFight::StandsStill, false, false, true, true, true, true, true, true, true, true, true, true, true, true, true).len(), none - 2, "no builds offered: no Dummy's build, no EDIT");
         assert_eq!(under(InFight::MovesAround), (none, Some(PracticeOption::Options)));
         assert_eq!(under(InFight::AttacksAtRandom), (none, Some(PracticeOption::Options)));
         assert_eq!(under(InFight::Ai), (one, Some(PracticeOption::Level)));
@@ -2776,7 +3092,7 @@ mod tests {
         visit.leave();
         assert!(visit.arrive(), "from elsewhere, a visit starts");
         assert_eq!(visit.build("exe6", 0), None, "Play's remembered build");
-        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, tournament_intro: saito_battle::setup::TournamentIntroMode::Auto, arena_weight_filter: 2, inputs: true };
+        let menu = MenuChoices { action: Some(InFight::Ai), level: Some(2), refills: [true, false], emotions: [None, Some("angry".into())], full_gauge: true, folder_order: true, all_chips: true, chip_category: 1, chip_start: 12, chip_advance: CatalogAdvance::Keep, random_battle: Some(saito_match::RandomRank::Rank2), abd_mode: Some(saito_match::AbdMode::LegacyCollection), abd_chip_cap: Some(5), cs_prob_fix: saito_match::CsProbFix::NONE, indoor: true, ds_rules: Some(true), ds_shout_max_only: true, ds_sea_step_cry: true, tournament_intro: saito_battle::setup::TournamentIntroMode::Auto, arena_weight_filter: 2, inputs: true };
         visit.set_place("exe6", [3, 5]);
         visit.music = theme.clone();
         visit.menu = menu.clone();
@@ -2863,5 +3179,41 @@ mod tests {
         let with_exe1 = Places::available(&content, "exe6", &vol2_only);
         assert!(with_exe1.backgrounds.iter().any(|b| b.starts_with("exe1:")));
         assert!(with_exe1.backgrounds.iter().all(|b| !b.starts_with("exe2:")));
+    }
+
+    /// `CatalogDeck::of` builds library-ID-ordered chip catalogs across EXE1–EXE6, including
+    /// Program Advances for every game and Dark Chips for both EXE4 (extra dark chips outside
+    /// `library.toml`) and EXE5 (`dark` section).
+    #[test]
+    fn catalog_deck_covers_all_games_in_library_order() {
+        let content_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+        let games = [
+            ("exe1", saito_match::testing::exe1_content(), false),
+            ("exe2", saito_match::testing::exe2_content(), false),
+            ("exe3", saito_match::testing::exe3_content(), false),
+            ("exe4", saito_match::testing::exe4_content(), true),
+            ("exe5", saito_match::testing::exe5_content(), true),
+            ("exe6", saito_match::testing::exe6_content(), false),
+        ];
+        for (game, content, expects_dark) in games {
+            let names = Names { content: &content, strings: None };
+            let deck = CatalogDeck::of(&content_dir, game, &content, &names);
+            assert!(!deck.all.is_empty(), "{game}: non-empty catalog");
+            assert!(
+                deck.sections.iter().any(|(s, list)| *s == LibrarySection::ProgramAdvance && !list.is_empty()),
+                "{game}: includes Program Advances"
+            );
+            assert_eq!(
+                deck.sections.iter().any(|(s, list)| *s == LibrarySection::Dark && !list.is_empty()),
+                expects_dark,
+                "{game}: dark chip section presence"
+            );
+            if game == "exe4" {
+                let dark = deck.sections.iter().find(|(s, _)| *s == LibrarySection::Dark).map(|(_, v)| v.len()).unwrap_or(0);
+                assert_eq!(dark, 8, "EXE4 includes all 8 Dark Chips");
+            }
+            let first_label = deck.label_for(&deck.all, 0);
+            assert!(first_label.starts_with("#001 "), "{game}: {first_label}");
+        }
     }
 }

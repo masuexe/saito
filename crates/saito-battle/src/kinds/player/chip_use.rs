@@ -299,7 +299,10 @@ fn prepare_from(b: &mut Battle, r: ObjectRef, charge: u8, slot_in: bool) -> supe
         }
         charged_action(b, r, charge).unwrap_or_else(|| chip_action(b, r, Some(instead)))
     };
-    if let Some(instead) = b.rules_chip_cost(side, r, e.chip) {
+    let unrestricted = b.custom.sides[side as usize & 1].unrestricted_chips;
+    if !unrestricted
+        && let Some(instead) = b.rules_chip_cost(side, r, e.chip)
+    {
         return refuse(b, instead);
     }
     // EXE5's 0x080100B0: the panel the bonus came from turns Normal, if the
@@ -315,7 +318,9 @@ fn prepare_from(b: &mut Battle, r: ObjectRef, charge: u8, slot_in: bool) -> supe
     if let Some(setup) = e.chip.and_then(|c| b.content.defs.chip(c).setup) {
         crate::behavior::call_hook(b, setup, saito_content_api::HookCall::FormNavi { navi: r });
     }
-    if let Some(instead) = b.rules_chip_check(side, r, e.chip) {
+    if !unrestricted
+        && let Some(instead) = b.rules_chip_check(side, r, e.chip)
+    {
         return refuse(b, instead);
     }
     // The side's rules hear the chip's use go on (EXE5 DS's MegaMan's chip

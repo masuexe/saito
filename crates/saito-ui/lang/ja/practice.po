@@ -233,3 +233,45 @@ msgstr "モダンモード"
 
 msgid "Modern preset"
 msgstr "モダンプリセット"
+
+msgid "All chips (*)"
+msgstr "全チップ (*)"
+
+msgid "Chip category"
+msgstr "チップ分類"
+
+msgid "Start chip"
+msgstr "開始チップ"
+
+msgid "Chip queue"
+msgstr "チップ進行"
+
+msgctxt "chip category"
+msgid "Standard"
+msgstr "スタンダード"
+
+msgctxt "chip category"
+msgid "Mega"
+msgstr "メガ"
+
+msgctxt "chip category"
+msgid "Giga"
+msgstr "ギガ"
+
+msgctxt "chip category"
+msgid "Secret"
+msgstr "シークレット"
+
+msgctxt "chip category"
+msgid "Dark"
+msgstr "ダーク"
+
+msgctxt "chip category"
+msgid "Program Advance"
+msgstr "プログラムアドバンス"
+
+msgid "Sequential"
+msgstr "順番に進む"
+
+msgid "Keep"
+msgstr "消費しない"

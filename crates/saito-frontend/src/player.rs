@@ -33,7 +33,7 @@
 //! }
 //! ```
 
-use crate::driver::{Driver, LivePlayer, NetStatus, Opponent, StopReason, Training};
+use crate::driver::{ChipCatalog, Driver, LivePlayer, NetStatus, Opponent, StopReason, Training};
 use crate::game::{Enhancements, Graphics, Loaded, VectorFont};
 use crate::preload::Late;
 use crate::session::Session;
@@ -973,6 +973,19 @@ impl Player {
         let session = &mut self.session;
         let Some(live) = session.driver.live_mut().filter(|_| session.recorder.is_none()) else { return false };
         live.set_training(training, &mut session.battle);
+        true
+    }
+
+    /// The active Practice all-chips (`*`) catalog on live play, if enabled.
+    pub fn chip_catalog(&self) -> Option<&ChipCatalog> {
+        self.session.driver.live().and_then(LivePlayer::chip_catalog)
+    }
+
+    /// Enable, update, or disable the Practice all-chips (`*`) catalog on live play.
+    pub fn set_chip_catalog(&mut self, catalog: Option<ChipCatalog>) -> bool {
+        let session = &mut self.session;
+        let Some(live) = session.driver.live_mut().filter(|_| session.recorder.is_none()) else { return false };
+        live.set_chip_catalog(catalog, &mut session.battle);
         true
     }
 

@@ -1878,6 +1878,7 @@ fn switching_party_member_clears_picked_column_and_selection() {
             switch_request: ctx.switch_request,
             late_turns: false,
             run_key: false,
+            unrestricted_chips: false,
         };
         let screen = p.side.screen.as_mut().unwrap();
         if matches!(screen.tick(None, &view, &mut p.side.folder, &mut p.console, &mut NoExtras), Some(super::screen::Request::Switched(1))) {
@@ -1922,6 +1923,7 @@ fn switching_party_member_updates_hand_size_both_ways() {
                 switch_request: ctx.switch_request,
                 late_turns: false,
                 run_key: false,
+                unrestricted_chips: false,
             };
             let screen = p.side.screen.as_mut().unwrap();
             if matches!(screen.tick(None, &view, &mut p.side.folder, &mut p.console, &mut NoExtras), Some(super::screen::Request::Switched(m)) if m == target) {
@@ -1949,6 +1951,7 @@ fn switching_party_member_updates_hand_size_both_ways() {
                 switch_request: None,
                 late_turns: false,
                 run_key: false,
+                unrestricted_chips: false,
             };
             p.side.screen.as_mut().unwrap().tick(None, &view, &mut p.side.folder, &mut p.console, &mut NoExtras);
         }
@@ -2351,4 +2354,80 @@ fn temporary_expand_add_and_row3_picks_reset_after_chip_confirm() {
     }
     assert_eq!(p.side.round.add_bonus, 0, "confirming >= 1 chip resets ADD expansion");
     assert_eq!(p.side.folder.count(), 29);
+}
+
+/// Practice all-chips (`*`) sandbox (`unrestricted_chips`): allows `*` code on chips without `*`,
+/// bypasses Mega/Giga class limits, auto-expands hand slots to full capacity (`10` for 2-row,
+/// `15` for 3-row), and keeps `Side`'s hash unchanged when `false`.
+#[test]
+fn unrestricted_chips_bypasses_code_and_class_limits_and_expands_slots() {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    const NO_STAR: ChipId = 5;
+    const PA_CHIP: ChipId = 6;
+    let mut lib = library();
+    lib.chips.push((NO_STAR, chip(ChipClass::Standard, &[ChipCode(0)], ChipFlags::HAS_DAMAGE, 80)));
+    lib.chips.push((PA_CHIP, chip(ChipClass::ProgramAdvance, &[], ChipFlags::HAS_DAMAGE, 400)));
+
+    let setup = PlayerSetup {
+        folder: folder(&[
+            (NO_STAR, STAR),
+            (PA_CHIP, STAR),
+            (MEGA, STAR),
+            (MEGA, STAR),
+            (DARK, STAR),
+            (SHOT, STAR),
+            (WAVE, STAR),
+            (NO_STAR, STAR),
+            (PA_CHIP, STAR),
+            (MEGA, STAR),
+        ]),
+        ..PlayerSetup::default()
+    };
+
+    // Hash invariance check when `unrestricted_chips` is false vs true.
+    let hash_side = |s: &Side| {
+        let mut h = DefaultHasher::new();
+        s.hash(&mut h);
+        h.finish()
+    };
+    let s_off = Side::new(&setup);
+    let mut s_on = Side::new(&setup);
+    s_on.unrestricted_chips = true;
+    assert_ne!(hash_side(&s_off), hash_side(&s_on));
+
+    // Normal mode rejects NO_STAR(*), PA_CHIP(*), and excess MEGA chips.
+    let mut p = Player::new(&[]);
+    p.lib = lib;
+    p.side = Side::new(&setup);
+    p.side.class_uses = builder::ClassCounts { standard: 0, mega: 5, giga: 5 };
+    p.side.unrestricted_chips = true;
+    p.open();
+
+    // Auto-maxed to 10 chip slots (2-row layout) even though custom_level is 5.
+    assert_eq!(p.screen().hand_size, 10);
+    // First cursor stays at slot 0 even though DARK is at slot 4.
+    assert_eq!(p.layer.cursor, 0);
+
+    p.wait(10);
+    p.step(0);
+    // Pick 5 chips together (NO_STAR*, PA_CHIP*, MEGA*, MEGA*, DARK*) — all selectable and none turn Invalid!
+    for slot in 0..5u8 {
+        assert_eq!(p.screen().slots[slot as usize].state, SlotState::Selectable, "slot {slot} must be selectable");
+        choose(&mut p, ScreenChoice::Pick(slot));
+    }
+    assert_eq!(p.screen().selection(), &[0, 1, 2, 3, 4]);
+    assert_eq!(choose_req(&mut p, ScreenChoice::Ok), Some(Request::Confirm));
+    let (hand, _) = p.side.built.clone().expect("built hand");
+    let hand = hand.expect("non-empty hand");
+    assert_eq!(
+        hand.ids[..5],
+        [
+            Some(ChipHandle(NO_STAR)),
+            Some(ChipHandle(PA_CHIP)),
+            Some(ChipHandle(MEGA)),
+            Some(ChipHandle(MEGA)),
+            Some(ChipHandle(DARK)),
+        ]
+    );
 }

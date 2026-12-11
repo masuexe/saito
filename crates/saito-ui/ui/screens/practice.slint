@@ -56,6 +56,11 @@ export enum PracticeOption {
     emotion,
     custom-gauge,
     chip-draw,
+    // Practice all-chips (*) sandbox mode: full library in ID order, all `*` code, PA/Dark allowed directly.
+    all-chips,
+    chip-category,
+    chip-start,
+    chip-advance,
     // Official EXE6 Random Battle mode (Off / Rank 1 / Rank 2 / Rank 3).
     random-battle,
     // EXE4 / EXE5 Dark Soul AI (ABD) mode (Original / Legacy Collection / DS).
@@ -199,6 +204,18 @@ export global PracticeView {
         if option == PracticeOption.chip-draw {
             return @tr("Chip draw");
         }
+        if option == PracticeOption.all-chips {
+            return @tr("All chips (*)");
+        }
+        if option == PracticeOption.chip-category {
+            return @tr("Chip category");
+        }
+        if option == PracticeOption.chip-start {
+            return @tr("Start chip");
+        }
+        if option == PracticeOption.chip-advance {
+            return @tr("Chip queue");
+        }
         if option == PracticeOption.random-battle {
             return @tr("Random Battle");
         }
@@ -268,6 +285,21 @@ export global PracticeView {
         }
         if option == PracticeOption.chip-draw {
             return value == 0 ? @tr("Shuffled") : @tr("Folder order");
+        }
+        if option == PracticeOption.all-chips {
+            return value == 0 ? @tr("Off") : @tr("On");
+        }
+        if option == PracticeOption.chip-category {
+            return value == 1 ? @tr("chip category" => "Standard")
+                : value == 2 ? @tr("chip category" => "Mega")
+                : value == 3 ? @tr("chip category" => "Giga")
+                : value == 4 ? @tr("chip category" => "Secret")
+                : value == 5 ? @tr("chip category" => "Dark")
+                : value == 6 ? @tr("chip category" => "Program Advance")
+                : @tr("All");
+        }
+        if option == PracticeOption.chip-advance {
+            return value == 0 ? @tr("Sequential") : @tr("Keep");
         }
         if option == PracticeOption.random-battle {
             return value == 1 ? @tr("Rank 1") : value == 2 ? @tr("Rank 2") : value == 3 ? @tr("Rank 3") : @tr("Off");
@@ -339,7 +371,7 @@ component MenuRow inherits Rectangle {
     property <bool> option: !root.added && !root.title && !root.columns && !root.edit;
     property <bool> paired: root.entry.option == PracticeOption.hp || root.entry.option == PracticeOption.emotion;
     property <bool> pictured: root.entry.option == PracticeOption.arena || root.entry.option == PracticeOption.background;
-    property <bool> select: root.pictured || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.favorite-combo || root.entry.option == PracticeOption.dummys-build || root.entry.option == PracticeOption.cs-prob-fix || root.entry.option == PracticeOption.tournament-intro-color || root.entry.option == PracticeOption.modern-preset;
+    property <bool> select: root.pictured || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.favorite-combo || root.entry.option == PracticeOption.dummys-build || root.entry.option == PracticeOption.cs-prob-fix || root.entry.option == PracticeOption.tournament-intro-color || root.entry.option == PracticeOption.modern-preset || root.entry.option == PracticeOption.chip-start;
     property <string> label: PracticeView.label(root.entry.option);
     property <string> value: root.entry.option == PracticeOption.cs-prob-fix
         ? (root.entry.value == 0 ? @tr("Original") : root.entry.value == -1 ? @tr("Battle Default") : root.entry.value >= root.entry.dummys-value ? @tr("All Fixed") : @tr("Custom ({}/{})", root.entry.value, root.entry.dummys-value))

@@ -1435,9 +1435,10 @@ impl Window {
             }
             let set = if slot { &a.letters.slot_codes } else { &a.letters.codes };
             let what = || format!("{} code {code:?}", if slot { "a slot's" } else { "the chip window's" });
-            let Some(look) = crate::lookups::letters(set.glyphs.get(glyph).and_then(Option::as_ref), what, problems) else { continue };
+            let look_glyph = if set.glyphs.get(glyph).and_then(Option::as_ref).is_some() { glyph } else { 0 };
+            let Some(look) = crate::lookups::letters(set.glyphs.get(look_glyph).and_then(Option::as_ref), what, problems) else { continue };
             let Some(block) = self.block(first..first + count) else { continue };
-            self.tiles.put_part(first, &set.blank, 2 * glyph, 2);
+            self.tiles.put_part(first, &set.blank, 2 * look_glyph, 2);
             let palette = self.palettes[block.palette as usize & 15];
             let color = |c: u8| palette[c as usize & 15];
             // (In the box all the set's codes fill, each where its font has

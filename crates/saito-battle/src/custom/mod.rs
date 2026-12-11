@@ -81,7 +81,7 @@ pub struct Sent {
 }
 
 /// One player's custom-screen state through a round.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Side {
     pub folder: BattleFolder,
     pub round: RoundMemory,
@@ -109,6 +109,30 @@ pub struct Side {
     /// (saito's own, `RoundSetup::custom_screen_limit`): each it chooses
     /// or is hidden, from its opening; none counted in a round without one.
     pub clock: u16,
+    /// Practice-only all-chips (`*`) sandbox flag: bypasses chip code / Mega / Giga
+    /// invalidation, Light/Dark refusal, and expands custom-screen hand slots to
+    /// maximum capacity. Always `false` in netplay and recorded replays.
+    pub unrestricted_chips: bool,
+}
+
+impl std::hash::Hash for Side {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.folder.hash(state);
+        self.round.hash(state);
+        self.program_advances.hash(state);
+        self.class_uses.hash(state);
+        self.screen.hash(state);
+        self.in_custom.hash(state);
+        self.selecting.hash(state);
+        self.built.hash(state);
+        self.sent.hash(state);
+        self.emotion.hash(state);
+        self.clock.hash(state);
+        // Preserve exact battle digests when Practice all-chips mode is off.
+        if self.unrestricted_chips {
+            1u8.hash(state);
+        }
+    }
 }
 
 impl Side {
@@ -125,6 +149,7 @@ impl Side {
             sent: None,
             emotion: Emotion::default(),
             clock: 0,
+            unrestricted_chips: false,
         }
     }
 
@@ -308,6 +333,7 @@ impl Side {
             switch_request: ctx.switch_request,
             late_turns: ctx.late_turns,
             run_key: ctx.run_key,
+            unrestricted_chips: self.unrestricted_chips,
         }
     }
 
@@ -772,6 +798,7 @@ impl Battle {
             switch_request: self.switch_inputs[i],
             late_turns: self.late_turns(),
             run_key: !self.setup.host_keys.run,
+            unrestricted_chips: s.unrestricted_chips,
         }
     }
 
