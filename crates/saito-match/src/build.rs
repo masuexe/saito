@@ -2949,9 +2949,9 @@ mod tests {
             let cs_handle = b.actors.get(ai_id).charge_shot.expect("charge_shot weapon");
             assert_eq!(content.defs.weapon(cs_handle).key, expected_weapon, "{elem} charge_shot weapon");
 
-            // Hold B until full charge (155 ticks covers Elec's 150-tick Charge Lv 1), then release B!
+            // Hold B until full charge (320 ticks covers Elec's 311-tick ROM Charge Lv 1), then release B!
             let hold_b = [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()];
-            for _ in 0..155 {
+            for _ in 0..320 {
                 b.tick(&hold_b, TickEvents::default());
             }
             let release = [PlayerTick::default(), PlayerTick::default()];
@@ -3047,8 +3047,9 @@ mod tests {
         assert!(b_plain.actors.get(ai_plain).barrier_visual.is_some(), "barrier visual should be up");
 
         // Side 1 fires a 10-damage Charged Shot at Side 0: should break the 10 HP barrier and free its visual.
+        // Normal MegaMan Lv 1 ROM charge is 211 ticks.
         let p1_hold_b = [PlayerTick::default(), PlayerTick { held: keys::B, ..Default::default() }];
-        for _ in 0..105 {
+        for _ in 0..220 {
             b_plain.tick(&p1_hold_b, TickEvents::default());
         }
         for _ in 0..40 {
@@ -3231,7 +3232,8 @@ mod tests {
             "megaman/charged-shot/heat",
             "WeapLV+1 on HeatShadow must restore Heat elemental charge shot"
         );
-        for _ in 0..135 {
+        // Heat Lv 1 ROM charge is 271 ticks.
+        for _ in 0..280 {
             b_wlv.tick(&hold_b, TickEvents::default());
         }
         b_wlv.tick(&release, TickEvents::default());
