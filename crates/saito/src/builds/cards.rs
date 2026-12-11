@@ -90,13 +90,15 @@ pub fn is_parameter_kind(kind: &str) -> bool {
 }
 
 /// One effect as a line: its text, whether the card shows it as a bug,
-/// the group the card screen lists it in, and optional `(bug_key, level)` for EXE3/EXE4 bug annotations.
+/// the group the card screen lists it in, optional `(bug_key, level)` for EXE3/EXE4 bug annotations,
+/// and optional `chip_recovery` amount for EXE5/EXE6 chip recovery annotations (`S-318`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
     pub text: String,
     pub bug: bool,
     pub group: Option<String>,
     pub bug_info: Option<(String, u32)>,
+    pub chip_recovery: Option<u32>,
 }
 
 /// Split a card's lines into two columns matching original Mod Cards:
@@ -319,11 +321,106 @@ pub fn matches_filters(card_tags: &[FilterTag], active: &[FilterTag]) -> bool {
     active.iter().all(|wanted| card_tags.contains(wanted))
 }
 
-/// Format a card line for display, appending parenthetical concrete bug behavior for EXE3/EXE4 bug effects (`S-154`).
+/// Normalize a patch card search query for alias comparison: fullwidth ASCII -> halfwidth,
+/// circled button glyphs -> ASCII, lowercased, trimmed.
+fn normalize_alias_query(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for c in raw.trim().chars() {
+        let mapped = match c {
+            '\u{3000}' => ' ',
+            '\u{FF01}'..='\u{FF5E}' => char::from_u32(c as u32 - 0xFEE0).unwrap_or(c),
+            'Ⓐ' => 'a',
+            'Ⓑ' => 'b',
+            'Ⓛ' => 'l',
+            'Ⓡ' => 'r',
+            _ => c,
+        };
+        for lc in mapped.to_lowercase() {
+            out.push(lc);
+        }
+    }
+    out
+}
+
+/// Map special patch card ability search aliases to canonical [`FilterTag`]s (`S-319`).
+/// Matches case-insensitively and ignores spaces/`+` so `"b←"`, `"B←"`, `"b+←"`, `"b左"`,
+/// `"B左"`, `"蓄力"`, `"空气鞋"`, `"浮游鞋"`, `"状防"`, `"超甲"`, and legacy filter names all work.
+pub fn search_alias_tags(raw_query: &str) -> Vec<FilterTag> {
+    let compact: String = normalize_alias_query(raw_query)
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '+')
+        .collect();
+    let tag = match compact.as_str() {
+        "蓄力" | "b集气" | "集气射击" => Some(FilterTag::ChargeShot),
+        "空气鞋" | "空中鞋" | "飞行鞋" => Some(FilterTag::AirShoes),
+        "浮游鞋" | "浮空鞋" | "漂浮鞋" => Some(FilterTag::FloatShoes),
+        "b←" | "b左" => Some(FilterTag::BLeft),
+        "状防" | "状态防御" | "状态异常防护" => Some(FilterTag::StatusGuard),
+        "超甲" | "超级装甲" | "超级盔甲" => Some(FilterTag::SuperArmor),
+        "保命衣" | "紧身衣" => Some(FilterTag::Undershirt),
+        "开局护盾" | "开局防护罩" | "初始防护罩" | "开场防护罩" => Some(FilterTag::FirstBarrier),
+        "芯片洗牌" | "随机切换" => Some(FilterTag::ChipShuffle),
+        "芯片回复" => Some(FilterTag::ChipRecovery),
+        "b按键" | "b键" => Some(FilterTag::BButton),
+        "bug停止" | "bug停止器" => Some(FilterTag::BugStop),
+        "全防御" | "全部防御" => Some(FilterTag::AllGuard),
+        "计量槽" | "量表" => Some(FilterTag::Gauge),
+        _ => None,
+    };
+    tag.into_iter().collect()
+}
+
+/// Expand compound search queries that embed an ability alias (e.g. `"蓄力龙卷风"`, `"b←盾"`, `"b左替身"`)
+/// into canonical in-game effect terms (`S-319`).
+pub fn expand_search_aliases(raw_query: &str) -> Vec<String> {
+    const REWRITES: &[(&str, &[&str])] = &[
+        ("蓄力", &["b集气", "集气射击"]),
+        ("空气鞋", &["飞行鞋"]),
+        ("空中鞋", &["飞行鞋"]),
+        ("浮游鞋", &["漂浮鞋"]),
+        ("浮空鞋", &["漂浮鞋"]),
+        ("b+左", &["b+←"]),
+        ("b左", &["b+←"]),
+        ("b←", &["b+←"]),
+        ("状防", &["状态异常防护"]),
+        ("状态防御", &["状态异常防护"]),
+        ("超甲", &["超级装甲"]),
+        ("超级盔甲", &["超级装甲"]),
+        ("保命衣", &["紧身衣"]),
+        ("开局护盾", &["初始防护罩", "开场防护罩"]),
+        ("开局防护罩", &["初始防护罩", "开场防护罩"]),
+        ("芯片洗牌", &["随机切换"]),
+    ];
+    let norm: String = normalize_alias_query(raw_query)
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    if norm.is_empty() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for &(alias, targets) in REWRITES {
+        if norm.contains(alias) {
+            for &target in targets {
+                let replaced = norm.replace(alias, target);
+                if replaced != norm && !out.contains(&replaced) {
+                    out.push(replaced);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Format a card line for display, appending parenthetical concrete bug behavior for EXE3/EXE4 bug effects
+/// (`S-154`) and recovery amount for EXE5/EXE6 chip recovery effects (`S-318`).
 pub fn display_text(line: &Line, game: &str, lang: &str) -> String {
     if let Some((key, level)) = &line.bug_info {
         let note = crate::lang::bug_description(game, key, *level, lang);
         return crate::lang::format_bug_with_note(&line.text, note, lang);
+    }
+    if let Some(amount) = line.chip_recovery {
+        return crate::lang::format_parens(&line.text, &amount.to_string(), lang);
     }
     line.text.clone()
 }
@@ -439,7 +536,15 @@ pub fn line(r: &Data, text: impl Fn(&str) -> Option<String>, named: Named) -> Op
     } else {
         None
     };
-    Some(Line { text: fill(&template, r, named), bug: matches!(r.field("bug"), Data::Bool(true)), group, bug_info })
+    let chip_recovery = if kind == Some("chip_recovery") {
+        match r.field("amount") {
+            Data::Int(amount) if *amount >= 0 => Some(*amount as u32),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    Some(Line { text: fill(&template, r, named), bug: matches!(r.field("bug"), Data::Bool(true)), group, bug_info, chip_recovery })
 }
 
 /// `template` with each `{name}` what `named` makes of the record's value
@@ -493,11 +598,11 @@ mod tests {
         };
         let none: Named = &|_, _| None;
         let hp = record(&[("kind", Data::Str("hp_add".into())), ("amount", Data::Int(150)), ("group", Data::Str("parameter".into()))]);
-        assert_eq!(line(&hp, table, none), Some(Line { text: "HP+150".into(), bug: false, group: Some("parameter".into()), bug_info: None }));
+        assert_eq!(line(&hp, table, none), Some(Line { text: "HP+150".into(), bug: false, group: Some("parameter".into()), bug_info: None, chip_recovery: None }));
         let body = record(&[("kind", Data::Str("body".into())), ("element", Data::Str("fire".into()))]);
         assert_eq!(key(&body).as_deref(), Some("body.fire"));
         let off = record(&[("kind", Data::Str("air_shoes".into())), ("on", Data::Bool(false)), ("bug", Data::Bool(true))]);
-        assert_eq!(line(&off, table, none), Some(Line { text: "AirShoe".into(), bug: true, group: Some("ability".into()), bug_info: None }));
+        assert_eq!(line(&off, table, none), Some(Line { text: "AirShoe".into(), bug: true, group: Some("ability".into()), bug_info: None, chip_recovery: None }));
         let hub = record(&[("kind", Data::Str("hub_style".into())), ("amount", Data::Int(1))]);
         assert_eq!(line(&hub, table, none), None);
         assert_eq!(fill("{x} and {amount}%", &hp, none), "{x} and 150%");
@@ -607,5 +712,58 @@ mod tests {
         let hp_card = saito_match::ids::entry(&exe4, "exe4", "patch_cards", "035-max-hp-up").unwrap();
         let hp_tags = filter_tags(&exe4, hp_card, None);
         assert!(matches_filters(&hp_tags, &[FilterTag::Hp, FilterTag::HasBug]));
+    }
+
+    /// EXE5/EXE6 chip recovery effects annotate their exact recovery amount (`S-318`).
+    #[test]
+    fn chip_recovery_displays_numeric_amount_across_exe5_and_exe6() {
+        let none: Named = &|_, _| None;
+
+        let exe6 = saito_match::testing::exe6_content();
+        let names6 = Names { content: &exe6, strings: None };
+        let scarcrow = saito_match::ids::entry(&exe6, "exe6", "patch_cards", "scarcrow").unwrap();
+        let scarcrow_lines = lines(&names6, scarcrow, None, none).unwrap();
+        let recov = scarcrow_lines.iter().find(|l| l.chip_recovery.is_some()).expect("scarcrow chip_recovery");
+        assert_eq!(recov.chip_recovery, Some(30));
+        assert_eq!(display_text(&Line { text: "芯片回复".into(), ..recov.clone() }, "exe6", "zh-Hans"), "芯片回复（30）");
+        assert_eq!(display_text(&Line { text: "チップリカバリー".into(), ..recov.clone() }, "exe6", "ja"), "チップリカバリー（30）");
+        assert_eq!(display_text(&Line { text: "Chip Recovery".into(), ..recov.clone() }, "exe6", "en"), "Chip Recovery (30)");
+
+        let mistman = saito_match::ids::entry(&exe6, "exe6", "patch_cards", "mistman").unwrap();
+        let mistman_lines = lines(&names6, mistman, None, none).unwrap();
+        let mist_recov = mistman_lines.iter().find(|l| l.chip_recovery.is_some()).expect("mistman chip_recovery bug");
+        assert!(mist_recov.bug);
+        assert_eq!(mist_recov.chip_recovery, Some(0));
+        assert_eq!(display_text(&Line { text: "芯片回复".into(), ..mist_recov.clone() }, "exe6", "zh-Hans"), "芯片回复（0）");
+
+        let exe5 = saito_match::testing::exe5_content();
+        let names5 = Names { content: &exe5, strings: None };
+        let serenade = saito_match::ids::entry(&exe5, "exe5", "patch_cards", "serenade").unwrap();
+        let serenade_lines = lines(&names5, serenade, None, none).unwrap();
+        let ser_recov = serenade_lines.iter().find(|l| l.chip_recovery.is_some()).expect("serenade chip_recovery");
+        assert_eq!(ser_recov.chip_recovery, Some(100));
+        assert_eq!(display_text(&Line { text: "芯片回复".into(), ..ser_recov.clone() }, "exe5", "zh-Hans"), "芯片回复（100）");
+    }
+
+    /// Special ability search aliases map to filter tags and compound effect queries (`S-319`).
+    #[test]
+    fn patch_card_search_aliases_map_to_expected_abilities() {
+        assert_eq!(search_alias_tags("蓄力"), vec![FilterTag::ChargeShot]);
+        assert_eq!(search_alias_tags("空气鞋"), vec![FilterTag::AirShoes]);
+        assert_eq!(search_alias_tags("浮游鞋"), vec![FilterTag::FloatShoes]);
+        assert_eq!(search_alias_tags("b←"), vec![FilterTag::BLeft]);
+        assert_eq!(search_alias_tags("B←"), vec![FilterTag::BLeft]);
+        assert_eq!(search_alias_tags("b左"), vec![FilterTag::BLeft]);
+        assert_eq!(search_alias_tags("B左"), vec![FilterTag::BLeft]);
+        assert_eq!(search_alias_tags("B + ←"), vec![FilterTag::BLeft]);
+        assert_eq!(search_alias_tags("状防"), vec![FilterTag::StatusGuard]);
+        assert_eq!(search_alias_tags("超甲"), vec![FilterTag::SuperArmor]);
+        // Legacy filter names still resolve via alias search.
+        assert_eq!(search_alias_tags("保命衣"), vec![FilterTag::Undershirt]);
+        assert_eq!(search_alias_tags("开局护盾"), vec![FilterTag::FirstBarrier]);
+
+        assert!(expand_search_aliases("蓄力龙卷风").contains(&"b集气龙卷风".to_string()));
+        assert!(expand_search_aliases("B左替身").contains(&"b+←替身".to_string()));
+        assert!(expand_search_aliases("b←盾").contains(&"b+←盾".to_string()));
     }
 }
