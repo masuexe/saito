@@ -1,13 +1,55 @@
 --!strict
 -- EXE1 vertical-slice support chips: Recov10, Steal, Escape, SloGauge, FstGauge, Barrier.
 
-local spawner_lib = require("../lib/spawners")
 local grab = require("../lib/grab")
 local gauge_speed = require("../lib/gauge_speed")
 local barriers = require("../lib/barriers")
 local dimming_chips = require("@exelib/dimming")
 
 local ESCAPE_SOUND = asset.sound("escape-vanish")
+local RECOVERIES = 5
+local RECOV_HOLD_TICKS = 60
+
+type RecovState = { hp: number }
+
+-- AREE `Dim00_Recov` (`0x0809832C`) / AREJ (`0x08098088`):
+-- ALL 8 Recov chips (`Recov10..300`) dim via `dim[0]`: banner -> Eff00(14) + clamped heal + SFX 0x72 -> 60f hold.
+local recov_controller = new.kind {
+    id = "support/recov-controller",
+    pool = "effect",
+    state = { hp = "u16" },
+    update = dimming_chips.phases {
+        name = "Recov",
+        effect = function(me: Object)
+            if me.phase_init == 0 then
+                local user = me.related1
+                local hp = (me.state :: RecovState).hp
+                if user and user.active and user.hp > 0 then
+                    user:heal(hp, false)
+                    battle.bump_side_stat(me.alliance, RECOVERIES, 1)
+                end
+                me.timer = RECOV_HOLD_TICKS
+                me.phase_init = 4
+            end
+            local t = me.timer - 1
+            me.timer = t
+            if t < 0 then
+                dimming_chips.done(me)
+            end
+        end,
+    },
+}
+
+local function recov_dimming(hp: number): (Object, DimmingChipSpec) -> Object?
+    return function(user: Object, spec: DimmingChipSpec): Object?
+        local o = dimming_chips.spawn(recov_controller, user, spec, true)
+        if o then
+            local st = o.state :: RecovState
+            st.hp = hp
+        end
+        return o
+    end
+end
 
 local escape_controller = new.kind {
     id = "support/escape-controller",
@@ -41,8 +83,8 @@ return {
         hit_param = 0,
         lockout = 16,
         slot_in_limit = 0,
-        flags = {},
-        action = spawner_lib.heal.action { id = "recov10", hp = 10 },
+        flags = { "dimming" },
+        dimming = recov_dimming(10),
     } :: ChipSpec,
     steal = {
         codes = { "A", "E", "L", "P", "S" },

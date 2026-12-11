@@ -29,7 +29,11 @@ pub fn heal(b: &mut Battle, r: ObjectRef, amount: u16, anti_recovery: bool) -> b
     add_hp(b, r, amount);
     let pos = b.objects.get(r).pos;
     let look = b.roles().effect(EffectRole::Recovery);
-    effect::spawn(b, pos, look, 0, 0, 0);
+    if let Some(fx) = effect::spawn(b, pos, look, 0, 0, 0)
+        && b.is_dimmed()
+    {
+        b.objects.get_mut(fx).flags |= crate::object::flags::RUN_WHILE_DIMMED;
+    }
     b.sound(SoundRole::Recovery);
     false
 }

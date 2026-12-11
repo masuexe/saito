@@ -771,6 +771,31 @@ fn exe1_armor_flinch_anims_mercy_78f_and_rapid_table() {
         }
         assert_eq!(recover_ticks, expected_recov, "Rapid Lv.{rapid_lv} with 2 open panels must recover for {expected_recov} ticks");
     }
+
+    // 3. Recov10 (`AREE Dim00_Recov` `0x0809832C`): dims the screen and heals +10 HP clamped to max_hp.
+    let mut recov_side = base.clone();
+    recov_side.set_folder(&content, &make_folder(&content, &[("recov10", 'A'); 10], None)).unwrap();
+    let recov_h = ids::chip(&content, "exe1", "recov10").unwrap();
+    let (mut b_rec, recov_slot) = (1..=60u32)
+        .find_map(|seed| {
+            let b = open_custom_screen(&content, &recov_side, &base, seed);
+            let slot = (0..5).find(|&s| slot_chip(&b, 0, s).is_some_and(|fc| fc.id == recov_h))?;
+            Some((b, slot))
+        })
+        .expect("Recov10 must appear in opening hand");
+    confirm_into_fight(&mut b_rec, &[ScreenChoice::Pick(recov_slot as u8)]);
+    let p0 = b_rec.player(0).unwrap();
+    b_rec.objects.get_mut(p0).hp = 500;
+    b_rec.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+    let mut saw_dimmed = false;
+    for _ in 0..140 {
+        b_rec.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        if b_rec.is_dimmed() {
+            saw_dimmed = true;
+        }
+    }
+    assert!(saw_dimmed, "EXE1 Recov10 must dim the screen (`Dim00_Recov`)");
+    assert_eq!(b_rec.objects.get(p0).hp, 510, "EXE1 Recov10 must heal +10 HP during dimming");
 }
 
 #[test]
