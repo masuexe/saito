@@ -288,14 +288,18 @@ definition_roles! {
         /// EXE3 Timing Guard impact flash (`A6BE 0x080B4C2E`: SimpleFx `0x20`,
         /// `14-05` anim 10, 10 steps). Optional: left unfilled by EXE2 and EXE4–EXE6.
         TimingGuard = "timing_guard",
+        /// EXE1 Turn-16 MAX MODE power-up burst (`AREE 0x08006200`: `Fx00[0x2C]`,
+        /// `00-bc` anim 0, 12 steps). Optional: left unfilled by EXE2–EXE6.
+        MaxMode = "max_mode",
     }
 }
 
 impl EffectRole {
     /// Whether a game may leave the role unfilled (e.g. `timing_guard` is only
-    /// used by EXE3, and `encased` is unused where obstacles cannot be encased).
+    /// used by EXE3, `max_mode` is only used by EXE1, and `encased` is unused
+    /// where obstacles cannot be encased).
     pub fn optional(self) -> bool {
-        matches!(self, EffectRole::TimingGuard | EffectRole::Encased)
+        matches!(self, EffectRole::TimingGuard | EffectRole::Encased | EffectRole::MaxMode)
     }
 }
 
@@ -558,6 +562,8 @@ definition_roles! {
         /// The time-up banner shown before the damage judge where the game
         /// plays one instead of top-row HUD text (EXE3's banner 6, 0x0800962A).
         TimeUp = "time_up",
+        /// EXE1 Turn-16 MAX MODE banner (`AREE 0x08006244`: banner `0x0C` / `"MAX MODE"`).
+        MaxMode = "max_mode",
         /// A telop on the local player's side, and on the other's.
         Telop = "telop",
         TelopRemote = "telop_remote",
@@ -569,9 +575,9 @@ definition_roles! {
 
 impl BannerRole {
     /// Whether a game may leave the role unfilled: one some game hasn't
-    /// (only EXE3 shows a dedicated "TIME UP" banner before the damage judge).
+    /// (EXE3's "TIME UP" banner before the damage judge; EXE1's Turn-16 "MAX MODE" banner).
     pub fn optional(self) -> bool {
-        matches!(self, BannerRole::TimeUp)
+        matches!(self, BannerRole::TimeUp | BannerRole::MaxMode)
     }
 }
 

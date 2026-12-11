@@ -337,13 +337,16 @@ pub(super) fn flinch(b: &mut Battle, r: ObjectRef) {
                 b.objects.get_mut(r).pos.z = 0;
             }
         }
-        let flinch_anim = b.game_rules().effects.player_anims.flinch;
+        let form = super::form_of(b, r);
+        let pa = b.game_rules().effects.player_anims;
+        let flinch_anim = form.flinch_anim.unwrap_or(pa.flinch);
+        let flinch_ticks = form.flinch_ticks.or(pa.flinch_ticks).unwrap_or(0x17);
         let o = b.objects.get_mut(r);
         o.anim = flinch_anim;
         o.anim_loaded = 0xFF;
         refresh_form_overlay(b, r);
         finish_reaction_entry(b, r, true);
-        b.objects.get_mut(r).timer = 0x17;
+        b.objects.get_mut(r).timer = flinch_ticks;
     }
     let o = b.objects.get_mut(r);
     let t = o.timer as i32 - 1;

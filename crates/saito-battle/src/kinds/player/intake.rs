@@ -628,7 +628,7 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
     let hm = coll(b, r).hit_mod_final;
     let read_pushes = match b.game_rules().hit_modifier.clone() {
         crate::content::HitModifierMode::Bitfield => {
-            if flag1(b, r) & (f1::SUPERARMOR | f1::ANGER) == 0 && hm & 1 != 0 {
+            if !b.round.max_mode && flag1(b, r) & (f1::SUPERARMOR | f1::ANGER) == 0 && hm & 1 != 0 {
                 set_flag2(b, r, 0x4);
             }
             if hm & 2 != 0 {
@@ -638,10 +638,14 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
         }
         crate::content::HitModifierMode::MaxIndexTable { table, read_pushes } => {
             // Gen-1 (AE2E `0x08085BE8`, A6BE `0x080B4D1A`): dimmed hits skip flinch and mercy flash.
+            // EXE1 `MAX MODE` (`AREE 0x080566EC`: `navi[+0x0B] == 5`) skips flinch animation while keeping 78f mercy flash.
             if !b.is_dimmed()
                 && let Some(&entry) = table.get(hm as usize)
             {
-                if entry.flinch && (entry.ignores_super_armor || flag1(b, r) & (f1::SUPERARMOR | f1::ANGER) == 0) {
+                if !b.round.max_mode
+                    && entry.flinch
+                    && (entry.ignores_super_armor || flag1(b, r) & (f1::SUPERARMOR | f1::ANGER) == 0)
+                {
                     set_flag2(b, r, 0x4);
                 }
                 if entry.flash {

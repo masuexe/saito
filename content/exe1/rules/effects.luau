@@ -51,6 +51,7 @@ return {
     draw_order = "slots",
     sprite_depth = "ground_and_priority",
     sprite_budget = { tiles = 0x2FF, palettes = 10 },
-    -- AREE `Act00_MegaMan`: move_depart = 3 (`0x08056A96`), move_arrive = 2 (`0x08056AB0`), flinch/reaction = 5 (`0x080566F8`).
-    player_anims = { flinch = 5, reaction = 5, move_arrive = 2, move_depart = 3 },
+    -- AREE `Act00_MegaMan`: move_depart = 3 (`0x08056A96`), move_arrive = 2 (`0x08056AB0`),
+    -- Normal/knockback flinch = 5 (`23`f, `0x080566F8`); Heat/Aqua/Wood Armors override to anim 14 (`19`f, `0x08056704`).
+    player_anims = { flinch = 5, flinch_ticks = 23, reaction = 5, move_arrive = 2, move_depart = 3 },
 }
