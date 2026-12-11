@@ -499,3 +499,18 @@ msgstr "다른 이름을 입력해 주세요."
 
 msgid "Inputs"
 msgstr "입력"
+
+msgid "Canary {} ready"
+msgstr "Canary {} 준비 완료"
+
+msgid "Canary {} available"
+msgstr "Canary {} 사용 가능"
+
+msgid "Restart & Update"
+msgstr "재시작 및 업데이트"
+
+msgid "Update Now"
+msgstr "지금 업데이트"
+
+msgid "Later"
+msgstr "나중에"

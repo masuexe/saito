@@ -45,7 +45,12 @@ export CC_aarch64_linux_android=$llvm/aarch64-linux-android$min_sdk-clang
 export CXX_aarch64_linux_android=$llvm/aarch64-linux-android$min_sdk-clang++
 export AR_aarch64_linux_android=$llvm/llvm-ar
 export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$llvm/aarch64-linux-android$min_sdk-clang
-messages=$(SAITO_PACKAGED=1 cargo rustc --release --locked -p saito --lib --crate-type cdylib \
+canary=0
+if [ "${SAITO_CANARY:-0}" = "1" ] || [ "${SAITO_CANARY:-0}" = "true" ]; then
+    canary=1
+fi
+messages=$(SAITO_PACKAGED=1 SAITO_CANARY="$canary" SAITO_VERSION="$version" SAITO_GIT_SHA="${SAITO_GIT_SHA:-}" \
+    cargo rustc --release --locked -p saito --lib --crate-type cdylib \
     --target aarch64-linux-android --message-format=json-render-diagnostics --manifest-path "$root/Cargo.toml")
 library=$(grep -o '"filenames":\["[^"]*libsaito\.so"' <<<"$messages" | sed 's/.*\["//; s/"$//' | tail -n 1)
 [ -f "$library" ] || { echo "the build named no libsaito.so" >&2; exit 1; }
@@ -79,13 +84,24 @@ fi
 icons=${SAITO_ICONS:-}
 if [ -z "$icons" ]; then
     icons=$out/icons
-    "$root/packaging/icons.sh" "$icons"
+    if [ "$canary" = "1" ]; then
+        "$root/packaging/icons.sh" --canary "$icons"
+    else
+        "$root/packaging/icons.sh" "$icons"
+    fi
 fi
 cp "$icons/png/256x256.png" "$out/res/mipmap-xxxhdpi/ic_launcher.png"
 
-# The version code is the version's numbers (0.17.0: 17000).
+# The version code is the version's numbers (0.17.0: 17000), or strictly monotonic for Canary builds.
 IFS=. read -r major minor patch <<<"${version%%-*}"
-code=$((major * 1000000 + minor * 1000 + patch))
+if [ -n "${SAITO_ANDROID_VERSION_CODE:-}" ]; then
+    code=$SAITO_ANDROID_VERSION_CODE
+elif [ "$canary" = "1" ] && [[ "$version" =~ -canary\.([0-9]+)$ ]]; then
+    canary_num=${BASH_REMATCH[1]}
+    code=$((major * 10000000 + minor * 100000 + patch * 10000 + canary_num))
+else
+    code=$((major * 1000000 + minor * 1000 + patch))
+fi
 
 # The keystore given, else a debug key made once.
 if [ -n "${SAITO_ANDROID_KEYSTORE:-}" ]; then
@@ -106,8 +122,12 @@ rm -f "$out/gradle/outputs/apk/release/saito-release.apk"
     --quiet assembleRelease -Pkotlin.project.persistent.dir="$out/kotlin" \
     -Psaito.out="$out" -Psaito.version="$version" -Psaito.versionCode="$code" -Psaito.verifier="$out/$aar" \
     -Psaito.keystore="$keystore" -Psaito.keystorePassword="$password" -Psaito.keyAlias="$alias" \
-    -Psaito.debuggable="${SAITO_ANDROID_DEBUGGABLE:-}"
-apk=$out/saito-android.apk
+    -Psaito.debuggable="${SAITO_ANDROID_DEBUGGABLE:-}" -Psaito.canary="$canary"
+if [ "$canary" = "1" ]; then
+    apk=$out/saito-canary-android.apk
+else
+    apk=$out/saito-android.apk
+fi
 cp "$out/gradle/outputs/apk/release/saito-release.apk" "$apk"
 build_tools=$(ls -1d "$sdk"/build-tools/* 2>/dev/null | sort -V | tail -n 1 || true)
 apksigner=$build_tools/apksigner

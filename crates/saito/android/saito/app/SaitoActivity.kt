@@ -84,6 +84,9 @@ class SaitoActivity : GameActivity() {
         // the background, where Android takes the surface's window away (crates/saito/src/activity.rs). (Before the
         // library is loaded: none of its threads reads the environment yet.)
         Os.setenv("SLINT_DESTROY_WINDOW_ON_HIDE", "1", true)
+        if (!isNettaiInstalled(this)) {
+            SaitoStableSync.syncIfNeeded(this)
+        }
         super.onCreate(savedInstanceState)
         if (isNettaiInstalled(this)) {
             val (title, message, exitLabel) = when (Locale.getDefault().language) {

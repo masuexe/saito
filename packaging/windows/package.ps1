@@ -37,10 +37,16 @@ param(
     [string]$Arch,
     [string]$Version = $env:SAITO_VERSION,
     [string]$Icon,
-    [string]$Ffmpeg = $env:SAITO_BUNDLE_FFMPEG
+    [string]$Ffmpeg = $env:SAITO_BUNDLE_FFMPEG,
+    [switch]$Canary,
+    [string]$GitSha = $env:SAITO_GIT_SHA
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+$isCanary = $Canary.IsPresent -or ($env:SAITO_CANARY -eq '1') -or ($env:SAITO_CANARY -eq 'true')
+$packId = if ($isCanary) { 'saito-canary' } else { 'saito' }
+$packTitle = if ($isCanary) { 'Saito Canary' } else { 'saito' }
 
 # The machine's architecture (the system's, whatever this PowerShell runs as), which the package's must be.
 $machine = switch ([System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture) {
@@ -69,6 +75,11 @@ New-Item -ItemType Directory -Force $app | Out-Null
 # store, none of the repository's), with
 # the icon. Cargo's messages name the program and build.rs's OUT_DIR, where it wrote the third-party notices.
 $env:SAITO_PACKAGED = '1'
+if ($isCanary) {
+    $env:SAITO_CANARY = '1'
+    $env:SAITO_VERSION = $Version
+    if ($GitSha) { $env:SAITO_GIT_SHA = $GitSha }
+}
 if ($Icon) { $env:SAITO_WINDOWS_ICON = (Resolve-Path $Icon).Path }
 $messages = & cargo build --release --locked -p saito --message-format=json-render-diagnostics --manifest-path "$root\Cargo.toml"
 if ($LASTEXITCODE -ne 0) { throw "cargo build failed" }
@@ -117,7 +128,7 @@ Copy-Item (Get-FfmpegFile 'ffmpeg-NOTICE.txt') "$app\ffmpeg-NOTICE.txt"
 # The release (Velopack's: docs/app.md §19), on the architecture's channel, every program in it signed where there is
 # a certificate.
 $vpk = if ($env:VPK) { $env:VPK } else { 'vpk' }
-$pack = @('pack', '--packId', 'saito', '--packVersion', $Version, '--packTitle', 'saito', '--packAuthors', 'EXESSR Hub',
+$pack = @('pack', '--packId', $packId, '--packVersion', $Version, '--packTitle', $packTitle, '--packAuthors', 'EXESSR Hub',
     '--packDir', $app, '--mainExe', 'saito.exe', '--channel', $package.Channel, '--runtime', $package.Channel,
     '--outputDir', "$out\releases")
 if ($Icon) { $pack += @('--icon', (Resolve-Path $Icon).Path) }
@@ -128,10 +139,10 @@ if ($env:WINDOWS_CERTIFICATE_PATH) {
 if ($LASTEXITCODE -ne 0) { throw "vpk pack failed" }
 
 # Wrap Velopack's one-click Setup.exe in our lightweight Win32 custom-location installer (`crates/saito-installer`, S-283).
-# The wrapped executable keeps the exact same filename (`saito-<channel>-Setup.exe`) so GitHub release uploads and
+# The wrapped executable keeps the exact same filename (`<packId>-<channel>-Setup.exe`) so release uploads and
 # download links stay unchanged, while letting users pick an install folder (and optionally store user data inside it).
-$setupFile = "$out\releases\saito-$($package.Channel)-Setup.exe"
-$rawSetup = "$out\saito-$($package.Channel)-Setup-velopack.exe"
+$setupFile = "$out\releases\$packId-$($package.Channel)-Setup.exe"
+$rawSetup = "$out\$packId-$($package.Channel)-Setup-velopack.exe"
 Move-Item $setupFile $rawSetup -Force
 $env:SAITO_VELOPACK_SETUP = $rawSetup
 if ($Icon) { $env:SAITO_WINDOWS_ICON = (Resolve-Path $Icon).Path }
@@ -139,6 +150,11 @@ $instMessages = & cargo build --release --locked -p saito-installer --message-fo
 if ($LASTEXITCODE -ne 0) { throw "cargo build saito-installer failed" }
 Remove-Item Env:SAITO_VELOPACK_SETUP
 if ($Icon) { Remove-Item Env:SAITO_WINDOWS_ICON }
+if ($isCanary) {
+    Remove-Item Env:SAITO_CANARY -ErrorAction SilentlyContinue
+    Remove-Item Env:SAITO_VERSION -ErrorAction SilentlyContinue
+    Remove-Item Env:SAITO_GIT_SHA -ErrorAction SilentlyContinue
+}
 $installerExe = $null
 foreach ($line in $instMessages) {
     if (-not $line.StartsWith('{')) { continue }

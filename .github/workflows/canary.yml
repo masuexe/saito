@@ -1,0 +1,484 @@
+# Automatic Canary builds on every push to main (win-x64 + Android):
+# - Isolated from Stable: independent Windows packId (`saito-canary`), Android applicationId (`top.exessrhub.saito.canary`),
+#   distinct Canary icon (`docs/logo/saito-canary-icon.png`), separate data dirs with automatic Stable ROM/build import,
+#   and isolated `<minor>-canary` netplay lobby line.
+# - Published to Cloudflare R2 (`https://releases.saito.exessrhub.top/canary/`) for direct domestic access and to a
+#   rolling GitHub pre-release tag (`canary`, never marked Latest) as fallback.
+name: Canary
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '*.md'
+      - 'docs/*.md'
+      - 'AGENTS.md'
+      - 'LICENSE'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  VPK_VERSION: 1.3.39-g8d2844f
+
+jobs:
+  meta:
+    name: Metadata
+    runs-on: ubuntu-24.04
+    outputs:
+      skip: ${{ steps.info.outputs.skip }}
+      version: ${{ steps.info.outputs.version }}
+      short_sha: ${{ steps.info.outputs.short_sha }}
+      summary: ${{ steps.info.outputs.summary }}
+      built_at: ${{ steps.info.outputs.built_at }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 50
+      - name: Compute canary version and changelog
+        id: info
+        run: |
+          set -euo pipefail
+          msg=$(git log -1 --pretty=%B)
+          if [ "${{ github.event_name }}" = "push" ] && grep -qi '\[skip canary\]' <<<"$msg"; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "skip=false" >> "$GITHUB_OUTPUT"
+          base=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          version="${base}-canary.${GITHUB_RUN_NUMBER}"
+          short_sha=$(git rev-parse --short=7 HEAD)
+          summary=$(git log -1 --pretty=%s)
+          built_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$short_sha" >> "$GITHUB_OUTPUT"
+          echo "built_at=$built_at" >> "$GITHUB_OUTPUT"
+          {
+            echo "summary<<EOF_SUMMARY"
+            echo "$summary"
+            echo "EOF_SUMMARY"
+          } >> "$GITHUB_OUTPUT"
+
+          python3 -I - <<'PY' > "$RUNNER_TEMP/changes.json"
+          import json, subprocess
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True, stderr=subprocess.DEVNULL).strip()
+
+          try:
+              last_tag = git("describe", "--tags", "--abbrev=0", "--match", "v*")
+              rev_range = f"{last_tag}..HEAD"
+          except Exception:
+              last_tag = ""
+              rev_range = "-n15"
+
+          log_args = ["log", "--max-count=15", "--pretty=format:%h%x1f%ad%x1f%s", "--date=short"]
+          if rev_range.startswith("-n"):
+              log_args.append(rev_range)
+          else:
+              log_args.append(rev_range)
+          raw = git(*log_args)
+          items = []
+          for line in raw.splitlines():
+              parts = line.split("\x1f", 2)
+              if len(parts) == 3:
+                  items.append({"sha": parts[0], "date": parts[1], "subject": parts[2]})
+          if not items:
+              sha = git("rev-parse", "--short=7", "HEAD")
+              subject = git("log", "-1", "--pretty=%s")
+              date = git("log", "-1", "--pretty=%ad", "--date=short")
+              items.append({"sha": sha, "date": date, "subject": subject})
+          print(json.dumps({"since_tag": last_tag, "changes": items}, ensure_ascii=False, indent=2))
+          PY
+      - uses: actions/upload-artifact@v7
+        if: steps.info.outputs.skip != 'true'
+        with:
+          name: canary-changes
+          path: ${{ runner.temp }}/changes.json
+          if-no-files-found: error
+
+  check:
+    name: Core Verification Gate
+    needs: meta
+    if: needs.meta.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: ci-linux-x64
+      - name: Content type-check, lints, and orphan guard
+        run: cargo run --locked -p saito-content-check
+      - name: Core engine, content, replay, netplay, and updater tests
+        run: cargo test --locked -p saito-content-check -p saito-content -p saito-battle -p saito-replay -p saito-netplay -p saito-updater
+      - name: All-games chip smoke + rollback determinism and architecture ratchet
+        run: cargo test --locked -p saito-match --test all_chips_no_crash --test exe1_vertical_slice --test no_game_hardcoding
+      - name: Compat crate tests
+        run: cargo test --locked -p exe1-compat -p exe2-compat -p exe3-compat -p exe4-compat -p exe5-compat -p exe6-compat
+
+  icons:
+    name: Canary Icons
+    needs: meta
+    if: needs.meta.outputs.skip != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install ImageMagick
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends imagemagick
+      - name: Make Canary icons from docs/logo/saito-canary-icon.png
+        run: packaging/icons.sh --canary "$RUNNER_TEMP/icons"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: canary-icons
+          path: ${{ runner.temp }}/icons
+          if-no-files-found: error
+
+  windows:
+    name: Windows Canary (x64)
+    needs: [meta, check, icons]
+    runs-on: windows-latest
+    env:
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      CARGO_PROFILE_RELEASE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: canary-icons
+          path: ${{ runner.temp }}/icons
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: canary-win-x64
+      - name: Fetch the crates
+        run: cargo fetch --locked
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Velopack's vpk
+        shell: pwsh
+        run: |
+          dotnet tool install vpk --version $env:VPK_VERSION --tool-path (Join-Path $env:RUNNER_TEMP 'vpk')
+          if ($LASTEXITCODE -ne 0) { throw "installing vpk failed" }
+          Add-Content $env:GITHUB_PATH (Join-Path $env:RUNNER_TEMP 'vpk')
+      - name: Signing certificate
+        if: env.WINDOWS_CERTIFICATE != ''
+        shell: pwsh
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'certificate.pfx'
+          [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE))
+          "WINDOWS_CERTIFICATE_PATH=$path" >> $env:GITHUB_ENV
+      - name: Package Canary
+        shell: pwsh
+        env:
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          packaging\windows\package.ps1 -Arch x64 -Canary `
+            -Version "${{ needs.meta.outputs.version }}" `
+            -GitSha "${{ needs.meta.outputs.short_sha }}" `
+            -Icon "$env:RUNNER_TEMP\icons\saito.ico"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: saito-canary-windows-x64
+          path: target/package/windows/x64/releases/*
+          if-no-files-found: error
+
+  android:
+    name: Android Canary APK
+    needs: [meta, check, icons]
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_PROFILE_RELEASE_LTO: "off"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: canary-icons
+          path: ${{ runner.temp }}/icons
+      - name: Android platform and build tools
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36' 'build-tools;36.0.0' > /dev/null
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+          cache-dependency-path: |
+            packaging/android/*.gradle.kts
+            packaging/android/gradle/wrapper/gradle-wrapper.properties
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target aarch64-linux-android --no-self-update
+          rustup default stable
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          key: canary-android-arm64
+      - name: Fetch the crates
+        run: cargo fetch --locked
+      - name: Signing key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+        run: |
+          [ -n "$ANDROID_KEYSTORE" ] || { echo "::error::no ANDROID_KEYSTORE secret: Canary APK must share the release key for Stable sync"; exit 1; }
+          base64 --decode <<<"$ANDROID_KEYSTORE" > "$RUNNER_TEMP/saito.keystore"
+          echo "SAITO_ANDROID_KEYSTORE=$RUNNER_TEMP/saito.keystore" >> "$GITHUB_ENV"
+      - name: Package Canary APK
+        env:
+          SAITO_CANARY: "1"
+          SAITO_VERSION: ${{ needs.meta.outputs.version }}
+          SAITO_GIT_SHA: ${{ needs.meta.outputs.short_sha }}
+          SAITO_ICONS: ${{ runner.temp }}/icons
+          SAITO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SAITO_ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: packaging/android/package.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: saito-canary-android
+          path: target/package/android/saito-canary-android.apk
+          if-no-files-found: error
+
+  publish:
+    name: Publish Canary
+    needs: [meta, windows, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: canary-changes
+          path: meta
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: saito-canary-*
+          path: releases
+          merge-multiple: true
+      - name: Generate Canary manifests and download page
+        env:
+          R2_PUBLIC_URL: https://releases.saito.exessrhub.top
+          VERSION: ${{ needs.meta.outputs.version }}
+          SHORT_SHA: ${{ needs.meta.outputs.short_sha }}
+          SUMMARY: ${{ needs.meta.outputs.summary }}
+          BUILT_AT: ${{ needs.meta.outputs.built_at }}
+        run: |
+          python3 -I - <<'PY'
+          import hashlib, html, json, os
+          from pathlib import Path
+
+          releases = Path("releases")
+          apk = releases / "saito-canary-android.apk"
+          version = os.environ["VERSION"]
+          short_sha = os.environ["SHORT_SHA"]
+          summary = os.environ["SUMMARY"].strip()
+          built_at = os.environ["BUILT_AT"]
+          public_url = os.environ["R2_PUBLIC_URL"].rstrip("/")
+
+          changes_data = json.loads(Path("meta/changes.json").read_text(encoding="utf-8"))
+          changes = changes_data.get("changes", [])
+          since_tag = changes_data.get("since_tag", "")
+
+          h = hashlib.sha256()
+          with apk.open("rb") as f:
+              for chunk in iter(lambda: f.read(1 << 20), b""):
+                  h.update(chunk)
+
+          android_manifest = {
+              "tag": "canary",
+              "version": version,
+              "commit": short_sha,
+              "summary": summary,
+              "apk_name": apk.name,
+              "apk_url": f"{public_url}/canary/builds/{version}/{apk.name}",
+              "size": apk.stat().st_size,
+              "sha256": h.hexdigest(),
+          }
+          (releases / "android.json").write_text(
+              json.dumps(android_manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+          )
+
+          changelog = {
+              "version": version,
+              "commit": short_sha,
+              "built_at": built_at,
+              "since_tag": since_tag,
+              "summary": summary,
+              "changes": changes,
+          }
+          (releases / "changelog.json").write_text(
+              json.dumps(changelog, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+          )
+
+          items_html = "\n".join(
+              f'<li><code>{html.escape(c["sha"])}</code> <span class="date">{html.escape(c["date"])}</span> {html.escape(c["subject"])}</li>'
+              for c in changes
+          )
+          since_note = f"自 {html.escape(since_tag)} 以来最近更新" if since_tag else "最近更新"
+          page = f"""<!doctype html>
+          <html lang="zh-CN">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <title>Saito Canary 先行体验版</title>
+            <style>
+              :root {{ color-scheme: dark; --bg: #0f1117; --card: #181c26; --border: #2a3142; --accent: #ffb800; --text: #eef1f7; --muted: #98a2b3; }}
+              body {{ margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); line-height: 1.6; }}
+              main {{ max-width: 720px; margin: 36px auto; padding: 0 20px; }}
+              .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px 22px; margin-bottom: 18px; }}
+              h1 {{ margin: 0 0 6px; font-size: 24px; }}
+              .badge {{ display: inline-block; background: #3b2a00; color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; vertical-align: middle; margin-left: 8px; }}
+              .meta {{ color: var(--muted); font-size: 13px; margin-bottom: 14px; }}
+              .btns {{ display: flex; flex-wrap: wrap; gap: 10px; }}
+              a.btn {{ display: inline-block; background: var(--accent); color: #111; text-decoration: none; font-weight: 700; padding: 10px 16px; border-radius: 8px; }}
+              a.btn.secondary {{ background: #262d3f; color: var(--text); border: 1px solid var(--border); }}
+              ul {{ padding-left: 18px; margin: 10px 0 0; }}
+              li {{ margin: 6px 0; font-size: 14px; }}
+              code {{ background: #23293a; padding: 2px 6px; border-radius: 4px; font-size: 12px; }}
+              .date {{ color: var(--muted); font-size: 12px; margin: 0 4px; }}
+              .note {{ color: var(--muted); font-size: 13px; margin-top: 12px; }}
+            </style>
+          </head>
+          <body>
+            <main>
+              <div class="card">
+                <h1>Saito Canary <span class="badge">先行版</span></h1>
+                <div class="meta">版本：<code>v{html.escape(version)}</code> · Commit：<code>{html.escape(short_sha)}</code> · 构建时间：{html.escape(built_at)}</div>
+                <div class="btns">
+                  <a class="btn" href="./saito-canary-win-x64-Setup.exe">Windows x64 安装包</a>
+                  <a class="btn secondary" href="./saito-canary-win-x64-Portable.zip">Windows x64 绿色版</a>
+                  <a class="btn" href="./saito-canary-android.apk">Android APK (arm64)</a>
+                </div>
+                <p class="note">
+                  · Canary 与正式版完全独立（可双开共存，联机大厅与正式版隔离，互不污染存档/设置）。<br>
+                  · 首次启动将自动从正式版只读同步已导入的 ROM 与卡组；后续版本将自动检查并在客户端内提示更新。
+                </p>
+              </div>
+              <div class="card">
+                <strong>{since_note}</strong>
+                <ul>{items_html}</ul>
+              </div>
+            </main>
+          </body>
+          </html>
+          """
+          (releases / "index.html").write_text(page, encoding="utf-8")
+          PY
+
+      - name: Update rolling GitHub Canary pre-release (fallback mirror)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.meta.outputs.version }}
+          SHORT_SHA: ${{ needs.meta.outputs.short_sha }}
+          SUMMARY: ${{ needs.meta.outputs.summary }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f canary "$GITHUB_SHA"
+          git push --force origin refs/tags/canary
+
+          notes="Rolling Canary build \`v${VERSION}\` (\`${SHORT_SHA}\`) — ${SUMMARY}"$'\n\n'"Domestic direct mirror: https://releases.saito.exessrhub.top/canary/"
+          if gh release view canary --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Clean stale .nupkg files so the rolling prerelease stays compact.
+            for old in $(gh release view canary --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(endswith(".nupkg"))'); do
+              gh release delete-asset canary "$old" --repo "$GITHUB_REPOSITORY" --yes || true
+            done
+            gh release edit canary --repo "$GITHUB_REPOSITORY" \
+              --title "saito canary (${VERSION})" \
+              --notes "$notes" \
+              --prerelease --latest=false
+          else
+            gh release create canary --repo "$GITHUB_REPOSITORY" \
+              --title "saito canary (${VERSION})" \
+              --notes "$notes" \
+              --prerelease --latest=false
+          fi
+
+          shopt -s nullglob
+          upload_files=(
+            releases/releases.win-x64.json
+            releases/assets.win-x64.json
+            releases/RELEASES-win-x64
+            releases/*.nupkg
+            releases/saito-canary-win-x64-Setup.exe
+            releases/saito-canary-win-x64-Portable.zip
+            releases/saito-canary-android.apk
+            releases/android.json
+            releases/changelog.json
+          )
+          gh release upload canary "${upload_files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Sync Canary channel to Cloudflare R2
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          AWS_EC2_METADATA_DISABLED: "true"
+          AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+          AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          if [ -z "$R2_ENDPOINT" ] || [ -z "$R2_BUCKET" ] || [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "::notice::R2 secrets not fully configured; skipping Cloudflare R2 Canary sync."
+            exit 0
+          fi
+
+          # 1. Upload immutable versioned packages first so manifests never reference missing files.
+          shopt -s nullglob
+          for pkg in releases/*.nupkg; do
+            name=$(basename "$pkg")
+            aws s3 cp "$pkg" "s3://$R2_BUCKET/canary/$name" \
+              --endpoint-url "$R2_ENDPOINT" \
+              --content-type "application/octet-stream" \
+              --cache-control "public, max-age=31536000, immutable"
+          done
+
+          aws s3 cp "releases/saito-canary-android.apk" "s3://$R2_BUCKET/canary/builds/$VERSION/saito-canary-android.apk" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "application/vnd.android.package-archive" \
+            --cache-control "public, max-age=31536000, immutable"
+
+          # 2. Upload latest direct-download installers.
+          aws s3 cp "releases/saito-canary-win-x64-Setup.exe" "s3://$R2_BUCKET/canary/saito-canary-win-x64-Setup.exe" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "application/octet-stream" \
+            --cache-control "no-cache, max-age=0"
+
+          if [ -f "releases/saito-canary-win-x64-Portable.zip" ]; then
+            aws s3 cp "releases/saito-canary-win-x64-Portable.zip" "s3://$R2_BUCKET/canary/saito-canary-win-x64-Portable.zip" \
+              --endpoint-url "$R2_ENDPOINT" \
+              --content-type "application/zip" \
+              --cache-control "no-cache, max-age=0"
+          fi
+
+          aws s3 cp "releases/saito-canary-android.apk" "s3://$R2_BUCKET/canary/saito-canary-android.apk" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "application/vnd.android.package-archive" \
+            --cache-control "no-cache, max-age=0"
+
+          # 3. Upload mutable manifests and download page last with no-cache.
+          for manifest in releases.win-x64.json android.json changelog.json; do
+            if [ -f "releases/$manifest" ]; then
+              aws s3 cp "releases/$manifest" "s3://$R2_BUCKET/canary/$manifest" \
+                --endpoint-url "$R2_ENDPOINT" \
+                --content-type "application/json" \
+                --cache-control "no-cache, max-age=0"
+            fi
+          done
+
+          aws s3 cp "releases/index.html" "s3://$R2_BUCKET/canary/index.html" \
+            --endpoint-url "$R2_ENDPOINT" \
+            --content-type "text/html; charset=utf-8" \
+            --cache-control "no-cache, max-age=0"

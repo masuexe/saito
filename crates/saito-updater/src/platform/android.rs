@@ -18,6 +18,9 @@ use std::sync::mpsc::Sender;
 
 pub use crate::android_release::Found;
 
+/// Android surfaces background updates as a non-blocking prompt before downloading or invoking the system installer.
+pub const BACKGROUND_PREFETCH: bool = false;
+
 /// Ceiling on an APK download when its exact byte length wasn't known beforehand.
 const MAX_APK: u64 = 512 << 20;
 

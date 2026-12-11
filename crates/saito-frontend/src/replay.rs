@@ -28,9 +28,11 @@ use saito_replay::{Head, Writer};
 
 use crate::driver::{Driver, Place, Step};
 
-/// saito's version as a replay's head states it (the workspace's,
-/// which the app takes too).
-pub const ENGINE: &str = env!("CARGO_PKG_VERSION");
+/// saito's version as a replay's head states it (the workspace's, or `$SAITO_VERSION` for Canary builds).
+pub const ENGINE: &str = match option_env!("SAITO_VERSION") {
+    Some(v) if !v.is_empty() => v,
+    _ => env!("CARGO_PKG_VERSION"),
+};
 
 /// A replay file's extension (`20261018-213000-exe6.saitoreplay`).
 pub const EXTENSION: &str = "saitoreplay";

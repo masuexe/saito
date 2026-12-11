@@ -19,6 +19,8 @@ mod backdrop;
 mod backgrounds;
 mod battle;
 mod builds;
+mod canary;
+mod canary_sync;
 mod contents;
 mod errors;
 mod games;
@@ -114,6 +116,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }
     // If launched after moving a Windows installation, clean up the old install folder once it exits.
     storage::handle_startup_cleanup_args();
+    // On desktop Canary builds, automatically import stowed ROMs, builds, and Legacy Collection paths from Stable.
+    canary_sync::sync_from_stable_if_canary();
     // (An engine stop is the session's to report, as a value: kept off stderr;
     // unexpected app panics are logged to saito.log so Windows GUI crashes leave a trace.)
     errors::catch_library_logs();
@@ -445,6 +449,18 @@ fn wire(ui: &AppWindow, app: &Rc<RefCell<App>>) {
     ui.global::<saito_ui::Shell>().on_touch_modern(move |down| tell(&a, NavInput::TouchModern(down)));
     let a = app.clone();
     ui.global::<saito_ui::Shell>().on_touch_back_special(move |down| tell(&a, NavInput::TouchBackSpecial(down)));
+    let a = app.clone();
+    ui.global::<saito_ui::Shell>().on_apply_update_prompt(move || {
+        if let Ok(mut app) = a.try_borrow_mut() {
+            app.shell.apply_update_prompt();
+        }
+    });
+    let a = app.clone();
+    ui.global::<saito_ui::Shell>().on_dismiss_update_prompt(move || {
+        if let Ok(mut app) = a.try_borrow_mut() {
+            app.shell.dismiss_update_prompt();
+        }
+    });
     let sv = ui.global::<saito_ui::SettingsView>();
     let a = app.clone();
     sv.on_touch_select(move |idx| tell(&a, NavInput::TouchLayout(shell::TouchLayoutEdit::Select(idx))));

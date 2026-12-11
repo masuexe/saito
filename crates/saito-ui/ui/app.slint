@@ -63,9 +63,9 @@ export component AppWindow inherits Window {
     in-out property <length> safe-top: self.safe-area-insets.top;
     in-out property <length> safe-right: self.safe-area-insets.right;
     in-out property <length> safe-bottom: self.safe-area-insets.bottom;
-    title: "saito";
+    title: Shell.canary ? "saito canary" : "saito";
     // (The taskbar's and the title bar's, where the system draws one: macOS takes the app bundle's.)
-    icon: @image-url("../../../docs/logo/saito-icon.svg");
+    icon: Shell.canary ? @image-url("../../../docs/logo/saito-canary-icon.png") : @image-url("../../../docs/logo/saito-icon.svg");
     preferred-width: 1280px;
     preferred-height: 800px;
     background: Theme.ground-bottom;
@@ -206,6 +206,94 @@ export component AppWindow inherits Window {
         }
         if SettingsView.ui-color-dialog: UiColorDialog {
             Rectangle { }  // (Copied in: docs/app.md §14.)
+        }
+        // Non-blocking Canary update banner shown outside battles when a newer build is detected in the background.
+        if !root.covered && !Shell.dialog && Shell.update-prompt-title != "": Rectangle {
+            x: parent.width - self.width - (Theme.handheld ? 10px : 20px);
+            y: Theme.header + 8px;
+            width: min(parent.width - (Theme.handheld ? 20px : 40px), 380px);
+            height: prompt-col.preferred-height + 20px;
+            background: Theme.bar;
+            border-width: 2px;
+            border-color: Theme.action;
+            border-radius: 6px;
+
+            prompt-col := VerticalLayout {
+                x: 12px;
+                y: 10px;
+                width: parent.width - 24px;
+                spacing: 6px;
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: space-between;
+                    Text {
+                        text: Shell.update-prompt-title;
+                        color: Theme.text;
+                        font-family: Theme.body;
+                        font-size: 13px;
+                        font-weight: 700;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Rectangle {
+                        width: 24px;
+                        height: 22px;
+                        border-radius: 3px;
+                        background: dismiss-area.has-hover ? Theme.line : transparent;
+                        Text {
+                            text: "×";
+                            color: Theme.muted;
+                            font-family: Theme.body;
+                            font-size: 15px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        dismiss-area := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                Shell.dismiss-update-prompt();
+                            }
+                        }
+                    }
+                }
+
+                if Shell.update-prompt-summary != "": Text {
+                    text: Shell.update-prompt-summary;
+                    color: Theme.muted;
+                    font-family: Theme.body;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                }
+
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: end;
+                    Rectangle {
+                        height: 28px;
+                        width: apply-label.preferred-width + 20px;
+                        border-radius: 4px;
+                        background: apply-area.has-hover ? Theme.action : Theme.action.darker(0.15);
+                        apply-label := Text {
+                            text: Shell.update-prompt-action;
+                            color: Theme.action-ink;
+                            font-family: Theme.body;
+                            font-size: 12px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        apply-area := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                Shell.apply-update-prompt();
+                            }
+                        }
+                    }
+                }
+            }
         }
         if Shell.picker: PickerLayer {
             Rectangle { }  // (Copied in: docs/app.md §14.)

@@ -19,17 +19,47 @@ use std::sync::Mutex;
 use velopack::sources::UpdateSource;
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager, UpdateOptions, VelopackAsset, VelopackAssetFeed};
 
-/// Max size of GitHub's `/releases/latest` JSON response and of `releases.<channel>.json`.
+/// Max size of GitHub's `/releases/latest` JSON response, `releases.<channel>.json`, and optional `changelog.json`.
 const MAX_RELEASE: u64 = 1 << 20;
 const MAX_FEED: u64 = 4 << 20;
+const MAX_CHANGELOG: u64 = 64 << 10;
 
-/// An update found: Velopack's.
-pub struct Found(UpdateInfo);
+/// Desktop silently prefetches updates discovered by background polling before prompting to restart.
+pub const BACKGROUND_PREFETCH: bool = true;
+
+/// An update found: Velopack's, with an optional concise change summary from `changelog.json`.
+pub struct Found {
+    info: UpdateInfo,
+    summary: String,
+}
 
 impl Found {
     pub fn version(&self) -> &str {
-        &self.0.TargetFullRelease.Version
+        &self.info.TargetFullRelease.Version
     }
+
+    pub fn summary(&self) -> &str {
+        &self.summary
+    }
+}
+
+#[derive(Deserialize)]
+struct ChangelogMeta {
+    #[serde(default)]
+    summary: String,
+}
+
+fn fetch_optional_summary(releases: &Releases) -> String {
+    let Some(url) = releases.mirror_latest("changelog.json") else {
+        return String::new();
+    };
+    LatestGithubSource::with_runtime(async {
+        let clients = crate::http::Clients::new()?;
+        let bytes = clients.get_bytes(&url, MAX_CHANGELOG).await?;
+        let meta: ChangelogMeta = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        Ok(meta.summary.trim().to_owned())
+    })
+    .unwrap_or_default()
 }
 
 /// Velopack's own start, first thing in `main`: run as an installer's or an updater's hook, it does its part and the
@@ -221,7 +251,10 @@ pub fn check(releases: &Releases, _fallback_version: Option<&str>, tell: Sender<
             Err(velopack::Error::NotInstalled(_)) => Told::None,
             Err(why) => Told::CheckFailed(why.to_string()),
             Ok(manager) => match manager.check_for_updates() {
-                Ok(UpdateCheck::UpdateAvailable(info)) => Told::Found(Found(*info)),
+                Ok(UpdateCheck::UpdateAvailable(info)) => {
+                    let summary = fetch_optional_summary(&releases);
+                    Told::Found(Found { info: *info, summary })
+                }
                 Ok(_) => Told::UpToDate,
                 Err(why) => Told::CheckFailed(why.to_string()),
             },
@@ -233,7 +266,7 @@ pub fn check(releases: &Releases, _fallback_version: Option<&str>, tell: Sender<
 
 /// Download `found`'s update on a thread, telling how far.
 pub fn download(releases: &Releases, found: &Found, tell: Sender<Told>) {
-    let (releases, info) = (releases.clone(), found.0.clone());
+    let (releases, info) = (releases.clone(), found.info.clone());
     std::thread::spawn(move || {
         let manager = match manager(&releases) {
             Ok(m) => m,
@@ -258,7 +291,7 @@ pub fn download(releases: &Releases, found: &Found, tell: Sender<Told>) {
 /// starts the app again. The process ends here (the app writes its settings as each changes).
 pub fn install(releases: &Releases, found: Found, _tell: Sender<Told>) -> Result<(), String> {
     let manager = manager(releases).map_err(|why| why.to_string())?;
-    match manager.wait_exit_then_apply_updates(&found.0.TargetFullRelease, true, true, Vec::<String>::new()) {
+    match manager.wait_exit_then_apply_updates(&found.info.TargetFullRelease, true, true, Vec::<String>::new()) {
         Ok(()) => std::process::exit(0),
         Err(why) => Err(why.to_string()),
     }

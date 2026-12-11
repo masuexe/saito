@@ -211,16 +211,33 @@ pub fn match_frame(seed: u32, datagram: &[u8]) -> Option<&[u8]> {
     (kind == Kind::Frame as u8 && u32::from_le_bytes(*of) == seed).then_some(frame)
 }
 
-/// saito's version (the workspace's, which the app takes too).
-pub const ENGINE: &str = env!("CARGO_PKG_VERSION");
+/// saito's version (the workspace's, or `$SAITO_VERSION` for Canary builds).
+pub const ENGINE: &str = match option_env!("SAITO_VERSION") {
+    Some(v) if !v.is_empty() => v,
+    _ => env!("CARGO_PKG_VERSION"),
+};
+
+/// Whether `version` carries a `-canary` pre-release identifier (e.g. `"0.19.0-canary.42"`).
+pub fn is_canary_version(version: &str) -> bool {
+    version
+        .split_once('-')
+        .is_some_and(|(_, pre)| pre.split('.').next().is_some_and(|tag| tag.eq_ignore_ascii_case("canary")))
+}
 
 /// The part of a saito version two peers must share to play
 /// ([`saito_replay::line`]: its major and minor numbers). A patch release
 /// keeps netplay with the others of its minor version; a minor release
-/// breaks it. The first round's digest at loading still stops two programs
-/// that would set a match up differently.
-pub fn netplay_line(version: &str) -> &str {
-    saito_replay::line(version)
+/// breaks it. Canary builds (`-canary` pre-release) are isolated onto their
+/// own `<major>.<minor>-canary` netplay line so experimental simulation changes
+/// never desync against stable peers. The first round's digest at loading still
+/// stops two programs that would set a match up differently.
+pub fn netplay_line(version: &str) -> std::borrow::Cow<'_, str> {
+    let base = saito_replay::line(version);
+    if is_canary_version(version) {
+        std::borrow::Cow::Owned(format!("{base}-canary"))
+    } else {
+        std::borrow::Cow::Borrowed(base)
+    }
 }
 
 /// Why a lobby ended without a match, as a host can tell its player: each
@@ -3478,9 +3495,18 @@ mod tests {
         assert_eq!(netplay_line("0.7.3"), "0.7");
         assert_eq!(netplay_line("1.2.0-rc.1"), "1.2");
         assert_eq!(netplay_line("1.2"), "1.2");
+        assert_eq!(netplay_line("0.19.0-canary.42"), "0.19-canary");
+        assert!(is_canary_version("0.19.0-canary.42"));
+        assert!(!is_canary_version("0.19.0"));
+        assert!(!is_canary_version("0.19.0-rc.1"));
         let content = saito_match::testing::exe6_content();
         let at = |engine: &str, role| Compat { engine: engine.into(), ..Compat::new(&content, role) };
         assert_eq!(at("0.7.0", Role::Host).mismatch(&at("0.7.5", Role::Join)), None);
+        assert_eq!(at("0.19.0-canary.1", Role::Host).mismatch(&at("0.19.0-canary.2", Role::Join)), None);
+        assert_eq!(
+            at("0.19.0", Role::Host).mismatch(&at("0.19.0-canary.1", Role::Join)).expect("stable vs canary").reason,
+            Reason::DifferentVersion
+        );
         for other in ["0.8.0", "1.7.0", "0.6.9"] {
             let failure = at("0.7.0", Role::Host).mismatch(&at(other, Role::Join)).expect(other);
             assert_eq!(failure.reason, Reason::DifferentVersion, "{other}");

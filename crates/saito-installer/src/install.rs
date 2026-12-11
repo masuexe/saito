@@ -5,6 +5,15 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+/// Whether this installer binary was built for the Canary edition (`SAITO_CANARY=1`).
+pub const IS_CANARY: bool = match option_env!("SAITO_CANARY") {
+    Some(v) => matches!(v.as_bytes(), b"1" | b"true" | b"TRUE" | b"True"),
+    None => false,
+};
+
+/// Folder / Velopack pack ID slug (`saito-canary` for Canary, `saito` for Stable).
+pub const APP_SLUG: &str = if IS_CANARY { "saito-canary" } else { "saito" };
+
 /// Pointer file name shared with `saito`'s `paths.rs`.
 pub const POINTER_FILE: &str = "data-dir.txt";
 
@@ -39,6 +48,90 @@ pub struct Strings {
 
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn strings(lang: &'static str) -> Strings {
+    if IS_CANARY {
+        return match lang {
+            "zh-Hans" => Strings {
+                title: "Saito Canary 安装程序",
+                heading: "选择 Saito Canary（先行版）的安装位置",
+                path_label: "安装目录：",
+                browse: "浏览...",
+                store_data_local: "同时将先行版数据保存到安装目录下的 data 文件夹",
+                existing_data_hint: "提示：先行版与正式版完全独立，首次启动将自动同步正式版 ROM 与卡组。",
+                install_btn: "安装",
+                cancel_btn: "取消",
+                requesting_admin: "正在请求管理员权限...",
+                installing: "正在安装 Saito Canary，请稍候...",
+                err_title: "安装失败",
+                err_invalid_path: "请选择一个有效的绝对安装路径。",
+                err_root_path: "不能直接安装到磁盘根目录，请选择或创建一个子文件夹（例如 D:\\saito-canary）。",
+                err_protected_dir: "禁止安装至 Program Files 等系统受保护目录，请更换其他可写路径（例如 D:\\saito-canary）。",
+                err_not_writable: "目标目录无法写入，请更换其他路径：",
+                err_admin_cancelled: "需要管理员权限才能写入所选目录，请允许管理员授权或更换其他路径。",
+                err_admin_failed: "使用管理员权限准备安装目录失败：",
+                err_setup_failed: "安装程序返回错误：",
+            },
+            "ja" => Strings {
+                title: "Saito Canary セットアップ",
+                heading: "Saito Canary のインストール先を選択",
+                path_label: "インストール先：",
+                browse: "参照...",
+                store_data_local: "Canary のユーザーデータもインストール先の data フォルダに保存する",
+                existing_data_hint: "Canary は安定版と独立して動作し、初回起動時に ROM とフォルダを自動コピーします。",
+                install_btn: "インストール",
+                cancel_btn: "キャンセル",
+                requesting_admin: "管理者権限を要求しています...",
+                installing: "Saito Canary をインストールしています...",
+                err_title: "インストールエラー",
+                err_invalid_path: "有効な絶対パスを指定してください。",
+                err_root_path: "ドライブのルート直下にはインストールできません。サブフォルダ（例：D:\\saito-canary）を指定してください。",
+                err_protected_dir: "Program Files などの保護されたシステムフォルダにはインストールできません。別の場所（例：D:\\saito-canary）を選択してください。",
+                err_not_writable: "指定されたフォルダに書き込めません：",
+                err_admin_cancelled: "選択したフォルダに書き込むには管理者権限が必要です。許可するか別のパスを選択してください。",
+                err_admin_failed: "管理者権限でのフォルダ準備に失敗しました：",
+                err_setup_failed: "セットアップがエラーで終了しました：",
+            },
+            "ko" => Strings {
+                title: "Saito Canary 설치",
+                heading: "Saito Canary 설치 위치 선택",
+                path_label: "설치 폴더:",
+                browse: "찾아보기...",
+                store_data_local: "Canary 사용자 데이터도 설치 폴더의 data에 저장",
+                existing_data_hint: "Canary는 정식 버전과 독립적이며 첫 실행 시 ROM과 빌드를 자동으로 가져옵니다.",
+                install_btn: "설치",
+                cancel_btn: "취소",
+                requesting_admin: "관리자 권한을 요청하는 중...",
+                installing: "Saito Canary를 설치하는 중...",
+                err_title: "설치 오류",
+                err_invalid_path: "유효한 절대 경로를 선택해 주세요.",
+                err_root_path: "드라이브 루트 폴더에는 직접 설치할 수 없습니다. 하위 폴더(예: D:\\saito-canary)를 선택해 주세요.",
+                err_protected_dir: "Program Files 등 보호된 시스템 폴더에는 설치할 수 없습니다. 쓰기 가능한 다른 위치(예: D:\\saito-canary)를 선택해 주세요.",
+                err_not_writable: "선택한 폴더에 쓸 수 없습니다:",
+                err_admin_cancelled: "선택한 폴더에 쓰려면 관리자 권한이 필요합니다. 권한을 허용하거나 다른 경로를 선택해 주세요.",
+                err_admin_failed: "관리자 권한으로 설치 폴더를 준비하지 못했습니다:",
+                err_setup_failed: "설치 프로그램이 오류로 종료되었습니다:",
+            },
+            _ => Strings {
+                title: "Saito Canary Setup",
+                heading: "Choose where to install Saito Canary",
+                path_label: "Install folder:",
+                browse: "Browse...",
+                store_data_local: "Also store Canary user data in the install folder (data)",
+                existing_data_hint: "Canary stays separate from Stable and imports your ROMs & builds automatically on first launch.",
+                install_btn: "Install",
+                cancel_btn: "Cancel",
+                requesting_admin: "Requesting administrator privileges...",
+                installing: "Installing Saito Canary, please wait...",
+                err_title: "Installation Failed",
+                err_invalid_path: "Please choose a valid absolute folder path.",
+                err_root_path: "Cannot install directly into a drive root. Please choose a subfolder (e.g. D:\\saito-canary).",
+                err_protected_dir: "Cannot install to Program Files or a protected system folder. Please choose another writable location (e.g. D:\\saito-canary).",
+                err_not_writable: "Cannot write to the selected folder:",
+                err_admin_cancelled: "Administrator privileges are required to write to the selected folder. Please approve the prompt or choose another folder.",
+                err_admin_failed: "Failed to prepare the install folder with administrator privileges:",
+                err_setup_failed: "The installer exited with an error:",
+            },
+        };
+    }
     match lang {
         "zh-Hans" => Strings {
             title: "Saito 安装程序",
@@ -151,12 +244,12 @@ pub fn system_lang() -> &'static str {
     }
 }
 
-/// Platform default user data directory (`%APPDATA%\saito` on Windows).
+/// Platform default user data directory (`%APPDATA%\saito` or `%APPDATA%\saito-canary` on Windows).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn default_data_dir() -> PathBuf {
     #[cfg(windows)]
     {
-        std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_default().join("saito")
+        std::env::var_os("APPDATA").filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_default().join(APP_SLUG)
     }
     #[cfg(not(windows))]
     {
@@ -165,11 +258,11 @@ pub fn default_data_dir() -> PathBuf {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
             .unwrap_or_default()
-            .join("saito")
+            .join(APP_SLUG)
     }
 }
 
-/// Default installation directory: existing `InstallLocation` if already installed, else `%LOCALAPPDATA%\saito`.
+/// Default installation directory: existing `InstallLocation` if already installed, else `%LOCALAPPDATA%\<APP_SLUG>`.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn default_install_dir() -> PathBuf {
     #[cfg(windows)]
@@ -180,16 +273,17 @@ pub fn default_install_dir() -> PathBuf {
     }
     std::env::var_os("LOCALAPPDATA")
         .filter(|v| !v.is_empty())
-        .map(|p| PathBuf::from(p).join("saito"))
-        .unwrap_or_else(|| PathBuf::from(r"C:\saito"))
+        .map(|p| PathBuf::from(p).join(APP_SLUG))
+        .unwrap_or_else(|| PathBuf::from(format!(r"C:\{APP_SLUG}")))
 }
 
 #[cfg(windows)]
 fn read_existing_install_location() -> Option<PathBuf> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let key = format!(r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{APP_SLUG}");
     let output = std::process::Command::new("reg")
-        .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\saito", "/v", "InstallLocation"])
+        .args(["query", &key, "/v", "InstallLocation"])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
@@ -361,13 +455,13 @@ pub fn is_protected_windows_dir(path: &Path) -> bool {
     is_protected_windows_dir_with_roots(path, &roots)
 }
 
-/// Resolve a picked folder: always append `saito` for drive roots, and append `saito` if the
-/// folder is non-empty and not already named `saito`.
+/// Resolve a picked folder: always append [`APP_SLUG`] for drive roots, and append [`APP_SLUG`] if the
+/// folder is non-empty and not already named [`APP_SLUG`].
 pub fn resolve_install_target(picked: &Path) -> PathBuf {
     if is_root_path(picked) {
-        return picked.join("saito");
+        return picked.join(APP_SLUG);
     }
-    let already_named = picked.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case("saito"));
+    let already_named = picked.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.eq_ignore_ascii_case(APP_SLUG));
     if already_named || !picked.exists() {
         return picked.to_path_buf();
     }
@@ -375,7 +469,7 @@ pub fn resolve_install_target(picked: &Path) -> PathBuf {
     if is_empty {
         picked.to_path_buf()
     } else {
-        picked.join("saito")
+        picked.join(APP_SLUG)
     }
 }
 

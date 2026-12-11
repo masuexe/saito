@@ -19,21 +19,27 @@
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
     <!-- Optional microphone input for EXE5DS Danger-state Crisis Shout (requested at runtime only when enabled). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Signature-level permission allowing same-keystore Saito Canary to read stowed ROMs and builds from Stable. -->
+    <permission
+        android:name="top.exessrhub.saito.permission.READ_DATA"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="top.exessrhub.saito.permission.READ_DATA" />
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
     <!-- (A touch screen isn't required: a TV or a box with a pad plays too.) -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <!-- Package visibility for anti-nettai launch guard (targetSdk 34 requires explicit <queries>). -->
+    <!-- Package visibility for anti-nettai launch guard and Canary-to-Stable sync (targetSdk 34 requires <queries>). -->
     <queries>
         <package android:name="net.n1gp.nettai" />
+        <package android:name="top.exessrhub.saito" />
     </queries>
 
     <!-- The certificate verifier's (rustls-platform-verifier's Android component, whose AAR has it) network security
          config: plain HTTP to the certificate authorities' revocation lists alone. -->
     <application
-        android:label="saito"
+        android:label="${appLabel}"
         android:icon="@mipmap/ic_launcher"
         android:hasCode="true"
         android:isGame="true"
@@ -60,5 +66,11 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <provider
+            android:name="saito.app.SaitoDataProvider"
+            android:authorities="${applicationId}.data"
+            android:exported="true"
+            android:enabled="${stableProviderEnabled}"
+            android:readPermission="top.exessrhub.saito.permission.READ_DATA" />
     </application>
 </manifest>
