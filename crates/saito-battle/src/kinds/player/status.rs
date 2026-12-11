@@ -1046,7 +1046,8 @@ fn tick_freeze(b: &mut Battle, r: ObjectRef, f2: u32) -> bool {
     set_flag1(b, r, f1::FROZEN);
     enter_status_action(b, r, NaviAction::Freeze);
     if coll(b, r).links[link::FREEZE].is_some() {
-        return true;
+        // Only games with a bubble status visual (e.g. EXE6) share the GBA stale-ice-to-bubble fallthrough.
+        return b.game_rules().effects.bubble_pop_steps.is_some();
     }
     crate::kinds::ice_visual::spawn(b, r);
     false

@@ -359,8 +359,8 @@ fn exe2_audit_paralyze_freezebomb() {
         assert!(frozen_ticks >= 230 && frozen_ticks <= 260, "Normal FreezBom freezes cleanly for ~240t");
     }
 
-    // (B) Paralyzed target struck by FreezBom: currently PANICS in `bubble_visual.rs:121`!
-    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // (B) Paralyzed target struck by FreezBom: clears paralysis and freezes cleanly for ~240t (no panic, no infinite re-freeze).
+    {
         let mut b = start_fight_game(&content, "exe2", 0x105, |sides| {
             sides[0].set_fact(&content, "style_type", &[Fact::Name("guts")]).unwrap();
             sides[0].set_fact(&content, "style_element", &[Fact::Name("aqua")]).unwrap();
@@ -383,18 +383,63 @@ fn exe2_audit_paralyze_freezebomb() {
         // Immediately throw FreezBom while P1 is still paralyzed
         give_chip(&mut b, 0, freezbom, 180, 0);
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
-        for _ in 0..300 {
+        let mut frozen_ticks = 0u32;
+        let mut para_after_freeze = 0u16;
+        for _ in 0..400 {
             b.tick(&Default::default(), TickEvents::default());
+            let c1 = b.collision.get(b.objects.get(p1).collision.unwrap());
+            if c1.f1 & f1::FROZEN != 0 {
+                frozen_ticks += 1;
+                para_after_freeze = para_after_freeze.max(c1.status_timers[timer::PARALYZE]);
+            }
         }
-    }));
-    println!(
-        "[EXE2 Paralyze + FreezBom] panicked={} (stale FREEZE visual fallthrough into bubble_visual::pop!)",
-        panicked.is_err()
-    );
-    assert!(
-        panicked.is_err(),
-        "Audit characterization: Paralyze + FreezBom currently triggers engine panic in bubble_visual::pop"
-    );
+        let final_c1 = b.collision.get(b.objects.get(p1).collision.unwrap());
+        println!(
+            "[EXE2 Paralyze + FreezBom] frozen_ticks={frozen_ticks} para_during_freeze={para_after_freeze} final_frozen={} hp={}",
+            final_c1.f1 & f1::FROZEN != 0,
+            b.objects.get(p1).hp
+        );
+        assert_eq!(para_after_freeze, 0, "Freezing a paralyzed target must clear timer::PARALYZE");
+        assert!(
+            frozen_ticks >= 230 && frozen_ticks <= 260,
+            "Paralyzed target hit by FreezBom should freeze once cleanly (~240t), got {frozen_ticks}"
+        );
+        assert_eq!(final_c1.f1 & f1::FROZEN, 0, "Freeze must expire cleanly (no infinite re-freeze)");
+    }
+
+    // (C) Reverse order: Frozen target struck by ZapRing1 cleanly clears Freeze and paralyzes without panic.
+    {
+        let mut b = start_fight_game(&content, "exe2", 0x10B, |sides| {
+            sides[0].set_fact(&content, "style_type", &[Fact::Name("guts")]).unwrap();
+            sides[0].set_fact(&content, "style_element", &[Fact::Name("aqua")]).unwrap();
+        });
+        clear_barriers_and_set_hp(&mut b, 2000);
+        let p0 = b.player(0).unwrap();
+        let p1 = b.player(1).unwrap();
+        set_pos(&mut b, p0, 2, 2);
+        set_pos(&mut b, p1, 5, 2);
+
+        use_chip_and_settle(&mut b, 0, freezbom, 180, 20);
+        assert_ne!(
+            b.collision.get(b.objects.get(p1).collision.unwrap()).f1 & f1::FROZEN,
+            0,
+            "P1 should be frozen before ZapRing1 hits"
+        );
+        give_chip(&mut b, 0, zapring1, 20, 0);
+        b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents::default());
+        let mut paralyzed_ticks = 0u32;
+        for _ in 0..200 {
+            b.tick(&Default::default(), TickEvents::default());
+            let c1 = b.collision.get(b.objects.get(p1).collision.unwrap());
+            if c1.f1 & f1::PARALYZED != 0 {
+                paralyzed_ticks += 1;
+            }
+        }
+        let final_c1 = b.collision.get(b.objects.get(p1).collision.unwrap());
+        println!("[EXE2 FreezBom + Paralyze] paralyzed_ticks={paralyzed_ticks} final_frozen={}", final_c1.f1 & f1::FROZEN != 0);
+        assert!(paralyzed_ticks >= 80 && paralyzed_ticks <= 100, "ZapRing1 should override Freeze with ~90t Paralyze, got {paralyzed_ticks}");
+        assert_eq!(final_c1.f1 & f1::FROZEN, 0);
+    }
 }
 
 /// EXE2 #4: Catcher Network Duel tracking audit (P1/Side 0 vs P2/Side 1).
