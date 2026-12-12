@@ -817,7 +817,8 @@ mod tests {
         let target = non_empty.join(APP_SLUG);
         assert_eq!(validate_install_dir(&target), Ok(()));
         assert_eq!(validate_install_dir(Path::new("relative/path")), Err(ValidateError::NotAbsolute));
-        assert_eq!(validate_install_dir(Path::new("/")), Err(ValidateError::RootDirectory));
+        let root = target.ancestors().last().unwrap();
+        assert_eq!(validate_install_dir(root), Err(ValidateError::RootDirectory));
         assert!(!is_dir_non_empty(&target));
         assert!(is_parent_writable(&target));
     }
