@@ -457,6 +457,20 @@ pub(crate) fn install(lua: &Lua, data: Data) -> LResult<()> {
             Ok(anim.map(GfxAnimHandle))
         })?,
     )?;
+    gfx.set(
+        "mapped_anim",
+        lua.create_function(|_, (images, ptr, palette, tiles): (Table, f64, f64, f64)| {
+            let mut segments = crate::gfx::Segments::new();
+            for pair in images.pairs::<f64, AnyUserData>() {
+                let (base, data) = pair?;
+                segments.insert(word(base, "gfx.mapped_anim")?, data.borrow::<Bytes>()?.0.clone());
+            }
+            let ptr = word(ptr, "gfx.mapped_anim")?;
+            let palette = word(palette, "gfx.mapped_anim")?;
+            let tiles = word(tiles, "gfx.mapped_anim")?;
+            Ok(crate::gfx::mapped_anim(&segments, ptr, palette, tiles).map(GfxAnimHandle))
+        })?,
+    )?;
     g.set("gfx", gfx)?;
 
     let font = lua.create_table()?;
@@ -484,12 +498,10 @@ pub(crate) fn install(lua: &Lua, data: Data) -> LResult<()> {
     )?;
     font.set(
         "dialogue_tiled",
-        lua.create_function(|lua, (r, glyphs, n, advance, chars): (mlua::UserDataRef<RomHandle>, f64, f64, f64, Vec<String>)| {
-            let (glyphs, n) = (word(glyphs, "font.dialogue_tiled")?, count(n, "font.dialogue_tiled")?);
+        lua.create_function(|lua, (from, glyphs, n, advance, chars): (AnyUserData, f64, f64, f64, Vec<String>)| {
+            let n = count(n, "font.dialogue_tiled")?;
             let advance = int(advance, "font.dialogue_tiled: advance", 0, 255)? as u8;
-            r.check("font.dialogue_tiled", glyphs, 0x40 * n)?;
-            let at = here(lua);
-            let raw = rom::located(at, || r.rom.bytes(glyphs, 0x40 * n).to_vec());
+            let raw = read_from(lua, &from, "font.dialogue_tiled", glyphs, 0x40 * n)?;
             Ok(FontHandle(decode_dialogue_tiled(&raw, n, advance, chars)))
         })?,
     )?;

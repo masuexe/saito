@@ -420,8 +420,7 @@ fn each_round_plays_its_backgrounds_music() {
     assert_eq!(a.songs.song(VIRUS_BATTLE), VIRUS_BATTLE);
 }
 
-#[test]
-fn sdat_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
+fn ds_bank() -> Arc<sdat::SoundBank> {
     let samples: Vec<i16> = (0..64)
         .map(|i| (((i as f64 / 64.0) * std::f64::consts::TAU).sin() * 20000.0) as i16)
         .collect();
@@ -438,22 +437,70 @@ fn sdat_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
     let sseq = vec![0xE1, 144, 0, 0x81, 0, 0xD4, 0, 60, 100, 24, 0xFC];
     let mut ds_songs = vec![None; 22];
     ds_songs[21] = Some(sdat::Song {
-        data: sseq,
+        data: sseq.into(),
+        archive_entry: None,
         bank: 0,
         volume: 100,
         channel_priority: 64,
         player_priority: 64,
         player: 31,
     });
-    let ds_bank = Arc::new(sdat::SoundBank {
+    // Two effects sharing an archive. One starts at zero. The other's
+    // jump still uses absolute positions in the shared bytecode stream.
+    let data = Arc::<[u8]>::from([70, 110, 96, 0xff, 0x94, 8, 0, 0, 50, 100, 96, 0xff]);
+    for (id, start) in [(10, 0), (11, 4)] {
+        ds_songs[id] = Some(sdat::Song {
+            data: data.clone(),
+            archive_entry: Some(start),
+            ..ds_songs[21].clone().unwrap()
+        });
+    }
+    Arc::new(sdat::SoundBank {
         songs: ds_songs,
         banks: vec![Some(sdat::InstrumentBank {
             wave_arcs: [Some(0), None, None, None],
             instruments: vec![inst],
         })],
         wave_arcs: vec![Some(sdat::WaveArchive { waves: vec![wave] })],
-    });
+    })
+}
 
+#[test]
+fn sdat_as_primary_bank_separates_music_and_effects_across_rollback() {
+    let mut a = BattleAudio::new(ds_bank(), Songs::numbers(22));
+    let effect = |id| SoundCue::Effect(SoundId(id));
+    let frame = |audio: &mut BattleAudio| {
+        let mut out = Vec::new();
+        audio.tick(&mut out);
+        out
+    };
+    let audible = |samples: &[[f32; 2]]| samples.iter().flatten().any(|s| s.abs() > 0.01);
+    a.set_levels(0.0, 1.0);
+    a.handle(&[SoundCue::Music(VIRUS_BATTLE), effect(10), effect(11)]);
+    frame(&mut a);
+    assert!(audible(&frame(&mut a)));
+    assert_eq!(a.playing_music_of(BankId(0)), Some(21));
+    let mut replay = a.clone();
+    assert_eq!(frame(&mut a), frame(&mut replay));
+    a.handle_actions([CueAction::Cancel(effect(10))]);
+    frame(&mut a);
+    assert!(audible(&frame(&mut a)), "second effect continues");
+    a.handle_actions([CueAction::Cancel(effect(11))]);
+    frame(&mut a);
+    assert!(!audible(&frame(&mut a)));
+    a.set_levels(1.0, 0.0);
+    assert!(audible(&frame(&mut a)), "music survived both cancellations");
+    a.handle(&[SoundCue::StopMusic, effect(10)]);
+    frame(&mut a);
+    assert!(!audible(&frame(&mut a)));
+    a.set_levels(1.0, 1.0);
+    assert!(audible(&frame(&mut a)), "an effect plays even with no music running");
+    assert_eq!(a.playing_music_of(BankId(0)), None);
+}
+
+#[test]
+fn sdat_theme_mixes_with_m4a_effects_and_handles_pinch_and_rollback() {
+    let ds_bank = ds_bank();
     let theme = Theme::sdat(ds_bank, 21);
     let (banks, songs) = with_theme(vec![bank()], &Songs::numbers(0x200), &[VIRUS_BATTLE], &theme);
     let mut a = BattleAudio::with_banks(banks, songs);

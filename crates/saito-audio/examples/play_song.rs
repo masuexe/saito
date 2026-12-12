@@ -37,7 +37,10 @@ fn main() {
             eprintln!("{}: {e}", args[0]);
             std::process::exit(1);
         });
-    let bank = std::sync::Arc::new(extracted.sound);
+    let (bank, count): (saito_audio::AudioBank, usize) = match extracted.sound {
+        saito_extract::SoundBank::M4a(b) => { let count = b.songs.len(); (std::sync::Arc::new(b).into(), count) }
+        saito_extract::SoundBank::Sdat(b) => { let count = b.songs.len(); (std::sync::Arc::new(b).into(), count) }
+    };
     let ids: Vec<u16> = args[1].split(',').map(parse_id).collect();
     let (mut every, mut seconds, mut out_path, mut mixer) = (60usize, 5.0f64, None, m4a::Mixer::Hq);
     let mut i = 2;
@@ -59,11 +62,15 @@ fn main() {
         i += 2;
     }
     for &id in &ids {
-        match bank.song(m4a::SongId(id)) {
-            Some(s) => {
-                eprintln!("{id:#05x}: player {}, priority {}, {} tracks", s.player.0, s.priority, s.tracks.len())
-            }
-            None => eprintln!("{id:#05x}: no such song"),
+        match &bank {
+            saito_audio::AudioBank::M4a(b) => match b.song(m4a::SongId(id)) {
+                Some(s) => eprintln!("{id:#05x}: player {}, priority {}, {} tracks", s.player.0, s.priority, s.tracks.len()),
+                None => eprintln!("{id:#05x}: no such song"),
+            },
+            saito_audio::AudioBank::Sdat(b) => match b.song(sdat::SongId(id)) {
+                Some(s) => eprintln!("{id:#05x}: player {}, priority {}, bank {}", s.player, s.player_priority, s.bank),
+                None => eprintln!("{id:#05x}: no such song"),
+            },
         }
     }
     let frames = (seconds * FPS) as usize;
@@ -76,7 +83,7 @@ fn main() {
     };
     match out_path {
         Some(path) => {
-            let mut audio = BattleAudio::new(bank.clone(), saito_audio::Songs::numbers(bank.songs.len()));
+            let mut audio = BattleAudio::new(bank.clone(), saito_audio::Songs::numbers(count));
             audio.set_mixer(mixer);
             let mut samples = Vec::new();
             for f in 0..frames {
@@ -87,7 +94,7 @@ fn main() {
             eprintln!("wrote {path}");
         }
         None => {
-            let songs = saito_audio::Songs::numbers(bank.songs.len());
+            let songs = saito_audio::Songs::numbers(count);
             let mut out = AudioOut::new(bank, songs).unwrap_or_else(|e| {
                 eprintln!("{e}");
                 std::process::exit(1);

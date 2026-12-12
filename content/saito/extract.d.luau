@@ -120,6 +120,8 @@ declare extern type GfxAnim with
 end
 
 declare gfx: {
+    -- A DS animation with pointers across overlays, indexed by RAM load address.
+    mapped_anim: (images: { [number]: Bytes }, ptr: number, palette: number, tiles: number) -> GfxAnim?,
     -- A background's animation list at `list`, palette addresses counted from `palette_buffer`.
     anims: (rom: Rom, list: number, palette_buffer: number) -> { GfxAnim },
     -- A single background animation struct at `ptr`, palette addresses counted from `palette_buffer`.
@@ -138,7 +140,7 @@ declare font: {
     dialogue: (rom: Rom, glyphs: number, advances: number, count: number, advance_bytes: number, chars: { string }) -> DialogueFont,
     -- `count` 8x16 tiled 4bpp glyphs of 0x40 bytes (two stacked 8x8 tiles: top 0..32, bottom 32..64) at `glyphs`,
     -- each with fixed pixel advance `advance`, glyph k drawing chars[k].
-    dialogue_tiled: (rom: Rom, glyphs: number, count: number, advance: number, chars: { string }) -> DialogueFont,
+    dialogue_tiled: (from: Rom | Bytes, glyphs: number, count: number, advance: number, chars: { string }) -> DialogueFont,
 }
 
 -- A file of the game's compat/, by its path in the game's pack (`compat/assets.toml`): TOML as tables (read once,
@@ -426,6 +428,9 @@ export type AssetNames = {
 -- in as the version's own, under its name).
 export type Sound = {
     from: Rom,
+    -- A main DS sound bank. Named IDs from ssar_from onward refer to SEQARC[0].
+    sdat: string?,
+    ssar_from: number?,
     base_version: string?,
     versions: { { name: string, from: Rom } }?,
 }

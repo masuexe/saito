@@ -42,6 +42,12 @@ fn rd32(buf: &[u8], off: usize) -> Result<u32, Error> {
 ///
 /// Pass an empty slice to extract every sequence present in the SDAT.
 pub fn extract_sdat(sdat: &[u8], seq_ids: &[u16]) -> Result<SoundBank, Error> {
+    extract_sdat_with_effects(sdat, seq_ids, &[])
+}
+
+/// Load music and selected effects from SEQARC[0] in the game's common
+/// number space. Both sets of sequences reference the same banks and waves.
+pub fn extract_sdat_with_effects(sdat: &[u8], seq_ids: &[u16], effect_ids: &[u16]) -> Result<SoundBank, Error> {
     if sdat.len() < 0x30 || &sdat[0..4] != b"SDAT" {
         return Err(err("not an SDAT archive"));
     }
@@ -91,7 +97,7 @@ pub fn extract_sdat(sdat: &[u8], seq_ids: &[u16]) -> Result<SoundBank, Error> {
     };
 
     let mut out = SoundBank::default();
-    let max_seq = wanted_seqs.iter().copied().max().map_or(0, |m| m as usize + 1);
+    let max_seq = wanted_seqs.iter().chain(effect_ids).copied().max().map_or(0, |m| m as usize + 1);
     out.songs.resize(max_seq, None);
 
     let mut needed_banks = BTreeSet::new();
@@ -115,7 +121,8 @@ pub fn extract_sdat(sdat: &[u8], seq_ids: &[u16]) -> Result<SoundBank, Error> {
         let sseq_bytes = get_file(file_id)?;
         let data = parse_sseq(sseq_bytes)?;
         out.songs[i] = Some(Song {
-            data,
+            data: data.into(),
+            archive_entry: None,
             bank: bank_id,
             volume,
             channel_priority,
@@ -123,6 +130,16 @@ pub fn extract_sdat(sdat: &[u8], seq_ids: &[u16]) -> Result<SoundBank, Error> {
             player,
         });
         needed_banks.insert(bank_id);
+    }
+
+    if !effect_ids.is_empty() {
+        let list = info_list(1)?.ok_or_else(|| err("SDAT has no SEQARC table"))?;
+        if rd32(sdat, list)? == 0 || rd32(sdat, list + 4)? == 0 {
+            return Err(err("SDAT has no SEQARC[0]"));
+        }
+        let record = info_off.checked_add(rd32(sdat, list + 4)? as usize).ok_or_else(|| err("SEQARC record overflow"))?;
+        let archive = get_file(rd16(sdat, record)?)?;
+        add_effects(archive, effect_ids, &mut out.songs, &mut needed_banks)?;
     }
 
     let max_bank = needed_banks.iter().copied().max().map_or(0, |m| m as usize + 1);
@@ -173,6 +190,43 @@ pub fn extract_sdat(sdat: &[u8], seq_ids: &[u16]) -> Result<SoundBank, Error> {
     }
 
     Ok(out)
+}
+
+/// Share the archive's instruction stream including cross-entry subroutines.
+fn add_effects(archive: &[u8], ids: &[u16], songs: &mut [Option<Song>], needed: &mut BTreeSet<u16>) -> Result<(), Error> {
+    if archive.get(..4) != Some(b"SSAR") || archive.get(0x10..0x14) != Some(b"DATA") {
+        return Err(err("invalid SSAR header"));
+    }
+    let offset = rd32(archive, 0x18)? as usize;
+    let count = rd32(archive, 0x1c)? as usize;
+    if offset > archive.len() || count > offset.saturating_sub(32) / 12 {
+        return Err(err("invalid SSAR entry table"));
+    }
+    let data = std::sync::Arc::<[u8]>::from(&archive[offset..]);
+    for &id in ids {
+        let i = usize::from(id);
+        let song = songs.get_mut(i).ok_or_else(|| err("SSAR song index out of range"))?;
+        if i >= count || song.is_some() {
+            return Err(err(format!("missing or conflicting SSAR entry {id}")));
+        }
+        let row = &archive[32 + i * 12..][..12];
+        let start = rd32(row, 0)? as usize;
+        if start >= data.len() {
+            return Err(err(format!("SSAR entry {id} starts outside the stream")));
+        }
+        let bank = rd16(row, 4)?;
+        needed.insert(bank);
+        *song = Some(Song {
+            data: data.clone(),
+            archive_entry: Some(start),
+            bank,
+            volume: row[6],
+            channel_priority: row[7],
+            player_priority: row[8],
+            player: row[9],
+        });
+    }
+    Ok(())
 }
 
 /// Read a MIDI-style variable-length integer starting at `*pos` in `buf`.
@@ -649,6 +703,66 @@ mod tests {
             }
         }
         None
+    }
+
+    #[test]
+    fn archive_entries_share_the_stream_and_reject_invalid_indices_and_offsets() {
+        let mut raw = vec![0u8; 64];
+        raw[..4].copy_from_slice(b"SSAR");
+        raw[16..20].copy_from_slice(b"DATA");
+        raw[24..28].copy_from_slice(&56u32.to_le_bytes());
+        raw[28..32].copy_from_slice(&2u32.to_le_bytes());
+        raw[36] = 11;
+        raw[44] = 4;
+        raw[48] = 12;
+        let read = |bytes: &[u8], ids: &[u16]| {
+            let mut songs = vec![None; 3];
+            let mut banks = BTreeSet::new();
+            add_effects(bytes, ids, &mut songs, &mut banks)?;
+            Ok::<_, Error>((songs, banks))
+        };
+        let (songs, banks) = read(&raw, &[0, 1]).unwrap();
+        let (a, b) = (songs[0].as_ref().unwrap(), songs[1].as_ref().unwrap());
+        assert_eq!(banks, BTreeSet::from([11, 12]));
+        assert_eq!((a.archive_entry, b.archive_entry), (Some(0), Some(4)));
+        assert!(Arc::ptr_eq(&a.data, &b.data));
+        assert!(read(&raw, &[0, 0]).is_err());
+        assert!(read(&raw, &[2]).is_err());
+        assert!(read(&raw[..60], &[1]).is_err());
+        assert!(read(&raw[..55], &[0]).is_err());
+        raw[44..48].fill(0xff);
+        assert!(read(&raw, &[1]).is_err());
+        raw[24] = 55;
+        assert!(read(&raw, &[0]).is_err());
+    }
+
+    #[test]
+    fn parses_and_renders_real_oss_songs_and_archive_effects() {
+        let Some(path) = std::env::var_os("SAITO_OSS_ROM") else { return };
+        let rom = std::fs::read(path).expect("read OSS cartridge");
+        let data = extract_nitrofs_file(&rom, "sound_data.sdat").expect("sound_data.sdat");
+        let music = [15, 16, 17, 18, 22, 28, 29];
+        let effects: Vec<_> = (100..=237).chain(250..=280).collect();
+        let bank = Arc::new(extract_sdat_with_effects(data, &music, &effects).unwrap());
+        let mut driver = Driver::new(bank);
+        let mut out = Vec::new();
+        let mut silent = Vec::new();
+        for id in music.into_iter().chain(effects) {
+            driver.start(SongId(id));
+            out.clear();
+            driver.render_samples(32768, &mut out);
+            assert!(out.iter().flatten().all(|x| x.abs() <= 1.0));
+            let peak = out.iter().flatten().copied().map(f32::abs).fold(0.0_f32, f32::max);
+            let end = out.iter().rposition(|s| s[0].abs() + s[1].abs() > 0.002).unwrap_or_default();
+            if matches!(id, 110 | 167 | 181 | 280) {
+                assert!(end > 3000, "truncated zero-gate sample {id}: {end}");
+            }
+            if peak < 0.001 {
+                silent.push(id);
+            }
+        }
+        // SE_EV_BLACKOUT consists of a ten-tick rest and END at volume zero.
+        assert_eq!(silent, [272]);
     }
 
     #[test]

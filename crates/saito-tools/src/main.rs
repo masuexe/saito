@@ -454,14 +454,14 @@ fn recorder(content: &Arc<saito_battle::Content>, m: &saito_match::Match, path: 
 fn audit_content(args: &Args, game: &Game) -> ! {
     let t = Instant::now();
     let (content, dir, games) = (&*game.content, &*game.dir, std::slice::from_ref(&game.name));
-    let bank: Option<Arc<m4a::SoundBank>> = (!args.mute).then(|| sound_of(game).bank);
+    let bank: Option<saito_audio::AudioBank> = (!args.mute).then(|| sound_of(game).bank);
     let own_lang = saito_content::locale::OWN;
     let mut languages: Vec<saito_tools::content_audit::Language> = vec![(own_lang.to_string(), None)];
     for lang in saito_content::locale::languages(dir).into_iter().filter(|l| l != own_lang) {
         let strings = saito_content::locale::load_for(dir, games, &lang).unwrap_or_else(|e| fail(e));
         languages.push((lang, strings.map(Arc::new)));
     }
-    let found = saito_tools::content_audit::audit(content, (*game.graphics).clone(), &game.numbers, bank.as_deref(), &languages);
+    let found = saito_tools::content_audit::audit(content, (*game.graphics).clone(), &game.numbers, bank.as_ref(), &languages);
     let problems = &found.problems;
     for p in problems {
         println!("{p}");

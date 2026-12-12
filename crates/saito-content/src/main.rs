@@ -140,7 +140,10 @@ fn extract(a: &Args, c: &saito_battle::Content, r: &mut Report) -> Option<saito_
                 r.note(&at, w.clone());
             }
             let (g, sound) = (&e.graphics, &e.sound);
-            let songs = sound.songs.iter().flatten().count();
+            let songs = match sound {
+                saito_extract::SoundBank::M4a(bank) => bank.songs.iter().flatten().count(),
+                saito_extract::SoundBank::Sdat(bank) => bank.songs.iter().flatten().count(),
+            };
             r.note(&at, format!("extracted {} sprites, {} backgrounds, {songs} songs ({:.1?})", g.sprites.len(), g.backgrounds.iter().flatten().count(), t.elapsed()));
             Some(e)
         }

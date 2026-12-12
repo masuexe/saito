@@ -228,26 +228,45 @@ impl Recipe {
         warnings.extend(crate::letters::read(&mut graphics).into_iter().map(|p| format!("letters: {p}")));
         warnings.extend(elements::split(&mut graphics.custom).into_iter().map(|p| format!("element icons: {p}")));
         warnings.extend(crate::shapes::read(&mut graphics, &self.drawings(), &|i| names.banner(4 * i as u8)).into_iter().map(|p| format!("frames: {p}")));
-        let bank = |(code, rom): &(String, Arc<Rom>)| -> Result<m4a::SoundBank, Error> {
-            let (bank, failures) = m4a::rom::extract(&rom.0).map_err(|e| Error(format!("{code}: reading sound: {e}")))?;
-            match failures.first() {
-                Some((id, e)) => Err(Error(format!("{code}: song {:#05x} doesn't read: {e}", id.0))),
-                None => Ok(bank),
-            }
-        };
-        let mut sound_bank = bank(&sound.from)?;
         let mut sound_versions = SongVersions::default();
-        for (name, from) in &sound.versions {
-            let own = crate::sound::own_songs(&mut sound_bank, &bank(from)?);
-            if !own.is_empty() {
-                sound_versions.base_version = sound.base_version.clone();
-                sound_versions.versions.push((name.clone(), own));
+        let sound_bank = if let Some(path) = &sound.sdat {
+            let (code, rom) = &sound.from;
+            let data = crate::nds::NitroFs::for_recipe(&rom.0)
+                .and_then(|fs| fs.read_file(path))
+                .ok_or_else(|| Error(format!("{code}: missing NitroFS sound archive {path}")))?;
+            let mut effects = Vec::new();
+            let mut sequences = Vec::new();
+            for id in names.songs.keys().copied() {
+                if sound.ssar_from.is_some_and(|first| id >= first) {
+                    effects.push(id);
+                } else {
+                    sequences.push(id);
+                }
             }
-        }
+            let bank = sdat::parse::extract_sdat_with_effects(data, &sequences, &effects)
+                .map_err(|e| Error(format!("{code}: reading {path}: {e}")))?;
+            crate::SoundBank::Sdat(bank)
+        } else {
+            let bank = |(code, rom): &(String, Arc<Rom>)| -> Result<m4a::SoundBank, Error> {
+                let (bank, failures) = m4a::rom::extract(&rom.0).map_err(|e| Error(format!("{code}: reading sound: {e}")))?;
+                match failures.first() {
+                    Some((id, e)) => Err(Error(format!("{code}: song {:#05x} doesn't read: {e}", id.0))),
+                    None => Ok(bank),
+                }
+            };
+            let mut sound_bank = bank(&sound.from)?;
+            for (name, from) in &sound.versions {
+                let own = crate::sound::own_songs(&mut sound_bank, &bank(from)?);
+                if !own.is_empty() {
+                    sound_versions.base_version = sound.base_version.clone();
+                    sound_versions.versions.push((name.clone(), own));
+                }
+            }
+            sound_bank.validate().map_err(|e| Error(e.to_string()))?;
+            crate::SoundBank::M4a(sound_bank)
+        };
         progress(0.95);
-        sound_bank.validate().map_err(|e| Error(e.to_string()))?;
-        let songs = sound_bank.songs.iter().enumerate().filter(|(_, s)| s.is_some()).map(|(i, _)| i as u16).collect();
-        let index = names.index(&graphics, &songs);
+        let index = names.index(&graphics, &sound_bank.song_ids());
         progress(1.0);
         Ok(Extraction {
             game: game.clone(),

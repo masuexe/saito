@@ -758,7 +758,7 @@ mod tests {
                 content: content.clone(),
                 dir: saito_content::index::content(),
                 graphics: Default::default(),
-                sound: bank.clone(),
+                sound: bank.clone().into(),
                 ds_sound: None,
                 ds_voices: None,
                 numbers: Arc::new(assets),
@@ -769,7 +769,7 @@ mod tests {
             graphics: saito_frontend::testing::graphics(&content, 0x7FFF),
             enhancements: Enhancements::NONE,
             font: None,
-            sound: Some(Sound { bank, ds_bank: None, ds_voices: None, songs, report: Default::default() }),
+            sound: Some(Sound { bank: bank.into(), ds_bank: None, ds_voices: None, songs, report: Default::default() }),
         }
     }
 
@@ -1055,7 +1055,8 @@ mod tests {
         let mut ds_songs = vec![None; 42];
         for &(_, seq_id, _) in saito_extract::EXE5DS_BATTLE_THEMES {
             ds_songs[seq_id as usize] = Some(sdat::Song {
-                data: sseq.clone(),
+                data: sseq.clone().into(),
+                archive_entry: None,
                 bank: 0,
                 volume: 100,
                 channel_priority: 64,
@@ -1164,7 +1165,9 @@ mod tests {
         // Optional audio-only banks (EXE1 / EXE2) appear in catalog, preview, menu BGM, and battle favorites.
         let mut with_extra = games(&["exe6"]);
         let exe6_ready = with_extra.read("exe6").unwrap();
-        let template_bank = exe6_ready.loaded.sound.as_ref().unwrap().bank.clone();
+        let saito_audio::AudioBank::M4a(template_bank) = exe6_ready.loaded.sound.as_ref().unwrap().bank.clone() else {
+            panic!("the fixture loads a GBA bank");
+        };
         let held = template_bank.songs[0].clone();
         let mut looping_song = held.clone().unwrap();
         looping_song.tracks = vec![saito_audio::m4a::bank::Track {

@@ -1,6 +1,5 @@
-//! Battle audio: plays saito-battle's sound cues with the game's own sound
-//! driver (the `m4a` crate) and sound data (an `m4a::SoundBank`, which
-//! saito-extract extracts from the user's ROMs).
+//! Battle audio plays the engine's cues through the GBA M4A or DS
+//! NitroComposer driver using a bank extracted from the user's ROM.
 //!
 //! - [`Songs`]: what each of the engine's sounds (a handle over the
 //!   content's sounds) is in a bank's song table; [`Songs::cue`] turns a
@@ -122,6 +121,21 @@ pub enum AudioBank {
 }
 
 impl AudioBank {
+    /// Is this a populated, playable sequence in this game's native bank?
+    pub fn has_song(&self, song: u16) -> bool {
+        match self {
+            Self::M4a(b) => b.song(m4a::SongId(song)).is_some_and(|s| !s.tracks.is_empty()),
+            Self::Sdat(b) => b.song(sdat::SongId(song)).is_some_and(|s| !s.data.is_empty()),
+        }
+    }
+
+    pub fn is_looping(&self, song: u16) -> Option<bool> {
+        match self {
+            Self::M4a(b) => Some(b.song(m4a::SongId(song))?.is_looping()),
+            Self::Sdat(b) => Some(b.song(sdat::SongId(song))?.is_looping()),
+        }
+    }
+
     /// Whether two handles refer to the exact same underlying sound bank.
     pub fn ptr_eq(&self, other: &AudioBank) -> bool {
         match (self, other) {
@@ -402,37 +416,27 @@ pub struct BattleAudio {
     voices: Option<sdat::VoicePlayer>,
 }
 
-fn apply_sdat(d: &mut sdat::Driver, r: Request) {
-    match r {
-        Request::Start(id) => d.start(sdat::SongId(id.0)),
-        Request::Stop(id) => d.stop_song(sdat::SongId(id.0)),
-        Request::StopAll => d.stop_all(),
-        Request::Tempo { player, tempo } if player == MUSIC_PLAYER => d.set_tempo(tempo),
-        Request::Pitch { player, pitch, .. } if player == MUSIC_PLAYER => d.set_pitch(pitch),
-        Request::Volume { player, volume, .. } if player == MUSIC_PLAYER => d.set_volume(volume),
-        Request::Tempo { .. } | Request::Pitch { .. } | Request::Volume { .. } => {}
-    }
-}
+mod nitro;
 
 /// One bank's sound driver (GBA M4A or NDS NitroComposer SDAT).
 #[derive(Clone)]
 enum BankDriver {
     M4a(Driver),
-    Sdat(sdat::Driver),
+    Sdat(nitro::Nitro),
 }
 
 impl BankDriver {
     fn new(bank: AudioBank) -> Self {
         match bank {
             AudioBank::M4a(b) => BankDriver::M4a(Driver::new(b)),
-            AudioBank::Sdat(b) => BankDriver::Sdat(sdat::Driver::new(b)),
+            AudioBank::Sdat(b) => BankDriver::Sdat(nitro::Nitro::new(b)),
         }
     }
 
     fn matches(&self, bank: &AudioBank) -> bool {
         match (self, bank) {
             (BankDriver::M4a(d), AudioBank::M4a(b)) => Arc::ptr_eq(d.bank(), b),
-            (BankDriver::Sdat(d), AudioBank::Sdat(b)) => Arc::ptr_eq(d.bank(), b),
+            (BankDriver::Sdat(d), AudioBank::Sdat(b)) => Arc::ptr_eq(d.music.bank(), b),
             _ => false,
         }
     }
@@ -447,7 +451,7 @@ impl BankDriver {
                 }
             }
             BankDriver::Sdat(driver) => {
-                driver.set_level(level(music));
+                driver.set_levels(level(music), level(effects));
             }
         }
     }
@@ -752,11 +756,10 @@ impl BattleAudio {
                         d.take_output(out);
                     }
                     BankDriver::Sdat(d) => {
-                        d.step_frame();
-                        for r in std::mem::take(&mut p.queue) {
-                            apply_sdat(d, r);
+                        d.render(None, out);
+                        for r in p.queue.drain(..) {
+                            d.apply(r);
                         }
-                        d.take_output(out);
                     }
                 }
                 frame_len = out.len() - start;
@@ -771,9 +774,9 @@ impl BattleAudio {
                         d.take_output(&mut self.mix);
                     }
                     BankDriver::Sdat(d) => {
-                        d.render_samples(frame_len, &mut self.mix);
-                        for r in std::mem::take(&mut p.queue) {
-                            apply_sdat(d, r);
+                        d.render(Some(frame_len), &mut self.mix);
+                        for r in p.queue.drain(..) {
+                            d.apply(r);
                         }
                     }
                 }
@@ -814,7 +817,7 @@ impl BattleAudio {
     /// Bank `bank`'s NDS SDAT driver (`None` if out of bounds or an M4A bank).
     pub fn sdat_driver_of(&self, bank: BankId) -> Option<&sdat::Driver> {
         match &self.banks.get(bank.index())?.driver {
-            BankDriver::Sdat(d) => Some(d),
+            BankDriver::Sdat(d) => Some(&d.music),
             BankDriver::M4a(_) => None,
         }
     }
@@ -824,7 +827,7 @@ impl BattleAudio {
     pub fn playing_music_of(&self, bank: BankId) -> Option<u16> {
         match &self.banks.get(bank.index())?.driver {
             BankDriver::M4a(d) => d.player(MUSIC_PLAYER).filter(|m| m.is_playing()).and_then(|m| m.song()).map(|s| s.0),
-            BankDriver::Sdat(d) => d.song().map(|s| s.0),
+            BankDriver::Sdat(d) => d.music.song().map(|s| s.0),
         }
     }
 }

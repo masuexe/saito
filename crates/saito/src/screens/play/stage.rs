@@ -1096,7 +1096,7 @@ mod tests {
                 content: content.clone(),
                 dir: saito_content::index::content(),
                 graphics: Default::default(),
-                sound: bank.clone(),
+                sound: bank.clone().into(),
                 ds_sound: None,
                 ds_voices: None,
                 numbers: Arc::new(assets),
@@ -1107,7 +1107,7 @@ mod tests {
             graphics: saito_frontend::testing::graphics(&content, 0x7FFF),
             enhancements: Enhancements::NONE,
             font: None,
-            sound: Some(Sound { bank, ds_bank: None, ds_voices: None, songs, report: Default::default() }),
+            sound: Some(Sound { bank: bank.into(), ds_bank: None, ds_voices: None, songs, report: Default::default() }),
         }
     }
 
@@ -1559,7 +1559,9 @@ mod tests {
         let content = ready.content();
         let default_bg = content.stage_background().unwrap();
 
-        let template_bank = ready.loaded.sound.as_ref().unwrap().bank.clone();
+        let saito_audio::AudioBank::M4a(template_bank) = ready.loaded.sound.as_ref().unwrap().bank.clone() else {
+            panic!("the fixture loads a GBA bank");
+        };
         let mut looping_song = template_bank.songs[0].clone().unwrap();
         looping_song.tracks = vec![saito_audio::m4a::bank::Track {
             commands: vec![saito_audio::m4a::bank::Command::Goto(0)],

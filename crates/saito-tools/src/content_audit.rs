@@ -72,7 +72,7 @@ pub type Language = (String, Option<Arc<saito_content::locale::Strings>>);
 /// language swaps in; `numbers`, the game's numbers for the content's
 /// assets) and sound (`bank`, if loaded), in each of `languages` (the
 /// content's own first).
-pub fn audit(c: &Content, bundle: Bundle, numbers: &AssetNumbers, bank: Option<&m4a::SoundBank>, languages: &[Language]) -> ContentAudit {
+pub fn audit(c: &Content, bundle: Bundle, numbers: &AssetNumbers, bank: Option<&saito_audio::AudioBank>, languages: &[Language]) -> ContentAudit {
     let mut out = ContentAudit {
         chips: c.defs.chips.len(),
         navis: c.defs.navis.len(),
@@ -124,7 +124,7 @@ pub fn audit(c: &Content, bundle: Bundle, numbers: &AssetNumbers, bank: Option<&
 /// Every lookup, in one language (`text`, the HUD's lettering in
 /// `graphics`; `lettered`: the graphics have fonts of the language, so its
 /// strings are looked up in them).
-fn check(c: &Content, graphics: &Graphics, text: &DisplayText, lettered: bool, bank: Option<&m4a::SoundBank>, p: &mut Problems) {
+fn check(c: &Content, graphics: &Graphics, text: &DisplayText, lettered: bool, bank: Option<&saito_audio::AudioBank>, p: &mut Problems) {
     let own = graphics.bundle();
     let (hud, a) = (&own.hud, &own.custom);
     lookups::chatbox_graphics(hud, p);
