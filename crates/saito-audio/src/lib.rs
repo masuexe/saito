@@ -125,14 +125,14 @@ impl AudioBank {
     pub fn has_song(&self, song: u16) -> bool {
         match self {
             Self::M4a(b) => b.song(m4a::SongId(song)).is_some_and(|s| !s.tracks.is_empty()),
-            Self::Sdat(b) => b.song(sdat::SongId(song)).is_some_and(|s| !s.data.is_empty()),
+            Self::Sdat(b) => b.streams.contains_key(&song) || b.song(sdat::SongId(song)).is_some_and(|s| !s.data.is_empty()),
         }
     }
 
     pub fn is_looping(&self, song: u16) -> Option<bool> {
         match self {
             Self::M4a(b) => Some(b.song(m4a::SongId(song))?.is_looping()),
-            Self::Sdat(b) => Some(b.song(sdat::SongId(song))?.is_looping()),
+            Self::Sdat(b) => b.streams.get(&song).map(sdat::Stream::is_looping).or_else(|| b.song(sdat::SongId(song)).map(sdat::Song::is_looping)),
         }
     }
 

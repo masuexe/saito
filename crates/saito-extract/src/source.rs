@@ -1022,6 +1022,23 @@ mod tests {
     }
 
     #[test]
+    fn overlapping_cartridge_codes_do_not_cross_platforms() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut leo = fake_ds();
+        leo[12..16].copy_from_slice(b"A6BJ");
+        saito_files::write(dir.path().join("01.gba"), &leo).unwrap();
+        saito_files::write(dir.path().join("02.nds"), &fake_rom("B6XJ", 0x800)).unwrap();
+        saito_files::write(dir.path().join("oss.nds"), &fake_ds()).unwrap();
+        let source = RomSource::at(dir.path()).unwrap();
+        assert!(source.find(&codes(&["A6BJ"])).is_err());
+        assert_eq!(source.find(&codes(&["B6XJ"])).unwrap()[0].read().unwrap(), fake_ds());
+        let gba = fake_rom("A6BJ", 0x800);
+        saito_files::write(dir.path().join("03.gba"), &gba).unwrap();
+        let source = RomSource::at(dir.path()).unwrap();
+        assert_eq!(source.find(&codes(&["A6BJ"])).unwrap()[0].read().unwrap(), gba);
+    }
+
+    #[test]
     fn standalone_ds_and_collection_roms_survive_both_import_orders_and_stowing() {
         let lc = tempfile::tempdir().unwrap();
         let loose = tempfile::tempdir().unwrap();

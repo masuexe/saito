@@ -188,7 +188,7 @@ pub fn effective_menu_bgm_key(game: &str, custom: Option<&str>) -> String {
 /// Canonical track key of `game`'s built-in default submenu (Internet) BGM.
 pub fn default_submenu_bgm_key(game: &str) -> String {
     let song = match game {
-        "exe1" => "boundless-network",
+        "exe1" | oss_compat::ROOT => "boundless-network",
         "exe2" => "internet-world",
         "exe3" | "exe4" | "exe5" | "exe6" => "network",
         _ => "title-screen",
@@ -209,6 +209,8 @@ pub fn effective_submenu_bgm_key(game: &str, custom: Option<&str>) -> String {
 /// (`0` = Normal / Virus, `1` = Single Match Point / Boss, `2` = Double Match Point / Final Boss).
 pub fn default_escalating_bgm_key(game: &str, tier: usize) -> String {
     let song = match tier {
+        0 if matches!(game, exe1_compat::ROOT | oss_compat::ROOT) => "operation",
+        1 if matches!(game, exe1_compat::ROOT | oss_compat::ROOT) => "net-battle",
         0 => "virus-battle",
         1 => "boss-battle",
         _ => "final-battle",
@@ -225,6 +227,9 @@ pub fn parse_track_key(key: &str) -> Option<(&str, &str)> {
 /// Whether `(game, song)` is a known non-looping short jingle (preview-only; never eligible for
 /// battle rotation or menu BGM).
 pub fn is_known_non_looping(game: &str, song: &str) -> bool {
+    if game == oss_compat::ROOT {
+        return matches!(song, "transmission" | "game-over" | "jingle-22");
+    }
     if let Some(ds) = saito_extract::EXE5DS_BGM_TRACKS.iter().find(|t| t.key == song) {
         return !ds.looping;
     }
@@ -1065,6 +1070,7 @@ mod tests {
             });
         }
         let ds_bank = Arc::new(sdat::SoundBank {
+            streams: Default::default(),
             songs: ds_songs,
             banks: vec![Some(sdat::InstrumentBank {
                 wave_arcs: [Some(0), None, None, None],

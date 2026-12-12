@@ -1730,7 +1730,23 @@ mod tests {
         assert_eq!(games.chosen_images(), [path.clone()]);
         assert_eq!(games.options("exe1", None).roms, Some(source));
         assert_eq!(games.options("oss", None).roms, Some(files.clone()));
-        game::load("oss", &games.options("oss", None)).unwrap_or_else(|e| panic!("{e}"));
+        let loaded = game::load("oss", &games.options("oss", None)).unwrap_or_else(|e| panic!("{e}"));
+        let tracks = loaded.catalog_tracks();
+        assert_eq!(tracks.len(), 30);
+        assert_eq!(tracks[0].song, "title-screen");
+        assert_eq!(tracks.iter().filter(|t| t.is_battle_theme).count(), 5);
+        assert_eq!(tracks.iter().filter(|t| t.looping).count(), 27);
+        assert_eq!(loaded.theme("title-screen").unwrap().song, 51);
+        assert_eq!(loaded.theme("opening").unwrap().song, 50);
+        assert!(loaded.preview_track("chip-pick").is_none());
+        for track in tracks {
+            assert!(!track.is_ds, "primary sound bank tagged as optional EXE5DS");
+            assert_eq!(loaded.preview_track(&track.song).unwrap().1, track.looping);
+            assert_eq!(loaded.theme(&track.song).is_some(), track.looping);
+            assert_ne!(crate::music::is_known_non_looping("oss", &track.song), track.looping);
+            assert_ne!(crate::music::track_title("oss", &track.song), track.song);
+        }
+        drop(loaded);
         // The sandboxed picker keeps a copy. Re-open it through the same
         // source as an app restart, without touching a real data directory.
         let kept = tempfile::tempdir().unwrap();

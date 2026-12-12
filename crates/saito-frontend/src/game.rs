@@ -548,6 +548,18 @@ impl Loaded {
         out
     }
 
+    /// A primary DS bank already has the game's own names and loop data.
+    /// Its separate SSAR effects must never enter a music menu.
+    fn native_ds_track(&self, key: &str) -> Option<(u16, bool)> {
+        let saito_audio::AudioBank::Sdat(bank) = &self.sound.as_ref()?.bank else { return None };
+        let id = *self.game.index.sounds.get(key)?;
+        if let Some(stream) = bank.streams.get(&id) {
+            return Some((id, stream.is_looping()));
+        }
+        let seq = bank.song(sdat::SongId(id))?;
+        (seq.archive_entry.is_none() && seq.volume != 0).then(|| (id, seq.is_looping()))
+    }
+
     /// Full BGM catalog for this loaded game (all ROM BGM tracks, any custom
     /// content battle themes, and all extracted EXE5DS `SDAT` BGM tracks when
     /// an EXE5DS ROM is attached).
@@ -575,8 +587,19 @@ impl Loaded {
             }
         }
 
-        // For games without a built-in ROM catalog, fall back to content's `music.toml` battle themes.
-        if builtin.is_empty() {
+        if matches!(sound.bank, saito_audio::AudioBank::Sdat(_)) {
+            let mut tracks: Vec<_> = self.game.index.sounds.keys()
+                .filter_map(|key| self.native_ds_track(key).map(|(id, looping)| (key, id, looping)))
+                .collect();
+            tracks.sort_by_key(|(key, id, _)| (key.as_str() != "title-screen", *id));
+            out.extend(tracks.into_iter().map(|(key, _, looping)| CatalogTrack {
+                song: key.clone(),
+                looping,
+                is_ds: false, // The primary bank, independent of the optional EXE5DS soundtrack.
+                is_battle_theme: content_themes.contains(key),
+            }));
+        } else if builtin.is_empty() {
+            // A custom game without its own ROM catalog can still offer its battle themes.
             for theme_key in content_themes {
                 if let Some(id) = self.game.index.number(saito_content_api::AssetKind::Sound, theme_key)
                     && sound.bank.has_song(id)
@@ -613,6 +636,9 @@ impl Loaded {
     /// short jingles) for preview playback. Returns `(Theme, looping)`.
     pub fn preview_track(&self, song: &str) -> Option<(saito_audio::Theme, bool)> {
         let sound = self.sound.as_ref()?;
+        if let Some((song, looping)) = self.native_ds_track(song) {
+            return Some((saito_audio::Theme { bank: sound.bank.clone(), song }, looping));
+        }
         if let Some(entry) = saito_extract::EXE5DS_BGM_TRACKS.iter().find(|t| t.key == song) {
             let ds_bank = sound.ds_bank.as_ref()?.clone();
             let song_data = ds_bank.song(sdat::SongId(entry.seq_id))?;
@@ -659,6 +685,10 @@ impl Loaded {
     /// Non-looping short jingles (e.g. `winner-1`, `game-over`, `transmission`) return
     /// `None` so they cannot play as looping battle or menu BGM.
     pub fn theme(&self, song: &str) -> Option<saito_audio::Theme> {
+        if let Some((song, looping)) = self.native_ds_track(song) {
+            let sound = self.sound.as_ref()?;
+            return looping.then(|| saito_audio::Theme { bank: sound.bank.clone(), song });
+        }
         if let Some(entry) = saito_extract::EXE5DS_BGM_TRACKS.iter().find(|t| t.key == song) {
             if !entry.looping {
                 return None;

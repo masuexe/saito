@@ -30,6 +30,10 @@ impl Nitro {
 
     fn start(&mut self, id: SongId) {
         let bank = self.music.bank();
+        if bank.streams.contains_key(&id.0) {
+            self.music.start(id);
+            return;
+        }
         let Some(song) = bank.song(id) else { return };
         if song.archive_entry.is_none() {
             self.music.start(id);

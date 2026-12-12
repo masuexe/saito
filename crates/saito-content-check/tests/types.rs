@@ -173,6 +173,8 @@ fn the_numeric_api_that_is_gone_is_a_type_error() {
 #[test]
 fn misuse_of_the_core_api_is_a_type_error() {
     let mut checker = saito_content_check::PackChecker::new(&saito_content_check::definitions(&pack(), "exe6").unwrap()).unwrap();
+    let ds = r#"local function both(me: Object) return me:held("x") and me:held("y") end"#;
+    assert!(checker.check("extra buttons", &format!("--!strict\n{ds}\n")).unwrap().is_empty());
     for (bad, why) in [
         ("local function f(me: Object) me.anmi = 3 end", "misspelled field"),
         ("local function f(me: Object) me:set_lifecycle(\"running\") end", "not a lifecycle state"),
@@ -180,7 +182,7 @@ fn misuse_of_the_core_api_is_a_type_error() {
         ("local function f(me: Object) local _ = me.pos + 1 end", "Vec3 plus a number"),
         ("local _ = battle.spawn(\"projectile\", 3)", "not a pool"),
         ("local function f(me: Object) me:set_status(\"usingaction\", true) end", "not a status flag"),
-        ("local function f(me: Object) local _ = me:held(\"x\") end", "not a button"),
+        ("local function f(me: Object) local _ = me:held(\"z\") end", "not a button"),
         // (A panel type is named, by its game's rules, so to the core a name is a string; one none of the game's
         // types has is refused as the battle runs. Its number is no name.)
         ("field.set_type(1, 1, 3)", "a panel type by number"),

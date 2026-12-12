@@ -456,6 +456,7 @@ fn ds_bank() -> Arc<sdat::SoundBank> {
         });
     }
     Arc::new(sdat::SoundBank {
+        streams: Default::default(),
         songs: ds_songs,
         banks: vec![Some(sdat::InstrumentBank {
             wave_arcs: [Some(0), None, None, None],

@@ -196,6 +196,8 @@ pub struct Driver {
     host_level: u16,
     /// Fractional NitroComposer 192 Hz driver-tick accumulator.
     tick_acc: f64,
+    /// Cursor in the source sample rate for STRM playback.
+    stream_pos: f64,
     /// Fractional GBA-frame sample-count accumulator (for standalone `step_frame`).
     cycle_acc: u32,
     /// Deterministic PRNG for `0xA0` random prefix.
@@ -223,6 +225,7 @@ impl Driver {
             cue_volume: 0x100,
             host_level: 0x100,
             tick_acc: 0.0,
+            stream_pos: 0.0,
             cycle_acc: 0,
             rng: 0x1234_5678,
             age_counter: 0,
@@ -248,6 +251,15 @@ impl Driver {
     /// to normal, matching `m4aSongNumStart`).
     pub fn start(&mut self, id: SongId) {
         self.stop_all();
+        if self.bank.streams.contains_key(&id.0) {
+            self.song = Some(id);
+            self.playing = true;
+            self.tempo_ratio = 0x100;
+            self.pitch_shift = 0;
+            self.cue_volume = 0x100;
+            self.stream_pos = 0.0;
+            return;
+        }
         let Some(song) = self.bank.song(id) else {
             return;
         };
@@ -340,6 +352,13 @@ impl Driver {
             * (self.cue_volume.min(0x200) as f32 / 256.0)
             * (self.host_level as f32 / 256.0);
 
+        if let Some(stream) = self.song.and_then(|id| self.bank.streams.get(&id.0)) {
+            let speed = self.tempo_ratio as f64 / 256.0 * 2.0_f64.powf(self.pitch_shift as f64 / (12.0 * 256.0));
+            if !stream.render(&mut self.stream_pos, speed, ext_gain, count, out) {
+                self.stop_all();
+            }
+            return;
+        }
         for _ in 0..count {
             self.tick_acc += DRIVER_TICKS_PER_SAMPLE;
             while self.tick_acc >= 1.0 {
@@ -1184,6 +1203,7 @@ mod tests {
         // SSEQ: tempo=144, prg=0, loop_start 0, note 60 vel 100 dur 24, loop_end
         let sseq = vec![0xE1, 144, 0, 0x81, 0, 0xD4, 0, 60, 100, 24, 0xFC];
         let bank = Arc::new(SoundBank {
+            streams: Default::default(),
             songs: vec![Some(crate::bank::Song {
                 data: sseq.into(),
                 archive_entry: None,
