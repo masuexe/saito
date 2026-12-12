@@ -48,6 +48,14 @@ standard = [
     "slogauge",
     "fstgauge",
     "barrier",
+    "bblwrap1",
+    "bblwrap2",
+    "bblwrap3",
+    "leafshld",
+    "aquaaura",
+    "fireaura",
+    "woodaura",
+    "lifeaura",
 ]
 
 mega = [

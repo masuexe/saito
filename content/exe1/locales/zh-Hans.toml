@@ -306,6 +306,46 @@ name = "护盾"
 long_name = "护盾"
 description = "抵挡1次攻击"
 
+[chips.bblwrap1]
+name = "泡泡罩1"
+long_name = "泡泡罩1"
+description = "挡一次攻击，4秒后再生。电属性可穿透"
+
+[chips.bblwrap2]
+name = "泡泡罩2"
+long_name = "泡泡罩2"
+description = "挡一次攻击，3秒后再生。电属性可穿透"
+
+[chips.bblwrap3]
+name = "泡泡罩3"
+long_name = "泡泡罩3"
+description = "挡一次攻击，2秒后再生。电属性可穿透"
+
+[chips.leafshld]
+name = "叶盾"
+long_name = "叶盾"
+description = "将一次非火属性伤害转为回复"
+
+[chips.aquaaura]
+name = "水光环"
+long_name = "水光环"
+description = "抵挡低于10的伤害，电属性可穿透"
+
+[chips.fireaura]
+name = "火光环"
+long_name = "火光环"
+description = "抵挡低于40的伤害，水属性可穿透"
+
+[chips.woodaura]
+name = "木光环"
+long_name = "木光环"
+description = "抵挡低于80的伤害，火属性可穿透"
+
+[chips.lifeaura]
+name = "生命光环"
+long_name = "生命光环"
+description = "抵挡低于100的伤害，达到上限时挡下并消失"
+
 [chips.roll]
 name = "萝露"
 long_name = "萝露"

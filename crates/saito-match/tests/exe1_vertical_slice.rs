@@ -2504,3 +2504,114 @@ fn exe1_quake_splash_respects_holes_and_repeated_impacts_break_empty_cracks() {
         assert_eq!(b.field.panel(5, 2).unwrap().kind, c.rules().panels.roles.broken);
     }
 }
+
+fn play_chip(b: &mut Battle, side: usize, name: &str, ticks: usize) {
+    let content = b.content.clone();
+    let id = ids::chip(&content, "exe1", name).unwrap();
+    chip_battle::inject_chip(b, &content, side, id);
+    fight_tick_on_side(b, side, keys::A);
+    for _ in 1..ticks {
+        fight_tick(b, 0);
+    }
+}
+
+fn shield_fight(side: usize, shield: &str) -> Battle {
+    let c = exe1();
+    let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    let mut b = start_fight_with_chip_on_side(&c, &base, &base, shield, side);
+    fight_tick_on_side(&mut b, side, keys::A);
+    for _ in 0..200 {
+        fight_tick(&mut b, 0);
+    }
+    b
+}
+
+#[test]
+fn exe1_aura_thresholds_absorb_the_breaking_hit_and_cancel_on_custom() {
+    for (name, threshold) in [("aquaaura", 10), ("fireaura", 40), ("woodaura", 80), ("lifeaura", 100)] {
+        for side in 0..2 {
+            let mut b = shield_fight(side, name);
+            let user = b.player(side as u8).unwrap();
+            let coll = b.objects.get(user).collision.unwrap();
+            assert_eq!(b.collision.get(coll).barrier_threshold, threshold);
+            assert_eq!(visible_sprites(&b, "aura").len(), 1);
+            let mut reset = b.clone();
+            open_next_custom_turn(&mut reset);
+            assert_eq!(reset.collision.get(coll).barrier, 0);
+            assert!(visible_sprites(&reset, "aura").is_empty());
+
+            for damage in [threshold - 1, threshold - 1, threshold] {
+                let c = b.content.clone();
+                chip_battle::inject_chip(&mut b, &c, 1 - side, ids::chip(&c, "exe1", "cannon").unwrap());
+                b.hands[1 - side].damage[0] = damage;
+                fight_tick_on_side(&mut b, 1 - side, keys::A);
+                for _ in 0..85 {
+                    fight_tick(&mut b, 0);
+                }
+                assert_eq!(b.objects.get(user).hp, 1000, "{name} {damage}");
+                assert_eq!(b.collision.get(coll).barrier != 0, damage < threshold, "{name} {damage}");
+                assert_eq!(visible_sprites(&b, "aura").len(), usize::from(damage < threshold));
+            }
+            play_chip(&mut b, 1 - side, "cannon", 80);
+            assert_eq!(b.objects.get(user).hp, 960);
+        }
+    }
+}
+
+#[test]
+fn exe1_shields_apply_elemental_weakness_and_leaf_healing() {
+    for (name, attack, final_hp) in [
+        ("fireaura", "bubbler", 750),
+        ("woodaura", "heater", 730),
+        ("leafshld", "heater", 730),
+        ("leafshld", "bubbler", 850),
+        ("leafshld", "m-cannon", 920),
+        ("aquaaura", "elecswrd", 680),
+        ("bblwrap3", "elecswrd", 680),
+    ] {
+        for side in 0..2 {
+            let mut b = shield_fight(side, name);
+            let user = b.player(side as u8).unwrap();
+            b.objects.get_mut(user).hp = 800;
+            if attack == "elecswrd" {
+                for t in 0..22 {
+                    let input = PlayerTick { held: if t < 4 { keys::RIGHT } else { 0 }, ..Default::default() };
+                    b.tick(&[input.clone(), input], TickEvents::default());
+                }
+            }
+            play_chip(&mut b, 1 - side, attack, 100);
+            assert_eq!(b.objects.get(user).hp, final_hp, "{name} vs {attack}");
+            let coll = b.objects.get(user).collision.unwrap();
+            assert_eq!(b.collision.get(coll).barrier_hp, 0);
+        }
+    }
+}
+
+#[test]
+fn exe1_bubble_wrap_regrows_on_schedule_and_is_replaced_by_other_shields() {
+    for (name, delay) in [("bblwrap1", 240), ("bblwrap2", 180), ("bblwrap3", 120)] {
+        let mut b = shield_fight(0, name);
+        let user = b.player(0).unwrap();
+        let coll = b.objects.get(user).collision.unwrap();
+        assert_eq!(b.collision.get(coll).barrier_hp, 1);
+        fight_tick_on_side(&mut b, 1, keys::B);
+        for _ in 0..30 {
+            if b.collision.get(coll).barrier_hp == 0 {
+                break;
+            }
+            fight_tick(&mut b, 0);
+        }
+        assert_eq!(b.objects.get(user).hp, 1000);
+        for i in 0..delay {
+            assert_eq!(b.collision.get(coll).barrier_hp, 0, "{name} at {i}");
+            fight_tick(&mut b, 0);
+        }
+        assert_eq!(b.collision.get(coll).barrier_hp, 1);
+        play_chip(&mut b, 0, "lifeaura", 200);
+        assert_eq!(b.collision.get(coll).barrier_threshold, 100);
+        assert_eq!(visible_sprites(&b, "aura").len(), 1);
+        assert!(visible_sprites(&b, "bubble-wrap").is_empty());
+        open_next_custom_turn(&mut b);
+        assert_eq!(b.collision.get(coll).barrier, 0);
+    }
+}
