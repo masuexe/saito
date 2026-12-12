@@ -58,6 +58,27 @@ msgstr "ゲーム切り替え"
 
 # ---- Loading ----
 
+msgid "How did AquaBlade hit me with lightning?"
+msgstr "アクアブレードから電撃ってどういうこと？"
+
+msgid "Why did the game freeze when the dog head blasted someone?"
+msgstr "犬の頭が炎を吐いて相手を倒したら、なんでフリーズするの？"
+
+msgid "How come your AntiDmg works like it does in EXE4, 5 and 6?"
+msgstr "そのカワリミ、なんでエグゼ4・5・6と同じなの？"
+
+msgid "The text in Settings is spilling out of its box again!"
+msgstr "設定の文字がまたまたまた枠からはみ出してるよ！"
+
+msgid "ElementMan cycles through Fire, Aqua, Elec and Wood in that order."
+msgstr "エレメントマンの属性は炎→水→電気→木の順に変わるよ！"
+
+msgid "Charged Invisibility triggers Rush Support in EXE6 but not in EXE5."
+msgstr "チャージでインビジブルになると、エグゼ6ではラッシュサポートが発動するけど、エグゼ5では発動しないよ！"
+
+msgid "Did you know AreaGrab can deal 10 damage?"
+msgstr "エリアスチールで10ダメージを与えられるって知ってた？"
+
 msgid "Loading {}"
 msgstr "{} を読み込み中"
 # A game's content being downloaded (the app has none of it yet): {} is the game, as the header shows it.

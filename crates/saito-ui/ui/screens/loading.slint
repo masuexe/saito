@@ -15,7 +15,10 @@ export component LoadingScreen inherits Rectangle {
     // room between them. `top` is the name's: the icon, the name and the bar are centered together.
     property <length> mark: Theme.handheld ? 112px : 160px;
     property <length> mark-gap: Theme.handheld ? 12px : 16px;
-    property <length> top: (self.height - 158px - root.steps - root.mark - root.mark-gap) / 2 + root.mark + root.mark-gap;
+    property <bool> show-tip: Shell.startup-tip-index >= 0 && !Shell.no-games;
+    // A phone held sideways needs extra room below the bar for two lines of text.
+    property <length> tip-space: root.show-tip && Theme.sideways ? 48px : 0px;
+    property <length> top: (self.height - 158px - root.steps - root.tip-space - root.mark - root.mark-gap) / 2 + root.mark + root.mark-gap;
     // No game, and the Legacy Collection not found: its error's line, and the way to its folder. (No game for want
     // of the games' content: that error's line alone.)
     property <bool> wants-folder: Shell.no-games && !Shell.no-content;
@@ -30,13 +33,19 @@ export component LoadingScreen inherits Rectangle {
         duration: Theme.set-piece;
     }
 
-    Image {
+    Rectangle {
         x: (parent.width - self.width) / 2;
         y: root.top - root.mark - root.mark-gap + (1 - arrive.t) * 10px;
         width: root.mark;
         height: root.mark;
         opacity: arrive.t;
-        source: @image-url("../../../../docs/logo/saito-icon.svg");
+        border-radius: root.mark / 2;
+        clip: Shell.canary;
+        Image {
+            width: parent.width;
+            height: parent.height;
+            source: Shell.canary ? @image-url("../../../../docs/logo/saito-canary-icon.png") : @image-url("../../../../docs/logo/saito-icon.svg");
+        }
     }
 
     // The logotype: 彩斗 in Navi Mark gold (#FFCC1A), then saito in crimson (#F2334D).
@@ -91,6 +100,26 @@ export component LoadingScreen inherits Rectangle {
         visible: root.updating ? !Shell.update-checking : root.receiving || (!Shell.no-games && Shell.game != "");
         text: "\{round((root.receiving ? Shell.nearby-progress : Shell.loading-progress) * 100)}%";
         horizontal-alignment: right;
+    }
+
+    // Center the tip in the space below the progress line, clear of setup and transfer instructions.
+    if root.show-tip: Rectangle {
+        property <length> progress-bottom: root.top + 158px;
+        width: root.column;
+        height: tip.preferred-height + (Theme.sideways ? 8px : 20px);
+        y: self.progress-bottom + (root.height - self.progress-bottom - self.height) / 2;
+        visible: self.y >= self.progress-bottom + 4px;
+        background: Theme.panel;
+        border-radius: 4px;
+        opacity: arrive.t;
+        tip := Note {
+            width: parent.width - 24px;
+            height: self.preferred-height;
+            text: Shell.startup-tips[Shell.startup-tip-index];
+            color: Theme.text;
+            font-size: Theme.handheld ? 14px : 16px;
+            horizontal-alignment: center;
+        }
     }
 
     // No game can be played: what to do about it. The Legacy Collection is what is missing (the error's own line with
