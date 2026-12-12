@@ -322,7 +322,7 @@ export enum ButtonKind {
     normal,
     // The main action: amber.
     main,
-    // A quieter one: no fill.
+    // A quieter one: inset fill and no shadow.
     ghost,
     // A minor one, as text: no fill and no line, its words muted.
     text,
@@ -359,7 +359,9 @@ export component Button inherits Rectangle {
     property <bool> over: Theme.audit && label.preferred-width > label.width + 0.5px;
     property <bool> hover-lit: hit.has-hover && !Theme.handheld;
     property <brush> fill-main: root.hover-lit ? @linear-gradient(180deg, Theme.active-top.brighter(8%) 0%, Theme.active-bot.brighter(8%) 100%) : @linear-gradient(180deg, Theme.active-top 0%, Theme.active-bot 100%);
-    property <brush> fill-ghost: root.hover-lit && root.enabled ? Theme.tint : transparent;
+    property <brush> fill-flat: root.kind == ButtonKind.text
+        ? (root.hover-lit && root.enabled ? Theme.tint : transparent)
+        : (root.hover-lit && root.enabled ? Theme.raised : Theme.inset);
     property <bool> bare: !root.enabled || root.kind == ButtonKind.ghost || root.kind == ButtonKind.text;
     property <brush> fill-normal: root.hover-lit ? Theme.raised-hover : Theme.raised;
     // A press: the pointer going down on it, or Enter while the cursor is on it.
@@ -388,7 +390,7 @@ export component Button inherits Rectangle {
     Cut {
         y: root.dip;
         cut: root.notch;
-        background: root.bare ? root.fill-ghost : (root.kind == ButtonKind.main ? root.fill-main : root.fill-normal);
+        background: root.bare ? root.fill-flat : (root.kind == ButtonKind.main ? root.fill-main : root.fill-normal);
         line: root.kind == ButtonKind.text ? transparent : !root.enabled ? Theme.dim : (root.kind == ButtonKind.main ? Theme.active-border : Theme.line);
     }
 
@@ -667,9 +669,9 @@ export component Stepper inherits Rectangle {
         visible: !root.locked;
         border-width: 1px;
         border-color: Theme.line;
-        background: left.pressed ? Theme.line : left.has-hover ? Theme.tint : transparent;
+        background: left.pressed ? Theme.action : left.has-hover ? Theme.raised-hover : Theme.raised;
         ArrowLeft {
-            fill: left.pressed ? Theme.inset : Theme.cursor;
+            fill: left.pressed ? Theme.action-ink : root.enabled ? Theme.text : Theme.dim;
         }
 
         // (A phone's reaches past the arrow's box to 44 by 44: 8 out, 4 into the gap by the value.)
@@ -789,9 +791,9 @@ export component Stepper inherits Rectangle {
         visible: !root.locked;
         border-width: 1px;
         border-color: Theme.line;
-        background: right.pressed ? Theme.line : right.has-hover ? Theme.tint : transparent;
+        background: right.pressed ? Theme.action : right.has-hover ? Theme.raised-hover : Theme.raised;
         ArrowRight {
-            fill: right.pressed ? Theme.inset : Theme.cursor;
+            fill: right.pressed ? Theme.action-ink : root.enabled ? Theme.text : Theme.dim;
         }
 
         right := TouchArea {
@@ -915,7 +917,7 @@ export component Seg inherits Rectangle {
         y: 2px;
         width: (root.chosen == 0 ? root.first-width : root.chosen == 1 ? root.second-width : root.third-width - 1px) - (root.chosen == 0 || (root.third == "" && root.chosen == 1) || root.chosen == 2 ? 2px : 0px);
         height: parent.height - 4px;
-        background: !root.enabled ? transparent : Theme.cursor.with-alpha(0.16);
+        background: root.enabled ? Theme.action : Theme.raised;
         animate x, width {
             duration: Theme.brisk;
             easing: ease-out;
@@ -923,7 +925,7 @@ export component Seg inherits Rectangle {
         Rectangle {
             y: parent.height - 2px;
             height: 2px;
-            background: root.enabled ? Theme.cursor : Theme.dim;
+            background: root.enabled ? Theme.active-border : Theme.dim;
         }
     }
 
@@ -931,7 +933,7 @@ export component Seg inherits Rectangle {
         x: 0;
         width: root.first-width;
         text: root.first;
-        color: root.chosen == 0 ? (root.enabled ? Theme.cursor : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
+        color: root.chosen == 0 ? (root.enabled ? Theme.action-ink : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
         font-family: Theme.display;
         font-size: 13px;
         font-weight: Theme.display-bold;
@@ -966,7 +968,7 @@ export component Seg inherits Rectangle {
         x: root.first-width + 1px;
         width: root.second-width;
         text: root.second;
-        color: root.chosen == 1 ? (root.enabled ? Theme.cursor : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
+        color: root.chosen == 1 ? (root.enabled ? Theme.action-ink : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
         font-family: Theme.display;
         font-size: 13px;
         font-weight: Theme.display-bold;
@@ -1002,7 +1004,7 @@ export component Seg inherits Rectangle {
         x: root.first-width + root.second-width + 2px;
         width: max(0px, root.third-width - 1px);
         text: root.third;
-        color: root.chosen == 2 ? (root.enabled ? Theme.cursor : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
+        color: root.chosen == 2 ? (root.enabled ? Theme.action-ink : Theme.muted) : (root.enabled ? Theme.muted : Theme.dim);
         font-family: Theme.display;
         font-size: 13px;
         font-weight: Theme.display-bold;
@@ -1479,14 +1481,13 @@ export component Field inherits Rectangle {
 // row and slides it to the next (`ListView` does, for its `chosen`; a short list of `Row`s places one itself:
 // `Marker { y: chosen * pitch; height: Theme.row; animate y { duration: Theme.quick; easing: ease-out; } }`).
 export component Marker inherits Rectangle {
-    Rectangle {
-        background: @linear-gradient(90deg, Theme.tint 0%, Theme.clear 85%);
-    }
-
+    background: @linear-gradient(90deg, Theme.raised.mix(Theme.cursor, 0.84) 0%, Theme.raised 85%);
+    border-width: 1px;
+    border-color: Theme.line;
     Rectangle {
         x: 0;
-        width: 2px;
-        background: Theme.cursor;
+        width: 4px;
+        background: Theme.active-border;
     }
 }
 
@@ -1694,20 +1695,20 @@ component TabItem inherits Rectangle {
     Rectangle {
         y: 4px;
         height: parent.height - 6px;
-        visible: root.chosen;
-        background: Theme.cursor.with-alpha(0.16);
+        background: root.chosen ? Theme.action : (hit.has-hover ? Theme.raised : Theme.inset);
         border-width: 1px;
-        border-color: Theme.line;
+        border-color: root.chosen ? Theme.active-border : Theme.frame-stroke;
         Rectangle {
+            visible: root.chosen;
             y: parent.height - 2px;
             height: 2px;
-            background: Theme.cursor;
+            background: Theme.active-border;
         }
     }
 
     label := Text {
         text: root.upper ? I18n.upper(root.tab.text) : root.tab.text;
-        color: !root.tab.enabled ? Theme.dim : (root.chosen ? Theme.cursor : Theme.muted);
+        color: !root.tab.enabled ? Theme.dim : (root.chosen ? Theme.action-ink : Theme.text);
         font-family: Theme.display;
         font-size: Theme.handheld ? 11px : 13px;
         font-weight: Theme.display-bold;
@@ -1935,7 +1936,7 @@ export component GroupTitle inherits Rectangle {
     }
 }
 
-// A progress bar: 4 tall, its fill lit, filling smoothly under a highlight that moves along it.
+// A progress bar: 12 tall, its fill lit, filling smoothly under a highlight that moves along it.
 export component Bar inherits Rectangle {
     // 0 to 1.
     in property <float> value;
@@ -2360,7 +2361,7 @@ export component SearchModeBar inherits HorizontalLayout {
         width: (root.fuzzy ? 22px : 10px) + fuzzy-lbl.preferred-width + 10px;
         height: parent.height;
         border-radius: 4px;
-        background: root.fuzzy ? Theme.cursor.with-alpha(0.16) : (fuzzy-hit.has-hover ? Theme.tint-hover : Theme.inset);
+        background: root.fuzzy ? Theme.action : (fuzzy-hit.has-hover ? Theme.raised : Theme.inset);
         border-width: 1px;
         border-color: root.fuzzy ? Theme.cursor : (fuzzy-hit.has-hover ? Theme.line : Theme.line.with-alpha(0.35));
 
@@ -2370,7 +2371,7 @@ export component SearchModeBar inherits HorizontalLayout {
             width: 9px;
             height: 9px;
             visible: root.fuzzy;
-            stroke: Theme.cursor;
+            stroke: Theme.action-ink;
             stroke-width: 1.6px;
             commands: "M 1 4.8 L 3.6 7.5 L 8.2 1.5";
         }
@@ -2380,7 +2381,7 @@ export component SearchModeBar inherits HorizontalLayout {
             width: self.preferred-width;
             height: parent.height;
             text: @tr("search-opt" => "Fuzzy / Multi-lang");
-            color: root.fuzzy ? Theme.cursor : Theme.muted;
+            color: root.fuzzy ? Theme.action-ink : Theme.muted;
             font-family: Theme.body;
             font-size: Theme.handheld ? 11.5px : 10.5px;
             font-weight: root.fuzzy ? 700 : 600;
@@ -2402,7 +2403,7 @@ export component SearchModeBar inherits HorizontalLayout {
         width: (root.desc ? 22px : 10px) + desc-lbl.preferred-width + 10px;
         height: parent.height;
         border-radius: 4px;
-        background: root.desc ? Theme.cursor.with-alpha(0.16) : (desc-hit.has-hover ? Theme.tint-hover : Theme.inset);
+        background: root.desc ? Theme.action : (desc-hit.has-hover ? Theme.raised : Theme.inset);
         border-width: 1px;
         border-color: root.desc ? Theme.cursor : (desc-hit.has-hover ? Theme.line : Theme.line.with-alpha(0.35));
 
@@ -2412,7 +2413,7 @@ export component SearchModeBar inherits HorizontalLayout {
             width: 9px;
             height: 9px;
             visible: root.desc;
-            stroke: Theme.cursor;
+            stroke: Theme.action-ink;
             stroke-width: 1.6px;
             commands: "M 1 4.8 L 3.6 7.5 L 8.2 1.5";
         }
@@ -2422,7 +2423,7 @@ export component SearchModeBar inherits HorizontalLayout {
             width: self.preferred-width;
             height: parent.height;
             text: @tr("search-opt" => "Descriptions");
-            color: root.desc ? Theme.cursor : Theme.muted;
+            color: root.desc ? Theme.action-ink : Theme.muted;
             font-family: Theme.body;
             font-size: Theme.handheld ? 11.5px : 10.5px;
             font-weight: root.desc ? 700 : 600;

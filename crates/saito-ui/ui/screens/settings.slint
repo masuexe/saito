@@ -566,12 +566,12 @@ component SettingsPage inherits Page {
             }
         }
 
-        if Theme.phone: Flickable {
+        if Theme.phone: group-strip := Flickable {
             x: 0;
             y: 48px;
             width: root.body-width;
             height: 32px;
-            content-width: mobile-pills.preferred-width;
+            content-width: max(self.width, mobile-pills.preferred-width);
             content-height: self.height;
             interactive: mobile-pills.preferred-width > self.width;
 
@@ -585,6 +585,15 @@ component SettingsPage inherits Page {
 
                 for group[i] in root.groups: Rectangle {
                     property <bool> active: SettingsView.group == i;
+                    // Follow changes of section and layout without binding content-x during a manual swipe.
+                    property <length> target: self.active
+                        ? clamp(self.x + self.width / 2 - group-strip.width / 2, 0px, group-strip.content-width - group-strip.width)
+                        : -1px;
+                    changed target => {
+                        if self.active {
+                            group-strip.content-x = -self.target;
+                        }
+                    }
                     property <bool> dimmed: root.searching() && !root.group-shown(i);
                     property <string> pill-text: root.searching() && SettingsView.search-group-counts[i] > 0
                         ? "\{group} (\{SettingsView.search-group-counts[i]})"
@@ -592,9 +601,9 @@ component SettingsPage inherits Page {
                     width: pill-lbl.preferred-width + 20px;
                     height: 30px;
                     border-radius: 4px;
-                    background: self.active ? Theme.tint : (pill-hit.has-hover ? Theme.tint-hover : Theme.inset);
+                    background: self.active ? Theme.action : (pill-hit.has-hover ? Theme.raised : Theme.inset);
                     border-width: 1px;
-                    border-color: self.active ? Theme.cursor : Theme.line;
+                    border-color: self.active ? Theme.active-border : Theme.line;
                     opacity: self.dimmed ? 0.35 : 1.0;
 
                     pill-lbl := Text {
@@ -603,7 +612,7 @@ component SettingsPage inherits Page {
                         width: self.preferred-width;
                         height: parent.height;
                         text: parent.pill-text;
-                        color: parent.active ? Theme.cursor : Theme.text;
+                        color: parent.active ? Theme.action-ink : Theme.text;
                         font-family: Theme.body;
                         font-size: 12px;
                         font-weight: parent.active ? 700 : 600;

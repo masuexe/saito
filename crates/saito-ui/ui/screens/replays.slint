@@ -1891,7 +1891,7 @@ component ExportOptions inherits Rectangle {
     property <length> row3-y: root.row2-y + root.seg-pitch;
     property <length> path-y: root.phone ? ((root.compact-pair ? root.row2-y : root.row3-y) + root.seg-pitch) : root.row1-y;
     property <length> line-y: root.phone ? (root.show-path ? root.path-y + root.row-pitch : (root.compact-pair ? root.row2-y : root.row3-y) + root.seg-pitch) : root.inner-top + 2 * root.row-pitch + 6px;
-    property <length> content-height: root.line-y + (root.phone ? 26px : 30px);
+    property <length> content-height: export-status.y + export-status.height;
     out property <length> natural-height: root.content-height + 2 * root.inset-y;
     PanelBack { }
 
@@ -2000,7 +2000,7 @@ component ExportOptions inherits Rectangle {
             Rectangle { }  // (Copied in: docs/app.md §14.)
         }
 
-        Bar {
+        export-bar := Bar {
             x: root.inner-x;
             y: root.line-y;
             width: parent.width - 2 * root.inner-x;
@@ -2008,9 +2008,9 @@ component ExportOptions inherits Rectangle {
             smooth: false;
         }
 
-        Note {
+        export-status := Note {
             x: root.inner-x;
-            y: root.line-y + (root.phone ? 6px : 8px);
+            y: export-bar.y + export-bar.height + 4px;
             width: parent.width - 2 * root.inner-x;
             height: root.phone ? 18px : 20px;
             text: root.busy ? @tr("Exporting round {} of {} · {}%", ReplaysView.export-round, ReplaysView.export-rounds, round(ReplaysView.export-progress * 100)) : ReplaysView.export-state == ExportState.done ? @tr("Saved.") : ReplaysView.export-state == ExportState.canceled ? @tr("Export canceled.") : ReplaysView.export-state == ExportState.failed ? ReplaysView.export-error : @tr("Drag the handles on the bar to choose the part to export.");
