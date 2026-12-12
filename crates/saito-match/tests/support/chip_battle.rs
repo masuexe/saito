@@ -1,5 +1,5 @@
 use saito_battle::battle::{Battle, TickEvents};
-use saito_battle::content::{ChipCode, ChipUsage, Content};
+use saito_battle::content::{ChipCode, ChipUsage, Content, Place};
 use saito_battle::custom::FolderChip;
 use saito_battle::hand::{ChipHand, chip_damage};
 use saito_battle::input::{PlayerTick, ScreenChoice};
@@ -55,6 +55,21 @@ fn pick_flat_stage(content: &Content, game: &str) -> StageHandle {
     fallback.unwrap_or_else(|| panic!("{game}: no flat 6x3 normal stage found"))
 }
 
+/// Keep the fixed range used by chip tests even when *every* retail arena
+/// has obstacles. Leave the actual stage pool intact for match tests.
+pub fn shooting_range(content: &Arc<Content>, stage: StageHandle) -> Arc<Content> {
+    let mut out = content.clone();
+    if content.stage(stage).actors.iter().any(|a| a.place != Place::Navi) {
+        let actors = &mut Arc::make_mut(&mut out).defs.stages[stage.0 as usize].record.actors;
+        actors.retain(|a| a.place == Place::Navi);
+        for actor in actors {
+            actor.x = 2 + 3 * actor.side;
+            actor.y = 2;
+        }
+    }
+    out
+}
+
 pub fn ready_battle(content: &Arc<Content>, game: &str) -> Battle {
     ready_battle_for_group(content, game, None)
 }
@@ -71,8 +86,10 @@ pub fn ready_battle_for_group(content: &Arc<Content>, game: &str, group: Option<
         sides: [side.clone(), side],
         ..Match::empty(content, game).unwrap()
     };
-    m.rounds[0].stage = Some(pick_flat_stage(content, game));
-    let mut b = Battle::new(m.round(content, 1), content.clone());
+    let stage = pick_flat_stage(content, game);
+    m.rounds[0].stage = Some(stage);
+    let arena = shooting_range(content, stage);
+    let mut b = Battle::new(m.round(&arena, 1), arena);
     let ok = PlayerTick {
         choice: Some(ScreenChoice::Ok),
         ..Default::default()

@@ -20,24 +20,23 @@ use saito_content_api::{ChipHandle, FieldValue, Registry, Value};
 use saito_match::build::{Builds, Checked};
 use saito_match::ruleset::Rulesets;
 use saito_match::{Count, Folder, Match, Side, Wrong, ids};
-use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-fn exe1() -> Arc<Content> {
+#[allow(dead_code)]
+#[path = "support/chip_battle.rs"]
+mod chip_battle;
+
+fn exe1_arenas() -> Arc<Content> {
     static EXE1: OnceLock<Arc<Content>> = OnceLock::new();
-    EXE1.get_or_init(|| {
-        let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
-        let mut report = saito_content::report::Report::default();
-        let read = saito_content::index::read(dir, &["exe1".to_string()], &mut report).unwrap_or_else(|| panic!("{report}"));
-        let mut c = Content::default();
-        c.scripts = read.scripts();
-        c.presentation = saito_content::presentation::read(&read.dir.join("exe1"), "exe1").unwrap();
-        c.strings = read.strings;
-        c.background_pool = saito_content::locale::background_pool(&read.dir);
-        c.define().unwrap_or_else(|e| panic!("{}", e.message));
-        Arc::new(c)
-    })
-    .clone()
+    EXE1.get_or_init(|| chip_battle::load_content("exe1")).clone()
+}
+
+fn exe1() -> Arc<Content> {
+    static RANGE: OnceLock<Arc<Content>> = OnceLock::new();
+    RANGE.get_or_init(|| {
+        let content = exe1_arenas();
+        chip_battle::shooting_range(&content, ids::stage(&content, "exe1", "comp").unwrap())
+    }).clone()
 }
 
 fn slot_chip(b: &Battle, side: usize, slot: usize) -> Option<FolderChip> {
@@ -98,8 +97,12 @@ fn make_folder(content: &Content, entries: &[(&str, char)], regular: Option<u8>)
 }
 
 fn open_custom_screen(content: &Arc<Content>, s0: &Side, s1: &Side, seed: u32) -> Battle {
+    open_on_stage(content, s0, s1, seed, "comp")
+}
+
+fn open_on_stage(content: &Arc<Content>, s0: &Side, s1: &Side, seed: u32, stage: &str) -> Battle {
     let mut m = Match { sides: [s0.clone(), s1.clone()], ..Match::empty(content, "exe1").unwrap() };
-    m.rounds[0].stage = ids::stage(content, "exe1", "comp");
+    m.rounds[0].stage = Some(ids::stage(content, "exe1", stage).unwrap());
     let mut b = Battle::new(m.round(content, seed), content.clone());
     let idle = [PlayerTick::default(), PlayerTick::default()];
     for _ in 0..240 {
@@ -2216,4 +2219,138 @@ fn exe1_sigma_sword_takes_all_five_slots_and_lends_nine_manual_swings() {
             assert_eq!(b.hands[side].remaining(), 0);
         }
     }
+}
+
+fn retail_fight(stage: &str) -> Battle {
+    let c = exe1_arenas();
+    let side = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    let mut b = open_on_stage(&c, &side, &side, 1, stage);
+    confirm_into_fight(&mut b, &[]);
+    b
+}
+
+fn rocks(b: &Battle) -> Vec<(u8, u8, u16)> {
+    visible_sprites(b, "rock")
+        .into_iter()
+        .filter_map(|r| {
+            let obj = b.objects.get(r);
+            obj.collision.map(|_| (obj.panel.x, obj.panel.y, obj.hp))
+        })
+        .collect()
+}
+
+#[test]
+fn exe1_retail_arenas_place_both_players_and_rocks_in_link_order() {
+    // AREE 080050F4 / 08005128, AREJ 080050E4 / 08005118.
+    let c = exe1_arenas();
+    let pool = &c.rules().link_pick;
+    assert_eq!(
+        (pool.first_round_stages, pool.stages.len(), pool.match_stages.len()),
+        (12, 12, 12)
+    );
+    type Layout = (&'static str, [u8; 4], &'static [(u8, u8, u16)]);
+    let layouts: [Layout; 12] = [
+        ("comp", [1, 2, 6, 2], &[(3, 2, 1), (4, 2, 1), (4, 1, 500), (3, 3, 500)]),
+        (
+            "school-comp",
+            [1, 2, 6, 2],
+            &[(4, 2, 1), (3, 2, 1), (3, 1, 500), (4, 3, 500)],
+        ),
+        ("waterworks-comp", [2, 2, 5, 2], &[(3, 2, 500), (4, 2, 500)]),
+        ("traffic-comp", [2, 2, 5, 2], &[(4, 2, 500), (3, 2, 500)]),
+        (
+            "power-plant-comp",
+            [2, 3, 5, 1],
+            &[(3, 2, 1), (4, 2, 1), (2, 2, 500), (5, 2, 500)],
+        ),
+        (
+            "www-comp",
+            [2, 3, 5, 1],
+            &[(4, 2, 1), (3, 2, 1), (5, 2, 500), (2, 2, 500)],
+        ),
+        ("internet", [1, 2, 6, 2], &[(2, 2, 500), (5, 2, 500)]),
+        ("lans-pc", [1, 2, 6, 2], &[(5, 2, 500), (2, 2, 500)]),
+        ("dexs-pc", [2, 3, 5, 1], &[(2, 1, 500), (5, 3, 500)]),
+        ("mayls-pc", [2, 1, 5, 3], &[(5, 1, 500), (2, 3, 500)]),
+        (
+            "yais-pc",
+            [2, 2, 5, 2],
+            &[(3, 1, 1), (4, 2, 1), (4, 1, 500), (3, 2, 500)],
+        ),
+        (
+            "rocket-comp",
+            [2, 2, 5, 2],
+            &[(4, 1, 1), (3, 2, 1), (3, 1, 500), (4, 2, 500)],
+        ),
+    ];
+    for (i, (stage, expected, blocks)) in layouts.into_iter().enumerate() {
+        assert_eq!(pool.stages[i], ids::stage(&c, "exe1", stage).unwrap());
+        let b = retail_fight(stage);
+        let p = |side| b.objects.get(b.player(side).unwrap()).panel;
+        assert_eq!([p(0).x, p(0).y, p(1).x, p(1).y], expected, "{stage}");
+        assert_eq!(rocks(&b), blocks, "{stage}");
+    }
+}
+
+#[test]
+fn exe1_rocks_block_steps_and_shots_from_either_side_and_restore_on_rollback() {
+    for side in 0..2 {
+        let tap = |b: &mut Battle, key| {
+            fight_tick_on_side(b, side, key);
+            for _ in 0..60 {
+                fight_tick(b, 0);
+            }
+        };
+        let mut b = retail_fight("waterworks-comp");
+        let actor = b.player(side as u8).unwrap();
+        let pos = b.objects.get(actor).panel;
+        tap(&mut b, keys::RIGHT);
+        assert_eq!(b.objects.get(actor).panel, pos);
+        tap(&mut b, keys::B);
+        assert_eq!(rocks(&b)[side].2, 495);
+        assert_eq!(rocks(&b)[1 - side].2, 500);
+        let mut b = retail_fight("comp");
+        let target = b.player(1 - side as u8).unwrap();
+        let state = b.save_state();
+        tap(&mut b, keys::B);
+        let after = b.digest();
+        let left = rocks(&b);
+        assert_eq!(left.len(), 3);
+        assert_eq!(left[0].0, 4 - side as u8);
+        tap(&mut b, keys::B);
+        assert_eq!(rocks(&b), [(4, 1, 500), (3, 3, 500)]);
+        assert_eq!(b.objects.get(target).hp, 1000);
+        tap(&mut b, keys::B);
+        assert_eq!(b.objects.get(target).hp, 995);
+        b.load_state(&state);
+        assert_eq!(rocks(&b).len(), 4);
+        tap(&mut b, keys::B);
+        assert_eq!(after, b.digest());
+    }
+}
+
+#[test]
+fn exe1_rocks_age_only_during_live_combat_and_release_the_panel() {
+    let mut b = retail_fight("waterworks-comp");
+    let rock = visible_sprites(&b, "rock")[0];
+    let start = b.objects.get(rock).timer;
+    assert!((5950..=6000).contains(&start));
+    open_next_custom_turn(&mut b);
+    let paused = b.objects.get(rock).timer;
+    for _ in 0..80 {
+        fight_tick(&mut b, 0);
+    }
+    assert_eq!(b.objects.get(rock).timer, paused);
+    confirm_into_fight(&mut b, &[]);
+    for _ in 1..b.objects.get(rock).timer {
+        fight_tick(&mut b, 0);
+    }
+    assert_eq!(rocks(&b).len(), 2);
+    fight_tick(&mut b, 0);
+    assert!(played(&b, "rock-break"));
+    for _ in 0..60 {
+        fight_tick(&mut b, keys::RIGHT);
+    }
+    assert!(visible_sprites(&b, "rock").is_empty());
+    assert_eq!(b.objects.get(b.player(0).unwrap()).panel.x, 3);
 }
