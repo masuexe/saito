@@ -2597,7 +2597,7 @@ pub(crate) mod testing {
     /// Both peers have loaded, and say so: the match starts on both.
     pub fn load(lobbies: &mut [Lobby; 2], now: Instant) {
         for l in lobbies.iter_mut() {
-            assert!(matches!(l.poll(now), Status::Loading(_)), "not agreed");
+            assert!(matches!(l.poll(now), Status::Loading(_)), "not agreed, local problems = {:?}", l.problems());
             l.set_loaded();
         }
         run(lobbies, now, 4, &mut |_, _| {});

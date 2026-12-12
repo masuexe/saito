@@ -800,6 +800,8 @@ mod tests {
         use saito_content_api::{Registry, Value};
         let content = saito_match::testing::exe5_content();
         let mut s = side_of(&content, "exe5", 5);
+        // Dark MegaMan's legal maximum under EXE5 rules.
+        s.set_fact(&content, "hp", &[Fact::Value(Value::Int(997))]).unwrap();
         s.set_fact(&content, "karma", &[Fact::Value(Value::Int(100))]).unwrap();
         let proto = saito_match::ids::form(&content, "exe5", "protosoul").unwrap();
         s.set_fact(&content, "souls", &[Fact::Value(Value::Def(Registry::Form, proto.0))]).unwrap();
@@ -863,7 +865,7 @@ mod tests {
         // Each one's info is its agreement's: an online match with open
         // setups, recorded from its own side, by the names the lobby had.
         for (side, replay) in [&a, &b].into_iter().enumerate() {
-            let info = saito_replay::Info { when: 1_790_000_000, side: side as u8, kind: saito_replay::MatchKind::Online, open_setups: true, names: names[side].clone(), presentation: String::new(), ruleset: String::new(), modern_players: [false, false] };
+            let info = saito_replay::Info { when: 1_790_000_000, side: side as u8, kind: saito_replay::MatchKind::Online, open_setups: true, names: names[side].clone(), presentation: String::new(), ruleset: "preset:masters_mixed".into(), modern_players: [false, false] };
             assert_eq!(replay.info, info, "side {side}");
         }
         assert_eq!(names[0], names[1]);
@@ -1820,7 +1822,7 @@ mod tests {
         m.rounds.resize(saito_match::rounds_for(wins), RoundSettings::default());
         let (mut shuttle, hands) = Shuttle::new();
         let mut hands = hands.into_iter().enumerate();
-        let mut playing = agreed(&content, &Settings::of_match(&m, saito_match::testing::rulesets("exe6").preset("masters_mixed").unwrap().clone()), m.sides.clone()).map(|a| {
+        let mut playing = agreed(&content, &Settings::of_match(&m, triple(game).ruleset), m.sides.clone()).map(|a| {
             let set = a.set;
             let (side, hand) = hands.next().unwrap();
             let mut player = NetPlayer::new(hand, side, set, no_delay());
