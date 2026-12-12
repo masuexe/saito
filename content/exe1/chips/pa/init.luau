@@ -1,13 +1,14 @@
 --!strict
 -- Scan ordered recipes longest first so a five-code Omega beats its Zeta prefix.
 
+local bombs = require("./bomb")
 local cannons = require("./cannon")
 local spread = require("./spreader")
 local swords = require("./sword")
 local pa = require("../lib/pa")
 local pwr_canon = require("@self/pwr_canon")
 
-local function advance(chip: Chip?, ticks: number, recipes: { any }): ChipSpec
+local function advance(activate: (Object, DimmingChipSpec) -> Object?, recipes: { any }): ChipSpec
     return {
         codes = {},
         element = "null",
@@ -20,7 +21,7 @@ local function advance(chip: Chip?, ticks: number, recipes: { any }): ChipSpec
         lockout = 0,
         slot_in_limit = 0,
         flags = { "dimming" },
-        dimming = pa.activate(chip, ticks),
+        dimming = activate,
         program_advances = recipes,
     }
 end
@@ -35,7 +36,36 @@ local function timed(chip: Chip, length: number, order: number): ChipSpec
         end
         table.insert(recipes, { order = order + first - 1, coded_sequence = sequence })
     end
-    return advance(chip, if length == 3 then 300 else 600, recipes)
+    return advance(pa.timed(chip, if length == 3 then 300 else 600), recipes)
+end
+
+local BOMB_TIERS: { Chip } = { bombs.lilbomb, bombs.crosbomb, bombs.bigbomb }
+local SWORD_TIERS: { Chip } = { swords.sword, swords.wideswrd, swords.longswrd }
+
+local function beta(tiers: { Chip }, code: string, order: number): ChipSpec
+    local sequence = {}
+    for _, chip in tiers do
+        table.insert(sequence, { chip = chip, code = code })
+    end
+    return advance(pa.queued(tiers, 2), { { order = order, coded_sequence = sequence } })
+end
+
+-- PA_5 entries 10..15. Each row gives the number of B codes per tier.
+local function sigma_bomb(order: number): ChipSpec
+    local recipes = {}
+    for i, counts in {
+        { 2, 2, 1 }, { 2, 1, 2 }, { 1, 2, 2 },
+        { 3, 1, 1 }, { 1, 3, 1 }, { 1, 1, 3 },
+    } do
+        local sequence = {}
+        for tier, count in counts do
+            for _ = 1, count do
+                table.insert(sequence, { chip = BOMB_TIERS[tier], code = "B" })
+            end
+        end
+        table.insert(recipes, { order = order + i - 1, coded_sequence = sequence })
+    end
+    return advance(pa.queued(BOMB_TIERS, 3), recipes)
 end
 
 return {
@@ -47,16 +77,9 @@ return {
     ["o-canon2"] = timed(cannons.hicannon, 5, 14),
     ["o-canon3"] = timed(cannons["m-cannon"], 5, 15),
     ["o-spread"] = timed(spread.spreader, 5, 16),
-    ["b-sword"] = advance(nil, 0, {
-        {
-            order = 17,
-            coded_sequence = {
-                { chip = swords.sword, code = "S" },
-                { chip = swords.wideswrd, code = "S" },
-                { chip = swords.longswrd, code = "S" },
-            },
-        },
-    }),
+    ["b-bomb"] = beta(BOMB_TIERS, "B", 17),
+    ["b-sword"] = beta(SWORD_TIERS, "S", 18),
+    ["s-bomb"] = sigma_bomb(19),
     ["pwr-canon"] = {
         codes = {},
         element = "null",
@@ -72,7 +95,7 @@ return {
         dimming = pwr_canon,
         program_advances = {
             {
-                order = 18,
+                order = 25,
                 coded_sequence = {
                     { chip = spread.shotgun, code = "K" },
                     { chip = spread.crossgun, code = "K" },

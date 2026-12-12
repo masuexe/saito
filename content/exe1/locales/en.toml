@@ -116,6 +116,26 @@ name = "Heater"
 long_name = "Heater"
 description = "Fire burst in a 3x3 area on contact"
 
+[chips.minibomb]
+name = "MiniBomb"
+long_name = "Mini Bomb"
+description = "Hits one panel three panels ahead"
+
+[chips.lilbomb]
+name = "LilBomb"
+long_name = "Little Bomb"
+description = "Hits a column three panels ahead"
+
+[chips.crosbomb]
+name = "CrosBomb"
+long_name = "Cross Bomb"
+description = "Hits a plus shape three panels ahead"
+
+[chips.bigbomb]
+name = "BigBomb"
+long_name = "Big Bomb"
+description = "Hits a 3x3 area three panels ahead"
+
 [chips.sword]
 name = "Sword"
 long_name = "Sword"
@@ -296,10 +316,20 @@ name = "O-Spread"
 long_name = "Omega Spread"
 description = "Tap A for Spreader shots while invisible for 10s"
 
+[chips.b-bomb]
+name = "B-Bomb"
+long_name = "Beta Bomb"
+description = "Tap A to throw each bomb size twice"
+
 [chips.b-sword]
 name = "B-Sword"
 long_name = "Beta Sword"
 description = "Tap A for six sword slashes"
+
+[chips.s-bomb]
+name = "S-Bomb"
+long_name = "Sigma Bomb"
+description = "Tap A to throw each bomb size three times"
 
 [chips.pwr-canon]
 name = "PwrCanon"

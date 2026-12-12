@@ -3,7 +3,8 @@
 //! - EXE1 Armor damage matrix (`AREE 0x08002EEC` + `0x08002F32`: `1x` weakness, ceiling halving `(d + 1) >> 1` on non-weak incl. Null)
 //!   plus permanent `Steal` (`0x0809857C`).
 //! - 17-slot 3x5 Custom Screen + EXE1 `ADD` (`TemporaryExpand { step: 5, max_hand: 15 }`: 0-discard `5 -> 10 -> 15`, Row 3 picks, reset to `5`).
-//! - Ordered PA recipes, longest match first, timed shots, the six-swing B-Sword queue and PwrCanon.
+//! - Ordered PA recipes, longest match first, timed shots, Beta and Sigma queues, and PwrCanon.
+//! - Bomb flight, blast footprints, holes and field edges.
 //! - Recovery limits and the damage, healing and orientation of all three Roll and GutsMan tiers.
 //! - Turn-16 Link Battle `MAX MODE` (`max_mode_turn = 16`, `Attack/Rapid/Charge = 5`, no-flinch, no Turn-16 Draw).
 //! - Normal (`anim 5`, `23`f) vs Elemental Armor (`anim 14`, `19`f) flinch, `78`f mercy blink, and `BusterRapidTable`.
@@ -739,6 +740,138 @@ fn exe1_spread_shots_miss_empty_rows_and_clip_at_the_field_edge() {
     }
 }
 
+#[test]
+fn exe1_bombs_follow_the_arc_and_blast_only_their_pattern_from_either_side() {
+    use saito_battle::kinds::player::panel_coordinates;
+    use std::collections::BTreeSet;
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    for (chip, damage) in [("minibomb", 50), ("lilbomb", 50), ("crosbomb", 70), ("bigbomb", 90)] {
+        for side in 0..=1 {
+            let mut b = start_fight_with_chip_on_side(&content, &base, &base, chip, side);
+            let user = b.player(side as u8).unwrap();
+            let target = b.player(1 - side as u8).unwrap();
+            let start = b.objects.get(user).pos;
+            let hp = b.objects.get(target).hp;
+            let x = b.objects.get(target).panel.x;
+            let dir = if side == 0 { 1 } else { -1 };
+            let mut expected = BTreeSet::new();
+            for col in x - 1..=x + 1 {
+                for row in 1..=3 {
+                    let hit = match chip {
+                        "minibomb" => col == x && row == 2,
+                        "lilbomb" => col == x,
+                        "crosbomb" => col == x || row == 2,
+                        _ => true,
+                    };
+                    if hit {
+                        expected.insert(panel_coordinates(col, row));
+                    }
+                }
+            }
+            fight_tick_on_side(&mut b, side, keys::A);
+            for _ in 0..5 {
+                if b.objects.get(user).anim == 10 {
+                    break;
+                }
+                fight_tick(&mut b, 0);
+            }
+            for frame in 0..90 {
+                assert_eq!(b.objects.get(user).anim == 10, frame < 22, "{chip} pose at {frame}");
+                assert_eq!(played(&b, "minibomb-throw"), frame == 7, "{chip} throw at {frame}");
+                assert_eq!(played(&b, "hit-bomb"), frame == 49, "{chip} impact at {frame}");
+                let bombs = visible_sprites(&b, "bomb");
+                assert_eq!(bombs.len(), usize::from(frame <= 48), "{chip} at {frame}");
+                if let Some(&r) = bombs.first() {
+                    let sp = b.objects.sprite(r);
+                    assert_eq!(sp.look.hflip, side == 1);
+                    assert_eq!(sp.look.shadow, saito_battle::object::sprite::Shadow::WithSprite);
+                    assert_eq!(sp.anim, u8::from(frame >= 8));
+                    let pos = b.objects.get(r).pos;
+                    if frame < 8 {
+                        assert_eq!(pos, start);
+                    } else {
+                        let t = frame - 8;
+                        let dx = (4 << 16) + t * 0x2e666;
+                        let z = (48 << 16) + t * 0x20666 - t * (t + 1) / 2 * 0x2800;
+                        assert_eq!((pos.x, pos.y, pos.z), (start.x + dir * dx, start.y, start.z + z));
+                    }
+                }
+                let blasts = visible_sprites(&b, "bomb-blast");
+                if (49..77).contains(&frame) {
+                    let actual: BTreeSet<_> = blasts.iter().map(|&r| {
+                        let pos = b.objects.get(r).pos;
+                        (pos.x, pos.y)
+                    }).collect();
+                    assert_eq!(actual, expected, "{chip} side {side} frame {frame}");
+                    assert_eq!(blasts.len(), expected.len());
+                } else {
+                    assert!(blasts.is_empty(), "{chip} unexpected blast at {frame}");
+                }
+                if frame < 49 {
+                    assert_eq!(b.objects.get(target).hp, hp);
+                }
+                // Move during flight. The original row and landing column must be retained.
+                fight_tick_on_side(&mut b, side, if frame == 25 { keys::UP } else { 0 });
+            }
+            assert_eq!(b.objects.get(user).panel.y, 1);
+            assert_eq!(b.objects.get(target).hp, hp - damage, "{chip} side {side}");
+            assert_eq!(b.field.panel(x, 2).unwrap().kind, b.content.rules().panels.roles.normal);
+        }
+    }
+}
+
+#[test]
+fn exe1_bomb_checks_the_landing_panel_then_each_neighbor_at_impact() {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    for (hole, count) in [(Some((5, 2)), 0), (Some((4, 3)), 8), (None, 9)] {
+        let mut b = start_fight_with_chip(&content, &base, &base, "bigbomb");
+        let target = b.player(1).unwrap();
+        let hp = b.objects.get(target).hp;
+        fight_tick(&mut b, keys::A);
+        let mut maximum = 0;
+        let mut sounds = 0;
+        for frame in 0..95 {
+            fight_tick_on_side(&mut b, 1, if frame == 2 { keys::UP } else { 0 });
+            if frame == 28 && let Some((x, y)) = hole {
+                assert!(b.break_empty_panel(x, y));
+            }
+            maximum = maximum.max(visible_sprites(&b, "bomb-blast").len());
+            sounds += usize::from(played(&b, "hit-bomb"));
+        }
+        assert_eq!(b.objects.get(target).panel.y, 1);
+        assert_eq!((maximum, sounds), (count, usize::from(count > 0)), "{hole:?}");
+        assert_eq!(b.objects.get(target).hp, if count == 0 { hp } else { hp - 90 });
+    }
+    // At (6,1) four panels are valid. A throw from stolen ground to
+    // (7,1) misses entirely, even though the burst would overlap column 6.
+    for (steps, launch_x, count) in [
+        (&[keys::RIGHT, keys::UP][..], 3, 4),
+        (&[keys::RIGHT, keys::UP, keys::RIGHT][..], 4, 0),
+    ] {
+        let mut b = start_fight_with_chip(&content, &base, &base, "bigbomb");
+        b.set_panel_alliance(4, 1, 0);
+        for &key in steps {
+            fight_tick(&mut b, key);
+            for _ in 0..15 {
+                fight_tick(&mut b, 0);
+            }
+        }
+        let user = b.objects.get(b.player(0).unwrap());
+        assert_eq!((user.panel.x, user.panel.y), (launch_x, 1));
+        let mut maximum = 0;
+        for frame in 0..90 {
+            fight_tick(&mut b, if frame == 0 { keys::A } else { 0 });
+            maximum = maximum.max(visible_sprites(&b, "bomb-blast").len());
+            if count == 0 {
+                assert!(!played(&b, "hit-bomb"));
+            }
+        }
+        assert_eq!(maximum, count);
+    }
+}
+
 // Deal the ingredients through the Custom Screen, including the third ADD row.
 fn fight_with_pa(name: &str, recipe: &[(&str, char)]) -> Battle {
     fight_with_pa_on_side(name, recipe, 0)
@@ -756,10 +889,15 @@ fn fight_with_pa_on_side(name: &str, recipe: &[(&str, char)], side: usize) -> Ba
             confirm_picks(&mut b, side, &[ScreenChoice::Press(11)]);
             open_next_custom_turn(&mut b);
         }
+        // Sigma recipes can use two or three copies of the same chip and code.
+        let mut picked = [false; 17];
         let picks: Option<Vec<_>> = recipe.iter().map(|&(chip, code)| {
             let id = ids::chip(&content, "exe1", chip).unwrap();
-            (0..17).find(|&s| slot_chip(&b, side, s).is_some_and(|fc| fc.id == id && fc.code == chip_code(code)))
-                .map(|s| ScreenChoice::Pick(s as u8))
+            let slot = (0..17).find(|&s| {
+                !picked[s] && slot_chip(&b, side, s).is_some_and(|fc| fc.id == id && fc.code == chip_code(code))
+            })?;
+            picked[slot] = true;
+            Some(ScreenChoice::Pick(slot as u8))
         }).collect();
         if let Some(picks) = picks {
             confirm_picks(&mut b, side, &picks);
@@ -938,6 +1076,7 @@ fn exe1_pa_buffers_one_press_during_recovery() {
     for (name, recipe, anim, cycle) in [
         ("z-canon1", [("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C')], 8, 32),
         ("z-spread", [("spreader", 'H'), ("spreader", 'I'), ("spreader", 'J')], 4, 62),
+        ("b-bomb", [("lilbomb", 'B'), ("crosbomb", 'B'), ("bigbomb", 'B')], 10, 82),
         ("b-sword", [("sword", 'S'), ("wideswrd", 'S'), ("longswrd", 'S')], 6, 29),
     ] {
         let mut b = fight_with_pa(name, &recipe);
@@ -953,6 +1092,62 @@ fn exe1_pa_buffers_one_press_during_recovery() {
         }
         assert_eq!(starts.len(), 2, "{name} {starts:?}");
         assert_eq!(starts[1] - starts[0], cycle, "{name}");
+    }
+}
+
+#[test]
+fn exe1_bomb_pas_select_the_longest_recipe_and_require_one_press_per_throw() {
+    use saito_battle::collision::f1;
+    let tiers = ["lilbomb", "crosbomb", "bigbomb"];
+    let sigma = [
+        [0, 0, 1, 1, 2], [0, 0, 1, 2, 2], [0, 1, 1, 2, 2],
+        [0, 0, 0, 1, 2], [0, 1, 1, 1, 2], [0, 1, 2, 2, 2],
+    ];
+    for order in sigma {
+        let recipe = order.map(|i| (tiers[i], 'B'));
+        let b = fight_with_pa("s-bomb", &recipe);
+        assert!(b.hands[0].ids[1].is_none(), "the entire five-chip recipe must fold");
+    }
+    let mixed = [0, 2, 1, 0, 2].map(|i| (tiers[i], 'B'));
+    let uncombined = fight_with_pa("lilbomb", &mixed);
+    assert!(uncombined.hands[0].ids[4].is_some(), "out-of-order ingredients must stay separate");
+    for (name, repeats, recipe) in [
+        ("b-bomb", 2, vec![("lilbomb", 'B'), ("crosbomb", 'B'), ("bigbomb", 'B'), ("sword", 'B')]),
+        ("s-bomb", 3, sigma[5].map(|i| (tiers[i], 'B')).to_vec()),
+    ] {
+        let mut b = fight_with_pa(name, &recipe);
+        let user = b.player(0).unwrap();
+        let target = b.player(1).unwrap();
+        let coll = b.objects.get(user).collision.unwrap();
+        let mut hp = b.objects.get(target).hp;
+        activate_pa(&mut b);
+        assert_eq!(b.collision.get(coll).f1 & (f1::INVISIBLE | f1::INVULNERABLE), 0);
+        for _ in 0..90 {
+            fight_tick(&mut b, keys::A);
+            assert_ne!(b.objects.get(user).anim, 10, "holding activation must not throw");
+        }
+        for i in 0..3 * repeats {
+            let tier = i / repeats;
+            let chip = ids::chip(&b.content, "exe1", tiers[tier]).unwrap();
+            assert_eq!(b.stat(0, StatRole::PaUses), Some(FieldValue::U8((3 * repeats - i) as u8)));
+            assert_eq!(b.stat(0, StatRole::PaChip), Some(FieldValue::Ref(Some((Registry::Chip, chip.0)))));
+            fight_tick(&mut b, 0);
+            for _ in 0..95 {
+                fight_tick(&mut b, keys::A);
+            }
+            hp -= [50, 70, 90][tier];
+            assert_eq!(b.objects.get(target).hp, hp, "{name} throw {i}");
+            assert_eq!(b.hands[0].cursor, 1);
+        }
+        assert_eq!(b.stat(0, StatRole::PaChip), Some(FieldValue::Ref(None)));
+        assert_eq!(b.stat(0, StatRole::PaUses), Some(FieldValue::U8(0)));
+        fight_tick(&mut b, 0);
+        fight_tick(&mut b, keys::A);
+        for _ in 0..60 {
+            fight_tick(&mut b, 0);
+        }
+        assert_eq!(b.hands[0].cursor, if repeats == 2 { 2 } else { 1 });
+        assert_eq!(b.objects.get(target).hp, hp);
     }
 }
 

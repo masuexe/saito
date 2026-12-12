@@ -116,6 +116,26 @@ name = "火焰散弹"
 long_name = "火焰散弹"
 description = "命中后在3×3范围内引发火属性爆炸"
 
+[chips.minibomb]
+name = "迷你炸弹"
+long_name = "迷你炸弹"
+description = "投向前方第3格，只攻击落点"
+
+[chips.lilbomb]
+name = "小型炸弹"
+long_name = "小型炸弹"
+description = "投向前方第3格，攻击落点及上下两格"
+
+[chips.crosbomb]
+name = "十字炸弹"
+long_name = "十字炸弹"
+description = "投向前方第3格，攻击十字形5格"
+
+[chips.bigbomb]
+name = "大型炸弹"
+long_name = "大型炸弹"
+description = "投向前方第3格，攻击九宫格范围"
+
 [chips.sword]
 name = "光剑"
 long_name = "光剑"
@@ -296,10 +316,20 @@ name = "O散射"
 long_name = "O散射枪"
 description = "隐身10秒，连按A发射散射弹"
 
+[chips.b-bomb]
+name = "B炸弹"
+long_name = "贝塔炸弹"
+description = "按A投掷，小型、十字、大型各两次"
+
 [chips.b-sword]
 name = "B光剑"
 long_name = "B光剑"
 description = "按A挥剑，光剑、宽剑、长剑各两次"
+
+[chips.s-bomb]
+name = "S炸弹"
+long_name = "西格玛炸弹"
+description = "按A投掷，小型、十字、大型各三次"
 
 [chips.pwr-canon]
 name = "强力加农炮"

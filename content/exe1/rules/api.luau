@@ -3,15 +3,19 @@
 
 local api = {}
 
+export type PaQueue = { chips: { Chip } }
+
 export type BattleSideState = {
     gauge_speed: number,
     timed_chip: Chip?,
+    pa_queue: PaQueue?,
     pa_pressed: boolean,
 }
 
 api.STATE = {
     gauge_speed = "u8",
     timed_chip = "chip",
+    pa_queue = "record:pa-queue",
     pa_pressed = "bool",
 }
 

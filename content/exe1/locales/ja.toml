@@ -116,6 +116,26 @@ name = "ヒートスプレッド"
 long_name = "ヒートスプレッド"
 description = "ほのおぞくせいで まわり8マスに ゆうばく"
 
+[chips.minibomb]
+name = "ミニボム"
+long_name = "ミニボム"
+description = "3マスさきの 1マスを こうげき"
+
+[chips.lilbomb]
+name = "スモールボム"
+long_name = "スモールボム"
+description = "3マスさきで たて3マスに ばくはつ"
+
+[chips.crosbomb]
+name = "クロスボム"
+long_name = "クロスボム"
+description = "3マスさきで じゅうじに ばくはつ"
+
+[chips.bigbomb]
+name = "ビッグボム"
+long_name = "ビッグボム"
+description = "3マスさきで まわり8マスにも ばくはつ"
+
 [chips.sword]
 name = "ソード"
 long_name = "ソード"
@@ -296,10 +316,20 @@ name = "Oスプレッド"
 long_name = "オメガスプレッド"
 description = "10びょう むてきで スプレッドガンを れんしゃ"
 
+[chips.b-bomb]
+name = "Bボム"
+long_name = "ベータボム"
+description = "Aで 3しゅのボムを 2かいずつ"
+
 [chips.b-sword]
 name = "Bソード"
 long_name = "ベータソード"
 description = "Aで 3しゅのソードを 2かいずつ"
+
+[chips.s-bomb]
+name = "Sボム"
+long_name = "シグマボム"
+description = "Aで 3しゅのボムを 3かいずつ"
 
 [chips.pwr-canon]
 name = "パワードキャノン"
