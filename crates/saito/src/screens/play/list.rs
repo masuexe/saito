@@ -22,9 +22,6 @@ use saito_ui::{BuildDialog, ButtonKind, DialogButton, PlayView};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::path::{Path, PathBuf};
 
-/// The save and tactic files a build is made of: what the emulators, reference, and saito name them.
-const SAVES: [&str; 5] = ["sav", "sa1", "srm", "raw", store::EXTENSION];
-
 /// What saves chosen in the system's dialog are for, as Play hears them (`Screen::chosen`).
 pub(super) const SAVE_FILES: &str = "saves";
 
@@ -526,7 +523,9 @@ impl Play {
     pub(super) fn import_chosen_files(&mut self, shell: &mut Shell) {
         let kind = shell.ui().global::<PlayView>().get_save_files().to_string();
         // (Heard as `Screen::chosen`.)
-        shell.choose_files(&kind, &SAVES, SAVE_FILES);
+        let mut extensions = external::SAVE_EXTENSIONS.to_vec();
+        extensions.push(store::EXTENSION);
+        shell.choose_files(&kind, &extensions, SAVE_FILES);
     }
 
     /// Open the system folder picker to mount (desktop) or recursively import (phone/web) an external saves folder.

@@ -1,6 +1,6 @@
 //! Recursive discovery and cached reading of external save folders (`S-161`):
 //! scans a user-chosen directory recursively (bounded depth, file count, and file size) for both
-//! GBA saves (`.sav`, `.sa1`, `.srm`, `.raw`) and `.saitotactic` builds matching the active game.
+//! GBA and DS saves and `.saitotactic` builds matching the active game.
 //!
 //! External builds are read-only sources: they can be previewed, practiced, and used in online play
 //! directly without modifying the original file on disk, and are copied into local `.saitotactic`
@@ -17,11 +17,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// GBA save extensions recognized during import and external folder scanning.
-pub const SAVE_EXTENSIONS: [&str; 4] = ["sav", "sa1", "srm", "raw"];
+/// Cartridge and emulator saves recognized by both import paths.
+pub const SAVE_EXTENSIONS: [&str; 5] = ["sav", "sa1", "srm", "raw", "dsv"];
 
 /// Recursive wanted patterns for sandboxed folder pickers (Android / iOS / Web).
-pub const FOLDER_WANTED: [&str; 5] = ["**/*.sav", "**/*.sa1", "**/*.srm", "**/*.raw", "**/*.saitotactic"];
+pub const FOLDER_WANTED: [&str; 6] = ["**/*.sav", "**/*.sa1", "**/*.srm", "**/*.raw", "**/*.dsv", "**/*.saitotactic"];
 
 /// Maximum directory recursion depth (root = 0, up to 8 nested levels).
 const MAX_DEPTH: usize = 8;
@@ -38,7 +38,7 @@ pub enum Source {
     /// Local editable `.saitotactic` in `crate::paths::builds()/<game>/`.
     #[default]
     Local,
-    /// Read-only GBA save (`.sav`, `.sa1`, `.srm`, `.raw`) from the mounted external folder.
+    /// Read-only emulator save from the mounted external folder.
     ExternalSave,
     /// Read-only `.saitotactic` from the mounted external folder.
     ExternalTactic,
@@ -310,6 +310,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn oss_and_exe1_saves_stay_separate_in_a_shared_directory() {
+        use saito_match::facts::Stated;
+        let root = tempfile::tempdir().unwrap();
+        // A synthetic volume with CRC-32 values calculated independently.
+        // Star, HP 420, levels 2/4/3, one wildcard in every three slots.
+        let mut ds = vec![0; 0x10000];
+        ds[..12].copy_from_slice(b"exe1ds_v1001");
+        for (offset, value) in [
+            (20, 0x8000u32), (24, 0xe508b907), (28, 2), (32, 0x3280), (36, 0x80),
+            (0x88, 1), (0x8c, 0x6a0b5fa9), (0x90, 0x6bfb138a), (0x94, 0x2860), (0x98, 0x2860),
+        ] {
+            ds[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        ds[0x80..0x84].copy_from_slice(b"BANK");
+        ds[0x120..0x122].copy_from_slice(&420u16.to_le_bytes());
+        ds[0x114..0x117].copy_from_slice(&[1, 3, 2]);
+        ds[0x11d9] = 0x18;
+        ds[0x21c..0x258].copy_from_slice(&[1, 0, 4, 18, 147, 27].repeat(10));
+        let gba = import::tests::exe1_save(exe1_compat::save::NAME_JP);
+        let dir = root.path();
+        std::fs::write(dir.join("gba.sav"), &gba).unwrap();
+        std::fs::write(dir.join("ds.sav"), &ds).unwrap();
+        let mut dsv = ds.clone();
+        dsv.extend_from_slice(b"emulator footer");
+        std::fs::write(dir.join("emulator.DSV"), &dsv).unwrap();
+        std::fs::write(dir.join("short.sav"), &ds[..0x1000]).unwrap();
+        let oss = saito_match::testing::oss_content();
+        let game = oss_compat::ROOT;
+        let builds = Builds::of(&oss, game).unwrap();
+        let tables = compat(game);
+        let imported = import::side_of_save(&tables, &oss, &builds, &ds).unwrap();
+        assert!(imported.taken.is_empty());
+        assert_eq!(imported.side.facts.get(&oss, "character"), Some(Stated::Variant(Some("star".into()))));
+        assert_eq!(imported.side.facts.get(&oss, "hp"), Some(Stated::Number(1000)));
+        for field in ["buster_attack", "buster_rapid", "buster_charge"] {
+            assert_eq!(imported.side.facts.get(&oss, field), Some(Stated::Number(5)));
+        }
+        let entries = scan_in(dir, game, &oss, &builds, Some(&tables), None, &[], true);
+        assert_eq!(entries.len(), 2);
+        for entry in entries {
+            assert_eq!(entry.source, Source::ExternalSave);
+            assert_eq!(entry.build.side, imported.side);
+            let folder = entry.build.side.folder(&oss);
+            assert_eq!(folder.chips().count(), 30);
+            assert_eq!(folder.chips[2].unwrap().code.letter(), '*');
+            let text = store::text(&oss, game, &entry.build);
+            assert_eq!(store::read(&oss, game, &text).unwrap().side, imported.side);
+        }
+        let one = saito_match::testing::exe1_content();
+        let builds = Builds::of(&one, "exe1").unwrap();
+        let entries = scan_in(dir, "exe1", &one, &builds, Some(&compat("exe1")), None, &[], true);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].build.name, "gba");
+        for (name, expected) in [("gba.sav", gba), ("ds.sav", ds), ("emulator.DSV", dsv)] {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), expected);
+        }
     }
 
     #[test]

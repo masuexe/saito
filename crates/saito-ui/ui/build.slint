@@ -346,7 +346,7 @@ export struct BuildEntry {
     bad: bool,
     ruleset: string,
     ruleset-missing: bool,
-    // 0 = local tactic, 1 = external GBA save (.sav/.sa1/.srm/.raw), 2 = external .saitotactic
+    // 0 = local tactic, 1 = external GBA or DS save, 2 = external .saitotactic
     source-kind: int,
     // Relative subfolder path inside the mounted external folder (empty if local or directly in root).
     source-subpath: string,
