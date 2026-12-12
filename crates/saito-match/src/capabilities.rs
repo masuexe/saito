@@ -316,6 +316,8 @@ pub const SIM_EPOCHS: &[saito_replay::SimEpoch] = &[
     saito_replay::SimEpoch { line: "0.17", game: None, version: 17 },
     saito_replay::SimEpoch { line: "0.18", game: None, version: 18 },
     saito_replay::SimEpoch { line: "0.19", game: None, version: 19 },
+    // EXE1 arenas, chips and PAs, EXE2 Remobit timing and EXE3 hit resolution.
+    saito_replay::SimEpoch { line: "0.20", game: None, version: 20 },
 ];
 
 /// Whether two engine versions share identical simulation behavior for `game`.
@@ -506,5 +508,9 @@ mod tests {
         assert!(same_sim("0.19.0", "0.19.1", "exe2"));
         assert!(same_sim("0.19.0", "0.19.1", "exe3"));
         assert!(same_sim("0.19.0", "0.19.1", "exe6"));
+        for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6"] {
+            assert!(!same_sim("0.19.0", "0.20.0", game));
+            assert!(same_sim("0.20.0", "0.20.1", game));
+        }
     }
 }
