@@ -296,11 +296,11 @@ pub fn catalog(games: &Games) -> Vec<CatalogEntry> {
     }
     for g in &games.list {
         let Some(ready) = games.read(&g.id) else { continue };
-        for track in ready.loaded.catalog_tracks() {
+        for track in ready.catalog_tracks() {
             out.push(CatalogEntry {
                 key: track_key(&g.id, &track.song),
                 game: g.id.clone(),
-                song: track.song,
+                song: track.song.clone(),
                 is_ds: track.is_ds,
                 looping: track.looping,
                 is_battle_theme: track.is_battle_theme,
@@ -780,6 +780,18 @@ mod tests {
             _ => saito_match::testing::exe6_content(),
         };
         Games::read_of(ids.iter().map(|&id| (id, loaded(content(id)))).collect())
+    }
+
+    #[test]
+    fn music_catalog_is_reused_until_the_game_is_reloaded() {
+        let all = games(&["exe6"]);
+        let first = all.read("exe6").unwrap();
+        let tracks = first.catalog_tracks();
+        assert!(!tracks.is_empty());
+        assert_eq!(tracks, first.loaded.catalog_tracks());
+        assert!(std::ptr::eq(tracks, all.read("exe6").unwrap().catalog_tracks()));
+        let replacement = games(&["exe6"]).read("exe6").unwrap();
+        assert!(!std::ptr::eq(tracks, replacement.catalog_tracks()));
     }
 
     /// The list is the backgrounds', then each read game's themes as its content states them, by the user's names:
