@@ -11,7 +11,6 @@ use crate::games::Names;
 use crate::rulesets::{MadeFor, Pickable};
 use crate::shell::Shell;
 use saito_match::Side;
-use saito_match::build::Checked;
 use saito_match::check::Problem;
 use saito_match::ruleset::{Name, Ruleset, Rulesets};
 use saito_ui::BuildEntry;
@@ -119,7 +118,7 @@ impl Shelved {
             &build.side
         };
         let own = self.made_for.as_ref().map(|(rulesets, made)| Under { rulesets, ruleset: &made.pick.ruleset });
-        let problems = check_problems(kit.content(), &kit.game, side, &self.rules, has_override, under.or(own));
+        let problems = kit.problems(side, under.or(own));
         let navi = words.names.navi(side.navi(kit.content()));
         let (status, bad) = words.status(&navi, &problems);
         let (ruleset, missing) = self.made_for.as_ref().map(|(_, made)| made.shown(words.names)).unwrap_or_default();
@@ -144,30 +143,6 @@ impl Shelved {
             *made = MadeFor { pick: to.clone(), missing: None };
         }
     }
-}
-
-fn check_problems(
-    content: &Arc<saito_battle::content::Content>,
-    game: &str,
-    side: &Side,
-    base_rules: &[Problem],
-    has_override: bool,
-    effective: Option<Under>,
-) -> Vec<Problem> {
-    if let Some(u) = effective
-        && !u.ruleset.limits.is_empty()
-    {
-        return Checked::under(content, game, side, u.rulesets, u.ruleset).problems;
-    }
-    let mut problems = if has_override {
-        Checked::of(content, game, side).problems
-    } else {
-        base_rules.to_vec()
-    };
-    if let Some(u) = effective {
-        problems.extend(u.ruleset.problems(u.rulesets, content, side));
-    }
-    problems
 }
 
 /// `build` (the file `listed`'s) as a list has it, made for its ruleset among `own`'s (none: the game has no
@@ -197,7 +172,7 @@ pub fn shelved_with_source(
         };
         return Shelved { listed, source, subpath, build: None, rules: Vec::new(), problems: Vec::new(), made_for: None, row };
     };
-    let rules = Checked::of(kit.content(), &kit.game, &build.side).problems;
+    let rules = kit.problems(&build.side, None);
     let made_for = own.and_then(|own| Some((own.rulesets.clone(), crate::rulesets::made_for(&own.picks, build.ruleset.as_ref())?)));
     let mut shelved = Shelved { listed, source, subpath, build: Some(build), rules, problems: Vec::new(), made_for, row: BuildEntry::default() };
     shelved.check_under(words, None);
@@ -213,12 +188,16 @@ pub fn load(shell: &Shell, kit: &Kit) -> Vec<Shelved> {
     let names = Names::of(kit.content(), &graphics);
     let words = Words { ui: &ui, kit, names: &names, i18n: &shell.i18n };
     let own = Own::of(kit);
-    let local_listed = store::list(&kit.game);
+    let local_listed = {
+        let _timing = super::Timing::start("list local files");
+        store::list(&kit.game)
+    };
+    let _timing = super::Timing::start("resolve and check shelf");
     let local_paths: Vec<PathBuf> = local_listed.iter().map(|l| l.path.clone()).collect();
     let mut out: Vec<Shelved> = local_listed
         .into_iter()
         .map(|listed| {
-            let build = store::read(kit.content(), &kit.game, &listed.text).map_err(|why| crate::errors::log(&format!("reading the build {}", listed.path.display()), &why)).ok();
+            let build = kit.parse_build(&listed.text).map_err(|why| crate::errors::log(&format!("reading the build {}", listed.path.display()), &why)).ok();
             shelved(&words, listed, build, own.as_ref())
         })
         .collect();
@@ -238,7 +217,7 @@ mod tests {
     use super::*;
     use saito_battle::custom::FolderChip;
     use saito_match::Wrong;
-    use saito_match::build::Builds;
+    use saito_match::build::{Builds, Checked};
     use saito_match::ruleset::{Name, Ruleset, Rulesets};
 
     /// S-219: `Shelved::check_under_abd` must evaluate builds via `Checked::under` whenever the effective ruleset
@@ -271,12 +250,10 @@ mod tests {
         custom.one_per_build = false;
         custom.limits.patch_card_mb = Some(160);
         custom.limits.mb_tier_copies = [Some(6), Some(5), Some(4), Some(3), Some(2)];
-        let problems = check_problems(
+        let problems = crate::builds::validation::Validation::default().problems(
             &content,
             "exe6",
             &side,
-            &base_rules,
-            false,
             Some(Under { rulesets: &rulesets, ruleset: &custom }),
         );
         assert!(

@@ -233,8 +233,8 @@ pub fn sheet_for(shell: &Shell, kit: &Kit, label: &str, name: &str, side: &Side,
     if let Some(rank) = random_rank {
         return sheet_random(&words, label, name, side, rank, hd);
     }
-    let mut checked = Checked::of(kit.content(), &kit.game, side);
-    sheet_of(&words, label, name, side, &mut checked, hd)
+    let _timing = super::Timing::start("overview");
+    kit.with_checked(side, |checked| sheet_of(&words, label, name, side, checked, hd))
 }
 
 fn sheet_random(words: &Words, label: &str, name: &str, side: &Side, rank: saito_match::RandomRank, hd: bool) -> BuildSheet {

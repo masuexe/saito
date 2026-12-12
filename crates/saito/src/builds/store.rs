@@ -554,6 +554,16 @@ fn header(text: &str) -> Result<(String, String), String> {
     Ok((h.game_id, h.title))
 }
 
+/// Check just the selected path for out-of-app edits, never falling back to another row.
+pub fn reopen(content: &Content, game: &str, listed: &Listed, cached: Build) -> Result<Build, String> {
+    let text = saito_files::read_to_string(&listed.path).map_err(|e| format!("{}: {e}", listed.path.display()))?;
+    if text == listed.text {
+        Ok(cached)
+    } else {
+        read(content, game, &text)
+    }
+}
+
 /// A tactic file's text read against its game's content: the build, or what keeps it from being one (a name
 /// the game hasn't), in the log's words.
 pub fn read(content: &Content, game: &str, text: &str) -> Result<Build, String> {
@@ -747,6 +757,23 @@ mod tests {
     /// The facts the tests keep aside: what the editor's tabs name for the game's own navi.
     fn fields() -> Vec<String> {
         ["navicust_programs", "patch_cards", "auto_battle_places"].map(String::from).to_vec()
+    }
+
+    #[test]
+    fn reopen_tracks_the_selected_file_across_directory_changes() {
+        let content = exe6_content();
+        let builds = Builds::of(&content, "exe6").unwrap();
+        let cached = Build::new(&content, "B", builds.new_build(&content, "gregar").unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("b").with_extension(EXTENSION);
+        write(&path, &content, "exe6", &cached).unwrap();
+        let selected = list_in(dir.path(), "exe6").remove(0);
+        write(&dir.path().join("a").with_extension(EXTENSION), &content, "exe6", &cached.named("A")).unwrap();
+        assert_eq!(reopen(&content, "exe6", &selected, cached.clone()), Ok(cached.clone()));
+        write(&path, &content, "exe6", &cached.named("C")).unwrap();
+        assert_eq!(reopen(&content, "exe6", &selected, cached.clone()), Ok(cached.named("C")));
+        std::fs::remove_file(path).unwrap();
+        assert!(reopen(&content, "exe6", &selected, cached).is_err());
     }
 
     /// A tactic file reads back as the build it was written from; one of another game, or naming what the

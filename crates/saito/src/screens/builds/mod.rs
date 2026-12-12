@@ -64,7 +64,14 @@ impl Builds {
     /// straight back.
     fn opened(&mut self, shell: &mut Shell, from: ScreenId, at: usize) {
         self.back_to = Some(from);
+        let selected = shell.edit_selection.take();
         let opened = builds::kit(shell).and_then(|kit| {
+            if let Some(selected) = selected {
+                let (listed, cached) = *selected;
+                let build = store::reopen(kit.content(), &kit.game, &listed, cached)
+                    .map_err(|why| crate::errors::log("opening the selected build", &why)).ok()?;
+                return Some(Editor::open(shell, kit, listed.path, build));
+            }
             let listed = store::list(&kit.game).into_iter().nth(at)?;
             let build = store::read(kit.content(), &kit.game, &listed.text).map_err(|why| crate::errors::log(&format!("reading the build {}", listed.path.display()), &why)).ok()?;
             Some(Editor::open(shell, kit, listed.path, build))

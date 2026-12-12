@@ -336,9 +336,10 @@ impl Draft {
 
 /// `side` checked as a build of `kit`'s game, under `ruleset` where there is one.
 fn checked(kit: &Kit, side: &Side, ruleset: Option<&Pickable>) -> Checked {
+    let base = kit.checked(side);
     match (ruleset, kit.rulesets()) {
-        (Some(picked), Some(rulesets)) => Checked::under(kit.content(), &kit.game, side, &rulesets, &picked.ruleset),
-        _ => Checked::of(kit.content(), &kit.game, side),
+        (Some(picked), Some(rulesets)) => base.with_ruleset(kit.content(), side, &rulesets, &picked.ruleset),
+        _ => base,
     }
 }
 
@@ -846,6 +847,7 @@ impl Editor {
     /// Open `build` (kept at `path`) in the editor: settled as every build is, on its first tab, the Navi's,
     /// every time (the user: "don't remember the tab").
     pub fn open(shell: &mut Shell, kit: Rc<Kit>, path: PathBuf, mut build: Build) -> Editor {
+        let _timing = crate::builds::Timing::start("open editor");
         let content = kit.content().clone();
         let navi_only = navi_only_fields(&content);
         let settled = build.settle(&content, &kit.builds, &navi_only);
@@ -937,6 +939,7 @@ impl Editor {
         if tab.main() == "tab" {
             shell.nav.focus("tab", at);
         }
+        let _timing = crate::builds::Timing::start("show tab");
         tab.show(shell, draft);
     }
 
