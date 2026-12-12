@@ -576,7 +576,7 @@ impl Shell {
         if start.cards.is_some() {
             self.jack_in();
         }
-        shell.set_extra_buttons(stage.player.battle().game_rules().effects.extra_buttons);
+        shell.set_extra_buttons(stage.player.battle().game_rules().extra_buttons());
         shell.set_battle(start.kind);
         shell.set_battle_full(start.full);
         shell.set_battle_menu(false);

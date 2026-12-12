@@ -41,7 +41,7 @@ impl PartyState {
     /// The frame's buttons held, `held` (the app's, the switches among them): the switch a press asks for put to the
     /// player, and the battle's buttons alone given back.
     pub fn take_switches(&mut self, player: &mut saito_frontend::Player, side: u8, held: u16) -> u16 {
-        if player.battle().game_rules().effects.extra_buttons {
+        if player.battle().game_rules().extra_buttons() {
             return held;
         }
         let switches = held & SWITCHES;

@@ -934,7 +934,7 @@ fn final_damage(b: &mut Battle, r: ObjectRef) {
     // Act00_DamageIntake (AREE 0x08056E90): after armor, round the
     // combined damage once. Direct HP loss is outside these five buckets.
     if flag1(b, r) & f1::IRON_BODY != 0 {
-        let divisor = b.game_rules().intake.iron_body_divisor.map_or(8, |n| n.get());
+        let divisor = b.game_rules().iron_body_divisor();
         sum = sum.div_ceil(u32::from(divisor));
     }
     let sum = damage_carry(b, r, sum);
