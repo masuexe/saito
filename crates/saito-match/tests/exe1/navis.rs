@@ -385,3 +385,125 @@ fn shadoman_queues_three_staggered_stars_for_one_post_dim_intake() {
         }
     }
 }
+
+#[test]
+fn magicman_checks_only_the_casting_row_without_a_jackpot_in_link_battles() {
+    for side in 0..2 {
+        for (i, damage) in [100, 120, 140].into_iter().enumerate() {
+            let mut b = deal(&version("magicman", i + 1), side);
+            let victim = b.player(1 - side as u8).unwrap();
+            b.set_panel_type([4, 3][side], 2, b.content.rules().panels.roles.broken);
+            let mut miss = b.clone();
+            advance(&mut miss, 1 - side, keys::DOWN, 20);
+            assert_eq!(summon(&mut miss, side, "magicman", 420), 148);
+            assert_eq!(miss.objects.get(victim).hp, 1000);
+            let mut circles = Vec::new();
+            for t in 0..420 {
+                fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+                for circle in visible_sprites(&b, "magic-circle") {
+                    let x = b.objects.get(circle).pos.x;
+                    if !circles.iter().any(|&(v, _)| v == x) {
+                        circles.push((x, t));
+                    }
+                }
+            }
+            assert_eq!(circles.len(), 3, "circles {circles:?}");
+            assert!(circles.windows(2).all(|w| w[1].1 - w[0].1 == 14));
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage);
+            assert!(!b.is_dimmed());
+        }
+    }
+}
+
+#[test]
+fn bombman_throws_three_columns_and_needs_enemy_floor_for_every_arm() {
+    for side in 0..2 {
+        for (i, damage) in [120, 140, 160].into_iter().enumerate() {
+            let mut b = deal(&version("bombman", i + 1), side);
+            let victim = b.player(1 - side as u8).unwrap();
+            let landing = [5, 2][side];
+            let gap = b.content.rules().panels.roles.broken;
+            let mut direct = b.clone();
+            assert_eq!(summon(&mut direct, side, "bombman", 480), 224);
+            assert_eq!(direct.objects.get(victim).hp, 1000 - damage);
+            advance(&mut b, 1 - side, keys::UP, 20);
+            assert_eq!(b.objects.get(victim).panel.y, 1);
+            let mut hole = b.clone();
+            hole.set_panel_type(landing, 2, gap);
+            assert_eq!(summon(&mut hole, side, "bombman", 480), 164);
+            assert_eq!(hole.objects.get(victim).hp, 1000);
+            let mut stolen = b.clone();
+            stolen.set_panel_alliance(landing, 2, side as u8);
+            assert_eq!(summon(&mut stolen, side, "bombman", 480), 224);
+            assert_eq!(stolen.objects.get(victim).hp, 1000);
+            let mut diagonal = b.clone();
+            advance(&mut diagonal, 1 - side, keys::RIGHT, 20);
+            summon(&mut diagonal, side, "bombman", 480);
+            assert_eq!(diagonal.objects.get(victim).hp, 1000);
+            let mut blasts = Vec::new();
+            let mut launched = None;
+            for t in 0..480 {
+                fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+                if played(&b, "bombman-throw") {
+                    launched = Some(t)
+                }
+                for o in visible_sprites(&b, "bombman-blast") {
+                    let shot = b.objects.get(o);
+                    if shot.timer == 1 {
+                        blasts.push((shot.panel.x, shot.panel.y, t));
+                    }
+                }
+            }
+            assert_eq!(blasts.len(), 5, "{blasts:?}");
+            assert_eq!(blasts[0], (landing, 2, launched.unwrap() + 115));
+            assert!(blasts[1..].iter().all(|&(_, _, t)| t - blasts[0].2 == 7));
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage);
+        }
+    }
+}
+
+#[test]
+fn bass_marks_fifteen_single_row_waves_then_hits_once_across_holes() {
+    for side in 0..2 {
+        for button in [keys::UP, 0, keys::DOWN] {
+            let mut b = deal("bass", side);
+            let victim = b.player(1 - side as u8).unwrap();
+            advance(&mut b, 1 - side, button, 20);
+            b.set_panel_type(
+                [4, 3][side],
+                b.objects.get(victim).panel.y,
+                b.content.rules().panels.roles.broken,
+            );
+            advance(&mut b, side, keys::A, 160);
+            let snap = b.save_state();
+            let mut waves = Vec::new();
+            let mut rows = 0;
+            for t in 0..460 {
+                fight_tick(&mut b, 0);
+                if b.is_dimmed() {
+                    assert_eq!(b.objects.get(victim).hp, 1000);
+                }
+                for shot in visible_sprites(&b, "bass-shot") {
+                    let o = b.objects.get(shot);
+                    if o.timer == 1 && b.objects.sprite(shot).anim == 1 {
+                        assert_eq!(o.panel.x, [3, 4][side]);
+                        rows |= 1 << o.panel.y;
+                        waves.push(t);
+                    }
+                }
+            }
+            assert_eq!(waves.len(), 15, "waves {waves:?}");
+            assert_eq!(rows, 0b1110);
+            for (i, w) in waves.windows(2).enumerate() {
+                assert_eq!(w[1] - w[0], [12, 16, 8][i % 3]);
+            }
+            assert_eq!(b.objects.get(victim).hp, 800);
+            assert!(!b.is_dimmed());
+            assert!(visible_sprites(&b, "bass-shot").is_empty());
+            let digest = b.digest();
+            b.load_state(&snap);
+            advance(&mut b, side, 0, 460);
+            assert_eq!(b.digest(), digest);
+        }
+    }
+}

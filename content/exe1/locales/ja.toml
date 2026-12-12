@@ -1071,3 +1071,38 @@ description = "3たいのぶんしんが しゅりけんをなげる"
 name = "シャドーマンV3"
 long_name = "シャドーマンV3"
 description = "3たいのぶんしんが しゅりけんをなげる"
+
+[chips.magicman]
+name = "マジックマン"
+long_name = "マジックマン"
+description = "まえの てきに まほうじんで こうげき"
+
+[chips.magicman2]
+name = "マジックマンV2"
+long_name = "マジックマンV2"
+description = "まえの てきに まほうじんで こうげき"
+
+[chips.magicman3]
+name = "マジックマンV3"
+long_name = "マジックマンV3"
+description = "まえの てきに まほうじんで こうげき"
+
+[chips.bombman]
+name = "ボンバーマン"
+long_name = "ボンバーマン"
+description = "3マスまえに じゅうじにばくはつする ボム"
+
+[chips.bombman2]
+name = "ボンバーマンV2"
+long_name = "ボンバーマンV2"
+description = "3マスまえに じゅうじにばくはつする ボム"
+
+[chips.bombman3]
+name = "ボンバーマンV3"
+long_name = "ボンバーマンV3"
+description = "3マスまえに じゅうじにばくはつする ボム"
+
+[chips.bass]
+name = "フォルテ"
+long_name = "フォルテ"
+description = "3れつに むすうの たまを うちこむ"

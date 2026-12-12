@@ -1071,3 +1071,38 @@ description = "三个分身依次向对手投出手里剑。"
 name = "影子人V3"
 long_name = "影子人V3"
 description = "三个分身依次向对手投出手里剑。"
+
+[chips.magicman]
+name = "魔术人"
+long_name = "魔术人"
+description = "沿前方展开魔法阵，攻击最先遇到的对手。"
+
+[chips.magicman2]
+name = "魔术人V2"
+long_name = "魔术人V2"
+description = "沿前方展开魔法阵，攻击最先遇到的对手。"
+
+[chips.magicman3]
+name = "魔术人V3"
+long_name = "魔术人V3"
+description = "沿前方展开魔法阵，攻击最先遇到的对手。"
+
+[chips.bombman]
+name = "炸弹人"
+long_name = "炸弹人"
+description = "将炸弹扔到前方第三格，在敌方区域十字爆炸。"
+
+[chips.bombman2]
+name = "炸弹人V2"
+long_name = "炸弹人V2"
+description = "将炸弹扔到前方第三格，在敌方区域十字爆炸。"
+
+[chips.bombman3]
+name = "炸弹人V3"
+long_name = "炸弹人V3"
+description = "将炸弹扔到前方第三格，在敌方区域十字爆炸。"
+
+[chips.bass]
+name = "佛鲁迪"
+long_name = "佛鲁迪"
+description = "向前方三排连续射击，最后一并造成伤害。"

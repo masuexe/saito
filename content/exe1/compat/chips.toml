@@ -135,6 +135,9 @@
 "shadoman" = { id = 0x097, name = "ShadoMan", codes = ["S"], element = "null", power = 80, rarity = 4, class = "navi", family = 16, subfamily = 39, library = 173, flags = 0x01 }
 "shadoman2" = { id = 0x098, name = "ShadoMn2", codes = ["S"], element = "null", power = 90, rarity = 4, class = "navi", family = 16, subfamily = 40, library = 174, flags = 0x01 }
 "shadoman3" = { id = 0x099, name = "ShadoMn3", codes = ["S"], element = "null", power = 100, rarity = 4, class = "navi", family = 16, subfamily = 41, library = 175, flags = 0x01 }
+"magicman" = { id = 0x09d, name = "MagicMan", codes = ["M"], element = "null", power = 100, rarity = 2, class = "navi", family = 16, subfamily = 42, library = 158, flags = 0x01 }
+"magicman2" = { id = 0x09e, name = "MagicMn2", codes = ["M"], element = "null", power = 120, rarity = 3, class = "navi", family = 16, subfamily = 43, library = 159, flags = 0x01 }
+"magicman3" = { id = 0x09f, name = "MagicMn3", codes = ["M"], element = "null", power = 140, rarity = 4, class = "navi", family = 16, subfamily = 44, library = 160, flags = 0x01 }
 "roll" = { id = 0x0a0, name = "Roll", codes = ["R"], element = "null", power = 60, rarity = 2, class = "navi", family = 16, subfamily = 21, library = 128, flags = 0x01 }
 "roll2" = { id = 0x0a1, name = "Roll2", codes = ["R"], element = "null", power = 80, rarity = 3, class = "navi", family = 16, subfamily = 22, library = 129, flags = 0x01 }
 "roll3" = { id = 0x0a2, name = "Roll3", codes = ["R"], element = "null", power = 100, rarity = 4, class = "navi", family = 16, subfamily = 23, library = 130, flags = 0x01 }
@@ -165,12 +168,16 @@
 "colorman" = { id = 0x0bb, name = "ColorMan", codes = ["C"], element = "null", power = 90, rarity = 2, class = "navi", family = 16, subfamily = 24, library = 149, flags = 0x01 }
 "colorman2" = { id = 0x0bc, name = "ColorMn2", codes = ["C"], element = "null", power = 110, rarity = 3, class = "navi", family = 16, subfamily = 25, library = 150, flags = 0x01 }
 "colorman3" = { id = 0x0bd, name = "ColorMn3", codes = ["C"], element = "null", power = 130, rarity = 4, class = "navi", family = 16, subfamily = 26, library = 151, flags = 0x01 }
+"bombman" = { id = 0x0be, name = "BombMan", codes = ["B"], element = "fire", power = 120, rarity = 2, class = "navi", family = 16, subfamily = 45, library = 155, flags = 0x01 }
+"bombman2" = { id = 0x0bf, name = "BombMan2", codes = ["B"], element = "fire", power = 140, rarity = 3, class = "navi", family = 16, subfamily = 46, library = 156, flags = 0x01 }
+"bombman3" = { id = 0x0c0, name = "BombMan3", codes = ["B"], element = "fire", power = 160, rarity = 4, class = "navi", family = 16, subfamily = 47, library = 157, flags = 0x01 }
 "sharkman" = { id = 0x0c1, name = "SharkMan", codes = ["S"], element = "aqua", power = 90, rarity = 2, class = "navi", family = 16, subfamily = 30, library = 167, flags = 0x01 }
 "sharkman2" = { id = 0x0c2, name = "SharkMn2", codes = ["S"], element = "aqua", power = 110, rarity = 3, class = "navi", family = 16, subfamily = 31, library = 168, flags = 0x01 }
 "sharkman3" = { id = 0x0c3, name = "SharkMn3", codes = ["S"], element = "aqua", power = 130, rarity = 4, class = "navi", family = 16, subfamily = 32, library = 169, flags = 0x01 }
 "elecman" = { id = 0x0c4, name = "ElecMan", codes = ["E"], element = "elec", power = 90, rarity = 2, class = "navi", family = 16, subfamily = 33, library = 152, flags = 0x01 }
 "elecman2" = { id = 0x0c5, name = "ElecMan2", codes = ["E"], element = "elec", power = 120, rarity = 3, class = "navi", family = 16, subfamily = 34, library = 153, flags = 0x01 }
 "elecman3" = { id = 0x0c6, name = "ElecMan3", codes = ["E"], element = "elec", power = 150, rarity = 4, class = "navi", family = 16, subfamily = 35, library = 154, flags = 0x01 }
+"bass" = { id = 0x0c7, name = "Bass", codes = ["F"], element = "null", power = 200, rarity = 4, class = "navi", family = 16, subfamily = 48, library = 176, flags = 0x01 }
 "z-canon1" = { id = 0x0ca, name = "Z-Canon1", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 0, library = 255, flags = 0x00 }
 "z-canon2" = { id = 0x0cb, name = "Z-Canon2", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 1, library = 255, flags = 0x00 }
 "z-canon3" = { id = 0x0cc, name = "Z-Canon3", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 2, library = 255, flags = 0x00 }
