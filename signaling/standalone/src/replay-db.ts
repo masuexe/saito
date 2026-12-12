@@ -10,7 +10,7 @@ export type Request =
 	| { op: "list"; game?: string; limit: number }
 	| { op: "get"; id: string }
 	| { op: "has"; id: string }
-	| { op: "insert"; record: ReplayRecord; data: Uint8Array }
+	| { op: "insert"; record: Omit<ReplayRecord, "uploaded_at">; data: Uint8Array }
 	| { op: "prune" }
 	| { op: "close" };
 
@@ -87,7 +87,9 @@ function run(req: Request) {
 		case "insert":
 			return transaction(() => {
 				// The unique constraint decides concurrent uploads after asynchronous moderation.
-				const created = write(req.record, req.data);
+				// Order retention by completed uploads. A slow moderation request
+				// can otherwise evict its own recording before the HTTP 201.
+				const created = write({ ...req.record, uploaded_at: Math.floor(Date.now() / 1000) }, req.data);
 				if (created) prune();
 				return created;
 			});
