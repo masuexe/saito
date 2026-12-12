@@ -2739,3 +2739,6 @@ fn exe1_metguard_needs_startup_and_blocks_without_counter_until_release_or_timeo
         assert_eq!(b.objects.get(enemy).hp, 1000);
     }
 }
+
+#[path = "exe1/chips.rs"]
+mod chips;

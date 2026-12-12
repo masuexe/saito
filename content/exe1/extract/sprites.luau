@@ -1,7 +1,7 @@
 --!strict
 -- EXE1 battle sprites and dialogue portraits:
 --   - `SpritePointersList`: flat 1D array of 345 entries ([0x08002498] US / [0x08002488] JP).
---     Battle sprites `0..=255` map into category `0` (`00-00`..`00-ff`).
+--     Battle sprites use the high byte as category and the low byte as index.
 --   - `PortraitPointers`: 53 portrait pointers ([0x08013990] US / [0x08013914] JP) -> category `0x20` (`20-00`..`20-34`).
 
 local place = require("@exelib/extract/place")
@@ -11,14 +11,19 @@ local sprites = {}
 
 local SPRITE_LIST = place.pointer_in_each({ 0x0800_2498, 0x0800_2488 })
 local PORTRAIT_LIST = place.pointer_in_each({ 0x0801_3990, 0x0801_3914 })
-local BATTLE_SLOTS = 256
+local BATTLE_SLOTS = 345
 local PORTRAITS = 0x20
 
-local function battle(rom: Rom): { Sheet }
+local function battle(rom: Rom, names: AssetNames): { Sheet }
     local table_at = place.at(rom, SPRITE_LIST)
     local out: { Sheet } = {}
+    local extended: { [number]: string } = (names.sprites or {})[1] or {}
     for index = 0, BATTLE_SLOTS - 1 do
-        local sheet = lists.sheet(rom, rom:u32(table_at + 4 * index), 0, index)
+        local category, slot = index // 256, index % 256
+        if category > 0 and not extended[slot] then
+            continue
+        end
+        local sheet = lists.sheet(rom, rom:u32(table_at + 4 * index), category, slot)
         if sheet ~= nil then
             table.insert(out, sheet)
         end
@@ -45,7 +50,7 @@ local function portraits(rom: Rom, names: AssetNames): { Sheet }
 end
 
 function sprites.sprites(rom: Rom, names: AssetNames): { Sheet }
-    local out = battle(rom)
+    local out = battle(rom, names)
     for _, sheet in portraits(rom, names) do
         table.insert(out, sheet)
     end

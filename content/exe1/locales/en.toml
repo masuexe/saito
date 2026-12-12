@@ -551,3 +551,128 @@ description = "Charges up and hits a 3x3 area on contact"
 "armor.aqua" = "Halves non-Elec damage"
 "armor.wood" = "Halves non-Fire damage"
 "charge_shot.buster" = "Charge Shot"
+
+[chips.ftrsword]
+name = "FtrSword"
+long_name = "Fighter Sword"
+description = "Slash three panels ahead"
+
+[chips.kngtswrd]
+name = "KngtSwrd"
+long_name = "Knight Sword"
+description = "Slash three panels ahead"
+
+[chips.heroswrd]
+name = "HeroSwrd"
+long_name = "Hero Sword"
+description = "Slash three panels ahead"
+
+[chips.muramasa]
+name = "Muramasa"
+long_name = "Muramasa"
+description = "Slash one panel for the HP you lost"
+
+[chips.gutspnch]
+name = "GutsPnch"
+long_name = "Guts Punch"
+description = "Punch the target one panel back"
+
+[chips.icepunch]
+name = "IcePunch"
+long_name = "Ice Punch"
+description = "An icy punch pushes the target back"
+
+[chips.hammer]
+name = "Hammer"
+long_name = "Hammer"
+description = "Smash through guards one panel ahead"
+
+[chips.howitzer]
+name = "Howitzer"
+long_name = "Howitzer"
+description = "Throw a heavy ball three panels ahead"
+
+[chips.gaia1]
+name = "Gaia1"
+long_name = "Gaia1"
+description = "Send shock waves down all three rows"
+
+[chips.gaia2]
+name = "Gaia2"
+long_name = "Gaia2"
+description = "Send shock waves down all three rows"
+
+[chips.gaia3]
+name = "Gaia3"
+long_name = "Gaia3"
+description = "Send shock waves down all three rows"
+
+[chips.wave]
+name = "Wave"
+long_name = "Wave"
+description = "Three waves stop at holes and targets"
+
+[chips.redwave]
+name = "RedWave"
+long_name = "Red Wave"
+description = "Send fire waves down all three rows"
+
+[chips.bigwave]
+name = "BigWave"
+long_name = "Big Wave"
+description = "Send large waves down all three rows"
+
+[chips.dash]
+name = "Dash"
+long_name = "Dash"
+description = "Dash through the row and return"
+
+[chips.bodyburn]
+name = "BodyBurn"
+long_name = "Body Burn"
+description = "Ignite your panel and its four neighbors"
+
+[chips.typhoon]
+name = "Typhoon"
+long_name = "Typhoon"
+description = "Three hits two panels ahead"
+
+[chips.huricane]
+name = "Huricane"
+long_name = "Hurricane"
+description = "Five hits two panels ahead"
+
+[chips.cyclone]
+name = "Cyclone"
+long_name = "Cyclone"
+description = "Eight hits two panels ahead"
+
+[chips.thunder1]
+name = "Thunder1"
+long_name = "Thunder1"
+description = "A homing orb that punishes movement"
+
+[chips.thunder2]
+name = "Thunder2"
+long_name = "Thunder2"
+description = "A homing orb that punishes movement"
+
+[chips.thunder3]
+name = "Thunder3"
+long_name = "Thunder3"
+description = "A homing orb that punishes movement"
+
+[chips.ringzap1]
+name = "RingZap1"
+long_name = "RingZap1"
+description = "Orbit the user and punish enemy steps"
+
+[chips.ringzap2]
+name = "RingZap2"
+long_name = "RingZap2"
+description = "Orbit the user and punish enemy steps"
+
+[chips.ringzap3]
+name = "RingZap3"
+long_name = "RingZap3"
+description = "Orbit the user and punish enemy steps"
