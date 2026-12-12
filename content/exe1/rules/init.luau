@@ -7,6 +7,7 @@ local armors = require("@self/armors")
 local folder = require("@self/folder")
 local fresh_stats = require("@self/fresh_stats")
 local legality = require("@self/legality")
+local barriers = require("./lib/barriers")
 local pa = require("./lib/pa")
 local save = require("@self/save")
 
@@ -50,8 +51,7 @@ local exe1_rules: Rules = {
         custom_requested = function(side: number)
             local navi = battle.player(side)
             if navi and navi.has_collision then
-                navi.collision.barrier = "none"
-                navi.barrier_visual = nil
+                barriers.clear(navi)
             end
         end,
         round_setup = function(side: number)

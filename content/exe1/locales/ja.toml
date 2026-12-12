@@ -306,6 +306,46 @@ name = "バリアー"
 long_name = "バリアー"
 description = "1かい ダメージを ふせぐ"
 
+[chips.bblwrap1]
+name = "バブルラップ1"
+long_name = "バブルラップ1"
+description = "4びょうで ふっかつ でんきに よわい"
+
+[chips.bblwrap2]
+name = "バブルラップ2"
+long_name = "バブルラップ2"
+description = "3びょうで ふっかつ でんきに よわい"
+
+[chips.bblwrap3]
+name = "バブルラップ3"
+long_name = "バブルラップ3"
+description = "2びょうで ふっかつ でんきに よわい"
+
+[chips.leafshld]
+name = "リーフシールド"
+long_name = "リーフシールド"
+description = "ほのおいがいの ダメージを HPにかえる"
+
+[chips.aquaaura]
+name = "アクアオーラ"
+long_name = "アクアオーラ"
+description = "10みまんを ふせぐ でんきに よわい"
+
+[chips.fireaura]
+name = "ファイアオーラ"
+long_name = "ファイアオーラ"
+description = "40みまんを ふせぐ みずに よわい"
+
+[chips.woodaura]
+name = "ウッドオーラ"
+long_name = "ウッドオーラ"
+description = "80みまんを ふせぐ ほのおに よわい"
+
+[chips.lifeaura]
+name = "ドリームオーラ"
+long_name = "ドリームオーラ"
+description = "100みまんを ふせぐ"
+
 [chips.roll]
 name = "ロール"
 long_name = "ロール"

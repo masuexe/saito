@@ -1,6 +1,7 @@
 --!strict
 -- EXE1 status effects (`paralyze`, `confuse`, `blind`, `immobilize`, `freeze`, `bubble`) and status intake rules.
 
+local barriers = require("../lib/barriers")
 local status = {}
 
 status.paralyze = new.status {
@@ -70,9 +71,7 @@ status.rules = {
         stops_while_paused = true,
         ticks_while_dimmed = false,
         wind = "takes_away",
-        types = {
-            { id = 0x04, wind_pops = false, threshold_aura = false },
-        },
+        types = barriers.types,
     },
     anti_traps = {
         damage_min = 0,

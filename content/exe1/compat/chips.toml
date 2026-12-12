@@ -45,8 +45,16 @@
 "recov300" = { id = 0x04a, name = "Recov300", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 3, class = "standard", family = 12, subfamily = 7, library = 76, flags = 0x00 }
 "steal" = { id = 0x04c, name = "Steal", codes = ["A", "E", "L", "P", "S"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 0, library = 77, flags = 0x00 }
 "escape" = { id = 0x052, name = "Escape", codes = ["F", "H", "J", "L", "N"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 1, library = 80, flags = 0x00 }
+"lifeaura" = { id = 0x054, name = "LifeAura", codes = ["A", "H", "K", "M", "P"], element = "null", power = 0, rarity = 4, class = "standard", family = 10, subfamily = 4, library = 127, flags = 0x00 }
+"aquaaura" = { id = 0x055, name = "AquaAura", codes = ["D", "E", "L", "R", "S"], element = "aqua", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 5, library = 124, flags = 0x00 }
+"fireaura" = { id = 0x056, name = "FireAura", codes = ["B", "G", "I", "N", "T"], element = "fire", power = 0, rarity = 2, class = "standard", family = 10, subfamily = 6, library = 125, flags = 0x00 }
+"woodaura" = { id = 0x057, name = "WoodAura", codes = ["C", "F", "J", "O", "Q"], element = "wood", power = 0, rarity = 3, class = "standard", family = 10, subfamily = 7, library = 126, flags = 0x00 }
 "slogauge" = { id = 0x076, name = "SloGauge", codes = ["H", "K", "N", "O", "Q"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 24, library = 111, flags = 0x00 }
 "fstgauge" = { id = 0x077, name = "FstGauge", codes = ["A", "C", "E", "L", "N"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 25, library = 112, flags = 0x00 }
+"bblwrap1" = { id = 0x082, name = "BblWrap1", codes = ["C", "E", "G", "I", "M"], element = "aqua", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 1, library = 120, flags = 0x00 }
+"bblwrap2" = { id = 0x083, name = "BblWrap2", codes = ["D", "F", "H", "K", "N"], element = "aqua", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 2, library = 121, flags = 0x00 }
+"bblwrap3" = { id = 0x084, name = "BblWrap3", codes = ["A", "B", "L", "Q", "R"], element = "aqua", power = 0, rarity = 2, class = "standard", family = 10, subfamily = 3, library = 122, flags = 0x00 }
+"leafshld" = { id = 0x092, name = "LeafShld", codes = ["C", "D", "F", "K", "Q"], element = "wood", power = 0, rarity = 2, class = "standard", family = 10, subfamily = 8, library = 123, flags = 0x00 }
 "barrier" = { id = 0x093, name = "Barrier", codes = ["D", "F", "M", "R", "S"], element = "null", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 0, library = 119, flags = 0x00 }
 "roll" = { id = 0x0a0, name = "Roll", codes = ["R"], element = "null", power = 60, rarity = 2, class = "navi", family = 16, subfamily = 21, library = 128, flags = 0x01 }
 "roll2" = { id = 0x0a1, name = "Roll2", codes = ["R"], element = "null", power = 80, rarity = 3, class = "navi", family = 16, subfamily = 22, library = 129, flags = 0x01 }

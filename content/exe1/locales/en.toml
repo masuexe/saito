@@ -306,6 +306,46 @@ name = "Barrier"
 long_name = "Barrier"
 description = "Nullifies 1 enemy hit"
 
+[chips.bblwrap1]
+name = "BblWrap1"
+long_name = "Bubble Wrap 1"
+description = "Reforms in 4s. Elec pierces"
+
+[chips.bblwrap2]
+name = "BblWrap2"
+long_name = "Bubble Wrap 2"
+description = "Reforms in 3s. Elec pierces"
+
+[chips.bblwrap3]
+name = "BblWrap3"
+long_name = "Bubble Wrap 3"
+description = "Reforms in 2s. Elec pierces"
+
+[chips.leafshld]
+name = "LeafShld"
+long_name = "Leaf Shield"
+description = "Turns one non-Fire hit into HP"
+
+[chips.aquaaura]
+name = "AquaAura"
+long_name = "Aqua Aura"
+description = "Blocks hits below 10. Elec pierces"
+
+[chips.fireaura]
+name = "FireAura"
+long_name = "Fire Aura"
+description = "Blocks hits below 40. Aqua pierces"
+
+[chips.woodaura]
+name = "WoodAura"
+long_name = "Wood Aura"
+description = "Blocks hits below 80. Fire pierces"
+
+[chips.lifeaura]
+name = "LifeAura"
+long_name = "Life Aura"
+description = "Blocks hits below 100 damage"
+
 [chips.roll]
 name = "Roll"
 long_name = "Roll"

@@ -1,5 +1,5 @@
 --!strict
--- EXE1 support chips: Recov10..300, Steal, Escape, SloGauge, FstGauge, Barrier.
+-- EXE1 support chips: Recov10..300, Steal, Escape, SloGauge, FstGauge and shields.
 
 local grab = require("../lib/grab")
 local gauge_speed = require("../lib/gauge_speed")
@@ -88,6 +88,23 @@ local function recovery(hp: number, rarity: number): ChipSpec
     }
 end
 
+local function shield(b: Barrier, codes: { string }, rarity: number, elem: string): ChipSpec
+    return {
+        codes = codes,
+        element = elem,
+        family = "invisible",
+        class = "standard",
+        rarity = rarity,
+        mb = 0,
+        damage = 0,
+        hit_param = 0,
+        lockout = 16,
+        slot_in_limit = 0,
+        flags = { "dimming" },
+        dimming = barriers.hook(b),
+    }
+end
+
 return {
     recov10 = recovery(10, 0),
     recov30 = recovery(30, 0),
@@ -155,18 +172,13 @@ return {
         flags = { "dimming" },
         dimming = gauge_speed.fast,
     } :: ChipSpec,
-    barrier = {
-        codes = { "D", "F", "M", "R", "S" },
-        element = "null",
-        family = "invisible",
-        class = "standard",
-        rarity = 1,
-        mb = 0,
-        damage = 0,
-        hit_param = 0,
-        lockout = 16,
-        slot_in_limit = 0,
-        flags = { "dimming" },
-        dimming = barriers.hook(barriers.basic),
-    } :: ChipSpec,
+    barrier = shield(barriers.basic, { "D", "F", "M", "R", "S" }, 1, "null"),
+    bblwrap1 = shield(barriers.bblwrap1, { "C", "E", "G", "I", "M" }, 1, "aqua"),
+    bblwrap2 = shield(barriers.bblwrap2, { "D", "F", "H", "K", "N" }, 1, "aqua"),
+    bblwrap3 = shield(barriers.bblwrap3, { "A", "B", "L", "Q", "R" }, 2, "aqua"),
+    leafshld = shield(barriers.leafshld, { "C", "D", "F", "K", "Q" }, 2, "wood"),
+    aquaaura = shield(barriers.aquaaura, { "D", "E", "L", "R", "S" }, 1, "aqua"),
+    fireaura = shield(barriers.fireaura, { "B", "G", "I", "N", "T" }, 2, "fire"),
+    woodaura = shield(barriers.woodaura, { "C", "F", "J", "O", "Q" }, 3, "wood"),
+    lifeaura = shield(barriers.lifeaura, { "A", "H", "K", "M", "P" }, 4, "null"),
 }
