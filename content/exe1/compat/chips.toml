@@ -26,6 +26,9 @@
 "fireswrd" = { id = 0x019, name = "FireSwrd", codes = ["B", "F", "G", "N", "P"], element = "fire", power = 100, rarity = 1, class = "standard", family = 3, subfamily = 3, library = 19, flags = 0x01 }
 "elecswrd" = { id = 0x01a, name = "ElecSwrd", codes = ["E", "G", "L", "O", "S"], element = "elec", power = 120, rarity = 2, class = "standard", family = 3, subfamily = 4, library = 21, flags = 0x01 }
 "aquaswrd" = { id = 0x01b, name = "AquaSwrd", codes = ["A", "M", "N", "O", "P"], element = "aqua", power = 150, rarity = 2, class = "standard", family = 3, subfamily = 5, library = 20, flags = 0x01 }
+"triarrow" = { id = 0x025, name = "TriArrow", codes = ["A", "B", "C", "D", "E"], element = "null", power = 40, rarity = 0, class = "standard", family = 17, subfamily = 0, library = 36, flags = 0x01 }
+"trispear" = { id = 0x026, name = "TriSpear", codes = ["F", "G", "H", "I", "J"], element = "null", power = 50, rarity = 1, class = "standard", family = 17, subfamily = 1, library = 37, flags = 0x01 }
+"trilance" = { id = 0x027, name = "TriLance", codes = ["K", "L", "M", "N", "O"], element = "null", power = 60, rarity = 3, class = "standard", family = 17, subfamily = 2, library = 38, flags = 0x01 }
 "ratton1" = { id = 0x03a, name = "Ratton1", codes = ["A", "B", "C", "D", "E"], element = "null", power = 80, rarity = 0, class = "standard", family = 23, subfamily = 3, library = 39, flags = 0x01 }
 "ratton2" = { id = 0x03b, name = "Ratton2", codes = ["F", "G", "H", "I", "J"], element = "null", power = 100, rarity = 1, class = "standard", family = 23, subfamily = 4, library = 40, flags = 0x01 }
 "ratton3" = { id = 0x03c, name = "Ratton3", codes = ["K", "L", "M", "N", "O"], element = "null", power = 120, rarity = 2, class = "standard", family = 23, subfamily = 5, library = 41, flags = 0x01 }
@@ -55,6 +58,9 @@
 "z-raton1" = { id = 0x0ce, name = "Z-Raton1", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 4, library = 255, flags = 0x00 }
 "z-raton2" = { id = 0x0cf, name = "Z-Raton2", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 5, library = 255, flags = 0x00 }
 "z-raton3" = { id = 0x0d0, name = "Z-Raton3", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 6, library = 255, flags = 0x00 }
+"z-arrow" = { id = 0x0d1, name = "Z-Arrow", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 7, library = 255, flags = 0x00 }
+"z-spear" = { id = 0x0d2, name = "Z-Spear", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 8, library = 255, flags = 0x00 }
+"z-lance" = { id = 0x0d3, name = "Z-Lance", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 9, library = 255, flags = 0x00 }
 "o-canon1" = { id = 0x0d4, name = "O-Canon1", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 10, library = 255, flags = 0x00 }
 "o-canon2" = { id = 0x0d5, name = "O-Canon2", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 11, library = 255, flags = 0x00 }
 "o-canon3" = { id = 0x0d6, name = "O-Canon3", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 12, library = 255, flags = 0x00 }
@@ -62,6 +68,9 @@
 "o-raton1" = { id = 0x0d8, name = "O-Raton1", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 14, library = 255, flags = 0x00 }
 "o-raton2" = { id = 0x0d9, name = "O-Raton2", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 15, library = 255, flags = 0x00 }
 "o-raton3" = { id = 0x0da, name = "O-Raton3", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 16, library = 255, flags = 0x00 }
+"o-arrow" = { id = 0x0db, name = "O-Arrow", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 17, library = 255, flags = 0x00 }
+"o-spear" = { id = 0x0dc, name = "O-Spear", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 18, library = 255, flags = 0x00 }
+"o-lance" = { id = 0x0dd, name = "O-Lance", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 19, library = 255, flags = 0x00 }
 "b-bomb" = { id = 0x0de, name = "B-Bomb", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 0, library = 255, flags = 0x00 }
 "b-sword" = { id = 0x0df, name = "B-Sword", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 1, library = 255, flags = 0x00 }
 "b-wave" = { id = 0x0e0, name = "B-Wave", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 2, library = 255, flags = 0x00 }

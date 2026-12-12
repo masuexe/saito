@@ -1,6 +1,7 @@
 --!strict
 -- Scan ordered recipes longest first so a five-code Omega beats its Zeta prefix.
 
+local arrows = require("./arrow")
 local bombs = require("./bomb")
 local cannons = require("./cannon")
 local rattons = require("./ratton")
@@ -79,19 +80,25 @@ return {
     ["z-raton1"] = timed(rattons.ratton1, 3, 13),
     ["z-raton2"] = timed(rattons.ratton2, 3, 16),
     ["z-raton3"] = timed(rattons.ratton3, 3, 19),
-    ["o-canon1"] = timed(cannons.cannon, 5, 22),
-    ["o-canon2"] = timed(cannons.hicannon, 5, 23),
-    ["o-canon3"] = timed(cannons["m-cannon"], 5, 24),
-    ["o-spread"] = timed(spread.spreader, 5, 25),
-    ["o-raton1"] = timed(rattons.ratton1, 5, 26),
-    ["o-raton2"] = timed(rattons.ratton2, 5, 27),
-    ["o-raton3"] = timed(rattons.ratton3, 5, 28),
-    ["b-bomb"] = beta(BOMB_TIERS, "B", 29),
-    ["b-sword"] = beta(SWORD_TIERS, "S", 30),
-    ["b-wave"] = beta(WAVE_TIERS, "C", 31),
-    ["s-bomb"] = sigma(BOMB_TIERS, "B", 32),
-    ["s-sword"] = sigma(SWORD_TIERS, "S", 38),
-    ["s-wave"] = sigma(WAVE_TIERS, "C", 44),
+    ["z-arrow"] = timed(arrows.triarrow, 3, 22),
+    ["z-spear"] = timed(arrows.trispear, 3, 25),
+    ["z-lance"] = timed(arrows.trilance, 3, 28),
+    ["o-canon1"] = timed(cannons.cannon, 5, 31),
+    ["o-canon2"] = timed(cannons.hicannon, 5, 32),
+    ["o-canon3"] = timed(cannons["m-cannon"], 5, 33),
+    ["o-spread"] = timed(spread.spreader, 5, 34),
+    ["o-raton1"] = timed(rattons.ratton1, 5, 35),
+    ["o-raton2"] = timed(rattons.ratton2, 5, 36),
+    ["o-raton3"] = timed(rattons.ratton3, 5, 37),
+    ["o-arrow"] = timed(arrows.triarrow, 5, 38),
+    ["o-spear"] = timed(arrows.trispear, 5, 39),
+    ["o-lance"] = timed(arrows.trilance, 5, 40),
+    ["b-bomb"] = beta(BOMB_TIERS, "B", 41),
+    ["b-sword"] = beta(SWORD_TIERS, "S", 42),
+    ["b-wave"] = beta(WAVE_TIERS, "C", 43),
+    ["s-bomb"] = sigma(BOMB_TIERS, "B", 44),
+    ["s-sword"] = sigma(SWORD_TIERS, "S", 50),
+    ["s-wave"] = sigma(WAVE_TIERS, "C", 56),
     ["pwr-canon"] = {
         codes = {},
         element = "null",
@@ -107,7 +114,7 @@ return {
         dimming = pwr_canon,
         program_advances = {
             {
-                order = 50,
+                order = 62,
                 coded_sequence = {
                     { chip = spread.shotgun, code = "K" },
                     { chip = spread.crossgun, code = "K" },
