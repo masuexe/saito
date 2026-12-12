@@ -608,3 +608,166 @@ fn remobit_patrols_from_the_back_and_stops_when_its_relay_is_destroyed() {
         }
     }
 }
+
+#[test]
+fn drain_steals_once_in_the_casting_row_then_returns_the_caller() {
+    for side in 0..2 {
+        for (chip, damage) in [("drain1", 50), ("drain2", 70), ("drain3", 90)] {
+            for miss in [false, true] {
+                let mut b = deal(chip, side);
+                let user = b.player(side as u8).unwrap();
+                let victim = b.player(1 - side as u8).unwrap();
+                let x = b.objects.get(user).panel.x;
+                b.objects.get_mut(user).hp = 650;
+                if miss {
+                    advance(&mut b, 1 - side, keys::DOWN, 15);
+                }
+                advance(&mut b, side, keys::A, 270);
+                let damage = if miss { 0 } else { damage };
+                assert_eq!(b.objects.get(user).hp, 650 + damage, "{chip}");
+                assert_eq!(b.objects.get(victim).hp, 1000 - damage, "{chip}");
+                assert_eq!(b.objects.get(user).panel.x, x);
+                assert!(b.visible_to(user, side as u8));
+                assert!(visible_sprites(&b, "mosquito").is_empty());
+            }
+        }
+    }
+}
+
+#[test]
+fn cloud_sweeps_the_locked_column_until_it_expires_or_is_replaced() {
+    for side in 0..2 {
+        for (chip, damage) in [("cloud", 30), ("cloudier", 50), ("cloudest", 100)] {
+            let mut b = deal(chip, side);
+            let victim = b.player(1 - side as u8).unwrap();
+            advance(&mut b, side, keys::A, 205);
+            let cloud = physical(&b, "cloud")[0];
+            assert_eq!(b.objects.get(cloud).panel.x, b.objects.get(victim).panel.x);
+            let mut replaced = b.clone();
+            play_chip(&mut replaced, side, "candle3", 190);
+            assert!(visible_sprites(&replaced, "cloud").is_empty());
+            assert_eq!(physical(&replaced, "candle").len(), 1);
+            advance(&mut b, side, 0, 300);
+            let lost = 1000 - b.objects.get(victim).hp;
+            assert!(lost >= damage && lost % damage == 0, "{chip} dealt {lost}");
+            assert!(visible_sprites(&b, "cloud").is_empty());
+        }
+    }
+}
+
+#[test]
+fn snake_egg_hatches_on_free_ground_and_can_enter_the_victims_panel() {
+    for side in 0..2 {
+        for (chip, damage) in [("snakegg1", 130), ("snakegg2", 140), ("snakegg3", 150)] {
+            let mut b = deal(chip, side);
+            let victim = b.player(1 - side as u8).unwrap();
+            for x in if side == 0 { 4..=6 } else { 1..=3 } {
+                for y in 1..=3 {
+                    if y != 2 || x == [6, 1][side] {
+                        b.set_panel_type(x, y, b.content.rules().panels.roles.broken);
+                    }
+                }
+            }
+            let mut egg = false;
+            let mut saw_fire = false;
+            for i in 0..270 {
+                fight_tick_on_side(&mut b, side, if i == 0 { keys::A } else { 0 });
+                if let Some(&o) = visible_sprites(&b, "snake-egg").first() {
+                    assert_eq!(b.objects.get(o).panel.x, [4, 3][side]);
+                    egg = true;
+                }
+                saw_fire |= !visible_sprites(&b, "fire-tower").is_empty();
+            }
+            assert!(egg);
+            assert_eq!(saw_fire, chip == "snakegg3");
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage, "{chip} {side}");
+            advance(&mut b, 1 - side, keys::RIGHT, 24);
+            assert_eq!(b.objects.get(victim).panel.x, [4, 3][side]);
+            let drain = if chip == "snakegg2" { 10 } else { 0 };
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage - drain);
+            assert!(visible_sprites(&b, "snake").is_empty());
+        }
+    }
+}
+
+#[test]
+fn dynamite_scans_its_entire_ray_and_an_early_kill_disarms_it() {
+    for side in 0..2 {
+        for (chip, damage) in [("dynamyt1", 100), ("dynamyt2", 120), ("dynamyt3", 150)] {
+            let mut b = deal(chip, side);
+            let victim = b.player(1 - side as u8).unwrap();
+            if chip == "dynamyt3" {
+                advance(&mut b, side, keys::RIGHT, 18);
+            }
+            advance(&mut b, side, keys::A, 265);
+            if chip != "dynamyt1" {
+                assert_eq!(physical(&b, "dynamite").len(), 1);
+                assert_eq!(b.objects.get(victim).hp, 1000);
+                let mut disarmed = b.clone();
+                play_chip(&mut disarmed, 1 - side, "cannon", 110);
+                assert!(visible_sprites(&disarmed, "dynamite").is_empty());
+                assert_eq!(disarmed.objects.get(victim).hp, 1000);
+                advance(&mut b, 1 - side, keys::UP, 20);
+                assert_eq!(b.objects.get(victim).hp, 1000);
+                advance(&mut b, 1 - side, keys::RIGHT, 85);
+            }
+            assert!(visible_sprites(&b, "dynamite").is_empty());
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage, "{chip} {side}");
+        }
+    }
+}
+
+#[test]
+fn lockon_bursts_follow_the_cursor_one_shot_behind_and_end_with_the_turret() {
+    for side in 0..2 {
+        let mut times = Vec::new();
+        for (chip, damage) in [("lockon1", 10), ("lockon2", 15), ("lockon3", 20)] {
+            let mut b = deal(chip, side);
+            let victim = b.player(1 - side as u8).unwrap();
+            for t in 0..420 {
+                fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+                if !visible_sprites(&b, "machine-gun").is_empty() {
+                    times.push(t);
+                    break;
+                }
+            }
+            assert_eq!(physical(&b, "turret").len(), 1);
+            assert_eq!(visible_sprites(&b, "reticle").len(), 1);
+            assert_eq!(b.objects.get(victim).hp, 1000);
+            let mut dodge = b.clone();
+            let mut replaced = b.clone();
+            play_chip(&mut replaced, side, "dynamyt2", 270);
+            for name in ["reticle", "turret", "machine-gun"] {
+                assert!(visible_sprites(&replaced, name).is_empty(), "{name}");
+            }
+            assert_eq!(replaced.objects.get(victim).hp, 1000);
+            assert_eq!(physical(&replaced, "dynamite").len(), 1);
+            advance(&mut dodge, 1 - side, keys::UP, 16);
+            assert_eq!(dodge.objects.get(victim).hp, 1000);
+            advance(&mut dodge, 1 - side, 0, 110);
+            assert_eq!(
+                dodge.objects.get(victim).hp,
+                1000 - 9 * damage,
+                "{chip} moved {side}"
+            );
+            let mut hits = Vec::new();
+            for t in 0..128 {
+                let before = b.objects.get(victim).hp;
+                fight_tick(&mut b, 0);
+                if b.objects.get(victim).hp != before {
+                    hits.push(t);
+                    assert_eq!(b.objects.get(victim).hp, before - damage);
+                }
+            }
+            assert_eq!(hits.len(), 10, "{chip} {side} hits at {hits:?}");
+            assert!(hits.windows(2).all(|w| w[1] - w[0] == 10));
+            play_chip(&mut b, 1 - side, "cannon", 320);
+            assert!(visible_sprites(&b, "turret").is_empty());
+            assert!(visible_sprites(&b, "reticle").is_empty());
+            assert_eq!(b.objects.get(victim).hp, 1000 - 10 * damage);
+        }
+        assert_eq!(times.len(), 3);
+        assert_eq!(times[0] - times[1], 3);
+        assert_eq!(times[1] - times[2], 3);
+    }
+}

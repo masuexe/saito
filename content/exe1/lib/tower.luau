@@ -130,6 +130,20 @@ tower_kind = new.kind {
     end,
 }
 
+function tower.spawn(me: Object, x: number, y: number, element: number, damage: number, steps: number)
+    if not field.valid(x, y) then
+        return
+    end
+    local o = battle.spawn(tower_kind, Vec3.zero)
+    if o then
+        o.alliance = me.alliance
+        o.flip = bit32.bxor(me.alliance, 1)
+        o.panel_x, o.panel_y = x, y
+        local s = o.state :: TowerState
+        s.damage, s.element, s.steps_left = damage, element, steps
+    end
+end
+
 type ActionState = { timer: number, fired: boolean }
 
 function tower.action(spec: Spec): Action
@@ -152,20 +166,7 @@ function tower.action(spec: Spec): Action
             if not s.fired and s.timer >= 8 then
                 s.fired = true
                 local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                local sx = me.panel_x + me.facing
-                if sx >= 1 and sx <= 6 then
-                    local o = battle.spawn(tower_kind, Vec3.zero)
-                    if o then
-                        o.alliance = me.alliance
-                        o.flip = bit32.bxor(me.alliance, 1)
-                        o.panel_x = sx
-                        o.panel_y = me.panel_y
-                        local os = o.state :: TowerState
-                        os.damage = damage
-                        os.element = elem_num
-                        os.steps_left = 4
-                    end
-                end
+                tower.spawn(me, me.panel_x + me.facing, me.panel_y, elem_num, damage, 4)
             end
             if s.timer >= 24 then
                 me.related1 = nil

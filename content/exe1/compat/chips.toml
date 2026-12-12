@@ -46,11 +46,17 @@
 "thunder1" = { id = 0x02c, name = "Thunder1", codes = ["A", "E", "G", "H", "S"], element = "elec", power = 90, rarity = 0, class = "standard", family = 25, subfamily = 0, library = 48, flags = 0x01 }
 "thunder2" = { id = 0x02d, name = "Thunder2", codes = ["B", "C", "F", "I", "L"], element = "elec", power = 120, rarity = 1, class = "standard", family = 25, subfamily = 1, library = 49, flags = 0x01 }
 "thunder3" = { id = 0x02e, name = "Thunder3", codes = ["D", "F", "G", "K", "N"], element = "elec", power = 150, rarity = 2, class = "standard", family = 25, subfamily = 2, library = 50, flags = 0x01 }
+"snakegg1" = { id = 0x031, name = "Snakegg1", codes = ["B", "E", "G", "M", "N"], element = "wood", power = 130, rarity = 0, class = "standard", family = 13, subfamily = 36, library = 57, flags = 0x01 }
+"snakegg2" = { id = 0x032, name = "Snakegg2", codes = ["C", "E", "H", "N", "P"], element = "elec", power = 140, rarity = 1, class = "standard", family = 13, subfamily = 37, library = 58, flags = 0x01 }
+"snakegg3" = { id = 0x033, name = "Snakegg3", codes = ["A", "C", "F", "L", "S"], element = "fire", power = 150, rarity = 2, class = "standard", family = 13, subfamily = 38, library = 59, flags = 0x01 }
 "hammer" = { id = 0x034, name = "Hammer", codes = ["A", "F", "I", "M", "Q"], element = "null", power = 100, rarity = 1, class = "standard", family = 18, subfamily = 0, library = 66, flags = 0x01 }
 "bodyburn" = { id = 0x037, name = "BodyBurn", codes = ["E", "F", "K", "M", "N"], element = "fire", power = 100, rarity = 3, class = "standard", family = 27, subfamily = 0, library = 63, flags = 0x01 }
 "ratton1" = { id = 0x03a, name = "Ratton1", codes = ["A", "B", "C", "D", "E"], element = "null", power = 80, rarity = 0, class = "standard", family = 23, subfamily = 3, library = 39, flags = 0x01 }
 "ratton2" = { id = 0x03b, name = "Ratton2", codes = ["F", "G", "H", "I", "J"], element = "null", power = 100, rarity = 1, class = "standard", family = 23, subfamily = 4, library = 40, flags = 0x01 }
 "ratton3" = { id = 0x03c, name = "Ratton3", codes = ["K", "L", "M", "N", "O"], element = "null", power = 120, rarity = 2, class = "standard", family = 23, subfamily = 5, library = 41, flags = 0x01 }
+"lockon1" = { id = 0x03d, name = "Lockon1", codes = ["C", "D", "H", "I", "L"], element = "null", power = 10, rarity = 0, class = "standard", family = 13, subfamily = 42, library = 98, flags = 0x01 }
+"lockon2" = { id = 0x03e, name = "Lockon2", codes = ["B", "E", "G", "H", "M"], element = "null", power = 15, rarity = 1, class = "standard", family = 13, subfamily = 43, library = 99, flags = 0x01 }
+"lockon3" = { id = 0x03f, name = "Lockon3", codes = ["A", "D", "K", "N", "O"], element = "null", power = 20, rarity = 2, class = "standard", family = 13, subfamily = 44, library = 100, flags = 0x01 }
 "x-panel1" = { id = 0x040, name = "X-Panel1", codes = ["B", "D", "G", "L", "S"], element = "null", power = 0, rarity = 1, class = "standard", family = 11, subfamily = 0, library = 64, flags = 0x00 }
 "x-panel3" = { id = 0x041, name = "X-Panel3", codes = ["B", "D", "G", "L", "S"], element = "null", power = 0, rarity = 2, class = "standard", family = 11, subfamily = 1, library = 65, flags = 0x00 }
 "recov10" = { id = 0x043, name = "Recov10", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, class = "standard", family = 12, subfamily = 0, library = 69, flags = 0x00 }
@@ -71,6 +77,9 @@
 "fireaura" = { id = 0x056, name = "FireAura", codes = ["B", "G", "I", "N", "T"], element = "fire", power = 0, rarity = 2, class = "standard", family = 10, subfamily = 6, library = 125, flags = 0x00 }
 "woodaura" = { id = 0x057, name = "WoodAura", codes = ["C", "F", "J", "O", "Q"], element = "wood", power = 0, rarity = 3, class = "standard", family = 10, subfamily = 7, library = 126, flags = 0x00 }
 "repair" = { id = 0x058, name = "Repair", codes = ["A", "G", "H", "K", "S"], element = "null", power = 0, rarity = 0, class = "standard", family = 13, subfamily = 2, library = 82, flags = 0x00 }
+"cloud" = { id = 0x05b, name = "Cloud", codes = ["B", "G", "H", "O", "R"], element = "aqua", power = 30, rarity = 0, class = "standard", family = 13, subfamily = 16, library = 86, flags = 0x01 }
+"cloudier" = { id = 0x05c, name = "Cloudier", codes = ["A", "D", "I", "M", "P"], element = "aqua", power = 50, rarity = 1, class = "standard", family = 13, subfamily = 17, library = 87, flags = 0x01 }
+"cloudest" = { id = 0x05d, name = "Cloudest", codes = ["C", "F", "J", "K", "O"], element = "aqua", power = 100, rarity = 2, class = "standard", family = 13, subfamily = 18, library = 88, flags = 0x01 }
 "icecube" = { id = 0x05e, name = "IceCube", codes = ["A", "C", "I", "L", "M"], element = "aqua", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 3, library = 105, flags = 0x00 }
 "rockcube" = { id = 0x05f, name = "RockCube", codes = ["B", "E", "G", "M", "O"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 4, library = 106, flags = 0x00 }
 "timebom1" = { id = 0x061, name = "TimeBom1", codes = ["E", "G", "J", "L", "Q"], element = "null", power = 80, rarity = 1, class = "standard", family = 13, subfamily = 5, library = 83, flags = 0x01 }
@@ -95,6 +104,9 @@
 "candle3" = { id = 0x075, name = "Candle3", codes = ["A", "D", "H", "K", "M"], element = "null", power = 0, rarity = 3, class = "standard", family = 13, subfamily = 23, library = 103, flags = 0x00 }
 "slogauge" = { id = 0x076, name = "SloGauge", codes = ["H", "K", "N", "O", "Q"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 24, library = 111, flags = 0x00 }
 "fstgauge" = { id = 0x077, name = "FstGauge", codes = ["A", "C", "E", "L", "N"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 25, library = 112, flags = 0x00 }
+"drain1" = { id = 0x079, name = "Drain1", codes = ["A", "B", "D", "K", "O"], element = "null", power = 50, rarity = 1, class = "standard", family = 13, subfamily = 33, library = 60, flags = 0x01 }
+"drain2" = { id = 0x07a, name = "Drain2", codes = ["A", "C", "H", "N", "T"], element = "null", power = 70, rarity = 1, class = "standard", family = 13, subfamily = 34, library = 61, flags = 0x01 }
+"drain3" = { id = 0x07b, name = "Drain3", codes = ["A", "E", "F", "L", "Q"], element = "null", power = 90, rarity = 2, class = "standard", family = 13, subfamily = 35, library = 62, flags = 0x01 }
 "mine1" = { id = 0x07c, name = "Mine1", codes = ["G", "H", "M", "N", "P"], element = "null", power = 160, rarity = 1, class = "standard", family = 13, subfamily = 13, library = 89, flags = 0x01 }
 "mine2" = { id = 0x07d, name = "Mine2", codes = ["C", "E", "G", "J", "L"], element = "null", power = 180, rarity = 2, class = "standard", family = 13, subfamily = 14, library = 90, flags = 0x01 }
 "mine3" = { id = 0x07e, name = "Mine3", codes = ["A", "B", "O", "R", "T"], element = "null", power = 200, rarity = 3, class = "standard", family = 13, subfamily = 15, library = 91, flags = 0x01 }
@@ -110,6 +122,9 @@
 "muramasa" = { id = 0x088, name = "Muramasa", codes = ["C", "E", "G", "J", "K"], element = "null", power = 0, rarity = 4, class = "standard", family = 3, subfamily = 9, library = 22, flags = 0x00 }
 "dropdown" = { id = 0x089, name = "Dropdown", codes = ["A", "B", "O", "R", "T"], element = "null", power = 0, rarity = 4, class = "standard", family = 13, subfamily = 11, library = 116, flags = 0x00 }
 "popup" = { id = 0x08a, name = "Popup", codes = ["C", "D", "H", "K", "N"], element = "null", power = 0, rarity = 4, class = "standard", family = 13, subfamily = 12, library = 117, flags = 0x00 }
+"dynamyt1" = { id = 0x08b, name = "Dynamyt1", codes = ["B", "G", "O", "Q", "S"], element = "null", power = 100, rarity = 2, class = "standard", family = 13, subfamily = 39, library = 92, flags = 0x01 }
+"dynamyt2" = { id = 0x08c, name = "Dynamyt2", codes = ["A", "C", "K", "M", "N"], element = "null", power = 120, rarity = 2, class = "standard", family = 13, subfamily = 40, library = 93, flags = 0x01 }
+"dynamyt3" = { id = 0x08d, name = "Dynamyt3", codes = ["G", "K", "M", "O", "P"], element = "null", power = 150, rarity = 2, class = "standard", family = 13, subfamily = 41, library = 94, flags = 0x01 }
 "anubis" = { id = 0x08e, name = "Anubis", codes = ["C", "L", "N", "Q", "T"], element = "null", power = 0, rarity = 4, class = "standard", family = 13, subfamily = 19, library = 104, flags = 0x00 }
 "ironshld" = { id = 0x091, name = "IronShld", codes = ["A", "B", "O", "R", "T"], element = "null", power = 0, rarity = 1, class = "standard", family = 24, subfamily = 0, library = 68, flags = 0x00 }
 "leafshld" = { id = 0x092, name = "LeafShld", codes = ["C", "D", "F", "K", "Q"], element = "wood", power = 0, rarity = 2, class = "standard", family = 10, subfamily = 8, library = 123, flags = 0x00 }

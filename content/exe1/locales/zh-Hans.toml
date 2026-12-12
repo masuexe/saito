@@ -816,3 +816,78 @@ description = "在敌方区域随机埋下一枚隐形地雷。"
 name = "毒神像"
 long_name = "毒神像"
 description = "放置毒神像，持续削减对手的HP。"
+
+[chips.snakegg1]
+name = "蛇蛋1"
+long_name = "蛇蛋1"
+description = "木属性小蛇在敌方区域跳跃攻击。"
+
+[chips.snakegg2]
+name = "蛇蛋2"
+long_name = "蛇蛋2"
+description = "电蛇命中后，敌人每移动一步损失10点HP。"
+
+[chips.snakegg3]
+name = "蛇蛋3"
+long_name = "蛇蛋3"
+description = "火属性小蛇在敌方区域跳跃并留下火焰。"
+
+[chips.lockon1]
+name = "锁定1"
+long_name = "锁定1"
+description = "放置炮台，锁定一个格子后连射十次。"
+
+[chips.lockon2]
+name = "锁定2"
+long_name = "锁定2"
+description = "放置炮台，锁定一个格子后连射十次。"
+
+[chips.lockon3]
+name = "锁定3"
+long_name = "锁定3"
+description = "放置炮台，锁定一个格子后连射十次。"
+
+[chips.cloud]
+name = "雨云"
+long_name = "雨云"
+description = "雨云沿对手所在的列来回降雨。"
+
+[chips.cloudier]
+name = "大雨云"
+long_name = "大雨云"
+description = "雨云沿对手所在的列快速降雨。"
+
+[chips.cloudest]
+name = "暴雨云"
+long_name = "暴雨云"
+description = "雨云沿对手所在的列降下暴雨。"
+
+[chips.drain1]
+name = "吸血1"
+long_name = "吸血1"
+description = "沿当前行冲刺，命中对手时吸收HP。"
+
+[chips.drain2]
+name = "吸血2"
+long_name = "吸血2"
+description = "沿当前行冲刺，命中对手时吸收HP。"
+
+[chips.drain3]
+name = "吸血3"
+long_name = "吸血3"
+description = "沿当前行冲刺，命中对手时吸收HP。"
+
+[chips.dynamyt1]
+name = "炸药1"
+long_name = "炸药1"
+description = "在前方放置向前直线爆炸的炸药。"
+
+[chips.dynamyt2]
+name = "炸药2"
+long_name = "炸药2"
+description = "在前方放置向斜前方爆炸的炸药。"
+
+[chips.dynamyt3]
+name = "炸药3"
+long_name = "炸药3"
+description = "在前方放置向上下两侧爆炸的炸药。"

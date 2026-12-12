@@ -71,6 +71,17 @@ mine-blast = "01-0a"
 candle = "00-ad"
 anubis = "00-b1"
 remobit = "00-4b"
+cloud = "00-90"
+rain = "00-91"
+snake-egg = "00-bf"
+snake = "00-be"
+dynamite = "00-c1"
+fuse = "00-c2"
+turret = "00-52"
+reticle = "00-8f"
+machine-gun = "01-0b"
+lockon-hit = "01-13"
+mosquito = "00-c0"
 
 [sounds]
 title-screen = 0x00
@@ -139,6 +150,12 @@ bomb-count = 0x8a
 bomb-alarm = 0x8b
 mine = 0xb1
 remobit = 0xbb
+cloud = 0x9a
+rain = 0x9b
+snake = 0xaf
+lockon = 0x98
+reticle = 0xe2
+machine-gun = 0xe0
 
 [backgrounds]
 comp = 0

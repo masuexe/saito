@@ -9,7 +9,7 @@ local sparks = require("./sparks")
 local elements = { sparks.plain, sparks.fire, sparks.aqua, sparks.elec, sparks.wood }
 local strike = {}
 
-function strike.panel(owner: Object, x: number, y: number, damage: number, element: number, modifier: number, kind: CollisionType?, spark: Spark?)
+function strike.panel(owner: Object, x: number, y: number, damage: number, element: number, modifier: number, kind: CollisionType?, spark: Spark?, status: Status?)
     if not field.valid(x, y) then
         return
     end
@@ -17,7 +17,7 @@ function strike.panel(owner: Object, x: number, y: number, damage: number, eleme
         panel_x = x, panel_y = y, z = 0, region = regions.single,
         element = element, hit_effect = spark or elements[element + 1],
         target = collision.ally_and_obstacle, self_type = kind or collision.attack,
-        damage = damage, hit_mod = modifier,
+        damage = damage, hit_mod = modifier, status = status,
     }, owner.run_while_dimmed)
 end
 
