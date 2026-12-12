@@ -20,3 +20,26 @@ test("moderated build can open an invite, exchange signaling and release a slot"
 	assert.equal((await host.next("peer")).present, false);
 	assert.equal((await join("d").next("welcome")).role, "join");
 });
+
+test("reconnect preserves signaling after a socket replacement and supplies both ICE configurations", async t => {
+	const { connect } = await start(t, { TURN_URLS: "turn:localhost:3478", TURN_SECRET: "integration-test" });
+	const route = "/reconnect/" + "a".repeat(32) + "?v=1&peer=";
+	const first = connect(route + "x");
+	assert.equal((await first.next("welcome")).peer, false);
+	const second = connect(route + "y");
+	const joined = await second.next("welcome");
+	const present = await first.next("peer");
+	assert.equal(joined.peer, true);
+	assert.equal(present.present, true);
+	for (const message of [present, joined]) {
+		assert.deepEqual(message.iceServers.at(-1).urls, ["turn:localhost:3478"]);
+		assert.ok(message.iceServers.at(-1).credential);
+	}
+	const replacement = connect(route + "x");
+	assert.equal((await replacement.next("welcome")).peer, true);
+	assert.equal((await second.next("peer")).present, true);
+	second.send({ type: "signal", data: "after reconnect" });
+	assert.equal((await replacement.next("signal")).data, "after reconnect");
+	await second.sync();
+	assert.ok(!second.queue.some(m => m.type === "peer" && !m.present));
+});
