@@ -841,9 +841,9 @@ impl Shell {
             b.mic.set_armed(false);
             b.mic_error_logged = false;
         }
-        // (A party battle's switches, Quick-Shout, Modern, and B+← are handled before advancing; the battle's GBA buttons alone go on.)
-        let gba_held = held & !(crate::input::SHOUT | crate::input::MODERN | crate::input::BACK_SPECIAL);
-        let buttons = b.party.take_switches(&mut b.stage.player, b.viewer, gba_held);
+        // (A party battle's switches, Quick-Shout, Modern, and B+← are handled before advancing; the game's held buttons go on.)
+        let game_held = held & !(crate::input::SHOUT | crate::input::MODERN | crate::input::BACK_SPECIAL);
+        let buttons = b.party.take_switches(&mut b.stage.player, b.viewer, game_held);
         let ran = b.stage.advance(now, buttons, &mut self.keys.pressed);
         b.flush_abd_rounds(false);
         let ticks = Some(ran);

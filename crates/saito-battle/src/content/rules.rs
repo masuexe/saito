@@ -298,6 +298,9 @@ pub struct HitMarkerSteps {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EffectsRules {
+    /// X and Y are ordinary battle buttons in games that opt in.
+    #[serde(default)]
+    pub extra_buttons: bool,
     /// What the camera shake draws its jitter from.
     pub shake: ShakeRule,
     /// A hit spark steps its sprite once as it starts (EXE6's
@@ -1466,6 +1469,8 @@ pub struct IntakeRules {
     pub paralyze_clears_flash: bool,
     /// When absent, any press shortens freeze by one tick.
     pub freeze_mash: Option<FreezeMash>,
+    /// Divisor applied once to the combined, post-armor hit while IronBody is active.
+    pub iron_body_divisor: Option<std::num::NonZeroU8>,
     /// Whether any hit/flinch ends timed submerged (`true` in EXE4–6; `false` in EXE3 Mole).
     pub hit_ends_submerged: bool,
     /// Whether element-5 direct/poison damage (`element_damage[5]`: poison gas & poison panels)

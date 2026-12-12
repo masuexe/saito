@@ -38,7 +38,7 @@ use crate::game::{Enhancements, Graphics, Loaded, VectorFont};
 use crate::preload::Late;
 use crate::session::Session;
 use saito_audio::BattleAudio;
-use saito_battle::{Battle, BattleResult};
+use saito_battle::{Battle, BattleResult, input::keys};
 use saito_render::vfont::TextRenderer;
 use saito_render::{Frame, Renderer};
 use std::sync::Arc;
@@ -754,14 +754,17 @@ impl Player {
             let (eff, next) = self.assist.plan_tick(
                 &self.session.battle,
                 local_side,
-                buttons & 0x3FF,
+                buttons & keys::GBA,
                 self.modern_down,
                 self.back_special_down,
             );
             (eff, Some(next))
         } else {
-            (buttons & 0x3FF, None)
+            (buttons & keys::GBA, None)
         };
+        // Assist maps the ten common buttons. Pass any extra buttons
+        // through untouched, only when the game uses them.
+        let eff_buttons = eff_buttons | (buttons & keys::EXTRA & self.session.battle.button_mask());
         let input = saito_battle::PlayerTick { held: eff_buttons, switch_to: self.switch, mic_tier: self.shout, choice: self.choice };
         if !self.session.step(input) {
             return false;

@@ -179,6 +179,8 @@ fn key_bit(k: Key) -> u16 {
     match k {
         Key::A => keys::A,
         Key::B => keys::B,
+        Key::X => keys::X,
+        Key::Y => keys::Y,
         Key::Select => keys::SELECT,
         Key::Start => keys::START,
         Key::Right => keys::RIGHT,

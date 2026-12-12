@@ -1,7 +1,7 @@
 //! Player input as the engine consumes it.
 
 
-/// GBA button bits (KEYINPUT order).
+/// GBA buttons in KEYINPUT order, plus the two DS face buttons.
 pub mod keys {
     pub const A: u16 = 1 << 0;
     pub const B: u16 = 1 << 1;
@@ -13,13 +13,19 @@ pub mod keys {
     pub const DOWN: u16 = 1 << 7;
     pub const R: u16 = 1 << 8;
     pub const L: u16 = 1 << 9;
-    /// Bits the game always sets in a live input word (it uses them to tell
+    pub const GBA: u16 = 0x03FF;
+    // The same physical controls as the app's party switches. The two
+    // uses are exclusive, and a party switch travels as its own request.
+    pub const Y: u16 = 1 << 14;
+    pub const X: u16 = 1 << 15;
+    pub const EXTRA: u16 = Y | X;
+    /// Bits outside the live buttons are set in a packet (to tell
     /// a real packet from an empty one).
     pub const PRESENT: u16 = 0xFC00;
 }
 
 /// A key's bit by its name ("a", "b", "select", "start", "right", "left",
-/// "up", "down", "r", "l"): what a script names keys by.
+/// "up", "down", "r", "l", "x", "y"): what a script names keys by.
 pub fn key_named(name: &str) -> Option<u16> {
     Some(match name {
         "a" => keys::A,
@@ -32,6 +38,8 @@ pub fn key_named(name: &str) -> Option<u16> {
         "down" => keys::DOWN,
         "r" => keys::R,
         "l" => keys::L,
+        "x" => keys::X,
+        "y" => keys::Y,
         _ => return None,
     })
 }
@@ -213,7 +221,7 @@ const _: () = assert!(ScreenChoice::CODES <= 1 << 6);
 /// What one player contributes to a tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct PlayerTick {
-    /// The buttons the player holds on this tick (GBA bits, 0..=0x3FF),
+    /// The buttons the player holds on this tick ([`keys::GBA`] and optionally [`keys::EXTRA`]),
     /// which the fight reads. Their custom screen takes their choices
     /// instead (`choice`); the fight's record still takes the buttons
     /// through it, so a button held across the screen's close isn't a new
@@ -270,7 +278,8 @@ impl PlayerTick {
     /// low ten bits, the switch request in bits 10 and 11 (the member plus
     /// one, 0 none), the microphone tier (`0..=3`) in bits 12 and 13, and the
     /// screen's choice's number ([`ScreenChoice::code`], 0 none) in bits 14
-    /// to 19: 20 bits ([`PlayerTick::WORD_BITS`]).
+    /// to 19, then Y and X in bits 20 and 21. Without the extra buttons
+    /// the word remains byte-for-byte compatible with prior replays.
     pub const fn word(self) -> u32 {
         let switch = match self.switch_to {
             Some(m) => (m as u32 & 3) + 1,
@@ -280,22 +289,23 @@ impl PlayerTick {
             Some(c) => c.code(),
             None => 0,
         };
-        (self.held as u32 & 0x3FF)
+        (self.held & keys::GBA) as u32
             | (switch & 3) << 10
             | ((self.mic_tier as u32) & 3) << 12
             | (choice & 0x3F) << 14
+            | ((self.held & keys::EXTRA) as u32) << 6
     }
 
     /// The bits a word ([`PlayerTick::word`]) uses, from its lowest.
-    pub const WORD_BITS: u32 = 20;
+    pub const WORD_BITS: u32 = 22;
 
     /// The tick a word ([`PlayerTick::word`]) holds; a choice's number
-    /// none has, and the bits past its 20, are ignored. (A word's switch
+    /// none has, and the bits past its 22, are ignored. (A word's switch
     /// field of 3 names member 2.)
     pub const fn from_word(word: u32) -> PlayerTick {
         let switch = (word >> 10) & 3;
         PlayerTick {
-            held: (word & 0x3FF) as u16,
+            held: (word as u16 & keys::GBA) | ((word >> 6) as u16 & keys::EXTRA),
             switch_to: if switch == 0 { None } else { Some(switch as u8 - 1) },
             mic_tier: ((word >> 12) & 3) as u8,
             choice: ScreenChoice::from_code((word >> 14) & 0x3F),
@@ -345,6 +355,8 @@ mod tests {
             PlayerTick::buttons(0),
             PlayerTick::buttons(0x3FF),
             t(keys::A, Some(0), 0, None),
+            t(keys::X | keys::L, Some(1), 3, Some(ScreenChoice::Ok)),
+            t(keys::Y | keys::B, None, 0, Some(ScreenChoice::Release(11))),
             t(keys::L, Some(2), 1, Some(ScreenChoice::Ok)),
             t(0, None, 2, Some(ScreenChoice::ChooseForm(4))),
             t(keys::A, None, 0, Some(ScreenChoice::Pick(11))),
@@ -360,8 +372,10 @@ mod tests {
         // A tick of buttons alone is its buttons: what every match and
         // replay before the party battle held.
         assert_eq!(PlayerTick::buttons(keys::A | keys::B).word(), (keys::A | keys::B) as u32);
-        // Every field at its most fills the word's 20 bits.
-        let most = t(0x3FF, Some(2), 3, ScreenChoice::from_code(ScreenChoice::CODES - 1));
+        assert_eq!(PlayerTick::buttons(keys::Y).word(), 1 << 20);
+        assert_eq!(PlayerTick::buttons(keys::X).word(), 1 << 21);
+        // Every field at its most fills the word's 22 bits.
+        let most = t(keys::GBA | keys::EXTRA, Some(2), 3, ScreenChoice::from_code(ScreenChoice::CODES - 1));
         assert_eq!(most.word() >> PlayerTick::WORD_BITS, 0);
         assert!(most.word() >= 1 << (PlayerTick::WORD_BITS - 1));
         assert_eq!(PlayerTick::mic_level(0), 0);

@@ -905,6 +905,8 @@ named_flags! {
     pub enum Key {
         A = "a",
         B = "b",
+        X = "x",
+        Y = "y",
         Select = "select",
         Start = "start",
         Right = "right",
