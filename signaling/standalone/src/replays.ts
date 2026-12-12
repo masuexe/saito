@@ -303,13 +303,12 @@ export class ReplayStore {
 				Array.isArray(payload.score) && payload.score.length === 2
 					? [clampInt(payload.score[0], 0, 99, 0), clampInt(payload.score[1], 0, 99, 0)]
 					: [0, 0];
-			const record: ReplayRecord = {
+			const record: Omit<ReplayRecord, "uploaded_at"> = {
 				id,
 				game,
 				engine,
 				content_hash: info.content_hash,
 				played_at: clampInt(payload.played_at, 0, nowSec + 3600, nowSec),
-				uploaded_at: nowSec,
 				names,
 				score,
 				rounds: info.rounds,

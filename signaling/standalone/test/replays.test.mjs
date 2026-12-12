@@ -106,3 +106,28 @@ test("truncated recordings do not enter the public feed", async t => {
 	for (const n of [1, 5, 12]) assert.equal((await db.save(id, replay.subarray(0, -n))).status, 400);
 	assert.equal((await db.save()).status, 201);
 });
+
+test("retention uses completion order when moderation reverses two uploads", async t => {
+	let release, started;
+	const waiting = new Promise(resolve => { started = resolve; });
+	const gate = new Promise(resolve => { release = resolve; });
+	const db = await start(t, folder(t), { maxCount: 1, moderateName: async name => {
+		if (name === "slow") {
+			started();
+			await gate;
+		}
+		return name;
+	} });
+	const slow = db.save(id, replay, "slow");
+	await waiting;
+	// Upload timestamps are stored in whole seconds.
+	await new Promise(resolve => setTimeout(resolve, 1050));
+	try {
+		assert.equal((await db.save(id + "1")).status, 201);
+	} finally {
+		release();
+	}
+	assert.equal((await slow).status, 201);
+	assert.equal((await db.get("/" + id)).status, 200);
+	assert.equal((await db.get("/" + id + "1")).status, 404);
+});
