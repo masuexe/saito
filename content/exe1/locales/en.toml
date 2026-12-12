@@ -1071,3 +1071,38 @@ description = "Three shadows aim at the enemy"
 name = "ShadoMn3"
 long_name = "ShadowManV3"
 description = "Three shadows aim at the enemy"
+
+[chips.magicman]
+name = "MagicMan"
+long_name = "MagicMan"
+description = "Stop at the first foe in the row"
+
+[chips.magicman2]
+name = "MagicMn2"
+long_name = "MagicManV2"
+description = "Stop at the first foe in the row"
+
+[chips.magicman3]
+name = "MagicMn3"
+long_name = "MagicManV3"
+description = "Stop at the first foe in the row"
+
+[chips.bombman]
+name = "BombMan"
+long_name = "BombMan"
+description = "Cross blast three panels ahead"
+
+[chips.bombman2]
+name = "BombMan2"
+long_name = "BombManV2"
+description = "Cross blast three panels ahead"
+
+[chips.bombman3]
+name = "BombMan3"
+long_name = "BombManV3"
+description = "Cross blast three panels ahead"
+
+[chips.bass]
+name = "Bass"
+long_name = "Bass"
+description = "A barrage across all three rows"

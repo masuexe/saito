@@ -430,4 +430,5 @@ return merge {
     require("@self/falling"),
     require("@self/lanes"),
     require("@self/shadows"),
+    require("@self/barrage"),
 }

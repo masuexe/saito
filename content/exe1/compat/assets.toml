@@ -107,6 +107,15 @@ pharo-coffin = "00-b0"
 pharo-beam = "00-8c"
 shadoman = "00-62"
 shuriken = "00-b3"
+magicman = "00-51"
+magic-circle = "00-a0"
+magic-orb = "00-a7"
+bombman = "00-5b"
+bombman-bomb = "00-ab"
+bombman-blast = "00-cc"
+bass = "00-6a"
+bass-shot = "00-cb"
+bass-aura = "00-c9"
 
 [sounds]
 title-screen = 0x00
@@ -185,6 +194,8 @@ fire-beam = 0x82
 skull = 0x81
 pharo-beam = 0x97
 shuriken = 0xb7
+magic-circle = 0xb6
+bombman-throw = 0x8e
 
 [backgrounds]
 comp = 0
