@@ -536,7 +536,7 @@ impl WatchSession {
     }
 
     pub fn extra_buttons(&self) -> bool {
-        self.viewer.as_ref().is_some_and(|v| v.battle().game_rules().effects.extra_buttons)
+        self.viewer.as_ref().is_some_and(|v| v.battle().game_rules().extra_buttons())
     }
 
     /// Current battle tick's input bitmasks ordered for the spectator's active view:

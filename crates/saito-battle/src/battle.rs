@@ -999,7 +999,7 @@ impl Battle {
 
     /// Held buttons this game reads, excluding packet markers and host controls.
     pub fn button_mask(&self) -> u16 {
-        if self.game_rules().effects.extra_buttons { keys::GBA | keys::EXTRA } else { keys::GBA }
+        if self.game_rules().extra_buttons() { keys::GBA | keys::EXTRA } else { keys::GBA }
     }
 
     /// The game's roles: what the framework uses (the flow's banners and

@@ -232,7 +232,7 @@ impl Tab for Navi {
                     weapons.push(StatLine { label: say.invoke_b_button(), value: source(words, bb).into(), added: Default::default() });
                 }
                 if let Some(bs) = &o.back_special {
-                    let label = if content.rules().effects.extra_buttons { "Y".into() } else { say.invoke_back_special() };
+                    let label = if content.rules().extra_buttons() { "Y".into() } else { say.invoke_back_special() };
                     weapons.push(StatLine { label, value: source(words, bs).into(), added: Default::default() });
                 }
             }

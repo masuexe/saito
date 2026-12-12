@@ -392,7 +392,7 @@ struct StatusSection {
     #[serde(default)]
     freeze_mash: Option<super::rules::FreezeMash>,
     #[serde(default)]
-    iron_body_divisor: Option<std::num::NonZeroU8>,
+    iron_body_divisor: super::rules::RuleExtension<Option<std::num::NonZeroU8>>,
     #[serde(default = "default_true")]
     hit_ends_submerged: bool,
     #[serde(default)]

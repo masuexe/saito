@@ -382,7 +382,7 @@ impl ReplayViewer {
 
     fn extra_buttons(&self) -> bool {
         match self {
-            ReplayViewer::Native(v) => v.battle().game_rules().effects.extra_buttons,
+            ReplayViewer::Native(v) => v.battle().game_rules().extra_buttons(),
             ReplayViewer::Wasm(v, _) => v.extra_buttons(),
         }
     }

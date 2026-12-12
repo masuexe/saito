@@ -5,6 +5,35 @@ use crate::field::PanelType;
 use super::flags::serde_flags;
 use serde::{Deserialize, Serialize};
 
+/// An opt-in extension to an existing rule table. The replay and lobby
+/// content hashes predate these fields. A game using the old behavior
+/// must contribute exactly the same bytes it did before the extension.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub(super) struct RuleExtension<T>(T);
+
+impl<T: std::hash::Hash + Default + PartialEq> std::hash::Hash for RuleExtension<T> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        if self.0 != T::default() {
+            self.0.hash(state);
+        }
+    }
+}
+
+#[test]
+fn disabled_extensions_preserve_the_original_content_hash() {
+    use crate::digest::stable_hash;
+    use std::num::NonZeroU8;
+    let original = stable_hash(&(12u8, 62u16, 77u8));
+    let with = |buttons: bool, divisor: Option<NonZeroU8>| {
+        stable_hash(&(12u8, RuleExtension(buttons), 62u16, RuleExtension(divisor), 77u8))
+    };
+    assert_eq!(with(false, None), original);
+    assert_ne!(with(true, None), original);
+    assert_ne!(with(false, NonZeroU8::new(4)), original);
+    assert_ne!(with(true, NonZeroU8::new(4)), with(true, NonZeroU8::new(8)));
+}
+
 fn default_true() -> bool {
     true
 }
@@ -300,7 +329,7 @@ pub struct HitMarkerSteps {
 pub struct EffectsRules {
     /// X and Y are ordinary battle buttons in games that opt in.
     #[serde(default)]
-    pub extra_buttons: bool,
+    extra_buttons: RuleExtension<bool>,
     /// What the camera shake draws its jitter from.
     pub shake: ShakeRule,
     /// A hit spark steps its sprite once as it starts (EXE6's
@@ -1470,7 +1499,7 @@ pub struct IntakeRules {
     /// When absent, any press shortens freeze by one tick.
     pub freeze_mash: Option<FreezeMash>,
     /// Divisor applied once to the combined, post-armor hit while IronBody is active.
-    pub iron_body_divisor: Option<std::num::NonZeroU8>,
+    pub(super) iron_body_divisor: RuleExtension<Option<std::num::NonZeroU8>>,
     /// Whether any hit/flinch ends timed submerged (`true` in EXE4–6; `false` in EXE3 Mole).
     pub hit_ends_submerged: bool,
     /// Whether element-5 direct/poison damage (`element_damage[5]`: poison gas & poison panels)
@@ -2476,6 +2505,15 @@ impl PoolSizes {
 }
 
 impl Rules {
+    /// X and Y are independent battle inputs in games that opt in.
+    pub fn extra_buttons(&self) -> bool {
+        self.effects.extra_buttons.0
+    }
+
+    pub(crate) fn iron_body_divisor(&self) -> u8 {
+        self.intake.iron_body_divisor.0.map_or(8, |n| n.get())
+    }
+
     /// Whether a banner stays up until removed.
     pub fn banner_holds(&self, id: BannerId) -> bool {
         self.holding_banners.contains(&id)
