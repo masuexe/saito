@@ -241,6 +241,11 @@ name = "ラットン3"
 long_name = "ラットン3"
 description = "じめんを はしり 1どだけ まがる"
 
+[chips.metguard]
+name = "メットガード"
+long_name = "メットガード"
+description = "AかBを おしているあいだ 3びょうガード"
+
 [chips.recov10]
 name = "リカバリー10"
 long_name = "リカバリー10"
@@ -291,6 +296,11 @@ name = "エスケープ"
 long_name = "エスケープ"
 description = "バトルから にげる"
 
+[chips.repair]
+name = "リペア"
+long_name = "リペア"
+description = "じぶんのエリアの ひびとあなをなおす"
+
 [chips.slogauge]
 name = "スローゲージ"
 long_name = "スローゲージ"
@@ -300,6 +310,21 @@ description = "ゲージが おそくなる"
 name = "ファストゲージ"
 long_name = "ファストゲージ"
 description = "ゲージが はやくなる"
+
+[chips.invis1]
+name = "インビジブル1"
+long_name = "インビジブル1"
+description = "6びょう こうげきをうけない"
+
+[chips.invis2]
+name = "インビジブル2"
+long_name = "インビジブル2"
+description = "8びょう こうげきをうけない"
+
+[chips.invis3]
+name = "インビジブル3"
+long_name = "インビジブル3"
+description = "10びょう こうげきをうけない"
 
 [chips.barrier]
 name = "バリアー"

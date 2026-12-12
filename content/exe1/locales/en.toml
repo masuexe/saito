@@ -241,6 +241,11 @@ name = "Ratton3"
 long_name = "Ratton3"
 description = "Runs along the ground and turns once"
 
+[chips.metguard]
+name = "MetGuard"
+long_name = "Met Guard"
+description = "Hold A or B to block for up to 3s"
+
 [chips.recov10]
 name = "Recov10"
 long_name = "Recover 10"
@@ -291,6 +296,11 @@ name = "Escape"
 long_name = "Escape"
 description = "Battle escape chip"
 
+[chips.repair]
+name = "Repair"
+long_name = "Repair"
+description = "Mends your nine starting panels"
+
 [chips.slogauge]
 name = "SloGauge"
 long_name = "Slow Gauge"
@@ -300,6 +310,21 @@ description = "Custom gauge slows down"
 name = "FstGauge"
 long_name = "Fast Gauge"
 description = "Custom gauge speeds up"
+
+[chips.invis1]
+name = "Invis1"
+long_name = "Invisible 1"
+description = "Evade attacks for 6s"
+
+[chips.invis2]
+name = "Invis2"
+long_name = "Invisible 2"
+description = "Evade attacks for 8s"
+
+[chips.invis3]
+name = "Invis3"
+long_name = "Invisible 3"
+description = "Evade attacks for 10s"
 
 [chips.barrier]
 name = "Barrier"

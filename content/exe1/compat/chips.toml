@@ -29,6 +29,7 @@
 "fireswrd" = { id = 0x019, name = "FireSwrd", codes = ["B", "F", "G", "N", "P"], element = "fire", power = 100, rarity = 1, class = "standard", family = 3, subfamily = 3, library = 19, flags = 0x01 }
 "elecswrd" = { id = 0x01a, name = "ElecSwrd", codes = ["E", "G", "L", "O", "S"], element = "elec", power = 120, rarity = 2, class = "standard", family = 3, subfamily = 4, library = 21, flags = 0x01 }
 "aquaswrd" = { id = 0x01b, name = "AquaSwrd", codes = ["A", "M", "N", "O", "P"], element = "aqua", power = 150, rarity = 2, class = "standard", family = 3, subfamily = 5, library = 20, flags = 0x01 }
+"metguard" = { id = 0x022, name = "MetGuard", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, class = "standard", family = 6, subfamily = 0, library = 67, flags = 0x00 }
 "triarrow" = { id = 0x025, name = "TriArrow", codes = ["A", "B", "C", "D", "E"], element = "null", power = 40, rarity = 0, class = "standard", family = 17, subfamily = 0, library = 36, flags = 0x01 }
 "trispear" = { id = 0x026, name = "TriSpear", codes = ["F", "G", "H", "I", "J"], element = "null", power = 50, rarity = 1, class = "standard", family = 17, subfamily = 1, library = 37, flags = 0x01 }
 "trilance" = { id = 0x027, name = "TriLance", codes = ["K", "L", "M", "N", "O"], element = "null", power = 60, rarity = 3, class = "standard", family = 17, subfamily = 2, library = 38, flags = 0x01 }
@@ -49,6 +50,10 @@
 "aquaaura" = { id = 0x055, name = "AquaAura", codes = ["D", "E", "L", "R", "S"], element = "aqua", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 5, library = 124, flags = 0x00 }
 "fireaura" = { id = 0x056, name = "FireAura", codes = ["B", "G", "I", "N", "T"], element = "fire", power = 0, rarity = 2, class = "standard", family = 10, subfamily = 6, library = 125, flags = 0x00 }
 "woodaura" = { id = 0x057, name = "WoodAura", codes = ["C", "F", "J", "O", "Q"], element = "wood", power = 0, rarity = 3, class = "standard", family = 10, subfamily = 7, library = 126, flags = 0x00 }
+"repair" = { id = 0x058, name = "Repair", codes = ["A", "G", "H", "K", "S"], element = "null", power = 0, rarity = 0, class = "standard", family = 13, subfamily = 2, library = 82, flags = 0x00 }
+"invis1" = { id = 0x064, name = "Invis1", codes = ["I", "J", "L", "O", "Q"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 8, library = 113, flags = 0x00 }
+"invis2" = { id = 0x065, name = "Invis2", codes = ["A", "C", "F", "J", "M"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 9, library = 114, flags = 0x00 }
+"invis3" = { id = 0x066, name = "Invis3", codes = ["B", "D", "H", "K", "N"], element = "null", power = 0, rarity = 3, class = "standard", family = 13, subfamily = 10, library = 115, flags = 0x00 }
 "slogauge" = { id = 0x076, name = "SloGauge", codes = ["H", "K", "N", "O", "Q"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 24, library = 111, flags = 0x00 }
 "fstgauge" = { id = 0x077, name = "FstGauge", codes = ["A", "C", "E", "L", "N"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 25, library = 112, flags = 0x00 }
 "bblwrap1" = { id = 0x082, name = "BblWrap1", codes = ["C", "E", "G", "I", "M"], element = "aqua", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 1, library = 120, flags = 0x00 }

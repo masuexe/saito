@@ -1,6 +1,8 @@
 --!strict
 -- EXE1 support chips: Recov10..300, Steal, Escape, SloGauge, FstGauge and shields.
 
+local utility = require("@self/utility")
+local metguard = require("@self/metguard")
 local grab = require("../lib/grab")
 local gauge_speed = require("../lib/gauge_speed")
 local barriers = require("../lib/barriers")
@@ -88,11 +90,11 @@ local function recovery(hp: number, rarity: number): ChipSpec
     }
 end
 
-local function shield(b: Barrier, codes: { string }, rarity: number, elem: string): ChipSpec
+local function support(codes: { string }, rarity: number, elem: string, family: string, hook: (Object, DimmingChipSpec) -> Object?): ChipSpec
     return {
         codes = codes,
         element = elem,
-        family = "invisible",
+        family = family,
         class = "standard",
         rarity = rarity,
         mb = 0,
@@ -101,8 +103,12 @@ local function shield(b: Barrier, codes: { string }, rarity: number, elem: strin
         lockout = 16,
         slot_in_limit = 0,
         flags = { "dimming" },
-        dimming = barriers.hook(b),
+        dimming = hook,
     }
+end
+
+local function shield(b: Barrier, codes: { string }, rarity: number, elem: string): ChipSpec
+    return support(codes, rarity, elem, "invisible", barriers.hook(b))
 end
 
 return {
@@ -114,20 +120,16 @@ return {
     recov150 = recovery(150, 1),
     recov200 = recovery(200, 2),
     recov300 = recovery(300, 3),
-    steal = {
-        codes = { "A", "E", "L", "P", "S" },
-        element = "null",
-        family = "null",
-        class = "standard",
-        rarity = 2,
-        mb = 0,
-        damage = 0,
-        hit_param = 0,
-        lockout = 16,
-        slot_in_limit = 0,
-        flags = { "dimming" },
-        dimming = grab.steal,
+    metguard = {
+        codes = { "A", "C", "E", "G", "L" }, element = "null", family = "null",
+        class = "standard", rarity = 0, mb = 0, damage = 0, hit_param = 0,
+        lockout = 0, slot_in_limit = 0, flags = {}, action = metguard,
     } :: ChipSpec,
+    steal = support({ "A", "E", "L", "P", "S" }, 2, "null", "null", grab.steal),
+    repair = support({ "A", "G", "H", "K", "S" }, 0, "null", "null", utility.repair),
+    invis1 = support({ "I", "J", "L", "O", "Q" }, 1, "null", "invisible", utility.invis1),
+    invis2 = support({ "A", "C", "F", "J", "M" }, 2, "null", "invisible", utility.invis2),
+    invis3 = support({ "B", "D", "H", "K", "N" }, 3, "null", "invisible", utility.invis3),
     escape = {
         codes = { "F", "H", "J", "L", "N" },
         element = "null",
@@ -144,34 +146,8 @@ return {
             return dimming_chips.spawn(escape_controller, user, spec, true)
         end,
     } :: ChipSpec,
-    slogauge = {
-        codes = { "H", "K", "N", "O", "Q" },
-        element = "null",
-        family = "null",
-        class = "standard",
-        rarity = 1,
-        mb = 0,
-        damage = 0,
-        hit_param = 0,
-        lockout = 16,
-        slot_in_limit = 0,
-        flags = { "dimming" },
-        dimming = gauge_speed.slow,
-    } :: ChipSpec,
-    fstgauge = {
-        codes = { "A", "C", "E", "L", "N" },
-        element = "null",
-        family = "null",
-        class = "standard",
-        rarity = 1,
-        mb = 0,
-        damage = 0,
-        hit_param = 0,
-        lockout = 16,
-        slot_in_limit = 0,
-        flags = { "dimming" },
-        dimming = gauge_speed.fast,
-    } :: ChipSpec,
+    slogauge = support({ "H", "K", "N", "O", "Q" }, 1, "null", "null", gauge_speed.slow),
+    fstgauge = support({ "A", "C", "E", "L", "N" }, 1, "null", "null", gauge_speed.fast),
     barrier = shield(barriers.basic, { "D", "F", "M", "R", "S" }, 1, "null"),
     bblwrap1 = shield(barriers.bblwrap1, { "C", "E", "G", "I", "M" }, 1, "aqua"),
     bblwrap2 = shield(barriers.bblwrap2, { "D", "F", "H", "K", "N" }, 1, "aqua"),
