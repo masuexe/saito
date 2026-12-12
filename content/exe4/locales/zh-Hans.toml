@@ -279,9 +279,10 @@ language = "zh-Hans"
 "laserman" = { name = "雷射人", description = "向水平1列发射\n贯通敌方的威力下降\n雷射！" }
 "lasrmn-sp" = { name = "雷射人SP", description = "向水平1列发射\n贯通敌方的威力下降\n雷射！" }
 "lasrmn-ds" = { name = "雷射人DS", description = "向水平1列发射\n贯通敌方的威力下降\n雷射！" }
-"boybomb1" = { name = "炸弹小子1", description = "在自身区域内\n招唤炸弹小子！\n可将它推至敌方区域" }
-"boybomb2" = { name = "炸弹小子2", description = "在自身区域内\n招唤炸弹小子！\n可将它推至敌方区域" }
-"boybomb3" = { name = "炸弹小子3", description = "在自身区域内\n招唤炸弹小子！\n可将它推至敌方区域" }
+# S-335: clarify the row choice and EXE4's push requirement omitted from the collection text.
+"boybomb1" = { name = "炸弹小子1", description = "在我方前排随机放置\n普通射击推不动\n空气弹可推1格" }
+"boybomb2" = { name = "炸弹小子2", description = "在我方前排随机放置\n普通射击推不动\n空气弹可推1格" }
+"boybomb3" = { name = "炸弹小子3", description = "在我方前排随机放置\n普通射击推不动\n空气弹可推1格" }
 "hawkcut1" = { name = "隼斩1", description = "快速施展2次\n长剑和宽剑的\n斩击！" }
 "hawkcut2" = { name = "隼斩2", description = "快速施展2次\n长剑和宽剑的\n斩击！" }
 "hawkcut3" = { name = "隼斩3", description = "快速施展2次\n长剑和宽剑的\n斩击！" }

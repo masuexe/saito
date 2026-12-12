@@ -120,8 +120,10 @@ jobs:
         run: cargo run --locked -p saito-content-check
       - name: Core engine, content, replay, netplay, and updater tests
         run: cargo test --locked -p saito-content-check -p saito-content -p saito-battle -p saito-replay -p saito-netplay -p saito-updater
-      - name: All-games chip smoke + rollback determinism and architecture ratchet
-        run: cargo test --locked -p saito-match --test all_chips_no_crash --test exe1_vertical_slice --test no_game_hardcoding
+      - name: Chip smoke, rollback determinism, regression tests and architecture checks
+        run: >-
+          cargo test --locked -p saito-match --test all_chips_no_crash --test exe1_vertical_slice
+          --test exe3_chip_audit --test boybomb --test no_game_hardcoding
       - name: Compat crate tests
         run: cargo test --locked -p exe1-compat -p exe2-compat -p exe3-compat -p exe4-compat -p exe5-compat -p exe6-compat
 
