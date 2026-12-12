@@ -1,5 +1,14 @@
 # Saito Agent Collaboration Guide
 
+## Release blocker — preserve player data (S-336)
+
+In S-336, Windows Setup replaced the whole install folder, including players' only copy of `data/`. **A successful install can still be a data-loss failure.** Read the [incident and regression checklist](docs/S-336-windows-data-loss.md) before changing installers, packaging, updates, uninstall/cleanup, storage paths or migrations, and before publishing a release.
+
+- Trace every directory the operation or its dependencies can replace, rename or remove. Include previous releases' defaults, custom pointers, portable installs and both channels. Treat unknown files under a player data directory as user-owned.
+- Keep new profiles outside replaceable trees by default. Preserve existing locations and contents. If safe preservation cannot be verified, stop before replacement. Never silently switch to an empty profile, overwrite a recovery copy, or delete the only copy during rollback or cleanup.
+- Reproduce the previous layout with disposable fixtures. Test success, failure and repeated upgrades. Check both file contents and the location the app will read. Never use a real player's profile for tests.
+- Require the Windows reinstall checks in Release and Canary before distributing Setup. Never bypass a failed check by uploading a different or untested installer. Report the tested artifact, scope and any unverified paths.
+
 ## Issue & Feature Board (Tencent Docs SmartSheet)
 
 The project uses a Tencent Docs SmartSheet to collect and track feature requests and bug reports from QQ community users. Agents can read and update the board directly via the `tencent-smartsheet` MCP server.

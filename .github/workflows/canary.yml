@@ -197,6 +197,15 @@ jobs:
             -Version "${{ needs.meta.outputs.version }}" `
             -GitSha "${{ needs.meta.outputs.short_sha }}" `
             -Icon "$env:RUNNER_TEMP\icons\saito.ico"
+      - name: Verify Windows profile preservation (S-336)
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          SAITO_CANARY: "1"
+        run: |
+          cargo test --locked -p saito-installer
+          if ($LASTEXITCODE -ne 0) { throw "Installer tests failed" }
+          packaging\windows\test-reinstall.ps1 -Arch x64 -Canary
       - uses: actions/upload-artifact@v7
         with:
           name: saito-canary-windows-x64
