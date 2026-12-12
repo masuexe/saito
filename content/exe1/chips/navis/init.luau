@@ -427,4 +427,5 @@ local classics = {
 return merge {
     classics,
     require("@self/elements"),
+    require("@self/falling"),
 }

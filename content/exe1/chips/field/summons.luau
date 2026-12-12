@@ -3,7 +3,7 @@
 -- countdown bomb replace one another, without consuming a cube slot.
 local dim = require("../../lib/dim")
 local panels = require("../../lib/panels")
-local strike = require("../../lib/strike")
+local wave = require("../../lib/bomb_wave")
 local slot = require("./slot")
 local slide = require("./slide")
 local deploy = require("./drone")
@@ -19,39 +19,8 @@ local COUNT = asset.sound("bomb-count")
 local ALARM = asset.sound("bomb-alarm")
 local SMALL = new.effect { id = "field/bomb-pop", sprite = asset.sprite("bomb-blast"), anim = 0, palette = 0, steps = 29 }
 
--- Eff11. One front per row, advancing a panel every eight live ticks.
-local blast = new.kind {
-    id = "field/bomb-wave",
-    pool = "attack",
-    update = function(me: Object)
-        if me.lifecycle == "init" then
-            me.timer = 0
-            me:set_lifecycle("update")
-        end
-        if me.timer == 0 then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
-                me:free()
-                return
-            end
-            strike.effect(me.panel_x, me.panel_y, effects.deletion, me.alliance)
-            strike.panel(me, me.panel_x, me.panel_y, me.damage, 0, 2)
-            battle.play_sound(BOOM)
-            me.panel_x += me.facing
-            me.timer = 8
-        end
-        me.timer -= 1
-    end,
-}
-
 local function explode(me: Object)
-    for y = 1, 3 do
-        local row = battle.spawn(blast, me.pos)
-        if row then
-            row.panel_x, row.panel_y = me.panel_x, y
-            row.alliance, row.flip = me.alliance, me.flip
-            row:set_damage_word(me.damage)
-        end
-    end
+    wave(me, me.panel_x, me.damage)
     slot.release(me)
 end
 

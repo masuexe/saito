@@ -951,3 +951,48 @@ description = "あいてのうえに カミナリをおとす"
 name = "エレキマンV3"
 long_name = "エレキマンV3"
 description = "あいてのうえに カミナリをおとす"
+
+[chips.numbrman]
+name = "ナンバーマン"
+long_name = "ナンバーマン"
+description = "サイコロのめの10ばいの ダメージ"
+
+[chips.numbrman2]
+name = "ナンバーマンV2"
+long_name = "ナンバーマンV2"
+description = "サイコロのめの20ばいの ダメージ"
+
+[chips.numbrman3]
+name = "ナンバーマンV3"
+long_name = "ナンバーマンV3"
+description = "サイコロのめの30ばいの ダメージ"
+
+[chips.stoneman]
+name = "ストーンマン"
+long_name = "ストーンマン"
+description = "3つのイワを 4かい おとす"
+
+[chips.stoneman2]
+name = "ストーンマンV2"
+long_name = "ストーンマンV2"
+description = "4つのイワを 4かい おとす"
+
+[chips.stoneman3]
+name = "ストーンマンV3"
+long_name = "ストーンマンV3"
+description = "5つのイワを 4かい おとす"
+
+[chips.skullman]
+name = "スカルマン"
+long_name = "スカルマン"
+description = "おおきなドクロを あいてにおとす"
+
+[chips.skullman2]
+name = "スカルマンV2"
+long_name = "スカルマンV2"
+description = "おおきなドクロを あいてにおとす"
+
+[chips.skullman3]
+name = "スカルマンV3"
+long_name = "スカルマンV3"
+description = "おおきなドクロを あいてにおとす"
