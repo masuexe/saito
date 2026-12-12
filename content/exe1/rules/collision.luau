@@ -81,6 +81,12 @@ return {
         side1 = 0x0081000a,
         row_offset = 0x60,
     },
+    rock_target = new.collision {
+        id = "rock-target",
+        side0 = 0xff800002,
+        side1 = 0xff800002,
+        row_offset = 0x80,
+    },
     piercing = new.collision {
         id = "piercing",
         side0 = 0x80000004,
