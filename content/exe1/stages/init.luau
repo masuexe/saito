@@ -1,7 +1,7 @@
 --!strict
 -- SpawnBattleSide (AREE 0x080050F4 / AREJ 0x080050E4). The host sends
 -- one index for both the starting squares and the ordered list of rocks.
-local rocks = require("./objects/rock")
+local rocks = require("@self/rock")
 
 local function brittle(x: number, y: number): StageActor
     return { place = rocks.kind, x = x, y = y, hp = 1 }
