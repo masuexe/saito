@@ -1580,6 +1580,34 @@ mod tests {
         assert!(games.wants_source(), "exe6's ROMs are still wanted");
     }
 
+    /// A Vol. 1 install needs both the US battle graphics and the JP lettering.
+    #[test]
+    fn exe1_becomes_playable_with_both_regional_roms() {
+        use saito_extract::source::testing::{archive, fake_rom};
+
+        let mut games = Games::of(Vec::new());
+        let recipe = games.recipe_of("exe1", &read("exe1").unwrap()).unwrap();
+        assert_eq!(recipe.roms(), ["AREE", "AREJ"]);
+        games.list.push(Entry {
+            recipe: Some(recipe),
+            content: saito_content::index::content(),
+            ..Entry::of("exe1", State::NoRoms)
+        });
+        let partial = tempfile::tempdir().unwrap();
+        archive(&partial.path().join("exe/data/exe1.dat"), &[("exe1_rom_e.srl", &fake_rom("AREE", 0x100))]);
+        assert_eq!(games.found(RomSource::at(partial.path()).unwrap()), 0);
+        assert!(games.playable().is_empty());
+
+        let vol1 = tempfile::tempdir().unwrap();
+        archive(
+            &vol1.path().join("exe/data/exe1.dat"),
+            &[("exe1_rom_e.srl", &fake_rom("AREE", 0x100)), ("exe1_rom_j.srl", &fake_rom("AREJ", 0x100))],
+        );
+        assert_eq!(games.found(RomSource::at(vol1.path()).unwrap()), 1);
+        assert_eq!(games.playable(), ["exe1"]);
+        assert!(matches!(games.get("exe1").unwrap().state, State::NotLoaded));
+    }
+
     /// Installing Vol. 2 alone does not raise a false `Incomplete` warning for an absent Vol. 1 (`exe3`),
     /// and adding a second folder for Vol. 1 merges with Vol. 2 instead of replacing it.
     #[test]

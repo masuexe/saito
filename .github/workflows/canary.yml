@@ -25,6 +25,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Expose the experimental game in the app and embed its content on both targets.
+  SAITO_ENABLE_EXE1: "1"
   CARGO_TERM_COLOR: always
   VPK_VERSION: 1.3.39-g8d2844f
 
@@ -124,6 +126,12 @@ jobs:
         run: >-
           cargo test --locked -p saito-match --test all_chips_no_crash --test exe1_vertical_slice
           --test exe3_chip_audit --test boybomb --test no_game_hardcoding
+      - name: EXE1 room, rollback and replay
+        run: cargo test --locked -p saito-frontend --lib exe1_room_fight
+      - name: Verify packaged content including EXE1
+        env:
+          SAITO_PACKAGED: "1"
+        run: cargo test --locked -p saito-content --lib seeded_bundles_unpack_into_store
       - name: Compat crate tests
         run: cargo test --locked -p exe1-compat -p exe2-compat -p exe3-compat -p exe4-compat -p exe5-compat -p exe6-compat
 

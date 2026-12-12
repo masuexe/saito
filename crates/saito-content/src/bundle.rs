@@ -521,28 +521,23 @@ mod tests {
         let store = crate::store::Store::at(dir.join("store"));
         seed_bundled(&store).unwrap();
         if option_env!("SAITO_PACKAGED").is_some() {
-            assert_eq!(BUNDLED.len(), 5);
+            let with_exe1 = option_env!("SAITO_ENABLE_EXE1").is_some();
+            assert_eq!(BUNDLED.len(), if with_exe1 { 6 } else { 5 });
+            assert_eq!(bundled_id("exe1").is_some(), with_exe1);
             let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
             let line = store.list().into_iter().next().expect("seeded bundle").record.line;
-            for game in ["exe2", "exe3", "exe4", "exe5", "exe6"] {
+            for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6"] {
+                if game == "exe1" && !with_exe1 {
+                    continue;
+                }
                 let stored = store.newest(game, &line).expect(game);
                 assert_eq!(bundled_id(game), Some(stored.id));
+                assert_eq!(
+                    crate::store::content_hash(&stored.dir, game).unwrap(),
+                    crate::store::content_hash(&repo, game).unwrap(),
+                    "installed {game} content must match the repository",
+                );
             }
-            let stored_exe6 = store.newest("exe6", &line).unwrap();
-            assert_eq!(
-                crate::store::content_hash(&stored_exe6.dir, "exe6").unwrap(),
-                crate::store::content_hash(&repo, "exe6").unwrap(),
-            );
-            let stored_exe3 = store.newest("exe3", &line).unwrap();
-            assert_eq!(
-                crate::store::content_hash(&stored_exe3.dir, "exe3").unwrap(),
-                crate::store::content_hash(&repo, "exe3").unwrap(),
-            );
-            let stored_exe2 = store.newest("exe2", &line).unwrap();
-            assert_eq!(
-                crate::store::content_hash(&stored_exe2.dir, "exe2").unwrap(),
-                crate::store::content_hash(&repo, "exe2").unwrap(),
-            );
         }
         let _ = std::fs::remove_dir_all(&dir);
     }
