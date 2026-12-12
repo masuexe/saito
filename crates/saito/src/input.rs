@@ -1082,7 +1082,7 @@ impl TouchPad {
         self.fingers.clear();
     }
 
-    /// The buttons held, as the GBA's bits (the party battle's switches as theirs: [`SWITCHES`]).
+    /// The buttons held, as the game's bits (party switches share DS Y/X: [`SWITCHES`]).
     pub fn held(&self) -> u16 {
         self.fingers.iter().filter_map(|f| f.button).filter(|b| *b < 16).fold(0, |held, b| held | 1 << b)
     }
@@ -1203,6 +1203,23 @@ mod tests {
     }
 
     /// Two fingers hold two buttons, and one lifting leaves the other's held: a direction and A together.
+    #[test]
+    fn ds_face_buttons_share_the_party_slots_and_work_with_another_finger() {
+        let mut pad = pad();
+        pad.place(14, Rect { x: 16.0, y: 370.0, w: 170.0, h: 64.0 });
+        pad.place(15, Rect { x: 204.0, y: 370.0, w: 170.0, h: 64.0 });
+        assert!(pad.down(8, 300.0, 400.0));
+        assert!(pad.down(9, 315.0, 580.0));
+        assert_eq!(pad.held(), keys::X | keys::A);
+        assert!(pad.moved(8, 80.0, 400.0));
+        assert_eq!(pad.held(), keys::Y | keys::A);
+        assert!(pad.up(9));
+        assert_eq!(pad.held(), keys::Y);
+        pad.forget();
+        assert_eq!(pad.held(), 0);
+        assert!(!pad.down(10, 80.0, 400.0));
+    }
+
     #[test]
     fn two_fingers_hold_two_buttons() {
         let mut pad = pad();

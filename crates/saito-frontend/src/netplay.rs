@@ -1331,32 +1331,47 @@ mod tests {
     /// can reach the joiner. Use a legal low-HP build to keep this short.
     #[test]
     fn exe1_room_fight_records_identical_inputs_and_replays_to_the_same_ko() {
+        recorded_room_ko("exe1", saito_match::testing::exe1_content(), None);
+    }
+
+    #[test]
+    fn oss_room_fight_carries_both_ds_buttons_and_both_characters_to_replay() {
+        for side in [0, 1] {
+            recorded_room_ko("oss", saito_match::testing::oss_content(), Some(side));
+        }
+    }
+
+    fn recorded_room_ko(game: &str, content: Arc<Content>, star: Option<usize>) {
         use crate::lobby::Status;
+        use saito_battle::input::keys;
         use crate::replay::{End, Recorder, play_out, testing::Shared};
         use saito_battle::rules::Fact;
         use saito_content_api::Value;
         use saito_match::{build::Builds, ids, testing};
 
-        let content = testing::exe1_content();
-        let rules = testing::rulesets("exe1");
-        let mut settings = Settings::new("exe1", 1, rules.preset("unrestricted").unwrap().clone());
-        settings.rounds[0].stage = Some(ids::stage(&content, "exe1", "comp").unwrap());
-        let host = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+        let rules = testing::rulesets(game);
+        let mut settings = Settings::new(game, 1, rules.preset("unrestricted").unwrap().clone());
+        settings.rounds[0].stage = Some(ids::stage(&content, game, "comp").unwrap());
+        let builds = Builds::of(&content, game).unwrap();
+        let mut host = builds.new_build(&content, "").unwrap();
         let mut join = host.clone();
+        if let Some(side) = star {
+            builds.take_preset(&content, if side == 0 { &mut host } else { &mut join }, "character", "star").unwrap();
+        }
         join.set_fact(&content, "hp", &[Fact::Value(Value::Int(100))]).unwrap();
         let server = saito_signaling::testing::Server::start();
         let (mut seats, _) = meet(&content, &server, [settings.clone(), settings], [host, join]);
         for seat in &mut seats {
             seat.lobby.set_ready(true);
         }
-        until(&mut seats, "both EXE1 setups accepted", idle, |_, s| {
+        until(&mut seats, "both setups accepted", idle, |_, s| {
             assert!(!s.iter().any(|v| matches!(v, Stands::Failed(_))), "{s:?}");
             *s == [Stands::Loading, Stands::Loading]
         });
         for seat in &mut seats {
             seat.lobby.set_loaded();
         }
-        until(&mut seats, "both EXE1 players loaded", idle, |_, s| *s == [Stands::Start, Stands::Start]);
+        until(&mut seats, "both players loaded", idle, |_, s| *s == [Stands::Start, Stands::Start]);
         let sinks = [Shared::default(), Shared::default()];
         for (i, seat) in seats.iter_mut().enumerate() {
             let Status::Start(a) = seat.lobby.poll(Instant::now()) else { panic!("agreement lost") };
@@ -1369,9 +1384,18 @@ mod tests {
             seat.player = Some(player);
         }
         let keys = |b: &Battle, side: usize, tick| {
-            if side == 0 { crate::driver::short_set::shooter(b, side, tick) } else { crate::driver::bot_tick(b, side, tick) }
+            let mut input = if side == 0 { crate::driver::short_set::shooter(b, side, tick) } else { crate::driver::bot_tick(b, side, tick) };
+            if star == Some(side) {
+                // Each button on its own, including while B is held.
+                input.held |= match tick % 271 {
+                    16..=18 => keys::X,
+                    88..=90 => keys::Y,
+                    _ => 0,
+                };
+            }
+            input
         };
-        until(&mut seats, "EXE1 KO", keys, |s, stands| {
+        until(&mut seats, "room fight KO", keys, |s, stands| {
             assert_eq!(*stands, [Stands::Playing, Stands::Playing]);
             for seat in s {
                 assert!(seat.player().stopped().is_none(), "{:?}", seat.player().stopped());
@@ -1382,6 +1406,10 @@ mod tests {
         let [a, b] = sinks.map(|s| saito_replay::Replay::read(&s.bytes()).unwrap());
         assert_eq!((a.info.side, b.info.side), (0, 1));
         assert_eq!((&a.head, &a.match_bytes, &a.ticks), (&b.head, &b.match_bytes, &b.ticks));
+        for side in [0, 1] {
+            let held = a.ticks.iter().fold(0u16, |held, t| held | PlayerTick::from_word(t.inputs[side]).held);
+            assert_eq!(held & keys::EXTRA, if star == Some(side) { keys::EXTRA } else { 0 });
+        }
         for replay in [&a, &b] {
             assert_eq!(replay.end, End::Set);
             let out = play_out(&content, replay).unwrap();

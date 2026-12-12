@@ -587,6 +587,10 @@ mod native {
             self.state.diverged.as_deref()
         }
 
+        pub fn extra_buttons(&self) -> bool {
+            self.state.extra_buttons
+        }
+
         pub fn held_inputs(&self) -> [u16; 2] {
             self.state.held_inputs
         }
@@ -900,6 +904,7 @@ mod web {
         pub fn both(&self) -> bool { false }
         pub fn stopped(&self) -> Option<&str> { None }
         pub fn diverged(&self) -> Option<&str> { None }
+        pub fn extra_buttons(&self) -> bool { false }
         pub fn held_inputs(&self) -> [u16; 2] { [0, 0] }
         pub fn parties(&self) -> &[Option<PartySnapshot>; 2] { &self.parties }
         pub fn advance(&mut self, _elapsed: Duration) -> u32 { 0 }

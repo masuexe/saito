@@ -365,10 +365,67 @@ component NarrowInputPad inherits Rectangle {
     }
 }
 
+// Twelve buttons in the same space as the standard input display.
+// The last two abbreviations stand for SELECT and START.
+component DsInputRow inherits Rectangle {
+    in property <int> held;
+    in property <color> tone;
+    in property <bool> compact;
+    in property <bool> narrow;
+    property <[int]> bits: [5, 6, 7, 4, 0, 1, 15, 14, 9, 8, 2, 3];
+    property <int> columns: root.narrow ? 6 : 12;
+    property <length> pitch: root.narrow ? 13px : root.compact ? 14px : 19px;
+    width: root.narrow ? 86px : root.compact ? 178px : 243px;
+    height: root.narrow ? 28px : root.compact ? 14px : 16px;
+
+    Rectangle {
+        width: 3px;
+        background: root.tone;
+    }
+
+    for label[i] in ["←", "↑", "↓", "→", "A", "B", "X", "Y", "L", "R", "SE", "ST"]: InputKey {
+        x: 7px + Math.mod(i, root.columns) * root.pitch;
+        y: Math.floor(i / root.columns) * 15px;
+        width: root.pitch - 1px;
+        height: root.narrow ? 13px : root.height;
+        key-font-size: i >= 10 ? (root.pitch < 16px ? 8px : 10px) : 11px;
+        text: label;
+        lit: Math.mod(Math.floor(root.held / Math.pow(2, root.bits[i])), 2) > 0.5;
+        tone: root.tone;
+    }
+}
+
+component HeldButtons inherits Rectangle {
+    in property <int> held;
+    in property <color> tone;
+    in property <bool> extra-buttons;
+    in property <bool> compact;
+    in property <bool> narrow;
+    if root.extra-buttons: DsInputRow {
+        held: root.held;
+        tone: root.tone;
+        compact: root.compact;
+        narrow: root.narrow;
+    }
+    if !root.extra-buttons && root.narrow: NarrowInputPad {
+        held: root.held;
+        tone: root.tone;
+    }
+    if !root.extra-buttons && !root.narrow && root.compact: CompactInputRow {
+        held: root.held;
+        tone: root.tone;
+    }
+    if !root.extra-buttons && !root.narrow && !root.compact: InputRow {
+        held: root.held;
+        tone: root.tone;
+    }
+}
+
 // The input display: one side's buttons over the other's. Standard size (259 by 52) is preserved for replays;
 // `compact` (188 by 42) and `narrow` (94 by 70) fit cleanly in battle corners and mobile gutters. Takes no clicks.
 export component InputDisplay inherits Rectangle {
-    // The buttons each row's side holds (the GBA's bits), and its color.
+    in property <bool> extra-buttons: Shell.extra-buttons;
+    // The buttons each side holds, and its color.
     in property <int> held-top;
     in property <int> held-bottom;
     in property <color> tone-top: Theme.p1;
@@ -384,46 +441,24 @@ export component InputDisplay inherits Rectangle {
         // (Drawn into a layer, which is what each frame shows: its forty boxes and twenty letters are drawn
         // anew only when a button changes.)
         cache-rendering-hint: true;
-        if root.narrow: NarrowInputPad {
-            x: 4px;
-            y: 5px;
+        HeldButtons {
+            x: root.narrow ? 4px : root.compact ? 5px : 8px;
+            y: root.narrow || root.compact ? 5px : 8px;
             held: root.held-top;
             tone: root.tone-top;
+            compact: root.compact;
+            narrow: root.narrow;
+            extra-buttons: root.extra-buttons;
         }
 
-        if root.narrow: NarrowInputPad {
-            x: 4px;
-            y: 37px;
+        HeldButtons {
+            x: root.narrow ? 4px : root.compact ? 5px : 8px;
+            y: root.narrow ? 37px : root.compact ? 23px : 28px;
             held: root.held-bottom;
             tone: root.tone-bottom;
-        }
-
-        if root.compact && !root.narrow: CompactInputRow {
-            x: 5px;
-            y: 5px;
-            held: root.held-top;
-            tone: root.tone-top;
-        }
-
-        if root.compact && !root.narrow: CompactInputRow {
-            x: 5px;
-            y: 23px;
-            held: root.held-bottom;
-            tone: root.tone-bottom;
-        }
-
-        if !root.compact && !root.narrow: InputRow {
-            x: 8px;
-            y: 8px;
-            held: root.held-top;
-            tone: root.tone-top;
-        }
-
-        if !root.compact && !root.narrow: InputRow {
-            x: 8px;
-            y: 28px;
-            held: root.held-bottom;
-            tone: root.tone-bottom;
+            compact: root.compact;
+            narrow: root.narrow;
+            extra-buttons: root.extra-buttons;
         }
     }
 }
@@ -440,18 +475,14 @@ export component SingleInputDisplay inherits Rectangle {
         border-width: 1px;
         border-color: Theme.line;
         cache-rendering-hint: true;
-        if root.narrow: NarrowInputPad {
-            x: 4px;
+        HeldButtons {
+            x: root.narrow ? 4px : 5px;
             y: 5px;
             held: root.held;
             tone: root.tone;
-        }
-
-        if !root.narrow: CompactInputRow {
-            x: 5px;
-            y: 5px;
-            held: root.held;
-            tone: root.tone;
+            compact: true;
+            narrow: root.narrow;
+            extra-buttons: Shell.extra-buttons;
         }
     }
 }

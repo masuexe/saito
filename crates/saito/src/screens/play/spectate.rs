@@ -535,12 +535,16 @@ impl WatchSession {
         self.both
     }
 
-    /// Current battle tick's GBA input bitmasks ordered for the spectator's active view:
+    pub fn extra_buttons(&self) -> bool {
+        self.viewer.as_ref().is_some_and(|v| v.battle().game_rules().effects.extra_buttons)
+    }
+
+    /// Current battle tick's input bitmasks ordered for the spectator's active view:
     /// `[watched_or_p1, other_or_p2]`.
     pub fn held_inputs(&self) -> Option<[u16; 2]> {
         let viewer = self.viewer.as_ref()?;
         let inputs = &viewer.battle().inputs;
-        Some(spectate_held_order([inputs[0].held, inputs[1].held], self.view, self.both))
+        Some(spectate_held_order([inputs[0].held, inputs[1].held], self.view, self.both, viewer.battle().button_mask()))
     }
 
     pub fn problem(&self) -> Option<&str> {
@@ -1194,10 +1198,10 @@ impl DirectoryClient {
     }
 }
 
-/// Order two players' raw GBA input bitmasks for the spectator's active view:
+/// Order two players' raw input bitmasks for the spectator's active view:
 /// P1 or Both shows `[P1, P2]`; P2 shows `[P2, P1]` (watched console on top, matching Replays).
-pub(crate) fn spectate_held_order(raw: [u16; 2], view: u8, both: bool) -> [u16; 2] {
-    let masked = [raw[0] & 0x3FF, raw[1] & 0x3FF];
+pub(crate) fn spectate_held_order(raw: [u16; 2], view: u8, both: bool, buttons: u16) -> [u16; 2] {
+    let masked = raw.map(|held| held & buttons);
     let top = if both { 0 } else { (view & 1) as usize };
     [masked[top], masked[top ^ 1]]
 }
@@ -1286,11 +1290,13 @@ mod tests {
     }
 
     #[test]
-    fn spectate_held_order_respects_view_and_masks_gba_bits() {
-        let p1 = 0x8000 | 0x0011; // extra high bit + A + RIGHT
-        let p2 = 0x4000 | 0x0022; // extra high bit + B + LEFT
-        assert_eq!(spectate_held_order([p1, p2], 0, false), [0x0011, 0x0022]);
-        assert_eq!(spectate_held_order([p1, p2], 1, false), [0x0022, 0x0011]);
-        assert_eq!(spectate_held_order([p1, p2], 1, true), [0x0011, 0x0022]);
+    fn spectate_held_order_respects_view_and_the_games_button_mask() {
+        use saito_battle::input::keys;
+        let p1 = keys::X | 0x0011;
+        let p2 = keys::Y | 0x0022;
+        assert_eq!(spectate_held_order([p1, p2], 1, false, keys::GBA | keys::EXTRA), [p2, p1]);
+        assert_eq!(spectate_held_order([p1, p2], 0, false, keys::GBA), [0x0011, 0x0022]);
+        assert_eq!(spectate_held_order([p1, p2], 1, false, keys::GBA), [0x0022, 0x0011]);
+        assert_eq!(spectate_held_order([p1, p2], 1, true, keys::GBA), [0x0011, 0x0022]);
     }
 }

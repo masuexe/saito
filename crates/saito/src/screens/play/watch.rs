@@ -406,6 +406,7 @@ impl Play {
         }
         let ui = shell.ui();
         let view = ui.global::<PlayView>();
+        view.set_watch_extra_buttons(w.extra_buttons());
         view.set_watch_code(code_shown(w.code()).into());
         let cache = if let Some(room) = w.room() {
             let p1 = if room.meta.names[0].is_empty() { "P1" } else { &room.meta.names[0] };

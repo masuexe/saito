@@ -130,6 +130,7 @@ export global ReplaysView {
     // The input display is on (both players' buttons over the picture: the console shown's player's over the
     // other's), and the buttons each holds (the GBA's bits).
     in property <bool> inputs;
+    in property <bool> extra-buttons;
     in property <int> held-shown;
     in property <int> held-other;
     // The other console's picture is on, small in the corner of the one shown: its image (a texture of its own,
@@ -2102,6 +2103,7 @@ component ViewerPage inherits Rectangle {
     }
 
     InputDisplay {
+        extra-buttons: ReplaysView.extra-buttons;
         visible: ReplaysView.inputs && Shell.picture-shown;
         x: Shell.picture-room-x + Shell.picture-x + Shell.picture-width - self.width - 12px;
         y: Shell.picture-room-y + Shell.picture-y + Shell.picture-height * 20 / Shell.picture-rows + 8px;

@@ -2741,7 +2741,7 @@ impl Screen for Practice {
         let round = battle.round.round.max(1);
         // (Under the menu the battle takes no button, and the dummy's go nowhere: nothing is shown held.)
         let show_inputs = session.inputs || global_inputs;
-        let held = if show_inputs && !b.menu_open() { [0, 1].map(|side| battle.inputs[side].held & 0x3FF) } else { [0; 2] };
+        let held = if show_inputs && !b.menu_open() { [0, 1].map(|side| battle.inputs[side].held & battle.button_mask()) } else { [0; 2] };
         let (new_round, pressed) = (session.round != Some(round), session.held != held);
         if !new_round && !pressed {
             return;

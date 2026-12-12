@@ -339,6 +339,7 @@ export global PlayView {
     in property <bool> watch-menu;
     // Spectator live two-player input display (off by default, toggleable in spectate settings or with `I`).
     in property <bool> watch-inputs: false;
+    in property <bool> watch-extra-buttons;
     in property <int> watch-held-top: 0;
     in property <int> watch-held-bottom: 0;
     // Spectator replay saving state (S-121): 0 = none, 1 = ready, 2 = fetching history, 3 = saved.
@@ -2482,6 +2483,7 @@ export component PlayScreen inherits Page {
             }
 
             InputDisplay {
+                extra-buttons: PlayView.watch-extra-buttons;
                 visible: PlayView.watch-inputs && Shell.picture-shown;
                 compact: true;
                 narrow: Theme.sideways;

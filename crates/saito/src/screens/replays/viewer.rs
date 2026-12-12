@@ -380,16 +380,20 @@ impl ReplayViewer {
         }
     }
 
+    fn extra_buttons(&self) -> bool {
+        match self {
+            ReplayViewer::Native(v) => v.battle().game_rules().effects.extra_buttons,
+            ReplayViewer::Wasm(v, _) => v.extra_buttons(),
+        }
+    }
+
     fn held_inputs(&self) -> [u16; 2] {
         match self {
             ReplayViewer::Native(v) => {
-                let inputs = &v.battle().inputs;
-                [inputs[0].held & 0x3FF, inputs[1].held & 0x3FF]
+                let battle = v.battle();
+                [0, 1].map(|i| battle.inputs[i].held & battle.button_mask())
             }
-            ReplayViewer::Wasm(v, _) => {
-                let h = v.held_inputs();
-                [h[0] & 0x3FF, h[1] & 0x3FF]
-            }
+            ReplayViewer::Wasm(v, _) => v.held_inputs(),
         }
     }
 }
@@ -921,6 +925,7 @@ impl Watching {
     }
 
     fn show_overlays(&self, view: &ReplaysView) {
+        view.set_extra_buttons(self.viewer.extra_buttons());
         view.set_inputs(self.overlays.inputs);
         let side_by_side = self.export_preview.is_some_and(|p| p.sides == saito_video::Sides::SideBySide);
         view.set_inset_on(self.overlays.inset && !side_by_side);
