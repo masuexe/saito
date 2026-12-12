@@ -1886,6 +1886,7 @@ dependencies = [
  "saito-battle",
  "saito-content-api",
  "saito-files",
+ "saito-match",
  "serde",
  "serde_json",
  "toml 0.8.23",

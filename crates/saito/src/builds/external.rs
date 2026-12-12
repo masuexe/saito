@@ -313,6 +313,33 @@ mod tests {
     }
 
     #[test]
+    fn exe1_scan_keeps_partial_folders_editable_and_leaves_the_save_untouched() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("Rockman.SAV");
+        let mut file = import::tests::exe1_save(exe1_compat::save::NAME_JP);
+        file[0x01C2] = 0xFF; // Unknown chip in slot 2.
+        let sum = exe1_compat::save::compute_checksum(&file);
+        file[0x03F0..0x03F4].copy_from_slice(&sum.to_le_bytes());
+        std::fs::write(&path, &file).unwrap();
+        std::fs::write(root.path().join("truncated.sav"), &file[..0x410]).unwrap();
+
+        let one = saito_match::testing::exe1_content();
+        let builds = Builds::of(&one, "exe1").unwrap();
+        let found = scan_in(root.path(), "exe1", &one, &builds, Some(&compat("exe1")), None, &[], false);
+        assert_eq!(found.len(), 1);
+        let entry = &found[0];
+        assert_eq!(entry.source, Source::ExternalSave);
+        assert_eq!(entry.build.name, "Rockman");
+        let folder = entry.build.side.folder(&one);
+        assert_eq!(folder.chips().count(), 29);
+        assert!(!folder.has(1));
+        assert_eq!(folder.chips[2].unwrap().code.letter(), 'K');
+        let text = store::text(&one, "exe1", &entry.build);
+        assert_eq!(store::read(&one, "exe1", &text).unwrap().side, entry.build.side);
+        assert_eq!(std::fs::read(&path).unwrap(), file);
+    }
+
+    #[test]
     fn recursive_scan_filters_by_game_reads_saves_and_tactics_and_deduplicates_local() {
         let root = make_temp_dir("mixed");
         let five = exe5_content();

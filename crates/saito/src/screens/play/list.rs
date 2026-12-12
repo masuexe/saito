@@ -676,13 +676,17 @@ impl Play {
         let mut build = Build::new(kit.content(), &name, imported.side).made_for(made_for_new(kit));
         build.settle(kit.content(), &kit.builds, &crate::screens::builds::editor::navi_only_fields(kit.content()));
         let ui = shell.ui();
-        let graphics = kit.ready.graphics(shell.i18n.code);
-        let names = Names::of(kit.content(), &graphics);
-        let notice = imported.taken.first().map_or_else(String::new, |taken| {
+        let words = ui.global::<saito_ui::BuildWords>();
+        let notice = if let Some(taken) = imported.taken.first() {
+            let graphics = kit.ready.graphics(shell.i18n.code);
+            let names = Names::of(kit.content(), &graphics);
             let preset = kit.builds.choice(&taken.choice).and_then(|c| c.preset(&taken.preset).map(|p| c.text_key(p)));
             let preset = preset.and_then(|key| names.text(saito_match::build::TEXT_TABLE, &key)).unwrap_or_else(|| taken.preset.clone());
-            ui.global::<saito_ui::BuildWords>().invoke_imported_as(preset.into(), names.navi(build.side.navi(kit.content())).into()).into()
-        });
+            words.invoke_imported_as(preset.into(), names.navi(build.side.navi(kit.content())).into()).into()
+        } else {
+            let missing = build.side.folder(kit.content()).chips.iter().filter(|slot| slot.is_none()).count();
+            if missing > 0 { words.invoke_imported_partial(missing as i32).into() } else { String::new() }
+        };
         Ok((build, notice))
     }
 
