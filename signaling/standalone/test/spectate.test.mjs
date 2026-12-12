@@ -85,3 +85,12 @@ test("directory matches HTTP listings and immediately removes a code-only room",
 	const viewer = connect("/spectate/watch/ABC234?v=1&peer=viewer");
 	assert.equal((await viewer.next("snapshot")).room.code, "ABC234");
 });
+
+test("host departure unlists a room while delayed viewers receive the final set in order", async t => {
+	const { host, viewer, watch } = await room(t, 1);
+	for (const msg of [begin(1), tick(1), end(1), { type: "close" }]) host.send(msg);
+	await new Promise(resolve => host.ws.once("close", resolve));
+	assert.equal((await watch("late").next("error")).reason, "not-found");
+	await viewer.next("closed");
+	assert.deepEqual(viewer.queue.filter(m => m.set_id === 1).map(m => m.type), ["set_start", "ticks", "set_end"]);
+});

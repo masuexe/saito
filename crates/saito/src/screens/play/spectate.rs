@@ -411,9 +411,22 @@ impl SpectateReplayBuffer {
     }
 }
 
+/// The next set or a normal close can follow set_end in the same network
+/// batch. Give the local jitter buffer time to finish the last actions first.
+/// Privacy changes and history replies still take effect immediately.
+fn replaces_finished_set(event: &WatcherEvent) -> bool {
+    match event {
+        WatcherEvent::SetStart { .. } | WatcherEvent::Snapshot { set: Some(_), .. } => true,
+        WatcherEvent::Closed(reason) => matches!(reason.as_str(), "host-left" | "host-disconnected"),
+        _ => false,
+    }
+}
+
 /// Active spectator session watching a room across lobby and multiple sets.
 pub struct WatchSession {
     watcher: SpectateWatcher,
+    // Only one transition is held. Later frames remain in wire order.
+    deferred: Option<Box<WatcherEvent>>,
     code: String,
     room: Option<RoomSummary>,
     active_set_id: Option<u32>,
@@ -456,6 +469,7 @@ impl WatchSession {
         let normalized = saito_signaling::normalize_code(code).unwrap_or_else(|| code.to_uppercase());
         Ok(WatchSession {
             watcher,
+            deferred: None,
             code: normalized,
             room: None,
             active_set_id: None,
@@ -611,6 +625,7 @@ impl WatchSession {
         self.flush_saved_replay();
         self.watcher.set_resume_cursor(None);
         self.watcher.close();
+        self.deferred = None;
         self.viewer = None;
         self.game = None;
         self.active_set_id = None;
@@ -625,8 +640,20 @@ impl WatchSession {
 
     pub fn poll(&mut self, shell: &mut Shell, now: Instant) -> WatchUpdate {
         loop {
-            match self.watcher.poll(now) {
+            let draining = self.set_ended_remote && self.viewer.as_ref().is_some_and(|v| v.lag_ticks() > 0 && v.result().is_none());
+            if draining && self.deferred.is_some() {
+                break;
+            }
+            let event = match self.deferred.take() {
+                Some(event) => Ok(Some(*event)),
+                None => self.watcher.poll(now),
+            };
+            match event {
                 Ok(None) => break,
+                Ok(Some(event)) if draining && replaces_finished_set(&event) => {
+                    self.deferred = Some(Box::new(event));
+                    break;
+                }
                 Ok(Some(WatcherEvent::Snapshot { room, set })) => {
                     if self.viewer.is_none() && !room.meta.game.is_empty() {
                         self.ensure_game(shell, &room.meta.game);
@@ -1179,6 +1206,14 @@ pub(crate) fn spectate_held_order(raw: [u16; 2], view: u8, both: bool) -> [u16; 
 mod tests {
     use super::*;
     use saito_signaling::spectate::base64_encode;
+
+    #[test]
+    fn only_normal_transitions_wait_for_the_last_buffered_ticks() {
+        assert!(replaces_finished_set(&WatcherEvent::SetStart { set_id: 2, header_b64: String::new() }));
+        assert!(replaces_finished_set(&WatcherEvent::Closed("host-left".into())));
+        assert!(!replaces_finished_set(&WatcherEvent::Closed("disabled".into())));
+        assert!(!replaces_finished_set(&WatcherEvent::SetHistory { set_id: 1, header_b64: String::new(), chunks: vec![] }));
+    }
 
     /// Verifies that raw spectate stream chunks (including mid-match R2+ joiners whose
     /// tick-0 prefix is backfilled via `SetHistory`) assemble into a valid `.bin` replay
