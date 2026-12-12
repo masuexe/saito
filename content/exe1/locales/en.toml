@@ -166,6 +166,21 @@ name = "AquaSwrd"
 long_name = "AquaSword"
 description = "Aqua cut 3sq column"
 
+[chips.shokwave]
+name = "ShokWave"
+long_name = "Shock Wave"
+description = "A shock wave that stops at holes"
+
+[chips.soniwave]
+name = "SoniWave"
+long_name = "Sonic Wave"
+description = "A fast shock wave that stops at holes"
+
+[chips.dynawave]
+name = "DynaWave"
+long_name = "Dyna Wave"
+description = "The fastest shock wave stops at holes"
+
 [chips.firetowr]
 name = "FireTowr"
 long_name = "FireTower"
@@ -326,10 +341,20 @@ name = "B-Sword"
 long_name = "Beta Sword"
 description = "Tap A for six sword slashes"
 
+[chips.b-wave]
+name = "B-Wave"
+long_name = "Beta Wave"
+description = "Tap A to fire each wave twice"
+
 [chips.s-bomb]
 name = "S-Bomb"
 long_name = "Sigma Bomb"
 description = "Tap A to throw each bomb size three times"
+
+[chips.s-wave]
+name = "S-Wave"
+long_name = "Sigma Wave"
+description = "Tap A to fire each wave three times"
 
 [chips.pwr-canon]
 name = "PwrCanon"

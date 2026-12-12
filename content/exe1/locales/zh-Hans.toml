@@ -166,6 +166,21 @@ name = "流水剑"
 long_name = "流水剑"
 description = "水属性纵列3格斩"
 
+[chips.shokwave]
+name = "冲击波"
+long_name = "冲击波"
+description = "沿地面贯穿一行，遇洞停止"
+
+[chips.soniwave]
+name = "音速波"
+long_name = "音速波"
+description = "快速贯穿一行，遇洞停止"
+
+[chips.dynawave]
+name = "动能波"
+long_name = "动能波"
+description = "以最快速度贯穿一行，遇洞停止"
+
 [chips.firetowr]
 name = "火炎塔"
 long_name = "火炎塔"
@@ -326,10 +341,20 @@ name = "B光剑"
 long_name = "B光剑"
 description = "按A挥剑，光剑、宽剑、长剑各两次"
 
+[chips.b-wave]
+name = "B冲击波"
+long_name = "贝塔冲击波"
+description = "按A发射，冲击波、音速波、动能波各两次"
+
 [chips.s-bomb]
 name = "S炸弹"
 long_name = "西格玛炸弹"
 description = "按A投掷，小型、十字、大型各三次"
+
+[chips.s-wave]
+name = "S冲击波"
+long_name = "西格玛冲击波"
+description = "按A发射，冲击波、音速波、动能波各三次"
 
 [chips.pwr-canon]
 name = "强力加农炮"

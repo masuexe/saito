@@ -16,12 +16,11 @@ local ROLL_HEART_SPRITE = asset.sprite("roll-heart")
 local WARP_BEAM_SPRITE = asset.sprite("warp-beam")
 local HIT_SPARK_SPRITE = asset.sprite("hit-spark")
 local GUTSMAN_SPRITE = asset.sprite("gutsman")
-local GUTSWAVE_SPRITE = asset.sprite("guts-wave")
+local shockwave = require("../lib/shockwave")
 
 local APPEAR_SOUND = asset.sound("navi-appear")
 local RESTORE_SOUND = asset.sound("appear")
 local SMASH_SOUND = asset.sound("gutsman-smash")
-local WAVE_SOUND = asset.sound("shockwave")
 local HIT_SOUND = asset.sound("hit")
 local WARP_SOUND = asset.sound("warp")
 
@@ -40,74 +39,6 @@ local function is_panel_solid(x: number, y: number): boolean
     end
     return p.kind ~= "broken" and p.kind ~= "missing"
 end
-
--- Marching GutsWave (`Atk0E_GutsWave`, `AREE 0x08070800`):
--- `00-73` anim 0 (`32`f total, faces left -> `set_flip(alliance ^ 1)`), spawns next column at frame `15`,
--- stops on OOB or broken panel.
-type WaveState = { timer: number, damage: number }
-
-local guts_wave_kind: Kind
-guts_wave_kind = new.kind {
-    id = "navis/guts-wave",
-    pool = "attack",
-    state = { timer = "u16", damage = "u16" },
-    update = function(me: Object)
-        local l = me.lifecycle
-        local st = me.state :: WaveState
-        if l == "destroy" then
-            me:free()
-            return
-        end
-        if l == "init" then
-            if not is_panel_solid(me.panel_x, me.panel_y) then
-                me:free()
-                return
-            end
-            local cx, cy = field.center(me.panel_x, me.panel_y)
-            me.pos = Vec3.new(cx, cy, 0)
-            me.sprite:load(GUTSWAVE_SPRITE)
-            me.sprite.shadow = "with_sprite"
-            me.sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.sprite:set_animation(0)
-            me.visible = true
-            battle.play_sound(WAVE_SOUND)
-            hitbox.spawn(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = 0,
-                z = 0,
-                region = regions.single,
-                hit_effect = sparks.plain,
-                target = collision.ally_and_obstacle,
-                self_type = collision.attack,
-                damage = st.damage,
-                hit_mod = 2,
-            }, true)
-            st.timer = 0
-            me:set_lifecycle("update")
-            return
-        end
-        me.sprite:step()
-        st.timer += 1
-        if st.timer == 15 then
-            local facing = if me.alliance == 0 then 1 else -1
-            local nx = me.panel_x + facing
-            if nx >= 1 and nx <= 6 and is_panel_solid(nx, me.panel_y) then
-                local next_wave = battle.spawn(guts_wave_kind, Vec3.zero)
-                if next_wave then
-                    next_wave.alliance = me.alliance
-                    next_wave.panel_x = nx
-                    next_wave.panel_y = me.panel_y
-                    next_wave.run_while_dimmed = true
-                    ;(next_wave.state :: WaveState).damage = st.damage
-                end
-            end
-        end
-        if st.timer >= 32 then
-            me:set_lifecycle("destroy")
-        end
-    end,
-}
 
 -- Roll controller (`Act30_RollSummon` `0x08067BAC` + `Dim1E_Roll` `0x0809A28C` + `Eff32_RollHeart` `0x08080094`):
 --   Phase 0: `anim 2` (3f warp-in) -> `anim 0` (40f pose)
@@ -335,7 +266,7 @@ local roll_ctrl = new.kind {
 -- GutsMan controller (`Act19_GutsManSummon` `0x080603B4` + `Dim07_GutsMan` `0x08098AC0`):
 --   Phase 0: `anim 2` (8f warp-in) -> `anim 0` (45f idle pose)
 --   Phase 1: `anim 3` (`49`f slam; keyframe `0x01` impact at frame `26` -> shake 100f, crack enemy panels, SFX 0x7E,
---            spawn 3 marching `guts_wave_kind` at `(col + facing, 1..3)` if front panel is solid)
+--            spawn 3 marching waves at `(col + facing, 1..3)` if front panel is solid)
 --   Phase 2: `anim 4` (`9`f recovery) -> hold `120`f (or `60`f if front panel broken) while waves march across
 --   Phase 3: `anim 1` (`6`f warp-out) -> hide -> `60`f -> restore MegaMan + SFX 0x92 -> undim
 type GutsState = {
@@ -408,14 +339,7 @@ local guts_ctrl = new.kind {
                                     field.crack(x, y)
                                 end
                             end
-                            local wave = battle.spawn(guts_wave_kind, Vec3.zero)
-                            if wave then
-                                wave.alliance = me.alliance
-                                wave.panel_x = front_x
-                                wave.panel_y = y
-                                wave.run_while_dimmed = true
-                                ;(wave.state :: WaveState).damage = st.damage
-                            end
+                            shockwave.spawn(me.alliance, front_x, y, st.damage, 15, true)
                         end
                         st.hold_ticks = 120
                     else

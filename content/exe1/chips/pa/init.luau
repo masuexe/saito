@@ -4,6 +4,7 @@
 local bombs = require("./bomb")
 local cannons = require("./cannon")
 local spread = require("./spreader")
+local waves = require("./shockwave")
 local swords = require("./sword")
 local pa = require("../lib/pa")
 local pwr_canon = require("@self/pwr_canon")
@@ -40,6 +41,7 @@ local function timed(chip: Chip, length: number, order: number): ChipSpec
 end
 
 local BOMB_TIERS: { Chip } = { bombs.lilbomb, bombs.crosbomb, bombs.bigbomb }
+local WAVE_TIERS: { Chip } = { waves.shokwave, waves.soniwave, waves.dynawave }
 local SWORD_TIERS: { Chip } = { swords.sword, swords.wideswrd, swords.longswrd }
 
 local function beta(tiers: { Chip }, code: string, order: number): ChipSpec
@@ -50,8 +52,8 @@ local function beta(tiers: { Chip }, code: string, order: number): ChipSpec
     return advance(pa.queued(tiers, 2), { { order = order, coded_sequence = sequence } })
 end
 
--- PA_5 entries 10..15. Each row gives the number of B codes per tier.
-local function sigma_bomb(order: number): ChipSpec
+-- PA_5 entries 10..15 and 22..27 give the same six tier counts.
+local function sigma(tiers: { Chip }, code: string, order: number): ChipSpec
     local recipes = {}
     for i, counts in {
         { 2, 2, 1 }, { 2, 1, 2 }, { 1, 2, 2 },
@@ -60,12 +62,12 @@ local function sigma_bomb(order: number): ChipSpec
         local sequence = {}
         for tier, count in counts do
             for _ = 1, count do
-                table.insert(sequence, { chip = BOMB_TIERS[tier], code = "B" })
+                table.insert(sequence, { chip = tiers[tier], code = code })
             end
         end
         table.insert(recipes, { order = order + i - 1, coded_sequence = sequence })
     end
-    return advance(pa.queued(BOMB_TIERS, 3), recipes)
+    return advance(pa.queued(tiers, 3), recipes)
 end
 
 return {
@@ -79,7 +81,9 @@ return {
     ["o-spread"] = timed(spread.spreader, 5, 16),
     ["b-bomb"] = beta(BOMB_TIERS, "B", 17),
     ["b-sword"] = beta(SWORD_TIERS, "S", 18),
-    ["s-bomb"] = sigma_bomb(19),
+    ["b-wave"] = beta(WAVE_TIERS, "C", 19),
+    ["s-bomb"] = sigma(BOMB_TIERS, "B", 20),
+    ["s-wave"] = sigma(WAVE_TIERS, "C", 26),
     ["pwr-canon"] = {
         codes = {},
         element = "null",
@@ -95,7 +99,7 @@ return {
         dimming = pwr_canon,
         program_advances = {
             {
-                order = 25,
+                order = 32,
                 coded_sequence = {
                     { chip = spread.shotgun, code = "K" },
                     { chip = spread.crossgun, code = "K" },

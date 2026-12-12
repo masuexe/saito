@@ -873,6 +873,74 @@ fn exe1_bomb_checks_the_landing_panel_then_each_neighbor_at_impact() {
 }
 
 // Deal the ingredients through the Custom Screen, including the third ADD row.
+#[test]
+fn exe1_shockwaves_advance_past_the_target_and_hit_once_per_panel() {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    for (chip, delay, damage) in [("shokwave", 15, 60), ("soniwave", 10, 80), ("dynawave", 6, 100)] {
+        for side in 0..=1 {
+            let mut b = start_fight_with_chip_on_side(&content, &base, &base, chip, side);
+            let user = b.player(side as u8).unwrap();
+            let target = b.player(1 - side as u8).unwrap();
+            let hp = b.objects.get(target).hp;
+            fight_tick_on_side(&mut b, side, keys::A);
+            for _ in 0..5 {
+                if b.objects.get(user).anim == 12 {
+                    break;
+                }
+                fight_tick(&mut b, 0);
+            }
+            for frame in 0..100 {
+                let pose = b.objects.get(user).anim;
+                assert_eq!(pose == 12, frame < 32, "{chip} windup at {frame}");
+                assert_eq!(pose == 13, (32..37).contains(&frame), "{chip} recovery at {frame}");
+                let arms = visible_sprites(&b, "wave-arm");
+                assert_eq!(arms.len(), usize::from(frame < 37), "{chip} arm at {frame}");
+                if let Some(&r) = arms.first() {
+                    assert_eq!(b.objects.sprite(r).anim, u8::from(frame >= 32));
+                }
+                let mut cols = Vec::new();
+                for r in visible_sprites(&b, "guts-wave") {
+                    assert_eq!(b.objects.sprite(r).look.hflip, side == 0);
+                    let panel = b.objects.get(r).panel;
+                    assert_eq!(panel.y, 2);
+                    cols.push(if side == 0 { panel.x } else { 7 - panel.x });
+                }
+                cols.sort_unstable();
+                let starts = [20, 20 + delay, 20 + 2 * delay, 20 + 3 * delay];
+                let expected: Vec<_> = (3..=6).zip(starts).filter_map(|(col, start)| {
+                    (start..start + 24).contains(&frame).then_some(col)
+                }).collect();
+                assert_eq!(cols, expected, "{chip} side {side} at {frame}");
+                assert_eq!(played(&b, "shockwave"), starts.contains(&frame), "{chip} sound at {frame}");
+                fight_tick(&mut b, 0);
+            }
+            assert_eq!(b.objects.get(target).hp, hp - damage, "{chip} side {side}");
+        }
+    }
+}
+
+#[test]
+fn exe1_shockwaves_stop_at_a_hole_even_if_the_panel_breaks_during_propagation() {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    for (hole, when, expected) in [(3, 0, 0), (4, 0, 1), (3, 27, 1), (4, 27, 1)] {
+        let mut b = start_fight_with_chip(&content, &base, &base, "shokwave");
+        let target = b.player(1).unwrap();
+        let hp = b.objects.get(target).hp;
+        let mut sounds = 0;
+        for frame in 0..90 {
+            if frame == when {
+                assert!(b.break_empty_panel(hole, 2));
+            }
+            fight_tick(&mut b, if frame == 0 { keys::A } else { 0 });
+            sounds += usize::from(played(&b, "shockwave"));
+        }
+        assert_eq!(sounds, expected, "hole at {hole} on frame {when}");
+        assert_eq!(b.objects.get(target).hp, hp);
+    }
+}
+
 fn fight_with_pa(name: &str, recipe: &[(&str, char)]) -> Battle {
     fight_with_pa_on_side(name, recipe, 0)
 }
@@ -1077,13 +1145,14 @@ fn exe1_pa_buffers_one_press_during_recovery() {
         ("z-canon1", [("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C')], 8, 32),
         ("z-spread", [("spreader", 'H'), ("spreader", 'I'), ("spreader", 'J')], 4, 62),
         ("b-bomb", [("lilbomb", 'B'), ("crosbomb", 'B'), ("bigbomb", 'B')], 10, 82),
+        ("b-wave", [("shokwave", 'C'), ("soniwave", 'C'), ("dynawave", 'C')], 12, 97),
         ("b-sword", [("sword", 'S'), ("wideswrd", 'S'), ("longswrd", 'S')], 6, 29),
     ] {
         let mut b = fight_with_pa(name, &recipe);
         activate_pa(&mut b);
         let user = b.player(0).unwrap();
         let mut starts = Vec::new();
-        for frame in 0..100 {
+        for frame in 0..cycle + 15 {
             let before = b.objects.get(user).anim;
             fight_tick(&mut b, if matches!(frame, 1 | 10 | 15) { keys::A } else { 0 });
             if before != anim && b.objects.get(user).anim == anim {
@@ -1096,24 +1165,31 @@ fn exe1_pa_buffers_one_press_during_recovery() {
 }
 
 #[test]
-fn exe1_bomb_pas_select_the_longest_recipe_and_require_one_press_per_throw() {
+fn exe1_bomb_and_wave_pas_select_the_longest_recipe_and_use_one_press_per_attack() {
+    check_queued_pas("bomb", ["lilbomb", "crosbomb", "bigbomb"], 'B', [50, 70, 90], 10);
+    check_queued_pas("wave", ["shokwave", "soniwave", "dynawave"], 'C', [60, 80, 100], 12);
+}
+
+fn check_queued_pas(family: &str, tiers: [&str; 3], code: char, damage: [u16; 3], anim: u8) {
     use saito_battle::collision::f1;
-    let tiers = ["lilbomb", "crosbomb", "bigbomb"];
+    let follow_up = if code == 'B' { "sword" } else { "wideswrd" };
+    let beta = format!("b-{family}");
+    let sigma_name = format!("s-{family}");
     let sigma = [
         [0, 0, 1, 1, 2], [0, 0, 1, 2, 2], [0, 1, 1, 2, 2],
         [0, 0, 0, 1, 2], [0, 1, 1, 1, 2], [0, 1, 2, 2, 2],
     ];
     for order in sigma {
-        let recipe = order.map(|i| (tiers[i], 'B'));
-        let b = fight_with_pa("s-bomb", &recipe);
+        let recipe = order.map(|i| (tiers[i], code));
+        let b = fight_with_pa(&sigma_name, &recipe);
         assert!(b.hands[0].ids[1].is_none(), "the entire five-chip recipe must fold");
     }
-    let mixed = [0, 2, 1, 0, 2].map(|i| (tiers[i], 'B'));
-    let uncombined = fight_with_pa("lilbomb", &mixed);
+    let mixed = [0, 2, 1, 0, 2].map(|i| (tiers[i], code));
+    let uncombined = fight_with_pa(tiers[0], &mixed);
     assert!(uncombined.hands[0].ids[4].is_some(), "out-of-order ingredients must stay separate");
     for (name, repeats, recipe) in [
-        ("b-bomb", 2, vec![("lilbomb", 'B'), ("crosbomb", 'B'), ("bigbomb", 'B'), ("sword", 'B')]),
-        ("s-bomb", 3, sigma[5].map(|i| (tiers[i], 'B')).to_vec()),
+        (&beta, 2, vec![(tiers[0], code), (tiers[1], code), (tiers[2], code), (follow_up, code)]),
+        (&sigma_name, 3, sigma[5].map(|i| (tiers[i], code)).to_vec()),
     ] {
         let mut b = fight_with_pa(name, &recipe);
         let user = b.player(0).unwrap();
@@ -1124,7 +1200,7 @@ fn exe1_bomb_pas_select_the_longest_recipe_and_require_one_press_per_throw() {
         assert_eq!(b.collision.get(coll).f1 & (f1::INVISIBLE | f1::INVULNERABLE), 0);
         for _ in 0..90 {
             fight_tick(&mut b, keys::A);
-            assert_ne!(b.objects.get(user).anim, 10, "holding activation must not throw");
+            assert_ne!(b.objects.get(user).anim, anim, "holding activation must not attack");
         }
         for i in 0..3 * repeats {
             let tier = i / repeats;
@@ -1132,11 +1208,11 @@ fn exe1_bomb_pas_select_the_longest_recipe_and_require_one_press_per_throw() {
             assert_eq!(b.stat(0, StatRole::PaUses), Some(FieldValue::U8((3 * repeats - i) as u8)));
             assert_eq!(b.stat(0, StatRole::PaChip), Some(FieldValue::Ref(Some((Registry::Chip, chip.0)))));
             fight_tick(&mut b, 0);
-            for _ in 0..95 {
+            for _ in 0..105 {
                 fight_tick(&mut b, keys::A);
             }
-            hp -= [50, 70, 90][tier];
-            assert_eq!(b.objects.get(target).hp, hp, "{name} throw {i}");
+            hp -= damage[tier];
+            assert_eq!(b.objects.get(target).hp, hp, "{name} attack {i}");
             assert_eq!(b.hands[0].cursor, 1);
         }
         assert_eq!(b.stat(0, StatRole::PaChip), Some(FieldValue::Ref(None)));

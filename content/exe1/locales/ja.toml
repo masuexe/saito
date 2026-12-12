@@ -166,6 +166,21 @@ name = "アクアソード"
 long_name = "アクアソード"
 description = "みずの ワイドソード"
 
+[chips.shokwave]
+name = "ショックウェーブ"
+long_name = "ショックウェーブ"
+description = "あなで とまる しょうげきは"
+
+[chips.soniwave]
+name = "ソニックウェーブ"
+long_name = "ソニックウェーブ"
+description = "あなで とまる はやい しょうげきは"
+
+[chips.dynawave]
+name = "ダイナウェーブ"
+long_name = "ダイナウェーブ"
+description = "あなで とまる さいそくの しょうげきは"
+
 [chips.firetowr]
 name = "ファイアタワー"
 long_name = "ファイアタワー"
@@ -326,10 +341,20 @@ name = "Bソード"
 long_name = "ベータソード"
 description = "Aで 3しゅのソードを 2かいずつ"
 
+[chips.b-wave]
+name = "Bウェーブ"
+long_name = "ベータウェーブ"
+description = "Aで 3しゅのウェーブを 2かいずつ"
+
 [chips.s-bomb]
 name = "Sボム"
 long_name = "シグマボム"
 description = "Aで 3しゅのボムを 3かいずつ"
+
+[chips.s-wave]
+name = "Sウェーブ"
+long_name = "シグマウェーブ"
+description = "Aで 3しゅのウェーブを 3かいずつ"
 
 [chips.pwr-canon]
 name = "パワードキャノン"
