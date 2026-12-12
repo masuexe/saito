@@ -45,6 +45,15 @@ local exe1_rules: Rules = {
     },
     hooks = {
         navi_tick = pa.tick,
+        -- Act00_TurnReset (AREE 0x0805758A, AREJ 0x08057332) removes barriers
+        -- on entry to Custom, even if this player sends no chips.
+        custom_requested = function(side: number)
+            local navi = battle.player(side)
+            if navi and navi.has_collision then
+                navi.collision.barrier = "none"
+                navi.barrier_visual = nil
+            end
+        end,
         round_setup = function(side: number)
             save.round_setup(side)
             armors.round_setup(side)

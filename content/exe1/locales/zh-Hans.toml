@@ -396,6 +396,11 @@ name = "S炸弹"
 long_name = "西格玛炸弹"
 description = "按A投掷，小型、十字、大型各三次"
 
+[chips.s-sword]
+name = "S光剑"
+long_name = "西格玛光剑"
+description = "按A挥剑，光剑、宽剑、长剑各三次"
+
 [chips.s-wave]
 name = "S冲击波"
 long_name = "西格玛冲击波"

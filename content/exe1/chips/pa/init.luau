@@ -53,7 +53,7 @@ local function beta(tiers: { Chip }, code: string, order: number): ChipSpec
     return advance(pa.queued(tiers, 2), { { order = order, coded_sequence = sequence } })
 end
 
--- PA_5 entries 10..15 and 22..27 give the same six tier counts.
+-- PA_5 entries 10..33 give the same six tier counts.
 local function sigma(tiers: { Chip }, code: string, order: number): ChipSpec
     local recipes = {}
     for i, counts in {
@@ -90,7 +90,8 @@ return {
     ["b-sword"] = beta(SWORD_TIERS, "S", 30),
     ["b-wave"] = beta(WAVE_TIERS, "C", 31),
     ["s-bomb"] = sigma(BOMB_TIERS, "B", 32),
-    ["s-wave"] = sigma(WAVE_TIERS, "C", 38),
+    ["s-sword"] = sigma(SWORD_TIERS, "S", 38),
+    ["s-wave"] = sigma(WAVE_TIERS, "C", 44),
     ["pwr-canon"] = {
         codes = {},
         element = "null",
@@ -106,7 +107,7 @@ return {
         dimming = pwr_canon,
         program_advances = {
             {
-                order = 44,
+                order = 50,
                 coded_sequence = {
                     { chip = spread.shotgun, code = "K" },
                     { chip = spread.crossgun, code = "K" },
