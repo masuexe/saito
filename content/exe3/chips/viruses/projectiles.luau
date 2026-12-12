@@ -1,14 +1,14 @@
 --!strict
 -- EXE3 All 9 Virus-Breeder Summon Chips (A6BE Family 0x1F `0x0804752A`, VirusDimParamTable `0x08047494`,
 -- Base Damage Table `0x0800D764` + BugFrag Feed Table `0x0800D78A`):
---   1. Mettaur  (0x0A6, sub=0, `04-01`, Actor `0x16` `0x080BC940`) - ShockWave (`10-00`, `Atk 0x1B` `0x080D8AE0`, 23t/panel, SFX `0x7A`)
---   2. Bunny    (0x0A7, sub=1, `04-0a`, Actor `0x22` `0x080BF5A0`) - Elec ZapRing (`10-03`, `Atk 0x0D` `0x080D71C8`, 10px/t, paralyze_90, SFX `0xB0`)
+--   1. Mettaur  (0x0A6, sub=0, `04-01`, Actor `0x16` `0x080BC940`) - ShockWave (`10-00`, `Atk 0x1B` `0x080D8AE0`, 23/15/10/8t per panel, SFX `0x7A`)
+--   2. Bunny    (0x0A7, sub=1, `04-0a`, Actor `0x22` `0x080BF5A0`) - Elec ZapRing (`10-03`, `Atk 0x0D` `0x080D71C8`, 8px/t, tiered paralysis, SFX `0xB0`)
 --   3. Spikey   (0x0BA, sub=3, `04-09`, Actor `0x23` `0x080BF90C`) - Fire HeatShot (`Atk 0x15` `0x080D82E0`, 13.33px/t at z=32px, +1 behind splash `0c-15` + SFX `0xA9`)
 --   4. Swordy   (0x0B9, sub=2, `04-04`, Actor `0x25` `0x080C01B0`) - LongSwrd slash (`0x080C047C`, Region `0x02`, `0c-0c` anim 1, sparkless `0xFE`, SFX `0x75`)
---   5. Jelly    (0x0BC, sub=5, `04-07`, Actor `0x4A` `0x080CB95C`) - 3-row Aqua Wave (`10-3b`, `Atk 0x6B` `0x080E35F8`, 20t/panel across y=1..3, SFX `0xB3`)
+--   5. Jelly    (0x0BC, sub=5, `04-07`, Actor `0x4A` `0x080CB95C`) - 3-row elemental wave (`10-3b`, `Atk 0x6B` `0x080E35F8`, 20t/panel across y=1..3, SFX `0xB3`)
 --   6. Mushy    (0x0BB, sub=4, `04-0d`, Actor `0x3D` `0x080C6CF4`) - 7-panel clockwise Wood spore sweep (`10-11` anim 0, 10t/panel, confuse, SFX `0x10D`)
 --   7. Momogra  (0x04D, sub=7, `04-17`, Actor `0x49` `0x080CB6E8`) - Mound emerge & forward claw (`0x080CB874`, `set_flip(alliance)`, Null heavy hit)
---   8. KillrEye (0x0BD, sub=6, `04-16`, Actor `0x4D` `0x080CC3C4`) - 64t propagating Sensor Beam (`10-46`, `Atk 0x7E/0x7D` `0x080E6C54`, 2t/panel, piercing_break + paralyze_90, SFX `0x8D` every 16t)
+--   8. KillrEye (0x0BD, sub=6, `04-16`, Actor `0x4D` `0x080CC3C4`) - 64t propagating Sensor Beam (`10-46`, `Atk 0x7E/0x7D` `0x080E6C54`, 2t/panel, piercing_break + paralysis, SFX `0x8D` every 16t)
 --   9. Scuttlst (0x04C, sub=8, `04-12`, Actor `0x57` `0x080CFF78`) - 5-panel sequential Eleball beam (`Atk 0x7C` `0x080E6AD0`, ticks 6/9/12/14/17, sparkless `0xFE`, SFX `0x97`)
 
 local collision = require("../../rules/collision")
@@ -90,19 +90,28 @@ local function dim_hitbox(owner: Object, spec: HitboxSpec)
     hitbox.dim(owner, spec)
 end
 
-type VirusState = {
-    vkind: number,
-    stage: number,
-    sub_tick: number,
-    step_idx: number,
-    firing: number,
-    wave_done: boolean,
-}
+type VirusState = { tier: number, wave_done: boolean }
+
+-- Projectile owners are the active virus controllers. The selected tier is
+-- stable while their waves, beams and shots are being spawned.
+local function tier_index(me: Object): number
+    local ctrl = me.related1
+    return if ctrl and ctrl.active then (ctrl.state :: VirusState).tier + 1 else 1
+end
+
+local WAVE_INTERVAL = { 23, 15, 10, 8 } -- 0x080BCCB8
+local RING_STATUS = { statuses.paralyze_90, statuses.paralyze_140, statuses.paralyze_190, statuses.paralyze_190 }
+local FIRE_SPLASH = { regions.region_03, regions.region_0e, regions.region_05, regions.ring } -- 0x080D840C
+local WAVE_PALETTE = { 1, 0, 0, 3 } -- 0x080E36C4 in Saito element order
+local EYE_DY = { 0, -1, 1, 0 } -- 0x080CC6D4
+local EYE_ANIM = { 0, 1, 2, 0 }
+local EYE_STATUS = { statuses.paralyze_90, statuses.paralyze_140, statuses.paralyze_140, statuses.paralyze_190 }
+proj.EYE_DY = EYE_DY
 
 -- =============================================================================
 -- 1. Mettaur ShockWave (A6BE Atk[0x1B] `0x080D8AE0..0x080D8C6E`):
 --    Sprite `10-00` anim 0 (28t), `shadow = "with_sprite"`, `set_flip(alliance ^ 1)`,
---    `SFX 0x7A`, advances every 23t (`0x080BCCB8[0] = 0x17`) across solid panels,
+--    `SFX 0x7A`, advances at a tier-dependent interval across solid panels,
 --    disarming each cell on first hit while continuing propagation until hole/edge.
 -- =============================================================================
 type MettaurWaveState = { tick: number, spawned_next: boolean }
@@ -168,7 +177,7 @@ METTAUR_WAVE_KIND = new.kind {
                 c:set_region(nil)
             end
             s.tick += 1
-            if not s.spawned_next and s.tick >= 23 then
+            if not s.spawned_next and s.tick >= WAVE_INTERVAL[tier_index(me)] then
                 s.spawned_next = true
                 local nx = me.panel_x + me.facing
                 if field.valid(nx, me.panel_y) and field.solid(nx, me.panel_y) then
@@ -205,7 +214,7 @@ METTAUR_WAVE_KIND = new.kind {
 -- =============================================================================
 -- 2. Bunny ZapRing (A6BE Atk[0x0D] `0x080D71C8..0x080D72C2`):
 --    Sprite `10-03` anim 0, `shadow = "with_sprite"`, `z = 16px`, continuous
---    `vx = facing * 10px/t` (`0x080D7190[0] = 0x0A`), Elec, `hit_mod = 0`, `paralyze_90`.
+--    `vx = facing * 8px/t`, Elec, `hit_mod = 0`, status by tier (0x080D71A0).
 -- =============================================================================
 local BUNNY_ZAPRING_KIND = new.kind {
     id = "viruses/virus-bunny-zapring",
@@ -232,7 +241,7 @@ local BUNNY_ZAPRING_KIND = new.kind {
             end
             me:setup_collision(collision.attack, collision.hits_navis, 0)
             me.collision:set_hit_effect(sparks.elec)
-            me.collision.status_base = statuses.paralyze_90
+            me.collision.status_base = RING_STATUS[tier_index(me)]
             me.collision:set_region(regions.single)
             me.collision:present()
             me:set_lifecycle("update")
@@ -267,7 +276,7 @@ local BUNNY_ZAPRING_KIND = new.kind {
 -- 3. Spikey Fireball / HeatShot (A6BE Atk[0x15] `0x080D82E0..0x080D841C`):
 --    `z = 32px` (`0x20_0000`), continuous `vx = facing * 0x000D_5555` (`13.33px/t`),
 --    Fire (`element = 1`), `hit_mod = 3`, `sparks.fire`. On contact (`0x080D838E`),
---    bursts `0c-15` + `SFX 0xA9` on hit panel AND 1 panel behind (`Region 0x03`: `+1, 0`)!
+--    bursts `0c-15` + `SFX 0xA9` on hit panel and the tier's splash region.
 -- =============================================================================
 local SPIKEY_FIREBALL_KIND = new.kind {
     id = "viruses/virus-spikey-fireball",
@@ -308,28 +317,32 @@ local SPIKEY_FIREBALL_KIND = new.kind {
                 return
             end
             if c.hit_flags ~= 0 then
-                -- ROM 0x080D838E..0x080D83E6: burst `0c-15` on hit panel + secondary `Region 0x03` (`+facing, 0`) blast!
+                -- The direct hit has already resolved. Only the splash uses this region.
                 local hx, hy = field.center(me.panel_x, me.panel_y)
                 dim_effect(Vec3.new(hx, hy, 0), FX.heat_blast)
                 battle.play_sound(SFX.heat_blast)
-                local bx = me.panel_x + me.facing
-                if field.valid(bx, me.panel_y) then
-                    local bcx, bcy = field.center(bx, me.panel_y)
-                    dim_effect(Vec3.new(bcx, bcy, 0x10_0000), FX.heat_blast)
-                    dim_hitbox(me, {
-                        panel_x = bx,
-                        panel_y = me.panel_y,
-                        element = 1,
-                        z = 0x20_0000,
-                        region = regions.single,
-                        hit_effect = sparks.fire,
-                        target = collision.hits_navis,
-                        self_type = collision.attack,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
+                local splash = FIRE_SPLASH[tier_index(me)]
+                for _, offset in splash.panels or {} do
+                    local x = me.panel_x + me.facing * offset[1]
+                    local y = me.panel_y + offset[2]
+                    if field.valid(x, y) then
+                        local cx, cy = field.center(x, y)
+                        dim_effect(Vec3.new(cx, cy, 0x10_0000), FX.heat_blast)
+                    end
                 end
+                dim_hitbox(me, {
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
+                    element = 1,
+                    z = 0x20_0000,
+                    region = splash,
+                    hit_effect = sparks.fire,
+                    target = collision.hits_navis,
+                    self_type = collision.attack,
+                    damage = me.damage,
+                    stamina = me.stamina,
+                    hit_mod = 3,
+                })
                 c:set_region(nil)
                 me:set_lifecycle("destroy")
                 return
@@ -353,7 +366,7 @@ local SPIKEY_FIREBALL_KIND = new.kind {
 
 -- =============================================================================
 -- 5. Jelly 3-Row Elemental Wave (A6BE Atk[0x6B] `0x080E35F8..0x080E3782`):
---    Sprite `10-3b` anim 0 (25t), `palette = 0` (Aqua), `shadow = "with_sprite"`,
+--    Sprite `10-3b` anim 0 (25t), palette by element, `shadow = "with_sprite"`,
 --    `set_flip(alliance)` (`0x080E365E`), `SFX 0xB3` on each step, 20t/panel across solid panels,
 --    stops propagating on first hit (`0x080E36DA`).
 -- =============================================================================
@@ -376,12 +389,11 @@ JELLY_WAVE_KIND = new.kind {
             local sp = me.sprite
             sp:load(ELEM_WAVE_SPR)
             sp.shadow = "with_sprite"
-            sp.palette = 0
+            sp.palette = WAVE_PALETTE[me.element]
             sp:set_flip(me.alliance)
             me.anim, me.anim_loaded = 0, 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0)
-            me.element = 2 -- aqua (BN3 `0x080CBB3C[0] = 0x03`)
             s.tick = 0
             s.hit_stopped = false
             s.spawned_next = false
@@ -390,7 +402,7 @@ JELLY_WAVE_KIND = new.kind {
                 return
             end
             me:setup_collision(collision.attack, collision.hits_navis, 3)
-            me.collision:set_hit_effect(sparks.aqua)
+            me.collision:set_hit_effect(sparks.of_element(me.element))
             me.collision:set_region(regions.single)
             me.collision:present()
             field.highlight(me.panel_x, me.panel_y)
@@ -420,6 +432,7 @@ JELLY_WAVE_KIND = new.kind {
                     if nxt then
                         nxt.panel_x, nxt.panel_y = nx, me.panel_y
                         nxt.alliance, nxt.flip = me.alliance, me.flip
+                        nxt.element = me.element
                         nxt.run_while_dimmed = true
                         nxt:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                     end
@@ -468,7 +481,7 @@ KILLREYE_BEAM_KIND = new.kind {
             sp:load(SENSOR_BEAM_SPR)
             sp.shadow = "with_sprite"
             sp:set_flip(me.alliance)
-            me.anim, me.anim_loaded = 0, 0xFF
+            me.anim, me.anim_loaded = EYE_ANIM[tier_index(me)], 0xFF
             me:set_coordinates_from_panel()
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0x10_0000)
             me.element = 3 -- elec
@@ -482,7 +495,7 @@ KILLREYE_BEAM_KIND = new.kind {
             me:setup_collision(collision.piercing_break, collision.hits_navis, 0)
             c:set_region(regions.single)
             c:set_hit_effect(sparks.elec)
-            c.status_base = statuses.paralyze_90
+            c.status_base = EYE_STATUS[tier_index(me)]
             c:present()
             me:set_lifecycle("update")
             me:update_sprite_while_dimmed()
@@ -504,11 +517,12 @@ KILLREYE_BEAM_KIND = new.kind {
             if s.prop_wait > 0 then
                 s.prop_wait -= 1
                 if s.prop_wait == 0 then
-                    local nx = me.panel_x + me.facing
-                    if field.valid(nx, me.panel_y) then
+                    local nx, ny = me.panel_x + me.facing, me.panel_y + EYE_DY[tier_index(me)]
+                    if field.valid(nx, ny) then
                         local seg = battle.spawn(KILLREYE_BEAM_KIND)
                         if seg then
-                            seg.panel_x, seg.panel_y = nx, me.panel_y
+                            seg.panel_x, seg.panel_y = nx, ny
+                            seg.related1 = me.related1
                             seg.alliance, seg.flip = me.alliance, me.flip
                             seg.run_while_dimmed = true
                             seg:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))

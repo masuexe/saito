@@ -38,7 +38,6 @@ local SPR = {
     cross_slash = asset.sprite("nobeam"), -- 0c-35
     timebom_plus = asset.sprite("fan-alt"), -- 0c-39
     metagel = asset.sprite("metagel-obj"), -- 04-1c
-    boulder = asset.sprite("drill-boulder"), -- 10-35
     bowl_ball = asset.sprite("mistman"), -- 10-44
     bass_vanish = asset.sprite("bass-vanish"), -- 10-54
     bass_vanish_beam = asset.sprite("bass-vanish-beam"), -- 10-55
@@ -50,7 +49,7 @@ local FX = {
     wide_slash = new.effect { sprite = SPR.sword_slash, anim = 0, palette = 0, steps = 15 },
     hero_slash = new.effect { sprite = SPR.sword_slash, anim = 4, palette = 2, steps = 15 },
     cross_slash = new.effect { sprite = SPR.cross_slash, anim = 0, palette = 0, steps = 15 },
-    spreader_flash = new.effect { sprite = SPR.spreader_flash, anim = 0, palette = 0, steps = 7 },
+    spreader_flash = new.effect { sprite = SPR.spreader_flash, anim = 1, palette = 0, steps = 7 },
     hburst_puff = new.effect { sprite = asset.sprite("puff"), anim = 1, palette = 0, steps = 8 },
     blast = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 27 },
     burst = new.effect { sprite = asset.sprite("burst"), anim = 0, palette = 0, steps = 19 },
@@ -77,7 +76,6 @@ local SFX = {
     appear = asset.sound("appear"), -- 0x92
     fade = asset.sound("fade"), -- 0x93
     burst = asset.sound("burst"), -- 0x94
-    boulder_land = asset.sound("boulder-land"), -- 0x95
     heat_blast = asset.sound("heat-blast"), -- 0xA9
     bubble = asset.sound("bubble"), -- 0xAC
     freeze = asset.sound("freeze"), -- 0xAE

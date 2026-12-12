@@ -553,7 +553,7 @@ impl Builds {
         (side.set_fact(content, fact, &values).is_ok(), left)
     }
 
-    /// Make `side`'s forms group `group`'s: each fact of forms it chooses
+    /// Set `side`'s version and forms to group `group`: each fact of forms it chooses
     /// ([`Builds::form_choices`]) the forms it offers of the group's version
     /// (EXE6's version's Cybeast and five Crosses, EXE4's and EXE5's six
     /// souls of it). What a new build starts from. An error: no such group.
@@ -566,6 +566,12 @@ impl Builds {
             return Err(format!("{} has no version {group:?} (its are {})", self.game, known.join(", ")));
         }
         let mut made = side.clone();
+        // Named versions (EXE3) have no form choice to set below.
+        if let Some(field) = content.defs.fact_name(PlayerFact::Version)
+            && let Some(version @ Fact::Name(_)) = facts::version_fact(content, group)
+        {
+            made.set_fact(content, field, &[version])?;
+        }
         for choice in self.form_choices(content, side) {
             let own: Vec<Fact> = choice
                 .forms

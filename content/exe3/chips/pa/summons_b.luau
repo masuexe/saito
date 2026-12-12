@@ -14,7 +14,8 @@ local SFX = S.SFX
 local VANISHING_WORLD_OFFSETS = S.VANISHING_WORLD_OFFSETS
 local VANISHING_WORLD_REGION = S.VANISHING_WORLD_REGION
 local dim_hitbox = S.dim_hitbox
-local enemy_target = S.enemy_target
+local anims = S.anims
+local attachment = S.attachment
 
 -- =============================================================================
 -- 25. MstrStyl (0x15F, `0x080FE0A0` -> ActorObj 0x66 `0x080D5620..0x080D5890`):
@@ -83,6 +84,97 @@ local MSTRSTYL_ORBIT_KIND = new.kind {
     end,
 }
 
+-- 0x080ED878 is read from row 7 down to row 0. Attack animation lengths and
+-- contact frames come from MegaMan's 0x2B, 0x1D and 0x39 animation flags.
+local STYLES = { 6, 9, 3, 12, 6, 9, 3, 12 }
+local STRIKES = {
+    { anim = anims.GUTPUNCH_BASE, contact = 5, duration = 30 },
+    { anim = anims.SWORD_SWING, contact = 8, duration = 22 },
+    { anim = anims.DASH, contact = 7, duration = 7 },
+}
+local FIST = attachment.look { sprite = asset.sprite("guts-punch"), palette = 0 }
+local PUNCH_SOUND = asset.sound("mist-strike")
+type StrikeState = { index: number, target_x: number }
+
+local STYLE_STRIKE = new.kind {
+    id = "pa/mstrstyl-strike",
+    pool = "attack",
+    state = { index = "u8", target_x = "u8" },
+    update = function(me: Object)
+        local s = me.state :: StrikeState
+        if battle.over() or me.lifecycle == "destroy" then
+            me:free()
+            return
+        end
+        if me.lifecycle == "init" then
+            me.visible = true
+            local sp = me.sprite
+            sp:load(SPR.megaman)
+            sp.shadow = "ground"
+            sp.palette = STYLES[s.index]
+            sp:set_flip(if s.target_x < me.panel_x then 1 else 0)
+            me:set_coordinates_from_panel()
+            me.anim, me.anim_loaded = anims.MOVE_ARRIVE, 0xFF
+            me.timer = 0
+            me:set_lifecycle("update")
+        end
+        local pattern = (s.index - 1) % 3 + 1
+        local strike = STRIKES[pattern]
+        local sword = pattern == 2
+        local t = me.timer - 4 -- 4t warp in
+        if t == 0 then
+            me.anim, me.anim_loaded = strike.anim, 0xFF
+            if pattern ~= 3 then
+                attachment.attach(me, if sword then S.swords.blade else FIST, "related", 0, true)
+            end
+            battle.play_sound(if sword then SFX.sword else PUNCH_SOUND)
+        elseif t == strike.contact then
+            dim_hitbox(me, {
+                panel_x = s.target_x,
+                panel_y = me.panel_y,
+                element = 0,
+                z = 0x18_0000,
+                region = if sword then regions.wide else regions.single,
+                hit_effect = if sword then sparks.shock else sparks.heavy,
+                target = collision.hits_navis,
+                self_type = if sword then collision.slash else collision.attack,
+                damage = me.damage,
+                stamina = me.stamina,
+                hit_mod = 3,
+            })
+            if sword then
+                local cx, cy = field.center(s.target_x, me.panel_y)
+                navi_helpers.dim_effect(Vec3.new(cx, cy, 0x10_0000), FX.wide_slash, if s.target_x < me.panel_x then 1 else 0)
+            end
+        end
+        if t == strike.duration then
+            me.related1 = nil
+            me.anim, me.anim_loaded = anims.MOVE_DEPART, 0xFF
+        elseif t >= strike.duration + 4 then
+            me:free()
+            return
+        end
+        me:update_sprite_while_dimmed()
+        me.timer += 1
+    end,
+}
+
+local function spawn_style_strike(me: Object, index: number)
+    local tx, ty = S.enemy_target(me.alliance)
+    -- 0x080D5858 alternates sides of the target, falling back at the edge.
+    local dx = if index % 2 == 1 then 1 else -1
+    local x = if field.valid(tx + dx, ty) then tx + dx else tx - dx
+    local clone = battle.spawn(STYLE_STRIKE)
+    if clone then
+        clone.alliance, clone.flip = me.alliance, me.flip
+        clone.panel_x, clone.panel_y = x, ty
+        clone.run_while_dimmed = true
+        clone:set_damage_word(int.u32(me.damage + me.stamina * 0x10000))
+        local s = clone.state :: StrikeState
+        s.index, s.target_x = index, tx
+    end
+end
+
 local MSTRSTYL_KIND = new.kind {
     id = "pa/mstrstyl-controller",
     pool = "effect",
@@ -126,28 +218,12 @@ local MSTRSTYL_KIND = new.kind {
                 s.hits = 0
                 me.phase_init = 4
             end
-            if me.timer % 30 == 0 and s.hits < 8 then
+            if me.timer > 0 and me.timer % 30 == 0 and s.hits < 8 then
                 s.hits += 1
-                local tx, ty = enemy_target(me.alliance)
-                local is_sword = (s.hits % 4) == 3
-                local reg = if is_sword then regions.wide else regions.single
                 battle.palette_flash(1, 4, true, true)
-                battle.play_sound(SFX.flash) -- ROM 0x080D5712: 0xC5
-                dim_hitbox(me, {
-                    panel_x = tx,
-                    panel_y = ty,
-                    element = 0, -- ROM: ALL 8 Style-clone hits are Null element!
-                    z = 0x10_0000,
-                    region = reg,
-                    hit_effect = if is_sword then sparks.heavy else sparks.breaking,
-                    target = collision.hits_navis,
-                    self_type = if is_sword then collision.slash_break else collision.breaking,
-                    damage = me.damage,
-                    stamina = me.stamina,
-                    hit_mod = 3,
-                })
-                battle.region_effects(tx, ty, reg, me.alliance, if is_sword then FX.wide_slash else FX.impact, 0x10_0000)
-            elseif me.timer == 240 then
+                battle.play_sound(SFX.flash)
+                spawn_style_strike(me, s.hits)
+            elseif me.timer == 300 then
                 -- ROM 0x080D577A: show MegaMan in anim 0x3A, charge glow at z=60px, SFX 0xB5, 60t palette cycle!
                 me.visible = true
                 navi_helpers.set_navi_anim(me, 0x3A)
@@ -157,10 +233,10 @@ local MSTRSTYL_KIND = new.kind {
                     fx.run_while_dimmed = true
                 end
                 battle.play_sound(SFX.charge)
-            elseif me.timer > 240 and me.timer < 300 then
-                local step = (me.timer - 240) // 4
+            elseif me.timer > 300 and me.timer < 360 then
+                local step = (me.timer - 300) // 4
                 me.sprite.palette = (12 - (step % 5) * 3)
-            elseif me.timer == 300 then
+            elseif me.timer == 360 then
                 -- ROM 0x080D57CC..0x080D5826: restore player palette + 9th full-field piercing+breaking finisher!
                 local user = me.related1 or battle.player(me.alliance)
                 if user then
@@ -191,7 +267,7 @@ local MSTRSTYL_KIND = new.kind {
                 me:update_sprite_while_dimmed()
             end
             me.timer += 1
-            if me.timer >= 390 then
+            if me.timer >= 450 then
                 navi_helpers.abort_navi(me)
             end
         end,

@@ -87,6 +87,12 @@ local status = {
         duration = 4,
         timer = "confuse",
     },
+    confuse_720 = new.status {
+        id = "confuse-720",
+        requests = 0x00000080,
+        duration = 720,
+        timer = "confuse",
+    },
     confuse_960 = new.status {
         id = "confuse-960",
         requests = 0x00000080,
@@ -109,6 +115,13 @@ local status = {
         id = "immobilize-60",
         requests = 0x00000040,
         duration = 60,
+        timer = "immobilize",
+    },
+    -- A6BE 0x080B5A20[4], MomQuake tremor (status 0x44).
+    immobilize_26 = new.status {
+        id = "immobilize-26",
+        requests = 0x00000040,
+        duration = 26,
         timer = "immobilize",
     },
     immobilize_30 = new.status {

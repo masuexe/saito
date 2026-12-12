@@ -14,9 +14,10 @@ local megaman_sprite = asset.sprite("megaman")
 --   controllable idle tick when chips are enabled (post-intro, chip lockout == 0), feeding
 --   either active Zeta PA rapid-fire or the top chip in hand.
 local function idle(navi: Object)
-    local auto_chip = battle.navi(navi.alliance).auto_chip and navi:chips_enabled()
+    local stats = battle.navi(navi.alliance)
+    local auto_chip = stats.auto_chip and navi:chips_enabled()
     local s = api.state(navi.alliance)
-    if s.zeta_ticks > 0 then
+    if stats.pa_ticks > 0 then
         if navi:pressed("a") or auto_chip then
             zeta.fire_now(navi, s.zeta_chip, s.zeta_canon_tier, 0)
         end

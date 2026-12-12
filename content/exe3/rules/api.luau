@@ -23,10 +23,8 @@ export type RulesState = {
     navrcycl_active: boolean,
     navrcycl_bonus: number,
     foldrbak_used: boolean,
-    zeta_ticks: number,
     zeta_chip: Chip?,
     zeta_canon_tier: number,
-    zeta_extra: number,
     evercrse_ticks: number,
     evercrse_damage: number,
     guts_mg_armor: number,
@@ -113,12 +111,13 @@ function api.mark_foldrbak_used(side: number)
 end
 
 -- Arm 300-tick free-move Zeta PA state (ROM 0x080B23FC).
-function api.arm_zeta(side: number, ticks: number, chip: Chip?, canon_tier: number, extra: number)
+function api.arm_zeta(side: number, pa: Chip?, chip: Chip?, canon_tier: number)
     local s = api.state(side)
-    s.zeta_ticks = math.clamp(ticks, 0, 0xFFFF)
+    local stats = battle.navi(side)
+    stats.pa_ticks = 300
+    stats.pa_countdown = pa
     s.zeta_chip = chip
     s.zeta_canon_tier = canon_tier
-    s.zeta_extra = math.clamp(extra, 0, 0xFFFF)
 end
 
 -- Arm 600-tick EverCrse persistent counter aura (ROM AttackObj[0x71] 0x080E4D68).
@@ -136,6 +135,10 @@ end
 
 function api.clear_guts_mg_armor(side: number)
     api.state(side).guts_mg_armor = 0
+end
+
+function api.version(side: number): string
+    return rules.setup_of(side).version
 end
 
 function api.style_type(side: number): string

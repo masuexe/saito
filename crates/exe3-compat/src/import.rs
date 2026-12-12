@@ -233,6 +233,7 @@ mod tests {
         let mut white_side = Side::fresh(&content, "exe3").unwrap();
         let notes = import(compat, &content, "exe3", &mut white_side, &white_save);
         assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(white_side.facts.get(&content, "version"), Some(Stated::Variant(Some("white".into()))));
         assert_eq!(white_side.facts.get(&content, "style_type"), Some(Stated::Variant(Some("ground".into()))));
         assert_eq!(white_side.facts.get(&content, "style_element"), Some(Stated::Variant(Some("heat".into()))));
         assert_eq!(white_side.facts.get(&content, "hp"), Some(Stated::Number(1000)));
@@ -285,6 +286,7 @@ mod tests {
         let mut blue_side = Side::fresh(&content, "exe3").unwrap();
         let notes = import(compat, &content, "exe3", &mut blue_side, &blue_save);
         assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(blue_side.facts.get(&content, "version"), Some(Stated::Variant(Some("blue".into()))));
         assert_eq!(blue_side.facts.get(&content, "style_type"), Some(Stated::Variant(Some("shadow".into()))));
         assert_eq!(blue_side.facts.get(&content, "style_element"), Some(Stated::Variant(Some("aqua".into()))));
         assert_eq!(blue_side.folder(&content).regular, None);

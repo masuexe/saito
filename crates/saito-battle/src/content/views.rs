@@ -207,6 +207,8 @@ pub enum StatRole {
     WindowCount,
     /// Chip offered ahead of the hand by an active Program Advance.
     PaChip,
+    /// Active PA whose name and countdown appear separately from the held chip.
+    PaCountdown,
     /// Remaining and initial duration for a timed Program Advance.
     PaTicks,
     PaDuration,
@@ -215,12 +217,13 @@ pub enum StatRole {
 }
 
 impl StatRole {
-    pub const ALL: &'static [StatRole] = &[Self::WindowCount, Self::PaChip, Self::PaTicks, Self::PaDuration, Self::PaUses];
+    pub const ALL: &'static [StatRole] = &[Self::WindowCount, Self::PaChip, Self::PaCountdown, Self::PaTicks, Self::PaDuration, Self::PaUses];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::WindowCount => "window_count",
             Self::PaChip => "pa_chip",
+            Self::PaCountdown => "pa_countdown",
             Self::PaTicks => "pa_ticks",
             Self::PaDuration => "pa_duration",
             Self::PaUses => "pa_uses",
@@ -233,8 +236,8 @@ impl StatRole {
         match self {
             Self::WindowCount | Self::PaUses if matches!(ty, FieldType::U8) => Ok(()),
             Self::WindowCount | Self::PaUses => Err("a u8"),
-            Self::PaChip if matches!(ty, FieldType::Ref(Registry::Chip, _)) => Ok(()),
-            Self::PaChip => Err("a chip"),
+            Self::PaChip | Self::PaCountdown if matches!(ty, FieldType::Ref(Registry::Chip, _)) => Ok(()),
+            Self::PaChip | Self::PaCountdown => Err("a chip"),
             Self::PaTicks | Self::PaDuration if matches!(ty, FieldType::U16) => Ok(()),
             Self::PaTicks | Self::PaDuration => Err("a u16"),
         }

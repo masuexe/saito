@@ -1032,6 +1032,17 @@ pub fn draw<'a>(
         }
     }
 
+    // Timed PAs with a separate countdown keep the hand window intact.
+    if !open && !hide_boxes && !b.is_dimmed() && !state.was_over && !result_started(b)
+        && let Some((chip, ticks)) = pa_countdown(b, local)
+    {
+        keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
+        let pal = hud_hp_palette(hud, version, 0);
+        let words = text.strings.chip_name(&b.content, chip);
+        let name = name_glyphs(b, hud, words, chip, problems);
+        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), ticks);
+    }
+
     // The judge's numbers under its banner: the damage each side dealt,
     // the local side's on the left, around "VS" (`sub_801D048`: the HUD
     // layer's damage digits, the left number ending at column 13, the
@@ -1634,6 +1645,34 @@ fn name_glyphs(b: &Battle, hud: &Hud, name: &str, chip: ChipHandle, problems: &m
     let mut glyphs = crate::lookups::chip_name(hud, &b.content, chip, name, problems);
     glyphs.truncate(8);
     glyphs
+}
+
+fn pa_countdown(b: &Battle, side: u8) -> Option<(ChipHandle, u16)> {
+    let FieldValue::Ref(Some((Registry::Chip, chip))) = b.stat(side, StatRole::PaCountdown)? else { return None };
+    let FieldValue::U16(ticks) = b.stat(side, StatRole::PaTicks)? else { return None };
+    (ticks > 0).then_some((ChipHandle(chip), ticks))
+}
+
+fn draw_pa_countdown(seat: Seat, layer: &mut Layer, hud: &Hud, pal: &Palette, text: &mut TextSink, (words, name): (&str, &[u16]), ticks: u16) {
+    let cells = fonts::box_cells(text, words, name.len(), Role::FittedCell).max(8);
+    let x = seat.x(0, (cells as i32 + 6) * 8);
+    fonts::layer_text(text, Plane::Hud, layer, hud, words, name, cells, pal, (x, 32), (Role::FittedCell, Align::Left));
+    let clock_x = x + (cells as i32 + 1) * 8;
+    for (i, glyph) in pa_clock_glyphs(ticks).into_iter().enumerate() {
+        for half in 0..2 {
+            let tile = hud.first_tile + (2 * glyph + half) as u16;
+            let entry = MapEntry { tile, hflip: false, vflip: false, palette: 13 };
+            put_px(layer, hud, pal, entry, clock_x + i as i32 * 8, 32 + half as i32 * 8);
+        }
+    }
+}
+
+// A6BE 0x08000CEC truncates the fixed-point fraction. The separator is
+// glyph 12 in the damage digit set, next to the plus and question mark.
+fn pa_clock_glyphs(ticks: u16) -> [usize; 5] {
+    let seconds = (ticks as usize / 60).min(99);
+    let fraction = (ticks as usize % 60 * 0x1AAAA) >> 16;
+    [seconds / 10, seconds % 10, 12, fraction / 10, fraction % 10].map(|n| DAMAGE_DIGIT + n)
 }
 
 /// A temporary chip takes priority over the hand without moving its cursor.
@@ -3114,6 +3153,33 @@ mod tests {
 
     fn glyph_of(c: char) -> usize {
         2 * CHARS.find(c).unwrap()
+    }
+
+    #[test]
+    fn pa_countdown_uses_the_rom_fraction_and_damage_digits() {
+        for (ticks, expected) in [(300, [0, 5, 12, 0, 0]), (299, [0, 4, 12, 9, 8]), (30, [0, 0, 12, 4, 9]), (1, [0, 0, 12, 0, 1])] {
+            assert_eq!(pa_clock_glyphs(ticks), expected.map(|n| DAMAGE_DIGIT + n));
+        }
+    }
+
+    #[test]
+    fn pa_countdown_draws_both_tile_rows_in_reading_order_for_either_seat() {
+        let mut h = hud();
+        let palette = std::array::from_fn(|i| i as u16);
+        for glyph in 0..=12 {
+            let start = (DAMAGE_DIGIT + glyph) * 2 * Tiles::TILE;
+            h.tiles.pixels[start..start + 2 * Tiles::TILE].fill(glyph as u8 + 2);
+        }
+        for (at, x) in [(At::Left, 0), (At::Right, 128)] {
+            let seat = Seat { side: u8::from(at == At::Right), at, shows: Shows::Own };
+            let mut layer = Layer::new(1, 3);
+            draw_pa_countdown(seat, &mut layer, &h, &palette, &mut TextSink::original(), ("Z", &[1]), 299);
+            for y in [32, 40] {
+                let pixel = |column: usize| layer.pixels[y * crate::compose::WIDTH + x + column * 8];
+                assert_eq!(pixel(0), 1);
+                assert_eq!([9, 10, 11, 12, 13].map(pixel), [2, 6, 14, 11, 10]);
+            }
+        }
     }
 
     /// The turn timer's eight glyphs are rendered over a message's first

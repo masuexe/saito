@@ -28,8 +28,8 @@ local HIT_SOUND = asset.sound("hit") -- A6BE 0x6F
 --     - Needler1-3 (Dim 0x28 `0x080FB35C` -> Atk 0x5C `0x080E1688` + Atk 0x5B `0x080E153C`):
 --       `04-1e` pal 0/1/2 (`shadow = "ground"`, HP 10/50/100, 6000t, class 1, `own_body`);
 --       rolls forward (`5/7/9 px/t`) while owner holds `A`, stopping on `A` release for 260t and firing
---       simultaneous 3-direction needles (forward `6/7/8 px/t`, up `-3 px/t`, down `+3 px/t`, `SFX 0x7D`,
---       `hit_mod = 0` on Needler2 and `3` on Needler1/3)!
+--       simultaneous 3-direction needles (forward `6/7/8 px/t`, up `-3 px/t`, down `+3 px/t`, `SFX 0x7D`),
+--       all directions use hit_mod 3 (A6BE 0x080E193C passes variants 2, 1, 0 to 0x080E15CC).
 --     - Team1 / Team2 (Dim 0x3F `0x080FD0BC` -> Atk 0x8D `0x080E8E14`, `04-26` pal 0/4, `shadow = "ground"`,
 --       40 HP, 300t/600t life, class 1, `own_body`):
 --       Team1 speeds up (`60->35->30->25->20t`) as owner takes hits & fires `10-28` (`SFX 0xB6`).
@@ -40,12 +40,12 @@ local NEEDLER_ROLL_VX: { number } = { 0x05_0000, 0x07_0000, 0x09_0000 }
 local NEEDLE_SHOT_VX: { number } = { 0x06_0000, 0x07_0000, 0x08_0000 }
 local NEEDLE_SHOT_VY = 0x03_0000
 
-type NeedleShotState = { vx: number, vy: number, hit_mod: number }
+type NeedleShotState = { vx: number, vy: number }
 
 local NEEDLER_SHOT_KIND = new.kind {
     id = "needler/needler-shot",
     pool = "attack",
-    state = { vx = "i32", vy = "i32", hit_mod = "u8" },
+    state = { vx = "i32", vy = "i32" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -71,7 +71,7 @@ local NEEDLER_SHOT_KIND = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack, collision.hits_navis, s.hit_mod)
+            me:setup_collision(collision.attack, collision.hits_navis, 3)
             me.collision:set_hit_effect(sparks.heavy)
             me.collision:set_region(regions.single)
             me.collision:present()
@@ -136,7 +136,6 @@ end
 
 local function spawn_needle_volley(me: Object, tier: number)
     local vx_mag = NEEDLE_SHOT_VX[tier] or 0x06_0000
-    local hit_mod = if tier == 2 then 0 else 3 -- ROM 0x080AE990 bit 0x80: Needler2 has no hitstun/i-frames!
     local dmg_word = int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16)))
     local p = me.pos
     local specs = {
@@ -153,7 +152,6 @@ local function spawn_needle_volley(me: Object, tier: number)
             local ns = n.state :: NeedleShotState
             ns.vx = sp.vx
             ns.vy = sp.vy
-            ns.hit_mod = hit_mod
             if i == 1 then
                 me.related1 = n
             elseif i == 2 then

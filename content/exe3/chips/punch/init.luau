@@ -478,7 +478,7 @@ local function make_guts_action(id: string, tier: number): Action
                         me.related1 = nil
                         spawn_fist(me, word, 8, 2, false)
                     elseif field.valid(tx, me.panel_y) then
-                        spawn_push_punch_hit(me, fin_dmg, tier == 2)
+                        spawn_push_punch_hit(me, fin_dmg, false)
                     end
                 end
                 local finish = if tier == 1 then 14 else 30

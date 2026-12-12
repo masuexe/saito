@@ -123,7 +123,7 @@ local TIMEBOM_PLUS_ACTIONS: { [number]: (Object) -> () } = {
                 region = area,
                 hit_effect = sparks.blast,
                 target = collision.hits_navis,
-                self_type = collision.piercing,
+                self_type = collision.attack,
                 damage = me.damage,
                 stamina = me.stamina,
                 hit_mod = 3,
@@ -238,7 +238,7 @@ local TIMEBOM_CTRL = new.kind {
 -- =============================================================================
 -- 7. H-Burst (0x14D, 0x080B24B0 -> AttackObj 0x14 0x080D7E92..0x080D7FE8):
 --    Non-dimming probing row shot (1 panel/t, `collision.nothing`, SFX `0x7D`, muzzle `0c-1c`) ->
---    on touching a target, triggers 5 alternating `regions.x`/`regions.plus` piercing blasts
+--    on touching a target, triggers 5 alternating `regions.x`/`regions.plus` blasts
 --    (8t apart, `hit_mod=0`, `14-0d` anim 1 puff, no extra SFX)!
 -- =============================================================================
 type HBurstShotState = { stage: number, blasts: number, tick: number }
@@ -293,7 +293,7 @@ local HBURST_SHOT_KIND = new.kind {
                         region = regions.x,
                         hit_effect = sparks.blast,
                         target = collision.hits_navis,
-                        self_type = collision.piercing,
+                        self_type = collision.attack,
                         damage = me.damage,
                         stamina = me.stamina,
                         hit_mod = 0,
@@ -326,7 +326,7 @@ local HBURST_SHOT_KIND = new.kind {
                         region = reg,
                         hit_effect = sparks.blast,
                         target = collision.hits_navis,
-                        self_type = collision.piercing,
+                        self_type = collision.attack,
                         damage = me.damage,
                         stamina = me.stamina,
                         hit_mod = 0,
@@ -479,7 +479,7 @@ local ELEMSWRD_ACTION = new.action {
 --     3 slashes:
 --       1) `WideSwrd` (`regions.wide`, `0c-0c` anim 0 pal 0, `hit_mod=1`, SFX `0x75`)
 --       2) `HeroSwrd` (`regions.line`, `0c-0c` anim 4 pal 2, `hit_mod=1`, SFX `0x75`)
---       3) `StepCros` (`regions.x`, `0c-35` anim 0 pal 0, `hit_mod=3`, SFX `0x75`)
+--       3) `StepCros` (two independent diagonals, `0c-35` anim 0 pal 0, `hit_mod=3`, SFX `0x75`)
 --     -> `SWORD_RECOVER` (`7t`) -> warp back!
 -- =============================================================================
 type EvilCutState = { timer: number, swing_idx: number, stage: number, home_x: number, home_y: number, stepped: boolean }
@@ -522,10 +522,10 @@ local EVILCUT_ACTION = new.action {
                 local tx = me.panel_x + me.facing
                 local word = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 local z = int.i32(me.pos.z + 0x08_0000)
-                local reg = if idx == 1 then regions.wide elseif idx == 2 then regions.line else regions.x
+                local reg = if idx == 1 then regions.wide elseif idx == 2 then regions.line else regions.rising
                 local fx = if idx == 1 then FX.wide_slash elseif idx == 2 then FX.hero_slash else FX.cross_slash
                 if field.valid(tx, me.panel_y) then
-                    hitbox.spawn(me, {
+                    local hit = {
                         panel_x = tx,
                         panel_y = me.panel_y,
                         element = 0,
@@ -537,7 +537,13 @@ local EVILCUT_ACTION = new.action {
                         damage = bit32.band(word, 0xFFFF),
                         stamina = bit32.rshift(word, 16),
                         hit_mod = if idx == 3 then 3 else 1,
-                    })
+                    }
+                    hitbox.spawn(me, hit)
+                    if idx == 3 then
+                        -- Like StepCros, both diagonals hit at their intersection (0x080B385E).
+                        hit.region = regions.falling
+                        hitbox.spawn(me, hit)
+                    end
                 end
                 local cx, cy = field.center(me.panel_x, me.panel_y)
                 local fx_x = int.i32(cx + me.facing * 0x28_0000)
@@ -592,7 +598,7 @@ local EVILCUT_ACTION = new.action {
 --   Family 0x0C (`eff 0x41`, `0x080FD2B8`, `0x080CF774..0x080CFC6A`, NO AntiNavi, checks
 --   `panel_free_of_opp_actors` at `0x080FD382`): MegaMan stays visible alongside ProtoMan (`08-09`),
 --   hitting ENTIRE ENEMY AREA (`regions.other_area`) every 25t (`0x19` at `0x080CFA8C`) with
---   `piercing_slash_break`, `hit_mod=3`!
+--   `slash`, `hit_mod=3`!
 -- =============================================================================
 type HeroState = { hits: number, max_hits: number }
 
@@ -673,9 +679,9 @@ local HERO_COMBO_KIND = new.kind {
                     element = 0,
                     z = 0x10_0000,
                     region = region,
-                    hit_effect = sparks.heavy,
+                    hit_effect = nil,
                     target = collision.hits_navis,
-                    self_type = collision.piercing_slash_break,
+                    self_type = collision.slash,
                     damage = me.damage,
                     stamina = me.stamina,
                     hit_mod = 3,

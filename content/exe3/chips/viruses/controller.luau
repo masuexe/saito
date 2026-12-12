@@ -1,6 +1,7 @@
 --!strict
 -- EXE3 Virus-Breeder Summon Controller (all 9 virus chips).
 
+local breeder = require("./breeder")
 local collision = require("../../rules/collision")
 local dimming_chips = require("@exelib/dimming")
 local panels = require("@exelib/panels")
@@ -15,7 +16,7 @@ local SPR = proj.SPR
 local FX = proj.FX
 local SFX = proj.SFX
 local MUSHY_SWEEP = proj.MUSHY_SWEEP
-local SCUTTLST_BEAM_TICKS = proj.SCUTTLST_BEAM_TICKS
+local scuttlst_attack = require("./scuttlst")
 local dim_effect = proj.dim_effect
 local dim_hitbox = proj.dim_hitbox
 local METTAUR_WAVE_KIND = proj.METTAUR_WAVE_KIND
@@ -26,6 +27,8 @@ local KILLREYE_BEAM_KIND = proj.KILLREYE_BEAM_KIND
 
 type VirusState = {
     vkind: number,
+    tier: number,
+    selection_ticks: number,
     stage: number,
     sub_tick: number,
     step_idx: number,
@@ -33,7 +36,67 @@ type VirusState = {
     wave_done: boolean,
 }
 
+-- A6BE 0x080C04E4 (region and element) and 0x080C0508 (effect).
+local SWORDS = {
+    { region = regions.long, element = 0, effect = FX.long_slash },
+    { region = regions.wide, element = 1, effect = new.effect { sprite = asset.sprite("sword-slash"), anim = 0, palette = 1, steps = 15 } },
+    { region = regions.wide, element = 2, effect = new.effect { sprite = asset.sprite("sword-slash"), anim = 0, palette = 2, steps = 15 } },
+    { region = regions.wide_long, element = 0, effect = new.effect { sprite = asset.sprite("big-slash"), anim = 0, palette = 0, steps = 15 } },
+}
+local JELLY_ELEMENTS = { 2, 1, 4, 2 }
+local EYE_FIRE = { 7, 8, 9, 7 }
+
+local SELECT = new.effect { sprite = asset.sprite("virus-selection"), anim = 0, palette = 0, steps = 300 }
+local SCUTTLST_PALETTES = { 4, 0, 1, 2, 3, 5 }
+
+local function show_tier(obj: Object, s: VirusState)
+    local tier = s.tier
+    if s.vkind == 9 then
+        obj.sprite.palette = SCUTTLST_PALETTES[tier + 1]
+    elseif s.vkind == 8 then
+        obj.sprite.palette = tier * 3
+    else
+        obj.sprite.palette = tier
+    end
+end
+
+local function clear_selection(obj: Object)
+    local marker = obj.related2
+    if marker and marker.active then
+        marker:free()
+    end
+    obj.related2 = nil
+end
+
+-- 0x080BCB30 and the eight sibling actors pause after materializing. A fresh
+-- A press takes the visible tier, while timeout returns to the first capture.
+local function selecting(obj: Object, s: VirusState): boolean
+    local family = breeder.families[s.vkind]
+    if s.stage ~= 1 or s.sub_tick ~= family.start or s.selection_ticks >= 300 then
+        return false
+    end
+    if s.selection_ticks == 0 then
+        obj.related2 = dim_effect(Vec3.new(obj.pos.x, obj.pos.y, 0x1E_0000), SELECT)
+    end
+    s.selection_ticks += 1
+    local user = obj.related1 or battle.player(obj.alliance)
+    if s.selection_ticks == 300 then
+        s.tier = 0
+    elseif not (user and user:dimmed_pressed("a")) then
+        if s.selection_ticks % family.period == 0 then
+            s.tier = breeder.next_tier(s.vkind, s.tier)
+            show_tier(obj, s)
+        end
+        return true
+    end
+    clear_selection(obj)
+    show_tier(obj, s)
+    obj:set_damage_word(breeder.damage(obj.alliance, s.vkind, s.tier))
+    return false
+end
+
 local function restore_user(me: Object)
+    clear_selection(me)
     me.visible = false
     local s = me.state :: VirusState
     s.firing = 0
@@ -53,6 +116,8 @@ local VIRUS_CTRL = new.kind {
     pool = "effect",
     state = {
         vkind = "u8",
+        tier = "u8",
+        selection_ticks = "u16",
         stage = "u8",
         sub_tick = "u16",
         step_idx = "u8",
@@ -89,8 +154,8 @@ local VIRUS_CTRL = new.kind {
                     sp:load(SPR[vk] or SPR[1])
                     -- ROM `0x080BF942` (Spikey) & `0x080C01E6` (Swordy) use `"with_sprite"`; all other 7 use `"ground"`!
                     sp.shadow = if vk == 3 or vk == 4 then "with_sprite" else "ground"
-                    -- ROM `0x080D04E0[0] = 4`: Tier 0 Scuttlst uses palette 4 (Null Scuttler).
-                    sp.palette = if vk == 9 then 4 else 0
+                    s.tier, s.selection_ticks = 0, 0
+                    show_tier(obj, s)
                     sp:set_flip(bit32.bxor(obj.alliance, 1))
                     obj:set_coordinates_from_panel()
                     obj.pos = Vec3.new(obj.pos.x, obj.pos.y, 0)
@@ -114,6 +179,11 @@ local VIRUS_CTRL = new.kind {
                     s.firing = 0
                     s.wave_done = false
                     obj.phase_init = 4
+                end
+
+                if selecting(obj, s) then
+                    obj:update_sprite_while_dimmed()
+                    return
                 end
 
                 local dmg_word = int.u32(bit32.bor(obj.damage, bit32.lshift(obj.stamina, 16)))
@@ -208,6 +278,7 @@ local VIRUS_CTRL = new.kind {
                                 if z then
                                     z.panel_x, z.panel_y = zx, obj.panel_y
                                     z.alliance, z.flip = obj.alliance, obj.flip
+                                    z.related1 = obj
                                     z.run_while_dimmed = true
                                     z:set_damage_word(dmg_word)
                                 end
@@ -254,6 +325,7 @@ local VIRUS_CTRL = new.kind {
                                 if fb then
                                     fb.panel_x, fb.panel_y = fx_x, obj.panel_y
                                     fb.alliance, fb.flip = obj.alliance, obj.flip
+                                    fb.related1 = obj
                                     fb.run_while_dimmed = true
                                     fb:set_damage_word(dmg_word)
                                 end
@@ -291,20 +363,21 @@ local VIRUS_CTRL = new.kind {
                             s.sub_tick = 0
                         end
                     elseif s.stage == 2 then
-                        -- 80t (`0x50`) anim 2; slashes LongSwrd (`Region 0x02`) at tick 25 (`remaining == 55` at `0x080C03B8`)!
+                        -- 80t (`0x50`) anim 2; slashes at tick 25 (`remaining == 55` at `0x080C03B8`)!
                         s.sub_tick += 1
                         if s.sub_tick == 25 then
                             battle.play_sound(SFX.sword)
                             local tx, ty = obj.panel_x + obj.facing, obj.panel_y
                             if field.valid(tx, ty) then
                                 local cx, cy = field.center(tx, ty)
-                                dim_effect(Vec3.new(cx, cy, 0), FX.long_slash, obj.alliance)
+                                local sword = SWORDS[s.tier + 1]
+                                dim_effect(Vec3.new(cx, cy, 0), sword.effect, obj.alliance)
                                 dim_hitbox(obj, {
                                     panel_x = tx,
                                     panel_y = ty,
-                                    element = 0,
+                                    element = sword.element,
                                     z = 0,
-                                    region = regions.long,
+                                    region = sword.region,
                                     hit_effect = nil, -- ROM `0x080C04E5`: spark `0xFE` (none)
                                     target = collision.hits_navis,
                                     self_type = collision.slash,
@@ -338,7 +411,7 @@ local VIRUS_CTRL = new.kind {
                             set_virus_anim(obj, 1)
                         elseif s.sub_tick >= 66 then
                             set_virus_anim(obj, 3)
-                            -- Spawn 3 Aqua Tsunami Waves across ALL 3 rows (`y = 1, 2, 3`) at `0x080CBBA8..0x080CBBBC`!
+                            -- Spawn 3 elemental waves across ALL 3 rows (`y = 1, 2, 3`) at `0x080CBBA8..0x080CBBBC`!
                             local wx = obj.panel_x + obj.facing
                             for py = 1, 3 do
                                 if field.valid(wx, py) and field.solid(wx, py) then
@@ -346,6 +419,7 @@ local VIRUS_CTRL = new.kind {
                                     if w then
                                         w.panel_x, w.panel_y = wx, py
                                         w.alliance, w.flip = obj.alliance, obj.flip
+                                        w.element = JELLY_ELEMENTS[s.tier + 1]
                                         w.run_while_dimmed = true
                                         w:set_damage_word(dmg_word)
                                     end
@@ -421,7 +495,7 @@ local VIRUS_CTRL = new.kind {
                                         damage = obj.damage,
                                         stamina = obj.stamina,
                                         hit_mod = 0, -- ROM `0x080C6FD8`: `0x2000` (confuse, hit_mod = 0)
-                                        status = statuses.confuse,
+                                        status = if s.tier == 0 then statuses.confuse elseif s.tier == 1 then statuses.confuse_720 else statuses.confuse_960,
                                     })
                                 end
                                 battle.play_sound(SFX.spice_bloom)
@@ -505,15 +579,15 @@ local VIRUS_CTRL = new.kind {
                         -- 16t appear + 10t ready -> 4t anim 7 (`0x080CC604..0x080CC66E`)
                         s.sub_tick += 1
                         if s.sub_tick == 26 then
-                            set_virus_anim(obj, 7)
+                            set_virus_anim(obj, EYE_FIRE[s.tier + 1])
                         elseif s.sub_tick >= 30 then
                             s.firing = 64 -- ROM `0x080E6E0E`: `0x40` = 64t Sensor beam duration
                             battle.play_sound(SFX.sensor)
-                            local bx = obj.panel_x + obj.facing
-                            if field.valid(bx, obj.panel_y) then
+                            local bx, by = obj.panel_x + obj.facing, obj.panel_y + proj.EYE_DY[s.tier + 1]
+                            if field.valid(bx, by) then
                                 local seg = battle.spawn(KILLREYE_BEAM_KIND)
                                 if seg then
-                                    seg.panel_x, seg.panel_y = bx, obj.panel_y
+                                    seg.panel_x, seg.panel_y = bx, by
                                     seg.alliance, seg.flip = obj.alliance, obj.flip
                                     seg.related1 = obj
                                     seg.run_while_dimmed = true
@@ -558,36 +632,14 @@ local VIRUS_CTRL = new.kind {
                         if s.sub_tick == 26 then
                             set_virus_anim(obj, 2)
                         elseif s.sub_tick >= 52 then
-                            battle.play_sound(SFX.nobeam) -- ROM `0x080E6B4C`: `SFX 0x97`
-                            dim_effect(Vec3.new(obj.pos.x, obj.pos.y, 0), FX.eleball_beam, bit32.bxor(obj.alliance, 1))
                             s.stage = 2
                             s.sub_tick = 0
                             s.step_idx = 0
+                            scuttlst_attack(obj, s)
                         end
                     elseif s.stage == 2 then
-                        -- 60t (`0x3C`) hold (`0x080D01F6`) while `Atk 0x7C` sweeps 5 forward panels at ticks 6/9/12/14/17!
                         s.sub_tick += 1
-                        if s.step_idx < 5 and s.sub_tick >= SCUTTLST_BEAM_TICKS[s.step_idx + 1] then
-                            s.step_idx += 1
-                            local tx = obj.panel_x + s.step_idx * obj.facing
-                            local ty = obj.panel_y
-                            if field.valid(tx, ty) then
-                                dim_hitbox(obj, {
-                                    panel_x = tx,
-                                    panel_y = ty,
-                                    element = 0,
-                                    z = 0x10_0000,
-                                    region = regions.single,
-                                    hit_effect = nil, -- ROM `0x080E6BCC`: spark `0xFE` (none)
-                                    target = collision.hits_navis,
-                                    self_type = collision.attack,
-                                    damage = obj.damage,
-                                    stamina = obj.stamina,
-                                    hit_mod = 3,
-                                })
-                            end
-                        end
-                        if s.sub_tick >= 60 then
+                        if scuttlst_attack(obj, s) then
                             s.stage = 3
                             s.sub_tick = 0
                         end

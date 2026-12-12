@@ -3231,7 +3231,7 @@ mod tests {
             for (pa, expected_hp) in [("deuxhero", 510u16), ("2xhero", 300), ("mstrstyl", 100)] {
                 let (mut bp, mut lp) = new_fight();
                 load_hand(&mut bp, 0, &[pa]);
-                for t in 0..640 {
+                for t in 0..700 {
                     step(&mut bp, &mut lp, if t == 2 { keys::A } else { 0 }, 0);
                 }
                 assert!(!bp.is_dimmed(), "{pa} must finish dimming");
@@ -3253,7 +3253,7 @@ mod tests {
             }
         }
 
-        // 13. All 9 Virus Chips: render visible virus sprite, hide & restore MegaMan, exit dimming, deal damage!
+        // 13. All 9 Virus Chips: render visible virus sprite, keep MegaMan visible, exit dimming, deal damage!
         for virus in ["mettaur", "bunny", "spikey", "swordy", "jelly", "mushy", "momogra", "killreye", "scuttlst"] {
             let (mut b, mut l) = new_fight();
             // In bn3.gba, all 9 viruses spawn 1 panel ahead `(ux + facing, uy)`, so place P1 at `(4, 2)` in melee range of `(3, 2)`!
@@ -3271,7 +3271,8 @@ mod tests {
             load_hand(&mut b, 0, &[virus]);
             let mut saw_virus = false;
             let mut saw_hidden = false;
-            for t in 0..320 {
+            // Let the 300-tick tier selection time out without a second press.
+            for t in 0..700 {
                 step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
                 if b.objects.get(b.player(0).unwrap()).flags & obj_flags::VISIBLE == 0 {
                     saw_hidden = true;
@@ -5221,7 +5222,7 @@ mod tests {
             );
         }
 
-        // 6. CrsShld1 counter-bite (`160` dmg) & Needler2 `hit_mod = 0` (`0` mercy flash)!
+        // 6. CrsShld1 counter-bite (`160` dmg) & Needler2 mercy flash.
         {
             let (mut b, mut l) = new_fight();
             load_hand(&mut b, 0, &["crsshld1"]);
@@ -5243,7 +5244,7 @@ mod tests {
                 max_flash = max_flash.max(b2.collision.get(c1).status_timers[timer::FLASH]);
             }
             assert!(b2.objects.get(b2.player(1).unwrap()).hp < 1000, "Needler2 darts must hit P1");
-            assert_eq!(max_flash, 0, "Needler2 (`0x080AE990` bit 0x80) uses hit_mod=0 with 0 mercy flash");
+            assert_eq!(max_flash, 119, "Needler2 volley variants 0..=2 all use hit_mod=3");
         }
 
         // 7. Dimmed Sword Navis (`ProtoMan`) pierce `Shadow` (`0x2B` `piercing_slash`), AND trigger `AntiSwrd` (`0x080B5160` `sword_spares=0`),
@@ -5375,14 +5376,14 @@ mod tests {
                 "Z-Canon1 +10 must deal 50x3=150 on initial cast and 40x3=120 on A-press re-fire (150+120=270 -> 730 HP)"
             );
 
-            // EvilCut: steps 2 panels forward `(2,2)->(4,2)` and lands `WideSwrd -> HeroSwrd -> StepCros` = 3x150 = 450 on `(5,2)`
+            // EvilCut: steps 2 panels forward `(2,2)->(4,2)` and lands `WideSwrd -> HeroSwrd -> StepCros` = 4x150 at the crossing on `(5,2)`
             // (and fizzles in place if `(4,2)` is occupied!).
             let (mut b4, mut l4) = new_fight();
             load_hand(&mut b4, 0, &["evilcut"]);
             for t in 0..100 {
                 step(&mut b4, &mut l4, if t == 2 { keys::A } else { 0 }, 0);
             }
-            assert_eq!(b4.objects.get(b4.player(1).unwrap()).hp, 550, "EvilCut steps to (4,2) and lands 3x150 = 450 on (5,2)");
+            assert_eq!(b4.objects.get(b4.player(1).unwrap()).hp, 400, "EvilCut hits (5,2) with both diagonals after its first two slashes");
             assert_eq!(b4.objects.get(b4.player(0).unwrap()).panel.x, 2, "EvilCut returns MegaMan to home panel (2,2)");
 
             // H-Burst (`5 x 100 = 500` Fire X/Plus bursts, 0-dmg probe)!
@@ -6719,7 +6720,7 @@ mod tests {
             assert_eq!(h.count_kind(&b, "instruments/instrument-obstacle"), 1, "fanfare totem must be active");
 
             h.load_hand(&mut b, 0, &[virus]);
-            for t in 0..340 {
+            for t in 0..700 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
                 let p0 = b.objects.get(b.player(0).unwrap());
                 assert_ne!(p0.flags & obj_flags::VISIBLE, 0, "{virus} must keep MegaMan visible");
@@ -6859,8 +6860,8 @@ mod tests {
 
         // 3. `Rook` survives Breaking (`ObstacleCrush::SparesBreaking`), blocks `AirShot1` with Guard,
         //    is NOT pushed by `Wind` (ColRow 0x4A uses wind bits 0x1800, while `ObstacleTakeHits_Rook`
-        //    `0x080AFB4E` tests physical push bits 0x0300 only), IS pushed `(2,2)->(1,2)` by breaking
-        //    physical push `GutPunch`, and `RockCube` slides full row on `AirShot1`.
+        //    `0x080AFB4E` tests physical push bits 0x0300 only), blocks a normal
+        //    GutImpct punch, and `RockCube` slides full row on `AirShot1`.
         {
             let (mut b, mut l) = h.fight();
             h.warp(&mut b, 0, 1, 2);
@@ -6891,13 +6892,13 @@ mod tests {
             }
             assert_eq!(b.objects.get(rook).panel.x, 2, "Wind (ColRow 0x4A) must NOT push Rook obstacle (0x080AFB4E checks 0x0300 only)");
 
-            // Breaking physical push (GutImpct, `ColRow 0x08`) breaks Guard and pushes Rook (2,2)->(1,2)!
+            // A tapped GutImpct uses the same non-breaking row 0x07 as GutPunch.
             h.warp(&mut b, 1, 3, 2);
             h.load_hand(&mut b, 1, &["gutimpct"]);
             for t in 0..45 {
                 Exe3Harness::step(&mut b, &mut l, 0, if t == 2 { keys::A } else { 0 });
             }
-            assert_eq!(b.objects.get(rook).panel.x, 1, "Breaking physical push GutImpct must push Rook (2,2)->(1,2)");
+            assert_eq!(b.objects.get(rook).panel.x, 2, "A normal GutImpct must respect Rook Guard");
 
             let (mut bc, mut lc) = h.fight();
             h.load_hand(&mut bc, 0, &["rockcube"]);
@@ -7220,7 +7221,7 @@ mod tests {
             h.load_hand(&mut b, 0, &["mushy"]);
             let mut seen_ids = Vec::new();
             let mut visited = Vec::new();
-            for t in 0..320 {
+            for t in 0..620 {
                 Exe3Harness::step(&mut b, &mut l, if t == 2 { keys::A } else { 0 }, 0);
                 seen_ids.retain(|&r| {
                     b.objects.get(r).flags & saito_battle::object::flags::ACTIVE != 0
