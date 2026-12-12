@@ -3,7 +3,8 @@
 local S = require("./shared")
 local collision = S.collision
 local dimming_chips = S.dimming_chips
-local hitbox = S.hitbox
+local BOULDER_KIND = require("../navis/boulder")
+local statuses = require("../../rules/status")
 local looks = S.looks
 local navi_helpers = S.navi_helpers
 local regions = S.regions
@@ -265,72 +266,42 @@ local GTSSHOOT_KIND = new.kind {
 -- =============================================================================
 -- 23. MomQuake (0x15D, `0x080FDFD4` -> AttackObj 0xAF `0x080ED1E0`):
 --     Registers in owner obstacle slot (`0x080FE044`), undims after 30t, runs 480 non-dimmed
---     ticks dropping 19 falling `200 + bonus` breaking boulders (`10-35`, NO panel cracking,
---     SFX `0xD8` every 32t, `shake_camera(2, 25)` every 25t, SFX `0x95` on land)!
+--     ticks, with a tremor and a falling rock every 25t starting on the first tick.
 -- =============================================================================
-local MOMQUAKE_BOULDER_KIND = new.kind {
-    id = "pa/momquake-boulder",
-    pool = "attack",
-    update = function(me: Object)
-        local l = me.lifecycle
-        if l == "init" then
-            if battle.over() or not field.valid(me.panel_x, me.panel_y) then
-                me:free()
-                return
-            end
-            me.visible = true
-            local sp = me.sprite
-            sp:load(SPR.boulder)
-            sp.shadow = "ground"
-            me.anim, me.anim_loaded = 0, 0xFF
-            local cx, cy = field.center(me.panel_x, me.panel_y)
-            me.pos = Vec3.new(cx, cy, 0xB0_0000)
-            me:set_lifecycle("update")
-            me:update_sprite()
-        elseif l == "update" then
-            if battle.over() then
-                me:set_lifecycle("destroy")
-                return
-            end
-            local p = me.pos
-            local nz = math.max(0, int.i32(p.z - 0x0C_0000))
-            me.pos = Vec3.new(p.x, p.y, nz)
-            if nz == 0 then
-                if field.solid(me.panel_x, me.panel_y) then
-                    hitbox.spawn(me, {
-                        panel_x = me.panel_x,
-                        panel_y = me.panel_y,
-                        element = 0,
-                        z = 0x10_0000,
-                        region = regions.single,
-                        hit_effect = sparks.breaking,
-                        target = collision.hits_navis,
-                        self_type = collision.breaking,
-                        damage = me.damage,
-                        stamina = me.stamina,
-                        hit_mod = 3,
-                    })
-                    battle.effect(me.pos, FX.ground_crack)
-                    battle.play_sound(SFX.boulder_land)
-                else
-                    battle.effect(me.pos, FX.puff)
-                end
-                me:set_lifecycle("destroy")
-                return
-            end
-            me:update_sprite()
-        else
-            me:destroy()
-        end
-    end,
-}
+type QuakeState = { tick: number, last_x: number, last_y: number }
 
-type QuakeState = { tick: number }
+-- A6BE 0x080ED2AC: include holes and exclude the previous panel whenever possible.
+local function quake_target(side: number, s: QuakeState): (number?, number?)
+    local candidates: { number } = {}
+    local previous_valid = false
+    local sign = field.side_sign(side)
+    local first, last = if sign > 0 then 6 else 1, if sign > 0 then 1 else 6
+    for x = first, last, -sign do
+        for y = 3, 1, -1 do
+            local p = field.panel(x, y)
+            if p and p.alliance == bit32.bxor(side, 1) then
+                if x == s.last_x and y == s.last_y then
+                    previous_valid = true
+                else
+                    table.insert(candidates, x + y * 8)
+                end
+            end
+        end
+    end
+    if #candidates == 0 then
+        if previous_valid then
+            return s.last_x, s.last_y
+        end
+        return nil, nil
+    end
+    local pick = candidates[battle.rng_positive() % #candidates + 1]
+    return pick % 8, pick // 8
+end
 
 local MOMQUAKE_SPAWNER_KIND = new.kind {
     id = "pa/momquake-spawner",
     pool = "effect",
-    state = { tick = "u16" },
+    state = { tick = "u16", last_x = "u8", last_y = "u8" },
     update = function(me: Object)
         local l = me.lifecycle
         if l == "init" then
@@ -353,9 +324,23 @@ local MOMQUAKE_SPAWNER_KIND = new.kind {
             end
             if s.tick % 25 == 0 then
                 battle.shake_camera(2, 25)
-                local rx, ry = navi_helpers.random_enemy_panel(me.alliance, false)
+                battle.hitbox(me, {
+                    panel_x = me.panel_x,
+                    panel_y = me.panel_y,
+                    element = 5,
+                    z = 0,
+                    region = regions.solid,
+                    target = collision.hits_navis,
+                    self_type = collision.thrown_piercing_break,
+                    damage = 0,
+                    stamina = 0,
+                    hit_mod = 0,
+                    status = statuses.immobilize_26,
+                })
+                local rx, ry = quake_target(me.alliance, s)
                 if rx and ry then
-                    local b = battle.spawn(MOMQUAKE_BOULDER_KIND)
+                    s.last_x, s.last_y = rx, ry
+                    local b = battle.spawn(BOULDER_KIND)
                     if b then
                         b.panel_x, b.panel_y = rx, ry
                         b.alliance, b.flip = me.alliance, me.flip
@@ -384,6 +369,7 @@ local MOMQUAKE_KIND = new.kind {
                 local sp = battle.spawn(MOMQUAKE_SPAWNER_KIND)
                 if sp then
                     sp.alliance, sp.flip = me.alliance, me.flip
+                    sp.panel_x, sp.panel_y = me.panel_x, me.panel_y
                     sp:set_damage_word(int.u32(bit32.bor(me.damage, bit32.lshift(me.stamina, 16))))
                     obstacle.register(sp, me.alliance, 1)
                 end

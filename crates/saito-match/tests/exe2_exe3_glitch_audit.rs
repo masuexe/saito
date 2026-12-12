@@ -1244,7 +1244,21 @@ fn exe3_audit_momquake_then_serenade_no_crash() {
     let p1 = b.player(1).unwrap();
 
     use_chip_and_settle(&mut b, 0, momquake, 200, 520);
-    // Ensure P0 and P1 stand on solid panels (MomQuake cracks/breaks panels over 480t; Serenade only targets non-missing enemy panels).
+    // The last boulders can still be airborne when the spawner ends. Wait
+    // out their mercy flash before testing Serenade's non-piercing hits.
+    let target = b.objects.get(p1).collision.unwrap();
+    let settled = |b: &Battle| {
+        b.collision.get(target).status_timers[timer::FLASH] == 0
+            && !b.objects.in_order().any(|r| b.local_kind_key(r) == "navis/drillman-boulder")
+    };
+    for _ in 0..200 {
+        if settled(&b) {
+            break;
+        }
+        b.tick(&Default::default(), TickEvents::default());
+    }
+    assert!(settled(&b), "MomQuake must finish and leave the opponent vulnerable");
+    // Serenade needs solid panels.
     let normal_panel = content.rules().panels.named("normal").unwrap();
     let p0 = b.player(0).unwrap();
     for x in 1..=6 {

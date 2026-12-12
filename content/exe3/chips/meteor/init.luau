@@ -205,7 +205,8 @@ local function pick_meteor_target(me: Object, s: MeteorRockState): (number?, num
             return nil, nil
         end
         local p = field.panel(tx, ty)
-        if not p or p.alliance ~= opp_side or p.kind == "missing" then
+        -- A6BE 0x080DBD60 checks side and bounds. Occupancy is tested at impact.
+        if not p or p.alliance ~= opp_side then
             return nil, nil
         end
         return tx, ty

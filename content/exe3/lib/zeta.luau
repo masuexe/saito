@@ -24,8 +24,8 @@ local CANNON_ARMS = {
 local CANNON_DAMAGES = { 40, 60, 80 }
 local CANNON_SOUND = asset.sound("cannon") -- ROM 0x74
 local INVIS_SOUND = asset.sound("invisible") -- ROM 0x91
-local BLAST_FX = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 0, steps = 16 }
-local MUZZLE_FX = new.effect { sprite = asset.sprite("hit-sparks"), anim = 0, palette = 0, steps = 8 }
+local BLAST_FX = new.effect { sprite = asset.sprite("impact"), anim = 0, palette = 0, steps = 26 }
+local MUZZLE_FX = new.effect { sprite = CANNON_SPRITE, anim = 1, palette = 0, steps = 8 }
 
 -- ROM AttackObj[0x15] (0x080D8018): Z-Canon 3-hit scanning shot!
 -- Scans 1 panel/tick (hit_mod=0); on hit schedules 2 follow-up blasts (+8t hit_mod=0, +16t hit_mod=3).
@@ -104,7 +104,6 @@ local Z_CANON_SHOT_KIND = new.kind {
                         hit_mod = if is_final then 3 else 0,
                     })
                     battle.effect(me.pos, BLAST_FX)
-                    battle.play_sound(CANNON_SOUND)
                     if is_final then
                         c:set_region(nil)
                         me:set_lifecycle("destroy")
@@ -189,20 +188,8 @@ function zeta.activate(me: Object, chip: Chip?, canon_tier: number)
     me:set_status_timer("flash", 300)
     me:set_status("invisible", true)
     battle.play_sound(INVIS_SOUND)
-    api.arm_zeta(me.alliance, 300, chip, canon_tier, 0)
+    api.arm_zeta(me.alliance, me.attack_chip, chip, canon_tier)
     zeta.fire_now(me, chip, canon_tier, extra)
-end
-
--- MegaMan idle hook (ROM 0x080B4750): while zeta_ticks > 0, pressing A re-fires the Zeta chip
--- without consuming any chip from hand, while MegaMan remains 100% free to walk!
-function zeta.idle(navi: Object)
-    local s = api.state(navi.alliance)
-    if s.zeta_ticks <= 0 then
-        return
-    end
-    if navi:pressed("a") then
-        zeta.fire_now(navi, s.zeta_chip, s.zeta_canon_tier, 0)
-    end
 end
 
 return zeta

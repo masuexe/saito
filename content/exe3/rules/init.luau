@@ -81,10 +81,8 @@ local state: StateSchema = {
     navrcycl_active = "bool",
     navrcycl_bonus = "u16",
     foldrbak_used = "bool",
-    zeta_ticks = "u16",
     zeta_chip = "chip",
     zeta_canon_tier = "u8",
-    zeta_extra = "u16",
     evercrse_ticks = "u16",
     evercrse_damage = "u16",
     guts_mg_armor = "u8",
@@ -129,6 +127,8 @@ end
 
 local rules: Rules = {
     stats = {
+        pa_countdown = "chip",
+        pa_ticks = "u16",
         buster_mult = "u8",
         move_bug = "u8",
         auto_chip = "bool",
@@ -142,6 +142,7 @@ local rules: Rules = {
         stage_panel = "u8",
     },
     setup = {
+        version = { "white", "blue" },
         navi = "navi",
         folder = schema.list({ chip = "chip", code = "code" }, 30),
         regular_chip = "u8?",
@@ -160,6 +161,7 @@ local rules: Rules = {
         navicust_ex_code = "navicust_ex_codes",
     },
     setup_defaults = {
+        version = "white",
         hp = save.MAX_HP,
         reg_up = save.MAX_REG_UP,
         style_type = "normal",
@@ -195,6 +197,7 @@ local rules: Rules = {
         end,
         fight_tick = function(side: number)
             bug_style.fight_tick(side)
+            local stats = battle.navi(side)
             local s = api.state(side)
             if s.anti_dmg_stance > 0 then
                 s.anti_dmg_stance -= 1
@@ -214,8 +217,13 @@ local rules: Rules = {
                         battle.play_sound(APPEAR_SOUND)
                     end
                 end
-                if s.zeta_ticks > 0 then
-                    s.zeta_ticks -= 1
+                if stats.pa_ticks > 0 then
+                    stats.pa_ticks -= 1
+                    if stats.pa_ticks == 0 then
+                        stats.pa_countdown = nil
+                        s.zeta_chip = nil
+                        s.zeta_canon_tier = 0
+                    end
                 end
                 if s.evercrse_ticks > 0 then
                     s.evercrse_ticks -= 1
@@ -231,7 +239,6 @@ local rules: Rules = {
                 end
             end
             -- ShdwShoe: never cracks or breaks panels beneath MegaMan.
-            local stats = battle.navi(side)
             if stats.shadow_shoes then
                 local navi = battle.player(side)
                 if navi then
