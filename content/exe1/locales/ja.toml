@@ -196,6 +196,21 @@ name = "ウッドタワー"
 long_name = "ウッドタワー"
 description = "きりかぶが すすむ"
 
+[chips.quake1]
+name = "アースクェイク1"
+long_name = "アースクェイク1"
+description = "3マスまえに なげて 1マスを こうげき"
+
+[chips.quake2]
+name = "アースクェイク2"
+long_name = "アースクェイク2"
+description = "3マスまえに なげて たて3マスを こうげき"
+
+[chips.quake3]
+name = "アースクェイク3"
+long_name = "アースクェイク3"
+description = "3マスまえに なげて じゅうじを こうげき"
+
 [chips.triarrow]
 name = "トリプルアロー"
 long_name = "トリプルアロー"
@@ -436,6 +451,11 @@ name = "Bウェーブ"
 long_name = "ベータウェーブ"
 description = "Aで 3しゅのウェーブを 2かいずつ"
 
+[chips.b-quake]
+name = "Bクェイク"
+long_name = "ベータクェイク"
+description = "Aで 3しゅのクェイクを 2かいずつ"
+
 [chips.s-bomb]
 name = "Sボム"
 long_name = "シグマボム"
@@ -450,6 +470,11 @@ description = "Aで 3しゅのソードを 3かいずつ"
 name = "Sウェーブ"
 long_name = "シグマウェーブ"
 description = "Aで 3しゅのウェーブを 3かいずつ"
+
+[chips.s-quake]
+name = "Sクェイク"
+long_name = "シグマクェイク"
+description = "Aで 3しゅのクェイクを 3かいずつ"
 
 [chips.pwr-canon]
 name = "パワードキャノン"

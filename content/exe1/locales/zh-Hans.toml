@@ -196,6 +196,21 @@ name = "木叶塔"
 long_name = "木叶塔"
 description = "沿同行推进的木桩"
 
+[chips.quake1]
+name = "地震1"
+long_name = "地震1"
+description = "砸向前方三格，攻击单格并震裂落点"
+
+[chips.quake2]
+name = "地震2"
+long_name = "地震2"
+description = "砸向前方三格，攻击一列并震裂落点"
+
+[chips.quake3]
+name = "地震3"
+long_name = "地震3"
+description = "砸向前方三格，攻击十字范围并震裂落点"
+
 [chips.triarrow]
 name = "三连箭"
 long_name = "三连箭"
@@ -436,6 +451,11 @@ name = "B冲击波"
 long_name = "贝塔冲击波"
 description = "按A发射，冲击波、音速波、动能波各两次"
 
+[chips.b-quake]
+name = "B地震"
+long_name = "贝塔地震"
+description = "按A依次投掷三档地震，每档2次"
+
 [chips.s-bomb]
 name = "S炸弹"
 long_name = "西格玛炸弹"
@@ -450,6 +470,11 @@ description = "按A挥剑，光剑、宽剑、长剑各三次"
 name = "S冲击波"
 long_name = "西格玛冲击波"
 description = "按A发射，冲击波、音速波、动能波各三次"
+
+[chips.s-quake]
+name = "S地震"
+long_name = "西格玛地震"
+description = "按A依次投掷三档地震，每档3次"
 
 [chips.pwr-canon]
 name = "强力加农炮"

@@ -23,6 +23,9 @@
 "firetowr" = { id = 0x013, name = "FireTowr", codes = ["E", "F", "L", "M", "T"], element = "fire", power = 100, rarity = 1, class = "standard", family = 9, subfamily = 0, library = 26, flags = 0x01 }
 "aquatowr" = { id = 0x014, name = "AquaTowr", codes = ["A", "C", "G", "H", "R"], element = "aqua", power = 120, rarity = 1, class = "standard", family = 9, subfamily = 1, library = 27, flags = 0x01 }
 "woodtowr" = { id = 0x015, name = "WoodTowr", codes = ["B", "C", "H", "K", "N"], element = "wood", power = 140, rarity = 1, class = "standard", family = 9, subfamily = 2, library = 28, flags = 0x01 }
+"quake1" = { id = 0x016, name = "Quake1", codes = ["A", "E", "H", "K", "Q"], element = "null", power = 90, rarity = 0, class = "standard", family = 4, subfamily = 5, library = 29, flags = 0x01 }
+"quake2" = { id = 0x017, name = "Quake2", codes = ["B", "C", "I", "K", "Q"], element = "null", power = 120, rarity = 1, class = "standard", family = 4, subfamily = 6, library = 30, flags = 0x01 }
+"quake3" = { id = 0x018, name = "Quake3", codes = ["C", "D", "H", "M", "Q"], element = "null", power = 150, rarity = 2, class = "standard", family = 4, subfamily = 7, library = 31, flags = 0x01 }
 "fireswrd" = { id = 0x019, name = "FireSwrd", codes = ["B", "F", "G", "N", "P"], element = "fire", power = 100, rarity = 1, class = "standard", family = 3, subfamily = 3, library = 19, flags = 0x01 }
 "elecswrd" = { id = 0x01a, name = "ElecSwrd", codes = ["E", "G", "L", "O", "S"], element = "elec", power = 120, rarity = 2, class = "standard", family = 3, subfamily = 4, library = 21, flags = 0x01 }
 "aquaswrd" = { id = 0x01b, name = "AquaSwrd", codes = ["A", "M", "N", "O", "P"], element = "aqua", power = 150, rarity = 2, class = "standard", family = 3, subfamily = 5, library = 20, flags = 0x01 }
@@ -74,8 +77,10 @@
 "b-bomb" = { id = 0x0de, name = "B-Bomb", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 0, library = 255, flags = 0x00 }
 "b-sword" = { id = 0x0df, name = "B-Sword", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 1, library = 255, flags = 0x00 }
 "b-wave" = { id = 0x0e0, name = "B-Wave", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 2, library = 255, flags = 0x00 }
+"b-quake" = { id = 0x0e1, name = "B-Quake", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 3, library = 255, flags = 0x00 }
 "s-bomb" = { id = 0x0e2, name = "S-Bomb", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 4, library = 255, flags = 0x00 }
 "s-sword" = { id = 0x0e3, name = "S-Sword", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 5, library = 255, flags = 0x00 }
 "s-wave" = { id = 0x0e4, name = "S-Wave", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 6, library = 255, flags = 0x00 }
+"s-quake" = { id = 0x0e5, name = "S-Quake", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 7, library = 255, flags = 0x00 }
 "pwr-canon" = { id = 0x0e6, name = "PwrCanon", codes = [], element = "null", power = 200, rarity = 0, class = "pa", family = 14, subfamily = 0, library = 255, flags = 0x01 }
 "invalid" = { id = 0x0ef, name = "????", codes = [], element = "null", power = 0, rarity = 0, class = "standard", family = 0, subfamily = 0, library = 255, flags = 0x00 }
