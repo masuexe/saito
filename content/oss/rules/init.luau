@@ -1,0 +1,121 @@
+--!strict
+-- OSS rules definition: save/build setup, character selection, folder checks, ADD hand_size, roles, and rule sections.
+
+local add = require("@self/add")
+local api = require("@self/api")
+local star = require("./navis/megaman/star")
+local lock = require("./lib/ss_lock")
+local folder = require("@self/folder")
+local fresh_stats = require("@self/fresh_stats")
+local legality = require("@self/legality")
+local barriers = require("./lib/barriers")
+local iron = require("./lib/iron_body")
+local stealth = require("./lib/stealth")
+local pa = require("./lib/pa")
+local save = require("@self/save")
+
+require("@self/builds")
+require("@self/rulesets")
+
+local oss_rules: Rules = {
+    state = api.STATE,
+    setup = {
+        navi = "navi",
+        folder = schema.list({ chip = "chip", code = "code" }, 30),
+        regular_chip = "u8?",
+        hp = save.schema.hp,
+        buster_attack = save.schema.buster_attack,
+        buster_rapid = save.schema.buster_rapid,
+        buster_charge = save.schema.buster_charge,
+        character = { "exe", "star" },
+    },
+    setup_defaults = {
+        navi = "megaman",
+        hp = save.defaults.hp,
+        buster_attack = save.defaults.buster_attack,
+        buster_rapid = save.defaults.buster_rapid,
+        buster_charge = save.defaults.buster_charge,
+        character = "exe",
+    },
+    stats = {
+        iron_ticks = "u16",
+        pa_chip = "chip",
+        pa_ticks = "u16",
+        pa_duration = "u16",
+        pa_uses = "u8",
+    },
+    buttons = add.buttons,
+    custom = {
+        hand_size = add.hand_size,
+    },
+    hooks = {
+        weapons_loaded = function(side: number, user: Object)
+            if rules.setup_of(side).character == "star" then
+                user.ticked = true
+            end
+        end,
+        navi_tick = function(side: number, user: Object)
+            iron.tick(side, user)
+            pa.tick(side, user)
+            local stats = battle.navi(side)
+            if stats.form == star.form then
+                star.input(side, user)
+            end
+            user.ticked = stats.form == star.form or stats.iron_ticks > 0 or stats.pa_ticks > 0 or stats.pa_uses > 0
+        end,
+        navi_palette = iron.palette,
+        navi_hit_shown = lock.hit,
+        chip_used = function(side: number, user: Object, chip: Chip, _weapon: Weapon?)
+            stealth.chip_used(side, user)
+            lock.used(user, chip)
+        end,
+        -- on entry to Custom, even if this player sends no chips.
+        custom_requested = function(side: number)
+            lock.cancel(side)
+            local navi = battle.player(side)
+            if navi and navi.has_collision then
+                barriers.clear(navi)
+                stealth.clear(navi)
+            end
+        end,
+        round_setup = save.round_setup,
+        folder_check = folder.check,
+        folder_view = folder.view,
+        overview = function(side: number): SetupOverview?
+            local out: SetupOverview = { abilities = {}, bugs = {}, lists = {}, charge_shot = { name = "charge_shot.buster" } }
+            if rules.setup_of(side).character == "star" then
+                out.charge_shot = { name = "charge_shot.star" }
+                out.back_special = { name = "shield" }
+                table.insert(out.abilities, { name = "lock_on" } :: SetupSource)
+            end
+            return out
+        end,
+        validate = function(side: number): { SetupProblem }
+            local out: { SetupProblem } = {}
+            local function problem(p: SetupProblem)
+                table.insert(out, p)
+            end
+            save.validate(side, problem)
+            legality.validate(side, rules.setup_of(side), problem)
+            folder.validate(side, problem)
+            return out
+        end,
+    },
+    banners = require("@self/banners"),
+    buster = require("@self/buster"),
+    chip_use = require("@self/chip_use"),
+    custom_screen = require("@self/custom_screen"),
+    effects = require("@self/effects"),
+    elements = require("@self/elements"),
+    flow = require("@self/flow"),
+    fresh_stats = fresh_stats,
+    link_pick = require("@self/link_pick"),
+    math = require("@self/math"),
+    panels = require("@self/panels"),
+    pools = require("@self/pools"),
+    reactions = require("@self/reactions"),
+    roles = require("@self/roles"),
+    status = require("@self/status").rules,
+}
+
+return oss_rules

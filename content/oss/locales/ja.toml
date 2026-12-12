@@ -1,0 +1,1169 @@
+language = "ja"
+
+[game]
+name = "OSS"
+
+[battle_themes]
+ss-battle = "流星のロックマン バトル"
+ss-boss = "流星のロックマン ボス戦"
+operation = "オペレーション"
+net-battle = "ネットバトル"
+final-battle = "VS. ドリームウイルス"
+
+[backgrounds]
+clock-comp = { name = "とけいの電脳" }
+comp = { name = "でんのうせかい" }
+school-comp = { name = "がっこうのパソコン" }
+waterworks-comp = { name = "すいどうきょく" }
+traffic-comp = { name = "しんごうき" }
+power-plant-comp = { name = "はつでんしょ" }
+www-comp = { name = "WWWのサーバー" }
+internet = { name = "インターネット" }
+lans-pc = { name = "ねっとのパソコン" }
+dexs-pc = { name = "デカオのパソコン" }
+mayls-pc = { name = "メイルのパソコン" }
+yais-pc = { name = "やいとのパソコン" }
+sals-comp = { name = "サロマのサーバー" }
+gov-comp = { name = "かがくしょう" }
+restaurant-comp = { name = "レストラン" }
+antique-comp = { name = "こっとうひんてん" }
+fish-stand-comp = { name = "さかなや" }
+rocket-comp = { name = "ロケット" }
+
+[builds]
+"character" = "キャラクター"
+"character.exe" = "ロックマン.EXE"
+"character.star" = "流星のロックマン"
+"hp" = "さいだいHP"
+"buster_attack" = "アタック"
+"buster_rapid" = "ラピッド"
+"buster_charge" = "チャージ"
+
+[rulesets]
+unrestricted = "むせいげん"
+
+[navis.megaman]
+name = "ロックマン"
+long_name = "ロックマン"
+run_message = "ネットバトルからは にげられない"
+
+[forms.base]
+name = "ロックマン.EXE"
+long_name = "ロックマン.EXE"
+description = "Bを押し続けてチャージ"
+
+[forms.star]
+name = "流星のロックマン"
+long_name = "流星のロックマン"
+description = "Bを離してチャージ、Xでロックオン、Yでシールド"
+
+[chips.zeroed]
+name = "バスター"
+long_name = "ロックバスター"
+description = "からスロット"
+
+[chips.invalid]
+name = "むこう"
+long_name = "むこう"
+description = "えらべない チップ"
+
+[chips.cannon]
+name = "キャノン"
+long_name = "キャノン"
+description = "てき1たいを こうげき"
+
+[chips.hicannon]
+name = "ハイキャノン"
+long_name = "ハイキャノン"
+description = "まえの てき1たいを こうげき"
+
+[chips.m-cannon]
+name = "メガキャノン"
+long_name = "メガキャノン"
+description = "まえの てき1たいを こうげき"
+
+[chips.shotgun]
+name = "ショットガン"
+long_name = "ショットガン"
+description = "あいてと そのうしろ1マスを こうげき"
+
+[chips.crossgun]
+name = "クロスガン"
+long_name = "クロスガン"
+description = "あいてと ななめ4マスを こうげき"
+
+[chips.spreader]
+name = "スプレッドガン"
+long_name = "スプレッドガン"
+description = "あたると まわり8マスに ゆうばく"
+
+[chips.bubbler]
+name = "バブルスプレッド"
+long_name = "バブルスプレッド"
+description = "みずぞくせいで まわり8マスに ゆうばく"
+
+[chips.heater]
+name = "ヒートスプレッド"
+long_name = "ヒートスプレッド"
+description = "ほのおぞくせいで まわり8マスに ゆうばく"
+
+[chips.minibomb]
+name = "ミニボム"
+long_name = "ミニボム"
+description = "3マスさきの 1マスを こうげき"
+
+[chips.lilbomb]
+name = "スモールボム"
+long_name = "スモールボム"
+description = "3マスさきで たて3マスに ばくはつ"
+
+[chips.crosbomb]
+name = "クロスボム"
+long_name = "クロスボム"
+description = "3マスさきで じゅうじに ばくはつ"
+
+[chips.bigbomb]
+name = "ビッグボム"
+long_name = "ビッグボム"
+description = "3マスさきで まわり8マスにも ばくはつ"
+
+[chips.sword]
+name = "ソード"
+long_name = "ソード"
+description = "まえ1マスを きりさく"
+
+[chips.wideswrd]
+name = "ワイドソード"
+long_name = "ワイドソード"
+description = "たて3マスを きりさく"
+
+[chips.longswrd]
+name = "ロングソード"
+long_name = "ロングソード"
+description = "まえ2マスを きりさく"
+
+[chips.fireswrd]
+name = "フレイムソード"
+long_name = "フレイムソード"
+description = "ほのおの ワイドソード"
+
+[chips.elecswrd]
+name = "エレキソード"
+long_name = "エレキソード"
+description = "でんきの ワイドソード"
+
+[chips.aquaswrd]
+name = "アクアソード"
+long_name = "アクアソード"
+description = "みずの ワイドソード"
+
+[chips.shokwave]
+name = "ショックウェーブ"
+long_name = "ショックウェーブ"
+description = "あなで とまる しょうげきは"
+
+[chips.soniwave]
+name = "ソニックウェーブ"
+long_name = "ソニックウェーブ"
+description = "あなで とまる はやい しょうげきは"
+
+[chips.dynawave]
+name = "ダイナウェーブ"
+long_name = "ダイナウェーブ"
+description = "あなで とまる さいそくの しょうげきは"
+
+[chips.firetowr]
+name = "フレイムタワー"
+long_name = "フレイムタワー"
+description = "ほのおが まっすぐすすむ"
+
+[chips.aquatowr]
+name = "アクアタワー"
+long_name = "アクアタワー"
+description = "みずばしらが すすむ"
+
+[chips.woodtowr]
+name = "ウッディタワー"
+long_name = "ウッディタワー"
+description = "きりかぶが すすむ"
+
+[chips.quake1]
+name = "アースクェイク1"
+long_name = "アースクェイク1"
+description = "3マスまえに なげて 1マスを こうげき"
+
+[chips.quake2]
+name = "アースクェイク2"
+long_name = "アースクェイク2"
+description = "3マスまえに なげて たて3マスを こうげき"
+
+[chips.quake3]
+name = "アースクェイク3"
+long_name = "アースクェイク3"
+description = "3マスまえに なげて じゅうじを こうげき"
+
+[chips.triarrow]
+name = "トリプルアロー"
+long_name = "トリプルアロー"
+description = "まっすぐ 3ぱつ れんしゃ"
+
+[chips.trispear]
+name = "トリプルスピア"
+long_name = "トリプルスピア"
+description = "まっすぐ 3ぱつ れんしゃ"
+
+[chips.trilance]
+name = "トリプルランス"
+long_name = "トリプルランス"
+description = "まっすぐ 3ぱつ れんしゃ"
+
+[chips.ratton1]
+name = "ラットン1"
+long_name = "ラットン1"
+description = "じめんを はしり 1どだけ まがる"
+
+[chips.ratton2]
+name = "ラットン2"
+long_name = "ラットン2"
+description = "じめんを はしり 1どだけ まがる"
+
+[chips.ratton3]
+name = "ラットン3"
+long_name = "ラットン3"
+description = "じめんを はしり 1どだけ まがる"
+
+[chips.metguard]
+name = "メットガード"
+long_name = "メットガード"
+description = "AかBを おしているあいだ 3びょうガード"
+
+[chips.recov10]
+name = "リカバリー10"
+long_name = "リカバリー10"
+description = "HPを 10 かいふく"
+
+[chips.recov30]
+name = "リカバリー30"
+long_name = "リカバリー30"
+description = "HPを 30 かいふく"
+
+[chips.recov50]
+name = "リカバリー50"
+long_name = "リカバリー50"
+description = "HPを 50 かいふく"
+
+[chips.recov80]
+name = "リカバリー80"
+long_name = "リカバリー80"
+description = "HPを 80 かいふく"
+
+[chips.recov120]
+name = "リカバリー120"
+long_name = "リカバリー120"
+description = "HPを 120 かいふく"
+
+[chips.recov150]
+name = "リカバリー150"
+long_name = "リカバリー150"
+description = "HPを 150 かいふく"
+
+[chips.recov200]
+name = "リカバリー200"
+long_name = "リカバリー200"
+description = "HPを 200 かいふく"
+
+[chips.recov300]
+name = "リカバリー300"
+long_name = "リカバリー300"
+description = "HPを 300 かいふく"
+
+[chips.steal]
+name = "エリアスチール"
+long_name = "エリアスチール"
+description = "てきの エリアを うばう"
+
+[chips.escape]
+name = "エスケープ"
+long_name = "エスケープ"
+description = "バトルから にげる"
+
+[chips.repair]
+name = "パネルリターン"
+long_name = "パネルリターン"
+description = "じぶんのエリアの ひびとあなをなおす"
+
+[chips.slogauge]
+name = "ヘビーゲージ"
+long_name = "ヘビーゲージ"
+description = "ゲージが おそくなる"
+
+[chips.fstgauge]
+name = "クイックゲージ"
+long_name = "クイックゲージ"
+description = "ゲージが はやくなる"
+
+[chips.invis1]
+name = "インビジブル1"
+long_name = "インビジブル1"
+description = "6びょう こうげきをうけない"
+
+[chips.invis2]
+name = "インビジブル2"
+long_name = "インビジブル2"
+description = "8びょう こうげきをうけない"
+
+[chips.invis3]
+name = "インビジブル3"
+long_name = "インビジブル3"
+description = "10びょう こうげきをうけない"
+
+[chips.barrier]
+name = "バリア"
+long_name = "バリア"
+description = "1かい ダメージを ふせぐ"
+
+[chips.bblwrap1]
+name = "バブルラップ1"
+long_name = "バブルラップ1"
+description = "4びょうで ふっかつ でんきに よわい"
+
+[chips.bblwrap2]
+name = "バブルラップ2"
+long_name = "バブルラップ2"
+description = "3びょうで ふっかつ でんきに よわい"
+
+[chips.bblwrap3]
+name = "バブルラップ3"
+long_name = "バブルラップ3"
+description = "2びょうで ふっかつ でんきに よわい"
+
+[chips.leafshld]
+name = "リーフシールド"
+long_name = "リーフシールド"
+description = "ほのおいがいの ダメージを HPにかえる"
+
+[chips.aquaaura]
+name = "アクアオーラ"
+long_name = "アクアオーラ"
+description = "10みまんを ふせぐ でんきに よわい"
+
+[chips.fireaura]
+name = "フレイムオーラ"
+long_name = "フレイムオーラ"
+description = "40みまんを ふせぐ みずに よわい"
+
+[chips.woodaura]
+name = "ウッドオーラ"
+long_name = "ウッドオーラ"
+description = "80みまんを ふせぐ ほのおに よわい"
+
+[chips.lifeaura]
+name = "ドリームオーラ"
+long_name = "ドリームオーラ"
+description = "100みまんを ふせぐ"
+
+[chips.roll]
+name = "ロール"
+long_name = "ロール"
+description = "こうげきして HPを30かいふく"
+
+[chips.roll2]
+name = "ロールV2"
+long_name = "ロールV2"
+description = "こうげきして HPを50かいふく"
+
+[chips.roll3]
+name = "ロールV3"
+long_name = "ロールV3"
+description = "こうげきして HPを80かいふく"
+
+[chips.gutsman]
+name = "ガッツマン"
+long_name = "ガッツマン"
+description = "ヒビと しょうげきはで こうげき"
+
+[chips.gutsman2]
+name = "ガッツマンV2"
+long_name = "ガッツマンV2"
+description = "ヒビと しょうげきはで こうげき"
+
+[chips.gutsman3]
+name = "ガッツマンV3"
+long_name = "ガッツマンV3"
+description = "ヒビと しょうげきはで こうげき"
+
+[chips.z-canon1]
+name = "ゼータキャノン1"
+long_name = "ゼータキャノン1"
+description = "5びょう むてきで Aれんだ"
+
+[chips.z-canon2]
+name = "ゼータキャノン2"
+long_name = "ゼータキャノン2"
+description = "5びょう むてきで Aれんだ"
+
+[chips.z-canon3]
+name = "ゼータキャノン3"
+long_name = "ゼータキャノン3"
+description = "5びょう むてきで Aれんだ"
+
+[chips.z-spread]
+name = "ゼータスプレッド"
+long_name = "ゼータスプレッド"
+description = "5びょう むてきで スプレッドガンを れんしゃ"
+
+[chips.z-raton1]
+name = "ゼータラットン1"
+long_name = "ゼータラットン1"
+description = "5びょう むてきで ラットン1を れんしゃ"
+
+[chips.z-raton2]
+name = "ゼータラットン2"
+long_name = "ゼータラットン2"
+description = "5びょう むてきで ラットン2を れんしゃ"
+
+[chips.z-raton3]
+name = "ゼータラットン3"
+long_name = "ゼータラットン3"
+description = "5びょう むてきで ラットン3を れんしゃ"
+
+[chips.z-arrow]
+name = "ゼータアロー"
+long_name = "ゼータアロー"
+description = "5びょう むてきで Aで3れんしゃ"
+
+[chips.z-spear]
+name = "ゼータスピア"
+long_name = "ゼータスピア"
+description = "5びょう むてきで Aで3れんしゃ"
+
+[chips.z-lance]
+name = "ゼータランス"
+long_name = "ゼータランス"
+description = "5びょう むてきで Aで3れんしゃ"
+
+[chips.o-canon1]
+name = "オメガキャノン1"
+long_name = "オメガキャノン1"
+description = "10びょう むてきで Aれんだ"
+
+[chips.o-canon2]
+name = "オメガキャノン2"
+long_name = "オメガキャノン2"
+description = "10びょう むてきで Aれんだ"
+
+[chips.o-canon3]
+name = "オメガキャノン3"
+long_name = "オメガキャノン3"
+description = "10びょう むてきで Aれんだ"
+
+[chips.o-spread]
+name = "オメガスプレッド"
+long_name = "オメガスプレッド"
+description = "10びょう むてきで スプレッドガンを れんしゃ"
+
+[chips.o-raton1]
+name = "オメガラットン1"
+long_name = "オメガラットン1"
+description = "10びょう むてきで ラットン1を れんしゃ"
+
+[chips.o-raton2]
+name = "オメガラットン2"
+long_name = "オメガラットン2"
+description = "10びょう むてきで ラットン2を れんしゃ"
+
+[chips.o-raton3]
+name = "オメガラットン3"
+long_name = "オメガラットン3"
+description = "10びょう むてきで ラットン3を れんしゃ"
+
+[chips.o-arrow]
+name = "オメガアロー"
+long_name = "オメガアロー"
+description = "10びょう むてきで Aで3れんしゃ"
+
+[chips.o-spear]
+name = "オメガスピア"
+long_name = "オメガスピア"
+description = "10びょう むてきで Aで3れんしゃ"
+
+[chips.o-lance]
+name = "オメガランス"
+long_name = "オメガランス"
+description = "10びょう むてきで Aで3れんしゃ"
+
+[chips.b-bomb]
+name = "ベータボム"
+long_name = "ベータボム"
+description = "Aで 3しゅのボムを 2かいずつ"
+
+[chips.b-sword]
+name = "ベータソード"
+long_name = "ベータソード"
+description = "Aで 3しゅのソードを 2かいずつ"
+
+[chips.b-wave]
+name = "ベータウェーブ"
+long_name = "ベータウェーブ"
+description = "Aで 3しゅのウェーブを 2かいずつ"
+
+[chips.b-quake]
+name = "ベータクェイク"
+long_name = "ベータクェイク"
+description = "Aで 3しゅのクェイクを 2かいずつ"
+
+[chips.s-bomb]
+name = "シグマボム"
+long_name = "シグマボム"
+description = "Aで 3しゅのボムを 3かいずつ"
+
+[chips.s-sword]
+name = "シグマソード"
+long_name = "シグマソード"
+description = "Aで 3しゅのソードを 3かいずつ"
+
+[chips.s-wave]
+name = "シグマウェーブ"
+long_name = "シグマウェーブ"
+description = "Aで 3しゅのウェーブを 3かいずつ"
+
+[chips.s-quake]
+name = "シグマクェイク"
+long_name = "シグマクェイク"
+description = "Aで 3しゅのクェイクを 3かいずつ"
+
+[chips.pwr-canon]
+name = "パワードキャノン"
+long_name = "パワードキャノン"
+description = "チャージして まわり8マスに ゆうばく"
+
+[abilities]
+"charge_shot.star" = "オートチャージ"
+"shield" = "シールド（Y）"
+"lock_on" = "ロックオン（X）"
+"charge_shot.buster" = "チャージショット"
+
+[chips.ftrsword]
+name = "ファイターソード"
+long_name = "ファイターソード"
+description = "まえの3マスを きりさく"
+
+[chips.kngtswrd]
+name = "ナイトソード"
+long_name = "ナイトソード"
+description = "まえの3マスを きりさく"
+
+[chips.heroswrd]
+name = "パラディンソード"
+long_name = "パラディンソード"
+description = "まえの3マスを きりさく"
+
+[chips.muramasa]
+name = "ムラマサ"
+long_name = "ムラマサ"
+description = "へったHPぶん まえをきる"
+
+[chips.gutspnch]
+name = "ガッツパンチ"
+long_name = "ガッツパンチ"
+description = "まえのあいてを 1マスおす"
+
+[chips.icepunch]
+name = "コールドパンチ"
+long_name = "コールドパンチ"
+description = "こおりのこぶしで 1マスおす"
+
+[chips.hammer]
+name = "ブレイクハンマー"
+long_name = "ブレイクハンマー"
+description = "まえのガードを うちやぶる"
+
+[chips.howitzer]
+name = "ホウガン"
+long_name = "ホウガン"
+description = "3マスさきに てっきゅうをなげる"
+
+[chips.gaia1]
+name = "ガイアハンマー1"
+long_name = "ガイアハンマー1"
+description = "じめんをたたき 3れつにしょうげきは"
+
+[chips.gaia2]
+name = "ガイアハンマー2"
+long_name = "ガイアハンマー2"
+description = "じめんをたたき 3れつにしょうげきは"
+
+[chips.gaia3]
+name = "ガイアハンマー3"
+long_name = "ガイアハンマー3"
+description = "じめんをたたき 3れつにしょうげきは"
+
+[chips.wave]
+name = "ツナミ"
+long_name = "ツナミ"
+description = "3れつに ツナミをおこす"
+
+[chips.redwave]
+name = "アカツナミ"
+long_name = "アカツナミ"
+description = "3れつを ほのおのなみがおそう"
+
+[chips.bigwave]
+name = "オオツナミ"
+long_name = "オオツナミ"
+description = "3れつに おおきなツナミ"
+
+[chips.dash]
+name = "ダッシュアタック"
+long_name = "ダッシュアタック"
+description = "まっすぐ とっしんしてもどる"
+
+[chips.bodyburn]
+name = "バーニングボディ"
+long_name = "バーニングボディ"
+description = "じぶんのマスと じょうげさゆうをもやす"
+
+[chips.typhoon]
+name = "タイフーン"
+long_name = "タイフーン"
+description = "2マスさきに 3かいこうげき"
+
+[chips.huricane]
+name = "ハリケーン"
+long_name = "ハリケーン"
+description = "2マスさきに 5かいこうげき"
+
+[chips.cyclone]
+name = "サイクロン"
+long_name = "サイクロン"
+description = "2マスさきに 8かいこうげき"
+
+[chips.thunder1]
+name = "サンダーボール1"
+long_name = "サンダーボール1"
+description = "ついせきし うごくたびにダメージ"
+
+[chips.thunder2]
+name = "サンダーボール2"
+long_name = "サンダーボール2"
+description = "ついせきし うごくたびにダメージ"
+
+[chips.thunder3]
+name = "サンダーボール3"
+long_name = "サンダーボール3"
+description = "ついせきし うごくたびにダメージ"
+
+[chips.ringzap1]
+name = "エレキサークル1"
+long_name = "エレキサークル1"
+description = "まわりをまわり うごくたびにダメージ"
+
+[chips.ringzap2]
+name = "エレキサークル2"
+long_name = "エレキサークル2"
+description = "まわりをまわり うごくたびにダメージ"
+
+[chips.ringzap3]
+name = "エレキサークル3"
+long_name = "エレキサークル3"
+description = "まわりをまわり うごくたびにダメージ"
+
+[chips.x-panel1]
+name = "パネルアウト1"
+long_name = "パネルアウト1"
+description = "まえの1マスを あなにする"
+
+[chips.x-panel3]
+name = "パネルアウト3"
+long_name = "パネルアウト3"
+description = "まえのたて3マスを あなにする"
+
+[chips.geddon1]
+name = "デスマッチ1"
+long_name = "デスマッチ1"
+description = "すべてのパネルに ヒビをいれる"
+
+[chips.geddon2]
+name = "デスマッチ2"
+long_name = "デスマッチ2"
+description = "だれもいないマスを あなにする"
+
+[chips.interupt]
+name = "インターラプト"
+long_name = "インターラプト"
+description = "あいての のこりチップをけす"
+
+[chips.ironbody]
+name = "アイアンボディ"
+long_name = "アイアンボディ"
+description = "30びょう ダメージは8ぶんの1 のけぞらない"
+
+[chips.bstrgard]
+name = "バスターガード"
+long_name = "バスターガード"
+description = "Bボタンで メットガード"
+
+[chips.bstrbomb]
+name = "バスターボム"
+long_name = "バスターボム"
+description = "Bボタンで ミニボム"
+
+[chips.bstrswrd]
+name = "バスターソード"
+long_name = "バスターソード"
+description = "Bボタンで ソード"
+
+[chips.bstrpnch]
+name = "バスターパンチ"
+long_name = "バスターパンチ"
+description = "Bボタンで ガッツパンチ"
+
+[chips.dropdown]
+name = "テンジョウウラ"
+long_name = "テンジョウウラ"
+description = "チップをつかうまで かくれる"
+
+[chips.popup]
+name = "ユカシタ"
+long_name = "ユカシタ"
+description = "こうげきしないときに ゆかにもぐる"
+
+[chips.ironshld]
+name = "メタルシールド"
+long_name = "メタルシールド"
+description = "Aをおして ふせぐと たてがとぶ"
+
+[chips.icecube]
+name = "アイスキューブ"
+long_name = "アイスキューブ"
+description = "こおりのブロックを 3つまでおく"
+
+[chips.rockcube]
+name = "ストーンキューブ"
+long_name = "ストーンキューブ"
+description = "めのまえに いわをおく"
+
+[chips.timebom1]
+name = "カウントボム1"
+long_name = "カウントボム1"
+description = "あいてのエリアに じげんばくだん"
+
+[chips.timebom2]
+name = "カウントボム2"
+long_name = "カウントボム2"
+description = "あいてのエリアに じげんばくだん"
+
+[chips.timebom3]
+name = "カウントボム3"
+long_name = "カウントボム3"
+description = "あいてのエリアに じげんばくだん"
+
+[chips.remobit1]
+name = "リモコゴロー1"
+long_name = "リモコゴロー1"
+description = "ごろうを よんで かみなりこうげき"
+
+[chips.remobit2]
+name = "リモコゴロー2"
+long_name = "リモコゴロー2"
+description = "ごろうを よんで かみなりこうげき"
+
+[chips.remobit3]
+name = "リモコゴロー3"
+long_name = "リモコゴロー3"
+description = "ごろうを よんで かみなりこうげき"
+
+[chips.candle1]
+name = "リモローソク1"
+long_name = "リモローソク1"
+description = "ローソクをおいて すこしずつHPかいふく"
+
+[chips.candle2]
+name = "リモローソク2"
+long_name = "リモローソク2"
+description = "ローソクをおいて すこしずつHPかいふく"
+
+[chips.candle3]
+name = "リモローソク3"
+long_name = "リモローソク3"
+description = "ローソクをおいて すこしずつHPかいふく"
+
+[chips.mine1]
+name = "ステルスマイン1"
+long_name = "ステルスマイン1"
+description = "あいてのエリアに みえないジライ"
+
+[chips.mine2]
+name = "ステルスマイン2"
+long_name = "ステルスマイン2"
+description = "あいてのエリアに みえないジライ"
+
+[chips.mine3]
+name = "ステルスマイン3"
+long_name = "ステルスマイン3"
+description = "あいてのエリアに みえないジライ"
+
+[chips.anubis]
+name = "ポイズンアヌビス"
+long_name = "ポイズンアヌビス"
+description = "どくのぞうで あいてのHPをへらす"
+
+[chips.snakegg1]
+name = "エッグスネーク1"
+long_name = "エッグスネーク1"
+description = "あいてのエリアを はねまわるヘビ"
+
+[chips.snakegg2]
+name = "エッグスネーク2"
+long_name = "エッグスネーク2"
+description = "ヘビにかまれると あるくたびにHPがへる"
+
+[chips.snakegg3]
+name = "エッグスネーク3"
+long_name = "エッグスネーク3"
+description = "はねまわるヘビが ほのおをのこす"
+
+[chips.lockon1]
+name = "ロックオン1"
+long_name = "ロックオン1"
+description = "ねらいをさだめて 10れんしゃ"
+
+[chips.lockon2]
+name = "ロックオン2"
+long_name = "ロックオン2"
+description = "ねらいをさだめて 10れんしゃ"
+
+[chips.lockon3]
+name = "ロックオン3"
+long_name = "ロックオン3"
+description = "ねらいをさだめて 10れんしゃ"
+
+[chips.cloud]
+name = "クラウド"
+long_name = "クラウド"
+description = "あいてのれつに あめをふらす"
+
+[chips.cloudier]
+name = "モアクラウド"
+long_name = "モアクラウド"
+description = "あいてのれつに おおあめをふらす"
+
+[chips.cloudest]
+name = "モストクラウド"
+long_name = "モストクラウド"
+description = "あいてのれつに ごううをふらす"
+
+[chips.drain1]
+name = "モスキート1"
+long_name = "モスキート1"
+description = "よこにとっしんして HPをうばう"
+
+[chips.drain2]
+name = "モスキート2"
+long_name = "モスキート2"
+description = "よこにとっしんして HPをうばう"
+
+[chips.drain3]
+name = "モスキート3"
+long_name = "モスキート3"
+description = "よこにとっしんして HPをうばう"
+
+[chips.dynamyt1]
+name = "ダイナマイト1"
+long_name = "ダイナマイト1"
+description = "まっすぐまえに ばくはつする"
+
+[chips.dynamyt2]
+name = "ダイナマイト2"
+long_name = "ダイナマイト2"
+description = "ななめまえに ばくはつする"
+
+[chips.dynamyt3]
+name = "ダイナマイト3"
+long_name = "ダイナマイト3"
+description = "たてに ばくはつする"
+
+[chips.woodman]
+name = "ウッドマン"
+long_name = "ウッドマン"
+description = "あいてエリアに キのトゲを つぎつぎだす"
+
+[chips.woodman2]
+name = "ウッドマンV2"
+long_name = "ウッドマンV2"
+description = "あいてエリアに キのトゲを つぎつぎだす"
+
+[chips.woodman3]
+name = "ウッドマンV3"
+long_name = "ウッドマンV3"
+description = "あいてエリアに キのトゲを つぎつぎだす"
+
+[chips.fireman]
+name = "ファイアマン"
+long_name = "ファイアマン"
+description = "まえのヨコ1れつを ほのおでこうげき"
+
+[chips.fireman2]
+name = "ファイアマンV2"
+long_name = "ファイアマンV2"
+description = "まえのヨコ1れつを ほのおでこうげき"
+
+[chips.fireman3]
+name = "ファイアマンV3"
+long_name = "ファイアマンV3"
+description = "まえのヨコ1れつを ほのおでこうげき"
+
+[chips.iceman]
+name = "アイスマン"
+long_name = "アイスマン"
+description = "こおりのトゲで あいてを こおらせる"
+
+[chips.iceman2]
+name = "アイスマンV2"
+long_name = "アイスマンV2"
+description = "こおりのトゲで あいてを こおらせる"
+
+[chips.iceman3]
+name = "アイスマンV3"
+long_name = "アイスマンV3"
+description = "こおりのトゲで あいてを こおらせる"
+
+[chips.elecman]
+name = "エレキマン"
+long_name = "エレキマン"
+description = "あいてのうえに カミナリをおとす"
+
+[chips.elecman2]
+name = "エレキマンV2"
+long_name = "エレキマンV2"
+description = "あいてのうえに カミナリをおとす"
+
+[chips.elecman3]
+name = "エレキマンV3"
+long_name = "エレキマンV3"
+description = "あいてのうえに カミナリをおとす"
+
+[chips.numbrman]
+name = "ナンバーマン"
+long_name = "ナンバーマン"
+description = "サイコロのめの10ばいの ダメージ"
+
+[chips.numbrman2]
+name = "ナンバーマンV2"
+long_name = "ナンバーマンV2"
+description = "サイコロのめの20ばいの ダメージ"
+
+[chips.numbrman3]
+name = "ナンバーマンV3"
+long_name = "ナンバーマンV3"
+description = "サイコロのめの30ばいの ダメージ"
+
+[chips.stoneman]
+name = "ストーンマン"
+long_name = "ストーンマン"
+description = "3つのイワを 3かい おとす"
+
+[chips.stoneman2]
+name = "ストーンマンV2"
+long_name = "ストーンマンV2"
+description = "4つのイワを 3かい おとす"
+
+[chips.stoneman3]
+name = "ストーンマンV3"
+long_name = "ストーンマンV3"
+description = "5つのイワを 3かい おとす"
+
+[chips.skullman]
+name = "スカルマン"
+long_name = "スカルマン"
+description = "おおきなドクロを あいてにおとす"
+
+[chips.skullman2]
+name = "スカルマンV2"
+long_name = "スカルマンV2"
+description = "おおきなドクロを あいてにおとす"
+
+[chips.skullman3]
+name = "スカルマンV3"
+long_name = "スカルマンV3"
+description = "おおきなドクロを あいてにおとす"
+
+[chips.protoman]
+name = "ブルース"
+long_name = "ブルース"
+description = "あいてのまえに ワープして タテ1れつぎり"
+
+[chips.protoman2]
+name = "ブルースV2"
+long_name = "ブルースV2"
+description = "あいてのまえに ワープして タテ1れつぎり"
+
+[chips.protoman3]
+name = "ブルースV3"
+long_name = "ブルースV3"
+description = "あいてのまえに ワープして タテ1れつぎり"
+
+[chips.colorman]
+name = "カラードマン"
+long_name = "カラードマン"
+description = "うえのれつに ほのお したには みず"
+
+[chips.colorman2]
+name = "カラードマンV2"
+long_name = "カラードマンV2"
+description = "うえのれつに ほのお したには みず"
+
+[chips.colorman3]
+name = "カラードマンV3"
+long_name = "カラードマンV3"
+description = "うえのれつに ほのお したには みず"
+
+[chips.sharkman]
+name = "シャークマン"
+long_name = "シャークマン"
+description = "3れつをヒレでこうげき あなでとまる"
+
+[chips.sharkman2]
+name = "シャークマンV2"
+long_name = "シャークマンV2"
+description = "3れつをヒレでこうげき あなでとまる"
+
+[chips.sharkman3]
+name = "シャークマンV3"
+long_name = "シャークマンV3"
+description = "3れつをヒレでこうげき あなでとまる"
+
+[chips.pharoman]
+name = "ファラオマン"
+long_name = "ファラオマン"
+description = "たて3マスに ひつぎをおいて レーザー"
+
+[chips.pharoman2]
+name = "ファラオマンV2"
+long_name = "ファラオマンV2"
+description = "たて3マスに ひつぎをおいて レーザー"
+
+[chips.pharoman3]
+name = "ファラオマンV3"
+long_name = "ファラオマンV3"
+description = "たて3マスに ひつぎをおいて レーザー"
+
+[chips.shadoman]
+name = "シャドーマン"
+long_name = "シャドーマン"
+description = "3たいのぶんしんが しゅりけんをなげる"
+
+[chips.shadoman2]
+name = "シャドーマンV2"
+long_name = "シャドーマンV2"
+description = "3たいのぶんしんが しゅりけんをなげる"
+
+[chips.shadoman3]
+name = "シャドーマンV3"
+long_name = "シャドーマンV3"
+description = "3たいのぶんしんが しゅりけんをなげる"
+
+[chips.magicman]
+name = "マジックマン"
+long_name = "マジックマン"
+description = "まえの てきに まほうじんで こうげき"
+
+[chips.magicman2]
+name = "マジックマンV2"
+long_name = "マジックマンV2"
+description = "まえの てきに まほうじんで こうげき"
+
+[chips.magicman3]
+name = "マジックマンV3"
+long_name = "マジックマンV3"
+description = "まえの てきに まほうじんで こうげき"
+
+[chips.bombman]
+name = "ボンバーマン"
+long_name = "ボンバーマン"
+description = "3マスまえに じゅうじにばくはつする ボム"
+
+[chips.bombman2]
+name = "ボンバーマンV2"
+long_name = "ボンバーマンV2"
+description = "3マスまえに じゅうじにばくはつする ボム"
+
+[chips.bombman3]
+name = "ボンバーマンV3"
+long_name = "ボンバーマンV3"
+description = "3マスまえに じゅうじにばくはつする ボム"
+
+[chips.bass]
+name = "フォルテ"
+long_name = "フォルテ"
+description = "3れつに むすうの たまを うちこむ"
+
+[chips.hvystamp]
+name = "ヘビースタンプ"
+long_name = "ヘビースタンプ"
+description = "てきのうえから おもい スタンプ"
+
+[chips.bgstrait]
+name = "ビッグストレート"
+long_name = "ビッグストレート"
+description = "まえに おおきな パンチをはなつ"
+
+[chips.bloodsuk]
+name = "ブラッドレイン"
+long_name = "ブラッドレイン"
+description = "あめで てきから HPを200 すいとる"
+
+[chips.storm]
+name = "デスストーム"
+long_name = "デスストーム"
+description = "あらしで てきぜんたいを こうげき"
+
+[chips.gtsshoot]
+name = "ガッツシュート"
+long_name = "ガッツシュート"
+description = "ガッツマンが ロックマンを なげつける"
+
+[chips.lifesavr]
+name = "ライフセーバー"
+long_name = "ライフセーバー"
+description = "HPをぜんかいふくして 30びょう むてき"
+
+[chips.2xhero]
+name = "ダブルヒーロー"
+long_name = "ダブルヒーロー"
+description = "ふたりのヒーローで てきぜんたいを こうげき"
+
+[chips.clockman]
+name = "クロックマン"
+long_name = "クロックマン"
+description = "とけいのハリで てきエリアを こうげき"
+
+[chips.clockman2]
+name = "クロックマンV2"
+long_name = "クロックマンV2"
+description = "とけいのハリで てきエリアを こうげき"
+
+[chips.clockman3]
+name = "クロックマンV3"
+long_name = "クロックマンV3"
+description = "とけいのハリで てきエリアを こうげき"
+
+[chips.ssrockman]
+name = "SSロックマン"
+long_name = "SSロックマン"
+description = "きりつけてから よこいちれつを こうげき"
+
+[chips.rogue]
+name = "ブライ"
+long_name = "ブライ"
+description = "てきのまえに ワープして れんぞくぎり"
+
+[chips.dblrock]
+name = "ダブルロックマン"
+long_name = "ダブルロックマン"
+description = "ふたりのロックマンで てきエリアを こうげき"
+
+[chips.dblhero2]
+name = "ダブルヒーロー2"
+long_name = "ダブルヒーロー2"
+description = "ブルースとブライが てきエリアを きりさく"

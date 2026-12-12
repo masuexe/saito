@@ -1,0 +1,1169 @@
+language = "zh-Hans"
+
+[game]
+name = "OSS"
+
+[battle_themes]
+ss-battle = "流星洛克人 · 战斗"
+ss-boss = "流星洛克人 · 首领战"
+operation = "战斗开始"
+net-battle = "网络对战"
+final-battle = "VS 生命病毒"
+
+[backgrounds]
+clock-comp = { name = "时钟电脑" }
+comp = { name = "电脑世界" }
+school-comp = { name = "学校的电脑" }
+waterworks-comp = { name = "自来水厂电脑" }
+traffic-comp = { name = "交通灯电脑" }
+power-plant-comp = { name = "发电厂电脑" }
+www-comp = { name = "WWW服务器" }
+internet = { name = "因特网" }
+lans-pc = { name = "光热斗的电脑" }
+dexs-pc = { name = "迪卡欧的电脑" }
+mayls-pc = { name = "美露的电脑" }
+yais-pc = { name = "雅伊朵的电脑" }
+sals-comp = { name = "莎露玛的服务器" }
+gov-comp = { name = "科学省电脑" }
+restaurant-comp = { name = "餐厅电脑" }
+antique-comp = { name = "古董店电脑" }
+fish-stand-comp = { name = "鱼店电脑" }
+rocket-comp = { name = "火箭电脑" }
+
+[builds]
+"character" = "角色"
+"character.exe" = "洛克人.EXE"
+"character.star" = "流星洛克人"
+"hp" = "最大HP"
+"buster_attack" = "威力"
+"buster_rapid" = "连射"
+"buster_charge" = "蓄力"
+
+[rulesets]
+unrestricted = "无限制"
+
+[navis.megaman]
+name = "洛克人"
+long_name = "洛克人"
+run_message = "网络对战无法逃跑"
+
+[forms.base]
+name = "洛克人.EXE"
+long_name = "洛克人.EXE"
+description = "按住 B 蓄力"
+
+[forms.star]
+name = "流星洛克人"
+long_name = "流星洛克人"
+description = "松开 B 自动蓄力，X 锁定，Y 使用护盾。"
+
+[chips.zeroed]
+name = "洛克炮"
+long_name = "洛克破坏炮"
+description = "空晶片槽位"
+
+[chips.invalid]
+name = "无效"
+long_name = "无效"
+description = "非法晶片选择"
+
+[chips.cannon]
+name = "加农炮"
+long_name = "加农炮"
+description = "攻击前方1名敌人"
+
+[chips.hicannon]
+name = "高超加农炮"
+long_name = "高超加农炮"
+description = "攻击前方1名敌人"
+
+[chips.m-cannon]
+name = "MEGA加农炮"
+long_name = "MEGA加农炮"
+description = "攻击前方1名敌人"
+
+[chips.shotgun]
+name = "散弹枪"
+long_name = "散弹枪"
+description = "命中时连同目标身后1格一起攻击"
+
+[chips.crossgun]
+name = "十字枪"
+long_name = "十字枪"
+description = "攻击目标和斜角方向的4格"
+
+[chips.spreader]
+name = "散射枪"
+long_name = "散射枪"
+description = "命中后攻击以目标为中心的3×3范围"
+
+[chips.bubbler]
+name = "泡沫散射"
+long_name = "泡沫散射"
+description = "命中后在3×3范围内引发水属性爆炸"
+
+[chips.heater]
+name = "热焰散射"
+long_name = "热焰散射"
+description = "命中后在3×3范围内引发火属性爆炸"
+
+[chips.minibomb]
+name = "迷你炸弹"
+long_name = "迷你炸弹"
+description = "投向前方第3格，只攻击落点"
+
+[chips.lilbomb]
+name = "小型炸弹"
+long_name = "小型炸弹"
+description = "投向前方第3格，攻击落点及上下两格"
+
+[chips.crosbomb]
+name = "十字炸弹"
+long_name = "十字炸弹"
+description = "投向前方第3格，攻击十字形5格"
+
+[chips.bigbomb]
+name = "大型炸弹"
+long_name = "大型炸弹"
+description = "投向前方第3格，攻击九宫格范围"
+
+[chips.sword]
+name = "剑"
+long_name = "剑"
+description = "斩击前方1格敌人"
+
+[chips.wideswrd]
+name = "宽剑"
+long_name = "宽剑"
+description = "斩击前方纵列3格"
+
+[chips.longswrd]
+name = "长剑"
+long_name = "长剑"
+description = "斩击前方2格范围"
+
+[chips.fireswrd]
+name = "烈焰剑"
+long_name = "烈焰剑"
+description = "火属性纵列3格斩"
+
+[chips.elecswrd]
+name = "电力剑"
+long_name = "电力剑"
+description = "电属性纵列3格斩"
+
+[chips.aquaswrd]
+name = "水斩剑"
+long_name = "水斩剑"
+description = "水属性纵列3格斩"
+
+[chips.shokwave]
+name = "冲击波"
+long_name = "冲击波"
+description = "沿地面贯穿一行，遇洞停止"
+
+[chips.soniwave]
+name = "音速波"
+long_name = "音速波"
+description = "快速贯穿一行，遇洞停止"
+
+[chips.dynawave]
+name = "动能波"
+long_name = "动能波"
+description = "以最快速度贯穿一行，遇洞停止"
+
+[chips.firetowr]
+name = "烈焰塔"
+long_name = "烈焰塔"
+description = "沿同行推进的火焰柱"
+
+[chips.aquatowr]
+name = "水柱塔"
+long_name = "水柱塔"
+description = "沿同行推进的水柱"
+
+[chips.woodtowr]
+name = "木桩塔"
+long_name = "木桩塔"
+description = "沿同行推进的木桩"
+
+[chips.quake1]
+name = "地震动1"
+long_name = "地震动1"
+description = "砸向前方三格，攻击单格并震裂落点"
+
+[chips.quake2]
+name = "地震动2"
+long_name = "地震动2"
+description = "砸向前方三格，攻击一列并震裂落点"
+
+[chips.quake3]
+name = "地震动3"
+long_name = "地震动3"
+description = "砸向前方三格，攻击十字范围并震裂落点"
+
+[chips.triarrow]
+name = "三重箭"
+long_name = "三重箭"
+description = "向前连射三发，遇到障碍停止"
+
+[chips.trispear]
+name = "三重矛"
+long_name = "三重矛"
+description = "向前连射三发，遇到障碍停止"
+
+[chips.trilance]
+name = "三重枪"
+long_name = "三重枪"
+description = "向前连射三发，遇到障碍停止"
+
+[chips.ratton1]
+name = "巨鼠1"
+long_name = "巨鼠1"
+description = "沿地面前进，可转弯一次追踪敌人"
+
+[chips.ratton2]
+name = "巨鼠2"
+long_name = "巨鼠2"
+description = "沿地面前进，可转弯一次追踪敌人"
+
+[chips.ratton3]
+name = "巨鼠3"
+long_name = "巨鼠3"
+description = "沿地面前进，可转弯一次追踪敌人"
+
+[chips.metguard]
+name = "钢盔防御"
+long_name = "钢盔防御"
+description = "按住A或B格挡，最长3秒"
+
+[chips.recov10]
+name = "回复10"
+long_name = "回复10"
+description = "恢复10点HP"
+
+[chips.recov30]
+name = "回复30"
+long_name = "回复30"
+description = "恢复30点HP"
+
+[chips.recov50]
+name = "回复50"
+long_name = "回复50"
+description = "恢复50点HP"
+
+[chips.recov80]
+name = "回复80"
+long_name = "回复80"
+description = "恢复80点HP"
+
+[chips.recov120]
+name = "回复120"
+long_name = "回复120"
+description = "恢复120点HP"
+
+[chips.recov150]
+name = "回复150"
+long_name = "回复150"
+description = "恢复150点HP"
+
+[chips.recov200]
+name = "回复200"
+long_name = "回复200"
+description = "恢复200点HP"
+
+[chips.recov300]
+name = "回复300"
+long_name = "回复300"
+description = "恢复300点HP"
+
+[chips.steal]
+name = "区域窃取"
+long_name = "区域窃取"
+description = "永久夺取敌方最左一列"
+
+[chips.escape]
+name = "逃脱"
+long_name = "逃脱"
+description = "退出当前战斗"
+
+[chips.repair]
+name = "地面复原"
+long_name = "地面复原"
+description = "修复己方开局区域的裂地和破洞"
+
+[chips.slogauge]
+name = "慢速量表"
+long_name = "慢速量表"
+description = "减慢自定义槽充能速度"
+
+[chips.fstgauge]
+name = "快速量表"
+long_name = "快速量表"
+description = "加快自定义槽充能速度"
+
+[chips.invis1]
+name = "隐身1"
+long_name = "隐身1"
+description = "隐身6秒，可跨回合持续"
+
+[chips.invis2]
+name = "隐身2"
+long_name = "隐身2"
+description = "隐身8秒，可跨回合持续"
+
+[chips.invis3]
+name = "隐身3"
+long_name = "隐身3"
+description = "隐身10秒，可跨回合持续"
+
+[chips.barrier]
+name = "防护罩"
+long_name = "防护罩"
+description = "抵挡1次攻击"
+
+[chips.bblwrap1]
+name = "泡沫包覆1"
+long_name = "泡沫包覆1"
+description = "挡一次攻击，4秒后再生。电属性可穿透"
+
+[chips.bblwrap2]
+name = "泡沫包覆2"
+long_name = "泡沫包覆2"
+description = "挡一次攻击，3秒后再生。电属性可穿透"
+
+[chips.bblwrap3]
+name = "泡沫包覆3"
+long_name = "泡沫包覆3"
+description = "挡一次攻击，2秒后再生。电属性可穿透"
+
+[chips.leafshld]
+name = "飞叶盾"
+long_name = "飞叶盾"
+description = "将一次非火属性伤害转为回复"
+
+[chips.aquaaura]
+name = "水之灵"
+long_name = "水之灵"
+description = "抵挡低于10的伤害，电属性可穿透"
+
+[chips.fireaura]
+name = "焰之灵"
+long_name = "焰之灵"
+description = "抵挡低于40的伤害，水属性可穿透"
+
+[chips.woodaura]
+name = "木之灵"
+long_name = "木之灵"
+description = "抵挡低于80的伤害，火属性可穿透"
+
+[chips.lifeaura]
+name = "梦之灵"
+long_name = "梦之灵"
+description = "抵挡低于100的伤害，达到上限时挡下并消失"
+
+[chips.roll]
+name = "萝露"
+long_name = "萝露"
+description = "攻击敌人并恢复自身30点HP"
+
+[chips.roll2]
+name = "萝露V2"
+long_name = "萝露V2"
+description = "攻击敌人并恢复自身50点HP"
+
+[chips.roll3]
+name = "萝露V3"
+long_name = "萝露V3"
+description = "攻击敌人并恢复自身80点HP"
+
+[chips.gutsman]
+name = "气力人"
+long_name = "气力人"
+description = "震裂敌方区域并发出三排冲击波"
+
+[chips.gutsman2]
+name = "气力人V2"
+long_name = "气力人V2"
+description = "震裂敌方区域并发出三排冲击波"
+
+[chips.gutsman3]
+name = "气力人V3"
+long_name = "气力人V3"
+description = "震裂敌方区域并发出三排冲击波"
+
+[chips.z-canon1]
+name = "赛塔加农炮1"
+long_name = "赛塔加农炮1"
+description = "隐身5秒，连按A发射加农炮"
+
+[chips.z-canon2]
+name = "赛塔加农炮2"
+long_name = "赛塔加农炮2"
+description = "隐身5秒，连按A发射加农炮"
+
+[chips.z-canon3]
+name = "赛塔加农炮3"
+long_name = "赛塔加农炮3"
+description = "隐身5秒，连按A发射加农炮"
+
+[chips.z-spread]
+name = "赛塔散射"
+long_name = "赛塔散射"
+description = "隐身5秒，连按A用散射枪射击"
+
+[chips.z-raton1]
+name = "赛塔巨鼠1"
+long_name = "赛塔巨鼠1"
+description = "隐身5秒，连按A发射巨鼠1"
+
+[chips.z-raton2]
+name = "赛塔巨鼠2"
+long_name = "赛塔巨鼠2"
+description = "隐身5秒，连按A发射巨鼠2"
+
+[chips.z-raton3]
+name = "赛塔巨鼠3"
+long_name = "赛塔巨鼠3"
+description = "隐身5秒，连按A发射巨鼠3"
+
+[chips.z-arrow]
+name = "赛塔箭"
+long_name = "赛塔箭"
+description = "隐身5秒，每按一次A发射三发"
+
+[chips.z-spear]
+name = "赛塔矛"
+long_name = "赛塔矛"
+description = "隐身5秒，每按一次A发射三发"
+
+[chips.z-lance]
+name = "赛塔枪"
+long_name = "赛塔枪"
+description = "隐身5秒，每按一次A发射三发"
+
+[chips.o-canon1]
+name = "奥米加加农炮1"
+long_name = "奥米加加农炮1"
+description = "隐身10秒，连按A发射加农炮"
+
+[chips.o-canon2]
+name = "奥米加加农炮2"
+long_name = "奥米加加农炮2"
+description = "隐身10秒，连按A发射加农炮"
+
+[chips.o-canon3]
+name = "奥米加加农炮3"
+long_name = "奥米加加农炮3"
+description = "隐身10秒，连按A发射加农炮"
+
+[chips.o-spread]
+name = "奥米加散射"
+long_name = "奥米加散射"
+description = "隐身10秒，连按A用散射枪射击"
+
+[chips.o-raton1]
+name = "奥米加巨鼠1"
+long_name = "奥米加巨鼠1"
+description = "隐身10秒，连按A发射巨鼠1"
+
+[chips.o-raton2]
+name = "奥米加巨鼠2"
+long_name = "奥米加巨鼠2"
+description = "隐身10秒，连按A发射巨鼠2"
+
+[chips.o-raton3]
+name = "奥米加巨鼠3"
+long_name = "奥米加巨鼠3"
+description = "隐身10秒，连按A发射巨鼠3"
+
+[chips.o-arrow]
+name = "奥米加箭"
+long_name = "奥米加箭"
+description = "隐身10秒，每按一次A发射三发"
+
+[chips.o-spear]
+name = "奥米加矛"
+long_name = "奥米加矛"
+description = "隐身10秒，每按一次A发射三发"
+
+[chips.o-lance]
+name = "奥米加枪"
+long_name = "奥米加枪"
+description = "隐身10秒，每按一次A发射三发"
+
+[chips.b-bomb]
+name = "贝塔炸弹"
+long_name = "贝塔炸弹"
+description = "按A投掷，小型、十字、大型各两次"
+
+[chips.b-sword]
+name = "贝塔剑"
+long_name = "贝塔剑"
+description = "按A挥剑，剑、宽剑、长剑各两次"
+
+[chips.b-wave]
+name = "贝塔波"
+long_name = "贝塔波"
+description = "按A发射，冲击波、音速波、动能波各两次"
+
+[chips.b-quake]
+name = "贝塔震"
+long_name = "贝塔震"
+description = "按A依次投掷三档地震动，每档2次"
+
+[chips.s-bomb]
+name = "西格玛炸弹"
+long_name = "西格玛炸弹"
+description = "按A投掷，小型、十字、大型各三次"
+
+[chips.s-sword]
+name = "西格玛剑"
+long_name = "西格玛剑"
+description = "按A挥剑，剑、宽剑、长剑各三次"
+
+[chips.s-wave]
+name = "西格玛波"
+long_name = "西格玛波"
+description = "按A发射，冲击波、音速波、动能波各三次"
+
+[chips.s-quake]
+name = "西格玛震"
+long_name = "西格玛震"
+description = "按A依次投掷三档地震动，每档3次"
+
+[chips.pwr-canon]
+name = "强力加农炮"
+long_name = "强力加农炮"
+description = "蓄力后发射加农炮，命中后攻击3×3范围"
+
+[abilities]
+"charge_shot.star" = "自动蓄力"
+"shield" = "护盾（Y）"
+"lock_on" = "锁定（X）"
+"charge_shot.buster" = "蓄力射击"
+
+[chips.ftrsword]
+name = "斗士剑"
+long_name = "斗士剑"
+description = "横斩前方3格"
+
+[chips.kngtswrd]
+name = "骑士剑"
+long_name = "骑士剑"
+description = "横斩前方3格"
+
+[chips.heroswrd]
+name = "英雄剑"
+long_name = "英雄剑"
+description = "横斩前方3格"
+
+[chips.muramasa]
+name = "村正"
+long_name = "村正"
+description = "斩击前方1格，伤害等于已损失的HP"
+
+[chips.gutspnch]
+name = "气力拳"
+long_name = "气力拳"
+description = "将面前目标击退1格"
+
+[chips.icepunch]
+name = "寒冰拳"
+long_name = "寒冰拳"
+description = "用冰拳将面前目标击退1格"
+
+[chips.hammer]
+name = "破碎锤"
+long_name = "破碎锤"
+description = "用锤击破面前的防御"
+
+[chips.howitzer]
+name = "炮丸"
+long_name = "炮丸"
+description = "抛向前方3格，击穿防御或砸穿空地"
+
+[chips.gaia1]
+name = "盖亚槌1"
+long_name = "盖亚槌1"
+description = "重击地面，沿三排发出冲击波"
+
+[chips.gaia2]
+name = "盖亚槌2"
+long_name = "盖亚槌2"
+description = "重击地面，沿三排发出冲击波"
+
+[chips.gaia3]
+name = "盖亚槌3"
+long_name = "盖亚槌3"
+description = "重击地面，沿三排发出冲击波"
+
+[chips.wave]
+name = "海啸"
+long_name = "海啸"
+description = "三排海浪遇到空洞或目标即停止"
+
+[chips.redwave]
+name = "红海啸"
+long_name = "红海啸"
+description = "沿三排放出火焰浪潮"
+
+[chips.bigwave]
+name = "巨海啸"
+long_name = "巨海啸"
+description = "沿三排放出巨大海浪"
+
+[chips.dash]
+name = "冲刺攻击"
+long_name = "冲刺攻击"
+description = "冲过整排后回到原位"
+
+[chips.bodyburn]
+name = "烈焰冲击"
+long_name = "烈焰冲击"
+description = "点燃脚下和上下左右的格子"
+
+[chips.typhoon]
+name = "台风"
+long_name = "台风"
+description = "在前方第2格连续攻击3次"
+
+[chips.huricane]
+name = "飓风"
+long_name = "飓风"
+description = "在前方第2格连续攻击5次"
+
+[chips.cyclone]
+name = "旋风"
+long_name = "旋风"
+description = "在前方第2格连续攻击8次"
+
+[chips.thunder1]
+name = "雷电球1"
+long_name = "雷电球1"
+description = "追踪敌人，命中后让对手移动时扣血"
+
+[chips.thunder2]
+name = "雷电球2"
+long_name = "雷电球2"
+description = "追踪敌人，命中后让对手移动时扣血"
+
+[chips.thunder3]
+name = "雷电球3"
+long_name = "雷电球3"
+description = "追踪敌人，命中后让对手移动时扣血"
+
+[chips.ringzap1]
+name = "电环1"
+long_name = "电环1"
+description = "环绕自身，命中后让对手移动时扣血"
+
+[chips.ringzap2]
+name = "电环2"
+long_name = "电环2"
+description = "环绕自身，命中后让对手移动时扣血"
+
+[chips.ringzap3]
+name = "电环3"
+long_name = "电环3"
+description = "环绕自身，命中后让对手移动时扣血"
+
+[chips.x-panel1]
+name = "击碎地面1"
+long_name = "击碎地面1"
+description = "破坏前方一格，有目标时造成伤害。"
+
+[chips.x-panel3]
+name = "击碎地面3"
+long_name = "击碎地面3"
+description = "破坏前方纵向三格，有目标时造成伤害。"
+
+[chips.geddon1]
+name = "死斗1"
+long_name = "死斗1"
+description = "让全场完好的地板开裂。"
+
+[chips.geddon2]
+name = "死斗2"
+long_name = "死斗2"
+description = "破坏全场未被占用的地板。"
+
+[chips.interupt]
+name = "干扰"
+long_name = "干扰"
+description = "清空对手手中未使用的芯片。"
+
+[chips.ironbody]
+name = "钢铁躯体"
+long_name = "钢铁躯体"
+description = "30秒内受到的伤害降至1/8，不会硬直。"
+
+[chips.bstrgard]
+name = "子弹防御"
+long_name = "子弹防御"
+description = "将B键改为防御。"
+
+[chips.bstrbomb]
+name = "子弹炸弹"
+long_name = "子弹炸弹"
+description = "将B键改为小型炸弹。"
+
+[chips.bstrswrd]
+name = "子弹剑"
+long_name = "子弹剑"
+description = "将B键改为剑。"
+
+[chips.bstrpnch]
+name = "子弹拳"
+long_name = "子弹拳"
+description = "将B键改为气力拳。"
+
+[chips.dropdown]
+name = "阁楼"
+long_name = "阁楼"
+description = "隐身直到使用芯片或回合结束。"
+
+[chips.popup]
+name = "地底下"
+long_name = "地底下"
+description = "本回合内，未出手时潜入地下。"
+
+[chips.ironshld]
+name = "钢铁盾"
+long_name = "钢铁盾"
+description = "按住A防御，被击中时向前弹射盾牌。"
+
+[chips.icecube]
+name = "冰方块"
+long_name = "冰方块"
+description = "随机放置至多三个受击退时会滑动的冰方块。"
+
+[chips.rockcube]
+name = "石头方块"
+long_name = "石头方块"
+description = "在前方放置一个可以推开的石头方块。"
+
+[chips.timebom1]
+name = "定时炸弹1"
+long_name = "定时炸弹1"
+description = "在敌方区域放置定时炸弹，倒数结束后引爆。"
+
+[chips.timebom2]
+name = "定时炸弹2"
+long_name = "定时炸弹2"
+description = "在敌方区域放置定时炸弹，倒数结束后引爆。"
+
+[chips.timebom3]
+name = "定时炸弹3"
+long_name = "定时炸弹3"
+description = "在敌方区域放置定时炸弹，倒数结束后引爆。"
+
+[chips.remobit1]
+name = "遥控雷鼓1"
+long_name = "遥控雷鼓1"
+description = "部署遥控装置，追踪对手并降下雷击。"
+
+[chips.remobit2]
+name = "遥控雷鼓2"
+long_name = "遥控雷鼓2"
+description = "部署遥控装置，追踪对手并降下雷击。"
+
+[chips.remobit3]
+name = "遥控雷鼓3"
+long_name = "遥控雷鼓3"
+description = "部署遥控装置，追踪对手并降下雷击。"
+
+[chips.candle1]
+name = "远距蜡烛1"
+long_name = "远距蜡烛1"
+description = "放置一根持续回复HP的蜡烛。"
+
+[chips.candle2]
+name = "远距蜡烛2"
+long_name = "远距蜡烛2"
+description = "放置一根持续回复HP的蜡烛。"
+
+[chips.candle3]
+name = "远距蜡烛3"
+long_name = "远距蜡烛3"
+description = "放置一根持续回复HP的蜡烛。"
+
+[chips.mine1]
+name = "隐形地雷1"
+long_name = "隐形地雷1"
+description = "在敌方区域随机埋下一枚隐形地雷。"
+
+[chips.mine2]
+name = "隐形地雷2"
+long_name = "隐形地雷2"
+description = "在敌方区域随机埋下一枚隐形地雷。"
+
+[chips.mine3]
+name = "隐形地雷3"
+long_name = "隐形地雷3"
+description = "在敌方区域随机埋下一枚隐形地雷。"
+
+[chips.anubis]
+name = "毒气阿努比斯"
+long_name = "毒气阿努比斯"
+description = "放置毒神像，持续削减对手的HP。"
+
+[chips.snakegg1]
+name = "蛋蛇1"
+long_name = "蛋蛇1"
+description = "木属性小蛇在敌方区域跳跃攻击。"
+
+[chips.snakegg2]
+name = "蛋蛇2"
+long_name = "蛋蛇2"
+description = "电蛇命中后，敌人每移动一步损失10点HP。"
+
+[chips.snakegg3]
+name = "蛋蛇3"
+long_name = "蛋蛇3"
+description = "火属性小蛇在敌方区域跳跃并留下火焰。"
+
+[chips.lockon1]
+name = "锁定1"
+long_name = "锁定1"
+description = "放置炮台，锁定一个格子后连射十次。"
+
+[chips.lockon2]
+name = "锁定2"
+long_name = "锁定2"
+description = "放置炮台，锁定一个格子后连射十次。"
+
+[chips.lockon3]
+name = "锁定3"
+long_name = "锁定3"
+description = "放置炮台，锁定一个格子后连射十次。"
+
+[chips.cloud]
+name = "云"
+long_name = "云"
+description = "雨云沿对手所在的列来回降雨。"
+
+[chips.cloudier]
+name = "多云"
+long_name = "多云"
+description = "雨云沿对手所在的列快速降雨。"
+
+[chips.cloudest]
+name = "密云"
+long_name = "密云"
+description = "雨云沿对手所在的列降下暴雨。"
+
+[chips.drain1]
+name = "蚊子1"
+long_name = "蚊子1"
+description = "沿当前行冲刺，命中对手时吸收HP。"
+
+[chips.drain2]
+name = "蚊子2"
+long_name = "蚊子2"
+description = "沿当前行冲刺，命中对手时吸收HP。"
+
+[chips.drain3]
+name = "蚊子3"
+long_name = "蚊子3"
+description = "沿当前行冲刺，命中对手时吸收HP。"
+
+[chips.dynamyt1]
+name = "炸药1"
+long_name = "炸药1"
+description = "在前方放置向前直线爆炸的炸药。"
+
+[chips.dynamyt2]
+name = "炸药2"
+long_name = "炸药2"
+description = "在前方放置向斜前方爆炸的炸药。"
+
+[chips.dynamyt3]
+name = "炸药3"
+long_name = "炸药3"
+description = "在前方放置向上下两侧爆炸的炸药。"
+
+[chips.woodman]
+name = "木头人"
+long_name = "木头人"
+description = "木刺逐列扫过敌方区域，跳过空洞。"
+
+[chips.woodman2]
+name = "木头人V2"
+long_name = "木头人V2"
+description = "木刺逐列扫过敌方区域，跳过空洞。"
+
+[chips.woodman3]
+name = "木头人V3"
+long_name = "木头人V3"
+description = "木刺逐列扫过敌方区域，跳过空洞。"
+
+[chips.fireman]
+name = "火焰人"
+long_name = "火焰人"
+description = "喷出火焰，攻击前方一排。"
+
+[chips.fireman2]
+name = "火焰人V2"
+long_name = "火焰人V2"
+description = "喷出火焰，攻击前方一排。"
+
+[chips.fireman3]
+name = "火焰人V3"
+long_name = "火焰人V3"
+description = "喷出火焰，攻击前方一排。"
+
+[chips.iceman]
+name = "冰冻人"
+long_name = "冰冻人"
+description = "向前发出三排冰刺，冻住踩在实地上的敌人。"
+
+[chips.iceman2]
+name = "冰冻人V2"
+long_name = "冰冻人V2"
+description = "向前发出三排冰刺，冻住踩在实地上的敌人。"
+
+[chips.iceman3]
+name = "冰冻人V3"
+long_name = "冰冻人V3"
+description = "向前发出三排冰刺，冻住踩在实地上的敌人。"
+
+[chips.elecman]
+name = "电力人"
+long_name = "电力人"
+description = "在敌人脚下落下一道闪电。"
+
+[chips.elecman2]
+name = "电力人V2"
+long_name = "电力人V2"
+description = "在敌人脚下落下一道闪电。"
+
+[chips.elecman3]
+name = "电力人V3"
+long_name = "电力人V3"
+description = "在敌人脚下落下一道闪电。"
+
+[chips.numbrman]
+name = "数字人"
+long_name = "数字人"
+description = "投掷骰子，造成点数乘以10的伤害。"
+
+[chips.numbrman2]
+name = "数字人V2"
+long_name = "数字人V2"
+description = "投掷骰子，造成点数乘以20的伤害。"
+
+[chips.numbrman3]
+name = "数字人V3"
+long_name = "数字人V3"
+description = "投掷骰子，造成点数乘以30的伤害。"
+
+[chips.stoneman]
+name = "石头人"
+long_name = "石头人"
+description = "连续3轮落下3块巨石，伤害累计结算。"
+
+[chips.stoneman2]
+name = "石头人V2"
+long_name = "石头人V2"
+description = "连续3轮落下4块巨石，伤害累计结算。"
+
+[chips.stoneman3]
+name = "石头人V3"
+long_name = "石头人V3"
+description = "连续3轮落下5块巨石，伤害累计结算。"
+
+[chips.skullman]
+name = "骷髅人"
+long_name = "骷髅人"
+description = "巨大骷髅从目标上方砸下。"
+
+[chips.skullman2]
+name = "骷髅人V2"
+long_name = "骷髅人V2"
+description = "巨大骷髅从目标上方砸下。"
+
+[chips.skullman3]
+name = "骷髅人V3"
+long_name = "骷髅人V3"
+description = "巨大骷髅从目标上方砸下。"
+
+[chips.protoman]
+name = "布鲁斯"
+long_name = "布鲁斯"
+description = "瞬移到敌人面前，挥剑攻击整列。"
+
+[chips.protoman2]
+name = "布鲁斯V2"
+long_name = "布鲁斯V2"
+description = "瞬移到敌人面前，挥剑攻击整列。"
+
+[chips.protoman3]
+name = "布鲁斯V3"
+long_name = "布鲁斯V3"
+description = "瞬移到敌人面前，挥剑攻击整列。"
+
+[chips.colorman]
+name = "色彩人"
+long_name = "色彩人"
+description = "上排发出火柱，下排发出水柱。"
+
+[chips.colorman2]
+name = "色彩人V2"
+long_name = "色彩人V2"
+description = "上排发出火柱，下排发出水柱。"
+
+[chips.colorman3]
+name = "色彩人V3"
+long_name = "色彩人V3"
+description = "上排发出火柱，下排发出水柱。"
+
+[chips.sharkman]
+name = "鲨鱼人"
+long_name = "鲨鱼人"
+description = "背鳍分三排突进，遇到空洞就会下潜。"
+
+[chips.sharkman2]
+name = "鲨鱼人V2"
+long_name = "鲨鱼人V2"
+description = "背鳍分三排突进，遇到空洞就会下潜。"
+
+[chips.sharkman3]
+name = "鲨鱼人V3"
+long_name = "鲨鱼人V3"
+description = "背鳍分三排突进，遇到空洞就会下潜。"
+
+[chips.pharoman]
+name = "法老王人"
+long_name = "法老王人"
+description = "从本列可放置石棺的地板向前发射激光。"
+
+[chips.pharoman2]
+name = "法老王人V2"
+long_name = "法老王人V2"
+description = "从本列可放置石棺的地板向前发射激光。"
+
+[chips.pharoman3]
+name = "法老王人V3"
+long_name = "法老王人V3"
+description = "从本列可放置石棺的地板向前发射激光。"
+
+[chips.shadoman]
+name = "阴影人"
+long_name = "阴影人"
+description = "三个分身依次向对手投出手里剑。"
+
+[chips.shadoman2]
+name = "阴影人V2"
+long_name = "阴影人V2"
+description = "三个分身依次向对手投出手里剑。"
+
+[chips.shadoman3]
+name = "阴影人V3"
+long_name = "阴影人V3"
+description = "三个分身依次向对手投出手里剑。"
+
+[chips.magicman]
+name = "魔术人"
+long_name = "魔术人"
+description = "沿前方展开魔法阵，攻击最先遇到的对手。"
+
+[chips.magicman2]
+name = "魔术人V2"
+long_name = "魔术人V2"
+description = "沿前方展开魔法阵，攻击最先遇到的对手。"
+
+[chips.magicman3]
+name = "魔术人V3"
+long_name = "魔术人V3"
+description = "沿前方展开魔法阵，攻击最先遇到的对手。"
+
+[chips.bombman]
+name = "炸弹人"
+long_name = "炸弹人"
+description = "将炸弹扔到前方第三格，在敌方区域十字爆炸。"
+
+[chips.bombman2]
+name = "炸弹人V2"
+long_name = "炸弹人V2"
+description = "将炸弹扔到前方第三格，在敌方区域十字爆炸。"
+
+[chips.bombman3]
+name = "炸弹人V3"
+long_name = "炸弹人V3"
+description = "将炸弹扔到前方第三格，在敌方区域十字爆炸。"
+
+[chips.bass]
+name = "佛鲁迪"
+long_name = "佛鲁迪"
+description = "向前方三排连续射击，最后一并造成伤害。"
+
+[chips.hvystamp]
+name = "沉重践踏"
+long_name = "沉重践踏"
+description = "跃到对手上方，重重砸向对手所在的一格。"
+
+[chips.bgstrait]
+name = "巨大直拳"
+long_name = "巨大直拳"
+description = "朝前方打出贯穿一整排的巨大直拳。"
+
+[chips.bloodsuk]
+name = "血之吸吮"
+long_name = "血之吸吮"
+description = "让血雨扫过三排，接触对手时回复200HP。"
+
+[chips.storm]
+name = "死亡风暴"
+long_name = "死亡风暴"
+description = "用风暴攻击敌方全体。"
+
+[chips.gtsshoot]
+name = "气力射击"
+long_name = "气力射击"
+description = "气力人将你向正前方掷出，撞击对手。"
+
+[chips.lifesavr]
+name = "千钧一发"
+long_name = "千钧一发"
+description = "完全回复HP，并隐身30秒。"
+
+[chips.2xhero]
+name = "双人英雄"
+long_name = "双人英雄"
+description = "两位英雄合力攻击敌方全体。"
+
+[chips.clockman]
+name = "时钟人"
+long_name = "时钟人"
+description = "用时针横扫敌方区域。"
+
+[chips.clockman2]
+name = "时钟人V2"
+long_name = "时钟人V2"
+description = "用时针横扫敌方区域。"
+
+[chips.clockman3]
+name = "时钟人V3"
+long_name = "时钟人V3"
+description = "用时针横扫敌方区域。"
+
+[chips.ssrockman]
+name = "流星洛克人"
+long_name = "流星洛克人"
+description = "挥剑斩击后攻击前方一行，重叠的攻击可多次命中。"
+
+[chips.rogue]
+name = "孤胆"
+long_name = "孤胆"
+description = "瞬移到目标处，连续斩击。"
+
+[chips.dblrock]
+name = "双重洛克人"
+long_name = "双重洛克人"
+description = "两位洛克人合力轰击敌方区域。"
+
+[chips.dblhero2]
+name = "双重英雄2"
+long_name = "双重英雄2"
+description = "布鲁斯和孤胆联手斩击敌方区域。"

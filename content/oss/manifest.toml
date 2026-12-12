@@ -1,0 +1,3 @@
+id = "oss"
+kind = "game"
+depends = ["exelib"]

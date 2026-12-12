@@ -91,6 +91,14 @@ const EXE1: GameCapabilities = GameCapabilities {
     ds_shout_toggle: false,
 };
 
+const OSS: GameCapabilities = GameCapabilities {
+    flat_standard_copy_limit: true,
+    default_standard_copies: 5,
+    default_mega_copies: 1,
+    default_giga_copies: 0,
+    ..UNKNOWN
+};
+
 const EXE2: GameCapabilities = GameCapabilities {
     mb_tier_copy_limits: false,
     flat_standard_copy_limit: true,
@@ -329,6 +337,7 @@ pub fn same_sim(a: &str, b: &str, game: &str) -> bool {
 pub fn for_game(game: &str) -> GameCapabilities {
     match game {
         "exe1" => EXE1,
+        "oss" => OSS,
         "exe2" => EXE2,
         "exe3" => EXE3,
         "exe4" => EXE4,

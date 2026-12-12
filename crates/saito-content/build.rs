@@ -101,12 +101,14 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=SAITO_PACKAGED");
     println!("cargo:rerun-if-env-changed=SAITO_ENABLE_EXE1");
+    println!("cargo:rerun-if-env-changed=SAITO_ENABLE_OSS");
 
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     let embed = std::env::var_os("SAITO_PACKAGED").is_some()
         || (std::env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("wasm32")
             && std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("unknown"));
     let enable_exe1 = std::env::var_os("SAITO_ENABLE_EXE1").is_some();
+    let enable_oss = std::env::var_os("SAITO_ENABLE_OSS").is_some();
 
     if !embed {
         std::fs::write(out_dir.join("bundled.rs"), "pub const BUNDLED: &[(&str, BundleId, &[u8])] = &[];\n")
@@ -147,6 +149,9 @@ fn main() {
             continue;
         }
         if game == "exe1" && !enable_exe1 {
+            continue;
+        }
+        if game == "oss" && !enable_oss {
             continue;
         }
         let mut needed = BTreeSet::new();

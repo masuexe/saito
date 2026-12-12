@@ -86,6 +86,7 @@ exe4-compat = { path = "../exe4-compat" }
 exe3-compat = { path = "../exe3-compat" }
 exe2-compat = { path = "../exe2-compat" }
 exe1-compat = { path = "../exe1-compat" }
+oss-compat = { path = "../oss-compat" }
 # The builds' and the settings' files.
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
