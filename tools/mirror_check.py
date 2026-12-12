@@ -14,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL_BIN = ROOT / "target" / "debug" / "saito-tool"
+CAMERA_RE = re.compile(r"^frame (\d+): camera \((-?\d+), (-?\d+)\)$")
 ACTOR_RE = re.compile(
     r"^frame (\d+): Actor\s+(\d+)\s+\S+\s+side (\d+)\s+at \((\-?\d+),\s*(\-?\d+)\)\s+ground (\-?\d+):"
 )
@@ -81,7 +82,11 @@ def run_tool(tool: Path, args: list[str], roms: Path) -> subprocess.CompletedPro
 
 def parse_actors(stderr: str) -> dict[int, dict[tuple[int, int], tuple[int, int, int]]]:
     by_frame: dict[int, dict[tuple[int, int], tuple[int, int, int]]] = {}
+    cameras: dict[int, tuple[int, int]] = {}
     for line in stderr.splitlines():
+        if camera := CAMERA_RE.match(line):
+            cameras[int(camera[1])] = (int(camera[2]), int(camera[3]))
+            continue
         if "left out:" in line or "no icon" in line or ("no sprite" in line and "engine/intro" not in line):
             if "no sprite" not in line or "Actor" in line:
                 raise AssertionError(f"Render/asset problem in replay log: {line}")
@@ -89,7 +94,10 @@ def parse_actors(stderr: str) -> dict[int, dict[tuple[int, int], tuple[int, int,
         if not m:
             continue
         frame, slot, side, x, y, ground = (int(m.group(i)) for i in range(1, 7))
-        by_frame.setdefault(frame, {})[(slot, side)] = (x, y, ground)
+        # project() mirrors the field first, then subtracts the camera offset.
+        # Quake shifts both screens together. Custom can lower only one player's field.
+        cx, cy = cameras.get(frame, (0, 0))
+        by_frame.setdefault(frame, {})[(slot, side)] = (x + cx, y + cy, ground + cy)
     return by_frame
 
 
@@ -190,7 +198,7 @@ def main() -> int:
 
     print(
         f"{label} mirror check OK: {len(expected_frames)} frames ({args.frames}) replayed cleanly on both left and right "
-        f"with exact X mirror symmetry (left_x + right_x == 240)"
+        f"with exact field X mirror symmetry after camera offsets (left_x + right_x == 240)"
     )
     return 0
 
