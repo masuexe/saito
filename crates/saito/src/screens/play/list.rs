@@ -689,20 +689,17 @@ impl Play {
     /// EDIT: open a local build in Builds' editor; for a read-only external build, copy it into local `.saitotactic`
     /// storage first (Copy-on-Edit) so the original external save is never modified.
     pub(super) fn edit_chosen(&mut self, shell: &mut Shell) {
-        let Some((path, _)) = self.chosen_build() else {
+        let Some((entry, build)) = self.build().and_then(|entry| Some((entry, entry.build.as_ref()?))) else {
             return shell.sound.play(Cue::Refused);
         };
-        if self.build().is_some_and(|b| b.is_external()) {
+        if entry.is_external() {
             return self.duplicate(shell);
         }
-        let path = path.to_path_buf();
-        let local_at = self
-            .builds_of
-            .as_deref()
-            .and_then(|game| store::list(game).iter().position(|l| l.path == path))
-            .unwrap_or(self.chosen);
+        // The list already owns the selected path. Re-sorting by name here can
+        // open a different file if the directory changes during the transition.
+        shell.edit_selection = Some(Box::new((entry.listed.clone(), build.clone())));
         self.notice.clear();
-        crate::screens::builds::open(shell, ScreenId::Play, local_at);
+        crate::screens::builds::open(shell, ScreenId::Play, self.chosen);
     }
 
     /// Reveal the chosen external file in the OS file manager.

@@ -122,6 +122,9 @@ impl Screen for Menu {
             return;
         }
         self.hold = None;
+        if !shell.still && let Some(kit) = crate::builds::kit_of(&game, &ready) {
+            kit.warm_step();
+        }
         // Wait for any preparing reel's cross-game backgrounds to finish extracting before showing it (`S-148`).
         if let Some(mut prep) = self.preparing.take() {
             if prep.reel.stage.player.renderer().graphics().backgrounds_ready(ready.content(), prep.needed_backgrounds.iter().copied()) {

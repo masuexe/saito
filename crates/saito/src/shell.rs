@@ -273,6 +273,8 @@ pub struct Shell {
     reduce_motion: bool,
     flights: i32,
     asks: Vec<Ask>,
+    /// Local row being handed from Play to the editor, consumed on the next screen transition.
+    pub edit_selection: Option<Box<(crate::builds::store::Listed, crate::builds::store::Build)>>,
     pub(crate) dialog: Option<Asked>,
     picking: Option<Picking>,
     pub(crate) tournament_color_dialog: Option<crate::screens::settings::TournamentColorDialogState>,
@@ -1602,6 +1604,7 @@ impl App {
             reduce_motion: false,
             flights: 0,
             asks: Vec::new(),
+            edit_selection: None,
             dialog: None,
             picking: None,
             tournament_color_dialog: None,

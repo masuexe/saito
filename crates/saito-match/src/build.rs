@@ -856,7 +856,10 @@ impl Builds {
 /// hold a player's build to besides (their `build_check`: what the game
 /// would run and no save made by play holds). A netplay offer is a build:
 /// it is checked so too.
+#[derive(Clone)]
 pub struct Checked {
+    preview: Option<Box<(Side, Overview)>>,
+    face: std::sync::OnceLock<Option<Face>>,
     game: String,
     /// What is wrong with the build, typed; empty: it can be played.
     pub problems: Vec<Problem>,
@@ -870,7 +873,16 @@ impl Checked {
     /// checks and the game's rules find with it, of any side's and of a
     /// build's.
     pub fn of(content: &Arc<Content>, game: &str, side: &Side) -> Checked {
-        let none = |problems: Vec<Problem>| Checked { game: game.to_string(), problems, battle: None, limits: Default::default(), folder_exclusive: Vec::new() };
+        let base = |problems, battle| Checked {
+            preview: None,
+            face: Default::default(),
+            game: game.to_string(),
+            problems,
+            battle,
+            limits: Default::default(),
+            folder_exclusive: Vec::new(),
+        };
+        let none = |problems| base(problems, None);
         let m = match Match::empty(content, game) {
             Ok(m) => Match { sides: [side.clone(), side.clone()], ..m },
             Err(e) => return none(vec![Problem { side: None, field: None, entry: None, what: Wrong::Match, text: e }]),
@@ -883,7 +895,7 @@ impl Checked {
             Ok(mut b) => {
                 let mut problems = check::validated(&mut b, 0);
                 problems.extend(check::built(&mut b, 0));
-                Checked { game: game.to_string(), problems, battle: Some(b), limits: Default::default(), folder_exclusive: Vec::new() }
+                base(problems, Some(b))
             }
             Err(e) => none(vec![Problem { side: Some(0), field: None, entry: None, what: Wrong::Internal, text: e }]),
         }
@@ -893,7 +905,16 @@ impl Checked {
     /// problems (adjusted for `ruleset.limits`), then one for each definition
     /// the build holds that the ruleset doesn't allow ([`crate::ruleset::Ruleset::problems`]).
     pub fn under(content: &Arc<Content>, game: &str, side: &Side, rulesets: &crate::ruleset::Rulesets, ruleset: &crate::ruleset::Ruleset) -> Checked {
-        let mut checked = Checked::of(content, game, side);
+        Checked::of(content, game, side).with_ruleset(content, side, rulesets, ruleset)
+    }
+
+    /// Apply a ruleset to a base check of this side without setting up a second battle.
+    pub fn with_ruleset(self, content: &Arc<Content>, side: &Side, rulesets: &crate::ruleset::Rulesets, ruleset: &crate::ruleset::Ruleset) -> Checked {
+        let mut checked = self;
+        // Numeric limits and exclusivity can change the overview's budgets.
+        if !ruleset.limits.is_empty() || !ruleset.exclusive("folder").is_empty() {
+            checked.preview = None;
+        }
         checked.limits = ruleset.limits.clone();
         checked.folder_exclusive = ruleset.exclusive("folder").to_vec();
         if !ruleset.limits.is_empty() {
@@ -1081,6 +1102,10 @@ impl Checked {
     /// MegaMan's is his dark face). None: the round doesn't start, or no
     /// navi is on the field by then.
     pub fn face(&self) -> Option<Face> {
+        self.face.get_or_init(|| self.starting_face()).clone()
+    }
+
+    fn starting_face(&self) -> Option<Face> {
         use saito_battle::kinds::player;
         let mut b = self.battle.clone()?;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
@@ -1104,6 +1129,11 @@ impl Checked {
 
     /// The build's overview. None: the round doesn't start.
     pub fn overview(&mut self, content: &Arc<Content>, side: &Side) -> Option<Overview> {
+        if let Some((previous, value)) = self.preview.as_deref()
+            && previous == side
+        {
+            return Some(value.clone());
+        }
         let b = self.battle.as_mut()?;
         let with = b.stats[0];
         // The navi alone: the side with nothing installed.
@@ -1160,7 +1190,7 @@ impl Checked {
             .collect();
         let tag_memory = self.folder_view(content, &side.folder(content)).and_then(|v| v.tag_memory);
         let attack_mult = answer.field("attack_mult").int().and_then(|n| i32::try_from(n).ok()).filter(|&n| n >= 1).unwrap_or(1);
-        Some(Overview {
+        let value = Overview {
             hp: stat(|s| s.max_hp as i32),
             attack: Stat { base: alone.attack as i32 + 1, value: (with.attack as i32 + 1) * attack_mult },
             rapid: stat(|s| s.rapid as i32 + 1),
@@ -1185,7 +1215,9 @@ impl Checked {
                     Some((entry, items(m.field("stats")).iter().filter_map(named_stat).collect()))
                 })
                 .collect(),
-        })
+        };
+        self.preview = Some(Box::new((side.clone(), value.clone())));
+        Some(value)
     }
 }
 

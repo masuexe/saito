@@ -49,7 +49,27 @@ pub mod pictures;
 pub mod search;
 pub mod shelf;
 pub mod store;
+mod validation;
 pub mod words;
+
+/// Opt-in phase timings, without build names or paths.
+pub(crate) struct Timing(&'static str, Option<web_time::Instant>);
+
+impl Timing {
+    pub(crate) fn start(phase: &'static str) -> Self {
+        static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let enabled = ENABLED.get_or_init(|| std::env::var("SAITO_BUILD_STATS").as_deref() == Ok("1"));
+        Self(phase, enabled.then(web_time::Instant::now))
+    }
+}
+
+impl Drop for Timing {
+    fn drop(&mut self) {
+        if let Some(start) = self.1 {
+            eprintln!("[builds] {} {:?}", self.0, start.elapsed());
+        }
+    }
+}
 
 /// What the builds' views need of a game, made once: its builds data, its pictures and its library's order.
 pub struct Kit {
@@ -57,6 +77,7 @@ pub struct Kit {
     pub ready: Rc<Ready>,
     pub builds: Builds,
     pub pictures: pictures::Pictures,
+    validation: RefCell<validation::Validation>,
     pub order: order::Order,
     /// The auto battle data's lists (read of the rules once).
     auto_layout: OnceCell<Option<auto::Layout>>,
@@ -198,6 +219,7 @@ pub fn kit_of(game: &str, ready: &Rc<Ready>) -> Option<Rc<Kit>> {
         ready: ready.clone(),
         builds,
         pictures: pictures::Pictures::new(ready.clone()),
+        validation: Default::default(),
         order: order::Order::load(&ready.loaded.game.dir, game),
         auto_layout: OnceCell::new(),
         rulesets: OnceCell::new(),
