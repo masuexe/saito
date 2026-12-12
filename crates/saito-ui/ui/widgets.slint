@@ -84,7 +84,8 @@ export component ArrowDown inherits Path {
     width: 8px;
     height: 5px;
     fill: Theme.line;
-    commands: "M 0 0 L 8 0 L 4 5 Z";
+    // Match ArrowUp's winding so femtovg fills the top-left corner at fractional offsets (S-334).
+    commands: "M 0 0 L 4 5 L 8 0 Z";
 }
 
 export component ArrowUp inherits Path {
