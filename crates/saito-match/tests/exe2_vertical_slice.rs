@@ -7469,7 +7469,9 @@ fn exe2_s267_to_s270_remobit_bow_sword_and_navi_dimming_fixes() {
         let mut box_pal: Option<u8> = None;
         let mut prev_pos: Option<(i32, i32)> = None;
         let mut smooth_moves = 0u32;
-        for _ in 0..280 {
+        // S-328 added a 40-frame descent. With the two 30-frame pauses around
+        // the first strike, the first glide step in this fight is on frame 283.
+        for _ in 0..320 {
             b.tick(&idle_pair, TickEvents::default());
             for pool in [Pool::Actor, Pool::Attack] {
                 for slot in 0..32u8 {
