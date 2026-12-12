@@ -1585,14 +1585,17 @@ mod tests {
     fn exe1_becomes_playable_with_both_regional_roms() {
         use saito_extract::source::testing::{archive, fake_rom};
 
+        let Some(content) = crate::contents::dir("exe1") else {
+            // A packaged Stable build doesn't ship EXE1.
+            assert!(!crate::contents::development() && saito_content::bundle::bundled_id("exe1").is_none());
+            return;
+        };
+        let loaded = game::read_content(Some(&content), "exe1", &crate::contents::pool())
+            .unwrap_or_else(|e| panic!("{e}\n{}", e.report));
         let mut games = Games::of(Vec::new());
-        let recipe = games.recipe_of("exe1", &read("exe1").unwrap()).unwrap();
+        let recipe = games.recipe_of("exe1", &loaded).unwrap();
         assert_eq!(recipe.roms(), ["AREE", "AREJ"]);
-        games.list.push(Entry {
-            recipe: Some(recipe),
-            content: saito_content::index::content(),
-            ..Entry::of("exe1", State::NoRoms)
-        });
+        games.list.push(Entry { recipe: Some(recipe), content, ..Entry::of("exe1", State::NoRoms) });
         let partial = tempfile::tempdir().unwrap();
         archive(&partial.path().join("exe/data/exe1.dat"), &[("exe1_rom_e.srl", &fake_rom("AREE", 0x100))]);
         assert_eq!(games.found(RomSource::at(partial.path()).unwrap()), 0);

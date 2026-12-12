@@ -244,7 +244,9 @@ pub fn render_frames_with(
                     }
                 }
                 if objects {
-                    for line in saito_render::objects::describe(player.battle(), &Renderer::view(player.battle())) {
+                    let view = Renderer::view(player.battle());
+                    log(&format!("frame {f}: camera ({}, {})", view.camera.0 >> 16, view.camera.1 >> 16));
+                    for line in saito_render::objects::describe(player.battle(), &view) {
                         log(&format!("frame {f}: {line}"));
                     }
                     // What the frame's sprite draw took of its budget, and

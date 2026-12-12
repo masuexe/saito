@@ -4741,6 +4741,7 @@ mod tests {
             meta: RoomMeta {
                 visibility: Visibility::Public,
                 game: game.into(),
+                engine: saito_frontend::replay::ENGINE.into(),
                 names: [p1.into(), p2.into()],
                 stage,
                 ..Default::default()
@@ -4756,6 +4757,17 @@ mod tests {
         assert!(!room_is_joinable(&summary("ABC234", "exe6", "Lan", "Chaud", RoomStage::Lobby, 0)));
         assert!(!room_is_joinable(&summary("ABC234", "exe6", "Lan", "", RoomStage::Loading, 0)));
         assert!(!room_is_joinable(&summary("ABC234", "exe6", "Lan", "Chaud", RoomStage::Playing, 3)));
+    }
+
+    #[test]
+    fn exe1_room_browser_keeps_canary_and_stable_separate() {
+        let mut stable = summary("STABLE", "exe1", "A", "", RoomStage::Lobby, 0);
+        stable.meta.engine = env!("CARGO_PKG_VERSION").into();
+        let mut canary = summary("CANARY", "exe1", "B", "", RoomStage::Lobby, 0);
+        canary.meta.engine = format!("{}-canary.1", env!("CARGO_PKG_VERSION"));
+        let rooms = [stable, canary];
+        let codes: Vec<_> = visible_rooms(&rooms, Some("exe1"), true).into_iter().map(|room| room.code.as_str()).collect();
+        assert_eq!(codes, [if crate::canary::IS_CANARY { "CANARY" } else { "STABLE" }]);
     }
 
     #[test]
