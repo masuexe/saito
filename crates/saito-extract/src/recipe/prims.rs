@@ -129,6 +129,14 @@ impl UserData for RomHandle {
             let at = word(at, "Rom:lz77")?;
             Ok(rom::located(here(lua), || this.rom.lz77(at)).map(|b| Bytes(b.into())))
         });
+        methods.add_method("overlay", |_, this, id: f64| {
+            let id = word(id, "Rom:overlay")?;
+            let image = crate::nds::NitroFs::for_recipe(&this.rom.0).and_then(|fs| fs.overlay(id));
+            let Some((data, base)) = image else {
+                return fail(format!("Rom:overlay: missing or invalid ARM9 overlay {id} in {}", this.code));
+            };
+            Ok((Bytes(data.into()), base))
+        });
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| Ok(format!("Rom({})", this.code)));
     }
 }
@@ -169,6 +177,13 @@ impl UserData for Bytes {
         methods.add_method("sub", |_, this, (from, len): (f64, f64)| {
             let len = count(len, "Bytes:sub")?;
             Ok(Bytes(this.get("Bytes:sub", from, len)?.into()))
+        });
+        methods.add_method("blz", |_, this, ()| {
+            crate::nds::overlay::blz(&this.0).map(|data| Bytes(data.into())).ok_or_else(|| mlua::Error::runtime("Bytes:blz: invalid backward LZ image"))
+        });
+        methods.add_method("lz77", |_, this, at: f64| {
+            let at = count(at, "Bytes:lz77")?;
+            Ok(this.0.get(at..).and_then(rom::lz77).map(|(data, _)| Bytes(data.into())))
         });
         methods.add_meta_method(MetaMethod::Eq, |_, this, other: AnyUserData| Ok(other.borrow::<Bytes>().is_ok_and(|o| o.0 == this.0)));
         methods.add_meta_method(MetaMethod::ToString, |_, this, ()| Ok(format!("Bytes({})", this.0.len())));

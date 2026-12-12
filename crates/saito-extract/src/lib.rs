@@ -48,14 +48,16 @@ use saito_content_api::AssetIndex;
 use rom::Rom;
 use std::{collections::BTreeMap, fmt, sync::Arc};
 
-/// How much of a ROM [`header_code`] reads: its header, up to and with the game code at 0xAC.
+/// Enough header for either the GBA game code or the DS game code and file tables.
 pub const HEADER_LEN: usize = 0xB0;
 
-/// A ROM's game code (`BR6E`), by its header: the four letters and digits at 0xAC. `header` may be the ROM's first
+/// A ROM's game code: four letters and digits at 0xAC (GBA) or 0x0C (DS). `header` may be the ROM's first
 /// [`HEADER_LEN`] bytes alone, so that a host reading ROMs out of archives can match them against the recipes'
 /// declarations ([`Recipe::roms`]) before it reads one whole. None: no game code there.
 pub fn header_code(header: &[u8]) -> Option<&str> {
-    let code = std::str::from_utf8(header.get(0xAC..HEADER_LEN)?).ok()?;
+    let header = header.get(..HEADER_LEN)?;
+    let offset = if nds::has_nitro_header(header) { 0x0C } else { 0xAC };
+    let code = std::str::from_utf8(&header[offset..offset + 4]).ok()?;
     code.bytes().all(|b| b.is_ascii_alphanumeric()).then_some(code)
 }
 

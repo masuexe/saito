@@ -75,6 +75,10 @@ fn the_primitives_read_the_rom_and_check_their_bounds() {
             local b = rom:bytes(0x08000200, 4)
             local ok, err = pcall(function() return rom:u32(0x087FFFFE) end)
             local lz, hex = rom:lz77(0x08000200), bytes.hex("10 04 00 00 40 78 f0 00")
+            assert(hex:lz77(0) == bytes.hex("78 78 78 78"))
+            assert(hex:lz77(5) == nil)
+            assert(bytes.hex("00 c0 61 62 63 10 0e 00 00 08 04 00 00 00"):blz():len() == 18)
+            assert(not pcall(function() rom:overlay(0) end))
             local x = gba.tiles(hex, 0, 8)
             return {
                 code = rom.code, slot = set.BR5E.slot, p = p, count = t:count(), joined = gba.join({ t, picked }):count(),

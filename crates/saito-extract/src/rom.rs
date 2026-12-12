@@ -135,39 +135,44 @@ impl Rom {
     /// A GBA BIOS LZ77 (type 0x10) block at `src`, decompressed.
     pub fn lz77(&self, src: u32) -> Option<Vec<u8>> {
         let start = (src & 0x01ff_ffff) as usize;
-        let data = self.0.get(start..)?;
-        let hdr = u32::from_le_bytes(data.get(..4)?.try_into().ok()?);
-        if hdr & 0xff != 0x10 {
-            return None;
-        }
-        let size = (hdr >> 8) as usize;
-        let mut out = Vec::with_capacity(size);
-        let mut o = 4;
-        while out.len() < size {
-            let flags = *data.get(o)?;
-            o += 1;
-            for bit in 0..8 {
-                if out.len() >= size {
-                    break;
-                }
-                if flags & (0x80 >> bit) != 0 {
-                    let (b1, b2) = (*data.get(o)? as usize, *data.get(o + 1)? as usize);
-                    o += 2;
-                    let n = (b1 >> 4) + 3;
-                    let disp = ((b1 & 0xf) << 8 | b2) + 1;
-                    for _ in 0..n.min(size - out.len()) {
-                        let v = *out.get(out.len().checked_sub(disp)?)?;
-                        out.push(v);
-                    }
-                } else {
-                    out.push(*data.get(o)?);
-                    o += 1;
-                }
-            }
-        }
-        self.note(src, o, ReadKind::Data);
+        let (out, consumed) = lz77(self.0.get(start..)?)?;
+        self.note(src, consumed, ReadKind::Data);
         Some(out)
     }
+}
+
+/// Type 0x10 stream in a ROM or decoded overlay, and its encoded length.
+pub(crate) fn lz77(data: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let hdr = u32::from_le_bytes(data.get(..4)?.try_into().ok()?);
+    if hdr & 0xff != 0x10 {
+        return None;
+    }
+    let size = (hdr >> 8) as usize;
+    let mut out = Vec::with_capacity(size);
+    let mut o = 4;
+    while out.len() < size {
+        let flags = *data.get(o)?;
+        o += 1;
+        for bit in 0..8 {
+            if out.len() >= size {
+                break;
+            }
+            if flags & (0x80 >> bit) != 0 {
+                let (b1, b2) = (*data.get(o)? as usize, *data.get(o + 1)? as usize);
+                o += 2;
+                let n = (b1 >> 4) + 3;
+                let disp = ((b1 & 0xf) << 8 | b2) + 1;
+                for _ in 0..n.min(size - out.len()) {
+                    let v = *out.get(out.len().checked_sub(disp)?)?;
+                    out.push(v);
+                }
+            } else {
+                out.push(*data.get(o)?);
+                o += 1;
+            }
+        }
+    }
+    Some((out, o))
 }
 
 #[cfg(test)]
