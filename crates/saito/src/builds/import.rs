@@ -1,6 +1,5 @@
-//! A build from a save file: each game's compat crate reads its own game's saves (`exe6_compat::import`,
-//! `exe5_compat::import`, `exe4_compat::import`, `exe3_compat::import`: the original's bytes into the game's
-//! facts, by field name), and the build's game picks which. A save of another game is refused, not switched to.
+//! Each game's compat crate reads its saves into the game's facts. The selected build's game
+//! picks the reader, so importing a save from another game cannot switch the active game.
 //!
 //! What a save gives is then made a build, as the game's builds data says one is (`saito_match::build`): the
 //! save's version with all that version sets (its whole form list, its Giga chips), each choice on the preset
@@ -19,6 +18,7 @@ use saito_match::build::{Builds, Taken};
 /// imported by, and the numbers its patch cards are printed with.
 #[derive(Clone, Debug)]
 pub enum Compat {
+    Exe1(Box<exe1_compat::Compat>),
     Exe2(Box<exe2_compat::Compat>),
     Exe3(Box<exe3_compat::Compat>),
     Exe4(Box<exe4_compat::Compat>),
@@ -32,6 +32,7 @@ impl Compat {
     pub fn of_content(game: &str, content: &std::path::Path) -> Option<Result<Compat, String>> {
         let said = |e: String| format!("{game}'s compat tables in {}: {e}", content.display());
         Some(match game {
+            exe1_compat::ROOT => exe1_compat::Compat::of_content(content).map(|c| Compat::Exe1(Box::new(c))).map_err(said),
             exe2_compat::ROOT => exe2_compat::Compat::of_content(content).map(|c| Compat::Exe2(Box::new(c))).map_err(said),
             exe3_compat::ROOT => exe3_compat::Compat::of_content(content).map(|c| Compat::Exe3(Box::new(c))).map_err(said),
             exe4_compat::ROOT => exe4_compat::Compat::of_content(content).map(|c| Compat::Exe4(Box::new(c))).map_err(said),
@@ -101,6 +102,10 @@ fn side_of_save_inner(compat: &Compat, content: &Content, builds: &Builds, file:
             let save = read(game, file, exe2_compat::import::read, log_wrong_game)?;
             exe2_compat::import::import(compat, content, game, &mut side, &save)
         }
+        Compat::Exe1(compat) if game == exe1_compat::ROOT => {
+            let save = read(game, file, exe1_compat::save::Save::read, log_wrong_game)?;
+            exe1_compat::import::import(compat, content, &mut side, &save).map_err(failed)?
+        }
         _ => return Err(failed(format!("{game} has no save import"))),
     };
     for note in notes {
@@ -145,7 +150,7 @@ pub fn card_number(compat: &Compat, id: &str) -> Option<u8> {
         Compat::Exe6(compat) => compat.patch_card_number(id),
         Compat::Exe5(compat) => compat.patch_card_number(id),
         Compat::Exe4(compat) => compat.patch_card_number(id),
-        Compat::Exe3(_) | Compat::Exe2(_) => None,
+        Compat::Exe3(_) | Compat::Exe2(_) | Compat::Exe1(_) => None,
     }
 }
 
@@ -168,6 +173,65 @@ pub(crate) mod tests {
     /// `game`'s compat tables, as the repository's content has them.
     pub(crate) fn compat(game: &str) -> Compat {
         Compat::of_content(game, &saito_content::index::content()).expect("a game with a compat crate").unwrap()
+    }
+
+    pub(crate) fn exe1_save(signature: &[u8; 20]) -> Vec<u8> {
+        let mut file = vec![0u8; 0x8000];
+        file[0x03FC..0x0410].copy_from_slice(signature);
+        file[0x0227] = 3; // Aqua Armor
+        file[0x022E..0x0230].copy_from_slice(&240u16.to_le_bytes());
+        for (i, slot) in file[0x01C0..0x01FC].chunks_exact_mut(2).enumerate() {
+            // Ten each of Cannon B, Sword S and WideSwrd K.
+            slot.copy_from_slice(&[[1, 1], [4, 18], [5, 10]][i % 3]);
+        }
+        let sum = exe1_compat::save::compute_checksum(&file);
+        file[0x03F0..0x03F4].copy_from_slice(&sum.to_le_bytes());
+        file
+    }
+
+    #[test]
+    fn exe1_import_verifies_the_entire_image_and_refuses_other_games() {
+        let one = saito_match::testing::exe1_content();
+        let builds = Builds::of(&one, "exe1").unwrap();
+        let tables = compat("exe1");
+        let read = |file: &[u8]| side_of_save_quiet(&tables, &one, &builds, file);
+        let mut file = exe1_save(exe1_compat::save::NAME_US);
+        let size = exe1_compat::save::IMAGE_SIZE;
+        assert_eq!(read(&file[..size]).unwrap(), read(&file).unwrap());
+        assert_eq!(read(&file[..size - 1]), Err(Refused::NotThisGames));
+        file[size - 1] ^= 1;
+        assert_eq!(read(&file), Err(Refused::NotThisGames));
+        assert_eq!(read(&file[..size]), Err(Refused::NotThisGames));
+        let wrong_game = exe1_save(b"ROCKMANEXE2 20011016");
+        assert_eq!(read(&wrong_game), Err(Refused::NotThisGames));
+        assert_eq!(card_number(&tables, "any"), None);
+    }
+
+    #[test]
+    fn exe1_saves_import_as_playable_builds_with_battle_defaults() {
+        let one = saito_match::testing::exe1_content();
+        let builds = Builds::of(&one, "exe1").unwrap();
+        let tables = compat("exe1");
+        for signature in [exe1_compat::save::NAME_US, exe1_compat::save::NAME_JP] {
+            let file = exe1_save(signature);
+            let imported = side_of_save(&tables, &one, &builds, &file).unwrap();
+            let side = &imported.side;
+            assert!(imported.taken.is_empty());
+            assert_eq!(side.facts.get(&one, "armor"), Some(Stated::Variant(Some("aqua".into()))));
+            assert_eq!(side.facts.get(&one, "hp"), Some(Stated::Number(1000)));
+            for field in ["buster_attack", "buster_rapid", "buster_charge"] {
+                assert_eq!(side.facts.get(&one, field), Some(Stated::Number(5)));
+            }
+            let folder = side.folder(&one);
+            assert_eq!((folder.regular, folder.tags), (None, None));
+            for (i, slot) in folder.chips.iter().enumerate() {
+                let chip = slot.unwrap();
+                let key = saito_match::ids::local(&one.defs.chip(chip.id).key);
+                assert_eq!((key, chip.code.letter()), [("cannon", 'B'), ("sword", 'S'), ("wideswrd", 'K')][i % 3]);
+            }
+            let checked = Checked::of(&one, "exe1", side);
+            assert!(checked.problems.is_empty(), "{:?}", checked.problems);
+        }
     }
 
     /// A build from each version's group of EXE4 and EXE5 has the six souls that version's save can have (its

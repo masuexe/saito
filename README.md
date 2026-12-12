@@ -22,10 +22,10 @@
 
 ### Mainline 1v1 Battles
 - **Playable** — `EXE6` · `EXE5` · `EXE4` · `EXE3` *(ongoing ROM accuracy polish)* · `EXE2` *(in testing)* · `EXE1` *(GBA, Canary only)*
-- **Planned order** — `EXE1 + OSS` *(in progress)* → `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
+- **Planned order** — `OSS` *(separate Nintendo DS game)* → `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
 
 ### Multiplayer Arena / Party Modes
-1. **OSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after `EXE1 + OSS`, reusing OSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
+1. **OSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after OSS 1v1, reusing OSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
 2. **SSR2 — Sky-Hi Colosseum (高空竞技场, 2–8 players):** planned after `OSS Star Colosseum`, reusing the multiplayer arena framework and adding the 1-turn SSR2 3×5 Wave Battle sub-engine.
 
 ## Playing
@@ -39,7 +39,9 @@
 
 Both players should install the same [Canary build](https://releases.saito.exessrhub.top/canary/index.html) and select the `exe` folder from Legacy Collection Vol. 1. The client uses both the US and Japanese versions. Create an EXE1 build to start with a ready-to-play 30-chip folder, then host a room and share the room code.
 
-This preview covers all 12 GBA link arenas, four armor choices, 65 of 176 folder chips and 29 of 36 Program Advances (69 of 82 recipes). OSS and GBA save import/export are still pending.
+The GBA game covers 12 link arenas, four armor choices, 176 folder chips and 36 Program Advances with 82 recipes. Simplified Chinese chip names match Legacy Collection Vol. 1.
+
+You can also import a US or Japanese EXE1 GBA `.sav` or select an external save folder. The client reads the equipped armor and 30 folder slots, preserving their order. Unrecognized chips or invalid codes leave editable gaps. Battles use 1,000 HP and level 5 for all three Buster stats. Editing an external build creates a local `.saitotactic` copy and leaves the save untouched. EXE1 `.sav` export is still pending.
 
 ### Controls
 

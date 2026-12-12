@@ -26,6 +26,10 @@ msgstr "{}（見つかりません）"
 msgid "Imported as {} {}"
 msgstr "{}{}として読み込みました"
 
+msgid "Imported with {n} empty folder slot"
+msgid_plural "Imported with {n} empty folder slots"
+msgstr[0] "読み込みました。フォルダに空きが{n}か所あります"
+
 # ---- The build overview.
 
 msgid "Overview"

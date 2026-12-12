@@ -26,6 +26,10 @@ msgstr "{} (찾을 수 없음)"
 msgid "Imported as {} {}"
 msgstr "{} {}(으)로 불러왔습니다"
 
+msgid "Imported with {n} empty folder slot"
+msgid_plural "Imported with {n} empty folder slots"
+msgstr[0] "불러왔습니다. 폴더에 빈칸이 {n}개 있습니다"
+
 # ---- The build overview.
 
 msgid "Overview"

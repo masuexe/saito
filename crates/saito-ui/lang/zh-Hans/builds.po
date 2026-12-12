@@ -26,6 +26,10 @@ msgstr "{}（找不到）"
 msgid "Imported as {} {}"
 msgstr "已导入为{}{}"
 
+msgid "Imported with {n} empty folder slot"
+msgid_plural "Imported with {n} empty folder slots"
+msgstr[0] "已导入，文件夹中有 {n} 个空位"
+
 # ---- The build overview.
 
 msgid "Overview"

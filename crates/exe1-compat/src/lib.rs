@@ -13,11 +13,13 @@
 //! - [`save`]: EXE1's `0x2308`-byte SRAM image (`sum + 0x16` checksum at `+0x03F0`,
 //!   US `"ROCKMAN EXE 20010727"` and JP `"ROCKMAN EXE 20010120"` signatures at `+0x03FC`,
 //!   30×2 B active folder at `+0x01C0`, Buster, Armor, HP/HPMemory, PET Battery).
+//! - [`import`]: turn the active folder, armor and stats into a match side.
 //! - [`trace`]: EXE1 mGBA differential trace recordings and round oracle.
 
 #![forbid(unsafe_code)]
 
 pub mod codec;
+pub mod import;
 pub mod save;
 pub mod setup;
 pub mod trace;

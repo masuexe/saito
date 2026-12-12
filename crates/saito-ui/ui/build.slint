@@ -658,6 +658,9 @@ export global BuildWords {
     public pure function imported-as(preset: string, navi: string) -> string {
         return @tr("Imported as {} {}", preset, navi);
     }
+    public pure function imported-partial(n: int) -> string {
+        return @tr("Imported with {n} empty folder slot" | "Imported with {n} empty folder slots" % n);
+    }
 }
 
 // A chip's row, 26 tall (`big`: 40, a phone's list): its number in the folder, its icon, its name (Mega blue, Giga
