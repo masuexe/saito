@@ -1209,6 +1209,16 @@ impl Play {
         if let Some(host) = &mut self.host_spectate {
             host.end_set("reopen");
         }
+        // The lobby keeps its own side and settings. Drop the finished match
+        // before show() can rebuild the two in-battle sheets and key bindings.
+        if self.agreed.take().is_some() {
+            let ui = shell.ui();
+            let view = ui.global::<PlayView>();
+            view.set_mine(BuildSheet::default());
+            view.set_theirs(BuildSheet::default());
+            view.set_open_match(false);
+            view.set_controls(ModelRc::default());
+        }
         self.close_random_prep(shell);
         self.stage = Stage::Lobby;
         self.ended = why;
@@ -2844,7 +2854,13 @@ impl Play {
                 .unwrap_or(-1);
             view.set_auto_input_delay_frames(active);
         }
-        settings::show_values(shell, &self.binding);
+        // The lobby only uses the tournament swatch. The full settings page
+        // probes local assets and devices and is populated when the match loads.
+        if matches!(self.stage, Stage::Lobby) {
+            settings::sync_tournament_intro_color_view(shell);
+        } else {
+            settings::show_values(shell, &self.binding);
+        }
         view.set_page(self.page);
     }
 
