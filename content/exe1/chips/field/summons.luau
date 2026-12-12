@@ -3,8 +3,8 @@
 -- countdown bomb replace one another, without consuming a cube slot.
 local dim = require("../../lib/dim")
 local panels = require("../../lib/panels")
-local collision = require("../../rules/collision")
 local strike = require("../../lib/strike")
+local slot = require("./slot")
 local slide = require("./slide")
 local deploy = require("./drone")
 local effects = require("../../lib/effects")
@@ -52,17 +52,14 @@ local function explode(me: Object)
             row:set_damage_word(me.damage)
         end
     end
-    me:destroy()
+    slot.release(me)
 end
 
 local function remove(me: Object)
     local s = me.state
-    if s.which == RELAY then
-        me.related1 = nil
-    end
     battle.effect(me.pos, if s.which == BOMB then SMALL else effects.deletion, me.alliance)
     battle.play_sound(BOOM)
-    me:destroy()
+    slot.release(me)
 end
 
 local PUFF = asset.sprite("small-puff")
@@ -100,14 +97,9 @@ end
 
 type State = SlideState & { which: number, tier: number }
 local function land(me: Object, s: State)
-    if not me:create_collision() then
-        me:free()
+    if not slot.arm(me, HP[s.which][s.tier]) then
         return
     end
-    me:setup_collision(collision.obstacle_self, collision.rock_target, 0)
-    me.collision.self_damage = 0
-    me.collision:present()
-    me.run_while_dimmed = false
     me.timer = 0
     if s.which == BOMB then
         me.sprite:set_animation(1)
@@ -128,7 +120,7 @@ local summon = new.kind {
     update = function(me: Object)
         local s = me.state :: State
         if battle.over() then
-            me:destroy()
+            slot.release(me)
             return
         end
         if me.lifecycle == "init" then
@@ -137,8 +129,6 @@ local summon = new.kind {
             me.sprite:set_flip(me.alliance)
             me.sprite:set_animation(if s.which == RELAY then 4 else 0)
             me.visible = true
-            me.hp = HP[s.which][s.tier]
-            me.max_hp = me.hp
             if s.which == RELAY or s.which == IDOL then
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
                 me.sprite.shadow = "ground"
@@ -198,14 +188,7 @@ local function cast(id: string, which: number, tier: number): DimHook
     local hold = if which == CANDLE or which == BOMB then 60 else 96
     return dim.sequence("field/" .. id, delay + hold, function(me: Object, user: Object, t: number)
         if t == 0 then
-            for _, old in battle.objects_of(summon) do
-                if old.alliance == me.alliance then
-                    if old.has_collision then
-                        old.collision:remove()
-                    end
-                    remove(old)
-                end
-            end
+            slot.clear(me.alliance)
         end
         if t ~= delay then
             return
@@ -221,14 +204,9 @@ local function cast(id: string, which: number, tier: number): DimHook
         elseif not panels.open(x, y) then
             return
         end
-        local o = battle.spawn(summon, user.pos)
+        local o = slot.spawn(summon, me, x, y, tier)
         if o then
-            o.alliance, o.flip = user.alliance, user.flip
-            o.panel_x, o.panel_y = x, y
-            o:set_damage_word(me.damage)
-            local s = o.state :: State
-            s.which, s.tier = which, tier
-            o.run_while_dimmed = true
+            o.state.which = which
         end
     end)
 end

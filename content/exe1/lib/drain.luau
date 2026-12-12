@@ -38,7 +38,13 @@ local aura = new.kind {
     end,
 }
 
-return function(target: Object)
+-- ColAttr 48 on Snakegg2 carries the same 0x00800000 flag as Thunder.
+return function(shot: Object)
+    local target = battle.player(1 - shot.alliance)
+    if not target or not target.active or not bit32.btest(shot.collision.hit_flags, 0x0C00_0000)
+        or target.collision.barrier_hp ~= 0 then
+        return
+    end
     local state = api.state(target.alliance)
     if state.drain_ticks == 0 then
         local o = battle.spawn(aura, target.pos)

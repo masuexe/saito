@@ -89,11 +89,7 @@ local ball = new.kind {
                 local c = me.collision
                 c:remove()
                 if c.hit_flags ~= 0 then
-                    local target = battle.player(1 - me.alliance)
-                    if target and target.active and bit32.btest(c.hit_flags, 0x0C00_0000)
-                        and target.collision.barrier_hp == 0 then
-                        drain(target)
-                    end
+                    drain(me)
                     me:hit_spark()
                     me:destroy()
                     return

@@ -816,3 +816,78 @@ description = "あいてのエリアに みえないジライ"
 name = "ポイズンアヌビス"
 long_name = "ポイズンアヌビス"
 description = "どくのぞうで あいてのHPをへらす"
+
+[chips.snakegg1]
+name = "エッグスネーク1"
+long_name = "エッグスネーク1"
+description = "あいてのエリアを はねまわるヘビ"
+
+[chips.snakegg2]
+name = "エッグスネーク2"
+long_name = "エッグスネーク2"
+description = "ヘビにかまれると あるくたびにHPがへる"
+
+[chips.snakegg3]
+name = "エッグスネーク3"
+long_name = "エッグスネーク3"
+description = "はねまわるヘビが ほのおをのこす"
+
+[chips.lockon1]
+name = "ロックオン1"
+long_name = "ロックオン1"
+description = "ねらいをさだめて 10れんしゃ"
+
+[chips.lockon2]
+name = "ロックオン2"
+long_name = "ロックオン2"
+description = "ねらいをさだめて 10れんしゃ"
+
+[chips.lockon3]
+name = "ロックオン3"
+long_name = "ロックオン3"
+description = "ねらいをさだめて 10れんしゃ"
+
+[chips.cloud]
+name = "クラウド"
+long_name = "クラウド"
+description = "あいてのれつに あめをふらす"
+
+[chips.cloudier]
+name = "モアクラウド"
+long_name = "モアクラウド"
+description = "あいてのれつに おおあめをふらす"
+
+[chips.cloudest]
+name = "モストクラウド"
+long_name = "モストクラウド"
+description = "あいてのれつに ごううをふらす"
+
+[chips.drain1]
+name = "モスキート1"
+long_name = "モスキート1"
+description = "よこにとっしんして HPをうばう"
+
+[chips.drain2]
+name = "モスキート2"
+long_name = "モスキート2"
+description = "よこにとっしんして HPをうばう"
+
+[chips.drain3]
+name = "モスキート3"
+long_name = "モスキート3"
+description = "よこにとっしんして HPをうばう"
+
+[chips.dynamyt1]
+name = "ダイナマイト1"
+long_name = "ダイナマイト1"
+description = "まっすぐまえに ばくはつする"
+
+[chips.dynamyt2]
+name = "ダイナマイト2"
+long_name = "ダイナマイト2"
+description = "ななめまえに ばくはつする"
+
+[chips.dynamyt3]
+name = "ダイナマイト3"
+long_name = "ダイナマイト3"
+description = "たてに ばくはつする"

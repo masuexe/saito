@@ -816,3 +816,78 @@ description = "Hide a mine on an enemy panel"
 name = "Anubis"
 long_name = "Anubis"
 description = "Drain enemy HP while the statue stands"
+
+[chips.snakegg1]
+name = "Snakegg1"
+long_name = "Snakegg1"
+description = "A wood snake hops across enemy panels"
+
+[chips.snakegg2]
+name = "Snakegg2"
+long_name = "Snakegg2"
+description = "Drains HP when the target moves"
+
+[chips.snakegg3]
+name = "Snakegg3"
+long_name = "Snakegg3"
+description = "A hopping snake leaves flames behind"
+
+[chips.lockon1]
+name = "Lockon1"
+long_name = "Lockon1"
+description = "A turret locks on and fires ten shots"
+
+[chips.lockon2]
+name = "Lockon2"
+long_name = "Lockon2"
+description = "A turret locks on and fires ten shots"
+
+[chips.lockon3]
+name = "Lockon3"
+long_name = "Lockon3"
+description = "A turret locks on and fires ten shots"
+
+[chips.cloud]
+name = "Cloud"
+long_name = "Cloud"
+description = "A rain cloud sweeps the enemy column"
+
+[chips.cloudier]
+name = "Cloudier"
+long_name = "Cloudier"
+description = "A fast cloud sweeps the enemy column"
+
+[chips.cloudest]
+name = "Cloudest"
+long_name = "Cloudest"
+description = "A storm cloud sweeps the enemy column"
+
+[chips.drain1]
+name = "Drain1"
+long_name = "Drain1"
+description = "Dash along the row and drain HP"
+
+[chips.drain2]
+name = "Drain2"
+long_name = "Drain2"
+description = "Dash along the row and drain HP"
+
+[chips.drain3]
+name = "Drain3"
+long_name = "Drain3"
+description = "Dash along the row and drain HP"
+
+[chips.dynamyt1]
+name = "Dynamyt1"
+long_name = "Dynamyt1"
+description = "Set dynamite that blasts forward"
+
+[chips.dynamyt2]
+name = "Dynamyt2"
+long_name = "Dynamyt2"
+description = "Set dynamite that blasts diagonally"
+
+[chips.dynamyt3]
+name = "Dynamyt3"
+long_name = "Dynamyt3"
+description = "Set dynamite that blasts up and down"

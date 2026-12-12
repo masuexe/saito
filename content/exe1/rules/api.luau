@@ -7,6 +7,7 @@ export type PaQueue = { chips: { Chip } }
 
 export type BattleSideState = {
     gauge_speed: number,
+    summon: Object?,
     stealth: number,
     drain_ticks: number,
     timed_chip: Chip?,
@@ -16,6 +17,7 @@ export type BattleSideState = {
 
 api.STATE = {
     gauge_speed = "u8",
+    summon = "object",
     stealth = "u8",
     drain_ticks = "u16",
     timed_chip = "chip",
