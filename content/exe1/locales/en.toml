@@ -91,6 +91,31 @@ name = "M-Cannon"
 long_name = "M-Cannon"
 description = "Hit the first enemy ahead"
 
+[chips.shotgun]
+name = "Shotgun"
+long_name = "Shotgun"
+description = "Hits the target and the panel behind it"
+
+[chips.crossgun]
+name = "CrossGun"
+long_name = "Cross Gun"
+description = "Hits the target and four diagonal panels"
+
+[chips.spreader]
+name = "Spreader"
+long_name = "Spreader"
+description = "Hits a 3x3 area on contact"
+
+[chips.bubbler]
+name = "Bubbler"
+long_name = "Bubbler"
+description = "Aqua burst in a 3x3 area on contact"
+
+[chips.heater]
+name = "Heater"
+long_name = "Heater"
+description = "Fire burst in a 3x3 area on contact"
+
 [chips.sword]
 name = "Sword"
 long_name = "Sword"
@@ -246,6 +271,11 @@ name = "Z-Canon3"
 long_name = "Zeta Cannon 3"
 description = "Tap A to fire while invisible for 5s"
 
+[chips.z-spread]
+name = "Z-Spread"
+long_name = "Zeta Spread"
+description = "Tap A for Spreader shots while invisible for 5s"
+
 [chips.o-canon1]
 name = "O-Canon1"
 long_name = "Omega Cannon 1"
@@ -261,10 +291,20 @@ name = "O-Canon3"
 long_name = "Omega Cannon 3"
 description = "Tap A to fire while invisible for 10s"
 
+[chips.o-spread]
+name = "O-Spread"
+long_name = "Omega Spread"
+description = "Tap A for Spreader shots while invisible for 10s"
+
 [chips.b-sword]
 name = "B-Sword"
 long_name = "Beta Sword"
 description = "Tap A for six sword slashes"
+
+[chips.pwr-canon]
+name = "PwrCanon"
+long_name = "Powered Cannon"
+description = "Charges up and hits a 3x3 area on contact"
 
 [abilities]
 "armor.heat" = "Halves non-Aqua damage"

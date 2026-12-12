@@ -2,8 +2,10 @@
 -- Scan ordered recipes longest first so a five-code Omega beats its Zeta prefix.
 
 local cannons = require("./cannon")
+local spread = require("./spreader")
 local swords = require("./sword")
 local pa = require("../lib/pa")
+local pwr_canon = require("@self/pwr_canon")
 
 local function advance(chip: Chip?, ticks: number, recipes: { any }): ChipSpec
     return {
@@ -23,7 +25,7 @@ local function advance(chip: Chip?, ticks: number, recipes: { any }): ChipSpec
     }
 end
 
-local function canon(chip: Chip, length: number, order: number): ChipSpec
+local function timed(chip: Chip, length: number, order: number): ChipSpec
     local codes = assert(chip.codes)
     local recipes = {}
     for first = 1, #codes - length + 1 do
@@ -37,15 +39,17 @@ local function canon(chip: Chip, length: number, order: number): ChipSpec
 end
 
 return {
-    ["z-canon1"] = canon(cannons.cannon, 3, 1),
-    ["z-canon2"] = canon(cannons.hicannon, 3, 4),
-    ["z-canon3"] = canon(cannons["m-cannon"], 3, 7),
-    ["o-canon1"] = canon(cannons.cannon, 5, 10),
-    ["o-canon2"] = canon(cannons.hicannon, 5, 11),
-    ["o-canon3"] = canon(cannons["m-cannon"], 5, 12),
+    ["z-canon1"] = timed(cannons.cannon, 3, 1),
+    ["z-canon2"] = timed(cannons.hicannon, 3, 4),
+    ["z-canon3"] = timed(cannons["m-cannon"], 3, 7),
+    ["z-spread"] = timed(spread.spreader, 3, 10),
+    ["o-canon1"] = timed(cannons.cannon, 5, 13),
+    ["o-canon2"] = timed(cannons.hicannon, 5, 14),
+    ["o-canon3"] = timed(cannons["m-cannon"], 5, 15),
+    ["o-spread"] = timed(spread.spreader, 5, 16),
     ["b-sword"] = advance(nil, 0, {
         {
-            order = 13,
+            order = 17,
             coded_sequence = {
                 { chip = swords.sword, code = "S" },
                 { chip = swords.wideswrd, code = "S" },
@@ -53,4 +57,29 @@ return {
             },
         },
     }),
+    ["pwr-canon"] = {
+        codes = {},
+        element = "null",
+        family = "program_advance",
+        class = "program_advance",
+        rarity = 0,
+        mb = 0,
+        damage = 200,
+        hit_param = 0,
+        lockout = 1,
+        slot_in_limit = 0,
+        flags = { "dimming", "has_damage" },
+        dimming = pwr_canon,
+        program_advances = {
+            {
+                order = 18,
+                coded_sequence = {
+                    { chip = spread.shotgun, code = "K" },
+                    { chip = spread.crossgun, code = "K" },
+                    { chip = spread.spreader, code = "K" },
+                    { chip = cannons["m-cannon"], code = "K" },
+                },
+            },
+        },
+    } :: ChipSpec,
 }

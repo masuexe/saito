@@ -91,6 +91,31 @@ name = "MEGA加农炮"
 long_name = "MEGA加农炮"
 description = "攻击前方1名敌人"
 
+[chips.shotgun]
+name = "散弹枪"
+long_name = "散弹枪"
+description = "命中时连同目标身后1格一起攻击"
+
+[chips.crossgun]
+name = "十字枪"
+long_name = "十字枪"
+description = "攻击目标和斜角方向的4格"
+
+[chips.spreader]
+name = "散射枪"
+long_name = "散射枪"
+description = "命中后攻击以目标为中心的3×3范围"
+
+[chips.bubbler]
+name = "泡沫散弹"
+long_name = "泡沫散弹"
+description = "命中后在3×3范围内引发水属性爆炸"
+
+[chips.heater]
+name = "火焰散弹"
+long_name = "火焰散弹"
+description = "命中后在3×3范围内引发火属性爆炸"
+
 [chips.sword]
 name = "光剑"
 long_name = "光剑"
@@ -246,6 +271,11 @@ name = "Z加农3"
 long_name = "Z加农炮3"
 description = "隐身5秒，连按A发射加农炮"
 
+[chips.z-spread]
+name = "Z散射"
+long_name = "Z散射枪"
+description = "隐身5秒，连按A发射散射弹"
+
 [chips.o-canon1]
 name = "O加农1"
 long_name = "O加农炮1"
@@ -261,10 +291,20 @@ name = "O加农3"
 long_name = "O加农炮3"
 description = "隐身10秒，连按A发射加农炮"
 
+[chips.o-spread]
+name = "O散射"
+long_name = "O散射枪"
+description = "隐身10秒，连按A发射散射弹"
+
 [chips.b-sword]
 name = "B光剑"
 long_name = "B光剑"
 description = "按A挥剑，光剑、宽剑、长剑各两次"
+
+[chips.pwr-canon]
+name = "强力加农炮"
+long_name = "强力加农炮"
+description = "蓄力后发射加农炮，命中后攻击3×3范围"
 
 [abilities]
 "armor.heat" = "除水属性外伤害减半"

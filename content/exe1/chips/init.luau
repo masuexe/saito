@@ -7,6 +7,7 @@ return merge {
     require("@self/zeroed"),
     require("@self/invalid"),
     require("@self/cannon"),
+    require("@self/spreader"),
     require("@self/sword"),
     require("@self/tower"),
     require("@self/support"),

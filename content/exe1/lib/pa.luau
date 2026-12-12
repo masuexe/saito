@@ -130,6 +130,7 @@ function pa.tick(side: number, navi: Object)
         navi.ticked = false
         return
     end
+    local buffered = s.pa_pressed
     if navi:pressed("a") then
         s.pa_pressed = true
     end
@@ -137,6 +138,12 @@ function pa.tick(side: number, navi: Object)
     -- A queued shot starts as soon as the last recovery frame has played.
     -- Going through a separate exit tick and idle tick would add two frames.
     if s.pa_pressed and navi:chips_enabled() then
+        -- Spreader returns to idle for its 30-frame lockout. A press already
+        -- in the buffer can start on the first unlocked frame.
+        if buffered and navi:navi_action() == "idle" then
+            pa.idle(navi)
+            return
+        end
         local chip = navi.attack_chip
         if chip and chip.action == navi:navi_action() then
             local steps = navi.sprite.steps

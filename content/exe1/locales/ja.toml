@@ -91,6 +91,31 @@ name = "メガキャノン"
 long_name = "メガキャノン"
 description = "まえの てき1たいを こうげき"
 
+[chips.shotgun]
+name = "ショットガン"
+long_name = "ショットガン"
+description = "あいてと そのうしろ1マスを こうげき"
+
+[chips.crossgun]
+name = "クロスガン"
+long_name = "クロスガン"
+description = "あいてと ななめ4マスを こうげき"
+
+[chips.spreader]
+name = "スプレッドガン"
+long_name = "スプレッドガン"
+description = "あたると まわり8マスに ゆうばく"
+
+[chips.bubbler]
+name = "バブルスプレッド"
+long_name = "バブルスプレッド"
+description = "みずぞくせいで まわり8マスに ゆうばく"
+
+[chips.heater]
+name = "ヒートスプレッド"
+long_name = "ヒートスプレッド"
+description = "ほのおぞくせいで まわり8マスに ゆうばく"
+
 [chips.sword]
 name = "ソード"
 long_name = "ソード"
@@ -246,6 +271,11 @@ name = "Zキャノン3"
 long_name = "ゼータキャノン3"
 description = "5びょう むてきで Aれんだ"
 
+[chips.z-spread]
+name = "Zスプレッド"
+long_name = "ゼータスプレッド"
+description = "5びょう むてきで スプレッドガンを れんしゃ"
+
 [chips.o-canon1]
 name = "Oキャノン1"
 long_name = "オメガキャノン1"
@@ -261,10 +291,20 @@ name = "Oキャノン3"
 long_name = "オメガキャノン3"
 description = "10びょう むてきで Aれんだ"
 
+[chips.o-spread]
+name = "Oスプレッド"
+long_name = "オメガスプレッド"
+description = "10びょう むてきで スプレッドガンを れんしゃ"
+
 [chips.b-sword]
 name = "Bソード"
 long_name = "ベータソード"
 description = "Aで 3しゅのソードを 2かいずつ"
+
+[chips.pwr-canon]
+name = "パワードキャノン"
+long_name = "パワードキャノン"
+description = "チャージして まわり8マスに ゆうばく"
 
 [abilities]
 "armor.heat" = "水属性以外のダメージ半減"

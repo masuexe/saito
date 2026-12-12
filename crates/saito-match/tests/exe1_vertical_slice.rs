@@ -3,7 +3,7 @@
 //! - EXE1 Armor damage matrix (`AREE 0x08002EEC` + `0x08002F32`: `1x` weakness, ceiling halving `(d + 1) >> 1` on non-weak incl. Null)
 //!   plus permanent `Steal` (`0x0809857C`).
 //! - 17-slot 3x5 Custom Screen + EXE1 `ADD` (`TemporaryExpand { step: 5, max_hand: 15 }`: 0-discard `5 -> 10 -> 15`, Row 3 picks, reset to `5`).
-//! - All 13 ordered PA recipes, longest match first, timed Cannon shots and the six-swing B-Sword queue.
+//! - Ordered PA recipes, longest match first, timed shots, the six-swing B-Sword queue and PwrCanon.
 //! - Recovery limits and the damage, healing and orientation of all three Roll and GutsMan tiers.
 //! - Turn-16 Link Battle `MAX MODE` (`max_mode_turn = 16`, `Attack/Rapid/Charge = 5`, no-flinch, no Turn-16 Draw).
 //! - Normal (`anim 5`, `23`f) vs Elemental Armor (`anim 14`, `19`f) flinch, `78`f mercy blink, and `BusterRapidTable`.
@@ -111,24 +111,27 @@ fn open_custom_screen(content: &Arc<Content>, s0: &Side, s1: &Side, seed: u32) -
 }
 
 fn confirm_into_fight(b: &mut Battle, p0_choices: &[ScreenChoice]) {
+    confirm_picks(b, 0, p0_choices);
+}
+
+fn confirm_picks(b: &mut Battle, side: usize, choices: &[ScreenChoice]) {
     let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
     let idle = PlayerTick::default();
     let start_time = b.round.battle_time;
     let mut idx = 0usize;
     for _ in 0..500 {
-        let p0_tick = if let Some(scr) = b.custom.sides[0].screen.as_ref().filter(|s| s.phase.chooses()) {
-            if scr.phase.is_picking() && idx < p0_choices.len() {
-                let c = p0_choices[idx];
+        let mut ticks = [idle.clone(), idle.clone()];
+        for (i, tick) in ticks.iter_mut().enumerate() {
+            let Some(scr) = b.custom.sides[i].screen.as_ref().filter(|s| s.phase.chooses()) else { continue };
+            *tick = if i == side && scr.phase.is_picking() && idx < choices.len() {
+                let c = choices[idx];
                 idx += 1;
                 PlayerTick { choice: Some(c), ..Default::default() }
             } else {
                 ok.clone()
-            }
-        } else {
-            idle.clone()
-        };
-        let p1_tick = if b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.chooses()) { ok.clone() } else { idle.clone() };
-        b.tick(&[p0_tick, p1_tick], TickEvents { link_closed: true, ..Default::default() });
+            };
+        }
+        b.tick(&ticks, TickEvents { link_closed: true, ..Default::default() });
         if !b.paused && b.round.battle_time > start_time + 15 {
             b.tick(&[idle.clone(), idle], TickEvents { link_closed: true, ..Default::default() });
             return;
@@ -155,6 +158,10 @@ fn open_next_custom_turn(b: &mut Battle) {
 }
 
 fn start_fight_with_chip(content: &Arc<Content>, s0_base: &Side, s1: &Side, chip_key: &str) -> Battle {
+    start_fight_with_chip_on_side(content, s0_base, s1, chip_key, 0)
+}
+
+fn start_fight_with_chip_on_side(content: &Arc<Content>, user: &Side, other: &Side, chip_key: &str, side: usize) -> Battle {
     let chip_h = ids::chip(content, "exe1", chip_key).unwrap();
     let codes: Vec<char> = content
         .chip(chip_h)
@@ -168,14 +175,15 @@ fn start_fight_with_chip(content: &Arc<Content>, s0_base: &Side, s1: &Side, chip
     for i in 0..copies {
         entries.push((chip_key, codes[i % codes.len()]));
     }
-    let mut s0 = s0_base.clone();
-    s0.set_folder(content, &make_folder(content, &entries, None)).unwrap();
+    let mut deck = user.clone();
+    deck.set_folder(content, &make_folder(content, &entries, None)).unwrap();
+    let (s0, s1) = if side == 0 { (&deck, other) } else { (other, &deck) };
 
     for seed in 1..=60u32 {
-        let mut b = open_custom_screen(content, &s0, s1, seed);
-        let hand_n = b.custom.sides[0].screen.as_ref().unwrap().hand_size as usize;
-        if let Some(pos) = (0..hand_n).find(|&i| slot_chip(&b, 0, i).is_some_and(|fc| fc.id == chip_h)) {
-            confirm_into_fight(&mut b, &[ScreenChoice::Pick(pos as u8)]);
+        let mut b = open_custom_screen(content, s0, s1, seed);
+        let hand_n = b.custom.sides[side].screen.as_ref().unwrap().hand_size as usize;
+        if let Some(pos) = (0..hand_n).find(|&i| slot_chip(&b, side, i).is_some_and(|fc| fc.id == chip_h)) {
+            confirm_picks(&mut b, side, &[ScreenChoice::Pick(pos as u8)]);
             return b;
         }
     }
@@ -324,7 +332,7 @@ fn exe1_armor_damage_matrix_and_permanent_steal() {
         assert_eq!(pre1 - b1.objects.get(p1_1).hp, atk1_expected, "Null buster atk=1 vs {armor_name} must ceil to (1+1)>>1=1");
     }
 
-    // 2. Ranged chips (`cannon` 40 Null, `aquatowr` 120 Aqua, `woodtowr` 140 Wood):
+    // 2. Cannon, spread shots and elemental towers against each armor.
     // Verify `1x` weakness on `aquatowr` vs Heat (`120`, NOT `240`) and ceiling halving elsewhere!
     for (chip, armor_name, target, expected) in [
         ("cannon", "normal", &normal, 40u16),
@@ -333,6 +341,11 @@ fn exe1_armor_damage_matrix_and_permanent_steal() {
         ("cannon", "heat", &heat, 20),
         ("cannon", "aqua", &aqua, 20),
         ("cannon", "wood", &wood, 20),
+        ("spreader", "wood", &wood, 15),
+        ("bubbler", "heat", &heat, 50),
+        ("bubbler", "aqua", &aqua, 25),
+        ("heater", "wood", &wood, 70),
+        ("heater", "heat", &heat, 35),
         ("aquatowr", "heat", &heat, 120),
         ("aquatowr", "aqua", &aqua, 60),
         ("aquatowr", "wood", &wood, 60),
@@ -606,33 +619,151 @@ fn exe1_program_advances_coded_sequence_and_longest_first() {
 }
 
 fn fight_tick(b: &mut Battle, held: u16) {
+    fight_tick_on_side(b, 0, held);
+}
+
+fn fight_tick_on_side(b: &mut Battle, side: usize, held: u16) {
+    let mut inputs = [PlayerTick::default(), PlayerTick::default()];
+    inputs[side].held = held;
     b.tick(
-        &[PlayerTick { held, ..Default::default() }, PlayerTick::default()],
+        &inputs,
         TickEvents { link_closed: true, ..Default::default() },
     );
     assert!(!b.is_stopped(), "battle stopped: {:?}", b.round_end());
 }
 
-// Deal the ingredients through the Custom Screen, including the third ADD row.
-fn fight_with_pa(name: &str, recipe: &[(&str, char)]) -> Battle {
+fn visible_sprites(b: &Battle, name: &str) -> Vec<saito_battle::object::ObjectRef> {
+    b.objects.in_order().filter(|&r| {
+        let id = b.objects.sprite(r).id;
+        b.visible_to(r, 0) && id.is_some_and(|i| b.content.assets.sprites[i.0 as usize] == name)
+    }).collect()
+}
+
+fn played(b: &Battle, sound: &str) -> bool {
+    use saito_battle::sound::SoundCue;
+    b.sound_cues().iter().any(|cue| {
+        matches!(cue, SoundCue::Effect(id) if b.content.assets.sounds[id.0 as usize] == sound)
+    })
+}
+
+#[test]
+fn exe1_spread_shots_burst_once_on_the_first_target_in_either_direction() {
+    use saito_battle::kinds::player::panel_coordinates;
+    use std::collections::BTreeSet;
+
     let content = exe1();
     let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
-    let mut side = base.clone();
-    side.set_folder(&content, &make_folder(&content, &recipe.repeat(10 / recipe.len()), None)).unwrap();
+    for (chip, dmg, effect, duration) in [
+        ("shotgun", 30, "charge-spark", 12),
+        ("crossgun", 30, "charge-spark", 12),
+        ("spreader", 30, "charge-spark", 12),
+        ("bubbler", 50, "bubbler-burst", 46),
+        ("heater", 70, "heater-burst", 36),
+    ] {
+        for side in 0..=1 {
+            let mut b = start_fight_with_chip_on_side(&content, &base, &base, chip, side);
+            let target = b.player(1 - side as u8).unwrap();
+            let hp = b.objects.get(target).hp;
+            let x = b.objects.get(target).panel.x;
+            let ahead = if side == 0 { x + 1 } else { x - 1 };
+            let mut expected = BTreeSet::new();
+            for col in x - 1..=x + 1 {
+                for row in 1..=3 {
+                    let burst = match chip {
+                        "shotgun" => row == 2 && (col == x || col == ahead),
+                        "crossgun" => (col == x) == (row == 2),
+                        _ => true,
+                    };
+                    if burst {
+                        expected.insert(panel_coordinates(col, row));
+                    }
+                }
+            }
+            fight_tick_on_side(&mut b, side, keys::A);
+            let (mut flashes, mut bursts, mut shots) = (0, 0, 0);
+            for _ in 0..90 {
+                shots += usize::from(played(&b, "spreader"));
+                for r in visible_sprites(&b, "explosion") {
+                    assert_eq!(b.objects.sprite(r).look.palette, 1);
+                    flashes += 1;
+                }
+                let effects = visible_sprites(&b, effect);
+                if !effects.is_empty() {
+                    let actual: BTreeSet<_> = effects.iter().map(|&r| {
+                        let pos = b.objects.get(r).pos;
+                        (pos.x, pos.y)
+                    }).collect();
+                    assert_eq!(actual, expected, "{chip} side {side}");
+                    assert_eq!(effects.len(), expected.len(), "{chip} repeated center");
+                    bursts += 1;
+                }
+                fight_tick(&mut b, 0);
+            }
+            assert_eq!((shots, flashes, bursts), (1, 7, duration), "{chip} side {side}");
+            assert_eq!(b.objects.get(target).hp, hp - dmg, "{chip} side {side}");
+        }
+    }
+}
+
+#[test]
+fn exe1_spread_shots_miss_empty_rows_and_clip_at_the_field_edge() {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    for (chip, clipped) in [("shotgun", 1), ("crossgun", 2), ("spreader", 4)] {
+        for miss in [true, false] {
+            let mut b = start_fight_with_chip(&content, &base, &base, chip);
+            let target = b.player(1).unwrap();
+            let hp = b.objects.get(target).hp;
+            for frame in 0..35 {
+                let held = match frame {
+                    0 => keys::UP,
+                    16 => keys::LEFT, // Player two faces left. Move back to the far edge.
+                    _ => 0,
+                };
+                b.tick(
+                    &[PlayerTick { held: if miss { 0 } else { held & keys::UP }, ..Default::default() },
+                      PlayerTick { held, ..Default::default() }],
+                    TickEvents { link_closed: true, ..Default::default() },
+                );
+            }
+            let panel = b.objects.get(target).panel;
+            assert_eq!((panel.x, panel.y), (6, 1));
+            let mut count = 0;
+            for f in 0..55 {
+                fight_tick(&mut b, if f == 0 { keys::A } else { 0 });
+                count = count.max(visible_sprites(&b, "charge-spark").len());
+            }
+            assert_eq!(count, if miss { 0 } else { clipped }, "{chip}");
+            assert_eq!(b.objects.get(target).hp, if miss { hp } else { hp - 30 });
+        }
+    }
+}
+
+// Deal the ingredients through the Custom Screen, including the third ADD row.
+fn fight_with_pa(name: &str, recipe: &[(&str, char)]) -> Battle {
+    fight_with_pa_on_side(name, recipe, 0)
+}
+
+fn fight_with_pa_on_side(name: &str, recipe: &[(&str, char)], side: usize) -> Battle {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    let mut deck = base.clone();
+    deck.set_folder(&content, &make_folder(&content, &recipe.repeat(10 / recipe.len()), None)).unwrap();
+    let (left, right) = if side == 0 { (&deck, &base) } else { (&base, &deck) };
     for seed in 1..=100 {
-        let mut b = open_custom_screen(&content, &side, &base, seed);
+        let mut b = open_custom_screen(&content, left, right, seed);
         for _ in 0..2 {
-            confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
+            confirm_picks(&mut b, side, &[ScreenChoice::Press(11)]);
             open_next_custom_turn(&mut b);
         }
         let picks: Option<Vec<_>> = recipe.iter().map(|&(chip, code)| {
             let id = ids::chip(&content, "exe1", chip).unwrap();
-            (0..17).find(|&s| slot_chip(&b, 0, s).is_some_and(|fc| fc.id == id && fc.code == chip_code(code)))
+            (0..17).find(|&s| slot_chip(&b, side, s).is_some_and(|fc| fc.id == id && fc.code == chip_code(code)))
                 .map(|s| ScreenChoice::Pick(s as u8))
         }).collect();
         if let Some(picks) = picks {
-            confirm_into_fight(&mut b, &picks);
-            assert_eq!(b.hands[0].next_chip(), Some(ids::chip(&content, "exe1", name).unwrap()), "{name}");
+            confirm_picks(&mut b, side, &picks);
+            assert_eq!(b.hands[side].next_chip(), Some(ids::chip(&content, "exe1", name).unwrap()), "{name}");
             return b;
         }
     }
@@ -664,20 +795,60 @@ fn activate_pa(b: &mut Battle) {
 }
 
 #[test]
-fn exe1_cannon_pas_require_fresh_presses_and_expire() {
+fn exe1_pwr_canon_charges_and_fires_once_during_dimming() {
+    let recipe = [("shotgun", 'K'), ("crossgun", 'K'), ("spreader", 'K'), ("m-cannon", 'K')];
+    for side in 0..=1 {
+        let mut b = fight_with_pa_on_side("pwr-canon", &recipe, side);
+        let user = b.player(side as u8).unwrap();
+        let target = b.player(1 - side as u8).unwrap();
+        let hp = b.objects.get(target).hp;
+        let mut pose = 0;
+        let mut sounds = Vec::new();
+        let mut impact = 0;
+        for tick in 0..380 {
+            fight_tick_on_side(&mut b, side, if tick == 0 { keys::A } else { 0 });
+            let arm = visible_sprites(&b, "pwr-canon");
+            if !arm.is_empty() {
+                assert!(b.is_dimmed() && !b.visible_to(user, 0));
+                assert!(visible_sprites(&b, "megaman").iter().any(|&r| b.objects.sprite(r).anim == 16));
+                assert_eq!(b.objects.sprite(arm[0]).look.hflip, side == 1);
+                pose += 1;
+            }
+            for sound in ["pwr-canon-charge", "cannon"] {
+                if played(&b, sound) {
+                    sounds.push((sound, pose));
+                }
+            }
+            if b.is_dimmed() {
+                impact = impact.max(visible_sprites(&b, "sword-spark").len());
+            }
+        }
+        assert_eq!(sounds, [("pwr-canon-charge", 26), ("cannon", 81)]);
+        assert_eq!(pose, 134);
+        assert_eq!(impact, 9);
+        assert_eq!(b.objects.get(target).hp, hp - 200);
+        assert!(b.visible_to(user, 0) && !b.is_dimmed());
+        assert_eq!(b.stat(side as u8, StatRole::PaChip), Some(FieldValue::Ref(None)));
+        assert_eq!(b.hands[side].cursor, 1);
+    }
+}
+
+#[test]
+fn exe1_timed_pas_require_fresh_presses_and_expire() {
     use saito_battle::collision::{f1, timer};
-    for (tier, chip, codes, damage) in [
-        (1, "cannon", "ABCDE", 40),
-        (2, "hicannon", "FGHIJ", 80),
-        (3, "m-cannon", "KLMNO", 120),
+    for (family, chip, codes, damage) in [
+        ("canon1", "cannon", "ABCDE", 40),
+        ("canon2", "hicannon", "FGHIJ", 80),
+        ("canon3", "m-cannon", "KLMNO", 120),
+        ("spread", "spreader", "HIJKL", 30),
     ] {
         // The two later three-code windows also form Zeta.
         for first in 1..=2 {
             let recipe: Vec<_> = codes.chars().skip(first).take(3).map(|code| (chip, code)).collect();
-            fight_with_pa(&format!("z-canon{tier}"), &recipe);
+            fight_with_pa(&format!("z-{family}"), &recipe);
         }
         for (prefix, len, ticks) in [("z", 3, 300), ("o", 5, 600)] {
-            let name = format!("{prefix}-canon{tier}");
+            let name = format!("{prefix}-{family}");
             let recipe: Vec<_> = codes.chars().take(len).map(|code| (chip, code)).collect();
             let mut b = fight_with_pa(&name, &recipe);
             let user = b.player(0).unwrap();
@@ -766,6 +937,7 @@ fn exe1_timed_pas_pause_during_opponent_dimming_and_resume_independently() {
 fn exe1_pa_buffers_one_press_during_recovery() {
     for (name, recipe, anim, cycle) in [
         ("z-canon1", [("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C')], 8, 32),
+        ("z-spread", [("spreader", 'H'), ("spreader", 'I'), ("spreader", 'J')], 4, 62),
         ("b-sword", [("sword", 'S'), ("wideswrd", 'S'), ("longswrd", 'S')], 6, 29),
     ] {
         let mut b = fight_with_pa(name, &recipe);
