@@ -196,6 +196,21 @@ name = "WoodTowr"
 long_name = "WoodTower"
 description = "Wood wave across row"
 
+[chips.quake1]
+name = "Quake1"
+long_name = "Earthquake 1"
+description = "Hits one panel and cracks the landing panel"
+
+[chips.quake2]
+name = "Quake2"
+long_name = "Earthquake 2"
+description = "Hits a column and cracks the landing panel"
+
+[chips.quake3]
+name = "Quake3"
+long_name = "Earthquake 3"
+description = "Hits a cross and cracks the landing panel"
+
 [chips.triarrow]
 name = "TriArrow"
 long_name = "Triple Arrow"
@@ -436,6 +451,11 @@ name = "B-Wave"
 long_name = "Beta Wave"
 description = "Tap A to fire each wave twice"
 
+[chips.b-quake]
+name = "B-Quake"
+long_name = "Beta Quake"
+description = "Tap A for 6 Quake throws"
+
 [chips.s-bomb]
 name = "S-Bomb"
 long_name = "Sigma Bomb"
@@ -450,6 +470,11 @@ description = "Tap A for nine sword slashes"
 name = "S-Wave"
 long_name = "Sigma Wave"
 description = "Tap A to fire each wave three times"
+
+[chips.s-quake]
+name = "S-Quake"
+long_name = "Sigma Quake"
+description = "Tap A for 9 Quake throws"
 
 [chips.pwr-canon]
 name = "PwrCanon"

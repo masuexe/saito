@@ -1288,14 +1288,19 @@ fn exe1_pa_buffers_one_press_during_recovery() {
 }
 
 #[test]
-fn exe1_bomb_and_wave_pas_select_the_longest_recipe_and_use_one_press_per_attack() {
+fn exe1_bomb_wave_and_quake_pas_select_the_longest_recipe_and_use_one_press_per_attack() {
     check_queued_pas("bomb", ["lilbomb", "crosbomb", "bigbomb"], 'B', [50, 70, 90], 10);
+    check_queued_pas("quake", ["quake1", "quake2", "quake3"], 'Q', [90, 120, 150], 10);
     check_queued_pas("wave", ["shokwave", "soniwave", "dynawave"], 'C', [60, 80, 100], 12);
 }
 
 fn check_queued_pas(family: &str, tiers: [&str; 3], code: char, damage: [u16; 3], anim: u8) {
     use saito_battle::collision::f1;
-    let follow_up = if code == 'B' { "sword" } else { "wideswrd" };
+    let follow_up = match code {
+        'B' => "sword",
+        'Q' => "slogauge",
+        _ => "wideswrd",
+    };
     let beta = format!("b-{family}");
     let sigma_name = format!("s-{family}");
     let sigma = [
@@ -1318,6 +1323,9 @@ fn check_queued_pas(family: &str, tiers: [&str; 3], code: char, damage: [u16; 3]
         let user = b.player(0).unwrap();
         let target = b.player(1).unwrap();
         let coll = b.objects.get(user).collision.unwrap();
+        // A full Sigma Quake deals 1080 damage before the queue empties.
+        b.objects.get_mut(target).hp = 1500;
+        b.objects.get_mut(target).max_hp = 1500;
         let mut hp = b.objects.get(target).hp;
         activate_pa(&mut b);
         assert_eq!(b.collision.get(coll).f1 & (f1::INVISIBLE | f1::INVULNERABLE), 0);
@@ -2408,5 +2416,91 @@ fn exe1_triple_shots_obey_cadence_hit_three_times_and_stop_on_rocks() {
             assert_eq!(rocks(&blocked)[side].2, 500 - 3 * damage);
             assert_eq!(rocks(&blocked)[1 - side].2, 500);
         }
+    }
+}
+
+#[test]
+fn exe1_quakes_land_three_ahead_and_crack_only_the_center() {
+    use saito_battle::kinds::player::panel_coordinates;
+    use std::collections::BTreeSet;
+
+    let c = exe1();
+    let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    let roles = &c.rules().panels.roles;
+    for (tier, damage) in [90, 120, 150].into_iter().enumerate() {
+        let chip = format!("quake{}", tier + 1);
+        for side in 0..2 {
+            let mut b = start_fight_with_chip_on_side(&c, &base, &base, &chip, side);
+            let user = b.player(side as u8).unwrap();
+            let target = b.player(1 - side as u8).unwrap();
+            let x = b.objects.get(target).panel.x;
+            let mut splash = BTreeSet::new();
+            let mut impacts = 0;
+            let mut drops = Vec::new();
+            for t in 0..200 {
+                fight_tick_on_side(&mut b, side, match t {
+                    0 => keys::A,
+                    36 => keys::UP,
+                    _ => 0,
+                });
+                if let Some(&r) = visible_sprites(&b, "quake-boulder").first() {
+                    let sp = b.objects.sprite(r);
+                    assert_eq!(sp.anim, 4);
+                    assert_eq!(sp.look.hflip, side == 0);
+                    let pos = b.objects.get(r).pos;
+                    if drops.last() != Some(&pos.z) {
+                        drops.push(pos.z);
+                    }
+                }
+                if played(&b, "gutsman-smash") {
+                    impacts += 1;
+                }
+                for r in visible_sprites(&b, "bomb-blast") {
+                    let p = b.objects.get(r).pos;
+                    splash.insert((p.x, p.y));
+                }
+            }
+            assert_eq!(drops, [48, 40, 32, 24, 16, 8, 0].map(|z| z << 16));
+            assert_eq!(impacts, 1);
+            assert_eq!(b.objects.get(user).panel.y, 1);
+            assert_eq!(b.objects.get(target).hp, 1000 - damage);
+            assert!(visible_sprites(&b, "quake-boulder").is_empty());
+            assert_eq!(b.field.panel(x, 2).unwrap().kind, roles.cracked);
+            let cells = [(x, 1), (x, 3), (x - 1, 2), (x + 1, 2)];
+            for (i, (px, py)) in cells.into_iter().enumerate() {
+                assert_eq!(splash.contains(&panel_coordinates(px, py)), i < 2 * tier);
+                assert_eq!(b.field.panel(px, py).unwrap().kind, roles.normal);
+            }
+            assert_eq!(splash.len(), tier * 2);
+        }
+    }
+}
+
+#[test]
+fn exe1_quake_splash_respects_holes_and_repeated_impacts_break_empty_cracks() {
+    let c = exe1();
+    let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    for center_hole in [false, true] {
+        let mut b = start_fight_with_chip(&c, &base, &base, "quake3");
+        let target = b.player(1).unwrap();
+        fight_tick(&mut b, keys::A);
+        for _ in 0..16 {
+            fight_tick_on_side(&mut b, 1, keys::UP);
+        }
+        assert_eq!(b.objects.get(target).panel.y, 1);
+        if center_hole {
+            assert!(b.break_empty_panel(5, 2));
+        } else {
+            assert!(b.crack_panel(5, 2));
+        }
+        assert!(b.break_empty_panel(6, 2));
+        let mut splash = 0;
+        for _ in 0..100 {
+            fight_tick(&mut b, 0);
+            splash = splash.max(visible_sprites(&b, "bomb-blast").len());
+        }
+        assert_eq!(splash, if center_hole { 0 } else { 3 });
+        assert_eq!(b.objects.get(target).hp, if center_hole { 1000 } else { 850 });
+        assert_eq!(b.field.panel(5, 2).unwrap().kind, c.rules().panels.roles.broken);
     }
 }

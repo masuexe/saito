@@ -2,8 +2,10 @@
 
 [sprites]
 megaman = "00-00"
+quake-boulder = "00-21"
 gutsman = "00-22"
 roll = "00-63"
+quake-capsule = "00-6b"
 sword = "00-6c"
 cannon = "00-6d"
 bomb = "00-6e"

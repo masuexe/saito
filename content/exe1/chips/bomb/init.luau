@@ -1,13 +1,12 @@
 --!strict
 -- Act00_Chip04_BombQuake (AREE 0x080579BA) and Atk0A (0x08070130).
 local regions = require("@exelib/regions")
-local collision = require("../rules/collision")
-local hitbox = require("../lib/hitbox")
+local blast = require("@self/blast")
+local quake = require("@self/quake")
 
 local BOMB = asset.sprite("bomb")
 local THROW = asset.sound("minibomb-throw")
 local IMPACT = asset.sound("hit-bomb")
-local BLAST = new.effect { sprite = asset.sprite("bomb-blast"), anim = 0, palette = 0, steps = 28 }
 
 -- Eff04 only collides on its first tick. A hole at the center cancels
 -- the whole burst. Elsewhere it removes just that panel from the pattern.
@@ -18,21 +17,7 @@ local function land(me: Object, region: Region)
         return
     end
     for _, offset in region.panels or {} do
-        local px, py = x + offset[1], y + offset[2]
-        if field.valid(px, py) and field.solid(px, py) then
-            local cx, cy = field.center(px, py)
-            battle.effect(Vec3.new(cx, cy, 0), BLAST)
-            hitbox.spawn(me, {
-                panel_x = px,
-                panel_y = py,
-                element = 0,
-                region = regions.single,
-                self_type = collision.attack,
-                target = collision.ally_and_obstacle,
-                damage = me.damage,
-                hit_mod = 0,
-            })
-        end
+        blast(me, x + offset[1], y + offset[2])
     end
     battle.play_sound(IMPACT)
 end
@@ -87,7 +72,17 @@ local thrown = new.kind {
     end,
 }
 
-local function make(id: string, codes: { string }, rarity: number, damage: number, region: Region): ChipSpec
+local function bomb(region: Region): (Object) -> Object?
+    return function(user: Object): Object?
+        local o = battle.spawn(thrown, user.pos)
+        if o then
+            (o.state :: { region: Region }).region = region
+        end
+        return o
+    end
+end
+
+local function make(id: string, codes: { string }, rarity: number, damage: number, spawn: (Object) -> Object?): ChipSpec
     return {
         codes = codes,
         element = "null",
@@ -107,11 +102,10 @@ local function make(id: string, codes: { string }, rarity: number, damage: numbe
                 if me.step_init == 0 then
                     me:set_animation(10)
                     me:set_status("using_action", true)
-                    local bomb = battle.spawn(thrown, me.pos)
-                    if bomb then
-                        bomb.alliance, bomb.flip = me.alliance, me.flip
-                        bomb:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
-                        ;(bomb.state :: { region: Region }).region = region
+                    local o = spawn(me)
+                    if o then
+                        o.alliance, o.flip = me.alliance, me.flip
+                        o:set_damage_word(int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra))
                     end
                     s.timer = 0
                     me.step_init = 4
@@ -129,8 +123,11 @@ local function make(id: string, codes: { string }, rarity: number, damage: numbe
 end
 
 return {
-    minibomb = make("minibomb", { "C", "E", "J", "L", "P" }, 0, 50, regions.single),
-    lilbomb = make("lilbomb", { "B", "D", "G", "O", "T" }, 0, 50, regions.wide),
-    crosbomb = make("crosbomb", { "B", "D", "H", "J", "L" }, 1, 70, regions.plus),
-    bigbomb = make("bigbomb", { "B", "G", "O", "S", "T" }, 3, 90, regions.square),
+    minibomb = make("minibomb", { "C", "E", "J", "L", "P" }, 0, 50, bomb(regions.single)),
+    lilbomb = make("lilbomb", { "B", "D", "G", "O", "T" }, 0, 50, bomb(regions.wide)),
+    crosbomb = make("crosbomb", { "B", "D", "H", "J", "L" }, 1, 70, bomb(regions.plus)),
+    bigbomb = make("bigbomb", { "B", "G", "O", "S", "T" }, 3, 90, bomb(regions.square)),
+    quake1 = make("quake1", { "A", "E", "H", "K", "Q" }, 0, 90, quake(0)),
+    quake2 = make("quake2", { "B", "C", "I", "K", "Q" }, 1, 120, quake(1)),
+    quake3 = make("quake3", { "C", "D", "H", "M", "Q" }, 2, 150, quake(2)),
 }

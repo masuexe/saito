@@ -43,6 +43,7 @@ local function timed(chip: Chip, length: number, order: number): ChipSpec
 end
 
 local BOMB_TIERS: { Chip } = { bombs.lilbomb, bombs.crosbomb, bombs.bigbomb }
+local QUAKE_TIERS: { Chip } = { bombs.quake1, bombs.quake2, bombs.quake3 }
 local WAVE_TIERS: { Chip } = { waves.shokwave, waves.soniwave, waves.dynawave }
 local SWORD_TIERS: { Chip } = { swords.sword, swords.wideswrd, swords.longswrd }
 
@@ -96,9 +97,11 @@ return {
     ["b-bomb"] = beta(BOMB_TIERS, "B", 41),
     ["b-sword"] = beta(SWORD_TIERS, "S", 42),
     ["b-wave"] = beta(WAVE_TIERS, "C", 43),
-    ["s-bomb"] = sigma(BOMB_TIERS, "B", 44),
-    ["s-sword"] = sigma(SWORD_TIERS, "S", 50),
-    ["s-wave"] = sigma(WAVE_TIERS, "C", 56),
+    ["b-quake"] = beta(QUAKE_TIERS, "Q", 44),
+    ["s-bomb"] = sigma(BOMB_TIERS, "B", 45),
+    ["s-sword"] = sigma(SWORD_TIERS, "S", 51),
+    ["s-wave"] = sigma(WAVE_TIERS, "C", 57),
+    ["s-quake"] = sigma(QUAKE_TIERS, "Q", 63),
     ["pwr-canon"] = {
         codes = {},
         element = "null",
@@ -114,7 +117,7 @@ return {
         dimming = pwr_canon,
         program_advances = {
             {
-                order = 62,
+                order = 69,
                 coded_sequence = {
                     { chip = spread.shotgun, code = "K" },
                     { chip = spread.crossgun, code = "K" },
