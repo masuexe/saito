@@ -152,6 +152,10 @@ function kickAllWatchers(room: SpectateRoom, reason: string): void {
 	room.watchers.clear();
 }
 
+// Unlist a departed host immediately. Only already connected viewers can
+// receive the delayed tail, and a reused code identifies a different room.
+const draining = new Map<SpectateRoom, string>();
+
 function closeSpectateRoom(room: SpectateRoom, reason: string): void {
 	if (room.hostGraceTimer) {
 		clearTimeout(room.hostGraceTimer);
@@ -159,9 +163,16 @@ function closeSpectateRoom(room: SpectateRoom, reason: string): void {
 	}
 	logSpectate(`room closed code=${room.code} reason=${reason} watchers=${room.watchers.size}`);
 	const wasPublic = room.meta.visibility === "public";
-	room.timeline.clear();
 	spectateRooms.delete(room.code);
-	kickAllWatchers(room, reason);
+	if (room.watchers.size && (reason === "host-left" || reason === "host-disconnected")) {
+		room.timeline.finish(reason, Date.now(), payload => broadcastWatchers(room, payload));
+	}
+	if (room.watchers.size && room.timeline.current?.ended && reason !== "buffer-full") {
+		draining.set(room, reason);
+	} else {
+		room.timeline.clear();
+		kickAllWatchers(room, reason);
+	}
 	if (wasPublic) {
 		broadcastPublicList();
 	}
@@ -172,6 +183,14 @@ setInterval(() => {
 	const now = Date.now();
 	for (const room of spectateRooms.values()) {
 		room.timeline.flush(now, payload => broadcastWatchers(room, payload));
+	}
+	for (const [room, reason] of draining) {
+		room.timeline.flush(now, payload => broadcastWatchers(room, payload));
+		if (!room.timeline.current || !room.watchers.size) {
+			draining.delete(room);
+			room.timeline.clear();
+			kickAllWatchers(room, reason);
+		}
 	}
 }, SPECTATE_FLUSH_INTERVAL_MS).unref();
 
