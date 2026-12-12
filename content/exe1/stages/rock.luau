@@ -3,40 +3,9 @@
 -- Both block either player's shots and steps, regardless of panel ownership.
 local collision = require("../rules/collision")
 local ROCK = asset.sprite("rock")
-local BREAK = asset.sound("rock-break")
+local shatter = require("../lib/shatter")
 local RISE = asset.sound("fade")
 local LIFETIME = 6000
-
-local debris = new.kind {
-    id = "rock/debris",
-    pool = "effect",
-    update = function(me: Object)
-        if me.lifecycle == "init" then
-            me.sprite:load(ROCK)
-            me.sprite:set_animation(me.anim)
-            me.visible = true
-            me:set_lifecycle("update")
-        end
-        local p, v = me.pos, me.vel
-        me.pos = Vec3.new(p.x + v.x, p.y, p.z + v.z)
-        me.vel = Vec3.new(v.x, 0, v.z - 0x4000)
-        if me.pos.z < 0 then
-            me:free()
-        end
-    end,
-}
-
-local function shatter(me: Object)
-    for dir = -1, 1, 2 do
-        local piece = battle.spawn(debris, me.pos)
-        if piece then
-            piece.anim = if dir == 1 then 2 else 3
-            piece.vel = Vec3.px(dir * 2, 0, 3)
-        end
-    end
-    battle.play_sound(BREAK)
-    me:destroy()
-end
 
 local kind: Kind
 kind = new.kind {

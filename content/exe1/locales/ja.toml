@@ -741,3 +741,78 @@ description = "こうげきしないときに ゆかにもぐる"
 name = "メタルシールド"
 long_name = "メタルシールド"
 description = "Aをおして ふせぐと たてがとぶ"
+
+[chips.icecube]
+name = "アイスキューブ"
+long_name = "アイスキューブ"
+description = "こおりのブロックを 3つまでおく"
+
+[chips.rockcube]
+name = "ストーンキューブ"
+long_name = "ストーンキューブ"
+description = "めのまえに いわをおく"
+
+[chips.timebom1]
+name = "カウントボム1"
+long_name = "カウントボム1"
+description = "あいてのエリアに じげんばくだん"
+
+[chips.timebom2]
+name = "カウントボム2"
+long_name = "カウントボム2"
+description = "あいてのエリアに じげんばくだん"
+
+[chips.timebom3]
+name = "カウントボム3"
+long_name = "カウントボム3"
+description = "あいてのエリアに じげんばくだん"
+
+[chips.remobit1]
+name = "リモコゴロー1"
+long_name = "リモコゴロー1"
+description = "ごろうを よんで かみなりこうげき"
+
+[chips.remobit2]
+name = "リモコゴロー2"
+long_name = "リモコゴロー2"
+description = "ごろうを よんで かみなりこうげき"
+
+[chips.remobit3]
+name = "リモコゴロー3"
+long_name = "リモコゴロー3"
+description = "ごろうを よんで かみなりこうげき"
+
+[chips.candle1]
+name = "リモローソク1"
+long_name = "リモローソク1"
+description = "ローソクをおいて すこしずつHPかいふく"
+
+[chips.candle2]
+name = "リモローソク2"
+long_name = "リモローソク2"
+description = "ローソクをおいて すこしずつHPかいふく"
+
+[chips.candle3]
+name = "リモローソク3"
+long_name = "リモローソク3"
+description = "ローソクをおいて すこしずつHPかいふく"
+
+[chips.mine1]
+name = "ステルスマイン1"
+long_name = "ステルスマイン1"
+description = "あいてのエリアに みえないジライ"
+
+[chips.mine2]
+name = "ステルスマイン2"
+long_name = "ステルスマイン2"
+description = "あいてのエリアに みえないジライ"
+
+[chips.mine3]
+name = "ステルスマイン3"
+long_name = "ステルスマイン3"
+description = "あいてのエリアに みえないジライ"
+
+[chips.anubis]
+name = "ポイズンアヌビス"
+long_name = "ポイズンアヌビス"
+description = "どくのぞうで あいてのHPをへらす"
