@@ -51,6 +51,8 @@
 "ratton1" = { id = 0x03a, name = "Ratton1", codes = ["A", "B", "C", "D", "E"], element = "null", power = 80, rarity = 0, class = "standard", family = 23, subfamily = 3, library = 39, flags = 0x01 }
 "ratton2" = { id = 0x03b, name = "Ratton2", codes = ["F", "G", "H", "I", "J"], element = "null", power = 100, rarity = 1, class = "standard", family = 23, subfamily = 4, library = 40, flags = 0x01 }
 "ratton3" = { id = 0x03c, name = "Ratton3", codes = ["K", "L", "M", "N", "O"], element = "null", power = 120, rarity = 2, class = "standard", family = 23, subfamily = 5, library = 41, flags = 0x01 }
+"x-panel1" = { id = 0x040, name = "X-Panel1", codes = ["B", "D", "G", "L", "S"], element = "null", power = 0, rarity = 1, class = "standard", family = 11, subfamily = 0, library = 64, flags = 0x00 }
+"x-panel3" = { id = 0x041, name = "X-Panel3", codes = ["B", "D", "G", "L", "S"], element = "null", power = 0, rarity = 2, class = "standard", family = 11, subfamily = 1, library = 65, flags = 0x00 }
 "recov10" = { id = 0x043, name = "Recov10", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, class = "standard", family = 12, subfamily = 0, library = 69, flags = 0x00 }
 "recov30" = { id = 0x044, name = "Recov30", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, class = "standard", family = 12, subfamily = 1, library = 70, flags = 0x00 }
 "recov50" = { id = 0x045, name = "Recov50", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, class = "standard", family = 12, subfamily = 2, library = 71, flags = 0x00 }
@@ -60,7 +62,10 @@
 "recov200" = { id = 0x049, name = "Recov200", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 2, class = "standard", family = 12, subfamily = 6, library = 75, flags = 0x00 }
 "recov300" = { id = 0x04a, name = "Recov300", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 3, class = "standard", family = 12, subfamily = 7, library = 76, flags = 0x00 }
 "steal" = { id = 0x04c, name = "Steal", codes = ["A", "E", "L", "P", "S"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 0, library = 77, flags = 0x00 }
+"geddon1" = { id = 0x04f, name = "Geddon1", codes = ["F", "H", "J", "L", "N"], element = "null", power = 0, rarity = 2, class = "standard", family = 22, subfamily = 0, library = 78, flags = 0x00 }
+"geddon2" = { id = 0x050, name = "Geddon2", codes = ["A", "B", "E", "I", "K"], element = "null", power = 0, rarity = 3, class = "standard", family = 22, subfamily = 1, library = 79, flags = 0x00 }
 "escape" = { id = 0x052, name = "Escape", codes = ["F", "H", "J", "L", "N"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 1, library = 80, flags = 0x00 }
+"interupt" = { id = 0x053, name = "Interupt", codes = ["F", "H", "J", "L", "N"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 29, library = 81, flags = 0x00 }
 "lifeaura" = { id = 0x054, name = "LifeAura", codes = ["A", "H", "K", "M", "P"], element = "null", power = 0, rarity = 4, class = "standard", family = 10, subfamily = 4, library = 127, flags = 0x00 }
 "aquaaura" = { id = 0x055, name = "AquaAura", codes = ["D", "E", "L", "R", "S"], element = "aqua", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 5, library = 124, flags = 0x00 }
 "fireaura" = { id = 0x056, name = "FireAura", codes = ["B", "G", "I", "N", "T"], element = "fire", power = 0, rarity = 2, class = "standard", family = 10, subfamily = 6, library = 125, flags = 0x00 }
@@ -69,6 +74,11 @@
 "invis1" = { id = 0x064, name = "Invis1", codes = ["I", "J", "L", "O", "Q"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 8, library = 113, flags = 0x00 }
 "invis2" = { id = 0x065, name = "Invis2", codes = ["A", "C", "F", "J", "M"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 9, library = 114, flags = 0x00 }
 "invis3" = { id = 0x066, name = "Invis3", codes = ["B", "D", "H", "K", "N"], element = "null", power = 0, rarity = 3, class = "standard", family = 13, subfamily = 10, library = 115, flags = 0x00 }
+"ironbody" = { id = 0x067, name = "IronBody", codes = ["C", "D", "L", "Q", "R"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 20, library = 118, flags = 0x00 }
+"bstrgard" = { id = 0x06c, name = "BstrGard", codes = ["A", "G", "K", "N", "R"], element = "null", power = 0, rarity = 2, class = "standard", family = 21, subfamily = 0, library = 107, flags = 0x00 }
+"bstrbomb" = { id = 0x06d, name = "BstrBomb", codes = ["D", "H", "J", "O", "T"], element = "null", power = 0, rarity = 3, class = "standard", family = 21, subfamily = 1, library = 108, flags = 0x00 }
+"bstrswrd" = { id = 0x06e, name = "BstrSwrd", codes = ["B", "E", "L", "P", "S"], element = "null", power = 0, rarity = 3, class = "standard", family = 21, subfamily = 2, library = 109, flags = 0x00 }
+"bstrpnch" = { id = 0x06f, name = "BstrPnch", codes = ["C", "F", "I", "M", "Q"], element = "null", power = 0, rarity = 3, class = "standard", family = 21, subfamily = 3, library = 110, flags = 0x00 }
 "ringzap1" = { id = 0x070, name = "RingZap1", codes = ["G", "H", "M", "N", "P"], element = "elec", power = 100, rarity = 0, class = "standard", family = 26, subfamily = 1, library = 51, flags = 0x01 }
 "ringzap2" = { id = 0x071, name = "RingZap2", codes = ["C", "E", "G", "J", "L"], element = "elec", power = 100, rarity = 1, class = "standard", family = 26, subfamily = 2, library = 52, flags = 0x01 }
 "ringzap3" = { id = 0x072, name = "RingZap3", codes = ["A", "B", "O", "R", "T"], element = "elec", power = 100, rarity = 2, class = "standard", family = 26, subfamily = 3, library = 53, flags = 0x01 }
@@ -84,6 +94,9 @@
 "redwave" = { id = 0x086, name = "RedWave", codes = ["B", "E", "J", "N", "P"], element = "fire", power = 100, rarity = 2, class = "standard", family = 23, subfamily = 1, library = 43, flags = 0x01 }
 "bigwave" = { id = 0x087, name = "BigWave", codes = ["C", "H", "K", "L", "Q"], element = "aqua", power = 160, rarity = 3, class = "standard", family = 23, subfamily = 2, library = 44, flags = 0x01 }
 "muramasa" = { id = 0x088, name = "Muramasa", codes = ["C", "E", "G", "J", "K"], element = "null", power = 0, rarity = 4, class = "standard", family = 3, subfamily = 9, library = 22, flags = 0x00 }
+"dropdown" = { id = 0x089, name = "Dropdown", codes = ["A", "B", "O", "R", "T"], element = "null", power = 0, rarity = 4, class = "standard", family = 13, subfamily = 11, library = 116, flags = 0x00 }
+"popup" = { id = 0x08a, name = "Popup", codes = ["C", "D", "H", "K", "N"], element = "null", power = 0, rarity = 4, class = "standard", family = 13, subfamily = 12, library = 117, flags = 0x00 }
+"ironshld" = { id = 0x091, name = "IronShld", codes = ["A", "B", "O", "R", "T"], element = "null", power = 0, rarity = 1, class = "standard", family = 24, subfamily = 0, library = 68, flags = 0x00 }
 "leafshld" = { id = 0x092, name = "LeafShld", codes = ["C", "D", "F", "K", "Q"], element = "wood", power = 0, rarity = 2, class = "standard", family = 10, subfamily = 8, library = 123, flags = 0x00 }
 "barrier" = { id = 0x093, name = "Barrier", codes = ["D", "F", "M", "R", "S"], element = "null", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 0, library = 119, flags = 0x00 }
 "roll" = { id = 0x0a0, name = "Roll", codes = ["R"], element = "null", power = 60, rarity = 2, class = "navi", family = 16, subfamily = 21, library = 128, flags = 0x01 }

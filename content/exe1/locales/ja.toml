@@ -44,7 +44,7 @@ unrestricted = "むせいげん"
 [navis.megaman]
 name = "ロックマン"
 long_name = "ロックマン"
-run_message = "ネットバトルからは にげられない!"
+run_message = "ネットバトルからは にげられない"
 
 [forms.base]
 name = "ノーマル"
@@ -152,8 +152,8 @@ long_name = "ロングソード"
 description = "まえ2マスを きりさく"
 
 [chips.fireswrd]
-name = "ファイアソード"
-long_name = "ファイアソード"
+name = "フレイムソード"
+long_name = "フレイムソード"
 description = "ほのおの ワイドソード"
 
 [chips.elecswrd]
@@ -182,8 +182,8 @@ long_name = "ダイナウェーブ"
 description = "あなで とまる さいそくの しょうげきは"
 
 [chips.firetowr]
-name = "ファイアタワー"
-long_name = "ファイアタワー"
+name = "フレイムタワー"
+long_name = "フレイムタワー"
 description = "ほのおが まっすぐすすむ"
 
 [chips.aquatowr]
@@ -192,8 +192,8 @@ long_name = "アクアタワー"
 description = "みずばしらが すすむ"
 
 [chips.woodtowr]
-name = "ウッドタワー"
-long_name = "ウッドタワー"
+name = "ウッディタワー"
+long_name = "ウッディタワー"
 description = "きりかぶが すすむ"
 
 [chips.quake1]
@@ -287,8 +287,8 @@ long_name = "リカバリー300"
 description = "HPを 300 かいふく"
 
 [chips.steal]
-name = "スチール"
-long_name = "スチール"
+name = "エリアスチール"
+long_name = "エリアスチール"
 description = "てきの エリアを うばう"
 
 [chips.escape]
@@ -297,18 +297,18 @@ long_name = "エスケープ"
 description = "バトルから にげる"
 
 [chips.repair]
-name = "リペア"
-long_name = "リペア"
+name = "パネルリターン"
+long_name = "パネルリターン"
 description = "じぶんのエリアの ひびとあなをなおす"
 
 [chips.slogauge]
-name = "スローゲージ"
-long_name = "スローゲージ"
+name = "ヘビーゲージ"
+long_name = "ヘビーゲージ"
 description = "ゲージが おそくなる"
 
 [chips.fstgauge]
-name = "ファストゲージ"
-long_name = "ファストゲージ"
+name = "クイックゲージ"
+long_name = "クイックゲージ"
 description = "ゲージが はやくなる"
 
 [chips.invis1]
@@ -327,8 +327,8 @@ long_name = "インビジブル3"
 description = "10びょう こうげきをうけない"
 
 [chips.barrier]
-name = "バリアー"
-long_name = "バリアー"
+name = "バリア"
+long_name = "バリア"
 description = "1かい ダメージを ふせぐ"
 
 [chips.bblwrap1]
@@ -357,8 +357,8 @@ long_name = "アクアオーラ"
 description = "10みまんを ふせぐ でんきに よわい"
 
 [chips.fireaura]
-name = "ファイアオーラ"
-long_name = "ファイアオーラ"
+name = "フレイムオーラ"
+long_name = "フレイムオーラ"
 description = "40みまんを ふせぐ みずに よわい"
 
 [chips.woodaura]
@@ -676,3 +676,68 @@ description = "まわりをまわり うごくたびにダメージ"
 name = "エレキサークル3"
 long_name = "エレキサークル3"
 description = "まわりをまわり うごくたびにダメージ"
+
+[chips.x-panel1]
+name = "パネルアウト1"
+long_name = "パネルアウト1"
+description = "まえの1マスを あなにする"
+
+[chips.x-panel3]
+name = "パネルアウト3"
+long_name = "パネルアウト3"
+description = "まえのたて3マスを あなにする"
+
+[chips.geddon1]
+name = "デスマッチ1"
+long_name = "デスマッチ1"
+description = "すべてのパネルに ヒビをいれる"
+
+[chips.geddon2]
+name = "デスマッチ2"
+long_name = "デスマッチ2"
+description = "だれもいないマスを あなにする"
+
+[chips.interupt]
+name = "インターラプト"
+long_name = "インターラプト"
+description = "あいての のこりチップをけす"
+
+[chips.ironbody]
+name = "アイアンボディ"
+long_name = "アイアンボディ"
+description = "30びょう ダメージは8ぶんの1 のけぞらない"
+
+[chips.bstrgard]
+name = "バスターガード"
+long_name = "バスターガード"
+description = "Bボタンで メットガード"
+
+[chips.bstrbomb]
+name = "バスターボム"
+long_name = "バスターボム"
+description = "Bボタンで ミニボム"
+
+[chips.bstrswrd]
+name = "バスターソード"
+long_name = "バスターソード"
+description = "Bボタンで ソード"
+
+[chips.bstrpnch]
+name = "バスターパンチ"
+long_name = "バスターパンチ"
+description = "Bボタンで ガッツパンチ"
+
+[chips.dropdown]
+name = "テンジョウウラ"
+long_name = "テンジョウウラ"
+description = "チップをつかうまで かくれる"
+
+[chips.popup]
+name = "ユカシタ"
+long_name = "ユカシタ"
+description = "こうげきしないときに ゆかにもぐる"
+
+[chips.ironshld]
+name = "メタルシールド"
+long_name = "メタルシールド"
+description = "Aをおして ふせぐと たてがとぶ"

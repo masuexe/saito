@@ -6,12 +6,8 @@ local dimming_chips = require("@exelib/dimming")
 local api = require("../rules/api")
 
 local pa = {}
-local INVIS = asset.sound("invisible")
--- Dim04 waits 12 + 8 ticks after the name clears. Effect 0, variant 44
--- uses the same sprite as MAX MODE (AREE 0x0807B594 / AREJ 0x0807B2F0).
-local PRE_FLASH = 12 + 8
-local FLASH_TICKS = 40
-local FLASH = asset.sprite("max-mode")
+local install = require("./install")
+local stealth = require("./stealth")
 
 local function next_chip(stats: Navi, s: typeof(api.state(0))): Chip?
     local queue = s.pa_queue
@@ -27,51 +23,23 @@ local controller = new.kind {
     id = "pa/activate",
     pool = "effect",
     state = { chip = "chip", ticks = "u16", queue = "record:pa-queue" },
-    update = dimming_chips.phases {
-        name = "PA",
-        effect = function(me: Object)
-            local user = me.related1
-            if not user or not user.active or user.hp == 0 then
-                dimming_chips.done(me)
-                return
-            end
-            if me.phase_init == 0 then
-                me.timer = 0
-                me.phase_init = 4
-            end
-            me.timer += 1
-            if me.timer == PRE_FLASH then
-                me.sprite:load(FLASH)
-                me.sprite:set_flip(me.alliance)
-                me.sprite:set_animation(0)
-                me.pos = user.pos
-                me.visible = true
-            elseif me.timer > PRE_FLASH then
-                me.sprite:step()
-            end
-            if me.timer == PRE_FLASH + FLASH_TICKS then
-                me.visible = false
-                local activation = me.state :: Activation
-                local s = api.state(me.alliance)
-                local stats = battle.navi(me.alliance)
-                local queue = activation.queue
-                if queue then
-                    s.pa_queue = queue
-                    stats.pa_uses = #queue.chips
-                else
-                    s.timed_chip = activation.chip
-                    stats.pa_ticks = activation.ticks
-                    stats.pa_duration = activation.ticks
-                    user:set_status_timer("flash", activation.ticks)
-                    user:set_status("invisible", true)
-                    battle.play_sound(INVIS)
-                end
-                stats.pa_chip = next_chip(stats, s)
-                user.ticked = true
-                dimming_chips.done(me)
-            end
-        end,
-    },
+    update = install(function(user: Object, me: Object)
+        local activation = me.state :: Activation
+        local s = api.state(me.alliance)
+        local stats = battle.navi(me.alliance)
+        local queue = activation.queue
+        if queue then
+            s.pa_queue = queue
+            stats.pa_uses = #queue.chips
+        else
+            s.timed_chip = activation.chip
+            stats.pa_ticks = activation.ticks
+            stats.pa_duration = activation.ticks
+            stealth.invis(user, activation.ticks)
+        end
+        stats.pa_chip = next_chip(stats, s)
+        user.ticked = true
+    end),
 }
 
 local function activate(chip: Chip?, ticks: number, queue: typeof(api.state(0).pa_queue)): (Object, DimmingChipSpec) -> Object?
@@ -125,6 +93,7 @@ function pa.idle(navi: Object)
     if chip then
         navi:set_navi_state("controllable", false)
         battle.set_hud("chip_window", false, navi.alliance)
+        stealth.chip_used(navi.alliance, navi)
         navi:load_chip_attack(chip)
         navi:start_chip_attack(chip, 2)
     end
@@ -148,7 +117,6 @@ function pa.tick(side: number, navi: Object)
     end
     if stats.pa_ticks == 0 and stats.pa_uses == 0 then
         s.pa_pressed = false
-        navi.ticked = false
         return
     end
     local buffered = s.pa_pressed

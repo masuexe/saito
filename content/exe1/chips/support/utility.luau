@@ -2,7 +2,10 @@
 -- Dim09_Repair (AREE 08098D58) and Dim0F_Invis (08099114) share a 60f hold.
 local dimming = require("@exelib/dimming")
 local REPAIR = asset.sound("steal-land")
-local INVIS = asset.sound("invisible")
+local stealth = require("../../lib/stealth")
+local iron = require("../../lib/iron_body")
+local INTERRUPT = asset.sound("interrupt")
+local BREAK = new.effect { id = "support/interrupt", sprite = asset.sprite("interrupt"), anim = 0, palette = 0, steps = 60 }
 
 local function mend(side: number)
     -- RepairPanels uses the original 3x3 home area even after Steal.
@@ -15,7 +18,7 @@ local function mend(side: number)
     battle.play_sound(REPAIR)
 end
 
-local function controller(id: string, apply: (Object) -> ()): (Object, DimmingChipSpec) -> Object?
+local function controller(id: string, apply: (Object) -> (), hold: number?): (Object, DimmingChipSpec) -> Object?
     local kind = new.kind {
         id = "support/" .. id,
         pool = "effect",
@@ -27,7 +30,7 @@ local function controller(id: string, apply: (Object) -> ()): (Object, DimmingCh
                     if user and user.active and user.hp > 0 then
                         apply(user)
                     end
-                    me.timer = 60
+                    me.timer = hold or 60
                     me.phase_init = 4
                 end
                 me.timer -= 1
@@ -44,13 +47,38 @@ end
 
 local function invis(id: string, ticks: number): (Object, DimmingChipSpec) -> Object?
     return controller(id, function(user: Object)
-        user:set_status_timer("flash", ticks)
-        user:set_status("invisible", true)
-        battle.play_sound(INVIS)
+        stealth.invis(user, ticks)
     end)
 end
 
+-- Dim1C invalidates the opponent's remaining picks. A running attack
+-- has already been copied out of the hand and is allowed to finish.
+local function interrupt(user: Object)
+    local side = 1 - user.alliance
+    local target = battle.player(side)
+    if not target or not target.active then
+        return
+    end
+    for i = battle.hand_cursor(side), 9 do
+        if battle.hand_entry(side, i, "chip") then
+            battle.set_hand_entry(side, i, "chip", nil)
+            battle.set_hand_entry(side, i, "damage", 0)
+            battle.set_hand_entry(side, i, "attack_bonus", 0)
+            battle.set_hand_entry(side, i, "charge_bonus", 0)
+        end
+    end
+    target.chips_held = 0
+    target:set_request("chip", false)
+    battle.set_hud("chip_window", false, side)
+    battle.effect(target.pos, BREAK, side)
+    battle.play_sound(INTERRUPT)
+end
+
 return {
+    interupt = controller("interupt", interrupt, 90),
+    ironbody = controller("ironbody", iron.apply),
+    dropdown = controller("dropdown", stealth.dropdown),
+    popup = controller("popup", stealth.popup),
     repair = controller("repair", function(user: Object)
         mend(user.alliance)
     end),

@@ -1,8 +1,10 @@
 --!strict
 -- EXE1 support chips: Recov10..300, Steal, Escape, SloGauge, FstGauge and shields.
 
+local terrain = require("@self/field")
 local utility = require("@self/utility")
 local metguard = require("@self/metguard")
+local iron_shield = require("@self/iron_shield")
 local grab = require("../lib/grab")
 local gauge_speed = require("../lib/gauge_speed")
 local barriers = require("../lib/barriers")
@@ -112,6 +114,14 @@ local function shield(b: Barrier, codes: { string }, rarity: number, elem: strin
 end
 
 return {
+    ["x-panel1"] = terrain.single,
+    ["x-panel3"] = terrain.wide,
+    geddon1 = support({ "F", "H", "J", "L", "N" }, 2, "null", "null", terrain.crack),
+    geddon2 = support({ "A", "B", "E", "I", "K" }, 3, "null", "null", terrain.break_all),
+    interupt = support({ "F", "H", "J", "L", "N" }, 2, "null", "null", utility.interupt),
+    ironbody = support({ "C", "D", "L", "Q", "R" }, 1, "null", "null", utility.ironbody),
+    dropdown = support({ "A", "B", "O", "R", "T" }, 4, "null", "invisible", utility.dropdown),
+    popup = support({ "C", "D", "H", "K", "N" }, 4, "null", "invisible", utility.popup),
     recov10 = recovery(10, 0),
     recov30 = recovery(30, 0),
     recov50 = recovery(50, 0),
@@ -120,6 +130,10 @@ return {
     recov150 = recovery(150, 1),
     recov200 = recovery(200, 2),
     recov300 = recovery(300, 3),
+    ironshld = {
+        codes = { "A", "B", "O", "R", "T" }, element = "null", family = "null",
+        class = "standard", rarity = 1, damage = 0, flags = {}, action = iron_shield,
+    } :: ChipSpec,
     metguard = {
         codes = { "A", "C", "E", "G", "L" }, element = "null", family = "null",
         class = "standard", rarity = 0, mb = 0, damage = 0, hit_param = 0,

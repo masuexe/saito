@@ -198,3 +198,235 @@ fn ringzap_swings_for_one_two_or_three_turns_when_it_misses() {
         assert_eq!(b.objects.get(b.player(1).unwrap()).hp, 1000);
     }
 }
+
+#[test]
+fn panel_out_and_geddon_obey_range_and_occupancy() {
+    for side in 0..2 {
+        for (chip, wide) in [("x-panel1", false), ("x-panel3", true)] {
+            for close in [false, true] {
+                let mut b = deal(chip, side);
+                if close {
+                    approach(&mut b);
+                }
+                let victim = b.player(1 - side as u8).unwrap();
+                advance(&mut b, side, keys::A, 60);
+                assert_eq!(
+                    b.objects.get(victim).hp,
+                    if close { 990 } else { 1000 },
+                    "{chip}"
+                );
+                let x = if close { [4, 3][side] } else { [3, 4][side] };
+                for y in 1..=3 {
+                    let broken = if y == 2 { !close } else { wide };
+                    let roles = &b.content.rules().panels.roles;
+                    let expected = if broken { roles.broken } else { roles.normal };
+                    assert_eq!(
+                        b.field.panel(x, y).unwrap().kind,
+                        expected,
+                        "{chip} {x} {y}"
+                    );
+                }
+            }
+        }
+        for chip in ["geddon1", "geddon2"] {
+            let mut b = deal(chip, side);
+            b.set_panel_type(1, 2, b.content.rules().panels.roles.cracked);
+            b.set_panel_type(6, 3, b.content.rules().panels.roles.broken);
+            advance(&mut b, side, keys::A, 350);
+            assert!(!b.is_dimmed());
+            let roles = &b.content.rules().panels.roles;
+            for y in 1..=3 {
+                for x in 1..=6 {
+                    let expected = if (x, y) == (6, 3) {
+                        roles.broken
+                    } else if chip == "geddon1" {
+                        roles.cracked
+                    } else if y == 2 && (x == 2 || x == 5) {
+                        roles.normal
+                    } else {
+                        roles.broken
+                    };
+                    assert_eq!(
+                        b.field.panel(x, y).unwrap().kind,
+                        expected,
+                        "{chip} {x} {y}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn buster_overrides_repeat_on_press_without_using_the_hand() {
+    use saito_battle::collision::f1;
+    for side in 0..2 {
+        for (chip, damage) in [
+            ("bstrbomb", 50),
+            ("bstrswrd", 80),
+            ("bstrpnch", 60),
+            ("bstrgard", 0),
+        ] {
+            let mut b = shield_fight(side, chip);
+            let user = b.player(side as u8).unwrap();
+            let victim = b.player(1 - side as u8).unwrap();
+            if chip == "bstrswrd" || chip == "bstrpnch" {
+                approach(&mut b);
+            }
+            let c = b.content.clone();
+            let cannon = ids::chip(&c, "exe1", "cannon").unwrap();
+            chip_battle::inject_chip(&mut b, &c, side, cannon);
+            for n in 1..=2 {
+                for _ in 0..75 {
+                    fight_tick_on_side(&mut b, side, keys::B);
+                }
+                if chip == "bstrgard" {
+                    let coll = b.objects.get(user).collision.unwrap();
+                    assert_ne!(b.collision.get(coll).f1 & f1::GUARD, 0);
+                }
+                advance(&mut b, side, 0, 60);
+                assert_eq!(
+                    b.objects.get(victim).hp,
+                    1000 - damage * n,
+                    "{chip} {side} use {n}"
+                );
+                assert_eq!(b.hands[side].ids[0], Some(cannon));
+                if chip == "bstrpnch" {
+                    advance(&mut b, 1 - side, keys::RIGHT, 20);
+                }
+            }
+            play_chip(&mut b, side, "bstrbomb", 200);
+            assert_eq!(b.objects.get(user).hp, 1000);
+        }
+    }
+}
+
+#[test]
+fn interrupt_removes_only_the_other_sides_unspent_chips() {
+    for side in 0..2 {
+        let mut b = deal("interupt", side);
+        let victim = b.player(1 - side as u8).unwrap();
+        let cannon = ids::chip(&b.content, "exe1", "cannon").unwrap();
+        b.hands[side].ids[1] = Some(cannon);
+        for i in 0..5 {
+            b.hands[1 - side].ids[i] = Some(cannon);
+            b.hands[1 - side].damage[i] = 40;
+        }
+        b.objects.get_mut(victim).chips_held = 5;
+        advance(&mut b, side, keys::A, 200);
+        assert!(b.hands[1 - side].ids.iter().all(Option::is_none));
+        assert!(b.hands[1 - side].damage.iter().all(|&d| d == 0));
+        assert_eq!(b.objects.get(victim).chips_held, 0);
+        assert_eq!(b.hands[side].ids[1], Some(cannon));
+    }
+}
+
+#[test]
+fn iron_body_rounds_up_prevents_flinch_and_grants_invis_on_expiry() {
+    use saito_battle::collision::{f1, timer};
+    for side in 0..2 {
+        let mut b = shield_fight(side, "ironbody");
+        let user = b.player(side as u8).unwrap();
+        let coll = b.objects.get(user).collision.unwrap();
+        assert_ne!(b.collision.get(coll).f1 & f1::IRON_BODY, 0);
+        assert_eq!(b.objects.sprite(user).look.palette, 3 + side as u8 * 4);
+        play_chip(&mut b, 1 - side, "minibomb", 1);
+        for _ in 0..120 {
+            fight_tick(&mut b, 0);
+            assert_eq!(b.collision.get(coll).f1 & f1::FLINCHING, 0);
+        }
+        assert_eq!(b.objects.get(user).hp, 993);
+        for _ in 0..1800 {
+            fight_tick(&mut b, 0);
+            if b.collision.get(coll).f1 & f1::IRON_BODY == 0 {
+                break;
+            }
+        }
+        assert_eq!(b.collision.get(coll).f1 & f1::IRON_BODY, 0);
+        assert_ne!(b.collision.get(coll).f1 & f1::INVISIBLE, 0);
+        assert!((59..=60).contains(&b.collision.get(coll).status_timers[timer::FLASH]));
+        advance(&mut b, side, 0, 65);
+        assert_eq!(b.collision.get(coll).f1 & f1::INVISIBLE, 0);
+    }
+}
+
+#[test]
+fn stealth_states_clear_on_custom_and_only_popup_returns_after_attacking() {
+    use saito_battle::collision::f1;
+    for side in 0..2 {
+        for (chip, flag) in [("dropdown", f1::INVISIBLE), ("popup", f1::SUBMERGED)] {
+            let mut b = shield_fight(side, chip);
+            let user = b.player(side as u8).unwrap();
+            let coll = b.objects.get(user).collision.unwrap();
+            play_chip(&mut b, 1 - side, "cannon", 100);
+            assert_eq!(b.objects.get(user).hp, 1000, "{chip}");
+            assert_ne!(b.collision.get(coll).f1 & flag, 0);
+            let mut custom = b.clone();
+            open_next_custom_turn(&mut custom);
+            assert_eq!(custom.collision.get(coll).f1 & flag, 0);
+            play_chip(&mut b, side, "cannon", 9);
+            assert_eq!(b.collision.get(coll).f1 & flag, 0, "{chip} firing");
+            advance(&mut b, side, 0, 80);
+            assert_eq!(b.collision.get(coll).f1 & flag != 0, chip == "popup");
+            play_chip(&mut b, 1 - side, "cannon", 100);
+            assert_eq!(
+                b.objects.get(user).hp,
+                if chip == "popup" { 1000 } else { 960 }
+            );
+        }
+    }
+}
+
+#[test]
+fn iron_shield_reflects_a_blocked_shot_then_releases_guard() {
+    use saito_battle::collision::f1;
+    for side in 0..2 {
+        let mut b = deal("ironshld", side);
+        let user = b.player(side as u8).unwrap();
+        let coll = b.objects.get(user).collision.unwrap();
+        for t in 0..70 {
+            let mut input = [PlayerTick::default(), PlayerTick::default()];
+            input[side].held = keys::A;
+            input[1 - side].held = if t == 20 { keys::B } else { 0 };
+            b.tick(&input, TickEvents::default());
+        }
+        assert_eq!(b.objects.get(user).hp, 1000);
+        assert_eq!(b.objects.get(b.player(1 - side as u8).unwrap()).hp, 900);
+        assert_eq!(b.collision.get(coll).f1 & f1::GUARD, 0);
+    }
+}
+
+#[test]
+fn buster_install_survives_custom_with_every_armor_and_can_be_replaced() {
+    let c = exe1();
+    let builds = Builds::of(&c, "exe1").unwrap();
+    let base = builds.new_build(&c, "").unwrap();
+    for armor in ["normal", "heat", "aqua", "wood"] {
+        let mut source = base.clone();
+        builds.take_preset(&c, &mut source, "armor", armor).unwrap();
+        let mut b = start_fight_with_chip(&c, &source, &base, "bstrbomb");
+        let enemy = b.player(1).unwrap();
+        advance(&mut b, 0, keys::A, 180);
+        open_next_custom_turn(&mut b);
+        confirm_into_fight(&mut b, &[]);
+        advance(&mut b, 0, keys::B, 130);
+        assert_eq!(b.objects.get(enemy).hp, 950, "after Custom in {armor}");
+        play_chip(&mut b, 0, "bstrswrd", 180);
+        approach(&mut b);
+        advance(&mut b, 0, keys::B, 120);
+        assert_eq!(b.objects.get(enemy).hp, 870, "after replacing in {armor}");
+        play_chip(&mut b, 0, "ironbody", 180);
+        play_chip(&mut b, 1, "minibomb", 120);
+        // MiniBomb lands three ahead. Move back out to that distance.
+        let user = b.player(0).unwrap();
+        assert_eq!(b.objects.get(user).hp, 1000);
+        advance(&mut b, 0, keys::LEFT, 16);
+        advance(&mut b, 1, keys::LEFT, 16);
+        play_chip(&mut b, 1, "minibomb", 120);
+        assert_eq!(
+            b.objects.get(user).hp,
+            if armor == "normal" { 993 } else { 996 },
+            "{armor}"
+        );
+    }
+}
