@@ -2,7 +2,7 @@
 # - Isolated from Stable: independent Windows packId (`saito-canary`), Android applicationId (`top.exessrhub.saito.canary`),
 #   distinct Canary icon (`docs/logo/saito-canary-icon.png`), separate data dirs with automatic Stable ROM/build import,
 #   and isolated `<minor>-canary` netplay lobby line.
-# - Published to Cloudflare R2 (`https://releases.saito.exessrhub.top/canary/`) for direct domestic access and to a
+# - Published to Cloudflare R2 (`https://releases.saito.exessrhub.top/canary/index.html`) for direct domestic access and to a
 #   rolling GitHub pre-release tag (`canary`, never marked Latest) as fallback.
 name: Canary
 
@@ -387,7 +387,7 @@ jobs:
           git tag -f canary "$GITHUB_SHA"
           git push --force origin refs/tags/canary
 
-          notes="Rolling Canary build \`v${VERSION}\` (\`${SHORT_SHA}\`) — ${SUMMARY}"$'\n\n'"Domestic direct mirror: https://releases.saito.exessrhub.top/canary/"
+          notes="Rolling Canary build \`v${VERSION}\` (\`${SHORT_SHA}\`) — ${SUMMARY}"$'\n\n'"Domestic direct mirror: https://releases.saito.exessrhub.top/canary/index.html"
           if gh release view canary --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Clean stale .nupkg files so the rolling prerelease stays compact.
             for old in $(gh release view canary --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name | select(endswith(".nupkg"))'); do
