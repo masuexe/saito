@@ -72,12 +72,18 @@ pub enum Step {
 /// A game, loaded: its content, sound and font, and its graphics by language.
 pub struct Ready {
     pub loaded: Loaded,
+    // Derived from the immutable banks in this load, independent of language.
+    tracks: std::cell::OnceCell<Vec<saito_frontend::game::CatalogTrack>>,
     graphics: std::cell::RefCell<HashMap<String, Graphics>>,
     /// The window's thread has the content's runtime: battles are made and builds checked without a wait.
     runtime: std::cell::Cell<bool>,
 }
 
 impl Ready {
+    pub fn catalog_tracks(&self) -> &[saito_frontend::game::CatalogTrack] {
+        self.tracks.get_or_init(|| self.loaded.catalog_tracks())
+    }
+
     pub fn content(&self) -> &Arc<Content> {
         &self.loaded.game.content
     }
@@ -677,7 +683,7 @@ impl Games {
             .map(|(id, loaded)| Entry {
                 id: id.to_string(),
                 content: loaded.game.dir.clone(),
-                state: State::Ready(Rc::new(Ready { loaded, graphics: Default::default(), runtime: false.into() })),
+                state: State::Ready(Rc::new(Ready { loaded, tracks: Default::default(), graphics: Default::default(), runtime: false.into() })),
                 recipe: None,
                 read: None,
             })
@@ -838,7 +844,7 @@ impl Games {
             Step::Progress(p) => State::Loading(p),
             Step::Done(Ok(done)) => {
                 let (loaded, other) = *done;
-                State::Ready(Rc::new(Ready { loaded, graphics: std::cell::RefCell::new(other.into_iter().collect()), runtime: false.into() }))
+                State::Ready(Rc::new(Ready { loaded, tracks: Default::default(), graphics: std::cell::RefCell::new(other.into_iter().collect()), runtime: false.into() }))
             }
             Step::Done(Err(why)) => {
                 crate::errors::log(&format!("loading {} from {}", entry.id, dir.display()), &why);
@@ -964,7 +970,7 @@ impl Games {
             Step::Progress(p) => State::Loading(p),
             Step::Done(Ok(done)) => {
                 let (loaded, other) = *done;
-                State::Ready(Rc::new(Ready { loaded, graphics: std::cell::RefCell::new(other.into_iter().collect()), runtime: false.into() }))
+                State::Ready(Rc::new(Ready { loaded, tracks: Default::default(), graphics: std::cell::RefCell::new(other.into_iter().collect()), runtime: false.into() }))
             }
             Step::Done(Err(why)) => {
                 crate::errors::log(&format!("loading {id}"), &why);

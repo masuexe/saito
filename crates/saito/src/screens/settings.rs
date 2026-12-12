@@ -950,6 +950,22 @@ fn step_ui_color(shell: &mut Shell, by: i32) {
     shell.apply_ui_color_settings(None, true);
 }
 
+/// A track change only affects these labels. Avoid re-reading ABD history,
+/// probing ROMs and enumerating input devices for each left/right press.
+fn show_menu_bgm(shell: &Shell) {
+    let ui = shell.ui();
+    let view = ui.global::<SettingsView>();
+    let active_game = shell.game().unwrap_or(DEFAULT_GAME);
+    view.set_menu_bgm_game(Shell::game_name(active_game).into());
+    view.set_menu_bgm(
+        shell.settings.menu_bgm_for(active_game)
+            .and_then(crate::music::parse_track_key)
+            .map(|(g, song)| crate::music::track_full_name(g, song))
+            .unwrap_or_default()
+            .into(),
+    );
+}
+
 /// What the settings' controls show of the settings (`SettingsView`), and the bindings as `binding` asks.
 pub fn show_values(shell: &Shell, binding: &Binding) {
     let ui = shell.ui();
@@ -1039,15 +1055,7 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
         view.invoke_music_favorites_count(fav_count as i32)
     });
     view.set_favorite_battle_bgm(s.favorite_battle_bgm.as_index() as i32);
-    let active_game = shell.game().unwrap_or(DEFAULT_GAME);
-    view.set_menu_bgm_game(Shell::game_name(active_game).into());
-    view.set_menu_bgm(
-        s.menu_bgm_for(active_game)
-            .and_then(crate::music::parse_track_key)
-            .map(|(g, song)| crate::music::track_full_name(g, song))
-            .unwrap_or_default()
-            .into(),
-    );
+    show_menu_bgm(shell);
     view.set_mic_supported(saito_audio::MicMonitor::is_supported());
     view.set_mic_shout_enabled(s.mic_shout_enabled);
     view.set_mic_sensitivity((s.mic_sensitivity * 100.0).round().clamp(25.0, 400.0) as i32);
@@ -1340,6 +1348,9 @@ pub struct Settings {
     about: about::About,
     /// Music library & favorites, shown in the page's place while it is open (`S-135`).
     music: music::MusicLibrary,
+    /// The exact choices shown to the user. Other games may finish loading
+    /// while the picker is open, shifting indices in the current catalog.
+    menu_bgm_picker: Option<(String, Vec<Option<String>>)>,
     /// Interactive virtual touch pad layout editor, shown in the page's place while it is open.
     touch_editor: bool,
     /// Target `IP:port` entered for manual nearby transfer.
@@ -1601,7 +1612,7 @@ impl Settings {
             .collect()
     }
 
-    fn pick_menu_bgm(&self, shell: &mut Shell, id: &str) {
+    fn pick_menu_bgm(&mut self, shell: &mut Shell, id: &str) {
         let options = Self::menu_bgm_options(shell);
         let default_label = shell.ui().global::<SettingsView>().get_menu_bgm_default().to_string();
         let labels: Vec<String> = options
@@ -1614,17 +1625,20 @@ impl Settings {
         let active_game = shell.game().unwrap_or(DEFAULT_GAME);
         let cur = shell.settings.menu_bgm_for(active_game);
         let chosen = options.iter().position(|o| o.as_deref() == cur).unwrap_or(0);
+        self.menu_bgm_picker = Some((active_game.to_owned(), options));
         shell.pick(id, 0, labels, chosen);
     }
 
     fn set_menu_bgm_choice(&mut self, shell: &mut Shell, choice: i32) {
-        let options = Self::menu_bgm_options(shell);
-        let active_game = shell.game().unwrap_or(DEFAULT_GAME).to_string();
-        if let Some(picked) = options.get(choice.max(0) as usize) {
+        let Some((active_game, options)) = self.menu_bgm_picker.take() else { return };
+        if active_game != shell.game().unwrap_or(DEFAULT_GAME) {
+            return;
+        }
+        if let Some(picked) = options.get(choice as usize) {
             shell.settings.set_menu_bgm_for(&active_game, picked.clone());
             shell.save_settings();
             shell.sync_menu_bgm();
-            self.show(shell);
+            show_menu_bgm(shell);
         }
     }
 
@@ -1637,7 +1651,7 @@ impl Settings {
         shell.settings.set_menu_bgm_for(&active_game, options[next].clone());
         shell.save_settings();
         shell.sync_menu_bgm();
-        self.show(shell);
+        show_menu_bgm(shell);
     }
 
     fn set_favorite_battle_bgm(&mut self, shell: &mut Shell, mode: FavoriteBgmMode) {
