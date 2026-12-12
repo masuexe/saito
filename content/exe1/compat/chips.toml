@@ -135,6 +135,9 @@
 "gutsman" = { id = 0x0a3, name = "GutsMan", codes = ["G"], element = "null", power = 40, rarity = 2, class = "navi", family = 16, subfamily = 9, library = 131, flags = 0x01 }
 "gutsman2" = { id = 0x0a4, name = "GutsMan2", codes = ["G"], element = "null", power = 70, rarity = 3, class = "navi", family = 16, subfamily = 10, library = 132, flags = 0x01 }
 "gutsman3" = { id = 0x0a5, name = "GutsMan3", codes = ["G"], element = "null", power = 100, rarity = 4, class = "navi", family = 16, subfamily = 11, library = 133, flags = 0x01 }
+"protoman" = { id = 0x0a6, name = "ProtoMan", codes = ["B"], element = "null", power = 140, rarity = 2, class = "navi", family = 16, subfamily = 27, library = 134, flags = 0x01 }
+"protoman2" = { id = 0x0a7, name = "ProtoMn2", codes = ["B"], element = "null", power = 160, rarity = 3, class = "navi", family = 16, subfamily = 28, library = 135, flags = 0x01 }
+"protoman3" = { id = 0x0a8, name = "ProtoMn3", codes = ["B"], element = "null", power = 180, rarity = 4, class = "navi", family = 16, subfamily = 29, library = 136, flags = 0x01 }
 "woodman" = { id = 0x0a9, name = "WoodMan", codes = ["W"], element = "wood", power = 60, rarity = 2, class = "navi", family = 16, subfamily = 0, library = 161, flags = 0x01 }
 "woodman2" = { id = 0x0aa, name = "WoodMan2", codes = ["W"], element = "wood", power = 80, rarity = 3, class = "navi", family = 16, subfamily = 1, library = 162, flags = 0x01 }
 "woodman3" = { id = 0x0ab, name = "WoodMan3", codes = ["W"], element = "wood", power = 100, rarity = 4, class = "navi", family = 16, subfamily = 2, library = 163, flags = 0x01 }
@@ -153,6 +156,12 @@
 "skullman" = { id = 0x0b8, name = "SkullMan", codes = ["S"], element = "null", power = 150, rarity = 2, class = "navi", family = 16, subfamily = 18, library = 164, flags = 0x01 }
 "skullman2" = { id = 0x0b9, name = "SkullMn2", codes = ["S"], element = "null", power = 180, rarity = 3, class = "navi", family = 16, subfamily = 19, library = 165, flags = 0x01 }
 "skullman3" = { id = 0x0ba, name = "SkullMn3", codes = ["S"], element = "null", power = 210, rarity = 4, class = "navi", family = 16, subfamily = 20, library = 166, flags = 0x01 }
+"colorman" = { id = 0x0bb, name = "ColorMan", codes = ["C"], element = "null", power = 90, rarity = 2, class = "navi", family = 16, subfamily = 24, library = 149, flags = 0x01 }
+"colorman2" = { id = 0x0bc, name = "ColorMn2", codes = ["C"], element = "null", power = 110, rarity = 3, class = "navi", family = 16, subfamily = 25, library = 150, flags = 0x01 }
+"colorman3" = { id = 0x0bd, name = "ColorMn3", codes = ["C"], element = "null", power = 130, rarity = 4, class = "navi", family = 16, subfamily = 26, library = 151, flags = 0x01 }
+"sharkman" = { id = 0x0c1, name = "SharkMan", codes = ["S"], element = "aqua", power = 90, rarity = 2, class = "navi", family = 16, subfamily = 30, library = 167, flags = 0x01 }
+"sharkman2" = { id = 0x0c2, name = "SharkMn2", codes = ["S"], element = "aqua", power = 110, rarity = 3, class = "navi", family = 16, subfamily = 31, library = 168, flags = 0x01 }
+"sharkman3" = { id = 0x0c3, name = "SharkMn3", codes = ["S"], element = "aqua", power = 130, rarity = 4, class = "navi", family = 16, subfamily = 32, library = 169, flags = 0x01 }
 "elecman" = { id = 0x0c4, name = "ElecMan", codes = ["E"], element = "elec", power = 90, rarity = 2, class = "navi", family = 16, subfamily = 33, library = 152, flags = 0x01 }
 "elecman2" = { id = 0x0c5, name = "ElecMan2", codes = ["E"], element = "elec", power = 120, rarity = 3, class = "navi", family = 16, subfamily = 34, library = 153, flags = 0x01 }
 "elecman3" = { id = 0x0c6, name = "ElecMan3", codes = ["E"], element = "elec", power = 150, rarity = 4, class = "navi", family = 16, subfamily = 35, library = 154, flags = 0x01 }

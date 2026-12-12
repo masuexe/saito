@@ -97,6 +97,11 @@ stoneman = "00-3a"
 boulder = "00-8a"
 skullman = "00-46"
 skull = "00-a2"
+colorman = "00-47"
+color-ball = "00-a5"
+protoman = "00-48"
+sharkman = "00-59"
+splash = "00-a8"
 
 [sounds]
 title-screen = 0x00

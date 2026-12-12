@@ -996,3 +996,48 @@ description = "A giant skull drops on the target"
 name = "SkullMn3"
 long_name = "SkullManV3"
 description = "A giant skull drops on the target"
+
+[chips.protoman]
+name = "ProtoMan"
+long_name = "ProtoMan"
+description = "Warps in and slashes the enemy column"
+
+[chips.protoman2]
+name = "ProtoMn2"
+long_name = "ProtoManV2"
+description = "Warps in and slashes the enemy column"
+
+[chips.protoman3]
+name = "ProtoMn3"
+long_name = "ProtoManV3"
+description = "Warps in and slashes the enemy column"
+
+[chips.colorman]
+name = "ColorMan"
+long_name = "ColorMan"
+description = "Fire on the top row and water below"
+
+[chips.colorman2]
+name = "ColorMn2"
+long_name = "ColorManV2"
+description = "Fire on the top row and water below"
+
+[chips.colorman3]
+name = "ColorMn3"
+long_name = "ColorManV3"
+description = "Fire on the top row and water below"
+
+[chips.sharkman]
+name = "SharkMan"
+long_name = "SharkMan"
+description = "Fins race along intact rows"
+
+[chips.sharkman2]
+name = "SharkMn2"
+long_name = "SharkManV2"
+description = "Fins race along intact rows"
+
+[chips.sharkman3]
+name = "SharkMn3"
+long_name = "SharkManV3"
+description = "Fins race along intact rows"
