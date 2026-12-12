@@ -388,12 +388,19 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     // walked.
     add(
         SETTLE,
-        Box::new(|_, app, _| app.borrow_mut().shell.hold_loading = Some(0.62)),
+        Box::new(|ui, app, _| {
+            app.borrow_mut().shell.hold_loading = Some(0.62);
+            // The real first load has finished. Exercise a long startup tip in each language.
+            ui.global::<saito_ui::Shell>().set_startup_tip_index(1);
+        }),
     );
     shot(&mut add, "loading", Pair::None);
     add(
         SETTLE,
-        Box::new(|_, app, _| app.borrow_mut().shell.hold_loading = None),
+        Box::new(|ui, app, _| {
+            app.borrow_mut().shell.hold_loading = None;
+            ui.global::<saito_ui::Shell>().set_startup_tip_index(-1);
+        }),
     );
 
     // No game, the Legacy Collection not found (the pass reads no ROMs, so it is set on the view, the loading screen

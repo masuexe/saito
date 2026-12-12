@@ -259,6 +259,18 @@ export global Shell {
     // The selected game isn't loaded: the bar, in place of the screen.
     in property <bool> loading;
     in property <float> loading-progress;
+    // A single pick for the first load. Later game switches use the same screen without a tip.
+    in property <int> startup-tip-index: -1;
+    out property <[string]> startup-tips: root.canary ? [
+        @tr("How did AquaBlade hit me with lightning?"),
+        @tr("Why did the game freeze when the dog head blasted someone?"),
+        @tr("How come your AntiDmg works like it does in EXE4, 5 and 6?"),
+        @tr("The text in Settings is spilling out of its box again!"),
+    ] : [
+        @tr("ElementMan cycles through Fire, Aqua, Elec and Wood in that order."),
+        @tr("Charged Invisibility triggers Rush Support in EXE6 but not in EXE5."),
+        @tr("Did you know AreaGrab can deal 10 damage?"),
+    ];
     // `downloading`: its content is being downloaded first (the app has none of it yet), and the bar is that.
     in property <bool> downloading;
     // No game can be played: what is missing is the Legacy Collection, whose folder can be chosen; or, with

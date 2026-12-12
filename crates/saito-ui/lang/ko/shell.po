@@ -58,6 +58,27 @@ msgstr "게임 전환"
 
 # ---- Loading ----
 
+msgid "How did AquaBlade hit me with lightning?"
+msgstr "아쿠아 블레이드에서 웬 번개야?"
+
+msgid "Why did the game freeze when the dog head blasted someone?"
+msgstr "개 머리가 불을 뿜어서 상대를 쓰러뜨렸는데 게임이 왜 멈춰?"
+
+msgid "How come your AntiDmg works like it does in EXE4, 5 and 6?"
+msgstr "네 카와리미는 왜 EXE 4·5·6이랑 똑같아?"
+
+msgid "The text in Settings is spilling out of its box again!"
+msgstr "설정 글자가 또 또 또 칸 밖으로 튀어나왔어!"
+
+msgid "ElementMan cycles through Fire, Aqua, Elec and Wood in that order."
+msgstr "엘리먼트맨의 속성은 불 → 물 → 전기 → 나무 순서로 바뀌어!"
+
+msgid "Charged Invisibility triggers Rush Support in EXE6 but not in EXE5."
+msgstr "차지로 인비지블이 되면 EXE6에서는 러시 서포트가 발동하지만 EXE5에서는 발동하지 않아!"
+
+msgid "Did you know AreaGrab can deal 10 damage?"
+msgstr "에어리어 스틸로 10 대미지를 줄 수 있다는 거 알아?"
+
 msgid "Loading {}"
 msgstr "{} 불러오는 중"
 

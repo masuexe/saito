@@ -24,7 +24,7 @@ use saito_updater::Status;
 use i_slint_backend_winit::WinitWindowAccessor;
 use i_slint_backend_winit::winit::event::{ElementState, KeyEvent, MouseButton, TouchPhase};
 use i_slint_backend_winit::winit::keyboard::{KeyCode, PhysicalKey};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -1664,6 +1664,10 @@ impl App {
         let ui = self.shell.ui();
         let shell = ui.global::<saito_ui::Shell>();
         shell.set_canary(crate::canary::IS_CANARY);
+        // Pick once, independently of battle RNG. Keep screenshot runs reproducible.
+        let seed = if self.shell.still { 0 } else { screens::menu::clock_seed() };
+        let tip = saito_match::pick::Picks::new(seed).below(shell.get_startup_tips().row_count());
+        shell.set_startup_tip_index(tip as i32);
         shell.set_version(crate::canary::display_version().into());
         shell.set_player(self.shell.settings.name.as_str().into());
         shell.set_landscape_pad(self.shell.settings.landscape_touch_pad);
@@ -3174,6 +3178,7 @@ impl App {
                 shell.set_loading(false);
                 shell.set_loading_progress(1.0);
                 if self.shell.announced.as_deref() != Some(id.as_str()) {
+                    shell.set_startup_tip_index(-1);
                     let ready = ready.clone();
                     self.shell.announced = Some(id.clone());
                     self.shell.sound.use_game(&id, &ready.loaded);

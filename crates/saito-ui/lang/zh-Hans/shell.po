@@ -58,6 +58,27 @@ msgstr "切换游戏"
 
 # ---- Loading ----
 
+msgid "How did AquaBlade hit me with lightning?"
+msgstr "什么叫水刃出电光"
+
+msgid "Why did the game freeze when the dog head blasted someone?"
+msgstr "狗头喷死人游戏咋就卡死了"
+
+msgid "How come your AntiDmg works like it does in EXE4, 5 and 6?"
+msgstr "你的替身怎么跟456的一样"
+
+msgid "The text in Settings is spilling out of its box again!"
+msgstr "选项里的字又双叒叕出框辣"
+
+msgid "ElementMan cycles through Fire, Aqua, Elec and Wood in that order."
+msgstr "元素人的属性切换顺序是火水电木喔"
+
+msgid "Charged Invisibility triggers Rush Support in EXE6 but not in EXE5."
+msgstr "EXE6的集气隐身会触发莱西支援，EXE5的则不会"
+
+msgid "Did you know AreaGrab can deal 10 damage?"
+msgstr "你知道么，区域窃取可以造成十点伤害哟"
+
 msgid "Loading {}"
 msgstr "正在加载 {}"
 # A game's content being downloaded (the app has none of it yet): {} is the game, as the header shows it.
