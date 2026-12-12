@@ -479,12 +479,9 @@ pub struct Viewer {
     speed: Speed,
     clock: Clock,
     live: LiveBuffer,
-    /// Active continuous live playback rate (`0.94..=1.06`, `1.0` outside live pacing).
-    live_rate: f64,
-    /// Fractional sample read phases and previous samples for click-free live audio
-    /// rate matching (by channel: side 0, side 1, `BOTH`).
-    live_audio_phase: [f64; 3],
-    live_audio_prev: [[f32; 2]; 3],
+    /// Only the battle clock follows buffer pressure. The sound drivers
+    /// advance in whole frames of real time, including on a skipped video tick.
+    live_audio_clock: Clock,
     /// The sound of the ticks played since the host last took it: each
     /// console's, by side, then both consoles' on one screen's (`BOTH`).
     samples: [Vec<[f32; 2]>; 3],
@@ -717,9 +714,7 @@ impl Viewer {
             speed: Speed::Normal,
             clock: Clock::new(),
             live: LiveBuffer::default(),
-            live_rate: 1.0,
-            live_audio_phase: [0.0; 3],
-            live_audio_prev: [[0.0; 2]; 3],
+            live_audio_clock: Clock::new(),
             samples: Default::default(),
             ticks: Default::default(),
             cues: Vec::new(),
@@ -1040,13 +1035,20 @@ impl Viewer {
     /// - Plays at strict `1.0x` inside the cruise deadband, gently slows down
     ///   (`0.94x..1.0x`) when buffer dips below target to prevent hard stalls,
     ///   and gently speeds up (`1.02x..1.06x`) with hysteresis to drain excess lag.
-    /// - Resamples live audio in lockstep with `live_rate` so the audio output
-    ///   ring never overflows or runs dry during soft pacing.
+    /// - Queues attack and UI sounds on the corresponding simulation tick.
+    ///   Music, effects and voices continue at their native playback rate.
     pub fn advance_live(&mut self, elapsed: Duration) -> u32 {
+        self.advance_live_frame(elapsed).0
+    }
+
+    /// Returns (battle ticks, audio frames). Hosts must drain sound even on
+    /// frames where the adaptive clock did not advance the battle.
+    pub fn advance_live_frame(&mut self, elapsed: Duration) -> (u32, u32) {
         if self.paused || self.session.stopped.is_some() {
             self.clock.rest();
+            self.live_audio_clock.rest();
             self.live.last_rate = 1.0;
-            return 0;
+            return (0, 0);
         }
         let ended = self.live_ended();
         if self.live.started && !ended {
@@ -1064,6 +1066,7 @@ impl Viewer {
         let ahead = limit.saturating_sub(self.position());
         if ahead == 0 {
             self.clock.rest();
+            self.live_audio_clock.rest();
             self.live.last_rate = 1.0;
             if !ended && !self.live.buffering {
                 self.live.buffering = true;
@@ -1075,13 +1078,14 @@ impl Viewer {
                     self.live.target = (self.live.target + LIVE_BUFFER_ADAPT_STEP).max(floor).min(LIVE_BUFFER_MAX_TARGET);
                 }
             }
-            return 0;
+            return (0, 0);
         }
         if self.live.buffering {
             if !ended && ahead < self.live.resume_threshold() {
                 self.clock.rest();
+                self.live_audio_clock.rest();
                 self.live.last_rate = 1.0;
-                return 0;
+                return (0, 0);
             }
             self.live.buffering = false;
             self.live.speeding_up = false;
@@ -1112,10 +1116,23 @@ impl Viewer {
             }
         };
         self.live.last_rate = factor;
-        self.live_rate = factor;
         let due = self.clock.due(elapsed, factor).min(ahead);
-        let ran = (0..due).take_while(|_| self.run(true)).count() as u32;
-        self.live_rate = 1.0;
+        let audio_due = self.live_audio_clock.due(elapsed, 1.0).min(ahead);
+        let (mut ran, mut played) = (0, 0);
+        // Interleave long host frames so cues stay close to their action.
+        // A second simulation step can enqueue cues without advancing the mixer.
+        for i in 0..due.max(audio_due) {
+            if i < due {
+                if !self.step_battle() {
+                    break;
+                }
+                ran += 1;
+            }
+            if i < audio_due {
+                self.mix_audio(true, Speed::Normal);
+                played += 1;
+            }
+        }
         if ran > 0 {
             self.live.started = true;
             self.live.jitter_peak = (self.live.jitter_peak - ran as f64 * LIVE_JITTER_DECAY_PER_TICK).max(0.0);
@@ -1128,13 +1145,14 @@ impl Viewer {
                 self.live.smooth_ticks = 0;
             }
         }
-        ran
+        (ran, played)
     }
 
     /// Pause, or go on.
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
         self.clock.rest();
+        self.live_audio_clock.rest();
     }
 
     pub fn paused(&self) -> bool {
@@ -1589,6 +1607,15 @@ impl Viewer {
     /// to seek from. False, and nothing runs, at the end or where the
     /// engine stopped.
     fn play(&mut self, heard: bool) -> bool {
+        if !self.step_battle() {
+            return false;
+        }
+        self.mix_audio(heard, self.speed);
+        true
+    }
+
+    /// Consume each tick's cues exactly once, independent of mixer cadence.
+    fn step_battle(&mut self) -> bool {
         if self.at_end() || !self.session.step(PlayerTick::default()) {
             // (The engine stopping is the end of what there is to index.)
             self.whole |= self.session.stopped.is_some();
@@ -1598,7 +1625,6 @@ impl Viewer {
         // again as the replay plays, `Battle::pause_requests`; nobody is
         // asked here: a viewer's pause is its own host's.)
         self.session.pause_requests = [false; 2];
-        let speed = self.speed;
         if self.session.new_round {
             self.renderer.reset();
             for obs in &mut self.ds_voices {
@@ -1628,42 +1654,30 @@ impl Viewer {
                 if k < 2 {
                     self.ds_voices[k].observe(ticked, k as u8, sound);
                 }
-                self.ticks[k].clear();
-                sound.tick(&mut self.ticks[k]);
-            }
-            if heard {
-                let rate = self.live_rate;
-                let resampled = speed == Speed::Normal && (rate - 1.0).abs() >= 1e-6;
-                for side in 0..2 {
-                    if resampled {
-                        hear_live(&self.ticks[side], rate, &mut self.live_audio_phase[side], &mut self.live_audio_prev[side], &mut self.samples[side]);
-                    } else {
-                        hear(&self.ticks[side], speed, &mut self.group[side], &mut self.samples[side]);
-                        if let Some(&last) = self.ticks[side].last() {
-                            self.live_audio_prev[side] = last;
-                        }
-                        self.live_audio_phase[side] = 0.0;
-                    }
-                }
-                if self.both {
-                    let left = self.view as usize & 1;
-                    let both = mixed(&self.ticks[left], &self.ticks[2 + (left ^ 1)]);
-                    if resampled {
-                        hear_live(&both, rate, &mut self.live_audio_phase[BOTH], &mut self.live_audio_prev[BOTH], &mut self.samples[BOTH]);
-                    } else {
-                        hear(&both, speed, &mut self.group[BOTH], &mut self.samples[BOTH]);
-                        if let Some(&last) = both.last() {
-                            self.live_audio_prev[BOTH] = last;
-                        }
-                        self.live_audio_phase[BOTH] = 0.0;
-                    }
-                }
             }
         }
         let here = self.position();
         self.reached = self.reached.max(here);
         self.whole |= here >= self.length;
         true
+    }
+
+    fn mix_audio(&mut self, heard: bool, speed: Speed) {
+        let Some(audio) = &mut self.audio else { return };
+        for (sound, tick) in audio.iter_mut().zip(&mut self.ticks) {
+            tick.clear();
+            sound.tick(tick);
+        }
+        if heard {
+            for side in 0..2 {
+                hear(&self.ticks[side], speed, &mut self.group[side], &mut self.samples[side]);
+            }
+            if self.both {
+                let left = self.view as usize & 1;
+                let both = mixed(&self.ticks[left], &self.ticks[2 + (left ^ 1)]);
+                hear(&both, speed, &mut self.group[BOTH], &mut self.samples[BOTH]);
+            }
+        }
     }
 
     /// Everything the viewer is now, to come back to.
@@ -1755,8 +1769,7 @@ impl Viewer {
     /// the clock starts again from here.
     fn settle(&mut self) {
         self.samples.iter_mut().chain(&mut self.group).for_each(Vec::clear);
-        self.live_audio_phase = [0.0; 3];
-        self.live_audio_prev = [[0.0; 2]; 3];
+        self.live_audio_clock.rest();
         self.clock.rest();
     }
 }
@@ -1827,31 +1840,6 @@ fn hear(tick: &[[f32; 2]], speed: Speed, group: &mut Vec<[f32; 2]>, out: &mut Ve
             group.drain(..whole);
         }
     }
-    if out.len() > MOST_SAMPLES {
-        let over = out.len() - MOST_SAMPLES;
-        out.drain(..over);
-    }
-}
-
-/// Resample one tick's stereo audio by `rate` (e.g. `0.94..=1.06`) during live
-/// soft pacing so wall-clock output stays locked to `saito_audio::SAMPLE_RATE`
-/// without overflowing or starving `saito_audio::Output`.
-fn hear_live(tick: &[[f32; 2]], rate: f64, phase: &mut f64, prev: &mut [f32; 2], out: &mut Vec<[f32; 2]>) {
-    if tick.is_empty() {
-        return;
-    }
-    let len = tick.len() as f64;
-    let mut pos = *phase;
-    while pos < len {
-        let i = pos.floor() as usize;
-        let frac = (pos - i as f64) as f32;
-        let s0 = if i == 0 { *prev } else { tick[i - 1] };
-        let s1 = tick[i];
-        out.push([s0[0] + (s1[0] - s0[0]) * frac, s0[1] + (s1[1] - s0[1]) * frac]);
-        pos += rate;
-    }
-    *phase = pos - len;
-    *prev = *tick.last().expect("non-empty tick");
     if out.len() > MOST_SAMPLES {
         let over = out.len() - MOST_SAMPLES;
         out.drain(..over);
