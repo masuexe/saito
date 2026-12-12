@@ -8,6 +8,11 @@
 "sword" = { id = 0x004, name = "Sword", codes = ["B", "K", "L", "P", "S"], element = "null", power = 80, rarity = 0, class = "standard", family = 3, subfamily = 0, library = 13, flags = 0x01 }
 "wideswrd" = { id = 0x005, name = "WideSwrd", codes = ["C", "K", "M", "N", "S"], element = "null", power = 80, rarity = 0, class = "standard", family = 3, subfamily = 1, library = 14, flags = 0x01 }
 "longswrd" = { id = 0x006, name = "LongSwrd", codes = ["D", "E", "N", "O", "S"], element = "null", power = 80, rarity = 1, class = "standard", family = 3, subfamily = 2, library = 15, flags = 0x01 }
+"spreader" = { id = 0x00a, name = "Spreader", codes = ["H", "I", "J", "K", "L"], element = "null", power = 30, rarity = 1, class = "standard", family = 5, subfamily = 0, library = 6, flags = 0x01 }
+"bubbler" = { id = 0x00b, name = "Bubbler", codes = ["A", "K", "L", "P", "S"], element = "aqua", power = 50, rarity = 0, class = "standard", family = 5, subfamily = 1, library = 7, flags = 0x01 }
+"heater" = { id = 0x00c, name = "Heater", codes = ["C", "F", "G", "K", "O"], element = "fire", power = 70, rarity = 1, class = "standard", family = 5, subfamily = 2, library = 8, flags = 0x01 }
+"shotgun" = { id = 0x00e, name = "Shotgun", codes = ["K", "M", "N", "Q", "R"], element = "null", power = 30, rarity = 0, class = "standard", family = 5, subfamily = 3, library = 4, flags = 0x01 }
+"crossgun" = { id = 0x00f, name = "CrossGun", codes = ["C", "E", "F", "J", "K"], element = "null", power = 30, rarity = 0, class = "standard", family = 5, subfamily = 4, library = 5, flags = 0x01 }
 "firetowr" = { id = 0x013, name = "FireTowr", codes = ["E", "F", "L", "M", "T"], element = "fire", power = 100, rarity = 1, class = "standard", family = 9, subfamily = 0, library = 26, flags = 0x01 }
 "aquatowr" = { id = 0x014, name = "AquaTowr", codes = ["A", "C", "G", "H", "R"], element = "aqua", power = 120, rarity = 1, class = "standard", family = 9, subfamily = 1, library = 27, flags = 0x01 }
 "woodtowr" = { id = 0x015, name = "WoodTowr", codes = ["B", "C", "H", "K", "N"], element = "wood", power = 140, rarity = 1, class = "standard", family = 9, subfamily = 2, library = 28, flags = 0x01 }
@@ -36,8 +41,11 @@
 "z-canon1" = { id = 0x0ca, name = "Z-Canon1", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 0, library = 255, flags = 0x00 }
 "z-canon2" = { id = 0x0cb, name = "Z-Canon2", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 1, library = 255, flags = 0x00 }
 "z-canon3" = { id = 0x0cc, name = "Z-Canon3", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 2, library = 255, flags = 0x00 }
+"z-spread" = { id = 0x0cd, name = "Z-Spread", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 3, library = 255, flags = 0x00 }
 "o-canon1" = { id = 0x0d4, name = "O-Canon1", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 10, library = 255, flags = 0x00 }
 "o-canon2" = { id = 0x0d5, name = "O-Canon2", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 11, library = 255, flags = 0x00 }
 "o-canon3" = { id = 0x0d6, name = "O-Canon3", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 12, library = 255, flags = 0x00 }
+"o-spread" = { id = 0x0d7, name = "O-Spread", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 13, library = 255, flags = 0x00 }
 "b-sword" = { id = 0x0df, name = "B-Sword", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 1, library = 255, flags = 0x00 }
+"pwr-canon" = { id = 0x0e6, name = "PwrCanon", codes = [], element = "null", power = 200, rarity = 0, class = "pa", family = 14, subfamily = 0, library = 255, flags = 0x01 }
 "invalid" = { id = 0x0ef, name = "????", codes = [], element = "null", power = 0, rarity = 0, class = "standard", family = 0, subfamily = 0, library = 255, flags = 0x00 }
