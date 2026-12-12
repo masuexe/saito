@@ -41,7 +41,12 @@ rocket-comp = { name = "火箭电脑" }
 "buster_charge" = "蓄力"
 
 [rulesets]
-unrestricted = "无限制"
+"category.folder" = "芯片"
+"preset.unrestricted" = "无限制"
+"theirs" = "房主的规则"
+
+[stats]
+"navi_chips" = "领航员芯片"
 
 [navis.megaman]
 name = "洛克人"

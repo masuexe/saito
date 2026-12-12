@@ -106,7 +106,7 @@ enum AlignFilter {
 impl AlignFilter {
     fn for_game(game: &str) -> &'static [Self] {
         match game {
-            "exe1" | "exe2" => &[Self::Standard, Self::Navi],
+            "exe1" | "exe2" | oss_compat::ROOT => &[Self::Standard, Self::Navi],
             "exe3" => &[Self::Standard, Self::Mega, Self::Giga, Self::Exe3Dark],
             "exe4" => &[Self::Standard, Self::Mega, Self::Giga, Self::Neutral, Self::Light, Self::Dark],
             "exe5" => &[Self::Standard, Self::Mega, Self::Giga, Self::Neutral, Self::Light, Self::Dark, Self::DarkChip],
@@ -130,7 +130,7 @@ impl AlignFilter {
         let is_dark_flag = record.flags.has(ChipFlags::DARK);
         match self {
             Self::Standard => match game {
-                "exe1" | "exe2" => record.class == ChipClass::Standard && !record.flags.has(ChipFlags::NAVI),
+                "exe1" | "exe2" | oss_compat::ROOT => record.class == ChipClass::Standard && !record.flags.has(ChipFlags::NAVI),
                 _ => record.class == ChipClass::Standard && !is_dark_flag,
             },
             Self::Mega => record.class == ChipClass::Mega && !is_dark_flag,
@@ -832,6 +832,7 @@ impl Folder {
         if let Some(held) = &self.held {
             let tags = stood.tags.map_or(0, |(a, b)| megabytes(a) + megabytes(b));
             view.set_counts(FolderCounts {
+                navi_limit: crate::builds::overview::navi_chip_limit(&draft.kit.game),
                 chips: held.chips as i32,
                 size: held.size as i32,
                 mega: held.mega.used as i32,
@@ -2054,6 +2055,7 @@ mod tests {
     #[test]
     fn align_filters_match_expected_games_and_values() {
         assert_eq!(AlignFilter::for_game("exe1"), &[AlignFilter::Standard, AlignFilter::Navi]);
+        assert_eq!(AlignFilter::for_game(oss_compat::ROOT), &[AlignFilter::Standard, AlignFilter::Navi]);
         assert_eq!(AlignFilter::for_game("exe2"), &[AlignFilter::Standard, AlignFilter::Navi]);
         assert_eq!(
             AlignFilter::for_game("exe3"),

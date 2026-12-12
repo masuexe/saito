@@ -40,7 +40,12 @@ rocket-comp = { name = "Rocket Comp" }
 "buster_charge" = "Buster Charge"
 
 [rulesets]
-unrestricted = "Unrestricted"
+"category.folder" = "Chips"
+"preset.unrestricted" = "Unrestricted"
+"theirs" = "Host Rules"
+
+[stats]
+"navi_chips" = "Navi chips"
 
 [navis.megaman]
 name = "MegaMan"
@@ -539,7 +544,7 @@ description = "Charges up and hits a 3x3 area on contact"
 
 [abilities]
 "charge_shot.star" = "Auto-charge"
-"shield" = "Shield (Y)"
+"shield" = "Shield"
 "lock_on" = "Lock-on (X)"
 "charge_shot.buster" = "Charge Shot"
 

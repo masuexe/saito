@@ -3426,9 +3426,10 @@ component NameDialog inherits DialogFrame {
     // sideways, too short for FROM A SAVE FILE… under a line, it is a little wider than the desktop's with that at
     // the buttons' left. On an upright phone, IMPORT FOLDER… sits beside FROM A SAVE FILE… — stacking into two
     // rows if a locale's labels exceed the dialog's inner width.)
+    property <bool> show-versions: PlayView.versions.length > 0;
     property <length> version-y: 100px;
     property <length> note-y: root.version-y + Theme.control + 8px;
-    property <length> buttons-y: root.note-y + 38px + 16px;
+    property <length> buttons-y: root.show-versions ? root.note-y + 38px + 16px : 22px + Theme.control + 20px;
     property <bool> show-folder-import: Theme.phone;
     property <bool> stack-imports: root.show-folder-import && (save-btn.natural-width + 8px + folder-btn.natural-width > root.inner-width);
     title: I18n.upper(@tr("title" => "New build"));
@@ -3451,7 +3452,7 @@ component NameDialog inherits DialogFrame {
         text: PlayView.dialog-name;
     }
 
-    Label {
+    if root.show-versions: Label {
         x: 0;
         y: 78px;
         width: root.inner-width;
@@ -3459,7 +3460,7 @@ component NameDialog inherits DialogFrame {
         text: I18n.upper(@tr("Version"));
     }
 
-    VersionChoice {
+    if root.show-versions: VersionChoice {
         x: 0;
         y: root.version-y;
         width: root.inner-width;
@@ -3469,7 +3470,7 @@ component NameDialog inherits DialogFrame {
         Rectangle { }  // (Copied in: docs/app.md §14.)
     }
 
-    Note {
+    if root.show-versions: Note {
         x: 0;
         y: root.note-y;
         width: root.inner-width;

@@ -109,6 +109,7 @@ export struct AlignFilterOption {
 
 // What the folder holds against its limits. `tags`: the game's folders have tag chips.
 export struct FolderCounts {
+    navi-limit: bool,
     chips: int,
     size: int,
     mega: int,
@@ -1905,9 +1906,9 @@ export component FolderTab inherits Rectangle {
     property <length> pane-height: root.height - root.pane-y - (Theme.sideways ? 0px : 18px);
     // A phone: optional ABD profile bar at top, then the counts' box, then the folder in one column under it.
     property <length> phone-abd-y: Theme.phone && FolderView.abd-count > 0 ? 26px : 0px;
-    property <length> counts-height: (FolderView.counts.tags ? 90px : 68px) + 22px;
+    property <length> counts-height: (FolderView.counts.tags ? 90px : FolderView.counts.navi-limit ? 46px : 68px) + 22px;
     // The folder's header on desktop: title + SORT + CLEAR on line 1, counts on line 2.
-    property <length> counts-width: chips.width + mega.width + giga.width + regular.width + 3 * 12px + (FolderView.counts.tags ? tag.width + 12px : 0px);
+    property <length> counts-width: chips.width + mega.width + 12px + (FolderView.counts.navi-limit ? 0px : giga.width + regular.width + 24px) + (FolderView.counts.tags ? tag.width + 12px : 0px);
     property <length> counts-y: root.pane-y + 24px;
     property <length> counts-right: root.pane-width - 12px;
     // (The screenshot pass is told if the counts don't fit the pane even so.)
@@ -2061,9 +2062,9 @@ export component FolderTab inherits Rectangle {
     }
 
     mega := CountBox {
-        x: Theme.phone ? 12px + chips.width + 16px : Theme.sideways ? 24px + chips.width : giga.x - 12px - self.width;
+        x: Theme.phone ? 12px + chips.width + 16px : Theme.sideways ? 24px + chips.width : (FolderView.counts.navi-limit ? root.counts-right : giga.x - 12px) - self.width;
         y: chips.y;
-        label: @tr("Mega");
+        label: FolderView.counts.navi-limit ? @tr("Navi") : @tr("Mega");
         value: FolderView.counts.mega;
         suffix: "/\{FolderView.counts.mega-limit}";
         value-width: 32px;
@@ -2071,6 +2072,7 @@ export component FolderTab inherits Rectangle {
     }
 
     giga := CountBox {
+        visible: !FolderView.counts.navi-limit;
         x: Theme.phone ? 12px : Theme.sideways ? 36px + chips.width + mega.width : regular.x - 12px - self.width;
         y: Theme.phone ? root.phone-abd-y + 34px : chips.y;
         label: @tr("Giga");
@@ -2081,6 +2083,7 @@ export component FolderTab inherits Rectangle {
     }
 
     regular := CountBox {
+        visible: !FolderView.counts.navi-limit;
         x: Theme.phone ? parent.width / 2 : Theme.sideways ? 12px : (FolderView.counts.tags ? tag.x - 12px : root.counts-right) - self.width;
         y: Theme.sideways ? root.pane-y + 48px : giga.y;
         label: Theme.handheld ? @tr("Regular") : @tr("Reg");
