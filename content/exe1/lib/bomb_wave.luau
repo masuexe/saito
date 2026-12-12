@@ -1,7 +1,7 @@
 --!strict
 -- Eff11 (AREE 0807DCE4 / AREJ 0807DA40). TimeBom uses a live collision,
 -- NumbrMan strikes the actor on each panel during dimming. Both advance
--- at the end of sprite 206 anim 0. The initial timer value 8 is unused.
+-- on sprite 206 anim 0's final tick. The initial timer value 8 is unused.
 local strike = require("./strike")
 local collision = require("../rules/collision")
 local BLAST = asset.sprite("deletion")
@@ -20,7 +20,7 @@ local wave = new.kind {
             me.collision:remove()
             me.state.spent = me.collision.hit_flags ~= 0
         end
-        if me.timer == 17 then
+        if me.timer == 16 then
             me.panel_x += me.facing
             me.timer = 0
         end

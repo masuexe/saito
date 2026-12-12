@@ -164,11 +164,10 @@ local function cast(id: string, which: number, tier: number): DimHook
         end
         local x, y = user.panel_x + user.facing, user.panel_y
         if which == BOMB then
-            local free = panels.candidates(me.alliance, true, true)
-            if #free == 0 then
+            local p = panels.front(me.alliance)
+            if not p then
                 return
             end
-            local p = free[1 + battle.rng_positive() % #free]
             x, y = p.x, p.y
         elseif not panels.open(x, y) then
             return

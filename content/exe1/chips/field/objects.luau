@@ -140,7 +140,7 @@ local function shuffle_mine(tier: number): DimHook
         elseif t < 60 then
             me.sprite:step()
         elseif t < 120 and t % 4 == 0 then
-            local free = panels.candidates(me.alliance, true, false)
+            local free = panels.candidates(me.alliance, true)
             if #free == 0 then
                 me.visible = false
                 return
@@ -167,7 +167,7 @@ return {
         if t ~= 0 then
             return
         end
-        local free = panels.shuffle(panels.candidates(me.alliance, false, false))
+        local free = panels.shuffle(panels.candidates(me.alliance, false))
         for i = 1, math.min(3, #free) do
             place(me, free[i].x, free[i].y, true, 0)
         end

@@ -970,17 +970,17 @@ description = "投掷骰子，造成点数乘以30的伤害。"
 [chips.stoneman]
 name = "石头人"
 long_name = "石头人"
-description = "连续4轮落下3块巨石，伤害累计结算。"
+description = "连续3轮落下3块巨石，伤害累计结算。"
 
 [chips.stoneman2]
 name = "石头人V2"
 long_name = "石头人V2"
-description = "连续4轮落下4块巨石，伤害累计结算。"
+description = "连续3轮落下4块巨石，伤害累计结算。"
 
 [chips.stoneman3]
 name = "石头人V3"
 long_name = "石头人V3"
-description = "连续4轮落下5块巨石，伤害累计结算。"
+description = "连续3轮落下5块巨石，伤害累计结算。"
 
 [chips.skullman]
 name = "骷髅人"
