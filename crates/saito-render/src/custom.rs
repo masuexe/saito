@@ -1790,7 +1790,6 @@ impl Window {
                 self.palettes[11][10..].copy_from_slice(colors);
             }
         }
-        let slot = cw.slot.min(SPECIAL_SLOT);
         let name_blank = if self.layout.name_uses_dialogue_font { v.hud.dialogue_font.ground() } else { BLANK_8 };
         let blank_details = |w: &mut Window, picture: &Picture| {
             // sub_80287D2: the name's cells and the window's colors.
@@ -1812,7 +1811,9 @@ impl Window {
             blank_details(self, &ground);
             return;
         }
-        match v.screen.slots[slot as usize].kind {
+        // EXE1's third row follows OK and ADD in the slot table.
+        let Some(slot) = v.screen.slots.get(cw.slot as usize) else { return };
+        match slot.kind {
             SlotKind::Chip { .. } | SlotKind::Offered(_) => {
                 let Some(c) = cw.last_chip else { return };
                 self.chip_details(v, c, text, problems);
@@ -1824,7 +1825,7 @@ impl Window {
                 self.help = Some((format!("pictures.{key}"), letters.clone()));
             }
             SlotKind::Button { button, .. } => {
-                if let Some(chip) = v.screen.slots[slot as usize].face {
+                if let Some(chip) = slot.face {
                     // EXE5's capsules (0x08024422): the chip's name and
                     // picture alone; the frame's colors stay the last
                     // drawn.
@@ -3912,6 +3913,56 @@ pub fn draw<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn third_row_chip_previews_show_the_selected_chip_art() {
+        use saito_battle::content::{ChipCode, testing};
+        use saito_battle::custom::screen::chip_slot;
+
+        let mut b = Battle::new(testing::round_setup(testing::LINK_BATTLE, testing::stats(100)), testing::content());
+        for _ in 0..240 {
+            if b.custom.sides[0].screen.is_some() {
+                break;
+            }
+            b.tick(&[saito_battle::input::PlayerTick::default(); 2], Default::default());
+        }
+        let mut screen = b.custom.sides[0].screen.expect("custom screen");
+        let mut folder = b.custom.sides[0].folder;
+        let chip = testing::chip_in(&b.content, testing::SUN_GUN_3);
+        let mut bundle = Bundle::default();
+        bundle.custom.layout.art = 0x100;
+        bundle.custom.chip_art.push(saito_assets::ChipArt {
+            key: saito_content_api::keys::local(testing::SUN_GUN_3).to_owned(),
+            picture: Picture { palette: [0x1234; 16], tiles: Tiles { pixels: vec![1; Tiles::TILE] } },
+            ..Default::default()
+        });
+        let game = crate::graphics::GameGraphics::new(bundle.into());
+        let assets = game.view().bundle();
+        let text = TextSink::new(crate::textlayer::Enhancements::NONE, None);
+        let mut layer = ScreenLayer::new(0, &b);
+        for index in 10..15 {
+            let slot = chip_slot(index);
+            folder.chips[index as usize] = Some(FolderChip::new(chip, ChipCode(0)));
+            screen.slots[slot as usize].kind = SlotKind::Chip { index, regular: false };
+            screen.chip_window_at(slot, &mut layer.chip_window, &folder, &b.screen_view(0));
+            let view = View {
+                b: &b,
+                side: 0,
+                screen: &screen,
+                layer: Some(&layer),
+                assets: &assets.custom,
+                hud: &assets.hud,
+                buttons: &VersionPictures::default(),
+                button_letters: &VersionLetters::default(),
+                emblem_palette: [0; 16],
+                graphics: game.view(),
+            };
+            let window = Window::build(&view, &text, &mut Problems::default());
+            let art = &assets.custom.chip_art[0].picture;
+            assert_eq!(window.tiles.tile(window.layout.art), art.tiles.pixels, "chip picture in slot {slot}");
+            assert_eq!(window.palettes[10], art.palette, "chip palette in slot {slot}");
+        }
+    }
 
     /// OK's cells, from where its cursor's corners go about it (EXE5's:
     /// at (88, 112), 3 pixels out): columns 11 to 13, rows 14 to 16.
