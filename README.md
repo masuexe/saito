@@ -12,7 +12,7 @@
 **彩斗 saito** is a community-maintained rollback netplay client for the Mega Man Battle Network (Rockman EXE) series by **EXESSR Hub**, forked from the upstream project (`v0.26.1`) under MPL-2.0 with:
 
 - **Strict isolation from upstream services & formats:** upstream endpoints are removed, builds/rulesets/replays use dedicated `.saitotactic` / `.saitoruleset` / `.saitoreplay` formats (`STRP`), and netplay/nearby protocols are isolated so legacy `saito` formats and peers are rejected even if renamed.
-- **Bundled offline CJK game content.** The client ships with local `content/` tables for EXE2–6. Canary also includes [EXE1](#exe1-on-canary).
+- **Bundled offline CJK game content.** The client ships with local `content/` tables for EXE2–6. Canary also includes [EXE1](#exe1-on-canary) and [OSS](#oss-on-canary).
 - **CJK-only localization:** 简体中文 (`zh-Hans`), 日本語 (`ja`), and 한국어 (`ko`, with Japanese battle-text fallback).
 - **Online & Direct Connect:** make a room with a friend (with your own signaling server URL or direct IP:port), choose your input delay, reconnect dropped matches seamlessly.
 - **Builds & Practice:** pick a navi, customize your folder, NaviCust, Style/Souls/Crosses, Beast Out, patch cards, or fight an AI/second-pad practice dummy.
@@ -21,8 +21,8 @@
 ## Roadmap
 
 ### Mainline 1v1 Battles
-- **Playable** — `EXE6` · `EXE5` · `EXE4` · `EXE3` *(ongoing ROM accuracy polish)* · `EXE2` *(in testing)* · `EXE1` *(GBA, Canary only)*
-- **Planned order** — `OSS` *(separate Nintendo DS game)* → `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
+- **Playable** — `EXE6` · `EXE5` · `EXE4` · `EXE3` *(ongoing ROM accuracy polish)* · `EXE2` *(in testing)* · `EXE1` *(GBA, Canary only)* · `OSS` *(DS, Canary only)*
+- **Planned order** — `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
 
 ### Multiplayer Arena / Party Modes
 1. **OSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after OSS 1v1, reusing OSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
@@ -30,10 +30,10 @@
 
 ## Playing
 
-1. Own [Mega Man Battle Network Legacy Collection Vol. 1](https://store.steampowered.com/app/1798010/) (for EXE1/EXE2/EXE3) and/or [Vol. 2](https://store.steampowered.com/app/1798020/) (for EXE4/EXE5/EXE6) on Steam.
+1. Use [Mega Man Battle Network Legacy Collection Vol. 1](https://store.steampowered.com/app/1798010/) (EXE1/EXE2/EXE3) or [Vol. 2](https://store.steampowered.com/app/1798020/) (EXE4/EXE5/EXE6) on Steam. For OSS, use your own Japanese DS cartridge dump.
    **saito** extracts graphics and sound directly from your legal copy at launch. No game ROMs or copyrighted assets are included.
 2. Download a build from [masuexe/saito Releases](https://github.com/masuexe/saito/releases), or build from source below.
-3. Point **saito** to your `exe` folder when prompted (or drag-and-drop it onto the window).
+3. Point **saito** to your `exe` folder or select the OSS `.nds` file. You can keep both sources configured.
 
 ### EXE1 on Canary
 
@@ -42,6 +42,14 @@ Both players should install the same [Canary build](https://releases.saito.exess
 The GBA game covers 12 link arenas, four armor choices, 176 folder chips and 36 Program Advances with 82 recipes. Simplified Chinese chip names match Legacy Collection Vol. 1.
 
 You can also import a US or Japanese EXE1 GBA `.sav` or select an external save folder. The client reads the equipped armor and 30 folder slots, preserving their order. Unrecognized chips or invalid codes leave editable gaps. Battles use 1,000 HP and level 5 for all three Buster stats. Editing an external build creates a local `.saitotactic` copy and leaves the save untouched. EXE1 `.sav` export is still pending.
+
+### OSS on Canary
+
+Select **OSS (.nds)** in Settings and open your Japanese *Rockman EXE Operate Shooting Star* image (`B6XJ`). Both players should choose OSS on the same Canary build. The DS game has its own builds, rules, rooms and replays. You can play with the DS image alone.
+
+Start with a ready-made folder or import an OSS `.sav` or DeSmuME `.dsv` for its character and 30 slots. Saves are read-only. Select MegaMan.EXE or Star Force Mega Man in the build editor. The latter charges automatically, guards with Y and locks on with X for compatible chips. MAX MODE starts on turn 16.
+
+In both games, open **Practice → Background** to change the backdrop and **Panel style** to choose from ten original looks. **Follow background** restores the original pairing. Changing the look preserves the current fight, including panel effects. **Arena** changes the layout and restarts the set. [简体中文操作指南](docs/exe1-oss.md)
 
 ### Controls
 
@@ -53,6 +61,7 @@ You can also import a US or Japanese EXE1 GBA `.sav` or select an external save 
 | L / R | A / S | Shoulders |
 | Start / Select | Enter / Backspace | Start / Back |
 | Switch navi (party battle) | C / V | West / North button |
+| OSS shield (Y) / lock-on (X) | C / V | West / North button |
 
 Esc opens the menu during a battle. Everything can be rebound in Settings.
 
