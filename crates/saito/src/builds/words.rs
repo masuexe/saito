@@ -311,7 +311,7 @@ mod tests {
         for kind in Wrong::RULES_KINDS {
             let typed = Wrong::of_rules(&content, kind, &saito_content_api::Data::Nil);
             // (Without its numbers a kind is `Invalid`, which has its sentence too.)
-            assert!(matches!(typed, Wrong::Invalid | Wrong::RegularEntry | Wrong::TagEntries | Wrong::TagRegular | Wrong::NoTags | Wrong::NotTaken | Wrong::Missing | Wrong::Twice | Wrong::OffBoard | Wrong::Unobtainable), "{kind}: {typed:?}");
+            assert!(matches!(typed, Wrong::Invalid | Wrong::RegularEntry | Wrong::TagEntries | Wrong::TagRegular | Wrong::NoTags | Wrong::NotTaken | Wrong::Missing | Wrong::Twice | Wrong::OffBoard | Wrong::ModToolsConflict | Wrong::Unobtainable), "{kind}: {typed:?}");
         }
     }
 }

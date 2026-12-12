@@ -322,13 +322,13 @@ impl Session {
 mod tests {
     use super::*;
 
-    /// Making a link waits on nothing: a direct host's name that resolves to nothing is the thread's to find,
-    /// and the session says so when it is fed, as the address's error.
+    /// An invalid port fails in the link thread and is reported when fed.
+    /// This stays deterministic even on networks that resolve .invalid names.
     #[test]
     fn a_link_is_made_without_waiting() {
         let net = Net { server: None, config: Config::default(), port: 0 };
         let began = Instant::now();
-        let mut session = Session::open(Way::Address("saito-no-such-host.invalid:47474".into()), &net).expect("a thread makes it");
+        let mut session = Session::open(Way::Address("127.0.0.1:65536".into()), &net).expect("a thread makes it");
         assert!(began.elapsed() < Duration::from_millis(200), "opening waited {:?}", began.elapsed());
         assert!(!session.is_open() && session.code().is_none());
         let failed = loop {
