@@ -207,4 +207,11 @@
 "s-wave" = { id = 0x0e4, name = "S-Wave", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 6, library = 255, flags = 0x00 }
 "s-quake" = { id = 0x0e5, name = "S-Quake", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 7, library = 255, flags = 0x00 }
 "pwr-canon" = { id = 0x0e6, name = "PwrCanon", codes = [], element = "null", power = 200, rarity = 0, class = "pa", family = 14, subfamily = 0, library = 255, flags = 0x01 }
+"hvystamp" = { id = 0x0e7, name = "HvyStamp", codes = [], element = "null", power = 400, rarity = 0, class = "pa", family = 13, subfamily = 47, library = 255, flags = 0x01 }
+"bgstrait" = { id = 0x0e8, name = "BgStrait", codes = [], element = "null", power = 250, rarity = 0, class = "pa", family = 13, subfamily = 30, library = 255, flags = 0x01 }
+"bloodsuk" = { id = 0x0e9, name = "BloodSuk", codes = [], element = "null", power = 200, rarity = 0, class = "pa", family = 13, subfamily = 48, library = 255, flags = 0x01 }
+"storm" = { id = 0x0ea, name = "Storm", codes = [], element = "null", power = 200, rarity = 0, class = "pa", family = 13, subfamily = 32, library = 255, flags = 0x01 }
+"gtsshoot" = { id = 0x0eb, name = "GtsShoot", codes = [], element = "null", power = 500, rarity = 0, class = "pa", family = 13, subfamily = 31, library = 255, flags = 0x01 }
+"lifesavr" = { id = 0x0ec, name = "LifeSavr", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 13, subfamily = 45, library = 255, flags = 0x00 }
+"2xhero" = { id = 0x0ed, name = "2xHero", codes = [], element = "null", power = 400, rarity = 0, class = "pa", family = 13, subfamily = 46, library = 255, flags = 0x01 }
 "invalid" = { id = 0x0ef, name = "????", codes = [], element = "null", power = 0, rarity = 0, class = "standard", family = 0, subfamily = 0, library = 255, flags = 0x00 }

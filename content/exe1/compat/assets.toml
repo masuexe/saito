@@ -116,6 +116,10 @@ bombman-blast = "00-cc"
 bass = "00-6a"
 bass-shot = "00-cb"
 bass-aura = "00-c9"
+stamp-arm = "00-b5"
+drain-rain = "00-b8"
+guts-toss = "00-c4"
+life-saver = "00-b7"
 
 [sounds]
 title-screen = 0x00
@@ -196,6 +200,9 @@ pharo-beam = 0x97
 shuriken = 0xb7
 magic-circle = 0xb6
 bombman-throw = 0x8e
+big-straight = 0xbd
+hero-charge = 0xd3
+hero-ready = 0xd4
 
 [backgrounds]
 comp = 0

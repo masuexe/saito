@@ -3,7 +3,7 @@
 //! - EXE1 Armor damage matrix (`AREE 0x08002EEC` + `0x08002F32`: `1x` weakness, ceiling halving `(d + 1) >> 1` on non-weak incl. Null)
 //!   plus permanent `Steal` (`0x0809857C`).
 //! - 17-slot 3x5 Custom Screen + EXE1 `ADD` (`TemporaryExpand { step: 5, max_hand: 15 }`: 0-discard `5 -> 10 -> 15`, Row 3 picks, reset to `5`).
-//! - Ordered PA recipes, longest match first, timed shots, Beta and Sigma queues, and PwrCanon.
+//! - All 82 ordered PA recipes, longest match first, timed shots, queued attacks and team attacks.
 //! - Bomb arcs, shockwave propagation, Ratton turns and interception, and GutsMan terrain changes.
 //! - Recovery limits and the damage, healing and orientation of all three Roll and GutsMan tiers.
 //! - Turn-16 Link Battle `MAX MODE` (`max_mode_turn = 16`, `Attack/Rapid/Charge = 5`, no-flinch, no Turn-16 Draw).
@@ -1142,7 +1142,11 @@ fn exe1_pwr_canon_charges_and_fires_once_during_dimming() {
                 }
             }
             if b.is_dimmed() {
+                if impact == 0 && !visible_sprites(&b, "sword-spark").is_empty() {
+                    assert_eq!(pose, 84, "three panels ahead");
+                }
                 impact = impact.max(visible_sprites(&b, "sword-spark").len());
+                assert_eq!(b.objects.get(target).hp, hp, "damage before time resumes");
             }
         }
         assert_eq!(sounds, [("pwr-canon-charge", 26), ("cannon", 81)]);
@@ -2748,3 +2752,6 @@ mod chips;
 
 #[path = "exe1/navis.rs"]
 mod navis;
+
+#[path = "exe1/combos.rs"]
+mod combos;

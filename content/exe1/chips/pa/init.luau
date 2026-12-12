@@ -8,10 +8,16 @@ local rattons = require("./ratton")
 local spread = require("./spreader")
 local waves = require("./shockwave")
 local swords = require("./sword")
+local impact = require("./impact")
+local field_chips = require("./field")
+local support = require("./support")
+local navis = require("./navis")
 local pa = require("../lib/pa")
 local pwr_canon = require("@self/pwr_canon")
+local attacks = require("@self/attacks")
+local team = require("@self/team")
 
-local function advance(activate: (Object, DimmingChipSpec) -> Object?, recipes: { any }): ChipSpec
+local function advance(activate: (Object, DimmingChipSpec) -> Object?, recipes: { any }, damage: number?, lockout: number?): ChipSpec
     return {
         codes = {},
         element = "null",
@@ -19,11 +25,11 @@ local function advance(activate: (Object, DimmingChipSpec) -> Object?, recipes: 
         class = "program_advance",
         rarity = 0,
         mb = 0,
-        damage = 0,
+        damage = damage or 0,
         hit_param = 0,
-        lockout = 0,
+        lockout = lockout or 0,
         slot_in_limit = 0,
-        flags = { "dimming" },
+        flags = if damage and damage > 0 then { "dimming", "has_damage" } else { "dimming" },
         dimming = activate,
         program_advances = recipes,
     }
@@ -73,6 +79,23 @@ local function sigma(tiers: { Chip }, code: string, order: number): ChipSpec
     return advance(pa.queued(tiers, 3), recipes)
 end
 
+-- PA_3 and PA_4 each list the finishing Navi versions separately.
+-- All inputs have one fixed code and must appear in the given order.
+local function combo(hook: DimHook, power: number, first: number, code: string, parts: { Chip }, versions: { Chip }?): ChipSpec
+    local recipes = {}
+    for i = 1, if versions then #versions else 1 do
+        local sequence = {}
+        for _, chip in parts do
+            table.insert(sequence, { chip = chip, code = code })
+        end
+        if versions then
+            table.insert(sequence, { chip = versions[i], code = code })
+        end
+        table.insert(recipes, { order = first + i - 1, coded_sequence = sequence })
+    end
+    return advance(hook, recipes, power, 1)
+end
+
 return {
     ["z-canon1"] = timed(cannons.cannon, 3, 1),
     ["z-canon2"] = timed(cannons.hicannon, 3, 4),
@@ -102,29 +125,13 @@ return {
     ["s-sword"] = sigma(SWORD_TIERS, "S", 51),
     ["s-wave"] = sigma(WAVE_TIERS, "C", 57),
     ["s-quake"] = sigma(QUAKE_TIERS, "Q", 63),
-    ["pwr-canon"] = {
-        codes = {},
-        element = "null",
-        family = "program_advance",
-        class = "program_advance",
-        rarity = 0,
-        mb = 0,
-        damage = 200,
-        hit_param = 0,
-        lockout = 1,
-        slot_in_limit = 0,
-        flags = { "dimming", "has_damage" },
-        dimming = pwr_canon,
-        program_advances = {
-            {
-                order = 69,
-                coded_sequence = {
-                    { chip = spread.shotgun, code = "K" },
-                    { chip = spread.crossgun, code = "K" },
-                    { chip = spread.spreader, code = "K" },
-                    { chip = cannons["m-cannon"], code = "K" },
-                },
-            },
-        },
-    } :: ChipSpec,
+    ["pwr-canon"] = combo(pwr_canon, 200, 69, "K", { spread.shotgun, spread.crossgun, spread.spreader, cannons["m-cannon"] }),
+    hvystamp = combo(attacks.stamp, 400, 70, "C", { impact.gaia1, impact.gaia2, impact.gaia3, bombs.quake3 }),
+    bgstrait = combo(attacks.punch, 250, 71, "B", { impact.gutspnch, impact.icepunch, impact.dash }),
+    bloodsuk = combo(attacks.rain, 200, 72, "A", { field_chips.drain1, field_chips.drain2, field_chips.drain3, impact.wave }),
+    storm = combo(attacks.storm, 200, 73, "G", { impact.typhoon, impact.huricane, impact.cyclone, support.repair }),
+    gtsshoot = combo(team.toss, 500, 74, "G", { support.metguard, impact.dash }, { navis.gutsman, navis.gutsman2, navis.gutsman3 }),
+    lifesavr = combo(team.life, 0, 77, "R", { support.barrier, support.aquaaura }, { navis.roll, navis.roll2, navis.roll3 }),
+    ["2xhero"] = combo(team.heroes, 400, 80, "B", { swords.ftrsword, swords.kngtswrd, swords.heroswrd },
+        { navis.protoman, navis.protoman2, navis.protoman3 }),
 }

@@ -2,7 +2,7 @@
 local merge = require("@exelib/merge")
 local strike = require("../../lib/strike")
 local panels = require("../../lib/panels")
-local scene = require("./scene")
+local scene = require("../../lib/scene")
 local COFFIN, BEAM = asset.sprite("pharo-coffin"), asset.sprite("pharo-beam")
 local LAND, FIRE = asset.sound("gutsman-smash"), asset.sound("pharo-beam")
 
@@ -99,7 +99,7 @@ local function place_coffins(me: Object): number
 end
 
 local pharo = scene.actor {
-    id = "pharoman", sprite = asset.sprite("pharoman"), wait = 60, hold = 30, duration = 700,
+    id = "navis/pharoman", sprite = asset.sprite("pharoman"), wait = 60, hold = 30, duration = 700,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.sprite:set_animation(0)
@@ -178,7 +178,7 @@ local clone = new.kind {
 }
 
 local shadow = scene.actor {
-    id = "shadoman", sprite = SHADOW, wait = 60, hold = 30, silent_entry = true,
+    id = "navis/shadoman", sprite = SHADOW, wait = 60, hold = 30, silent_entry = true,
     -- The first clone signals completion after it has been gone for 60 ticks.
     duration = 6 + 20 + 20 + 6 + 60,
     tick = function(me: Object, _user: Object, t: number, _tier: number)

@@ -3,7 +3,7 @@ local merge = require("@exelib/merge")
 local wave = require("../../lib/bomb_wave")
 local strike = require("../../lib/strike")
 local panels = require("../../lib/panels")
-local scene = require("./scene")
+local scene = require("../../lib/scene")
 
 local DICE = asset.sprite("die")
 local CHARGE = new.effect { id = "navis/die-charge", sprite = asset.sprite("dice-charge"), anim = 0, palette = 0, steps = 32 }
@@ -63,7 +63,7 @@ local die = new.kind {
 }
 
 local number = scene.actor {
-    id = "numbrman", sprite = asset.sprite("numberman"), duration = 435,
+    id = "navis/numbrman", sprite = asset.sprite("numberman"), duration = 435,
     tick = function(me: Object, _user: Object, t: number, tier: number)
         if t == 0 then
             me.sprite:set_animation(2)
@@ -172,7 +172,7 @@ local function rain(me: Object, tier: number)
 end
 
 local stone = scene.actor {
-    id = "stoneman", sprite = asset.sprite("stoneman"), wait = 60, hold = 30, duration = 544,
+    id = "navis/stoneman", sprite = asset.sprite("stoneman"), wait = 60, hold = 30, duration = 544,
     tick = function(me: Object, _user: Object, t: number, tier: number)
         if t == 0 then
             local target = battle.player(1 - me.alliance)
@@ -245,7 +245,7 @@ local head = new.kind {
 }
 
 local skull = scene.actor {
-    id = "skullman", sprite = asset.sprite("skullman"), duration = 388,
+    id = "navis/skullman", sprite = asset.sprite("skullman"), duration = 388,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.sprite:set_animation(2)
