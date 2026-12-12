@@ -454,3 +454,18 @@ fn malformed_and_mutated_replays_never_panic() {
         }
     }
 }
+
+#[test]
+fn rejected_chunks_preserve_cursor_and_input_baseline_for_retry() {
+    let mut decoder = TickDecoder::with_state([7, 8], [3, 4], 42);
+    assert!(decoder.decode_chunk(&[INPUT_0 | DELAY_0, 1, 9, INPUT_1]).is_err());
+    let mut end = vec![DIGEST | ROUND_ENDED | SET_ENDED];
+    end.extend_from_slice(&0u64.to_le_bytes());
+    assert!(decoder.decode_counted_chunk(&end, 2).is_err());
+    assert_eq!(decoder.count(), 42);
+    assert!(!decoder.ended());
+    let retry = decoder.decode_counted_chunk(&[0], 1).unwrap();
+    assert_eq!(retry[0].inputs, [7, 8]);
+    assert_eq!(retry[0].delays, [3, 4]);
+    assert_eq!(decoder.count(), 43);
+}
