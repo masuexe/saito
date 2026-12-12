@@ -1106,3 +1106,38 @@ description = "3マスまえに じゅうじにばくはつする ボム"
 name = "フォルテ"
 long_name = "フォルテ"
 description = "3れつに むすうの たまを うちこむ"
+
+[chips.hvystamp]
+name = "ヘビースタンプ"
+long_name = "ヘビースタンプ"
+description = "てきのうえから おもい スタンプ"
+
+[chips.bgstrait]
+name = "ビッグストレート"
+long_name = "ビッグストレート"
+description = "まえに おおきな パンチをはなつ"
+
+[chips.bloodsuk]
+name = "ブラッドレイン"
+long_name = "ブラッドレイン"
+description = "あめで てきから HPを200 すいとる"
+
+[chips.storm]
+name = "デスストーム"
+long_name = "デスストーム"
+description = "あらしで てきぜんたいを こうげき"
+
+[chips.gtsshoot]
+name = "ガッツシュート"
+long_name = "ガッツシュート"
+description = "ガッツマンが ロックマンを なげつける"
+
+[chips.lifesavr]
+name = "ライフセーバー"
+long_name = "ライフセーバー"
+description = "HPをぜんかいふくして 30びょう むてき"
+
+[chips.2xhero]
+name = "ダブルヒーロー"
+long_name = "ダブルヒーロー"
+description = "ふたりのヒーローで てきぜんたいを こうげき"

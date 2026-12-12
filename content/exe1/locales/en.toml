@@ -1106,3 +1106,38 @@ description = "Cross blast three panels ahead"
 name = "Bass"
 long_name = "Bass"
 description = "A barrage across all three rows"
+
+[chips.hvystamp]
+name = "HvyStamp"
+long_name = "HvyStamp"
+description = "Drop straight onto the enemy"
+
+[chips.bgstrait]
+name = "BgStrait"
+long_name = "BgStrait"
+description = "A giant punch along the row"
+
+[chips.bloodsuk]
+name = "BloodSuk"
+long_name = "BloodSuk"
+description = "Drain 200 HP from the enemy"
+
+[chips.storm]
+name = "Storm"
+long_name = "Storm"
+description = "Storm strikes the whole enemy area"
+
+[chips.gtsshoot]
+name = "GtsShoot"
+long_name = "GtsShoot"
+description = "GutsMan hurls you down the row"
+
+[chips.lifesavr]
+name = "LifeSavr"
+long_name = "LifeSavr"
+description = "Fully heal and turn invisible"
+
+[chips.2xhero]
+name = "2xHero"
+long_name = "2xHero"
+description = "Two heroes strike all enemies"

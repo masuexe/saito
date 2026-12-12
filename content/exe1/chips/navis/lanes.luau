@@ -1,7 +1,7 @@
 --!strict
 local merge = require("@exelib/merge")
 local strike = require("../../lib/strike")
-local scene = require("./scene")
+local scene = require("../../lib/scene")
 local WARP, SLASH = asset.sound("warp"), asset.sound("sword")
 local BEAM = asset.sprite("warp-beam")
 local OUT = new.effect { id = "navis/out", sprite = BEAM, anim = 0, palette = 0, steps = 4 }
@@ -63,7 +63,7 @@ local function proto_tick(me: Object, _user: Object, t: number, _tier: number)
 end
 
 local proto = scene.actor {
-    id = "protoman", sprite = asset.sprite("protoman"), duration = 220, tick = proto_tick,
+    id = "navis/protoman", sprite = asset.sprite("protoman"), duration = 220, tick = proto_tick,
 }
 
 local BALL = asset.sprite("color-ball")
@@ -137,7 +137,7 @@ local ball = new.kind {
 }
 
 local color = scene.actor {
-    id = "colorman", sprite = asset.sprite("colorman"), duration = 393,
+    id = "navis/colorman", sprite = asset.sprite("colorman"), duration = 393,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             scene.place(me, if me.facing == 1 then 1 else 6, 2)
@@ -213,7 +213,7 @@ local fin = new.kind {
 }
 
 local shark = scene.actor {
-    id = "sharkman", sprite = FIN, duration = 160,
+    id = "navis/sharkman", sprite = FIN, duration = 160,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.visible = false

@@ -15,12 +15,14 @@ type Actor = {
     hold: number?,
     silent_entry: boolean?,
     silent_exit: boolean?,
+    player: boolean?,
+    keep_user: boolean?,
 }
 
 function scene.actor(spec: Actor): Kind
     local wait, hold = spec.wait or 30, spec.hold or 0
     return new.kind {
-        id = "navis/" .. spec.id,
+        id = spec.id,
         pool = "effect",
         state = { tier = "u8", finish = "u16", tx = "u8", ty = "u8", count = "u8" },
         update = dim.phases {
@@ -33,7 +35,9 @@ function scene.actor(spec: Actor): Kind
                     return
                 end
                 if me.phase_init == 0 then
-                    dimming.hide_user(user)
+                    if not spec.keep_user then
+                        dimming.hide_user(user)
+                    end
                     me.timer = 0
                     me.state.finish = spec.duration
                     me.phase_init = 4
@@ -43,7 +47,12 @@ function scene.actor(spec: Actor): Kind
                     me:set_coordinates_from_panel()
                     me.sprite:load(spec.sprite)
                     me.sprite.shadow = "ground"
-                    me.sprite:set_flip(1 - me.alliance)
+                    if spec.player then
+                        me.sprite.palette = me.alliance * 4
+                        me.sprite:set_flip(me.alliance)
+                    else
+                        me.sprite:set_flip(1 - me.alliance)
+                    end
                     me.visible = true
                     if not spec.silent_entry then
                         battle.play_sound(APPEAR)
@@ -57,7 +66,9 @@ function scene.actor(spec: Actor): Kind
                 elseif t >= me.state.finish then
                     me.visible = false
                     if t >= me.state.finish + hold then
-                        dimming.show_user(user)
+                        if not spec.keep_user then
+                            dimming.show_user(user)
+                        end
                         if not spec.silent_exit then
                             battle.play_sound(RESTORE)
                         end
@@ -101,7 +112,7 @@ function scene.place(me: Object, x: number, y: number)
 end
 
 function scene.enemy_at(me: Object, x: number, y: number): boolean
-    return bit32.btest(field.flags(x, y), if me.alliance == 0 then 0x0400_0000 else 0x0800_0000)
+    return field.valid(x, y) and bit32.btest(field.flags(x, y), if me.alliance == 0 then 0x0400_0000 else 0x0800_0000)
 end
 
 function scene.height(me: Object, z: number)

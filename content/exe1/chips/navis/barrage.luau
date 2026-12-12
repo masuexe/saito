@@ -1,7 +1,7 @@
 --!strict
 local merge = require("@exelib/merge")
 local strike = require("../../lib/strike")
-local scene = require("./scene")
+local scene = require("../../lib/scene")
 
 local CHARGE = asset.sound("tower-cast")
 local CAST = asset.sound("magic-circle")
@@ -12,7 +12,7 @@ local CIRCLE = new.effect { id = "navis/circle", sprite = asset.sprite("magic-ci
 -- there is no jackpot RNG draw. A new circle consumes tick 1 of its 15
 -- on the same frame that the previous one launches it.
 local magic = scene.actor {
-    id = "magicman", sprite = asset.sprite("magicman"), duration = 240,
+    id = "navis/magicman", sprite = asset.sprite("magicman"), duration = 240,
     wait = 60, hold = 10, silent_exit = true,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
@@ -145,7 +145,7 @@ local bomb = new.kind {
 }
 
 local bomber = scene.actor {
-    id = "bombman", sprite = asset.sprite("bombman"), duration = 224,
+    id = "navis/bombman", sprite = asset.sprite("bombman"), duration = 224,
     wait = 60, hold = 10, silent_exit = true,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
@@ -220,7 +220,7 @@ shot = new.kind {
 }
 
 local bass = scene.actor {
-    id = "bass", sprite = asset.sprite("bass"), duration = 375,
+    id = "navis/bass", sprite = asset.sprite("bass"), duration = 375,
     wait = 60, hold = 10, silent_exit = true,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then

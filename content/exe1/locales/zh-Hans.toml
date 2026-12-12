@@ -1106,3 +1106,38 @@ description = "将炸弹扔到前方第三格，在敌方区域十字爆炸。"
 name = "佛鲁迪"
 long_name = "佛鲁迪"
 description = "向前方三排连续射击，最后一并造成伤害。"
+
+[chips.hvystamp]
+name = "重力践踏"
+long_name = "重力践踏"
+description = "跃到对手上方，重重砸向对手所在的一格。"
+
+[chips.bgstrait]
+name = "巨大直拳"
+long_name = "巨大直拳"
+description = "朝前方打出贯穿一整排的巨大直拳。"
+
+[chips.bloodsuk]
+name = "吸血雨"
+long_name = "吸血雨"
+description = "让血雨扫过三排，接触对手时回复200HP。"
+
+[chips.storm]
+name = "死亡风暴"
+long_name = "死亡风暴"
+description = "用风暴攻击敌方全体。"
+
+[chips.gtsshoot]
+name = "气力射击"
+long_name = "气力射击"
+description = "气力人将你向正前方掷出，撞击对手。"
+
+[chips.lifesavr]
+name = "生命救星"
+long_name = "生命救星"
+description = "完全回复HP，并隐身30秒。"
+
+[chips.2xhero]
+name = "双重英雄"
+long_name = "双重英雄"
+description = "两位英雄合力攻击敌方全体。"

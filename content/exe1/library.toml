@@ -213,4 +213,11 @@ program_advance = [
     "s-wave",
     "s-quake",
     "pwr-canon",
+    "hvystamp",
+    "bgstrait",
+    "bloodsuk",
+    "storm",
+    "gtsshoot",
+    "lifesavr",
+    "2xhero",
 ]

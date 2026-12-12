@@ -2,7 +2,7 @@
 local merge = require("@exelib/merge")
 local strike = require("../../lib/strike")
 local status = require("../../rules/status")
-local scene = require("./scene")
+local scene = require("../../lib/scene")
 local STOMP, SPIKE = asset.sound("gutsman-smash"), asset.sound("wood-tower")
 local FLAME, ZAP = asset.sound("fire-beam"), asset.sound("remobit")
 local BEAM = asset.sprite("fire-beam")
@@ -36,7 +36,7 @@ local function jump(t: number): number
 end
 
 local wood = scene.actor {
-    id = "woodman", sprite = asset.sprite("woodman"), wait = 60, duration = 331, hold = 30, silent_entry = true,
+    id = "navis/woodman", sprite = asset.sprite("woodman"), wait = 60, duration = 331, hold = 30, silent_entry = true,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.sprite:set_animation(2)
@@ -103,7 +103,7 @@ local segment = new.kind {
 }
 
 local fire = scene.actor {
-    id = "fireman", sprite = asset.sprite("fireman"), duration = 277,
+    id = "navis/fireman", sprite = asset.sprite("fireman"), duration = 277,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.sprite:set_animation(2)
@@ -136,7 +136,7 @@ local fire = scene.actor {
 }
 
 local ice = scene.actor {
-    id = "iceman", sprite = asset.sprite("iceman"), duration = 308,
+    id = "navis/iceman", sprite = asset.sprite("iceman"), duration = 308,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.sprite:set_animation(2)
@@ -175,7 +175,7 @@ local ice = scene.actor {
 }
 
 local elec = scene.actor {
-    id = "elecman", sprite = asset.sprite("elecman"), duration = 206,
+    id = "navis/elecman", sprite = asset.sprite("elecman"), duration = 206,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.sprite:set_animation(2)
