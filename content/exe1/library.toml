@@ -20,6 +20,9 @@ standard = [
     "fireswrd",
     "aquaswrd",
     "elecswrd",
+    "shokwave",
+    "soniwave",
+    "dynawave",
     "firetowr",
     "aquatowr",
     "woodtowr",
@@ -58,6 +61,8 @@ program_advance = [
     "o-spread",
     "b-bomb",
     "b-sword",
+    "b-wave",
     "s-bomb",
+    "s-wave",
     "pwr-canon",
 ]
