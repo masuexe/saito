@@ -56,24 +56,36 @@ function stage.panel_names(): { string }
     return out
 end
 
-function stage.field(rom: Rom): Field
+function stage.field(rom: Rom, arena: number): Field
     local panel_types = stage.panel_names()
-    local ft_entry = at(rom, STAGE_FIELD_TILES)
+    local ft_entry = at(rom, STAGE_FIELD_TILES) + 12 * arena
     local ft_src = rom:u32(ft_entry)
     local ft_words = rom:u32(ft_entry + 8)
     local tiles = gba.tiles(rom, ft_src, ft_words * 4)
 
-    local bg0_pal = rom:u32(at(rom, BG_AREA_F0) + 4)
-    local raw_palettes = gba.palettes(rom, bg0_pal + 4 + 32, 8)
+    -- School Comp uses palette 6 for the backdrop and 0..5 for its
+    -- panels. The renderer reserves slot 0 for the backdrop.
+    local school = arena == 1
+    local pal = rom:u32(at(rom, BG_AREA_F0) + 12 * arena + 4)
+    local raw_palettes = gba.palettes(rom, pal + 4 + (if school then 0 else 32), if school then 6 else 8)
     local palettes: { Palette } = {}
     for _, p in raw_palettes do
         local masked: Palette = colors.masked(p)
         table.insert(palettes, masked)
     end
 
-    local blocks0 = rom:u32(at(rom, PANEL_BLOCKS))
-    local function block_at(idx: number): Map
-        return gba.map(rom, rom:u32(blocks0 + 4 * idx), 15)
+    local blocks = rom:u32(at(rom, PANEL_BLOCKS) + 4 * arena)
+    local function block_at(idx: number, count: number?): Map
+        local src, n = rom:u32(blocks + 4 * idx), count or 15
+        if school and idx ~= 25 then
+            local parts: { string } = {}
+            for i = 0, n - 1 do
+                local addr = src + 2 * i
+                table.insert(parts, string.format("%02x%02x", rom:u8(addr), rom:u8(addr + 1) + 16))
+            end
+            return gba.map(bytes.hex(table.concat(parts)), 0, n)
+        end
+        return gba.map(rom, src, n)
     end
 
     -- Field::panel indexing: 6 * kind + 3 * owner + (row - 1)
@@ -92,7 +104,7 @@ function stage.field(rom: Rom): Field
     end
 
     local hl = block_at(11)
-    local front_edge = gba.map(bytes.hex("0a820b820c820b860a86"), 0, 5)
+    local front_edge = block_at(6, 5)
 
     return {
         tiles = tiles,
@@ -244,6 +256,9 @@ function stage.backgrounds(rom: Rom): { [number]: Background, n: number }
         local handler = rom:u32(jump_table + 4 * id)
         local b = decode_background(rom, table_ptr + 12 * id, handler, anim_fn, scroll_fn, scrollers)
         if b ~= nil then
+            if id ~= 0 then
+                b.field = stage.field(rom, id)
+            end
             out[id] = b
         end
     end

@@ -354,6 +354,9 @@ pub struct PaletteAnim {
 /// A battle background: a scrolling, possibly animated tile map.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Background {
+    /// Panel art paired with this arena, if it differs from the game's
+    /// default. Borrowing a backdrop from another game leaves this behind.
+    pub field: Option<Box<Field>>,
     /// `tiles[0]` is tile number `first_tile`.
     pub tiles: Tiles,
     pub first_tile: u16,

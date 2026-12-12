@@ -18,6 +18,12 @@ msgstr "스테이지"
 msgid "Background"
 msgstr "배경"
 
+msgid "Panel style"
+msgstr "패널 모양"
+
+msgid "Follow background"
+msgstr "배경에 맞추기"
+
 msgid "Random"
 msgstr "랜덤"
 

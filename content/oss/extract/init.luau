@@ -17,7 +17,7 @@ local recipe: Recipe = {
                 sprites = sprites(memory, n),
                 hud = hud.hud(memory, n),
                 custom = custom(memory, n),
-                field = stage.field(memory),
+                field = stage.field(memory, 0),
                 backgrounds = stage.backgrounds(memory),
             },
             sound = { from = memory.rom, sdat = "sound_data.sdat", ssar_from = 100 },

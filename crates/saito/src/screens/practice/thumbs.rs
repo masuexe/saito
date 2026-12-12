@@ -10,6 +10,7 @@
 
 use super::{ARENA, Places, new_builds};
 use saito_battle::Content;
+use saito_battle::content::BackgroundId;
 use saito_frontend::driver::{InFight, LivePlayer, OnCustomScreen, Opponent};
 use saito_frontend::game::Graphics;
 use saito_frontend::session::Session;
@@ -30,6 +31,33 @@ type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 const WIDTH: usize = 240;
 const HEIGHT: usize = 112;
 const TOP: usize = 40;
+
+/// Unlike an arena, a style only changes the field's appearance. The first
+/// choice always follows the current backdrop, including random changes.
+pub(super) struct PanelStyle {
+    pub id: Option<BackgroundId>,
+    pub name: String,
+    pub picture: Image,
+}
+
+pub(super) fn panel_styles(content: &Content, graphics: &Graphics, follow: String) -> Vec<PanelStyle> {
+    let held = graphics.game_graphics();
+    let ids = held.view().panel_styles(content);
+    if ids.len() < 2 {
+        return Vec::new();
+    }
+    let mut styles = vec![PanelStyle { id: None, name: follow, picture: Image::default() }];
+    for id in ids {
+        let Some((game, name)) = content.background_of(id) else { continue };
+        let Some(pixels) = saito_render::still::panels(&held, content, id) else { continue };
+        styles.push(PanelStyle {
+            id: Some(id),
+            name: crate::backgrounds::local_name(game, name),
+            picture: Image::from_rgba8(crop(&pixels, TOP)),
+        });
+    }
+    styles
+}
 
 /// The seed an arena's round is made from: its pictures are the same each time.
 const SEED: u32 = 7;

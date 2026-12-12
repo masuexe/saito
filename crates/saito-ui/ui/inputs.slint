@@ -375,10 +375,9 @@ component DsInputRow inherits Rectangle {
     property <[int]> bits: [5, 6, 7, 4, 0, 1, 15, 14, 9, 8, 2, 3];
     property <int> columns: root.narrow ? 6 : 12;
     property <length> pitch: root.narrow ? 13px : root.compact ? 14px : 19px;
-    width: root.narrow ? 86px : root.compact ? 178px : 243px;
-    height: root.narrow ? 28px : root.compact ? 14px : 16px;
 
     Rectangle {
+        x: 0px;
         width: 3px;
         background: root.tone;
     }
@@ -401,6 +400,8 @@ component HeldButtons inherits Rectangle {
     in property <bool> extra-buttons;
     in property <bool> compact;
     in property <bool> narrow;
+    width: root.narrow ? 86px : root.compact ? 178px : 243px;
+    height: root.narrow ? 28px : root.compact ? 14px : 16px;
     if root.extra-buttons: DsInputRow {
         held: root.held;
         tone: root.tone;
@@ -833,7 +834,7 @@ export component BattleInputs inherits Rectangle {
         }
 
         if Shell.battle-inputs-expanded: SingleInputDisplay {
-            x: parent.width - Theme.margin - self.width;
+            x: Shell.extra-buttons ? (parent.width - self.width) / 2 : parent.width - Theme.margin - self.width;
             y: Shell.picture-room-y + Shell.picture-room-height + 60px;
             held: Shell.battle-held;
         }

@@ -41,6 +41,7 @@ export enum PracticeOption {
     // arena's place, "12 / 47"; a background's name; none: Random).
     arena,
     background,
+    panel-style,
     // The battle's music (the player's one pick for the visit): the row's text is its name.
     music,
     // Directly apply a favorited track + its bound background combo (S-146).
@@ -144,6 +145,7 @@ export global PracticeView {
     // The first of the Arena and Background rows' values: each round's place picked from the seed, as a match's
     // is.
     out property <string> random: @tr("Random");
+    out property <string> follow-background: @tr("Follow background");
     out property <string> favorites-music: @tr("practice music" => "Favorites");
     out property <string> favorite-combo-apply: @tr("Select combo…");
     out property <string> favorite-combo-empty: @tr("No favorites");
@@ -185,6 +187,9 @@ export global PracticeView {
         }
         if option == PracticeOption.background {
             return @tr("Background");
+        }
+        if option == PracticeOption.panel-style {
+            return @tr("Panel style");
         }
         if option == PracticeOption.music {
             return @tr("Music");
@@ -370,7 +375,7 @@ component MenuRow inherits Rectangle {
     property <bool> edit: root.entry.option == PracticeOption.edit-dummy;
     property <bool> option: !root.added && !root.title && !root.columns && !root.edit;
     property <bool> paired: root.entry.option == PracticeOption.hp || root.entry.option == PracticeOption.emotion;
-    property <bool> pictured: root.entry.option == PracticeOption.arena || root.entry.option == PracticeOption.background;
+    property <bool> pictured: root.entry.option == PracticeOption.arena || root.entry.option == PracticeOption.background || root.entry.option == PracticeOption.panel-style;
     property <bool> select: root.pictured || root.entry.option == PracticeOption.music || root.entry.option == PracticeOption.favorite-combo || root.entry.option == PracticeOption.dummys-build || root.entry.option == PracticeOption.cs-prob-fix || root.entry.option == PracticeOption.tournament-intro-color || root.entry.option == PracticeOption.modern-preset || root.entry.option == PracticeOption.chip-start;
     property <string> label: PracticeView.label(root.entry.option);
     property <string> value: root.entry.option == PracticeOption.cs-prob-fix
@@ -537,7 +542,7 @@ component MenuRow inherits Rectangle {
             nav-index: root.index;
             value: root.value;
             focusable: false;
-            pictured: root.pictured;
+            pictured: root.pictured && (root.entry.option != PracticeOption.panel-style || root.entry.value != 0);
             picture: root.entry.picture;
             random: root.pictured && root.entry.text == "";
             swatch: root.entry.option == PracticeOption.tournament-intro-color;
@@ -758,7 +763,7 @@ export component PracticeInputs inherits Rectangle {
         if Shell.battle-inputs-expanded: Rectangle {
             phone-live := InputDisplay {
                 compact: true;
-                x: parent.width - Theme.margin - self.width;
+                x: Shell.extra-buttons ? (parent.width - self.width) / 2 : parent.width - Theme.margin - self.width;
                 y: phone-wrap.live-y;
                 held-top: PracticeView.held-yours;
                 held-bottom: PracticeView.held-dummys;

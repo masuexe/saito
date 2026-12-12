@@ -12,6 +12,30 @@ use saito_battle::Battle;
 use saito_battle::content::{BackgroundId, Content};
 use saito_battle::object::{ObjectRef, flags};
 
+/// An empty six-by-three field for the practice style picker. Use both
+/// owners and all three rows, including the ledge at the front. No battle
+/// needs to be started for a thumbnail.
+pub fn panels(graphics: &GameGraphics, c: &Content, id: BackgroundId) -> Option<Vec<u32>> {
+    let graphics = graphics.view();
+    let field = graphics.panel_style(c, id)?;
+    let stage = Stage::with_panels(&graphics, c, None, Some(field), StageClock::default(), false);
+    let normal = &c.rules().panels.names[c.rules().panels.roles.normal.0 as usize];
+    let mut layer = Layer::new(2, 2);
+    for col in 0..6 {
+        let owner = (col / 3) as usize;
+        for row in 1..=3 {
+            let block = field.panel(normal, owner, row)?;
+            for (i, &cell) in block.iter().enumerate() {
+                stage.put_from(&mut layer, cell, col * 40 + i as i32 % 5 * 8, 48 + row as i32 * 24 + i as i32 / 5 * 8, false);
+            }
+        }
+        for (i, &cell) in field.front_edges[owner].iter().enumerate() {
+            stage.put_from(&mut layer, cell, col * 40 + i as i32 * 8, 144, false);
+        }
+    }
+    Some(picture(layer, &[]))
+}
+
 /// Background `id` as a round's first frame shows it (its scroll and its
 /// animations at their start), `w` by `h` pixels from the screen's top
 /// left, each `0x00RRGGBB`: drawn as [`crate::Renderer::render`] draws the
@@ -81,7 +105,11 @@ pub fn field(graphics: &GameGraphics, b: &Battle, keep: &[ObjectRef]) -> Vec<u32
     let mut list = SpriteList::default();
     crate::objects::queue_objects(&only, &graphics, &view, &[b.setup.local_side], &mut list, &mut problems, false, false, false);
     let parts = list.into_parts();
-    let (pixels, depth) = compose_with_depth(0, &[&layer], &parts, Fades::default());
+    picture(layer, &parts)
+}
+
+fn picture(layer: Layer, parts: &[crate::compose::SpritePart<'_>]) -> Vec<u32> {
+    let (pixels, depth) = compose_with_depth(0, &[&layer], parts, Fades::default());
     let drawn = pixels.iter().zip(&depth).map(|(&c, &d)| if d == BACKDROP_DEPTH { 0 } else { 0xFF00_0000 | to_rgb(c) });
     debug_assert_eq!(pixels.len(), WIDTH * HEIGHT);
     drawn.collect()

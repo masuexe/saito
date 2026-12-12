@@ -22,6 +22,22 @@ fn full_sets_pass_the_content_audit() {
         }
         let found = saito_tools::content_audit::audit(&loaded.content, (*loaded.graphics).clone(), &loaded.numbers, Some(&loaded.sound), &languages);
         assert!(found.problems.is_empty(), "{game}: {:#?}", found.problems);
+        if matches!(game.as_str(), "exe1" | "oss") {
+            let graphics = loaded.graphics(own).unwrap().game_graphics();
+            let view = graphics.view();
+            let c = &loaded.content;
+            // The two PCs differ in their colors, WWW and Rocket in their
+            // front edge (GBA) or panel pattern (DS). Clock reuses Comp.
+            let styles = view.panel_styles(c).into_iter().map(|id| c.background_of(id).unwrap().1).collect::<Vec<_>>();
+            assert_eq!(
+                styles,
+                ["comp", "school-comp", "waterworks-comp", "traffic-comp", "power-plant-comp", "www-comp", "internet", "lans-pc", "dexs-pc", "rocket-comp"],
+                "{game}: preserve all ten distinct panel sets in cartridge order"
+            );
+            let own = c.game_pool_backgrounds();
+            assert_eq!(own.len(), if game == "oss" { 18 } else { 17 });
+            assert!(own.into_iter().all(|id| view.panel_style(c, id).is_some()));
+        }
         if game == "exe2" {
             assert_eq!(loaded.graphics.hud.hp_palettes[0][1], 0x7fff, "EXE2 HUD text ink (index 1) must be white");
             assert_eq!(loaded.graphics.hud.hp_palettes[0][7], 0x3acb, "EXE2 HP-box green border relocated to index 7");
@@ -68,7 +84,15 @@ fn a_roms_code_is_read_from_its_header() {
     for game in games() {
         for code in recipe(&game).roms() {
             let mut header = vec![0; saito_extract::HEADER_LEN];
-            header[0xac..0xb0].copy_from_slice(code.as_bytes());
+            if code == "B6XJ" {
+                header[0x0c..0x10].copy_from_slice(code.as_bytes());
+                // An ARM9 image, a filename table and a file allocation table.
+                for (at, word) in [(0x20, 0x200u32), (0x2c, 0x100), (0x40, 0x300), (0x44, 0x20), (0x48, 0x320), (0x4c, 8)] {
+                    header[at..at + 4].copy_from_slice(&word.to_le_bytes());
+                }
+            } else {
+                header[0xac..0xb0].copy_from_slice(code.as_bytes());
+            }
             assert_eq!(saito_extract::header_code(&header), Some(code.as_str()));
         }
     }

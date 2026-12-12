@@ -604,6 +604,7 @@ pub struct Renderer {
     pub size: compose::Size,
     /// Optional client-local background override (`Renderer::set_background_override`).
     background_override: Option<saito_battle::content::BackgroundId>,
+    panel_style: Option<saito_battle::content::BackgroundId>,
     /// Cached scanline schedule `(seed, schedule)` for EXE4's tournament battle intro.
     tournament_schedule: Option<(u32, saito_battle::kinds::intro::ScanlineSchedule)>,
     /// Display player IDs / nicknames for side 0 and side 1 (`OpponentNameDisplay::PlayerId`).
@@ -653,6 +654,7 @@ impl Renderer {
             custom_gauge: true,
             size: compose::Size::ORIGINAL,
             background_override: None,
+            panel_style: None,
             tournament_schedule: None,
             player_names: [String::new(), String::new()],
         }
@@ -744,6 +746,12 @@ impl Renderer {
     /// Current client-local background override, if set.
     pub fn background_override(&self) -> Option<saito_battle::content::BackgroundId> {
         self.background_override
+    }
+
+    /// Practice only. None follows the backdrop. A fixed style changes
+    /// only the panel art, preserving the arena and the ongoing round.
+    pub fn set_panel_style(&mut self, style: Option<saito_battle::content::BackgroundId>) {
+        self.panel_style = style;
     }
 
     /// Draw from other graphics from the next frame on: the same packs'
@@ -962,7 +970,10 @@ impl Renderer {
         let flashed = flash.is_some() && flash_order == PaletteFlashOrder::BeforeFades;
         let tournament = b.tournament_intro;
         let clock = self.stage_clock(b);
-        let stage = draw.then(|| Stage::new(&graphics, &b.content, background, clock, flashed));
+        let stage = draw.then(|| {
+            let panels = self.panel_style.and_then(|id| graphics.panel_style(&b.content, id));
+            Stage::with_panels(&graphics, &b.content, background, panels, clock, flashed)
+        });
         match &stage {
             Some(stage) => {
                 self.background.clear();
