@@ -241,6 +241,11 @@ name = "巨鼠3"
 long_name = "巨鼠3"
 description = "沿地面前进，可转弯一次追踪敌人"
 
+[chips.metguard]
+name = "安全帽防御"
+long_name = "安全帽防御"
+description = "按住A或B格挡，最长3秒"
+
 [chips.recov10]
 name = "恢复10"
 long_name = "恢复10"
@@ -291,6 +296,11 @@ name = "逃脱"
 long_name = "逃脱"
 description = "退出当前战斗"
 
+[chips.repair]
+name = "修复"
+long_name = "面板修复"
+description = "修复己方开局区域的裂地和破洞"
+
 [chips.slogauge]
 name = "缓速槽"
 long_name = "缓速槽"
@@ -300,6 +310,21 @@ description = "减慢自定义槽充能速度"
 name = "快速槽"
 long_name = "快速槽"
 description = "加快自定义槽充能速度"
+
+[chips.invis1]
+name = "隐身1"
+long_name = "隐身1"
+description = "隐身6秒，可跨回合持续"
+
+[chips.invis2]
+name = "隐身2"
+long_name = "隐身2"
+description = "隐身8秒，可跨回合持续"
+
+[chips.invis3]
+name = "隐身3"
+long_name = "隐身3"
+description = "隐身10秒，可跨回合持续"
 
 [chips.barrier]
 name = "护盾"

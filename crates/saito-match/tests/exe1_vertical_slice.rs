@@ -2615,3 +2615,127 @@ fn exe1_bubble_wrap_regrows_on_schedule_and_is_replaced_by_other_shields() {
         assert_eq!(b.collision.get(coll).barrier, 0);
     }
 }
+
+#[test]
+fn exe1_invis_pauses_in_custom_survives_next_turn_and_expires() {
+    use saito_battle::collision::{f1, timer};
+    let c = exe1();
+    let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    for (chip, duration) in [("invis1", 360), ("invis2", 480), ("invis3", 600)] {
+        for side in 0..2 {
+            let mut b = start_fight_with_chip_on_side(&c, &base, &base, chip, side);
+            let user = b.player(side as u8).unwrap();
+            let coll = b.objects.get(user).collision.unwrap();
+            let remaining = |b: &Battle| b.collision.get(coll).status_timers[timer::FLASH];
+            for _ in 0..450 {
+                fight_tick(&mut b, 0);
+            }
+            fight_tick_on_side(&mut b, side, keys::A);
+            for _ in 0..150 {
+                fight_tick(&mut b, 0);
+                if played(&b, "invisible") {
+                    break;
+                }
+            }
+            assert_eq!(remaining(&b), duration, "{chip}");
+            open_next_custom_turn(&mut b);
+            let paused = remaining(&b);
+            assert!(paused > 0);
+            for _ in 0..70 {
+                fight_tick(&mut b, 0);
+            }
+            assert_eq!(remaining(&b), paused);
+            confirm_into_fight(&mut b, &[]);
+            assert_ne!(b.collision.get(coll).f1 & f1::INVISIBLE, 0);
+            play_chip(&mut b, 1 - side, "cannon", 80);
+            assert_eq!(b.objects.get(user).hp, 1000);
+            let left = remaining(&b);
+            assert!(left > 0);
+            for _ in 1..left {
+                fight_tick(&mut b, 0);
+            }
+            assert_eq!(remaining(&b), 1);
+            fight_tick(&mut b, 0);
+            assert_eq!(b.collision.get(coll).f1 & f1::INVISIBLE, 0);
+            assert!(played(&b, "appear"));
+            play_chip(&mut b, 1 - side, "cannon", 80);
+            assert_eq!(b.objects.get(user).hp, 960);
+        }
+    }
+}
+
+#[test]
+fn exe1_repair_restores_only_the_original_nine_panels_without_reversing_steal() {
+    let c = exe1();
+    let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    let roles = &c.rules().panels.roles;
+    for side in 0..2 {
+        let mut b = start_fight_with_chip_on_side(&c, &base, &base, "repair", side);
+        play_chip(&mut b, 1 - side, "steal", 260);
+        let front = if side == 0 { 3 } else { 4 };
+        assert_eq!(b.field.panel(front, 1).unwrap().alliance as usize, 1 - side);
+        for x in 1..=6 {
+            assert!(b.break_empty_panel(x, 1));
+            assert!(b.crack_panel(x, 2));
+            assert!(b.crack_panel(x, 3));
+        }
+        fight_tick_on_side(&mut b, side, keys::A);
+        for _ in 0..200 {
+            fight_tick(&mut b, 0);
+        }
+        for x in 1..=6 {
+            let home = usize::from(x > 3) == side;
+            for y in 1..=3 {
+                let expected = if home { roles.normal } else if y == 1 { roles.broken } else { roles.cracked };
+                assert_eq!(b.field.panel(x, y).unwrap().kind, expected, "({x},{y}) for side {side}");
+            }
+        }
+        assert_eq!(b.field.panel(front, 1).unwrap().alliance as usize, 1 - side);
+    }
+}
+
+#[test]
+fn exe1_metguard_needs_startup_and_blocks_without_counter_until_release_or_timeout() {
+    use saito_battle::collision::f1;
+    let c = exe1();
+    let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    for side in 0..2 {
+        let mut b = start_fight_with_chip_on_side(&c, &base, &base, "metguard", side);
+        let user = b.player(side as u8).unwrap();
+        let enemy = b.player(1 - side as u8).unwrap();
+        let coll = b.objects.get(user).collision.unwrap();
+        let guarded = |b: &Battle| b.collision.get(coll).f1 & f1::GUARD != 0;
+        for _ in 0..10 {
+            fight_tick_on_side(&mut b, side, keys::A);
+            if played(&b, "guard") {
+                break;
+            }
+        }
+        assert!(played(&b, "guard"));
+        for t in 0..8 {
+            assert!(!guarded(&b), "startup {t}");
+            fight_tick_on_side(&mut b, side, keys::A);
+        }
+        assert!(guarded(&b));
+        let mut cancel = b.clone();
+        fight_tick(&mut cancel, 0);
+        assert!(!guarded(&cancel));
+        play_chip(&mut cancel, 1 - side, "cannon", 80);
+        assert_eq!(cancel.objects.get(user).hp, 960);
+
+        let mut flash = false;
+        for t in 0..180 {
+            assert!(guarded(&b), "guard tick {t}");
+            let mut input = [PlayerTick::default(), PlayerTick::default()];
+            input[side].held = if t < 90 { keys::A } else { keys::B };
+            input[1 - side].held = if t == 5 || t == 110 { keys::B } else { 0 };
+            b.tick(&input, TickEvents::default());
+            flash |= visible_sprites(&b, "metguard").iter().any(|&r| b.objects.sprite(r).anim == 2);
+            assert!(visible_sprites(&b, "guts-wave").is_empty());
+        }
+        assert!(flash);
+        assert!(!guarded(&b));
+        assert_eq!(b.objects.get(user).hp, 1000);
+        assert_eq!(b.objects.get(enemy).hp, 1000);
+    }
+}
