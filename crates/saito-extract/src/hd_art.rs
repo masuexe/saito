@@ -152,6 +152,7 @@ pub fn cross_copies(roms: &crate::RomSource) -> Vec<(String, Vec<u8>)> {
                 }
             }
         }
+        crate::RomSource::WithFiles { base, .. } => return cross_copies(base),
         crate::RomSource::Files(_) => {}
     }
     out
@@ -188,11 +189,14 @@ fn dir_has_cross_version(dir: &Path, version: &str) -> bool {
 /// Whether EXE6 HD Cross-selection sheets for both Gregar and Falzar are available (either from
 /// a Legacy Collection install or stowed `cross_*.zip` copies in `copies_dir`).
 pub fn has_cross_sheets(roms: Option<&crate::RomSource>, copies_dir: &Path) -> bool {
+    if let Some(crate::RomSource::WithFiles { base, .. }) = roms {
+        return has_cross_sheets(Some(base), copies_dir);
+    }
     CROSS_VERSIONS.iter().all(|(version, archive_name, _)| {
         let in_source = match roms {
             Some(crate::RomSource::Collection(install)) => install.data_dirs().iter().any(|d| saito_files::is_file(&d.join(archive_name))),
             Some(crate::RomSource::Copies(dir)) => dir_has_cross_version(dir, version),
-            Some(crate::RomSource::Files(_)) | None => false,
+            _ => false,
         };
         in_source || dir_has_cross_version(copies_dir, version)
     })
@@ -261,6 +265,7 @@ pub fn extract_cross_art_with_fallback(roms: &crate::RomSource, fallback_dir: Op
             }
         }
         crate::RomSource::Copies(dir) => load_cross_sheets_from_dir(dir, &mut sheets),
+        crate::RomSource::WithFiles { base, .. } => return extract_cross_art_with_fallback(base, fallback_dir),
         crate::RomSource::Files(_) => {}
     }
     if let Some(dir) = fallback_dir {
@@ -502,6 +507,7 @@ pub fn vol_art_copies(roms: &crate::RomSource) -> Vec<(String, Vec<u8>)> {
                     }
                 }
             }
+            crate::RomSource::WithFiles { base, .. } => return vol_art_copies(base),
             crate::RomSource::Files(_) => continue,
         };
         out.push((name.to_string(), bytes));

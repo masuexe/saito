@@ -6,7 +6,7 @@ use crate::builds::search::{Query, SearchOptions};
 pub const GROUP_COUNT: usize = 9;
 
 /// Total number of searchable row slots in `SettingsPage` (`0..ROW_COUNT`).
-pub const ROW_COUNT: usize = 61;
+pub const ROW_COUNT: usize = 62;
 
 /// Runtime visibility flags matching the conditional `if ...:` blocks in `settings.slint`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -15,6 +15,7 @@ pub struct Availability {
     pub custom_themes_allowed: bool,
     pub is_android: bool,
     pub show_exe3_settings: bool,
+    pub show_oss: bool,
     pub is_phone_app: bool,
     pub is_phone: bool,
     pub has_hd_art: bool,
@@ -29,6 +30,7 @@ enum Cond {
     CustomThemes,
     IsAndroid,
     ShowExe3,
+    ShowOss,
     PhoneApp,
     PhoneOrPhoneApp,
     NoHdArt,
@@ -44,6 +46,7 @@ impl Cond {
             Self::CustomThemes => a.custom_themes_allowed,
             Self::IsAndroid => a.is_android,
             Self::ShowExe3 => a.show_exe3_settings,
+            Self::ShowOss => a.show_oss,
             Self::PhoneApp => a.is_phone_app,
             Self::PhoneOrPhoneApp => a.is_phone_app || a.is_phone,
             Self::NoHdArt => !a.has_hd_art,
@@ -150,6 +153,7 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     RowMeta { group: 8, nav: "set.about", top_room: 92.0, cond: Cond::Always, en: "Made with Show licenses open source credits", keywords: "开源许可 许可 致谢 ライセンス 오픈소스 라이선스" },
     // Appended slot (60) rendered in group 2 directly below `set.animated-backdrop` (`S-311`).
     RowMeta { group: 2, nav: "set.animated-backdrop-in-battle", top_room: 72.0, cond: Cond::Always, en: "Animated backdrop in battle keep playing pause", keywords: "界面外观 动态背景 对战动态背景 对战中不暂停 暂停 背景 视频 バトル中動的背景 배틀 중 동적 배경" },
+    RowMeta { group: 7, nav: "set.oss-rom", top_room: 72.0, cond: Cond::ShowOss, en: "OSS Operate Shooting Star NDS ROM B6XJ", keywords: "游戏资源 流星洛克人 镜像 ロックマン エグゼ オペレート シューティングスター 록맨 에그제" },
 ];
 
 /// Evaluated visibility & counts for the current settings search query.
@@ -247,6 +251,7 @@ mod tests {
             custom_themes_allowed: false,
             is_android: false,
             show_exe3_settings: true,
+            show_oss: true,
             is_phone_app: false,
             is_phone: false,
             has_hd_art: false,

@@ -332,6 +332,7 @@ mod native {
                 mounts.push((dir.clone(), VFS_ROMS.to_string()));
                 Some(RomMount::Copies { dir: VFS_ROMS.to_string() })
             }
+            Some(RomSource::WithFiles { .. }) => return Err("a replay kernel needs the ROM source for its own game".into()),
             Some(RomSource::Files(files)) => {
                 let mut parent_map: HashMap<PathBuf, String> = HashMap::new();
                 let mut guest_files = Vec::with_capacity(files.len());

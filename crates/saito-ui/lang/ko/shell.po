@@ -535,3 +535,6 @@ msgstr "지금 업데이트"
 
 msgid "Later"
 msgstr "나중에"
+
+msgid "OSS (.nds)"
+msgstr "OSS (.nds)"

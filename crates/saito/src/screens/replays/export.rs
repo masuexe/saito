@@ -573,7 +573,7 @@ impl Export {
         let (stop, shared) = (Arc::new(AtomicBool::new(false)), Arc::new(Mutex::new(Shared::default())));
         let (stopped, told) = (stop.clone(), shared.clone());
         let started = if let Some(ctx) = self.wasm.clone()
-            && let Some(roms) = shell.games.rom_source().cloned()
+            && let Some(roms) = shell.games.roms_for(&ctx.game)
         {
             let replay_bytes = match saito_files::read(&self.replay) {
                 Ok(b) => b,

@@ -191,6 +191,7 @@ export global SettingsView {
     in property <bool> importing-hd-art;
     // Optional EXE5DS (.nds) ROM filename for DS-authentic SolCross, Danger HUD art & arranged battle music (empty = GBA fallback).
     in property <string> exe5ds-rom;
+    in property <bool> oss-loaded;
     // Whether the configured EXE5DS ROM comes from saved settings (and can therefore be cleared from the UI, unlike $SAITO_EXE5DS_ROM).
     in property <bool> exe5ds-rom-clearable: false;
     // Play the dimming-sparkle SFX (0x10D) on EXE4 cut-ins, which are silent in the original GBA game (S-180).
@@ -1947,7 +1948,7 @@ component SettingsPage inherits Page {
                     spacing: 4px;
                     alignment: start;
 
-                if root.row-shown(51) || (!SettingsView.has-hd-art && root.row-shown(52)) || root.row-shown(53) || (SettingsView.can-send-nearby && root.row-shown(54)): SubTitle {
+                if root.row-shown(51) || (Shell.oss-enabled && root.row-shown(61)) || (!SettingsView.has-hd-art && root.row-shown(52)) || root.row-shown(53) || (SettingsView.can-send-nearby && root.row-shown(54)): SubTitle {
                     text: @tr("Game assets");
                 }
 
@@ -1966,6 +1967,25 @@ component SettingsPage inherits Page {
                         width: min(self.natural-width, root.control-width);
                         nav: "set.collection";
                         text: Errors.choose-folder();
+                    }
+                }
+
+                if Shell.oss-enabled && root.row-shown(61): Rectangle {
+                    height: oss-row.height;
+                    oss-row := SettingLabel {
+                        label: "OSS (.nds)";
+                        note: SettingsView.oss-loaded ? @tr("Operate Shooting Star is available.") : @tr("Choose the Japanese DS game (B6XJ) to play Operate Shooting Star.");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Button {
+                        x: root.control-x;
+                        y: 4px;
+                        tight: Theme.phone;
+                        width: min(self.natural-width, root.control-width);
+                        nav: "set.oss-rom";
+                        text: I18n.upper(@tr("Choose file"));
                     }
                 }
 

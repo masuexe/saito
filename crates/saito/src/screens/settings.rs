@@ -113,7 +113,7 @@ fn group_of(id: &str) -> Option<i32> {
         "set.music" | "set.music-mute" | "set.effects" | "set.effects-mute" | "set.music-library" | "set.favorite-bgm" | "set.menu-bgm" | "set.exe4-cut-in-sfx" | "set.exe5ds-music" | "set.exe5ds-voices" | "set.mic-shout" | "set.mic-sensitivity" | "set.mic-test" | "set.quick-shout-tier" => 4,
         "set.key" | "set.button" | "set.reset" | "set.keyboard-only" | "set.input-display" | "set.modern-mode" | "set.modern-preset" | "set.landscape-pad" | "set.touch-layout" => 5,
         "set.delay" | "set.server" | "set.auto-upload" => 6,
-        "set.collection" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
+        "set.collection" | "set.oss-rom" | "set.hd-chip-art-import" | "set.exe5ds-rom" | "set.exe5ds-rom-clear" | "set.nearby" | "set.nearby.send" | "set.folder" | "set.folder-move" | "set.install-folder" | "set.install-move" | "set.abd-format" | "set.abd-export" => 7,
         "set.about" => 8,
         _ => return None,
     })
@@ -1022,6 +1022,10 @@ pub fn show_values(shell: &Shell, binding: &Binding) {
     view.set_fill_window(s.fill_window);
     view.set_hd_chip_art(s.hd_chip_art);
     view.set_has_hd_art(shell.games.has_all_hd_art());
+    view.set_oss_loaded(shell.games.get(oss_compat::ROOT).is_some_and(|game| {
+        use crate::games::State;
+        matches!(game.state, State::NotLoaded | State::Loading(_) | State::Ready(_))
+    }));
     let display_name = |p: &std::path::Path| {
         let base = p
             .file_name()
@@ -1392,6 +1396,7 @@ impl Settings {
             custom_themes_allowed: shell.custom_themes_allowed,
             is_android: cfg!(target_os = "android"),
             show_exe3_settings: crate::contents::exe3_enabled(),
+            show_oss: shell.games.get(oss_compat::ROOT).is_some(),
             is_phone_app: theme.get_phone_app(),
             is_phone: theme.get_phone(),
             has_hd_art: shell.games.has_all_hd_art(),
