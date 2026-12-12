@@ -2,6 +2,9 @@
 //! lock-on categories and uses a separate byte value for the wildcard.
 #![forbid(unsafe_code)]
 
+pub mod import;
+pub mod save;
+
 use saito_battle::content::{ChipCode, Element};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -19,7 +22,7 @@ pub fn decode_code(raw: u8) -> Option<ChipCode> {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Chip {
     pub id: u8,
@@ -32,7 +35,7 @@ pub struct Chip {
     pub power: u16,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Compat {
     chips: BTreeMap<String, Chip>,
     keys: BTreeMap<u8, String>,

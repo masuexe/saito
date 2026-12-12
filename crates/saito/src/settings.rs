@@ -703,7 +703,7 @@ pub struct Settings {
     /// outside Steam), merged together with [`Settings::legacy_collection`] and Steam's installs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub legacy_collections: Vec<std::path::PathBuf>,
-    /// Optional external folder scanned recursively for GBA saves and `.saitotactic` builds (S-161).
+    /// Optional external folder scanned recursively for GBA and DS saves and `.saitotactic` builds (S-161).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saves_folder: Option<std::path::PathBuf>,
     /// Optional path to an EXE5DS (`.nds`) ROM for DS-authentic SolCross, Danger HUD artwork & battle music.

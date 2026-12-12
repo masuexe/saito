@@ -4792,7 +4792,9 @@ dependencies = [
 name = "oss-compat"
 version = "0.1.0"
 dependencies = [
+ "crc32fast",
  "saito-battle",
+ "saito-content-api",
  "saito-extract",
  "saito-files",
  "saito-match",

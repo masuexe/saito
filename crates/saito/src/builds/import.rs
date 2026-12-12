@@ -19,6 +19,7 @@ use saito_match::build::{Builds, Taken};
 #[derive(Clone, Debug)]
 pub enum Compat {
     Exe1(Box<exe1_compat::Compat>),
+    Oss(Box<oss_compat::Compat>),
     Exe2(Box<exe2_compat::Compat>),
     Exe3(Box<exe3_compat::Compat>),
     Exe4(Box<exe4_compat::Compat>),
@@ -33,6 +34,7 @@ impl Compat {
         let said = |e: String| format!("{game}'s compat tables in {}: {e}", content.display());
         Some(match game {
             exe1_compat::ROOT => exe1_compat::Compat::of_content(content).map(|c| Compat::Exe1(Box::new(c))).map_err(said),
+            oss_compat::ROOT => oss_compat::Compat::of_content(content).map(|c| Compat::Oss(Box::new(c))).map_err(said),
             exe2_compat::ROOT => exe2_compat::Compat::of_content(content).map(|c| Compat::Exe2(Box::new(c))).map_err(said),
             exe3_compat::ROOT => exe3_compat::Compat::of_content(content).map(|c| Compat::Exe3(Box::new(c))).map_err(said),
             exe4_compat::ROOT => exe4_compat::Compat::of_content(content).map(|c| Compat::Exe4(Box::new(c))).map_err(said),
@@ -106,6 +108,10 @@ fn side_of_save_inner(compat: &Compat, content: &Content, builds: &Builds, file:
             let save = read(game, file, exe1_compat::save::Save::read, log_wrong_game)?;
             exe1_compat::import::import(compat, content, &mut side, &save).map_err(failed)?
         }
+        Compat::Oss(compat) if game == oss_compat::ROOT => {
+            let save = read(game, file, oss_compat::save::Save::read, log_wrong_game)?;
+            oss_compat::import::import(compat, content, &mut side, &save).map_err(failed)?
+        }
         _ => return Err(failed(format!("{game} has no save import"))),
     };
     for note in notes {
@@ -150,7 +156,7 @@ pub fn card_number(compat: &Compat, id: &str) -> Option<u8> {
         Compat::Exe6(compat) => compat.patch_card_number(id),
         Compat::Exe5(compat) => compat.patch_card_number(id),
         Compat::Exe4(compat) => compat.patch_card_number(id),
-        Compat::Exe3(_) | Compat::Exe2(_) | Compat::Exe1(_) => None,
+        Compat::Exe3(_) | Compat::Exe2(_) | Compat::Exe1(_) | Compat::Oss(_) => None,
     }
 }
 
