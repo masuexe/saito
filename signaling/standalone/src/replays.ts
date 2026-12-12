@@ -1,8 +1,7 @@
 import crypto from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
+import { ReplayRepository } from "./replay-repository.js";
 import type http from "node:http";
-import { extractReplayInfoText, rewriteReplayInfoText } from "./replay-sanitize.js";
+import { inspectReplay, rewriteReplayInfoText } from "./replay-sanitize.js";
 
 export type ReplayResult = "p1" | "p2" | "draw" | "unfinished";
 
@@ -99,133 +98,32 @@ function cleanResult(raw: unknown): ReplayResult {
 
 export class ReplayStore {
 	private readonly config: ReplayStoreConfig;
-	private readonly enabled: boolean;
-	private readonly indexPath: string;
-	private records = new Map<string, ReplayRecord>();
+	private readonly db?: ReplayRepository;
 	private uploadBuckets = new Map<string, number[]>();
 	private pruneTimer?: NodeJS.Timeout;
 
 	constructor(config: ReplayStoreConfig) {
 		this.config = config;
-		const trimmed = config.dir.trim();
-		this.enabled = trimmed.length > 0 && trimmed.toLowerCase() !== "off";
-		this.indexPath = path.join(trimmed, "index.json");
-		if (this.enabled) {
-			fs.mkdirSync(trimmed, { recursive: true });
-			this.load();
-			this.prune();
-			this.pruneTimer = setInterval(() => this.prune(), PRUNE_INTERVAL_MS);
-			this.pruneTimer.unref();
-		}
+		const dir = config.dir.trim();
+		if (!dir || dir.toLowerCase() === "off") return;
+		this.db = new ReplayRepository(config);
+		this.pruneTimer = setInterval(() => {
+			this.pruneBuckets();
+			void this.db!.query({ op: "prune" }).catch(err => console.error("Replay retention failed:", err));
+		}, PRUNE_INTERVAL_MS);
+		this.pruneTimer.unref();
 	}
 
 	isEnabled(): boolean {
-		return this.enabled;
+		return !!this.db;
 	}
 
-	close(): void {
-		if (this.pruneTimer) {
-			clearInterval(this.pruneTimer);
-			this.pruneTimer = undefined;
-		}
+	async close() {
+		clearInterval(this.pruneTimer);
+		await this.db?.close();
 	}
 
-	private filePath(id: string): string {
-		return path.join(this.config.dir, `${id}.saito`);
-	}
-
-	private load(): void {
-		if (!fs.existsSync(this.indexPath)) return;
-		try {
-			const raw = fs.readFileSync(this.indexPath, "utf8");
-			const parsed = JSON.parse(raw) as { replays?: unknown[] };
-			if (!Array.isArray(parsed.replays)) return;
-			for (const item of parsed.replays) {
-				if (!item || typeof item !== "object") continue;
-				const r = item as Partial<ReplayRecord>;
-				if (typeof r.id !== "string" || !REPLAY_ID.test(r.id)) continue;
-				if (!fs.existsSync(this.filePath(r.id))) continue;
-				const names: [string, string] =
-					Array.isArray(r.names) && r.names.length === 2
-						? [cleanStr(r.names[0], 48), cleanStr(r.names[1], 48)]
-						: ["", ""];
-				const score: [number, number] =
-					Array.isArray(r.score) && r.score.length === 2
-						? [clampInt(r.score[0], 0, 99, 0), clampInt(r.score[1], 0, 99, 0)]
-						: [0, 0];
-				this.records.set(r.id, {
-					id: r.id,
-					game: cleanStr(r.game, 32),
-					engine: cleanStr(r.engine, 32),
-					content_hash: cleanStr(r.content_hash, 32),
-					played_at: clampInt(r.played_at, 0, Number.MAX_SAFE_INTEGER, 0),
-					uploaded_at: clampInt(r.uploaded_at, 0, Number.MAX_SAFE_INTEGER, 0),
-					names,
-					score,
-					rounds: clampInt(r.rounds, 0, 99, 0),
-					ticks: clampInt(r.ticks, 0, 10_000_000, 0),
-					result: cleanResult(r.result),
-					size: clampInt(r.size, 0, this.config.maxBytes, 0),
-				});
-			}
-		} catch (err) {
-			console.warn("failed to load replay index, starting fresh:", err);
-		}
-	}
-
-	private save(): void {
-		if (!this.enabled) return;
-		const sorted = this.sortedRecords();
-		const tmp = `${this.indexPath}.tmp`;
-		fs.writeFileSync(tmp, JSON.stringify({ replays: sorted }), "utf8");
-		fs.renameSync(tmp, this.indexPath);
-	}
-
-	private sortedRecords(): ReplayRecord[] {
-		return Array.from(this.records.values()).sort((a, b) => {
-			if (b.uploaded_at !== a.uploaded_at) return b.uploaded_at - a.uploaded_at;
-			if (b.played_at !== a.played_at) return b.played_at - a.played_at;
-			return a.id.localeCompare(b.id);
-		});
-	}
-
-	prune(nowSec = Math.floor(Date.now() / 1000)): void {
-		if (!this.enabled) return;
-		const maxAgeSec = Math.max(1, this.config.maxAgeDays) * 24 * 60 * 60;
-		const cutoff = nowSec - maxAgeSec;
-		let changed = false;
-
-		for (const [id, rec] of this.records) {
-			if (rec.uploaded_at < cutoff) {
-				this.records.delete(id);
-				this.unlinkQuietly(this.filePath(id));
-				changed = true;
-			}
-		}
-
-		const sorted = this.sortedRecords();
-		if (sorted.length > this.config.maxCount) {
-			for (const rec of sorted.slice(this.config.maxCount)) {
-				this.records.delete(rec.id);
-				this.unlinkQuietly(this.filePath(rec.id));
-				changed = true;
-			}
-		}
-
-		// Also remove orphan .saito files not present in index
-		try {
-			for (const entry of fs.readdirSync(this.config.dir)) {
-				if (!entry.endsWith(".saito")) continue;
-				const id = entry.slice(0, -".saito".length);
-				if (!this.records.has(id)) {
-					this.unlinkQuietly(path.join(this.config.dir, entry));
-				}
-			}
-		} catch {
-			// Ignore directory scan errors
-		}
-
-		// Prune stale upload rate-limit buckets
+	private pruneBuckets() {
 		const rateCutoff = Date.now() - UPLOAD_WINDOW_MS;
 		for (const [k, times] of this.uploadBuckets) {
 			const kept = times.filter((t) => t > rateCutoff);
@@ -236,17 +134,6 @@ export class ReplayStore {
 			}
 		}
 
-		if (changed) {
-			this.save();
-		}
-	}
-
-	private unlinkQuietly(file: string): void {
-		try {
-			fs.unlinkSync(file);
-		} catch {
-			// Ignore already-removed files
-		}
 	}
 
 	private allowUpload(client: string): boolean {
@@ -261,15 +148,6 @@ export class ReplayStore {
 		list.push(now);
 		this.uploadBuckets.set(client, list);
 		return true;
-	}
-
-	list(game?: string, limit = 50): ReplayRecord[] {
-		if (!this.enabled) return [];
-		const cap = Math.max(1, Math.min(this.config.maxCount, Math.floor(limit) || 50));
-		const wanted = game ? cleanStr(game, 32) : "";
-		return this.sortedRecords()
-			.filter((r) => !wanted || r.game === wanted)
-			.slice(0, cap);
 	}
 
 	async handleHttp(
@@ -290,16 +168,30 @@ export class ReplayStore {
 			return true;
 		}
 
-		if (!this.enabled) {
+		if (!this.db) {
 			sendJson(res, 503, { error: "replay storage is disabled on this server" });
 			return true;
 		}
 
+		try {
+			return await this.serve(this.db, req, res, url, client, isCollection, itemMatch);
+		} catch (err) {
+			console.error("Replay request failed:", err);
+			sendJson(res, 503, { error: "replay storage unavailable" });
+			return true;
+		}
+	}
+
+	private async serve(db: ReplayRepository, req: http.IncomingMessage, res: http.ServerResponse,
+		url: URL, client: string, isCollection: boolean, itemMatch: RegExpMatchArray | null): Promise<boolean> {
 		if (isCollection && (req.method === "GET" || req.method === "HEAD")) {
 			const game = url.searchParams.get("game") ?? undefined;
 			const rawLimit = Number(url.searchParams.get("limit") ?? "50");
 			const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 50;
-			const replays = this.list(game, limit);
+			const replays = await db.query<ReplayRecord[]>({
+				op: "list", game: game && cleanStr(game, 32) || undefined,
+				limit: Math.min(this.config.maxCount, Math.max(1, Math.floor(limit))),
+			});
 			const body = JSON.stringify({ replays });
 			res.writeHead(200, {
 				...CORS_HEADERS,
@@ -353,16 +245,16 @@ export class ReplayStore {
 				return true;
 			}
 
-			const info = extractReplayInfoText(bytes);
+			const info = inspectReplay(bytes);
 			if (!info) {
-				sendJson(res, 400, { error: "invalid replay info section" });
+				sendJson(res, 400, { error: "invalid replay recording" });
 				return true;
 			}
 
 			const game = cleanStr(payload.game, 32);
 			const engine = cleanStr(payload.engine, 32);
-			if (!game || !engine) {
-				sendJson(res, 400, { error: "missing game or engine" });
+			if (game !== info.game || engine !== info.engine) {
+				sendJson(res, 400, { error: "game or engine mismatch" });
 				return true;
 			}
 
@@ -371,7 +263,7 @@ export class ReplayStore {
 				? rawKey.slice(0, 32)
 				: crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 32);
 
-			if (this.records.has(id)) {
+			if (await db.query<boolean>({ op: "has", id })) {
 				sendJson(res, 200, { ok: true, id, duplicate: true });
 				return true;
 			}
@@ -415,56 +307,36 @@ export class ReplayStore {
 				id,
 				game,
 				engine,
-				content_hash: cleanStr(payload.content_hash, 32),
+				content_hash: info.content_hash,
 				played_at: clampInt(payload.played_at, 0, nowSec + 3600, nowSec),
 				uploaded_at: nowSec,
 				names,
 				score,
-				rounds: clampInt(payload.rounds, 0, 99, 0),
-				ticks: clampInt(payload.ticks, 0, 10_000_000, 0),
+				rounds: info.rounds,
+				ticks: info.ticks,
 				result: cleanResult(payload.result),
 				size: bytes.length,
 			};
 
-			try {
-				const target = this.filePath(id);
-				const tmp = `${target}.tmp`;
-				fs.writeFileSync(tmp, bytes);
-				fs.renameSync(tmp, target);
-				this.records.set(id, record);
-				this.prune(nowSec);
-				this.save();
-			} catch (err) {
-				console.error("failed to save replay:", err);
-				sendJson(res, 500, { error: "failed to store replay" });
-				return true;
-			}
-
-			sendJson(res, 201, { ok: true, id, duplicate: false });
+			const created = await db.query<boolean>({ op: "insert", record, data: bytes });
+			sendJson(res, created ? 201 : 200, { ok: true, id, duplicate: !created });
 			return true;
 		}
 
 		if (itemMatch && (req.method === "GET" || req.method === "HEAD")) {
 			const id = itemMatch[1].toLowerCase();
-			if (!REPLAY_ID.test(id) || !this.records.has(id)) {
+			const data = REPLAY_ID.test(id) ? await db.query<Uint8Array | undefined>({ op: "get", id }) : undefined;
+			if (!data) {
 				sendJson(res, 404, { error: "replay not found" });
 				return true;
 			}
-			const file = this.filePath(id);
-			try {
-				const data = fs.readFileSync(file);
-				res.writeHead(200, {
-					...CORS_HEADERS,
-					"Content-Type": "application/octet-stream",
-					"Content-Length": String(data.length),
-					"Cache-Control": "public, max-age=3600",
-				});
-				res.end(req.method === "HEAD" ? undefined : data);
-			} catch {
-				this.records.delete(id);
-				this.save();
-				sendJson(res, 404, { error: "replay not found" });
-			}
+			res.writeHead(200, {
+				...CORS_HEADERS,
+				"Content-Type": "application/octet-stream",
+				"Content-Length": String(data.length),
+				"Cache-Control": "public, max-age=3600",
+			});
+			res.end(req.method === "HEAD" ? undefined : data);
 			return true;
 		}
 

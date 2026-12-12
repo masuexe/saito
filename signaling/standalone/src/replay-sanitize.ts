@@ -271,3 +271,44 @@ export function rewriteReplayInfoText(
 	out.set(afterSinf, offset);
 	return out;
 }
+
+// Validate the same container boundaries as saito-replay. A readable SINF
+// alone does not imply that the recording has a match or playable inputs.
+export function inspectReplay(bytes: Buffer) {
+	const res = parseSinf(bytes);
+	if ("error" in res) return null;
+	const { sinfOffset, sinfEnd, prefix, trailing, names, ruleset } = res.parsed;
+	if (prefix[8] > 1 || prefix[9] > 1 || prefix[10] > 1 || trailing.length > 1 || trailing[0] > 3) return null;
+	const engine = decodeString(bytes, 13, sinfOffset);
+	const game = engine && decodeString(bytes, engine.next, sinfOffset);
+	if (!engine?.value || !game?.value || game.next + 16 !== sinfOffset) return null;
+	if (sinfEnd + 8 > bytes.length || bytes.toString("latin1", sinfEnd, sinfEnd + 4) !== "SMTC") return null;
+	const len = readU32LE(bytes, sinfEnd + 4);
+	let pos = sinfEnd + 8 + len;
+	if (!len || bytes.toString("latin1", pos, pos + 4) !== "STCK") return null;
+	pos += 4;
+	let ticks = 0;
+	let rounds = 1;
+	while (pos < bytes.length) {
+		const flags = bytes[pos++];
+		if (flags & 128 || ((flags & 8) && !(flags & 4)) || ((flags & 16) && !(flags & 8))) return null;
+		for (const bit of [1, 2]) {
+			if (!(flags & bit)) continue;
+			const input = decodeLeb128(bytes, pos, bytes.length);
+			if (!input || input.value > MAX_U32) return null;
+			pos = input.next;
+		}
+		if (flags & 32) pos++;
+		if (flags & 64) pos++;
+		if (flags & 4) pos += 8;
+		if (pos > bytes.length || ((flags & 16) && pos !== bytes.length)) return null;
+		if ((flags & 8) && pos < bytes.length) rounds++;
+		ticks++;
+	}
+	if (!ticks) return null;
+	return {
+		names, ruleset, ticks, rounds, game: game.value, engine: engine.value,
+		content_hash: bytes.readBigUInt64LE(game.next).toString(16).padStart(16, "0"),
+		played_at: Number(bytes.readBigUInt64LE(sinfOffset + 8)),
+	};
+}

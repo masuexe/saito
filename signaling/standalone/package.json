@@ -6,7 +6,8 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/server.js",
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs"
   },
   "dependencies": {
     "ws": "^8.18.0"
@@ -15,5 +16,8 @@
     "@types/node": "^22.0.0",
     "@types/ws": "^8.5.13",
     "typescript": "^5.9.0"
+  },
+  "engines": {
+    "node": ">=22.13.0"
   }
 }
