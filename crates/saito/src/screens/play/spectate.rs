@@ -753,12 +753,10 @@ impl WatchSession {
             } else {
                 let dt = self.last_frame.map_or(Duration::ZERO, |last| now.saturating_duration_since(last));
                 self.last_frame = Some(now);
-                let ran = viewer.advance_live(dt);
-                if ran > 0 {
-                    viewer.take_samples(&mut self.samples);
-                    played = ran;
-                    self.surface.stale = true;
-                }
+                let (ran, audio_frames) = viewer.advance_live_frame(dt);
+                viewer.take_samples(&mut self.samples);
+                played = audio_frames;
+                self.surface.stale |= ran > 0;
                 if !self.set_ended_remote && viewer.lag_ticks() > viewer.live_catchup_margin() + CATCHUP_START_EXTRA {
                     self.catching_up = true;
                 }

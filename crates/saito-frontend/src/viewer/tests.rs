@@ -946,30 +946,44 @@ fn live_catchup_and_speedup_hysteresis_preserve_buffer() {
     assert_eq!(v.keyframes.len(), 1, "live spectate viewer must not keep periodic seek keyframes");
 }
 
-/// Live audio resampling keeps wall-clock output sample count locked to `SAMPLE_RATE`
-/// during both soft slowdown (`0.94x`) and gentle speedup (`1.06x`).
+/// A held note and a short effect must produce the exact same samples as
+/// standalone drivers, even when live playback adds or skips battle ticks.
 #[test]
-fn live_audio_resampling_matches_wall_clock_rate() {
-    let samples_per_tick = 549usize;
-    let tick: Vec<[f32; 2]> = (0..samples_per_tick)
-        .map(|i| {
-            let x = (i as f32 / samples_per_tick as f32) * std::f32::consts::TAU;
-            [x.sin(), x.cos()]
-        })
-        .collect();
-    for rate in [0.94_f64, 1.06_f64] {
-        let mut phase = 0.0;
-        let mut prev = [0.0f32; 2];
-        let mut out = Vec::new();
-        let mut total_out = 0usize;
-        let n_ticks = 60usize;
-        for _ in 0..n_ticks {
-            hear_live(&tick, rate, &mut phase, &mut prev, &mut out);
-            total_out += out.len();
-            out.clear();
+fn live_audio_follows_real_time_through_soft_pacing() {
+    use saito_battle::sound::SoundId;
+    let content = saito_match::testing::exe6_content();
+    let (replay, _) = recorded(&content, "exe6", 7);
+    let dt = time_of(1) + Duration::from_nanos(1);
+    for fast in [false, true] {
+        let mut v = live_viewer(&content, &replay);
+        v.push_ticks(&replay.ticks[..if fast { 260 } else { 65 }]);
+        // Skip the opening music and low-HP cues, then play known test sounds.
+        v.catch_up_step(10, 0);
+        v.live.buffering = false;
+        v.live.target = if fast { LIVE_BUFFER_BASE_TARGET } else { LIVE_BUFFER_MAX_TARGET };
+        let mut reference = audio(&content);
+        reference.handle(&[SoundCue::Music(SoundId(4)), SoundCue::Effect(SoundId(3))]);
+        v.set_both(fast);
+        // The other side's effects-only track stays silent in this interval.
+        v.audio = Some(std::array::from_fn(|i| if i < 2 { reference.clone() } else { audio(&content) }));
+        let mut ticks = 0;
+        for frame in 0..42 {
+            let (ran, played) = v.advance_live_frame(dt);
+            ticks += ran;
+            assert_eq!(played, 1);
+            let mut expected = Vec::new();
+            reference.tick(&mut expected);
+            let mut actual = Vec::new();
+            v.take_samples(&mut actual);
+            assert!(actual == expected, "fast={fast}, frame={frame}");
+            if frame == 10 {
+                assert!(actual.iter().any(|s| s[0] != 0.0));
+            }
         }
-        let expected = (n_ticks * samples_per_tick) as f64 / rate;
-        let diff = (total_out as f64 - expected).abs();
-        assert!(diff <= 2.0, "rate={rate}: expected ~{expected:.1} samples, got {total_out}");
+        assert!(if fast { ticks > 42 } else { ticks < 42 }, "fast={fast} ticks={ticks}");
+        v.set_paused(true);
+        assert_eq!(v.advance_live_frame(dt), (0, 0));
+        v.set_paused(false);
+        assert_eq!(v.advance_live_frame(Duration::ZERO), (0, 0));
     }
 }
