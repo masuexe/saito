@@ -396,6 +396,11 @@ name = "Sボム"
 long_name = "シグマボム"
 description = "Aで 3しゅのボムを 3かいずつ"
 
+[chips.s-sword]
+name = "Sソード"
+long_name = "シグマソード"
+description = "Aで 3しゅのソードを 3かいずつ"
+
 [chips.s-wave]
 name = "Sウェーブ"
 long_name = "シグマウェーブ"

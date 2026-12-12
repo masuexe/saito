@@ -396,6 +396,11 @@ name = "S-Bomb"
 long_name = "Sigma Bomb"
 description = "Tap A to throw each bomb size three times"
 
+[chips.s-sword]
+name = "S-Sword"
+long_name = "Sigma Sword"
+description = "Tap A for nine sword slashes"
+
 [chips.s-wave]
 name = "S-Wave"
 long_name = "Sigma Wave"

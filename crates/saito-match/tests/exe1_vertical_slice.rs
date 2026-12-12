@@ -2140,3 +2140,80 @@ fn exe1_three_stage_buster_charge_and_spark_parity() {
         }
     }
 }
+
+#[test]
+fn exe1_barrier_blocks_once_but_never_survives_opening_custom() {
+    let c = exe1();
+    let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    for side in 0..2 {
+        let mut shielded = start_fight_with_chip_on_side(&c, &base, &base, "barrier", side);
+        let user = shielded.player(side as u8).unwrap();
+        let coll = shielded.objects.get(user).collision.unwrap();
+        fight_tick_on_side(&mut shielded, side, keys::A);
+        for _ in 0..220 {
+            fight_tick(&mut shielded, 0);
+        }
+        assert_eq!(shielded.collision.get(coll).barrier, 4);
+        assert_eq!(visible_sprites(&shielded, "barrier").len(), 1);
+        let shoot = |b: &mut Battle| {
+            fight_tick_on_side(b, 1 - side, keys::B);
+            for _ in 0..120 {
+                fight_tick(b, 0);
+            }
+        };
+        let mut hit = shielded.clone();
+        shoot(&mut hit);
+        assert_eq!(hit.objects.get(user).hp, 1000);
+        assert_eq!(hit.collision.get(coll).barrier, 0);
+        shoot(&mut hit);
+        assert_eq!(hit.objects.get(user).hp, 995);
+
+        // Either player can request Custom. The reset precedes the choice of ADD or OK.
+        for (requester, choice) in [(side, None), (1 - side, Some(ScreenChoice::Press(11))), (side, Some(ScreenChoice::Pick(0)))] {
+            let mut b = shielded.clone();
+            for t in 0..700 {
+                fight_tick_on_side(&mut b, requester, if t % 2 == 0 { keys::R } else { 0 });
+                if b.custom.sides[side].screen.as_ref().is_some_and(|s| s.phase.is_picking()) {
+                    break;
+                }
+            }
+            assert_eq!(b.round.turn, 2);
+            assert_eq!(b.collision.get(coll).barrier, 0);
+            assert!(visible_sprites(&b, "barrier").is_empty());
+            confirm_picks(&mut b, side, choice.as_slice());
+            shoot(&mut b);
+            assert_eq!(b.objects.get(user).hp, 995);
+        }
+    }
+}
+
+#[test]
+fn exe1_sigma_sword_takes_all_five_slots_and_lends_nine_manual_swings() {
+    let tiers = ["sword", "wideswrd", "longswrd"];
+    for side in 0..2 {
+        for counts in [[2, 2, 1], [2, 1, 2], [1, 2, 2], [3, 1, 1], [1, 3, 1], [1, 1, 3]] {
+            let recipe: Vec<_> = tiers.into_iter().zip(counts)
+                .flat_map(|(chip, n)| std::iter::repeat_n((chip, 'S'), n)).collect();
+            let mut b = fight_with_pa_on_side("s-sword", &recipe, side);
+            assert_eq!(b.hands[side].remaining(), 1);
+            let user = b.player(side as u8).unwrap();
+            fight_tick_on_side(&mut b, side, keys::A);
+            for _ in 0..180 {
+                fight_tick_on_side(&mut b, side, keys::A);
+            }
+            assert_eq!(b.stat(side as u8, StatRole::PaUses), Some(FieldValue::U8(9)));
+            for i in 0..9 {
+                fight_tick(&mut b, 0);
+                fight_tick_on_side(&mut b, side, keys::A);
+                let actor = b.objects.get(user).actor.unwrap();
+                assert_eq!(b.actors.get(actor).attack.chip, ids::chip(&b.content, "exe1", tiers[i / 3]));
+                for _ in 0..45 {
+                    fight_tick_on_side(&mut b, side, keys::A);
+                }
+                assert_eq!(b.stat(side as u8, StatRole::PaUses), Some(FieldValue::U8(8 - i as u8)));
+            }
+            assert_eq!(b.stat(side as u8, StatRole::PaChip), Some(FieldValue::Ref(None)));
+            assert_eq!(b.hands[side].remaining(), 0);
+        }
+    }
+}

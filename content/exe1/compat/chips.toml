@@ -66,6 +66,7 @@
 "b-sword" = { id = 0x0df, name = "B-Sword", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 1, library = 255, flags = 0x00 }
 "b-wave" = { id = 0x0e0, name = "B-Wave", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 2, library = 255, flags = 0x00 }
 "s-bomb" = { id = 0x0e2, name = "S-Bomb", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 4, library = 255, flags = 0x00 }
+"s-sword" = { id = 0x0e3, name = "S-Sword", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 5, library = 255, flags = 0x00 }
 "s-wave" = { id = 0x0e4, name = "S-Wave", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 6, library = 255, flags = 0x00 }
 "pwr-canon" = { id = 0x0e6, name = "PwrCanon", codes = [], element = "null", power = 200, rarity = 0, class = "pa", family = 14, subfamily = 0, library = 255, flags = 0x01 }
 "invalid" = { id = 0x0ef, name = "????", codes = [], element = "null", power = 0, rarity = 0, class = "standard", family = 0, subfamily = 0, library = 255, flags = 0x00 }
