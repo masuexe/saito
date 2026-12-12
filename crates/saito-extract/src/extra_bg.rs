@@ -474,6 +474,7 @@ fn decode_background(rom: &Rom, layout: RomLayout, id: u8) -> Option<Background>
     }
 
     Some(Background {
+        field: None,
         tiles,
         first_tile,
         map,

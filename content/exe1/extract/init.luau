@@ -20,7 +20,7 @@ local recipe: Recipe = {
         local c = custom.custom(set, n)
         c.languages = { { name = lettering.LANGUAGE, value = lettering.custom(set, c) } }
         local backgrounds = stage.backgrounds(rom)
-        local field = stage.field(rom)
+        local field = stage.field(rom, 0)
         return {
             names = n,
             graphics = { sprites = battle_sprites, field = field, backgrounds = backgrounds, hud = h, custom = c },

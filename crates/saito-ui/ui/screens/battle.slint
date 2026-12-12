@@ -702,17 +702,20 @@ component TouchPad inherits Rectangle {
 
     // DS face buttons and party switches share the same two bindings.
     if Shell.extra-buttons: Rectangle {
+        // Live input and history occupy the centre of this row in portrait.
+        property <length> gap: root.inputs-toggle-shown && Shell.battle-inputs-expanded ? 188px + 12px : 12px;
         y: menu.height + 12px;
         height: 64px;
         PadKey {
-            width: (parent.width - 12px) / 2;
+            x: 0px;
+            width: (parent.width - parent.gap) / 2;
             height: parent.height;
             text: "Y";
             button: 14;
         }
 
         PadKey {
-            width: (parent.width - 12px) / 2;
+            width: (parent.width - parent.gap) / 2;
             height: parent.height;
             x: parent.width - self.width;
             text: "X";

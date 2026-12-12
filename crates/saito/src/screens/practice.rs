@@ -213,6 +213,7 @@ struct Kept {
     level: usize,
     options: Options,
     place: [usize; 2],
+    panel_style: (String, usize),
     dummys: Option<String>,
     music: crate::music::Music,
     ds_sea_step_cry: bool,
@@ -238,6 +239,7 @@ pub struct Visit {
     yours: Option<(String, String)>,
     /// The place chosen, and the game it is of (each its list's place, 0 Random: [`Places`]).
     place: Option<(String, [usize; 2])>,
+    panel_style: Option<(String, usize)>,
     /// The battle's music picked (`Shell::battle_music`).
     pub music: crate::music::Music,
     /// The practice menu's choices, kept for the visit as the place is, each visit starting on their defaults (the
@@ -371,6 +373,8 @@ struct Session {
     places: Places,
     place_labels: [Vec<String>; 2],
     place: [usize; 2],
+    panel_styles: Vec<thumbs::PanelStyle>,
+    panel_style: usize,
     /// EXE3 arena weight-class category filter (`0 = All`, `1 = Light`, `2 = Middle`, `3 = Heavy`).
     arena_weight_filter: u8,
     /// The battle's music, as its row says it (`crate::music::shown`: the player's one pick).
@@ -510,7 +514,7 @@ fn values(option: PracticeOption, places: &Places, emotions: usize, abd_modes: u
         PracticeOption::Background => places.len(BACKGROUND),
         // (The battle's music steps through what `crate::music` offers, and the dummy's build through the session's
         // builds: `Practice::change_option`.)
-        PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset | PracticeOption::ChipStart => 1,
+        PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset | PracticeOption::ChipStart | PracticeOption::PanelStyle => 1,
         PracticeOption::Action => actions,
         PracticeOption::Level => LEVEL_COUNT,
         PracticeOption::Hp | PracticeOption::CustomGauge | PracticeOption::ChipDraw | PracticeOption::AllChips | PracticeOption::ChipAdvance | PracticeOption::Sunlight | PracticeOption::DsRules | PracticeOption::DsShoutMode | PracticeOption::SeaStepCry | PracticeOption::ModernMode | PracticeOption::InputDisplay => 2,
@@ -556,7 +560,7 @@ fn value(
         PracticeOption::WeightClass => arena_weight_filter as usize,
         PracticeOption::Arena => place[ARENA],
         PracticeOption::Background => place[BACKGROUND],
-        PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ChipStart => 0,
+        PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ChipStart | PracticeOption::PanelStyle => 0,
         PracticeOption::Action => actions.iter().position(|a| *a == opponent.in_fight).unwrap_or(0),
         PracticeOption::CustomGauge => options.full_gauge as usize,
         PracticeOption::ChipDraw => (options.chip_draw == ChipDraw::FolderOrder) as usize,
@@ -584,6 +588,16 @@ fn value(
 /// for the Dummy's build, its name; for Emotion, each side's emotion's words (none: Normal); for the Input delay,
 /// the setting's ticks (`delay`).
 fn row(option: PracticeOption, session: &Session, thumbs: &thumbs::Thumbs, delay: u32) -> PracticeRow {
+    if option == PracticeOption::PanelStyle {
+        let style = &session.panel_styles[session.panel_style];
+        return PracticeRow {
+            option,
+            value: session.panel_style as i32,
+            text: style.name.as_str().into(),
+            picture: style.picture.clone(),
+            ..Default::default()
+        };
+    }
     if option == PracticeOption::InputDelay {
         return PracticeRow { option, value: delay as i32, ..Default::default() };
     }
@@ -692,7 +706,7 @@ fn tell_rows(shell: &Shell, session: &Session, options: &[PracticeOption]) {
 /// with them).
 fn lay_out_rows(shell: &Shell, session: &mut Session) {
     let caps = saito_match::capabilities::for_game(&session.game);
-    let wanted = shown_rows(
+    let mut wanted = shown_rows(
         session.opponent.in_fight,
         session.from.is_some(),
         !session.builds.is_empty(),
@@ -710,6 +724,7 @@ fn lay_out_rows(shell: &Shell, session: &mut Session) {
         !saito_frontend::modern::presets_for_game(&session.game).is_empty(),
         session.modern_preset.is_some(),
     );
+    include_panel_styles(&mut wanted, &session.panel_styles);
     if wanted == session.rows {
         return;
     }
@@ -977,7 +992,9 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         .modern_preset_for(&start.game)
         .map(|p| crate::modern::preset_label(shell, p))
         .unwrap_or_default();
-    #[cfg_attr(not(feature = "ai"), allow(unused_mut))] // (the dummy's AI plugged in)
+    let panel_styles = thumbs::panel_styles(content, &ready.graphics(shell.i18n.code), view.get_follow_background().to_string());
+    let saved_style = if start.from.is_some() { kept.as_ref().map(|k| &k.panel_style) } else { shell.practice.visit.panel_style.as_ref() };
+    let panel_style = saved_style.filter(|(game, at)| *game == start.game && *at < panel_styles.len()).map_or(0, |(_, at)| *at);
     let mut session = Session {
         from: start.from,
         exit: start.exit.is_some(),
@@ -999,6 +1016,8 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         seed: start.seed,
         places,
         place_labels,
+        panel_styles,
+        panel_style,
         place,
         arena_weight_filter,
         music: crate::music::shown(shell),
@@ -1048,6 +1067,7 @@ pub fn start(shell: &mut Shell, mut start: Start) -> Result<(), UserError> {
         round: None,
         held: [0; 2],
     };
+    include_panel_styles(&mut session.rows, &session.panel_styles);
     let rows: Vec<PracticeRow> = start
         .rows
         .iter()
@@ -1206,7 +1226,7 @@ pub fn stop(shell: &mut Shell) {
     let kept = shell.practice.session.as_ref().and_then(|s| {
         let (from, _) = s.from?;
         let dummys = s.builds.get(s.dummys).map(|p| p.build.name.clone());
-        Some(Kept { from, opponent: s.opponent, level: s.level, options: s.options, place: s.place, dummys, music: shell.battle_music(), ds_sea_step_cry: s.ds_sea_step_cry, all_chips: s.all_chips, chip_category: s.chip_category, chip_start: s.chip_start, chip_advance: s.chip_advance })
+        Some(Kept { from, opponent: s.opponent, level: s.level, options: s.options, place: s.place, panel_style: (s.game.clone(), s.panel_style), dummys, music: shell.battle_music(), ds_sea_step_cry: s.ds_sea_step_cry, all_chips: s.all_chips, chip_category: s.chip_category, chip_start: s.chip_start, chip_advance: s.chip_advance })
     });
     end(shell);
     shell.practice.waiting = kept;
@@ -1336,6 +1356,12 @@ fn open_places(shell: &mut Shell, id: &str, index: i32, game: &str, part: usize,
     let names: Vec<String> = std::iter::once(random).chain(labels.iter().cloned()).collect();
     let pictures = shell.practice.thumbs.open(game, part, names.len());
     shell.pick_grid(id, index, names, at, ModelRc::from(pictures));
+}
+
+fn include_panel_styles(rows: &mut Vec<PracticeOption>, styles: &[thumbs::PanelStyle]) {
+    if styles.len() > 2 && let Some(at) = rows.iter().position(|o| *o == PracticeOption::Background) {
+        rows.insert(at + 1, PracticeOption::PanelStyle);
+    }
 }
 
 /// Make the pictures of `game`'s places for its grids, if they aren't (on a thread of their own; the screenshot
@@ -2023,6 +2049,11 @@ impl Practice {
                 let (game, labels, at) = (session.game.clone(), session.place_labels[BACKGROUND].clone(), session.place[BACKGROUND]);
                 open_places(shell, "menu.rows.option", index, &game, BACKGROUND, &labels, at);
             }
+            Some(PracticeOption::PanelStyle) => {
+                let names = session.panel_styles.iter().map(|s| s.name.clone()).collect();
+                let pictures: Vec<_> = session.panel_styles.iter().map(|s| s.picture.clone()).collect();
+                shell.pick_grid("menu.rows.option", index, names, session.panel_style, ModelRc::new(VecModel::from(pictures)));
+            }
             Some(PracticeOption::Music) => crate::music::open(shell, "menu.rows.option", index),
             Some(PracticeOption::FavoriteCombo) => {
                 let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
@@ -2072,6 +2103,22 @@ impl Practice {
         let Some(mut session) = shell.practice.session.take() else { return };
         // (The dummy's column is a row of two columns' alone.)
         let option = (index as usize).checked_sub(session.added).and_then(|at| session.rows.get(at)).copied().filter(|o| side == 0 || paired(*o));
+        if option == Some(PracticeOption::PanelStyle) {
+            let count = session.panel_styles.len();
+            session.panel_style = match change {
+                Change::By(by) => (session.panel_style as i32 + by).rem_euclid(count as i32) as usize,
+                Change::To(at) => at.min(count - 1),
+            };
+            if session.from.is_none() {
+                shell.practice.visit.panel_style = Some((session.game.clone(), session.panel_style));
+            }
+            if let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) {
+                b.stage.player.renderer().set_panel_style(session.panel_styles[session.panel_style].id);
+            }
+            tell_rows(shell, &session, &[PracticeOption::PanelStyle]);
+            shell.practice.session = Some(session);
+            return;
+        }
         // Favorite combo (`S-146`): apply a favorited track + its bound background combo directly.
         if option == Some(PracticeOption::FavoriteCombo) {
             let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
@@ -2458,7 +2505,7 @@ impl Practice {
                     view.set_held_dummys(0);
                 }
                 // (Above.)
-                PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset | PracticeOption::ChipStart | PracticeOption::InputDelay => {}
+                PracticeOption::Music | PracticeOption::DummysBuild | PracticeOption::ModernPreset | PracticeOption::ChipStart | PracticeOption::InputDelay | PracticeOption::PanelStyle => {}
                 PracticeOption::Added | PracticeOption::Dummy | PracticeOption::Stage | PracticeOption::Options | PracticeOption::Columns | PracticeOption::EditDummy | PracticeOption::CsProbFix | PracticeOption::FavoriteCombo | PracticeOption::TournamentIntroColor => {}
             }
             // (At once, on the battle as it stands behind the menu, the dummy's AI with it.)
@@ -2734,8 +2781,11 @@ impl Screen for Practice {
         #[cfg(feature = "ai")]
         ai::watch(shell);
         let global_inputs = shell.battle_input_display_active();
-        let Some(b) = shell.battle.as_ref().filter(|b| b.owner == ScreenId::Practice) else { return };
+        let Some(b) = shell.battle.as_mut().filter(|b| b.owner == ScreenId::Practice) else { return };
         let Some(session) = shell.practice.session.as_mut() else { return };
+        if session.round.is_none() && let Some(style) = session.panel_styles.get(session.panel_style) {
+            b.stage.player.renderer().set_panel_style(style.id);
+        }
         let battle = b.stage.player.battle();
         // (The round's number is counted as the round opens: before its first tick it is the one before.)
         let round = battle.round.round.max(1);
@@ -2935,7 +2985,7 @@ mod tests {
     #[test]
     fn the_places_are_the_games_after_random() {
         use saito_match::testing::{exe4_content, exe5_content, exe6_content};
-        crate::shell::Shell::read_game_names(&["exe3", "exe4", "exe5", "exe6"], "ja");
+        crate::shell::Shell::read_game_names(&["exe3", "exe4", "exe5", "exe6", "oss"], "ja");
         for (game, content) in [("exe6", exe6_content()), ("exe5", exe5_content()), ("exe4", exe4_content())] {
             let places = Places::of(&content, game);
             let (mut arenas, mut stages) = (places.arenas.concat(), saito_match::link_battle_stages(&content, game));
@@ -2963,17 +3013,19 @@ mod tests {
             for (name, key) in backgrounds.iter().zip(&places.backgrounds) {
                 assert!(!name.is_empty() && name != key && !name.contains(" / ") && !name.contains('-'), "{game}: {key} has a name");
             }
-            // The pool: EXE1's first, EXE6's last, every game's in any game's practice, named by its game.
+            // The pool: EXE1's first, OSS's last, every game's in any game's practice, named by its game.
             let expected_len = content.background_pool.len();
             assert_eq!(places.backgrounds.len(), expected_len, "{game}");
             assert_eq!(
                 (backgrounds[0].as_str(), backgrounds.last().unwrap().as_str()),
-                ("EXE1 ミユキの電脳", "EXE6 ウラインターネット"),
+                ("EXE1 ミユキの電脳", "OSS やいとのパソコン"),
                 "{game}"
             );
             assert!(
                 backgrounds.contains(&"EXE1 学校の電脳".to_string())
                     && backgrounds.contains(&"EXE2 ゴスペル最深部".to_string())
+                    && backgrounds.contains(&"EXE6 ウラインターネット".to_string())
+                    && backgrounds.contains(&"OSS とけいの電脳".to_string())
                     && backgrounds.contains(&"EXE5 ネビュラグレイ".to_string())
                     && backgrounds.contains(&"EXE4 デューオ".to_string()),
                 "{game}"

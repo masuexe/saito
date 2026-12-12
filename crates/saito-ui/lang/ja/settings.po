@@ -671,7 +671,7 @@ msgstr "チップ・プログラム・改造カードの説明や効果文も検
 
 # Tournament intro color picker (S-224).
 msgid "Tournament intro color"
-msgstr "トーナメント演出カラー"
+msgstr "トーナメント演出色"
 
 msgid "Preset or custom color for the hologram grid, scanlines, and Navi silhouettes in the tournament intro."
 msgstr "トーナメント演出のホログラムグリッド、スキャンライン、ナビシルエットの色をプリセットまたはカスタム色で設定します。"

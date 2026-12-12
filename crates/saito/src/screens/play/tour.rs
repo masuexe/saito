@@ -177,7 +177,9 @@ pub fn entropy() -> Option<u64> {
 /// The builds Play lists in the pass: new builds of `game`'s versions, by the pass's names. None outside
 /// the pass (`still`: the pass runs).
 pub fn builds(still: bool, content: &Arc<Content>, game: &str) -> Option<Vec<(String, Side)>> {
-    if !still {
+    // Quick play creates a real build in the tour's isolated directory.
+    // A synthetic row has no path for the editor to open.
+    if !still || std::env::var("SAITO_TOUR_ONLY").as_deref() == Ok("quick-play") {
         return None;
     }
     if with_rig(|rig| rig.no_builds) == Some(true) {

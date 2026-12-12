@@ -8,22 +8,39 @@ local function background_image(memory: BattleImage, id: number): (Bytes, number
     return image.overlay(memory, logical)
 end
 
-function stage.field(memory: BattleImage): Field
+function stage.field(memory: BattleImage, arena: number): Field
     local core, base = memory.core, memory.core_base
-    local bg, bg_base = background_image(memory, 0)
-    local pal = core:u32(0x0207_C548 - base) - bg_base
+    local bg, bg_base = background_image(memory, arena)
+    local pal = core:u32(0x0207_C548 - base + 12 * arena) - bg_base
+    -- Most arenas reserve palette zero for the backdrop. School Comp
+    -- puts it last (slot 6). Shift that arena's panels from 0..5 to 1..6.
+    local shift = if arena == 1 then 1 else 0
     local palettes: { Palette } = {}
-    for _, p in gba.palettes(bg, pal + 4 + 32, 8) do
+    -- Clock Comp includes four more palettes after slot 8. None belongs
+    -- to the panels, which use the same maps and colors as arena zero.
+    local count = math.min(8, bg:u32(pal) // 32 - 1)
+    for _, p in gba.palettes(bg, pal + 4 + 32 * (1 - shift), count) do
         local masked: Palette = colors.masked(p)
         table.insert(palettes, masked)
     end
-    local field, field_base = image.overlay(memory, core:u32(0x0208_2BF4 - base))
-    local dma = 0x0208_2B1C - base
+    local field, field_base = image.overlay(memory, core:u32(0x0208_2BF4 - base + arena * 4))
+    local dma = 0x0208_2B1C - base + arena * 12
     local tiles = gba.tiles(field, core:u32(dma) - field_base, core:u32(dma + 8) * 4)
+    -- OV0 0x0206C1AE indexes the block tables separately from the DMA
+    -- records. Some arenas share graphics but use different block maps.
+    local blocks = core:u32(0x0208_4F3C - base + arena * 4) - base
     local function block(id: number, count: number?): Map
-        local address = core:u32(0x0208_4F84 - base + id * 4)
+        local address = core:u32(blocks + id * 4)
         if address < field_base then
             return gba.map(core, address - base, count or 15)
+        end
+        if shift > 0 then
+            local parts: { string } = {}
+            for i = 0, (count or 15) - 1 do
+                local at = address - field_base + i * 2
+                table.insert(parts, string.format("%02x%02x", field:u8(at), field:u8(at + 1) + 16))
+            end
+            return gba.map(bytes.hex(table.concat(parts)), 0, count or 15)
         end
         return gba.map(field, address - field_base, count or 15)
     end
@@ -103,6 +120,7 @@ local function background(memory: BattleImage, id: number): Background
         cells = bytes.hex(table.concat(parts))
     end
     return {
+        field = if id == 0 then nil else stage.field(memory, id),
         scroll = motions[id].scroll,
         anims = animations(memory, id, bg, base),
         tiles = gba.tiles(pixels, 0, bg:u32(gfx) * 4), first_tile = bg:u32(gfx + 8) // 32,

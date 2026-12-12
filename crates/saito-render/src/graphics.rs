@@ -41,7 +41,7 @@ impl OtherGame {
     /// A game's backgrounds, extracted already.
     pub fn extracted(backgrounds: BTreeMap<String, Background>) -> Arc<OtherGame> {
         let other = OtherGame { extract: Mutex::new(None), got: OnceLock::new(), done: Default::default() };
-        let _ = other.got.set(Ok(backgrounds));
+        other.set(Ok(backgrounds));
         Arc::new(other)
     }
 
@@ -73,7 +73,14 @@ impl OtherGame {
         }
     }
 
-    fn set(&self, got: Result<BTreeMap<String, Background>, String>) {
+    fn set(&self, mut got: Result<BTreeMap<String, Background>, String>) {
+        // Borrow the backdrop alone. Panel types and their tile indices
+        // belong to the game playing the match.
+        if let Ok(backgrounds) = &mut got {
+            for bg in backgrounds.values_mut() {
+                bg.field = None;
+            }
+        }
         let _ = self.got.set(got);
         let _lock = saito_threads::lock(&self.done.0);
         self.done.1.notify_all();
@@ -468,6 +475,35 @@ impl<'a> Graphics<'a> {
         self.bundle.background(n as u8)
     }
 
+    /// A practice override may use the default panels or one of this game's
+    /// own styles. Never follow a handle into the shared background pool.
+    pub fn panel_style(&self, c: &Content, id: BackgroundId) -> Option<&'a saito_assets::Field> {
+        if !c.is_own_background(id) {
+            return None;
+        }
+        Some(self.background(c, id)?.field.as_deref().unwrap_or(&self.bundle.field))
+    }
+
+    /// One representative per distinct panel set in the original game's
+    /// order. Keep palette variants even when their tiles are identical.
+    pub fn panel_styles(&self, c: &Content) -> Vec<BackgroundId> {
+        if !self.bundle.backgrounds.iter().flatten().any(|bg| bg.field.is_some()) {
+            return Vec::new();
+        }
+        let mut ids = c.game_pool_backgrounds();
+        ids.sort_by_key(|id| self.numbers.number(AssetKind::Background, id.0));
+        let mut seen = Vec::new();
+        ids.retain(|&id| {
+            let Some(f) = self.panel_style(c, id) else { return false };
+            if seen.contains(&f) {
+                return false;
+            }
+            seen.push(f);
+            true
+        });
+        ids
+    }
+
     /// The background a round of `settings` is drawn on: its own
     /// (`settings.background`), or, where that is another game's that isn't
     /// here (a player without that game's ROMs: [`OtherBackgrounds`]), the
@@ -590,7 +626,7 @@ mod tests {
         c.background_pool = saito_battle::content::BackgroundPool::new([("zzz".to_string(), "far-area".to_string()), ("zzz".to_string(), "gone".to_string())]);
         let far = c.background_handle("zzz", "far-area").unwrap();
         let gone = c.background_handle("zzz", "gone").unwrap();
-        let picture = |first_tile: u16| Background { first_tile, ..Background::default() };
+        let picture = |first_tile: u16| Background { first_tile, field: Some(Box::default()), ..Background::default() };
         let mut a = bundle(1, "none");
         a.backgrounds = vec![None; number + 1];
         a.backgrounds[number] = Some(picture(7));
@@ -599,6 +635,10 @@ mod tests {
         let graphics = Graphics::of(&a).with_others(&others).with_numbers(&assets);
         assert_eq!(graphics.background(&c, own).map(|b| b.first_tile), Some(7), "the game's own");
         assert_eq!(graphics.background(&c, far).map(|b| b.first_tile), Some(9), "another game's, from its own");
+        assert!(graphics.background(&c, own).unwrap().field.is_some());
+        assert!(graphics.background(&c, far).unwrap().field.is_none());
+        assert!(graphics.panel_style(&c, own).is_some());
+        assert!(graphics.panel_style(&c, far).is_none());
         assert_eq!(graphics.background(&c, gone), None, "its game hasn't it");
         let settings = |background| BattleSettings { stage, background, effects: 0 };
         assert_eq!(graphics.round_background(&c, &settings(far)), far);

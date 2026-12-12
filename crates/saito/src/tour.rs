@@ -47,6 +47,7 @@ use web_time::Instant;
 // A screen's own steps (`<screen>::steps`, and `<screen>::motion` for the motion probe), each in a file of its
 // own, called from `walk` and `motion_walk` with one line.
 mod build_tabs;
+mod quick;
 mod builds;
 mod confirm_keys;
 mod practice;
@@ -374,6 +375,7 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     // (`SAITO_TOUR_ONLY=play`, `replays`, `queue` or `keys`: those steps alone. `play-away-host` and `play-away-join`:
     // two apps on one machine, the host's window taken away from under their link.)
     match std::env::var("SAITO_TOUR_ONLY").as_deref() {
+        Ok("quick-play") => return quick::steps(&mut add, &shot, size),
         Ok("play") => return crate::screens::play::tour::steps(&mut add, &shot, size == "phone"),
         Ok("replays") => return replays::steps(&mut add, lang, size),
         Ok("queue") => return replays::queue_steps(&mut add, lang, size),

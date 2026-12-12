@@ -483,6 +483,7 @@ fn palette_anim(v: &Value, path: &str) -> R<PaletteAnim> {
 
 fn background(v: &Value, path: &str) -> R<Background> {
     record(v, path, |f, b: &mut Background| {
+        f.opt("field", &mut b.field, |v, p| field(v, p).map(Box::new))?;
         f.set("tiles", &mut b.tiles, tiles)?;
         f.set("first_tile", &mut b.first_tile, int)?;
         f.set("map", &mut b.map, map)?;

@@ -119,6 +119,7 @@ pub(super) fn background(bytes: &[u8], def: &CustomBackground) -> Result<Backgro
         Speeding { step: (sx, sy), top: (tx, ty), from_battle: false }
     });
     Ok(Background {
+        field: None,
         tiles,
         first_tile: BACKGROUND_FIRST_TILE,
         map,

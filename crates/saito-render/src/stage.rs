@@ -12,7 +12,7 @@ use crate::audit::Problems;
 use crate::compose::Layer;
 use crate::lookups;
 use crate::graphics::Graphics;
-use saito_assets::{AnimTarget, Background, Bundle, Field, GfxAnim, MapEntry, Palette, PaletteAnim};
+use saito_assets::{AnimTarget, Background, Field, GfxAnim, MapEntry, Palette, PaletteAnim};
 use saito_battle::Battle;
 use saito_battle::content::Content;
 use saito_battle::field::{self, PanelType};
@@ -47,7 +47,10 @@ impl FieldArt {
     /// The art of the game's arena: a panel type is the game's field's if
     /// it draws the type, else tinted; so is a highlight.
     pub fn of(c: &Content, graphics: &Graphics) -> FieldArt {
-        let field = &graphics.bundle().field;
+        Self::for_field(c, &graphics.bundle().field)
+    }
+
+    fn for_field(c: &Content, field: &Field) -> FieldArt {
         let panels = c.rules().panels.names.iter().map(|t| if field.draws(t) { Art::Field } else { Art::Tint }).collect();
         let highlights = [1, 2].map(|h| if field.highlights.len() >= h { Art::Field } else { Art::Tint });
         FieldArt { panels, highlights }
@@ -73,8 +76,8 @@ fn highlight_index(h: u8) -> usize {
 
 /// Background tiles and palettes at one moment.
 pub struct Stage<'a> {
-    /// The game's graphics: the field's own art.
-    assets: &'a Bundle,
+    /// The arena's panels, or the game's default.
+    field: &'a Field,
     /// The background, from its own game's graphics.
     background: Option<&'a Background>,
     /// Background palettes 0..16.
@@ -175,9 +178,13 @@ impl<'a> Stage<'a> {
     /// flash's 0, a background's shift 3, the dimming's 18), so a shifted
     /// palette shows the shifted white.
     pub fn new(graphics: &Graphics<'a>, c: &Content, background: Option<&'a Background>, clock: StageClock, flashed: bool) -> Stage<'a> {
-        let art = FieldArt::of(c, graphics);
-        let assets = graphics.bundle();
-        let mut palettes = field_palettes(&assets.field, clock);
+        Self::with_panels(graphics, c, background, None, clock, flashed)
+    }
+
+    pub(crate) fn with_panels(graphics: &Graphics<'a>, c: &Content, background: Option<&'a Background>, panels: Option<&'a Field>, clock: StageClock, flashed: bool) -> Stage<'a> {
+        let field = panels.or_else(|| background.and_then(|bg| bg.field.as_deref())).unwrap_or(&graphics.bundle().field);
+        let art = FieldArt::for_field(c, field);
+        let mut palettes = field_palettes(field, clock);
         let mut tile_anims = Vec::new();
         let mut scroll = (0, 0);
         let mut sub = (0, 0);
@@ -230,7 +237,7 @@ impl<'a> Stage<'a> {
                 *slot = slot.map(|c| saito_assets::shift_color(c, by, darken));
             }
         }
-        Stage { assets, background, palettes, tile_anims, scroll, sub, art }
+        Stage { field, background, palettes, tile_anims, scroll, sub, art }
     }
 
     /// A tile of the shared tile block by number.
@@ -249,7 +256,7 @@ impl<'a> Stage<'a> {
                 }
             }
         }
-        let f = &self.assets.field;
+        let f = self.field;
         n.checked_sub(f.first_tile).and_then(|i| f.tiles.get(i as usize))
     }
 
@@ -261,7 +268,7 @@ impl<'a> Stage<'a> {
 
     /// A map entry of the game's field, with the stage's tiles and
     /// palettes; `tinted`, its colors tinted ([`tint`]).
-    fn put_from(&self, layer: &mut Layer, e: MapEntry, x: i32, y: i32, tinted: bool) {
+    pub(crate) fn put_from(&self, layer: &mut Layer, e: MapEntry, x: i32, y: i32, tinted: bool) {
         if !tinted {
             return self.put(layer, e, x, y);
         }
@@ -357,7 +364,7 @@ impl<'a> Stage<'a> {
     /// (a shake moves it by whole pixels).
     pub fn draw_field(&self, b: &Battle, layer: &mut Layer, local_side: u8, view: &crate::objects::View, problems: &mut Problems) {
         let (cx, cy) = (view.camera.0 >> 16, view.camera.1 >> 16);
-        let f = &self.assets.field;
+        let f = self.field;
         if f.panels.is_empty() {
             return;
         }
@@ -553,10 +560,31 @@ fn anim_frame(anim: &GfxAnim, calls: u32) -> Option<usize> {
 mod tests {
     use super::*;
     use crate::compose::{HEIGHT, WIDTH};
-    use saito_assets::{GfxAnimFrame, Tiles};
+    use saito_assets::{Bundle, GfxAnimFrame, Tiles};
     use saito_battle::content::testing;
 
     const RED: u16 = 0x001F;
+
+    #[test]
+    fn the_arena_can_supply_its_own_panel_tiles_maps_and_palettes() {
+        let b = battle(["normal", "normal", "normal"]);
+        let a = Bundle { field: field(&["normal"], 0, [RED, 0]), ..Default::default() };
+        let graphics = Graphics::of(&a);
+        let mut other = field(&["normal", "sea"], 2, [0x7c00, RED]);
+        other.tiles.pixels.fill(2);
+        let bg = Background { field: Some(Box::new(other)), ..Default::default() };
+        for (background, color, pixel, kind) in [(Some(&bg), 0x7c00, 2, Art::Field), (None, RED, 1, Art::Tint)] {
+            let stage = Stage::new(&graphics, &b.content, background, StageClock::default(), false);
+            assert_eq!(stage.palettes[1][1], color);
+            assert_eq!(stage.tile(0xa3).unwrap()[0], pixel);
+            assert_eq!(stage.art.panel(testing::panel("sea")), kind);
+            assert_eq!(stage.art.highlight(2), kind);
+        }
+        let fixed = Stage::with_panels(&graphics, &b.content, Some(&bg), Some(&a.field), StageClock::default(), false);
+        assert_eq!(fixed.palettes[1][1], RED);
+        assert_eq!(fixed.tile(0xa3).unwrap()[0], 1);
+        assert!(fixed.background.is_some());
+    }
 
     /// A field of one solid tile (number 0xA3) drawing `types` (a block of
     /// palette slot 1 each, colored `colors[0]`), with `highlights`

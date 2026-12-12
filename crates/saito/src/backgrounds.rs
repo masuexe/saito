@@ -150,8 +150,12 @@ fn extra_background_name(game: &str, key: &str, lang: &str) -> Option<&'static s
 /// shown: the game's name, then the background's ("BN4 ACDC Area"); one its locales don't name, by its name in
 /// the game's graphics.
 pub fn name(game: &str, background: &str) -> String {
-    let own = NAMES.with(|n| n.borrow().get(&(game.to_string(), background.to_string())).cloned()).unwrap_or_else(|| background.to_string());
-    format!("{} {own}", Shell::game_name(game))
+    format!("{} {}", Shell::game_name(game), local_name(game, background))
+}
+
+/// For a picker that only shows the current game's own artwork.
+pub fn local_name(game: &str, background: &str) -> String {
+    NAMES.with(|n| n.borrow().get(&(game.to_string(), background.to_string())).cloned()).unwrap_or_else(|| background.to_string())
 }
 
 #[cfg(test)]
@@ -176,7 +180,9 @@ mod tests {
         Shell::read_game_names(&["exe4", "exe5", "exe6"], "en");
         assert_eq!(name("exe1", "school-comp"), "BN1 School Comp");
         assert_eq!(name("exe2", "gospel-core"), "BN2 Gospel Core");
-        Shell::read_game_names(&["exe4", "exe5", "exe6"], "ja");
+        Shell::read_game_names(&["exe4", "exe5", "exe6", "oss"], "ja");
+        assert_eq!(name("oss", "clock-comp"), "OSS とけいの電脳");
+        assert_eq!(local_name("oss", "clock-comp"), "とけいの電脳");
         let pools = [saito_match::testing::exe4_content(), saito_match::testing::exe5_content(), saito_match::testing::exe6_content()]
             .map(|c| c.background_pool.keys().map(str::to_string).collect::<Vec<_>>());
         assert_eq!(pools[0], pools[1]);
@@ -184,7 +190,9 @@ mod tests {
         assert!(pools[0].contains(&"exe1:school-comp".to_string()));
         assert!(pools[0].contains(&"exe2:gospel-core".to_string()));
         let extra_count: usize = saito_extract::EXTRA_BG_GAMES.iter().map(|&(_, s)| s.len()).sum();
-        assert_eq!(pools[0].len(), extra_count + 27 + 22 + 21, "every game's");
+        assert!(pools[0].contains(&"oss:clock-comp".to_string()));
+        assert_eq!(pools[0].iter().filter(|key| key.starts_with("oss:")).count(), 18);
+        assert_eq!(pools[0].len(), extra_count + 27 + 22 + 21 + 18, "every game's");
     }
 
     #[test]

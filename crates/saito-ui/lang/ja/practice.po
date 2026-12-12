@@ -18,6 +18,12 @@ msgstr "アリーナ"
 msgid "Background"
 msgstr "背景"
 
+msgid "Panel style"
+msgstr "パネルの見た目"
+
+msgid "Follow background"
+msgstr "背景に合わせる"
+
 msgid "Random"
 msgstr "ランダム"
 

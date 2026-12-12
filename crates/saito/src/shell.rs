@@ -2511,7 +2511,7 @@ impl App {
     pub fn touched(&mut self, finger: u64, phase: TouchPhase, x: f64, y: f64) -> bool {
         // (The pad is on screen upright, and over the picture on a phone held sideways while enabled.)
         let pad = self.shell.scale.phone
-            || (cfg!(any(target_os = "ios", target_os = "android")) && self.shell.settings.landscape_touch_pad);
+            || (self.shell.ui().global::<Theme>().get_phone_app() && self.shell.settings.landscape_touch_pad);
         if !(pad && self.shell.battle_has_keys()) {
             self.shell.touch.clear();
             self.shell.show_pad();

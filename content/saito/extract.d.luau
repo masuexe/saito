@@ -387,6 +387,8 @@ export type Field = {
 export type Speeding = { step: { number }?, top: { number }?, from_battle: boolean? }
 
 export type Background = {
+    -- Optional panel art for this arena, only used by its own game.
+    field: Field?,
     tiles: Tiles?,
     first_tile: number?,
     map: Map?,
