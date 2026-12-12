@@ -891,3 +891,63 @@ description = "ななめまえに ばくはつする"
 name = "ダイナマイト3"
 long_name = "ダイナマイト3"
 description = "たてに ばくはつする"
+
+[chips.woodman]
+name = "ウッドマン"
+long_name = "ウッドマン"
+description = "あいてエリアに キのトゲを つぎつぎだす"
+
+[chips.woodman2]
+name = "ウッドマンV2"
+long_name = "ウッドマンV2"
+description = "あいてエリアに キのトゲを つぎつぎだす"
+
+[chips.woodman3]
+name = "ウッドマンV3"
+long_name = "ウッドマンV3"
+description = "あいてエリアに キのトゲを つぎつぎだす"
+
+[chips.fireman]
+name = "ファイアマン"
+long_name = "ファイアマン"
+description = "まえのヨコ1れつを ほのおでこうげき"
+
+[chips.fireman2]
+name = "ファイアマンV2"
+long_name = "ファイアマンV2"
+description = "まえのヨコ1れつを ほのおでこうげき"
+
+[chips.fireman3]
+name = "ファイアマンV3"
+long_name = "ファイアマンV3"
+description = "まえのヨコ1れつを ほのおでこうげき"
+
+[chips.iceman]
+name = "アイスマン"
+long_name = "アイスマン"
+description = "こおりのトゲで あいてを こおらせる"
+
+[chips.iceman2]
+name = "アイスマンV2"
+long_name = "アイスマンV2"
+description = "こおりのトゲで あいてを こおらせる"
+
+[chips.iceman3]
+name = "アイスマンV3"
+long_name = "アイスマンV3"
+description = "こおりのトゲで あいてを こおらせる"
+
+[chips.elecman]
+name = "エレキマン"
+long_name = "エレキマン"
+description = "あいてのうえに カミナリをおとす"
+
+[chips.elecman2]
+name = "エレキマンV2"
+long_name = "エレキマンV2"
+description = "あいてのうえに カミナリをおとす"
+
+[chips.elecman3]
+name = "エレキマンV3"
+long_name = "エレキマンV3"
+description = "あいてのうえに カミナリをおとす"

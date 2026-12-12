@@ -1,0 +1,127 @@
+--!strict
+-- Shared Dim_HideMegaMan / Dim_RestoreMegaMan timing. Frame zero in
+-- tick() is the summoned actor's first tick, after the banner and fade.
+local dim = require("@exelib/dimming")
+local APPEAR = asset.sound("navi-appear")
+local RESTORE = asset.sound("appear")
+local scene = {}
+
+type Actor = {
+    id: string,
+    sprite: SpriteAsset,
+    duration: number,
+    tick: (Object, Object, number, number) -> (),
+    wait: number?,
+    hold: number?,
+    silent_entry: boolean?,
+    silent_exit: boolean?,
+}
+
+function scene.actor(spec: Actor): Kind
+    local wait, hold = spec.wait or 30, spec.hold or 0
+    return new.kind {
+        id = "navis/" .. spec.id,
+        pool = "effect",
+        state = { tier = "u8", finish = "u16", tx = "u8", ty = "u8", count = "u8" },
+        update = dim.phases {
+            name = spec.id,
+            effect = function(me: Object)
+                local user = me.related1
+                if not user or not user.active then
+                    me.visible = false
+                    dim.done(me)
+                    return
+                end
+                if me.phase_init == 0 then
+                    dimming.hide_user(user)
+                    me.timer = 0
+                    me.state.finish = spec.duration
+                    me.phase_init = 4
+                end
+                local t = me.timer - wait
+                if t == 0 then
+                    me:set_coordinates_from_panel()
+                    me.sprite:load(spec.sprite)
+                    me.sprite.shadow = "ground"
+                    me.sprite:set_flip(1 - me.alliance)
+                    me.visible = true
+                    if not spec.silent_entry then
+                        battle.play_sound(APPEAR)
+                    end
+                end
+                if t >= 0 and t < me.state.finish then
+                    spec.tick(me, user, t, me.state.tier)
+                    if me.visible then
+                        me.sprite:step()
+                    end
+                elseif t >= me.state.finish then
+                    me.visible = false
+                    if t >= me.state.finish + hold then
+                        dimming.show_user(user)
+                        if not spec.silent_exit then
+                            battle.play_sound(RESTORE)
+                        end
+                        dim.done(me)
+                        return
+                    end
+                end
+                me.timer += 1
+            end,
+        },
+    }
+end
+
+function scene.hook(kind: Kind, tier: number): DimHook
+    return function(user: Object, spec: DimmingChipSpec): Object?
+        local o = dim.spawn(kind, user, spec, true)
+        if o then
+            o.state.tier = tier
+        end
+        return o
+    end
+end
+
+function scene.series(id: string, actor: Kind, code: string, elem: string, powers: { number }, rare: boolean?): { [string]: ChipSpec }
+    local out: { [string]: ChipSpec } = {}
+    for tier, power in powers do
+        local key = if tier == 1 then id else id .. tier
+        out[key] = {
+            codes = { code }, element = elem, family = "summon", class = "mega",
+            rarity = if rare then 4 else tier + 1, damage = power, lockout = 16,
+            flags = if power > 0 then { "dimming", "has_damage", "navi" } else { "dimming", "navi" },
+            navi = scene.hook(actor, tier),
+        }
+    end
+    return out
+end
+
+function scene.place(me: Object, x: number, y: number)
+    me.panel_x, me.panel_y = x, y
+    me:set_coordinates_from_panel()
+end
+
+function scene.height(me: Object, z: number)
+    me.pos = Vec3.new(me.pos.x, me.pos.y, math.max(z, 0))
+end
+
+function scene.spawn(kind: Kind, parent: Object, x: number, y: number): Object?
+    local o = battle.spawn(kind, parent.pos)
+    if o then
+        o.alliance, o.flip = parent.alliance, parent.flip
+        scene.place(o, x, y)
+        o:set_damage_word(parent.damage)
+        o.run_while_dimmed = true
+    end
+    return o
+end
+
+function scene.fx(me: Object, fx: Effect, x: number, y: number, z: number?): Object?
+    local cx, cy = field.center(x, y)
+    local o = battle.effect(Vec3.new(cx, cy, z or 0), fx, me.alliance)
+    if o then
+        o.run_while_dimmed = true
+    end
+    return o
+end
+
+return scene

@@ -47,6 +47,7 @@ return {
     used_chips_end_early = false,
     bug_flicker = false,
     panel_trail = "always",
+    ice_visual = { encase_anim = 2, blink_ticks = 10 },
     status_visual = { place = "status_mark", blind_at_origin = false },
     draw_order = "slots",
     sprite_depth = "ground_and_priority",

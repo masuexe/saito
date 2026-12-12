@@ -4,30 +4,31 @@
 local barriers = require("../lib/barriers")
 local status = {}
 
+-- These requests use the battle engine’s reaction bits, independent of the ROM hit masks.
 status.paralyze = new.status {
     id = "paralyze",
-    requests = 0x0020,
+    requests = 0x0008,
     duration = 120,
     timer = "paralyze",
 }
 
 status.confuse = new.status {
     id = "confuse",
-    requests = 0x0040,
+    requests = 0x0080,
     duration = 300,
     timer = "confuse",
 }
 
 status.blind = new.status {
     id = "blind",
-    requests = 0x8000,
+    requests = 0x0020,
     duration = 300,
     timer = "blind",
 }
 
 status.immobilize = new.status {
     id = "immobilize",
-    requests = 0x0020,
+    requests = 0x0040,
     duration = 120,
     timer = "immobilize",
 }
@@ -35,7 +36,7 @@ status.immobilize = new.status {
 status.freeze = new.status {
     id = "freeze",
     requests = 0x10000,
-    duration = 120,
+    duration = 610,
     timer = "freeze",
     cancels_flinch = true,
 }
@@ -83,6 +84,9 @@ status.rules = {
     chip_destruction = "hand",
     pierce_ends_flash = true,
     paralyze_clears_flash = true,
+    -- Act00_LockMash, AREE 080568C6 / AREJ 08056686. After 10 blink ticks
+    -- each newly pressed face or direction button removes ten extra ticks.
+    freeze_mash = { buttons = 0xF3, ticks_per_press = 10, active_ticks = 600 },
     hit_ends_submerged = true,
     direct_damage_judged = true,
     emotion = { enabled = false },

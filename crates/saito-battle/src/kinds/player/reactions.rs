@@ -370,8 +370,18 @@ pub(super) fn flinch(b: &mut Battle, r: ObjectRef) {
 /// standard statuses; 3 extra ticks = 4/frame total for EXE3 Vine Bind,
 /// A6BE `0x080B5420`); returns true once the status flag is gone.
 fn mash(b: &mut Battle, r: ObjectRef, t: usize, flag: u32) -> bool {
-    if ai(b, r).pad.pressed != 0 {
-        let extra = if flag == f1::PARALYZED && flag1(b, r) & f1::VINE_BOUND != 0 { 3 } else { 1 };
+    let pressed = ai(b, r).pad.pressed;
+    if pressed != 0 {
+        let extra = if let Some(rule) = b.game_rules().intake.freeze_mash.filter(|_| t == timer::FREEZE) {
+            if coll(b, r).status_timers[t] > rule.active_ticks {
+                return flag1(b, r) & flag == 0;
+            }
+            (pressed & rule.buttons).count_ones() as i32 * i32::from(rule.ticks_per_press)
+        } else if flag == f1::PARALYZED && flag1(b, r) & f1::VINE_BOUND != 0 {
+            3
+        } else {
+            1
+        };
         let c = coll_mut(b, r);
         let v = c.status_timers[t] as i16 as i32 - extra;
         c.status_timers[t] = if v > 0 { v as u16 } else { 0 };

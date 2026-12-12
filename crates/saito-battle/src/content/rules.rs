@@ -1420,6 +1420,15 @@ pub struct HitModifierEntry {
     pub requests: u32,
 }
 
+/// Some freezes accept a set of buttons independently after the entry animation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FreezeMash {
+    pub buttons: u16,
+    pub ticks_per_press: u8,
+    pub active_ticks: u16,
+}
+
 /// How a navi takes a hit's NaviCust bug, where games differ (`sub_801AC6C`,
 /// `sub_80139F6`): the status section's, each stated.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -1455,6 +1464,8 @@ pub struct IntakeRules {
     /// Whether applying Paralyze clears Invis, mercy flash, and timed submerged
     /// (`A6BE` `0x080B4E3E` -> `0x080B5832`: `true` in EXE3; `false` in EXE4–6).
     pub paralyze_clears_flash: bool,
+    /// When absent, any press shortens freeze by one tick.
+    pub freeze_mash: Option<FreezeMash>,
     /// Whether any hit/flinch ends timed submerged (`true` in EXE4–6; `false` in EXE3 Mole).
     pub hit_ends_submerged: bool,
     /// Whether element-5 direct/poison damage (`element_damage[5]`: poison gas & poison panels)

@@ -891,3 +891,63 @@ description = "在前方放置向斜前方爆炸的炸药。"
 name = "炸药3"
 long_name = "炸药3"
 description = "在前方放置向上下两侧爆炸的炸药。"
+
+[chips.woodman]
+name = "木头人"
+long_name = "木头人"
+description = "木刺逐列扫过敌方区域，跳过空洞。"
+
+[chips.woodman2]
+name = "木头人V2"
+long_name = "木头人V2"
+description = "木刺逐列扫过敌方区域，跳过空洞。"
+
+[chips.woodman3]
+name = "木头人V3"
+long_name = "木头人V3"
+description = "木刺逐列扫过敌方区域，跳过空洞。"
+
+[chips.fireman]
+name = "火焰人"
+long_name = "火焰人"
+description = "喷出火焰，攻击前方一排。"
+
+[chips.fireman2]
+name = "火焰人V2"
+long_name = "火焰人V2"
+description = "喷出火焰，攻击前方一排。"
+
+[chips.fireman3]
+name = "火焰人V3"
+long_name = "火焰人V3"
+description = "喷出火焰，攻击前方一排。"
+
+[chips.iceman]
+name = "冰人"
+long_name = "冰人"
+description = "向前发出三排冰刺，冻住踩在实地上的敌人。"
+
+[chips.iceman2]
+name = "冰人V2"
+long_name = "冰人V2"
+description = "向前发出三排冰刺，冻住踩在实地上的敌人。"
+
+[chips.iceman3]
+name = "冰人V3"
+long_name = "冰人V3"
+description = "向前发出三排冰刺，冻住踩在实地上的敌人。"
+
+[chips.elecman]
+name = "电力人"
+long_name = "电力人"
+description = "在敌人脚下落下一道闪电。"
+
+[chips.elecman2]
+name = "电力人V2"
+long_name = "电力人V2"
+description = "在敌人脚下落下一道闪电。"
+
+[chips.elecman3]
+name = "电力人V3"
+long_name = "电力人V3"
+description = "在敌人脚下落下一道闪电。"
