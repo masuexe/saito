@@ -1,5 +1,5 @@
 --!strict
--- EXE1 Sword family vertical-slice chips: Sword, WideSwrd, LongSwrd, FireSwrd, ElecSwrd, AquaSwrd.
+-- EXE1 Sword family (Act00_Chip03).
 
 local regions = require("@exelib/regions")
 local swords = require("../lib/swords")
@@ -14,7 +14,28 @@ local long_region = new.region {
     panels = { { 0, 0 }, { 1, 0 } },
 }
 
+local hero_region = new.region {
+    id = "hero-sword",
+    panels = { { 0, 0 }, { 1, 0 }, { 2, 0 } },
+}
+
+local function blade(id: string, codes: { string }, palette: number, damage: number): ChipSpec
+    return {
+        codes = codes, element = "null", family = "sword", class = "standard",
+        rarity = palette + 2, damage = damage, flags = { "has_damage" },
+        action = swords.action { id = id, region = hero_region, slash_anim = 3, slash_palette = palette },
+    }
+end
+
 return {
+    ftrsword = blade("ftrsword", { "B", "K", "L", "P", "S" }, 0, 100),
+    kngtswrd = blade("kngtswrd", { "B", "C", "E", "G", "H" }, 1, 150),
+    heroswrd = blade("heroswrd", { "B", "D", "F", "I", "J" }, 2, 200),
+    muramasa = {
+        codes = { "C", "E", "G", "J", "K" }, element = "null", family = "sword", class = "standard",
+        rarity = 4, damage = { formula = "hp_lost", cap = 999 }, flags = { "has_damage", "variable_damage", "damage_shown_variable" },
+        action = swords.action { id = "muramasa", region = regions.single, slash_anim = 2, slash_palette = 3, lost_hp = true },
+    } :: ChipSpec,
     sword = {
         codes = { "B", "K", "L", "P", "S" },
         element = "null",

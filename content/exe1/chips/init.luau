@@ -10,6 +10,8 @@ return merge {
     require("@self/spreader"),
     require("@self/bomb"),
     require("@self/sword"),
+    require("@self/impact"),
+    require("@self/electric"),
     require("@self/shockwave"),
     require("@self/tower"),
     require("@self/arrow"),

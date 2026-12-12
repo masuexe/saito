@@ -22,8 +22,8 @@ return {
         drag_bit = 0x40,
         obstacle_rows = { NO_SLIDE },
         collision_pushes = {
-            right = 0x00400000,
-            left = 0x00800000,
+            right = 0x0400,
+            left = 0x0800,
         },
     },
     hit_modifier = {

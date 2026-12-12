@@ -3,6 +3,7 @@
 local regions = require("@exelib/regions")
 local blast = require("@self/blast")
 local quake = require("@self/quake")
+local howitzer = require("@self/howitzer")
 
 local BOMB = asset.sprite("bomb")
 local THROW = asset.sound("minibomb-throw")
@@ -127,6 +128,7 @@ return {
     lilbomb = make("lilbomb", { "B", "D", "G", "O", "T" }, 0, 50, bomb(regions.wide)),
     crosbomb = make("crosbomb", { "B", "D", "H", "J", "L" }, 1, 70, bomb(regions.plus)),
     bigbomb = make("bigbomb", { "B", "G", "O", "S", "T" }, 3, 90, bomb(regions.square)),
+    howitzer = make("howitzer", { "A", "C", "G", "H", "O" }, 3, 150, howitzer),
     quake1 = make("quake1", { "A", "E", "H", "K", "Q" }, 0, 90, quake(0)),
     quake2 = make("quake2", { "B", "C", "I", "K", "Q" }, 1, 120, quake(1)),
     quake3 = make("quake3", { "C", "D", "H", "M", "Q" }, 2, 150, quake(2)),

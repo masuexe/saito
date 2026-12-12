@@ -1,8 +1,8 @@
 --!strict
--- EXE1 sword slash action (`Sword`, `WideSwrd`, `LongSwrd`, `FireSwrd`, `ElecSwrd`, `AquaSwrd`, `B-Sword`).
+-- EXE1 sword slash action, including Muramasa and the three-panel blades.
 -- AREE `Act00_Chip03_Sword` (`0x080578CE`) + `Atk03_SwordSlash` (`0x0806FA88`) + `Eff07_SwordOverlay` (`0x0807BF00`):
 --   - MegaMan `anim 6` (22f; keyframe 0x01 at 6f -> slash spawns at 7f) -> `anim 7` (7f recovery).
---   - `wide-slash` (`00-79`) spawns at `(user.x + facing*40, user.y, user.z + 8)` (`0x0806FB0E..0x0806FB1A`) for `14`f (`0x0807BF64`).
+--   - `wide-slash` (`00-79`) spawns at `(user.x + facing*40, user.y, user.z + 8)` (`0x0806FB0E..0x0806FB1A`) for `12`f or `15`f per Eff07_OverlayCfg (`0x0807BED8`).
 
 local attachment = require("@exelib/attachment")
 local obj_attachment = require("../objects/attachment")
@@ -21,6 +21,8 @@ export type Spec = {
     hilt_sprite: SpriteAsset?,
     slash_sprite: SpriteAsset?,
     slash_anim: number?,
+    slash_palette: number?,
+    lost_hp: boolean?,
     sound: Sound?,
 }
 
@@ -54,8 +56,8 @@ function swords.action(spec: Spec): Action
         id = spec.id .. "-slash",
         sprite = spec.slash_sprite or WIDE_SLASH,
         anim = spec.slash_anim or 0,
-        palette = 0,
-        steps = 14,
+        palette = spec.slash_palette or 0,
+        steps = if spec.slash_anim == 2 then 12 else 15,
     }
     local sound = spec.sound or SWORD_SOUND
     local spark = spec.spark or sparks.sword
@@ -68,6 +70,10 @@ function swords.action(spec: Spec): Action
         update = function(me: Object, s: State)
             if me.step_init == 0 then
                 me:set_animation(anims.sword_swing(me))
+                -- Act00 samples Muramasa damage here, after any HP change since Custom.
+                if spec.lost_hp then
+                    me.attack_damage = math.max(0, me.max_hp - me.hp)
+                end
                 me:set_status("using_action", true)
                 attachment.attach(obj_attachment.kind, me, arm_look, "related", { anim = 0 })
                 battle.play_sound(sound)

@@ -551,3 +551,128 @@ description = "蓄力后发射加农炮，命中后攻击3×3范围"
 "armor.aqua" = "除雷属性外伤害减半"
 "armor.wood" = "除火属性外伤害减半"
 "charge_shot.buster" = "蓄力射击"
+
+[chips.ftrsword]
+name = "战士剑"
+long_name = "战士剑"
+description = "横斩前方3格"
+
+[chips.kngtswrd]
+name = "骑士剑"
+long_name = "骑士剑"
+description = "横斩前方3格"
+
+[chips.heroswrd]
+name = "圣骑士剑"
+long_name = "圣骑士剑"
+description = "横斩前方3格"
+
+[chips.muramasa]
+name = "村正"
+long_name = "村正"
+description = "斩击前方1格，伤害等于已损失的HP"
+
+[chips.gutspnch]
+name = "气力拳"
+long_name = "气力拳"
+description = "将面前目标击退1格"
+
+[chips.icepunch]
+name = "寒冰拳"
+long_name = "寒冰拳"
+description = "用冰拳将面前目标击退1格"
+
+[chips.hammer]
+name = "破防锤"
+long_name = "破防锤"
+description = "用锤击破面前的防御"
+
+[chips.howitzer]
+name = "铁球"
+long_name = "铁球"
+description = "抛向前方3格，击穿防御或砸穿空地"
+
+[chips.gaia1]
+name = "盖亚锤1"
+long_name = "盖亚锤1"
+description = "重击地面，沿三排发出冲击波"
+
+[chips.gaia2]
+name = "盖亚锤2"
+long_name = "盖亚锤2"
+description = "重击地面，沿三排发出冲击波"
+
+[chips.gaia3]
+name = "盖亚锤3"
+long_name = "盖亚锤3"
+description = "重击地面，沿三排发出冲击波"
+
+[chips.wave]
+name = "海啸"
+long_name = "海啸"
+description = "三排海浪遇到空洞或目标即停止"
+
+[chips.redwave]
+name = "赤潮"
+long_name = "赤潮"
+description = "沿三排放出火焰浪潮"
+
+[chips.bigwave]
+name = "大海啸"
+long_name = "大海啸"
+description = "沿三排放出巨大海浪"
+
+[chips.dash]
+name = "冲刺攻击"
+long_name = "冲刺攻击"
+description = "冲过整排后回到原位"
+
+[chips.bodyburn]
+name = "燃烧身体"
+long_name = "燃烧身体"
+description = "点燃脚下和上下左右的格子"
+
+[chips.typhoon]
+name = "台风"
+long_name = "台风"
+description = "在前方第2格连续攻击3次"
+
+[chips.huricane]
+name = "飓风"
+long_name = "飓风"
+description = "在前方第2格连续攻击5次"
+
+[chips.cyclone]
+name = "旋风"
+long_name = "旋风"
+description = "在前方第2格连续攻击8次"
+
+[chips.thunder1]
+name = "雷电球1"
+long_name = "雷电球1"
+description = "追踪敌人，命中后让对手移动时扣血"
+
+[chips.thunder2]
+name = "雷电球2"
+long_name = "雷电球2"
+description = "追踪敌人，命中后让对手移动时扣血"
+
+[chips.thunder3]
+name = "雷电球3"
+long_name = "雷电球3"
+description = "追踪敌人，命中后让对手移动时扣血"
+
+[chips.ringzap1]
+name = "电气环1"
+long_name = "电气环1"
+description = "环绕自身，命中后让对手移动时扣血"
+
+[chips.ringzap2]
+name = "电气环2"
+long_name = "电气环2"
+description = "环绕自身，命中后让对手移动时扣血"
+
+[chips.ringzap3]
+name = "电气环3"
+long_name = "电气环3"
+description = "环绕自身，命中后让对手移动时扣血"

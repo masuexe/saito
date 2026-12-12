@@ -1,0 +1,37 @@
+--!strict
+-- Single-tick panel strikes (Atk18 and Atk19). The caller controls the
+-- cadence. Multi-hit attacks use modifier 0 so the next hit can connect.
+local regions = require("@exelib/regions")
+local collision = require("../rules/collision")
+local hitbox = require("./hitbox")
+local sparks = require("./sparks")
+
+local elements = { sparks.plain, sparks.fire, sparks.aqua, sparks.elec, sparks.wood }
+local strike = {}
+
+function strike.panel(owner: Object, x: number, y: number, damage: number, element: number, modifier: number, kind: CollisionType?, spark: Spark?)
+    if not field.valid(x, y) then
+        return
+    end
+    hitbox.spawn(owner, {
+        panel_x = x, panel_y = y, z = 0, region = regions.single,
+        element = element, hit_effect = spark or elements[element + 1],
+        target = collision.ally_and_obstacle, self_type = kind or collision.attack,
+        damage = damage, hit_mod = modifier,
+    }, owner.run_while_dimmed)
+end
+
+function strike.occupied(x: number, y: number): boolean
+    return bit32.btest(field.flags(x, y), 0x3F80_0000)
+end
+
+function strike.effect(x: number, y: number, effect: Effect, side: number)
+    local cx, cy = field.center(x, y)
+    battle.effect(Vec3.new(cx, cy, 0), effect, side)
+end
+
+function strike.power(me: Object): number
+    return int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
+end
+
+return strike

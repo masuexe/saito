@@ -551,3 +551,128 @@ description = "チャージして まわり8マスに ゆうばく"
 "armor.aqua" = "電気属性以外のダメージ半減"
 "armor.wood" = "炎属性以外のダメージ半減"
 "charge_shot.buster" = "チャージショット"
+
+[chips.ftrsword]
+name = "ファイターソード"
+long_name = "ファイターソード"
+description = "まえの3マスを きりさく"
+
+[chips.kngtswrd]
+name = "ナイトソード"
+long_name = "ナイトソード"
+description = "まえの3マスを きりさく"
+
+[chips.heroswrd]
+name = "パラディンソード"
+long_name = "パラディンソード"
+description = "まえの3マスを きりさく"
+
+[chips.muramasa]
+name = "ムラマサ"
+long_name = "ムラマサ"
+description = "へったHPぶん まえをきる"
+
+[chips.gutspnch]
+name = "ガッツパンチ"
+long_name = "ガッツパンチ"
+description = "まえのあいてを 1マスおす"
+
+[chips.icepunch]
+name = "コールドパンチ"
+long_name = "コールドパンチ"
+description = "こおりのこぶしで 1マスおす"
+
+[chips.hammer]
+name = "ブレイクハンマー"
+long_name = "ブレイクハンマー"
+description = "まえのガードを うちやぶる"
+
+[chips.howitzer]
+name = "ホウガン"
+long_name = "ホウガン"
+description = "3マスさきに てっきゅうをなげる"
+
+[chips.gaia1]
+name = "ガイアハンマー1"
+long_name = "ガイアハンマー1"
+description = "じめんをたたき 3れつにしょうげきは"
+
+[chips.gaia2]
+name = "ガイアハンマー2"
+long_name = "ガイアハンマー2"
+description = "じめんをたたき 3れつにしょうげきは"
+
+[chips.gaia3]
+name = "ガイアハンマー3"
+long_name = "ガイアハンマー3"
+description = "じめんをたたき 3れつにしょうげきは"
+
+[chips.wave]
+name = "ツナミ"
+long_name = "ツナミ"
+description = "3れつに ツナミをおこす"
+
+[chips.redwave]
+name = "アカツナミ"
+long_name = "アカツナミ"
+description = "3れつを ほのおのなみがおそう"
+
+[chips.bigwave]
+name = "オオツナミ"
+long_name = "オオツナミ"
+description = "3れつに おおきなツナミ"
+
+[chips.dash]
+name = "ダッシュアタック"
+long_name = "ダッシュアタック"
+description = "まっすぐ とっしんしてもどる"
+
+[chips.bodyburn]
+name = "バーニングボディ"
+long_name = "バーニングボディ"
+description = "じぶんのマスと じょうげさゆうをもやす"
+
+[chips.typhoon]
+name = "タイフーン"
+long_name = "タイフーン"
+description = "2マスさきに 3かいこうげき"
+
+[chips.huricane]
+name = "ハリケーン"
+long_name = "ハリケーン"
+description = "2マスさきに 5かいこうげき"
+
+[chips.cyclone]
+name = "サイクロン"
+long_name = "サイクロン"
+description = "2マスさきに 8かいこうげき"
+
+[chips.thunder1]
+name = "サンダーボール1"
+long_name = "サンダーボール1"
+description = "ついせきし うごくたびにダメージ"
+
+[chips.thunder2]
+name = "サンダーボール2"
+long_name = "サンダーボール2"
+description = "ついせきし うごくたびにダメージ"
+
+[chips.thunder3]
+name = "サンダーボール3"
+long_name = "サンダーボール3"
+description = "ついせきし うごくたびにダメージ"
+
+[chips.ringzap1]
+name = "エレキサークル1"
+long_name = "エレキサークル1"
+description = "まわりをまわり うごくたびにダメージ"
+
+[chips.ringzap2]
+name = "エレキサークル2"
+long_name = "エレキサークル2"
+description = "まわりをまわり うごくたびにダメージ"
+
+[chips.ringzap3]
+name = "エレキサークル3"
+long_name = "エレキサークル3"
+description = "まわりをまわり うごくたびにダメージ"

@@ -59,9 +59,15 @@ return {
     },
     breaking = new.collision {
         id = "breaking",
-        side0 = 0x80000002,
-        side1 = 0x40000002,
+        side0 = 0x8000000a,
+        side1 = 0x4000000a,
         row_offset = 0x48,
+    },
+    punch = new.collision {
+        id = "punch",
+        side0 = 0x80000400,
+        side1 = 0x40000800,
+        row_offset = 0x88,
     },
     ally_target = new.collision {
         id = "ally-target",

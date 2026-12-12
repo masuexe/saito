@@ -1,0 +1,52 @@
+--!strict
+-- Act00_SetDrain (AREE 080574E0 / AREJ 08057288). Reapplication
+-- refreshes one timer, so a completed step only ever costs 10 HP.
+local api = require("../rules/api")
+local AURA = asset.sprite("drain")
+
+local aura = new.kind {
+    id = "drain",
+    pool = "effect",
+    state = { moved = "bool" },
+    update = function(me: Object)
+        local target = me.related1
+        local state = api.state(me.alliance)
+        if battle.over() or not target or not target.active or target.hp == 0 or state.drain_ticks == 0 then
+            state.drain_ticks = 0
+            me:free()
+            return
+        end
+        if me.lifecycle == "init" then
+            me.sprite:load(AURA)
+            me.sprite:set_flip(me.alliance)
+            me.sprite:set_animation(0)
+            me:set_lifecycle("update")
+        end
+        me.pos = target.pos
+        me.visible = target.visible
+        me.sprite:step()
+        local s = me.state :: { moved: boolean }
+        local moved = target:status("move_complete")
+        if moved and not s.moved then
+            target:subtract_hp(10)
+        end
+        s.moved = moved
+        state.drain_ticks = (state.drain_ticks :: number) - 1
+        if state.drain_ticks == 0 then
+            me:free()
+        end
+    end,
+}
+
+return function(target: Object)
+    local state = api.state(target.alliance)
+    if state.drain_ticks == 0 then
+        local o = battle.spawn(aura, target.pos)
+        if not o then
+            return
+        end
+        o.alliance = target.alliance
+        o.related1 = target
+    end
+    state.drain_ticks = 600
+end
