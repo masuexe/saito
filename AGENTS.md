@@ -7,7 +7,7 @@ In S-336, Windows Setup replaced the whole install folder, including players' on
 - Trace every directory the operation or its dependencies can replace, rename or remove. Include previous releases' defaults, custom pointers, portable installs and both channels. Treat unknown files under a player data directory as user-owned.
 - Keep new profiles outside replaceable trees by default. Preserve existing locations and contents. If safe preservation cannot be verified, stop before replacement. Never silently switch to an empty profile, overwrite a recovery copy, or delete the only copy during rollback or cleanup.
 - Reproduce the previous layout with disposable fixtures. Test success, failure and repeated upgrades. Check both file contents and the location the app will read. Never use a real player's profile for tests.
-- Require the Windows reinstall checks in Release and Canary before distributing Setup. Never bypass a failed check by uploading a different or untested installer. Report the tested artifact, scope and any unverified paths.
+- Require the Windows reinstall checks in Release and Canary before distributing Setup. Verify every shipping architecture using that channel's actual installer. If an in-flight build predates the check, hold publication, test the original artifacts by ID, and match their SHA-256 hashes against the public downloads. A rebuild needs a new test. Report the evidence and any unverified paths.
 
 ## Issue & Feature Board (Tencent Docs SmartSheet)
 
