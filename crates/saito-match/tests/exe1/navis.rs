@@ -112,3 +112,117 @@ fn ice_lock_counts_each_new_button_after_the_transition_and_releases_the_player(
         assert_eq!(b.objects.get(victim).panel.y, 3);
     }
 }
+
+#[test]
+fn numberman_explodes_for_the_displayed_roll_and_replays_the_rng() {
+    for side in 0..2 {
+        for tier in 1..=3 {
+            let mut b = deal(&version("numbrman", tier), side);
+            let victim = b.player(1 - side as u8).unwrap();
+            advance(&mut b, 1 - side, keys::DOWN, 20);
+            advance(&mut b, side, keys::A, 140);
+            assert!(b.is_dimmed());
+            let snap = b.save_state();
+            let mut face = None;
+            let mut drawn = 0;
+            let mut columns = Vec::new();
+            for t in 0..460 {
+                fight_tick(&mut b, 0);
+                for die in visible_sprites(&b, "die") {
+                    let n = b.objects.sprite(die).anim;
+                    if (1..=6).contains(&n) {
+                        assert_eq!(b.objects.get(die).panel, b.objects.get(victim).panel);
+                        assert_eq!(*face.get_or_insert(n), n);
+                        drawn += 1;
+                    }
+                }
+                if let Some(&o) = visible_sprites(&b, "deletion").first() {
+                    let x = b.objects.get(o).panel.x;
+                    if columns.last().is_none_or(|&(old, _)| old != x) {
+                        columns.push((x, t));
+                    }
+                }
+            }
+            assert!(!b.is_dimmed());
+            assert_eq!(drawn, 90);
+            let face = face.unwrap();
+            assert_eq!(
+                1000 - b.objects.get(victim).hp,
+                10 * tier as u16 * u16::from(face)
+            );
+            assert_eq!(columns.len(), 2, "waves {columns:?}");
+            assert_eq!(columns[1].1 - columns[0].1, 17);
+            let digest = b.digest();
+            b.load_state(&snap);
+            advance(&mut b, side, 0, 460);
+            assert_eq!(b.digest(), digest);
+        }
+    }
+}
+
+#[test]
+fn stoneman_sums_four_volleys_after_shattering_and_skips_holes() {
+    for side in 0..2 {
+        for tier in 1..=3 {
+            let mut b = deal(&version("stoneman", tier), side);
+            let victim = b.player(1 - side as u8).unwrap();
+            let locked = b.objects.get(victim).panel;
+            let mut only = b.clone();
+            for x in if side == 0 { 4..=6 } else { 1..=3 } {
+                for y in 1..=3 {
+                    if (x, y) != (locked.x, locked.y) {
+                        only.set_panel_type(x, y, only.content.rules().panels.roles.broken);
+                    }
+                }
+            }
+            summon(&mut only, side, "stoneman", 960);
+            assert_eq!(only.objects.get(victim).hp, 600);
+            advance(&mut b, side, keys::A, 220);
+            let snap = b.save_state();
+            let mut hits = 0;
+            let mut volleys = Vec::new();
+            let mut last = 0;
+            for t in 0..730 {
+                fight_tick(&mut b, 0);
+                let mut rocks = visible_sprites(&b, "boulder");
+                rocks.retain(|&r| b.objects.sprite(r).anim == 0);
+                if !rocks.is_empty() && last == 0 {
+                    assert_eq!(rocks.len(), 2 + tier);
+                    if rocks.iter().any(|&r| b.objects.get(r).panel == locked) {
+                        hits += 1;
+                    }
+                    volleys.push(t);
+                }
+                if rocks.is_empty() && last > 0 {
+                    assert_eq!(t - volleys.last().unwrap(), 29);
+                }
+                last = rocks.len();
+                if volleys.len() < 4 {
+                    assert_eq!(b.objects.get(victim).hp, 1000);
+                }
+            }
+            assert_eq!(volleys.len(), 4);
+            assert!(volleys.windows(2).all(|w| w[1] - w[0] == 160));
+            assert_eq!(b.objects.get(victim).hp, 1000 - 100 * hits);
+            let digest = b.digest();
+            b.load_state(&snap);
+            advance(&mut b, side, 0, 730);
+            assert_eq!(b.digest(), digest);
+        }
+    }
+}
+
+#[test]
+fn skullman_tracks_an_off_row_target_and_restores_the_caster() {
+    for side in 0..2 {
+        for (tier, power) in [150, 180, 210].into_iter().enumerate() {
+            let mut b = deal(&version("skullman", tier + 1), side);
+            let victim = b.player(1 - side as u8).unwrap();
+            advance(&mut b, 1 - side, keys::UP, 15);
+            let shown = summon(&mut b, side, "skullman", 560);
+            assert_eq!(shown, 328);
+            assert_eq!(b.objects.get(victim).hp, 1000 - power);
+            assert!(visible_sprites(&b, "skull").is_empty());
+        }
+    }
+}

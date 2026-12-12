@@ -90,6 +90,13 @@ iceman = "00-2a"
 ice-spike = "00-9d"
 elecman = "00-5a"
 lightning = "00-aa"
+numberman = "00-24"
+dice-charge = "00-82"
+die = "00-85"
+stoneman = "00-3a"
+boulder = "00-8a"
+skullman = "00-46"
+skull = "00-a2"
 
 [sounds]
 title-screen = 0x00
@@ -165,6 +172,7 @@ lockon = 0x98
 reticle = 0xe2
 machine-gun = 0xe0
 fire-beam = 0x82
+skull = 0x81
 
 [backgrounds]
 comp = 0

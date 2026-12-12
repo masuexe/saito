@@ -951,3 +951,48 @@ description = "Lightning strikes the enemy panel"
 name = "ElecMan3"
 long_name = "ElecManV3"
 description = "Lightning strikes the enemy panel"
+
+[chips.numbrman]
+name = "NumbrMan"
+long_name = "NumberMan"
+description = "Roll a die for 10 times its face"
+
+[chips.numbrman2]
+name = "NumbrMn2"
+long_name = "NumberManV2"
+description = "Roll a die for 20 times its face"
+
+[chips.numbrman3]
+name = "NumbrMn3"
+long_name = "NumberManV3"
+description = "Roll a die for 30 times its face"
+
+[chips.stoneman]
+name = "StoneMan"
+long_name = "StoneMan"
+description = "Drops three rocks four times"
+
+[chips.stoneman2]
+name = "StoneMn2"
+long_name = "StoneManV2"
+description = "Drops four rocks four times"
+
+[chips.stoneman3]
+name = "StoneMn3"
+long_name = "StoneManV3"
+description = "Drops five rocks four times"
+
+[chips.skullman]
+name = "SkullMan"
+long_name = "SkullMan"
+description = "A giant skull drops on the target"
+
+[chips.skullman2]
+name = "SkullMn2"
+long_name = "SkullManV2"
+description = "A giant skull drops on the target"
+
+[chips.skullman3]
+name = "SkullMn3"
+long_name = "SkullManV3"
+description = "A giant skull drops on the target"
