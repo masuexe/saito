@@ -777,6 +777,8 @@ named_flags! {
         /// stunned like paralysis, green `0x03E0` blink, 4f/tick button mashing,
         /// and `wood-vines` (`14-17`) overlay.
         VineBound = "vine_bound",
+        /// EXE1 IronBody reduces combined damage to one eighth and prevents flinching.
+        IronBody = "iron_body",
     }
 }
 

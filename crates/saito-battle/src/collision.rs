@@ -35,6 +35,8 @@ pub mod f1 {
     pub const AIRSHOE: u32 = 0x10;
     pub const FLOATSHOE: u32 = 0x20;
     pub const MOVING: u32 = 0x40;
+    /// EXE1 Act00_SetIronBody (AREE 0x080574A4). Independent of the armor form.
+    pub const IRON_BODY: u32 = 0x80;
     pub const DEAD: u32 = 0x100;
     pub const FLASHING: u32 = 0x200;
     pub const FLINCHING: u32 = 0x400;

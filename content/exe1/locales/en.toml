@@ -676,3 +676,68 @@ description = "Orbit the user and punish enemy steps"
 name = "RingZap3"
 long_name = "RingZap3"
 description = "Orbit the user and punish enemy steps"
+
+[chips.x-panel1]
+name = "X-Panel1"
+long_name = "X-Panel1"
+description = "Break the panel ahead or hit its occupant"
+
+[chips.x-panel3]
+name = "X-Panel3"
+long_name = "X-Panel3"
+description = "Break up to three panels in the column ahead"
+
+[chips.geddon1]
+name = "Geddon1"
+long_name = "Geddon1"
+description = "Crack every intact panel"
+
+[chips.geddon2]
+name = "Geddon2"
+long_name = "Geddon2"
+description = "Break every unoccupied panel"
+
+[chips.interupt]
+name = "Interupt"
+long_name = "Interupt"
+description = "Erase the enemy hand"
+
+[chips.ironbody]
+name = "IronBody"
+long_name = "IronBody"
+description = "Take one eighth damage for 30 seconds"
+
+[chips.bstrgard]
+name = "BstrGard"
+long_name = "Buster Guard"
+description = "Use MetGuard with the B button"
+
+[chips.bstrbomb]
+name = "BstrBomb"
+long_name = "Buster Bomb"
+description = "Use MiniBomb with the B button"
+
+[chips.bstrswrd]
+name = "BstrSwrd"
+long_name = "Buster Sword"
+description = "Use Sword with the B button"
+
+[chips.bstrpnch]
+name = "BstrPnch"
+long_name = "Buster Punch"
+description = "Use GutsPnch with the B button"
+
+[chips.dropdown]
+name = "Dropdown"
+long_name = "Dropdown"
+description = "Hide until you use a chip or end the turn"
+
+[chips.popup]
+name = "Popup"
+long_name = "Popup"
+description = "Hide when not attacking for the rest of the turn"
+
+[chips.ironshld]
+name = "IronShld"
+long_name = "IronShld"
+description = "Hold A to block and reflect attacks down the row"

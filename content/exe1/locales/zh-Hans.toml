@@ -676,3 +676,68 @@ description = "环绕自身，命中后让对手移动时扣血"
 name = "电气环3"
 long_name = "电气环3"
 description = "环绕自身，命中后让对手移动时扣血"
+
+[chips.x-panel1]
+name = "破坏格1"
+long_name = "破坏格1"
+description = "破坏前方一格，有目标时造成伤害。"
+
+[chips.x-panel3]
+name = "破坏格3"
+long_name = "破坏格3"
+description = "破坏前方纵向三格，有目标时造成伤害。"
+
+[chips.geddon1]
+name = "地裂1"
+long_name = "地裂1"
+description = "让全场完好的地板开裂。"
+
+[chips.geddon2]
+name = "地裂2"
+long_name = "地裂2"
+description = "破坏全场未被占用的地板。"
+
+[chips.interupt]
+name = "干扰"
+long_name = "干扰"
+description = "清空对手手中未使用的芯片。"
+
+[chips.ironbody]
+name = "钢铁身躯"
+long_name = "钢铁身躯"
+description = "30秒内受到的伤害降至1/8，不会硬直。"
+
+[chips.bstrgard]
+name = "炮改盾"
+long_name = "炮改盾"
+description = "将B键改为防御。"
+
+[chips.bstrbomb]
+name = "炮改弹"
+long_name = "炮改弹"
+description = "将B键改为小型炸弹。"
+
+[chips.bstrswrd]
+name = "炮改剑"
+long_name = "炮改剑"
+description = "将B键改为剑。"
+
+[chips.bstrpnch]
+name = "炮改拳"
+long_name = "炮改拳"
+description = "将B键改为气力拳。"
+
+[chips.dropdown]
+name = "隐遁"
+long_name = "隐遁"
+description = "隐身直到使用芯片或回合结束。"
+
+[chips.popup]
+name = "潜地"
+long_name = "潜地"
+description = "本回合内，未出手时潜入地下。"
+
+[chips.ironshld]
+name = "铁盾"
+long_name = "铁盾"
+description = "按住A防御，被击中时向前弹射盾牌。"

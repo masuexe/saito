@@ -8,6 +8,8 @@ local folder = require("@self/folder")
 local fresh_stats = require("@self/fresh_stats")
 local legality = require("@self/legality")
 local barriers = require("./lib/barriers")
+local iron = require("./lib/iron_body")
+local stealth = require("./lib/stealth")
 local pa = require("./lib/pa")
 local save = require("@self/save")
 
@@ -35,6 +37,7 @@ local exe1_rules: Rules = {
         armor = armors.defaults.armor,
     },
     stats = {
+        iron_ticks = "u16",
         pa_chip = "chip",
         pa_ticks = "u16",
         pa_duration = "u16",
@@ -45,13 +48,23 @@ local exe1_rules: Rules = {
         hand_size = add.hand_size,
     },
     hooks = {
-        navi_tick = pa.tick,
+        navi_tick = function(side: number, user: Object)
+            iron.tick(side, user)
+            pa.tick(side, user)
+            local stats = battle.navi(side)
+            user.ticked = stats.iron_ticks > 0 or stats.pa_ticks > 0 or stats.pa_uses > 0
+        end,
+        navi_palette = iron.palette,
+        chip_used = function(side: number, user: Object, _chip: Chip, _weapon: Weapon?)
+            stealth.chip_used(side, user)
+        end,
         -- Act00_TurnReset (AREE 0x0805758A, AREJ 0x08057332) removes barriers
         -- on entry to Custom, even if this player sends no chips.
         custom_requested = function(side: number)
             local navi = battle.player(side)
             if navi and navi.has_collision then
                 barriers.clear(navi)
+                stealth.clear(navi)
             end
         end,
         round_setup = function(side: number)

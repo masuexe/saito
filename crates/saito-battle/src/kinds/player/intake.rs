@@ -650,6 +650,7 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
                     clear_flag2(b, r, 0x4);
                     b.objects.get_mut(r).slide_type = 4;
                 } else if !b.round.max_mode
+                    && flag1(b, r) & f1::IRON_BODY == 0
                     && entry.flinch
                     && (entry.ignores_super_armor || flag1(b, r) & (f1::SUPERARMOR | f1::ANGER) == 0)
                 {
@@ -929,6 +930,11 @@ fn final_damage(b: &mut Battle, r: ObjectRef) {
         } else {
             c.vine_damage_timer = 0;
         }
+    }
+    // Act00_DamageIntake (AREE 0x08056E90): after armor, round the
+    // combined damage once. Direct HP loss is outside these five buckets.
+    if flag1(b, r) & f1::IRON_BODY != 0 {
+        sum = sum.div_ceil(8);
     }
     let sum = damage_carry(b, r, sum);
     coll_mut(b, r).acc.final_damage = sum as u16;

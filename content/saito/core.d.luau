@@ -159,6 +159,8 @@ export type StatusFlag =
     -- Shadow form (0x00800000): collides only with Sword (0x2000) and
     -- anti-shadow / guard-breaking (0x1000) attacks (EXE3 Shadow chip).
     | "shadow"
+    -- EXE1: round combined damage up to one eighth and suppress flinch.
+    | "iron_body"
 -- Status timers of an object with collision data.
 export type StatusTimer =
     "paralyze" | "confuse" | "blind" | "immobilize" | "flash" | "submerged" | "invulnerable" | "freeze" | "bubble"
