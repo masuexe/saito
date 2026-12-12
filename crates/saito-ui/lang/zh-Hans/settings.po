@@ -937,3 +937,9 @@ msgstr "各世代独立配色，切换作品时会播放切色转场特效。"
 
 msgid "One accent color is shared across all games."
 msgstr "所有作品共用同一套界面主题色。"
+
+msgid "Operate Shooting Star is available."
+msgstr "OSS 已可游玩。"
+
+msgid "Choose the Japanese DS game (B6XJ) to play Operate Shooting Star."
+msgstr "选择日版 DS 游戏镜像（B6XJ）即可游玩 OSS。"

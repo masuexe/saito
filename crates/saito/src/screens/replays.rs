@@ -1217,7 +1217,7 @@ impl Replays {
                     self.still.asked = Some(entry.path.clone());
                     let enhancements = shell.effective_enhancements();
                     if let Some(ctx) = wasm_ctx.clone()
-                        && let Some(roms) = shell.games.rom_source().cloned()
+                        && let Some(roms) = shell.games.roms_for(&ctx.game)
                     {
                         self.library.still_wasm(&entry, s.info.side, ctx, roms, shell.i18n.code.to_string(), enhancements);
                     } else {
@@ -1329,7 +1329,7 @@ impl Replays {
         };
         // Prefer a sandboxed historical WASM kernel when available for cross-version replays.
         if let Some(ctx) = self.wasm_context_for(&game, &replay.head, &ready.loaded.game.dir)
-            && let Some(roms) = shell.games.rom_source().cloned()
+            && let Some(roms) = shell.games.roms_for(&ctx.game)
             && let Ok(replay_bytes) = saito_files::read(path)
         {
             let side = side.unwrap_or(replay.info.side).min(1);

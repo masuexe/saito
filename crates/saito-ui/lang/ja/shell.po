@@ -509,3 +509,6 @@ msgstr "今すぐ更新"
 
 msgid "Later"
 msgstr "あとで"
+
+msgid "OSS (.nds)"
+msgstr "OSS (.nds)"

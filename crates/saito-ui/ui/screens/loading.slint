@@ -131,14 +131,25 @@ export component LoadingScreen inherits Rectangle {
         horizontal-alignment: center;
     }
 
-    Button {
-        x: (parent.width - self.width) / 2;
+    folder := Button {
+        width: min(self.natural-width, Shell.oss-enabled ? (root.column - 8px) / 2 : root.column);
+        x: (parent.width - self.width - (Shell.oss-enabled ? oss.width + 8px : 0px)) / 2;
         y: root.top + 184px + root.steps;
         visible: root.wants-folder && !root.updating && !root.receiving;
         enabled: root.wants-folder && !root.updating && !root.receiving;
         nav: "source.choose";
         kind: ButtonKind.main;
         text: Errors.choose-folder();
+    }
+
+    oss := Button {
+        x: folder.x + folder.width + 8px;
+        y: folder.y;
+        width: min(self.natural-width, (root.column - 8px) / 2);
+        visible: Shell.oss-enabled && folder.visible;
+        enabled: self.visible;
+        nav: "source.oss";
+        text: Errors.choose-oss();
     }
 
     Mono {

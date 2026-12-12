@@ -320,6 +320,9 @@ pub enum RomSource {
     /// archive entry as it was, compressed, in a zip of its own named by its game code (`BR6E.zip`: [`copy_of`]),
     /// stowed (`saito_files::stow`) and read into memory as a game wants them ([`Rom::read`]).
     Copies(PathBuf),
+    /// Loose images alongside an install or stowed copies. The base keeps
+    /// providing the collection's art, music and video.
+    WithFiles { base: Box<RomSource>, files: Vec<PathBuf> },
 }
 
 /// A ROM of a [`RomSource`]: where it is, and the game code its header says.
@@ -356,6 +359,7 @@ impl fmt::Display for RomSource {
                 None => write!(f, "the ROM files given"),
             },
             RomSource::Copies(dir) => write!(f, "the Legacy Collection's ROMs kept in {}", dir.display()),
+            RomSource::WithFiles { base, files } => write!(f, "{base} and {} additional ROM file(s)", files.len()),
         }
     }
 }
@@ -367,12 +371,101 @@ fn common_folder(files: &[PathBuf]) -> Option<&Path> {
 }
 
 impl RomSource {
+    pub fn install(&self) -> Option<&Install> {
+        match self {
+            Self::Collection(install) => Some(install),
+            Self::WithFiles { base, .. } => base.install(),
+            _ => None,
+        }
+    }
+
+    /// Merge additional folders, preserving volumes already in use. Copies
+    /// are a complete set, refreshed in place by the sandboxed picker.
+    pub fn merged(self, incoming: Self) -> Self {
+        match (self, incoming) {
+            (source, Self::Files(files)) | (Self::Files(files), source) => source.with_files(files),
+            (source, Self::WithFiles { base, files }) => source.merged(*base).with_files(files),
+            (Self::WithFiles { base, files }, other) => base.merged(other).with_files(files),
+            (Self::Collection(a), Self::Collection(b)) => Self::Collection(Install::merge([a, b]).expect("two installs")),
+            (_, incoming) => incoming,
+        }
+    }
+
+    /// Preserve a collection or a set of stored copies when adding loose
+    /// images. File order is stable across a restart.
+    pub fn with_files(self, more: Vec<PathBuf>) -> Self {
+        if more.is_empty() {
+            return self;
+        }
+        let (base, mut files) = match self {
+            Self::Files(files) => (None, files),
+            Self::WithFiles { base, files } => (Some(base), files),
+            other => (Some(Box::new(other)), Vec::new()),
+        };
+        for path in more {
+            if !files.contains(&path) {
+                files.push(path);
+            }
+        }
+        match base {
+            Some(base) => Self::WithFiles { base, files },
+            None => Self::Files(files),
+        }
+    }
+
+    /// An explicit file selection supersedes earlier images of the same game.
+    /// Leave all files on disk alone, including the previous choice.
+    pub fn select_file(mut self, code: &str, path: &Path) -> Self {
+        if let Self::Files(files) | Self::WithFiles { files, .. } = &mut self {
+            files.retain(|p| p != path && file_code(p).ok().flatten().as_deref() != Some(code));
+        }
+        self.with_files(vec![path.to_owned()])
+    }
+
+    /// A single source for clients that mount one game at a time, such
+    /// as a replay running under an older simulation kernel.
+    pub fn for_codes(&self, codes: &[String]) -> Self {
+        if let Self::WithFiles { base, files } = self {
+            let loose = Self::Files(files.clone());
+            if loose.find(codes).is_ok() {
+                return loose;
+            }
+            if base.find(codes).is_ok() {
+                return base.for_codes(codes);
+            }
+        }
+        self.clone()
+    }
+
+    /// DS images immediately inside a user-selected folder, filtered by
+    /// header and version code before the application keeps a path.
+    pub fn ds_files(path: &Path, accept: impl Fn(&str) -> bool) -> Vec<PathBuf> {
+        let matches = |p: &Path| {
+            saito_files::is_file(p)
+                && file_header(p).is_ok_and(|h| {
+                    crate::header_code(&h).is_some_and(&accept)
+                        && saito_files::metadata(p).is_ok_and(|m| crate::nds::image_fits(&h, m.len()))
+                })
+        };
+        if saito_files::is_file(path) {
+            return if matches(path) { vec![path.to_owned()] } else { Vec::new() };
+        }
+        let Ok(read) = saito_files::read_dir(path) else { return Vec::new() };
+        let mut files: Vec<_> = read
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("nds")) && matches(p))
+            .collect();
+        files.sort();
+        files
+    }
+
     /// The ROMs in `folder`: the Legacy Collection installed there (its own folder, its `exe` or its `exe/data`:
     /// [`Install::at`]), else the files in it whose headers have a game code (each read only as far as its
     /// header). An error: the folder can't be read, or it is neither and holds no ROM.
     pub fn at(folder: &Path) -> Result<RomSource, Error> {
         if let Some(install) = Install::at(folder) {
-            return Ok(RomSource::Collection(install));
+            return Ok(RomSource::Collection(install).with_files(Self::ds_files(folder, |_| true)));
         }
         let read = saito_files::read_dir(folder).map_err(|e| Error(format!("{}: {e}", folder.display())))?;
         let mut files: Vec<PathBuf> = read
@@ -394,28 +487,16 @@ impl RomSource {
     /// Multiple Legacy Collection installs (such as Vol. 2 and Vol. 1) are merged into one [`RomSource::Collection`];
     /// multiple ROM-file folders are merged into one [`RomSource::Files`].
     pub fn from_paths(paths: &[PathBuf]) -> Result<RomSource, Error> {
-        let non_empty: Vec<&Path> = paths.iter().map(PathBuf::as_path).filter(|p| !p.as_os_str().is_empty()).collect();
-        if non_empty.len() == 1 {
-            return RomSource::at(non_empty[0]);
-        }
-        let mut installs = Vec::new();
-        let mut files = Vec::new();
         let mut errors = Vec::new();
-        for path in &non_empty {
-            match RomSource::at(path) {
-                Ok(RomSource::Collection(inst)) => installs.push(inst),
-                Ok(RomSource::Files(mut fs)) => files.append(&mut fs),
-                Ok(RomSource::Copies(dir)) => return Ok(RomSource::Copies(dir)),
-                Err(e) => errors.push(e.0),
+        let sources = paths.iter().filter(|p| !p.as_os_str().is_empty()).filter_map(|path| match Self::at(path) {
+            Ok(source) => Some(source),
+            Err(e) => {
+                errors.push(e.0);
+                None
             }
-        }
-        if let Some(merged) = Install::merge(installs) {
-            return Ok(RomSource::Collection(merged));
-        }
-        if !files.is_empty() {
-            files.sort();
-            files.dedup();
-            return Ok(RomSource::Files(files));
+        });
+        if let Some(source) = sources.reduce(Self::merged) {
+            return Ok(source);
         }
         Err(Error(if errors.is_empty() {
             "empty path list".to_string()
@@ -460,13 +541,16 @@ impl RomSource {
                     }
                 }
             }
-            RomSource::Files(files) => {
+            RomSource::Files(files) | RomSource::WithFiles { files, .. } => {
                 for file in files {
                     match file_code(file) {
                         Ok(Some(code)) if codes.contains(&code) => keep(Rom { code, at: RomAt::File(file.clone()) }),
                         Ok(_) => {}
                         Err(why) => log::warn!("reading {}: {why}", file.display()),
                     }
+                }
+                if let RomSource::WithFiles { base, .. } = self {
+                    base.find(codes).unwrap_or_else(|(_, found)| found).into_iter().for_each(&mut keep);
                 }
             }
             // (Each copy by its name: its game code, as its copy was made. None is read till a game wants it.)
@@ -493,7 +577,7 @@ impl RomSource {
             let copy = copy_of(rom)?;
             saito_files::stow(&dir.join(format!("{}.zip", rom.code)), copy).map_err(|e| Error(format!("keeping {}: {e}", rom.at)))?;
         }
-        if let RomSource::Collection(install) = self {
+        if let Some(install) = self.install() {
             crate::hd_art::stow_cross_sheets(install, dir);
         }
         if let Some(vol1) = self.vol1_dat() {
@@ -541,6 +625,7 @@ impl RomSource {
     /// `launcher/data/vol1.dat` or a compacted copy stowed alongside [`RomSource::Copies`]).
     pub fn vol1_dat(&self) -> Option<PathBuf> {
         match self {
+            RomSource::WithFiles { base, .. } => base.vol1_dat(),
             RomSource::Collection(install) => install.vol1_dat(),
             RomSource::Copies(dir) => {
                 let candidate = dir.join(crate::hd_art::VOL1_FILE);
@@ -554,6 +639,7 @@ impl RomSource {
     /// `launcher/data/vol2.dat` or a compacted copy stowed alongside [`RomSource::Copies`]).
     pub fn vol2_dat(&self) -> Option<PathBuf> {
         match self {
+            RomSource::WithFiles { base, .. } => base.vol2_dat(),
             RomSource::Collection(install) => install.vol2_dat(),
             RomSource::Copies(dir) => {
                 let candidate = dir.join(crate::hd_art::VOL2_FILE);
@@ -575,6 +661,7 @@ impl RomSource {
     /// Locate the Legacy Collection animated menu backdrop video (`v1.dat`, `v2.dat`, or stowed `backdrop.mp4`).
     pub fn backdrop_source(&self) -> Option<crate::backdrop::BackdropSource> {
         match self {
+            RomSource::WithFiles { base, .. } => base.backdrop_source(),
             RomSource::Collection(install) => install
                 .v_dat()
                 .map(crate::backdrop::BackdropSource::VDat)
@@ -747,10 +834,14 @@ fn scan(archive: &Path, codes: &[String]) -> Result<Vec<Rom>, String> {
 /// The game code a file's header says, reading no more than the header: none for a file too short to have one,
 /// or with no game code there.
 fn file_code(path: &Path) -> Result<Option<String>, String> {
+    Ok(crate::header_code(&file_header(path)?).map(str::to_string))
+}
+
+fn file_header(path: &Path) -> Result<Vec<u8>, String> {
     let file = saito_files::File::open(path).map_err(|e| e.to_string())?;
     let mut header = Vec::with_capacity(crate::HEADER_LEN);
     file.take(crate::HEADER_LEN as u64).read_to_end(&mut header).map_err(|e| e.to_string())?;
-    Ok(crate::header_code(&header).map(str::to_string))
+    Ok(header)
 }
 
 fn open(archive: &Path) -> Result<zip::ZipArchive<saito_files::File>, String> {
@@ -901,14 +992,19 @@ mod tests {
         assert!(check_copy(name, &changed, &wanted).is_err(), "changed");
     }
 
-    #[test]
-    fn nitro_and_gba_headers_are_distinct_even_with_misleading_file_names() {
-        let dir = tempfile::tempdir().unwrap();
+    fn fake_ds() -> Vec<u8> {
         let mut ds = vec![0u8; 0x800];
         ds[12..16].copy_from_slice(b"B6XJ");
         for (p, value) in [(0x20, 0x200u32), (0x2c, 0x100), (0x40, 0x300), (0x44, 0x20), (0x48, 0x320), (0x4c, 8)] {
             ds[p..p + 4].copy_from_slice(&value.to_le_bytes());
         }
+        ds
+    }
+
+    #[test]
+    fn nitro_and_gba_headers_are_distinct_even_with_misleading_file_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ds = fake_ds();
         let jp = fake_rom("AREJ", 0x800);
         saito_files::write(dir.path().join("one.gba"), &ds).unwrap();
         saito_files::write(dir.path().join("other.nds"), &jp).unwrap();
@@ -923,6 +1019,69 @@ mod tests {
         // Four letters at 0x0C alone also occur in non-ROM files.
         ds[0x40..0x50].fill(0);
         assert_eq!(crate::header_code(&ds), None);
+    }
+
+    #[test]
+    fn standalone_ds_and_collection_roms_survive_both_import_orders_and_stowing() {
+        let lc = tempfile::tempdir().unwrap();
+        let loose = tempfile::tempdir().unwrap();
+        let mobile = tempfile::tempdir().unwrap();
+        let gba = fake_rom("AREJ", 0x800);
+        let ds = fake_ds();
+        let image = loose.path().join("player.NDS");
+        let one = codes(&["AREJ"]);
+        let oss = codes(&["B6XJ"]);
+        let both = codes(&["B6XJ", "AREJ"]);
+        archive(&lc.path().join("exe1.dat"), &[("one.srl", &gba)]);
+        let art = lc.path().join("vol1.dat");
+        saito_files::write(&art, b"art").unwrap();
+        saito_files::write(&image, &ds).unwrap();
+        for paths in [
+            [lc.path().to_owned(), loose.path().to_owned()],
+            [loose.path().to_owned(), lc.path().to_owned()],
+        ] {
+            let source = RomSource::from_paths(&paths).unwrap();
+            assert_eq!(source.vol1_dat().as_deref(), Some(art.as_path()));
+            let found = source.find(&both).unwrap();
+            assert_eq!(found[0].read().unwrap(), ds);
+            assert_eq!(found[1].read().unwrap(), gba);
+            assert_eq!(source.for_codes(&oss), RomSource::Files(vec![image.clone()]));
+            assert_eq!(source.for_codes(&one), RomSource::at(lc.path()).unwrap());
+            assert_eq!(source.clone().merged(source.clone()), source);
+        }
+        let kept = mobile.path();
+        let collection = RomSource::at(lc.path()).unwrap();
+        let files = RomSource::at(loose.path()).unwrap();
+        assert_eq!(collection.keep_copies(&one, kept).unwrap(), 1);
+        let copies = RomSource::Copies(kept.to_owned());
+        assert_eq!(copies.clone().merged(files.clone()).find(&both).unwrap().len(), 2);
+        assert_eq!(files.keep_copies(&oss, kept).unwrap(), 1);
+        let found = copies.find(&both).unwrap();
+        assert_eq!(found[0].read().unwrap(), ds);
+        assert_eq!(found[1].read().unwrap(), gba);
+        assert_eq!(saito_files::read(&image).unwrap(), ds);
+        saito_files::write(lc.path().join("same-dir.nds"), &ds).unwrap();
+        assert_eq!(RomSource::at(lc.path()).unwrap().find(&both).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn ds_picker_checks_the_code_tables_and_arm9_before_accepting_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let image = dir.path().join("chosen.nds");
+        let ds = fake_ds();
+        saito_files::write(&image, &ds).unwrap();
+        let accept = |code: &str| code == "B6XJ";
+        assert_eq!(RomSource::ds_files(dir.path(), accept), vec![image.clone()]);
+        assert_eq!(RomSource::ds_files(&image, accept), vec![image.clone()]);
+        assert!(RomSource::ds_files(&image, |code| code == "A5TJ").is_empty());
+        for len in [0, 32, 0x200, 0x327] {
+            saito_files::write(&image, &ds[..len]).unwrap();
+            assert!(RomSource::ds_files(&image, accept).is_empty());
+        }
+        let mut bad = ds;
+        bad[0x2c..0x30].copy_from_slice(&0x800u32.to_le_bytes());
+        saito_files::write(&image, &bad).unwrap();
+        assert!(RomSource::ds_files(&image, accept).is_empty());
     }
 
     /// A folder of ROM files: each file whose header is of a code asked for, whatever its name; a file that is

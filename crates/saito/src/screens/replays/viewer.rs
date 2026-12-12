@@ -862,7 +862,7 @@ impl Watching {
         view.set_thumb_time(clock(time_of(tick as u64), true).into());
         if self.thumbs.is_none() {
             if let Some(ctx) = self.viewer.wasm_context() {
-                if let Some(roms) = shell.games.rom_source().cloned() {
+                if let Some(roms) = shell.games.roms_for(&ctx.game) {
                     self.thumbs = Some(Thumbnails::start_wasm(ctx, roms, shell.i18n.code.to_string(), shell.settings.enhancements(), self.path.clone()));
                 }
             } else {

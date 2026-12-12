@@ -703,6 +703,9 @@ pub struct Settings {
     /// outside Steam), merged together with [`Settings::legacy_collection`] and Steam's installs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub legacy_collections: Vec<std::path::PathBuf>,
+    /// A separately chosen OSS image. Mobile keeps a private copy instead.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oss_rom: Option<std::path::PathBuf>,
     /// Optional external folder scanned recursively for GBA and DS saves and `.saitotactic` builds (S-161).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub saves_folder: Option<std::path::PathBuf>,
@@ -846,6 +849,7 @@ impl Default for Settings {
             keys: BTreeMap::new(),
             legacy_collection: None,
             legacy_collections: Vec::new(),
+            oss_rom: None,
             saves_folder: None,
             exe5ds_rom: None,
             exe5ds_music: true,

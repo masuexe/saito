@@ -62,6 +62,7 @@ const FRAME: Duration = Duration::from_micros(16_667);
 
 const SOURCE: &str = "source";
 const CHOOSE_SOURCE: &str = "source.choose";
+const CHOOSE_OSS: &str = "source.oss";
 
 /// The most rows a select's list shows at once (`Shell::pick`): more scroll. And a row's height, the theme's.
 const PICKER_ROWS: usize = 10;
@@ -500,6 +501,7 @@ impl Shell {
     /// yet, or none could be downloaded.
     fn show_no_content(&self, shell: &saito_ui::Shell) {
         let missing = self.games.no_content();
+        shell.set_oss_enabled(self.games.get(oss_compat::ROOT).is_some());
         shell.set_no_content(missing.is_some());
         shell.set_unpublished(missing == Some(true));
         shell.set_incomplete(self.games.incomplete().map(Shell::game_name).unwrap_or_default().into());
@@ -1562,7 +1564,11 @@ impl App {
         sound.set_levels(settings.effective_music(), settings.effective_effects());
         let bindings = settings.bindings();
         // (The screenshot pass leaves the player's data folder as it is.)
-        let games = Games::find(&settings.legacy_collection_paths(), !still);
+        let mut sources = settings.legacy_collection_paths();
+        if crate::contents::oss_enabled() {
+            sources.extend(settings.oss_rom.iter().cloned());
+        }
+        let games = Games::find(&sources, !still);
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
         let initial_backdrop = if still { None } else { games.backdrop_source() };
@@ -1849,6 +1855,7 @@ impl App {
                     "pad.rotate" => self.shell.toggle_battle_orientation(),
                     "pad.toggle" => self.shell.set_landscape_touch_pad(!self.shell.settings.landscape_touch_pad),
                     CHOOSE_SOURCE | "set.collection" => self.choose_source(),
+                    CHOOSE_OSS | "set.oss-rom" => self.shell.choose_files("OSS (B6XJ)", &["nds"], CHOOSE_OSS),
                     "game" | "" => {}
                     id if id.starts_with("tcolor.") => {
                         crate::screens::settings::activate_tournament_color(&mut self.shell, id, key.index);
@@ -1908,6 +1915,23 @@ impl App {
         }
     }
 
+    fn oss_chosen(&mut self, path: &std::path::Path) {
+        if let Err(why) = self.shell.games.import_oss(path) {
+            crate::errors::log("selecting an OSS image", &why);
+            self.shell.fail(UserError::LoadFailed { game: format!("{} (B6XJ)", Shell::game_name(oss_compat::ROOT)) });
+            return;
+        }
+        if saito_dialogs::FOLDERS_READ_AGAIN {
+            self.shell.settings.oss_rom = Some(path.to_path_buf());
+            self.shell.save_settings();
+        }
+        self.shell.sound.play(Cue::Pick);
+        if self.shell.screen == ScreenId::Settings {
+            self.call(ScreenId::Settings, |s, shell| s.show(shell));
+        }
+        self.settle();
+    }
+
     /// The player chooses the Legacy Collection's folder, in the system's dialog (the app's frames wait while it
     /// is up). A folder that holds the collection is kept in the settings, and the games whose ROMs it has are
     /// played from it; one that doesn't is said, and nothing is kept.
@@ -1926,8 +1950,8 @@ impl App {
     fn source_chosen(&mut self, folder: std::path::PathBuf) {
         let keep_copies = !saito_dialogs::FOLDERS_READ_AGAIN;
         let mut save_collection_dir = !keep_copies;
-        let accepted = match saito_extract::Install::at(&folder) {
-            Some(install) => self.shell.games.import_collection(install, &folder, keep_copies),
+        let accepted = match Games::source_folder(&folder) {
+            Some(source) => self.shell.games.import_source(source, &folder, keep_copies),
             None => {
                 let mut backdrop_ok = false;
                 if let Some(backdrop) = saito_extract::backdrop::find_backdrop_in_folder(&folder) {
@@ -3240,6 +3264,12 @@ impl App {
         if self.shell.battle.is_some() || self.shell.dialog.is_some() {
             return;
         }
+        if purpose == CHOOSE_OSS {
+            if let Some(path) = paths.first() {
+                self.oss_chosen(path);
+            }
+            return;
+        }
         let shown = self.shell.screen;
         self.call(shown, |s, shell| s.chosen(shell, purpose, paths));
         self.settle();
@@ -3253,6 +3283,17 @@ impl App {
             return;
         }
         let asking = self.shell.dialog.as_ref().is_some_and(|d| d.tag == SOURCE);
+        if (asking || self.shell.dialog.is_none())
+            && self.shell.games.get(oss_compat::ROOT).is_some()
+            && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("nds"))
+            && saito_files::is_file(path)
+        {
+            if asking {
+                self.shell.close_dialog();
+            }
+            self.oss_chosen(path);
+            return;
+        }
         let wants_collection = self.shell.games.wants_source()
             || (!self.shell.games.has_all_hd_art() && saito_files::is_dir(path) && saito_extract::Install::at(path).is_some());
         if (asking || self.shell.dialog.is_none()) && wants_collection && saito_files::is_dir(path) {

@@ -228,6 +228,17 @@ pub(crate) fn has_nitro_header(header: &[u8]) -> bool {
         && fnt >= NDS_HEADER_MIN_LEN && fat >= NDS_HEADER_MIN_LEN && fat_len % 8 == 0
 }
 
+/// Reject truncated images before the folder picker remembers a path or
+/// makes a persistent copy of a sandboxed file.
+pub(crate) fn image_fits(header: &[u8], len: u64) -> bool {
+    if !has_nitro_header(header) || nitro_tables(header, len).is_none() {
+        return false;
+    }
+    let offset = u32::from_le_bytes(header[0x20..0x24].try_into().unwrap());
+    let size = u32::from_le_bytes(header[0x2C..0x30].try_into().unwrap());
+    u64::from(offset) + u64::from(size) <= len
+}
+
 /// Return the regional edition (`Jp`, `Us`, `Eu`) if `path` points to a
 /// readable EXE5DS / BN5DS NDS ROM (`A5TJ`, `A5TE`, or `A5TP`) with valid
 /// FNT/FAT bounds.

@@ -938,3 +938,9 @@ msgstr "タイトルごとに個別の色を持ち、切替時にトランジシ
 
 msgid "One accent color is shared across all games."
 msgstr "全タイトルで同じUIカラーを共有します。"
+
+msgid "Operate Shooting Star is available."
+msgstr "OSS で遊べます。"
+
+msgid "Choose the Japanese DS game (B6XJ) to play Operate Shooting Star."
+msgstr "日本版の DS ソフト（B6XJ）を選ぶと OSS で遊べます。"

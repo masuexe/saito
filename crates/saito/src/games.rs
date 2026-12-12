@@ -287,7 +287,87 @@ impl Games {
         if !saito_dialogs::FOLDERS_READ_AGAIN {
             return kept();
         }
-        Install::find_all(&self.chosen).map(RomSource::Collection).or_else(kept)
+        let base = Install::find_all(&self.chosen).map(RomSource::Collection).or_else(kept);
+        Self::with_images(base, self.chosen_images())
+    }
+
+    fn chosen_images(&self) -> Vec<PathBuf> {
+        // The last explicitly selected game takes precedence over a
+        // second copy found by scanning a collection folder.
+        for path in self.chosen.iter().rev().filter(|p| saito_files::is_file(p)) {
+            let images = Self::ds_images(path);
+            if !images.is_empty() {
+                return images;
+            }
+        }
+        self.chosen.iter().flat_map(|p| Self::ds_images(p)).collect()
+    }
+
+    fn ds_images(path: &Path) -> Vec<PathBuf> {
+        if !crate::contents::oss_enabled() {
+            return Vec::new();
+        }
+        RomSource::ds_files(path, |code| code == oss_compat::GAME_CODE)
+    }
+
+    fn with_images(source: Option<RomSource>, files: Vec<PathBuf>) -> Option<RomSource> {
+        match source {
+            Some(base) => Some(base.with_files(files)),
+            None if files.is_empty() => None,
+            None => Some(RomSource::Files(Vec::new()).with_files(files)),
+        }
+    }
+
+    /// Only a folder selected by the player is searched for standalone DS
+    /// games. A sandboxed picker supplies an explicit file separately.
+    pub fn source_folder(folder: &Path) -> Option<RomSource> {
+        Self::with_images(Install::at(folder).map(RomSource::Collection), Self::ds_images(folder))
+    }
+
+    /// Keep desktop images in place. For a temporary mobile/web selection
+    /// use the existing per-game copy store. The selected file is read only.
+    pub fn import_oss(&mut self, path: &Path) -> Result<(), String> {
+        let files = Self::ds_images(path);
+        if files.len() != 1 || files[0] != path {
+            return Err("expected an Operate Shooting Star DS image (B6XJ)".into());
+        }
+        let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+        let fs = saito_extract::nds::NitroFs::for_recipe(&bytes).ok_or("invalid OSS filesystem")?;
+        if [0, 9, 210].iter().any(|&id| fs.overlay(id).is_none()) {
+            return Err("incomplete OSS image".into());
+        }
+        drop(bytes);
+        let source = if saito_dialogs::FOLDERS_READ_AGAIN {
+            match self.source.take() {
+                Some(previous) => previous.select_file(oss_compat::GAME_CODE, path),
+                None => RomSource::Files(files),
+            }
+        } else {
+            let input = RomSource::Files(files);
+            let codes = [oss_compat::GAME_CODE.to_string()];
+            if input.keep_copies(&codes, &copies()).map_err(|e| e.to_string())? != 1 {
+                return Err("could not keep the selected OSS image".into());
+            }
+            RomSource::Copies(copies())
+        };
+        self.source = Some(source);
+        if let Some(entry) = self.list.iter_mut().find(|e| e.id == oss_compat::ROOT)
+            && entry.recipe.is_some() && matches!(entry.state, State::Failed | State::Ready(_))
+        {
+            entry.state = State::NoRoms;
+        }
+        self.check_roms();
+        Ok(())
+    }
+
+    /// Older replay kernels mount either a collection or individual files.
+    pub fn roms_for(&self, id: &str) -> Option<RomSource> {
+        let source = self.source.as_ref()?;
+        let recipe = self.get(id).and_then(|e| e.recipe.as_ref());
+        Some(match recipe {
+            Some(recipe) => source.for_codes(recipe.roms()),
+            None => source.clone(),
+        })
     }
 
     /// Whether every game's content is read and no ROMs were found for any: where a computer nearby is looked for
@@ -440,22 +520,21 @@ impl Games {
         }
     }
 
-    /// Import a Legacy Collection folder chosen by the player, incrementally merging with any volume(s)
+    /// Import a game folder chosen by the player, incrementally merging with any volume(s)
     /// already configured.
     ///
     /// - When `keep_copies` is true (phones and browsers where chosen folders can't be read again), ROMs,
     ///   EXE6 HD cross sheets, and compacted `vol1.dat` / `vol2.dat` are stowed incrementally into
     ///   [`copies()`] alongside any previously imported volume, the temporary picked `folder` is removed,
     ///   and games play from [`RomSource::Copies`].
-    /// - When `keep_copies` is false (desktops), `install` is merged into the existing [`Install`] so
+    /// - When `keep_copies` is false (desktops), this source is merged into the existing one so
     ///   Vol. 1 and Vol. 2 from separate folders stay available together.
     ///
     /// Returns `true` if the folder unlocked at least one game or added new archives / HD art.
-    pub fn import_collection(&mut self, install: Install, folder: &Path, keep_copies: bool) -> bool {
+    pub fn import_source(&mut self, incoming: RomSource, folder: &Path, keep_copies: bool) -> bool {
         let had_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
         let had_backdrop = self.backdrop_source().is_some();
         if keep_copies {
-            let incoming = RomSource::Collection(install);
             let codes = self.rom_codes();
             let has_roms = incoming.find(&codes).map_or_else(|(_, found)| !found.is_empty(), |found| !found.is_empty());
             let has_art = incoming.vol1_dat().is_some()
@@ -507,16 +586,15 @@ impl Games {
             self.source = prev;
             return false;
         }
-        let prev_archives = match &self.source {
-            Some(RomSource::Collection(existing)) => existing.archives.len(),
-            _ => 0,
+        let archive_count = |source: &RomSource| source.install().map_or(0, |i| i.archives.len());
+        let prev_archives = self.source.as_ref().map_or(0, archive_count);
+        let before = self.source.take();
+        let merged = match &before {
+            Some(existing) => existing.clone().merged(incoming),
+            None => incoming,
         };
-        let merged = match &self.source {
-            Some(RomSource::Collection(existing)) => Install::merge([existing.clone(), install]).expect("non-empty"),
-            _ => install,
-        };
-        let grew_archives = merged.archives.len() > prev_archives;
-        let before = std::mem::replace(&mut self.source, Some(RomSource::Collection(merged)));
+        let grew_archives = archive_count(&merged) > prev_archives;
+        self.source = Some(merged);
         let unlocked = self.check_roms();
         let now_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
         let gained_art = now_art != had_art;
@@ -576,11 +654,9 @@ impl Games {
     /// volume. A game it lacks ROMs of is said in the log, and told the player once ([`Notice::Incomplete`]): its files
     /// are incomplete.
     pub fn found(&mut self, source: RomSource) -> usize {
-        let combined = match (&self.source, source) {
-            (Some(RomSource::Collection(existing)), RomSource::Collection(incoming)) => {
-                RomSource::Collection(Install::merge([existing.clone(), incoming]).expect("non-empty"))
-            }
-            (_, other) => other,
+        let combined = match &self.source {
+            Some(previous) => previous.clone().merged(source),
+            None => source,
         };
         let before = std::mem::replace(&mut self.source, Some(combined));
         let count = self.check_roms();
@@ -960,7 +1036,7 @@ impl Games {
         let pool = crate::contents::pool();
         let vol_file = saito_extract::hd_art::vol_file_for_game(id).unwrap_or(saito_extract::hd_art::VOL2_FILE);
         let hd_art_fallback = Some(copies().join(vol_file));
-        game::Options { roms: self.source.clone(), content, pool, hd_art_fallback, ..game::Options::default() }
+        game::Options { roms: self.roms_for(id), content, pool, hd_art_fallback, ..game::Options::default() }
     }
 
     /// A part of `id`'s loading ended: how far it is now, or the game (or why there is none: to the log).
@@ -1611,6 +1687,58 @@ mod tests {
         assert!(matches!(games.get("exe1").unwrap().state, State::NotLoaded));
     }
 
+    #[test]
+    #[ignore = "requires SAITO_ENABLE_OSS, EXE1 content and SAITO_OSS_TEST_ROM"]
+    fn user_ds_image_and_collection_are_independent_for_play_and_replay() {
+        use saito_extract::source::testing::{archive, fake_rom};
+        let path = PathBuf::from(std::env::var_os("SAITO_OSS_TEST_ROM").unwrap());
+        let lc = tempfile::tempdir().unwrap();
+        archive(
+            &lc.path().join("exe/data/exe1.dat"),
+            &[("one.srl", &fake_rom("AREE", 0x100)), ("jp.srl", &fake_rom("AREJ", 0x100))],
+        );
+        let mut games = Games::of(Vec::new());
+        for id in ["exe1", "oss"] {
+            let content = crate::contents::dir(id).unwrap();
+            let loaded = game::read_content(Some(&content), id, &crate::contents::pool()).unwrap_or_else(|e| panic!("{e}"));
+            let recipe = games.recipe_of(id, &loaded).unwrap();
+            games.list.push(Entry { recipe: Some(recipe), content, ..Entry::of(id, State::NoRoms) });
+        }
+        let source = Games::source_folder(lc.path()).unwrap();
+        assert!(games.import_source(source.clone(), lc.path(), false));
+        assert_eq!(games.playable(), ["exe1"]);
+        assert!(games.incomplete().is_none());
+        let bad = lc.path().join("bad.nds");
+        std::fs::write(&bad, b"not a DS game").unwrap();
+        assert!(games.import_oss(&bad).is_err());
+        assert_eq!(games.playable(), ["exe1"]);
+        games.import_oss(&path).unwrap();
+        assert_eq!(games.playable(), ["exe1", "oss"]);
+        let files = RomSource::Files(vec![path.clone()]);
+        assert_eq!(games.roms_for("exe1"), Some(source.clone()));
+        assert_eq!(games.roms_for("oss"), Some(files.clone()));
+        let newer = lc.path().join("second.nds");
+        std::fs::copy(&path, &newer).unwrap();
+        games.list[1].state = State::Failed;
+        games.import_oss(&newer).unwrap();
+        assert!(matches!(games.get("oss").unwrap().state, State::NotLoaded));
+        assert_eq!(games.roms_for("oss"), Some(RomSource::Files(vec![newer.clone()])));
+        games.import_oss(&path).unwrap();
+        games.import_oss(&path).unwrap();
+        assert!(newer.exists());
+        games.chosen.push(path.clone());
+        assert_eq!(games.chosen_images(), [path.clone()]);
+        assert_eq!(games.options("exe1", None).roms, Some(source));
+        assert_eq!(games.options("oss", None).roms, Some(files.clone()));
+        game::load("oss", &games.options("oss", None)).unwrap_or_else(|e| panic!("{e}"));
+        // The sandboxed picker keeps a copy. Re-open it through the same
+        // source as an app restart, without touching a real data directory.
+        let kept = tempfile::tempdir().unwrap();
+        assert_eq!(files.keep_copies(&["B6XJ".to_owned()], kept.path()).unwrap(), 1);
+        games.source = Some(RomSource::Copies(kept.path().to_owned()));
+        game::load("oss", &games.options("oss", None)).unwrap_or_else(|e| panic!("{e}"));
+    }
+
     /// Installing Vol. 2 alone does not raise a false `Incomplete` warning for an absent Vol. 1 (`exe3`),
     /// and adding a second folder for Vol. 1 merges with Vol. 2 instead of replacing it.
     #[test]
@@ -1628,7 +1756,7 @@ mod tests {
         let v2_roms: Vec<(String, Vec<u8>)> = ["BRBE", "BRKE", "BRBJ", "BRKJ"].iter().map(|c| (format!("{c}.srl"), fake_rom(c, 0x100))).collect();
         archive(&vol2.path().join("exe/data/exe5.dat"), &v2_roms.iter().map(|(n, r)| (n.as_str(), r.as_slice())).collect::<Vec<_>>());
         let v2_inst = Install::at(vol2.path()).unwrap();
-        assert!(games.import_collection(v2_inst, vol2.path(), false));
+        assert!(games.import_source(RomSource::Collection(v2_inst), vol2.path(), false));
         assert_eq!(games.playable(), vec!["exe5".to_string()]);
         assert_eq!(games.incomplete(), None, "absent Vol. 1 must not trigger incomplete warning");
         assert_eq!(games.take_notice(), None);
@@ -1638,7 +1766,7 @@ mod tests {
         let v1_roms: Vec<(String, Vec<u8>)> = ["A6BE", "A3XE", "A6BJ", "A3XJ"].iter().map(|c| (format!("{c}.srl"), fake_rom(c, 0x100))).collect();
         archive(&vol1.path().join("exe/data/exe3.dat"), &v1_roms.iter().map(|(n, r)| (n.as_str(), r.as_slice())).collect::<Vec<_>>());
         let v1_inst = Install::at(vol1.path()).unwrap();
-        assert!(games.import_collection(v1_inst, vol1.path(), false));
+        assert!(games.import_source(RomSource::Collection(v1_inst), vol1.path(), false));
         assert_eq!(games.playable(), vec!["exe3".to_string(), "exe5".to_string()]);
         let Some(RomSource::Collection(merged)) = games.rom_source() else { panic!("expected merged Collection") };
         assert_eq!(merged.archives.len(), 2, "both Vol. 2 and Vol. 1 archives must remain merged");

@@ -277,6 +277,7 @@ export global Shell {
     // `no-content`, the games' content: none is out for this version yet (`unpublished`), or it couldn't be
     // downloaded.
     in property <bool> no-games;
+    in property <bool> oss-enabled;
     in property <bool> no-content;
     in property <bool> unpublished;
     // The Legacy Collection found lacks some of a game's ROMs: the game, as shown (empty: it has them, or none was
@@ -928,6 +929,9 @@ export global Errors {
         return @tr("OK");
     }
     // What opens the system's folder dialog, to choose the Legacy Collection's folder.
+    public pure function choose-oss() -> string {
+        return I18n.upper(@tr("OSS (.nds)"));
+    }
     public pure function choose-folder() -> string {
         return I18n.upper(@tr("Choose folder"));
     }
