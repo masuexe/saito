@@ -100,7 +100,7 @@ pub fn dir(game: &str) -> Option<PathBuf> {
     }
 }
 
-/// Whether EXE1 is exposed as a playable game (gated behind `SAITO_ENABLE_EXE1` during implementation).
+/// Canary sets `SAITO_ENABLE_EXE1` at build time. Developers can also opt in at runtime.
 pub fn exe1_enabled() -> bool {
     option_env!("SAITO_ENABLE_EXE1").is_some() || std::env::var_os("SAITO_ENABLE_EXE1").is_some()
 }
@@ -962,11 +962,13 @@ mod tests {
     }
 
     #[test]
-    fn exe1_playable_entry_is_gated_behind_env_by_default() {
-        if std::env::var_os("SAITO_ENABLE_EXE1").is_none() && option_env!("SAITO_ENABLE_EXE1").is_none() {
-            assert!(!exe1_enabled());
-            let games = crate::contents::games().expect("dev content lists games");
-            assert!(!games.iter().any(|g| g == "exe1"), "exe1 must remain hidden when SAITO_ENABLE_EXE1 is unset: {games:?}");
-        }
+    fn exe1_game_and_background_pool_follow_the_feature_switch() {
+        let enabled = option_env!("SAITO_ENABLE_EXE1").is_some() || std::env::var_os("SAITO_ENABLE_EXE1").is_some();
+        assert_eq!(exe1_enabled(), enabled);
+        assert_eq!(is_playable_game("exe1"), enabled);
+        let available = enabled && (development() || bundle::bundled_id("exe1").is_some());
+        let games = games().expect("local content lists games");
+        assert_eq!(games.iter().any(|g| g == "exe1"), available, "{games:?}");
+        assert_eq!(pool().iter().any(|(g, _)| g == "exe1"), available);
     }
 }

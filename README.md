@@ -12,7 +12,7 @@
 **彩斗 saito** is a community-maintained rollback netplay client for the Mega Man Battle Network (Rockman EXE) series by **EXESSR Hub**, forked from the upstream project (`v0.26.1`) under MPL-2.0 with:
 
 - **Strict isolation from upstream services & formats:** upstream endpoints are removed, builds/rulesets/replays use dedicated `.saitotactic` / `.saitoruleset` / `.saitoreplay` formats (`STRP`), and netplay/nearby protocols are isolated so legacy `saito` formats and peers are rejected even if renamed.
-- **Bundled offline CJK game content:** self-contained `content/` tables without remote catalog fetching (EXE3, EXE4, EXE5, and EXE6 playable; EXE2 feature-complete and in testing; EXE1 in active development).
+- **Bundled offline CJK game content.** The client ships with local `content/` tables for EXE2–6. Canary also includes [EXE1](#exe1-on-canary).
 - **CJK-only localization:** 简体中文 (`zh-Hans`), 日本語 (`ja`), and 한국어 (`ko`, with Japanese battle-text fallback).
 - **Online & Direct Connect:** make a room with a friend (with your own signaling server URL or direct IP:port), choose your input delay, reconnect dropped matches seamlessly.
 - **Builds & Practice:** pick a navi, customize your folder, NaviCust, Style/Souls/Crosses, Beast Out, patch cards, or fight an AI/second-pad practice dummy.
@@ -21,8 +21,8 @@
 ## Roadmap
 
 ### Mainline 1v1 Battles
-- **Playable:** `EXE6` · `EXE5` · `EXE4` · `EXE3` *(ongoing ROM accuracy polish)* · `EXE2` *(in testing)*
-- **Planned order:** `EXE3` → `EXE2` *(in testing)* → `EXE1 + OSS` *(in progress)* → `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
+- **Playable** — `EXE6` · `EXE5` · `EXE4` · `EXE3` *(ongoing ROM accuracy polish)* · `EXE2` *(in testing)* · `EXE1` *(GBA, Canary only)*
+- **Planned order** — `EXE1 + OSS` *(in progress)* → `EXE4.5` → `EXEGP` → `PoN` *(Phantom of Network)* → `LoN` *(Legend of Network)*
 
 ### Multiplayer Arena / Party Modes
 1. **OSS — Rockman Star Colosseum (夺星小游戏, 2–6 players):** planned after `EXE1 + OSS`, reusing OSS NDS ROM extraction to build the shared 2D top-down multiplayer arena & item-sync framework.
@@ -34,6 +34,12 @@
    **saito** extracts graphics and sound directly from your legal copy at launch. No game ROMs or copyrighted assets are included.
 2. Download a build from [masuexe/saito Releases](https://github.com/masuexe/saito/releases), or build from source below.
 3. Point **saito** to your `exe` folder when prompted (or drag-and-drop it onto the window).
+
+### EXE1 on Canary
+
+Both players should install the same [Canary build](https://releases.saito.exessrhub.top/canary/index.html) and select the `exe` folder from Legacy Collection Vol. 1. The client uses both the US and Japanese versions. Create an EXE1 build to start with a ready-to-play 30-chip folder, then host a room and share the room code.
+
+This preview covers all 12 GBA link arenas, four armor choices, 65 of 176 folder chips and 29 of 36 Program Advances (69 of 82 recipes). OSS and GBA save import/export are still pending.
 
 ### Controls
 
