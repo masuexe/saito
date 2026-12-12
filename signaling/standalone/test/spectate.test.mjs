@@ -67,3 +67,21 @@ test("resync requests the missing chunk and a reconnect receives only the suffix
 	const { set } = await resumed.next("snapshot");
 	assert.deepEqual(set.chunks.map(c => c.from_tick), [1]);
 });
+
+test("directory matches HTTP listings and immediately removes a code-only room", async t => {
+	const { connect, base } = await start(t);
+	const directory = connect("/spectate/list?v=1");
+	assert.deepEqual((await directory.next("rooms")).rooms, []);
+	const host = connect("/spectate/host/ABC234?v=1&peer=h");
+	await host.next("welcome");
+	host.send(config("public"));
+	const listing = await directory.next("rooms");
+	assert.equal(listing.rooms[0].code, "ABC234");
+	const rooms = async () => (await (await fetch(base + "/spectate/rooms")).json()).rooms;
+	assert.deepEqual(await rooms(), listing.rooms);
+	host.send(config("code-only"));
+	assert.deepEqual((await directory.next("rooms")).rooms, []);
+	assert.deepEqual(await rooms(), []);
+	const viewer = connect("/spectate/watch/ABC234?v=1&peer=viewer");
+	assert.equal((await viewer.next("snapshot")).room.code, "ABC234");
+});
