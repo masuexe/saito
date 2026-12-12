@@ -339,16 +339,20 @@ impl SpectateReplayBuffer {
     }
 
     fn merge_history(&mut self, header_raw: Vec<u8>, chunks: &[TickChunk]) {
-        if !header_raw.is_empty() {
-            self.header_raw = header_raw;
+        if header_raw != self.header_raw {
+            return;
         }
+        let mut decoder = TickDecoder::new();
+        let mut checked = Vec::new();
         for c in chunks {
-            if let Ok(raw) = base64_decode(&c.data_b64) {
-                self.push_chunk(c.from_tick, c.count, raw);
+            let Ok(raw) = base64_decode(&c.data_b64) else { return };
+            if c.from_tick as usize != decoder.count() || c.count == 0 || decoder.decode_counted_chunk(&raw, c.count).is_err() {
+                return;
             }
+            checked.push((c.from_tick, c.count, raw));
         }
-        if self.chunks.contains_key(&0) || self.chunks.is_empty() {
-            self.has_start = true;
+        for (from, count, raw) in checked {
+            self.push_chunk(from, count, raw);
         }
     }
 
@@ -958,12 +962,6 @@ impl WatchSession {
     }
 
     fn ingest_chunk(&mut self, from_tick: u32, count: u32, data_b64: &str, allow_gap_reconnect: bool, now: Instant) {
-        let Ok(raw) = base64_decode(data_b64) else { return };
-        if let Some(buf) = &mut self.replay_buf
-            && self.active_set_id == Some(buf.set_id)
-        {
-            buf.push_chunk(from_tick, count, raw.clone());
-        }
         // Ignore already-decoded duplicate chunks (e.g. from older servers on reconnect).
         if from_tick.saturating_add(count) <= self.next_tick {
             return;
@@ -996,9 +994,12 @@ impl WatchSession {
             }
             return;
         }
-        let Ok(ticks) = self.decoder.decode_chunk(&raw) else { return };
-        if ticks.is_empty() {
-            return;
+        let Ok(raw) = base64_decode(data_b64) else { return };
+        let Ok(ticks) = self.decoder.decode_counted_chunk(&raw, count) else { return };
+        if let Some(buf) = &mut self.replay_buf
+            && self.active_set_id == Some(buf.set_id)
+        {
+            buf.push_chunk(from_tick, count, raw);
         }
         self.gap_resync = None;
         self.next_tick = self.next_tick.saturating_add(ticks.len() as u32);
@@ -1235,6 +1236,10 @@ mod tests {
         }
         assert!(buf.assemble_bytes().is_none(), "cannot save before tick-0 history arrives");
 
+        let mut corrupt = all_chunks.clone();
+        corrupt[1].count += 1;
+        buf.merge_history(header_raw.clone(), &corrupt);
+        assert!(buf.assemble_bytes().is_none());
         buf.merge_history(base64_decode(&header_b64).unwrap(), &all_chunks);
         let dir = tempfile::tempdir().unwrap();
         let path = buf.write_to_dir(dir.path()).unwrap();

@@ -482,7 +482,24 @@ impl TickDecoder {
 
     /// Decode a chunk of complete tick records produced by [`Writer::tick`].
     pub fn decode_chunk(&mut self, bytes: &[u8]) -> Result<Vec<Tick>, ReadError> {
-        self.decode_inner(bytes).map_err(ReadError::Damaged)
+        self.decode_checked(bytes, None)
+    }
+
+    /// Reject a mismatched transport count before committing the chunk's delta state.
+    pub fn decode_counted_chunk(&mut self, bytes: &[u8], expected: u32) -> Result<Vec<Tick>, ReadError> {
+        self.decode_checked(bytes, Some(expected))
+    }
+
+    fn decode_checked(&mut self, bytes: &[u8], expected: Option<u32>) -> Result<Vec<Tick>, ReadError> {
+        let mut next = self.clone();
+        let ticks = next.decode_inner(bytes).map_err(ReadError::Damaged)?;
+        if let Some(n) = expected
+            && ticks.len() != n as usize
+        {
+            return Err(ReadError::Damaged(format!("chunk declares {n} ticks but contains {}", ticks.len())));
+        }
+        *self = next;
+        Ok(ticks)
     }
 
     fn decode_inner(&mut self, bytes: &[u8]) -> Result<Vec<Tick>, String> {
