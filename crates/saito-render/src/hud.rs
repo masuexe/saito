@@ -19,10 +19,9 @@ use saito_battle::Battle;
 use saito_battle::actor::status;
 use saito_battle::transform::{SequencerState, TransformPhase};
 use saito_battle::battle::{fight, mode, top};
-use saito_battle::content::{BannerId, ChipFlags, ChipIcons};
+use saito_battle::content::{BannerId, ChipFlags, ChipIcons, StatRole};
 use saito_battle::kinds::player::{Emotion, EmotionRole, emotion_of_stats, emotion_role};
-use saito_content_api::{FormHandle, NaviHandle};
-use saito_content_api::ChipHandle;
+use saito_content_api::{ChipHandle, FieldValue, FormHandle, NaviHandle, Registry};
 use saito_battle::hud::{Banner, HpNumber};
 use saito_battle::object::ObjectRef;
 use saito_battle::perspective::{ShownTelop, TelopName};
@@ -1156,12 +1155,21 @@ pub fn draw<'a>(
     if let Some(r) = player {
         let o = b.objects.get(r);
         let hand = &b.hands[local as usize];
+        let pa = pa_chip(b, local);
+        if pa.is_some() && !b.paused && !b.is_dimmed() && !state.was_over {
+            keep_to(seat, Anchor::BOTTOM_LEFT, (&mut *layer, &mut *scratch), list, text);
+            draw_pa_meter(b, local, seat, layer);
+        }
         if b.chip_hud_for(local).window
-            && o.chips_held != 0
-            && let Some(chip) = hand.ids.get(hand.cursor as usize).copied().flatten()
+            && let Some(chip) = pa.or_else(|| hand.next_chip().filter(|_| o.chips_held != 0))
         {
-            let bonus = saito_battle::kinds::player::next_chip_bonus(b, r);
-            let doubled = saito_battle::kinds::player::next_chip_doubles(b, r);
+            let damage = if pa.is_some() {
+                (saito_battle::hand::chip_damage(b, pa, local), 0, false)
+            } else {
+                let base = hand.damage[hand.cursor as usize];
+                let bonus = saito_battle::kinds::player::next_chip_bonus(b, r);
+                (base, bonus, saito_battle::kinds::player::next_chip_doubles(b, r))
+            };
             let pal = hud_hp_palette(hud, version, color.min(2));
             keep_to(seat, Anchor::BOTTOM_LEFT, (&mut *layer, &mut *scratch), list, text);
             // (On the right of a screen of both, at the bottom right: laid
@@ -1170,13 +1178,13 @@ pub fn draw<'a>(
             let end = if seat.mirrored() {
                 scratch.clear();
                 let mark = text.mark();
-                let end = draw_chip_name(b, scratch, text, hud, pal, hand, chip, (bonus, doubled), problems);
+                let end = draw_chip_name(b, scratch, text, hud, pal, chip, damage, problems);
                 let dx = seat.x(0, end);
                 layer.put_moved(scratch, dx);
                 text.move_since(mark, dx);
                 end
             } else {
-                draw_chip_name(b, layer, text, hud, pal, hand, chip, (bonus, doubled), problems)
+                draw_chip_name(b, layer, text, hud, pal, chip, damage, problems)
             };
             // (Shown by the screen's close, before the navi's first
             // decision, where the caller asks.)
@@ -1628,6 +1636,55 @@ fn name_glyphs(b: &Battle, hud: &Hud, name: &str, chip: ChipHandle, problems: &m
     glyphs
 }
 
+/// A temporary chip takes priority over the hand without moving its cursor.
+fn pa_chip(b: &Battle, side: u8) -> Option<ChipHandle> {
+    match b.stat(side, StatRole::PaChip)? {
+        FieldValue::Ref(Some((Registry::Chip, id))) => Some(ChipHandle(id)),
+        _ => None,
+    }
+}
+
+/// Above the chip name, show one pip per remaining use or a continuous
+/// time bar. Keep the meter visible while the chip itself is firing.
+fn draw_pa_meter(b: &Battle, side: u8, seat: Seat, layer: &mut Layer) {
+    let (tiles, filled, segmented) = match b.stat(side, StatRole::PaUses) {
+        Some(FieldValue::U8(n)) if n > 0 => (i32::from(n.min(9)), 0, true),
+        _ => {
+            let Some(FieldValue::U16(left)) = b.stat(side, StatRole::PaTicks) else { return };
+            let Some(FieldValue::U16(total)) = b.stat(side, StatRole::PaDuration) else { return };
+            if total == 0 || left == 0 {
+                return;
+            }
+            (6, (i32::from(left) * 46 + i32::from(total) - 1) / i32::from(total), false)
+        }
+    };
+    let mut palette = [0; 16];
+    // Dark outline, empty track, aqua fill and highlight.
+    palette[1..5].copy_from_slice(&[0x2041, 0x4144, 0x6f05, 0x7ff6]);
+    for i in 0..tiles {
+        let mut tile = [0; 64];
+        for x in 0..8 {
+            if segmented && x == 7 {
+                continue;
+            }
+            let column = i * 8 + x as i32;
+            let edge = if segmented { x == 0 || x == 6 } else { column == 0 || column == 47 };
+            for y in 1..6 {
+                tile[y * 8 + x] = if edge || y == 1 || y == 5 {
+                    1
+                } else if !segmented && column > filled {
+                    2
+                } else if y == 2 {
+                    4
+                } else {
+                    3
+                };
+            }
+        }
+        layer.draw_tile(&tile, &palette, seat.x(2 + i * 8, 8), 137, seat.mirrored(), false);
+    }
+}
+
 /// Whether a chip's damage shows after its name.
 fn shows_damage(b: &Battle, chip: ChipHandle) -> bool {
     b.content.chip(chip).flags.0 & ChipFlags::HAS_DAMAGE != 0
@@ -1640,9 +1697,8 @@ fn draw_chip_name(
     text: &mut TextSink,
     hud: &Hud,
     pal: &Palette,
-    hand: &saito_battle::hand::ChipHand,
     chip: ChipHandle,
-    (bonus, doubled): (u16, bool),
+    (damage, bonus, doubled): (u16, u16, bool),
     problems: &mut Problems,
 ) -> i32 {
     let words = text.strings.chip_name(&b.content, chip);
@@ -1664,8 +1720,6 @@ fn draw_chip_name(
     if !shows_damage(b, chip) {
         return x;
     }
-    let i = hand.cursor as usize;
-    let damage = hand.damage.get(i).copied().unwrap_or(0);
     // With the sharp HUD the numbers in the numbers' font, in their
     // glyphs' looks, a word's space after the name's words.
     if let Some(looks) = NumberSets::of(hud_number_letters(hud), pal, text) {
@@ -2357,6 +2411,9 @@ fn own_icon_parts<'a>(
     let mut chips: Vec<ChipHandle> = hand.ids.iter().skip(hand.cursor as usize).map_while(|c| *c).collect();
     if chips.first().is_some_and(|&c| b.content.chip(c).traits.has(saito_battle::content::ChipTraits::NO_ICON_WHEN_NEXT)) {
         chips.remove(0);
+    }
+    if let Some(chip) = pa_chip(b, side) {
+        chips.insert(0, chip);
     }
     let count = chips.len();
     let y0 = p.y + dy as i32;

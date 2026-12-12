@@ -205,14 +205,25 @@ pub enum StatRole {
     /// where the HUD shows one (EXE6's Beast Out turns left, its
     /// `beast_out_counter`).
     WindowCount,
+    /// Chip offered ahead of the hand by an active Program Advance.
+    PaChip,
+    /// Remaining and initial duration for a timed Program Advance.
+    PaTicks,
+    PaDuration,
+    /// Number of sub-chips left in a finite Program Advance.
+    PaUses,
 }
 
 impl StatRole {
-    pub const ALL: &'static [StatRole] = &[StatRole::WindowCount];
+    pub const ALL: &'static [StatRole] = &[Self::WindowCount, Self::PaChip, Self::PaTicks, Self::PaDuration, Self::PaUses];
 
     pub fn name(self) -> &'static str {
         match self {
-            StatRole::WindowCount => "window_count",
+            Self::WindowCount => "window_count",
+            Self::PaChip => "pa_chip",
+            Self::PaTicks => "pa_ticks",
+            Self::PaDuration => "pa_duration",
+            Self::PaUses => "pa_uses",
         }
     }
 
@@ -220,8 +231,12 @@ impl StatRole {
     /// not.
     pub(crate) fn fits(self, ty: &FieldType) -> Result<(), &'static str> {
         match self {
-            StatRole::WindowCount if matches!(ty, FieldType::U8) => Ok(()),
-            StatRole::WindowCount => Err("a u8"),
+            Self::WindowCount | Self::PaUses if matches!(ty, FieldType::U8) => Ok(()),
+            Self::WindowCount | Self::PaUses => Err("a u8"),
+            Self::PaChip if matches!(ty, FieldType::Ref(Registry::Chip, _)) => Ok(()),
+            Self::PaChip => Err("a chip"),
+            Self::PaTicks | Self::PaDuration if matches!(ty, FieldType::U16) => Ok(()),
+            Self::PaTicks | Self::PaDuration => Err("a u16"),
         }
     }
 }

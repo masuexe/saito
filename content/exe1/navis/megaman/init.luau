@@ -3,12 +3,14 @@
 
 local buster = require("@self/weapons/buster")
 local charged_shot = require("@self/weapons/charged_shot")
+local pa = require("../lib/pa")
 
 local MEGAMAN = asset.sprite("megaman")
 local PORTRAIT_LAN = asset.sprite("portrait-lan")
 
 local navi: NaviDef = {
     sprite = MEGAMAN,
+    idle = pa.idle,
     element = "null",
     buster_bonus = 1,
     move_lag = { 4, 4, 4, 4 },

@@ -1,9 +1,9 @@
 --!strict
--- EXE1 vertical-slice Navi chips (ROM-verified frame timings against `AREE` / `AREJ`):
+-- EXE1 Navi chips (ROM-verified frame timings against `AREE` / `AREJ`):
 --   - `Roll` (`0x0A0`, code R): `Dim1E_Roll` (`0x0809A28C`) + `Act30_RollSummon` (`0x08067BAC`) + `Eff32_RollHeart` (`0x08080094`).
---     60 Null melee hit at frame 100 of slap barrage + 30 HP heal (`Roll_HealTable = [30, 50, 80]`).
+--     60/80/100 Null melee hit at frame 100 of slap barrage + 30/50/80 HP heal (`Roll_HealTable = [30, 50, 80]`).
 --   - `GutsMan` (`0x0A3`, code G): `Dim07_GutsMan` (`0x08098AC0`) + `Act19_GutsManSummon` (`0x080603B4`) + `Atk0E_GutsWave` (`0x08070800`).
---     Cracks all solid enemy panels + 3 rows of marching 40 Null shockwaves (`1` column per `15`f, `32`f lifetime).
+--     Cracks all solid enemy panels + 3 rows of marching 40/70/100 Null shockwaves (`1` column per `15`f, `32`f lifetime).
 
 local dimming_chips = require("@exelib/dimming")
 local collision = require("../rules/collision")
@@ -112,12 +112,13 @@ guts_wave_kind = new.kind {
 -- Roll controller (`Act30_RollSummon` `0x08067BAC` + `Dim1E_Roll` `0x0809A28C` + `Eff32_RollHeart` `0x08080094`):
 --   Phase 0: `anim 2` (3f warp-in) -> `anim 0` (40f pose)
 --   Phase 1: 1-column warp steps (`anim 5` + warp_out_fx + SFX 0xA8 -> move -> `anim 4` + warp_in_fx + 2f)
---   Phase 2: `anim 3` slap barrage (`100`f total; visual spark + SFX 0x6F every 8f -> single 60-dmg hit at frame 100)
+--   Phase 2: `anim 3` slap barrage (`100`f total; visual spark + SFX 0x6F every 8f -> single hit at frame 100)
 --   Phase 3: `anim 6` victory pose (`40`f) -> `anim 1` warp-out (`3`f) -> `20`f -> restore MegaMan + SFX 0x92
---   Phase 4: `15`f wait -> falling `roll-heart` (`00-c7`, z = 144 -> 0 at 4 px/f = 36f) -> heal 30 HP + SFX 0x72 + `heal` fx -> `60`f -> undim
+--   Phase 4: `15`f wait -> falling `roll-heart` (`00-c7`, z = 144 -> 0 at 4 px/f = 36f) -> heal by tier + SFX 0x72 + `heal` fx -> `60`f -> undim
 type RollState = {
     user: Object?,
     damage: number,
+    heal: number,
     stage: number,
     tx: number,
     ty: number,
@@ -125,7 +126,6 @@ type RollState = {
     heart_z: number,
 }
 
-local ROLL_HEAL_HP = 30
 local HEART_START_Z = 144 * 0x1_0000
 local HEART_FALL_SPEED = 4 * 0x1_0000
 
@@ -135,6 +135,7 @@ local roll_ctrl = new.kind {
     state = {
         user = "object",
         damage = "u16",
+        heal = "u16",
         stage = "u8",
         tx = "u8",
         ty = "u8",
@@ -315,7 +316,7 @@ local roll_ctrl = new.kind {
                 if st.heart_z <= 0 then
                     me.visible = false
                     if user and user.active then
-                        user:heal(ROLL_HEAL_HP, true)
+                        user:heal(st.heal, true)
                     end
                     me.timer = 0
                     st.stage = 10
@@ -456,45 +457,39 @@ local guts_ctrl = new.kind {
     },
 }
 
-local function make_navi_hook(kind: Kind): (user: Object, spec: DimmingChipSpec) -> Object?
-    return function(user: Object, spec: DimmingChipSpec): Object?
-        local o = dimming_chips.spawn(kind, user, spec, true)
-        if o then
-            local st = o.state :: { user: Object?, damage: number }
-            st.user = user
-            st.damage = bit32.band(spec.damage, 0xFFFF)
-        end
-        return o
-    end
+local function summon(kind: Kind, code: string, rarity: number, damage: number, heal: number?): ChipSpec
+    return {
+        codes = { code },
+        element = "null",
+        family = "summon",
+        class = "mega",
+        rarity = rarity,
+        mb = 0,
+        damage = damage,
+        hit_param = 0,
+        lockout = 16,
+        slot_in_limit = 0,
+        flags = { "dimming", "has_damage", "navi" },
+        navi = function(user: Object, spec: DimmingChipSpec): Object?
+            local o = dimming_chips.spawn(kind, user, spec, true)
+            if o then
+                local st = o.state :: { user: Object?, damage: number }
+                st.user = user
+                st.damage = bit32.band(spec.damage, 0xFFFF)
+                if heal then
+                    (o.state :: RollState).heal = heal
+                end
+            end
+            return o
+        end,
+    }
 end
 
 return {
-    roll = {
-        codes = { "R" },
-        element = "null",
-        family = "summon",
-        class = "mega",
-        rarity = 2,
-        mb = 0,
-        damage = 60,
-        hit_param = 0,
-        lockout = 16,
-        slot_in_limit = 0,
-        flags = { "dimming", "has_damage", "navi" },
-        navi = make_navi_hook(roll_ctrl),
-    } :: ChipSpec,
-    gutsman = {
-        codes = { "G" },
-        element = "null",
-        family = "summon",
-        class = "mega",
-        rarity = 2,
-        mb = 0,
-        damage = 40,
-        hit_param = 0,
-        lockout = 16,
-        slot_in_limit = 0,
-        flags = { "dimming", "has_damage", "navi" },
-        navi = make_navi_hook(guts_ctrl),
-    } :: ChipSpec,
+    roll = summon(roll_ctrl, "R", 2, 60, 30),
+    roll2 = summon(roll_ctrl, "R", 3, 80, 50),
+    roll3 = summon(roll_ctrl, "R", 4, 100, 80),
+    gutsman = summon(guts_ctrl, "G", 2, 40),
+    gutsman2 = summon(guts_ctrl, "G", 3, 70),
+    gutsman3 = summon(guts_ctrl, "G", 4, 100),
 }

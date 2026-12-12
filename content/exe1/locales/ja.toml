@@ -81,6 +81,16 @@ name = "キャノン"
 long_name = "キャノン"
 description = "てき1たいを こうげき"
 
+[chips.hicannon]
+name = "ハイキャノン"
+long_name = "ハイキャノン"
+description = "まえの てき1たいを こうげき"
+
+[chips.m-cannon]
+name = "メガキャノン"
+long_name = "メガキャノン"
+description = "まえの てき1たいを こうげき"
+
 [chips.sword]
 name = "ソード"
 long_name = "ソード"
@@ -131,6 +141,41 @@ name = "リカバリー10"
 long_name = "リカバリー10"
 description = "HPを 10 かいふく"
 
+[chips.recov30]
+name = "リカバリー30"
+long_name = "リカバリー30"
+description = "HPを 30 かいふく"
+
+[chips.recov50]
+name = "リカバリー50"
+long_name = "リカバリー50"
+description = "HPを 50 かいふく"
+
+[chips.recov80]
+name = "リカバリー80"
+long_name = "リカバリー80"
+description = "HPを 80 かいふく"
+
+[chips.recov120]
+name = "リカバリー120"
+long_name = "リカバリー120"
+description = "HPを 120 かいふく"
+
+[chips.recov150]
+name = "リカバリー150"
+long_name = "リカバリー150"
+description = "HPを 150 かいふく"
+
+[chips.recov200]
+name = "リカバリー200"
+long_name = "リカバリー200"
+description = "HPを 200 かいふく"
+
+[chips.recov300]
+name = "リカバリー300"
+long_name = "リカバリー300"
+description = "HPを 300 かいふく"
+
 [chips.steal]
 name = "スチール"
 long_name = "スチール"
@@ -159,27 +204,67 @@ description = "1かい ダメージを ふせぐ"
 [chips.roll]
 name = "ロール"
 long_name = "ロール"
-description = "こうげきして HPかいふく"
+description = "こうげきして HPを30かいふく"
+
+[chips.roll2]
+name = "ロールV2"
+long_name = "ロールV2"
+description = "こうげきして HPを50かいふく"
+
+[chips.roll3]
+name = "ロールV3"
+long_name = "ロールV3"
+description = "こうげきして HPを80かいふく"
 
 [chips.gutsman]
 name = "ガッツマン"
 long_name = "ガッツマン"
-description = "てきエリアに ヒビを いれる"
+description = "ヒビと しょうげきはで こうげき"
+
+[chips.gutsman2]
+name = "ガッツマンV2"
+long_name = "ガッツマンV2"
+description = "ヒビと しょうげきはで こうげき"
+
+[chips.gutsman3]
+name = "ガッツマンV3"
+long_name = "ガッツマンV3"
+description = "ヒビと しょうげきはで こうげき"
 
 [chips.z-canon1]
 name = "Zキャノン1"
 long_name = "ゼータキャノン1"
-description = "むてきで キャノンれんしゃ"
+description = "5びょう むてきで Aれんだ"
+
+[chips.z-canon2]
+name = "Zキャノン2"
+long_name = "ゼータキャノン2"
+description = "5びょう むてきで Aれんだ"
+
+[chips.z-canon3]
+name = "Zキャノン3"
+long_name = "ゼータキャノン3"
+description = "5びょう むてきで Aれんだ"
 
 [chips.o-canon1]
 name = "Oキャノン1"
 long_name = "オメガキャノン1"
-description = "ながく キャノンれんしゃ"
+description = "10びょう むてきで Aれんだ"
+
+[chips.o-canon2]
+name = "Oキャノン2"
+long_name = "オメガキャノン2"
+description = "10びょう むてきで Aれんだ"
+
+[chips.o-canon3]
+name = "Oキャノン3"
+long_name = "オメガキャノン3"
+description = "10びょう むてきで Aれんだ"
 
 [chips.b-sword]
 name = "Bソード"
 long_name = "ベータソード"
-description = "むてきで ソードれんぞくぎり"
+description = "Aで 3しゅのソードを 2かいずつ"
 
 [abilities]
 "armor.heat" = "水属性以外のダメージ半減"

@@ -1,5 +1,5 @@
 --!strict
--- EXE1 vertical-slice support chips: Recov10, Steal, Escape, SloGauge, FstGauge, Barrier.
+-- EXE1 support chips: Recov10..300, Steal, Escape, SloGauge, FstGauge, Barrier.
 
 local grab = require("../lib/grab")
 local gauge_speed = require("../lib/gauge_speed")
@@ -71,21 +71,32 @@ local escape_controller = new.kind {
     },
 }
 
-return {
-    recov10 = {
+local function recovery(hp: number, rarity: number): ChipSpec
+    return {
         codes = { "A", "C", "E", "G", "L" },
         element = "null",
         family = "recovery",
         class = "standard",
-        rarity = 0,
+        rarity = rarity,
         mb = 0,
         damage = 0,
         hit_param = 0,
         lockout = 16,
         slot_in_limit = 0,
         flags = { "dimming" },
-        dimming = recov_dimming(10),
-    } :: ChipSpec,
+        dimming = recov_dimming(hp),
+    }
+end
+
+return {
+    recov10 = recovery(10, 0),
+    recov30 = recovery(30, 0),
+    recov50 = recovery(50, 0),
+    recov80 = recovery(80, 0),
+    recov120 = recovery(120, 1),
+    recov150 = recovery(150, 1),
+    recov200 = recovery(200, 2),
+    recov300 = recovery(300, 3),
     steal = {
         codes = { "A", "E", "L", "P", "S" },
         element = "null",

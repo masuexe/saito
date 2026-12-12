@@ -81,6 +81,16 @@ name = "Cannon"
 long_name = "Cannon"
 description = "Cannon attack to 1 enemy"
 
+[chips.hicannon]
+name = "HiCannon"
+long_name = "HiCannon"
+description = "Hit the first enemy ahead"
+
+[chips.m-cannon]
+name = "M-Cannon"
+long_name = "M-Cannon"
+description = "Hit the first enemy ahead"
+
 [chips.sword]
 name = "Sword"
 long_name = "Sword"
@@ -131,6 +141,41 @@ name = "Recov10"
 long_name = "Recover 10"
 description = "Recovers 10 HP"
 
+[chips.recov30]
+name = "Recov30"
+long_name = "Recover 30"
+description = "Recovers 30 HP"
+
+[chips.recov50]
+name = "Recov50"
+long_name = "Recover 50"
+description = "Recovers 50 HP"
+
+[chips.recov80]
+name = "Recov80"
+long_name = "Recover 80"
+description = "Recovers 80 HP"
+
+[chips.recov120]
+name = "Recov120"
+long_name = "Recover 120"
+description = "Recovers 120 HP"
+
+[chips.recov150]
+name = "Recov150"
+long_name = "Recover 150"
+description = "Recovers 150 HP"
+
+[chips.recov200]
+name = "Recov200"
+long_name = "Recover 200"
+description = "Recovers 200 HP"
+
+[chips.recov300]
+name = "Recov300"
+long_name = "Recover 300"
+description = "Recovers 300 HP"
+
 [chips.steal]
 name = "Steal"
 long_name = "Steal"
@@ -159,27 +204,67 @@ description = "Nullifies 1 enemy hit"
 [chips.roll]
 name = "Roll"
 long_name = "Roll"
-description = "Attack and recover HP"
+description = "Attack and recover 30 HP"
+
+[chips.roll2]
+name = "Roll2"
+long_name = "Roll2"
+description = "Attack and recover 50 HP"
+
+[chips.roll3]
+name = "Roll3"
+long_name = "Roll3"
+description = "Attack and recover 80 HP"
 
 [chips.gutsman]
 name = "GutsMan"
 long_name = "GutsMan"
-description = "Cracks enemy area panels"
+description = "Crack panels and send waves"
+
+[chips.gutsman2]
+name = "GutsMan2"
+long_name = "GutsMan2"
+description = "Crack panels and send waves"
+
+[chips.gutsman3]
+name = "GutsMan3"
+long_name = "GutsMan3"
+description = "Crack panels and send waves"
 
 [chips.z-canon1]
 name = "Z-Canon1"
 long_name = "Zeta Cannon 1"
-description = "Rapid Cannon attack"
+description = "Tap A to fire while invisible for 5s"
+
+[chips.z-canon2]
+name = "Z-Canon2"
+long_name = "Zeta Cannon 2"
+description = "Tap A to fire while invisible for 5s"
+
+[chips.z-canon3]
+name = "Z-Canon3"
+long_name = "Zeta Cannon 3"
+description = "Tap A to fire while invisible for 5s"
 
 [chips.o-canon1]
 name = "O-Canon1"
 long_name = "Omega Cannon 1"
-description = "Long rapid Cannon attack"
+description = "Tap A to fire while invisible for 10s"
+
+[chips.o-canon2]
+name = "O-Canon2"
+long_name = "Omega Cannon 2"
+description = "Tap A to fire while invisible for 10s"
+
+[chips.o-canon3]
+name = "O-Canon3"
+long_name = "Omega Cannon 3"
+description = "Tap A to fire while invisible for 10s"
 
 [chips.b-sword]
 name = "B-Sword"
 long_name = "Beta Sword"
-description = "Rapid Sword slashes"
+description = "Tap A for six sword slashes"
 
 [abilities]
 "armor.heat" = "Halves non-Aqua damage"

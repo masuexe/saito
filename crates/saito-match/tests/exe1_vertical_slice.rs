@@ -1,20 +1,21 @@
-//! End-to-end Stage 2A Vertical Slice verification for EXE1 (`Rockman EXE 1` / `Mega Man Battle Network 1`):
+//! End-to-end Stage 2B verification for EXE1 (`Rockman EXE 1` / `Mega Man Battle Network 1`):
 //! - Folder legality (`max 10` per chip, `max 5` Navi chips total, no `*` codes, no Regular chip) and all 4 Armors.
 //! - EXE1 Armor damage matrix (`AREE 0x08002EEC` + `0x08002F32`: `1x` weakness, ceiling halving `(d + 1) >> 1` on non-weak incl. Null)
 //!   plus permanent `Steal` (`0x0809857C`).
 //! - 17-slot 3x5 Custom Screen + EXE1 `ADD` (`TemporaryExpand { step: 5, max_hand: 15 }`: 0-discard `5 -> 10 -> 15`, Row 3 picks, reset to `5`).
-//! - Program Advances (`CodedSequence` + `longest_first`: `O-Canon1`, `Z-Canon1`, order sensitivity, `B-Sword`).
+//! - All 13 ordered PA recipes, longest match first, timed Cannon shots and the six-swing B-Sword queue.
+//! - Recovery limits and the damage, healing and orientation of all three Roll and GutsMan tiers.
 //! - Turn-16 Link Battle `MAX MODE` (`max_mode_turn = 16`, `Attack/Rapid/Charge = 5`, no-flinch, no Turn-16 Draw).
 //! - Normal (`anim 5`, `23`f) vs Elemental Armor (`anim 14`, `19`f) flinch, `78`f mercy blink, and `BusterRapidTable`.
 //! - 1P vs 2P mirror symmetry.
 
 use saito_battle::battle::{Battle, TickEvents};
-use saito_battle::content::{ChipClass, ChipCode, Content};
+use saito_battle::content::{ChipClass, ChipCode, Content, StatRole};
 use saito_battle::custom::FolderChip;
 use saito_battle::custom::screen::SlotKind;
 use saito_battle::input::{PlayerTick, ScreenChoice, keys};
 use saito_battle::rules::Fact;
-use saito_content_api::Value;
+use saito_content_api::{ChipHandle, FieldValue, Registry, Value};
 use saito_match::build::{Builds, Checked};
 use saito_match::ruleset::Rulesets;
 use saito_match::{Count, Folder, Match, Side, Wrong, ids};
@@ -163,7 +164,8 @@ fn start_fight_with_chip(content: &Arc<Content>, s0_base: &Side, s1: &Side, chip
         .collect();
     assert!(!codes.is_empty(), "{chip_key} has no codes");
     let mut entries = Vec::new();
-    for i in 0..10 {
+    let copies = if content.chip(chip_h).class == ChipClass::Mega { 5 } else { 10 };
+    for i in 0..copies {
         entries.push((chip_key, codes[i % codes.len()]));
     }
     let mut s0 = s0_base.clone();
@@ -326,6 +328,8 @@ fn exe1_armor_damage_matrix_and_permanent_steal() {
     // Verify `1x` weakness on `aquatowr` vs Heat (`120`, NOT `240`) and ceiling halving elsewhere!
     for (chip, armor_name, target, expected) in [
         ("cannon", "normal", &normal, 40u16),
+        ("hicannon", "normal", &normal, 80),
+        ("m-cannon", "normal", &normal, 120),
         ("cannon", "heat", &heat, 20),
         ("cannon", "aqua", &aqua, 20),
         ("cannon", "wood", &wood, 20),
@@ -601,6 +605,225 @@ fn exe1_program_advances_coded_sequence_and_longest_first() {
     assert!(formed_bsword, "must form B-Sword within 30 seeds");
 }
 
+fn fight_tick(b: &mut Battle, held: u16) {
+    b.tick(
+        &[PlayerTick { held, ..Default::default() }, PlayerTick::default()],
+        TickEvents { link_closed: true, ..Default::default() },
+    );
+    assert!(!b.is_stopped(), "battle stopped: {:?}", b.round_end());
+}
+
+// Deal the ingredients through the Custom Screen, including the third ADD row.
+fn fight_with_pa(name: &str, recipe: &[(&str, char)]) -> Battle {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    let mut side = base.clone();
+    side.set_folder(&content, &make_folder(&content, &recipe.repeat(10 / recipe.len()), None)).unwrap();
+    for seed in 1..=100 {
+        let mut b = open_custom_screen(&content, &side, &base, seed);
+        for _ in 0..2 {
+            confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
+            open_next_custom_turn(&mut b);
+        }
+        let picks: Option<Vec<_>> = recipe.iter().map(|&(chip, code)| {
+            let id = ids::chip(&content, "exe1", chip).unwrap();
+            (0..17).find(|&s| slot_chip(&b, 0, s).is_some_and(|fc| fc.id == id && fc.code == chip_code(code)))
+                .map(|s| ScreenChoice::Pick(s as u8))
+        }).collect();
+        if let Some(picks) = picks {
+            confirm_into_fight(&mut b, &picks);
+            assert_eq!(b.hands[0].next_chip(), Some(ids::chip(&content, "exe1", name).unwrap()), "{name}");
+            return b;
+        }
+    }
+    panic!("failed to deal {name}");
+}
+
+fn activate_pa(b: &mut Battle) {
+    let mut dimmed = false;
+    let mut flash_frames = 0;
+    let user = b.player(0).unwrap();
+    for _ in 0..180 {
+        fight_tick(b, keys::A);
+        if b.is_dimmed() {
+            dimmed = true;
+            for r in b.objects.in_order() {
+                let sprite = b.objects.sprite(r);
+                let name = sprite.id.map(|id| b.content.assets.sprites[id.0 as usize].as_str());
+                if name == Some("max-mode") && b.visible_to(r, 0) {
+                    assert_eq!(b.objects.get(r).pos, b.objects.get(user).pos);
+                    flash_frames += 1;
+                }
+            }
+        } else if dimmed {
+            assert_eq!(flash_frames, 40);
+            return;
+        }
+    }
+    panic!("PA must dim and return to play");
+}
+
+#[test]
+fn exe1_cannon_pas_require_fresh_presses_and_expire() {
+    use saito_battle::collision::{f1, timer};
+    for (tier, chip, codes, damage) in [
+        (1, "cannon", "ABCDE", 40),
+        (2, "hicannon", "FGHIJ", 80),
+        (3, "m-cannon", "KLMNO", 120),
+    ] {
+        // The two later three-code windows also form Zeta.
+        for first in 1..=2 {
+            let recipe: Vec<_> = codes.chars().skip(first).take(3).map(|code| (chip, code)).collect();
+            fight_with_pa(&format!("z-canon{tier}"), &recipe);
+        }
+        for (prefix, len, ticks) in [("z", 3, 300), ("o", 5, 600)] {
+            let name = format!("{prefix}-canon{tier}");
+            let recipe: Vec<_> = codes.chars().take(len).map(|code| (chip, code)).collect();
+            let mut b = fight_with_pa(&name, &recipe);
+            let user = b.player(0).unwrap();
+            let target = b.player(1).unwrap();
+            let coll = b.objects.get(user).collision.unwrap();
+            let hp = b.objects.get(target).hp;
+            activate_pa(&mut b);
+            assert_eq!(b.collision.get(coll).status_timers[timer::FLASH], ticks, "{name}");
+            let id = ids::chip(&b.content, "exe1", chip).unwrap();
+            assert_eq!(b.stat(0, StatRole::PaChip), Some(FieldValue::Ref(Some((Registry::Chip, id.0)))));
+            assert_eq!(b.stat(0, StatRole::PaDuration), Some(FieldValue::U16(ticks)));
+            assert_eq!(b.stat(1, StatRole::PaTicks), Some(FieldValue::U16(0)));
+            for _ in 0..50 {
+                fight_tick(&mut b, keys::A);
+            }
+            assert_eq!(b.objects.get(target).hp, hp, "{name} fired on hold");
+            fight_tick(&mut b, 0);
+            for _ in 0..100 {
+                fight_tick(&mut b, keys::A);
+            }
+            assert_eq!(b.objects.get(target).hp, hp - damage, "{name} must fire exactly once");
+            assert_ne!(b.collision.get(coll).f1 & f1::INVISIBLE, 0);
+            fight_tick(&mut b, 0);
+            fight_tick(&mut b, keys::A);
+            for _ in 153..ticks - 1 {
+                fight_tick(&mut b, 0);
+            }
+            assert_eq!(b.objects.get(target).hp, hp - 2 * damage, "{name} second tap");
+            assert_eq!(b.collision.get(coll).status_timers[timer::FLASH], 1);
+            assert_eq!(b.stat(0, StatRole::PaTicks), Some(FieldValue::U16(1)));
+            fight_tick(&mut b, 0);
+            assert_eq!(b.stat(0, StatRole::PaChip), Some(FieldValue::Ref(None)));
+            assert_eq!(b.collision.get(coll).f1 & f1::INVISIBLE, 0);
+            fight_tick(&mut b, keys::A);
+            for _ in 0..50 {
+                fight_tick(&mut b, 0);
+            }
+            assert_eq!(b.objects.get(target).hp, hp - 2 * damage, "{name} fired after expiry");
+        }
+    }
+}
+
+#[test]
+fn exe1_timed_pas_pause_during_opponent_dimming_and_resume_independently() {
+    use saito_battle::collision::timer;
+    let mut b = fight_with_pa("z-canon1", &[("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C')]);
+    activate_pa(&mut b);
+    let user = b.player(0).unwrap();
+    let coll = b.objects.get(user).collision.unwrap();
+    let opponent = b.player(1).unwrap();
+    let omega = ids::chip(&b.content, "exe1", "o-canon3").unwrap();
+    b.hands[1].ids[0] = Some(omega);
+    b.objects.get_mut(opponent).chips_held = 1;
+    b.objects.get_mut(opponent).chip = Some(omega);
+    b.tick(
+        &[PlayerTick::default(), PlayerTick { held: keys::A, ..Default::default() }],
+        TickEvents { link_closed: true, ..Default::default() },
+    );
+    for _ in 0..30 {
+        if b.is_dimmed() {
+            break;
+        }
+        fight_tick(&mut b, 0);
+    }
+    assert!(b.is_dimmed());
+    let left = b.collision.get(coll).status_timers[timer::FLASH];
+    for _ in 0..180 {
+        fight_tick(&mut b, 0);
+        if !b.is_dimmed() {
+            break;
+        }
+        assert_eq!(b.collision.get(coll).status_timers[timer::FLASH], left);
+        assert_eq!(b.stat(0, StatRole::PaTicks), Some(FieldValue::U16(left)));
+    }
+    assert!(!b.is_dimmed());
+    for _ in 0..left {
+        fight_tick(&mut b, 0);
+    }
+    assert_eq!(b.stat(0, StatRole::PaChip), Some(FieldValue::Ref(None)));
+    assert_eq!(b.stat(1, StatRole::PaTicks), Some(FieldValue::U16(600 - left)));
+    let cannon = ids::chip(&b.content, "exe1", "m-cannon").unwrap();
+    assert_eq!(b.stat(1, StatRole::PaChip), Some(FieldValue::Ref(Some((Registry::Chip, cannon.0)))));
+}
+
+#[test]
+fn exe1_pa_buffers_one_press_during_recovery() {
+    for (name, recipe, anim, cycle) in [
+        ("z-canon1", [("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C')], 8, 32),
+        ("b-sword", [("sword", 'S'), ("wideswrd", 'S'), ("longswrd", 'S')], 6, 29),
+    ] {
+        let mut b = fight_with_pa(name, &recipe);
+        activate_pa(&mut b);
+        let user = b.player(0).unwrap();
+        let mut starts = Vec::new();
+        for frame in 0..100 {
+            let before = b.objects.get(user).anim;
+            fight_tick(&mut b, if matches!(frame, 1 | 10 | 15) { keys::A } else { 0 });
+            if before != anim && b.objects.get(user).anim == anim {
+                starts.push(frame);
+            }
+        }
+        assert_eq!(starts.len(), 2, "{name} {starts:?}");
+        assert_eq!(starts[1] - starts[0], cycle, "{name}");
+    }
+}
+
+#[test]
+fn exe1_beta_sword_consumes_six_manual_swings_before_the_next_chip() {
+    use saito_battle::collision::f1;
+    let mut b = fight_with_pa("b-sword", &[("sword", 'S'), ("wideswrd", 'S'), ("longswrd", 'S'), ("steal", 'S')]);
+    let user = b.player(0).unwrap();
+    let target = b.player(1).unwrap();
+    let coll = b.objects.get(user).collision.unwrap();
+    let hp = b.objects.get(target).hp;
+    activate_pa(&mut b);
+    assert_eq!(b.collision.get(coll).f1 & (f1::INVISIBLE | f1::INVULNERABLE), 0);
+    for _ in 0..60 {
+        fight_tick(&mut b, keys::A);
+        assert_ne!(b.objects.get(user).anim, 6, "no automatic slashes");
+    }
+    // At x=3 against x=5, only the last two swings reach the target.
+    for _ in 0..15 {
+        fight_tick(&mut b, keys::RIGHT);
+    }
+    assert_eq!(b.objects.get(user).panel.x, 3);
+    for (i, chip) in ["sword", "sword", "wideswrd", "wideswrd", "longswrd", "longswrd"].iter().enumerate() {
+        let id = ids::chip(&b.content, "exe1", chip).unwrap();
+        assert_eq!(b.stat(0, StatRole::PaUses), Some(FieldValue::U8(6 - i as u8)));
+        assert_eq!(b.stat(0, StatRole::PaChip), Some(FieldValue::Ref(Some((Registry::Chip, id.0)))));
+        fight_tick(&mut b, keys::A);
+        let actor = b.player_actor(0).unwrap();
+        assert_eq!(b.actors.get(actor).attack.chip, Some(id), "swing {i}");
+        for _ in 0..90 {
+            fight_tick(&mut b, 0);
+        }
+        assert_eq!(b.hands[0].cursor, 1);
+        assert_eq!(b.objects.get(target).hp, hp - 80 * (i as u16 + 1).saturating_sub(4));
+    }
+    assert_eq!(b.stat(0, StatRole::PaChip), Some(FieldValue::Ref(None)));
+    fight_tick(&mut b, keys::A);
+    for _ in 0..15 {
+        fight_tick(&mut b, 0);
+    }
+    assert_eq!(b.hands[0].cursor, 2);
+}
+
 #[test]
 fn exe1_turn_16_activates_max_mode_and_continues_battle() {
     let content = exe1();
@@ -771,31 +994,28 @@ fn exe1_armor_flinch_anims_mercy_78f_and_rapid_table() {
         }
         assert_eq!(recover_ticks, expected_recov, "Rapid Lv.{rapid_lv} with 2 open panels must recover for {expected_recov} ticks");
     }
+}
 
-    // 3. Recov10 (`AREE Dim00_Recov` `0x0809832C`): dims the screen and heals +10 HP clamped to max_hp.
-    let mut recov_side = base.clone();
-    recov_side.set_folder(&content, &make_folder(&content, &[("recov10", 'A'); 10], None)).unwrap();
-    let recov_h = ids::chip(&content, "exe1", "recov10").unwrap();
-    let (mut b_rec, recov_slot) = (1..=60u32)
-        .find_map(|seed| {
-            let b = open_custom_screen(&content, &recov_side, &base, seed);
-            let slot = (0..5).find(|&s| slot_chip(&b, 0, s).is_some_and(|fc| fc.id == recov_h))?;
-            Some((b, slot))
-        })
-        .expect("Recov10 must appear in opening hand");
-    confirm_into_fight(&mut b_rec, &[ScreenChoice::Pick(recov_slot as u8)]);
-    let p0 = b_rec.player(0).unwrap();
-    b_rec.objects.get_mut(p0).hp = 500;
-    b_rec.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
-    let mut saw_dimmed = false;
-    for _ in 0..140 {
-        b_rec.tick(&[PlayerTick::default(), PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
-        if b_rec.is_dimmed() {
-            saw_dimmed = true;
+#[test]
+fn exe1_recov_chips_dim_and_clamp_hp() {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    for amount in [10, 30, 50, 80, 120, 150, 200, 300] {
+        let name = format!("recov{amount}");
+        for hp in [500u16, 995] {
+            let mut b = start_fight_with_chip(&content, &base, &base, &name);
+            let user = b.player(0).unwrap();
+            b.objects.get_mut(user).hp = hp;
+            fight_tick(&mut b, keys::A);
+            let mut healed_while_dimmed = false;
+            for _ in 0..160 {
+                fight_tick(&mut b, 0);
+                healed_while_dimmed |= b.is_dimmed() && b.objects.get(user).hp > hp;
+            }
+            assert!(healed_while_dimmed && !b.is_dimmed(), "{name}");
+            assert_eq!(b.objects.get(user).hp, (hp + amount).min(1000), "{name}");
         }
     }
-    assert!(saw_dimmed, "EXE1 Recov10 must dim the screen (`Dim00_Recov`)");
-    assert_eq!(b_rec.objects.get(p0).hp, 510, "EXE1 Recov10 must heal +10 HP during dimming");
 }
 
 #[test]
@@ -886,13 +1106,12 @@ fn exe1_all_chips_charge_shot_and_deletion_no_crash() {
         assert!(b.objects.get(p1).hp < hp_before, "charged shot ({armor}) must deal damage");
     }
 
-    // 2. Execute every playable non-PA chip in the vertical slice without any engine stop.
-    let single_chips = [
-        "cannon", "sword", "wideswrd", "longswrd", "fireswrd", "elecswrd", "aquaswrd",
-        "firetowr", "aquatowr", "woodtowr", "recov10", "steal", "escape", "slogauge",
-        "fstgauge", "barrier", "roll", "gutsman",
-    ];
-    for chip_key in single_chips {
+    // Every coded chip must run, including new entries in the registry.
+    for chip in (0..content.defs.chips.len() as u16).map(ChipHandle) {
+        if content.chip(chip).codes.is_empty() {
+            continue;
+        }
+        let chip_key = ids::local(&content.defs.chip(chip).key);
         let mut b = start_fight_with_chip(&content, &base, &base, chip_key);
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
         for _ in 0..120 {
@@ -901,57 +1120,7 @@ fn exe1_all_chips_charge_shot_and_deletion_no_crash() {
         }
     }
 
-    // 3. Execute all 3 Program Advances (`z-canon1`, `o-canon1`, `b-sword`) in live combat.
-    for (pa_name, recipe) in [
-        ("z-canon1", &[("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C')][..]),
-        ("o-canon1", &[("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C'), ("cannon", 'D'), ("cannon", 'E')][..]),
-        ("b-sword", &[("sword", 'S'), ("wideswrd", 'S'), ("longswrd", 'S')][..]),
-    ] {
-        let mut entries = Vec::new();
-        let copies = if recipe.len() == 5 { 2 } else { 3 };
-        for _ in 0..copies {
-            for &(k, c) in recipe {
-                entries.push((k, c));
-            }
-        }
-        let mut s0 = base.clone();
-        s0.set_folder(&content, &make_folder(&content, &entries, None)).unwrap();
-        let mut found = false;
-        for seed in 1..=200u32 {
-            let mut b = open_custom_screen(&content, &s0, &base, seed);
-            // Use ADD for 5-chip PAs (`o-canon1`) so the hand expands to 15 cards.
-            if recipe.len() == 5 {
-                for _ in 0..2 {
-                    confirm_into_fight(&mut b, &[ScreenChoice::Press(11)]);
-                    open_next_custom_turn(&mut b);
-                }
-            }
-            let hand_n = b.custom.sides[0].screen.as_ref().unwrap().hand_size as usize;
-            let mut picks = Vec::new();
-            let mut used = vec![false; hand_n];
-            for &(k, c) in recipe {
-                let h = ids::chip(&content, "exe1", k).unwrap();
-                let cc = chip_code(c);
-                if let Some(i) = (0..hand_n).find(|&i| !used[i] && slot_chip(&b, 0, i).is_some_and(|fc| fc.id == h && fc.code == cc)) {
-                    used[i] = true;
-                    picks.push(ScreenChoice::Pick(i as u8));
-                }
-            }
-            if picks.len() == recipe.len() {
-                confirm_into_fight(&mut b, &picks);
-                b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
-                for _ in 0..180 {
-                    b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
-                    assert!(!b.is_stopped(), "engine stopped running PA `{pa_name}`");
-                }
-                found = true;
-                break;
-            }
-        }
-        assert!(found, "failed to deal PA `{pa_name}` within 200 seeds");
-    }
-
-    // 4. Full KO / deletion sequence: drop P1 HP to 1 and finish with a buster shot.
+    // 3. Full KO / deletion sequence: drop P1 HP to 1 and finish with a buster shot.
     let mut b = open_custom_screen(&content, &base, &base, 7);
     confirm_into_fight(&mut b, &[]);
     let p1 = b.player(1).unwrap();
@@ -980,10 +1149,15 @@ fn exe1_navi_chip_flip_polarity_and_user_hiding() {
         sp.id.and_then(|id| content.assets.sprites.get(id.0 as usize)).map(String::as_str)
     };
 
-    for (chip, code, expected_spr, side0_hflip, also_wave) in [
-        ("roll", 'R', "roll", false, false),
-        ("gutsman", 'G', "gutsman", true, true),
+    for (chip, code, expected_spr, damage, heal) in [
+        ("roll", 'R', "roll", 60, 30),
+        ("roll2", 'R', "roll", 80, 50),
+        ("roll3", 'R', "roll", 100, 80),
+        ("gutsman", 'G', "gutsman", 40, 0),
+        ("gutsman2", 'G', "gutsman", 70, 0),
+        ("gutsman3", 'G', "gutsman", 100, 0),
     ] {
+        let also_wave = expected_spr == "gutsman";
         let mut entries: Vec<(&str, char)> = vec![(chip, code); 5];
         entries.extend(vec![("cannon", 'A'); 10]);
         entries.extend(vec![("sword", 'S'); 10]);
@@ -1031,7 +1205,10 @@ fn exe1_navi_chip_flip_polarity_and_user_hiding() {
             b.tick(&press, TickEvents { link_closed: true, ..Default::default() });
 
             let user = b.player(side as u8).unwrap();
-            let want_hflip = if side == 0 { side0_hflip } else { !side0_hflip };
+            let target = b.player(1 - side as u8).unwrap();
+            let target_hp = b.objects.get(target).hp;
+            b.objects.get_mut(user).hp = 500;
+            let want_hflip = (side == 0) == also_wave;
             let mut saw_navi = false;
             let mut saw_user_hidden = false;
             let mut saw_wave = false;
@@ -1062,6 +1239,8 @@ fn exe1_navi_chip_flip_polarity_and_user_hiding() {
                 }
                 b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
             }
+            assert_eq!(b.objects.get(user).hp, 500 + heal, "{chip} heal on side {side}");
+            assert_eq!(target_hp - b.objects.get(target).hp, damage, "{chip} damage on side {side}");
             assert!(saw_navi, "{chip} on side {side} must spawn visible `{expected_spr}` sprite");
             assert!(
                 navi_ticks >= 180,
