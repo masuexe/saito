@@ -901,6 +901,30 @@ mod tests {
         assert!(check_copy(name, &changed, &wanted).is_err(), "changed");
     }
 
+    #[test]
+    fn nitro_and_gba_headers_are_distinct_even_with_misleading_file_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ds = vec![0u8; 0x800];
+        ds[12..16].copy_from_slice(b"B6XJ");
+        for (p, value) in [(0x20, 0x200u32), (0x2c, 0x100), (0x40, 0x300), (0x44, 0x20), (0x48, 0x320), (0x4c, 8)] {
+            ds[p..p + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let jp = fake_rom("AREJ", 0x800);
+        saito_files::write(dir.path().join("one.gba"), &ds).unwrap();
+        saito_files::write(dir.path().join("other.nds"), &jp).unwrap();
+        let files = RomSource::at(dir.path()).unwrap();
+        let codes = ["B6XJ".to_owned(), "AREJ".to_owned()];
+        let found = files.find(&codes).unwrap();
+        assert_eq!(found[0].read().unwrap(), ds);
+        assert_eq!(found[1].read().unwrap(), jp);
+        assert_eq!(check_copy("B6XJ.zip", &copy_of(&found[0]).unwrap(), &codes).unwrap(), "B6XJ");
+        assert!(check_copy("B6XJ.zip", &copy_of(&found[1]).unwrap(), &codes).is_err());
+        assert_eq!(crate::header_code(&ds[..0x50]), None);
+        // Four letters at 0x0C alone also occur in non-ROM files.
+        ds[0x40..0x50].fill(0);
+        assert_eq!(crate::header_code(&ds), None);
+    }
+
     /// A folder of ROM files: each file whose header is of a code asked for, whatever its name; a file that is
     /// no ROM, or another game's, is passed over, and so is a second copy.
     #[test]

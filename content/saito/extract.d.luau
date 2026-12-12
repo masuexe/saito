@@ -30,6 +30,10 @@ declare extern type Bytes with
     function u16(self, at: number): number
     function u32(self, at: number): number
     function sub(self, from: number, len: number): Bytes
+    -- An ARM9 backward-LZ image including its footer.
+    function blz(self): Bytes
+    -- Type 0x10 stream at this offset, e.g. inside a DS overlay.
+    function lz77(self, at: number): Bytes?
 end
 
 -- One of the game's ROMs (an image the handles share). Every read is recorded with the recipe's line for
@@ -50,6 +54,8 @@ declare extern type Rom with
     function span(self, at: number, max: number): Bytes
     -- A BIOS LZ77 (0x10) block, decompressed; nil if it isn't one.
     function lz77(self, at: number): Bytes?
+    -- DS ARM9 overlay by ID, decompressed, and its RAM base.
+    function overlay(self, id: number): (Bytes, number)
 end
 
 -- The game's ROMs, by code (`set.BR6E`): every one the recipe's `roms` states, always all of them.

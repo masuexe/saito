@@ -1,5 +1,4 @@
-//! Optional Mega Man Battle Network 5: Double Team DS (EXE5DS) NitroFS asset
-//! extractor and GBA fallback synthesizer.
+//! NitroFS reader, ARM9 overlays, and optional EXE5DS assets for the GBA game.
 //!
 //! When an optional EXE5DS ROM (`A5TJ`, `A5TE`, or `A5TP`) is configured via
 //! [`set_exe5ds_rom_path`] or the `SAITO_EXE5DS_ROM` environment variable, this
@@ -10,6 +9,8 @@
 //! When no DS ROM is provided (or if reading it fails), clean GBA fallback
 //! assets are synthesized in memory from the extracted GBA EXE5 bundle so
 //! Sol Cross and 5DS Danger HUD rendering always work seamlessly.
+
+pub(crate) mod overlay;
 
 use crate::{sprite, Error};
 use saito_assets::{
@@ -186,11 +187,15 @@ pub fn exe5ds_rom_path() -> Option<PathBuf> {
 /// `(fnt_off, fnt_len, fat_off, fat_len)` when the ROM is a valid EXE5DS image
 /// (`A5TJ`, `A5TE`, or `A5TP`) with in-bounds FNT and FAT tables.
 fn validate_header_and_bounds(header: &[u8], file_len: u64) -> Option<(usize, usize, usize, usize)> {
-    if file_len < NDS_HEADER_MIN_LEN as u64 || header.len() < 0x50 {
+    let code: &[u8; 4] = header.get(0x0C..0x10)?.try_into().ok()?;
+    if !VALID_GAME_CODES.contains(&code) {
         return None;
     }
-    let code: &[u8; 4] = header[0x0C..0x10].try_into().ok()?;
-    if !VALID_GAME_CODES.contains(&code) {
+    nitro_tables(header, file_len)
+}
+
+fn nitro_tables(header: &[u8], file_len: u64) -> Option<(usize, usize, usize, usize)> {
+    if file_len < NDS_HEADER_MIN_LEN as u64 || header.len() < 0x50 {
         return None;
     }
     let rd32 = |off: usize| u32::from_le_bytes(header[off..off + 4].try_into().unwrap()) as u64;
@@ -210,6 +215,17 @@ fn validate_header_and_bounds(header: &[u8], file_len: u64) -> Option<(usize, us
         usize::try_from(fat_off).ok()?,
         usize::try_from(fat_len).ok()?,
     ))
+}
+
+/// Header-only discovery. A game code alone at 0x0C would match arbitrary
+/// text files. Check the ARM9 binary and both NitroFS tables as well.
+pub(crate) fn has_nitro_header(header: &[u8]) -> bool {
+    let Some((fnt, _, fat, fat_len)) = nitro_tables(header, u32::MAX.into()) else { return false };
+    let arm9 = u32::from_le_bytes(header[0x20..0x24].try_into().unwrap());
+    let size = u32::from_le_bytes(header[0x2C..0x30].try_into().unwrap());
+    header[0x0C..0x10].iter().all(u8::is_ascii_alphanumeric)
+        && arm9 as usize >= NDS_HEADER_MIN_LEN && size > 0 && arm9.checked_add(size).is_some()
+        && fnt >= NDS_HEADER_MIN_LEN && fat >= NDS_HEADER_MIN_LEN && fat_len % 8 == 0
 }
 
 /// Return the regional edition (`Jp`, `Us`, `Eu`) if `path` points to a
@@ -248,6 +264,12 @@ impl<'a> NitroFs<'a> {
     pub fn parse(rom: &'a [u8]) -> Option<Self> {
         let (fnt_off, fnt_len, fat_off, fat_len) = validate_header_and_bounds(rom, rom.len() as u64)?;
         Some(Self { rom, fnt_off, fnt_len, fat_off, fat_len })
+    }
+
+    /// For an NDS recipe whose own game code has already been matched.
+    pub(crate) fn for_recipe(rom: &'a [u8]) -> Option<Self> {
+        let (fnt_off, fnt_len, fat_off, fat_len) = nitro_tables(rom, rom.len() as u64)?;
+        has_nitro_header(rom).then_some(Self { rom, fnt_off, fnt_len, fat_off, fat_len })
     }
 
     /// Look up a file inside NitroFS by slash-separated path (case-insensitive).
