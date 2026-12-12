@@ -1210,7 +1210,7 @@ mod tests {
         assert_eq!(name(&Music::Theme { game: "exe1".into(), song: "net-battle".into() }, ""), "EXE1 网络对战");
         assert_eq!(name(&Music::Theme { game: "exe2".into(), song: "final-battle".into() }, ""), "EXE2 对决戈斯巴鲁");
         assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "virus-battle".into() }, ""), "EXE3 迎击敌人");
-        assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "boss-battle".into() }, ""), "EXE3 头目对决!");
+        assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "boss-battle".into() }, ""), "EXE3 头目对决！");
         assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "final-battle".into() }, ""), "EXE3 原型之役");
         assert_eq!(name(&Music::Theme { game: "exe3".into(), song: "tournament-battle".into() }, ""), "EXE3 大显身手");
 
