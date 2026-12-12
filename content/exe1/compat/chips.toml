@@ -1,8 +1,10 @@
-# EXE1 vertical-slice ChipTable entries (`AREE` 0x08007D70 / `AREJ` 0x08007D3C, 0x1C bytes each).
+# EXE1 ChipTable entries (`AREE` 0x08007D70 / `AREJ` 0x08007D3C, 0x1C bytes each).
 # No `*` code and no MB field exist in EXE1; class=`navi` for ID >= 148 (`PharoMan..Bass`, max 5 total).
 
 "zeroed" = { id = 0x000, name = "Buster", codes = [], element = "null", power = 9999, rarity = 0, class = "standard", family = 1, subfamily = 0, library = 255, flags = 0x00 }
 "cannon" = { id = 0x001, name = "Cannon", codes = ["A", "B", "C", "D", "E"], element = "null", power = 40, rarity = 0, class = "standard", family = 2, subfamily = 0, library = 1, flags = 0x01 }
+"hicannon" = { id = 0x002, name = "HiCannon", codes = ["F", "G", "H", "I", "J"], element = "null", power = 80, rarity = 1, class = "standard", family = 2, subfamily = 1, library = 2, flags = 0x01 }
+"m-cannon" = { id = 0x003, name = "M-Cannon", codes = ["K", "L", "M", "N", "O"], element = "null", power = 120, rarity = 2, class = "standard", family = 2, subfamily = 2, library = 3, flags = 0x01 }
 "sword" = { id = 0x004, name = "Sword", codes = ["B", "K", "L", "P", "S"], element = "null", power = 80, rarity = 0, class = "standard", family = 3, subfamily = 0, library = 13, flags = 0x01 }
 "wideswrd" = { id = 0x005, name = "WideSwrd", codes = ["C", "K", "M", "N", "S"], element = "null", power = 80, rarity = 0, class = "standard", family = 3, subfamily = 1, library = 14, flags = 0x01 }
 "longswrd" = { id = 0x006, name = "LongSwrd", codes = ["D", "E", "N", "O", "S"], element = "null", power = 80, rarity = 1, class = "standard", family = 3, subfamily = 2, library = 15, flags = 0x01 }
@@ -13,14 +15,29 @@
 "elecswrd" = { id = 0x01a, name = "ElecSwrd", codes = ["E", "G", "L", "O", "S"], element = "elec", power = 120, rarity = 2, class = "standard", family = 3, subfamily = 4, library = 21, flags = 0x01 }
 "aquaswrd" = { id = 0x01b, name = "AquaSwrd", codes = ["A", "M", "N", "O", "P"], element = "aqua", power = 150, rarity = 2, class = "standard", family = 3, subfamily = 5, library = 20, flags = 0x01 }
 "recov10" = { id = 0x043, name = "Recov10", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, class = "standard", family = 12, subfamily = 0, library = 69, flags = 0x00 }
+"recov30" = { id = 0x044, name = "Recov30", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, class = "standard", family = 12, subfamily = 1, library = 70, flags = 0x00 }
+"recov50" = { id = 0x045, name = "Recov50", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, class = "standard", family = 12, subfamily = 2, library = 71, flags = 0x00 }
+"recov80" = { id = 0x046, name = "Recov80", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, class = "standard", family = 12, subfamily = 3, library = 72, flags = 0x00 }
+"recov120" = { id = 0x047, name = "Recov120", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 1, class = "standard", family = 12, subfamily = 4, library = 73, flags = 0x00 }
+"recov150" = { id = 0x048, name = "Recov150", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 1, class = "standard", family = 12, subfamily = 5, library = 74, flags = 0x00 }
+"recov200" = { id = 0x049, name = "Recov200", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 2, class = "standard", family = 12, subfamily = 6, library = 75, flags = 0x00 }
+"recov300" = { id = 0x04a, name = "Recov300", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 3, class = "standard", family = 12, subfamily = 7, library = 76, flags = 0x00 }
 "steal" = { id = 0x04c, name = "Steal", codes = ["A", "E", "L", "P", "S"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 0, library = 77, flags = 0x00 }
 "escape" = { id = 0x052, name = "Escape", codes = ["F", "H", "J", "L", "N"], element = "null", power = 0, rarity = 2, class = "standard", family = 13, subfamily = 1, library = 80, flags = 0x00 }
 "slogauge" = { id = 0x076, name = "SloGauge", codes = ["H", "K", "N", "O", "Q"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 24, library = 111, flags = 0x00 }
 "fstgauge" = { id = 0x077, name = "FstGauge", codes = ["A", "C", "E", "L", "N"], element = "null", power = 0, rarity = 1, class = "standard", family = 13, subfamily = 25, library = 112, flags = 0x00 }
 "barrier" = { id = 0x093, name = "Barrier", codes = ["D", "F", "M", "R", "S"], element = "null", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 0, library = 119, flags = 0x00 }
 "roll" = { id = 0x0a0, name = "Roll", codes = ["R"], element = "null", power = 60, rarity = 2, class = "navi", family = 16, subfamily = 21, library = 128, flags = 0x01 }
+"roll2" = { id = 0x0a1, name = "Roll2", codes = ["R"], element = "null", power = 80, rarity = 3, class = "navi", family = 16, subfamily = 22, library = 129, flags = 0x01 }
+"roll3" = { id = 0x0a2, name = "Roll3", codes = ["R"], element = "null", power = 100, rarity = 4, class = "navi", family = 16, subfamily = 23, library = 130, flags = 0x01 }
 "gutsman" = { id = 0x0a3, name = "GutsMan", codes = ["G"], element = "null", power = 40, rarity = 2, class = "navi", family = 16, subfamily = 9, library = 131, flags = 0x01 }
-"z-canon1" = { id = 0x0ca, name = "Z-Canon1", codes = [], element = "null", power = 40, rarity = 0, class = "pa", family = 15, subfamily = 0, library = 255, flags = 0x01 }
-"o-canon1" = { id = 0x0d4, name = "O-Canon1", codes = [], element = "null", power = 40, rarity = 0, class = "pa", family = 15, subfamily = 10, library = 255, flags = 0x01 }
-"b-sword" = { id = 0x0df, name = "B-Sword", codes = [], element = "null", power = 80, rarity = 0, class = "pa", family = 20, subfamily = 1, library = 255, flags = 0x01 }
+"gutsman2" = { id = 0x0a4, name = "GutsMan2", codes = ["G"], element = "null", power = 70, rarity = 3, class = "navi", family = 16, subfamily = 10, library = 132, flags = 0x01 }
+"gutsman3" = { id = 0x0a5, name = "GutsMan3", codes = ["G"], element = "null", power = 100, rarity = 4, class = "navi", family = 16, subfamily = 11, library = 133, flags = 0x01 }
+"z-canon1" = { id = 0x0ca, name = "Z-Canon1", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 0, library = 255, flags = 0x00 }
+"z-canon2" = { id = 0x0cb, name = "Z-Canon2", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 1, library = 255, flags = 0x00 }
+"z-canon3" = { id = 0x0cc, name = "Z-Canon3", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 2, library = 255, flags = 0x00 }
+"o-canon1" = { id = 0x0d4, name = "O-Canon1", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 10, library = 255, flags = 0x00 }
+"o-canon2" = { id = 0x0d5, name = "O-Canon2", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 11, library = 255, flags = 0x00 }
+"o-canon3" = { id = 0x0d6, name = "O-Canon3", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 12, library = 255, flags = 0x00 }
+"b-sword" = { id = 0x0df, name = "B-Sword", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 1, library = 255, flags = 0x00 }
 "invalid" = { id = 0x0ef, name = "????", codes = [], element = "null", power = 0, rarity = 0, class = "standard", family = 0, subfamily = 0, library = 255, flags = 0x00 }

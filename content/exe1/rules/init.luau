@@ -7,6 +7,7 @@ local armors = require("@self/armors")
 local folder = require("@self/folder")
 local fresh_stats = require("@self/fresh_stats")
 local legality = require("@self/legality")
+local pa = require("./lib/pa")
 local save = require("@self/save")
 
 require("@self/builds")
@@ -32,12 +33,18 @@ local exe1_rules: Rules = {
         buster_charge = save.defaults.buster_charge,
         armor = armors.defaults.armor,
     },
-    stats = {},
+    stats = {
+        pa_chip = "chip",
+        pa_ticks = "u16",
+        pa_duration = "u16",
+        pa_uses = "u8",
+    },
     buttons = add.buttons,
     custom = {
         hand_size = add.hand_size,
     },
     hooks = {
+        navi_tick = pa.tick,
         round_setup = function(side: number)
             save.round_setup(side)
             armors.round_setup(side)

@@ -81,6 +81,16 @@ name = "加农炮"
 long_name = "加农炮"
 description = "攻击前方1名敌人"
 
+[chips.hicannon]
+name = "高超加农炮"
+long_name = "高超加农炮"
+description = "攻击前方1名敌人"
+
+[chips.m-cannon]
+name = "MEGA加农炮"
+long_name = "MEGA加农炮"
+description = "攻击前方1名敌人"
+
 [chips.sword]
 name = "光剑"
 long_name = "光剑"
@@ -131,6 +141,41 @@ name = "恢复10"
 long_name = "恢复10"
 description = "恢复10点HP"
 
+[chips.recov30]
+name = "恢复30"
+long_name = "恢复30"
+description = "恢复30点HP"
+
+[chips.recov50]
+name = "恢复50"
+long_name = "恢复50"
+description = "恢复50点HP"
+
+[chips.recov80]
+name = "恢复80"
+long_name = "恢复80"
+description = "恢复80点HP"
+
+[chips.recov120]
+name = "恢复120"
+long_name = "恢复120"
+description = "恢复120点HP"
+
+[chips.recov150]
+name = "恢复150"
+long_name = "恢复150"
+description = "恢复150点HP"
+
+[chips.recov200]
+name = "恢复200"
+long_name = "恢复200"
+description = "恢复200点HP"
+
+[chips.recov300]
+name = "恢复300"
+long_name = "恢复300"
+description = "恢复300点HP"
+
 [chips.steal]
 name = "窃取"
 long_name = "地域窃取"
@@ -159,27 +204,67 @@ description = "抵挡1次攻击"
 [chips.roll]
 name = "萝露"
 long_name = "萝露"
-description = "攻击敌人并恢复自身HP"
+description = "攻击敌人并恢复自身30点HP"
+
+[chips.roll2]
+name = "萝露V2"
+long_name = "萝露V2"
+description = "攻击敌人并恢复自身50点HP"
+
+[chips.roll3]
+name = "萝露V3"
+long_name = "萝露V3"
+description = "攻击敌人并恢复自身80点HP"
 
 [chips.gutsman]
 name = "气力人"
 long_name = "气力人"
-description = "冲击敌方全区域并产生裂缝"
+description = "震裂敌方区域并发出三排冲击波"
+
+[chips.gutsman2]
+name = "气力人V2"
+long_name = "气力人V2"
+description = "震裂敌方区域并发出三排冲击波"
+
+[chips.gutsman3]
+name = "气力人V3"
+long_name = "气力人V3"
+description = "震裂敌方区域并发出三排冲击波"
 
 [chips.z-canon1]
 name = "Z加农1"
 long_name = "Z加农炮1"
-description = "无敌连射加农炮"
+description = "隐身5秒，连按A发射加农炮"
+
+[chips.z-canon2]
+name = "Z加农2"
+long_name = "Z加农炮2"
+description = "隐身5秒，连按A发射加农炮"
+
+[chips.z-canon3]
+name = "Z加农3"
+long_name = "Z加农炮3"
+description = "隐身5秒，连按A发射加农炮"
 
 [chips.o-canon1]
 name = "O加农1"
 long_name = "O加农炮1"
-description = "长时间无敌连射加农炮"
+description = "隐身10秒，连按A发射加农炮"
+
+[chips.o-canon2]
+name = "O加农2"
+long_name = "O加农炮2"
+description = "隐身10秒，连按A发射加农炮"
+
+[chips.o-canon3]
+name = "O加农3"
+long_name = "O加农炮3"
+description = "隐身10秒，连按A发射加农炮"
 
 [chips.b-sword]
 name = "B光剑"
 long_name = "B光剑"
-description = "无敌连续斩击"
+description = "按A挥剑，光剑、宽剑、长剑各两次"
 
 [abilities]
 "armor.heat" = "除水属性外伤害减半"

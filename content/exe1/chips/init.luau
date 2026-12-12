@@ -1,5 +1,5 @@
 --!strict
--- EXE1 chip registry merge (`zeroed`, `invalid`, and the 21 vertical-slice chips).
+-- EXE1 chip registry merge (`zeroed`, `invalid`, and playable chips and PAs).
 
 local merge = require("@exelib/merge")
 

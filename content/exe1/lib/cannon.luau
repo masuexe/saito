@@ -21,10 +21,10 @@ local cannon = cannon_action.make {
     drop_arm_early = true,
 }
 
-cannon.arm_look = attachment.look {
-    sprite = asset.sprite("cannon"),
-    palette = 0,
-    attach_point = 7,
-}
+local CANNON = asset.sprite("cannon")
+
+function cannon.arm_look(palette: number): AttachmentLook
+    return attachment.look { sprite = CANNON, palette = palette, attach_point = 7 }
+end
 
 return cannon
