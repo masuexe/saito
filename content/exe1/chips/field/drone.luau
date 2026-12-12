@@ -1,0 +1,148 @@
+--!strict
+-- Atk39. Each leg ends at a panel center. The strike checks ownership,
+-- solidity and occupancy again after the 30f windup (AREE 08076632).
+local strike = require("../../lib/strike")
+local SPRITE = asset.sprite("remobit")
+local ZAP = asset.sound("remobit")
+local CRACK = asset.sound("panel-crack")
+local BOLT = new.effect { id = "field/bolt", sprite = SPRITE, anim = 2, palette = 0, steps = 12 }
+local SPEED = { 0x4CCC, 0x8000, 0xB333 }
+local SWEEP = { { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 0 }, { 0, -1 } }
+local PERIMETER = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }
+
+type State = { tier: number, leg: number, dx: number, dy: number, tx: number, ty: number }
+
+-- All three paths can fly over holes or a partially stolen column.
+local function allowed(side: number, x: number, y: number): boolean
+    if not field.valid(x, y) then
+        return false
+    end
+    for row = 1, 3 do
+        local p = field.panel(x, row)
+        if p and p.alliance ~= side then
+            return true
+        end
+    end
+    return false
+end
+
+local function next_tile(me: Object, s: State)
+    local x, y = me.panel_x, me.panel_y
+    if s.tier == 2 then
+        -- Zigzag down and up successive columns, reversing at each edge.
+        if allowed(me.alliance, x, y + s.dy) then
+            s.tx, s.ty = x, y + s.dy
+            return
+        end
+        s.dy = -s.dy
+        if not allowed(me.alliance, x + s.dx, y) then
+            s.dx = -s.dx
+        end
+        if allowed(me.alliance, x + s.dx, y) then
+            s.tx, s.ty = x + s.dx, y
+        else
+            s.tx, s.ty = x, y + s.dy
+        end
+        return
+    end
+    local path = if s.tier == 1 then SWEEP else PERIMETER
+    for _ = 1, #path do
+        local dir = path[1 + s.leg]
+        local nx, ny = x + dir[1] * me.facing, y + dir[2]
+        local valid = allowed(me.alliance, nx, ny)
+        if not valid or (s.tier == 1 and dir[2] ~= 0) then
+            s.leg = (s.leg + 1) % #path
+        end
+        if valid then
+            s.tx, s.ty = nx, ny
+            return
+        end
+    end
+    s.tx, s.ty = x, y
+end
+
+local function lightning(me: Object, s: State)
+    local x, y = me.panel_x, me.panel_y
+    local panel = field.panel(x, y)
+    if not panel or panel.alliance == me.alliance or not field.solid(x, y) then
+        return
+    end
+    battle.effect(me.pos, BOLT, 1 - me.alliance, 2 * (s.tier - 1))
+    battle.play_sound(ZAP)
+    if strike.occupied(x, y) then
+        strike.panel(me, x, y, me.damage, 3, 2)
+    elseif field.break_empty(x, y) then
+        battle.play_sound(CRACK)
+    end
+end
+
+local drone = new.kind {
+    id = "field/drone",
+    pool = "attack",
+    state = { tier = "u8", leg = "u8", dx = "i8", dy = "i8", tx = "u8", ty = "u8" },
+    update = function(me: Object)
+        local tower = me.related1
+        if not tower or not tower.active or tower.related1 ~= me or battle.over() then
+            me:free()
+            return
+        end
+        local s = me.state :: State
+        if me.lifecycle == "init" then
+            me.sprite:load(SPRITE)
+            me.sprite.palette = 2 * (s.tier - 1)
+            me.sprite:set_animation(0)
+            me.sprite:set_flip(1 - me.alliance)
+            me.sprite.shadow = "ground"
+            me.visible = true
+            me.panel_x, me.panel_y = if me.alliance == 0 then 6 else 1, 1
+            me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x28_0000)
+            me:set_lifecycle("update")
+            s.dx, s.dy = -me.facing, 1
+        end
+        me.sprite:step()
+        if me.action == 0 then
+            me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z - 0x10000)
+            if me.pos.z == 0 then
+                me:set_action(4)
+                next_tile(me, s)
+            end
+        elseif me.action == 4 then
+            local tx, ty = field.center(s.tx, s.ty)
+            local speed = SPEED[s.tier]
+            local x = me.pos.x + math.clamp(tx - me.pos.x, -speed, speed)
+            local y = me.pos.y + math.clamp(ty - me.pos.y, -speed, speed)
+            me.pos = Vec3.new(x, y, 0)
+            if x == tx and y == ty then
+                me.panel_x, me.panel_y = s.tx, s.ty
+                me:set_action(8)
+                me.timer = 30
+                me.sprite:set_animation(1)
+            end
+        else
+            me.timer -= 1
+            if me.timer == 0 then
+                if me.action == 8 then
+                    lightning(me, s)
+                    me:set_action(12)
+                    me.timer = 30
+                    me.sprite:set_animation(3)
+                else
+                    me:set_action(4)
+                    me.sprite:set_animation(0)
+                    next_tile(me, s)
+                end
+            end
+        end
+    end,
+}
+
+return function(tower: Object, tier: number)
+    local o = battle.spawn(drone, tower.pos)
+    if o then
+        o.related1, tower.related1 = tower, o
+        o.alliance, o.flip = tower.alliance, tower.flip
+        o:set_damage_word(tower.damage)
+        o.state.tier = tier
+    end
+end

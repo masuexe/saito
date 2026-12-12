@@ -64,6 +64,13 @@ aqua-spark = "00-fb"
 wood-spark = "00-fc"
 portrait-lan = "20-00"
 portrait-megaman = "20-22"
+ice-cube = "00-89"
+time-bomb = "00-84"
+mine = "00-9f"
+mine-blast = "01-0a"
+candle = "00-ad"
+anubis = "00-b1"
+remobit = "00-4b"
 
 [sounds]
 title-screen = 0x00
@@ -128,6 +135,10 @@ vortex = 0xc9
 electric-orb = 0xbc
 low-hp = 0xd7
 navi-appear = 0xde
+bomb-count = 0x8a
+bomb-alarm = 0x8b
+mine = 0xb1
+remobit = 0xbb
 
 [backgrounds]
 comp = 0

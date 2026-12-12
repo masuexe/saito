@@ -18,6 +18,7 @@ return merge {
     require("@self/ratton"),
     require("@self/support"),
     require("@self/overrides"),
+    require("@self/field"),
     require("@self/navis"),
     require("@self/pa"),
 }

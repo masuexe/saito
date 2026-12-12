@@ -430,3 +430,181 @@ fn buster_install_survives_custom_with_every_armor_and_can_be_replaced() {
         );
     }
 }
+
+fn physical(b: &Battle, sprite: &str) -> Vec<saito_battle::object::ObjectRef> {
+    visible_sprites(b, sprite)
+        .into_iter()
+        .filter(|&r| b.objects.get(r).collision.is_some())
+        .collect()
+}
+
+#[test]
+fn cubes_share_four_slots_with_mines_and_retire_the_oldest_first() {
+    for side in 0..2 {
+        let mut b = shield_fight(side, "rockcube");
+        let rock = physical(&b, "rock");
+        assert_eq!(rock.len(), 1);
+        assert_eq!(b.objects.get(rock[0]).panel.x, [3, 4][side]);
+        assert_eq!(b.objects.get(rock[0]).hp, 100);
+        let snap = b.save_state();
+        play_chip(&mut b, side, "icecube", 150);
+        assert_eq!(physical(&b, "ice-cube").len(), 3);
+        assert_eq!(physical(&b, "rock").len(), 1);
+        play_chip(&mut b, 1 - side, "mine1", 230);
+        assert!(physical(&b, "rock").is_empty());
+        assert_eq!(physical(&b, "ice-cube").len(), 3);
+        let hash = b.digest();
+        b.load_state(&snap);
+        play_chip(&mut b, side, "icecube", 150);
+        play_chip(&mut b, 1 - side, "mine1", 230);
+        assert_eq!(b.digest(), hash);
+    }
+}
+
+#[test]
+fn rock_cube_stops_shots_and_moves_one_panel_when_punched() {
+    for side in 0..2 {
+        let mut b = shield_fight(side, "rockcube");
+        let user = b.player(side as u8).unwrap();
+        let victim = b.player(1 - side as u8).unwrap();
+        play_chip(&mut b, 1 - side, "cannon", 100);
+        assert_eq!(b.objects.get(user).hp, 1000);
+        let rock = physical(&b, "rock")[0];
+        assert_eq!(b.objects.get(rock).hp, 60);
+        play_chip(&mut b, side, "gutspnch", 80);
+        assert_eq!(physical(&b, "rock").len(), 1);
+        assert_eq!(b.objects.get(rock).panel.x, [4, 3][side]);
+        advance(&mut b, side, keys::RIGHT, 18);
+        play_chip(&mut b, side, "gutspnch", 80);
+        assert_eq!(b.objects.get(victim).hp, 800);
+        assert!(physical(&b, "rock").is_empty());
+    }
+}
+
+#[test]
+fn mine_hides_and_fires_only_once_after_the_opponent_steps_on_it() {
+    for side in 0..2 {
+        for (chip, damage) in [("mine1", 160), ("mine2", 180), ("mine3", 200)] {
+            let mut b = deal(chip, side);
+            let victim = b.player(1 - side as u8).unwrap();
+            for x in if side == 0 { 4..=6 } else { 1..=3 } {
+                for y in 1..=3 {
+                    if y != 2 || x == [6, 1][side] {
+                        b.set_panel_type(x, y, b.content.rules().panels.roles.broken);
+                    }
+                }
+            }
+            advance(&mut b, side, keys::A, 240);
+            assert!(visible_sprites(&b, "mine").is_empty());
+            assert_eq!(b.objects.get(victim).hp, 1000);
+            advance(&mut b, 1 - side, keys::RIGHT, 100);
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage, "{chip} {side}");
+            advance(&mut b, 1 - side, keys::LEFT, 24);
+            advance(&mut b, 1 - side, keys::RIGHT, 24);
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage);
+        }
+    }
+}
+
+#[test]
+fn candles_heal_on_live_ticks_and_share_a_slot_with_the_same_sides_idol() {
+    for side in 0..2 {
+        for (chip, hp, period) in [("candle1", 20, 30), ("candle2", 50, 12), ("candle3", 10, 8)] {
+            let mut b = deal(chip, side);
+            let user = b.player(side as u8).unwrap();
+            b.objects.get_mut(user).hp = 500;
+            advance(&mut b, side, keys::A, 170);
+            let candle = physical(&b, "candle")[0];
+            assert_eq!(b.objects.get(candle).hp, hp);
+            let t = b.objects.get(candle).timer;
+            assert_eq!(b.objects.get(user).hp, 500 + (t / period) as u16);
+            let start = b.objects.get(user).hp;
+            advance(&mut b, side, 0, 120);
+            assert_eq!(b.objects.get(user).hp, start + (120 / period) as u16);
+            play_chip(&mut b, 1 - side, "candle3", 180);
+            assert_eq!(physical(&b, "candle").len(), 2);
+            play_chip(&mut b, side, "anubis", 230);
+            assert_eq!(physical(&b, "candle").len(), 1);
+            assert_eq!(physical(&b, "anubis").len(), 1);
+            let other = b.player(1 - side as u8).unwrap();
+            let start = b.objects.get(other).hp;
+            advance(&mut b, side, 0, 80);
+            assert_eq!(b.objects.get(other).hp, start - 40 + 10);
+            play_chip(&mut b, side, "candle2", 170);
+            assert!(physical(&b, "anubis").is_empty());
+            assert_eq!(physical(&b, "candle").len(), 2);
+        }
+    }
+}
+
+#[test]
+fn time_bomb_uses_a_190_tick_fuse_and_an_early_kill_cancels_the_wave() {
+    for side in 0..2 {
+        for (chip, damage) in [("timebom1", 80), ("timebom2", 120), ("timebom3", 160)] {
+            let mut b = deal(chip, side);
+            let victim = b.player(1 - side as u8).unwrap();
+            let x = [4, 3][side];
+            for y in [1, 3] {
+                b.set_panel_type(x, y, b.content.rules().panels.roles.broken);
+            }
+            advance(&mut b, side, keys::A, 200);
+            assert!(!b.is_dimmed());
+            let bomb = physical(&b, "time-bomb")[0];
+            let placed = b.objects.get(bomb);
+            assert_eq!((placed.panel.x, placed.panel.y, placed.hp), (x, 2, 10));
+            let mut disarmed = b.clone();
+            play_chip(&mut disarmed, 1 - side, "cannon", 300);
+            assert!(physical(&disarmed, "time-bomb").is_empty());
+            assert_eq!(disarmed.objects.get(victim).hp, 1000);
+            for _ in b.objects.get(bomb).timer..189 {
+                fight_tick(&mut b, 0);
+            }
+            assert_eq!(physical(&b, "time-bomb").len(), 1);
+            fight_tick(&mut b, 0);
+            assert!(physical(&b, "time-bomb").is_empty());
+            assert_eq!(b.objects.get(victim).hp, 1000);
+            advance(&mut b, side, 0, 40);
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage);
+        }
+    }
+}
+
+#[test]
+fn remobit_patrols_from_the_back_and_stops_when_its_relay_is_destroyed() {
+    for side in 0..2 {
+        for (chip, damage, x, y) in [
+            ("remobit1", 80, 5, 1),
+            ("remobit2", 100, 6, 2),
+            ("remobit3", 120, 6, 2),
+        ] {
+            let mut b = deal(chip, side);
+            let victim = b.player(1 - side as u8).unwrap();
+            let x = if side == 0 { x } else { 7 - x };
+            advance(&mut b, side, keys::A, 226);
+            assert!(!b.is_dimmed());
+            assert_eq!(physical(&b, "remobit").len(), 1);
+            let mut killed = b.clone();
+            play_chip(&mut killed, 1 - side, "cannon", 340);
+            assert!(visible_sprites(&killed, "remobit").is_empty());
+            assert_eq!(killed.objects.get(victim).hp, 1000);
+            let mut empty = b.clone();
+            advance(&mut empty, side, 0, 270);
+            assert_eq!(
+                empty.field.panel(x, y).unwrap().kind,
+                b.content.rules().panels.roles.broken,
+                "{chip} empty"
+            );
+            advance(
+                &mut b,
+                1 - side,
+                if y == 1 { keys::UP } else { keys::LEFT },
+                270,
+            );
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage, "{chip} occupied");
+            assert_eq!(
+                b.field.panel(x, y).unwrap().kind,
+                b.content.rules().panels.roles.normal
+            );
+        }
+    }
+}

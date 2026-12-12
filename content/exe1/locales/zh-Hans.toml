@@ -741,3 +741,78 @@ description = "本回合内，未出手时潜入地下。"
 name = "铁盾"
 long_name = "铁盾"
 description = "按住A防御，被击中时向前弹射盾牌。"
+
+[chips.icecube]
+name = "冰方块"
+long_name = "冰方块"
+description = "随机放置至多三个受击退时会滑动的冰方块。"
+
+[chips.rockcube]
+name = "岩方块"
+long_name = "岩方块"
+description = "在前方放置一个可以推开的岩方块。"
+
+[chips.timebom1]
+name = "定时炸弹1"
+long_name = "定时炸弹1"
+description = "在敌方区域放置定时炸弹，倒数结束后引爆。"
+
+[chips.timebom2]
+name = "定时炸弹2"
+long_name = "定时炸弹2"
+description = "在敌方区域放置定时炸弹，倒数结束后引爆。"
+
+[chips.timebom3]
+name = "定时炸弹3"
+long_name = "定时炸弹3"
+description = "在敌方区域放置定时炸弹，倒数结束后引爆。"
+
+[chips.remobit1]
+name = "遥控雷1"
+long_name = "遥控雷1"
+description = "部署遥控装置，追踪对手并降下雷击。"
+
+[chips.remobit2]
+name = "遥控雷2"
+long_name = "遥控雷2"
+description = "部署遥控装置，追踪对手并降下雷击。"
+
+[chips.remobit3]
+name = "遥控雷3"
+long_name = "遥控雷3"
+description = "部署遥控装置，追踪对手并降下雷击。"
+
+[chips.candle1]
+name = "回复蜡烛1"
+long_name = "回复蜡烛1"
+description = "放置一根持续回复HP的蜡烛。"
+
+[chips.candle2]
+name = "回复蜡烛2"
+long_name = "回复蜡烛2"
+description = "放置一根持续回复HP的蜡烛。"
+
+[chips.candle3]
+name = "回复蜡烛3"
+long_name = "回复蜡烛3"
+description = "放置一根持续回复HP的蜡烛。"
+
+[chips.mine1]
+name = "地雷1"
+long_name = "地雷1"
+description = "在敌方区域随机埋下一枚隐形地雷。"
+
+[chips.mine2]
+name = "地雷2"
+long_name = "地雷2"
+description = "在敌方区域随机埋下一枚隐形地雷。"
+
+[chips.mine3]
+name = "地雷3"
+long_name = "地雷3"
+description = "在敌方区域随机埋下一枚隐形地雷。"
+
+[chips.anubis]
+name = "毒神像"
+long_name = "毒神像"
+description = "放置毒神像，持续削减对手的HP。"

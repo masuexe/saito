@@ -741,3 +741,78 @@ description = "Hide when not attacking for the rest of the turn"
 name = "IronShld"
 long_name = "IronShld"
 description = "Hold A to block and reflect attacks down the row"
+
+[chips.icecube]
+name = "IceCube"
+long_name = "IceCube"
+description = "Place up to three sliding ice cubes"
+
+[chips.rockcube]
+name = "RockCube"
+long_name = "RockCube"
+description = "Place a solid block in front"
+
+[chips.timebom1]
+name = "TimeBom1"
+long_name = "TimeBom1"
+description = "Place a timed bomb in enemy territory"
+
+[chips.timebom2]
+name = "TimeBom2"
+long_name = "TimeBom2"
+description = "Place a timed bomb in enemy territory"
+
+[chips.timebom3]
+name = "TimeBom3"
+long_name = "TimeBom3"
+description = "Place a timed bomb in enemy territory"
+
+[chips.remobit1]
+name = "Remobit1"
+long_name = "Remobit1"
+description = "Deploy a drone that strikes with lightning"
+
+[chips.remobit2]
+name = "Remobit2"
+long_name = "Remobit2"
+description = "Deploy a drone that strikes with lightning"
+
+[chips.remobit3]
+name = "Remobit3"
+long_name = "Remobit3"
+description = "Deploy a drone that strikes with lightning"
+
+[chips.candle1]
+name = "Candle1"
+long_name = "Candle1"
+description = "Place a candle to heal over time"
+
+[chips.candle2]
+name = "Candle2"
+long_name = "Candle2"
+description = "Place a candle to heal over time"
+
+[chips.candle3]
+name = "Candle3"
+long_name = "Candle3"
+description = "Place a candle to heal over time"
+
+[chips.mine1]
+name = "Mine1"
+long_name = "Mine1"
+description = "Hide a mine on an enemy panel"
+
+[chips.mine2]
+name = "Mine2"
+long_name = "Mine2"
+description = "Hide a mine on an enemy panel"
+
+[chips.mine3]
+name = "Mine3"
+long_name = "Mine3"
+description = "Hide a mine on an enemy panel"
+
+[chips.anubis]
+name = "Anubis"
+long_name = "Anubis"
+description = "Drain enemy HP while the statue stands"
