@@ -909,9 +909,9 @@ pub(crate) mod tests {
         assert!(matches!(ReplayPlayer::new(&content, &cut_match, None).err().unwrap(), Refused::BadMatch(_)));
         assert_eq!(ReplayPlayer::new(&content, &replay, Some(2)).err().unwrap(), Refused::NoSide(2));
 
-        // EXE6 0.1.2..=0.18.0 are refused strictly on 0.19.0, but play in lenient mode.
+        // EXE6 0.1.2..=0.19.0 are refused strictly on 0.20.0, but play in lenient mode.
         let mut old_exe6 = replay.clone();
-        for prev in ["0.1.2", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.17.0", "0.18.0"] {
+        for prev in ["0.1.2", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.17.0", "0.18.0", "0.19.0"] {
             old_exe6.head.engine = prev.into();
             assert!(matches!(play_out(&content, &old_exe6), Err(Refused::OtherVersion(_))));
             let out = play_out_compat(&content, &old_exe6, Compat::Lenient).unwrap();
@@ -930,9 +930,9 @@ pub(crate) mod tests {
         assert!(matches!(play_out_compat(&five, &lenient, Compat::Lenient), Err(Refused::OtherGame { .. })));
         assert!(matches!(play_out_compat(&content, &cut_match, Compat::Lenient), Err(Refused::BadMatch(_))));
 
-        // EXE5 0.1.2..=0.18.0 are refused strictly on 0.19.0, but play in lenient mode.
+        // EXE5 0.1.2..=0.19.0 are refused strictly on 0.20.0, but play in lenient mode.
         let (exe5_replay, _) = recorded(&five, "exe5");
-        for prev in ["0.1.2", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.17.0", "0.18.0"] {
+        for prev in ["0.1.2", "0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.9.0", "0.10.0", "0.11.0", "0.12.0", "0.13.0", "0.14.0", "0.15.0", "0.16.0", "0.17.0", "0.18.0", "0.19.0"] {
             let mut old_exe5 = exe5_replay.clone();
             old_exe5.head.engine = prev.into();
             assert!(matches!(play_out(&five, &old_exe5), Err(Refused::OtherVersion(_))));
