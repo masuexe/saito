@@ -33,6 +33,10 @@ jobs:
           key: ci-linux-x64
       - name: Content type-check, lints, and orphan guard
         run: cargo run --locked -p saito-content-check
+      - name: Windows installer data preservation
+        run: |
+          cargo test --locked -p saito-installer
+          SAITO_CANARY=1 cargo test --locked -p saito-installer
       - name: Core engine, content, replay, and netplay tests
         run: cargo test --locked -p saito-content-check -p saito-content -p saito-battle -p saito-replay -p saito-netplay
       - name: Chip smoke, rollback determinism, regression tests and architecture checks

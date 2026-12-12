@@ -18,7 +18,7 @@ use windows_sys::Win32::UI::Controls::{
 use windows_sys::Win32::UI::HiDpi::GetDpiForSystem;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CW_USEDEFAULT, CreateWindowExW,
+    BM_GETCHECK, BS_AUTOCHECKBOX, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CW_USEDEFAULT, CreateWindowExW,
     DefWindowProcW, DestroyWindow, DispatchMessageW, EN_CHANGE, ES_AUTOHSCROLL, GWLP_USERDATA, GetMessageW,
     GetSystemMetrics, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW, IDC_ARROW, LoadCursorW, MB_ICONERROR,
     MB_OK, MSG, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW, SM_CXSCREEN, SM_CYSCREEN, SW_SHOW,
@@ -333,8 +333,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
 
             let has_old_data = install::has_existing_default_data(&install::default_data_dir());
             state.has_old_data = has_old_data;
-            if !has_old_data {
-                SendMessageW(state.check_hwnd, BM_SETCHECK, BST_CHECKED as WPARAM, 0);
+            if has_old_data {
+                EnableWindow(state.check_hwnd, 0);
             }
 
             let status_txt = if has_old_data { wide(state.strings.existing_data_hint) } else { wide("") };
@@ -457,7 +457,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             } else {
                 EnableWindow(state.edit_hwnd, 1);
                 EnableWindow(state.browse_hwnd, 1);
-                EnableWindow(state.check_hwnd, 1);
+                EnableWindow(state.check_hwnd, i32::from(!state.has_old_data));
                 EnableWindow(state.install_hwnd, 1);
                 EnableWindow(state.cancel_hwnd, 1);
                 update_path_feedback(state);
@@ -538,6 +538,11 @@ unsafe fn start_install(hwnd: HWND, state: &mut UiState) {
         let user_sid = elevate_win32::current_user_sid();
         let default_data = install::default_data_dir();
         let local_data = install_dir.join("data");
+        let store_local = store_local && !install::has_existing_default_data(&default_data);
+        if let Err(err) = crate::preserve::check_paths(&install_dir, &default_data) {
+            finish_err(err);
+            return;
+        }
 
         // Determine whether the destination (or its parent, if overwriting a non-empty folder)
         // requires UAC elevation.
