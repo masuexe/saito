@@ -196,6 +196,21 @@ name = "WoodTowr"
 long_name = "WoodTower"
 description = "Wood wave across row"
 
+[chips.triarrow]
+name = "TriArrow"
+long_name = "Triple Arrow"
+description = "Fires three shots down the row"
+
+[chips.trispear]
+name = "TriSpear"
+long_name = "Triple Spear"
+description = "Fires three shots down the row"
+
+[chips.trilance]
+name = "TriLance"
+long_name = "Triple Lance"
+description = "Fires three shots down the row"
+
 [chips.ratton1]
 name = "Ratton1"
 long_name = "Ratton1"
@@ -341,6 +356,21 @@ name = "Z-Raton3"
 long_name = "Zeta Ratton3"
 description = "Tap A for Ratton3 while invisible for 5s"
 
+[chips.z-arrow]
+name = "Z-Arrow"
+long_name = "Zeta Arrow"
+description = "Tap A for triple shots while invisible for 5s"
+
+[chips.z-spear]
+name = "Z-Spear"
+long_name = "Zeta Spear"
+description = "Tap A for triple shots while invisible for 5s"
+
+[chips.z-lance]
+name = "Z-Lance"
+long_name = "Zeta Lance"
+description = "Tap A for triple shots while invisible for 5s"
+
 [chips.o-canon1]
 name = "O-Canon1"
 long_name = "Omega Cannon 1"
@@ -375,6 +405,21 @@ description = "Tap A for Ratton2 while invisible for 10s"
 name = "O-Raton3"
 long_name = "Omega Ratton3"
 description = "Tap A for Ratton3 while invisible for 10s"
+
+[chips.o-arrow]
+name = "O-Arrow"
+long_name = "Omega Arrow"
+description = "Tap A for triple shots while invisible for 10s"
+
+[chips.o-spear]
+name = "O-Spear"
+long_name = "Omega Spear"
+description = "Tap A for triple shots while invisible for 10s"
+
+[chips.o-lance]
+name = "O-Lance"
+long_name = "Omega Lance"
+description = "Tap A for triple shots while invisible for 10s"
 
 [chips.b-bomb]
 name = "B-Bomb"

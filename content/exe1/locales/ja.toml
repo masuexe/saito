@@ -196,6 +196,21 @@ name = "ウッドタワー"
 long_name = "ウッドタワー"
 description = "きりかぶが すすむ"
 
+[chips.triarrow]
+name = "トリプルアロー"
+long_name = "トリプルアロー"
+description = "まっすぐ 3ぱつ れんしゃ"
+
+[chips.trispear]
+name = "トリプルスピア"
+long_name = "トリプルスピア"
+description = "まっすぐ 3ぱつ れんしゃ"
+
+[chips.trilance]
+name = "トリプルランス"
+long_name = "トリプルランス"
+description = "まっすぐ 3ぱつ れんしゃ"
+
 [chips.ratton1]
 name = "ラットン1"
 long_name = "ラットン1"
@@ -341,6 +356,21 @@ name = "Zラットン3"
 long_name = "ゼータラットン3"
 description = "5びょう むてきで ラットン3を れんしゃ"
 
+[chips.z-arrow]
+name = "Zアロー"
+long_name = "ゼータアロー"
+description = "5びょう むてきで Aで3れんしゃ"
+
+[chips.z-spear]
+name = "Zスピア"
+long_name = "ゼータスピア"
+description = "5びょう むてきで Aで3れんしゃ"
+
+[chips.z-lance]
+name = "Zランス"
+long_name = "ゼータランス"
+description = "5びょう むてきで Aで3れんしゃ"
+
 [chips.o-canon1]
 name = "Oキャノン1"
 long_name = "オメガキャノン1"
@@ -375,6 +405,21 @@ description = "10びょう むてきで ラットン2を れんしゃ"
 name = "Oラットン3"
 long_name = "オメガラットン3"
 description = "10びょう むてきで ラットン3を れんしゃ"
+
+[chips.o-arrow]
+name = "Oアロー"
+long_name = "オメガアロー"
+description = "10びょう むてきで Aで3れんしゃ"
+
+[chips.o-spear]
+name = "Oスピア"
+long_name = "オメガスピア"
+description = "10びょう むてきで Aで3れんしゃ"
+
+[chips.o-lance]
+name = "Oランス"
+long_name = "オメガランス"
+description = "10びょう むてきで Aで3れんしゃ"
 
 [chips.b-bomb]
 name = "Bボム"

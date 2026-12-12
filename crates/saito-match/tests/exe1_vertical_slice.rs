@@ -1166,6 +1166,9 @@ fn exe1_timed_pas_require_fresh_presses_and_expire() {
         ("raton1", "ratton1", "ABCDE", 80),
         ("raton2", "ratton2", "FGHIJ", 100),
         ("raton3", "ratton3", "KLMNO", 120),
+        ("arrow", "triarrow", "ABCDE", 120),
+        ("spear", "trispear", "FGHIJ", 150),
+        ("lance", "trilance", "KLMNO", 180),
     ] {
         // The two later three-code windows also form Zeta.
         for first in 1..=2 {
@@ -2353,4 +2356,56 @@ fn exe1_rocks_age_only_during_live_combat_and_release_the_panel() {
     }
     assert!(visible_sprites(&b, "rock").is_empty());
     assert_eq!(b.objects.get(b.player(0).unwrap()).panel.x, 3);
+}
+
+#[test]
+fn exe1_triple_shots_obey_cadence_hit_three_times_and_stop_on_rocks() {
+    let c = exe1();
+    let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+    for (key, delay, damage) in [("triarrow", 20, 40), ("trispear", 14, 50), ("trilance", 8, 60)] {
+        for side in 0..2 {
+            let mut b = start_fight_with_chip_on_side(&c, &base, &base, key, side);
+            let target = b.player(1 - side as u8).unwrap();
+            let user = b.player(side as u8).unwrap();
+            let mut start = None;
+            let mut shots = Vec::new();
+            let mut hits = Vec::new();
+            let mut hp = b.objects.get(target).hp;
+            let mut columns = Vec::new();
+            for t in 0..120 {
+                fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+                if b.objects.get(user).anim == 17 {
+                    start.get_or_insert(t);
+                }
+                if played(&b, "spreader") {
+                    shots.push(t - start.unwrap());
+                }
+                if let Some(&p) = visible_sprites(&b, "arrow").first() {
+                    let obj = b.objects.get(p);
+                    if shots.len() == 1 && b.objects.sprite(p).anim == 0 {
+                        columns.push(if side == 0 { obj.panel.x } else { 7 - obj.panel.x });
+                    }
+                }
+                if b.objects.get(target).hp != hp {
+                    hp -= damage;
+                    assert_eq!(b.objects.get(target).hp, hp);
+                    hits.push(t);
+                }
+            }
+            assert_eq!(shots, [24, 24 + delay, 24 + 2 * delay]);
+            assert_eq!(&columns[..8], &[3, 3, 3, 3, 4, 4, 4, 4]);
+            assert_eq!(hits.len(), 3);
+            assert!(hits.windows(2).all(|w| w[1] - w[0] == delay));
+            assert!(visible_sprites(&b, "arrow").is_empty());
+            assert!(visible_sprites(&b, "bow").is_empty());
+
+            let mut blocked = retail_fight("waterworks-comp");
+            chip_battle::inject_chip(&mut blocked, &c, side, ids::chip(&c, "exe1", key).unwrap());
+            for t in 0..120 {
+                fight_tick_on_side(&mut blocked, side, if t == 0 { keys::A } else { 0 });
+            }
+            assert_eq!(rocks(&blocked)[side].2, 500 - 3 * damage);
+            assert_eq!(rocks(&blocked)[1 - side].2, 500);
+        }
+    }
 }
