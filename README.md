@@ -79,10 +79,27 @@ cargo run --release -p saito-tools -- --replay set.saitoreplay --mp4 set.mp4
 
 ### Local signaling server
 
+For room codes, name checks, spectating and the replay feed, use Node 22.13+
+and start the [standalone service](signaling/standalone/README.md) in one terminal.
+
 ```sh
-cd signaling && npx wrangler dev                      # http://127.0.0.1:8787
+cd signaling/standalone
+npm ci && npm run build
+HOST=127.0.0.1 REPLAYS_DIR=./data/replays npm start
+```
+
+From the repository root in a second terminal, run
+
+```sh
 SAITO_SIGNAL=ws://127.0.0.1:8787 cargo run --release -p saito --bin saito
 ```
+
+The Cloudflare Worker (`cd signaling && npm ci && npm run dev`) also supports
+room codes, reconnects and built-in name checks. To use spectating, replay
+storage and the standalone moderation policy through the Worker, set
+`SIGNAL_EXTRAS_ORIGIN` to the HTTPS origin of a separate standalone service.
+Without it, the Worker returns 503 for replay and spectator services.
+Keep both versions in sync. Run `npm test` in both directories.
 
 ### In a browser
 

@@ -61,6 +61,8 @@ compatibility_date = "2025-10-01"
 # TURN as everyone else ("off"): see "TURN in mainland China" above.
 [vars]
 CHINA_TURN = "on"
+# Optional HTTPS origin running signaling/standalone for moderation, replays and spectators.
+# SIGNAL_EXTRAS_ORIGIN = "https://relay.example.com"
 
 [[durable_objects.bindings]]
 name = "ROOMS"

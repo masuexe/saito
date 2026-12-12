@@ -87,10 +87,12 @@
 // for an invite room, thirty seconds (a link's time to reconnect) for a
 // reconnect room; then it is forgotten.
 
+import { extras } from "./extras.js";
 import { DurableObject } from "cloudflare:workers";
 import { generateRoomCode } from "./room-code.js";
 
 export interface Env {
+	SIGNAL_EXTRAS_ORIGIN?: string;
 	ROOMS: DurableObjectNamespace<Room>;
 	/** The Cloudflare Realtime TURN key's ID, a secret (`npx wrangler secret
 	 * put CLOUDFLARE_TURN_KEY_ID`): none, no Cloudflare TURN. */
@@ -361,6 +363,8 @@ function refuse(reason: Reason, message: string): Response {
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
 		const url = new URL(request.url);
+		const extra = extras(request, url, env.SIGNAL_EXTRAS_ORIGIN);
+		if (extra) return extra;
 		if (url.pathname === "/geo" && (request.method === "GET" || request.method === "HEAD")) {
 			const country = countryOf(request).trim().toUpperCase();
 			const headers = {

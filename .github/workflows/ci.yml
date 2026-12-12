@@ -39,3 +39,20 @@ jobs:
         run: cargo test --locked -p saito-match --test all_chips_no_crash --test exe1_vertical_slice --test no_game_hardcoding
       - name: Compat crate tests
         run: cargo test --locked -p exe1-compat -p exe2-compat -p exe3-compat -p exe4-compat -p exe5-compat -p exe6-compat
+
+  signaling:
+    name: Signaling and replay services
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Worker and shared protocol
+        working-directory: signaling
+        run: npm ci && npm run check && npm test
+      - name: Standalone HTTP, SQLite and WebSocket integration
+        working-directory: signaling/standalone
+        run: npm ci && npm test
+      - name: Rust client and reconnect scenarios
+        run: cargo test --locked -p saito-signaling --features testing
