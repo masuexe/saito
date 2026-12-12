@@ -407,7 +407,7 @@ fn build_fixture(game: &str, content: Arc<Content>) -> GameFixture {
         content: content.clone(),
         dir: content_dir(),
         graphics: bundle,
-        sound: Arc::new(empty_sound_bank()),
+        sound: Arc::new(empty_sound_bank()).into(),
         ds_sound: None,
         ds_voices: None,
         numbers,

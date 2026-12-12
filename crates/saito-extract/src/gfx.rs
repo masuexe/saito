@@ -3,7 +3,8 @@
 //! command byte in the data selects.
 use crate::rom::Rom;
 use saito_assets::*;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
 
 /// The animations listed at `list` (a pointer each, up to the first word that isn't one), the palette
 /// animations' targets read against the palette buffer at `palette_buffer`.
@@ -33,10 +34,62 @@ pub fn gfx_anim(rom: &Rom, p: u32, palette_buffer: u32, word_units: bool) -> Opt
     if p & 0x8000_0000 != 0 || p == 0 || !rom.contains(p) || !rom.has(p, 12) {
         return None;
     }
-    let (param0, param1) = (rom.u32(p), rom.u32(p + 4));
-    let command = rom.u8(p + 8);
-    let param2 = rom.u8(p + 10);
+    decode(Source::Rom(rom), p, palette_buffer, word_units, None)
+}
+
+/// One set of simultaneously resident overlays. Pointer resolution must
+/// stay local to this set because other overlays reuse the same RAM slots.
+pub(crate) type Segments = BTreeMap<u32, Arc<[u8]>>;
+
+pub(crate) fn mapped_anim(data: &Segments, p: u32, palette: u32, tiles: u32) -> Option<GfxAnim> {
+    decode(Source::Mapped(data), p, palette, true, Some(tiles))
+}
+
+enum Source<'a> {
+    Rom(&'a Rom),
+    Mapped(&'a Segments),
+}
+
+impl Source<'_> {
+    fn bytes(&self, address: u32, len: usize) -> Option<&[u8]> {
+        match self {
+            Self::Rom(rom) => rom.has(address, len).then(|| rom.bytes(address, len)),
+            Self::Mapped(segments) => {
+                let (&base, bytes) = segments.range(..=address).next_back()?;
+                bytes.get((address - base) as usize..)?.get(..len)
+            }
+        }
+    }
+
+    fn word(&self, address: u32) -> Option<u32> {
+        if let Self::Rom(rom) = self {
+            return rom.has(address, 4).then(|| rom.u32(address));
+        }
+        Some(u32::from_le_bytes(self.bytes(address, 4)?.try_into().ok()?))
+    }
+}
+
+fn decode(source: Source<'_>, p: u32, palette_buffer: u32, word_units: bool, tile_base: Option<u32>) -> Option<GfxAnim> {
+    let param0 = source.word(p)?;
+    let param1 = source.word(p.checked_add(4)?)?;
+    let command_word = source.word(p.checked_add(8)?)?;
+    let command = command_word as u8;
+    let param2 = (command_word >> 16) as u8;
+    let first_tile = |dest: u32| match tile_base {
+        Some(base) => u16::try_from(dest.checked_sub(base)? / 32).ok(),
+        None => Some(((dest & 0xffff) / 32) as u16),
+    };
+    let mut contiguous = false;
     let target = match command {
+        // A DS word copy can also target VRAM directly. The data in each
+        // frame then contains the pixels rather than tile index words.
+        0 if tile_base.is_some_and(|base| param0 >= base) => {
+            if !param1.is_multiple_of(8) {
+                return None;
+            }
+            contiguous = true;
+            AnimTarget::Tiles { first: first_tile(param0)?, count: u8::try_from(param1 / 8).ok()? as u16 }
+        }
         0 => {
             let first = param0.checked_sub(palette_buffer)? / 32;
             if first >= 16 {
@@ -49,14 +102,14 @@ pub fn gfx_anim(rom: &Rom, p: u32, palette_buffer: u32, word_units: bool) -> Opt
             }
         }
         4 => AnimTarget::Tiles {
-            first: ((param1 & 0xFFFF) / 32) as u16,
+            first: first_tile(param1)?,
             count: param2 as u16,
         },
         // A palette transform (EXE4's 0x080024BC): its mode (0 adds, 4 takes
         // away), over the palettes shown (the buffer's copy 0x200 on, which
         // 0x0800258C makes each frame and shifts).
         0xC => {
-            let first = param1.checked_sub(palette_buffer + 0x200)? / 32;
+            let first = param1.checked_sub(palette_buffer.checked_add(0x200)?)? / 32;
             if first >= 16 || !matches!(param0, 0 | 4) {
                 return None;
             }
@@ -68,19 +121,19 @@ pub fn gfx_anim(rom: &Rom, p: u32, palette_buffer: u32, word_units: bool) -> Opt
     let mut seen: HashMap<u32, usize> = HashMap::new();
     let mut jumps = std::collections::HashSet::new();
     let mut loop_to = 0usize;
-    let mut e = p + 12;
+    let mut e = p.checked_add(12)?;
     let repeat_from = loop {
         if frames.len() > 512 {
             break None;
         }
-        match rom.u32(e) {
+        match source.word(e)? {
             0 => break None,
             1 => break Some(loop_to),
             2 => {
                 if !jumps.insert(e) {
                     return None;
                 }
-                let dest = rom.u32(e + 4);
+                let dest = source.word(e.checked_add(4)?)?;
                 if let Some(&i) = seen.get(&dest) {
                     break Some(i);
                 }
@@ -90,12 +143,17 @@ pub fn gfx_anim(rom: &Rom, p: u32, palette_buffer: u32, word_units: bool) -> Opt
             }
             data => {
                 seen.insert(e, frames.len());
-                let delay = rom.u32(e + 4) as u16;
+                let delay = source.word(e.checked_add(4)?)? as u16;
                 let frame = match target {
                     // (The color, its word's top bit set.)
                     AnimTarget::PaletteShift { .. } => GfxAnimFrame { shift: (data & 0x7FFF) as u16, delay, ..Default::default() },
                     AnimTarget::Palettes { count, .. } => GfxAnimFrame {
-                        palettes: palettes_from_bytes(rom.bytes(data, 32 * count as usize)),
+                        palettes: palettes_from_bytes(source.bytes(data, 32 * count as usize)?),
+                        delay,
+                        ..Default::default()
+                    },
+                    AnimTarget::Tiles { count, .. } if contiguous => GfxAnimFrame {
+                        tiles: Tiles::from_4bpp(source.bytes(data, 32 * count as usize)?),
                         delay,
                         ..Default::default()
                     },
@@ -104,9 +162,10 @@ pub fn gfx_anim(rom: &Rom, p: u32, palette_buffer: u32, word_units: bool) -> Opt
                         // flips (10, 11).
                         let mut tiles = Tiles::default();
                         for i in 0..count as u32 {
-                            let w = rom.u16(data + 2 * i);
-                            let src =
-                                Tiles::from_4bpp(rom.bytes(param0 + 32 * (w & 0x3FF) as u32, 32));
+                            let entry = source.bytes(data.checked_add(2 * i)?, 2)?;
+                            let w = u16::from_le_bytes(entry.try_into().ok()?);
+                            let address = param0.checked_add(32 * (w & 0x3ff) as u32)?;
+                            let src = Tiles::from_4bpp(source.bytes(address, 32)?);
                             let t = src.get(0).unwrap();
                             let (h, v) = (w & 0x400 != 0, w & 0x800 != 0);
                             let flipped: Vec<u8> = (0..64)
@@ -126,7 +185,7 @@ pub fn gfx_anim(rom: &Rom, p: u32, palette_buffer: u32, word_units: bool) -> Opt
                     AnimTarget::Nothing => unreachable!(),
                 };
                 frames.push(frame);
-                e += 8;
+                e = e.checked_add(8)?;
             }
         }
     };
@@ -140,6 +199,34 @@ pub fn gfx_anim(rom: &Rom, p: u32, palette_buffer: u32, word_units: bool) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mapped_frames_resolve_across_segments_and_respect_the_vram_origin() {
+        let tiles = 0x0620_4000;
+        let palette = 0x020b_8240;
+        let script = |a: u32, b: u32, command: u32, data: u32| {
+            let bytes: Vec<u8> = [a, b, command, data, 3, 1].into_iter().flat_map(u32::to_le_bytes).collect();
+            Arc::<[u8]>::from(bytes)
+        };
+        let mut segments = Segments::from([
+            (0x1000, script(0x2000, tiles + 32, 0x10004, 0x3000)),
+            (0x2000, Arc::from([0x12; 32])),
+            (0x3000, Arc::from([0, 4])),
+        ]);
+        let read = |s: &Segments| mapped_anim(s, 0x1000, palette, tiles);
+        let indexed = read(&segments).unwrap();
+        assert_eq!(indexed.target, AnimTarget::Tiles { first: 1, count: 1 });
+        assert_eq!(indexed.frames[0].tiles.get(0).unwrap()[0], 1);
+        segments.insert(0x1000, script(tiles + 64, 8, 0, 0x2000));
+        let direct = read(&segments).unwrap();
+        assert_eq!(direct.target, AnimTarget::Tiles { first: 2, count: 1 });
+        assert_eq!(direct.frames[0].tiles.get(0).unwrap()[0], 2);
+        segments.insert(0x1000, script(palette, 8, 0, 0x2000));
+        assert_eq!(read(&segments).unwrap().target, AnimTarget::Palettes { first: 0, count: 1 });
+        segments.remove(&0x2000);
+        assert!(read(&segments).is_none());
+        assert!(mapped_anim(&segments, u32::MAX, palette, tiles).is_none());
+    }
+
     #[test]
     fn animation_control_cycle_is_rejected() {
         let mut data = vec![0; 20];

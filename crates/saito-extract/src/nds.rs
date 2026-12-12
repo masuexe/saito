@@ -267,7 +267,7 @@ impl<'a> NitroFs<'a> {
     }
 
     /// For an NDS recipe whose own game code has already been matched.
-    pub(crate) fn for_recipe(rom: &'a [u8]) -> Option<Self> {
+    pub fn for_recipe(rom: &'a [u8]) -> Option<Self> {
         let (fnt_off, fnt_len, fat_off, fat_len) = nitro_tables(rom, rom.len() as u64)?;
         has_nitro_header(rom).then_some(Self { rom, fnt_off, fnt_len, fat_off, fat_len })
     }

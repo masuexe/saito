@@ -304,7 +304,7 @@ pub struct Audit {
 /// is drawn and every cue played into nothing besides (the thorough audit,
 /// `--audit --draw`); else only the lookups are made, which is what the
 /// audit checks.
-pub fn audit(renderer: &mut Renderer, sessions: Vec<Session>, sound: Option<std::sync::Arc<m4a::SoundBank>>, draw: bool) -> Audit {
+pub fn audit(renderer: &mut Renderer, sessions: Vec<Session>, sound: Option<saito_audio::AudioBank>, draw: bool) -> Audit {
     let mut out = Audit::default();
     renderer.problems.clear();
     renderer.set_lookups_only(!draw);
@@ -356,7 +356,7 @@ pub struct AuditSetup {
     pub enhancements: saito_render::Enhancements,
     pub font: Option<std::sync::Arc<saito_render::vfont::VectorFont>>,
     /// The game's sound (none: cues aren't checked).
-    pub sound: Option<std::sync::Arc<m4a::SoundBank>>,
+    pub sound: Option<saito_audio::AudioBank>,
     /// Draw every frame and play every cue too (`--draw`).
     pub draw: bool,
 }

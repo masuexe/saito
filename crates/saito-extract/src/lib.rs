@@ -119,12 +119,30 @@ impl RomSet {
     }
 }
 
+/// The cartridge's primary sound bank. Supplemental audio stays separate.
+pub enum SoundBank {
+    M4a(m4a::SoundBank),
+    Sdat(sdat::SoundBank),
+}
+
+impl SoundBank {
+    fn song_ids(&self) -> std::collections::BTreeSet<u16> {
+        fn present<T>(songs: &[Option<T>]) -> std::collections::BTreeSet<u16> {
+            songs.iter().enumerate().filter_map(|(i, s)| s.as_ref().map(|_| i as u16)).collect()
+        }
+        match self {
+            Self::M4a(b) => present(&b.songs),
+            Self::Sdat(b) => present(&b.songs),
+        }
+    }
+}
+
 /// A game's assets, extracted from its ROMs ([`Recipe::extract`]), in memory: nothing is written anywhere.
 pub struct Extraction {
     /// The game's id (`exe6`).
     pub game: String,
     pub graphics: saito_assets::Bundle,
-    pub sound: m4a::SoundBank,
+    pub sound: SoundBank,
     /// Optional EXE5DS NitroComposer (`SDAT`) battle music bank extracted when
     /// an EXE5DS `.nds` ROM is configured alongside GBA EXE5.
     pub ds_sound: Option<sdat::SoundBank>,
@@ -238,13 +256,9 @@ impl Extraction {
             .iter()
             .filter(|s| !self.names.sprites.contains_key(&(s.category, s.index)))
             .map(|s| format!("sprite/{}", self.names.sprite(s.category, s.index)));
-        let songs = self
-            .sound
-            .songs
-            .iter()
-            .enumerate()
-            .filter(|(id, s)| s.is_some() && !self.names.songs.contains_key(&(*id as u16)))
-            .map(|(id, _)| format!("sound/{}", self.names.song(id as u16)));
+        let songs = self.sound.song_ids().into_iter()
+            .filter(|id| !self.names.songs.contains_key(id))
+            .map(|id| format!("sound/{}", self.names.song(id)));
         let backgrounds = self
             .graphics
             .backgrounds

@@ -267,6 +267,7 @@ impl Driver {
             *t = Track::default();
         }
         self.tracks[0].active = true;
+        self.tracks[0].pc = song.archive_entry.unwrap_or(0);
         self.tracks[0].priority = song.channel_priority;
     }
 
@@ -947,6 +948,12 @@ impl Driver {
             note_def.release = r;
         }
 
+        // SSAR one-shots commonly use a zero gate, immediately followed by
+        // an end command. The PCM channel runs to its natural sample end.
+        // A looping wave or PSG has no such end and still needs a gate.
+        let one_shot = dur_seq_ticks == 0
+            && matches!(note_def.kind, NoteKind::Pcm { swar_slot, swav_id }
+                if self.bank.wave(inst_bank, swar_slot, swav_id).is_some_and(|wave| !wave.looped));
         let eff_tempo = (((self.tempo as u32) * (self.tempo_ratio as u32)) >> 8).max(1);
         let dur_driver_ticks = if dur_seq_ticks > 0 {
             ((dur_seq_ticks as u64 * 240) / eff_tempo as u64).max(1) as i32
@@ -978,7 +985,7 @@ impl Driver {
             note_key: effective_key,
             velocity: vel & 0x7F,
             duration: dur_seq_ticks.max(1),
-            auto_release: !tr.tie,
+            auto_release: !tr.tie && !one_shot,
             bank_id: self.bank_id,
             note: note_def,
             pos: 0.0,
@@ -1178,7 +1185,8 @@ mod tests {
         let sseq = vec![0xE1, 144, 0, 0x81, 0, 0xD4, 0, 60, 100, 24, 0xFC];
         let bank = Arc::new(SoundBank {
             songs: vec![Some(crate::bank::Song {
-                data: sseq,
+                data: sseq.into(),
+                archive_entry: None,
                 bank: 0,
                 volume: 100,
                 channel_priority: 64,

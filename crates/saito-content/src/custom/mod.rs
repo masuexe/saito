@@ -21,43 +21,13 @@ use saito_content_api::{AssetIndex, SpriteNumber, keys, packs};
 /// `sound` and their index `index`, each at a number of its own past theirs, under its name (one the ROMs have too is
 /// the custom one's now). An error names the asset and what is wrong with it: its file isn't there or isn't what its
 /// kind takes.
-pub fn add(c: &saito_battle::Content, graphics: &mut Bundle, sound: &mut m4a::SoundBank, index: &mut AssetIndex) -> Result<(), String> {
+pub fn add(c: &saito_battle::Content, graphics: &mut Bundle, sound: &mut saito_extract::SoundBank, index: &mut AssetIndex) -> Result<(), String> {
     let dirs = &c.scripts.dirs.0;
-    // (A custom song plays on a ROM song's instruments: the ROMs' sounds, before any custom one is added.)
-    let rom_sounds = index.sounds.clone();
-    for (name, def) in &c.custom_assets.sounds {
-        let at = format!("{}: sound {name:?}", def.source);
-        let like = rom_sounds
-            .get(&def.voices)
-            .and_then(|&n| sound.song(m4a::SongId(n)))
-            .cloned()
-            .ok_or_else(|| format!("{at}: its `voices`, {:?}, is no song the ROMs have", def.voices))?;
-        let max_tracks = sound.players.get(usize::from(like.player.0)).map_or(0, |p| usize::from(p.max_tracks));
-        let mut song = read(dirs, &def.file).and_then(|bytes| song::song(&bytes, &like, max_tracks)).map_err(|e| format!("{at}: {}: {e}", def.file))?;
-        // Its own instruments: a copy of the voicegroup, those programs its recordings (a program past the
-        // voicegroup's end gets silent ones before it).
-        if !def.instruments.is_empty() {
-            let mut group = sound.voicegroups[usize::from(like.voicegroup.0)].clone();
-            for (&program, inst) in &def.instruments {
-                let made = read(dirs, &inst.file).and_then(|bytes| song::sample(&bytes, inst)).map_err(|e| format!("{at}: instrument {program}: {}: {e}", inst.file))?;
-                let id = m4a::bank::SampleId(u16::try_from(sound.samples.len()).map_err(|_| format!("{at}: a game has at most 65536 samples"))?);
-                sound.samples.push(made);
-                let p = usize::from(program);
-                if group.voices.len() <= p {
-                    let silent = m4a::bank::Voice { kind: m4a::bank::VoiceKind::Silent, key: 60, pan: None, length: 0, envelope: Default::default() };
-                    group.voices.resize(p + 1, silent);
-                }
-                group.voices[p] = song::voice(id, inst);
-            }
-            song.voicegroup = m4a::bank::VoicegroupId(u16::try_from(sound.voicegroups.len()).map_err(|_| format!("{at}: a game has at most 65536 voicegroups"))?);
-            sound.voicegroups.push(group);
-        }
-        let n = u16::try_from(sound.songs.len()).map_err(|_| format!("{at}: a game has at most 65536 songs"))?;
-        sound.songs.push(Some(song));
-        index.sounds.insert(name.clone(), n);
-    }
     if !c.custom_assets.sounds.is_empty() {
-        sound.validate().map_err(|e| format!("the sound with the content's songs: {e}"))?;
+        let saito_extract::SoundBank::M4a(bank) = sound else {
+            return Err("custom MIDI songs require a GBA M4A instrument bank".into());
+        };
+        add_songs(c, bank, index)?;
     }
     for (name, def) in &c.custom_assets.backgrounds {
         let at = format!("{}: background {name:?}", def.source);
@@ -94,6 +64,44 @@ pub fn add(c: &saito_battle::Content, graphics: &mut Bundle, sound: &mut m4a::So
         };
     }
     Ok(())
+}
+
+fn add_songs(c: &saito_battle::Content, sound: &mut m4a::SoundBank, index: &mut AssetIndex) -> Result<(), String> {
+    let dirs = &c.scripts.dirs.0;
+    // (A custom song plays on a ROM song's instruments: the ROMs' sounds, before any custom one is added.)
+    let rom_sounds = index.sounds.clone();
+    for (name, def) in &c.custom_assets.sounds {
+        let at = format!("{}: sound {name:?}", def.source);
+        let like = rom_sounds
+            .get(&def.voices)
+            .and_then(|&n| sound.song(m4a::SongId(n)))
+            .cloned()
+            .ok_or_else(|| format!("{at}: its `voices`, {:?}, is no song the ROMs have", def.voices))?;
+        let max_tracks = sound.players.get(usize::from(like.player.0)).map_or(0, |p| usize::from(p.max_tracks));
+        let mut song = read(dirs, &def.file).and_then(|bytes| song::song(&bytes, &like, max_tracks)).map_err(|e| format!("{at}: {}: {e}", def.file))?;
+        // Its own instruments: a copy of the voicegroup, those programs its recordings (a program past the
+        // voicegroup's end gets silent ones before it).
+        if !def.instruments.is_empty() {
+            let mut group = sound.voicegroups[usize::from(like.voicegroup.0)].clone();
+            for (&program, inst) in &def.instruments {
+                let made = read(dirs, &inst.file).and_then(|bytes| song::sample(&bytes, inst)).map_err(|e| format!("{at}: instrument {program}: {}: {e}", inst.file))?;
+                let id = m4a::bank::SampleId(u16::try_from(sound.samples.len()).map_err(|_| format!("{at}: a game has at most 65536 samples"))?);
+                sound.samples.push(made);
+                let p = usize::from(program);
+                if group.voices.len() <= p {
+                    let silent = m4a::bank::Voice { kind: m4a::bank::VoiceKind::Silent, key: 60, pan: None, length: 0, envelope: Default::default() };
+                    group.voices.resize(p + 1, silent);
+                }
+                group.voices[p] = song::voice(id, inst);
+            }
+            song.voicegroup = m4a::bank::VoicegroupId(u16::try_from(sound.voicegroups.len()).map_err(|_| format!("{at}: a game has at most 65536 voicegroups"))?);
+            sound.voicegroups.push(group);
+        }
+        let n = u16::try_from(sound.songs.len()).map_err(|_| format!("{at}: a game has at most 65536 songs"))?;
+        sound.songs.push(Some(song));
+        index.sounds.insert(name.clone(), n);
+    }
+    sound.validate().map_err(|e| format!("the sound with the content's songs: {e}"))
 }
 
 /// File `file` of the content's packs (`exe6:backgrounds/my_stage.png`), read.
@@ -148,7 +156,7 @@ mod tests {
         let mut graphics = Bundle { backgrounds: vec![Some(Background::default()), None], ..Default::default() };
         let mut index = AssetIndex::default();
         index.backgrounds.insert("comp".into(), 0);
-        add(&c, &mut graphics, &mut sound(), &mut index).unwrap();
+        add(&c, &mut graphics, &mut saito_extract::SoundBank::M4a(sound()), &mut index).unwrap();
         assert_eq!(index.backgrounds["sky"], 2, "past the ROMs' numbers, holes too");
         assert_eq!(graphics.background(2).map(|b| (b.map_width, b.first_tile)), Some((2, BACKGROUND_FIRST_TILE)));
         // A name the ROMs have: the custom one's now, the ROMs' picture kept for their other name.
@@ -156,12 +164,12 @@ mod tests {
         let mut index = AssetIndex::default();
         index.backgrounds.insert("sky".into(), 0);
         index.backgrounds.insert("sky-alt".into(), 0);
-        add(&c, &mut graphics, &mut sound(), &mut index).unwrap();
+        add(&c, &mut graphics, &mut saito_extract::SoundBank::M4a(sound()), &mut index).unwrap();
         assert_eq!((index.backgrounds["sky"], index.backgrounds["sky-alt"]), (1, 0));
         assert_eq!(graphics.background(0), Some(&Background::default()));
         // A file that isn't there.
         c.custom_assets.backgrounds.get_mut("sky").unwrap().file = "g:backgrounds/gone.png".into();
-        let e = add(&c, &mut Bundle::default(), &mut sound(), &mut AssetIndex::default()).unwrap_err();
+        let e = add(&c, &mut Bundle::default(), &mut saito_extract::SoundBank::M4a(sound()), &mut AssetIndex::default()).unwrap_err();
         assert!(e.starts_with("g/backgrounds.toml: background \"sky\": g:backgrounds/gone.png: "), "{e}");
         std::fs::remove_dir_all(&dir).unwrap();
     }

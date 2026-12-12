@@ -11,7 +11,8 @@ fn word(bytes: &[u8], offset: usize) -> Option<u32> {
 }
 
 impl NitroFs<'_> {
-    pub(crate) fn overlay(&self, id: u32) -> Option<(Vec<u8>, u32)> {
+    /// Decompress one ARM9 overlay and return its bytes and RAM load address.
+    pub fn overlay(&self, id: u32) -> Option<(Vec<u8>, u32)> {
         let offset = word(self.rom, 0x50)? as usize;
         let len = word(self.rom, 0x54)? as usize;
         let table = self.rom.get(offset..)?.get(..len)?;

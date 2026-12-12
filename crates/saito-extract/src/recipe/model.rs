@@ -39,6 +39,8 @@ pub(crate) struct Extracted {
 /// Which ROM the sound bank is read from, and which ROMs are versions of it
 /// (§3.8).
 pub(crate) struct SoundPlan {
+    pub sdat: Option<String>,
+    pub ssar_from: Option<u16>,
     pub from: (String, Arc<Rom>),
     pub base_version: String,
     pub versions: Vec<(String, (String, Arc<Rom>))>,
@@ -414,6 +416,8 @@ fn asset_names(v: &Value, path: &str) -> R<AssetNames> {
 fn sound_plan(v: &Value, path: &str) -> R<SoundPlan> {
     let mut f = Fields::new(v, path)?;
     let from = f.take("from")?.map(|(v, p)| rom(&v, &p)).transpose()?.ok_or_else(|| format!("{path}.from: missing"))?;
+    let sdat = f.take("sdat")?.map(|(v, p)| string(&v, &p)).transpose()?;
+    let ssar_from = f.take("ssar_from")?.map(|(v, p)| int::<u16>(&v, &p)).transpose()?;
     let mut base_version = String::new();
     f.set("base_version", &mut base_version, string)?;
     let mut versions = Vec::new();
@@ -430,7 +434,13 @@ fn sound_plan(v: &Value, path: &str) -> R<SoundPlan> {
     if !versions.is_empty() && base_version.is_empty() {
         return Err(format!("{path}.base_version: versions of the sound need the base's name"));
     }
-    Ok(SoundPlan { from, base_version, versions })
+    if sdat.is_some() && (!versions.is_empty() || !base_version.is_empty()) {
+        return Err(format!("{path}.sdat: incompatible with GBA sound versions"));
+    }
+    if ssar_from.is_some() && sdat.is_none() {
+        return Err(format!("{path}.ssar_from: needs an SDAT path"));
+    }
+    Ok(SoundPlan { from, base_version, versions, sdat, ssar_from })
 }
 
 /// The graphics.

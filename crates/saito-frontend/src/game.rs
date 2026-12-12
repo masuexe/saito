@@ -84,7 +84,7 @@ pub struct Game {
     /// every language they have ([`Game::graphics`] takes one).
     pub graphics: Arc<Bundle>,
     /// Its sound, extracted from its ROMs.
-    pub sound: Arc<m4a::SoundBank>,
+    pub sound: saito_audio::AudioBank,
     /// Optional EXE5DS NitroComposer (`SDAT`) battle music bank extracted when
     /// an EXE5DS `.nds` ROM is configured.
     pub ds_sound: Option<Arc<sdat::SoundBank>>,
@@ -313,7 +313,10 @@ impl ContentLoaded {
             content: Arc::new(content),
             dir,
             graphics: Arc::new(graphics),
-            sound: Arc::new(sound),
+            sound: match sound {
+                saito_extract::SoundBank::M4a(bank) => Arc::new(bank).into(),
+                saito_extract::SoundBank::Sdat(bank) => Arc::new(bank).into(),
+            },
             ds_sound: ds_sound.map(Arc::new),
             ds_voices: ds_voices.map(Arc::new),
             numbers: Arc::new(numbers),
@@ -410,7 +413,7 @@ impl Graphics {
 
 /// A game's sound: its bank, and the content's songs in it.
 pub struct Sound {
-    pub bank: Arc<m4a::SoundBank>,
+    pub bank: saito_audio::AudioBank,
     /// Optional EXE5DS NitroComposer (`SDAT`) battle music bank.
     pub ds_bank: Option<Arc<sdat::SoundBank>>,
     /// Optional EXE5DS `SSAR` battle voice bank.
@@ -429,7 +432,7 @@ impl Sound {
     pub fn parts(&self, content: &Content, theme: Option<&saito_audio::Theme>) -> crate::preload::SoundParts {
         match theme {
             Some(theme) => saito_audio::with_theme([self.bank.clone()], &self.songs, &content.battle_music(), theme),
-            None => (vec![self.bank.clone().into()], self.songs.clone()),
+            None => (vec![self.bank.clone()], self.songs.clone()),
         }
     }
 }
@@ -558,11 +561,11 @@ impl Loaded {
 
         let builtin = saito_extract::gba_bgm_tracks(game);
         for entry in builtin {
-            if let Some(song_data) = sound.bank.song(saito_audio::m4a::SongId(entry.song_id)) {
+            if let Some(loops) = sound.bank.is_looping(entry.song_id) {
                 let is_battle_theme = saito_extract::gba_bgm_is_battle_theme(game, entry.key);
                 // Respect both catalog metadata and actual extracted sequence loop structure
                 // (custom/test banks without Goto still treat declared battle themes as looping).
-                let looping = entry.looping && (is_battle_theme || song_data.is_looping());
+                let looping = entry.looping && (is_battle_theme || loops);
                 out.push(CatalogTrack {
                     song: entry.key.to_string(),
                     looping,
@@ -576,7 +579,7 @@ impl Loaded {
         if builtin.is_empty() {
             for theme_key in content_themes {
                 if let Some(id) = self.game.index.number(saito_content_api::AssetKind::Sound, theme_key)
-                    && sound.bank.song(saito_audio::m4a::SongId(id)).is_some()
+                    && sound.bank.has_song(id)
                 {
                     out.push(CatalogTrack {
                         song: theme_key.clone(),
@@ -618,15 +621,15 @@ impl Loaded {
             return Some((saito_audio::Theme::sdat(ds_bank, entry.seq_id), looping));
         }
         if let Some(entry) = saito_extract::gba_bgm_track(&self.game.name, song) {
-            let song_data = sound.bank.song(saito_audio::m4a::SongId(entry.song_id))?;
+            let loops = sound.bank.is_looping(entry.song_id)?;
             let is_battle_theme = saito_extract::gba_bgm_is_battle_theme(&self.game.name, entry.key);
-            let looping = entry.looping && (is_battle_theme || song_data.is_looping());
-            return Some((saito_audio::Theme::m4a(sound.bank.clone(), entry.song_id), looping));
+            let looping = entry.looping && (is_battle_theme || loops);
+            return Some((saito_audio::Theme { bank: sound.bank.clone(), song: entry.song_id }, looping));
         }
         if self.game.content.battle_themes().iter().any(|t| t == song) {
             let id = self.game.index.number(saito_content_api::AssetKind::Sound, song)?;
-            sound.bank.song(saito_audio::m4a::SongId(id))?;
-            return Some((saito_audio::Theme::m4a(sound.bank.clone(), id), true));
+            sound.bank.has_song(id).then_some(())?;
+            return Some((saito_audio::Theme { bank: sound.bank.clone(), song: id }, true));
         }
         None
     }
@@ -672,15 +675,14 @@ impl Loaded {
             // (By its name in the game's assets: a theme is presentation, which no module need name.)
             let song = self.game.index.number(saito_content_api::AssetKind::Sound, song)?;
             let bank = self.sound.as_ref()?.bank.clone();
-            return Some(saito_audio::Theme::m4a(bank, song));
+            return Some(saito_audio::Theme { bank, song });
         }
         if let Some(entry) = saito_extract::gba_bgm_track(&self.game.name, song)
             && entry.looping
         {
             let bank = self.sound.as_ref()?.bank.clone();
-            let song_data = bank.song(saito_audio::m4a::SongId(entry.song_id))?;
-            if song_data.is_looping() {
-                return Some(saito_audio::Theme::m4a(bank, entry.song_id));
+            if bank.is_looping(entry.song_id)? {
+                return Some(saito_audio::Theme { bank, song: entry.song_id });
             }
         }
         None

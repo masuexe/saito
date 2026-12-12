@@ -5,11 +5,14 @@
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SongId(pub u16);
 
-/// One parsed `SSEQ` song record from an SDAT archive.
+/// One standalone sequence (SSEQ) or sequence archive entry (SSAR).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Song {
-    /// Raw SSEQ bytecode stream (starting after the `DATA` header offset).
-    pub data: Vec<u8>,
+    /// Bytecode relative to the DATA block's sequence origin. SSAR entries
+    /// can jump and call across entries, so they share the entire stream.
+    pub data: std::sync::Arc<[u8]>,
+    /// Starting PC for a sound effect in a shared sequence archive.
+    pub archive_entry: Option<usize>,
     /// Index of the instrument bank (`SBNK`) inside [`SoundBank::banks`].
     pub bank: u16,
     /// Sequence master volume from SDAT `INFO` (`0..=127`).
@@ -26,6 +29,10 @@ impl Song {
     /// Whether this SSEQ bytecode contains an infinite loop marker (`0xD4 0x00`)
     /// or a backward unconditional jump (`0x94` targeting an earlier offset).
     pub fn is_looping(&self) -> bool {
+        if self.archive_entry.is_some() {
+            // Adjacent sound effects may contain unrelated jumps.
+            return false;
+        }
         let d = &self.data;
         if d.windows(2).any(|w| w == [0xD4, 0x00]) {
             return true;

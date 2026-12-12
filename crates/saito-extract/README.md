@@ -24,7 +24,7 @@ let roms = RomSource::from_env()?; // $SAITO_ROMS, else the Legacy Collection wh
 let (_content, assets) = saito_content::load::extract(std::path::Path::new("content"), "exe6", &roms)?;
 
 let graphics = &assets.graphics; // a saito_assets::Bundle
-let sound = &assets.sound; // an m4a::SoundBank
+let sound = &assets.sound; // SoundBank::M4a (GBA) or SoundBank::Sdat (DS)
 let index = &assets.index; // every asset by name, with its number in the two
 # Ok(())
 # }
