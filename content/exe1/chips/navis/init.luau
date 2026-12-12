@@ -3,7 +3,7 @@
 --   - `Roll` (`0x0A0`, code R): `Dim1E_Roll` (`0x0809A28C`) + `Act30_RollSummon` (`0x08067BAC`) + `Eff32_RollHeart` (`0x08080094`).
 --     60/80/100 Null melee hit at frame 100 of slap barrage + 30/50/80 HP heal (`Roll_HealTable = [30, 50, 80]`).
 --   - `GutsMan` (`0x0A3`, code G): `Dim07_GutsMan` (`0x08098AC0`) + `Act19_GutsManSummon` (`0x080603B4`) + `Atk0E_GutsWave` (`0x08070800`).
---     Cracks all solid enemy panels + 3 rows of marching 40/70/100 Null shockwaves (`1` column per `15`f, `32`f lifetime).
+--     Cracks solid enemy panels and sends three 40/70/100 Null waves from the front line.
 
 local dimming_chips = require("@exelib/dimming")
 local collision = require("../rules/collision")
@@ -30,14 +30,6 @@ local slap_spark_fx = new.effect { id = "roll-slap-spark", sprite = HIT_SPARK_SP
 
 local function find_opponent(side: number): Object?
     return battle.player(1 - side)
-end
-
-local function is_panel_solid(x: number, y: number): boolean
-    local p = field.panel(x, y)
-    if not p then
-        return false
-    end
-    return p.kind ~= "broken" and p.kind ~= "missing"
 end
 
 -- Roll controller (`Act30_RollSummon` `0x08067BAC` + `Dim1E_Roll` `0x0809A28C` + `Eff32_RollHeart` `0x08080094`):
@@ -263,6 +255,19 @@ local roll_ctrl = new.kind {
     },
 }
 
+-- Dim07 searches from the opposite edge for the frontmost solid panel
+-- owned by the user on this row (AREE 0x080013E4, AREJ 0x080013D4).
+local function guts_column(user: Object): number
+    for col = 6, 1, -1 do
+        local x = if user.alliance == 0 then col else 7 - col
+        local p = field.panel(x, user.panel_y)
+        if p and p.alliance == user.alliance and field.solid(x, user.panel_y) then
+            return x
+        end
+    end
+    return user.panel_x
+end
+
 -- GutsMan controller (`Act19_GutsManSummon` `0x080603B4` + `Dim07_GutsMan` `0x08098AC0`):
 --   Phase 0: `anim 2` (8f warp-in) -> `anim 0` (45f idle pose)
 --   Phase 1: `anim 3` (`49`f slam; keyframe `0x01` impact at frame `26` -> shake 100f, crack enemy panels, SFX 0x7E,
@@ -287,9 +292,9 @@ local guts_ctrl = new.kind {
             local facing = if me.alliance == 0 then 1 else -1
             if me.phase_init == 0 then
                 local user = st.user
-                local hx, hy = if me.alliance == 0 then 2 else 5, 2
+                local hx, hy = if me.alliance == 0 then 3 else 4, 2
                 if user and user.active then
-                    hx, hy = user.panel_x, user.panel_y
+                    hx, hy = guts_column(user), user.panel_y
                     dimming.hide_user(user)
                 end
                 me.sprite:load(GUTSMAN_SPRITE)
@@ -329,13 +334,13 @@ local guts_ctrl = new.kind {
                 -- anim 3 (49f slam windup); keyframe 0x01 fist impact at frame 26 (`0x080604C2`)
                 if me.timer == 26 then
                     local front_x = me.panel_x + facing
-                    if front_x >= 1 and front_x <= 6 and is_panel_solid(front_x, me.panel_y) then
+                    if field.valid(front_x, me.panel_y) and field.solid(front_x, me.panel_y) then
                         battle.shake_camera(2, 100)
                         battle.play_sound(SMASH_SOUND)
                         for y = 1, 3 do
                             for x = 1, 6 do
                                 local p = field.panel(x, y)
-                                if p and p.alliance ~= me.alliance and is_panel_solid(x, y) then
+                                if p and p.alliance ~= me.alliance then
                                     field.crack(x, y)
                                 end
                             end

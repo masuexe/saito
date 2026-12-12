@@ -1703,6 +1703,97 @@ fn exe1_navi_chip_flip_polarity_and_user_hiding() {
 }
 
 #[test]
+fn exe1_gutsman_slams_from_the_frontmost_owned_floor_and_cracks_by_ownership() {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    let roles = content.rules().panels.roles;
+    for side in 0..=1 {
+        let col = |x: u8| if side == 0 { x } else { 7 - x };
+        for (chip, stolen, hole, front, damage) in [
+            ("gutsman", false, None, 3, 40),
+            ("gutsman", false, Some(4), 3, 0),
+            ("gutsman2", false, Some(3), 2, 0),
+            ("gutsman2", true, None, 4, 70),
+            ("gutsman3", true, Some(4), 3, 0),
+        ] {
+            let mut b = start_fight_with_chip_on_side(&content, &base, &base, chip, side);
+            let target = b.player(1 - side as u8).unwrap();
+            let hp = b.objects.get(target).hp;
+            if stolen {
+                // Two panels of the same column have changed hands.
+                for y in 2..=3 {
+                    b.set_panel_alliance(col(4), y, side as u8);
+                }
+            }
+            if let Some(x) = hole {
+                assert!(b.break_empty_panel(col(x), 2));
+            }
+            let mut summon = None;
+            let mut first_wave = None;
+            let mut smashes = 0;
+            fight_tick_on_side(&mut b, side, keys::A);
+            for _ in 0..450 {
+                fight_tick(&mut b, 0);
+                if let Some(&r) = visible_sprites(&b, "gutsman").first() {
+                    summon = Some(b.objects.get(r).panel.x);
+                }
+                if let Some(&r) = visible_sprites(&b, "guts-wave").first() {
+                    first_wave.get_or_insert(b.objects.get(r).panel.x);
+                }
+                smashes += usize::from(played(&b, "gutsman-smash"));
+            }
+            assert_eq!(smashes, usize::from(hole.is_none()), "{chip} side {side}, hole {hole:?}");
+            assert_eq!(summon, Some(col(front)), "{chip} side {side}, hole {hole:?}");
+            assert_eq!(first_wave, hole.is_none().then_some(col(front + 1)));
+            assert_eq!(hp - b.objects.get(target).hp, damage);
+            for x in 1..=6 {
+                for y in 1..=3 {
+                    let p = b.field.panel(col(x), y).unwrap();
+                    let expected = if Some(x) == hole && y == 2 {
+                        roles.broken
+                    } else if hole.is_none() && x >= 4 && !(stolen && x == 4 && y >= 2) {
+                        roles.cracked
+                    } else {
+                        roles.normal
+                    };
+                    assert_eq!(p.kind, expected, "{chip} side {side}, panel ({x},{y})");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn exe1_gutsman_waves_cross_holes_after_the_slam_and_break_empty_cracks() {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    let roles = content.rules().panels.roles;
+    for side in 0..=1 {
+        let col = |x: u8| if side == 0 { x } else { 7 - x };
+        let mut b = start_fight_with_chip_on_side(&content, &base, &base, "gutsman3", side);
+        let target = b.player(1 - side as u8).unwrap();
+        let hp = b.objects.get(target).hp;
+        fight_tick_on_side(&mut b, 1 - side, keys::UP);
+        for _ in 0..15 {
+            fight_tick(&mut b, 0);
+        }
+        assert_eq!(b.objects.get(target).panel.y, 1);
+        assert!(b.break_empty_panel(col(4), 1));
+        assert!(b.crack_panel(col(5), 1));
+        assert!(b.crack_panel(col(5), 3));
+        fight_tick_on_side(&mut b, side, keys::A);
+        for _ in 0..450 {
+            fight_tick(&mut b, 0);
+        }
+        assert_eq!(b.field.panel(col(4), 1).unwrap().kind, roles.broken);
+        assert_eq!(b.field.panel(col(5), 1).unwrap().kind, roles.cracked);
+        assert_eq!(b.field.panel(col(5), 3).unwrap().kind, roles.broken);
+        assert_eq!(b.field.panel(col(6), 1).unwrap().kind, roles.cracked);
+        assert_eq!(b.objects.get(target).hp, hp - 100, "target behind a hole on side {side}");
+    }
+}
+
+#[test]
 fn exe1_cracked_panels_break_on_step_off_and_broken_panels_mend_after_900f() {
     let content = exe1();
     let builds = Builds::of(&content, "exe1").unwrap();

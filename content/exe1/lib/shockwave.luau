@@ -13,7 +13,8 @@ type State = { delay: number, guts: boolean, hit: boolean }
 
 local kind: Kind
 local function spawn(side: number, x: number, y: number, damage: number, delay: number, guts: boolean)
-    if not field.valid(x, y) or not field.solid(x, y) then
+    -- Sub 0 bypasses both floor checks (AREE 0x08070844 and 0x08070974).
+    if not field.valid(x, y) or (not guts and not field.solid(x, y)) then
         return
     end
     local wave = battle.spawn(kind, Vec3.zero)
@@ -82,8 +83,8 @@ kind = new.kind {
         if me.timer == s.delay then
             spawn(me.alliance, me.panel_x + me.facing, me.panel_y, me.damage, s.delay, s.guts)
         end
-        -- The chip waves retire on animation cue 1. Keep GutsMan's full animation.
-        if me.timer >= (if s.guts then 32 else 24) then
+        -- All variants retire on cue 1 before the end of the animation.
+        if me.timer >= 24 then
             me:destroy()
         else
             me.sprite:step()
