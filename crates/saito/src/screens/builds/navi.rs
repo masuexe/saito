@@ -34,7 +34,7 @@
 //! (`navi-pick`): a navi chosen in it, a tap on the shade or Back shuts it, the focus back on the card. The selector's
 //! rows are one to a row there too, their names whole, scrolling in the room the panel has.
 
-use crate::builds::overview::{ability_list, bug_line, items, source, stat_line, stat_name};
+use crate::builds::overview::{ability_list, bug_line, items, overview_stats, source, stat_line, stat_name};
 use crate::builds::{cards, grid};
 use crate::screens::builds::editor::{self, Draft, Tab};
 use crate::shell::Shell;
@@ -42,7 +42,6 @@ use saito_battle::Content;
 use saito_battle::content::{Element, PlayerFact};
 use saito_content_api::{EntryHandle, FormHandle, NaviHandle, Registry};
 use saito_match::Wrong;
-use saito_match::build::{Overview, Stat};
 use saito_match::check::Problem;
 use saito_match::facts;
 use saito_match::ruleset::Item;
@@ -233,23 +232,12 @@ impl Tab for Navi {
                     weapons.push(StatLine { label: say.invoke_b_button(), value: source(words, bb).into(), added: Default::default() });
                 }
                 if let Some(bs) = &o.back_special {
-                    weapons.push(StatLine { label: say.invoke_back_special(), value: source(words, bs).into(), added: Default::default() });
+                    let label = if content.rules().effects.extra_buttons { "Y".into() } else { say.invoke_back_special() };
+                    weapons.push(StatLine { label, value: source(words, bs).into(), added: Default::default() });
                 }
             }
             view.set_weapons(ModelRc::new(VecModel::from(weapons)));
-            let overview_stats: Vec<StatLine> = match &overview {
-                Some(o) => {
-                    let line = |stat: Stat, megabytes: bool| StatLine {
-                        value: if megabytes { say.invoke_megabytes(stat.value) } else { stat.value.to_string().into() },
-                        ..stat_line(String::new(), stat)
-                    };
-                    let Overview { hp, attack, rapid, charge, custom, mega, giga, regular_memory, .. } = *o;
-                    let named = o.stats.iter().map(|s| StatLine { label: stat_name(words, s).into(), ..line(s.stat, false) });
-                    [hp, attack, rapid, charge, custom, mega, giga].map(|s| line(s, false)).into_iter().chain([line(regular_memory, true)]).chain(named).collect()
-                }
-                None => vec![StatLine::default(); 8],
-            };
-            view.set_overview_stats(ModelRc::new(VecModel::from(overview_stats)));
+            view.set_overview_stats(ModelRc::new(VecModel::from(overview_stats(words, overview.as_ref()))));
             let overview_abilities: Vec<String> = overview.as_ref().map_or_else(Vec::new, |o| ability_list(words, &o.abilities));
             view.set_overview_abilities(items(overview_abilities));
             let overview_bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();

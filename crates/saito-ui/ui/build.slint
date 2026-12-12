@@ -1104,7 +1104,7 @@ export component BuildOverview inherits Rectangle {
     // The stats: on the narrow sheet two columns of four (the game's rules' own two to a row under them), on a
     // phone's and the wide sheet a column, the wide sheet's under STATS.
     property <int> more-stats: max(0, root.build.stats.length - 8);
-    property <int> stat-rows: root.narrow && !root.single ? 4 + ceil(root.more-stats / 2) : 8 + root.more-stats;
+    property <int> stat-rows: root.narrow && !root.single ? 4 + ceil(root.more-stats / 2) : root.build.stats.length;
     property <length> stats-top: root.forms-height + (root.narrow ? 0px : 32px);
     // The parts under the stats, each its name and its words, as tall as they wrap to: on the narrow sheet the name
     // at the words' left and 6 under them, on the wide sheet a title over them 10 under what is above.

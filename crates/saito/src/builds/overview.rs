@@ -291,6 +291,30 @@ fn sheet_random(words: &Words, label: &str, name: &str, side: &Side, rank: saito
     }
 }
 
+/// The early games put Navi chips in the second count and have neither
+/// a Giga class nor a Regular chip memory budget.
+pub fn navi_chip_limit(game: &str) -> bool {
+    let caps = saito_match::capabilities::for_game(game);
+    caps.flat_standard_copy_limit && !caps.regular_mb_limit && caps.default_giga_copies == 0
+}
+
+/// The same stats in the build sheet and on the editor's Navi tab.
+pub fn overview_stats(words: &Words, overview: Option<&Overview>) -> Vec<StatLine> {
+    let early = navi_chip_limit(&words.kit.game);
+    let Some(o) = overview else { return vec![StatLine::default(); if early { 6 } else { 8 }] };
+    let line = |s: Stat| stat_line(String::new(), s);
+    let mut stats = [o.hp, o.attack, o.rapid, o.charge, o.custom].map(line).to_vec();
+    if early {
+        stats.push(stat_line(words.names.text(build::STATS_TABLE, "navi_chips").unwrap_or_default(), o.mega));
+    } else {
+        let say = words.ui.global::<saito_ui::BuildWords>();
+        let memory = StatLine { value: say.invoke_megabytes(o.regular_memory.value), ..line(o.regular_memory) };
+        stats.extend([line(o.mega), line(o.giga), memory]);
+    }
+    stats.extend(o.stats.iter().map(|s| stat_line(stat_name(words, s), s.stat)));
+    stats
+}
+
 /// [`sheet`], of a build already checked.
 pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &mut Checked, hd: bool) -> BuildSheet {
     let (kit, names) = (words.kit, words.names);
@@ -299,16 +323,7 @@ pub fn sheet_of(words: &Words, label: &str, name: &str, side: &Side, checked: &m
     let folder = side.folder(content);
     let overview = checked.overview(content, side);
     let say = words.ui.global::<saito_ui::BuildWords>();
-    let stats: Vec<StatLine> = match &overview {
-        Some(o) => {
-            let line = |stat: Stat, megabytes: bool| StatLine { value: if megabytes { say.invoke_megabytes(stat.value) } else { stat.value.to_string().into() }, ..stat_line(String::new(), stat) };
-            let Overview { hp, attack, rapid, charge, custom, mega, giga, regular_memory, .. } = *o;
-            let named = o.stats.iter().map(|s| StatLine { label: stat_name(words, s).into(), ..line(s.stat, false) });
-            [hp, attack, rapid, charge, custom, mega, giga].map(|s| line(s, false)).into_iter().chain([line(regular_memory, true)]).chain(named).collect()
-        }
-        // (The round doesn't start: nothing is known of its numbers.)
-        None => vec![StatLine::default(); 8],
-    };
+    let stats = overview_stats(words, overview.as_ref());
     let abilities: Vec<String> = overview.as_ref().map_or_else(Vec::new, |o| ability_list(words, &o.abilities));
     let bugs: Vec<String> = overview.iter().flat_map(|o| o.bugs.iter()).map(|b| bug_line(words, b)).collect();
     // The build's forms (the user: "is there a way to fit selected crosses and souls and beast form into the stats

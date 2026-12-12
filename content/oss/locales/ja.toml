@@ -40,7 +40,12 @@ rocket-comp = { name = "ロケット" }
 "buster_charge" = "チャージ"
 
 [rulesets]
-unrestricted = "むせいげん"
+"category.folder" = "チップ"
+"preset.unrestricted" = "むせいげん"
+"theirs" = "ホストのルール"
+
+[stats]
+"navi_chips" = "ナビチップ"
 
 [navis.megaman]
 name = "ロックマン"
@@ -539,7 +544,7 @@ description = "チャージして まわり8マスに ゆうばく"
 
 [abilities]
 "charge_shot.star" = "オートチャージ"
-"shield" = "シールド（Y）"
+"shield" = "シールド"
 "lock_on" = "ロックオン（X）"
 "charge_shot.buster" = "チャージショット"
 

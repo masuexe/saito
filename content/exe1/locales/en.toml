@@ -39,7 +39,12 @@ rocket-comp = { name = "Rocket Comp" }
 "buster_charge" = "Buster Charge"
 
 [rulesets]
-unrestricted = "Unrestricted"
+"category.folder" = "Chips"
+"preset.unrestricted" = "Unrestricted"
+"theirs" = "Host Rules"
+
+[stats]
+"navi_chips" = "Navi chips"
 
 [navis.megaman]
 name = "MegaMan"

@@ -39,7 +39,12 @@ rocket-comp = { name = "ロケット" }
 "buster_charge" = "チャージ"
 
 [rulesets]
-unrestricted = "むせいげん"
+"category.folder" = "チップ"
+"preset.unrestricted" = "むせいげん"
+"theirs" = "ホストのルール"
+
+[stats]
+"navi_chips" = "ナビチップ"
 
 [navis.megaman]
 name = "ロックマン"
