@@ -389,6 +389,8 @@ struct StatusSection {
     pierce_ends_flash: bool,
     #[serde(default)]
     paralyze_clears_flash: bool,
+    #[serde(default)]
+    freeze_mash: Option<super::rules::FreezeMash>,
     #[serde(default = "default_true")]
     hit_ends_submerged: bool,
     #[serde(default)]
@@ -533,6 +535,7 @@ impl Stated {
                 navi_status_immune_effect: r.intake.navi_status_immune_effect,
                 pierce_ends_flash: r.intake.pierce_ends_flash,
                 paralyze_clears_flash: r.intake.paralyze_clears_flash,
+                freeze_mash: r.intake.freeze_mash,
                 hit_ends_submerged: r.intake.hit_ends_submerged,
                 direct_damage_judged: r.intake.direct_damage_judged,
                 emotion: r.emotion.clone(),
@@ -618,6 +621,7 @@ impl Stated {
                 navi_status_immune_effect: status.navi_status_immune_effect,
                 pierce_ends_flash: status.pierce_ends_flash,
                 paralyze_clears_flash: status.paralyze_clears_flash,
+                freeze_mash: status.freeze_mash,
                 hit_ends_submerged: status.hit_ends_submerged,
                 direct_damage_judged: status.direct_damage_judged,
             },

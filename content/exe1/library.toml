@@ -138,6 +138,18 @@ mega = [
     "gutsman",
     "gutsman2",
     "gutsman3",
+    "fireman",
+    "fireman2",
+    "fireman3",
+    "iceman",
+    "iceman2",
+    "iceman3",
+    "elecman",
+    "elecman2",
+    "elecman3",
+    "woodman",
+    "woodman2",
+    "woodman3",
 ]
 
 program_advance = [

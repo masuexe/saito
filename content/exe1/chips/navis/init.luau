@@ -5,6 +5,7 @@
 --   - `GutsMan` (`0x0A3`, code G): `Dim07_GutsMan` (`0x08098AC0`) + `Act19_GutsManSummon` (`0x080603B4`) + `Atk0E_GutsWave` (`0x08070800`).
 --     Cracks solid enemy panels and sends three 40/70/100 Null waves from the front line.
 
+local merge = require("@exelib/merge")
 local dimming_chips = require("@exelib/dimming")
 local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
@@ -414,11 +415,16 @@ local function summon(kind: Kind, code: string, rarity: number, damage: number, 
     }
 end
 
-return {
+local classics = {
     roll = summon(roll_ctrl, "R", 2, 60, 30),
     roll2 = summon(roll_ctrl, "R", 3, 80, 50),
     roll3 = summon(roll_ctrl, "R", 4, 100, 80),
     gutsman = summon(guts_ctrl, "G", 2, 40),
     gutsman2 = summon(guts_ctrl, "G", 3, 70),
     gutsman3 = summon(guts_ctrl, "G", 4, 100),
+}
+
+return merge {
+    classics,
+    require("@self/elements"),
 }

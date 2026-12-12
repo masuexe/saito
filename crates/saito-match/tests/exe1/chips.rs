@@ -1,19 +1,19 @@
 //! Real Custom picks and mirrored inputs on an empty arena.
 use super::*;
 
-fn deal(chip: &str, side: usize) -> Battle {
+pub(super) fn deal(chip: &str, side: usize) -> Battle {
     let c = exe1();
     let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
     start_fight_with_chip_on_side(&c, &base, &base, chip, side)
 }
 
-fn advance(b: &mut Battle, side: usize, button: u16, frames: usize) {
+pub(super) fn advance(b: &mut Battle, side: usize, button: u16, frames: usize) {
     for t in 0..frames {
         fight_tick_on_side(b, side, if t == 0 { button } else { 0 });
     }
 }
 
-fn approach(b: &mut Battle) {
+pub(super) fn approach(b: &mut Battle) {
     for t in 0..22 {
         let input = PlayerTick {
             held: if t < 4 { keys::RIGHT } else { 0 },
@@ -431,7 +431,7 @@ fn buster_install_survives_custom_with_every_armor_and_can_be_replaced() {
     }
 }
 
-fn physical(b: &Battle, sprite: &str) -> Vec<saito_battle::object::ObjectRef> {
+pub(super) fn physical(b: &Battle, sprite: &str) -> Vec<saito_battle::object::ObjectRef> {
     visible_sprites(b, sprite)
         .into_iter()
         .filter(|&r| b.objects.get(r).collision.is_some())

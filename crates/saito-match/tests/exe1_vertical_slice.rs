@@ -2742,3 +2742,6 @@ fn exe1_metguard_needs_startup_and_blocks_without_counter_until_release_or_timeo
 
 #[path = "exe1/chips.rs"]
 mod chips;
+
+#[path = "exe1/navis.rs"]
+mod navis;

@@ -891,3 +891,63 @@ description = "Set dynamite that blasts diagonally"
 name = "Dynamyt3"
 long_name = "Dynamyt3"
 description = "Set dynamite that blasts up and down"
+
+[chips.woodman]
+name = "WoodMan"
+long_name = "WoodMan"
+description = "Wood spikes sweep enemy panels"
+
+[chips.woodman2]
+name = "WoodMan2"
+long_name = "WoodManV2"
+description = "Wood spikes sweep enemy panels"
+
+[chips.woodman3]
+name = "WoodMan3"
+long_name = "WoodManV3"
+description = "Wood spikes sweep enemy panels"
+
+[chips.fireman]
+name = "FireMan"
+long_name = "FireMan"
+description = "A fire beam sweeps the row"
+
+[chips.fireman2]
+name = "FireMan2"
+long_name = "FireManV2"
+description = "A fire beam sweeps the row"
+
+[chips.fireman3]
+name = "FireMan3"
+long_name = "FireManV3"
+description = "A fire beam sweeps the row"
+
+[chips.iceman]
+name = "IceMan"
+long_name = "IceMan"
+description = "Ice spikes freeze foes on solid ground"
+
+[chips.iceman2]
+name = "IceMan2"
+long_name = "IceManV2"
+description = "Ice spikes freeze foes on solid ground"
+
+[chips.iceman3]
+name = "IceMan3"
+long_name = "IceManV3"
+description = "Ice spikes freeze foes on solid ground"
+
+[chips.elecman]
+name = "ElecMan"
+long_name = "ElecMan"
+description = "Lightning strikes the enemy panel"
+
+[chips.elecman2]
+name = "ElecMan2"
+long_name = "ElecManV2"
+description = "Lightning strikes the enemy panel"
+
+[chips.elecman3]
+name = "ElecMan3"
+long_name = "ElecManV3"
+description = "Lightning strikes the enemy panel"

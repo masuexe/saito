@@ -82,6 +82,14 @@ reticle = "00-8f"
 machine-gun = "01-0b"
 lockon-hit = "01-13"
 mosquito = "00-c0"
+woodman = "00-02"
+wood-spike = "00-71"
+fireman = "00-11"
+fire-beam = "00-77"
+iceman = "00-2a"
+ice-spike = "00-9d"
+elecman = "00-5a"
+lightning = "00-aa"
 
 [sounds]
 title-screen = 0x00
@@ -156,6 +164,7 @@ snake = 0xaf
 lockon = 0x98
 reticle = 0xe2
 machine-gun = 0xe0
+fire-beam = 0x82
 
 [backgrounds]
 comp = 0
