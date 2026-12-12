@@ -129,12 +129,35 @@ portrait-lan = "20-00"
 portrait-megaman = "20-26"
 
 [sounds]
-title-screen = 1
+# STRM 51 plays the title. The similarly named SSEQ 1 has zero volume.
+title-screen = 51
+opening = 50
+acdc-town = 2
+indoors = 3
+suspicious-mood = 4
+event-occurance = 5
+transmission = 6
+fire-field = 7
+running-through-cyber-world = 8
+boundless-network = 9
+hour-of-fate = 10
+cold-and-silent = 11
+red-or-blue = 12
+electrical-crisis = 13
+void = 14
 operation = 15
 net-battle = 16
 final-battle = 17
 winner = 18
+game-over = 19
+credits = 20
+school = 21
 loser = 22
+jingle-22 = 23
+ss-waxa = 24
+ss-kando = 25
+ss-boss-intro = 26
+ss-secret = 27
 ss-battle = 28
 ss-boss = 29
 custom-cursor = 105

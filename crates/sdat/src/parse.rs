@@ -19,11 +19,11 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-fn err(msg: impl Into<String>) -> Error {
+pub(crate) fn err(msg: impl Into<String>) -> Error {
     Error(msg.into())
 }
 
-fn rd16(buf: &[u8], off: usize) -> Result<u16, Error> {
+pub(crate) fn rd16(buf: &[u8], off: usize) -> Result<u16, Error> {
     let b = buf.get(off..off + 2).ok_or_else(|| err(format!("truncated u16 at {off:#x}")))?;
     Ok(u16::from_le_bytes([b[0], b[1]]))
 }
@@ -32,7 +32,7 @@ fn rd16_i(buf: &[u8], off: usize) -> Result<i16, Error> {
     Ok(rd16(buf, off)? as i16)
 }
 
-fn rd32(buf: &[u8], off: usize) -> Result<u32, Error> {
+pub(crate) fn rd32(buf: &[u8], off: usize) -> Result<u32, Error> {
     let b = buf.get(off..off + 4).ok_or_else(|| err(format!("truncated u32 at {off:#x}")))?;
     Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
 }
@@ -104,6 +104,19 @@ pub fn extract_sdat_with_effects(sdat: &[u8], seq_ids: &[u16], effect_ids: &[u16
     for seq_id in wanted_seqs {
         let i = seq_id as usize;
         if i >= seq_count {
+            // Games with one sound ID space can use STRM numbers above
+            // the last SSEQ. Only decode a stream the recipe asks for.
+            let Some(list) = info_list(7)? else { continue };
+            if i >= rd32(sdat, list)? as usize || out.streams.contains_key(&seq_id) {
+                continue;
+            }
+            let rel = rd32(sdat, list + 4 + i * 4)? as usize;
+            if rel != 0 {
+                let at = info_off.checked_add(rel).ok_or_else(|| err("STRM record overflow"))?;
+                let file = get_file(rd16(sdat, at)?)?;
+                let volume = *sdat.get(at + 4).ok_or_else(|| err("truncated STRM info"))?;
+                out.streams.insert(seq_id, crate::Stream::read(file, volume)?);
+            }
             continue;
         }
         let entry_rel = rd32(sdat, seq_list + 4 + i * 4)? as usize;
@@ -577,6 +590,38 @@ fn parse_swar(buf: &[u8]) -> Result<Vec<Wave>, Error> {
     Ok(waves)
 }
 
+/// An IMA block starts from its own decoder state. The predictor is
+/// metadata and is not another output sample.
+pub(crate) fn decode_ima(data: &[u8], samples: &mut Vec<i16>) -> Result<(), Error> {
+    let mut pcm = rd16_i(data, 0)? as i32;
+    let mut idx = (rd16_i(data, 2)? as i32).clamp(0, 88);
+    let payload = &data[4..];
+    for &byte in payload {
+        for shift in [0u8, 4u8] {
+            let nibble = (byte >> shift) & 0x0F;
+            let step = ADPCM_STEP_TABLE[idx as usize];
+            let mut diff = step >> 3;
+            if (nibble & 1) != 0 {
+                diff += step >> 2;
+            }
+            if (nibble & 2) != 0 {
+                diff += step >> 1;
+            }
+            if (nibble & 4) != 0 {
+                diff += step;
+            }
+            if (nibble & 8) != 0 {
+                pcm = (pcm - diff).max(-0x7FFF);
+            } else {
+                pcm = (pcm + diff).min(0x7FFF);
+            }
+            idx = (idx + ADPCM_INDEX_TABLE[(nibble & 7) as usize]).clamp(0, 88);
+            samples.push(pcm as i16);
+        }
+    }
+    Ok(())
+}
+
 fn decode_swav(buf: &[u8]) -> Result<Wave, Error> {
     let encoding = buf[0];
     let looped = buf[1] != 0;
@@ -606,33 +651,8 @@ fn decode_swav(buf: &[u8]) -> Result<Wave, Error> {
             if data.len() < 4 {
                 return Ok(Wave { samples: Vec::new(), sample_rate, looped: false, loop_start: 0, loop_end: 0 });
             }
-            let mut pcm = rd16_i(data, 0)? as i32;
-            let mut idx = (rd16_i(data, 2)? as i32).clamp(0, 88);
-            let payload = &data[4..];
-            let mut samples = Vec::with_capacity(payload.len() * 2);
-            for &byte in payload {
-                for shift in [0u8, 4u8] {
-                    let nibble = (byte >> shift) & 0x0F;
-                    let step = ADPCM_STEP_TABLE[idx as usize];
-                    let mut diff = step >> 3;
-                    if (nibble & 1) != 0 {
-                        diff += step >> 2;
-                    }
-                    if (nibble & 2) != 0 {
-                        diff += step >> 1;
-                    }
-                    if (nibble & 4) != 0 {
-                        diff += step;
-                    }
-                    if (nibble & 8) != 0 {
-                        pcm = (pcm - diff).max(-0x7FFF);
-                    } else {
-                        pcm = (pcm + diff).min(0x7FFF);
-                    }
-                    idx = (idx + ADPCM_INDEX_TABLE[(nibble & 7) as usize]).clamp(0, 88);
-                    samples.push(pcm as i16);
-                }
-            }
+            let mut samples = Vec::with_capacity((data.len() - 4) * 2);
+            decode_ima(data, &mut samples)?;
             let loop_start = loop_start_words.saturating_sub(1) * 8;
             (samples, loop_start)
         }
@@ -741,9 +761,11 @@ mod tests {
         let Some(path) = std::env::var_os("SAITO_OSS_ROM") else { return };
         let rom = std::fs::read(path).expect("read OSS cartridge");
         let data = extract_nitrofs_file(&rom, "sound_data.sdat").expect("sound_data.sdat");
-        let music = [15, 16, 17, 18, 22, 28, 29];
+        let music = [15, 16, 17, 18, 22, 28, 29, 50, 51];
         let effects: Vec<_> = (100..=237).chain(250..=280).collect();
         let bank = Arc::new(extract_sdat_with_effects(data, &music, &effects).unwrap());
+        assert!(bank.streams[&50].is_looping());
+        assert!(bank.streams[&51].is_looping());
         let mut driver = Driver::new(bank);
         let mut out = Vec::new();
         let mut silent = Vec::new();

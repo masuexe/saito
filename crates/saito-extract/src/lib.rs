@@ -51,13 +51,20 @@ use std::{collections::BTreeMap, fmt, sync::Arc};
 /// Enough header for either the GBA game code or the DS game code and file tables.
 pub const HEADER_LEN: usize = 0xB0;
 
-/// A ROM's game code: four letters and digits at 0xAC (GBA) or 0x0C (DS). `header` may be the ROM's first
+/// A recipe's game code: four letters and digits at 0xAC (GBA) or 0x0C (DS). `header` may be the ROM's first
 /// [`HEADER_LEN`] bytes alone, so that a host reading ROMs out of archives can match them against the recipes'
 /// declarations ([`Recipe::roms`]) before it reads one whole. None: no game code there.
 pub fn header_code(header: &[u8]) -> Option<&str> {
     let header = header.get(..HEADER_LEN)?;
-    let offset = if nds::has_nitro_header(header) { 0x0C } else { 0xAC };
+    let nitro = nds::has_nitro_header(header);
+    let offset = if nitro { 0x0C } else { 0xAC };
     let code = std::str::from_utf8(&header[offset..offset + 4]).ok()?;
+    // Cartridge codes are unique only within a platform. In particular,
+    // A6BJ is both a GBA EXE3 game and a DS Star Force game. Only DS
+    // codes declared by DS recipes enter the common lookup table.
+    if nitro != matches!(code, "B6XJ") {
+        return None;
+    }
     code.bytes().all(|b| b.is_ascii_alphanumeric()).then_some(code)
 }
 
@@ -132,7 +139,11 @@ impl SoundBank {
         }
         match self {
             Self::M4a(b) => present(&b.songs),
-            Self::Sdat(b) => present(&b.songs),
+            Self::Sdat(b) => {
+                let mut ids = present(&b.songs);
+                ids.extend(b.streams.keys().copied());
+                ids
+            }
         }
     }
 }

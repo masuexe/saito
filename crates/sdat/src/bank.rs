@@ -148,6 +148,8 @@ pub struct WaveArchive {
 /// Parsed subset (or full set) of an NDS `SDAT` archive ready for playback.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SoundBank {
+    /// Streamed music indexed by the common sound ID, disjoint from SSEQ and SSAR.
+    pub streams: std::collections::BTreeMap<u16, crate::Stream>,
     /// Sequences indexed by `SongId`.
     pub songs: Vec<Option<Song>>,
     /// Instrument banks indexed by `Song::bank`.

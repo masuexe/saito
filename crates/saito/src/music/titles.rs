@@ -14,6 +14,7 @@ pub fn track_title(game: &str, song: &str, lang: &str) -> Option<&'static str> {
     }
     match game {
         "exe1" => exe1_title(song, lang),
+        oss_compat::ROOT => oss_title(song, lang),
         "exe2" => exe2_title(song, lang),
         "exe3" => exe3_title(song, lang),
         "exe4" => exe4_title(song, lang),
@@ -64,6 +65,23 @@ fn exe1_title(song: &str, lang: &str) -> Option<&'static str> {
         "loser" => "Loser",
         "credits" => "End Roll",
         _ => return None,
+    })
+}
+
+// Shared compositions use their localized track titles. The DS-only
+// additions use the sequence symbols or a short description of the cue.
+fn oss_title(song: &str, lang: &str) -> Option<&'static str> {
+    Some(match song {
+        "title-screen" => pick(lang, "Operate Shooting Star", "オペレート シューティングスター", "Operate Shooting Star", "오퍼레이트 슈팅 스타"),
+        "opening" => pick(lang, "Opening", "オープニング", "开场", "오프닝"),
+        "jingle-22" => pick(lang, "Jingle 22", "ジングル 22", "短曲 22", "징글 22"),
+        "ss-waxa" => "WAXA",
+        "ss-kando" => pick(lang, "Moving Moment", "感動", "感动", "감동"),
+        "ss-boss-intro" => pick(lang, "Before the Boss", "ボス戦前", "首领战前", "보스전 직전"),
+        "ss-secret" => pick(lang, "Secret", "隠し曲", "隐藏曲", "숨겨진 곡"),
+        "ss-battle" => pick(lang, "Star Force Battle", "流星のロックマン バトル", "流星洛克人 · 战斗", "유성의 록맨 배틀"),
+        "ss-boss" => pick(lang, "Star Force Boss", "流星のロックマン ボス戦", "流星洛克人 · 首领战", "유성의 록맨 보스전"),
+        _ => return exe1_title(song, lang),
     })
 }
 

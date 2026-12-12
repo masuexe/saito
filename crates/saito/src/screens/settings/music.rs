@@ -1,6 +1,6 @@
 //! Music library & favorites, Settings' Audio subscreen (`S-135`).
 //!
-//! Lists every BGM track across loaded games (EXE1, EXE2, EXE3, EXE4, EXE5, EXE5DS, EXE6), lets the player preview
+//! Lists every BGM track across loaded games (EXE1, EXE2, EXE3, EXE4, EXE5, EXE5DS, EXE6, OSS), lets the player preview
 //! any track (including non-looping short jingles), star looping tracks for per-round battle
 //! rotation, and pin a custom main-menu BGM.
 
@@ -38,10 +38,11 @@ enum Filter {
     Exe5,
     Exe5Ds,
     Exe6,
+    Oss,
 }
 
 impl Filter {
-    const ALL: [Filter; 9] = [
+    const ALL: [Filter; 10] = [
         Filter::All,
         Filter::Favorites,
         Filter::Exe1,
@@ -51,6 +52,7 @@ impl Filter {
         Filter::Exe5,
         Filter::Exe5Ds,
         Filter::Exe6,
+        Filter::Oss,
     ];
 
     fn as_index(self) -> usize {
@@ -72,6 +74,7 @@ impl Filter {
             Filter::Exe5 => entry.game == "exe5" && !entry.is_ds,
             Filter::Exe5Ds => entry.game == "exe5" && entry.is_ds,
             Filter::Exe6 => entry.game == "exe6" && !entry.is_ds,
+            Filter::Oss => entry.game == oss_compat::ROOT,
         }
     }
 }
@@ -167,6 +170,7 @@ impl MusicLibrary {
         let lang = shell.i18n.code;
         let tabs: Vec<Tab> = Filter::ALL
             .iter()
+            .filter(|&&f| f != Filter::Oss || shell.games.get(oss_compat::ROOT).is_some())
             .map(|&f| {
                 let n = count_for(f);
                 let n_str = n.to_string();
@@ -180,6 +184,7 @@ impl MusicLibrary {
                     Filter::Exe5 => crate::lang::format_parens(&music::game_badge("exe5", false), &n_str, lang),
                     Filter::Exe5Ds => crate::lang::format_parens(&music::game_badge("exe5", true), &n_str, lang),
                     Filter::Exe6 => crate::lang::format_parens(&music::game_badge("exe6", false), &n_str, lang),
+                    Filter::Oss => crate::lang::format_parens(&music::game_badge(oss_compat::ROOT, false), &n_str, lang),
                 };
                 let enabled = matches!(f, Filter::All | Filter::Favorites) || n > 0;
                 Tab { text: label.into(), enabled, flagged: false }
