@@ -39,6 +39,36 @@ fn exe1() -> Arc<Content> {
     }).clone()
 }
 
+#[test]
+fn exe1_simplified_chinese_uses_the_collections_names_in_battle_and_in_folders() {
+    let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+    let zh = saito_content::locale::load_for(dir, &["exe1".into()], "zh-Hans").unwrap().unwrap();
+    let c = exe1();
+    let mut names = std::collections::HashSet::new();
+    for key in c.strings.chips.keys().filter(|k| !matches!(k.as_str(), "zeroed" | "invalid")) {
+        let chip = &zh.chips[key];
+        let name = chip.name.as_deref().unwrap();
+        assert!(!name.trim().is_empty() && names.insert(name), "{key}: {name}");
+        assert_eq!(chip.long_name.as_deref(), Some(name), "{key}");
+    }
+    assert_eq!(names.len(), 176 + 36);
+    // EXE1 has a single display name per chip in Vol. 1's Simplified Chinese message table.
+    for (key, expected) in [
+        ("sword", "剑"),
+        ("steal", "区域窃取"),
+        ("wave", "海啸"),
+        ("pharoman3", "法老王人V3"),
+        ("iceman", "冰冻人"),
+        ("z-canon1", "赛塔加农炮1"),
+        ("o-canon3", "奥米加加农炮3"),
+        ("bloodsuk", "血之吸吮"),
+        ("lifesavr", "千钧一发"),
+        ("2xhero", "双人英雄"),
+    ] {
+        assert_eq!(zh.chips[key].name.as_deref(), Some(expected), "{key}");
+    }
+}
+
 fn slot_chip(b: &Battle, side: usize, slot: usize) -> Option<FolderChip> {
     let scr = b.custom.sides[side].screen.as_ref()?;
     match scr.slots.get(slot)?.kind {
