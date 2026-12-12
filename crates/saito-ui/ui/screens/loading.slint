@@ -33,19 +33,13 @@ export component LoadingScreen inherits Rectangle {
         duration: Theme.set-piece;
     }
 
-    Rectangle {
+    Image {
         x: (parent.width - self.width) / 2;
         y: root.top - root.mark - root.mark-gap + (1 - arrive.t) * 10px;
         width: root.mark;
         height: root.mark;
         opacity: arrive.t;
-        border-radius: root.mark / 2;
-        clip: Shell.canary;
-        Image {
-            width: parent.width;
-            height: parent.height;
-            source: Shell.canary ? @image-url("../../../../docs/logo/saito-canary-icon.png") : @image-url("../../../../docs/logo/saito-icon.svg");
-        }
+        source: Shell.canary ? @image-url("../../../../docs/logo/saito-canary-icon.png") : @image-url("../../../../docs/logo/saito-icon.svg");
     }
 
     // The logotype: 彩斗 in Navi Mark gold (#FFCC1A), then saito in crimson (#F2334D).
