@@ -36,3 +36,34 @@ test("turning off clears previous and pending history, private sets stay private
 	host.send(begin(4));
 	assert.equal((await fresh.next("set_start")).set_id, 4);
 });
+
+test("delayed rematch drains every tick before set_end and retains the full previous set", async t => {
+	const { host, viewer, watch } = await room(t, 1);
+	host.send(begin(1));
+	assert.equal((await viewer.next()).type, "set_start");
+	for (const msg of [tick(1), end(1), begin(2), tick(2)]) host.send(msg);
+	await host.sync();
+	const late = watch("late");
+	assert.equal((await late.next("snapshot")).set.set_id, 1);
+	const messages = [];
+	for (let i = 0; i < 4; i++) {
+		const m = await viewer.next();
+		if (m.type === "spectators") { i--; continue; }
+		messages.push([m.type, m.set_id]);
+	}
+	assert.deepEqual(messages, [["ticks", 1], ["set_end", 1], ["set_start", 2], ["ticks", 2]]);
+	viewer.send(history(1));
+	assert.equal((await viewer.next("set_history")).chunks[0].from_tick, 0);
+});
+
+test("resync requests the missing chunk and a reconnect receives only the suffix", async t => {
+	const { host, watch } = await room(t);
+	host.send(begin(1));
+	host.send(tick(1, 1));
+	assert.equal((await host.next("resync")).from_tick, 0);
+	for (const msg of [tick(1), tick(1), tick(1, 1)]) host.send(msg);
+	await host.sync();
+	const resumed = watch("resume&set=1&after=1");
+	const { set } = await resumed.next("snapshot");
+	assert.deepEqual(set.chunks.map(c => c.from_tick), [1]);
+});
