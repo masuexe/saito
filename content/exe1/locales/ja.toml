@@ -1041,3 +1041,33 @@ description = "3れつをヒレでこうげき あなでとまる"
 name = "シャークマンV3"
 long_name = "シャークマンV3"
 description = "3れつをヒレでこうげき あなでとまる"
+
+[chips.pharoman]
+name = "ファラオマン"
+long_name = "ファラオマン"
+description = "たて3マスに ひつぎをおいて レーザー"
+
+[chips.pharoman2]
+name = "ファラオマンV2"
+long_name = "ファラオマンV2"
+description = "たて3マスに ひつぎをおいて レーザー"
+
+[chips.pharoman3]
+name = "ファラオマンV3"
+long_name = "ファラオマンV3"
+description = "たて3マスに ひつぎをおいて レーザー"
+
+[chips.shadoman]
+name = "シャドーマン"
+long_name = "シャドーマン"
+description = "3たいのぶんしんが しゅりけんをなげる"
+
+[chips.shadoman2]
+name = "シャドーマンV2"
+long_name = "シャドーマンV2"
+description = "3たいのぶんしんが しゅりけんをなげる"
+
+[chips.shadoman3]
+name = "シャドーマンV3"
+long_name = "シャドーマンV3"
+description = "3たいのぶんしんが しゅりけんをなげる"

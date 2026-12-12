@@ -1789,6 +1789,9 @@ fn exe1_navi_chip_flip_polarity_and_user_hiding() {
             let mut navi_ticks = 0u32;
             let mut wave_cols = std::collections::BTreeSet::new();
             for _ in 0..480 {
+                if b.is_dimmed() {
+                    assert_eq!(b.objects.get(target).hp, target_hp, "{chip} must wait for the dim to end");
+                }
                 for r in b.objects.in_order() {
                     let sp = b.objects.sprite(r);
                     if sprite_name(sp) == Some(expected_spr) && b.visible_to(r, 0) {

@@ -168,6 +168,12 @@ mega = [
     "sharkman",
     "sharkman2",
     "sharkman3",
+    "pharoman",
+    "pharoman2",
+    "pharoman3",
+    "shadoman",
+    "shadoman2",
+    "shadoman3",
 ]
 
 program_advance = [

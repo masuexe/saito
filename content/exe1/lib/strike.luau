@@ -13,12 +13,15 @@ function strike.panel(owner: Object, x: number, y: number, damage: number, eleme
     if not field.valid(x, y) then
         return
     end
+    -- Atk18_QuickBox spawns with flags 0x09. Even when its parent
+    -- runs during dimming, the box waits for the first live frame.
+    -- Overlapping hits then enter armor, barriers and mercy together.
     hitbox.spawn(owner, {
         panel_x = x, panel_y = y, z = 0, region = regions.single,
         element = element, hit_effect = spark or elements[element + 1],
         target = collision.ally_and_obstacle, self_type = kind or collision.attack,
         damage = damage, hit_mod = modifier, status = status,
-    }, owner.run_while_dimmed)
+    })
 end
 
 function strike.occupied(x: number, y: number): boolean

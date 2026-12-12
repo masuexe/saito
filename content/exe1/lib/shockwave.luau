@@ -52,7 +52,7 @@ kind = new.kind {
                     region = regions.single, element = 0, hit_effect = sparks.plain,
                     target = collision.ally_and_obstacle, self_type = collision.attack,
                     damage = me.damage, hit_mod = 2,
-                }, true)
+                })
             elseif me:create_collision() then
                 me:setup_collision(collision.attack, collision.ally_and_obstacle, 0)
                 me.collision:set_hit_effect(sparks.plain)

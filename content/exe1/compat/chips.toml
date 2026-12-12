@@ -129,6 +129,12 @@
 "ironshld" = { id = 0x091, name = "IronShld", codes = ["A", "B", "O", "R", "T"], element = "null", power = 0, rarity = 1, class = "standard", family = 24, subfamily = 0, library = 68, flags = 0x00 }
 "leafshld" = { id = 0x092, name = "LeafShld", codes = ["C", "D", "F", "K", "Q"], element = "wood", power = 0, rarity = 2, class = "standard", family = 10, subfamily = 8, library = 123, flags = 0x00 }
 "barrier" = { id = 0x093, name = "Barrier", codes = ["D", "F", "M", "R", "S"], element = "null", power = 0, rarity = 1, class = "standard", family = 10, subfamily = 0, library = 119, flags = 0x00 }
+"pharoman" = { id = 0x094, name = "PharoMan", codes = ["P"], element = "null", power = 100, rarity = 4, class = "navi", family = 16, subfamily = 36, library = 170, flags = 0x01 }
+"pharoman2" = { id = 0x095, name = "PharoMn2", codes = ["P"], element = "null", power = 120, rarity = 4, class = "navi", family = 16, subfamily = 37, library = 171, flags = 0x01 }
+"pharoman3" = { id = 0x096, name = "PharoMn3", codes = ["P"], element = "null", power = 140, rarity = 4, class = "navi", family = 16, subfamily = 38, library = 172, flags = 0x01 }
+"shadoman" = { id = 0x097, name = "ShadoMan", codes = ["S"], element = "null", power = 80, rarity = 4, class = "navi", family = 16, subfamily = 39, library = 173, flags = 0x01 }
+"shadoman2" = { id = 0x098, name = "ShadoMn2", codes = ["S"], element = "null", power = 90, rarity = 4, class = "navi", family = 16, subfamily = 40, library = 174, flags = 0x01 }
+"shadoman3" = { id = 0x099, name = "ShadoMn3", codes = ["S"], element = "null", power = 100, rarity = 4, class = "navi", family = 16, subfamily = 41, library = 175, flags = 0x01 }
 "roll" = { id = 0x0a0, name = "Roll", codes = ["R"], element = "null", power = 60, rarity = 2, class = "navi", family = 16, subfamily = 21, library = 128, flags = 0x01 }
 "roll2" = { id = 0x0a1, name = "Roll2", codes = ["R"], element = "null", power = 80, rarity = 3, class = "navi", family = 16, subfamily = 22, library = 129, flags = 0x01 }
 "roll3" = { id = 0x0a2, name = "Roll3", codes = ["R"], element = "null", power = 100, rarity = 4, class = "navi", family = 16, subfamily = 23, library = 130, flags = 0x01 }

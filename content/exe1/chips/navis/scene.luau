@@ -100,6 +100,10 @@ function scene.place(me: Object, x: number, y: number)
     me:set_coordinates_from_panel()
 end
 
+function scene.enemy_at(me: Object, x: number, y: number): boolean
+    return bit32.btest(field.flags(x, y), if me.alliance == 0 then 0x0400_0000 else 0x0800_0000)
+end
+
 function scene.height(me: Object, z: number)
     me.pos = Vec3.new(me.pos.x, me.pos.y, math.max(z, 0))
 end

@@ -306,3 +306,82 @@ fn sharkman_sinks_individual_fins_on_holes_and_crosses_cracks_at_tier_speed() {
         assert!(durations.windows(2).all(|w| w[0] > w[1]), "{durations:?}");
     }
 }
+
+#[test]
+fn pharoman_uses_the_caster_column_and_sweeps_over_gaps() {
+    for side in 0..2 {
+        for (i, damage) in [100, 120, 140].into_iter().enumerate() {
+            let mut b = deal(&version("pharoman", i + 1), side);
+            let victim = b.player(1 - side as u8).unwrap();
+            let origin = [2, 5][side];
+            let gap = b.content.rules().panels.roles.broken;
+            b.set_panel_type([4, 3][side], 2, gap);
+            for y in [1, 3].into_iter().take(i) {
+                b.set_panel_type(origin, y, gap);
+            }
+            let mut drops = Vec::new();
+            let mut beams = 0;
+            for t in 0..740 {
+                fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+                if played(&b, "gutsman-smash") {
+                    drops.push(t);
+                }
+                beams += usize::from(played(&b, "pharo-beam"));
+            }
+            assert_eq!(drops.len(), 3 - i, "{drops:?}");
+            assert!(drops.windows(2).all(|w| w[1] - w[0] == 60));
+            assert_eq!(beams, drops.len());
+            assert_eq!(
+                b.objects.get(victim).hp,
+                1000 - damage,
+                "side={side}, tier={i}"
+            );
+            assert!(!b.is_dimmed());
+            assert!(visible_sprites(&b, "pharo-coffin").is_empty());
+        }
+        let mut b = deal("pharoman", side);
+        let victim = b.player(1 - side as u8).unwrap();
+        advance(&mut b, 1 - side, keys::UP, 20);
+        b.set_panel_type([2, 5][side], 1, b.content.rules().panels.roles.broken);
+        summon(&mut b, side, "pharoman", 740);
+        assert_eq!(b.objects.get(victim).hp, 1000);
+    }
+}
+
+#[test]
+fn shadoman_queues_three_staggered_stars_for_one_post_dim_intake() {
+    for side in 0..2 {
+        for (i, damage) in [80, 90, 100].into_iter().enumerate() {
+            let chip = version("shadoman", i + 1);
+            let mut b = deal(&chip, side);
+            let victim = b.player(1 - side as u8).unwrap();
+            advance(&mut b, 1 - side, keys::DOWN, 20);
+            let mut stars = Vec::new();
+            let mut copies = 0;
+            for t in 0..320 {
+                fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+                if b.is_dimmed() {
+                    assert_eq!(b.objects.get(victim).hp, 1000);
+                }
+                copies = copies.max(visible_sprites(&b, "shadoman").len());
+                if played(&b, "shuriken") {
+                    stars.push(t);
+                }
+            }
+            assert_eq!(copies, 3);
+            assert_eq!(stars.len(), 3);
+            assert!(stars.windows(2).all(|w| w[1] - w[0] == 10));
+            assert_eq!(b.objects.get(victim).hp, 1000 - 3 * damage);
+            assert!(!b.is_dimmed());
+            assert!(visible_sprites(&b, "shuriken").is_empty());
+            let mut barrier = shield_fight(1 - side, "barrier");
+            let protected = barrier.player(1 - side as u8).unwrap();
+            play_chip(&mut barrier, side, &chip, 320);
+            assert_eq!(barrier.objects.get(protected).hp, 1000);
+            let mut armored = shield_fight(1 - side, "ironbody");
+            let victim = armored.player(1 - side as u8).unwrap();
+            play_chip(&mut armored, side, &chip, 320);
+            assert_eq!(armored.objects.get(victim).hp, 1000 - [30, 34, 38][i]);
+        }
+    }
+}

@@ -1041,3 +1041,33 @@ description = "Fins race along intact rows"
 name = "SharkMn3"
 long_name = "SharkManV3"
 description = "Fins race along intact rows"
+
+[chips.pharoman]
+name = "PharoMan"
+long_name = "PharaohMan"
+description = "Coffins fire down each open row"
+
+[chips.pharoman2]
+name = "PharoMn2"
+long_name = "PharaohManV2"
+description = "Coffins fire down each open row"
+
+[chips.pharoman3]
+name = "PharoMn3"
+long_name = "PharaohManV3"
+description = "Coffins fire down each open row"
+
+[chips.shadoman]
+name = "ShadoMan"
+long_name = "ShadowMan"
+description = "Three shadows aim at the enemy"
+
+[chips.shadoman2]
+name = "ShadoMn2"
+long_name = "ShadowManV2"
+description = "Three shadows aim at the enemy"
+
+[chips.shadoman3]
+name = "ShadoMn3"
+long_name = "ShadowManV3"
+description = "Three shadows aim at the enemy"

@@ -183,7 +183,7 @@ local roll_ctrl = new.kind {
                             self_type = collision.attack,
                             damage = st.damage,
                             hit_mod = 2,
-                        }, true)
+                        })
                     end
                     me.sprite:set_animation(6)
                     me.timer = 0
@@ -429,4 +429,5 @@ return merge {
     require("@self/elements"),
     require("@self/falling"),
     require("@self/lanes"),
+    require("@self/shadows"),
 }
