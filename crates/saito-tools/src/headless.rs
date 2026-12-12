@@ -39,7 +39,6 @@ pub struct KeyScript(Vec<(u32, u32, u16, Option<u8>, Option<saito_battle::Screen
 
 impl KeyScript {
     pub fn parse(s: &str) -> Result<KeyScript, String> {
-        use saito_battle::input::keys;
         let mut out = Vec::new();
         for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
             let (ticks, buttons) = part.split_once(':').ok_or_else(|| format!("{part:?} is not TICKS:BUTTONS"))?;
@@ -59,19 +58,7 @@ impl KeyScript {
                     choice = Some(c);
                     continue;
                 }
-                held |= match name.as_str() {
-                    "a" => keys::A,
-                    "b" => keys::B,
-                    "l" => keys::L,
-                    "r" => keys::R,
-                    "up" => keys::UP,
-                    "down" => keys::DOWN,
-                    "left" => keys::LEFT,
-                    "right" => keys::RIGHT,
-                    "start" => keys::START,
-                    "select" => keys::SELECT,
-                    other => return Err(format!("no button {other:?}")),
-                };
+                held |= saito_battle::input::key_named(&name).ok_or_else(|| format!("no button {name:?}"))?;
             }
             out.push((from, to, held, switch, choice));
         }
@@ -418,6 +405,8 @@ mod tests {
     #[test]
     fn key_scripts() {
         use saito_battle::input::keys;
+        let ds = super::KeyScript::parse("2:x, 3:a+y").unwrap();
+        assert_eq!((ds.held(2), ds.held(3)), (keys::X, keys::Y | keys::A));
         let k = super::KeyScript::parse("232-233:up, 300:a+b").unwrap();
         assert_eq!((k.held(231), k.held(232), k.held(233), k.held(300)), (0, keys::UP, keys::UP, keys::A | keys::B));
         assert!(super::KeyScript::parse("3:jump").is_err());

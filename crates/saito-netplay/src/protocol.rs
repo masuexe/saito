@@ -11,10 +11,10 @@
 //! - [`Element::Tick`]: one tick of the player's input, its word
 //!   (`saito_battle::PlayerTick::word`: their held buttons, a party switch
 //!   request, the microphone heard or not and their custom screen's
-//!   choice: 19 bits) and a few flags for the tick's events. A tick with no
+//!   choice, plus optional Y and X: 22 bits) and a few flags for the tick's events. A tick with no
 //!   flags, switch, microphone or choice and only A, B and the directions
 //!   held is one byte; any other buttons, a switch or the microphone, two;
-//!   a choice, three; flags, five or six. A player makes a few dozen
+//!   a choice, three; Y or X, four; flags, five or six. A player makes a few dozen
 //!   choices a screen: the mean frame hardly grows.
 //! - [`Element::RoundEnd`] and [`Element::MatchEnd`]: the in-band markers.
 //!   The sender's round is over, and what follows is the next round's
@@ -37,8 +37,8 @@
 //!
 //! ```text
 //! head & 1 == 0   a tick: head >> 1 = buttons (10 bits, in WIRE_ORDER) | switch << 10 (2 bits: the member
-//!                 + 1, 0 none) | microphone heard << 12 (1 bit) | choice << 13 (6 bits: the choice's
-//!                 `ScreenChoice::code`, 0 none: `PlayerTick::word`) | flags << 32
+//!                 + 1, 0 none) | microphone tier << 12 (2 bits) | choice << 14 (6 bits: the choice's
+//!                 `ScreenChoice::code`, 0 none: `PlayerTick::word`) | Y << 20 | X << 21 | flags << 32
 //! head & 1 == 1   head >> 1: 0 the round's end, 1 the match's end, 2 + d the sender's present delay d (0-255)
 //! ```
 
@@ -327,7 +327,7 @@ mod tests {
         }
         // A tick's word through the wire is the player's tick: its choice
         // too.
-        let t = PlayerTick { held: keys::A | keys::UP, switch_to: Some(1), mic_tier: 3, choice: Some(ScreenChoice::Release(11)) };
+        let t = PlayerTick { held: keys::A | keys::UP | keys::X | keys::Y, switch_to: Some(1), mic_tier: 3, choice: Some(ScreenChoice::Release(11)) };
         let b = bytes(Element::Tick { word: t.word(), flags: 0 });
         let Some(Element::Tick { word, .. }) = Element::decode(&mut &b[..]).unwrap() else { panic!() };
         assert_eq!(PlayerTick::from_word(word), t);

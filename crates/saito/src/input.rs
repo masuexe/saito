@@ -30,9 +30,9 @@ pub const BACK_SPECIAL: u16 = 1 << 11;
 /// A party battle's switch to the member the left of the party panel's two buttons names (EXE5 DS's Y, docs/design/
 /// exe5ds-map.md §4.2): a button of the app's own, past the GBA's ten bits, which the battle never sees as a button
 /// (`crate::battle`'s frame asks the switch of the player: `Player::ask_switch`).
-pub const SWITCH_LEFT: u16 = 1 << 14;
+pub const SWITCH_LEFT: u16 = keys::Y;
 /// The switch to the member the right button names (EXE5 DS's X).
-pub const SWITCH_RIGHT: u16 = 1 << 15;
+pub const SWITCH_RIGHT: u16 = keys::X;
 /// Both switches.
 pub const SWITCHES: u16 = SWITCH_LEFT | SWITCH_RIGHT;
 

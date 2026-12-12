@@ -237,7 +237,7 @@ export type NaviStateFlag =
     -- In the air (EXE5's GyroMan over a panel that isn't solid): a step it
     -- takes sets no animation and leaves the one it has.
     | "hovering"
-export type Key = "a" | "b" | "select" | "start" | "right" | "left" | "up" | "down" | "r" | "l"
+export type Key = "a" | "b" | "x" | "y" | "select" | "start" | "right" | "left" | "up" | "down" | "r" | "l"
 -- A navi's drag reaction step.
 export type DragStep = "start" | "slide" | "recover"
 -- A field of a hand's entry (`battle.hand_entry`).

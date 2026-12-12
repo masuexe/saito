@@ -997,6 +997,11 @@ impl Battle {
         self.content.rules()
     }
 
+    /// Held buttons this game reads, excluding packet markers and host controls.
+    pub fn button_mask(&self) -> u16 {
+        if self.game_rules().effects.extra_buttons { keys::GBA | keys::EXTRA } else { keys::GBA }
+    }
+
     /// The game's roles: what the framework uses (the flow's banners and
     /// music, the field's and the hit kernel's effects, sparks, statuses,
     /// the actions a side's requests start, the sounds its player hears).
@@ -1337,8 +1342,9 @@ impl Battle {
         // choices instead: a button held across its close isn't a new
         // press on the fight's first tick.)
         self.read_choices(input);
+        let buttons = self.button_mask();
         for p in 0..2 {
-            self.inputs[p].update(input[p].held & 0x3FF | keys::PRESENT);
+            self.inputs[p].update((input[p].held & buttons) | (keys::PRESENT & !buttons));
             let side = &self.custom.sides[p];
             self.round.remote_status[p] = (if side.in_custom { 4 } else { 0 }) | side.selecting as u8;
         }
