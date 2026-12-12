@@ -4,7 +4,7 @@
 //!   plus permanent `Steal` (`0x0809857C`).
 //! - 17-slot 3x5 Custom Screen + EXE1 `ADD` (`TemporaryExpand { step: 5, max_hand: 15 }`: 0-discard `5 -> 10 -> 15`, Row 3 picks, reset to `5`).
 //! - Ordered PA recipes, longest match first, timed shots, Beta and Sigma queues, and PwrCanon.
-//! - Bomb flight, blast footprints, holes and field edges.
+//! - Bomb arcs, shockwave propagation, Ratton turns and interception, and GutsMan terrain changes.
 //! - Recovery limits and the damage, healing and orientation of all three Roll and GutsMan tiers.
 //! - Turn-16 Link Battle `MAX MODE` (`max_mode_turn = 16`, `Attack/Rapid/Charge = 5`, no-flinch, no Turn-16 Draw).
 //! - Normal (`anim 5`, `23`f) vs Elemental Armor (`anim 14`, `19`f) flinch, `78`f mercy blink, and `BusterRapidTable`.
@@ -941,6 +941,119 @@ fn exe1_shockwaves_stop_at_a_hole_even_if_the_panel_breaks_during_propagation() 
     }
 }
 
+#[test]
+fn exe1_rattons_turn_once_at_the_column_center_on_either_side() {
+    use saito_battle::kinds::player::panel_coordinates;
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    for (tier, chip) in ["ratton1", "ratton2", "ratton3"].into_iter().enumerate() {
+        for side in 0..=1 {
+            let mut b = start_fight_with_chip_on_side(&content, &base, &base, chip, side);
+            let user = b.player(side as u8).unwrap();
+            let target = b.player(1 - side as u8).unwrap();
+            let hp = b.objects.get(target).hp;
+            let dir = if side == 0 { 1 } else { -1 };
+            let (start, row) = panel_coordinates(if side == 0 { 3 } else { 4 }, 2);
+            let speed = if tier == 2 { 0x38000 } else { 0x28000 };
+            let turn = if tier == 2 { 23 } else { 32 };
+            fight_tick_on_side(&mut b, 1 - side, if side == 0 { keys::UP } else { keys::DOWN });
+            for _ in 0..15 {
+                fight_tick(&mut b, 0);
+            }
+            fight_tick_on_side(&mut b, side, keys::A);
+            for _ in 0..5 {
+                if b.objects.get(user).anim == 35 {
+                    break;
+                }
+                fight_tick(&mut b, 0);
+            }
+            let mut impacts = 0;
+            let mut saw_turn = false;
+            for frame in 0..80 {
+                assert_eq!(b.objects.get(user).anim == 35, frame < 34);
+                assert_eq!(played(&b, "ratton-launch"), frame == 13);
+                impacts += usize::from(played(&b, "hit-bomb"));
+                let rats = visible_sprites(&b, "ratton");
+                if frame <= 13 + turn {
+                    assert_eq!(rats.len(), usize::from(frame >= 13), "{chip} side {side} frame {frame}");
+                }
+                if let Some(&r) = rats.first() {
+                    let t = frame - 13;
+                    let sp = b.objects.sprite(r);
+                    assert_eq!((sp.anim, sp.look.palette, sp.look.hflip), (0, tier as u8, side == 0));
+                    let rat = b.objects.get(r);
+                    assert_eq!(rat.hp, 20 + 10 * tier as u16);
+                    let x = start + dir * if t < turn { t * speed } else { 80 << 16 };
+                    let y = row - dir * (t - turn).max(0) * speed;
+                    assert_eq!((rat.pos.x, rat.pos.y), (x, y), "{chip} side {side} frame {frame}");
+                    saw_turn |= t > turn;
+                }
+                fight_tick(&mut b, 0);
+            }
+            assert!(saw_turn);
+            assert_eq!(impacts, 1);
+            assert_eq!(hp - b.objects.get(target).hp, 80 + 20 * tier as u16);
+        }
+    }
+}
+
+#[test]
+fn exe1_ratton_falls_into_holes_and_can_be_shot_down() {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    for side in 0..=1 {
+        for hole in [Some(3), Some(4), None] {
+            let mut b = start_fight_with_chip_on_side(&content, &base, &base, "ratton2", side);
+            let shooter = b.player(side as u8).unwrap();
+            let target = b.player(1 - side as u8).unwrap();
+            let hp = b.objects.get(target).hp;
+            if let Some(x) = hole {
+                assert!(b.break_empty_panel(if side == 0 { x } else { 7 - x }, 2));
+            } else {
+                let cannon = ids::chip(&content, "exe1", "cannon").unwrap();
+                b.hands[1 - side].ids[0] = Some(cannon);
+                b.hands[1 - side].damage[0] = 40;
+                b.objects.get_mut(target).chips_held = 1;
+                b.objects.get_mut(target).chip = Some(cannon);
+            }
+            fight_tick_on_side(&mut b, side, keys::A);
+            let mut exploded = false;
+            let mut fell = false;
+            for frame in 0..90 {
+                let fire = hole.is_none() && frame == 12;
+                fight_tick_on_side(&mut b, 1 - side, if fire { keys::A } else { 0 });
+                exploded |= played(&b, "hit-bomb") && !visible_sprites(&b, "deletion").is_empty();
+                fell |= visible_sprites(&b, "warp-beam").iter().any(|&r| b.objects.sprite(r).anim == 4);
+            }
+            assert_eq!((exploded, fell), (hole.is_none(), hole.is_some()), "side {side}, hole {hole:?}");
+            assert_eq!(b.objects.get(target).hp, hp, "side {side}, hole {hole:?}");
+            assert_eq!(b.objects.get(shooter).hp, hp, "intercepted shot must stop at Ratton");
+            assert!(visible_sprites(&b, "ratton").is_empty());
+        }
+    }
+}
+
+#[test]
+fn exe1_ratton_survives_a_buster_hit_and_keeps_its_damage() {
+    let content = exe1();
+    let base = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+    for side in 0..=1 {
+        let mut b = start_fight_with_chip_on_side(&content, &base, &base, "ratton1", side);
+        let target = b.player(1 - side as u8).unwrap();
+        let hp = b.objects.get(target).hp;
+        fight_tick_on_side(&mut b, side, keys::A);
+        let mut remaining = None;
+        for frame in 0..80 {
+            fight_tick_on_side(&mut b, 1 - side, if frame == 17 { keys::B } else { 0 });
+            if let Some(&r) = visible_sprites(&b, "ratton").first() {
+                remaining = Some(b.objects.get(r).hp);
+            }
+        }
+        assert_eq!(remaining, Some(15), "one 5-damage shot on side {side}");
+        assert_eq!(b.objects.get(target).hp, hp - 80);
+    }
+}
+
 fn fight_with_pa(name: &str, recipe: &[(&str, char)]) -> Battle {
     fight_with_pa_on_side(name, recipe, 0)
 }
@@ -1047,6 +1160,9 @@ fn exe1_timed_pas_require_fresh_presses_and_expire() {
         ("canon2", "hicannon", "FGHIJ", 80),
         ("canon3", "m-cannon", "KLMNO", 120),
         ("spread", "spreader", "HIJKL", 30),
+        ("raton1", "ratton1", "ABCDE", 80),
+        ("raton2", "ratton2", "FGHIJ", 100),
+        ("raton3", "ratton3", "KLMNO", 120),
     ] {
         // The two later three-code windows also form Zeta.
         for first in 1..=2 {
@@ -1145,6 +1261,7 @@ fn exe1_pa_buffers_one_press_during_recovery() {
         ("z-canon1", [("cannon", 'A'), ("cannon", 'B'), ("cannon", 'C')], 8, 32),
         ("z-spread", [("spreader", 'H'), ("spreader", 'I'), ("spreader", 'J')], 4, 62),
         ("b-bomb", [("lilbomb", 'B'), ("crosbomb", 'B'), ("bigbomb", 'B')], 10, 82),
+        ("z-raton1", [("ratton1", 'A'), ("ratton1", 'B'), ("ratton1", 'C')], 35, 64),
         ("b-wave", [("shokwave", 'C'), ("soniwave", 'C'), ("dynawave", 'C')], 12, 97),
         ("b-sword", [("sword", 'S'), ("wideswrd", 'S'), ("longswrd", 'S')], 6, 29),
     ] {

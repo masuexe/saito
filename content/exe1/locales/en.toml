@@ -196,6 +196,21 @@ name = "WoodTowr"
 long_name = "WoodTower"
 description = "Wood wave across row"
 
+[chips.ratton1]
+name = "Ratton1"
+long_name = "Ratton1"
+description = "Runs along the ground and turns once"
+
+[chips.ratton2]
+name = "Ratton2"
+long_name = "Ratton2"
+description = "Runs along the ground and turns once"
+
+[chips.ratton3]
+name = "Ratton3"
+long_name = "Ratton3"
+description = "Runs along the ground and turns once"
+
 [chips.recov10]
 name = "Recov10"
 long_name = "Recover 10"
@@ -311,6 +326,21 @@ name = "Z-Spread"
 long_name = "Zeta Spread"
 description = "Tap A for Spreader shots while invisible for 5s"
 
+[chips.z-raton1]
+name = "Z-Raton1"
+long_name = "Zeta Ratton1"
+description = "Tap A for Ratton1 while invisible for 5s"
+
+[chips.z-raton2]
+name = "Z-Raton2"
+long_name = "Zeta Ratton2"
+description = "Tap A for Ratton2 while invisible for 5s"
+
+[chips.z-raton3]
+name = "Z-Raton3"
+long_name = "Zeta Ratton3"
+description = "Tap A for Ratton3 while invisible for 5s"
+
 [chips.o-canon1]
 name = "O-Canon1"
 long_name = "Omega Cannon 1"
@@ -330,6 +360,21 @@ description = "Tap A to fire while invisible for 10s"
 name = "O-Spread"
 long_name = "Omega Spread"
 description = "Tap A for Spreader shots while invisible for 10s"
+
+[chips.o-raton1]
+name = "O-Raton1"
+long_name = "Omega Ratton1"
+description = "Tap A for Ratton1 while invisible for 10s"
+
+[chips.o-raton2]
+name = "O-Raton2"
+long_name = "Omega Ratton2"
+description = "Tap A for Ratton2 while invisible for 10s"
+
+[chips.o-raton3]
+name = "O-Raton3"
+long_name = "Omega Ratton3"
+description = "Tap A for Ratton3 while invisible for 10s"
 
 [chips.b-bomb]
 name = "B-Bomb"

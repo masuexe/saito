@@ -3,6 +3,7 @@
 
 local bombs = require("./bomb")
 local cannons = require("./cannon")
+local rattons = require("./ratton")
 local spread = require("./spreader")
 local waves = require("./shockwave")
 local swords = require("./sword")
@@ -75,15 +76,21 @@ return {
     ["z-canon2"] = timed(cannons.hicannon, 3, 4),
     ["z-canon3"] = timed(cannons["m-cannon"], 3, 7),
     ["z-spread"] = timed(spread.spreader, 3, 10),
-    ["o-canon1"] = timed(cannons.cannon, 5, 13),
-    ["o-canon2"] = timed(cannons.hicannon, 5, 14),
-    ["o-canon3"] = timed(cannons["m-cannon"], 5, 15),
-    ["o-spread"] = timed(spread.spreader, 5, 16),
-    ["b-bomb"] = beta(BOMB_TIERS, "B", 17),
-    ["b-sword"] = beta(SWORD_TIERS, "S", 18),
-    ["b-wave"] = beta(WAVE_TIERS, "C", 19),
-    ["s-bomb"] = sigma(BOMB_TIERS, "B", 20),
-    ["s-wave"] = sigma(WAVE_TIERS, "C", 26),
+    ["z-raton1"] = timed(rattons.ratton1, 3, 13),
+    ["z-raton2"] = timed(rattons.ratton2, 3, 16),
+    ["z-raton3"] = timed(rattons.ratton3, 3, 19),
+    ["o-canon1"] = timed(cannons.cannon, 5, 22),
+    ["o-canon2"] = timed(cannons.hicannon, 5, 23),
+    ["o-canon3"] = timed(cannons["m-cannon"], 5, 24),
+    ["o-spread"] = timed(spread.spreader, 5, 25),
+    ["o-raton1"] = timed(rattons.ratton1, 5, 26),
+    ["o-raton2"] = timed(rattons.ratton2, 5, 27),
+    ["o-raton3"] = timed(rattons.ratton3, 5, 28),
+    ["b-bomb"] = beta(BOMB_TIERS, "B", 29),
+    ["b-sword"] = beta(SWORD_TIERS, "S", 30),
+    ["b-wave"] = beta(WAVE_TIERS, "C", 31),
+    ["s-bomb"] = sigma(BOMB_TIERS, "B", 32),
+    ["s-wave"] = sigma(WAVE_TIERS, "C", 38),
     ["pwr-canon"] = {
         codes = {},
         element = "null",
@@ -99,7 +106,7 @@ return {
         dimming = pwr_canon,
         program_advances = {
             {
-                order = 32,
+                order = 44,
                 coded_sequence = {
                     { chip = spread.shotgun, code = "K" },
                     { chip = spread.crossgun, code = "K" },
