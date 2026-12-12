@@ -8,6 +8,7 @@ return merge {
     require("@self/invalid"),
     require("@self/cannon"),
     require("@self/spreader"),
+    require("@self/bomb"),
     require("@self/sword"),
     require("@self/tower"),
     require("@self/support"),

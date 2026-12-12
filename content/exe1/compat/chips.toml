@@ -8,9 +8,13 @@
 "sword" = { id = 0x004, name = "Sword", codes = ["B", "K", "L", "P", "S"], element = "null", power = 80, rarity = 0, class = "standard", family = 3, subfamily = 0, library = 13, flags = 0x01 }
 "wideswrd" = { id = 0x005, name = "WideSwrd", codes = ["C", "K", "M", "N", "S"], element = "null", power = 80, rarity = 0, class = "standard", family = 3, subfamily = 1, library = 14, flags = 0x01 }
 "longswrd" = { id = 0x006, name = "LongSwrd", codes = ["D", "E", "N", "O", "S"], element = "null", power = 80, rarity = 1, class = "standard", family = 3, subfamily = 2, library = 15, flags = 0x01 }
+"lilbomb" = { id = 0x007, name = "LilBomb", codes = ["B", "D", "G", "O", "T"], element = "null", power = 50, rarity = 0, class = "standard", family = 4, subfamily = 0, library = 10, flags = 0x01 }
+"crosbomb" = { id = 0x008, name = "CrosBomb", codes = ["B", "D", "H", "J", "L"], element = "null", power = 70, rarity = 1, class = "standard", family = 4, subfamily = 1, library = 11, flags = 0x01 }
+"bigbomb" = { id = 0x009, name = "BigBomb", codes = ["B", "G", "O", "S", "T"], element = "null", power = 90, rarity = 3, class = "standard", family = 4, subfamily = 2, library = 12, flags = 0x01 }
 "spreader" = { id = 0x00a, name = "Spreader", codes = ["H", "I", "J", "K", "L"], element = "null", power = 30, rarity = 1, class = "standard", family = 5, subfamily = 0, library = 6, flags = 0x01 }
 "bubbler" = { id = 0x00b, name = "Bubbler", codes = ["A", "K", "L", "P", "S"], element = "aqua", power = 50, rarity = 0, class = "standard", family = 5, subfamily = 1, library = 7, flags = 0x01 }
 "heater" = { id = 0x00c, name = "Heater", codes = ["C", "F", "G", "K", "O"], element = "fire", power = 70, rarity = 1, class = "standard", family = 5, subfamily = 2, library = 8, flags = 0x01 }
+"minibomb" = { id = 0x00d, name = "MiniBomb", codes = ["C", "E", "J", "L", "P"], element = "null", power = 50, rarity = 0, class = "standard", family = 4, subfamily = 3, library = 9, flags = 0x01 }
 "shotgun" = { id = 0x00e, name = "Shotgun", codes = ["K", "M", "N", "Q", "R"], element = "null", power = 30, rarity = 0, class = "standard", family = 5, subfamily = 3, library = 4, flags = 0x01 }
 "crossgun" = { id = 0x00f, name = "CrossGun", codes = ["C", "E", "F", "J", "K"], element = "null", power = 30, rarity = 0, class = "standard", family = 5, subfamily = 4, library = 5, flags = 0x01 }
 "firetowr" = { id = 0x013, name = "FireTowr", codes = ["E", "F", "L", "M", "T"], element = "fire", power = 100, rarity = 1, class = "standard", family = 9, subfamily = 0, library = 26, flags = 0x01 }
@@ -46,6 +50,8 @@
 "o-canon2" = { id = 0x0d5, name = "O-Canon2", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 11, library = 255, flags = 0x00 }
 "o-canon3" = { id = 0x0d6, name = "O-Canon3", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 12, library = 255, flags = 0x00 }
 "o-spread" = { id = 0x0d7, name = "O-Spread", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 15, subfamily = 13, library = 255, flags = 0x00 }
+"b-bomb" = { id = 0x0de, name = "B-Bomb", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 0, library = 255, flags = 0x00 }
 "b-sword" = { id = 0x0df, name = "B-Sword", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 1, library = 255, flags = 0x00 }
+"s-bomb" = { id = 0x0e2, name = "S-Bomb", codes = [], element = "null", power = 0, rarity = 0, class = "pa", family = 20, subfamily = 4, library = 255, flags = 0x00 }
 "pwr-canon" = { id = 0x0e6, name = "PwrCanon", codes = [], element = "null", power = 200, rarity = 0, class = "pa", family = 14, subfamily = 0, library = 255, flags = 0x01 }
 "invalid" = { id = 0x0ef, name = "????", codes = [], element = "null", power = 0, rarity = 0, class = "standard", family = 0, subfamily = 0, library = 255, flags = 0x00 }
