@@ -15,7 +15,7 @@ const LETTER_LIMIT = 252;
 const RANDOM_CHUNK_BYTES = 16;
 
 const defaultRandomBytes: RandomBytesSource = (size) =>
-	globalThis.crypto.getRandomValues(new Uint8Array(size));
+	crypto.getRandomValues(new Uint8Array(size));
 
 /**
  * Generate a 6-character invite room code alternating between safe consonants

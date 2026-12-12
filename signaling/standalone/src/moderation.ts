@@ -1,3 +1,5 @@
+import { BUILTIN_CUSTOM_WORDS, cleanDisplayText, DEFAULT_PLAYER_NAME, MAX_ENTITY_NAME_LEN, MAX_NAME_LEN, normalizeCompact } from "./text-policy.ts";
+export { cleanDisplayText, DEFAULT_PLAYER_NAME, normalizeCompact } from "./text-policy.ts";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import type http from "node:http";
@@ -14,32 +16,12 @@ import type http from "node:http";
  * Rejected input text is never logged in plaintext — only a short SHA-256 digest is recorded.
  */
 
-export const DEFAULT_PLAYER_NAME = "Player";
-const MAX_NAME_LEN = 16;
-const MAX_ENTITY_NAME_LEN = 32;
 const MAX_RULES_LEN = 64;
 const CACHE_MAX_ENTRIES = 4096;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const RELOAD_CHECK_INTERVAL_MS = 5000;
 const RATE_WINDOW_MS = 60 * 1000;
 const TMS_TIMEOUT_MS = 4000;
-
-const BUILTIN_CUSTOM_WORDS = ["weenie", "nettai", "bigfarts"];
-
-const INVISIBLE_RE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
-const COMBINING_RE = /\p{Mn}/gu;
-const SEPARATOR_RE = /[\s\-_.,:;!?/\\|~`'"^*+=()[\]{}<>·•・。，、！？：；（）【】《》]+/g;
-
-const LEET_MAP: Record<string, string> = {
-	"0": "o",
-	"1": "i",
-	"3": "e",
-	"4": "a",
-	"5": "s",
-	"7": "t",
-	"@": "a",
-	"$": "s",
-};
 
 export interface ModerationConfig {
 	blocklistFile?: string;
@@ -119,28 +101,6 @@ function readJsonBody(req: http.IncomingMessage, maxLen: number): Promise<unknow
 
 function shortHash(text: string): string {
 	return crypto.createHash("sha256").update(text, "utf8").digest("hex").slice(0, 10);
-}
-
-/** Strip control / zero-width / BiDi chars, trim, and clamp to `maxLen` Unicode scalar values. */
-export function cleanDisplayText(raw: string, maxLen = MAX_NAME_LEN): string {
-	const cleaned = raw.replace(INVISIBLE_RE, "").trim();
-	const chars = Array.from(cleaned);
-	return chars.slice(0, maxLen).join("").trim();
-}
-
-/** Normalize text into a compact ASCII/Unicode-folded string for custom blocklist matching. */
-export function normalizeCompact(raw: string): string {
-	const nfkc = raw
-		.normalize("NFKC")
-		.replace(INVISIBLE_RE, "")
-		.replace(COMBINING_RE, "")
-		.toLowerCase();
-	const stripped = nfkc.replace(SEPARATOR_RE, "");
-	let out = "";
-	for (const ch of stripped) {
-		out += LEET_MAP[ch] ?? ch;
-	}
-	return out;
 }
 
 function sha256Hex(data: string): string {
