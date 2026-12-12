@@ -2,6 +2,7 @@
 local merge = require("@exelib/merge")
 local wave = require("../../lib/bomb_wave")
 local strike = require("../../lib/strike")
+local panels = require("../../lib/panels")
 local scene = require("./scene")
 
 local DICE = asset.sprite("die")
@@ -62,27 +63,27 @@ local die = new.kind {
 }
 
 local number = scene.actor {
-    id = "numbrman", sprite = asset.sprite("numberman"), duration = 426,
+    id = "numbrman", sprite = asset.sprite("numberman"), duration = 435,
     tick = function(me: Object, _user: Object, t: number, tier: number)
         if t == 0 then
             me.sprite:set_animation(2)
-        elseif t == 9 or t == 111 then
+        elseif t == 9 or t == 112 then
             me.sprite:set_animation(0)
-        elseif t == 54 then
+        elseif t == 55 then
             me.sprite:set_animation(3)
             scene.fx(me, CHARGE, me.panel_x, me.panel_y)
             battle.play_sound(CAST)
-        elseif t == 58 then
-            local target = battle.player(1 - me.alliance)
-            if target and target.active then
-                local o = scene.spawn(die, me, target.panel_x, target.panel_y)
+        elseif t == 60 then
+            local target = panels.front(me.alliance)
+            if target then
+                local o = scene.spawn(die, me, target.x, target.y)
                 if o then
                     o.state.tier = tier
                 end
             end
-        elseif t == 366 then
+        elseif t == 367 then
             me.sprite:set_animation(1)
-        elseif t == 374 then
+        elseif t == 375 then
             me.visible = false
         end
     end,
@@ -159,7 +160,7 @@ local function rain(me: Object, tier: number)
         return
     end
     -- A link match has one enemy actor, frozen on the same panel
-    -- throughout the four draws. Count hits on it and settle once.
+    -- throughout the three volleys. Count hits on it and settle once.
     local order = battle.shuffle_order(#tiles, 20)
     for i = 1, math.min(#tiles, 2 + tier) do
         local tile = tiles[order[i]]
@@ -171,7 +172,7 @@ local function rain(me: Object, tier: number)
 end
 
 local stone = scene.actor {
-    id = "stoneman", sprite = asset.sprite("stoneman"), wait = 60, hold = 30, duration = 700,
+    id = "stoneman", sprite = asset.sprite("stoneman"), wait = 60, hold = 30, duration = 544,
     tick = function(me: Object, _user: Object, t: number, tier: number)
         if t == 0 then
             local target = battle.player(1 - me.alliance)
@@ -179,20 +180,21 @@ local stone = scene.actor {
                 me.state.tx, me.state.ty = target.panel_x, target.panel_y
             end
         end
-        if t == 640 and me.state.count > 0 then
+        if t == 485 and me.state.count > 0 then
             strike.panel(me, me.state.tx, me.state.ty, me.damage * me.state.count, 0, 2)
         end
-        if t >= 640 then
+        if t >= 484 then
             return
         end
-        local f = t % 160
+        -- The counter starts at four and decrements before each cycle.
+        local f = t % 161
         if f == 0 then
             me.sprite:set_animation(0)
-        elseif f == 30 then
+        elseif f == 31 then
             me.sprite:set_animation(1)
-        elseif f == 90 then
+        elseif f == 91 then
             me.sprite:set_animation(3)
-        elseif f == 100 then
+        elseif f == 101 then
             battle.shake_camera(2, 30)
             battle.play_sound(SLAM)
             rain(me, tier)

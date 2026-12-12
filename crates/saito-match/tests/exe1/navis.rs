@@ -131,7 +131,7 @@ fn numberman_explodes_for_the_displayed_roll_and_replays_the_rng() {
                 for die in visible_sprites(&b, "die") {
                     let n = b.objects.sprite(die).anim;
                     if (1..=6).contains(&n) {
-                        assert_eq!(b.objects.get(die).panel, b.objects.get(victim).panel);
+                        assert_eq!(b.objects.get(die).panel.x, [4, 3][side]);
                         assert_eq!(*face.get_or_insert(n), n);
                         drawn += 1;
                     }
@@ -150,8 +150,8 @@ fn numberman_explodes_for_the_displayed_roll_and_replays_the_rng() {
                 1000 - b.objects.get(victim).hp,
                 10 * tier as u16 * u16::from(face)
             );
-            assert_eq!(columns.len(), 2, "waves {columns:?}");
-            assert_eq!(columns[1].1 - columns[0].1, 17);
+            assert_eq!(columns.len(), 3, "waves {columns:?}");
+            assert!(columns.windows(2).all(|w| w[1].1 - w[0].1 == 16));
             let digest = b.digest();
             b.load_state(&snap);
             advance(&mut b, side, 0, 460);
@@ -161,7 +161,7 @@ fn numberman_explodes_for_the_displayed_roll_and_replays_the_rng() {
 }
 
 #[test]
-fn stoneman_sums_four_volleys_after_shattering_and_skips_holes() {
+fn stoneman_sums_three_volleys_after_shattering_and_skips_holes() {
     for side in 0..2 {
         for tier in 1..=3 {
             let mut b = deal(&version("stoneman", tier), side);
@@ -176,7 +176,7 @@ fn stoneman_sums_four_volleys_after_shattering_and_skips_holes() {
                 }
             }
             summon(&mut only, side, "stoneman", 960);
-            assert_eq!(only.objects.get(victim).hp, 600);
+            assert_eq!(only.objects.get(victim).hp, 700);
             advance(&mut b, side, keys::A, 220);
             let snap = b.save_state();
             let mut hits = 0;
@@ -197,12 +197,12 @@ fn stoneman_sums_four_volleys_after_shattering_and_skips_holes() {
                     assert_eq!(t - volleys.last().unwrap(), 29);
                 }
                 last = rocks.len();
-                if volleys.len() < 4 {
+                if volleys.len() < 3 {
                     assert_eq!(b.objects.get(victim).hp, 1000);
                 }
             }
-            assert_eq!(volleys.len(), 4);
-            assert!(volleys.windows(2).all(|w| w[1] - w[0] == 160));
+            assert_eq!(volleys.len(), 3);
+            assert!(volleys.windows(2).all(|w| w[1] - w[0] == 161));
             assert_eq!(b.objects.get(victim).hp, 1000 - 100 * hits);
             let digest = b.digest();
             b.load_state(&snap);
@@ -504,6 +504,30 @@ fn bass_marks_fifteen_single_row_waves_then_hits_once_across_holes() {
             b.load_state(&snap);
             advance(&mut b, side, 0, 460);
             assert_eq!(b.digest(), digest);
+        }
+    }
+}
+
+#[test]
+fn numberman_prefers_empty_ground_but_stays_on_the_first_occupied_column() {
+    for side in 0..2 {
+        let mut base = deal("numbrman", side);
+        advance(&mut base, 1 - side, keys::RIGHT, 20);
+        let target = base.player(1 - side as u8).unwrap();
+        let front = [4, 3][side];
+        assert_eq!(base.objects.get(target).panel.x, front);
+        base.set_panel_type(front, 1, base.content.rules().panels.roles.broken);
+        for row in [3, 2] {
+            let mut b = base.clone();
+            if row == 2 {
+                b.set_panel_type(front, 3, b.content.rules().panels.roles.broken);
+            }
+            advance(&mut b, side, keys::A, 200);
+            let die = visible_sprites(&b, "die")[0];
+            let p = b.objects.get(die).panel;
+            assert_eq!((p.x, p.y), (front, row));
+            advance(&mut b, side, 0, 460);
+            assert!(b.objects.get(target).hp < 1000);
         }
     }
 }

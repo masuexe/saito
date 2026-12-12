@@ -970,17 +970,17 @@ description = "Roll a die for 30 times its face"
 [chips.stoneman]
 name = "StoneMan"
 long_name = "StoneMan"
-description = "Drops three rocks four times"
+description = "Drops three rocks three times"
 
 [chips.stoneman2]
 name = "StoneMn2"
 long_name = "StoneManV2"
-description = "Drops four rocks four times"
+description = "Drops four rocks three times"
 
 [chips.stoneman3]
 name = "StoneMn3"
 long_name = "StoneManV3"
-description = "Drops five rocks four times"
+description = "Drops five rocks three times"
 
 [chips.skullman]
 name = "SkullMan"

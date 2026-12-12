@@ -129,7 +129,7 @@ return function(tier: number): DimHook
         if t == 0 then
             slot.clear(me.alliance)
         elseif t == 48 then
-            local free = panels.candidates(me.alliance, true, false)
+            local free = panels.candidates(me.alliance, true)
             if #free == 0 then
                 local target = battle.player(1 - me.alliance)
                 if target and target.active and field.solid(target.panel_x, target.panel_y) then

@@ -970,17 +970,17 @@ description = "サイコロのめの30ばいの ダメージ"
 [chips.stoneman]
 name = "ストーンマン"
 long_name = "ストーンマン"
-description = "3つのイワを 4かい おとす"
+description = "3つのイワを 3かい おとす"
 
 [chips.stoneman2]
 name = "ストーンマンV2"
 long_name = "ストーンマンV2"
-description = "4つのイワを 4かい おとす"
+description = "4つのイワを 3かい おとす"
 
 [chips.stoneman3]
 name = "ストーンマンV3"
 long_name = "ストーンマンV3"
-description = "5つのイワを 4かい おとす"
+description = "5つのイワを 3かい おとす"
 
 [chips.skullman]
 name = "スカルマン"
