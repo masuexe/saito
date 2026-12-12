@@ -226,3 +226,83 @@ fn skullman_tracks_an_off_row_target_and_restores_the_caster() {
         }
     }
 }
+
+#[test]
+fn protoman_slashes_all_three_rows_and_warps_back_from_the_adjacent_column() {
+    for side in 0..2 {
+        for (i, damage) in [140, 160, 180].into_iter().enumerate() {
+            let chip = version("protoman", i + 1);
+            let mut b = deal(&chip, side);
+            let target = b.player(1 - side as u8).unwrap();
+            super::chips::approach(&mut b);
+            advance(&mut b, side, keys::DOWN, 20);
+            advance(&mut b, 1 - side, [keys::UP, 0, keys::DOWN][i], 20);
+            let mut swing = false;
+            for t in 0..380 {
+                fight_tick_on_side(&mut b, side, if t == 0 { keys::A } else { 0 });
+                if let Some(&o) = visible_sprites(&b, "protoman").first()
+                    && b.objects.sprite(o).anim == 3
+                {
+                    assert_eq!(b.objects.get(o).panel.y, 2);
+                    assert_eq!(b.objects.get(o).panel.x, [3, 4][side]);
+                    swing = true;
+                }
+            }
+            assert!(swing);
+            assert!(!b.is_dimmed());
+            assert_eq!(b.objects.get(target).hp, 1000 - damage);
+        }
+    }
+}
+
+#[test]
+fn colorman_leaves_the_center_open_and_holes_stop_one_tower_at_a_time() {
+    for side in 0..2 {
+        for (i, damage) in [90, 110, 130].into_iter().enumerate() {
+            let mut b = deal(&version("colorman", i + 1), side);
+            let victim = b.player(1 - side as u8).unwrap();
+            let mut gap = b.clone();
+            gap.set_panel_type([3, 4][side], 1, gap.content.rules().panels.roles.broken);
+            let mut blocked = gap.clone();
+            advance(&mut blocked, 1 - side, keys::UP, 14);
+            summon(&mut blocked, side, "colorman", 560);
+            assert_eq!(blocked.objects.get(victim).hp, 1000);
+            advance(&mut gap, 1 - side, keys::DOWN, 14);
+            summon(&mut gap, side, "colorman", 560);
+            assert_eq!(gap.objects.get(victim).hp, 1000 - damage);
+            let mut mid = b.clone();
+            summon(&mut mid, side, "colorman", 560);
+            assert_eq!(mid.objects.get(victim).hp, 1000);
+            advance(&mut b, 1 - side, keys::UP, 14);
+            summon(&mut b, side, "colorman", 560);
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage);
+            assert!(visible_sprites(&b, "color-ball").is_empty());
+        }
+    }
+}
+
+#[test]
+fn sharkman_sinks_individual_fins_on_holes_and_crosses_cracks_at_tier_speed() {
+    for side in 0..2 {
+        let mut durations = Vec::new();
+        for (i, damage) in [90, 110, 130].into_iter().enumerate() {
+            let mut b = deal(&version("sharkman", i + 1), side);
+            let victim = b.player(1 - side as u8).unwrap();
+            advance(&mut b, 1 - side, keys::UP, 20);
+            for x in [2, 4] {
+                let mut blocked = b.clone();
+                blocked.set_panel_type(
+                    if side == 0 { x } else { 7 - x },
+                    1,
+                    b.content.rules().panels.roles.broken,
+                );
+                summon(&mut blocked, side, "sharkman", 340);
+                assert_eq!(blocked.objects.get(victim).hp, 1000);
+            }
+            b.set_panel_type([4, 3][side], 1, b.content.rules().panels.roles.cracked);
+            durations.push(summon(&mut b, side, "sharkman", 340));
+            assert_eq!(b.objects.get(victim).hp, 1000 - damage);
+        }
+        assert!(durations.windows(2).all(|w| w[0] > w[1]), "{durations:?}");
+    }
+}

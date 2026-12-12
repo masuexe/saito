@@ -996,3 +996,48 @@ description = "おおきなドクロを あいてにおとす"
 name = "スカルマンV3"
 long_name = "スカルマンV3"
 description = "おおきなドクロを あいてにおとす"
+
+[chips.protoman]
+name = "ブルース"
+long_name = "ブルース"
+description = "あいてのまえに ワープして タテ1れつぎり"
+
+[chips.protoman2]
+name = "ブルースV2"
+long_name = "ブルースV2"
+description = "あいてのまえに ワープして タテ1れつぎり"
+
+[chips.protoman3]
+name = "ブルースV3"
+long_name = "ブルースV3"
+description = "あいてのまえに ワープして タテ1れつぎり"
+
+[chips.colorman]
+name = "カラードマン"
+long_name = "カラードマン"
+description = "うえのれつに ほのお したには みず"
+
+[chips.colorman2]
+name = "カラードマンV2"
+long_name = "カラードマンV2"
+description = "うえのれつに ほのお したには みず"
+
+[chips.colorman3]
+name = "カラードマンV3"
+long_name = "カラードマンV3"
+description = "うえのれつに ほのお したには みず"
+
+[chips.sharkman]
+name = "シャークマン"
+long_name = "シャークマン"
+description = "3れつをヒレでこうげき あなでとまる"
+
+[chips.sharkman2]
+name = "シャークマンV2"
+long_name = "シャークマンV2"
+description = "3れつをヒレでこうげき あなでとまる"
+
+[chips.sharkman3]
+name = "シャークマンV3"
+long_name = "シャークマンV3"
+description = "3れつをヒレでこうげき あなでとまる"

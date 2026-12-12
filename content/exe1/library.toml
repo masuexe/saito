@@ -138,6 +138,9 @@ mega = [
     "gutsman",
     "gutsman2",
     "gutsman3",
+    "protoman",
+    "protoman2",
+    "protoman3",
     "fireman",
     "fireman2",
     "fireman3",
@@ -150,6 +153,9 @@ mega = [
     "iceman",
     "iceman2",
     "iceman3",
+    "colorman",
+    "colorman2",
+    "colorman3",
     "elecman",
     "elecman2",
     "elecman3",
@@ -159,6 +165,9 @@ mega = [
     "skullman",
     "skullman2",
     "skullman3",
+    "sharkman",
+    "sharkman2",
+    "sharkman3",
 ]
 
 program_advance = [

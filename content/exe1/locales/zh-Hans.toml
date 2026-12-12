@@ -996,3 +996,48 @@ description = "巨大骷髅从目标上方砸下。"
 name = "骷髅人V3"
 long_name = "骷髅人V3"
 description = "巨大骷髅从目标上方砸下。"
+
+[chips.protoman]
+name = "布鲁斯"
+long_name = "布鲁斯"
+description = "瞬移到敌人面前，挥剑攻击整列。"
+
+[chips.protoman2]
+name = "布鲁斯V2"
+long_name = "布鲁斯V2"
+description = "瞬移到敌人面前，挥剑攻击整列。"
+
+[chips.protoman3]
+name = "布鲁斯V3"
+long_name = "布鲁斯V3"
+description = "瞬移到敌人面前，挥剑攻击整列。"
+
+[chips.colorman]
+name = "彩色人"
+long_name = "彩色人"
+description = "上排发出火柱，下排发出水柱。"
+
+[chips.colorman2]
+name = "彩色人V2"
+long_name = "彩色人V2"
+description = "上排发出火柱，下排发出水柱。"
+
+[chips.colorman3]
+name = "彩色人V3"
+long_name = "彩色人V3"
+description = "上排发出火柱，下排发出水柱。"
+
+[chips.sharkman]
+name = "鲨鱼人"
+long_name = "鲨鱼人"
+description = "背鳍分三排突进，遇到空洞就会下潜。"
+
+[chips.sharkman2]
+name = "鲨鱼人V2"
+long_name = "鲨鱼人V2"
+description = "背鳍分三排突进，遇到空洞就会下潜。"
+
+[chips.sharkman3]
+name = "鲨鱼人V3"
+long_name = "鲨鱼人V3"
+description = "背鳍分三排突进，遇到空洞就会下潜。"
