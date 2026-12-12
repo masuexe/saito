@@ -102,6 +102,11 @@ color-ball = "00-a5"
 protoman = "00-48"
 sharkman = "00-59"
 splash = "00-a8"
+pharoman = "00-61"
+pharo-coffin = "00-b0"
+pharo-beam = "00-8c"
+shadoman = "00-62"
+shuriken = "00-b3"
 
 [sounds]
 title-screen = 0x00
@@ -178,6 +183,8 @@ reticle = 0xe2
 machine-gun = 0xe0
 fire-beam = 0x82
 skull = 0x81
+pharo-beam = 0x97
+shuriken = 0xb7
 
 [backgrounds]
 comp = 0

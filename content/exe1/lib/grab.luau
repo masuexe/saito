@@ -72,7 +72,7 @@ local pod_kind = new.kind {
                         self_type = collision.attack,
                         damage = OCCUPATION_DAMAGE + s.bonus,
                         hit_mod = 2,
-                    }, true)
+                    })
                 else
                     field.set_alliance(x, y, me.alliance)
                 end

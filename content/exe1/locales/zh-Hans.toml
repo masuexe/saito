@@ -1041,3 +1041,33 @@ description = "背鳍分三排突进，遇到空洞就会下潜。"
 name = "鲨鱼人V3"
 long_name = "鲨鱼人V3"
 description = "背鳍分三排突进，遇到空洞就会下潜。"
+
+[chips.pharoman]
+name = "法老王"
+long_name = "法老王"
+description = "从本列可放置石棺的地板向前发射激光。"
+
+[chips.pharoman2]
+name = "法老王V2"
+long_name = "法老王V2"
+description = "从本列可放置石棺的地板向前发射激光。"
+
+[chips.pharoman3]
+name = "法老王V3"
+long_name = "法老王V3"
+description = "从本列可放置石棺的地板向前发射激光。"
+
+[chips.shadoman]
+name = "影子人"
+long_name = "影子人"
+description = "三个分身依次向对手投出手里剑。"
+
+[chips.shadoman2]
+name = "影子人V2"
+long_name = "影子人V2"
+description = "三个分身依次向对手投出手里剑。"
+
+[chips.shadoman3]
+name = "影子人V3"
+long_name = "影子人V3"
+description = "三个分身依次向对手投出手里剑。"
