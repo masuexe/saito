@@ -121,6 +121,13 @@ jobs:
         env:
           WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
         run: packaging\windows\package.ps1 -Arch ${{ matrix.arch }} -Icon "$env:RUNNER_TEMP\icons\saito.ico"
+      - name: Verify Windows profile preservation (S-336)
+        shell: pwsh
+        timeout-minutes: 10
+        run: |
+          cargo test --locked -p saito-installer
+          if ($LASTEXITCODE -ne 0) { throw "Installer tests failed" }
+          packaging\windows\test-reinstall.ps1 -Arch ${{ matrix.arch }}
       - uses: actions/upload-artifact@v7
         with:
           name: saito-windows-${{ matrix.arch }}
