@@ -726,7 +726,7 @@ export component PracticeInputs inherits Rectangle {
     if Theme.phone: phone-wrap := Rectangle {
         property <length> pad-y: Shell.picture-room-y + Shell.picture-room-height + 16px;
         property <length> pad-h: max(0px, self.height - self.pad-y - Theme.margin);
-        property <length> pad-top: 52px + (Shell.party.shown ? 76px : 0px);
+        property <length> pad-top: 52px + ((Shell.party.shown || Shell.extra-buttons) ? 76px : 0px);
         property <length> pad-avail-h: max(24px, self.pad-h - self.pad-top);
         property <float> pad-scale: clamp((self.pad-h - self.pad-top - 68px) / 266px, 0.5, 1);
         property <length> shoulder: 56px * self.pad-scale;

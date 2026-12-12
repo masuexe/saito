@@ -544,8 +544,9 @@ pub extern "C" fn saito_sim_viewer_state(handle: u32, out_ptr: *mut u8, out_cap:
     let state = STATE.with(|s| {
         let mut st = s.borrow_mut();
         let open = st.viewers.get_mut(&handle)?;
-        let inputs = open.viewer.battle().inputs;
-        let held_inputs = [inputs[0].held & 0x3FF, inputs[1].held & 0x3FF];
+        let battle = open.viewer.battle();
+        let held_inputs = [0, 1].map(|i| battle.inputs[i].held & battle.button_mask());
+        let extra_buttons = battle.game_rules().effects.extra_buttons;
         let p0 = party_snapshot(open, 0);
         let p1 = party_snapshot(open, 1);
         Some(ViewerState {
@@ -559,6 +560,7 @@ pub extern "C" fn saito_sim_viewer_state(handle: u32, out_ptr: *mut u8, out_cap:
             at_end: open.viewer.at_end(),
             stopped: open.viewer.stopped().map(str::to_string),
             diverged: open.viewer.diverged().map(str::to_string),
+            extra_buttons,
             held_inputs,
             parties: [p0, p1],
         })

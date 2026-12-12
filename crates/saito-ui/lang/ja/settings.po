@@ -944,3 +944,9 @@ msgstr "OSS で遊べます。"
 
 msgid "Choose the Japanese DS game (B6XJ) to play Operate Shooting Star."
 msgstr "日本版の DS ソフト（B6XJ）を選ぶと OSS で遊べます。"
+
+msgid "Y · Shield / Navi left"
+msgstr "Y · シールド / ナビ切替（左）"
+
+msgid "X · Lock on / Navi right"
+msgstr "X · ロックオン / ナビ切替（右）"

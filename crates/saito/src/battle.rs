@@ -211,7 +211,7 @@ impl Battle {
             self.input_shown = show_inputs;
             show_inputs
         });
-        let live_mask = if has_keys { buttons & history::GBA_MASK } else { 0 };
+        let live_mask = if has_keys { buttons & self.stage.player.battle().button_mask() } else { 0 };
         match self.kind {
             BattleKind::Practice => {
                 if ran > 0 {
@@ -345,6 +345,7 @@ impl Shell {
             // (The field's hexagons rush as a battle is entered.)
             shell.set_rush_seq(shell.get_rush_seq() + 1);
         }
+        shell.set_extra_buttons(false);
         shell.set_battle(BattleKind::None);
         shell.set_battle_menu(false);
         self.loading = Some(Loading::Native { start, began: Instant::now(), preload: None });
@@ -370,6 +371,7 @@ impl Shell {
         shell.set_versus_right(right);
         shell.set_versus(true);
         shell.set_rush_seq(shell.get_rush_seq() + 1);
+        shell.set_extra_buttons(false);
         shell.set_battle(BattleKind::None);
         shell.set_battle_menu(false);
         self.loading = Some(Loading::Wasm { owner, began: Instant::now(), req: Some(Box::new(req)), ready: None, opened: None });
@@ -574,6 +576,7 @@ impl Shell {
         if start.cards.is_some() {
             self.jack_in();
         }
+        shell.set_extra_buttons(stage.player.battle().game_rules().effects.extra_buttons);
         shell.set_battle(start.kind);
         shell.set_battle_full(start.full);
         shell.set_battle_menu(false);
@@ -745,6 +748,7 @@ impl Shell {
         if let Some(shown) = self.showing.tell() {
             shell.set_picture_shown(shown);
         }
+        shell.set_extra_buttons(false);
         shell.set_battle(BattleKind::None);
         shell.set_battle_menu(false);
         shell.set_picture_hand(false);
@@ -812,7 +816,7 @@ impl Shell {
         let mouse_held = if custom_open { 0 } else { self.keys.mouse_held };
         let has_keys = b.playing() && !b.kept && self.dialog.is_none();
         let pad_held = self.pad.held(&self.bindings);
-        if has_keys && pad_held == 0 && ((self.keys.held | self.touch.held()) & history::GBA_MASK != 0) {
+        if has_keys && pad_held == 0 && ((self.keys.held | self.touch.held()) & b.stage.player.battle().button_mask() != 0) {
             self.pad.deactivate();
         }
         let held = if has_keys { self.keys.held | mouse_held | pad_held | self.touch.held() } else { 0 };

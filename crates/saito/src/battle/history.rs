@@ -1,5 +1,5 @@
 //! Recent battle input history for diagnosing command inputs (搓招, `S-236`):
-//! records consecutive runs of the local player's GBA joypad bitmask with exact
+//! records consecutive runs of the local player's joypad bitmask with exact
 //! battle tick counts, formatting 8-way directions (including diagonals and
 //! simultaneous opposites) and held action buttons.
 
@@ -9,10 +9,7 @@ use std::collections::VecDeque;
 /// Maximum number of recent input entries shown in the on-screen history strip.
 pub const MAX_ENTRIES: usize = 8;
 
-/// Mask of the ten GBA joypad bits (`A`, `B`, `SELECT`, `START`, `RIGHT`, `LEFT`, `UP`, `DOWN`, `R`, `L`).
-pub const GBA_MASK: u16 = 0x03FF;
-
-/// One contiguous run of identical non-neutral GBA button state.
+/// One contiguous run of identical non-neutral button state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputEntry {
     pub mask: u16,
@@ -52,7 +49,7 @@ impl InputHistory {
         if ticks == 0 {
             return;
         }
-        let mask = mask & GBA_MASK;
+        let mask = mask & (keys::GBA | keys::EXTRA);
         if mask == 0 {
             self.last_mask = 0;
             return;
@@ -125,12 +122,14 @@ pub fn format_dir(mask: u16) -> &'static str {
     }
 }
 
-/// Format the non-directional GBA buttons held in `mask` (A, B, L, R, SEL, STA).
+/// Format the non-directional buttons held in `mask`.
 pub fn format_buttons(mask: u16) -> String {
-    let mut parts = Vec::with_capacity(6);
+    let mut parts = Vec::with_capacity(8);
     for (bit, label) in [
         (keys::A, "A"),
         (keys::B, "B"),
+        (keys::X, "X"),
+        (keys::Y, "Y"),
         (keys::L, "L"),
         (keys::R, "R"),
         (keys::SELECT, "SEL"),
@@ -146,6 +145,17 @@ pub fn format_buttons(mask: u16) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ds_buttons_survive_while_host_shortcuts_stay_out_of_history() {
+        let mut history = InputHistory::new();
+        history.push(keys::X | keys::Y | keys::B | crate::input::MODERN, 2);
+        history.push(keys::X | keys::Y | keys::B, 3);
+        let first = *history.entries().next().unwrap();
+        assert_eq!(first.frames, 5);
+        assert_eq!(first.mask, keys::B | keys::EXTRA);
+        assert_eq!(format_buttons(first.mask), "B X Y");
+    }
 
     #[test]
     fn merges_consecutive_ticks_and_splits_across_neutral() {

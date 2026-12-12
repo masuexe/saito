@@ -674,10 +674,9 @@ component TouchPad inherits Rectangle {
     }
 
     // (The party's: shown in a party battle; a button with no member does nothing.)
-    Rectangle {
+    if Shell.party.shown: Rectangle {
         y: menu.height + 12px;
         height: 64px;
-        visible: Shell.party.shown;
         SwitchKey {
             x: 0;
             width: (parent.width - 16px) / 3;
@@ -701,12 +700,32 @@ component TouchPad inherits Rectangle {
         }
     }
 
+    // DS face buttons and party switches share the same two bindings.
+    if Shell.extra-buttons: Rectangle {
+        y: menu.height + 12px;
+        height: 64px;
+        PadKey {
+            width: (parent.width - 12px) / 2;
+            height: parent.height;
+            text: "Y";
+            button: 14;
+        }
+
+        PadKey {
+            width: (parent.width - 12px) / 2;
+            height: parent.height;
+            x: parent.width - self.width;
+            text: "X";
+            button: 15;
+        }
+    }
+
     // The GBA's buttons, a quarter larger than the first pad's (the directions' keys were 56, A and B 76), laid out
     // low in the room under MENU (and the party's row) where the thumbs rest: SELECT and START at the foot, 44 tall;
     // 12 over them the directions' square at the left and A and B at the right; 12 over those L and R. A phone too
     // short for them at that size has them smaller, all but SELECT and START, in proportion (`scale`), so none is
     // over another; what the room has to spare is between them and MENU.
-    property <length> top: menu.height + 12px + (Shell.party.shown ? 64px + 12px : 0px);
+    property <length> top: menu.height + 12px + ((Shell.party.shown || Shell.extra-buttons) ? 64px + 12px : 0px);
     property <length> foot: 44px;
     property <float> scale: clamp((root.height - root.top - root.foot - 24px) / 266px, 0.5, 1);
     property <length> key: 70px * root.scale;
@@ -949,6 +968,29 @@ component TouchOverlay inherits Rectangle {
         round: true;
     }
 
+    // Keep A/B in their usual corners, with X and Y in the other two.
+    if Shell.extra-buttons: PadKey {
+        width: root.face;
+        height: root.face;
+        x: root.width - root.margin - root.face - 19 * root.u;
+        y: 31 * root.u;
+        font-size: root.text-size;
+        over: true;
+        text: "X";
+        button: 15;
+    }
+
+    if Shell.extra-buttons: PadKey {
+        width: root.face;
+        height: root.face;
+        x: root.width - root.margin - root.face;
+        y: 50 * root.u;
+        font-size: root.text-size;
+        over: true;
+        text: "Y";
+        button: 14;
+    }
+
     PadKey {
         width: PadMath.fit-w(21 * root.u, root.lay.select.scale, root.width);
         height: PadMath.fit-h(8.5 * root.u, root.lay.select.scale, root.height);
@@ -1095,7 +1137,7 @@ export component BattleScreen inherits Rectangle {
     property <length> pad-y: self.picture-height + 16px;
     property <length> pad-w: max(0px, self.width - 2 * Theme.margin);
     property <length> pad-h: max(0px, self.height - self.pad-y - Theme.margin);
-    property <length> pad-top: 52px + (Shell.party.shown ? 76px : 0px);
+    property <length> pad-top: 52px + ((Shell.party.shown || Shell.extra-buttons) ? 76px : 0px);
     property <length> pad-avail-h: max(24px, self.pad-h - self.pad-top);
     property <float> pad-scale: clamp((self.pad-h - self.pad-top - 68px) / 266px, 0.5, 1);
     property <length> pad-key: 70px * self.pad-scale;

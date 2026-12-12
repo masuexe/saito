@@ -213,7 +213,10 @@ pub struct ViewerState {
     pub stopped: Option<String>,
     #[serde(default)]
     pub diverged: Option<String>,
-    /// Current tick's held GBA button masks (low 10 bits), indexed by side `[0, 1]`.
+    /// Whether bits 14 and 15 are Y and X. Older kernels send only the ten common buttons.
+    #[serde(default)]
+    pub extra_buttons: bool,
+    /// Current tick's held button masks, indexed by side `[0, 1]`.
     pub held_inputs: [u16; 2],
     /// Optional party strip states, indexed by side `[0, 1]`.
     #[serde(default)]
@@ -263,6 +266,20 @@ pub struct KernelRecord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_viewers_default_to_the_ten_common_buttons() {
+        let legacy = serde_json::json!({
+            "position": 1, "indexed": 3, "whole": true, "paused": false, "speed": 1,
+            "view": 1, "both": false, "at_end": false, "held_inputs": [512, 2]
+        });
+        let mut state: ViewerState = serde_json::from_value(legacy).unwrap();
+        assert!(!state.extra_buttons);
+        assert_eq!(state.held_inputs, [512, 2]);
+        state.extra_buttons = true;
+        state.held_inputs = [1 << 14, 1 << 15];
+        assert_eq!(serde_json::from_slice::<ViewerState>(&serde_json::to_vec(&state).unwrap()).unwrap(), state);
+    }
 
     #[test]
     fn abi_types_roundtrip_json() {
