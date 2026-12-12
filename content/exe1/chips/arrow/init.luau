@@ -7,14 +7,11 @@ local collision = require("../rules/collision")
 local BOW = attachment.look { sprite = asset.sprite("bow"), palette = 0 }
 local ARROW = asset.sprite("arrow")
 local FIRE = asset.sound("spreader")
-local HIT = asset.sound("arrow-hit")
 local STEP = 4
-local BURST = 8
 
 local arrow = new.kind {
     id = "arrow/shot",
     pool = "attack",
-    state = { burst = "bool" },
     update = function(me: Object)
         if battle.over() then
             me:destroy()
@@ -31,29 +28,19 @@ local arrow = new.kind {
             me.visible = true
             me:setup_collision(collision.attack, collision.ally_and_obstacle, 0)
             me.collision:present()
-            me.timer = STEP
+            -- Atk22 runs the first countdown tick during init.
+            me.timer = STEP - 1
             me:set_lifecycle("update")
-            return
-        end
-        local s = me.state :: { burst: boolean }
-        me.timer -= 1
-        if s.burst then
-            if me.timer == 0 then
-                me:destroy()
-            else
-                me.sprite:step()
-            end
             return
         end
         local c = me.collision
         c:remove()
         if c.hit_flags ~= 0 then
-            s.burst = true
-            me.timer = BURST
-            me.sprite:set_animation(2)
-            battle.play_sound(HIT)
+            -- Atk22 sub 1 goes straight to cleanup. Only sub 0 has a burst.
+            me:destroy()
             return
         end
+        me.timer -= 1
         if me.timer == 0 then
             me.timer = STEP
             local x = me.panel_x + me.facing

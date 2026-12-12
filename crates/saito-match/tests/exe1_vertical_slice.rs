@@ -2382,7 +2382,8 @@ fn exe1_triple_shots_obey_cadence_hit_three_times_and_stop_on_rocks() {
                 }
                 if let Some(&p) = visible_sprites(&b, "arrow").first() {
                     let obj = b.objects.get(p);
-                    if shots.len() == 1 && b.objects.sprite(p).anim == 0 {
+                    assert_eq!(b.objects.sprite(p).anim, 0);
+                    if shots.len() == 1 {
                         columns.push(if side == 0 { obj.panel.x } else { 7 - obj.panel.x });
                     }
                 }
@@ -2393,7 +2394,7 @@ fn exe1_triple_shots_obey_cadence_hit_three_times_and_stop_on_rocks() {
                 }
             }
             assert_eq!(shots, [24, 24 + delay, 24 + 2 * delay]);
-            assert_eq!(&columns[..8], &[3, 3, 3, 3, 4, 4, 4, 4]);
+            assert_eq!(columns, [3, 3, 3, 4, 4, 4, 4, 5]);
             assert_eq!(hits.len(), 3);
             assert!(hits.windows(2).all(|w| w[1] - w[0] == delay));
             assert!(visible_sprites(&b, "arrow").is_empty());
