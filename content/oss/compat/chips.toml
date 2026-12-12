@@ -1,0 +1,221 @@
+# B6XJ OV0 ChipTable at 0x02082E44. The card code 0x1B is printed as *.
+"zeroed" = { id = 0, name = "Buster", codes = [], element = "null", power = 9999, rarity = 0, library = 255, lock_on = 0 }
+"cannon" = { id = 1, name = "Cannon", codes = ["A", "B", "C", "D", "E"], element = "null", power = 40, rarity = 0, library = 1, lock_on = 1 }
+"hicannon" = { id = 2, name = "HiCannon", codes = ["F", "G", "H", "I", "J"], element = "null", power = 80, rarity = 1, library = 2, lock_on = 1 }
+"m-cannon" = { id = 3, name = "M-Cannon", codes = ["K", "L", "M", "N", "O"], element = "null", power = 120, rarity = 2, library = 3, lock_on = 1 }
+"sword" = { id = 4, name = "Sword", codes = ["B", "K", "L", "P", "S"], element = "null", power = 80, rarity = 0, library = 13, lock_on = 2 }
+"wideswrd" = { id = 5, name = "WideSwrd", codes = ["C", "K", "M", "N", "S"], element = "null", power = 80, rarity = 0, library = 14, lock_on = 2 }
+"longswrd" = { id = 6, name = "LongSwrd", codes = ["D", "E", "N", "O", "S"], element = "null", power = 100, rarity = 1, library = 15, lock_on = 2 }
+"lilbomb" = { id = 7, name = "LilBomb", codes = ["B", "D", "G", "O", "T"], element = "null", power = 80, rarity = 0, library = 10, lock_on = 4 }
+"crosbomb" = { id = 8, name = "CrosBomb", codes = ["B", "D", "H", "J", "L"], element = "null", power = 80, rarity = 1, library = 11, lock_on = 4 }
+"bigbomb" = { id = 9, name = "BigBomb", codes = ["B", "G", "O", "S", "T"], element = "null", power = 90, rarity = 3, library = 12, lock_on = 4 }
+"spreader" = { id = 10, name = "Spreader", codes = ["H", "I", "J", "K", "L"], element = "null", power = 30, rarity = 1, library = 6, lock_on = 1 }
+"bubbler" = { id = 11, name = "Bubbler", codes = ["A", "K", "P", "S", "*"], element = "aqua", power = 50, rarity = 0, library = 7, lock_on = 1 }
+"heater" = { id = 12, name = "Heater", codes = ["F", "G", "K", "O", "*"], element = "fire", power = 70, rarity = 1, library = 8, lock_on = 1 }
+"minibomb" = { id = 13, name = "MiniBomb", codes = ["C", "E", "J", "L", "*"], element = "null", power = 50, rarity = 0, library = 9, lock_on = 4 }
+"shotgun" = { id = 14, name = "Shotgun", codes = ["K", "M", "N", "R", "*"], element = "null", power = 30, rarity = 0, library = 4, lock_on = 1 }
+"crossgun" = { id = 15, name = "CrossGun", codes = ["E", "F", "J", "K", "*"], element = "null", power = 30, rarity = 0, library = 5, lock_on = 1 }
+"shokwave" = { id = 16, name = "ShokWave", codes = ["C", "K", "L", "N", "P"], element = "null", power = 60, rarity = 0, library = 23, lock_on = 2 }
+"soniwave" = { id = 17, name = "SoniWave", codes = ["C", "D", "J", "M", "S"], element = "null", power = 80, rarity = 1, library = 24, lock_on = 2 }
+"dynawave" = { id = 18, name = "DynaWave", codes = ["C", "E", "M", "S", "R"], element = "null", power = 100, rarity = 2, library = 25, lock_on = 2 }
+"firetowr" = { id = 19, name = "FireTowr", codes = ["E", "F", "M", "T", "*"], element = "fire", power = 100, rarity = 1, library = 26, lock_on = 0 }
+"aquatowr" = { id = 20, name = "AquaTowr", codes = ["C", "G", "H", "R", "*"], element = "aqua", power = 120, rarity = 1, library = 27, lock_on = 0 }
+"woodtowr" = { id = 21, name = "WoodTowr", codes = ["B", "C", "K", "N", "*"], element = "wood", power = 140, rarity = 1, library = 28, lock_on = 0 }
+"quake1" = { id = 22, name = "Quake1", codes = ["A", "E", "H", "K", "Q"], element = "null", power = 90, rarity = 0, library = 29, lock_on = 4 }
+"quake2" = { id = 23, name = "Quake2", codes = ["B", "C", "I", "K", "Q"], element = "null", power = 120, rarity = 1, library = 30, lock_on = 4 }
+"quake3" = { id = 24, name = "Quake3", codes = ["C", "D", "H", "M", "Q"], element = "null", power = 150, rarity = 2, library = 31, lock_on = 4 }
+"fireswrd" = { id = 25, name = "FireSwrd", codes = ["B", "F", "G", "N", "P"], element = "fire", power = 120, rarity = 1, library = 19, lock_on = 2 }
+"elecswrd" = { id = 26, name = "ElecSwrd", codes = ["E", "G", "L", "O", "S"], element = "elec", power = 130, rarity = 2, library = 21, lock_on = 2 }
+"aquaswrd" = { id = 27, name = "AquaSwrd", codes = ["A", "M", "N", "O", "P"], element = "aqua", power = 150, rarity = 2, library = 20, lock_on = 2 }
+"gutspnch" = { id = 28, name = "GutsPnch", codes = ["B", "H", "M", "N", "T"], element = "null", power = 160, rarity = 0, library = 32, lock_on = 2 }
+"icepunch" = { id = 29, name = "IcePunch", codes = ["B", "H", "M", "N", "T"], element = "aqua", power = 150, rarity = 1, library = 33, lock_on = 2 }
+"ftrsword" = { id = 30, name = "FtrSword", codes = ["B", "K", "L", "P", "S"], element = "null", power = 100, rarity = 2, library = 16, lock_on = 2 }
+"dash" = { id = 31, name = "Dash", codes = ["B", "D", "G", "L", "O"], element = "null", power = 50, rarity = 0, library = 34, lock_on = 1 }
+"kngtswrd" = { id = 32, name = "KngtSwrd", codes = ["B", "C", "E", "G", "H"], element = "null", power = 150, rarity = 3, library = 17, lock_on = 2 }
+"heroswrd" = { id = 33, name = "HeroSwrd", codes = ["B", "D", "F", "I", "J"], element = "null", power = 200, rarity = 4, library = 18, lock_on = 2 }
+"metguard" = { id = 34, name = "MetGuard", codes = ["A", "C", "E", "G", "L"], element = "null", power = 0, rarity = 0, library = 67, lock_on = 0 }
+"triarrow" = { id = 37, name = "TriArrow", codes = ["A", "B", "C", "D", "E"], element = "null", power = 40, rarity = 0, library = 36, lock_on = 1 }
+"trispear" = { id = 38, name = "TriSpear", codes = ["F", "G", "H", "I", "J"], element = "null", power = 50, rarity = 1, library = 37, lock_on = 1 }
+"trilance" = { id = 39, name = "TriLance", codes = ["K", "L", "M", "N", "O"], element = "null", power = 60, rarity = 3, library = 38, lock_on = 1 }
+"typhoon" = { id = 40, name = "Typhoon", codes = ["A", "B", "D", "E", "G"], element = "null", power = 30, rarity = 0, library = 54, lock_on = 3 }
+"huricane" = { id = 41, name = "Huricane", codes = ["G", "I", "J", "K", "L"], element = "null", power = 30, rarity = 1, library = 55, lock_on = 3 }
+"cyclone" = { id = 42, name = "Cyclone", codes = ["E", "F", "G", "H", "I"], element = "null", power = 30, rarity = 2, library = 56, lock_on = 3 }
+"howitzer" = { id = 43, name = "Howitzer", codes = ["A", "C", "G", "H", "O"], element = "null", power = 200, rarity = 3, library = 35, lock_on = 4 }
+"thunder1" = { id = 44, name = "Thunder1", codes = ["A", "G", "H", "S", "*"], element = "elec", power = 90, rarity = 0, library = 48, lock_on = 0 }
+"thunder2" = { id = 45, name = "Thunder2", codes = ["C", "F", "I", "L", "*"], element = "elec", power = 120, rarity = 1, library = 49, lock_on = 0 }
+"thunder3" = { id = 46, name = "Thunder3", codes = ["D", "F", "G", "K", "N"], element = "elec", power = 150, rarity = 2, library = 50, lock_on = 0 }
+"snakegg1" = { id = 49, name = "Snakegg1", codes = ["B", "E", "M", "N", "*"], element = "wood", power = 130, rarity = 0, library = 57, lock_on = 0 }
+"snakegg2" = { id = 50, name = "Snakegg2", codes = ["C", "E", "N", "P", "*"], element = "elec", power = 140, rarity = 1, library = 58, lock_on = 0 }
+"snakegg3" = { id = 51, name = "Snakegg3", codes = ["A", "C", "F", "L", "S"], element = "fire", power = 150, rarity = 2, library = 59, lock_on = 0 }
+"hammer" = { id = 52, name = "Hammer", codes = ["A", "F", "I", "M", "*"], element = "null", power = 220, rarity = 2, library = 66, lock_on = 2 }
+"bodyburn" = { id = 55, name = "BodyBurn", codes = ["E", "F", "K", "M", "*"], element = "fire", power = 180, rarity = 3, library = 63, lock_on = 0 }
+"ratton1" = { id = 58, name = "Ratton1", codes = ["A", "B", "C", "D", "E"], element = "null", power = 90, rarity = 0, library = 39, lock_on = 2 }
+"ratton2" = { id = 59, name = "Ratton2", codes = ["F", "G", "H", "I", "J"], element = "null", power = 110, rarity = 1, library = 40, lock_on = 2 }
+"ratton3" = { id = 60, name = "Ratton3", codes = ["K", "L", "M", "N", "O"], element = "null", power = 130, rarity = 2, library = 41, lock_on = 2 }
+"lockon1" = { id = 61, name = "Lockon1", codes = ["C", "D", "H", "I", "L"], element = "null", power = 10, rarity = 0, library = 98, lock_on = 0 }
+"lockon2" = { id = 62, name = "Lockon2", codes = ["B", "E", "G", "H", "M"], element = "null", power = 15, rarity = 1, library = 99, lock_on = 0 }
+"lockon3" = { id = 63, name = "Lockon3", codes = ["A", "D", "K", "N", "O"], element = "null", power = 20, rarity = 2, library = 100, lock_on = 0 }
+"x-panel1" = { id = 64, name = "X-Panel1", codes = ["B", "G", "L", "S", "*"], element = "null", power = 0, rarity = 1, library = 64, lock_on = 0 }
+"x-panel3" = { id = 65, name = "X-Panel3", codes = ["B", "G", "L", "S", "*"], element = "null", power = 0, rarity = 2, library = 65, lock_on = 0 }
+"recov10" = { id = 67, name = "Recov10", codes = ["A", "C", "E", "L", "*"], element = "null", power = 0, rarity = 0, library = 69, lock_on = 0 }
+"recov30" = { id = 68, name = "Recov30", codes = ["B", "C", "D", "L", "*"], element = "null", power = 0, rarity = 0, library = 70, lock_on = 0 }
+"recov50" = { id = 69, name = "Recov50", codes = ["C", "M", "L", "S", "*"], element = "null", power = 0, rarity = 0, library = 71, lock_on = 0 }
+"recov80" = { id = 70, name = "Recov80", codes = ["C", "E", "N", "L", "*"], element = "null", power = 0, rarity = 0, library = 72, lock_on = 0 }
+"recov120" = { id = 71, name = "Recov120", codes = ["F", "H", "R", "L", "*"], element = "null", power = 0, rarity = 1, library = 73, lock_on = 0 }
+"recov150" = { id = 72, name = "Recov150", codes = ["D", "K", "O", "L", "M"], element = "null", power = 0, rarity = 1, library = 74, lock_on = 0 }
+"recov200" = { id = 73, name = "Recov200", codes = ["I", "J", "L", "N", "Q"], element = "null", power = 0, rarity = 2, library = 75, lock_on = 0 }
+"recov300" = { id = 74, name = "Recov300", codes = ["G", "L", "O", "P", "T"], element = "null", power = 0, rarity = 3, library = 76, lock_on = 0 }
+"steal" = { id = 76, name = "Steal", codes = ["A", "E", "L", "S", "*"], element = "null", power = 0, rarity = 2, library = 77, lock_on = 0 }
+"geddon1" = { id = 79, name = "Geddon1", codes = ["H", "J", "L", "N", "*"], element = "null", power = 0, rarity = 2, library = 78, lock_on = 0 }
+"geddon2" = { id = 80, name = "Geddon2", codes = ["A", "B", "E", "K", "Q"], element = "null", power = 0, rarity = 3, library = 79, lock_on = 0 }
+"escape" = { id = 82, name = "Escape", codes = ["F", "H", "J", "L", "N"], element = "null", power = 0, rarity = 2, library = 80, lock_on = 0 }
+"interupt" = { id = 83, name = "Interupt", codes = ["F", "H", "J", "L", "N"], element = "null", power = 0, rarity = 2, library = 81, lock_on = 0 }
+"lifeaura" = { id = 84, name = "LifeAura", codes = ["A", "H", "K", "M", "P"], element = "null", power = 0, rarity = 4, library = 127, lock_on = 0 }
+"aquaaura" = { id = 85, name = "AquaAura", codes = ["D", "E", "L", "R", "S"], element = "aqua", power = 0, rarity = 1, library = 124, lock_on = 0 }
+"fireaura" = { id = 86, name = "FireAura", codes = ["B", "G", "I", "N", "T"], element = "fire", power = 0, rarity = 2, library = 125, lock_on = 0 }
+"woodaura" = { id = 87, name = "WoodAura", codes = ["C", "F", "J", "O", "Q"], element = "wood", power = 0, rarity = 3, library = 126, lock_on = 0 }
+"repair" = { id = 88, name = "Repair", codes = ["A", "G", "H", "S", "*"], element = "null", power = 0, rarity = 1, library = 82, lock_on = 0 }
+"cloud" = { id = 91, name = "Cloud", codes = ["B", "H", "O", "R", "*"], element = "aqua", power = 60, rarity = 0, library = 86, lock_on = 0 }
+"cloudier" = { id = 92, name = "Cloudier", codes = ["A", "I", "M", "P", "*"], element = "aqua", power = 80, rarity = 1, library = 87, lock_on = 0 }
+"cloudest" = { id = 93, name = "Cloudest", codes = ["C", "F", "J", "K", "O"], element = "aqua", power = 100, rarity = 2, library = 88, lock_on = 0 }
+"icecube" = { id = 94, name = "IceCube", codes = ["A", "C", "I", "M", "*"], element = "aqua", power = 0, rarity = 1, library = 105, lock_on = 0 }
+"rockcube" = { id = 95, name = "RockCube", codes = ["B", "G", "M", "O", "*"], element = "null", power = 0, rarity = 2, library = 106, lock_on = 0 }
+"timebom1" = { id = 97, name = "TimeBom1", codes = ["E", "G", "J", "L", "Q"], element = "null", power = 80, rarity = 1, library = 83, lock_on = 0 }
+"timebom2" = { id = 98, name = "TimeBom2", codes = ["C", "F", "J", "L", "S"], element = "null", power = 120, rarity = 2, library = 84, lock_on = 0 }
+"timebom3" = { id = 99, name = "TimeBom3", codes = ["A", "B", "G", "O", "P"], element = "null", power = 160, rarity = 3, library = 85, lock_on = 0 }
+"invis1" = { id = 100, name = "Invis1", codes = ["I", "J", "L", "Q", "*"], element = "null", power = 0, rarity = 1, library = 113, lock_on = 0 }
+"invis2" = { id = 101, name = "Invis2", codes = ["A", "C", "F", "J", "M"], element = "null", power = 0, rarity = 2, library = 114, lock_on = 0 }
+"invis3" = { id = 102, name = "Invis3", codes = ["B", "D", "H", "K", "N"], element = "null", power = 0, rarity = 3, library = 115, lock_on = 0 }
+"ironbody" = { id = 103, name = "IronBody", codes = ["C", "D", "L", "Q", "R"], element = "null", power = 0, rarity = 1, library = 118, lock_on = 0 }
+"remobit1" = { id = 105, name = "Remobit1", codes = ["A", "C", "N", "O", "*"], element = "elec", power = 80, rarity = 1, library = 95, lock_on = 0 }
+"remobit2" = { id = 106, name = "Remobit2", codes = ["B", "D", "E", "I", "*"], element = "elec", power = 100, rarity = 2, library = 96, lock_on = 0 }
+"remobit3" = { id = 107, name = "Remobit3", codes = ["G", "J", "K", "P", "Q"], element = "elec", power = 120, rarity = 3, library = 97, lock_on = 0 }
+"bstrgard" = { id = 108, name = "BstrGard", codes = ["A", "G", "K", "N", "R"], element = "null", power = 0, rarity = 2, library = 107, lock_on = 0 }
+"bstrbomb" = { id = 109, name = "BstrBomb", codes = ["D", "H", "J", "O", "T"], element = "null", power = 0, rarity = 3, library = 108, lock_on = 0 }
+"bstrswrd" = { id = 110, name = "BstrSwrd", codes = ["B", "E", "L", "P", "S"], element = "null", power = 0, rarity = 3, library = 109, lock_on = 0 }
+"bstrpnch" = { id = 111, name = "BstrPnch", codes = ["C", "F", "I", "M", "Q"], element = "null", power = 0, rarity = 3, library = 110, lock_on = 0 }
+"ringzap1" = { id = 112, name = "RingZap1", codes = ["G", "H", "N", "P", "*"], element = "elec", power = 100, rarity = 0, library = 51, lock_on = 0 }
+"ringzap2" = { id = 113, name = "RingZap2", codes = ["C", "E", "J", "L", "*"], element = "elec", power = 100, rarity = 1, library = 52, lock_on = 0 }
+"ringzap3" = { id = 114, name = "RingZap3", codes = ["A", "B", "O", "R", "T"], element = "elec", power = 100, rarity = 2, library = 53, lock_on = 0 }
+"candle1" = { id = 115, name = "Candle1", codes = ["C", "F", "I", "P", "S"], element = "null", power = 0, rarity = 1, library = 101, lock_on = 0 }
+"candle2" = { id = 116, name = "Candle2", codes = ["B", "E", "G", "J", "L"], element = "null", power = 0, rarity = 2, library = 102, lock_on = 0 }
+"candle3" = { id = 117, name = "Candle3", codes = ["A", "D", "H", "K", "M"], element = "null", power = 0, rarity = 3, library = 103, lock_on = 0 }
+"slogauge" = { id = 118, name = "SloGauge", codes = ["Q", "*"], element = "null", power = 0, rarity = 2, library = 111, lock_on = 0 }
+"fstgauge" = { id = 119, name = "FstGauge", codes = ["A", "*"], element = "null", power = 0, rarity = 3, library = 112, lock_on = 0 }
+"drain1" = { id = 121, name = "Drain1", codes = ["A", "B", "D", "K", "O"], element = "null", power = 50, rarity = 1, library = 60, lock_on = 0 }
+"drain2" = { id = 122, name = "Drain2", codes = ["A", "C", "H", "N", "T"], element = "null", power = 70, rarity = 1, library = 61, lock_on = 0 }
+"drain3" = { id = 123, name = "Drain3", codes = ["A", "E", "F", "L", "Q"], element = "null", power = 90, rarity = 2, library = 62, lock_on = 0 }
+"mine1" = { id = 124, name = "Mine1", codes = ["G", "H", "M", "N", "*"], element = "null", power = 160, rarity = 1, library = 89, lock_on = 0 }
+"mine2" = { id = 125, name = "Mine2", codes = ["C", "E", "J", "L", "*"], element = "null", power = 180, rarity = 2, library = 90, lock_on = 0 }
+"mine3" = { id = 126, name = "Mine3", codes = ["A", "B", "O", "R", "T"], element = "null", power = 200, rarity = 3, library = 91, lock_on = 0 }
+"gaia1" = { id = 127, name = "Gaia1", codes = ["C", "D", "L", "O", "T"], element = "null", power = 100, rarity = 2, library = 45, lock_on = 0 }
+"gaia2" = { id = 128, name = "Gaia2", codes = ["C", "F", "K", "P", "S"], element = "null", power = 130, rarity = 3, library = 46, lock_on = 0 }
+"gaia3" = { id = 129, name = "Gaia3", codes = ["C", "G", "M", "R", "T"], element = "null", power = 160, rarity = 4, library = 47, lock_on = 0 }
+"bblwrap1" = { id = 130, name = "BblWrap1", codes = ["C", "E", "G", "I", "M"], element = "aqua", power = 0, rarity = 1, library = 120, lock_on = 0 }
+"bblwrap2" = { id = 131, name = "BblWrap2", codes = ["D", "F", "H", "K", "N"], element = "aqua", power = 0, rarity = 1, library = 121, lock_on = 0 }
+"bblwrap3" = { id = 132, name = "BblWrap3", codes = ["A", "B", "L", "Q", "R"], element = "aqua", power = 0, rarity = 2, library = 122, lock_on = 0 }
+"wave" = { id = 133, name = "Wave", codes = ["A", "D", "I", "L", "M"], element = "aqua", power = 80, rarity = 2, library = 42, lock_on = 0 }
+"redwave" = { id = 134, name = "RedWave", codes = ["B", "E", "J", "N", "P"], element = "fire", power = 100, rarity = 2, library = 43, lock_on = 0 }
+"bigwave" = { id = 135, name = "BigWave", codes = ["C", "H", "K", "L", "Q"], element = "aqua", power = 160, rarity = 3, library = 44, lock_on = 0 }
+"muramasa" = { id = 136, name = "Muramasa", codes = ["C", "E", "G", "J", "K"], element = "null", power = 0, rarity = 4, library = 22, lock_on = 2 }
+"dropdown" = { id = 137, name = "Dropdown", codes = ["A", "B", "O", "R", "T"], element = "null", power = 0, rarity = 4, library = 116, lock_on = 0 }
+"popup" = { id = 138, name = "Popup", codes = ["C", "D", "H", "K", "N"], element = "null", power = 0, rarity = 4, library = 117, lock_on = 0 }
+"dynamyt1" = { id = 139, name = "Dynamyt1", codes = ["B", "G", "O", "Q", "S"], element = "null", power = 100, rarity = 2, library = 92, lock_on = 0 }
+"dynamyt2" = { id = 140, name = "Dynamyt2", codes = ["A", "C", "K", "M", "N"], element = "null", power = 120, rarity = 2, library = 93, lock_on = 0 }
+"dynamyt3" = { id = 141, name = "Dynamyt3", codes = ["G", "K", "M", "O", "P"], element = "null", power = 150, rarity = 2, library = 94, lock_on = 0 }
+"anubis" = { id = 142, name = "Anubis", codes = ["C", "L", "N", "Q", "T"], element = "null", power = 0, rarity = 4, library = 104, lock_on = 0 }
+"ironshld" = { id = 145, name = "IronShld", codes = ["A", "B", "O", "R", "T"], element = "null", power = 0, rarity = 1, library = 68, lock_on = 0 }
+"leafshld" = { id = 146, name = "LeafShld", codes = ["C", "D", "F", "K", "Q"], element = "wood", power = 0, rarity = 2, library = 123, lock_on = 0 }
+"barrier" = { id = 147, name = "Barrier", codes = ["*"], element = "null", power = 0, rarity = 1, library = 119, lock_on = 0 }
+"pharoman" = { id = 148, name = "PharoMan", codes = ["P"], element = "null", power = 120, rarity = 4, library = 170, lock_on = 0 }
+"pharoman2" = { id = 149, name = "PharoMn2", codes = ["P"], element = "null", power = 140, rarity = 4, library = 171, lock_on = 0 }
+"pharoman3" = { id = 150, name = "PharoMn3", codes = ["P"], element = "null", power = 160, rarity = 4, library = 172, lock_on = 0 }
+"shadoman" = { id = 151, name = "ShadoMan", codes = ["T"], element = "null", power = 60, rarity = 4, library = 173, lock_on = 0 }
+"shadoman2" = { id = 152, name = "ShadoMn2", codes = ["T"], element = "null", power = 70, rarity = 4, library = 174, lock_on = 0 }
+"shadoman3" = { id = 153, name = "ShadoMn3", codes = ["T"], element = "null", power = 80, rarity = 4, library = 175, lock_on = 0 }
+"clockman" = { id = 154, name = "ClockMan", codes = ["C"], element = "null", power = 120, rarity = 4, library = 176, lock_on = 0 }
+"clockman2" = { id = 155, name = "ClockMn2", codes = ["C"], element = "null", power = 140, rarity = 4, library = 177, lock_on = 0 }
+"clockman3" = { id = 156, name = "ClockMn3", codes = ["C"], element = "null", power = 160, rarity = 4, library = 178, lock_on = 0 }
+"magicman" = { id = 157, name = "MagicMan", codes = ["M"], element = "null", power = 100, rarity = 2, library = 158, lock_on = 0 }
+"magicman2" = { id = 158, name = "MagicMn2", codes = ["M"], element = "null", power = 120, rarity = 3, library = 159, lock_on = 0 }
+"magicman3" = { id = 159, name = "MagicMn3", codes = ["M"], element = "null", power = 140, rarity = 4, library = 160, lock_on = 0 }
+"roll" = { id = 160, name = "Roll", codes = ["R"], element = "null", power = 60, rarity = 2, library = 128, lock_on = 0 }
+"roll2" = { id = 161, name = "Roll2", codes = ["R"], element = "null", power = 100, rarity = 3, library = 129, lock_on = 0 }
+"roll3" = { id = 162, name = "Roll3", codes = ["R"], element = "null", power = 140, rarity = 4, library = 130, lock_on = 0 }
+"gutsman" = { id = 163, name = "GutsMan", codes = ["G", "*"], element = "null", power = 40, rarity = 2, library = 131, lock_on = 0 }
+"gutsman2" = { id = 164, name = "GutsMan2", codes = ["G"], element = "null", power = 70, rarity = 3, library = 132, lock_on = 0 }
+"gutsman3" = { id = 165, name = "GutsMan3", codes = ["G"], element = "null", power = 100, rarity = 4, library = 133, lock_on = 0 }
+"protoman" = { id = 166, name = "ProtoMan", codes = ["B"], element = "null", power = 140, rarity = 2, library = 134, lock_on = 0 }
+"protoman2" = { id = 167, name = "ProtoMn2", codes = ["B"], element = "null", power = 160, rarity = 3, library = 135, lock_on = 0 }
+"protoman3" = { id = 168, name = "ProtoMn3", codes = ["B"], element = "null", power = 180, rarity = 4, library = 136, lock_on = 0 }
+"woodman" = { id = 169, name = "WoodMan", codes = ["W"], element = "wood", power = 70, rarity = 2, library = 161, lock_on = 0 }
+"woodman2" = { id = 170, name = "WoodMan2", codes = ["W"], element = "wood", power = 100, rarity = 3, library = 162, lock_on = 0 }
+"woodman3" = { id = 171, name = "WoodMan3", codes = ["W"], element = "wood", power = 130, rarity = 4, library = 163, lock_on = 0 }
+"fireman" = { id = 172, name = "FireMan", codes = ["F"], element = "fire", power = 110, rarity = 2, library = 137, lock_on = 0 }
+"fireman2" = { id = 173, name = "FireMan2", codes = ["F"], element = "fire", power = 140, rarity = 3, library = 138, lock_on = 0 }
+"fireman3" = { id = 174, name = "FireMan3", codes = ["F"], element = "fire", power = 180, rarity = 4, library = 139, lock_on = 0 }
+"numbrman" = { id = 175, name = "NumbrMan", codes = ["N"], element = "null", power = 0, rarity = 2, library = 140, lock_on = 0 }
+"numbrman2" = { id = 176, name = "NumbrMn2", codes = ["N"], element = "null", power = 0, rarity = 3, library = 141, lock_on = 0 }
+"numbrman3" = { id = 177, name = "NumbrMn3", codes = ["N"], element = "null", power = 0, rarity = 4, library = 142, lock_on = 0 }
+"stoneman" = { id = 178, name = "StoneMan", codes = ["S"], element = "null", power = 100, rarity = 2, library = 143, lock_on = 0 }
+"stoneman2" = { id = 179, name = "StoneMn2", codes = ["S"], element = "null", power = 100, rarity = 3, library = 144, lock_on = 0 }
+"stoneman3" = { id = 180, name = "StoneMn3", codes = ["S"], element = "null", power = 100, rarity = 4, library = 145, lock_on = 0 }
+"iceman" = { id = 181, name = "IceMan", codes = ["I"], element = "aqua", power = 80, rarity = 2, library = 146, lock_on = 0 }
+"iceman2" = { id = 182, name = "IceMan2", codes = ["I"], element = "aqua", power = 100, rarity = 3, library = 147, lock_on = 0 }
+"iceman3" = { id = 183, name = "IceMan3", codes = ["I"], element = "aqua", power = 120, rarity = 4, library = 148, lock_on = 0 }
+"skullman" = { id = 184, name = "SkullMan", codes = ["D"], element = "null", power = 150, rarity = 2, library = 164, lock_on = 0 }
+"skullman2" = { id = 185, name = "SkullMn2", codes = ["D"], element = "null", power = 180, rarity = 3, library = 165, lock_on = 0 }
+"skullman3" = { id = 186, name = "SkullMn3", codes = ["D"], element = "null", power = 210, rarity = 4, library = 166, lock_on = 0 }
+"colorman" = { id = 187, name = "ColorMan", codes = ["C"], element = "null", power = 120, rarity = 2, library = 149, lock_on = 0 }
+"colorman2" = { id = 188, name = "ColorMn2", codes = ["C"], element = "null", power = 140, rarity = 3, library = 150, lock_on = 0 }
+"colorman3" = { id = 189, name = "ColorMn3", codes = ["C"], element = "null", power = 160, rarity = 4, library = 151, lock_on = 0 }
+"bombman" = { id = 190, name = "BombMan", codes = ["B"], element = "fire", power = 120, rarity = 2, library = 155, lock_on = 0 }
+"bombman2" = { id = 191, name = "BombMan2", codes = ["B"], element = "fire", power = 140, rarity = 3, library = 156, lock_on = 0 }
+"bombman3" = { id = 192, name = "BombMan3", codes = ["B"], element = "fire", power = 160, rarity = 4, library = 157, lock_on = 0 }
+"sharkman" = { id = 193, name = "SharkMan", codes = ["S"], element = "aqua", power = 110, rarity = 2, library = 167, lock_on = 0 }
+"sharkman2" = { id = 194, name = "SharkMn2", codes = ["S"], element = "aqua", power = 130, rarity = 3, library = 168, lock_on = 0 }
+"sharkman3" = { id = 195, name = "SharkMn3", codes = ["S"], element = "aqua", power = 150, rarity = 4, library = 169, lock_on = 0 }
+"elecman" = { id = 196, name = "ElecMan", codes = ["E"], element = "elec", power = 90, rarity = 2, library = 152, lock_on = 0 }
+"elecman2" = { id = 197, name = "ElecMan2", codes = ["E"], element = "elec", power = 120, rarity = 3, library = 153, lock_on = 0 }
+"elecman3" = { id = 198, name = "ElecMan3", codes = ["E"], element = "elec", power = 150, rarity = 4, library = 154, lock_on = 0 }
+"bass" = { id = 199, name = "Bass", codes = ["F"], element = "null", power = 200, rarity = 4, library = 180, lock_on = 0 }
+"ssrockman" = { id = 200, name = "SS MegaMan", codes = ["S"], element = "null", power = 100, rarity = 4, library = 179, lock_on = 0 }
+"rogue" = { id = 201, name = "Rogue", codes = ["B"], element = "null", power = 60, rarity = 4, library = 181, lock_on = 0 }
+"z-canon1" = { id = 202, name = "Z-Canon1", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"z-canon2" = { id = 203, name = "Z-Canon2", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"z-canon3" = { id = 204, name = "Z-Canon3", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"z-spread" = { id = 205, name = "Z-Spread", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"z-raton1" = { id = 206, name = "Z-Raton1", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"z-raton2" = { id = 207, name = "Z-Raton2", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"z-raton3" = { id = 208, name = "Z-Raton3", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"z-arrow" = { id = 209, name = "Z-Arrow", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"z-spear" = { id = 210, name = "Z-Spear", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"z-lance" = { id = 211, name = "Z-Lance", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-canon1" = { id = 212, name = "O-Canon1", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-canon2" = { id = 213, name = "O-Canon2", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-canon3" = { id = 214, name = "O-Canon3", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-spread" = { id = 215, name = "O-Spread", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-raton1" = { id = 216, name = "O-Raton1", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-raton2" = { id = 217, name = "O-Raton2", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-raton3" = { id = 218, name = "O-Raton3", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-arrow" = { id = 219, name = "O-Arrow", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-spear" = { id = 220, name = "O-Spear", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"o-lance" = { id = 221, name = "O-Lance", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"b-bomb" = { id = 222, name = "B-Bomb", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"b-sword" = { id = 223, name = "B-Sword", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"b-wave" = { id = 224, name = "B-Wave", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"b-quake" = { id = 225, name = "B-Quake", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"s-bomb" = { id = 226, name = "S-Bomb", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"s-sword" = { id = 227, name = "S-Sword", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"s-wave" = { id = 228, name = "S-Wave", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"s-quake" = { id = 229, name = "S-Quake", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"pwr-canon" = { id = 230, name = "PwrCanon", codes = [], element = "null", power = 200, rarity = 0, library = 255, lock_on = 0 }
+"hvystamp" = { id = 231, name = "HvyStamp", codes = [], element = "null", power = 400, rarity = 0, library = 255, lock_on = 0 }
+"bgstrait" = { id = 232, name = "BgStrait", codes = [], element = "null", power = 350, rarity = 0, library = 255, lock_on = 0 }
+"bloodsuk" = { id = 233, name = "BloodSuk", codes = [], element = "null", power = 200, rarity = 0, library = 255, lock_on = 0 }
+"storm" = { id = 234, name = "Storm", codes = [], element = "null", power = 200, rarity = 0, library = 255, lock_on = 0 }
+"gtsshoot" = { id = 235, name = "GtsShoot", codes = [], element = "null", power = 400, rarity = 0, library = 255, lock_on = 0 }
+"lifesavr" = { id = 236, name = "LifeSavr", codes = [], element = "null", power = 0, rarity = 0, library = 255, lock_on = 0 }
+"2xhero" = { id = 237, name = "2xHero", codes = [], element = "null", power = 400, rarity = 0, library = 255, lock_on = 0 }
+"dblrock" = { id = 238, name = "Double MegaMan", codes = [], element = "null", power = 500, rarity = 0, library = 255, lock_on = 0 }
+"dblhero2" = { id = 239, name = "Double Hero 2", codes = [], element = "null", power = 450, rarity = 0, library = 255, lock_on = 0 }

@@ -522,15 +522,21 @@ mod tests {
         seed_bundled(&store).unwrap();
         if option_env!("SAITO_PACKAGED").is_some() {
             let with_exe1 = option_env!("SAITO_ENABLE_EXE1").is_some();
-            assert_eq!(BUNDLED.len(), if with_exe1 { 6 } else { 5 });
+            let with_oss = option_env!("SAITO_ENABLE_OSS").is_some();
+            assert_eq!(BUNDLED.len(), 5 + usize::from(with_exe1) + usize::from(with_oss));
             assert_eq!(bundled_id("exe1").is_some(), with_exe1);
+            assert_eq!(bundled_id("oss").is_some(), with_oss);
             let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
             let line = store.list().into_iter().next().expect("seeded bundle").record.line;
-            for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6"] {
-                if game == "exe1" && !with_exe1 {
+            for game in ["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "oss"] {
+                if game == "exe1" && !with_exe1 || game == "oss" && !with_oss {
                     continue;
                 }
                 let stored = store.newest(game, &line).expect(game);
+                if game == "oss" || game == "exe1" {
+                    let other = if game == "oss" { "exe1" } else { "oss" };
+                    assert!(!stored.dir.join(other).exists(), "{game} bundles only its own data and support packs");
+                }
                 assert_eq!(bundled_id(game), Some(stored.id));
                 assert_eq!(
                     crate::store::content_hash(&stored.dir, game).unwrap(),

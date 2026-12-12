@@ -27,7 +27,7 @@ use std::path::Path;
 /// runs them concurrently across cores. Any newly added game pack under
 /// `content/` is automatically discovered and audited by
 /// [`unlisted_game_packs_are_audited`].
-const PARALLEL_GAMES: &[&str] = &["exe1", "exe2", "exe3", "exe4", "exe5", "exe6"];
+const PARALLEL_GAMES: &[&str] = &["exe1", "exe2", "exe3", "exe4", "exe5", "exe6", "oss"];
 
 fn check_not_stopped(b: &Battle, where_at: &str) -> Result<(), String> {
     if let Some(RoundEnd::Error(msg)) = b.round_end() {
@@ -275,6 +275,11 @@ fn audit_game(game: &str) {
 #[test]
 fn all_exe1_chips_no_crash() {
     audit_game("exe1");
+}
+
+#[test]
+fn all_oss_chips_no_crash() {
+    audit_game("oss");
 }
 
 #[test]

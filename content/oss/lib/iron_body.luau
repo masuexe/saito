@@ -1,0 +1,32 @@
+--!strict
+local stealth = require("./stealth")
+local SOUND = asset.sound("iron-body")
+local iron = {}
+
+function iron.apply(user: Object)
+    battle.navi(user.alliance).iron_ticks = 900
+    user:set_status("iron_body", true)
+    user.ticked = true
+    battle.play_sound(SOUND)
+end
+
+function iron.tick(side: number, user: Object)
+    local stats = battle.navi(side)
+    if stats.iron_ticks == 0 or battle.dimmed() then
+        return
+    end
+    stats.iron_ticks -= 1
+    if stats.iron_ticks == 0 then
+        user:set_status("iron_body", false)
+        stealth.invis(user, 60)
+    end
+end
+
+function iron.palette(side: number, _user: Object): number?
+    if battle.navi(side).iron_ticks > 0 then
+        return 3 + 4 * side
+    end
+    return nil
+end
+
+return iron

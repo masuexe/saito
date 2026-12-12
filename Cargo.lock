@@ -4789,6 +4789,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oss-compat"
+version = "0.1.0"
+dependencies = [
+ "saito-battle",
+ "saito-extract",
+ "saito-files",
+ "saito-match",
+ "serde",
+ "toml 0.8.23",
+]
+
+[[package]]
 name = "owned_ttf_parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5838,6 +5850,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-ui-kit 0.3.2",
  "openh264",
+ "oss-compat",
  "pinyin",
  "png 0.17.16",
  "reqwest",

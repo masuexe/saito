@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 /// Literal game ID tokens forbidden in game-agnostic production code.
 const GAME_TOKENS: &[&str] = &[
     "\"exe1\"", "\"exe1:",
+    "\"oss\"", "\"oss:",
     "\"exe2\"", "\"exe2:",
     "\"exe3\"", "\"exe3:",
     "\"exe4\"", "\"exe4:",
@@ -33,7 +34,7 @@ const ALLOWLIST: &[(&str, usize)] = &[
     // Cross-game background venue check (shared background pool)
     ("crates/saito-battle/src/content/background_pool.rs", 1),
     // Centralized capability & simulation-epoch registry (single source of truth)
-    ("crates/saito-match/src/capabilities.rs", 11),
+    ("crates/saito-match/src/capabilities.rs", 12),
     // Extraction / BGM / extra backgrounds / HD art
     ("crates/saito-extract/src/bgm.rs", 15),
     ("crates/saito-extract/src/extra_bg.rs", 11),

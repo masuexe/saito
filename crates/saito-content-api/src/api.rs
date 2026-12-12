@@ -835,6 +835,8 @@ named_flags! {
         Takeover = "takeover",
         Volley = "volley",
         WeaknessHit = "weakness_hit",
+        /// Start mercy invincibility on the next flash timer update.
+        MercyFlash = "mercy_flash",
         /// The flinch request (the collision's flag2 0x4: a hit's).
         Flinch = "flinch",
         /// The slide request (the collision's flag2 0x10, not an action

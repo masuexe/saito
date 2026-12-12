@@ -198,6 +198,8 @@ export type Request =
     | "takeover"
     | "volley"
     | "weakness_hit"
+    -- Start mercy invincibility on the next flash timer update.
+    | "mercy_flash"
     -- The flinch request (the collision's flag2 0x4: a hit's).
     | "flinch"
     -- The slide request (the collision's flag2 0x10).

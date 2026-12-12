@@ -99,7 +99,7 @@ fn timer_index(t: StatusTimer) -> usize {
 fn request_bit(f: RequestFlag) -> u32 {
     match f {
         // (Not action requests: `request` and `set_request` read flag2.)
-        RequestFlag::Flinch | RequestFlag::Slide | RequestFlag::Anger | RequestFlag::Drag => 0,
+        RequestFlag::MercyFlash | RequestFlag::Flinch | RequestFlag::Slide | RequestFlag::Anger | RequestFlag::Drag => 0,
         RequestFlag::Buster => request::BUSTER,
         RequestFlag::ChargedShot => request::CHARGED_SHOT,
         RequestFlag::Chip => request::CHIP,
@@ -131,9 +131,8 @@ fn request_bit(f: RequestFlag) -> u32 {
     }
 }
 
-/// The collision's flag2 bits of the flinch, slide, drag and anger requests
-/// (`RequestFlag::Flinch`, `RequestFlag::Slide`, `RequestFlag::Drag`,
-/// `RequestFlag::Anger`).
+/// Collision flag2 requests, consumed by the player's reaction pass.
+const MERCY_FLASH_REQUEST: u32 = 0x2;
 const FLINCH_REQUEST: u32 = 0x4;
 const SLIDE_REQUEST: u32 = 0x10;
 const DRAG_REQUEST: u32 = 0x100;
@@ -142,6 +141,7 @@ const ANGER_REQUEST: u32 = 0x200;
 /// The flag2 bit a request that isn't an action request reads.
 fn flag2_request(f: RequestFlag) -> Option<u32> {
     match f {
+        RequestFlag::MercyFlash => Some(MERCY_FLASH_REQUEST),
         RequestFlag::Flinch => Some(FLINCH_REQUEST),
         RequestFlag::Slide => Some(SLIDE_REQUEST),
         RequestFlag::Drag => Some(DRAG_REQUEST),

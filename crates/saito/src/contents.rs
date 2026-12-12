@@ -105,6 +105,11 @@ pub fn exe1_enabled() -> bool {
     option_env!("SAITO_ENABLE_EXE1").is_some() || std::env::var_os("SAITO_ENABLE_EXE1").is_some()
 }
 
+/// The DS game can be developed and bundled independently of the GBA games.
+pub fn oss_enabled() -> bool {
+    option_env!("SAITO_ENABLE_OSS").is_some() || std::env::var_os("SAITO_ENABLE_OSS").is_some()
+}
+
 /// Whether EXE2 is exposed as a playable game (enabled by default since v0.14.0).
 pub fn exe2_enabled() -> bool {
     true
@@ -117,6 +122,7 @@ pub fn exe3_enabled() -> bool {
 
 fn is_playable_game(game: &str) -> bool {
     (game != exe1_compat::ROOT || exe1_enabled())
+        && (game != oss_compat::ROOT || oss_enabled())
         && (game != exe2_compat::ROOT || exe2_enabled())
         && (game != "exe3" || exe3_enabled())
 }
@@ -970,5 +976,15 @@ mod tests {
         let games = games().expect("local content lists games");
         assert_eq!(games.iter().any(|g| g == "exe1"), available, "{games:?}");
         assert_eq!(pool().iter().any(|(g, _)| g == "exe1"), available);
+    }
+
+    #[test]
+    fn oss_is_listed_only_with_its_own_switch_and_content() {
+        let id = oss_compat::ROOT;
+        let enabled = option_env!("SAITO_ENABLE_OSS").is_some() || std::env::var_os("SAITO_ENABLE_OSS").is_some();
+        assert_eq!(is_playable_game(id), enabled);
+        let available = enabled && (development() || bundle::bundled_id(id).is_some());
+        assert_eq!(games().unwrap().iter().any(|g| g == id), available);
+        assert_eq!(pool().iter().any(|(g, _)| g == id), available);
     }
 }

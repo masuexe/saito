@@ -1,0 +1,187 @@
+--!strict
+-- One navi+0x50 field summon per side. The relay, idol, candle and
+-- countdown bomb replace one another, without consuming a cube slot.
+local dim = require("../../lib/dim")
+local panels = require("../../lib/panels")
+local wave = require("../../lib/bomb_wave")
+local slot = require("./slot")
+local slide = require("./slide")
+local deploy = require("./drone")
+local effects = require("../../lib/effects")
+
+local BOMB, CANDLE, IDOL, RELAY = 1, 2, 3, 4
+local SHEETS = { asset.sprite("time-bomb"), asset.sprite("candle"), asset.sprite("anubis"), asset.sprite("remobit") }
+local HP = { { 10, 10, 10 }, { 20, 50, 10 }, { 100 }, { 10, 10, 10 } }
+local PERIOD = { 30, 12, 8 }
+local LAND = asset.sound("gutsman-smash")
+local BOOM = asset.sound("hit-bomb")
+local COUNT = asset.sound("bomb-count")
+local ALARM = asset.sound("bomb-alarm")
+local SMALL = new.effect { id = "field/bomb-pop", sprite = asset.sprite("bomb-blast"), anim = 0, palette = 0, steps = 29 }
+
+local function explode(me: Object)
+    wave(me, me.panel_x, me.damage)
+    slot.release(me)
+end
+
+local function remove(me: Object)
+    local s = me.state
+    battle.effect(me.pos, if s.which == BOMB then SMALL else effects.deletion, me.alliance)
+    battle.play_sound(BOOM)
+    slot.release(me)
+end
+
+local PUFF = asset.sprite("small-puff")
+local fumes = new.kind {
+    id = "field/poison",
+    pool = "effect",
+    update = function(me: Object)
+        if me.lifecycle == "init" then
+            me.sprite:load(PUFF)
+            me.sprite:set_animation(0)
+            me.visible = true
+            me.timer = 16
+            me:set_lifecycle("update")
+        end
+        me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z + 0x02_0000)
+        me.sprite:step()
+        me.timer -= 1
+        if me.timer == 0 then
+            me:free()
+        end
+    end,
+}
+
+local function poison(me: Object, t: number)
+    local enemy = battle.player(1 - me.alliance)
+    if enemy and enemy.active and enemy.hp > 0 then
+        if t % 2 == 1 then
+            enemy:subtract_hp(1)
+        end
+        if t % 16 == 0 then
+            battle.spawn(fumes, enemy.pos)
+        end
+    end
+end
+
+type State = SlideState & { which: number, tier: number }
+local function land(me: Object, s: State)
+    if not slot.arm(me, HP[s.which][s.tier]) then
+        return
+    end
+    me.timer = 0
+    if s.which == BOMB then
+        me.sprite:set_animation(1)
+        battle.play_sound(COUNT)
+    elseif s.which == RELAY or s.which == IDOL then
+        battle.play_sound(LAND)
+        battle.shake_camera(2, 30)
+        if s.which == RELAY then
+            deploy(me, s.tier)
+        end
+    end
+end
+
+local summon = new.kind {
+    id = "field/summon",
+    pool = "attack",
+    state = { which = "u8", tier = "u8", direction = "i8", distance = "u8" },
+    update = function(me: Object)
+        local s = me.state :: State
+        if battle.over() then
+            slot.release(me)
+            return
+        end
+        if me.lifecycle == "init" then
+            me:set_coordinates_from_panel()
+            me.sprite:load(SHEETS[s.which])
+            me.sprite:set_flip(me.alliance)
+            me.sprite:set_animation(if s.which == RELAY then 4 else 0)
+            me.visible = true
+            if s.which == RELAY or s.which == IDOL then
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
+                me.sprite.shadow = "ground"
+            elseif s.which == CANDLE then
+                me.sprite.palette = s.tier - 1
+            end
+            me:set_lifecycle("update")
+        end
+        me.sprite:step()
+        if not me.has_collision then
+            if me.pos.z > 0 then
+                me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z - 0x08_0000)
+                if me.pos.z > 0 then
+                    return
+                end
+            end
+            if s.which ~= BOMB or me.sprite.steps >= 28 then
+                land(me, s)
+            end
+            return
+        end
+        me.collision:remove()
+        me.timer += 1
+        local t = me.timer
+        if s.which == BOMB then
+            slide.push(me, s)
+        end
+        if t > 3000 or not field.solid(me.panel_x, me.panel_y)
+            or bit32.btest(me.collision.hit_flags, 2)
+            or (s.distance == 0 and me:take_damage(2) < 0)
+            or not slide.move(me, s, false, false) then
+            remove(me)
+            return
+        end
+        if s.which == CANDLE then
+            local user = battle.player(me.alliance)
+            if user and user.active and user.hp > 0 and user.hp < user.max_hp and t % PERIOD[s.tier] == 0 then
+                user:heal(1, true)
+            end
+        elseif s.which == IDOL then
+            poison(me, t)
+        elseif s.which == BOMB then
+            if t >= 190 then
+                explode(me)
+                return
+            elseif t % 60 == 0 then
+                me.sprite:set_animation(t // 60 + 1)
+                battle.play_sound(if t == 180 then ALARM else COUNT)
+            end
+        end
+        me.collision:present()
+    end,
+}
+
+local function cast(id: string, which: number, tier: number): DimHook
+    local delay = if which == CANDLE then 0 else 21
+    local hold = if which == CANDLE or which == BOMB then 60 else 96
+    return dim.sequence("field/" .. id, delay + hold, function(me: Object, user: Object, t: number)
+        if t == 0 then
+            slot.clear(me.alliance)
+        end
+        if t ~= delay then
+            return
+        end
+        local x, y = user.panel_x + user.facing, user.panel_y
+        if which == BOMB then
+            local p = panels.front(me.alliance)
+            if not p then
+                return
+            end
+            x, y = p.x, p.y
+        elseif not panels.open(x, y) then
+            return
+        end
+        local o = slot.spawn(summon, me, x, y, tier)
+        if o then
+            o.state.which = which
+        end
+    end)
+end
+
+return {
+    bomb = function(tier: number): DimHook return cast("timebom" .. tier, BOMB, tier) end,
+    candle = function(tier: number): DimHook return cast("candle" .. tier, CANDLE, tier) end,
+    relay = function(tier: number): DimHook return cast("remobit" .. tier, RELAY, tier) end,
+    anubis = cast("anubis", IDOL, 1),
+}
