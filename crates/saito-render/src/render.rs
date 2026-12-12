@@ -2061,6 +2061,9 @@ mod tests {
         let mut r = Renderer::new(bundle);
         r.set_enhancements(Enhancements { opponent_name_display: OpponentNameDisplay::PlayerId, ..Enhancements::ALL }, Some(font.clone()));
 
+        // The fully open chip window shifts the 48px HP and emotion windows to x=120..168 (S-327).
+        let header_right = crate::custom::hud_shift(&b, None, 0) + 48;
+        assert_eq!(header_right, 168);
         let check_backing = |r: &mut Renderer, name: &str, expected_bar_h: i32| {
             r.set_player_names(["LocalPlayer".into(), name.into()]);
             let frame = r.render(&b, Layers::default());
@@ -2076,6 +2079,14 @@ mod tests {
                 .unwrap_or_else(|| panic!("{name}: missing player ID text"));
             assert_eq!(bar.rect.h, expected_bar_h, "{name}: unexpected bar height");
             assert!(bar.rect.x <= label.rect.x, "{name}: bar left {} should cover text left {}", bar.rect.x, label.rect.x);
+            assert!(
+                bar.rect.x >= header_right,
+                "{name}: name bar overlaps the header: {:?}",
+                bar.rect
+            );
+            if name == "OrigamiK" {
+                assert_eq!(label.text, name);
+            }
 
             // Rasterize bar and text independently at 4x and confirm every painted text pixel sits inside the bar.
             let scale = 4usize;
@@ -2118,6 +2129,8 @@ mod tests {
         check_backing(&mut r, "Diiive", 16);
         check_backing(&mut r, "OrigamiK", 19);
         check_backing(&mut r, "gypj", 19);
+        check_backing(&mut r, "WWWWWWWWWW", 16);
+        check_backing(&mut r, "gypjWWWWWW", 19);
     }
 
     #[test]
