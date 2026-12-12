@@ -139,7 +139,7 @@ pub fn strings(lang: &'static str) -> Strings {
             path_label: "安装目录：",
             browse: "浏览...",
             store_data_local: "同时将用户数据（游戏包、录像、构筑等）保存到安装目录下的 data 文件夹",
-            existing_data_hint: "提示：检测到默认目录已有历史数据，安装后可在「设置 → 数据目录」中一键迁移。",
+            existing_data_hint: "将沿用已有数据目录。安装后可在「设置 → 数据目录」中迁移。",
             install_btn: "安装",
             cancel_btn: "取消",
             requesting_admin: "正在请求管理员权限...",
@@ -159,7 +159,7 @@ pub fn strings(lang: &'static str) -> Strings {
             path_label: "インストール先：",
             browse: "参照...",
             store_data_local: "ユーザーデータ（パック・リプレイ・フォルダ等）もインストール先の data フォルダに保存する",
-            existing_data_hint: "既存のデフォルトデータが見つかりました。インストール後に「設定」から移行できます。",
+            existing_data_hint: "既存のデータ保存先を維持します。インストール後に「設定」から移行できます。",
             install_btn: "インストール",
             cancel_btn: "キャンセル",
             requesting_admin: "管理者権限を要求しています...",
@@ -179,7 +179,7 @@ pub fn strings(lang: &'static str) -> Strings {
             path_label: "설치 폴더:",
             browse: "찾아보기...",
             store_data_local: "사용자 데이터(팩, 리플레이, 빌드 등)도 설치 폴더의 data에 저장",
-            existing_data_hint: "기존 기본 데이터가 감지되었습니다. 설치 후 설정에서 마이그레이션할 수 있습니다.",
+            existing_data_hint: "기존 데이터 위치를 유지합니다. 설치 후 설정에서 마이그레이션할 수 있습니다.",
             install_btn: "설치",
             cancel_btn: "취소",
             requesting_admin: "관리자 권한을 요청하는 중...",
@@ -199,7 +199,7 @@ pub fn strings(lang: &'static str) -> Strings {
             path_label: "Install folder:",
             browse: "Browse...",
             store_data_local: "Also store user data (packs, replays, builds) in the install folder (data)",
-            existing_data_hint: "Existing data was found in AppData. You can migrate it in Settings after installing.",
+            existing_data_hint: "Setup will keep your data location. You can move it later in Settings.",
             install_btn: "Install",
             cancel_btn: "Cancel",
             requesting_admin: "Requesting administrator privileges...",
@@ -315,7 +315,10 @@ pub fn parse_reg_query_value(stdout: &str, value_name: &str) -> Option<String> {
 /// Whether the default data directory already contains existing user settings/data.
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn has_existing_default_data(default_data: &Path) -> bool {
-    default_data.join("settings.toml").is_file() || default_data.join("builds").is_dir() || default_data.join("packs").is_dir()
+    match std::fs::read_dir(default_data) {
+        Ok(mut entries) => entries.next().is_some(),
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// Normalize a user-provided installation path by trimming whitespace and stripping redundant
@@ -750,8 +753,21 @@ pub fn prepare_velopack_setup() -> Result<(PathBuf, bool), String> {
 
 /// Run Velopack's `Setup.exe`, either with `--installto <dir>` or with forwarded CLI arguments.
 pub fn run_velopack_setup(install_dir: Option<&Path>, passthrough_args: &[OsString]) -> Result<(), String> {
+    let root = match install_dir {
+        Some(dir) => dir.to_owned(),
+        None => crate::preserve::destination(passthrough_args)?,
+    };
+    crate::preserve::check_paths(&root, &default_data_dir())?;
+    let silent = passthrough_args.iter().take_while(|a| *a != "--").any(|a| a == "--silent" || a == "-s");
+    crate::preserve::run(&root, silent, |protect| invoke_setup(install_dir, passthrough_args, protect && !silent))
+}
+
+fn invoke_setup(install_dir: Option<&Path>, passthrough_args: &[OsString], force_silent: bool) -> Result<(), String> {
     let (setup_exe, cleanup) = prepare_velopack_setup()?;
     let mut cmd = std::process::Command::new(&setup_exe);
+    if force_silent {
+        cmd.arg("--silent");
+    }
     if !passthrough_args.is_empty() {
         cmd.args(passthrough_args);
     } else if let Some(dir) = install_dir {
@@ -787,7 +803,7 @@ mod tests {
         assert!(is_root_path(Path::new(r"D:\")));
         assert!(is_root_path(Path::new("/")));
         assert!(!is_root_path(Path::new(r"D:\saito")));
-        assert_eq!(resolve_install_target(Path::new(r"D:\")), PathBuf::from(r"D:\").join("saito"));
+        assert_eq!(resolve_install_target(Path::new(r"D:\")), PathBuf::from(r"D:\").join(APP_SLUG));
     }
 
     #[test]
@@ -796,9 +812,9 @@ mod tests {
         let non_empty = tmp.path().join("Apps");
         std::fs::create_dir_all(&non_empty).unwrap();
         std::fs::write(non_empty.join("foo.txt"), b"1").unwrap();
-        assert_eq!(resolve_install_target(&non_empty), non_empty.join("saito"));
+        assert_eq!(resolve_install_target(&non_empty), non_empty.join(APP_SLUG));
 
-        let target = non_empty.join("saito");
+        let target = non_empty.join(APP_SLUG);
         assert_eq!(validate_install_dir(&target), Ok(()));
         assert_eq!(validate_install_dir(Path::new("relative/path")), Err(ValidateError::NotAbsolute));
         assert_eq!(validate_install_dir(Path::new("/")), Err(ValidateError::RootDirectory));

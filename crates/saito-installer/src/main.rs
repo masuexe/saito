@@ -11,6 +11,7 @@
 mod elevate_win32;
 mod guard;
 mod install;
+mod preserve;
 #[cfg(windows)]
 mod ui_win32;
 
