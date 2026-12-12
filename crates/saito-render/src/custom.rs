@@ -2865,7 +2865,7 @@ fn has_descender(text: &str) -> bool {
 }
 
 /// Cached continuous slanted trapezoid backing bar for EXE5/EXE6 vector opponent names (`S-313`).
-/// Keeps the original 2:1 left slant with `y = 2` top edge (clearing tall ascenders / `i` dots / CJK tops)
+/// Keeps the 2:1 left slant where space permits, with `y = 2` top edge (clearing tall ascenders / `i` dots / CJK tops)
 /// while fully backing `Role::Cell` text (height `16` normally; stretched to `19` when the display text
 /// contains descenders like `g/y/p/j`).
 fn fitted_name_bar_drawing(w: u16, h: u16, top_left_halfpx: u16) -> Option<saito_assets::shapes::Drawing> {
@@ -2906,9 +2906,11 @@ fn fitted_name_bar_bounds(text: &TextSink, display: &str, name_col: i32, len: us
         .fitted_width(display, Role::Cell, 8 * ENEMY_NAME_CELLS as i32)
         .unwrap_or((8 * len) as f32);
     let text_left = (screen_w - 1.0 - text_w).max((8 * name_col) as f32);
-    // Keep at least 3px dark backing to the left of the first glyph's top before the diagonal slant begins.
-    let bar_top_left = (text_left - 3.0).floor().max(120.0);
-    let bar_x = (bar_top_left - slant).floor().max(120.0) as i32;
+    // The nine name cells start immediately after the shifted HP and emotion windows (S-327).
+    // Spend spare width on the 3px padding first, then the slant, keeping both corners in the slot.
+    let slot_left = screen_w - (8 * ENEMY_NAME_CELLS) as f32;
+    let bar_top_left = (text_left - 3.0).floor().max(slot_left);
+    let bar_x = (bar_top_left - slant).floor().max(slot_left) as i32;
     let bar_w = (crate::compose::WIDTH as i32 - bar_x).max(8) as u16;
     let top_left_halfpx = (((bar_top_left - bar_x as f32).max(0.0)) * 2.0).round() as u16;
     (bar_x, bar_w, h, top_left_halfpx)
