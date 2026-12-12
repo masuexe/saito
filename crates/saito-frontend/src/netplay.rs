@@ -1326,6 +1326,69 @@ mod tests {
         assert!(lobbies.iter_mut().all(|l| matches!(l.poll(Instant::now()), Status::Pending) && !l.ready() && !l.their_ready()));
     }
 
+    /// Join by room code and record both ends of a single EXE1 NetBattle.
+    /// The first two shots have to clear the starting rocks before they
+    /// can reach the joiner. Use a legal low-HP build to keep this short.
+    #[test]
+    fn exe1_room_fight_records_identical_inputs_and_replays_to_the_same_ko() {
+        use crate::lobby::Status;
+        use crate::replay::{End, Recorder, play_out, testing::Shared};
+        use saito_battle::rules::Fact;
+        use saito_content_api::Value;
+        use saito_match::{build::Builds, ids, testing};
+
+        let content = testing::exe1_content();
+        let rules = testing::rulesets("exe1");
+        let mut settings = Settings::new("exe1", 1, rules.preset("unrestricted").unwrap().clone());
+        settings.rounds[0].stage = Some(ids::stage(&content, "exe1", "comp").unwrap());
+        let host = Builds::of(&content, "exe1").unwrap().new_build(&content, "").unwrap();
+        let mut join = host.clone();
+        join.set_fact(&content, "hp", &[Fact::Value(Value::Int(100))]).unwrap();
+        let server = saito_signaling::testing::Server::start();
+        let (mut seats, _) = meet(&content, &server, [settings.clone(), settings], [host, join]);
+        for seat in &mut seats {
+            seat.lobby.set_ready(true);
+        }
+        until(&mut seats, "both EXE1 setups accepted", idle, |_, s| {
+            assert!(!s.iter().any(|v| matches!(v, Stands::Failed(_))), "{s:?}");
+            *s == [Stands::Loading, Stands::Loading]
+        });
+        for seat in &mut seats {
+            seat.lobby.set_loaded();
+        }
+        until(&mut seats, "both EXE1 players loaded", idle, |_, s| *s == [Stands::Start, Stands::Start]);
+        let sinks = [Shared::default(), Shared::default()];
+        for (i, seat) in seats.iter_mut().enumerate() {
+            let Status::Start(a) = seat.lobby.poll(Instant::now()) else { panic!("agreement lost") };
+            let a = a.clone();
+            let recorder = Recorder::of_agreement(Box::new(sinks[i].clone()), &content, &a, 1_790_000_000).unwrap();
+            let channel = seat.lobby.channel().unwrap();
+            let driver = NetPlayer::new(channel, a.side, a.set, if i == 0 { no_delay() } else { NetOptions::default() });
+            let mut player = crate::Player::with(renderer(), None, None, Box::new(driver));
+            player.record(recorder).unwrap();
+            seat.player = Some(player);
+        }
+        let keys = |b: &Battle, side: usize, tick| {
+            if side == 0 { crate::driver::short_set::shooter(b, side, tick) } else { crate::driver::bot_tick(b, side, tick) }
+        };
+        until(&mut seats, "EXE1 KO", keys, |s, stands| {
+            assert_eq!(*stands, [Stands::Playing, Stands::Playing]);
+            for seat in s {
+                assert!(seat.player().stopped().is_none(), "{:?}", seat.player().stopped());
+            }
+            s.iter().all(|seat| seat.player().result().is_some())
+        });
+        assert_eq!(seats.each_ref().map(|s| s.player().result()), [Some(BattleResult::Won), Some(BattleResult::Lost)]);
+        let [a, b] = sinks.map(|s| saito_replay::Replay::read(&s.bytes()).unwrap());
+        assert_eq!((a.info.side, b.info.side), (0, 1));
+        assert_eq!((&a.head, &a.match_bytes, &a.ticks), (&b.head, &b.match_bytes, &b.ticks));
+        for replay in [&a, &b] {
+            assert_eq!(replay.end, End::Set);
+            let out = play_out(&content, replay).unwrap();
+            assert_eq!((out.diverged, out.stopped, out.result, out.rounds), (None, None, Some(BattleResult::Won), vec![Some(0)]));
+        }
+    }
+
     /// Two matches in a row over one link, as "play again" goes: no new
     /// invite, and no server (the room they met in is gone). The first match (a single battle: the host's
     /// navi shoots, the joiner's has 1 HP) is played to its end on both. The

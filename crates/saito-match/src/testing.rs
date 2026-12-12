@@ -68,11 +68,12 @@ pub fn exe1_content() -> Arc<Content> {
     EXE1.get_or_init(|| Arc::new(defined(&["exe1"]).unwrap_or_else(|e| panic!("content/exe1: {e}")))).clone()
 }
 
-/// The rulesets of `game` (exe2..exe6) on its content above, read
+/// The rulesets of `game` (exe1..exe6) on its content above, read
 /// once per test process.
 pub fn rulesets(game: &str) -> Arc<crate::ruleset::Rulesets> {
     static ALL: OnceLock<std::sync::Mutex<std::collections::HashMap<String, Arc<crate::ruleset::Rulesets>>>> = OnceLock::new();
     let content = match game {
+        "exe1" => exe1_content(),
         "exe2" => exe2_content(),
         "exe3" => exe3_content(),
         "exe4" => exe4_content(),
