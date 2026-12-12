@@ -793,6 +793,7 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                     let prev_pub = room.meta.visibility == Visibility::Public;
                     room.meta = meta;
                     if room.meta.visibility == Visibility::Off {
+                        room.current_set = None;
                         if !room.watchers.is_empty() {
                             room.kick_all_watchers("disabled");
                             let _ = ws.send(Message::text(serde_json::to_string(&ServerToHost::Spectators { count: 0 }).expect("JSON")));
@@ -809,7 +810,7 @@ fn serve_spectate_host(ws: &mut WebSocket<TcpStream>, rooms: &Mutex<Rooms>, code
                 Ok(HostToServer::SetStart { set_id, header_b64 }) => {
                     let mut all = rooms.lock().unwrap();
                     let Some(room) = all.spectate.get_mut(code) else { break };
-                    if room.current_set.as_ref().is_some_and(|s| s.set_id == set_id && !s.ended) {
+                    if room.meta.visibility == Visibility::Off || room.current_set.as_ref().is_some_and(|s| s.set_id == set_id && !s.ended) {
                         continue;
                     }
                     let now = Instant::now();

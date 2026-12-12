@@ -443,6 +443,9 @@ impl SpectateHost {
         if self.stopped {
             return;
         }
+        if meta.visibility == Visibility::Off {
+            self.journal = None;
+        }
         self.last_meta = Some(meta.clone());
         if self.open
             && let Some(s) = &mut self.socket
@@ -452,7 +455,7 @@ impl SpectateHost {
     }
 
     pub fn start_set(&mut self, set_id: u32, header_bytes: &[u8]) {
-        if self.stopped {
+        if self.stopped || self.last_meta.as_ref().is_some_and(|m| m.visibility == Visibility::Off) {
             return;
         }
         let header_b64 = base64_encode(header_bytes);
@@ -1355,6 +1358,10 @@ mod tests {
 
             // Turning visibility Off kicks active watcher and refuses new ones with Disabled.
             host.update_meta(RoomMeta { visibility: Visibility::Off, ..RoomMeta::default() });
+            assert!(host.journal.is_none());
+            host.start_set(2, b"PRIVATE");
+            host.send_ticks(2, 0, 1, b"PRIVATE");
+            assert!(host.journal.is_none());
             let closed = wait_for(|| match w1.poll(Instant::now()).unwrap() {
                 Some(e @ WatcherEvent::Closed(_)) => Some(e),
                 _ => None,

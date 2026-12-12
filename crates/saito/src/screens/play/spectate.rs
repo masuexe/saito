@@ -145,6 +145,11 @@ impl HostPublisher {
 
     pub fn set_visibility(&mut self, visibility: Visibility) {
         self.visibility = visibility;
+        if visibility == Visibility::Off {
+            self.active_sink = None;
+            self.pending_checkpoints.clear();
+            self.publish_meta(RoomMeta { visibility, ..RoomMeta::default() });
+        }
     }
 
     pub fn delay_secs(&self) -> u16 {
@@ -161,6 +166,9 @@ impl HostPublisher {
 
     /// Create a `Recorder` whose header and settled ticks stream directly to this publisher.
     pub fn make_recorder(&mut self, content: &Arc<Content>, agreed: &Agreement, when: u64) -> Option<Recorder> {
+        if self.visibility == Visibility::Off {
+            return None;
+        }
         self.set_id = self.set_id.wrapping_add(1).max(1);
         self.sent_ticks = 0;
         self.pending_checkpoints.clear();
@@ -210,10 +218,7 @@ impl HostPublisher {
     pub fn poll(&mut self, now: Instant, mut meta: RoomMeta) {
         meta.visibility = self.visibility;
         meta.delay_secs = self.delay_secs;
-        if self.last_meta.as_ref() != Some(&meta) {
-            self.last_meta = Some(meta.clone());
-            self.host.update_meta(meta);
-        }
+        self.publish_meta(meta);
         self.flush_sink(now.saturating_duration_since(self.last_flush) >= FLUSH_INTERVAL);
         while let Some(ev) = self.host.poll(now) {
             match ev {
@@ -223,6 +228,18 @@ impl HostPublisher {
                     crate::errors::log("spectate host refused", &format_args!("{reason:?}: {message}"));
                 }
             }
+        }
+    }
+
+    fn publish_meta(&mut self, meta: RoomMeta) {
+        let meta = if self.visibility == Visibility::Off {
+            RoomMeta { visibility: Visibility::Off, ..RoomMeta::default() }
+        } else {
+            meta
+        };
+        if self.last_meta.as_ref() != Some(&meta) {
+            self.last_meta = Some(meta.clone());
+            self.host.update_meta(meta);
         }
     }
 

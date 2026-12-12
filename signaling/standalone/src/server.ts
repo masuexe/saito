@@ -788,7 +788,8 @@ function handleSpectateHostUpgrade(
 			} catch {
 				return;
 			}
-			if (spectateRooms.get(code) !== targetRoom) return;
+			if (!msg || spectateRooms.get(code) !== targetRoom || targetRoom.hostWs !== ws) return;
+			if (targetRoom.meta.visibility === "off" && msg.type !== "config" && msg.type !== "close") return;
 			const now = Date.now();
 			const delayMs = targetRoom.meta.delay_secs * 1000;
 
@@ -806,6 +807,9 @@ function handleSpectateHostUpgrade(
 				const version = ++targetRoom.metaVersion;
 				targetRoom.meta = sanitizeMeta(msg.meta);
 				if (targetRoom.meta.visibility === "off") {
+					targetRoom.currentSet = undefined;
+					targetRoom.lastSet = undefined;
+					targetRoom.meta = { ...defaultMeta(), visibility: "off" };
 					if (targetRoom.watchers.size > 0) {
 						kickAllWatchers(targetRoom, "disabled");
 						tell(ws, JSON.stringify({ type: "spectators", count: 0 }));
@@ -816,6 +820,7 @@ function handleSpectateHostUpgrade(
 				if (prevVisibility === "public" || targetRoom.meta.visibility === "public") {
 					broadcastPublicList();
 				}
+				if (targetRoom.meta.visibility === "off") return;
 				const ip = clientIp(req);
 				void Promise.all([
 					moderator.moderatePublicName(rawNames[0], ip),
@@ -1089,7 +1094,7 @@ function handleSpectateWatchUpgrade(
 			} catch {
 				return;
 			}
-			if (msg.type === "request_history") {
+			if (msg?.type === "request_history" && room.watchers.get(peer) === ws && room.meta.visibility !== "off") {
 				const reqSetId = typeof msg.set_id === "number" ? Math.floor(msg.set_id) : -1;
 				flushDelayedSet(room, Date.now());
 				const targetSet =
@@ -1322,7 +1327,7 @@ server.on("upgrade", (req, socket, head) => {
 				return;
 			}
 			const meta = metaBySocket.get(ws);
-			if (!meta) return;
+			if (!meta || meta.replaced || !said) return;
 			const currentRoom = rooms.get(meta.roomKey);
 			if (!currentRoom) return;
 
@@ -1377,7 +1382,8 @@ server.on("upgrade", (req, socket, head) => {
 });
 
 server.listen(PORT, HOST, () => {
+	const address = server.address();
 	console.log(
-		`saito-signal listening on ${HOST}:${PORT} (STUN=${STUN_URLS.join(",")}, TURN=${TURN_URLS.join(",") || "disabled"}, REPLAYS=${replayStore.isEnabled() ? REPLAYS_DIR : "disabled"})`,
+		`saito-signal listening on ${HOST}:${typeof address === "object" && address ? address.port : PORT} (STUN=${STUN_URLS.join(",")}, TURN=${TURN_URLS.join(",") || "disabled"}, REPLAYS=${replayStore.isEnabled() ? REPLAYS_DIR : "disabled"})`,
 	);
 });
