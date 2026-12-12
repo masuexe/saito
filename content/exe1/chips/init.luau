@@ -12,6 +12,7 @@ return merge {
     require("@self/sword"),
     require("@self/shockwave"),
     require("@self/tower"),
+    require("@self/ratton"),
     require("@self/support"),
     require("@self/navis"),
     require("@self/pa"),

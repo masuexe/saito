@@ -196,6 +196,21 @@ name = "ウッドタワー"
 long_name = "ウッドタワー"
 description = "きりかぶが すすむ"
 
+[chips.ratton1]
+name = "ラットン1"
+long_name = "ラットン1"
+description = "じめんを はしり 1どだけ まがる"
+
+[chips.ratton2]
+name = "ラットン2"
+long_name = "ラットン2"
+description = "じめんを はしり 1どだけ まがる"
+
+[chips.ratton3]
+name = "ラットン3"
+long_name = "ラットン3"
+description = "じめんを はしり 1どだけ まがる"
+
 [chips.recov10]
 name = "リカバリー10"
 long_name = "リカバリー10"
@@ -311,6 +326,21 @@ name = "Zスプレッド"
 long_name = "ゼータスプレッド"
 description = "5びょう むてきで スプレッドガンを れんしゃ"
 
+[chips.z-raton1]
+name = "Zラットン1"
+long_name = "ゼータラットン1"
+description = "5びょう むてきで ラットン1を れんしゃ"
+
+[chips.z-raton2]
+name = "Zラットン2"
+long_name = "ゼータラットン2"
+description = "5びょう むてきで ラットン2を れんしゃ"
+
+[chips.z-raton3]
+name = "Zラットン3"
+long_name = "ゼータラットン3"
+description = "5びょう むてきで ラットン3を れんしゃ"
+
 [chips.o-canon1]
 name = "Oキャノン1"
 long_name = "オメガキャノン1"
@@ -330,6 +360,21 @@ description = "10びょう むてきで Aれんだ"
 name = "Oスプレッド"
 long_name = "オメガスプレッド"
 description = "10びょう むてきで スプレッドガンを れんしゃ"
+
+[chips.o-raton1]
+name = "Oラットン1"
+long_name = "オメガラットン1"
+description = "10びょう むてきで ラットン1を れんしゃ"
+
+[chips.o-raton2]
+name = "Oラットン2"
+long_name = "オメガラットン2"
+description = "10びょう むてきで ラットン2を れんしゃ"
+
+[chips.o-raton3]
+name = "Oラットン3"
+long_name = "オメガラットン3"
+description = "10びょう むてきで ラットン3を れんしゃ"
 
 [chips.b-bomb]
 name = "Bボム"

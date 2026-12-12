@@ -93,4 +93,10 @@ return {
         side1 = 0x3e800000,
         row_offset = 0x70,
     },
+    attack_object = new.collision {
+        id = "attack-object",
+        side0 = 0xa0000000,
+        side1 = 0x50000000,
+        row_offset = 0x78,
+    },
 }

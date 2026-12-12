@@ -196,6 +196,21 @@ name = "木叶塔"
 long_name = "木叶塔"
 description = "沿同行推进的木桩"
 
+[chips.ratton1]
+name = "巨鼠1"
+long_name = "巨鼠1"
+description = "沿地面前进，可转弯一次追踪敌人"
+
+[chips.ratton2]
+name = "巨鼠2"
+long_name = "巨鼠2"
+description = "沿地面前进，可转弯一次追踪敌人"
+
+[chips.ratton3]
+name = "巨鼠3"
+long_name = "巨鼠3"
+description = "沿地面前进，可转弯一次追踪敌人"
+
 [chips.recov10]
 name = "恢复10"
 long_name = "恢复10"
@@ -311,6 +326,21 @@ name = "Z散射"
 long_name = "Z散射枪"
 description = "隐身5秒，连按A发射散射弹"
 
+[chips.z-raton1]
+name = "Z巨鼠1"
+long_name = "Z巨鼠1"
+description = "隐身5秒，连按A发射巨鼠1"
+
+[chips.z-raton2]
+name = "Z巨鼠2"
+long_name = "Z巨鼠2"
+description = "隐身5秒，连按A发射巨鼠2"
+
+[chips.z-raton3]
+name = "Z巨鼠3"
+long_name = "Z巨鼠3"
+description = "隐身5秒，连按A发射巨鼠3"
+
 [chips.o-canon1]
 name = "O加农1"
 long_name = "O加农炮1"
@@ -330,6 +360,21 @@ description = "隐身10秒，连按A发射加农炮"
 name = "O散射"
 long_name = "O散射枪"
 description = "隐身10秒，连按A发射散射弹"
+
+[chips.o-raton1]
+name = "O巨鼠1"
+long_name = "O巨鼠1"
+description = "隐身10秒，连按A发射巨鼠1"
+
+[chips.o-raton2]
+name = "O巨鼠2"
+long_name = "O巨鼠2"
+description = "隐身10秒，连按A发射巨鼠2"
+
+[chips.o-raton3]
+name = "O巨鼠3"
+long_name = "O巨鼠3"
+description = "隐身10秒，连按A发射巨鼠3"
 
 [chips.b-bomb]
 name = "B炸弹"
