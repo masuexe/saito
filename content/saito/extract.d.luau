@@ -276,6 +276,7 @@ export type CustomLayout = {
     regular: { number }?,
     column_columns: { number }?,
     column_row: number?,
+    slot_row: number?,
     form_names_at: { number }?,
     name_uses_dialogue_font: boolean?,
 }

@@ -245,6 +245,8 @@ pub fn field_side(consoles: Consoles, b: &Battle) -> u8 {
 pub struct Mirror {
     /// The blocks, in frame pixels where the console draws them.
     blocks: Vec<Block>,
+    /// Mirror axis span in pixels (`WIDTH = 240` for full-screen layers, or `120` for standalone panels).
+    span: i32,
     /// How far right of its place the mirrored piece is put (`slid`).
     slide: i32,
 }
@@ -267,7 +269,13 @@ impl Block {
 
 impl Mirror {
     pub fn new(blocks: Vec<Block>) -> Mirror {
-        Mirror { blocks, slide: 0 }
+        Mirror { blocks, span: WIDTH as i32, slide: 0 }
+    }
+
+    /// Mirror within a standalone surface of width `span` pixels (e.g. `120` for
+    /// an independently-scaled custom panel) rather than the full 240-pixel screen.
+    pub(crate) fn spanning(self, span: i32) -> Mirror {
+        Mirror { span, ..self }
     }
 
     /// A piece drawn where it comes to rest, `dx` pixels right of where its
@@ -286,16 +294,16 @@ impl Mirror {
 
     /// How far what is in block `b` moves: to the mirrored place of the box
     /// it is laid in.
-    fn shift(b: Block) -> i32 {
-        WIDTH as i32 - b.frame.w - 2 * b.frame.x
+    fn shift(&self, b: Block) -> i32 {
+        self.span - b.frame.w - 2 * b.frame.x
     }
 
     /// Where a box goes: moved with the block its middle is in (false), or
     /// mirrored (true: what it shows is flipped there, if it is a frame).
     pub fn place(&self, r: Rect) -> (i32, bool) {
         match self.block(r.x + r.w / 2, r.y + r.h / 2) {
-            Some(b) => (r.x + Self::shift(b), false),
-            None => (WIDTH as i32 - r.x - r.w, true),
+            Some(b) => (r.x + self.shift(b), false),
+            None => (self.span - r.x - r.w, true),
         }
     }
 
@@ -323,13 +331,13 @@ impl Mirror {
                     // (On the original's screen, where its piece is laid;
                     // mirroring moves it across, never down.)
                     let anchor = from.anchors[i];
-                    let (ox, oy) = anchor.origin(size);
+                    let (ox, oy) = if self.span == WIDTH as i32 { anchor.origin(size) } else { (0, 0) };
                     let (px, py) = (x - ox, y as i32 - oy);
-                    let mirrored = WIDTH as i32 - 1 - px;
+                    let mirrored = self.span - 1 - px;
                     let at = self.slide
                         + match (pass, self.block(px, py)) {
                             (0, Some(_)) if !self.moved_to(mirrored, py) => mirrored,
-                            (1, Some(b)) => px + Self::shift(b),
+                            (1, Some(b)) => px + self.shift(b),
                             (2, None) => mirrored,
                             _ => continue,
                         };
@@ -352,13 +360,13 @@ impl Mirror {
         let y0 = parts.iter().map(|p| p.y).min().unwrap_or(0);
         let y1 = parts.iter().map(|p| p.y + p.height as i32).max().unwrap_or(0);
         match self.block((x0 + x1) / 2, (y0 + y1) / 2) {
-            Some(b) => move_parts(parts, &mut [], Self::shift(b)),
+            Some(b) => move_parts(parts, &mut [], self.shift(b)),
             // (Each where what it draws mirrors: its pixels' columns.)
             None => {
                 for p in parts.iter_mut() {
                     let box_width = p.width as i32 * if p.affine.is_some_and(|m| m.double) { 2 } else { 1 };
                     let [a, b] = part_ink(p).unwrap_or([0, box_width]);
-                    p.x = WIDTH as i32 - p.x - a - b;
+                    p.x = self.span - p.x - a - b;
                 }
             }
         }
@@ -388,18 +396,20 @@ impl Mirror {
         // is in the block moved with it over that.)
         let holds = |b: Block, r: Rect| r.x >= b.area.x && r.x + r.w <= b.area.x + b.area.w && r.y >= b.area.y && r.y + r.h <= b.area.y + b.area.h;
         let in_block = |item: TextItem, b: Block| {
-            let item = moved(item, Self::shift(b));
-            TextItem { clip: item.clip.intersect(b.area.offset(Self::shift(b), 0)), ..item }
+            let dx = self.shift(b);
+            let item = moved(item, dx);
+            TextItem { clip: item.clip.intersect(b.area.offset(dx, 0)), ..item }
         };
+        let flip = |item: TextItem| flipped_in(item, self.span);
         // (A drawing's cells, each where its middle is: those of each block,
         // and those of none.)
         let cells: Vec<[u8; 2]> = match &d.cells {
             Some(c) => c.clone(),
             None => {
                 return match self.block(item.rect.x + item.rect.w / 2, item.rect.y + item.rect.h / 2) {
-                    Some(b) if holds(b, item.rect) => vec![moved(item, Self::shift(b))],
-                    Some(b) => vec![flipped(item.clone()), in_block(item, b)],
-                    None => vec![flipped(item)],
+                    Some(b) if holds(b, item.rect) => vec![moved(item, self.shift(b))],
+                    Some(b) => vec![flip(item.clone()), in_block(item, b)],
+                    None => vec![flip(item)],
                 };
             }
         };
@@ -413,7 +423,7 @@ impl Mirror {
             let (x0, y0) = (item.rect.x + 8 * c[0] as i32, item.rect.y + 8 * c[1] as i32);
             let (x, y) = (x0 + 4, y0 + 4);
             let at = self.block(x, y);
-            if at.is_some_and(|b| !holds(b, Rect::new(x0, y0, 8, 8)) || !self.moved_to(WIDTH as i32 - 1 - x, y)) {
+            if at.is_some_and(|b| !holds(b, Rect::new(x0, y0, 8, 8)) || !self.moved_to(self.span - 1 - x, y)) {
                 under.push(c);
             }
             match groups.iter_mut().find(|(b, _)| *b == at) {
@@ -431,11 +441,11 @@ impl Mirror {
         };
         let mut out = Vec::new();
         if !under.is_empty() {
-            out.push(flipped(with_cells(under)));
+            out.push(flip(with_cells(under)));
         }
         out.extend(groups.into_iter().map(|(block, cells)| match block {
             Some(b) => in_block(with_cells(cells), b),
-            None => flipped(with_cells(cells)),
+            None => flip(with_cells(cells)),
         }));
         out
     }
@@ -443,16 +453,16 @@ impl Mirror {
     /// Whether a block moves to the point (x, y).
     fn moved_to(&self, x: i32, y: i32) -> bool {
         self.blocks.iter().any(|b| {
-            let x0 = b.area.x + Self::shift(*b);
+            let x0 = b.area.x + self.shift(*b);
             (x0..x0 + b.area.w).contains(&x) && (b.area.y..b.area.y + b.area.h).contains(&y)
         })
     }
 }
 
-/// A drawing's item flipped at its mirrored place.
-fn flipped(item: TextItem) -> TextItem {
-    let rect = Rect { x: WIDTH as i32 - item.rect.x - item.rect.w, ..item.rect };
-    let clip = if item.clip == Rect::SCREEN { item.clip } else { Rect { x: WIDTH as i32 - item.clip.x - item.clip.w, ..item.clip } };
+/// A drawing's item flipped at its mirrored place within `span` pixels.
+fn flipped_in(item: TextItem, span: i32) -> TextItem {
+    let rect = Rect { x: span - item.rect.x - item.rect.w, ..item.rect };
+    let clip = if item.clip == Rect::SCREEN { item.clip } else { Rect { x: span - item.clip.x - item.clip.w, ..item.clip } };
     let drawn = item.drawn.as_ref().map(|d| crate::shapes::mirrored(d, item.rect.w));
     TextItem { rect, clip, drawn, fine: (-item.fine.0, item.fine.1), ..item }
 }

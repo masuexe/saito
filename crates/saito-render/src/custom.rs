@@ -67,6 +67,151 @@ pub struct DragVisual {
     pub icon: Option<Box<[Option<u32>; 256]>>,
 }
 
+/// An independently-scaled custom screen panel for games whose native custom
+/// window is taller than the 160-pixel GBA viewport (e.g. DS OSS's 15x22 =
+/// 120x176 layout). `present()` composites it at `place.scale.min(place.height / height)`
+/// directly onto the output buffer so the battle scene stays at exact GBA scale
+/// while the custom screen renders crisp without cropping or misaligned seams.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CustomPanel {
+    pub width: usize,
+    pub height: usize,
+    /// Pre-faded BGR555 pixels (`width * height`), `None` = transparent.
+    pub pixels: Vec<Option<u16>>,
+    /// Per-pixel panel depth keys (`width * height`) for panel-local `text` items.
+    pub depth: Vec<u32>,
+    /// Sharp-HUD / vector text / HD art items laid out in panel coordinates (`0..width`, `0..height`).
+    pub text: Vec<TextItem>,
+    /// True when docked to the right edge (`Consoles::Both` mirrored seat).
+    pub right_aligned: bool,
+    /// Optional horizontal clip `[x0, x1]` in battle frame coordinates (`0..frame.width()`).
+    pub clip_x: Option<[i32; 2]>,
+    /// Depth key of this panel in the battle frame so frontmost layers (chatbox/dialogue)
+    /// occlude the panel cleanly.
+    pub depth_key: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum PanelPixelKind {
+    Hud,
+    HudPastRanged,
+    Sprite(Option<Fade>),
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PanelPixel {
+    color: u16,
+    kind: PanelPixelKind,
+    depth: u32,
+}
+
+/// Unfaded custom screen panel built by [`draw`] before `Renderer::render`
+/// computes final fades, jitter, and depth keys.
+pub(crate) struct PendingCustomPanel {
+    width: usize,
+    height: usize,
+    pixels: Vec<Option<PanelPixel>>,
+    text: Vec<(Plane, TextItem)>,
+    sprite_tags: Vec<(u32, u32, Option<Fade>)>,
+    pub(crate) right_aligned: bool,
+    pub(crate) clip_x: Option<[i32; 2]>,
+    window_depth: u32,
+}
+
+impl PendingCustomPanel {
+    pub(crate) fn finalize(
+        self,
+        fades: crate::compose::Fades,
+        jitter: (i32, i32),
+        depth_key: u32,
+    ) -> CustomPanel {
+        let (w, h) = (self.width, self.height);
+        let (dx, dy) = jitter;
+        let (hud_fade, past_fade) = if self.right_aligned {
+            (fades.other_hud, fades.other_hud_past_ranged)
+        } else {
+            (fades.hud, fades.hud_past_ranged)
+        };
+        let mut pixels = vec![None; w * h];
+        let mut depth = vec![u32::MAX; w * h];
+        for y in 0..h as i32 {
+            let sy = y - dy;
+            if !(0..h as i32).contains(&sy) {
+                continue;
+            }
+            for x in 0..w as i32 {
+                let sx = x - dx;
+                if !(0..w as i32).contains(&sx) {
+                    continue;
+                }
+                if let Some(p) = self.pixels[sy as usize * w + sx as usize] {
+                    let layer_fade = match p.kind {
+                        PanelPixelKind::Hud => hud_fade,
+                        PanelPixelKind::HudPastRanged => past_fade,
+                        PanelPixelKind::Sprite(f) => f.unwrap_or(fades.sprites),
+                    };
+                    let color = crate::compose::apply_fade(crate::compose::apply_fade(p.color, layer_fade), fades.screen);
+                    let dst = y as usize * w + x as usize;
+                    pixels[dst] = Some(color);
+                    depth[dst] = p.depth;
+                }
+            }
+        }
+        let full = Rect::new(0, 0, w as i32, h as i32);
+        let text = self
+            .text
+            .into_iter()
+            .filter_map(|(plane, mut item)| {
+                let (item_depth, item_fade) = match plane {
+                    Plane::Hud | Plane::OtherHud => (self.window_depth, if item.past_ranged { past_fade } else { hud_fade }),
+                    Plane::Bg0 | Plane::OtherBg0 => (self.window_depth, hud_fade),
+                    Plane::Sprite(tag) => {
+                        let &(_, d, f) = self.sprite_tags.iter().find(|&&(t, _, _)| t == tag)?;
+                        (d, f.unwrap_or(fades.sprites))
+                    }
+                };
+                item.rect = item.rect.offset(dx, dy);
+                item.clip = if item.clip == Rect::SCREEN { full } else { item.clip.offset(dx, dy).intersect(full) };
+                item.depth = item_depth;
+                item.fades = [item_fade, fades.screen];
+                Some(item)
+            })
+            .collect();
+        CustomPanel {
+            width: w,
+            height: h,
+            pixels,
+            depth,
+            text,
+            right_aligned: self.right_aligned,
+            clip_x: self.clip_x,
+            depth_key,
+        }
+    }
+}
+
+/// Scale factor applied to an independently-scaled custom panel of `panel_height`
+/// pixels relative to a battle frame of `frame_height` pixels: `1.0` whenever
+/// the frame is tall enough, else `frame_height / panel_height`.
+pub fn panel_scale_ratio(panel_height: usize, frame_height: usize) -> f32 {
+    if panel_height <= frame_height || panel_height == 0 {
+        1.0
+    } else {
+        frame_height as f32 / panel_height as f32
+    }
+}
+
+fn scale_rect(r: Rect, ratio: f32) -> Rect {
+    if (ratio - 1.0).abs() < 1e-6 {
+        return r;
+    }
+    let x0 = (r.x as f32 * ratio).round() as i32;
+    let y0 = (r.y as f32 * ratio).round() as i32;
+    let x1 = ((r.x + r.w) as f32 * ratio).round() as i32;
+    let y1 = ((r.y + r.h) as f32 * ratio).round() as i32;
+    Rect::new(x0, y0, (x1 - x0).max(1), (y1 - y0).max(1))
+}
+
 fn tint_remove_bgr555(c: u16) -> u16 {
     let r = ((c & 0x1F) + 14).min(31);
     let g = ((c >> 5) & 0x1F) >> 1;
@@ -382,6 +527,18 @@ pub fn hud_shift_with_peek(b: &Battle, layer: Option<&ScreenLayer>, side: u8, pe
         Phase::Opening { tick: 0 } | Phase::ProgramAdvance { .. } | Phase::Sending { .. } => 0,
         _ => SLIDE as i32 - placement_with_peek(s, layer, peek).scroll as i32,
     }
+}
+
+/// Like [`hud_shift_with_peek`], scaled proportionally when an independently-scaled
+/// custom screen (`assets.rows() > 20`) shrinks to fit `frame_height`.
+pub fn hud_shift_for(b: &Battle, layer: Option<&ScreenLayer>, side: u8, peek: u32, assets: &CustomScreen, frame_height: usize) -> i32 {
+    let shift = hud_shift_with_peek(b, layer, side, peek);
+    let rows = assets.rows();
+    if rows <= ROWS || shift <= 0 {
+        return shift;
+    }
+    let ratio = panel_scale_ratio(8 * rows, frame_height);
+    (shift as f32 * ratio).ceil() as i32
 }
 
 /// The form whose face the emotion window shows while `side`'s screen is
@@ -933,7 +1090,9 @@ fn known_emblem(b: &Battle, graphics: &crate::graphics::Graphics, side: u8) -> O
 
 /// The window's map, the tiles and the palettes it draws with.
 struct Window {
-    map: [MapEntry; COLUMNS * ROWS],
+    rows: usize,
+    slot_row: usize,
+    map: Vec<MapEntry>,
     tiles: LayerTiles,
     palettes: [Palette; 16],
     /// Why the chip window's picture isn't the one the console shows, if
@@ -1174,8 +1333,12 @@ impl Window {
     /// map `form_list` (none: the chips' window).
     fn build_as(v: &View, form_list: Option<usize>, text: &TextSink, problems: &mut Problems) -> Window {
         let a = v.assets;
+        let rows = a.rows();
+        let slot_row = a.layout.slot_row.unwrap_or(13) as usize;
         let mut w = Window {
-            map: [MapEntry::default(); COLUMNS * ROWS],
+            rows,
+            slot_row,
+            map: vec![MapEntry::default(); COLUMNS * rows],
             tiles: LayerTiles::new(),
             palettes: [[0; 16]; 16],
             picture_known: None,
@@ -1195,7 +1358,7 @@ impl Window {
             layout: a.layout,
             picture_tiles: a.picture_tiles() as u16,
             shapes: Vec::new(),
-            drawn_cells: vec![false; COLUMNS * ROWS],
+            drawn_cells: vec![false; COLUMNS * rows],
             empty_icons: Vec::new(),
             blank_plates: Vec::new(),
             buttons_laid: Vec::new(),
@@ -1223,7 +1386,7 @@ impl Window {
                 for i in 0..p.width as u16 {
                     let n = if p.by_column { i * p.height as u16 + j } else { j * p.width as u16 + i };
                     let (x, y) = (p.x as usize + i as usize, p.y as usize + j as usize);
-                    if x < COLUMNS && y < ROWS {
+                    if x < COLUMNS && y < w.rows {
                         w.map[y * COLUMNS + x] = MapEntry { tile: tile + n, hflip: false, vflip: false, palette: p.palette };
                     }
                 }
@@ -1320,14 +1483,14 @@ impl Window {
                 }
                 let mut d = crate::shapes::drawn(&part.drawing, |p, c| palettes[p as usize & 15][c as usize & 15], (false, false), None);
                 d.cells = Some(cells);
-                self.shapes.push((0, 0, COLUMNS, crate::shapes::item(d, (0, 0), (8 * COLUMNS as i32, 8 * ROWS as i32))));
+                self.shapes.push((0, 0, COLUMNS, crate::shapes::item(d, (0, 0), (8 * COLUMNS as i32, 8 * self.rows as i32))));
             }
         }
         // The empty slots' boxes, where `slots` and `column` laid them, each
         // in its cells' palette.
         if let Some(d) = &a.shapes.empty_icon {
             for &(x, y) in &self.empty_icons {
-                if x + 1 >= COLUMNS || y + 1 >= ROWS {
+                if x + 1 >= COLUMNS || y + 1 >= self.rows {
                     continue;
                 }
                 let palette = self.palettes[self.map[y * COLUMNS + x].palette as usize & 15];
@@ -1612,7 +1775,7 @@ impl Window {
         let Some(frame) = e.frames.get(e.frame(step as usize)) else { return };
         for (k, entry) in frame.iter().enumerate() {
             let (x, y) = (e.x as usize + k % e.width as usize, e.y as usize + k / e.width.max(1) as usize);
-            if x < COLUMNS && y < ROWS {
+            if x < COLUMNS && y < self.rows {
                 self.map[y * COLUMNS + x] = *entry;
             }
         }
@@ -1626,7 +1789,7 @@ impl Window {
         self.tiles.put_part(p.first_tile, &b.tiles, n * set, n);
         for k in 0..n {
             let (x, y) = (p.x as usize + k % b.width as usize, p.y as usize + k / b.width.max(1) as usize);
-            if x < COLUMNS && y < ROWS {
+            if x < COLUMNS && y < self.rows {
                 self.map[y * COLUMNS + x] = MapEntry { tile: p.first_tile + k as u16, hflip: false, vflip: false, palette: p.palette };
             }
         }
@@ -2166,7 +2329,7 @@ impl Window {
                 }
                 _ => 9,
             };
-            let (x, y) = slot_cell_in(s, self.three_row);
+            let (x, y) = slot_cell_in_row(s, self.three_row, self.slot_row);
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 self.map[(y + dy) * COLUMNS + x + dx].palette = palette;
             }
@@ -2182,7 +2345,7 @@ impl Window {
     /// where its empty box was laid.
     fn empty_icon_at(&mut self, s: usize) {
         if is_chip_slot(s, self.three_row) {
-            self.empty_icons.push(slot_cell_in(s, self.three_row));
+            self.empty_icons.push(slot_cell_in_row(s, self.three_row, self.slot_row));
         }
     }
 
@@ -2250,9 +2413,18 @@ impl Window {
                 (Some([c0, c1]), r0, r1)
             };
             // (The row under it, but where a label stands there: EXE6's
-            // CROSSSELECT tab, whose arrow mirrors with the frame.)
+            // CROSSSELECT tab, whose arrow mirrors with the frame. On taller
+            // screens whose CHIP SELECT capsule spans two rows above `slot_row`
+            // (OSS rows 13..15), extend to `slot_row` so both rows stay upright.)
             let labelled = assets.labels.iter().filter_map(|label| tiles_box(label.first..label.last + 1)).any(|[_, row, _, _]| row == r1);
-            let (r0, r1) = (r0.saturating_sub(1), (r1 + usize::from(!labelled)).min(ROWS));
+            let bottom = if labelled {
+                r1
+            } else if self.rows > ROWS && self.slot_row > r1 {
+                self.slot_row
+            } else {
+                r1 + 1
+            };
+            let (r0, r1) = (r0.saturating_sub(1), bottom.min(self.rows));
             Some(match cols {
                 Some([c0, c1]) => crate::seat::Block::whole(rect([c0, r0, c1, r1])),
                 None => {
@@ -2269,9 +2441,9 @@ impl Window {
             out.push(block);
         }
         let mut boxes: Vec<crate::seat::Block> = Vec::new();
-        let (x0, y0) = slot_cell_in(0, self.three_row);
+        let (x0, y0) = slot_cell_in_row(0, self.three_row, self.slot_row);
         let last_slot = if self.three_row { saito_battle::custom::screen::MAX_SLOTS - 1 } else { HAND_SLOTS - 1 };
-        let (x1, y1) = slot_cell_in(last_slot, self.three_row);
+        let (x1, y1) = slot_cell_in_row(last_slot, self.three_row, self.slot_row);
         let slot_h = if self.three_row { 2 } else { 3 };
         boxes.push(inked([x0, y0, x1 + 2, y1 + slot_h]));
         boxes.extend(self.buttons.iter().filter_map(|&(first, n)| tiles_box(first..first + n as u16)).map(inked));
@@ -2319,8 +2491,8 @@ impl Window {
     /// right; EXE6's Beast Out button's, with the picked column's edge) is
     /// the box of what it draws.
     fn ink(&self, [c0, r0, c1, r1]: [usize; 4]) -> Option<[i32; 2]> {
-        let (rows, x0, x1) = (8 * r0..8 * r1.min(ROWS), 8 * c0, 8 * c1.min(COLUMNS));
-        let about = [rows.start.checked_sub(1), Some(rows.end).filter(|&y| y < 8 * ROWS)];
+        let (rows, x0, x1) = (8 * r0..8 * r1.min(self.rows), 8 * c0, 8 * c1.min(COLUMNS));
+        let about = [rows.start.checked_sub(1), Some(rows.end).filter(|&y| y < 8 * self.rows)];
         let margin = |x: usize| {
             let c = self.color_at(x, rows.start);
             rows.clone().all(|y| self.color_at(x, y) == c) && about.iter().flatten().any(|&y| self.color_at(x, y) == c)
@@ -2378,7 +2550,7 @@ impl Window {
     /// [`draw`](Self::draw) `dy` pixels down, only the pixels whose places
     /// on the screen `keep` keeps.
     fn draw_where(&self, layer: &mut Layer, place: Placement, dy: i32, keep: impl Fn(i32, i32) -> bool) {
-        for y in 0..ROWS {
+        for y in 0..self.rows {
             for x in place.from..place.to {
                 if self.drawn_cells[y * COLUMNS + x] {
                     continue;
@@ -2406,7 +2578,7 @@ impl Window {
             let shown = matches!(slot.kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) && !v.screen.look.slot_picked[s];
             if shown && v.screen.look.slot_chips[s].is_some_and(other) {
                 // (The slot's 2x2 icon cells: `slots`.)
-                let (cx, cy) = slot_cell_in(s, self.three_row);
+                let (cx, cy) = slot_cell_in_row(s, self.three_row, self.slot_row);
                 let first = self.map[cy * COLUMNS + cx].tile;
                 self.known_tiles(place, first..first + 4, crate::lookups::OTHER_VERSIONS_ART, problems);
             }
@@ -2432,7 +2604,7 @@ impl Window {
             let shown = matches!(slot.kind, SlotKind::Chip { .. } | SlotKind::Offered(_)) && !v.screen.look.slot_picked[s];
             if let (true, Some(c)) = (shown, v.screen.look.slot_chips[s]) {
                 // (The slot's 2x2 icon cells: `slots`.)
-                let (cx, cy) = slot_cell_in(s, self.three_row);
+                let (cx, cy) = slot_cell_in_row(s, self.three_row, self.slot_row);
                 cells.push((self.map[cy * COLUMNS + cx].tile, crate::lookups::chip_icon_mark(&v.b.content, c.id)));
             }
         }
@@ -2464,7 +2636,7 @@ impl Window {
     /// (by their map entry), a run of neighbors in a row each.
     fn cells_rects(&self, place: Placement, drawn: impl Fn(&MapEntry) -> bool) -> Vec<[i32; 4]> {
         let mut out = Vec::new();
-        for y in 0..ROWS {
+        for y in 0..self.rows {
             let mut run: Option<[i32; 4]> = None;
             for x in place.from..place.to {
                 let px = screen_x(x as i32, place.scroll).filter(|_| drawn(&self.map[y * COLUMNS + x]));
@@ -2487,7 +2659,7 @@ impl Window {
 
     fn tiles_rect(&self, place: Placement, tiles: std::ops::Range<u16>) -> Option<[i32; 4]> {
         let mut rect: Option<[i32; 4]> = None;
-        for y in 0..ROWS {
+        for y in 0..self.rows {
             for x in place.from..place.to {
                 if !tiles.contains(&self.map[y * COLUMNS + x].tile) {
                     continue;
@@ -2539,7 +2711,7 @@ impl Window {
             let shift = NAME_SHIFT as usize;
             fonts::cell_item(hud, name.as_str(), Role::FittedCell, rect, palette[1 + shift], palette[2 + shift])
         };
-        let clip = Rect::new(x0, 0, x1 + 8 - x0, crate::compose::HEIGHT as i32);
+        let clip = Rect::new(x0, 0, x1 + 8 - x0, (8 * self.rows) as i32);
         let past_ranged = self.map[i].palette & 15 >= 14;
         text.push(Plane::Hud, TextItem { clip, past_ranged, ..item });
     }
@@ -2548,18 +2720,22 @@ impl Window {
     /// first's place (sliding in, past the screen's left edge, which the
     /// layer wraps to its right), and a clip to those it shows.
     fn columns_at(&self, col: usize, cells: usize, place: Placement) -> Option<(i32, Rect)> {
-        Self::columns_at_place(col, cells, place)
+        Self::columns_at_place_height(col, cells, place, (8 * self.rows) as i32)
     }
 
-    /// [`columns_at`](Self::columns_at) of any window.
+    /// [`columns_at`](Self::columns_at) of any 20-row window.
     fn columns_at_place(col: usize, cells: usize, place: Placement) -> Option<(i32, Rect)> {
+        Self::columns_at_place_height(col, cells, place, crate::compose::HEIGHT as i32)
+    }
+
+    fn columns_at_place_height(col: usize, cells: usize, place: Placement, height: i32) -> Option<(i32, Rect)> {
         let shown: Vec<(usize, i32)> =
             (col..col + cells).filter(|c| (place.from..place.to).contains(c)).filter_map(|c| Some((c, screen_x(c as i32, place.scroll)?))).collect();
         let &(last, last_x) = shown.last()?;
         let x = last_x - 8 * (last - col) as i32;
         let along: Vec<i32> = shown.iter().filter(|&&(c, px)| px == x + 8 * (c - col) as i32).map(|&(_, px)| px).collect();
         let (&x0, &x1) = (along.first()?, along.last()?);
-        Some((x, Rect::new(x0, 0, x1 + 8 - x0, crate::compose::HEIGHT as i32)))
+        Some((x, Rect::new(x0, 0, x1 + 8 - x0, height)))
     }
 
     /// The window's cells that show `tiles` of its block (a picture, the
@@ -3091,10 +3267,15 @@ fn slot_cell(s: usize) -> (usize, usize) {
     slot_cell_in(s, false)
 }
 
+#[cfg(test)]
 fn slot_cell_in(s: usize, three_row: bool) -> (usize, usize) {
+    slot_cell_in_row(s, three_row, 13)
+}
+
+fn slot_cell_in_row(s: usize, three_row: bool, first_row: usize) -> (usize, usize) {
     let vs = visual_chip_slot(s);
     let step = if three_row { 2 } else { 3 };
-    (1 + 2 * (vs % 5), 13 + step * (vs / 5))
+    (1 + 2 * (vs % 5), first_row + step * (vs / 5))
 }
 
 /// The cells a cursor at `p` goes about (its corners sit 3 pixels out from
@@ -3186,7 +3367,7 @@ fn targets(v: &View, w: &Window, place: Placement) -> Vec<(Target, Rect)> {
             let vs = visual_chip_slot(s) as i32;
             let row_step = if w.three_row { 0x10 } else { 0x18 };
             let row_h = if w.three_row { 16 } else { 24 };
-            let (x, y) = (16 * (vs % 5) + 8, 0x68 + row_step * (vs / 5));
+            let (x, y) = (16 * (vs % 5) + 8, 8 * w.slot_row as i32 + row_step * (vs / 5));
             [x, y, x + 16, y + row_h]
         } else {
             let [x0, y0, x1, y1] = placed_box.unwrap_or_else(|| shape_box(x, y, &shape));
@@ -3272,7 +3453,7 @@ fn cursor_place(v: &View, a: &CustomScreen, slot: u8) -> (i32, i32, CursorShape,
     let s = v.screen;
     let three_row = v.b.content.rules().custom_screen.chip_rows() == 3;
     let chip = || {
-        let (col, row) = slot_cell_in(slot as usize, three_row);
+        let (col, row) = slot_cell_in_row(slot as usize, three_row, a.layout.slot_row.unwrap_or(13) as usize);
         let (x, y, shape) = chip_cursor(a, 8 * col as i32, 8 * row as i32);
         (x, y, shape, true)
     };
@@ -3598,7 +3779,7 @@ fn regular_part<'a>(v: &View, a: &'a CustomScreen) -> SpritePart<'a> {
 /// as its console's, the other way. `layer` is the seat's side's (none:
 /// drawn without the cursor and what else the layer holds).
 #[allow(clippy::too_many_arguments)]
-pub fn draw<'a>(
+pub(crate) fn draw<'a>(
     b: &'a Battle,
     layer: Option<&'a ScreenLayer>,
     assets: &'a Bundle,
@@ -3612,11 +3793,11 @@ pub fn draw<'a>(
     list: &mut SpriteList<'a>,
     text: &mut TextSink,
     problems: &mut Problems,
-) -> (Vec<(Target, Rect)>, Option<Rect>) {
-    let Some((_, screen)) = screen_of(b, seat.side) else { return (Vec::new(), None) };
+) -> (Vec<(Target, Rect)>, Option<Rect>, Option<PendingCustomPanel>) {
+    let Some((_, screen)) = screen_of(b, seat.side) else { return (Vec::new(), None, None) };
     let a = &assets.custom;
     if !crate::lookups::custom_graphics(a, problems) {
-        return (Vec::new(), None);
+        return (Vec::new(), None, None);
     }
     let side = seat.side & 1;
     let mirrored = seat.mirrored();
@@ -3630,6 +3811,7 @@ pub fn draw<'a>(
     crate::hud::keep_to(seat, Anchor::TOP_LEFT, (&mut *out_hud, &mut *out_names), list, text);
     crate::hud::keep_to(seat, Anchor::TOP_LEFT, (&mut *scratch_hud, &mut *scratch_names), list, text);
     let mark = text.mark();
+    let frame_height = out_hud.height;
     let (hud_layer, names_layer): (&mut Layer, &mut Layer) = if mirrored { (&mut *scratch_hud, &mut *scratch_names) } else { (&mut *out_hud, &mut *out_names) };
     // (The parts that read beside the window's own, for the mirror.)
     let mut upright: Vec<crate::seat::Block> = Vec::new();
@@ -3658,22 +3840,37 @@ pub fn draw<'a>(
         _ => (place, 0),
     };
     let mut w = Window::build(&v, text, problems);
+    let standalone_panel = w.rows > ROWS;
+    let panel_w = 8 * COLUMNS;
+    let panel_h = 8 * w.rows;
+    let mut panel_layer = standalone_panel.then(|| Layer::standalone(v.hud.layout.hud_priority, 2, panel_w, panel_h));
     let advance_names = w.program_advance(&v, text, problems);
     // (With the smooth motion, the form list window's panel as it opens,
     // over the window the original shows: `Rise`. What it notes of its map
     // is noted on the ticks the original shows that map.)
-    let rise = if smooth.on { form_list_rise(&v, place) } else { None };
+    let rise = if smooth.on && !standalone_panel { form_list_rise(&v, place) } else { None };
     let panel = rise.map(|r| (r, Window::build_as(&v, Some(FORM_LIST_OPENING_MAPS - 1), text, &mut Problems::default())));
-    match &panel {
-        Some((r, p)) => {
-            w.draw_where(hud_layer, place, 0, |x, y| !r.holds(x, y));
-            p.draw_where(hud_layer, place, r.top, |x, y| r.holds(x, y));
+    if let Some(pl) = panel_layer.as_mut() {
+        w.draw(pl, place);
+    } else {
+        match &panel {
+            Some((r, p)) => {
+                w.draw_where(hud_layer, place, 0, |x, y| !r.holds(x, y));
+                p.draw_where(hud_layer, place, r.top, |x, y| r.holds(x, y));
+            }
+            None => w.draw(hud_layer, place),
         }
-        None => w.draw(hud_layer, place),
     }
     // (What a pointer finds where, on a seat that shows its own console's
     // screen as it is.)
-    let (found, column) = if mirrored { (Vec::new(), None) } else { (targets(&v, &w, place), column_rect(&v, &w, place)) };
+    let (found, column) = if mirrored {
+        (Vec::new(), None)
+    } else {
+        let ratio = if standalone_panel { panel_scale_ratio(panel_h, frame_height) } else { 1.0 };
+        let found = targets(&v, &w, place).into_iter().map(|(t, r)| (t, scale_rect(r, ratio))).collect();
+        let column = column_rect(&v, &w, place).map(|r| scale_rect(r, ratio));
+        (found, column)
+    };
     if let Some(why) = w.picture_known {
         w.known_picture(place, why, problems);
     }
@@ -3707,6 +3904,7 @@ pub fn draw<'a>(
     w.hd_form_name_items(text, place);
     w.damage_item(&v, text, place);
     w.label_items(text, place);
+    let mut panel_text: Vec<(Plane, TextItem)> = if standalone_panel { text.drain_since(items) } else { Vec::new() };
     if let Some((r, p)) = &panel {
         // (The window's items but where the panel covers them; then the
         // panel's, down with it, where it shows.)
@@ -3821,6 +4019,7 @@ pub fn draw<'a>(
         }
         parts
     };
+    let sprite_text_mark = text.mark();
     if !peek_hidden {
         // (The Regular chip's frame: as shapes where the game's graphics have its drawings,
         // by its frame, 16 tiles each.)
@@ -3877,50 +4076,162 @@ pub fn draw<'a>(
             sprite_ends(&queue);
         }
     }
-    if mirrored {
-        // The window as its console draws it, put in the right half: the
-        // layers' pixels, the sprites (each as one; the items of a sprite
-        // drawn as shapes with it), the text items.
-        let mut blocks = w.upright(v.assets, place);
-        if let Some((r, p)) = &panel {
-            // (The window's but where the panel covers them, after the
-            // panel's, down with it, where it shows.)
-            let window = blocks.into_iter().flat_map(|b| r.outside(b.area).into_iter().map(move |area| crate::seat::Block { area, frame: b.frame }));
-            let risen = p.upright(v.assets, place).into_iter().filter_map(|b| {
-                let area = b.area.offset(0, r.top).intersect(r.rect);
-                (!area.is_empty()).then_some(crate::seat::Block { area, frame: b.frame.offset(0, r.top) })
-            });
-            blocks = risen.chain(window).collect();
-        }
-        upright.splice(0..0, blocks);
-        let mirror = crate::seat::Mirror::new(upright).slid(slide);
-        mirror.layer(scratch_hud, out_hud);
-        mirror.layer(scratch_names, out_names);
-        let before: Vec<i32> = queue.iter().map(crate::seat::part_x).collect();
-        for range in sprites {
-            mirror.group(&mut queue[range]);
-        }
-        for part in &mut queue {
-            part.fade = Some(sprite_fade);
-        }
-        let moved: Vec<(u32, i32)> =
-            queue.iter().zip(&before).enumerate().filter_map(|(k, (p, &x))| Some((tags.get(k).copied().flatten()?, crate::seat::part_x(p) - x))).collect();
-        text.rework_since(mark, |plane, item| match plane {
-            Plane::Sprite(tag) => {
-                let dx = moved.iter().find(|(t, _)| *t == tag).map_or(0, |&(_, dx)| dx);
-                let clip = if item.clip == Rect::SCREEN { item.clip } else { item.clip.offset(dx, 0) };
-                vec![TextItem { rect: item.rect.offset(dx, 0), clip, ..item }]
+    if standalone_panel {
+        panel_text.extend(text.drain_since(sprite_text_mark));
+    }
+    let pending_panel = if let Some(mut pl) = panel_layer {
+        if mirrored {
+            // Mirror battle-screen items (PA names, opponent names) as usual.
+            let battle_mirror = crate::seat::Mirror::new(upright).slid(slide);
+            battle_mirror.layer(scratch_hud, out_hud);
+            battle_mirror.layer(scratch_names, out_names);
+            text.rework_since(mark, |_, item| battle_mirror.item(item));
+            // Mirror the standalone custom panel within its own width.
+            let mut dst = Layer::standalone(v.hud.layout.hud_priority, 2, panel_w, panel_h);
+            let panel_mirror = crate::seat::Mirror::new(w.upright(v.assets, place)).spanning(panel_w as i32).slid(slide);
+            panel_mirror.layer(&pl, &mut dst);
+            pl = dst;
+            let before: Vec<i32> = queue.iter().map(crate::seat::part_x).collect();
+            for range in sprites {
+                panel_mirror.group(&mut queue[range]);
             }
-            _ => mirror.item(item),
-        });
-    }
-    for (k, part) in queue.into_iter().enumerate() {
-        list.insert_tagged(SPRITE_LAYER, 0, vec![part], tags.get(k).copied().flatten());
-    }
+            for part in &mut queue {
+                part.fade = Some(sprite_fade);
+            }
+            let moved: Vec<(u32, i32)> =
+                queue.iter().zip(&before).enumerate().filter_map(|(k, (p, &x))| Some((tags.get(k).copied().flatten()?, crate::seat::part_x(p) - x))).collect();
+            let mut reworked = Vec::with_capacity(panel_text.len());
+            for (plane, item) in panel_text {
+                match plane {
+                    Plane::Sprite(tag) => {
+                        let dx = moved.iter().find(|(t, _)| *t == tag).map_or(0, |&(_, dx)| dx);
+                        let clip = if item.clip == Rect::SCREEN { item.clip } else { item.clip.offset(dx, 0) };
+                        reworked.push((plane, TextItem { rect: item.rect.offset(dx, 0), clip, ..item }));
+                    }
+                    _ => {
+                        for it in panel_mirror.item(item) {
+                            reworked.push((plane, it));
+                        }
+                    }
+                }
+            }
+            panel_text = reworked;
+        }
+        (place.from < place.to).then(|| rasterize_custom_panel(&pl, &queue, &tags, panel_text, mirrored))
+    } else {
+        if mirrored {
+            // The window as its console draws it, put in the right half: the
+            // layers' pixels, the sprites (each as one; the items of a sprite
+            // drawn as shapes with it), the text items.
+            let mut blocks = w.upright(v.assets, place);
+            if let Some((r, p)) = &panel {
+                // (The window's but where the panel covers them, after the
+                // panel's, down with it, where it shows.)
+                let window = blocks.into_iter().flat_map(|b| r.outside(b.area).into_iter().map(move |area| crate::seat::Block { area, frame: b.frame }));
+                let risen = p.upright(v.assets, place).into_iter().filter_map(|b| {
+                    let area = b.area.offset(0, r.top).intersect(r.rect);
+                    (!area.is_empty()).then_some(crate::seat::Block { area, frame: b.frame.offset(0, r.top) })
+                });
+                blocks = risen.chain(window).collect();
+            }
+            upright.splice(0..0, blocks);
+            let mirror = crate::seat::Mirror::new(upright).slid(slide);
+            mirror.layer(scratch_hud, out_hud);
+            mirror.layer(scratch_names, out_names);
+            let before: Vec<i32> = queue.iter().map(crate::seat::part_x).collect();
+            for range in sprites {
+                mirror.group(&mut queue[range]);
+            }
+            for part in &mut queue {
+                part.fade = Some(sprite_fade);
+            }
+            let moved: Vec<(u32, i32)> =
+                queue.iter().zip(&before).enumerate().filter_map(|(k, (p, &x))| Some((tags.get(k).copied().flatten()?, crate::seat::part_x(p) - x))).collect();
+            text.rework_since(mark, |plane, item| match plane {
+                Plane::Sprite(tag) => {
+                    let dx = moved.iter().find(|(t, _)| *t == tag).map_or(0, |&(_, dx)| dx);
+                    let clip = if item.clip == Rect::SCREEN { item.clip } else { item.clip.offset(dx, 0) };
+                    vec![TextItem { rect: item.rect.offset(dx, 0), clip, ..item }]
+                }
+                _ => mirror.item(item),
+            });
+        }
+        for (k, part) in queue.into_iter().enumerate() {
+            list.insert_tagged(SPRITE_LAYER, 0, vec![part], tags.get(k).copied().flatten());
+        }
+        None
+    };
     let _ = OK_SLOT;
     crate::hud::keep_to(seat, Anchor::CENTER, (&mut *out_hud, &mut *out_names), list, text);
     crate::hud::keep_to(seat, Anchor::CENTER, (&mut *scratch_hud, &mut *scratch_names), list, text);
-    (found, column)
+    (found, column, pending_panel)
+}
+
+fn rasterize_custom_panel(
+    layer: &Layer,
+    queue: &[SpritePart<'_>],
+    tags: &[Option<u32>],
+    text: Vec<(Plane, TextItem)>,
+    right_aligned: bool,
+) -> PendingCustomPanel {
+    let (w, h) = (layer.width, layer.height);
+    let window_depth = crate::compose::layer_depth(layer);
+    let mut pixels: Vec<Option<PanelPixel>> = (0..w * h)
+        .map(|i| {
+            let c = layer.pixels[i];
+            (c != crate::compose::CLEAR).then_some(PanelPixel {
+                color: c & 0x7FFF,
+                kind: if layer.past_ranged[i] { PanelPixelKind::HudPastRanged } else { PanelPixelKind::Hud },
+                depth: window_depth,
+            })
+        })
+        .collect();
+    let mut sprite_tags = Vec::new();
+    let n = queue.len();
+    for (k, part) in queue.iter().enumerate() {
+        let sprite_depth = crate::compose::sprite_depth(part.priority, n - 1 - k);
+        if let Some(Some(tag)) = tags.get(k) {
+            sprite_tags.push((*tag, sprite_depth, part.fade));
+        }
+        let (pw, ph) = (part.width as i32, part.height as i32);
+        let per_row = (part.width / 8).max(1) as usize;
+        for row in 0..ph {
+            let dy = part.y + row;
+            if !(0..h as i32).contains(&dy) {
+                continue;
+            }
+            let ty = if part.vflip { ph - 1 - row } else { row } as usize;
+            for col in 0..pw {
+                let dx = part.x + col;
+                if !(0..w as i32).contains(&dx) {
+                    continue;
+                }
+                let tx = if part.hflip { pw - 1 - col } else { col } as usize;
+                let idx = part.tiles.get(part.first_tile + (ty / 8) * per_row + tx / 8).map_or(0, |t| t[(ty % 8) * 8 + tx % 8]);
+                if idx == 0 {
+                    continue;
+                }
+                let dst = dy as usize * w + dx as usize;
+                if pixels[dst].is_none_or(|p| sprite_depth < p.depth) {
+                    pixels[dst] = Some(PanelPixel {
+                        color: part.palette[idx as usize & 15] & 0x7FFF,
+                        kind: PanelPixelKind::Sprite(part.fade),
+                        depth: sprite_depth,
+                    });
+                }
+            }
+        }
+    }
+    PendingCustomPanel {
+        width: w,
+        height: h,
+        pixels,
+        text,
+        sprite_tags,
+        right_aligned,
+        clip_x: None,
+        window_depth,
+    }
 }
 
 #[cfg(test)]
@@ -4037,7 +4348,7 @@ mod tests {
             assert_eq!(picture.tile_count(), tile_count);
 
             let art_base = 0x80u16;
-            let mut map = [MapEntry::default(); COLUMNS * ROWS];
+            let mut map = vec![MapEntry::default(); COLUMNS * ROWS];
             let (ox, oy) = (2usize, 3usize);
             for r in 0..rows {
                 for c in 0..cols {
@@ -4046,6 +4357,8 @@ mod tests {
                 }
             }
             let mut w = Window {
+                rows: ROWS,
+                slot_row: 13,
                 map,
                 tiles: LayerTiles::new(),
                 palettes: [[0; 16]; 16],
@@ -4143,7 +4456,7 @@ mod tests {
             column_columns: [11, 14],
             ..Default::default()
         };
-        let mut map = [MapEntry::default(); COLUMNS * ROWS];
+        let mut map = vec![MapEntry::default(); COLUMNS * ROWS];
         let mut put_box = |c0: usize, r0: usize, w: usize, h: usize, first: u16| {
             for r in 0..h {
                 for c in 0..w {
@@ -4160,6 +4473,8 @@ mod tests {
         put_box(1, 13, 10, 6, layout.slots);
 
         let w = Window {
+            rows: ROWS,
+            slot_row: 13,
             map,
             tiles: LayerTiles::new(),
             palettes: [[0; 16]; 16],
@@ -4275,13 +4590,15 @@ mod tests {
             ..Hud::default()
         };
         hud.layout.font_outlined = true;
-        let mut map = [MapEntry::default(); COLUMNS * ROWS];
+        let mut map = vec![MapEntry::default(); COLUMNS * ROWS];
         map[COLUMNS + 1] = MapEntry { tile: 0x1B8, hflip: false, vflip: false, palette: 9 };
         let mut palettes = [[0u16; 16]; 16];
         palettes[9][1] = 0x67BE; // cream plate
         palettes[9][2] = 0x56B5; // corner AA silver
         palettes[9][3] = 0x14A5; // charcoal ink
         let w = Window {
+            rows: ROWS,
+            slot_row: 13,
             tiles: LayerTiles::new(),
             map,
             palettes,

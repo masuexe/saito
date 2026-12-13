@@ -692,6 +692,7 @@ fn custom_layout(v: &Value, path: &str) -> R<CustomLayout> {
         f.set("regular", &mut l.regular, |v, p| pair(v, p, int, int))?;
         f.set("column_columns", &mut l.column_columns, |v, p| array(v, p, int))?;
         f.set("column_row", &mut l.column_row, int)?;
+        f.opt("slot_row", &mut l.slot_row, int)?;
         f.set("form_names_at", &mut l.form_names_at, |v, p| array(v, p, int))?;
         f.set("name_uses_dialogue_font", &mut l.name_uses_dialogue_font, boolean)
     })
