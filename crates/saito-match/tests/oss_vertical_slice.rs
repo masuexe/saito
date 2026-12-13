@@ -1,6 +1,6 @@
 //! Exercise OSS builds, turn flow and the crossover attacks from both sides of the field.
 use saito_battle::battle::{Battle, TickEvents};
-use saito_battle::content::{ChipCode, Content};
+use saito_battle::content::{ChipCode, Content, ScreenKey};
 use saito_battle::custom::FolderChip;
 use saito_battle::custom::screen::{SlotKind, SlotState};
 use saito_battle::input::{PlayerTick, ScreenChoice, keys};
@@ -153,6 +153,27 @@ fn starter_is_legal_and_enforces_ds_codes_and_copy_limits() {
 }
 
 #[test]
+fn add_is_disabled_until_the_last_pick_is_returned() {
+    let content = oss();
+    let mut b = setup(&content, [deck(&content), deck(&content)]);
+    for (choice, picks, state) in [
+        (ScreenChoice::Pick(0), 1, SlotState::Unavailable),
+        (ScreenChoice::Press(11), 1, SlotState::Unavailable),
+        (ScreenChoice::TakeBack, 0, SlotState::Selectable),
+    ] {
+        b.tick(
+            &[PlayerTick { choice: Some(choice), ..Default::default() }, PlayerTick::default()],
+            TickEvents { link_closed: true, ..Default::default() },
+        );
+        let screen = b.custom.sides[0].screen.as_ref().unwrap();
+        assert!(screen.phase.is_picking());
+        assert_eq!(screen.selection().len(), picks);
+        assert_eq!(screen.slots[11].state, state);
+        assert_eq!(screen.target_from(10, ScreenKey::Down, &content.rules().custom_screen), (picks == 0).then_some(11));
+    }
+}
+
+#[test]
 fn only_two_rows_and_add_is_temporary() {
     let content = oss();
     let mut b = setup(&content, [deck(&content), deck(&content)]);
@@ -164,6 +185,7 @@ fn only_two_rows_and_add_is_temporary() {
     let screen = b.custom.sides[0].screen.as_ref().unwrap();
     assert_eq!(screen.hand_size, 10);
     assert_eq!(screen.slots[11].state, SlotState::Unavailable);
+    assert_eq!(screen.target_from(10, ScreenKey::Down, &content.rules().custom_screen), Some(11));
     assert!(matches!(screen.slots[9].kind, SlotKind::Chip { .. }));
     confirm_picks(&mut b, 0, &[ScreenChoice::Pick(9)]);
     assert!(b.hands[0].ids[0].is_some());

@@ -192,6 +192,13 @@ pub struct CustomLayout {
     /// cell's (EXE4's 9: 0x0801FB00's and 0x0801FB6E's tables). None: the
     /// patch list's (EXE6's and EXE5's).
     pub empty_palette: Option<u8>,
+    /// Replace a picked chip's code with the empty slot's plate.
+    pub hide_picked_code: bool,
+    /// Chip cursor relative to the icon's top left. Defaults to the GBA corners.
+    pub slot_cursor: Option<CursorPlace>,
+    /// Number of corner tiles to cycle through, normally two. The two
+    /// sets of corner positions alternate independently of the tile count.
+    pub cursor_frames: Option<u8>,
     /// The cursor over OK (a button's is its own: `ButtonPictures::cursor`).
     pub ok_cursor: CursorPlace,
     /// Where the Regular chip's frame is drawn, a 32x32 sprite around the
@@ -235,6 +242,8 @@ pub enum ButtonSets {
     /// The second for unavailable alone (EXE5's Arm Change, 0x0802415A:
     /// picked, it looks on offer, the chip it holds drawn over it).
     Unavailable,
+    /// The second while the selection is nonempty (OSS's ADD, 0x02067A78).
+    WithPicks,
 }
 
 /// A button the screen draws by its name (a button of the rules,
@@ -367,8 +376,8 @@ pub struct CustomScreen {
     // ---- The HUD layer's tiles, by the tile number they load at.
     /// The window frame, from tile 1.
     pub window_tiles: Tiles,
-    /// The picked-chip column's cells (empty, filled; 1x2 each), from tile
-    /// 0x89.
+    /// The picked column's left edges (empty, filled, 1x2 each), optionally
+    /// followed by distinct right edges. Otherwise mirror the left ones.
     pub column_cells: Tiles,
     /// The late turns' block (7x2), from tile 0x8D.
     pub turn_limit: Tiles,
@@ -417,10 +426,12 @@ pub struct CustomScreen {
     pub slot_codes: Tiles,
     /// The icon of an empty or picked slot (2x2).
     pub empty_icon: Tiles,
+    /// The picked column's empty cell, when different from the hand's.
+    pub empty_column_icon: Option<Tiles>,
     /// The pictures by game version.
     pub versioned: Versioned<VersionPictures>,
     // ---- Sprites.
-    /// The cursor's corner (two frames, 8x8 each).
+    /// The cursor's corner (8x8 per frame).
     pub cursor: Tiles,
     /// The form list window's cursor: its corner and its edge, in two frames
     /// (8x8 each; `dword_86E57FC`, sprite tile 0x392), and its palette

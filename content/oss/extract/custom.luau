@@ -5,6 +5,9 @@ local hud = require("./hud")
 local band, rshift = bit32.band, bit32.rshift
 local palette = hud.palette
 local FAMILY_TO_ROM_ELEMENT: { number } = { 2, 3, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
+-- OV0 0x02067A48 places the buttons at rows 17 and 19. Two rows
+-- above them are folded out of the DS map for the 160-pixel view.
+local OK_ROW, ADD_ROW = 17 - 2, 19 - 2
 
 local function signed_byte(n: number): number
     local b = band(n, 0xFF)
@@ -76,7 +79,7 @@ local function patches(): PatchList
     return { first_tile = 0x150, patches = list }
 end
 
--- The CHIP SELECT label straddles two rows on the DS bottom screen.
+-- The CHIP SELECT label straddles two rows on the DS battle screen.
 -- Keep the last three scanlines of the upper row and five of the lower.
 local function window_tiles(ui: Bytes, start: number, aux: number): Tiles
     local label: { string } = {}
@@ -95,7 +98,13 @@ local function window_tiles(ui: Bytes, start: number, aux: number): Tiles
     })
 end
 
--- Omit the two cap rows and fold the separator to fit the 20-row battle view.
+-- Rebase a DS map cell into the renderer's frame palette, preserving flips.
+local function frame_cell(raw: number, tile: number): string
+    local out = bit32.bor(0x9000, band(raw, 0xC00), tile)
+    return string.format("%02x%02x", band(out, 255), rshift(out, 8))
+end
+
+-- Omit the top trim and bottom key hints and fold the separator to fit 20 rows.
 local function window_map(memory: BattleImage): Map
     local map = 0x022B_18C0 - memory.ui_base
     local parts: { string } = {}
@@ -104,20 +113,48 @@ local function window_map(memory: BattleImage): Map
         for x = 0, 14 do
             local raw = memory.ui:u16(map + 2 * (15 * source + x))
             local tile = band(raw, 0x3FF) - 0x27F
-            if x >= 11 and x <= 13 and y >= 13 and y <= 14 then
-                tile = 90 + 3 * (y - 13) + x - 11
+            if x >= 11 and x <= 13 and y >= OK_ROW and y < OK_ROW + 2 then
+                tile = 90 + 3 * (y - OK_ROW) + x - 11
             end
-            local out = bit32.bor(0x9000, band(raw, 0xC00), tile)
-            table.insert(parts, string.format("%02x%02x", band(out, 255), rshift(out, 8)))
+            table.insert(parts, frame_cell(raw, tile))
         end
     end
     return gba.map(bytes.hex(table.concat(parts)), 0, 15 * 20)
+end
+
+-- OV0 0x02068284. Four maps use three sets of six tiles (one frame
+-- mirrors the first). Keep their DS tile numbers clear of the frame at 1..95.
+local function window_emblem(memory: BattleImage, aux: number): WindowEmblem
+    local core, base = memory.core, memory.core_base
+    local frames: { Map } = {}
+    for i = 0, 3 do
+        local at = core:u32(0x0207_CFEC - base + i * 4) - base
+        local cells: { string } = {}
+        for k = 0, 5 do
+            local raw = core:u16(at + k * 2)
+            table.insert(cells, frame_cell(raw, band(raw, 0x3FF)))
+        end
+        table.insert(frames, gba.map(bytes.hex(table.concat(cells)), 0, 6))
+    end
+    -- The renderer indexes steps from 1. The ROM increments before
+    -- reading the table, wrapping to the resting frame on tick 16.
+    local steps: { [number]: number, n: number } = { n = 16 }
+    for i = 1, 16 do
+        steps[i - 1] = core:u8(0x0207_CFAC - base + i % 16)
+    end
+    return {
+        x = 12, y = 0, width = 2, height = 3, first_tile = 0x32E,
+        tiles = gba.tiles(memory.ui, aux + 60 * 32, 18 * 32),
+        frames = frames,
+        steps = steps,
+    }
 end
 
 return function(memory: BattleImage, names: AssetNames): CustomScreen
     local core, ui = memory.core, memory.ui
     local aux = 0x022B_0360 - memory.ui_base
     local cursor_at = 0x0207_CF28 - memory.core_base
+    local slot_corners = corners(core, core:u32(cursor_at) - memory.core_base)
     local ok_corners = corners(core, core:u32(cursor_at + 4) - memory.core_base)
     local add_corners = corners(core, core:u32(cursor_at + 8) - memory.core_base)
     local raw_frame_pal = palette(core, 0x0209_5AA4 - memory.core_base)
@@ -127,12 +164,13 @@ return function(memory: BattleImage, names: AssetNames): CustomScreen
         width = 3,
         height = 2,
         tiles = gba.join({ gba.tiles(ui, aux + 46 * 0x20, 0x180), blank, blank, blank, blank, blank, blank }),
-        sets = "other",
+        -- 0x02067A78 dims ADD only for picks. The hand cap is tested on press.
+        sets = "with_picks",
         hidden = 2,
-        cursor = { x = 91, y = 131, corners = add_corners },
+        cursor = { x = 91, y = ADD_ROW * 8 + 2 + 3, corners = add_corners },
         palettes = { add_picture.palette :: Palette },
         picture = add_picture,
-        place = { x = 11, y = 16, first_tile = 0xB0, palette = 9 },
+        place = { x = 11, y = ADD_ROW, first_tile = 0xB0, palette = 9 },
     }
     local icon_pal = palette(memory.battle, 0x022A_C1D4 - memory.battle_base)
     local gray_pal = palette(memory.battle, 0x022A_C1F4 - memory.battle_base)
@@ -145,16 +183,6 @@ return function(memory: BattleImage, names: AssetNames): CustomScreen
         table.insert(elem_colors, icon_tail)
     end
     local slot_cursor_word_pal = palette(ui, 0)
-    local emblem: WindowEmblem = {
-        x = 12, y = 0, width = 2, height = 3, first_tile = 0,
-        tiles = gba.tiles(ui, aux, 0xA40),
-        frames = {
-            gba.map(bytes.hex("3c903d903e903f9040904190"), 0, 6),
-            gba.map(bytes.hex("429043904490459046904790"), 0, 6),
-            gba.map(bytes.hex("489049904a904b904c904d90"), 0, 6),
-        },
-        steps = { [0] = 0, [1] = 1, [2] = 2, [3] = 1, n = 4 },
-    }
     local advance_name_colors: { { number } } = {
         { 0, raw_frame_pal[6], raw_frame_pal[4], 0 },
         { 0, raw_frame_pal[14], raw_frame_pal[4], 0 },
@@ -176,8 +204,13 @@ return function(memory: BattleImage, names: AssetNames): CustomScreen
             form_names = 0,
             slot_blank = 15,
             detail_blank = 3,
-            empty_palette = 11,
-            ok_cursor = { x = 91, y = 107, corners = ok_corners },
+            empty_palette = 9,
+            hide_picked_code = true,
+            -- The DS anchors corners at the icon center, OK's top left
+            -- and two pixels below ADD's top left. CursorPlace subtracts 3.
+            slot_cursor = { x = 8 + 3, y = 8 + 3, corners = slot_corners },
+            cursor_frames = 4,
+            ok_cursor = { x = 91, y = OK_ROW * 8 + 3, corners = ok_corners },
             regular = { 2, 100 },
             column_columns = { 11, 14 },
             column_row = 3,
@@ -189,7 +222,8 @@ return function(memory: BattleImage, names: AssetNames): CustomScreen
         window_tiles = window_tiles(ui, 0x022B_0DA0 - memory.ui_base, aux),
         window_maps = { window_map(memory) },
         window_patches = patches(),
-        column_cells = gba.tiles(ui, aux + 36 * 0x20, 0x80),
+        -- 0x0207CF08: the right edge has its own shading and highlights.
+        column_cells = gba.join({ gba.tiles(ui, aux + 36 * 32, 0x80), gba.tiles(ui, aux + 78 * 32, 0x80) }),
         frame_palettes = { raw_frame_pal },
         icon_palette = icon_pal,
         gray_palette = gray_pal,
@@ -201,9 +235,10 @@ return function(memory: BattleImage, names: AssetNames): CustomScreen
         element_colors = elem_colors,
         digits = gba.tiles(ui, aux + 0x1C0, 0x40 * 11),
         empty_icon = gba.tiles(ui, 0x022B_23B4 - memory.ui_base, 0x80),
+        empty_column_icon = gba.tiles(ui, 0x022B_2434 - memory.ui_base, 0x80),
         cursor = gba.tiles(ui, 0x022B_1E74 - memory.ui_base, 0x80),
         cursor_palette = slot_cursor_word_pal,
         advance_name_colors = advance_name_colors,
-        window_emblem = emblem,
+        window_emblem = window_emblem(memory, aux),
     }
 end

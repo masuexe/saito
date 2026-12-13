@@ -11,6 +11,11 @@ function add.hand_size(side: number): number?
     return math.min(stats.custom_level + bonus, MAX_HAND_SIZE)
 end
 
+-- OV0 0x02067A78 dims ADD after a pick and 0x020674C0 blocks entering it.
+local function can_add(side: number): boolean
+    return (add.hand_size(side) or 5) < MAX_HAND_SIZE and #custom.picks(side) == 0
+end
+
 add.buttons = {
     add = {
         slot = 11,
@@ -18,15 +23,10 @@ add.buttons = {
             return true
         end,
         state = function(side: number): "selectable" | "unavailable"
-            local total = add.hand_size(side) or 5
-            if total >= MAX_HAND_SIZE then
-                return "unavailable"
-            end
-            return "selectable"
+            return if can_add(side) then "selectable" else "unavailable"
         end,
         pressed = function(side: number)
-            local total = add.hand_size(side) or 5
-            if total >= MAX_HAND_SIZE then
+            if not can_add(side) then
                 custom.refuse(side)
                 return
             end

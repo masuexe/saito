@@ -23,6 +23,8 @@ return {
         { kind = "hidden", keys = { "start", "b", "select", "l", "a", "up", "right", "left" }, up = { 10 }, right = { 5, 0 }, left = { 9, 8, 7, 6, 5 } },
     },
     add_mode = { kind = "temporary_expand", step = 5, max_hand = 10 },
+    -- OV0 0x020674C0 checks the pick count before moving from OK to ADD.
+    ok_down_requires_empty_selection = true,
     redeal_kept = { 0, 0, 0, 0, 0 },
     emblem_at_window_return = false,
     chatbox_commands_wait_for_text = false,

@@ -2504,6 +2504,12 @@ impl PoolSizes {
     }
 }
 
+impl CustomScreenLayout {
+    pub(crate) fn ok_down_requires_empty_selection(&self) -> bool {
+        self.ok_down_requires_empty_selection.0
+    }
+}
+
 impl Rules {
     /// X and Y are independent battle inputs in games that opt in.
     pub fn extra_buttons(&self) -> bool {

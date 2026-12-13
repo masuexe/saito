@@ -35,9 +35,13 @@ fn game(name: &str) -> Game {
 fn player(game: &Game, file: &str) -> Player {
     let text = std::fs::read_to_string(here().join("tests").join(file)).unwrap();
     let m = saito_match::parse(&game.content, &text).unwrap_or_else(|p| panic!("{file}: {p:?}"));
-    let mut live = LivePlayer::new(saito_match::Set::of(&game.content, &m, m.seed.unwrap_or(1)));
+    match_player(game, &m)
+}
+
+fn match_player(game: &Game, m: &saito_match::Match) -> Player {
+    let mut live = LivePlayer::new(saito_match::Set::of(&game.content, m, m.seed.unwrap_or(1)));
     live.set_opponent(Opponent { in_fight: InFight::AttacksAtRandom, ..live.opponent() });
-    let graphics = game.graphics(saito_assets::BASE_LANGUAGE).unwrap_or_else(|e| panic!("{e}"));
+    let graphics = game.graphics(saito_content::locale::OWN).unwrap_or_else(|e| panic!("{e}"));
     let mut renderer = graphics.renderer(Enhancements::ALL, None);
     renderer.consoles = Consoles::One;
     Player::with(renderer, None, None, Box::new(live))
@@ -275,6 +279,53 @@ fn exe5_by_pointer() {
 #[ignore = "requires the original ROMs: $SAITO_ROMS, else the Legacy Collection installed through Steam"]
 fn exe4_by_pointer() {
     pointer_plays("exe4", "widescreen/m4.toml");
+}
+
+#[test]
+#[ignore = "requires the original B6XJ image in $SAITO_ROMS"]
+fn oss_window_keeps_the_emblem_and_clears_the_picked_code() {
+    let game = game("oss");
+    let c = &game.content;
+    let side = saito_match::build::Builds::of(c, "oss").unwrap().new_build(c, "").unwrap();
+    let m = saito_match::Match { sides: [side.clone(), side], ..saito_match::Match::empty(c, "oss").unwrap() };
+    let mut p = match_player(&game, &m);
+    p.renderer().set_enhancements(Enhancements::NONE, None);
+    to_choosing(&mut p, SIZES[0], "oss");
+    assert_eq!(box_of(&mut p, Target::Slot(10)), Rect::new(88, 120, 24, 16));
+    assert_eq!(box_of(&mut p, Target::Slot(11)), Rect::new(88, 136, 24, 16));
+
+    let before = p.frame();
+    // Check the resting emblem against its own tiles after the window has loaded.
+    let a = &game.graphics.custom;
+    let emblem = a.window_emblem.as_ref().unwrap();
+    assert_eq!([1, 2, 3, 16].map(|step| emblem.frame(step)), [1, 2, 3, 0]);
+    assert!(emblem.frames[2].iter().all(|cell| cell.hflip));
+    for y in 0..24 {
+        for x in 0..16 {
+            let tile = emblem.tiles.get(2 * (y / 8) + x / 8).unwrap();
+            let color = tile[8 * (y % 8) + x % 8] as usize;
+            if color != 0 {
+                assert_eq!(before.pixels[y * 240 + 96 + x], a.frame_palettes[0][color], "emblem at {x}, {y}");
+            }
+        }
+    }
+    let region = |f: &saito_render::Frame, x: usize, y: usize, w: usize, h: usize| {
+        (y..y + h).flat_map(|row| f.pixels[240 * row + x..240 * row + x + w].iter().copied()).collect::<Vec<_>>()
+    };
+    let code = |f: &saito_render::Frame| region(f, 8, 120, 16, 8);
+    let add = |f: &saito_render::Frame| region(f, 88, 136, 24, 16);
+    let empty = region(&before, 8, 144, 16, 8);
+    assert_ne!(code(&before), empty);
+    click_on(&mut p, Target::Slot(0));
+    p.tick(0);
+    let picked = p.frame();
+    assert_eq!(code(&picked), empty);
+    assert_ne!(add(&picked), add(&before));
+    click_on(&mut p, Target::Pick(0));
+    p.tick(0);
+    let restored = p.frame();
+    assert_eq!(code(&restored), code(&before));
+    assert_eq!(add(&restored), add(&before));
 }
 
 /// Opens the form list by its tab and waits until it is up.
