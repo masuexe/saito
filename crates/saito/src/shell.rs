@@ -501,7 +501,6 @@ impl Shell {
     /// yet, or none could be downloaded.
     fn show_no_content(&self, shell: &saito_ui::Shell) {
         let missing = self.games.no_content();
-        shell.set_oss_enabled(self.games.get(oss_compat::ROOT).is_some());
         shell.set_no_content(missing.is_some());
         shell.set_unpublished(missing == Some(true));
         shell.set_incomplete(self.games.incomplete().map(Shell::game_name).unwrap_or_default().into());
@@ -3130,6 +3129,8 @@ impl App {
         let ui = self.shell.ui();
         let shell = ui.global::<saito_ui::Shell>();
         self.shell.games.poll_downloads();
+        // Settings also needs the OSS picker when a playable collection skips the no-games screen.
+        shell.set_oss_enabled(self.shell.games.get(oss_compat::ROOT).is_some());
         // What the player is to be told of a game, once, by the game's name (the others go on loading, and
         // play): one that couldn't be loaded; no Legacy Collection to read its ROMs from, or one that lacks some
         // (where a game can be played: else the loading screen says it, with the way to its folder); content that

@@ -54,7 +54,7 @@ mod practice;
 mod replays;
 
 /// Whether the walk takes part `part` of its steps: all of them, or those `SAITO_TOUR_ONLY` names (`shell`,
-/// `packs`, the screens' own: `practice`, `builds`, `build-tabs`, `party`, `play`, `replays`), for looking at one screen
+/// `assets`, `packs`, the screens' own: `practice`, `builds`, `build-tabs`, `party`, `play`, `replays`), for looking at one screen
 /// without the whole walk. (`play`, `replays` and Play's two apps apart, named alone, walk those alone, in `walk`.)
 fn walks(part: &str) -> bool {
     std::env::var("SAITO_TOUR_ONLY")
@@ -506,11 +506,31 @@ fn walk(steps: &mut Vec<(u64, Step)>, lang: &'static str, size: &'static str) {
     // Play, with a second player (its own steps: `screens/play/tour.rs`).
     taking.set(walks("play"));
     crate::screens::play::tour::steps(&mut add, &shot, size == "phone");
-    taking.set(walks("shell"));
+    taking.set(walks("shell") || walks("assets"));
 
     // Settings: the focus a step down; a value changed under the focus; a field being edited; a select's list;
     // the groups down the page.
     add(SETTLE, go(ScreenId::Settings));
+    // A playable collection skips the no-games prompt. OSS must still be importable in Settings.
+    add(
+        SETTLE,
+        Box::new(move |ui, app, tour| {
+            let mut app = app.borrow_mut();
+            app.with_screen(ScreenId::Settings, |s, shell| s.activate(shell, "group", 7));
+            let expected = app.shell.games.get(oss_compat::ROOT).is_some();
+            let focusable = app.shell.nav.focus_first(ui, &["set.oss-rom"]);
+            if focusable != expected {
+                tour.key_wrong(format!("{lang}-{size} Settings OSS file picker focusable={focusable}, expected {expected}"));
+            }
+        }),
+    );
+    add(
+        SETTLE,
+        Box::new(move |ui, _, tour| {
+            write(ui, tour, &format!("settings-assets-{lang}-{size}"));
+        }),
+    );
+    taking.set(walks("shell"));
     add(SETTLE, focus("set.name", 0));
     shot(&mut add, "settings", Pair::First);
     add(SETTLE, act(Action::Down));
