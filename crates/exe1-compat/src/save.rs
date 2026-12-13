@@ -57,6 +57,22 @@ pub fn compute_checksum(image: &[u8]) -> u32 {
     total.wrapping_sub(csum_bytes).wrapping_add(CHECKSUM_ADDEND)
 }
 
+/// Trill's completed save already has the EXE1 battle defaults (1,000 HP
+/// and level 5 Buster stats). Only the folder and armor vary between builds.
+pub(crate) fn jp_sav(armor: Armor, folder: [FolderChip; FOLDER_SIZE]) -> Vec<u8> {
+    const TEMPLATE: &[u8; IMAGE_SIZE] = include_bytes!("../templates/jp.raw");
+    let mut file = vec![0; 65536];
+    file[..IMAGE_SIZE].copy_from_slice(TEMPLATE);
+    for (i, chip) in folder.iter().enumerate() {
+        let at = FOLDER_OFFSET + FOLDER_ENTRY_BYTES * i;
+        file[at..at + FOLDER_ENTRY_BYTES].copy_from_slice(&[chip.id, chip.code]);
+    }
+    file[ARMOR] = armor as u8;
+    let sum = compute_checksum(&file);
+    file[CHECKSUM..CHECKSUM + 4].copy_from_slice(&sum.to_le_bytes());
+    file
+}
+
 fn detect_region(image: &[u8]) -> Option<Region> {
     let sig = image.get(GAME_NAME..GAME_NAME + 20)?;
     if sig == NAME_US {

@@ -83,7 +83,7 @@ mod tests {
     }
 
     #[test]
-    fn every_folder_chip_and_code_resolves_by_rom_number() {
+    fn every_folder_chip_and_code_round_trips_by_rom_number() {
         let content = saito_match::testing::exe1_content();
         let tables = Compat::exe1();
         let mut slots = Vec::new();
@@ -95,10 +95,12 @@ mod tests {
         assert_eq!(slots.len(), 127 * 5 + 49);
         for group in slots.chunks(FOLDER_SIZE) {
             let mut side = Side::fresh(&content, ROOT).unwrap();
-            let notes = import(tables, &content, &mut side, &save(0, group)).unwrap();
+            let original = save(0, group);
+            let notes = import(tables, &content, &mut side, &original).unwrap();
             assert!(notes.is_empty(), "{notes:?}");
             let folder = side.folder(&content);
-            assert!(folder.saved().is_some());
+            let exported = crate::export::export_sav(tables, &content, &side).unwrap();
+            assert_eq!(Save::read(&exported).unwrap().folder(), original.folder());
             for (c, &[id, code]) in folder.chips().zip(group) {
                 let key = ids::local(&content.defs.chip(c.id).key);
                 assert_eq!(tables.chip_key(u16::from(id)), Some(key));
