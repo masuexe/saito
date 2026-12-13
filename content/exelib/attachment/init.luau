@@ -22,6 +22,7 @@ export type State = {
     anim: number,
     while_dimmed: boolean,
     palette_add: number,
+    own_white: boolean,
 }
 
 -- An attachment's look (see AttachmentLook in types.d.luau).
@@ -36,6 +37,7 @@ end
 -- shader, white flash, alpha and flip; animating, except while paused (or dimmed, unless it animates then too);
 -- ended once the slot is cleared (the engine's follow: `Object:follow`).
 local WORN = { "color_shader", "white", "alpha", "hflip", "vflip" }
+local WORN_OWN_WHITE = { "color_shader", "alpha", "hflip", "vflip" }
 
 -- What a game's attachments are raised by for who holds them, over their look's (`lifted(owner, side)`; nil: the
 -- look's).
@@ -77,7 +79,7 @@ local function init(me: Object, lifted: Lifted?)
     me:set_lifecycle("update")
     slot.follow(me, owner, s.slot, {
         offset = Vec3.new(x * 0x10000, -lift, z * 0x10000 - lift),
-        looks = WORN,
+        looks = if s.own_white then WORN_OWN_WHITE else WORN,
         visibility = true,
         while_dimmed = s.while_dimmed,
     })
@@ -94,6 +96,7 @@ function attachment.make_kind(id: string, lifted: Lifted?): Kind
             anim = "u8",
             while_dimmed = "bool",
             palette_add = "u8",
+            own_white = "bool",
         },
         update = function(me: Object)
             if me.lifecycle == "init" then
@@ -123,6 +126,7 @@ function attachment.attach(kind: Kind, owner: Object, look: AttachmentLook, whic
         s.anim = opt.anim or 0
         s.while_dimmed = opt.while_dimmed or false
         s.palette_add = opt.palette_add or 0
+        s.own_white = opt.own_white or false
     end
     slot.fill(owner, which, o)
     return o

@@ -73,10 +73,21 @@ local roll_ctrl = new.kind {
             local facing = if me.alliance == 0 then 1 else -1
             if me.phase_init == 0 then
                 local user = st.user
+                if user and user.active then
+                    dimming.hide_user(user)
+                end
+                me.timer = 0
+                me.phase_init = 2
+                return
+            elseif me.phase_init == 2 then
+                me.timer += 1
+                if me.timer < 30 then
+                    return
+                end
+                local user = st.user
                 local sx, sy = if me.alliance == 0 then 2 else 5, 2
                 if user and user.active then
                     sx, sy = user.panel_x, user.panel_y
-                    dimming.hide_user(user)
                 end
                 me.sprite:load(ROLL_SPRITE)
                 me.sprite.shadow = "ground"
@@ -137,8 +148,8 @@ local roll_ctrl = new.kind {
                     st.stage = 3
                 end
             elseif stage == 3 then
-                -- Wait 4f warp-out, advance 1 column (or snap directly when |dx| <= 1)
-                if me.timer >= 4 then
+                -- Wait 3f warp-out, advance 1 column (or snap directly when |dx| <= 1)
+                if me.timer >= 3 then
                     local dx = st.tx - me.panel_x
                     if math.abs(dx) <= 1 then
                         me.panel_x, me.panel_y = st.tx, st.ty
@@ -188,7 +199,7 @@ local roll_ctrl = new.kind {
                             z = 0,
                             region = regions.single,
                             hit_effect = sparks.plain,
-                            target = collision.ally_and_obstacle,
+                            target = collision.enemy_only,
                             self_type = collision.attack,
                             damage = st.damage,
                             hit_mod = 2,
@@ -302,10 +313,21 @@ local guts_ctrl = new.kind {
             local facing = if me.alliance == 0 then 1 else -1
             if me.phase_init == 0 then
                 local user = st.user
+                if user and user.active then
+                    dimming.hide_user(user)
+                end
+                me.timer = 0
+                me.phase_init = 2
+                return
+            elseif me.phase_init == 2 then
+                me.timer += 1
+                if me.timer < 30 then
+                    return
+                end
+                local user = st.user
                 local hx, hy = if me.alliance == 0 then 3 else 4, 2
                 if user and user.active then
                     hx, hy = guts_column(user), user.panel_y
-                    dimming.hide_user(user)
                 end
                 me.sprite:load(GUTSMAN_SPRITE)
                 me.sprite.shadow = "ground"
@@ -341,8 +363,8 @@ local guts_ctrl = new.kind {
                     st.stage = 2
                 end
             elseif stage == 2 then
-                -- anim 3 (49f slam windup); keyframe 0x01 fist impact at frame 26 (`0x080604C2`)
-                if me.timer == 26 then
+                -- anim 3 (49f slam windup); keyframe 0x01 fist impact at frame 27 (`0x080604C2`)
+                if me.timer == 27 then
                     local front_x = me.panel_x + facing
                     if field.valid(front_x, me.panel_y) and field.solid(front_x, me.panel_y) then
                         battle.shake_camera(2, 100)
@@ -366,9 +388,8 @@ local guts_ctrl = new.kind {
                     st.stage = 3
                 end
             elseif stage == 3 then
-                -- anim 4 (9f recovery, `0x08060550`) -> return to anim 0 idle while waves finish
+                -- anim 4 (9f recovery, `0x08060550`), held while waves finish
                 if me.timer >= 9 then
-                    me.sprite:set_animation(0)
                     me.timer = 0
                     st.stage = 4
                 end

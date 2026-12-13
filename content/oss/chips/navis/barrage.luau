@@ -125,7 +125,8 @@ local bomb = new.kind {
             local f = math.max(0, t - 77)
             local cx, cy = field.center(me.panel_x, me.panel_y)
             local z = f * 0x28000 - f * (f + 1) * 0xC00
-            me.pos = Vec3.new(cx + me.facing * (0x12_0000 + f * (0x66_0000 // 54)), cy, math.max(0, z))
+            local front = if t < 77 then 0x1_0000 else 0
+            me.pos = Vec3.new(cx + me.facing * (0x12_0000 + f * (0x66_0000 // 54)), cy + front, math.max(0, z) + front)
         elseif t == 131 then
             local x, y = me.panel_x + 3 * me.facing, me.panel_y
             if not field.valid(x, y) or not field.solid(x, y) then

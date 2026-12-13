@@ -26,8 +26,10 @@ return function(apply: (Object, Object) -> ()): (Object) -> ()
                 me.sprite:set_animation(0)
                 me.pos = user.pos
                 me.visible = true
-            elseif me.timer > PRE_FLASH then
+            elseif me.timer > PRE_FLASH and me.timer < PRE_FLASH + 12 then
                 me.sprite:step()
+            elseif me.timer == PRE_FLASH + 12 then
+                me.visible = false
             end
             if me.timer == PRE_FLASH + 40 then
                 me.visible = false

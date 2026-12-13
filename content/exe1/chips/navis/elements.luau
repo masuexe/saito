@@ -116,16 +116,16 @@ local fire = scene.actor {
             me.sprite:set_animation(7)
         elseif t == 85 then
             me.sprite:set_animation(8)
-        elseif t == 92 then
+        elseif t == 97 then
             me.sprite:set_animation(9)
-        elseif t == 212 then
+        elseif t == 217 then
             me.sprite:set_animation(10)
-        elseif t == 224 then
+        elseif t == 229 then
             me.sprite:set_animation(1)
         elseif t == 234 then
             me.visible = false
         end
-        local f = t - 92
+        local f = t - 97
         if f >= 0 and f <= 120 and f % 15 == 0 then
             battle.play_sound(FLAME)
         end

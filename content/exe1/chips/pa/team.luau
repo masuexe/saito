@@ -62,7 +62,7 @@ local ball = new.kind {
             me.panel_x = x
             local trail = me.related2
             if trail and trail.active then
-                trail.pos = me.pos
+                trail.pos = visuals.front(me.pos)
             end
         end
         me.sprite:step()

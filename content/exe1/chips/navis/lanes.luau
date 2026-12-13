@@ -95,9 +95,9 @@ local pillar = new.kind {
             end
         elseif me.timer == entry then
             me.sprite:set_animation(1)
-        elseif me.timer == entry + 8 then
+        elseif me.timer == entry + 30 then
             me.sprite:set_animation(2)
-        elseif me.timer >= 2 * entry + 8 then
+        elseif me.timer >= 2 * entry + 30 then
             me:free()
             return
         end
