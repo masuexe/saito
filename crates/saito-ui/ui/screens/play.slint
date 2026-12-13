@@ -763,7 +763,7 @@ component LobbyCard inherits Rectangle {
     in property <bool> can-change: false;
     property <length> pad: Theme.handheld ? 16px : 24px;
     // (A phone held sideways has the two side by side, 94 tall: its lines closer.)
-    property <length> name-y: Theme.phone ? root.pad + 18px : Theme.sideways ? 22px : root.pad + 22px;
+    property <length> name-y: Theme.phone ? root.pad + 15px : Theme.sideways ? 20px : root.pad + 20px;
     property <length> build-y: Theme.phone ? root.pad + 50px : Theme.sideways ? 49px : root.pad + 64px;
     property <length> build-h: Theme.phone ? 28px : Theme.sideways ? 22px : 32px;
     property <length> navi-y: Theme.phone ? root.pad + 82px : Theme.sideways ? 74px : root.pad + 102px;
@@ -809,9 +809,9 @@ component LobbyCard inherits Rectangle {
         x: root.pad;
         y: root.name-y;
         width: parent.width - 2 * root.pad;
-        height: Theme.handheld ? 28px : 36px;
+        height: Theme.phone ? 34px : Theme.sideways ? 29px : 42px;
         text: root.name;
-        font-size: Theme.handheld ? 22px : 28px;
+        font-size: Theme.phone ? 22px : Theme.sideways ? 20px : 28px;
         font-weight: 900;
     }
 
