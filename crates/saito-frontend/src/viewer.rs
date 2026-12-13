@@ -511,6 +511,17 @@ pub const SOUNDS: usize = 4;
 /// Which of `samples` holds the sound of both consoles on one screen.
 const BOTH: usize = 2;
 
+/// Whether `side`'s player is currently in low-HP alarm state (at or below 1/4 max HP),
+/// matching `Battle::low_hp_sound`.
+fn player_low_hp(b: &Battle, side: u8) -> bool {
+    let Some(r) = b.player(side) else { return false };
+    let o = b.objects.get(r);
+    match b.content.rules().flow.low_hp_sound {
+        saito_battle::content::LowHpSound::WhileLow45 => o.hp <= o.max_hp >> 2,
+        saito_battle::content::LowHpSound::HudMod42 => o.hp != 0 && o.hp <= o.max_hp >> 2,
+    }
+}
+
 /// The cues of the viewer's sound `sound` ([`SOUNDS`]) on the tick `b` ran,
 /// appended to `out`: a console's with its side's layer's among them
 /// (`Layer::heard`).
@@ -530,7 +541,16 @@ fn sound_cues(b: &Battle, layers: [Option<&Layer>; 2], sound: usize, out: &mut V
         0 | 1 => out.extend(heard(sound as u8)),
         _ => {
             let side = (sound - 2) as u8 & 1;
-            own_effects(&heard(side), &heard(side ^ 1), out);
+            let other = side ^ 1;
+            // When both players are in low HP under dual-view mixing, their independent
+            // low-HP alarm timers fire out of phase; keep only the primary console's alarm
+            // so the two beeps do not overlap (S-341).
+            let suppress_low_hp = if player_low_hp(b, other) {
+                b.roles().try_sound(saito_battle::content::SoundRole::LowHp).map(SoundCue::from)
+            } else {
+                None
+            };
+            own_effects(&heard(side), &heard(other), suppress_low_hp, out);
         }
     }
 }
@@ -538,14 +558,21 @@ fn sound_cues(b: &Battle, layers: [Option<&Layer>; 2], sound: usize, out: &mut V
 /// The effects of a console's cues `mine` that the other console's `theirs`
 /// don't play (each of theirs taking one of mine), and its stops of all
 /// sound, appended to `out`: what a side's own effects' sound plays.
-fn own_effects(mine: &[SoundCue], theirs: &[SoundCue], out: &mut Vec<SoundCue>) {
+/// `suppress` drops a side-local alarm (such as low-HP beep) when the other
+/// console is already actively emitting its own.
+fn own_effects(mine: &[SoundCue], theirs: &[SoundCue], suppress: Option<SoundCue>, out: &mut Vec<SoundCue>) {
     let mut taken = vec![false; theirs.len()];
     for &cue in mine {
         match cue {
-            SoundCue::Effect(_) => match theirs.iter().enumerate().position(|(k, &c)| c == cue && !taken[k]) {
-                Some(k) => taken[k] = true,
-                None => out.push(cue),
-            },
+            SoundCue::Effect(_) => {
+                if suppress == Some(cue) {
+                    continue;
+                }
+                match theirs.iter().enumerate().position(|(k, &c)| c == cue && !taken[k]) {
+                    Some(k) => taken[k] = true,
+                    None => out.push(cue),
+                }
+            }
             SoundCue::StopMusic => out.push(cue),
             _ => {}
         }

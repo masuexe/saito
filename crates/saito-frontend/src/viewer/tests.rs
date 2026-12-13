@@ -987,3 +987,55 @@ fn live_audio_follows_real_time_through_soft_pacing() {
         assert_eq!(v.advance_live_frame(Duration::ZERO), (0, 0));
     }
 }
+
+/// Under dual-view audio mixing (`own_effects` / `sound_cues`), when both players are at low HP
+/// their independent alarm timers fire on different ticks. The secondary console's low-HP beep
+/// must be suppressed while the primary console is also at low HP, while still playing when only
+/// the secondary player is at low HP (S-341).
+#[test]
+fn dual_view_suppresses_second_low_hp_alarm_only_when_both_sides_low() {
+    use saito_battle::content::SoundRole;
+    use saito_battle::sound::SoundId;
+
+    let low_hp = SoundCue::Effect(SoundId(42));
+    let other = SoundCue::Effect(SoundId(99));
+
+    // When `suppress` is set (other side is also low HP), `mine`'s low-HP beep is dropped
+    // even if `theirs` did not fire on the same tick, while unrelated effects still pass through.
+    let mut out = Vec::new();
+    own_effects(&[low_hp, other], &[], Some(low_hp), &mut out);
+    assert_eq!(out, vec![other]);
+
+    // When `suppress` is None (only this side is low HP), `mine`'s low-HP beep still plays.
+    out.clear();
+    own_effects(&[low_hp, other], &[], None, &mut out);
+    assert_eq!(out, vec![low_hp, other]);
+
+    // Verify `sound_cues` wires `player_low_hp` into `own_effects` against a live Battle.
+    let content = saito_match::testing::exe6_content();
+    let (replay, _) = recorded(&content, "exe6", 7);
+    let mut v = viewer(&content, &replay, 0);
+    assert!(v.step_forward());
+    assert!(v.step_forward());
+    let b = &mut v.session.battle;
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    let alarm = SoundCue::from(b.roles().sound(SoundRole::LowHp));
+
+    // Both players low HP, staggered counters so side 1 fires alone on this tick.
+    b.objects.get_mut(p0).hp = 100;
+    b.objects.get_mut(p1).hp = 100;
+    b.consoles[0].low_hp_ticks = 0;
+    b.consoles[1].low_hp_ticks = 44;
+    b.paused = false;
+    b.sound_for(1, SoundRole::LowHp);
+    let mut cues = Vec::new();
+    sound_cues(b, [None, None], 3, &mut cues);
+    assert!(!cues.contains(&alarm), "side 1's low-HP beep must be suppressed while side 0 is also low HP");
+
+    // Once side 0 recovers above 1/4 max HP, side 1's low-HP beep passes through again.
+    b.objects.get_mut(p0).hp = b.objects.get(p0).max_hp;
+    cues.clear();
+    sound_cues(b, [None, None], 3, &mut cues);
+    assert!(cues.contains(&alarm), "side 1's low-HP beep must play when side 0 is not low HP");
+}
