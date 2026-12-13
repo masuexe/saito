@@ -22,7 +22,9 @@ local function wood_column(me: Object, n: number, hit: boolean)
         local p = field.panel(x, y)
         if p and p.alliance ~= me.alliance and field.solid(x, y) then
             if hit then
-                strike.panel(me, x, y, me.damage, 4, 2)
+                if scene.target_at(me, x, y) then
+                    strike.panel(me, x, y, me.damage, 4, 2)
+                end
             else
                 scene.fx(me, WOOD, x, y)
                 battle.play_sound(SPIKE)
@@ -134,7 +136,9 @@ local fire = scene.actor {
                 if o then
                     o.state.hold = 120 - f
                 end
-                strike.panel(me, x, y, me.damage, 1, 2)
+                if scene.target_at(me, x, y) then
+                    strike.panel(me, x, y, me.damage, 1, 2)
+                end
             end
         end
     end,
@@ -170,7 +174,7 @@ local ice = scene.actor {
                 if p and field.solid(x, y) then
                     scene.fx(me, ICE, x, y)
                     battle.play_sound(SPIKE)
-                    if p.alliance ~= me.alliance then
+                    if p.alliance ~= me.alliance and scene.target_at(me, x, y) then
                         strike.panel(me, x, y, me.damage, 2, 2, nil, nil, status.freeze)
                     end
                 end

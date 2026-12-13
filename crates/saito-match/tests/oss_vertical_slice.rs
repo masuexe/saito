@@ -656,3 +656,118 @@ fn simultaneous_lock_and_interrupted_warp_leave_no_reserved_panels() {
         }
     }
 }
+
+fn oss_arena_content() -> Arc<Content> {
+    static FULL: OnceLock<Arc<Content>> = OnceLock::new();
+    FULL.get_or_init(|| chip_battle::load_content("oss")).clone()
+}
+
+fn oss_retail_fight(stage: &str) -> Battle {
+    let c = oss_arena_content();
+    let mut m = Match {
+        sides: [deck(&c), deck(&c)],
+        ..Match::empty(&c, "oss").unwrap()
+    };
+    m.rounds[0].stage = Some(ids::stage(&c, "oss", stage).unwrap());
+    let mut b = Battle::new(m.round(&c, 9), c.clone());
+    open_next_custom_turn(&mut b);
+    confirm_picks(&mut b, 0, &[]);
+    b
+}
+
+fn oss_rocks(b: &Battle) -> Vec<(u8, u8, u16)> {
+    visible_sprites(b, "rock")
+        .into_iter()
+        .filter(|&r| b.objects.get(r).collision.is_some())
+        .map(|r| {
+            let o = b.objects.get(r);
+            (o.panel.x, o.panel.y, o.hp)
+        })
+        .collect()
+}
+
+fn cast_oss_chip(b: &mut Battle, side: usize, key: &str, frames: usize) {
+    give(b, side, key);
+    for t in 0..frames {
+        fight_tick_on_side(b, side, if t == 0 { keys::A } else { 0 });
+    }
+    assert!(!b.is_dimmed(), "{key} stuck in dim");
+}
+
+#[test]
+fn oss_dimming_attacks_damage_obstacles_except_sharkman_magicman_and_bloodsuk() {
+    // Waterworks-comp: P0 at (2,2), P1 at (5,2), 500 HP steel cubes at (3,2) and (4,2).
+    for (chip, expected_rocks, expected_p1_hp) in [
+        ("fireman", vec![(3, 2, 390), (4, 2, 390)], 890),
+        ("woodman", vec![(3, 2, 500), (4, 2, 430)], 930),
+        ("iceman", vec![(3, 2, 500), (4, 2, 420)], 920),
+        ("gutsman", vec![(3, 2, 500), (4, 2, 460)], 960),
+        ("pharoman", vec![(3, 2, 380), (4, 2, 380)], 880),
+        ("bombman", vec![(3, 2, 500), (4, 2, 380)], 880),
+        ("bass", vec![(3, 2, 300), (4, 2, 300)], 800),
+        ("bgstrait", vec![(3, 2, 150), (4, 2, 150)], 650),
+        ("gtsshoot", vec![(3, 2, 100), (4, 2, 500)], 1000),
+        ("storm", vec![(3, 2, 300), (4, 2, 300)], 800),
+        ("2xhero", vec![(3, 2, 100), (4, 2, 100)], 600),
+        // Exceptions preserved in OSS: SharkMan stops on obstacles; MagicMan & BloodSuk are actor-only.
+        ("sharkman", vec![(3, 2, 500), (4, 2, 500)], 1000),
+        ("magicman", vec![(3, 2, 500), (4, 2, 500)], 900),
+        ("bloodsuk", vec![(3, 2, 500), (4, 2, 500)], 800),
+    ] {
+        let mut b = oss_retail_fight("waterworks-comp");
+        let p1 = b.player(1).unwrap();
+        cast_oss_chip(&mut b, 0, chip, 800);
+        assert_eq!(oss_rocks(&b), expected_rocks, "OSS {chip} steel cube HP");
+        assert_eq!(b.objects.get(p1).hp, expected_p1_hp, "OSS {chip} P1 HP");
+    }
+
+    // NumbrMan: hits the (4,2) steel cube on enemy side with the rolled die damage.
+    let mut num = oss_retail_fight("waterworks-comp");
+    cast_oss_chip(&mut num, 0, "numbrman", 700);
+    let r = oss_rocks(&num);
+    assert_eq!(r[0], (3, 2, 500));
+    assert!(r[1].2 < 500, "OSS numbrman must damage (4,2) steel cube, got {r:?}");
+
+    // ColorMan: hits (4,1) steel cube on top row and (3,3) on bottom row in comp arena.
+    let mut color = oss_retail_fight("comp");
+    cast_oss_chip(&mut color, 0, "colorman", 600);
+    assert_eq!(
+        oss_rocks(&color),
+        [(3, 2, 1), (4, 2, 1), (4, 1, 380), (3, 3, 380)],
+        "OSS colorman must damage steel cubes on fire/aqua lanes"
+    );
+}
+
+#[test]
+fn oss_earth_steel_and_rockcube_shatter_with_distinct_debris_palettes() {
+    let capture_debris_palette = |b: &mut Battle, max_ticks: usize| -> Option<u8> {
+        for _ in 0..max_ticks {
+            fight_tick_on_side(b, 0, 0);
+            for r in visible_sprites(b, "rock") {
+                let anim = b.objects.sprite(r).anim;
+                if anim == 2 || anim == 3 {
+                    return Some(b.objects.sprite(r).look.palette);
+                }
+            }
+        }
+        None
+    };
+
+    // 1. Earth block (1 HP) -> palette 3 (OSS Eff17 entry 4).
+    let mut earth = oss_retail_fight("comp");
+    fight_tick_on_side(&mut earth, 0, keys::B);
+    assert_eq!(capture_debris_palette(&mut earth, 30), Some(3));
+
+    // 2. Steel block (500 HP) -> palette 4 (OSS Eff17 entry 5).
+    let mut steel = oss_retail_fight("waterworks-comp");
+    let cube = visible_sprites(&steel, "rock")[0];
+    steel.objects.get_mut(cube).timer = 2;
+    assert_eq!(capture_debris_palette(&mut steel, 10), Some(4));
+
+    // 3. RockCube -> palette 0 (OSS Eff17 entry 1).
+    let mut rc = chip_battle::ready_battle(&oss(), "oss");
+    cast_oss_chip(&mut rc, 0, "rockcube", 200);
+    let cube = visible_sprites(&rc, "rock")[0];
+    rc.objects.get_mut(cube).timer = 2;
+    assert_eq!(capture_debris_palette(&mut rc, 10), Some(0));
+}

@@ -61,7 +61,7 @@ local coffin = new.kind {
         elseif t == 111 then
             scene.spawn(laser, me, me.panel_x, me.panel_y)
             for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
-                if scene.enemy_at(me, x, me.panel_y) then
+                if scene.target_at(me, x, me.panel_y) then
                     strike.panel(me, x, me.panel_y, me.damage, 0, 2)
                 end
             end

@@ -2,6 +2,7 @@
 -- NumbrMan strikes the actor on each panel during dimming. Both advance
 -- on sprite 206 anim 0's final tick. The initial timer value 8 is unused.
 local strike = require("./strike")
+local scene = require("./scene")
 local collision = require("../rules/collision")
 local BLAST = asset.sprite("deletion")
 local BOOM = asset.sound("hit-bomb")
@@ -33,8 +34,8 @@ local wave = new.kind {
             me.sprite:set_animation(0)
             battle.play_sound(BOOM)
             if me.run_while_dimmed then
-                local target = battle.player(1 - me.alliance)
-                if target and target.active and target.panel_x == me.panel_x and target.panel_y == me.panel_y then
+                -- OSS Eff11 (OV9 0x021D03D0): [0x08A0, 0x0850] hits both opposing actors and obstacles.
+                if scene.target_at(me, me.panel_x, me.panel_y) then
                     strike.panel(me, me.panel_x, me.panel_y, me.damage, 0, 2)
                 end
             else

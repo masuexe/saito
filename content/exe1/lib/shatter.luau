@@ -7,12 +7,13 @@ local BREAK = asset.sound("rock-break")
 local debris = new.kind {
     id = "cube/debris",
     pool = "effect",
-    state = { ice = "bool" },
+    state = { ice = "bool", palette = "u8" },
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(if me.state.ice then ICE else ROCK)
             me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(me.anim)
+            me.sprite.palette = me.state.palette
             me.visible = true
             me:set_lifecycle("update")
         end
@@ -25,11 +26,12 @@ local debris = new.kind {
     end,
 }
 
-return function(me: Object, ice: boolean?)
+return function(me: Object, ice: boolean?, palette: number?)
     for dir = -1, 1, 2 do
         local piece = battle.spawn(debris, me.pos)
         if piece then
             piece.state.ice = ice == true
+            piece.state.palette = palette or 0
             piece.anim = if dir == 1 then 2 else 3
             piece.vel = Vec3.px(dir * 2, 0, 3)
         end

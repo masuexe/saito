@@ -11,8 +11,8 @@ local ICE = new.effect { id = "navis/ice-spike", sprite = asset.sprite("ice-spik
 local HAND = new.effect { id = "navis/ice-hand", sprite = asset.sprite("ice-cube"), anim = 4, palette = 0, steps = 120 }
 local BOLT = new.effect { id = "navis/bolt", sprite = asset.sprite("lightning"), anim = 0, palette = 0, steps = 26 }
 
--- Act01. The six columns are visited in screen order. The summoned
--- wood spikes strike at the end of their lifetime, including on rocks.
+-- Act01. The six columns are visited in screen order. In EXE1, Atk02
+-- filters by opposing actor flags (`0x00100000`/`0x00080000`), skipping obstacles.
 local function wood_column(me: Object, n: number, hit: boolean)
     if n < 0 or n >= 6 then
         return
@@ -22,7 +22,9 @@ local function wood_column(me: Object, n: number, hit: boolean)
         local p = field.panel(x, y)
         if p and p.alliance ~= me.alliance and field.solid(x, y) then
             if hit then
-                strike.panel(me, x, y, me.damage, 4, 2)
+                if scene.enemy_at(me, x, y) then
+                    strike.panel(me, x, y, me.damage, 4, 2)
+                end
             else
                 scene.fx(me, WOOD, x, y)
                 battle.play_sound(SPIKE)
@@ -134,7 +136,9 @@ local fire = scene.actor {
                 if o then
                     o.state.hold = 120 - f
                 end
-                strike.panel(me, x, y, me.damage, 1, 2)
+                if scene.enemy_at(me, x, y) then
+                    strike.panel(me, x, y, me.damage, 1, 2)
+                end
             end
         end
     end,
@@ -170,7 +174,7 @@ local ice = scene.actor {
                 if p and field.solid(x, y) then
                     scene.fx(me, ICE, x, y)
                     battle.play_sound(SPIKE)
-                    if p.alliance ~= me.alliance then
+                    if p.alliance ~= me.alliance and scene.enemy_at(me, x, y) then
                         strike.panel(me, x, y, me.damage, 2, 2, nil, nil, status.freeze)
                     end
                 end

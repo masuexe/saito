@@ -90,7 +90,9 @@ local pillar = new.kind {
             me.timer = 0
             me:set_lifecycle("update")
             battle.play_sound(if fire then BURN else SURGE)
-            strike.panel(me, me.panel_x, me.panel_y, me.damage, if fire then 1 else 2, 2)
+            if scene.enemy_at(me, me.panel_x, me.panel_y) then
+                strike.panel(me, me.panel_x, me.panel_y, me.damage, if fire then 1 else 2, 2)
+            end
         elseif me.timer == entry then
             me.sprite:set_animation(1)
         elseif me.timer == entry + 8 then
@@ -203,14 +205,17 @@ local fin = new.kind {
                 me.pos = Vec3.new(me.pos.x + vx, me.pos.y, 0)
                 local x = field.panel_at(me.pos.x, me.pos.y, me.alliance)
                 if x ~= me.panel_x then
-                    if not field.valid(x, me.panel_y) or not field.solid(x, me.panel_y) then
+                    if not field.valid(x, me.panel_y) or not field.solid(x, me.panel_y)
+                        or bit32.btest(field.flags(x, me.panel_y), 0x0080_0000) then
                         me.sprite:set_animation(7)
                         scene.fx(me, SPLASH, me.panel_x, me.panel_y)
                         me:set_action(4)
                         me.timer = 8
                     else
                         me.panel_x = x
-                        strike.panel(me, x, me.panel_y, me.damage, 2, 2)
+                        if scene.enemy_at(me, x, me.panel_y) then
+                            strike.panel(me, x, me.panel_y, me.damage, 2, 2)
+                        end
                     end
                 end
             end

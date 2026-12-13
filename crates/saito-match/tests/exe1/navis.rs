@@ -531,3 +531,83 @@ fn numberman_prefers_empty_ground_but_stays_on_the_first_occupied_column() {
         }
     }
 }
+
+#[test]
+fn exe1_dimming_navis_spare_obstacles_and_sharkman_stops_on_cubes() {
+    // Waterworks-comp: P0 at (2,2), P1 at (5,2), 500 HP steel cubes at (3,2) and (4,2).
+    for (chip, expected_p1_hp) in [
+        ("fireman", 900),
+        ("woodman", 940),
+        ("iceman", 940),
+        ("gutsman", 960),
+        ("sharkman", 1000),
+    ] {
+        let mut b = retail_fight("waterworks-comp");
+        let p1 = b.player(1).unwrap();
+        play_chip(&mut b, 0, chip, 600);
+        assert_eq!(
+            rocks(&b),
+            [(3, 2, 500), (4, 2, 500)],
+            "EXE1 {chip} must not damage steel cubes"
+        );
+        assert_eq!(
+            b.objects.get(p1).hp,
+            expected_p1_hp,
+            "EXE1 {chip} enemy HP mismatch"
+        );
+    }
+
+    // Comp: 500 HP steel cubes at (4,1) and (3,3) on ColorMan's fire/aqua tower rows.
+    let mut b = retail_fight("comp");
+    play_chip(&mut b, 0, "colorman", 600);
+    assert_eq!(
+        rocks(&b),
+        [(3, 2, 1), (4, 2, 1), (4, 1, 500), (3, 3, 500)],
+        "EXE1 colorman must not damage arena rocks"
+    );
+}
+
+#[test]
+fn exe1_earth_steel_and_rockcube_shatter_with_distinct_debris_palettes() {
+    let capture_debris_palette = |b: &mut Battle, max_ticks: usize| -> Option<u8> {
+        for _ in 0..max_ticks {
+            fight_tick(b, 0);
+            for r in visible_sprites(b, "rock") {
+                let anim = b.objects.sprite(r).anim;
+                if anim == 2 || anim == 3 {
+                    return Some(b.objects.sprite(r).look.palette);
+                }
+            }
+        }
+        None
+    };
+
+    // 1. Earth block (1 HP) -> palette 3 (Eff17 entry 4).
+    let mut earth = retail_fight("comp");
+    fight_tick_on_side(&mut earth, 0, keys::B);
+    assert_eq!(
+        capture_debris_palette(&mut earth, 30),
+        Some(3),
+        "earth block must shatter with palette 3"
+    );
+
+    // 2. Steel block (500 HP) -> palette 4 (Eff17 entry 5) on timeout/break.
+    let mut steel = retail_fight("waterworks-comp");
+    let cube = visible_sprites(&steel, "rock")[0];
+    steel.objects.get_mut(cube).timer = 2;
+    assert_eq!(
+        capture_debris_palette(&mut steel, 10),
+        Some(4),
+        "steel block must shatter with palette 4"
+    );
+
+    // 3. RockCube (200 HP) -> palette 0 (Eff17 entry 1).
+    let mut rc = shield_fight(0, "rockcube");
+    let cube = visible_sprites(&rc, "rock")[0];
+    rc.objects.get_mut(cube).timer = 2;
+    assert_eq!(
+        capture_debris_palette(&mut rc, 10),
+        Some(0),
+        "RockCube must shatter with palette 0"
+    );
+}

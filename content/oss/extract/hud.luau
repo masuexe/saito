@@ -153,8 +153,11 @@ local function banner(memory: BattleImage, index: number): BannerLayout
             table.insert(order, base + 4 + c)
         end
     end
-    local x = math.max(0, 120 - width * 4)
-    return { x = x, y = 40, kind = 0, glyphs = raw:pick(order), number_at = nil }
+    -- OV0 0x0206A8BE..0x0206A92A: normal banners sit at y=64 (0x40) in GBA viewport space;
+    -- ADVANCE! (index 3) sits at (20, 24).
+    local x = if index == 3 then 20 else math.max(0, 120 - width * 4)
+    local y = if index == 3 then 24 else 64
+    return { x = x, y = y, kind = 0, glyphs = raw:pick(order), number_at = nil }
 end
 
 local function pause(memory: BattleImage): Tiles
