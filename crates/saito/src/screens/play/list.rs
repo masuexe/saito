@@ -206,8 +206,8 @@ impl Play {
         }
     }
 
-    /// EXPORT button: for games supporting `.sav` export (EXE4/5/6), open a compact format picker
-    /// (`.saitotactic` or `.sav`); for other games (e.g. EXE3), export `.saitotactic` directly.
+    /// EXPORT button: for games supporting `.sav` export, open a compact format picker
+    /// (`.saitotactic` or `.sav`); for other games, export `.saitotactic` directly.
     pub(super) fn open_export_menu(&mut self, shell: &mut Shell) {
         if self.chosen_build().is_none() {
             return shell.sound.play(Cue::Refused);
@@ -801,7 +801,7 @@ mod tests {
     #[test]
     fn phone_overflow_menu_omits_inline_actions_while_row_menu_keeps_all() {
         assert_eq!(
-            build_menu_actions(true, true, false, true, true),
+            build_menu_actions(true, true, false, crate::builds::export::supports_sav("exe1"), true),
             vec![MenuAction::ExportTactic, MenuAction::ExportSav, MenuAction::Delete]
         );
         assert_eq!(
