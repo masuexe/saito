@@ -488,6 +488,11 @@ pub struct EffectsRules {
     /// layout (`8, 9, 0x0A, 0x0B`).
     #[serde(default)]
     pub player_anims: PlayerAnims,
+    /// EXE1 / OSS HUD layout: independent 16-tick two-phase full-gauge bar +
+    /// "L or R" prompt cadence (`AREE 0x0801567C` / `B6XJ OV0 0x0206918C`) and
+    /// Gen-1 PA countdown positioning. Presentation: the renderer's.
+    #[serde(default)]
+    pub classic_hud_layout: bool,
 }
 
 /// Engine-driven animation indices on a player navi's sprite sheet.

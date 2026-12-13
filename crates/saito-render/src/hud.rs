@@ -538,7 +538,7 @@ impl HudState {
             self.form_face_shown = crate::custom::face(b, local as usize).is_some();
         }
         (self.was_over, self.gauge_was_on) = (self.is_over, self.gauge_is_on);
-        if let Some(n) = waiting_ticks(b, local).filter(|_| !exe1_hud(b)) {
+        if let Some(n) = waiting_ticks(b, local).filter(|_| !classic_hud_layout(b)) {
             self.frame = (n & 0x3F) as u8;
         } else if gauge_shown(b, self, local) && b.gauge_for(local) >= FULL && !b.late_turns() {
             self.frame = if self.frame + 1 >= 0x70 { 0 } else { self.frame + 1 };
@@ -681,9 +681,8 @@ const GAUGE_COLUMNS: i32 = 18;
 /// frame's tiles.
 pub const GAUGE_AREA: (i32, i32, i32, i32) = (GAUGE_COLUMN * 8, 0, GAUGE_COLUMNS * 8, 16);
 
-fn exe1_hud(b: &Battle) -> bool {
-    let game = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game);
-    matches!(game.map(|p| p.id.as_str()), Some("exe1" | "oss"))
+fn classic_hud_layout(b: &Battle) -> bool {
+    b.game_rules().effects.classic_hud_layout
 }
 
 /// While `local`'s player's result is sent and the opponent's isn't in:
@@ -885,7 +884,7 @@ pub fn draw<'a>(
         let g = b.gauge_for(local);
         let g0 = hud.gauge_first_tile;
         let cell = |tile: u16| MapEntry { tile, hflip: false, vflip: false, palette: 9 };
-        let (bar_frame, prompt_frame) = if g >= FULL && exe1_hud(b) {
+        let (bar_frame, prompt_frame) = if g >= FULL && classic_hud_layout(b) {
             // AREE 0x0801567C / AREJ 0x08015600 / B6XJ OV0 0x0206918C:
             // one 16-cell row per phase, including the prompt's edges.
             // Extraction expands the two bar tiles into [42, 42, 34, 34].
@@ -1055,7 +1054,7 @@ pub fn draw<'a>(
         let chip = countdown.chip();
         let words = text.strings.chip_name(&b.content, chip);
         let name = name_glyphs(b, hud, words, chip, problems);
-        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), countdown, exe1_hud(b));
+        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), countdown, classic_hud_layout(b));
     }
 
     // The judge's numbers under its banner: the damage each side dealt,
@@ -3228,18 +3227,16 @@ mod tests {
 
     #[test]
     fn full_gauge_pairs_the_bar_with_the_correct_prompt_on_every_tick() {
-        use saito_content_api::{PackKind, PackManifest};
-
-        for game in ["exe1", "oss", "exe6"] {
+        for classic in [true, false] {
             let mut b = battle();
-            std::sync::Arc::make_mut(&mut b.content).scripts.packs = vec![PackManifest { id: game.into(), kind: PackKind::Game, depends: vec![] }];
+            std::sync::Arc::make_mut(&mut b.content).rules_mut().effects.classic_hud_layout = classic;
             b.gauge.enabled = true;
             b.gauge.value = FULL;
             let mut h = hud();
             h.gauge_palette = std::array::from_fn(|i| i as u16);
             // Color each bar frame and each prompt cell by its source tile.
             h.gauge_tiles.pixels.resize(GAUGE_FULL as usize * Tiles::TILE, 0);
-            let bars = if game == "exe6" { [1, 2, 3, 4] } else { [1, 1, 2, 2] };
+            let bars = if !classic { [1, 2, 3, 4] } else { [1, 1, 2, 2] };
             for color in bars.into_iter().chain(5..=12) {
                 h.gauge_tiles.pixels.extend([color; Tiles::TILE]);
             }
@@ -3258,7 +3255,7 @@ mod tests {
                 layer.clear();
                 let mut list = SpriteList::default();
                 draw(&b, &assets, &graphics, &state, &shared, (seat, &view, None, 0), true, Smooth::default(), (&mut layer, &mut scratch), &mut list, &mut text, &mut problems);
-                let (bar, prompt) = if game == "exe6" {
+                let (bar, prompt) = if !classic {
                     (1 + tick / 7 % 4, 5 + 4 * (tick / 8 % 2))
                 } else if tick % 16 < 7 {
                     (1, 5)
@@ -3267,7 +3264,7 @@ mod tests {
                 };
                 for col in 7..23 {
                     let expected = if (13..17).contains(&col) { prompt + (col - 13) as u16 } else { bar };
-                    assert_eq!(layer.pixels[8 * crate::compose::WIDTH + col * 8], expected, "{game} tick {tick} column {col}");
+                    assert_eq!(layer.pixels[8 * crate::compose::WIDTH + col * 8], expected, "classic={classic} tick {tick} column {col}");
                 }
             }
         }
