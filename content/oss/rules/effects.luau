@@ -54,4 +54,5 @@ return {
     sprite_depth = "ground_and_priority",
     sprite_budget = { tiles = 0x2FF, palettes = 10 },
     player_anims = { flinch = 5, flinch_ticks = 23, reaction = 5, move_arrive = 2, move_depart = 3 },
+    classic_hud_layout = true,
 }
