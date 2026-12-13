@@ -1,10 +1,10 @@
 //! Exporting a player's build to `.saitotactic` or a Japanese GBA `.sav` (`S-173`).
 //!
-//! - `.saitotactic` export works for every game (`exe2`/`exe3`/`exe4`/`exe5`/`exe6`), preserving the full build
+//! - `.saitotactic` export works for every game, preserving the full build
 //!   (`tactic`, `reserve`, `ruleset_ref`, and per-ABD-mode profiles) for PC ↔ mobile transfer.
-//! - `.sav` export supports `exe2`, `exe3`, `exe4`, `exe5`, and `exe6`, and is strictly gated behind
+//! - `.sav` export supports the six GBA games, and is strictly gated behind
 //!   ruleset legality checks so only cartridge-valid single-version builds can be written to a GBA save:
-//!   - `exe2`: Unrestricted (`unrestricted`)
+//!   - `exe1`, `exe2`: Unrestricted (`unrestricted`)
 //!   - `exe3`: Unrestricted (`unrestricted`, single-version White or Blue)
 //!   - `exe4`: Masters (`masters`) or Senior (`senior`)
 //!   - `exe5`: Masters (`masters`), Senior (`senior`), or Senior-5DS (`senior_5ds`)
@@ -25,8 +25,7 @@ use std::sync::Arc;
 /// Preset IDs that a build must pass (at least one) to be exported as a GBA `.sav`.
 pub fn allowed_sav_rulesets(game: &str) -> &'static [&'static str] {
     match game {
-        "exe2" => &["unrestricted"],
-        "exe3" => &["unrestricted"],
+        "exe1" | "exe2" | "exe3" => &["unrestricted"],
         "exe4" => &["masters", "senior"],
         "exe5" => &["masters", "senior", "senior_5ds"],
         "exe6" => &["masters", "senior", "gate"],
@@ -200,6 +199,7 @@ pub fn export_sav_with(
     let grid_data = grid::read(content, module_data(content, game, grid::MODULE).as_ref());
 
     match (compat, game) {
+        (Compat::Exe1(compat), "exe1") => exe1_compat::export::export_sav(compat, content, side).map_err(SavExportError::Failed),
         (Compat::Exe2(compat), "exe2") => exe2_compat::export::export_sav(compat, content, side).map_err(SavExportError::Failed),
         (Compat::Exe3(compat), "exe3") => {
             let version = detect_ver()?;
@@ -298,11 +298,12 @@ mod tests {
     use saito_match::build::Builds;
     use saito_match::ids;
     use saito_match::testing::{
-        PlacedProgram, exe2_content, exe3_content, exe4_content, exe5_content, exe6_content, patch_cards, set_navicust,
+        PlacedProgram, exe1_content, exe2_content, exe3_content, exe4_content, exe5_content, exe6_content, patch_cards, set_navicust,
     };
 
     #[test]
     fn allowed_rulesets_match_s173_spec() {
+        assert_eq!(allowed_sav_rulesets("exe1"), &["unrestricted"]);
         assert_eq!(allowed_sav_rulesets("exe2"), &["unrestricted"]);
         assert_eq!(allowed_sav_rulesets("exe3"), &["unrestricted"]);
         assert_eq!(allowed_sav_rulesets("exe4"), &["masters", "senior"]);
@@ -311,7 +312,8 @@ mod tests {
         assert!(allowed_sav_rulesets("unknown").is_empty());
         assert!(!supports_sav("unknown"));
         assert!(
-            supports_sav("exe2")
+            supports_sav("exe1")
+                && supports_sav("exe2")
                 && supports_sav("exe3")
                 && supports_sav("exe4")
                 && supports_sav("exe5")
@@ -324,6 +326,40 @@ mod tests {
         assert_eq!(file_stem("热人卡组 / v2: test?"), "热人卡组 _ v2_ test_");
         assert_eq!(file_stem("..."), "tactic");
         assert_eq!(file_stem("  "), "tactic");
+    }
+
+    #[test]
+    fn exe1_exports_japanese_save_with_build_folder_and_armor() {
+        use exe1_compat::save::{Region, Save};
+
+        let content = exe1_content();
+        let builds = Builds::of(&content, "exe1").unwrap();
+        let rulesets = Rulesets::of(&content, "exe1").unwrap();
+        let compat = import::tests::compat("exe1");
+        let mut side = builds.new_build(&content, "").unwrap();
+        let mut folder = side.folder(&content);
+        folder.chips.swap(0, 29);
+        side.set_folder(&content, &folder).unwrap();
+
+        for armor in ["normal", "heat", "aqua", "wood"] {
+            side.set_fact(&content, "armor", &[Fact::Name(armor)]).unwrap();
+            let sav = export_sav_with(&content, "exe1", &rulesets, &compat, &side, None).unwrap();
+            assert_eq!(sav.len(), 65536);
+            let save = Save::read(&sav).unwrap();
+            assert_eq!(save.region(), Region::Jp);
+            assert_eq!((save.hp(), save.max_hp(), save.hp_memory_count()), (1000, 1000, 45));
+            assert_eq!(save.buster_levels(), (5, 5, 5));
+            let imported = import::side_of_save(&compat, &content, &builds, &sav).unwrap();
+            assert_eq!(imported.side.folder(&content), folder);
+            assert_eq!(imported.side.facts.get(&content, "armor"), Some(Stated::Variant(Some(armor.into()))));
+        }
+
+        folder.chips[29] = None;
+        side.set_folder(&content, &folder).unwrap();
+        assert!(matches!(
+            export_sav_with(&content, "exe1", &rulesets, &compat, &side, None),
+            Err(SavExportError::InvalidBuild(_))
+        ));
     }
 
     #[test]
