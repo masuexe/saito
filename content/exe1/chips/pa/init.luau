@@ -30,6 +30,7 @@ local function advance(activate: (Object, DimmingChipSpec) -> Object?, recipes: 
         lockout = lockout or 0,
         slot_in_limit = 0,
         flags = if damage and damage > 0 then { "dimming", "has_damage" } else { "dimming" },
+        traits = { "no_cut_in" },
         dimming = activate,
         program_advances = recipes,
     }

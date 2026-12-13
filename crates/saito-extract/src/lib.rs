@@ -2,8 +2,8 @@
 //! frontend to draw and play them (docs/design/extraction-recipes.md).
 //!
 //! A game's content says how its assets are extracted: its recipe in Luau (`extract/`, which the game's root gives as
-//! its `extract`, so it loads with the content) states its ROMs, every one required (a complete Battle Network Legacy
-//! Collection's), reads them through the primitives here and returns the assets in typed form; the host here
+//! its `extract`, so it loads with the content) states required and optional ROMs, reads them through the
+//! primitives here and returns the assets in typed form; the host here
 //! finishes them ([`Recipe`]). ROMs are told by the game code in their headers ([`header_code`]), in any order, and
 //! read from where they are ([`RomSource`]: the Legacy Collection installed, or ROM files); none is written anywhere.
 //!
@@ -83,8 +83,7 @@ impl From<std::io::Error> for Error {
 }
 
 /// A game's ROMs, owned, for its recipe ([`Recipe::rom_set`]): each of the codes the recipe states at most once,
-/// each recognized by its header's code. A ROM missing is one not inserted; the recipe refuses to run without every
-/// one.
+/// each recognized by its header's code. A ROM missing is one not inserted; the recipe requires every code in `Recipe::roms`.
 pub struct RomSet {
     game: String,
     codes: Vec<String>,

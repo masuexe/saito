@@ -41,10 +41,17 @@ pub(crate) struct Extracted {
 pub(crate) struct SoundPlan {
     pub sdat: Option<String>,
     pub extra_sdat: Option<ExtraSdat>,
+    pub extra_m4a: Option<ExtraM4a>,
     pub ssar_from: Option<u16>,
     pub from: (String, Arc<Rom>),
     pub base_version: String,
     pub versions: Vec<(String, (String, Arc<Rom>))>,
+}
+
+pub(crate) struct ExtraM4a {
+    pub from: Option<(String, Arc<Rom>)>,
+    pub song: u16,
+    pub fallback: u16,
 }
 
 pub(crate) struct ExtraSdat {
@@ -353,31 +360,34 @@ fn record<T: Default>(v: &Value, path: &str, fields: impl FnOnce(&mut Fields, &m
 /// ([`extracted`]).
 pub(crate) struct Declaration {
     pub roms: Vec<String>,
+    pub optional_roms: Vec<String>,
     pub extract: Function,
 }
 
-/// The table a recipe's top module returns, read: `roms` and `extract`,
-/// nothing else.
+/// The ROM declarations and extraction function of a recipe's top module.
 pub(crate) fn declaration(v: &Value) -> R<Declaration> {
     let path = "the recipe's table";
     let mut f = Fields::new(v, path)?;
     let (roms, at) = f.take("roms")?.ok_or_else(|| format!("{path}: no roms"))?;
+    let mut optional_roms = Vec::new();
+    f.set("optional_roms", &mut optional_roms, |v, p| list(v, p, string))?;
     let (extract, extract_at) = f.take("extract")?.ok_or_else(|| format!("{path}: no extract"))?;
     f.finish()?;
     let roms = list(&roms, &at, string)?;
     if roms.is_empty() {
         return Err(format!("{at}: no ROM"));
     }
-    for (i, code) in roms.iter().enumerate() {
+    let mut seen = BTreeSet::new();
+    for (i, code) in roms.iter().chain(&optional_roms).enumerate() {
         if code.len() != 4 || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
             return Err(format!("{at}[{}]: {code:?} isn't a game code (four letters and digits, a header's at 0xAC)", i + 1));
         }
-        if roms[..i].contains(code) {
+        if !seen.insert(code) {
             return Err(format!("{at}[{}]: {code} twice", i + 1));
         }
     }
     let Value::Function(extract) = extract else { return expected(&extract_at, "a function", &extract) };
-    Ok(Declaration { roms, extract })
+    Ok(Declaration { roms, optional_roms, extract })
 }
 
 pub(crate) fn extracted(v: &Value) -> R<Extracted> {
@@ -424,6 +434,19 @@ fn sound_plan(v: &Value, path: &str) -> R<SoundPlan> {
     let from = f.take("from")?.map(|(v, p)| rom(&v, &p)).transpose()?.ok_or_else(|| format!("{path}.from: missing"))?;
     let sdat = f.take("sdat")?.map(|(v, p)| string(&v, &p)).transpose()?;
     let ssar_from = f.take("ssar_from")?.map(|(v, p)| int::<u16>(&v, &p)).transpose()?;
+    let mut extra_m4a = None;
+    f.opt("extra_m4a", &mut extra_m4a, |v, p| {
+        if sdat.is_some() {
+            return Err(format!("{p}: needs a GBA bank"));
+        }
+        let mut fields = Fields::new(v, p)?;
+        let from = fields.take("from")?.map(|(v, p)| rom(&v, &p)).transpose()?;
+        let number = |(v, at): (Value, String)| int::<u16>(&v, &at);
+        let song = number(fields.take("song")?.ok_or_else(|| format!("{p}.song: missing"))?)?;
+        let fallback = number(fields.take("fallback")?.ok_or_else(|| format!("{p}.fallback: missing"))?)?;
+        fields.finish()?;
+        Ok(ExtraM4a { from, song, fallback })
+    })?;
     let mut extra_sdat = None;
     f.opt("extra_sdat", &mut extra_sdat, |v, p| {
         let mut fields = Fields::new(v, p)?;
@@ -458,7 +481,7 @@ fn sound_plan(v: &Value, path: &str) -> R<SoundPlan> {
     if ssar_from.is_some() && sdat.is_none() {
         return Err(format!("{path}.ssar_from: needs an SDAT path"));
     }
-    Ok(SoundPlan { from, base_version, versions, sdat, extra_sdat, ssar_from })
+    Ok(SoundPlan { from, base_version, versions, sdat, extra_sdat, extra_m4a, ssar_from })
 }
 
 /// The graphics.

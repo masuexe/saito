@@ -303,3 +303,21 @@ fn a_named_asset_the_recipe_doesnt_give_is_an_error() {
     g.sprites.push(saito_assets::SpriteSheet::default());
     assert_eq!(complete(&mut g, &names).unwrap_err(), "the recipe gave no field");
 }
+
+#[test]
+fn optional_images_keep_their_slots_and_do_not_change_required_roms() {
+    let files = synthetic(&RECIPE.replace("extract =", r#"optional_roms = { "BR6J", "BR5J" }, extract ="#));
+    let dir = bundle(&files);
+    let recipe = recipe_in(dir.path(), &files).unwrap();
+    assert_eq!(recipe.roms(), ["BR6E", "BR5E"]);
+    let mut set = recipe.rom_set();
+    for code in recipe.roms() {
+        set.insert(image(code, &[])).unwrap();
+    }
+    assert_eq!(recipe.set(&set).unwrap().len(), 2);
+    set.insert(image("BR5J", &[])).unwrap();
+    let handles = recipe.set(&set).unwrap();
+    assert_eq!(handles.iter().map(|r| (r.code.as_str(), r.slot)).collect::<Vec<_>>(), [("BR6E", 1), ("BR5E", 2), ("BR5J", 4)]);
+    let duplicate = synthetic(&RECIPE.replace("extract =", r#"optional_roms = { "BR6E" }, extract ="#));
+    assert!(recipe_in(dir.path(), &duplicate).unwrap_err().to_string().contains("BR6E twice"));
+}

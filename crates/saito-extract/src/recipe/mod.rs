@@ -51,6 +51,7 @@ pub struct Recipe {
     game: String,
     /// Its ROMs' header codes, as its table states them ([`Recipe::roms`]).
     roms: Vec<String>,
+    pub(crate) optional_roms: Vec<String>,
     /// Its top module, the one the game's root gives (`exe6:extract/init`).
     entry: String,
     /// The game's pack and the support packs it depends on, in load order.
@@ -122,9 +123,11 @@ impl Recipe {
             }
         }
         let mut recipe =
-            Recipe { game: game.to_string(), roms: Vec::new(), entry: entry.to_string(), packs, modules: Arc::new(modules), files: Arc::new(files) };
+            Recipe { game: game.to_string(), roms: Vec::new(), optional_roms: Vec::new(), entry: entry.to_string(), packs, modules: Arc::new(modules), files: Arc::new(files) };
         let vm = recipe.vm().map_err(said)?;
-        recipe.roms = model::declaration(vm.entry()).map_err(said)?.roms;
+        let declaration = model::declaration(vm.entry()).map_err(said)?;
+        recipe.roms = declaration.roms;
+        recipe.optional_roms = declaration.optional_roms;
         Ok(recipe)
     }
 
@@ -142,7 +145,9 @@ impl Recipe {
 
     /// An empty set of the game's ROMs, to give [`Recipe::extract`]: it takes the codes the recipe states.
     pub fn rom_set(&self) -> RomSet {
-        RomSet::new(&self.game, &self.roms)
+        let mut set = RomSet::new(&self.game, &self.roms);
+        set.codes.extend_from_slice(&self.optional_roms);
+        set
     }
 
     /// The drawings it makes the frames with (its pack's `extract/shapes/`
@@ -161,10 +166,23 @@ impl Recipe {
     /// [`Recipe::extract`], telling `progress` how far it is as it goes (a
     /// fraction, 0 to 1).
     pub fn extract_reporting(&self, roms: &RomSet, progress: &mut dyn FnMut(f32)) -> Result<Extraction, Error> {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(roms, progress))).map_err(|panic| {
-            let detail = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("invalid asset data");
-            Error(format!("{} ROM decoding failed: {detail}", self.game))
-        })?
+        let mut attempt = |set: &RomSet| {
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(set, progress))).map_err(|panic| {
+                let detail = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied()).unwrap_or("invalid asset data");
+                Error(format!("{} ROM decoding failed: {detail}", self.game))
+            })?
+        };
+        match attempt(roms) {
+            Err(e) if self.optional_roms.iter().any(|c| roms.contains(c)) => {
+                // A damaged optional image must not prevent the base game from loading.
+                let mut base = self.rom_set();
+                base.roms = roms.roms.iter().filter(|(code, _)| self.roms.contains(code)).map(|(k, v)| (k.clone(), v.clone())).collect();
+                let mut extraction = attempt(&base)?;
+                extraction.warnings.push(format!("using base assets without optional ROMs: {e}"));
+                Ok(extraction)
+            }
+            result => result,
+        }
     }
 
     /// [`Recipe::extract`], and every range of the ROMs it read, in the
@@ -188,8 +206,8 @@ impl Recipe {
                 self.roms.join(", ")
             )));
         }
-        let set = self.roms.iter().enumerate();
-        Ok(set.map(|(i, code)| prims::RomHandle { rom: roms.rom(code).expect("checked above"), code: code.clone(), slot: i as u32 + 1 }).collect())
+        let set = self.roms.iter().chain(&self.optional_roms).enumerate();
+        Ok(set.filter_map(|(i, code)| Some(prims::RomHandle { rom: roms.rom(code)?, code: code.clone(), slot: i as u32 + 1 })).collect())
     }
 
     /// The recipe's VM: the primitives, `data` (its game's `compat/` files,
@@ -268,6 +286,10 @@ impl Recipe {
                     sound_versions.base_version = sound.base_version.clone();
                     sound_versions.versions.push((name.clone(), own));
                 }
+            }
+            if let Some(extra) = sound.extra_m4a {
+                let donor = extra.from.as_ref().map(bank).transpose()?;
+                crate::sound::add_effect(&mut sound_bank, donor.as_ref(), extra.song, extra.fallback)?;
             }
             sound_bank.validate().map_err(|e| Error(e.to_string()))?;
             crate::SoundBank::M4a(sound_bank)

@@ -105,7 +105,15 @@ fn show(b: &mut Battle, telop: Telop) {
             }
         }
         Telops::Apart => {
-            let steps = b.game_rules().effects.banner;
+            let mut steps = b.game_rules().effects.banner;
+            if b.game_rules().delayed_cut_in() {
+                // B6XJ OV0 0x0206A7FC, 0x0206A9F8: allocate on the
+                // first update, then count 60 ticks including the zoom.
+                // The HUD ticks once on the frame the name is laid.
+                steps.slide_in = 4;
+                steps.hold = 60 - (steps.slide_in - 1);
+                steps.slide_out = 3;
+            }
             // (The other player's console lays it where it names the side's
             // used chip, in the name's place.)
             b.used_chips[side as usize] = None;
@@ -261,6 +269,11 @@ pub fn begin(b: &mut Battle, r: ObjectRef) {
     }
     // (dword_200F3B8[side] = 0: written, never read.)
     b.objects.get_mut(r).state = state::UPDATE;
+    if b.game_rules().delayed_cut_in() && b.dimming[(side ^ 1) as usize].state == DimmingState::Waiting {
+        // The field stayed dim throughout the flash. Start the new
+        // chip's name on its next update, without another fade.
+        advance(b, r, 1);
+    }
 }
 
 /// Step to the controller's next action (actions are 4 apart).
@@ -299,6 +312,73 @@ pub fn show_hidden_telop(b: &mut Battle, r: ObjectRef) {
     telop(b, r, false);
 }
 
+/// B6XJ OV0 0x0206B0D8..0x0206B19E. The current controller owns the
+/// countdown, so both consoles sample the same press even if their
+/// players run on opposite sides of this controller in the object list.
+/// Return true while the name or the accepted response holds the effect.
+fn delayed_cut_in(b: &mut Battle, r: ObjectRef, side: u8) -> bool {
+    use crate::content::ChipFlags;
+    use crate::setup::effects;
+
+    const FLASH: u8 = 4;
+    const HAND_OVER: u8 = 8;
+    let other = side ^ 1;
+    match b.objects.get(r).phase {
+        FLASH => {
+            b.sound(SoundRole::CutIn);
+            if let Some(user) = b.player(side) {
+                let mut pos = b.objects.get(user).pos;
+                pos.x += if side == 0 { 16 << 16 } else { -16 << 16 };
+                pos.z += 48 << 16;
+                let look = b.roles().effect(crate::content::EffectRole::CutInFlash);
+                crate::kinds::effect::spawn(b, pos, look, 0, 0, 0);
+            }
+            let o = b.objects.get_mut(r);
+            o.timer = 30;
+            o.phase = HAND_OVER;
+            true
+        }
+        HAND_OVER => {
+            let o = b.objects.get_mut(r);
+            o.timer -= 1;
+            if o.timer == 0 {
+                o.phase = 0;
+                if let Some(user) = b.player(other) && b.hands[other as usize].next_chip().is_some() {
+                    crate::kinds::player::cut_in(b, user);
+                }
+                return false;
+            }
+            true
+        }
+        _ => {
+            if !shows(b, side) {
+                return false;
+            }
+            let o = b.objects.get_mut(r);
+            o.timer = o.timer.saturating_sub(1);
+            if o.timer != 0 || b.dimming[side as usize].no_cut_in
+                || b.setup.settings.effects & (effects::LINK | effects::NO_CUT_IN) != effects::LINK
+            {
+                return true;
+            }
+            // 0x0206B1C8 and 0x0206B1E0 check ChipTable[+0x0B] bit 0
+            // for BOTH chips. A PA or Escape can neither interrupt nor
+            // be interrupted, even with unrestricted folder rules.
+            if let Some(a) = b.player_actor(other)
+                && b.actors.get(a).dimmed_pad.pressed & crate::input::keys::A != 0
+                && let Some(chip) = b.hands[other as usize].next_chip()
+                && b.content.chip(chip).flags.has(ChipFlags::DIMMING)
+                && !b.content.chip(chip).traits.has(ChipTraits::NO_CUT_IN)
+            {
+                let block = if b.is_remote(side) { &mut b.remote_telop } else { &mut b.banner };
+                block.active = false;
+                b.objects.get_mut(r).phase = FLASH;
+            }
+            true
+        }
+    }
+}
+
 fn telop(b: &mut Battle, r: ObjectRef, no_cut_in_runs: bool) {
     let side = b.objects.get(r).alliance;
     let other = side ^ 1;
@@ -318,10 +398,17 @@ fn telop(b: &mut Battle, r: ObjectRef, no_cut_in_runs: bool) {
         };
         start_telop(b, r, side, hidden);
         b.sound(SoundRole::Telop);
+        if b.game_rules().delayed_cut_in() {
+            b.objects.get_mut(r).timer = 8;
+        }
         b.objects.get_mut(r).phase_init = 4;
         return;
     }
-    if shows(b, side) {
+    if b.game_rules().delayed_cut_in() {
+        if delayed_cut_in(b, r, side) {
+            return;
+        }
+    } else if shows(b, side) {
         return;
     }
     // sub_800B8C2: a cut-in took the dimming over.

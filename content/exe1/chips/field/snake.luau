@@ -103,7 +103,7 @@ local function choose(me: Object, s: State): boolean
 end
 
 local function vanish(me: Object)
-    battle.effect(me.pos, effects.cut_in_flash, me.alliance)
+    battle.effect(me.pos, effects.small_puff, me.alliance)
     slot.release(me)
 end
 

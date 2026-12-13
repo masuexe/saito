@@ -1,5 +1,5 @@
 --!strict
--- EXE1 shared one-shot battle effects (all sprite anim indices verified in bn1.gba).
+-- EXE1 shared one-shot battle effects.
 
 local DELETION = asset.sprite("deletion")
 local HEAL = asset.sprite("heal")
@@ -12,7 +12,8 @@ local MAX_MODE = asset.sprite("max-mode")
 return {
     deletion = new.effect { id = "deletion", sprite = DELETION, anim = 0, palette = 0, steps = 20 },
     heal = new.effect { id = "heal", sprite = HEAL, anim = 0, palette = 0, steps = 12 },
-    cut_in_flash = new.effect { id = "cut-in-flash", sprite = PUFF, anim = 0, palette = 0, steps = 12 },
+    small_puff = new.effect { id = "small-puff", sprite = PUFF, anim = 0, palette = 0, steps = 12 },
+    cut_in_flash = new.effect { id = "cut-in-flash", sprite = asset.sprite("cut-in-flash"), anim = 0, palette = 0, steps = 30 },
     trap_mark = new.effect { id = "trap-mark", sprite = PUFF, anim = 1, palette = 0, steps = 16 },
     burst = new.effect { id = "burst", sprite = EXPLOSION, anim = 0, palette = 0, steps = 16 },
     muzzle_flash = new.effect { id = "muzzle-flash", sprite = CANNON, anim = 1, palette = 0, steps = 28 },

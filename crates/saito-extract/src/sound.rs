@@ -115,6 +115,26 @@ pub fn own_songs(bank: &mut SoundBank, other: &SoundBank) -> BTreeMap<u16, Song>
     own
 }
 
+/// Put an optional effect in an unused song slot. The local fallback
+/// chooses the SFX player, since player IDs are specific to each bank.
+pub(crate) fn add_effect(bank: &mut SoundBank, donor: Option<&SoundBank>, id: u16, fallback: u16) -> Result<(), crate::Error> {
+    let slot = usize::from(id);
+    if bank.song(m4a::SongId(id)).is_some() {
+        return Err(crate::Error(format!("M4A sound ID {id} already in use")));
+    }
+    let mut effect = bank.song(m4a::SongId(fallback)).cloned().ok_or_else(|| crate::Error(format!("missing M4A fallback {fallback}")))?;
+    if let Some(from) = donor {
+        let song = from.song(m4a::SongId(id)).ok_or_else(|| crate::Error(format!("missing M4A effect {id}")))?;
+        let voicegroup = Merge { into: bank, from, groups: HashMap::new() }.group(song.voicegroup);
+        effect = Song { player: effect.player, voicegroup, ..song.clone() };
+    }
+    if slot >= bank.songs.len() {
+        bank.songs.resize(slot + 1, None);
+    }
+    bank.songs[slot] = Some(effect);
+    Ok(())
+}
+
 struct Merge<'a> {
     into: &'a mut SoundBank,
     from: &'a SoundBank,

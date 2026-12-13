@@ -1544,7 +1544,7 @@ fn can_cut_in(b: &Battle, r: ObjectRef) -> bool {
 /// takes the dimming over (`loc_800BF30`), with the cut-in flash, and the
 /// hand moves on. A chip of any other action registers nothing and stays
 /// in the hand. See docs/engine/chips.md §3.6.5.
-fn cut_in(b: &mut Battle, r: ObjectRef) {
+pub(crate) fn cut_in(b: &mut Battle, r: ObjectRef) {
     let (action, a) = super::chip_use::prepare_detached(b, r);
     // SlashBehind temporarily flips the navi without CAN_TURN; cut-in chips
     // should still fire facing the opponent rather than backwards.
@@ -1590,8 +1590,16 @@ fn cut_in(b: &mut Battle, r: ObjectRef) {
         b.objects.get_mut(r).flip = f;
     }
     let side = b.objects.get(r).alliance;
+    // A delayed cut-in already flashed. If the pool filled up, leave
+    // the current controller in charge and the responding hand intact.
+    let delayed = b.game_rules().delayed_cut_in();
+    if delayed && controller.is_none() {
+        return;
+    }
     b.cut_in_dimming(side, controller, r);
-    crate::dimming::cut_in_flash(b, side);
+    if !delayed {
+        crate::dimming::cut_in_flash(b, side);
+    }
     // sub_800FC7C
     b.hands[side as usize].advance();
     // A chip asked for before the dimming with none left to use after the
