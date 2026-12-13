@@ -210,14 +210,25 @@ impl PixelText {
     }
 
     /// Draw the frame's strings into its pixels, back to front, and leave
-    /// it only the sharp HUD's items.
+    /// it only the sharp HUD's items. Also draws string items inside any
+    /// standalone custom panels into each panel's pixels.
     pub fn draw(&mut self, frame: &mut Frame) {
         // (The strings alone: the sharp HUD's items stay for the text layer.)
         let (mut items, hud): (Vec<_>, Vec<_>) = std::mem::take(&mut frame.text).into_iter().partition(|item| item.is_string());
         frame.text = hud;
         items.sort_by_key(|item| std::cmp::Reverse(item.depth));
+        let (fw, fh) = (frame.width(), frame.height());
         for item in &items {
-            self.draw_item(item, frame);
+            self.draw_item_onto(item, fw, fh, &mut frame.depth, |i, c| frame.pixels[i] = c);
+        }
+        for panel in &mut frame.custom_panels {
+            let (mut pitems, phud): (Vec<_>, Vec<_>) = std::mem::take(&mut panel.text).into_iter().partition(|item| item.is_string());
+            panel.text = phud;
+            pitems.sort_by_key(|item| std::cmp::Reverse(item.depth));
+            let (pw, ph) = (panel.width, panel.height);
+            for item in &pitems {
+                self.draw_item_onto(item, pw, ph, &mut panel.depth, |i, c| panel.pixels[i] = Some(c));
+            }
         }
     }
 
@@ -272,7 +283,7 @@ impl PixelText {
         g
     }
 
-    fn draw_item(&mut self, item: &TextItem, frame: &mut Frame) {
+    fn draw_item_onto(&mut self, item: &TextItem, width: usize, height: usize, depth: &mut [u32], mut write_pixel: impl FnMut(usize, u16)) {
         let laid = self.lay(&item.text, item.role);
         let r = item.rect;
         let x0 = r.x
@@ -330,8 +341,7 @@ impl PixelText {
                 }
             }
         }
-        let width = frame.width();
-        let clip = item.clip.intersect(Rect::new(0, 0, width as i32, frame.height() as i32));
+        let clip = item.clip.intersect(Rect::new(0, 0, width as i32, height as i32));
         let fade = |c: u16| apply_fade(apply_fade(c, item.fades[0]), item.fades[1]);
         let colors = [0, fade(item.face), edge.map_or(0, fade)];
         let mut put = |x: i32, y: i32, v: u8| {
@@ -339,13 +349,13 @@ impl PixelText {
                 return;
             }
             let i = y as usize * width + x as usize;
-            if frame.depth.get(i).is_some_and(|&d| d < item.depth) {
+            if depth.get(i).is_some_and(|&d| d < item.depth) {
                 return;
             }
-            frame.pixels[i] = colors[v as usize];
+            write_pixel(i, colors[v as usize]);
             // (Its depth too: what the output draws over the frame later, the
             // sharp HUD's drawings, the background's glide, keeps off it.)
-            if let Some(d) = frame.depth.get_mut(i) {
+            if let Some(d) = depth.get_mut(i) {
                 *d = item.depth;
             }
         };

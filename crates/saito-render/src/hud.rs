@@ -805,7 +805,7 @@ pub fn draw<'a>(
     // the right of a screen of both, at the top right: the box flipped, its
     // digits in their cells' mirrored place.
     keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
-    let shift = crate::custom::hud_shift_with_peek(b, screen_layer, local, custom_peek);
+    let shift = crate::custom::hud_shift_for(b, screen_layer, local, custom_peek, &assets.custom, layer.height);
     if let Some(r) = player.filter(|_| !hide_boxes && !b.hud_hidden.hp_box) {
         let shown = state.hp.map(|h| h.shown).unwrap_or(b.objects.get(r).hp);
         let pal = hud_hp_palette(hud, version, color.min(2));

@@ -290,12 +290,16 @@ fn oss_window_keeps_the_emblem_and_clears_the_picked_code() {
     let m = saito_match::Match { sides: [side.clone(), side], ..saito_match::Match::empty(c, "oss").unwrap() };
     let mut p = match_player(&game, &m);
     p.renderer().set_enhancements(Enhancements::NONE, None);
+    // At 240x160 the authentic 120x176 OSS panel scales independently to fit height (ratio 160/176).
     to_choosing(&mut p, SIZES[0], "oss");
-    assert_eq!(box_of(&mut p, Target::Slot(10)), Rect::new(88, 120, 24, 16));
-    assert_eq!(box_of(&mut p, Target::Slot(11)), Rect::new(88, 136, 24, 16));
+    assert_eq!(box_of(&mut p, Target::Slot(10)), Rect::new(80, 124, 22, 14));
+    assert_eq!(box_of(&mut p, Target::Slot(11)), Rect::new(80, 138, 22, 15));
 
     let before = p.frame();
-    // Check the resting emblem against its own tiles after the window has loaded.
+    assert_eq!(before.custom_panels.len(), 1, "OSS 15x22 window renders as a standalone custom panel");
+    let panel = &before.custom_panels[0];
+    assert_eq!((panel.width, panel.height), (120, 176));
+    // Check the resting emblem against its own tiles at DS coordinates (col 12, row 1 = px 96, 8).
     let a = &game.graphics.custom;
     let emblem = a.window_emblem.as_ref().unwrap();
     assert_eq!([1, 2, 3, 16].map(|step| emblem.frame(step)), [1, 2, 3, 0]);
@@ -305,17 +309,25 @@ fn oss_window_keeps_the_emblem_and_clears_the_picked_code() {
             let tile = emblem.tiles.get(2 * (y / 8) + x / 8).unwrap();
             let color = tile[8 * (y % 8) + x % 8] as usize;
             if color != 0 {
-                assert_eq!(before.pixels[y * 240 + 96 + x], a.frame_palettes[0][color], "emblem at {x}, {y}");
+                assert_eq!(panel.pixels[(8 + y) * panel.width + 96 + x], Some(a.frame_palettes[0][color]), "emblem at {x}, {y}");
             }
         }
     }
     let region = |f: &saito_render::Frame, x: usize, y: usize, w: usize, h: usize| {
-        (y..y + h).flat_map(|row| f.pixels[240 * row + x..240 * row + x + w].iter().copied()).collect::<Vec<_>>()
+        let p = &f.custom_panels[0];
+        (y..y + h).flat_map(|row| p.pixels[p.width * row + x..p.width * row + x + w].iter().copied()).collect::<Vec<_>>()
     };
-    let code = |f: &saito_render::Frame| region(f, 8, 120, 16, 8);
-    let add = |f: &saito_render::Frame| region(f, 88, 136, 24, 16);
-    let empty = region(&before, 8, 144, 16, 8);
+    let code = |f: &saito_render::Frame| region(f, 8, 136, 16, 8);
+    let add = |f: &saito_render::Frame| region(f, 88, 152, 24, 16);
+    let empty = region(&before, 8, 160, 16, 8);
     assert_ne!(code(&before), empty);
+    // Verify present() composites the independently-scaled panel onto a 4x (960x640) output buffer.
+    let mut out = vec![0u32; 960 * 640];
+    let place = saito_render::present::present(&before, None, &mut out, 960, 640);
+    let pplace = saito_render::present::panel_placement(&place, panel);
+    assert_eq!((pplace.x, pplace.y, pplace.height), (0, 0, 640));
+    assert!(out.iter().any(|&px| px != 0));
+
     click_on(&mut p, Target::Slot(0));
     p.tick(0);
     let picked = p.frame();
@@ -326,6 +338,16 @@ fn oss_window_keeps_the_emblem_and_clears_the_picked_code() {
     let restored = p.frame();
     assert_eq!(code(&restored), code(&before));
     assert_eq!(add(&restored), add(&before));
+
+    // At 347x199 with fill (widescreen) enabled (height >= 176), the panel stays 1:1 with battle pixels (unscaled DS coordinates).
+    p.renderer().set_enhancements(Enhancements { fill: true, ..Enhancements::NONE }, None);
+    draw(&mut p, SIZES[1]);
+    assert_eq!(box_of(&mut p, Target::Slot(10)), Rect::new(88, 136, 24, 16));
+    assert_eq!(box_of(&mut p, Target::Slot(11)), Rect::new(88, 152, 24, 16));
+    click_on(&mut p, Target::Slot(0));
+    p.tick(0);
+    let picked_wide = p.frame();
+    assert_eq!(code(&picked_wide), empty);
 }
 
 /// Opens the form list by its tab and waits until it is up.

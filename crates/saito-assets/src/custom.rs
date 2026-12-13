@@ -210,6 +210,9 @@ pub struct CustomLayout {
     /// and its first row, a cell two rows, five of them.
     pub column_columns: [u8; 2],
     pub column_row: u8,
+    /// First tile row of the hand slots on the window's map. Defaults to 13
+    /// (GBA 15x20 custom screens); DS OSS 15x22 lays the hand from row 15.
+    pub slot_row: Option<u8>,
     /// Where it lays the form list window's names (EXE6's `sub_802794A`):
     /// the first's column and row, each 9x2, one under another.
     pub form_names_at: [u8; 2],
@@ -559,6 +562,12 @@ impl CustomScreen {
     /// have them; a bundle made in a test may not).
     pub fn is_empty(&self) -> bool {
         self.window_tiles.is_empty()
+    }
+
+    /// Number of tile rows in this custom screen's window map (20 for GBA 15x20
+    /// screens, 22 for DS OSS 15x22).
+    pub fn rows(&self) -> usize {
+        self.window_maps.first().map_or(20, |m| (m.len() / 15).max(20))
     }
 
     /// The button named `name` (`buttons`).

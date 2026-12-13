@@ -494,6 +494,11 @@ impl<'f> TextSink<'f> {
         self.items.iter_mut().skip(mark)
     }
 
+    /// Remove and return all items pushed since `mark`.
+    pub(crate) fn drain_since(&mut self, mark: usize) -> Vec<(Plane, TextItem)> {
+        self.items.drain(mark.min(self.items.len())..).collect()
+    }
+
     /// The items pushed since `mark` each made into what `f` makes of it
     /// (none, itself put elsewhere, or several), on its plane.
     pub fn rework_since(&mut self, mark: usize, mut f: impl FnMut(Plane, TextItem) -> Vec<TextItem>) {

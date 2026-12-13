@@ -468,6 +468,10 @@ pub struct Frame {
     /// The drawings (`Bundle::drawings`), for the text layer to have
     /// them rasterized before it draws the first of them (`present`).
     pub drawings: Option<Arc<Vec<saito_assets::shapes::Drawing>>>,
+    /// Independently-scaled custom screen panels (e.g. DS OSS's 120x176 window)
+    /// composited in `present()` at their own scale so the battle scene stays at
+    /// exact GBA scale while the custom screen renders crisp without cropping.
+    pub custom_panels: Vec<crate::custom::CustomPanel>,
     /// Active desktop drag overlay composited in `present()` above `sharp_hud`.
     pub drag: Option<crate::custom::DragVisual>,
 }
@@ -1083,6 +1087,7 @@ impl Renderer {
         );
         let mut targets = Vec::new();
         let mut raw_column: Option<(u8, Rect)> = None;
+        let mut pending_panels: Vec<crate::custom::PendingCustomPanel> = Vec::new();
         if !tournament.is_some_and(|t| t.hides_hud()) {
             for (k, &seat) in seats.iter().enumerate() {
                 if seat.shows == Shows::Nothing {
@@ -1102,7 +1107,11 @@ impl Renderer {
                 let clip = seat.clip(b, screen_layers, &seats, size);
                 list.clip = clip;
                 let peek = if !seat.mirrored() && seat.side as usize == local { self.custom_peek } else { 0 };
-                let (found, col) = crate::custom::draw(b, screen_layer, own_game, &graphics, emblem, *emblem_palette, (seat, sprite_fade, peek), smooth, (&mut *hud, &mut *names), scratch, &mut list, &mut text, &mut self.problems);
+                let (found, col, panel) = crate::custom::draw(b, screen_layer, own_game, &graphics, emblem, *emblem_palette, (seat, sprite_fade, peek), smooth, (&mut *hud, &mut *names), scratch, &mut list, &mut text, &mut self.problems);
+                if let Some(mut panel) = panel {
+                    panel.clip_x = clip.map(|[a, b]| [a as i32, b as i32]);
+                    pending_panels.push(panel);
+                }
                 targets.extend(found.into_iter().map(|(t, r)| (seat.side, t, r)));
                 if let Some(col_rect) = col {
                     raw_column = Some((seat.side, col_rect));
@@ -1294,7 +1303,7 @@ impl Renderer {
         // sprite limit dropped isn't drawn); and its place in the frame,
         // where what keeps to its anchor goes (a sprite's item, its parts').
         note_missing_strings(&mut text, &mut self.problems);
-        let text = text
+        let text: Vec<crate::textlayer::TextItem> = text
             .into_items()
             .into_iter()
             .filter_map(|(plane, mut item)| {
@@ -1336,8 +1345,20 @@ impl Renderer {
             let pixels = scene.draw_background_wide((-ox, -oy), (width, size.height + 1), scene.palettes[0][0], color);
             Glide { pixels, width, sub: scene.background_sub(), depth: compose::layer_depth(&self.background) }
         });
-        let drawings = (!Vec::is_empty(&text)).then(|| self.drawings.clone());
-        let mut frame = Frame { size, pixels, depth, text, glide, nudge: None, lift: None, overlays, drawings, drag: None };
+        let custom_panels: Vec<crate::custom::CustomPanel> = pending_panels
+            .into_iter()
+            .map(|p| {
+                let (jitter, depth_key) = if p.right_aligned {
+                    ((rx, -ry), compose::layer_depth(&self.hud_right))
+                } else {
+                    ((-jx, -jy), compose::layer_depth(&self.hud))
+                };
+                p.finalize(fades, jitter, depth_key)
+            })
+            .collect();
+        let has_text = !text.is_empty() || custom_panels.iter().any(|p| !p.text.is_empty());
+        let drawings = has_text.then(|| self.drawings.clone());
+        let mut frame = Frame { size, pixels, depth, text, glide, nudge: None, lift: None, overlays, drawings, custom_panels, drag: None };
         if let Some(p) = self.stand_in.as_ref().filter(|_| stand_in) {
             p.borrow_mut().draw(&mut frame);
         }

@@ -5,9 +5,11 @@ local hud = require("./hud")
 local band, rshift = bit32.band, bit32.rshift
 local palette = hud.palette
 local FAMILY_TO_ROM_ELEMENT: { number } = { 2, 3, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }
--- OV0 0x02067A48 places the buttons at rows 17 and 19. Two rows
--- above them are folded out of the DS map for the 160-pixel view.
-local OK_ROW, ADD_ROW = 17 - 2, 19 - 2
+-- OV0 0x02067A48 places OK and ADD at rows 17 and 19 of the 15x23 DS map.
+-- Only row 22 (the DS bottom key-hint bar) is omitted; the full 15x22
+-- layout (120x176) is scaled independently of the 240x160 battle viewport.
+local WINDOW_ROWS = 22
+local OK_ROW, ADD_ROW = 17, 19
 
 local function signed_byte(n: number): number
     local b = band(n, 0xFF)
@@ -65,35 +67,24 @@ local function patches(): PatchList
     local function add(x: number, y: number, w: number, h: number, pal: number, by_column: boolean)
         table.insert(list, { x = x, y = y, width = w, height = h, palette = pal, by_column = by_column })
     end
-    add(3, 10, 2, 2, 9, false)
-    add(6, 10, 3, 2, 9, true)
+    add(3, 11, 2, 2, 9, false)
+    add(6, 11, 3, 2, 9, true)
     for i = 0, 9 do
-        add(1 + i % 5 * 2, 13 + i // 5 * 3, 2, 3, 9, false)
+        add(1 + i % 5 * 2, 15 + i // 5 * 3, 2, 3, 9, false)
     end
     for i = 0, 4 do
-        add(12, 3 + 2 * i, 2, 2, 11, false)
+        add(12, 4 + 2 * i, 2, 2, 11, false)
     end
-    add(1, 10, 1, 2, 9, true)
-    add(1, 1, 8, 2, 9, true)
-    add(1, 3, 8, 7, 10, false)
+    add(1, 11, 1, 2, 9, true)
+    add(1, 2, 8, 2, 9, true)
+    add(1, 4, 8, 7, 10, false)
     return { first_tile = 0x150, patches = list }
 end
 
--- The CHIP SELECT label straddles two rows on the DS battle screen.
--- Keep the last three scanlines of the upper row and five of the lower.
+-- All 89 DS frame tiles (0x280..0x2D8 -> 1..89) plus the 6 OK button tiles (90..95).
 local function window_tiles(ui: Bytes, start: number, aux: number): Tiles
-    local label: { string } = {}
-    for i = 0, 6 do
-        for row = 0, 7 do
-            local tile = (if row < 3 then 0x27 else 0x30) + i
-            local at = start + tile * 32 + (row + 5) % 8 * 4
-            table.insert(label, string.format("%02x%02x%02x%02x", ui:u8(at), ui:u8(at + 1), ui:u8(at + 2), ui:u8(at + 3)))
-        end
-    end
     return gba.join({
-        gba.tiles(ui, start, 0x30 * 32),
-        gba.tiles(bytes.hex(table.concat(label)), 0, 7 * 32),
-        gba.tiles(ui, start + 0x37 * 32, (0x59 - 0x37) * 32),
+        gba.tiles(ui, start, 0x59 * 32),
         gba.tiles(ui, aux + 40 * 32, 6 * 32),
     })
 end
@@ -104,14 +95,13 @@ local function frame_cell(raw: number, tile: number): string
     return string.format("%02x%02x", band(out, 255), rshift(out, 8))
 end
 
--- Omit the top trim and bottom key hints and fold the separator to fit 20 rows.
+-- Keep all 22 body rows (r00..r21) intact, omitting only r22 (DS key hints).
 local function window_map(memory: BattleImage): Map
     local map = 0x022B_18C0 - memory.ui_base
     local parts: { string } = {}
-    for y = 0, 19 do
-        local source = y + (if y < 12 then 1 else 2)
+    for y = 0, WINDOW_ROWS - 1 do
         for x = 0, 14 do
-            local raw = memory.ui:u16(map + 2 * (15 * source + x))
+            local raw = memory.ui:u16(map + 2 * (15 * y + x))
             local tile = band(raw, 0x3FF) - 0x27F
             if x >= 11 and x <= 13 and y >= OK_ROW and y < OK_ROW + 2 then
                 tile = 90 + 3 * (y - OK_ROW) + x - 11
@@ -119,7 +109,7 @@ local function window_map(memory: BattleImage): Map
             table.insert(parts, frame_cell(raw, tile))
         end
     end
-    return gba.map(bytes.hex(table.concat(parts)), 0, 15 * 20)
+    return gba.map(bytes.hex(table.concat(parts)), 0, 15 * WINDOW_ROWS)
 end
 
 -- OV0 0x02068284. Four maps use three sets of six tiles (one frame
@@ -143,7 +133,7 @@ local function window_emblem(memory: BattleImage, aux: number): WindowEmblem
         steps[i - 1] = core:u8(0x0207_CFAC - base + i % 16)
     end
     return {
-        x = 12, y = 0, width = 2, height = 3, first_tile = 0x32E,
+        x = 12, y = 1, width = 2, height = 3, first_tile = 0x32E,
         tiles = gba.tiles(memory.ui, aux + 60 * 32, 18 * 32),
         frames = frames,
         steps = steps,
@@ -158,7 +148,8 @@ return function(memory: BattleImage, names: AssetNames): CustomScreen
     local ok_corners = corners(core, core:u32(cursor_at + 4) - memory.core_base)
     local add_corners = corners(core, core:u32(cursor_at + 8) - memory.core_base)
     local raw_frame_pal = palette(core, 0x0209_5AA4 - memory.core_base)
-    local blank = gba.tiles(ui, aux + 59 * 0x20, 0x20)
+    -- aux + 58 (0x32C) is solid tray light-gray (color 1), matching ADD's ground.
+    local blank = gba.tiles(ui, aux + 58 * 0x20, 0x20)
     local add_picture = button_art(memory, 2)
     local add_button: ButtonPictures = {
         width = 3,
@@ -213,11 +204,12 @@ return function(memory: BattleImage, names: AssetNames): CustomScreen
             ok_cursor = { x = 91, y = OK_ROW * 8 + 3, corners = ok_corners },
             regular = { 2, 100 },
             column_columns = { 11, 14 },
-            column_row = 3,
+            column_row = 4,
+            slot_row = 15,
             form_names_at = { 1, 1 },
             name_uses_dialogue_font = true,
         },
-        labels = { { name = "chip-select", first = 0x31, last = 0x37, top = 2, bottom = 6, letters = { 1, 2 } } },
+        labels = {},
         buttons = { { name = "add", value = add_button } },
         window_tiles = window_tiles(ui, 0x022B_0DA0 - memory.ui_base, aux),
         window_maps = { window_map(memory) },

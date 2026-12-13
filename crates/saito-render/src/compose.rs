@@ -242,6 +242,25 @@ impl Layer {
         }
     }
 
+    /// A standalone top-left-anchored layer of `width` by `height` pixels
+    /// (used for independently-scaled custom screen panels taller than 160px).
+    pub(crate) fn standalone(priority: u8, order: u8, width: usize, height: usize) -> Layer {
+        let len = width * height;
+        Layer {
+            priority,
+            order,
+            palettes: Palettes::Hud,
+            width,
+            height,
+            anchor: Anchor::TOP_LEFT,
+            origin: (0, 0),
+            pixels: vec![CLEAR; len],
+            anchors: vec![Anchor::TOP_LEFT; len],
+            past_ranged: vec![false; len],
+            drawn: true,
+        }
+    }
+
     /// Its columns and rows.
     pub fn size(&self) -> Size {
         Size { width: self.width, height: self.height }

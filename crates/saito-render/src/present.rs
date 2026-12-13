@@ -59,6 +59,7 @@ impl Placement {
 #[derive(Default)]
 pub struct PresentScratch {
     cover: Vec<u32>,
+    panel_cover: Vec<u32>,
     columns: Vec<usize>,
     nudged: Vec<bool>,
     glided: Vec<usize>,
@@ -67,6 +68,18 @@ pub struct PresentScratch {
     background: Vec<u32>,
     shows: Vec<bool>,
     moved_shows: Vec<bool>,
+}
+
+/// Output placement for an independently-scaled [`crate::custom::CustomPanel`]
+/// within the battle frame's [`Placement`]: keeps 1:1 with the battle scale when
+/// the battle height fits the panel (`place.height / panel.height >= place.scale`),
+/// and scales down cleanly to fill `place.height` otherwise.
+pub fn panel_placement(place: &Placement, panel: &crate::custom::CustomPanel) -> Placement {
+    let scale = place.scale.min(place.height as f32 / panel.height.max(1) as f32);
+    let width = ((panel.width as f32 * scale).round() as i32).max(1);
+    let height = ((panel.height as f32 * scale).round() as i32).max(1).min(place.height);
+    let x = if panel.right_aligned { place.x + place.width - width } else { place.x };
+    Placement { x, y: place.y, width, height, scale, columns: panel.width as i32, rows: panel.height as i32 }
 }
 
 /// Draw `frame` into `out` (0RGB, `w` by `h` pixels): the picture scaled
@@ -81,7 +94,7 @@ pub fn present(frame: &Frame, text: Option<&mut TextRenderer>, out: &mut [u32], 
 /// performs no output-sized allocations.
 pub fn present_with_scratch(
     frame: &Frame,
-    text: Option<&mut TextRenderer>,
+    mut text: Option<&mut TextRenderer>,
     out: &mut [u32],
     w: usize,
     h: usize,
@@ -94,9 +107,10 @@ pub fn present_with_scratch(
     // layer's items behind them: an emblem spinning over a window drawn as
     // shapes. Only populated when there is text to composite over them.)
     let has_text = text.is_some() && !frame.text.is_empty();
+    let has_panels = !frame.custom_panels.is_empty();
     let mut use_cover = false;
     if !frame.overlays.is_empty() {
-        if has_text {
+        if has_text || has_panels {
             scratch.cover.resize(out.len(), u32::MAX);
             scratch.cover.fill(u32::MAX);
             crate::smooth::draw_overlays_covering(
@@ -123,7 +137,31 @@ pub fn present_with_scratch(
             );
         }
     }
-    if let Some(t) = text
+    if has_panels {
+        let front_panel_depth = frame.custom_panels.iter().map(|p| p.depth_key).min().unwrap_or(u32::MAX);
+        let mut front_text: Vec<crate::textlayer::TextItem> = Vec::new();
+        if let Some(t) = text.as_deref_mut()
+            && !frame.text.is_empty()
+        {
+            if let Some(d) = &frame.drawings {
+                t.rasters.prepare_all(d, place.scale);
+            }
+            let (front, back): (Vec<_>, Vec<_>) = frame.text.iter().cloned().partition(|item| item.depth < front_panel_depth);
+            front_text = front;
+            if !back.is_empty() {
+                t.draw_over(&back, &frame.depth, use_cover.then_some(&scratch.cover[..]), &place, out, w);
+            }
+        }
+        draw_custom_panels(frame, &place, use_cover, text.as_deref_mut(), out, w, scratch);
+        if let Some(t) = text.as_deref_mut()
+            && !front_text.is_empty()
+        {
+            if let Some(d) = &frame.drawings {
+                t.rasters.prepare_all(d, place.scale);
+            }
+            t.draw_over(&front_text, &frame.depth, use_cover.then_some(&scratch.cover[..]), &place, out, w);
+        }
+    } else if let Some(t) = text
         && !frame.text.is_empty()
     {
         // (The drawings rasterized at this scale before the first
@@ -137,6 +175,97 @@ pub fn present_with_scratch(
         crate::custom::draw_drag_visual(drag, &place, out, w);
     }
     place
+}
+
+fn draw_custom_panels(
+    frame: &Frame,
+    place: &Placement,
+    use_cover: bool,
+    mut text: Option<&mut TextRenderer>,
+    out: &mut [u32],
+    w: usize,
+    scratch: &mut PresentScratch,
+) {
+    use crate::smooth::{lifted_row, nudged_column};
+    let out_h = if w > 0 { out.len() / w } else { 0 };
+    let frame_w = frame.width();
+    let frame_h = frame.height();
+    for panel in &frame.custom_panels {
+        if panel.width == 0 || panel.height == 0 {
+            continue;
+        }
+        let pplace = panel_placement(place, panel);
+        let (clip_x0, clip_x1) = match panel.clip_x {
+            Some([cx0, cx1]) => (
+                (place.x + (cx0 as i64 * place.width as i64 / place.columns.max(1) as i64) as i32).max(place.x),
+                (place.x + (cx1 as i64 * place.width as i64 / place.columns.max(1) as i64) as i32).min(place.x + place.width),
+            ),
+            None => (place.x, place.x + place.width),
+        };
+        let has_panel_text = text.is_some() && !panel.text.is_empty();
+        let mut any_occluded = panel.clip_x.is_some();
+        if has_panel_text {
+            scratch.panel_cover.resize(out.len(), u32::MAX);
+            scratch.panel_cover.fill(u32::MAX);
+        }
+        let x_start = pplace.x.max(0);
+        let x_end = (pplace.x + pplace.width).min(w as i32);
+        let y_start = pplace.y.max(0);
+        let y_end = (pplace.y + pplace.height).min(out_h as i32);
+        for oy in y_start..y_end {
+            let py = (((oy - pplace.y) as i64 * panel.height as i64) / pplace.height.max(1) as i64).clamp(0, panel.height as i64 - 1) as usize;
+            let bdy = oy - place.y;
+            let fy = if bdy >= 0 && bdy < place.height {
+                ((bdy as i64 * frame_h as i64) / place.height.max(1) as i64).clamp(0, frame_h as i64 - 1) as usize
+            } else {
+                0
+            };
+            let lifted = frame.lift.as_ref().filter(|l| bdy >= 0 && bdy < place.height && lifted_row(l, bdy, place));
+            let row_off = oy as usize * w;
+            let prow_off = py * panel.width;
+            for ox in x_start..x_end {
+                if ox < clip_x0 || ox >= clip_x1 {
+                    if has_panel_text {
+                        scratch.panel_cover[row_off + ox as usize] = 0;
+                    }
+                    continue;
+                }
+                let bdx = ox - place.x;
+                let mut front = u32::MAX;
+                if bdx >= 0 && bdx < place.width && bdy >= 0 && bdy < place.height {
+                    let fx = ((bdx as i64 * frame_w as i64) / place.width.max(1) as i64).clamp(0, frame_w as i64 - 1) as usize;
+                    let idx = fy * frame_w + fx;
+                    front = match (lifted, frame.nudge.as_ref()) {
+                        (Some(l), _) => l.depth[idx],
+                        (None, Some(n)) if nudged_column(n, bdx, place) => n.depth[idx],
+                        _ => frame.depth[idx],
+                    };
+                    if use_cover {
+                        front = front.min(scratch.cover[row_off + ox as usize]);
+                    }
+                }
+                if front < panel.depth_key {
+                    any_occluded = true;
+                    if has_panel_text {
+                        scratch.panel_cover[row_off + ox as usize] = 0;
+                    }
+                    continue;
+                }
+                let px = (((ox - pplace.x) as i64 * panel.width as i64) / pplace.width.max(1) as i64).clamp(0, panel.width as i64 - 1) as usize;
+                if let Some(color) = panel.pixels[prow_off + px] {
+                    out[row_off + ox as usize] = to_rgb(color);
+                }
+            }
+        }
+        if let Some(t) = text.as_deref_mut()
+            && !panel.text.is_empty()
+        {
+            if let Some(d) = &frame.drawings {
+                t.rasters.prepare_all(d, pplace.scale);
+            }
+            t.draw_over(&panel.text, &panel.depth, any_occluded.then_some(&scratch.panel_cover[..]), &pplace, out, w);
+        }
+    }
 }
 
 /// Black in `out` (`w` by `h` pixels) around the picture's place, which
@@ -531,5 +660,78 @@ mod tests {
             assert_eq!(out_a, out_b);
             assert!(scratch.cover.is_empty(), "cover stays unallocated when no text/overlays need it");
         }
+    }
+
+    #[test]
+    fn panel_placement_scales_independently_when_taller_than_frame_and_stays_1to1_when_tall_enough() {
+        use crate::custom::CustomPanel;
+        let panel = CustomPanel {
+            width: 120,
+            height: 176,
+            pixels: vec![None; 120 * 176],
+            depth: vec![u32::MAX; 120 * 176],
+            text: Vec::new(),
+            depth_key: 100,
+            right_aligned: false,
+            clip_x: None,
+        };
+        // 240x160 at 4x (960x640): panel is 176px tall > 160px frame, so it scales down to fit height (640px).
+        let place_gba = Placement::fit(WIDTH, HEIGHT, 960, 640);
+        let p_gba = panel_placement(&place_gba, &panel);
+        assert_eq!((p_gba.x, p_gba.y, p_gba.height), (0, 0, 640));
+        assert!((p_gba.scale - (640.0 / 176.0)).abs() < 1e-4, "got {}", p_gba.scale);
+        assert_eq!(p_gba.width, (120.0 * 640.0 / 176.0_f32).round() as i32);
+
+        // 347x199 at 3x: panel fits vertically without shrinking, so it stays 1:1 with battle pixels.
+        let place_wide = Placement::fit(347, 199, 347 * 3, 199 * 3);
+        let p_wide = panel_placement(&place_wide, &panel);
+        assert_eq!((p_wide.x, p_wide.y, p_wide.width, p_wide.height), (0, 0, 120 * 3, 176 * 3));
+        assert!((p_wide.scale - 3.0).abs() < 1e-4);
+
+        // Right-aligned panel hugs the right edge of `place`.
+        let mut right_panel = panel;
+        right_panel.right_aligned = true;
+        let p_right = panel_placement(&place_gba, &right_panel);
+        assert_eq!(p_right.x + p_right.width, place_gba.x + place_gba.width);
+        assert_eq!(p_right.y, place_gba.y);
+    }
+
+    #[test]
+    fn custom_panel_composites_independently_and_respects_depth_occlusion_and_clip() {
+        use crate::custom::CustomPanel;
+        let bg = 0x001Fu16; // red in BGR555
+        let fg = 0x03E0u16; // green in BGR555
+        let front = 0x7C00u16; // blue in BGR555
+        let mut pixels = vec![bg; WIDTH * HEIGHT];
+        let mut depth = vec![200u32; WIDTH * HEIGHT];
+        // Put an occluding dialogue box at battle pixels x=0..20, y=0..20 in front of panel (depth 50 < 100).
+        for y in 0..20 {
+            for x in 0..20 {
+                pixels[y * WIDTH + x] = front;
+                depth[y * WIDTH + x] = 50;
+            }
+        }
+        let panel = CustomPanel {
+            width: 120,
+            height: 176,
+            pixels: vec![Some(fg); 120 * 176],
+            depth: vec![100; 120 * 176],
+            text: Vec::new(),
+            depth_key: 100,
+            right_aligned: false,
+            clip_x: Some([0, 80]),
+        };
+        let frame = Frame { pixels, depth, custom_panels: vec![panel], ..Frame::default() };
+        let (w, h) = (4 * WIDTH, 4 * HEIGHT);
+        let mut out = vec![0u32; w * h];
+        present(&frame, None, &mut out, w, h);
+        // Inside occluding region (battle pixel (5,5) -> output (20,20)): front wins over panel.
+        assert_eq!(out[20 * w + 20], to_rgb(front));
+        // Inside panel & clip_x (battle pixel (40,40) -> output (160,160)): panel wins over bg.
+        assert_eq!(out[160 * w + 160], to_rgb(fg));
+        // Outside clip_x ([0, 80) -> output x >= 320): clipped, bg stays.
+        assert_eq!(out[160 * w + 340], to_rgb(bg));
+        // Bottom row of output (y = 639, x = 160): panel fills all the way to the bottom edge.
+        assert_eq!(out[639 * w + 160], to_rgb(fg));
     }
 }
