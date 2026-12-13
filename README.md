@@ -41,7 +41,7 @@ Both players should install the same [Canary build](https://releases.saito.exess
 
 The GBA game covers 12 link arenas, four armor choices, 176 folder chips and 36 Program Advances with 82 recipes. Simplified Chinese chip names match Legacy Collection Vol. 1.
 
-You can also import a US or Japanese EXE1 GBA `.sav` or select an external save folder. The client reads the equipped armor and 30 folder slots, preserving their order. Unrecognized chips or invalid codes leave editable gaps. Battles use 1,000 HP and level 5 for all three Buster stats. Editing an external build creates a local `.saitotactic` copy and leaves the save untouched. EXE1 `.sav` export is still pending.
+You can also import a US or Japanese EXE1 GBA `.sav` or select an external save folder. The client reads the equipped armor and 30 folder slots, preserving their order. Unrecognized chips or invalid codes leave editable gaps. Battles use 1,000 HP and level 5 for all three Buster stats. Editing an external build creates a local `.saitotactic` copy and leaves the save untouched. Choose **Export as .sav** to create a Japanese GBA save with your folder and armor using [Trill’s completed save](crates/exe1-compat/templates/README.md).
 
 ### OSS on Canary
 
