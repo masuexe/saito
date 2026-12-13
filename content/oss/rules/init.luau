@@ -14,6 +14,8 @@ local barriers = require("./lib/barriers")
 local iron = require("./lib/iron_body")
 local stealth = require("./lib/stealth")
 local pa = require("./lib/pa")
+local field_objects = require("./chips/field/objects")
+local field_slot = require("./chips/field/slot")
 local save = require("@self/save")
 
 require("@self/builds")
@@ -90,6 +92,36 @@ local oss_rules: Rules = {
                     navi.buster_weapon = def_buster
                     navi.charge_shot_weapon = def_charge
                 end
+            end
+        end,
+        -- B6XJ OV0 0x0206CFA4: clear buffs, stealth, IronBody, Drain, PA queues,
+        -- B-overrides, SS lock-on, per-side summons, and 4-slot placed field objects.
+        max_mode_activated = function(side: number)
+            local s = api.state(side)
+            s.drain_ticks = 0
+            local drain_fx = s.drain_aura
+            if drain_fx and drain_fx.active then
+                drain_fx:free()
+            end
+            s.drain_aura = nil
+            pa.clear(side)
+            field_slot.clear(side, true)
+            if side == 0 then
+                field_objects.clear_all()
+            end
+            local navi = battle.player(side)
+            lock.reset(side, navi)
+            if navi and navi.has_collision then
+                stealth.clear_all(navi)
+                local stats = battle.navi(side)
+                local is_star = stats.form == star.form
+                local def_buster = if is_star then star.form.weapons.buster else buster_weapon
+                local def_charge = if is_star then star.form.weapons.charge_shot else charged_weapon
+                stats.buster_weapon = def_buster
+                stats.charge_shot_weapon = def_charge
+                navi.buster_weapon = def_buster
+                navi.charge_shot_weapon = def_charge
+                navi.ticked = is_star
             end
         end,
         round_setup = save.round_setup,

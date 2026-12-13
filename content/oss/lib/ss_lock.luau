@@ -98,6 +98,30 @@ local function restore(user: Object, s: State)
     s.warp_home, s.warp_dest, s.warp_timer = 0, 0, 0
 end
 
+function lock.reset(side: number, user: Object?)
+    local s = api.state(side)
+    s.lock_on = false
+    local fx = s.lock_cursor
+    if fx and fx.active then
+        fx:free()
+    end
+    s.lock_cursor = nil
+    if s.warp_home ~= 0 and user and user.active then
+        if user.has_collision then
+            user.collision:remove()
+        end
+        restore(user, s)
+        if user.has_collision then
+            user.collision:present()
+        end
+        user.wrapped = 0
+        user:set_navi_state("controllable", true)
+        if user:navi_action() ~= "idle" then
+            user:exit_attack(true)
+        end
+    end
+end
+
 function lock.input(side: number, user: Object): boolean
     local s = api.state(side)
     if s.warp_home ~= 0 then

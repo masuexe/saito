@@ -636,7 +636,7 @@ fn hit_modifier_requests(b: &mut Battle, r: ObjectRef) {
             }
             true
         }
-        crate::content::HitModifierMode::MaxIndexTable { table, read_pushes } => {
+        crate::content::HitModifierMode::MaxIndexTable { table, read_pushes, .. } => {
             // Gen-1 (AE2E `0x08085BE8`, A6BE `0x080B4D1A`): dimmed hits skip flinch and mercy flash.
             // EXE1 `MAX MODE` (`AREE 0x080566EC`: `navi[+0x0B] == 5`) skips flinch animation while keeping 78f mercy flash.
             if !b.is_dimmed()
@@ -939,6 +939,16 @@ fn final_damage(b: &mut Battle, r: ObjectRef) {
     }
     let sum = damage_carry(b, r, sum);
     coll_mut(b, r).acc.final_damage = sum as u16;
+    if let crate::content::HitModifierMode::MaxIndexTable { flinch_min_damage, .. } = b.game_rules().hit_modifier
+        && flinch_min_damage > 0
+        && (sum as u16) < flinch_min_damage
+        && flag1(b, r) & f1::IRON_BODY == 0
+        && flag2(b, r) & (0x100 | 0x8 | 0x20 | 0x40 | 0x80 | 0x10000 | 0x20000) == 0
+    {
+        // B6XJ OV0 0x0206EB72..0x0206EB88: hits dealing < 10 final damage
+        // (without status/knockback/IronBody) skip both flinch and 78f mercy flash.
+        clear_flag2(b, r, 0x6);
+    }
 }
 
 /// `sub_802CE10`: the carry record adds last tick's damage to its target,
@@ -1243,7 +1253,7 @@ mod tests {
         ];
         let run = |hm: u8, super_armor: bool| {
             let (mut b, r) = fight_with(|rules| {
-                rules.hit_modifier = HitModifierMode::MaxIndexTable { table: table.clone(), read_pushes: false };
+                rules.hit_modifier = HitModifierMode::MaxIndexTable { table: table.clone(), read_pushes: false, flinch_min_damage: 0 };
             });
             if super_armor {
                 super::super::set_flag1(&mut b, r, f1::SUPERARMOR);
@@ -1406,6 +1416,7 @@ mod tests {
             rules.hit_modifier = crate::content::HitModifierMode::MaxIndexTable {
                 table: vec![Default::default(); 6],
                 read_pushes: false,
+                flinch_min_damage: 0,
             };
             rules.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0, actor_left: 0, obstacles_only: false });
         });

@@ -1192,6 +1192,7 @@ mod tests {
                 HitModifierEntry { flinch: true, flash: true, ignores_super_armor: true, ..Default::default() },
             ],
             read_pushes: false,
+            flinch_min_damage: 0,
         };
         b.content = Arc::new(c);
 

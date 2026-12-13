@@ -16,7 +16,7 @@ function slot.release(o: Object)
     o:destroy()
 end
 
-function slot.clear(side: number)
+function slot.clear(side: number, run_while_paused: boolean?)
     local old = api.state(side).summon
     if old and old.active then
         -- The replacement may arrive in the same frame. Unregister the
@@ -24,7 +24,19 @@ function slot.clear(side: number)
         if old.has_collision then
             old.collision:remove()
         end
-        battle.effect(old.pos, effects.deletion, side)
+        local linked1, linked2 = old.related1, old.related2
+        if run_while_paused then
+            if linked1 and linked1.active then
+                linked1:free()
+            end
+            if linked2 and linked2.active then
+                linked2:free()
+            end
+        end
+        local fx = battle.effect(old.pos, effects.deletion, side)
+        if run_while_paused and fx then
+            fx.run_while_paused = true
+        end
         slot.release(old)
     end
 end

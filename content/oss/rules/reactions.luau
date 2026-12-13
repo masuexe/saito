@@ -28,6 +28,8 @@ return {
     },
     hit_modifier = {
         mode = "max_index_table",
+        -- B6XJ OV0 0x0206EB72..0x0206EB88: final_damage < 10 skips both flinch and 78f mercy flash.
+        flinch_min_damage = 10,
         table = {
             {},
             { flinch = true },

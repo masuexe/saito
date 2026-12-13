@@ -84,7 +84,7 @@ fn decide(b: &mut Battle, r: ObjectRef) {
     // console, hidden as the game hides it (`hide_chip_window`).
     let side = b.objects.get(r).alliance as usize & 1;
     b.chip_hud[side].from_close = false;
-    if super::input::chips_enabled(b, r) {
+    if super::input::chips_enabled(b, r) && !(b.round.max_mode && b.game_rules().flow.max_mode_freezes_gauge) {
         b.chip_hud[side].window = true;
     } else {
         hide_chip_window(b, side);
@@ -287,9 +287,11 @@ fn phase_timer(b: &mut Battle, r: ObjectRef) {
     }
     if b.objects.get(r).phase_init == 0 {
         // sub_801DA48(2): the console's chip icons show, whichever navi
-        // this is.
-        for hud in &mut b.chip_hud {
-            hud.icons = true;
+        // this is (except OSS FINAL MATCH where chip HUD stays hidden).
+        if !(b.round.max_mode && b.game_rules().flow.max_mode_freezes_gauge) {
+            for hud in &mut b.chip_hud {
+                hud.icons = true;
+            }
         }
         b.objects.get_mut(r).timer = 10;
         let a = ai_mut(b, r);

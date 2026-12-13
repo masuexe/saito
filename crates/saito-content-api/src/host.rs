@@ -573,6 +573,11 @@ pub enum RulesHook {
     /// its party supports' turn flags start over, 0x02003B98). Its result
     /// is unused.
     FightStarted,
+    /// `max_mode_activated(side)`: Turn-16 MAX MODE / FINAL MATCH activated
+    /// (`B6XJ OV0 0x0206CF7E..0x0206D014`), each side, side 0 first, right
+    /// after `round.max_mode` is latched and stats/HP are reset. Its result
+    /// is unused.
+    MaxModeActivated,
     /// `custom_hold(side)`: a party battle's custom screen was asked for in
     /// the fight, each side, side 0 first (EXE5 DS's fighting state 0x24,
     /// 0x0208E1F8, before the reversions): the rules may act (EXE5 DS's
@@ -818,6 +823,7 @@ impl RulesHook {
             RulesHook::MicHeard => "mic_heard",
             RulesHook::FightTick => "fight_tick",
             RulesHook::FightStarted => "fight_started",
+            RulesHook::MaxModeActivated => "max_mode_activated",
             RulesHook::CustomHold => "custom_hold",
             RulesHook::OpponentChip => "opponent_chip",
             RulesHook::LowHp => "low_hp",
@@ -850,7 +856,7 @@ impl RulesHook {
         }
     }
 
-    pub const ALL: [RulesHook; 73] = [
+    pub const ALL: [RulesHook; 74] = [
         RulesHook::RoundSetup,
         RulesHook::RoundStart,
         RulesHook::TurnOpened,
@@ -892,6 +898,7 @@ impl RulesHook {
         RulesHook::MicHeard,
         RulesHook::FightTick,
         RulesHook::FightStarted,
+        RulesHook::MaxModeActivated,
         RulesHook::CustomHold,
         RulesHook::OpponentChip,
         RulesHook::LowHp,

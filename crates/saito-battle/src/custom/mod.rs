@@ -848,6 +848,13 @@ impl Battle {
         if self.late_turns() {
             return;
         }
+        if self.round.max_mode && self.game_rules().flow.max_mode_freezes_gauge {
+            self.gauge.value = 0;
+            self.gauge.enabled = false;
+            self.clear_flags(battle_flags::GAUGE_FULL | battle_flags::CUSTOM_REQUESTED);
+            self.hud_hidden.gauge = true;
+            return;
+        }
         self.gauge.value = 0;
         self.clear_flags(battle_flags::GAUGE_FULL | battle_flags::CUSTOM_REQUESTED);
         self.gauge.enabled = true;
