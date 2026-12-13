@@ -386,6 +386,12 @@ fn parse_handler(rom: &Rom, handler: u32, layout: RomLayout) -> (Vec<GfxAnim>, (
             } else {
                 pc += 2;
             }
+        } else if (h & 0xF800) == 0xE000 {
+            let mut imm = i32::from(h & 0x7FF) * 2;
+            if imm >= 0x800 {
+                imm -= 0x1000;
+            }
+            pc = pc.wrapping_add(4).wrapping_add_signed(imm);
         } else if (h & 0xFF00) == 0xBD00 || h == 0x4770 || h == 0x46F7 {
             break;
         } else {

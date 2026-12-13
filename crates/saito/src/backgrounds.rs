@@ -158,6 +158,47 @@ pub fn local_name(game: &str, background: &str) -> String {
     NAMES.with(|n| n.borrow().get(&(game.to_string(), background.to_string())).cloned()).unwrap_or_else(|| background.to_string())
 }
 
+/// The paired game whose shared battle backgrounds mirror `game` (`exe1` <-> `oss`), if any.
+pub fn shared_counterpart_game(game: &str) -> Option<&'static str> {
+    if game == exe1_compat::ROOT {
+        Some(oss_compat::ROOT)
+    } else if game == oss_compat::ROOT {
+        Some(exe1_compat::ROOT)
+    } else {
+        None
+    }
+}
+
+/// Whether `(bg_game, bg_name)` duplicates an EXE1/OSS scene that is already offered in the
+/// locally available background pool.
+///
+/// OSS shares EXE1's 17 battle backgrounds and adds its own exclusive `clock-comp`. When both
+/// titles' ROMs are locally available:
+/// - While playing OSS, keep OSS's own 18 backgrounds (so per-arena panel styles work) and hide
+///   the 17 duplicate `exe1` entries.
+/// - While playing any other game, keep EXE1's 17 backgrounds and hide the 17 duplicate `oss`
+///   entries so OSS contributes only its exclusive scene(s) (`clock-comp`).
+/// - When only one of the two titles is available locally, keep all of its backgrounds.
+pub fn is_redundant_in_pool(
+    content: &saito_battle::Content,
+    current_game: &str,
+    others: &saito_render::graphics::OtherBackgrounds,
+    bg_game: &str,
+    bg_name: &str,
+) -> bool {
+    let exe1 = exe1_compat::ROOT;
+    let oss = oss_compat::ROOT;
+    let available = |g: &str| current_game == g || others.game(g).is_some();
+    if !(available(exe1) && available(oss)) {
+        return false;
+    }
+    if current_game == oss {
+        bg_game == exe1 && content.background_handle(oss, bg_name).is_some()
+    } else {
+        bg_game == oss && content.background_handle(exe1, bg_name).is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

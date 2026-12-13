@@ -828,6 +828,12 @@ pub(crate) fn list_index_for_round_bg(content: &Content, game: &str, backgrounds
     backgrounds
         .iter()
         .position(|written| practice::pool_background_parts(content, game, written) == Some((target_game, target_name)))
+        .or_else(|| {
+            let counterpart = crate::backgrounds::shared_counterpart_game(target_game)?;
+            backgrounds
+                .iter()
+                .position(|written| practice::pool_background_parts(content, game, written) == Some((counterpart, target_name)))
+        })
         .map_or(0, |i| i + 1)
 }
 
@@ -930,10 +936,16 @@ fn resolve_background(content: &Content, others: &saito_render::graphics::OtherB
 }
 
 fn available_pool_backgrounds(content: &Content, others: &saito_render::graphics::OtherBackgrounds) -> Vec<BackgroundId> {
+    let game = content.game();
     let pool: Vec<BackgroundId> = content
         .pool_backgrounds()
         .into_iter()
-        .filter(|&id| content.is_own_background(id) || content.background_of(id).is_some_and(|(g, _)| others.game(g).is_some()))
+        .filter(|&id| {
+            content.background_of(id).is_some_and(|(g, name)| {
+                (content.is_own_background(id) || others.game(g).is_some())
+                    && !crate::backgrounds::is_redundant_in_pool(content, game, others, g, name)
+            })
+        })
         .collect();
     if !pool.is_empty() {
         return pool;
@@ -1680,5 +1692,34 @@ mod tests {
                 assert!(seen.contains(want), "{game} match-point pool never picked {want}");
             }
         }
+    }
+
+    #[test]
+    fn available_pool_deduplicates_exe1_and_oss_and_resolves_counterpart_selection() {
+        let dummy = || saito_render::graphics::OtherGame::new(Box::new(|| Ok(Default::default())));
+        let exe6 = saito_match::testing::exe6_content();
+        let mut both = saito_render::graphics::OtherBackgrounds::default();
+        for g in ["exe1", "oss", "exe6"] {
+            both.insert(g, dummy());
+        }
+        let pool = available_pool_backgrounds(&exe6, &both);
+        let oss_keys: Vec<&str> = pool
+            .iter()
+            .filter_map(|&id| exe6.background_of(id))
+            .filter(|&(g, _)| g == "oss")
+            .map(|(_, n)| n)
+            .collect();
+        let exe1_count = pool.iter().filter_map(|&id| exe6.background_of(id)).filter(|&(g, _)| g == "exe1").count();
+        assert_eq!(exe1_count, 17);
+        assert_eq!(oss_keys, vec!["clock-comp"]);
+
+        // A saved `oss:www-comp` still maps onto the visible `exe1:www-comp` picker entry.
+        let list: Vec<String> = pool
+            .iter()
+            .filter_map(|&id| saito_match::ids::background_name(&exe6, id).map(str::to_string))
+            .collect();
+        let idx = list_index_for_round_bg(&exe6, "exe6", &list, &RoundBg::Named("oss:www-comp".into()));
+        assert!(idx > 0);
+        assert_eq!(list[idx - 1], "exe1:www-comp");
     }
 }

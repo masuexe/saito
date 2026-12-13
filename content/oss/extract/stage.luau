@@ -100,6 +100,8 @@ local function animations(memory: BattleImage, id: number, bg: Bytes, base: numb
     return result
 end
 
+local MAX_BG_DIM = 32
+
 local function background(memory: BattleImage, id: number): Background
     local bg, base = background_image(memory, id)
     local at = 0x0207_C544 - memory.core_base + id * 12
@@ -108,23 +110,38 @@ local function background(memory: BattleImage, id: number): Background
     local map = memory.core:u32(at + 8) - base
     local pixels = assert(bg:lz77(gfx + bg:u32(gfx + 4)), "Invalid background tiles")
     local cells = assert(bg:lz77(map + 16), "Invalid background map")
-    -- The first of three 46 by 36 planes holds the tile numbers. School
-    -- Comp uses palette 6 throughout. Normalize to the single BG palette.
+    -- The first of three 46 by 36 planes holds the tile numbers. Crop to the
+    -- top-left 32 by 32 hardware BG1 screenblock so scrolling and widescreen
+    -- wrap cleanly without slicing repeating patterns or exposing padding cells.
+    -- School Comp uses palette 6 throughout; normalize to the single BG palette.
     local w, h = bg:u8(map), bg:u8(map + 1)
-    local slot = bit32.rshift(cells:u16(0), 12)
-    if slot ~= 0 then
-        local parts: { string } = {}
-        for i = 0, w * h - 1 do
-            table.insert(parts, string.format("%02x%02x", cells:u8(i * 2), bit32.band(cells:u8(i * 2 + 1), 15)))
+    local map_w, map_h = math.min(w, MAX_BG_DIM), math.min(h, MAX_BG_DIM)
+    local slot = 0
+    for y = 0, map_h - 1 do
+        for x = 0, map_w - 1 do
+            local p = bit32.rshift(cells:u16((y * w + x) * 2), 12)
+            if p > 0 and slot == 0 then
+                slot = p
+            end
         end
-        cells = bytes.hex(table.concat(parts))
     end
+    local parts: { string } = {}
+    for y = 0, map_h - 1 do
+        for x = 0, map_w - 1 do
+            local m = cells:u16((y * w + x) * 2)
+            if slot > 0 and bit32.rshift(m, 12) == slot then
+                m = bit32.band(m, 0x0FFF)
+            end
+            table.insert(parts, string.format("%02x%02x", bit32.band(m, 0xFF), bit32.rshift(m, 8)))
+        end
+    end
+    local cropped = bytes.hex(table.concat(parts))
     return {
         field = if id == 0 then nil else stage.field(memory, id),
         scroll = motions[id].scroll,
         anims = animations(memory, id, bg, base),
         tiles = gba.tiles(pixels, 0, bg:u32(gfx) * 4), first_tile = bg:u32(gfx + 8) // 32,
-        map = gba.map(cells, 0, w * h), map_width = w, map_height = h,
+        map = gba.map(cropped, 0, map_w * map_h), map_width = map_w, map_height = map_h,
         palette = colors.masked(gba.palette(bg, pal + 4 + 32 * slot)),
     }
 end

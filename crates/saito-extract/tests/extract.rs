@@ -36,7 +36,25 @@ fn full_sets_pass_the_content_audit() {
             );
             let own = c.game_pool_backgrounds();
             assert_eq!(own.len(), if game == "oss" { 18 } else { 17 });
-            assert!(own.into_iter().all(|id| view.panel_style(c, id).is_some()));
+            for &id in &own {
+                assert!(view.panel_style(c, id).is_some());
+                let (_, name) = c.background_of(id).unwrap();
+                let bg = view.background(c, id).unwrap_or_else(|| panic!("{game}/{name}: missing background"));
+                assert_eq!((bg.map_width, bg.map_height), (32, 32), "{game}/{name}: must crop 46x36 map to 32x32 screenblock");
+                assert_eq!(bg.map.len(), 32 * 32, "{game}/{name}: map len mismatch");
+                assert!(bg.map.iter().all(|e| e.palette == 0), "{game}/{name}: map entries must normalize to palette 0");
+            }
+            let bg_by_name = |name: &str| view.background(c, c.background_handle(&game, name).unwrap()).unwrap();
+            assert_eq!(bg_by_name("internet").scroll, (-8, -4), "{game}/internet scroll");
+            assert_eq!(bg_by_name("www-comp").scroll, (-8, 0), "{game}/www-comp scroll");
+            assert_eq!(bg_by_name("rocket-comp").scroll, (-32, 0), "{game}/rocket-comp scroll");
+            assert_eq!(bg_by_name("waterworks-comp").scroll, (0, -4), "{game}/waterworks-comp scroll");
+            assert_eq!(bg_by_name("waterworks-comp").anims.len(), 1, "{game}/waterworks-comp installs one non-conflicting anim");
+            if game == "oss" {
+                let clock = bg_by_name("clock-comp");
+                assert_eq!(clock.scroll, (-8, -4), "oss/clock-comp scroll");
+                assert_eq!(clock.anims.len(), 5, "oss/clock-comp anim count");
+            }
         }
         if game == "exe2" {
             assert_eq!(loaded.graphics.hud.hp_palettes[0][1], 0x7fff, "EXE2 HUD text ink (index 1) must be white");
@@ -176,4 +194,38 @@ fn exe3_pa_colors_waiting_and_pause_extract() {
 
     let zh = (*loaded.graphics).clone().for_language("zh-Hans");
     assert!(zh.hud.letters.words.waiting.is_some(), "EXE3 zh-Hans keeps waiting label letters for '改装中…'");
+}
+
+#[test]
+#[ignore = "requires the original ROMs: $SAITO_ROMS (EXE1 GBA + OSS NDS)"]
+fn exe1_and_oss_backgrounds_crop_to_32x32_and_scroll_accurately() {
+    use saito_frontend::game::Game;
+    for game in ["exe1", "oss"] {
+        let loaded = Game::load(&roms(), Some(&content()), game, &[]).unwrap_or_else(|e| panic!("{game}: {e}\n{}", e.report));
+        assert!(!loaded.report.has_errors(), "{game}: {}", loaded.report);
+        let graphics = loaded.graphics(saito_content::locale::OWN).unwrap().game_graphics();
+        let view = graphics.view();
+        let c = &loaded.content;
+        let own = c.game_pool_backgrounds();
+        assert_eq!(own.len(), if game == "oss" { 18 } else { 17 });
+        for &id in &own {
+            let (_, name) = c.background_of(id).unwrap();
+            let bg = view.background(c, id).unwrap_or_else(|| panic!("{game}/{name}: missing background"));
+            assert_eq!((bg.map_width, bg.map_height), (32, 32), "{game}/{name}: must crop 46x36 map to 32x32 screenblock");
+            assert_eq!(bg.map.len(), 32 * 32, "{game}/{name}: map len mismatch");
+            assert!(bg.map.iter().all(|e| e.palette == 0), "{game}/{name}: map entries must normalize to palette 0");
+            assert!(view.panel_style(c, id).is_some(), "{game}/{name}: missing panel style");
+        }
+        let bg_by_name = |name: &str| view.background(c, c.background_handle(game, name).unwrap()).unwrap();
+        assert_eq!(bg_by_name("internet").scroll, (-8, -4), "{game}/internet scroll");
+        assert_eq!(bg_by_name("www-comp").scroll, (-8, 0), "{game}/www-comp scroll");
+        assert_eq!(bg_by_name("rocket-comp").scroll, (-32, 0), "{game}/rocket-comp scroll");
+        assert_eq!(bg_by_name("waterworks-comp").scroll, (0, -4), "{game}/waterworks-comp scroll");
+        assert_eq!(bg_by_name("waterworks-comp").anims.len(), 1, "{game}/waterworks-comp installs one non-conflicting anim");
+        if game == "oss" {
+            let clock = bg_by_name("clock-comp");
+            assert_eq!(clock.scroll, (-8, -4), "oss/clock-comp scroll");
+            assert_eq!(clock.anims.len(), 5, "oss/clock-comp anim count");
+        }
+    }
 }
