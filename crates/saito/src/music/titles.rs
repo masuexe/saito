@@ -68,19 +68,31 @@ fn exe1_title(song: &str, lang: &str) -> Option<&'static str> {
     })
 }
 
-// Shared compositions use their localized track titles. The DS-only
-// additions use the sequence symbols or a short description of the cue.
+// Star Force Legacy Collection music player (RR1/2/3 original albums).
+// Keep the existing keys for saved music selections. "opening" is the
+// Star Force title theme, distinct from the OSS title screen.
 fn oss_title(song: &str, lang: &str) -> Option<&'static str> {
     Some(match song {
-        "title-screen" => pick(lang, "Operate Shooting Star", "オペレート シューティングスター", "Operate Shooting Star", "오퍼레이트 슈팅 스타"),
-        "opening" => pick(lang, "Opening", "オープニング", "开场", "오프닝"),
-        "jingle-22" => pick(lang, "Jingle 22", "ジングル 22", "短曲 22", "징글 22"),
-        "ss-waxa" => "WAXA",
-        "ss-kando" => pick(lang, "Moving Moment", "感動", "感动", "감동"),
-        "ss-boss-intro" => pick(lang, "Before the Boss", "ボス戦前", "首领战前", "보스전 직전"),
-        "ss-secret" => pick(lang, "Secret", "隠し曲", "隐藏曲", "숨겨진 곡"),
-        "ss-battle" => pick(lang, "Star Force Battle", "流星のロックマン バトル", "流星洛克人 · 战斗", "유성의 록맨 배틀"),
-        "ss-boss" => pick(lang, "Star Force Boss", "流星のロックマン ボス戦", "流星洛克人 · 首领战", "유성의 록맨 보스전"),
+        "title-screen" => pick(
+            lang,
+            "Theme of MEGA MAN BATTLE NETWORK -OSS Ver.-",
+            "Theme of ROCKMAN EXE -OSS Ver.-",
+            "Theme of ROCKMAN EXE -OSS Ver.-",
+            "Theme of ROCKMAN EXE -OSS Ver.-",
+        ),
+        "opening" => pick(lang, "Shooting Star (SF1 Version)", "Shooting Star (Ver. RR1)", "Shooting Star (Ver. RR1)", "Shooting Star (Ver. RR1)"),
+        "ss-waxa" => pick(lang, "Protectors of Peace", "平和を守る者たち", "和平的守护者们", "평화를 지키는 자들"),
+        "ss-kando" => "Moving Scene",
+        "ss-boss-intro" => pick(lang, "Battle Prelude (SF3 Version)", "戦いの序曲 (Ver. RR3)", "战斗的序曲 (Ver. RR3)", "전투의 서곡 (Ver. RR3)"),
+        "ss-secret" => pick(lang, "Space!?", "宇宙!?", "宇宙？！", "우주!?"),
+        "ss-battle" => pick(lang, "Ride On (SF1 Version)", "Ride On (Ver. RR1)", "Ride On (Ver. RR1)", "Ride On (Ver. RR1)"),
+        "ss-boss" => pick(lang, "Wave Battle (SF2 Version)", "Wave Battle (Ver. RR2)", "Wave Battle (Ver. RR2)", "Wave Battle (Ver. RR2)"),
+        "ss-network" => pick(lang, "Network", "ネットワーク", "网络", "네트워크"),
+        "ss-sky-high" => pick(lang, "Sky-Hi Coliseum", "スカイハイコロシアム", "天空竞技场", "스카이하이 콜로세움"),
+        "ss-sky-wave" => pick(lang, "Sky Wave", "スカイウェーブ", "天空电波", "스카이 웨이브"),
+        "ss-sky-high-winner" => pick(lang, "Winner of Sky-Hi", "Winner Of Skyhigh", "Winner Of Skyhigh", "Winner Of Skyhigh"),
+        "ss-fm-ian" => pick(lang, "FM-ian Theme", "FM星人のテーマ", "FM星人主题曲", "FM 성인의 테마"),
+        "ss-last-boss" => pick(lang, "Battle Against the Divine", "神との対峙", "直面神明", "신과의 대치"),
         _ => return exe1_title(song, lang),
     })
 }

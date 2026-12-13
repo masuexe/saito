@@ -19,6 +19,42 @@ use m4a::bank::{
 };
 use std::collections::{BTreeMap, HashMap};
 
+/// Bring selected SSEQ tracks into a game's sound ID space. SBNK and SWAR
+/// indices are local to each archive. The SWAR slots inside notes stay local
+/// to their instrument bank and must not move.
+pub(crate) fn add_sequences(
+    bank: &mut sdat::SoundBank,
+    mut extra: sdat::SoundBank,
+    first: u16,
+    sequences: &[u16],
+) -> Result<(), crate::Error> {
+    let shifted = |id: u16, base: usize| {
+        u16::try_from(base + usize::from(id)).map_err(|_| crate::Error("SDAT index overflow".into()))
+    };
+    for &seq in sequences {
+        let id = shifted(seq, first.into())?;
+        if bank.streams.contains_key(&id) || bank.song(sdat::SongId(id)).is_some() {
+            return Err(crate::Error(format!("SDAT sound ID {id} already in use")));
+        }
+        let mut song = extra.songs.get_mut(usize::from(seq)).and_then(Option::take)
+            .ok_or_else(|| crate::Error(format!("missing extra SDAT sequence {seq}")))?;
+        song.bank = shifted(song.bank, bank.banks.len())?;
+        let index = usize::from(id);
+        if index >= bank.songs.len() {
+            bank.songs.resize(index + 1, None);
+        }
+        bank.songs[index] = Some(song);
+    }
+    for instruments in extra.banks.iter_mut().flatten() {
+        for wave in instruments.wave_arcs.iter_mut().flatten() {
+            *wave = shifted(*wave, bank.wave_arcs.len())?;
+        }
+    }
+    bank.banks.extend(extra.banks);
+    bank.wave_arcs.extend(extra.wave_arcs);
+    Ok(())
+}
+
 /// The songs each version of a game has its own of: the base version's
 /// name (the bank's own songs are its), and each other version's songs that
 /// play otherwise than the bank's at the same number, or that only it has,

@@ -437,6 +437,8 @@ export type Sound = {
     from: Rom,
     -- A main DS sound bank. Named IDs from ssar_from onward refer to SEQARC[0].
     sdat: string?,
+    -- Named music IDs from first up to ssar_from use sequence (id - first) in this archive.
+    extra_sdat: { path: string, first: number }?,
     ssar_from: number?,
     base_version: string?,
     versions: { { name: string, from: Rom } }?,

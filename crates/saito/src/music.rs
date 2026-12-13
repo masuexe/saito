@@ -228,6 +228,7 @@ pub fn parse_track_key(key: &str) -> Option<(&str, &str)> {
 /// battle rotation or menu BGM).
 pub fn is_known_non_looping(game: &str, song: &str) -> bool {
     if game == oss_compat::ROOT {
+        // Keep the removed machine sound ineligible in older settings.
         return matches!(song, "transmission" | "game-over" | "jingle-22");
     }
     if let Some(ds) = saito_extract::EXE5DS_BGM_TRACKS.iter().find(|t| t.key == song) {
@@ -1122,6 +1123,22 @@ mod tests {
         let own_gba = five.loaded.game.index.number(saito_content_api::AssetKind::Sound, "virus-battle").unwrap();
         assert_eq!(play_once(&Music::Background), (Some(own_gba), None), "GBA Virus Battle when prefer_ds_music=false");
         set_prefer_ds_music(prev);
+    }
+
+    #[test]
+    fn oss_star_force_tracks_use_collection_titles_in_both_menus() {
+        for (lang, battle, boss, last) in [
+            ("zh-Hans", "Ride On (Ver. RR1)", "Wave Battle (Ver. RR2)", "直面神明"),
+            ("ja", "Ride On (Ver. RR1)", "Wave Battle (Ver. RR2)", "神との対峙"),
+            ("en", "Ride On (SF1 Version)", "Wave Battle (SF2 Version)", "Battle Against the Divine"),
+        ] {
+            crate::shell::Shell::read_game_names(&["oss"], lang);
+            for (song, expected) in [("ss-battle", battle), ("ss-boss", boss), ("ss-last-boss", last)] {
+                assert_eq!(track_title("oss", song), expected);
+                assert_eq!(name(&Music::Theme { game: "oss".into(), song: song.into() }, ""), format!("OSS {expected}"));
+            }
+        }
+        assert!(!is_eligible_loop_key("oss/jingle-22"));
     }
 
     /// Full BGM catalog, loop filtering (short jingles preview-only), localization, and per-round

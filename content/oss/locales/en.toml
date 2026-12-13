@@ -4,8 +4,11 @@ language = "en"
 name = "OSS"
 
 [battle_themes]
-ss-battle = "Mega Man Star Force - Battle"
-ss-boss = "Mega Man Star Force - Boss"
+ss-battle = "Ride On (SF1 Version)"
+ss-boss = "Wave Battle (SF2 Version)"
+ss-sky-high = "Sky-Hi Coliseum"
+ss-sky-wave = "Sky Wave"
+ss-last-boss = "Battle Against the Divine"
 operation = "Operation!"
 net-battle = "Net Battle"
 final-battle = "VS. LifeVirus"

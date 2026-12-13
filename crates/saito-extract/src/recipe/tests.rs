@@ -51,6 +51,30 @@ fn model_of(body: &str) -> Result<model::Extracted, String> {
 }
 
 #[test]
+fn extra_sdat_keeps_sparse_sequence_and_sample_references() {
+    use sdat::{InstrumentBank, Song, SongId, SoundBank, Wave, WaveArchive};
+    let archive = |sample| SoundBank {
+        songs: vec![Some(Song {
+            data: vec![0xff].into(), archive_entry: None, bank: 0, volume: 100,
+            channel_priority: 0, player_priority: 0, player: 0,
+        })],
+        banks: vec![Some(InstrumentBank { wave_arcs: [None, Some(0), None, None], instruments: vec![] })],
+        wave_arcs: vec![Some(WaveArchive { waves: vec![Wave { samples: vec![sample], ..Wave::default() }] })],
+        ..SoundBank::default()
+    };
+    let mut main = archive(11);
+    let mut extra = archive(22);
+    extra.songs.extend([None, extra.songs[0].clone()]);
+    crate::sound::add_sequences(&mut main, extra, 60, &[0, 2]).unwrap();
+    assert!(main.song(SongId(61)).is_none());
+    for (id, sample) in [(0, 11), (60, 22), (62, 22)] {
+        let bank = main.bank(main.song(SongId(id)).unwrap().bank).unwrap();
+        assert_eq!(main.wave(bank, 1, 0).unwrap().samples, [sample]);
+    }
+    assert!(crate::sound::add_sequences(&mut main, archive(33), 60, &[0]).is_err());
+}
+
+#[test]
 fn the_primitives_read_the_rom_and_check_their_bounds() {
     // A pointer at 0x08000100 to a palette and two tiles at 0x08000200; a map at 0x08000300.
     let mut tiles = vec![0u8; 64];

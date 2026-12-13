@@ -40,10 +40,16 @@ pub(crate) struct Extracted {
 /// (§3.8).
 pub(crate) struct SoundPlan {
     pub sdat: Option<String>,
+    pub extra_sdat: Option<ExtraSdat>,
     pub ssar_from: Option<u16>,
     pub from: (String, Arc<Rom>),
     pub base_version: String,
     pub versions: Vec<(String, (String, Arc<Rom>))>,
+}
+
+pub(crate) struct ExtraSdat {
+    pub path: String,
+    pub first: u16,
 }
 
 /// What a value is, for messages.
@@ -418,6 +424,18 @@ fn sound_plan(v: &Value, path: &str) -> R<SoundPlan> {
     let from = f.take("from")?.map(|(v, p)| rom(&v, &p)).transpose()?.ok_or_else(|| format!("{path}.from: missing"))?;
     let sdat = f.take("sdat")?.map(|(v, p)| string(&v, &p)).transpose()?;
     let ssar_from = f.take("ssar_from")?.map(|(v, p)| int::<u16>(&v, &p)).transpose()?;
+    let mut extra_sdat = None;
+    f.opt("extra_sdat", &mut extra_sdat, |v, p| {
+        let mut fields = Fields::new(v, p)?;
+        let (file, file_path) = fields.take("path")?.ok_or_else(|| format!("{p}.path: missing"))?;
+        let (first, first_path) = fields.take("first")?.ok_or_else(|| format!("{p}.first: missing"))?;
+        fields.finish()?;
+        let first = int::<u16>(&first, &first_path)?;
+        if sdat.is_none() || first == 0 || ssar_from.is_some_and(|limit| first >= limit) {
+            return Err(format!("{p}: needs a main SDAT and a positive start before any SSAR effects"));
+        }
+        Ok(ExtraSdat { path: string(&file, &file_path)?, first })
+    })?;
     let mut base_version = String::new();
     f.set("base_version", &mut base_version, string)?;
     let mut versions = Vec::new();
@@ -440,7 +458,7 @@ fn sound_plan(v: &Value, path: &str) -> R<SoundPlan> {
     if ssar_from.is_some() && sdat.is_none() {
         return Err(format!("{path}.ssar_from: needs an SDAT path"));
     }
-    Ok(SoundPlan { from, base_version, versions, sdat, ssar_from })
+    Ok(SoundPlan { from, base_version, versions, sdat, extra_sdat, ssar_from })
 }
 
 /// The graphics.
