@@ -22,11 +22,13 @@ local arrow = new.kind {
                 return
             end
             me.sprite:load(ARROW)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(0)
             me.visible = true
-            me:setup_collision(collision.attack, collision.ally_and_obstacle, 0)
+            me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
             me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
             -- Atk22 runs the first countdown tick during init.
             me.timer = STEP - 1
             me:set_lifecycle("update")
@@ -52,11 +54,16 @@ local arrow = new.kind {
             me.pos = Vec3.new(cx, cy, me.pos.z)
         end
         c:present()
+        field.highlight(me.panel_x, me.panel_y)
         me.sprite:step()
     end,
 }
 
 local function pose(me: Object, anim: number)
+    local old = me.related1
+    if old then
+        old:free()
+    end
     me:set_animation(17 + anim)
     attachment.attach(obj_attachment.kind, me, BOW, "related", { anim = anim })
 end

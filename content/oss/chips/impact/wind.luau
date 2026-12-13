@@ -28,6 +28,7 @@ local vortex = new.kind {
             end
             me:set_coordinates_from_panel()
             me.sprite:load(VORTEX)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(0)
             me.sprite:set_flip(1 - me.alliance)
             me.visible = true
@@ -52,16 +53,21 @@ local vortex = new.kind {
         end
         if me.timer % s.interval == 0 then
             s.hit = false
-            me:setup_collision(collision.attack, collision.ally_and_obstacle, 0)
+            me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
             me.collision:set_hit_effect(sparks.plain)
         end
         if not s.hit then
             me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
         end
     end,
 }
 
 local function pose(me: Object, anim: number)
+    local old = me.related1
+    if old then
+        old:free()
+    end
     me:set_animation(23 + anim)
     attachment.attach(obj_attachment.kind, me, ARM, "related", { anim = anim })
 end

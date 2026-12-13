@@ -70,7 +70,7 @@ fn elemental_navis_hit_once_and_fireman_only_burns_the_casting_row() {
                     visible,
                     match family {
                         "woodman" => 331,
-                        "fireman" => 277,
+                        "fireman" => 234,
                         "elecman" => 176,
                         _ => 248,
                     }

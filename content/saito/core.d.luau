@@ -1266,7 +1266,7 @@ declare battle: {
     -- the field, with `sound` on every 16th frame of a console's own frame
     -- counter; on `side`'s console only, or on both. Call it every tick the
     -- warning shows.
-    warn: (sound: Sound, at: Vec3?, side: number?) -> (),
+    warn: (sound: Sound?, at: Vec3?, side: number?) -> (),
     -- `sub_801DC7C`: every console's HUD (or the spec's `console`'s) numbers
     -- `object`'s HP under it (drawn only; one of four places, none when they
     -- are taken), rolling to it as it changes, until its HP is 0 or

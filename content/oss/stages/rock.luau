@@ -26,6 +26,7 @@ kind = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(ROCK)
+            me.sprite.shadow = "ground"
             me.sprite:set_animation(0)
             me.visible = true
             battle.play_sound(RISE)

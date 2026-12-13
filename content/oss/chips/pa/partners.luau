@@ -38,6 +38,7 @@ local function companion(id: string, body: SpriteAsset, stars: boolean): Kind
         update = function(me: Object)
             if me.lifecycle == "init" then
                 me.sprite:load(body)
+                me.sprite.shadow = "ground"
                 me.sprite:set_flip(if stars then me.alliance else 1 - me.alliance)
                 me.sprite:set_animation(if stars then 2 else 1)
                 offset(me, -1)

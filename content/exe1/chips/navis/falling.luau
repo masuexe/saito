@@ -21,6 +21,7 @@ local die = new.kind {
         local s = me.state :: Die
         if me.lifecycle == "init" then
             me.sprite:load(DICE)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(0)
             me.visible = true
             scene.height(me, 0x40_0000)
@@ -71,7 +72,7 @@ local number = scene.actor {
             me.sprite:set_animation(0)
         elseif t == 55 then
             me.sprite:set_animation(3)
-            scene.fx(me, CHARGE, me.panel_x, me.panel_y)
+            scene.fx(me, CHARGE, me.panel_x, me.panel_y, 0, 1 - me.alliance)
             battle.play_sound(CAST)
         elseif t == 60 then
             local target = panels.front(me.alliance)
@@ -99,6 +100,7 @@ local fragment = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(BOULDER)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(1 + bit32.band(battle.rng(), 3))
             me.visible = true
             me:set_lifecycle("update")
@@ -123,6 +125,7 @@ local boulder = new.kind {
             me.sprite:load(BOULDER)
             me.sprite:set_animation(0)
             me.sprite.shadow = "ground"
+            scene.height(me, 0x50_0000)
             me.visible = true
             me.timer = 0
             me:set_lifecycle("update")
@@ -197,6 +200,8 @@ local stone = scene.actor {
         elseif f == 101 then
             battle.shake_camera(2, 30)
             battle.play_sound(SLAM)
+        elseif f == 160 then
+            -- Act1E_StoneMan (0x08061DC2..0x08061DDE): waits 60f after stomp before spawning boulders.
             rain(me, tier)
         end
     end,

@@ -21,6 +21,7 @@ return function(apply: (Object, Object) -> ()): (Object) -> ()
             me.timer += 1
             if me.timer == PRE_FLASH then
                 me.sprite:load(FLASH)
+                me.sprite.shadow = "with_sprite"
                 me.sprite:set_flip(me.alliance)
                 me.sprite:set_animation(0)
                 me.pos = user.pos

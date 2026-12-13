@@ -79,10 +79,11 @@ local boulder = new.kind {
             me.sprite:set_animation(1)
         elseif t == UNFOLD then
             me.sprite:load(BOULDER)
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite.palette = tier
             me.sprite:set_animation(4)
-        elseif t == LAND + 90 then
+        elseif t == LAND + 1 then
             battle.effect(p, PUFF, me.alliance)
             me:free()
         else

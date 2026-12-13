@@ -8,6 +8,8 @@ local slot = require("./slot")
 local slide = require("./slide")
 local deploy = require("./drone")
 local effects = require("../../lib/effects")
+local strike = require("../../lib/strike")
+local collision = require("../../rules/collision")
 
 local BOMB, CANDLE, IDOL, RELAY = 1, 2, 3, 4
 local SHEETS = { asset.sprite("time-bomb"), asset.sprite("candle"), asset.sprite("anubis"), asset.sprite("remobit") }
@@ -18,6 +20,7 @@ local BOOM = asset.sound("hit-bomb")
 local COUNT = asset.sound("bomb-count")
 local ALARM = asset.sound("bomb-alarm")
 local SMALL = new.effect { id = "field/bomb-pop", sprite = asset.sprite("bomb-blast"), anim = 0, palette = 0, steps = 29 }
+local RELAY_SPARK = new.effect { id = "field/relay-spark", sprite = asset.sprite("remobit"), anim = 5, palette = 0, steps = 12 }
 
 local function explode(me: Object)
     wave(me, me.panel_x, me.damage)
@@ -38,6 +41,7 @@ local fumes = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(PUFF)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(0)
             me.visible = true
             me.timer = 16
@@ -64,6 +68,16 @@ local function poison(me: Object, t: number)
     end
 end
 
+local function overlaps_actor(me: Object): boolean
+    for side = 0, 1 do
+        local p = battle.player(side)
+        if p and p.active and p.hp > 0 and p.panel_x == me.panel_x and p.panel_y == me.panel_y then
+            return true
+        end
+    end
+    return false
+end
+
 type State = SlideState & { which: number, tier: number }
 local function land(me: Object, s: State)
     if not slot.arm(me, HP[s.which][s.tier]) then
@@ -71,12 +85,18 @@ local function land(me: Object, s: State)
     end
     me.timer = 0
     if s.which == BOMB then
+        if overlaps_actor(me) then
+            strike.panel(me, me.panel_x, me.panel_y, 0, 0, 0, collision.punch)
+            remove(me)
+            return
+        end
         me.sprite:set_animation(1)
         battle.play_sound(COUNT)
     elseif s.which == RELAY or s.which == IDOL then
         battle.play_sound(LAND)
         battle.shake_camera(2, 30)
         if s.which == RELAY then
+            battle.effect(me.pos, RELAY_SPARK, 1 - me.alliance)
             deploy(me, s.tier)
         end
     end
@@ -95,12 +115,15 @@ local summon = new.kind {
         if me.lifecycle == "init" then
             me:set_coordinates_from_panel()
             me.sprite:load(SHEETS[s.which])
-            me.sprite:set_flip(me.alliance)
+            me.sprite.shadow = "ground"
+            me.sprite:set_flip(if s.which == RELAY or s.which == IDOL then 1 - me.alliance elseif s.which == CANDLE then 0 else me.alliance)
             me.sprite:set_animation(if s.which == RELAY then 4 else 0)
             me.visible = true
             if s.which == RELAY or s.which == IDOL then
                 me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)
-                me.sprite.shadow = "ground"
+                if s.which == RELAY then
+                    me.sprite.palette = 2 * (s.tier - 1)
+                end
             elseif s.which == CANDLE then
                 me.sprite.palette = s.tier - 1
             end
@@ -123,6 +146,11 @@ local summon = new.kind {
         me.timer += 1
         local t = me.timer
         if s.which == BOMB then
+            if overlaps_actor(me) then
+                strike.panel(me, me.panel_x, me.panel_y, 0, 0, 0, collision.punch)
+                remove(me)
+                return
+            end
             slide.push(me, s)
         end
         if t > 3000 or not field.solid(me.panel_x, me.panel_y)

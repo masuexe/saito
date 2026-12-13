@@ -130,9 +130,9 @@ function scene.spawn(kind: Kind, parent: Object, x: number, y: number): Object?
     return o
 end
 
-function scene.fx(me: Object, fx: Effect, x: number, y: number, z: number?): Object?
+function scene.fx(me: Object, fx: Effect, x: number, y: number, z: number?, flip: number?): Object?
     local cx, cy = field.center(x, y)
-    local o = battle.effect(Vec3.new(cx, cy, z or 0), fx, me.alliance)
+    local o = battle.effect(Vec3.new(cx, cy, z or 0), fx, if flip ~= nil then flip else me.alliance)
     if o then
         o.run_while_dimmed = true
     end

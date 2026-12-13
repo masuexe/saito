@@ -5,8 +5,11 @@ local SOUND = asset.sound("iron-body")
 local iron = {}
 
 function iron.apply(user: Object)
+    -- Act00_SetIronBody (0x080574A8) calls 0x080575FC first: clear Stealth/Barrier and restore visibility.
+    stealth.clear_all(user)
     battle.navi(user.alliance).iron_ticks = 1800
     user:set_status("iron_body", true)
+    user.sprite.palette = 3 + 4 * user.alliance
     user.ticked = true
     battle.play_sound(SOUND)
 end

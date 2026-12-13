@@ -55,7 +55,7 @@ local ratton = new.kind {
             s.next_x = me.panel_x + me.facing
             local speed = if s.tier == 2 then 0x03_8000 else 0x02_8000
             me.vel = Vec3.new(me.facing * speed, 0, 0)
-            me:setup_collision(collision.attack_object, collision.player_target, 0)
+            me:setup_collision(collision.attack_object, collision.player_target, 2)
             me.collision:present()
             me:set_lifecycle("update")
             return

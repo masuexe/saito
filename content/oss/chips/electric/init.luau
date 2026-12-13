@@ -13,29 +13,23 @@ local RING = { { 1, 0 }, { 1, -1 }, { 0, -1 }, { -1, -1 }, { -1, 0 }, { -1, 1 },
 
 type Shot = { tier: number, orbit: boolean, steps: number, tx: number, ty: number }
 
-local function seek(me: Object, s: Shot): boolean
-    local enemy = battle.player(1 - me.alliance)
-    if not enemy or not enemy.active then
-        return false
-    end
+local function advance_straight(me: Object, s: Shot): boolean
     local tx, ty = field.center(s.tx, s.ty)
     local speed = SPEED[s.tier]
     local dx = math.clamp(tx - me.pos.x, -speed, speed)
-    local dy = math.clamp(ty - me.pos.y, -speed, speed)
-    me.pos = Vec3.new(me.pos.x + dx, me.pos.y + dy, 0)
+    me.pos = Vec3.new(me.pos.x + dx, me.pos.y, 0x0E_0000)
     me:set_panel_from_coordinates()
-    if me.pos.x == tx and me.pos.y == ty then
-        if s.steps >= 14 then
+    if me.pos.x == tx then
+        if not field.valid(me.panel_x, me.panel_y) then
             return false
         end
-        s.steps += 1
-        if s.ty ~= enemy.panel_y then
-            s.ty += math.sign(enemy.panel_y - s.ty)
-        else
-            s.tx += math.sign(enemy.panel_x - s.tx)
+        s.steps -= 1
+        if s.steps == 0 then
+            return false
         end
+        s.tx = me.panel_x + me.facing
     end
-    if me.timer % 15 == 0 then
+    if me.timer > 0 and me.timer % 15 == 0 then
         battle.play_sound(SOUND)
     end
     return true
@@ -75,14 +69,18 @@ local ball = new.kind {
                 return
             end
             me:set_coordinates_from_panel()
+            if not s.orbit then
+                me.pos = Vec3.new(me.pos.x, me.pos.y, 0x0E_0000)
+            end
             me.sprite:load(ORB)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(0)
             me.visible = true
             me.element = 3
-            me:setup_collision(collision.attack, collision.ally_and_obstacle, 0)
+            me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
             me.collision:set_hit_effect(sparks.elec)
-            me.timer = 0
+            me.timer = if s.orbit then 0 else 1
             me:set_lifecycle("update")
         else
             if me.visible then
@@ -98,7 +96,7 @@ local ball = new.kind {
             me.timer += 1
             me.sprite:step()
         end
-        local active = if s.orbit then orbit(me, s) else seek(me, s)
+        local active = if s.orbit then orbit(me, s) else advance_straight(me, s)
         if not active then
             me:destroy()
             return
@@ -106,6 +104,7 @@ local ball = new.kind {
         if me.visible then
             me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
             me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
         end
     end,
 }
@@ -122,7 +121,9 @@ local function spawn(me: Object, tier: number, ring: boolean): Object?
         o:set_damage_word(strike.power(me))
         o.related1 = me
         local s = o.state :: Shot
-        s.tier, s.orbit, s.tx, s.ty = tier, ring, x, y
+        s.tier, s.orbit = tier, ring
+        s.steps = if ring then 0 else tier + 1
+        s.tx, s.ty = if ring then x else x + me.facing, y
     end
     return o
 end
@@ -152,9 +153,9 @@ local function electric(id: string, codes: { string }, tier: number, ring: boole
                         me.related1 = nil
                         me:exit_attack()
                     end
-                elseif s.timer == 2 then
+                elseif s.timer == 3 then
                     spawn(me, tier, false)
-                elseif s.timer == 62 then
+                elseif s.timer == 63 then
                     me:exit_attack()
                 end
             end,

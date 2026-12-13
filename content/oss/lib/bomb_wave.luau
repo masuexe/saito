@@ -12,6 +12,7 @@ local wave = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(BLAST)
+            me.sprite.shadow = "with_sprite"
             me.visible = true
             me.timer = 0
             me:set_lifecycle("update")

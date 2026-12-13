@@ -6,8 +6,8 @@ local ZAP = asset.sound("remobit")
 local CRACK = asset.sound("panel-crack")
 local BOLT = new.effect { id = "field/bolt", sprite = SPRITE, anim = 2, palette = 0, steps = 12 }
 local SPEED = { 0x4CCC, 0x8000, 0xB333 }
-local SWEEP = { { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 0 }, { 0, -1 } }
-local PERIMETER = { { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 } }
+local SWEEP = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, -1 } }
+local PERIMETER = { { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 0 } }
 
 type State = { tier: number, leg: number, dx: number, dy: number, tx: number, ty: number }
 
@@ -66,7 +66,7 @@ local function lightning(me: Object, s: State)
     if not panel or panel.alliance == me.alliance or not field.solid(x, y) then
         return
     end
-    battle.effect(me.pos, BOLT, 1 - me.alliance, 2 * (s.tier - 1))
+    battle.effect(me.pos, BOLT, 1 - me.alliance, 0)
     battle.play_sound(ZAP)
     if strike.occupied(x, y) then
         strike.panel(me, x, y, me.damage, 3, 2)
@@ -103,8 +103,8 @@ local drone = new.kind {
         if me.action == 0 then
             me.pos = Vec3.new(me.pos.x, me.pos.y, me.pos.z - 0x10000)
             if me.pos.z == 0 then
-                me:set_action(4)
-                next_tile(me, s)
+                me:set_action(8)
+                me.timer = 30
             end
         elseif me.action == 4 then
             local tx, ty = field.center(s.tx, s.ty)
@@ -116,7 +116,6 @@ local drone = new.kind {
                 me.panel_x, me.panel_y = s.tx, s.ty
                 me:set_action(8)
                 me.timer = 30
-                me.sprite:set_animation(1)
             end
         else
             me.timer -= 1
@@ -125,10 +124,8 @@ local drone = new.kind {
                     lightning(me, s)
                     me:set_action(12)
                     me.timer = 30
-                    me.sprite:set_animation(3)
                 else
                     me:set_action(4)
-                    me.sprite:set_animation(0)
                     next_tile(me, s)
                 end
             end

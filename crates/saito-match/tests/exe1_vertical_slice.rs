@@ -391,7 +391,7 @@ fn exe1_armor_damage_matrix_and_permanent_steal() {
         let p1 = b.player(1).unwrap();
         let pre_hp = b.objects.get(p1).hp;
         b.tick(&[PlayerTick { held: keys::A, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
-        for _ in 0..60 {
+        for _ in 0..140 {
             b.tick(&idle, TickEvents { link_closed: true, ..Default::default() });
         }
         assert_eq!(pre_hp - b.objects.get(p1).hp, expected, "{chip} vs {armor_name} armor");
@@ -718,7 +718,8 @@ fn exe1_spread_shots_burst_once_on_the_first_target_in_either_direction() {
             for _ in 0..90 {
                 shots += usize::from(played(&b, "spreader"));
                 for r in visible_sprites(&b, "explosion") {
-                    assert_eq!(b.objects.sprite(r).look.palette, 1);
+                    assert_eq!(b.objects.sprite(r).anim, 1);
+                    assert_eq!(b.objects.sprite(r).look.palette, 0);
                     flashes += 1;
                 }
                 let effects = visible_sprites(&b, effect);
@@ -1231,14 +1232,17 @@ fn exe1_timed_pas_require_fresh_presses_and_expire() {
             for _ in 0..100 {
                 fight_tick(&mut b, keys::A);
             }
-            assert_eq!(b.objects.get(target).hp, hp - damage, "{name} must fire exactly once");
+            // TriArrow/TriSpear/TriLance grant 78f mercy frames (hit_mod = 2), so one burst deals
+            // 1 hit to MegaMan instead of 3.
+            let per_cast = if chip.starts_with("tri") { damage / 3 } else { damage };
+            assert_eq!(b.objects.get(target).hp, hp - per_cast, "{name} must fire exactly once");
             assert_ne!(b.collision.get(coll).f1 & f1::INVISIBLE, 0);
             fight_tick(&mut b, 0);
             fight_tick(&mut b, keys::A);
             for _ in 153..ticks - 1 {
                 fight_tick(&mut b, 0);
             }
-            assert_eq!(b.objects.get(target).hp, hp - 2 * damage, "{name} second tap");
+            assert_eq!(b.objects.get(target).hp, hp - 2 * per_cast, "{name} second tap");
             assert_eq!(b.collision.get(coll).status_timers[timer::FLASH], 1);
             assert_eq!(b.stat(0, StatRole::PaTicks), Some(FieldValue::U16(1)));
             fight_tick(&mut b, 0);
@@ -1248,7 +1252,7 @@ fn exe1_timed_pas_require_fresh_presses_and_expire() {
             for _ in 0..50 {
                 fight_tick(&mut b, 0);
             }
-            assert_eq!(b.objects.get(target).hp, hp - 2 * damage, "{name} fired after expiry");
+            assert_eq!(b.objects.get(target).hp, hp - 2 * per_cast, "{name} fired after expiry");
         }
     }
 }
@@ -2219,7 +2223,7 @@ fn exe1_barrier_blocks_once_but_never_survives_opening_custom() {
         shoot(&mut hit);
         assert_eq!(hit.objects.get(user).hp, 995);
 
-        // Either player can request Custom. The reset precedes the choice of ADD or OK.
+        // Act00_TurnReset only clears BblWrap1..3 (navi+0x0C != 0); Barrier persists across Custom.
         for (requester, choice) in [(side, None), (1 - side, Some(ScreenChoice::Press(11))), (side, Some(ScreenChoice::Pick(0)))] {
             let mut b = shielded.clone();
             for t in 0..700 {
@@ -2229,11 +2233,12 @@ fn exe1_barrier_blocks_once_but_never_survives_opening_custom() {
                 }
             }
             assert_eq!(b.round.turn, 2);
-            assert_eq!(b.collision.get(coll).barrier, 0);
-            assert!(visible_sprites(&b, "barrier").is_empty());
+            assert_ne!(b.collision.get(coll).barrier, 0);
+            assert_eq!(visible_sprites(&b, "barrier").len(), 1);
             confirm_picks(&mut b, side, choice.as_slice());
             shoot(&mut b);
-            assert_eq!(b.objects.get(user).hp, 995);
+            assert_eq!(b.objects.get(user).hp, 1000);
+            assert_eq!(b.collision.get(coll).barrier, 0);
         }
     }
 }
@@ -2440,8 +2445,9 @@ fn exe1_triple_shots_obey_cadence_hit_three_times_and_stop_on_rocks() {
             }
             assert_eq!(shots, [24, 24 + delay, 24 + 2 * delay]);
             assert_eq!(columns, [3, 3, 3, 4, 4, 4, 4, 5]);
-            assert_eq!(hits.len(), 3);
-            assert!(hits.windows(2).all(|w| w[1] - w[0] == delay));
+            // TriArrow/TriSpear/TriLance grant 78f mercy frames on hit (hit_mod = 2), so MegaMan takes 1 hit
+            // while rocks (no mercy) still take all 3 hits below.
+            assert_eq!(hits.len(), 1);
             assert!(visible_sprites(&b, "arrow").is_empty());
             assert!(visible_sprites(&b, "bow").is_empty());
 
@@ -2572,10 +2578,11 @@ fn exe1_aura_thresholds_absorb_the_breaking_hit_and_cancel_on_custom() {
             let coll = b.objects.get(user).collision.unwrap();
             assert_eq!(b.collision.get(coll).barrier_threshold, threshold);
             assert_eq!(visible_sprites(&b, "aura").len(), 1);
+            // Act00_TurnReset only clears BblWrap1..3; all four Auras persist across Custom.
             let mut reset = b.clone();
             open_next_custom_turn(&mut reset);
-            assert_eq!(reset.collision.get(coll).barrier, 0);
-            assert!(visible_sprites(&reset, "aura").is_empty());
+            assert_ne!(reset.collision.get(coll).barrier, 0);
+            assert_eq!(visible_sprites(&reset, "aura").len(), 1);
 
             for damage in [threshold - 1, threshold - 1, threshold] {
                 let c = b.content.clone();
@@ -2644,12 +2651,18 @@ fn exe1_bubble_wrap_regrows_on_schedule_and_is_replaced_by_other_shields() {
             fight_tick(&mut b, 0);
         }
         assert_eq!(b.collision.get(coll).barrier_hp, 1);
+        // BblWrap itself DOES clear on Custom (Act00_TurnReset checks navi+0x0C != 0).
+        let mut custom_bbl = b.clone();
+        open_next_custom_turn(&mut custom_bbl);
+        assert_eq!(custom_bbl.collision.get(coll).barrier, 0);
+        assert!(visible_sprites(&custom_bbl, "bubble-wrap").is_empty());
+        // Replacing BblWrap with LifeAura leaves LifeAura active across Custom.
         play_chip(&mut b, 0, "lifeaura", 200);
         assert_eq!(b.collision.get(coll).barrier_threshold, 100);
         assert_eq!(visible_sprites(&b, "aura").len(), 1);
         assert!(visible_sprites(&b, "bubble-wrap").is_empty());
         open_next_custom_turn(&mut b);
-        assert_eq!(b.collision.get(coll).barrier, 0);
+        assert_ne!(b.collision.get(coll).barrier, 0);
     }
 }
 

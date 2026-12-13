@@ -1,13 +1,10 @@
 --!strict
 -- OSS Elemental Tower controller (`FireTowr`, `AquaTowr`, `WoodTowr`).
--- Spawns advancing tower pillars (`00-76`, `00-7b`, `00-7d`, anims `0->1->2`, `HFlip = side ^ 1`, `shadow = "with_sprite"`).
 
 local attachment = require("@exelib/attachment")
 local obj_attachment = require("../objects/attachment")
 local collision = require("../rules/collision")
-local hitbox = require("./hitbox")
 local sparks = require("./sparks")
-local regions = require("@exelib/regions")
 
 local tower = {}
 
@@ -20,10 +17,20 @@ export type Spec = {
 }
 
 type TowerState = {
+    phase: number,
     timer: number,
     damage: number,
     element: number,
     steps_left: number,
+    dy: number,
+}
+
+type TrailState = {
+    phase: number,
+    timer: number,
+    damage: number,
+    element: number,
+    hit: boolean,
 }
 
 local ELEM_NUM = {
@@ -44,100 +51,249 @@ local TOWER_ARM = attachment.look {
 }
 
 local CAST_SOUND = asset.sound("tower-cast")
+local READY_SOUND = asset.sound("tower-ready")
 local FIRE_SOUND = asset.sound("fire-tower")
 local AQUA_SOUND = asset.sound("aqua-tower")
 local WOOD_SOUND = asset.sound("wood-tower")
 
-local SPREAD_DELAY = 12
-local HOLD_TICKS = 26
+local HOLD_TICKS = 12
 
-local function erupt_ticks(elem: number): number
+local function tower_sprite(elem: number): SpriteAsset
     if elem == 1 then
-        return 3 -- FireTowr a0: 3f
+        return FIRE_TOWER
     elseif elem == 2 then
-        return 14 -- AquaTowr a0
+        return AQUA_TOWER
     else
-        return 11 -- WoodTowr a0: 11f
+        return WOOD_TOWER
     end
 end
 
-local tower_kind: Kind
-tower_kind = new.kind {
-    id = "tower-pillar",
-    pool = "attack",
-    state = { timer = "u16", damage = "u16", element = "u8", steps_left = "u8" },
+local function tower_spark(elem: number): Spark
+    if elem == 1 then
+        return sparks.fire
+    elseif elem == 2 then
+        return sparks.aqua
+    else
+        return sparks.wood
+    end
+end
+
+local function tower_sound(elem: number): Sound
+    if elem == 1 then
+        return FIRE_SOUND
+    elseif elem == 2 then
+        return AQUA_SOUND
+    else
+        return WOOD_SOUND
+    end
+end
+
+local function erupt_ticks(elem: number): number
+    if elem == 1 then
+        return 3
+    elseif elem == 2 then
+        return 20
+    else
+        return 11
+    end
+end
+
+local function trail_hold_ticks(elem: number): number
+    if elem == 1 then
+        return 120
+    elseif elem == 2 then
+        return 12
+    else
+        return 2
+    end
+end
+
+local function trail_fade_ticks(elem: number): number
+    if elem == 1 then
+        return 3
+    elseif elem == 2 then
+        return 20
+    else
+        return 10
+    end
+end
+
+local trail_kind = new.kind {
+    id = "tower-trail",
+    pool = "effect",
+    state = { phase = "u8", timer = "u16", damage = "u16", element = "u8", hit = "bool" },
     update = function(me: Object)
-        local l = me.lifecycle
-        local s = me.state :: TowerState
-        if l == "destroy" then
-            me:free()
+        local s = me.state :: TrailState
+        if me.lifecycle == "destroy" or battle.over() then
+            me:destroy()
             return
         end
-        if l == "init" then
-            local cx, cy = field.center(me.panel_x, me.panel_y)
-            me.pos = Vec3.new(cx, cy, 0)
-            me.visible = true
-            local sp = if s.element == 1 then sparks.fire elseif s.element == 2 then sparks.aqua else sparks.wood
-            local asset_sp = if s.element == 1 then FIRE_TOWER elseif s.element == 2 then AQUA_TOWER else WOOD_TOWER
-            local sfx = if s.element == 1 then FIRE_SOUND elseif s.element == 2 then AQUA_SOUND else WOOD_SOUND
-            me.sprite:load(asset_sp)
+        if me.lifecycle == "init" then
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:set_coordinates_from_panel()
+            me.sprite:load(tower_sprite(s.element))
             me.sprite.shadow = "with_sprite"
-            me.sprite:set_flip(bit32.bxor(me.alliance, 1))
-            me.sprite:set_animation(0)
-            battle.play_sound(sfx)
-            s.timer = 0
+            me.sprite:set_flip(1 - me.alliance)
+            me.sprite:set_animation(1)
+            me.visible = true
+            me.element = s.element
+            me:set_damage_word(s.damage)
+            me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
+            me.collision:set_hit_effect(tower_spark(s.element))
+            s.phase = 0
+            s.timer = trail_hold_ticks(s.element)
+            s.hit = false
             me:set_lifecycle("update")
-            hitbox.spawn(me, {
-                panel_x = me.panel_x,
-                panel_y = me.panel_y,
-                element = s.element,
-                z = 0,
-                region = regions.single,
-                hit_effect = sp,
-                target = collision.ally_and_obstacle,
-                self_type = collision.attack,
-                damage = s.damage,
-                hit_mod = 2,
-            })
+            me.collision:present()
             return
         end
         me.sprite:step()
-        s.timer += 1
-        if s.timer == erupt_ticks(s.element) then
-            me.sprite:set_animation(1)
-        elseif s.timer == HOLD_TICKS - 4 then
-            me.sprite:set_animation(2)
-        end
-        if s.timer == SPREAD_DELAY and s.steps_left > 0 then
-            local nx = me.panel_x + (if me.alliance == 0 then 1 else -1)
-            if nx >= 1 and nx <= 6 and field.panel(nx, me.panel_y) ~= nil then
-                local child = battle.spawn(tower_kind, Vec3.zero)
-                if child then
-                    child.alliance = me.alliance
-                    child.flip = bit32.bxor(me.alliance, 1)
-                    child.panel_x = nx
-                    child.panel_y = me.panel_y
-                    local cs = child.state :: TowerState
-                    cs.damage = s.damage
-                    cs.element = s.element
-                    cs.steps_left = s.steps_left - 1
+        if s.phase == 0 then
+            if not s.hit then
+                me.collision:remove()
+                if me.collision.hit_flags ~= 0 then
+                    me:hit_spark()
+                    s.hit = true
                 end
             end
-        end
-        if s.timer >= HOLD_TICKS then
-            me:set_lifecycle("destroy")
+            s.timer -= 1
+            if s.timer == 0 then
+                if not s.hit then
+                    me.collision:remove()
+                    s.hit = true
+                end
+                me.sprite:set_animation(2)
+                s.phase = 1
+                s.timer = trail_fade_ticks(s.element)
+            elseif not s.hit then
+                me.collision:present()
+            end
+        else
+            s.timer -= 1
+            if s.timer == 0 then
+                me:destroy()
+            end
         end
     end,
 }
 
+local function spawn_trail(me: Object, s: TowerState)
+    local t = battle.spawn(trail_kind, Vec3.zero)
+    if t then
+        t.alliance, t.flip = me.alliance, me.flip
+        t.panel_x, t.panel_y = me.panel_x, me.panel_y
+        local ts = t.state :: TrailState
+        ts.damage, ts.element = s.damage, s.element
+    end
+end
+
+local function homing_dy(me: Object): number
+    local enemy = battle.player(1 - me.alliance)
+    if enemy and enemy.active then
+        if enemy.panel_y < me.panel_y then
+            return -1
+        elseif enemy.panel_y > me.panel_y then
+            return 1
+        end
+    end
+    return 0
+end
+
+local tower_kind = new.kind {
+    id = "tower-pillar",
+    pool = "attack",
+    state = { phase = "u8", timer = "u16", damage = "u16", element = "u8", steps_left = "u8", dy = "i8" },
+    update = function(me: Object)
+        local s = me.state :: TowerState
+        if me.lifecycle == "destroy" or battle.over() then
+            me:destroy()
+            return
+        end
+        if me.lifecycle == "init" then
+            if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:set_coordinates_from_panel()
+            me.sprite:load(tower_sprite(s.element))
+            me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(1 - me.alliance)
+            me.sprite:set_animation(0)
+            me.visible = true
+            me.element = s.element
+            me:set_damage_word(s.damage)
+            me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
+            me.collision:set_hit_effect(tower_spark(s.element))
+            battle.play_sound(tower_sound(s.element))
+            s.phase = 0
+            s.timer = 0
+            s.dy = homing_dy(me)
+            me:set_lifecycle("update")
+            return
+        end
+        if s.phase == 0 then
+            me.sprite:step()
+            s.timer += 1
+            if s.timer >= erupt_ticks(s.element) then
+                me.sprite:set_animation(1)
+                s.phase = 1
+                s.timer = 0
+                me.collision.panel_x, me.collision.panel_y = me.panel_x, me.panel_y
+                me.collision:present()
+                field.highlight(me.panel_x, me.panel_y)
+            end
+            return
+        end
+        me.collision:remove()
+        if me.collision.hit_flags ~= 0 then
+            me:hit_spark()
+            me:destroy()
+            return
+        end
+        me.sprite:step()
+        s.timer += 1
+        if s.timer >= HOLD_TICKS then
+            spawn_trail(me, s)
+            if s.steps_left == 0 then
+                me:destroy()
+                return
+            end
+            local nx = me.panel_x + me.facing
+            local ny = me.panel_y + s.dy
+            if not field.valid(nx, ny) or not field.solid(nx, ny) then
+                me:destroy()
+                return
+            end
+            me.panel_x, me.panel_y = nx, ny
+            me:set_coordinates_from_panel()
+            me.collision.panel_x, me.collision.panel_y = nx, ny
+            me.sprite:set_animation(0)
+            battle.play_sound(tower_sound(s.element))
+            s.steps_left -= 1
+            s.dy = homing_dy(me)
+            s.phase = 0
+            s.timer = 0
+            return
+        end
+        me.collision:present()
+        field.highlight(me.panel_x, me.panel_y)
+    end,
+}
+
 function tower.spawn(me: Object, x: number, y: number, element: number, damage: number, steps: number)
-    if not field.valid(x, y) then
+    if not field.valid(x, y) or not field.solid(x, y) then
         return
     end
     local o = battle.spawn(tower_kind, Vec3.zero)
     if o then
-        o.alliance = me.alliance
-        o.flip = bit32.bxor(me.alliance, 1)
+        o.alliance, o.flip = me.alliance, me.flip
         o.panel_x, o.panel_y = x, y
         local s = o.state :: TowerState
         s.damage, s.element, s.steps_left = damage, element, steps
@@ -163,14 +319,16 @@ function tower.action(spec: Spec): Action
                 return
             end
             s.timer += 1
-            if not s.fired and s.timer >= 8 then
+            if s.timer == 24 then
+                battle.play_sound(READY_SOUND)
+            elseif not s.fired and s.timer >= 32 then
                 s.fired = true
                 local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
-                tower.spawn(me, me.panel_x + me.facing, me.panel_y, elem_num, damage, 4)
+                tower.spawn(me, me.panel_x + me.facing, me.panel_y, elem_num, damage, 6)
             end
-            if s.timer >= 24 then
+            if s.timer >= 53 then
                 me.related1 = nil
-                me.attack_lockout = 16
+                me.attack_lockout = 120
                 me:exit_attack()
             end
         end,

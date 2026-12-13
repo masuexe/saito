@@ -123,8 +123,11 @@ local roll_ctrl = new.kind {
                     st.slap_count = 0
                     st.stage = 5
                 else
-                    me.sprite:set_animation(5)
-                    battle.effect(me.pos, warp_out_fx, me.alliance)
+                    me.sprite:set_animation(1)
+                    local wfx = battle.effect(Vec3.new(me.pos.x, me.pos.y, me.pos.z + 0x20_0000), warp_out_fx, me.alliance)
+                    if wfx then
+                        wfx.run_while_dimmed = true
+                    end
                     battle.play_sound(WARP_SOUND)
                     me.timer = 0
                     st.stage = 3
@@ -140,8 +143,11 @@ local roll_ctrl = new.kind {
                     end
                     local cx, cy = field.center(me.panel_x, me.panel_y)
                     me.pos = Vec3.new(cx, cy, 0)
-                    me.sprite:set_animation(4)
-                    battle.effect(me.pos, warp_in_fx, me.alliance)
+                    me.sprite:set_animation(2)
+                    local wfx = battle.effect(Vec3.new(me.pos.x, me.pos.y, me.pos.z + 0x20_0000), warp_in_fx, me.alliance)
+                    if wfx then
+                        wfx.run_while_dimmed = true
+                    end
                     me.timer = 0
                     st.stage = 4
                 end
@@ -159,7 +165,10 @@ local roll_ctrl = new.kind {
                         local tx, ty = field.center(hit_x, me.panel_y)
                         local jx = ((st.slap_count // 8) % 3 - 1) * 4 * 0x1_0000
                         local jz = (15 + ((st.slap_count // 8) % 2) * 8) * 0x1_0000
-                        battle.effect(Vec3.new(tx + jx, ty, jz), slap_spark_fx, 0)
+                        local sfx = battle.effect(Vec3.new(tx + jx, ty, jz), slap_spark_fx, 0)
+                        if sfx then
+                            sfx.run_while_dimmed = true
+                        end
                         battle.play_sound(HIT_SOUND)
                     end
                 end
@@ -233,7 +242,7 @@ local roll_ctrl = new.kind {
                 if st.heart_z <= 0 then
                     me.visible = false
                     if user and user.active then
-                        user:heal(st.heal, true)
+                        user:heal(st.heal, false)
                     end
                     me.timer = 0
                     st.stage = 10
@@ -347,6 +356,7 @@ local guts_ctrl = new.kind {
                 end
             elseif stage == 3 then
                 if me.timer >= 9 then
+                    me.sprite:set_animation(0)
                     me.timer = 0
                     st.stage = 4
                 end

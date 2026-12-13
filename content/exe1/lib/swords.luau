@@ -57,10 +57,10 @@ function swords.action(spec: Spec): Action
         sprite = spec.slash_sprite or WIDE_SLASH,
         anim = spec.slash_anim or 0,
         palette = spec.slash_palette or 0,
-        steps = if spec.slash_anim == 2 then 12 else 15,
+        steps = 14,
     }
     local sound = spec.sound or SWORD_SOUND
-    local spark = spec.spark or sparks.sword
+    local spark = spec.spark or sparks.plain
     local elem_name = spec.element or "null"
     local elem_num = ELEM_NUM[elem_name] or 0
 
@@ -94,7 +94,7 @@ function swords.action(spec: Spec): Action
                     panel_x = tx,
                     panel_y = me.panel_y,
                     element = elem_num,
-                    z = 0,
+                    z = 0x10_0000,
                     region = spec.region,
                     hit_effect = spark,
                     target = collision.ally_and_obstacle,

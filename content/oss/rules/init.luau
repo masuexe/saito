@@ -3,6 +3,8 @@
 
 local add = require("@self/add")
 local api = require("@self/api")
+local buster_weapon = require("./navis/megaman/weapons/buster").weapon
+local charged_weapon = require("./navis/megaman/weapons/charged_shot").weapon
 local star = require("./navis/megaman/star")
 local lock = require("./lib/ss_lock")
 local folder = require("@self/folder")
@@ -40,6 +42,7 @@ local oss_rules: Rules = {
     stats = {
         iron_ticks = "u16",
         pa_chip = "chip",
+        pa_countdown = "chip",
         pa_ticks = "u16",
         pa_duration = "u16",
         pa_uses = "u8",
@@ -57,11 +60,12 @@ local oss_rules: Rules = {
         navi_tick = function(side: number, user: Object)
             iron.tick(side, user)
             pa.tick(side, user)
+            stealth.tick(side, user)
             local stats = battle.navi(side)
             if stats.form == star.form then
                 star.input(side, user)
             end
-            user.ticked = stats.form == star.form or stats.iron_ticks > 0 or stats.pa_ticks > 0 or stats.pa_uses > 0
+            user.ticked = stats.form == star.form or stats.iron_ticks > 0 or stats.pa_ticks > 0 or stats.pa_uses > 0 or api.state(side).stealth == 3
         end,
         navi_palette = iron.palette,
         navi_hit_shown = lock.hit,
@@ -74,8 +78,18 @@ local oss_rules: Rules = {
             lock.cancel(side)
             local navi = battle.player(side)
             if navi and navi.has_collision then
-                barriers.clear(navi)
+                barriers.clear_bubble(navi)
                 stealth.clear(navi)
+                local stats = battle.navi(side)
+                local is_star = stats.form == star.form
+                local def_buster = if is_star then star.form.weapons.buster else buster_weapon
+                local def_charge = if is_star then star.form.weapons.charge_shot else charged_weapon
+                if stats.buster_weapon ~= def_buster then
+                    stats.buster_weapon = def_buster
+                    stats.charge_shot_weapon = def_charge
+                    navi.buster_weapon = def_buster
+                    navi.charge_shot_weapon = def_charge
+                end
             end
         end,
         round_setup = save.round_setup,

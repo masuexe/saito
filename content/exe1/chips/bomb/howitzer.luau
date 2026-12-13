@@ -5,7 +5,7 @@ local collision = require("../../rules/collision")
 local strike = require("../../lib/strike")
 local BALL = asset.sprite("iron-ball")
 local CRACK = asset.sound("panel-crack")
-local DUST = new.effect { sprite = asset.sprite("small-puff"), anim = 0, palette = 1, steps = 16 }
+local DUST = new.effect { sprite = asset.sprite("small-puff"), anim = 1, palette = 0, steps = 16 }
 
 local ball = new.kind {
     id = "bomb/howitzer",
@@ -24,7 +24,7 @@ local ball = new.kind {
         if me.timer == 7 then
             me.sprite:load(BALL)
             me.sprite:set_animation(0)
-            me.sprite.shadow = "ground"
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_flip(me.alliance)
             me.visible = true
             me.pos = Vec3.new(me.pos.x - 0x04_0000 * me.facing, me.pos.y, 0x30_0000)

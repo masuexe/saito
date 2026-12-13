@@ -193,6 +193,7 @@ bubbler-burst = 174
 confusion = 137
 guard = 140
 tower-cast = 143
+tower-ready = 180
 invisible = 145
 appear = 146
 fade = 147

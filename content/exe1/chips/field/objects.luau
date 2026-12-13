@@ -20,6 +20,7 @@ local function cube(me: Object, s: State)
     if me.lifecycle == "init" then
         me:set_coordinates_from_panel()
         me.sprite:load(if s.ice then ICE else ROCK)
+        me.sprite.shadow = "ground"
         me.sprite:set_animation(0)
         me.visible = true
         me:set_lifecycle("update")
@@ -60,6 +61,8 @@ local function mine(me: Object, s: State)
     if me.lifecycle == "init" then
         me:set_coordinates_from_panel()
         me.sprite:load(MINE)
+        me.sprite.shadow = "with_sprite"
+        me.sprite:set_flip(1 - me.alliance)
         me.sprite.palette = s.tier - 1
         me.sprite:set_animation(0)
         me.visible = true
@@ -132,6 +135,8 @@ local function shuffle_mine(tier: number): DimHook
     return dim.sequence("field/mine" .. tier, 150, function(me: Object, user: Object, t: number)
         if t == 0 then
             me.sprite:load(MINE)
+            me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(1 - me.alliance)
             me.sprite.palette = tier - 1
             me.sprite:set_animation(0)
             me.visible = true
@@ -139,37 +144,47 @@ local function shuffle_mine(tier: number): DimHook
             battle.play_sound(ARM)
         elseif t < 60 then
             me.sprite:step()
-        elseif t < 120 and t % 4 == 0 then
-            local free = panels.candidates(me.alliance, true)
-            if #free == 0 then
-                me.visible = false
-                return
+        elseif t < 120 then
+            if t % 4 == 0 then
+                local free = panels.candidates(me.alliance, true)
+                if #free == 0 then
+                    me.visible = false
+                    return
+                end
+                local p = free[1 + battle.rng_positive() % #free]
+                me.panel_x, me.panel_y = p.x, p.y
+                me:set_coordinates_from_panel()
+                battle.play_sound(ARM)
             end
-            local p = free[1 + battle.rng_positive() % #free]
-            me.panel_x, me.panel_y = p.x, p.y
-            me:set_coordinates_from_panel()
-            battle.play_sound(ARM)
-        elseif t == 120 and me.visible then
-            me.visible = false
-            place(me, me.panel_x, me.panel_y, false, tier)
+            me.visible = (t % 4) < 2
+        elseif t == 120 then
+            local free = panels.candidates(me.alliance, true)
+            if me.panel_x ~= 0 and #free > 0 then
+                me.visible = false
+                place(me, me.panel_x, me.panel_y, false, tier)
+            else
+                me.visible = false
+            end
         end
     end)
 end
 
 return {
-    rock = dim.sequence("field/rock", 60, function(me: Object, user: Object, t: number)
-        local x, y = user.panel_x + user.facing, user.panel_y
-        if t == 0 and panels.open(x, y) then
-            place(me, x, y, false, 0)
-        end
-    end),
-    ice = dim.sequence("field/ice", 60, function(me: Object, _user: Object, t: number)
+    -- Dim0B_Cube (AREE 08098E58): RockCube (sub=1) scatters up to 3 cubes randomly;
+    -- IceCube (sub=0) places 1 cube directly in front of the user.
+    rock = dim.sequence("field/rock", 60, function(me: Object, _user: Object, t: number)
         if t ~= 0 then
             return
         end
         local free = panels.shuffle(panels.candidates(me.alliance, false))
         for i = 1, math.min(3, #free) do
-            place(me, free[i].x, free[i].y, true, 0)
+            place(me, free[i].x, free[i].y, false, 0)
+        end
+    end),
+    ice = dim.sequence("field/ice", 60, function(me: Object, user: Object, t: number)
+        local x, y = user.panel_x + user.facing, user.panel_y
+        if t == 0 and panels.open(x, y) then
+            place(me, x, y, true, 0)
         end
     end),
     mine = shuffle_mine,

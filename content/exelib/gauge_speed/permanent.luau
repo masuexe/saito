@@ -7,7 +7,7 @@ local permanent = {}
 
 export type Config = {
     id: string,
-    warning_sound: Sound,
+    warning_sound: Sound?,
     wait_ticks: number?,
     strict_zero: boolean?,
 }

@@ -87,7 +87,7 @@ status.rules = {
     iron_body_divisor = 4,
     -- Each newly pressed face or direction button removes ten extra ticks.
     freeze_mash = { buttons = 0xF3, ticks_per_press = 10, active_ticks = 600 },
-    hit_ends_submerged = true,
+    hit_ends_submerged = false,
     direct_damage_judged = true,
     emotion = { enabled = false },
     counter_hits = false,

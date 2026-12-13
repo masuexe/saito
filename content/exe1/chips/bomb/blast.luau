@@ -18,7 +18,7 @@ return function(me: Object, x: number, y: number)
             self_type = collision.attack,
             target = collision.ally_and_obstacle,
             damage = me.damage,
-            hit_mod = 0,
+            hit_mod = 2,
         })
     end
 end
