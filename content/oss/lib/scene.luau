@@ -24,7 +24,7 @@ function scene.actor(spec: Actor): Kind
     return new.kind {
         id = spec.id,
         pool = "effect",
-        state = { tier = "u8", finish = "u16", tx = "u8", ty = "u8", count = "u8" },
+        state = { tier = "u8", finish = "u16", tx = "u8", ty = "u8", count = "u8", hits = "u32" },
         update = dim.phases {
             name = spec.id,
             effect = function(me: Object)
@@ -113,6 +113,11 @@ end
 
 function scene.enemy_at(me: Object, x: number, y: number): boolean
     return field.valid(x, y) and bit32.btest(field.flags(x, y), if me.alliance == 0 then 0x0400_0000 else 0x0800_0000)
+end
+
+-- OSS dimming panel masks (0x000008A0 / 0x00000850): opposing actor or obstacle (0x0080_0000).
+function scene.target_at(me: Object, x: number, y: number): boolean
+    return field.valid(x, y) and bit32.btest(field.flags(x, y), if me.alliance == 0 then 0x0480_0000 else 0x0880_0000)
 end
 
 function scene.height(me: Object, z: number)

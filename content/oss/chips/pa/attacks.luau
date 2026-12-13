@@ -70,7 +70,7 @@ local punch = cast("bgstrait", 96, function(me: Object, user: Object, t: number,
     elseif t == 10 then
         battle.play_sound(SWING)
         local x = me.panel_x + me.facing
-        if scene.enemy_at(me, x, me.panel_y) then
+        if scene.target_at(me, x, me.panel_y) then
             strike.panel(me, x, me.panel_y, me.damage, 0, 2)
         end
     elseif t == 31 then
@@ -81,7 +81,7 @@ local punch = cast("bgstrait", 96, function(me: Object, user: Object, t: number,
         local x = me.panel_x + (2 + (t - 10) // 4) * me.facing
         if field.valid(x, me.panel_y) then
             scene.fx(me, EXTEND, x, me.panel_y)
-            if scene.enemy_at(me, x, me.panel_y) then
+            if scene.target_at(me, x, me.panel_y) then
                 strike.panel(me, x, me.panel_y, me.damage, 0, 2)
             end
         end
@@ -176,7 +176,7 @@ local storm = cast("storm", 192, function(me: Object, user: Object, t: number, _
     elseif t == 156 then
         for x = 1, 6 do
             for y = 1, 3 do
-                if scene.enemy_at(me, x, y) then
+                if scene.target_at(me, x, y) then
                     strike.panel(me, x, y, me.damage, 0, 2)
                 end
             end

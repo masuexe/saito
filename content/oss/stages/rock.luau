@@ -51,7 +51,7 @@ kind = new.kind {
             me.timer -= 1
             if me.timer == 0 or not field.solid(me.panel_x, me.panel_y)
                 or bit32.btest(me.collision.hit_flags, 2) or me:take_damage(2) < 0 then
-                shatter(me)
+                shatter(me, false, if me.max_hp == 1 then 3 else 4)
                 return
             end
         end

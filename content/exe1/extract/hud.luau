@@ -189,8 +189,11 @@ function hud.banner(rom: Rom, id: number): BannerLayout
             table.insert(order, base + 4 + c)
         end
     end
-    local x = math.max(0, 120 - spec.tiles * 4)
-    return { x = x, y = 40, kind = 0, glyphs = raw:pick(order), number_at = nil }
+    -- AREE 0x08017B80..0x08017BFC: normal double-size 32x16 OAM banners sit at
+    -- OAM_Y=0x38 -> y=64 (0x40); ADVANCE! (slot 3) sits at OAM_X=0x04/OAM_Y=0x10 -> (20, 24).
+    local x = if rom_idx == 1 then 20 else math.max(0, 120 - spec.tiles * 4)
+    local y = if rom_idx == 1 then 24 else 64
+    return { x = x, y = y, kind = 0, glyphs = raw:pick(order), number_at = nil }
 end
 
 function hud.waiting(rom: Rom): (Tiles, Palette)

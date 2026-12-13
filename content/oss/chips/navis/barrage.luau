@@ -80,7 +80,7 @@ blast = new.kind {
             me:free()
             return
         end
-        if not me.state.spent and scene.enemy_at(me, me.panel_x, me.panel_y) then
+        if not me.state.spent and scene.target_at(me, me.panel_x, me.panel_y) then
             strike.panel(me, me.panel_x, me.panel_y, me.damage, 1, 2)
             me.state.spent = true
         end
@@ -199,10 +199,9 @@ shot = new.kind {
             me:set_lifecycle("update")
             battle.play_sound(RAPID)
         end
-        if scene.enemy_at(me, me.panel_x, me.panel_y) then
-            -- Link battles have one enemy body. All marks on that
-            -- frozen body refer to the same panel until the sweep.
-            owner.state.tx, owner.state.ty = me.panel_x, me.panel_y
+        if scene.target_at(me, me.panel_x, me.panel_y) then
+            -- OSS Atk58 (OV9 0x021D1D4C): [0x08A0, 0x0850] marks opposing actors and obstacles.
+            owner.state.hits = bit32.bor(owner.state.hits, bit32.lshift(1, (me.panel_y - 1) * 6 + (me.panel_x - 1)))
         end
         if me.timer == 6 then
             local x = me.panel_x + me.facing
@@ -244,8 +243,14 @@ local bass = scene.actor {
             me.sprite:set_animation(1)
         elseif t == 345 then
             me.visible = false
-            if me.state.tx ~= 0 then
-                strike.panel(me, me.state.tx, me.state.ty, me.damage, 0, 2)
+            if me.state.hits ~= 0 then
+                for y = 1, 3 do
+                    for x = 1, 6 do
+                        if bit32.btest(me.state.hits, bit32.lshift(1, (y - 1) * 6 + (x - 1))) then
+                            strike.panel(me, x, y, me.damage, 0, 2)
+                        end
+                    end
+                end
             end
         end
         local elapsed = t - 100

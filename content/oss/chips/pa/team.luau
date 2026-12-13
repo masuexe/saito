@@ -46,7 +46,7 @@ local ball = new.kind {
             me.related2 = visuals.arm(me, TRAIL)
             battle.play_sound(TOSS)
         elseif me.timer > 73 then
-            if scene.enemy_at(me, me.panel_x, me.panel_y) then
+            if scene.target_at(me, me.panel_x, me.panel_y) then
                 strike.panel(me, me.panel_x, me.panel_y, me.damage, 0, 2)
                 visuals.fx(me, BLAST, offset(me, 0, 0, 24))
                 battle.play_sound(IMPACT)
@@ -220,7 +220,7 @@ local heroes = scene.actor {
         elseif t == 367 then
             for x = 1, 6 do
                 for y = 1, 3 do
-                    if scene.enemy_at(me, x, y) then
+                    if scene.target_at(me, x, y) then
                         strike.panel(me, x, y, me.damage, 0, 2)
                     end
                 end
