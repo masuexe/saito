@@ -9,8 +9,14 @@ function visuals.fx(me: Object, effect: Effect, pos: Vec3): Object?
     return o
 end
 
+-- +1 px ground Y and +1 px Z preserves screen (x, y - z) while strictly
+-- sorting in front of the actor under slot-order tie-breaking.
+function visuals.front(p: Vec3): Vec3
+    return Vec3.new(p.x, p.y + 0x1_0000, p.z + 0x1_0000)
+end
+
 function visuals.arm(me: Object, effect: Effect): Object?
-    return visuals.fx(me, effect, me.pos)
+    return visuals.fx(me, effect, visuals.front(me.pos))
 end
 
 -- The wind and the two heroes share the same one-draw scatter.

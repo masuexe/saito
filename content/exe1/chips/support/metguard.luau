@@ -16,7 +16,7 @@ return new.action {
         if me.step_init == 0 then
             me:set_animation(1)
             me:set_status("using_action", true)
-            attachment.attach(obj_attachment.kind, me, SHIELD, "related", { anim = 0 })
+            attachment.attach(obj_attachment.kind, me, SHIELD, "related", { anim = 0, own_white = true })
             battle.play_sound(GUARD)
             s.timer, s.flash, s.closing = 0, 0, 0
             me.step_init = 4

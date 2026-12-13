@@ -4,7 +4,7 @@
 
 -- How an attachment (@exelib/attachment/attachment) animates: its animation, whether it animates while dimmed too,
 -- and what is added to its palette (drawn only).
-export type AttachmentOptions = { anim: number?, while_dimmed: boolean?, palette_add: number? }
+export type AttachmentOptions = { anim: number?, while_dimmed: boolean?, palette_add: number?, own_white: boolean? }
 
 -- A game's sonic boom (@exelib/swords/sonic_boom): its sprite, its height, its palette when it goes through, else by
 -- its element (`element_mask` of its element byte indexing `palettes`), its collision types (what it is, and what it

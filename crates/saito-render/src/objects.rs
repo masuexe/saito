@@ -553,7 +553,7 @@ pub fn queue_objects<'a>(
     sync_dark_buster_arm: bool,
 ) -> SpriteDrawn {
     let game_id = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game).map(|p| p.id.as_str());
-    let allow_hide_aura_number = hide_aura_number && !matches!(game_id, Some("exe1" | "exe2" | "exe3"));
+    let allow_hide_aura_number = hide_aura_number && !matches!(game_id, Some("exe1" | "exe2" | "exe3" | "oss"));
     let hologram_phase = b.tournament_intro.is_some_and(|t| t.green_hologram_sprites());
     let pre_fight_tourney = b.tournament_intro_enabled() && b.round.battle_time == 0;
     let mut draw = SpriteDraw::new(b.game_rules().effects.sprite_budget, b.round.mode_copy);

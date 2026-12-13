@@ -657,17 +657,17 @@ description = "在前方第2格连续攻击8次"
 [chips.thunder1]
 name = "雷电球1"
 long_name = "雷电球1"
-description = "追踪敌人，命中后让对手移动时扣血"
+description = "直线发射雷球，命中后让对手移动时扣血"
 
 [chips.thunder2]
 name = "雷电球2"
 long_name = "雷电球2"
-description = "追踪敌人，命中后让对手移动时扣血"
+description = "直线发射雷球，命中后让对手移动时扣血"
 
 [chips.thunder3]
 name = "雷电球3"
 long_name = "雷电球3"
-description = "追踪敌人，命中后让对手移动时扣血"
+description = "直线发射雷球，命中后让对手移动时扣血"
 
 [chips.ringzap1]
 name = "电环1"

@@ -40,7 +40,7 @@ local stamp = cast("hvystamp", 160, function(me: Object, _user: Object, t: numbe
         scene.height(me, (66 - t) * 0x8_0000)
         local arm = me.related2
         if arm and arm.active then
-            arm.pos = me.pos
+            arm.pos = visuals.front(me.pos)
         end
     elseif t == 66 then
         scene.height(me, 0)
@@ -77,8 +77,8 @@ local punch = cast("bgstrait", 96, function(me: Object, user: Object, t: number,
         me.visible = false
         dimming.show_user(user)
     end
-    if t >= 10 and (t - 10) % 4 == 0 then
-        local x = me.panel_x + (2 + (t - 10) // 4) * me.facing
+    if t >= 10 and (t - 10) % 5 == 0 then
+        local x = me.panel_x + (2 + (t - 10) // 5) * me.facing
         if field.valid(x, me.panel_y) then
             scene.fx(me, EXTEND, x, me.panel_y)
             if scene.target_at(me, x, me.panel_y) then

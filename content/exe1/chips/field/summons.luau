@@ -68,17 +68,21 @@ local function poison(me: Object, t: number)
     end
 end
 
-local function overlaps_actor(me: Object): boolean
+local function overlaps_actor_at(x: number, y: number): boolean
     for side = 0, 1 do
         local p = battle.player(side)
-        if p and p.active and p.hp > 0 and p.panel_x == me.panel_x and p.panel_y == me.panel_y then
+        if p and p.active and p.hp > 0 and p.panel_x == x and p.panel_y == y then
             return true
         end
     end
     return false
 end
 
-type State = SlideState & { which: number, tier: number }
+local function overlaps_actor(me: Object): boolean
+    return overlaps_actor_at(me.panel_x, me.panel_y)
+end
+
+type State = SlideState & { which: number, tier: number, healing: boolean }
 local function land(me: Object, s: State)
     if not slot.arm(me, HP[s.which][s.tier]) then
         return
@@ -86,8 +90,7 @@ local function land(me: Object, s: State)
     me.timer = 0
     if s.which == BOMB then
         if overlaps_actor(me) then
-            strike.panel(me, me.panel_x, me.panel_y, 0, 0, 0, collision.punch)
-            remove(me)
+            -- Wait for the first live tick so SMALL blast and punch fire together after dimming.
             return
         end
         me.sprite:set_animation(1)
@@ -105,7 +108,7 @@ end
 local summon = new.kind {
     id = "field/summon",
     pool = "attack",
-    state = { which = "u8", tier = "u8", direction = "i8", distance = "u8" },
+    state = { which = "u8", tier = "u8", direction = "i8", distance = "u8", healing = "bool" },
     update = function(me: Object)
         local s = me.state :: State
         if battle.over() then
@@ -155,15 +158,32 @@ local summon = new.kind {
         end
         if t > 3000 or not field.solid(me.panel_x, me.panel_y)
             or bit32.btest(me.collision.hit_flags, 2)
-            or (s.distance == 0 and me:take_damage(2) < 0)
-            or not slide.move(me, s, false, false) then
+            or (s.distance == 0 and me:take_damage(2) < 0) then
+            remove(me)
+            return
+        end
+        if not slide.move(me, s, false, false) then
+            if s.which == BOMB and s.direction ~= 0 then
+                local nx, ny = me.panel_x + s.direction, me.panel_y
+                if field.valid(nx, ny) and overlaps_actor_at(nx, ny) then
+                    local owner_alliance = me.alliance
+                    me.alliance = if s.direction == 1 then 0 else 1
+                    strike.panel(me, nx, ny, 0, 0, 0, collision.punch)
+                    me.alliance = owner_alliance
+                end
+            end
             remove(me)
             return
         end
         if s.which == CANDLE then
             local user = battle.player(me.alliance)
-            if user and user.active and user.hp > 0 and user.hp < user.max_hp and t % PERIOD[s.tier] == 0 then
-                user:heal(1, true)
+            local can_heal = user ~= nil and user.active and user.hp > 0 and user.hp < user.max_hp
+            if can_heal ~= s.healing then
+                s.healing = can_heal
+                me.sprite:set_animation(if can_heal then 1 else 0)
+            end
+            if can_heal and user and t % PERIOD[s.tier] == 0 then
+                user.hp = math.min(user.max_hp, user.hp + 1)
             end
         elseif s.which == IDOL then
             poison(me, t)

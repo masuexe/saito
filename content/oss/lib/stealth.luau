@@ -46,7 +46,14 @@ function stealth.chip_used(side: number, user: Object)
 end
 
 function stealth.tick(side: number, user: Object)
-    if api.state(side).stealth ~= POP or battle.dimmed() then
+    local st = api.state(side).stealth
+    if (st ~= DROP and st ~= POP) or battle.dimmed() then
+        return
+    end
+    if st == DROP then
+        if user:status("using_action") then
+            stealth.clear(user)
+        end
         return
     end
     if user:status("using_action") then
@@ -56,7 +63,7 @@ function stealth.tick(side: number, user: Object)
         end
         user:set_status("invisible", false)
     else
-        if user:status_timer("flash") == 0 then
+        if user:status_timer("flash") <= 1 then
             user:set_status_timer("flash", 0xFFFF)
         end
         user:set_status("invisible", true)
@@ -73,6 +80,7 @@ end
 function stealth.dropdown(user: Object)
     stealth.invis(user, 0xFFFF)
     api.state(user.alliance).stealth = DROP
+    user.ticked = true
 end
 
 function stealth.popup(user: Object)

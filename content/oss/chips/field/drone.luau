@@ -4,7 +4,6 @@ local strike = require("../../lib/strike")
 local SPRITE = asset.sprite("remobit")
 local ZAP = asset.sound("remobit")
 local CRACK = asset.sound("panel-crack")
-local BOLT = new.effect { id = "field/bolt", sprite = SPRITE, anim = 2, palette = 0, steps = 12 }
 local SPEED = { 0x4CCC, 0x8000, 0xB333 }
 local SWEEP = { { 1, 0 }, { 0, 1 }, { -1, 0 }, { 0, 1 }, { 1, 0 }, { 0, -1 }, { -1, 0 }, { 0, -1 } }
 local PERIMETER = { { 0, 1 }, { -1, 0 }, { 0, -1 }, { 1, 0 } }
@@ -60,18 +59,57 @@ local function next_tile(me: Object, s: State)
     s.tx, s.ty = x, y
 end
 
-local function lightning(me: Object, s: State)
+local zap = new.kind {
+    id = "field/bolt",
+    pool = "effect",
+    update = function(me: Object)
+        if battle.over() then
+            me:free()
+            return
+        end
+        if me.lifecycle == "init" then
+            me.sprite:load(SPRITE)
+            me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(0)
+            me.sprite:set_animation(1)
+            me.visible = true
+            me.timer = 0
+            battle.play_sound(ZAP)
+            me:set_lifecycle("update")
+        else
+            me.sprite:step()
+            me.timer += 1
+            if me.timer == 1 then
+                me.sprite:set_animation(2)
+            elseif me.timer == 4 then
+                me.sprite:set_animation(3)
+                local x, y = me.panel_x, me.panel_y
+                local panel = field.panel(x, y)
+                if panel and panel.alliance ~= me.alliance and field.solid(x, y) then
+                    if strike.occupied(x, y) then
+                        strike.panel(me, x, y, me.damage, 3, 2)
+                    elseif field.break_empty(x, y) then
+                        battle.play_sound(CRACK)
+                    end
+                end
+            elseif me.timer >= 6 then
+                me:free()
+            end
+        end
+    end,
+}
+
+local function lightning(me: Object, _s: State)
     local x, y = me.panel_x, me.panel_y
     local panel = field.panel(x, y)
     if not panel or panel.alliance == me.alliance or not field.solid(x, y) then
         return
     end
-    battle.effect(me.pos, BOLT, 1 - me.alliance, 0)
-    battle.play_sound(ZAP)
-    if strike.occupied(x, y) then
-        strike.panel(me, x, y, me.damage, 3, 2)
-    elseif field.break_empty(x, y) then
-        battle.play_sound(CRACK)
+    local o = battle.spawn(zap, me.pos)
+    if o then
+        o.alliance, o.flip = me.alliance, me.flip
+        o.panel_x, o.panel_y = x, y
+        o:set_damage_word(me.damage)
     end
 end
 

@@ -40,7 +40,7 @@ return {
         float_shoe_needs_self_bit = false,
         bubbled_as_submerged = false,
         elec_reaches_submerged = false,
-        guard_breaks_to = 0x08,
+        guard_breaks_to = 0x00,
         guard_before_untouchable = true,
         guard_marks_direction = false,
         element_5_bypasses_guard = true,

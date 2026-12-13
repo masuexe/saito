@@ -35,7 +35,8 @@ local controller = new.kind {
                 me.sprite:set_flip(me.alliance)
                 me.sprite:set_animation(16)
                 me.visible = true
-                local arm = battle.effect(me.pos, ARM, me.alliance)
+                local p = me.pos
+                local arm = battle.effect(Vec3.new(p.x, p.y + 0x1_0000, p.z + 0x1_0000), ARM, me.alliance)
                 if arm then
                     arm.run_while_dimmed = true
                 end

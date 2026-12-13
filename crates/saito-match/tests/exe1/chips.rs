@@ -677,14 +677,14 @@ fn snake_egg_hatches_on_free_ground_and_can_enter_the_victims_panel() {
                     assert_eq!(b.objects.get(o).panel.x, [4, 3][side]);
                     egg = true;
                 }
-                saw_fire |= !visible_sprites(&b, "fire-tower").is_empty();
+                saw_fire |= !visible_sprites(&b, "snake-fire").is_empty();
             }
             assert!(egg);
             assert_eq!(saw_fire, chip == "snakegg3");
             assert_eq!(b.objects.get(victim).hp, 1000 - damage, "{chip} {side}");
-            // Wait for Snakegg3's 120f landing fire-tower trail on (4, 2) to expire before stepping onto it.
-            advance(&mut b, 1 - side, 0, 90);
-            assert!(visible_sprites(&b, "fire-tower").is_empty());
+            // Wait for Snakegg3's 200f landing ground-fire puddle on (4, 2) to expire before stepping onto it.
+            advance(&mut b, 1 - side, 0, 180);
+            assert!(visible_sprites(&b, "snake-fire").is_empty());
             advance(&mut b, 1 - side, keys::RIGHT, 24);
             assert_eq!(b.objects.get(victim).panel.x, [4, 3][side]);
             let drain = if chip == "snakegg2" { 10 } else { 0 };
@@ -809,5 +809,128 @@ fn ironbody_overrides_stealth_steal_heals_holes_and_gutsman_spares_obstacles() {
         assert_eq!(b.objects.get(cube).hp, 100);
         play_chip(&mut b, 0, "gutsman", 420);
         assert_eq!(b.objects.get(cube).hp, 100, "GutsMan must not damage obstacles");
+    }
+}
+
+#[test]
+fn s339_dropdown_buster_popup_mercy_silent_heals_and_metguard_breaking() {
+    use saito_battle::collision::{f1, timer};
+    let c = exe1();
+    let base = Builds::of(&c, "exe1").unwrap().new_build(&c, "").unwrap();
+
+    // 1. Dropdown clears on firing MegaBuster (not only on chip use).
+    {
+        let mut b = shield_fight(0, "dropdown");
+        let user = b.player(0).unwrap();
+        let coll = b.objects.get(user).collision.unwrap();
+        assert_ne!(b.collision.get(coll).f1 & f1::INVISIBLE, 0);
+        advance(&mut b, 0, keys::B, 10);
+        assert_eq!(b.collision.get(coll).f1 & f1::INVISIBLE, 0, "Buster must clear Dropdown");
+    }
+
+    // 2. PopUp preserves remaining mercy invincibility when attacking after idling,
+    //    and transitions seamlessly to 0xFFFF at flash == 1 without Appear SFX or invis drop.
+    {
+        let mut b = shield_fight(0, "popup");
+        let user = b.player(0).unwrap();
+        let coll = b.objects.get(user).collision.unwrap();
+        b.collision.get_mut(coll).status_timers[timer::FLASH] = 40;
+        advance(&mut b, 0, 0, 5);
+        assert_eq!(
+            b.collision.get(coll).status_timers[timer::FLASH],
+            35,
+            "PopUp idle must preserve remaining mercy ticks"
+        );
+        // Attacking while mercy remains must NOT cancel mercy flash.
+        let mut attack_branch = b.clone();
+        advance(&mut attack_branch, 0, keys::B, 3);
+        assert!(
+            attack_branch.collision.get(coll).status_timers[timer::FLASH] > 20,
+            "Attacking under PopUp must preserve remaining mercy invincibility"
+        );
+        // Letting mercy count all the way down while idle promotes to 0xFFFF at tick 1 without Appear SFX or invis drop.
+        let mut saw_appear = false;
+        let mut dropped_invis = false;
+        for _ in 0..40 {
+            fight_tick_on_side(&mut b, 0, 0);
+            saw_appear |= played(&b, "appear");
+            dropped_invis |= b.collision.get(coll).f1 & f1::INVISIBLE == 0;
+        }
+        assert!(!saw_appear, "PopUp mercy expiry while idle must not play appear SFX");
+        assert!(!dropped_invis, "PopUp mercy expiry while idle must not drop INVISIBLE");
+        assert!(
+            b.collision.get(coll).status_timers[timer::FLASH] > 0xFF00,
+            "PopUp must promote to permanent 0xFFFF once mercy reaches 1"
+        );
+    }
+
+    // 3. Candle1 heals silently (no sfx-recover / heal sparkle) and toggles anim 1 -> 0 at full HP.
+    {
+        let mut b = deal("candle1", 0);
+        let user = b.player(0).unwrap();
+        b.objects.get_mut(user).hp = 999;
+        let mut saw_recover_sfx = false;
+        let mut saw_heal_fx = false;
+        let mut saw_anim1 = false;
+        for i in 0..220 {
+            fight_tick_on_side(&mut b, 0, if i == 0 { keys::A } else { 0 });
+            saw_recover_sfx |= played(&b, "sfx-recover");
+            saw_heal_fx |= !visible_sprites(&b, "heal").is_empty();
+            if let Some(&candle) = physical(&b, "candle").first() {
+                saw_anim1 |= b.objects.sprite(candle).anim == 1;
+            }
+        }
+        assert_eq!(b.objects.get(user).hp, 1000);
+        assert!(saw_anim1, "Candle must play anim 1 while healing");
+        assert!(!saw_recover_sfx, "Candle must heal silently without sfx-recover");
+        assert!(!saw_heal_fx, "Candle must heal silently without heal sparkle");
+        let candle = physical(&b, "candle")[0];
+        assert_eq!(b.objects.sprite(candle).anim, 0, "Candle returns to anim 0 at full HP");
+    }
+
+    // 4. Drain1 heals silently without sfx-recover or heal sparkle.
+    {
+        let mut b = deal("drain1", 0);
+        let user = b.player(0).unwrap();
+        b.objects.get_mut(user).hp = 600;
+        let mut saw_recover_sfx = false;
+        let mut saw_heal_fx = false;
+        for i in 0..270 {
+            fight_tick_on_side(&mut b, 0, if i == 0 { keys::A } else { 0 });
+            saw_recover_sfx |= played(&b, "sfx-recover");
+            saw_heal_fx |= !visible_sprites(&b, "heal").is_empty();
+        }
+        assert_eq!(b.objects.get(user).hp, 650);
+        assert!(!saw_recover_sfx, "Drain must heal silently without sfx-recover");
+        assert!(!saw_heal_fx, "Drain must heal silently without heal sparkle");
+    }
+
+    // 5. MetGuard blocks breaking attacks (Howitzer) with 0 damage.
+    {
+        let mut b = start_fight_with_chip_on_side(&c, &base, &base, "metguard", 0);
+        let user = b.player(0).unwrap();
+        let mut started = false;
+        for _ in 0..10 {
+            fight_tick_on_side(&mut b, 0, keys::A);
+            if played(&b, "guard") {
+                started = true;
+                break;
+            }
+        }
+        assert!(started);
+        for _ in 0..8 {
+            fight_tick_on_side(&mut b, 0, keys::A);
+        }
+        chip_battle::inject_chip(&mut b, &c, 1, ids::chip(&c, "exe1", "howitzer").unwrap());
+        let mut saw_white = false;
+        for t in 0..70 {
+            let mut input = [PlayerTick::default(), PlayerTick::default()];
+            input[0].held = keys::A;
+            input[1].held = if t == 0 { keys::A } else { 0 };
+            b.tick(&input, TickEvents::default());
+            saw_white |= visible_sprites(&b, "metguard").iter().any(|&r| b.objects.sprite(r).look.white);
+        }
+        assert_eq!(b.objects.get(user).hp, 1000, "MetGuard must block Howitzer");
+        assert!(saw_white, "MetGuard shield must flash white when blocking Howitzer");
     }
 }

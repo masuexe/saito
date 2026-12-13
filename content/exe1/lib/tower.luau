@@ -326,6 +326,8 @@ function tower.action(spec: Spec): Action
                 s.fired = true
                 local damage = int.u32(me.attack_damage + me.hit_param * 0x10000 + me.extra)
                 tower.spawn(me, me.panel_x + me.facing, me.panel_y, elem_num, damage, 6)
+            elseif s.timer == 46 then
+                me.related1 = nil
             end
             if s.timer >= 53 then
                 me.related1 = nil

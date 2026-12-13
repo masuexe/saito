@@ -9,8 +9,12 @@ local WINGS = asset.sprite("mosquito")
 local START = new.effect { id = "field/mosquito-start", sprite = WINGS, anim = 0, palette = 0, steps = 36 }
 local FLY = new.effect { id = "field/mosquito-fly", sprite = WINGS, anim = 1, palette = 0, steps = 32 }
 
+local function front(p: Vec3): Vec3
+    return Vec3.new(p.x, p.y + 0x1_0000, p.z + 0x1_0000)
+end
+
 local function overlay(me: Object, fx: Effect)
-    local o = battle.effect(me.pos, fx, me.alliance)
+    local o = battle.effect(front(me.pos), fx, me.alliance)
     if o then
         o.run_while_dimmed = true
         me.related2 = o
@@ -52,14 +56,14 @@ return dim.sequence("field/mosquito", 144, function(me: Object, user: Object, t:
         me.pos = Vec3.new(user.pos.x + elapsed * me.facing * 0x0A_0000, user.pos.y, 0)
         local arm = me.related2
         if arm and arm.active then
-            arm.pos = me.pos
+            arm.pos = front(me.pos)
         end
         if elapsed % 4 == 0 then
             local x = user.panel_x + (1 + elapsed // 4) * me.facing
             local target = battle.player(1 - me.alliance)
             if target and target.active and target.panel_x == x and target.panel_y == me.panel_y then
                 strike.panel(me, x, me.panel_y, me.damage, 0, 2)
-                user:heal(me.damage, true)
+                user.hp = math.min(user.max_hp, user.hp + me.damage)
             end
         end
     elseif elapsed == flight then

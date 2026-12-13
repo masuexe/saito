@@ -65,7 +65,7 @@ local oss_rules: Rules = {
             if stats.form == star.form then
                 star.input(side, user)
             end
-            user.ticked = stats.form == star.form or stats.iron_ticks > 0 or stats.pa_ticks > 0 or stats.pa_uses > 0 or api.state(side).stealth == 3
+            user.ticked = stats.form == star.form or stats.iron_ticks > 0 or stats.pa_ticks > 0 or stats.pa_uses > 0 or api.state(side).stealth >= 2
         end,
         navi_palette = iron.palette,
         navi_hit_shown = lock.hit,

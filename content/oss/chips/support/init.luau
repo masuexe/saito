@@ -12,8 +12,8 @@ local dimming_chips = require("@exelib/dimming")
 
 local ESCAPE_SOUND = asset.sound("escape-vanish")
 local MEGAMAN = asset.sprite("megaman")
-local WARP_OUT = new.effect { id = "support/escape-out", sprite = MEGAMAN, anim = 3, palette = 0, steps = 16 }
-local WARP_IN = new.effect { id = "support/escape-in", sprite = MEGAMAN, anim = 2, palette = 0, steps = 16 }
+local WARP_OUT = new.effect { id = "support/escape-out", sprite = MEGAMAN, anim = 3, palette = 0, steps = 4 }
+local WARP_IN = new.effect { id = "support/escape-in", sprite = MEGAMAN, anim = 2, palette = 0, steps = 4 }
 local RECOVERIES = 5
 local RECOV_HOLD_TICKS = 60
 

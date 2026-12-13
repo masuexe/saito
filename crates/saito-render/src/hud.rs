@@ -1041,7 +1041,9 @@ pub fn draw<'a>(
         let chip = countdown.chip();
         let words = text.strings.chip_name(&b.content, chip);
         let name = name_glyphs(b, hud, words, chip, problems);
-        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), countdown);
+        let game_id = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game).map(|p| p.id.as_str());
+        let exe1_layout = matches!(game_id, Some("exe1" | "oss"));
+        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), countdown, exe1_layout);
     }
 
     // The judge's numbers under its banner: the damage each side dealt,
@@ -1682,6 +1684,7 @@ fn draw_pa_countdown(
     text: &mut TextSink,
     (words, name): (&str, &[u16]),
     countdown: PaCountdown,
+    exe1_layout: bool,
 ) {
     let cells = fonts::box_cells(text, words, name.len(), Role::FittedCell).max(8);
     let mut digits = [0usize; 5];
@@ -1702,14 +1705,21 @@ fn draw_pa_countdown(
             }
         }
     };
-    let x = seat.x(0, (cells as i32 + 1 + count as i32) * 8);
-    fonts::layer_text(text, Plane::Hud, layer, hud, words, name, cells, pal, (x, 32), (Role::FittedCell, Align::Left));
+    let width = (cells as i32 + 1 + count as i32) * 8;
+    let (x, y) = if exe1_layout {
+        // EXE1 / OSS (`AREE 0x08018094`): row y = 24 (`0x18`), centered in the player's 120px half.
+        let half_x = if seat.at == At::Left { 0 } else { 120 };
+        (half_x + ((120 - width) / 2).max(0), 24)
+    } else {
+        (seat.x(0, width), 32)
+    };
+    fonts::layer_text(text, Plane::Hud, layer, hud, words, name, cells, pal, (x, y), (Role::FittedCell, Align::Left));
     let clock_x = x + (cells as i32 + 1) * 8;
     for (i, &glyph) in digits[..count].iter().enumerate() {
         for half in 0..2 {
             let tile = hud.first_tile + (2 * glyph + half) as u16;
             let entry = MapEntry { tile, hflip: false, vflip: false, palette: 13 };
-            put_px(layer, hud, pal, entry, clock_x + i as i32 * 8, 32 + half as i32 * 8);
+            put_px(layer, hud, pal, entry, clock_x + i as i32 * 8, y + half as i32 * 8);
         }
     }
 }
@@ -3222,17 +3232,26 @@ mod tests {
         for (at, x) in [(At::Left, 0), (At::Right, 128)] {
             let seat = Seat { side: u8::from(at == At::Right), at, shows: Shows::Own };
             let mut layer = Layer::new(1, 3);
-            draw_pa_countdown(seat, &mut layer, &h, &palette, &mut TextSink::original(), ("Z", &[1]), PaCountdown::Timed(ChipHandle(0), 299));
+            draw_pa_countdown(seat, &mut layer, &h, &palette, &mut TextSink::original(), ("Z", &[1]), PaCountdown::Timed(ChipHandle(0), 299), false);
             for y in [32, 40] {
                 let pixel = |column: usize| layer.pixels[y * crate::compose::WIDTH + x + column * 8];
                 assert_eq!(pixel(0), 1);
                 assert_eq!([9, 10, 11, 12, 13].map(pixel), [2, 6, 14, 11, 10]);
             }
             let mut uses_layer = Layer::new(1, 3);
-            draw_pa_countdown(seat, &mut uses_layer, &h, &palette, &mut TextSink::original(), ("B", &[1]), PaCountdown::Uses(ChipHandle(0), 6));
+            draw_pa_countdown(seat, &mut uses_layer, &h, &palette, &mut TextSink::original(), ("B", &[1]), PaCountdown::Uses(ChipHandle(0), 6), false);
             let ux = if at == At::Left { 0 } else { 160 };
             for y in [32, 40] {
                 let pixel = |column: usize| uses_layer.pixels[y * crate::compose::WIDTH + ux + column * 8];
+                assert_eq!(pixel(0), 1);
+                assert_eq!(pixel(9), 8);
+            }
+            // EXE1 / OSS layout centers within the player's 120px half at y = 24.
+            let mut e1_layer = Layer::new(1, 3);
+            draw_pa_countdown(seat, &mut e1_layer, &h, &palette, &mut TextSink::original(), ("B", &[1]), PaCountdown::Uses(ChipHandle(0), 6), true);
+            let ex = if at == At::Left { 20 } else { 140 };
+            for y in [24, 32] {
+                let pixel = |column: usize| e1_layer.pixels[y * crate::compose::WIDTH + ex + column * 8];
                 assert_eq!(pixel(0), 1);
                 assert_eq!(pixel(9), 8);
             }

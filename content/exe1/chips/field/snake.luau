@@ -8,14 +8,76 @@ local collision = require("../../rules/collision")
 local drain = require("../../lib/drain")
 local sparks = require("../../lib/sparks")
 local effects = require("../../lib/effects")
-local tower = require("../../lib/tower")
 
-local EGG, SNAKE = asset.sprite("snake-egg"), asset.sprite("snake")
+local EGG, SNAKE, FIRE = asset.sprite("snake-egg"), asset.sprite("snake"), asset.sprite("snake-fire")
 local HATCH = asset.sound("snake")
 local ELEMENT = { 4, 3, 1 }
 local SPARK = { sparks.wood, sparks.elec, sparks.fire }
 local STEPS = { { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 } }
 type State = { tier: number, hops: number, tx: number, ty: number }
+
+-- Eff05_TrailCfg[0] (AREE 0x0807BCDC): 200f ground fire puddle (spr 117 anim 4, 100 Fire, no tower SFX).
+local fire_puddle = new.kind {
+    id = "field/snake-fire",
+    pool = "effect",
+    state = { timer = "u16", hit = "bool" },
+    update = function(me: Object)
+        local s = me.state :: { timer: number, hit: boolean }
+        if me.lifecycle == "destroy" or battle.over() then
+            me:destroy()
+            return
+        end
+        if me.lifecycle == "init" then
+            if not field.valid(me.panel_x, me.panel_y) or not field.solid(me.panel_x, me.panel_y) then
+                me:free()
+                return
+            end
+            if not me:create_collision() then
+                me:free()
+                return
+            end
+            me:set_coordinates_from_panel()
+            me.sprite:load(FIRE)
+            me.sprite.shadow = "with_sprite"
+            me.sprite:set_flip(1 - me.alliance)
+            me.sprite:set_animation(4)
+            me.visible = true
+            me.element = 1
+            me:set_damage_word(100)
+            me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
+            me.collision:set_hit_effect(sparks.fire)
+            s.timer = 200
+            s.hit = false
+            me:set_lifecycle("update")
+            me.collision:present()
+            return
+        end
+        me.sprite:step()
+        if not s.hit then
+            me.collision:remove()
+            if me.collision.hit_flags ~= 0 then
+                me:hit_spark()
+                s.hit = true
+            end
+        end
+        s.timer -= 1
+        if s.timer == 0 or not field.solid(me.panel_x, me.panel_y) then
+            me:destroy()
+            return
+        end
+        if not s.hit then
+            me.collision:present()
+        end
+    end,
+}
+
+local function spawn_fire_puddle(me: Object)
+    local o = battle.spawn(fire_puddle, Vec3.zero)
+    if o then
+        o.alliance, o.flip = me.alliance, me.flip
+        o.panel_x, o.panel_y = me.panel_x, me.panel_y
+    end
+end
 
 local function choose(me: Object, s: State): boolean
     local tiles: { { x: number, y: number } } = {}
@@ -60,7 +122,7 @@ local function hatch(me: Object, s: State)
     me:setup_collision(collision.attack_object, collision.player_target, 2)
     me.collision:set_hit_effect(SPARK[s.tier])
     if s.tier == 3 then
-        tower.spawn(me, me.panel_x, me.panel_y, 1, 100, 0)
+        spawn_fire_puddle(me)
     end
     me.collision:present()
     battle.play_sound(HATCH)

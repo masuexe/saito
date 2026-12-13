@@ -32,10 +32,12 @@ local ball = new.kind {
         elseif me.timer > 7 then
             local x, y = me.panel_x, me.panel_y
             if not me.visible then
-                if field.break_empty(x, y) then
-                    battle.play_sound(CRACK)
+                if field.valid(x, y) then
+                    if field.break_empty(x, y) then
+                        battle.play_sound(CRACK)
+                    end
+                    strike.effect(x, y, DUST, me.alliance)
                 end
-                strike.effect(x, y, DUST, me.alliance)
                 me:free()
                 return
             end
@@ -51,9 +53,6 @@ local ball = new.kind {
 
 return function(user: Object): Object?
     local x = user.panel_x + 3 * user.facing
-    if not field.valid(x, user.panel_y) then
-        return nil
-    end
     local o = battle.spawn(ball, user.pos)
     if o then
         o.panel_x, o.panel_y = x, user.panel_y

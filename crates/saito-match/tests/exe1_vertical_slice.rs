@@ -1140,7 +1140,7 @@ fn activate_pa(b: &mut Battle) {
                 }
             }
         } else if dimmed {
-            assert_eq!(flash_frames, 40);
+            assert_eq!(flash_frames, 12);
             return;
         }
     }
@@ -2774,6 +2774,7 @@ fn exe1_metguard_needs_startup_and_blocks_without_counter_until_release_or_timeo
         assert_eq!(cancel.objects.get(user).hp, 960);
 
         let mut flash = false;
+        let mut white_flash = false;
         for t in 0..180 {
             assert!(guarded(&b), "guard tick {t}");
             let mut input = [PlayerTick::default(), PlayerTick::default()];
@@ -2781,9 +2782,11 @@ fn exe1_metguard_needs_startup_and_blocks_without_counter_until_release_or_timeo
             input[1 - side].held = if t == 5 || t == 110 { keys::B } else { 0 };
             b.tick(&input, TickEvents::default());
             flash |= visible_sprites(&b, "metguard").iter().any(|&r| b.objects.sprite(r).anim == 2);
+            white_flash |= visible_sprites(&b, "metguard").iter().any(|&r| b.objects.sprite(r).look.white);
             assert!(visible_sprites(&b, "guts-wave").is_empty());
         }
         assert!(flash);
+        assert!(white_flash, "metguard shield must flash white on block without attachment clobber");
         assert!(!guarded(&b));
         assert_eq!(b.objects.get(user).hp, 1000);
         assert_eq!(b.objects.get(enemy).hp, 1000);

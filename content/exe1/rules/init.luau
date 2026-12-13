@@ -56,7 +56,7 @@ local exe1_rules: Rules = {
             pa.tick(side, user)
             stealth.tick(side, user)
             local stats = battle.navi(side)
-            user.ticked = stats.iron_ticks > 0 or stats.pa_ticks > 0 or stats.pa_uses > 0 or api.state(side).stealth == 3
+            user.ticked = stats.iron_ticks > 0 or stats.pa_ticks > 0 or stats.pa_uses > 0 or api.state(side).stealth >= 2
         end,
         navi_palette = iron.palette,
         chip_used = function(side: number, user: Object, _chip: Chip, _weapon: Weapon?)
