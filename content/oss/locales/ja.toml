@@ -4,8 +4,11 @@ language = "ja"
 name = "OSS"
 
 [battle_themes]
-ss-battle = "流星のロックマン バトル"
-ss-boss = "流星のロックマン ボス戦"
+ss-battle = "Ride On (Ver. RR1)"
+ss-boss = "Wave Battle (Ver. RR2)"
+ss-sky-high = "スカイハイコロシアム"
+ss-sky-wave = "スカイウェーブ"
+ss-last-boss = "神との対峙"
 operation = "オペレーション"
 net-battle = "ネットバトル"
 final-battle = "VS. ドリームウイルス"

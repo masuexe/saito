@@ -231,20 +231,27 @@ impl Recipe {
         let mut sound_versions = SongVersions::default();
         let sound_bank = if let Some(path) = &sound.sdat {
             let (code, rom) = &sound.from;
-            let data = crate::nds::NitroFs::for_recipe(&rom.0)
-                .and_then(|fs| fs.read_file(path))
-                .ok_or_else(|| Error(format!("{code}: missing NitroFS sound archive {path}")))?;
+            let fs = crate::nds::NitroFs::for_recipe(&rom.0).ok_or_else(|| Error(format!("{code}: invalid NitroFS")))?;
+            let archive = |path: &str| fs.read_file(path).ok_or_else(|| Error(format!("{code}: missing NitroFS sound archive {path}")));
             let mut effects = Vec::new();
             let mut sequences = Vec::new();
+            let mut extra_sequences = Vec::new();
             for id in names.songs.keys().copied() {
                 if sound.ssar_from.is_some_and(|first| id >= first) {
                     effects.push(id);
+                } else if let Some(extra) = &sound.extra_sdat && id >= extra.first {
+                    extra_sequences.push(id - extra.first);
                 } else {
                     sequences.push(id);
                 }
             }
-            let bank = sdat::parse::extract_sdat_with_effects(data, &sequences, &effects)
+            let mut bank = sdat::parse::extract_sdat_with_effects(archive(path)?, &sequences, &effects)
                 .map_err(|e| Error(format!("{code}: reading {path}: {e}")))?;
+            if let Some(extra) = &sound.extra_sdat && !extra_sequences.is_empty() {
+                let other = sdat::parse::extract_sdat(archive(&extra.path)?, &extra_sequences)
+                    .map_err(|e| Error(format!("{code}: reading {}: {e}", extra.path)))?;
+                crate::sound::add_sequences(&mut bank, other, extra.first, &extra_sequences)?;
+            }
             crate::SoundBank::Sdat(bank)
         } else {
             let bank = |(code, rom): &(String, Arc<Rom>)| -> Result<m4a::SoundBank, Error> {

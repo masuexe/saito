@@ -130,9 +130,9 @@ portrait-lan = "20-00"
 portrait-megaman = "20-26"
 
 [sounds]
-# STRM 51 plays the title. The similarly named SSEQ 1 has zero volume.
-title-screen = 51
-opening = 50
+# OV3 requests STRM 50 at the title screen. STRM 51 is Star Force's Shooting Star.
+title-screen = 50
+opening = 51
 acdc-town = 2
 indoors = 3
 suspicious-mood = 4
@@ -154,13 +154,20 @@ game-over = 19
 credits = 20
 school = 21
 loser = 22
-jingle-22 = 23
+# SSEQ 23 (BANK_BGM_KIKAI) repeats a machine sound, not a music track.
 ss-waxa = 24
 ss-kando = 25
 ss-boss-intro = 26
 ss-secret = 27
 ss-battle = 28
 ss-boss = 29
+# Star Colosseum (sound_data_dl.sdat), offset by 60. SEQ 4 repeats SEQ 1.
+ss-network = 60
+ss-sky-high = 61
+ss-sky-wave = 62
+ss-sky-high-winner = 63
+ss-fm-ian = 65
+ss-last-boss = 66
 custom-cursor = 105
 chip-pick = 106
 chip-cancel = 107

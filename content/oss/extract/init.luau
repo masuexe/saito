@@ -20,7 +20,12 @@ local recipe: Recipe = {
                 field = stage.field(memory, 0),
                 backgrounds = stage.backgrounds(memory),
             },
-            sound = { from = memory.rom, sdat = "sound_data.sdat", ssar_from = 100 },
+            sound = {
+                from = memory.rom,
+                sdat = "sound_data.sdat",
+                extra_sdat = { path = "com/sound_data_dl.sdat", first = 60 },
+                ssar_from = 100,
+            },
         }
     end,
 }

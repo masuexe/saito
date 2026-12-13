@@ -1735,21 +1735,7 @@ mod tests {
         assert_eq!(games.options("exe1", None).roms, Some(source));
         assert_eq!(games.options("oss", None).roms, Some(files.clone()));
         let loaded = game::load("oss", &games.options("oss", None)).unwrap_or_else(|e| panic!("{e}"));
-        let tracks = loaded.catalog_tracks();
-        assert_eq!(tracks.len(), 30);
-        assert_eq!(tracks[0].song, "title-screen");
-        assert_eq!(tracks.iter().filter(|t| t.is_battle_theme).count(), 5);
-        assert_eq!(tracks.iter().filter(|t| t.looping).count(), 27);
-        assert_eq!(loaded.theme("title-screen").unwrap().song, 51);
-        assert_eq!(loaded.theme("opening").unwrap().song, 50);
-        assert!(loaded.preview_track("chip-pick").is_none());
-        for track in tracks {
-            assert!(!track.is_ds, "primary sound bank tagged as optional EXE5DS");
-            assert_eq!(loaded.preview_track(&track.song).unwrap().1, track.looping);
-            assert_eq!(loaded.theme(&track.song).is_some(), track.looping);
-            assert_ne!(crate::music::is_known_non_looping("oss", &track.song), track.looping);
-            assert_ne!(crate::music::track_title("oss", &track.song), track.song);
-        }
+        check_oss_music(&loaded, &path);
         drop(loaded);
         // The sandboxed picker keeps a copy. Re-open it through the same
         // source as an app restart, without touching a real data directory.
@@ -1757,6 +1743,49 @@ mod tests {
         assert_eq!(files.keep_copies(&["B6XJ".to_owned()], kept.path()).unwrap(), 1);
         games.source = Some(RomSource::Copies(kept.path().to_owned()));
         game::load("oss", &games.options("oss", None)).unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    fn check_oss_music(loaded: &Loaded, path: &Path) {
+        use saito_audio::sdat::{self, Driver, SongId};
+
+        let tracks = loaded.catalog_tracks();
+        assert_eq!(tracks.len(), 35);
+        assert_eq!(tracks[0].song, "title-screen");
+        assert_eq!(tracks.iter().filter(|t| t.is_battle_theme).count(), 8);
+        assert_eq!(tracks.iter().filter(|t| t.looping).count(), 33);
+        assert_eq!(loaded.theme("title-screen").unwrap().song, 50);
+        assert_eq!(loaded.theme("opening").unwrap().song, 51);
+        assert!(loaded.preview_track("chip-pick").is_none());
+        assert!(loaded.preview_track("jingle-22").is_none());
+        let saito_audio::AudioBank::Sdat(bank) = &loaded.sound.as_ref().unwrap().bank else { panic!("expected OSS SDAT") };
+        assert!(bank.song(SongId(23)).is_none(), "machine sound");
+        assert!(bank.song(SongId(64)).is_none(), "duplicate of Sky-Hi Coliseum");
+        assert!(bank.song(SongId(106)).unwrap().archive_entry.is_some());
+        // Compare the merged music with the same sequences rendered in isolation.
+        let rom = std::fs::read(path).unwrap();
+        let fs = saito_extract::nds::NitroFs::for_recipe(&rom).unwrap();
+        let data = fs.read_file("com/sound_data_dl.sdat").unwrap();
+        let standalone = Arc::new(sdat::parse::extract_sdat(data, &[]).unwrap());
+        let render = |bank, id| {
+            let mut driver = Driver::new(bank);
+            driver.start(SongId(id));
+            let mut samples = Vec::new();
+            driver.render_samples(sdat::OUT_RATE as usize, &mut samples);
+            samples
+        };
+        for track in tracks {
+            assert!(!track.is_ds, "primary sound bank tagged as optional EXE5DS");
+            let (theme, looping) = loaded.preview_track(&track.song).unwrap();
+            assert_eq!(looping, track.looping);
+            let samples = render(bank.clone(), theme.song);
+            if let Some(id) = theme.song.checked_sub(60) {
+                assert!(samples == render(standalone.clone(), id), "changed audio: {}", track.song);
+            }
+            assert!(samples.iter().flatten().any(|s| s.abs() > 0.001), "silent track: {}", track.song);
+            assert_eq!(loaded.theme(&track.song).is_some(), track.looping);
+            assert_ne!(crate::music::is_known_non_looping("oss", &track.song), track.looping);
+            assert_ne!(crate::music::track_title("oss", &track.song), track.song);
+        }
     }
 
     /// Installing Vol. 2 alone does not raise a false `Incomplete` warning for an absent Vol. 1 (`exe3`),
