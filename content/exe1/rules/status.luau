@@ -87,7 +87,7 @@ status.rules = {
     -- Act00_LockMash, AREE 080568C6 / AREJ 08056686. After 10 blink ticks
     -- each newly pressed face or direction button removes ten extra ticks.
     freeze_mash = { buttons = 0xF3, ticks_per_press = 10, active_ticks = 600 },
-    hit_ends_submerged = true,
+    hit_ends_submerged = false,
     direct_damage_judged = true,
     emotion = { enabled = false },
     counter_hits = false,

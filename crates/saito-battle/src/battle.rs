@@ -2681,14 +2681,15 @@ impl Battle {
     /// custom gauge or over the place `at` on the field, with `sound` on
     /// every 16th frame of the console's frame counter; on `console`'s HUD
     /// only, or on both.
-    pub fn warn(&mut self, sound: impl Into<SoundCue>, at: Option<crate::object::Vec3>, console: Option<u8>) {
-        let sound = sound.into();
+    pub fn warn(&mut self, sound: Option<SoundCue>, at: Option<crate::object::Vec3>, console: Option<u8>) {
         for side in 0..2u8 {
             if console.is_some_and(|c| c & 1 != side) {
                 continue;
             }
             self.warnings[side as usize].push(crate::hud::Warning { at });
-            if self.consoles[side as usize].frames & 0xF == 0 {
+            if let Some(sound) = sound
+                && self.consoles[side as usize].frames & 0xF == 0
+            {
                 self.play_sound_for(side, sound);
             }
         }
@@ -3394,12 +3395,12 @@ mod tests {
         let heard = |b: &Battle, side: u8| b.sound_cues_for(side).iter().filter(|&&c| c == sound).count();
         // Over the gauge, on both consoles: only the one on a 16th frame
         // sounds it.
-        b.warn(id, None, None);
+        b.warn(Some(id.into()), None, None);
         assert_eq!((b.warnings[0].len(), b.warnings[1].len()), (1, 1));
         assert_eq!((heard(&b, 0), heard(&b, 1)), (1, 0));
         // Over a place, on one console: every call sounds on such a frame.
         let at = crate::object::Vec3 { x: 20 << 16, y: 12 << 16, z: 0 };
-        b.warn(id, Some(at), Some(0));
+        b.warn(Some(id.into()), Some(at), Some(0));
         assert_eq!(b.warnings[0][1].at, Some(at));
         assert_eq!((b.warnings[0].len(), b.warnings[1].len(), heard(&b, 0)), (2, 1, 2));
         // The markers last the tick.

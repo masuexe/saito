@@ -22,7 +22,7 @@ local magic = scene.actor {
         elseif t == 16 then
             me.sprite:set_animation(3)
         elseif t == 22 then
-            scene.fx(me, ORB, me.panel_x, me.panel_y)
+            scene.fx(me, ORB, me.panel_x, me.panel_y, 0, 1 - me.alliance)
             battle.play_sound(CHARGE)
         elseif t == 52 then
             battle.play_sound(CAST)
@@ -33,7 +33,7 @@ local magic = scene.actor {
             local x, y = me.panel_x + me.facing * (1 + (t - 52) // 14), me.panel_y
             local valid = field.valid(x, y)
             if valid then
-                scene.fx(me, CIRCLE, x, y, 0x10_0000)
+                scene.fx(me, CIRCLE, x, y, 0x10_0000, 1 - me.alliance)
                 if scene.enemy_at(me, x, y) then
                     me.state.tx = x
                 end
@@ -70,6 +70,7 @@ blast = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(BLAST)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(0)
             me.visible = true
             battle.play_sound(BOOM)
@@ -103,10 +104,11 @@ blast = new.kind {
 
 local bomb = new.kind {
     id = "navis/bombman-bomb",
-    pool = "attack",
+    pool = "effect",
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(BOMB)
+            me.sprite.shadow = "ground"
             me.sprite:set_animation(0)
             me.sprite:set_flip(1 - me.alliance)
             me.visible = true
@@ -190,6 +192,7 @@ shot = new.kind {
         end
         if me.lifecycle == "init" then
             me.sprite:load(SHOT)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(if me.state.first then 1 else 0)
             me.visible = true
@@ -230,7 +233,7 @@ local bass = scene.actor {
         elseif t == 15 then
             me.sprite:set_animation(3)
         elseif t == 24 then
-            scene.fx(me, AURA, me.panel_x, me.panel_y)
+            scene.fx(me, AURA, me.panel_x, me.panel_y, 0, 1 - me.alliance)
         elseif t == 25 or t == 59 then
             battle.play_sound(CHARGE)
         elseif t == 84 then

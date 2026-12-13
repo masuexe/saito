@@ -37,6 +37,7 @@ local HUD_OBJ_TILES = hud.HUD_OBJ_TILES
 local HUD_OBJ_DIGIT_PAL = pointer_in_each({ 0x0801_5EA4, 0x0801_5E28 }) -- FRAME_PAL: #282828 outline (idx 3) + cream/white digits (idx 1,5,6)
 local BATTLE_ICON_PAL = pointer_in_each({ 0x0801_5ED4, 0x0801_5E58 }) -- OBJ pal 11 (0x02004B20): index 3 = #000000 black outer border
 local CUSTOM_OBJ_PAL12 = pointer_in_each({ 0x0801_5EC8, 0x0801_5E4C })
+local WARNING_PAL = pointer_in_each({ 0x0809_9E48, 0x0809_9B7C }) -- Dim1A_Gauge OBJ pal 13 (0x086414D4 US / 0x0863F51C JP)
 local DIALOGUE_FONT_PAL = pointer_in_each({ 0x0801_A204, 0x0801_A120 })
 local CHATBOX_TILES = pointer_in_each({ 0x0801_3968, 0x0801_38EC })
 local CHATBOX_ARROW = pointer_in_each({ 0x0801_4B70, 0x0801_4AF4 })
@@ -330,8 +331,12 @@ function hud.hud(set: Set, names: AssetNames): Hud
         gba.tiles(bytes.hex(string.rep("00", 0x40)), 0, 0x40),
     })
     h.banner_palette = hud.palette(rom, at(rom, BANNER_PALETTE0))
-    h.warning = gba.tiles(rom, obj_at + 42 * 0x20, 4 * 0x20)
-    h.warning_palette = hud.palette(rom, at(rom, CUSTOM_OBJ_PAL12))
+    -- SloFstGauge_Banner (0x08007250): frame 0 = tiles 36..39 (0x3B4..0x3B7), frame 1 = tiles 42..45 (0x3BA..0x3BD), pal 13.
+    h.warning = gba.join({
+        gba.tiles(rom, obj_at + 36 * 0x20, 4 * 0x20),
+        gba.tiles(rom, obj_at + 42 * 0x20, 4 * 0x20),
+    })
+    h.warning_palette = hud.palette(rom, at(rom, WARNING_PAL))
 
     local box_pal = hud.palette(rom, at(rom, DIALOGUE_FONT_PAL))
     local full_box = build_chatbox_map()

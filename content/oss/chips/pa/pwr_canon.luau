@@ -30,12 +30,12 @@ local controller = new.kind {
                 dimming.hide_user(user)
                 me.pos = user.pos
                 me.sprite:load(BODY)
+                me.sprite.shadow = "ground"
                 me.sprite.palette = me.alliance * 4
                 me.sprite:set_flip(me.alliance)
                 me.sprite:set_animation(16)
                 me.visible = true
-                local p = me.pos
-                local arm = battle.effect(Vec3.new(p.x, p.y - 0x10000, p.z - 0x10000), ARM, me.alliance)
+                local arm = battle.effect(me.pos, ARM, me.alliance)
                 if arm then
                     arm.run_while_dimmed = true
                 end

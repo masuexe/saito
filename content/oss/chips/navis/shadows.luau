@@ -12,6 +12,7 @@ local laser = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(BEAM)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(10)
             me.sprite.palette = 1
@@ -41,6 +42,7 @@ local coffin = new.kind {
         end
         if me.lifecycle == "init" then
             me.sprite:load(COFFIN)
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(0)
             me.visible = true
@@ -125,6 +127,7 @@ local shuriken = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(STAR)
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(0)
             me.visible = true
@@ -153,6 +156,7 @@ local clone = new.kind {
         if me.lifecycle == "init" then
             scene.height(me, 0x18_0000)
             me.sprite:load(SHADOW)
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(2)
             me.visible = true

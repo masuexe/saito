@@ -11,6 +11,7 @@ local debris = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(if me.state.ice then ICE else ROCK)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(me.anim)
             me.visible = true
             me:set_lifecycle("update")

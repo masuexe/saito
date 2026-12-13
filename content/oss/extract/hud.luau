@@ -309,7 +309,10 @@ function hud.hud(memory: BattleImage, names: AssetNames): Hud
         gba.tiles(bytes.hex(string.rep("00", 0x40)), 0, 0x40),
     })
     h.banner_palette = hud.palette(rom, 0x022A_A4B4 - memory.battle_base)
-    h.warning = gba.tiles(memory.ui, obj_at + 42 * 0x20, 4 * 0x20)
+    h.warning = gba.join({
+        gba.tiles(memory.ui, obj_at + 36 * 0x20, 4 * 0x20),
+        gba.tiles(memory.ui, obj_at + 42 * 0x20, 4 * 0x20),
+    })
     h.warning_palette = hud.palette(memory.ui, 0)
 
     local box_pal = hud.palette(memory.core, 0x020A_DDA4 - memory.core_base)

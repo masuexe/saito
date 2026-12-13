@@ -7,6 +7,7 @@ local lock = require("./ss_lock")
 local pa = {}
 local install = require("./install")
 local stealth = require("./stealth")
+local INVIS = asset.sound("invisible")
 
 local function next_chip(stats: Navi, s: typeof(api.state(0))): Chip?
     local queue = s.pa_queue
@@ -16,12 +17,12 @@ local function next_chip(stats: Navi, s: typeof(api.state(0))): Chip?
     return s.timed_chip
 end
 
-type Activation = { chip: Chip?, ticks: number, queue: typeof(api.state(0).pa_queue) }
+type Activation = { pa: Chip?, chip: Chip?, ticks: number, queue: typeof(api.state(0).pa_queue) }
 
 local controller = new.kind {
     id = "pa/activate",
     pool = "effect",
-    state = { chip = "chip", ticks = "u16", queue = "record:pa-queue" },
+    state = { pa = "chip", chip = "chip", ticks = "u16", queue = "record:pa-queue" },
     update = install(function(user: Object, me: Object)
         local activation = me.state :: Activation
         local s = api.state(me.alliance)
@@ -35,7 +36,9 @@ local controller = new.kind {
             stats.pa_ticks = activation.ticks
             stats.pa_duration = activation.ticks
             stealth.invis(user, activation.ticks)
+            battle.play_sound(INVIS)
         end
+        stats.pa_countdown = activation.pa
         stats.pa_chip = next_chip(stats, s)
         user.ticked = true
     end),
@@ -46,6 +49,7 @@ local function activate(chip: Chip?, ticks: number, queue: typeof(api.state(0).p
         local o = dimming_chips.spawn(controller, user, spec, true)
         if o then
             local activation = o.state :: Activation
+            activation.pa = spec.chip
             activation.chip = chip
             activation.ticks = ticks
             activation.queue = queue
@@ -86,6 +90,9 @@ function pa.idle(navi: Object)
         stats.pa_uses -= 1
         if stats.pa_uses == 0 then
             s.pa_queue = nil
+            if stats.pa_ticks == 0 then
+                stats.pa_countdown = nil
+            end
         end
         stats.pa_chip = next_chip(stats, s)
     end
@@ -113,6 +120,9 @@ function pa.tick(side: number, navi: Object)
             s.timed_chip = nil
             stats.pa_chip = next_chip(stats, s)
             stats.pa_duration = 0
+            if stats.pa_uses == 0 then
+                stats.pa_countdown = nil
+            end
         end
     end
     if stats.pa_ticks == 0 and stats.pa_uses == 0 then

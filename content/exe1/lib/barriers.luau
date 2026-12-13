@@ -4,6 +4,7 @@
 local controller = require("@exelib/barriers/controller")
 local visual = require("@exelib/barriers/visual")
 local barrier_visual = require("../objects/barrier_visual")
+local api = require("../rules/api")
 local element = require("@exelib/element")
 
 local ids: { [string]: number } = {
@@ -73,10 +74,11 @@ barriers.leafshld = shield {
 barriers.bblwrap1 = wrap("bblwrap1")
 barriers.bblwrap2 = wrap("bblwrap2")
 barriers.bblwrap3 = wrap("bblwrap3")
-barriers.lifeaura = aura("lifeaura", 100, 0, 0x01C0, nil)
-barriers.aquaaura = aura("aquaaura", 10, 3, 0x00E0, "elec")
-barriers.fireaura = aura("fireaura", 40, 1, 0x0160, "aqua")
-barriers.woodaura = aura("woodaura", 80, 2, 0x01A0, "fire")
+-- Atk08 (AREE 0x0806FF3C + 0x0806FFF0): 16-bit part mask shifted left 16 bits (`lsl r0, #16`).
+barriers.lifeaura = aura("lifeaura", 100, 0, 0x01C00000, nil)
+barriers.aquaaura = aura("aquaaura", 10, 3, 0x00E00000, "elec")
+barriers.fireaura = aura("fireaura", 40, 1, 0x01600000, "aqua")
+barriers.woodaura = aura("woodaura", 80, 2, 0x01A00000, "fire")
 
 function barriers.clear(navi: Object)
     local old = navi.barrier_visual
@@ -87,10 +89,32 @@ function barriers.clear(navi: Object)
     navi.collision.barrier = "none"
 end
 
+-- Act00_TurnReset (AREE 0x080575A6): only BblWrap1..3 (BarrierSubtypeTable = 1..3) expire on Custom;
+-- Barrier, LeafShld, and all four Auras (BarrierSubtypeTable = 0) persist across turns.
+function barriers.clear_bubble(navi: Object)
+    if navi.collision.bubble then
+        barriers.clear(navi)
+    end
+end
+
 local ctrl = controller.make {
     id = "barrier-controller",
     raise = function(navi: Object, b: Barrier)
+        -- Act00_SetBarrierOrAura (0x0805742E) calls 0x080575FC first: clear any active Stealth/IronBody/Barrier.
         barriers.clear(navi)
+        api.state(navi.alliance).stealth = 0
+        navi:set_status_timer("flash", 0)
+        navi:set_status("invisible", false)
+        navi:set_status("flashing", false)
+        navi:set_status_timer("submerged", 0)
+        navi:set_status("submerged", false)
+        local stats = battle.navi(navi.alliance)
+        if stats.iron_ticks > 0 then
+            stats.iron_ticks = 0
+            navi:set_status("iron_body", false)
+            navi.sprite.palette = 4 * navi.alliance
+        end
+        navi.visible = true
         navi:raise_barrier {
             id = assert(ids[assert(b.id)]), behavior = b.behavior,
             hp = b.hp, threshold = b.threshold, timer = b.timer,

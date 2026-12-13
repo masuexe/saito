@@ -5,7 +5,7 @@ local regions = require("@exelib/regions")
 local shot = require("../objects/spread_shot")
 
 local FIRE = asset.sound("spreader")
-local MUZZLE = new.effect { sprite = asset.sprite("explosion"), anim = 0, palette = 1, steps = 7 }
+local MUZZLE = new.effect { sprite = asset.sprite("explosion"), anim = 1, palette = 0, steps = 7 }
 local BURST = new.effect { sprite = asset.sprite("charge-spark"), anim = 0, palette = 0, steps = 12 }
 local BUBBLE = new.effect { sprite = asset.sprite("bubbler-burst"), anim = 0, palette = 0, steps = 46 }
 local FLAME = new.effect { sprite = asset.sprite("heater-burst"), anim = 0, palette = 0, steps = 36 }

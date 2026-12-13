@@ -637,8 +637,8 @@ impl CoreApi for Battle {
         Battle::play_sound_for(self, side & 1, SoundId(sound));
     }
 
-    fn warn(&mut self, sound: u16, at: Option<Vec3>, side: Option<u8>) {
-        Battle::warn(self, SoundId(sound), at, side);
+    fn warn(&mut self, sound: Option<u16>, at: Option<Vec3>, side: Option<u8>) {
+        Battle::warn(self, sound.map(|s| SoundId(s).into()), at, side);
     }
 
     fn show_hp(&mut self, o: ObjectRef, dx: i8, dy: i8, damage: bool, console: Option<u8>) {
@@ -2664,7 +2664,7 @@ impl CoreApi for Battle {
     }
 
     fn can_move(&self, o: ObjectRef) -> bool {
-        self.collision_of(o).is_ok_and(|c| c.f1 & (f1::IMMOBILIZED | f1::SLIDING | f1::MOVING) == 0) && !self.trapped(o)
+        self.collision_of(o).is_ok_and(|c| c.f1 & (f1::IMMOBILIZED | f1::SLIDING | f1::MOVING | f1::IRON_BODY) == 0) && !self.trapped(o)
     }
 
     fn heal(&mut self, o: ObjectRef, amount: u16, anti_recovery: bool) -> bool {

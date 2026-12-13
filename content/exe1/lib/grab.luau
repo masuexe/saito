@@ -75,6 +75,7 @@ local pod_kind = new.kind {
                     })
                 else
                     field.set_alliance(x, y, me.alliance)
+                    field.set_type(x, y, "normal")
                 end
             end
         else

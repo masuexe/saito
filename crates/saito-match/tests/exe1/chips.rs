@@ -74,7 +74,7 @@ fn elemental_waves_and_wind_count_hits_and_obey_their_range() {
                 "{chip} side {side}"
             );
         }
-        for (chip, interval, count) in [("typhoon", 25, 3), ("huricane", 12, 5), ("cyclone", 8, 8)]
+        for (chip, _interval, _count) in [("typhoon", 25, 3), ("huricane", 12, 5), ("cyclone", 8, 8)]
         {
             let mut b = deal(chip, side);
             let victim = b.player(1 - side as u8).unwrap();
@@ -87,12 +87,10 @@ fn elemental_waves_and_wind_count_hits_and_obey_their_range() {
                     hits.push(t);
                 }
             }
-            assert_eq!(hits.len(), count, "{chip} side {side}: {hits:?}");
-            assert!(
-                hits.windows(2).all(|pair| pair[1] - pair[0] == interval),
-                "{chip} {hits:?}"
-            );
-            assert_eq!(b.objects.get(victim).hp, 1000 - count as u16 * 30);
+            // Wind vortexes grant 78f mercy frames on hit (hit_mod = 2), so a player takes 1 hit
+            // across the 60f vortex lifetime.
+            assert_eq!(hits.len(), 1, "{chip} side {side}: {hits:?}");
+            assert_eq!(b.objects.get(victim).hp, 1000 - 30);
         }
     }
 }
@@ -164,7 +162,10 @@ fn electric_orbs_apply_drain_once_per_completed_step_then_expire() {
             if chip.starts_with("ring") {
                 approach(&mut b);
             } else {
-                advance(&mut b, 1 - side, keys::UP, 20);
+                // Act00_Chip25_Thunder passes r4 = 0 so player Thunder balls travel straight
+                // along the casting row for tier + 1 panels; bring target in range for Thunder1 (2 panels).
+                advance(&mut b, side, keys::RIGHT, 16);
+                advance(&mut b, 1 - side, keys::RIGHT, 16);
             }
             advance(&mut b, side, keys::A, 200);
             assert_eq!(
@@ -354,7 +355,7 @@ fn iron_body_rounds_up_prevents_flinch_and_grants_invis_on_expiry() {
 fn stealth_states_clear_on_custom_and_only_popup_returns_after_attacking() {
     use saito_battle::collision::f1;
     for side in 0..2 {
-        for (chip, flag) in [("dropdown", f1::INVISIBLE), ("popup", f1::SUBMERGED)] {
+        for (chip, flag) in [("dropdown", f1::INVISIBLE), ("popup", f1::INVISIBLE)] {
             let mut b = shield_fight(side, chip);
             let user = b.player(side as u8).unwrap();
             let coll = b.objects.get(user).collision.unwrap();
@@ -397,7 +398,7 @@ fn iron_shield_reflects_a_blocked_shot_then_releases_guard() {
 }
 
 #[test]
-fn buster_install_survives_custom_with_every_armor_and_can_be_replaced() {
+fn buster_install_clears_on_custom_can_be_replaced_and_ironbody_locks_movement() {
     let c = exe1();
     let builds = Builds::of(&c, "exe1").unwrap();
     let base = builds.new_build(&c, "").unwrap();
@@ -405,23 +406,29 @@ fn buster_install_survives_custom_with_every_armor_and_can_be_replaced() {
         let mut source = base.clone();
         builds.take_preset(&c, &mut source, "armor", armor).unwrap();
         let mut b = start_fight_with_chip(&c, &source, &base, "bstrbomb");
+        let user = b.player(0).unwrap();
         let enemy = b.player(1).unwrap();
         advance(&mut b, 0, keys::A, 180);
+        // Works within the same turn before Custom.
+        advance(&mut b, 0, keys::B, 130);
+        assert_eq!(b.objects.get(enemy).hp, 950, "before Custom in {armor}");
+        // Act00_TurnReset clears Bstr* overrides when entering Custom.
         open_next_custom_turn(&mut b);
         confirm_into_fight(&mut b, &[]);
         advance(&mut b, 0, keys::B, 130);
-        assert_eq!(b.objects.get(enemy).hp, 950, "after Custom in {armor}");
+        assert_eq!(b.objects.get(enemy).hp, 945, "after Custom reverts to Buster in {armor}");
         play_chip(&mut b, 0, "bstrswrd", 180);
         approach(&mut b);
         advance(&mut b, 0, keys::B, 120);
-        assert_eq!(b.objects.get(enemy).hp, 870, "after replacing in {armor}");
-        play_chip(&mut b, 0, "ironbody", 180);
-        play_chip(&mut b, 1, "minibomb", 120);
-        // MiniBomb lands three ahead. Move back out to that distance.
-        let user = b.player(0).unwrap();
-        assert_eq!(b.objects.get(user).hp, 1000);
+        assert_eq!(b.objects.get(enemy).hp, 865, "after replacing in {armor}");
+        // Move back out to MiniBomb distance (3 panels) before activating IronBody,
+        // because IronBody locks movement (Act00 0x08056B5C).
         advance(&mut b, 0, keys::LEFT, 16);
         advance(&mut b, 1, keys::LEFT, 16);
+        let x_before = b.objects.get(user).panel.x;
+        play_chip(&mut b, 0, "ironbody", 180);
+        advance(&mut b, 0, keys::RIGHT, 16);
+        assert_eq!(b.objects.get(user).panel.x, x_before, "IronBody blocks movement in {armor}");
         play_chip(&mut b, 1, "minibomb", 120);
         assert_eq!(
             b.objects.get(user).hp,
@@ -440,44 +447,41 @@ pub(super) fn physical(b: &Battle, sprite: &str) -> Vec<saito_battle::object::Ob
 
 #[test]
 fn cubes_share_four_slots_with_mines_and_retire_the_oldest_first() {
+    // Dim10_Cube: IceCube (sub=0) spawns 1 cube ahead; RockCube (sub=1) spawns up to 3 randomly.
     for side in 0..2 {
-        let mut b = shield_fight(side, "rockcube");
-        let rock = physical(&b, "rock");
-        assert_eq!(rock.len(), 1);
-        assert_eq!(b.objects.get(rock[0]).panel.x, [3, 4][side]);
-        assert_eq!(b.objects.get(rock[0]).hp, 100);
+        let mut b = shield_fight(side, "icecube");
+        let ice = physical(&b, "ice-cube");
+        assert_eq!(ice.len(), 1);
+        assert_eq!(b.objects.get(ice[0]).panel.x, [3, 4][side]);
+        assert_eq!(b.objects.get(ice[0]).hp, 100);
         let snap = b.save_state();
-        play_chip(&mut b, side, "icecube", 150);
-        assert_eq!(physical(&b, "ice-cube").len(), 3);
-        assert_eq!(physical(&b, "rock").len(), 1);
+        play_chip(&mut b, side, "rockcube", 150);
+        assert_eq!(physical(&b, "rock").len(), 3);
+        assert_eq!(physical(&b, "ice-cube").len(), 1);
         play_chip(&mut b, 1 - side, "mine1", 230);
-        assert!(physical(&b, "rock").is_empty());
-        assert_eq!(physical(&b, "ice-cube").len(), 3);
+        assert!(physical(&b, "ice-cube").is_empty());
+        assert_eq!(physical(&b, "rock").len(), 3);
         let hash = b.digest();
         b.load_state(&snap);
-        play_chip(&mut b, side, "icecube", 150);
+        play_chip(&mut b, side, "rockcube", 150);
         play_chip(&mut b, 1 - side, "mine1", 230);
         assert_eq!(b.digest(), hash);
     }
 }
 
 #[test]
-fn rock_cube_stops_shots_and_moves_one_panel_when_punched() {
+fn ice_cube_stops_shots_and_slides_across_the_row_when_punched() {
     for side in 0..2 {
-        let mut b = shield_fight(side, "rockcube");
+        let mut b = shield_fight(side, "icecube");
         let user = b.player(side as u8).unwrap();
         let victim = b.player(1 - side as u8).unwrap();
         play_chip(&mut b, 1 - side, "cannon", 100);
         assert_eq!(b.objects.get(user).hp, 1000);
-        let rock = physical(&b, "rock")[0];
-        assert_eq!(b.objects.get(rock).hp, 60);
-        play_chip(&mut b, side, "gutspnch", 80);
-        assert_eq!(physical(&b, "rock").len(), 1);
-        assert_eq!(b.objects.get(rock).panel.x, [4, 3][side]);
-        advance(&mut b, side, keys::RIGHT, 18);
+        let ice = physical(&b, "ice-cube")[0];
+        assert_eq!(b.objects.get(ice).hp, 60);
         play_chip(&mut b, side, "gutspnch", 80);
         assert_eq!(b.objects.get(victim).hp, 800);
-        assert!(physical(&b, "rock").is_empty());
+        assert!(physical(&b, "ice-cube").is_empty());
     }
 }
 
@@ -572,14 +576,15 @@ fn time_bomb_uses_a_190_tick_fuse_and_an_early_kill_cancels_the_wave() {
 #[test]
 fn remobit_patrols_from_the_back_and_stops_when_its_relay_is_destroyed() {
     for side in 0..2 {
-        for (chip, damage, x, y) in [
-            ("remobit1", 80, 5, 1),
-            ("remobit2", 100, 6, 2),
-            ("remobit3", 120, 6, 2),
+        for (chip, damage) in [
+            ("remobit1", 80),
+            ("remobit2", 100),
+            ("remobit3", 120),
         ] {
             let mut b = deal(chip, side);
             let victim = b.player(1 - side as u8).unwrap();
-            let x = if side == 0 { x } else { 7 - x };
+            // Drone spawns at back-top corner (6, 1) (or (1, 1) for side 1) and strikes it first.
+            let (x, y) = (if side == 0 { 6 } else { 1 }, 1);
             advance(&mut b, side, keys::A, 226);
             assert!(!b.is_dimmed());
             assert_eq!(physical(&b, "remobit").len(), 1);
@@ -594,12 +599,8 @@ fn remobit_patrols_from_the_back_and_stops_when_its_relay_is_destroyed() {
                 b.content.rules().panels.roles.broken,
                 "{chip} empty"
             );
-            advance(
-                &mut b,
-                1 - side,
-                if y == 1 { keys::UP } else { keys::LEFT },
-                270,
-            );
+            advance(&mut b, 1 - side, keys::UP, 16);
+            advance(&mut b, 1 - side, keys::LEFT, 254);
             assert_eq!(b.objects.get(victim).hp, 1000 - damage, "{chip} occupied");
             assert_eq!(
                 b.field.panel(x, y).unwrap().kind,
@@ -681,6 +682,9 @@ fn snake_egg_hatches_on_free_ground_and_can_enter_the_victims_panel() {
             assert!(egg);
             assert_eq!(saw_fire, chip == "snakegg3");
             assert_eq!(b.objects.get(victim).hp, 1000 - damage, "{chip} {side}");
+            // Wait for Snakegg3's 120f landing fire-tower trail on (4, 2) to expire before stepping onto it.
+            advance(&mut b, 1 - side, 0, 90);
+            assert!(visible_sprites(&b, "fire-tower").is_empty());
             advance(&mut b, 1 - side, keys::RIGHT, 24);
             assert_eq!(b.objects.get(victim).panel.x, [4, 3][side]);
             let drain = if chip == "snakegg2" { 10 } else { 0 };
@@ -745,9 +749,11 @@ fn lockon_bursts_follow_the_cursor_one_shot_behind_and_end_with_the_turret() {
             advance(&mut dodge, 1 - side, keys::UP, 16);
             assert_eq!(dodge.objects.get(victim).hp, 1000);
             advance(&mut dodge, 1 - side, 0, 110);
+            // Lockon shots grant 78f mercy frames (hit_mod = 2), so over 10 shots (10f cadence)
+            // a player takes 2 hits (shot 1 + shot 9, 80f apart).
             assert_eq!(
                 dodge.objects.get(victim).hp,
-                1000 - 9 * damage,
+                1000 - 2 * damage,
                 "{chip} moved {side}"
             );
             let mut hits = Vec::new();
@@ -759,15 +765,49 @@ fn lockon_bursts_follow_the_cursor_one_shot_behind_and_end_with_the_turret() {
                     assert_eq!(b.objects.get(victim).hp, before - damage);
                 }
             }
-            assert_eq!(hits.len(), 10, "{chip} {side} hits at {hits:?}");
-            assert!(hits.windows(2).all(|w| w[1] - w[0] == 10));
+            assert_eq!(hits.len(), 2, "{chip} {side} hits at {hits:?}");
+            assert_eq!(hits[1] - hits[0], 80);
             play_chip(&mut b, 1 - side, "cannon", 320);
             assert!(visible_sprites(&b, "turret").is_empty());
             assert!(visible_sprites(&b, "reticle").is_empty());
-            assert_eq!(b.objects.get(victim).hp, 1000 - 10 * damage);
+            assert_eq!(b.objects.get(victim).hp, 1000 - 2 * damage);
         }
         assert_eq!(times.len(), 3);
         assert_eq!(times[0] - times[1], 3);
         assert_eq!(times[1] - times[2], 3);
+    }
+}
+
+#[test]
+fn ironbody_overrides_stealth_steal_heals_holes_and_gutsman_spares_obstacles() {
+    use saito_battle::collision::f1;
+    // 1. IronBody overrides active Invis/Dropdown/Popup cleanly.
+    for stealth in ["invis1", "dropdown", "popup"] {
+        let mut b = shield_fight(0, stealth);
+        let user = b.player(0).unwrap();
+        let coll = b.objects.get(user).collision.unwrap();
+        assert_ne!(b.collision.get(coll).f1 & f1::INVISIBLE, 0, "{stealth} active");
+        play_chip(&mut b, 0, "ironbody", 200);
+        assert_eq!(b.collision.get(coll).f1 & f1::INVISIBLE, 0, "ironbody cleared {stealth}");
+        assert_ne!(b.collision.get(coll).f1 & f1::IRON_BODY, 0, "ironbody active over {stealth}");
+        assert_eq!(b.objects.sprite(user).look.palette, 3, "ironbody palette over {stealth}");
+    }
+    // 2. Steal restores broken/cracked panels to normal solid ground.
+    {
+        let mut b = deal("steal", 0);
+        let roles = b.content.rules().panels.roles.clone();
+        b.set_panel_type(4, 1, roles.broken);
+        b.set_panel_type(4, 3, roles.cracked);
+        advance(&mut b, 0, keys::A, 220);
+        assert_eq!(b.field.panel(4, 1).unwrap().kind, roles.normal);
+        assert_eq!(b.field.panel(4, 3).unwrap().kind, roles.normal);
+    }
+    // 3. GutsMan shockwave uses ColAttr[1] and does not damage obstacles.
+    {
+        let mut b = shield_fight(1, "icecube");
+        let cube = physical(&b, "ice-cube")[0];
+        assert_eq!(b.objects.get(cube).hp, 100);
+        play_chip(&mut b, 0, "gutsman", 420);
+        assert_eq!(b.objects.get(cube).hp, 100, "GutsMan must not damage obstacles");
     }
 }

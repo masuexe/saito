@@ -67,7 +67,7 @@ fn init(b: &mut Battle, r: ObjectRef) {
     o.set_visible(true);
     o.anim = anim;
     o.anim_loaded = anim;
-    let flip = if encase.is_some() { 0 } else { o.alliance ^ o.flip };
+    let flip = o.alliance ^ o.flip;
     let s = b.objects.sprite_mut(r);
     s.set_animation(anim, &b.content);
     s.update();

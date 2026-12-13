@@ -82,6 +82,7 @@ local segment = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(BEAM)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(0)
             me.visible = true
@@ -103,7 +104,7 @@ local segment = new.kind {
 }
 
 local fire = scene.actor {
-    id = "navis/fireman", sprite = asset.sprite("fireman"), duration = 277,
+    id = "navis/fireman", sprite = asset.sprite("fireman"), duration = 294,
     tick = function(me: Object, _user: Object, t: number, _tier: number)
         if t == 0 then
             me.sprite:set_animation(2)
@@ -113,12 +114,16 @@ local fire = scene.actor {
             me.sprite:set_animation(7)
         elseif t == 85 then
             me.sprite:set_animation(8)
-        elseif t == 205 then
+        elseif t == 92 then
+            me.sprite:set_animation(9)
+        elseif t == 212 then
             me.sprite:set_animation(10)
-        elseif t == 217 then
+        elseif t == 224 then
             me.sprite:set_animation(1)
+        elseif t == 234 then
+            me.visible = false
         end
-        local f = t - 85
+        local f = t - 92
         if f >= 0 and f <= 120 and f % 15 == 0 then
             battle.play_sound(FLAME)
         end
@@ -146,7 +151,7 @@ local ice = scene.actor {
             me.sprite:set_animation(3)
         elseif t == 58 then
             me.sprite:set_animation(4)
-            scene.fx(me, HAND, me.panel_x, me.panel_y)
+            scene.fx(me, HAND, me.panel_x, me.panel_y, 0, 1 - me.alliance)
         elseif t == 178 then
             me.sprite:set_animation(5)
         elseif t == 182 then
@@ -184,20 +189,21 @@ local elec = scene.actor {
         elseif t == 34 then
             me.sprite:set_animation(3)
         elseif t == 50 then
+            -- Act3E_ElecMan (0x0806A724): spawns Atk32_ElecBolt at start of anim 4 (30f wait -> visible + SFX at t=80 -> hit at t=89).
             me.sprite:set_animation(4)
-        elseif t == 110 then
-            me.sprite:set_animation(6)
             local target = battle.player(1 - me.alliance)
             if target and target.active then
                 me.state.tx, me.state.ty = target.panel_x, target.panel_y
             end
-        elseif t == 112 then
-            me.sprite:set_animation(0)
-        elseif t == 140 and me.state.tx ~= 0 then
+        elseif t == 80 and me.state.tx ~= 0 then
             scene.fx(me, BOLT, me.state.tx, me.state.ty, 0x14_0000)
             battle.play_sound(ZAP)
-        elseif t == 149 then
+        elseif t == 89 and me.state.tx ~= 0 then
             strike.panel(me, me.state.tx, me.state.ty, me.damage, 3, 2)
+        elseif t == 110 then
+            me.sprite:set_animation(6)
+        elseif t == 112 then
+            me.sprite:set_animation(0)
         elseif t == 172 then
             me.sprite:set_animation(1)
         elseif t == 176 then

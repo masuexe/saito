@@ -6,7 +6,7 @@ local WARP, SLASH = asset.sound("warp"), asset.sound("sword")
 local BEAM = asset.sprite("warp-beam")
 local OUT = new.effect { id = "navis/out", sprite = BEAM, anim = 0, palette = 0, steps = 4 }
 local IN = new.effect { id = "navis/in", sprite = BEAM, anim = 1, palette = 0, steps = 4 }
-local CUT = new.effect { id = "navis/wide-slash", sprite = asset.sprite("wide-slash"), anim = 0, palette = 0, steps = 15 }
+local CUT = new.effect { id = "navis/wide-slash", sprite = asset.sprite("wide-slash"), anim = 0, palette = 1, steps = 15 }
 
 -- ProtoMan_FindFrontTarget stores the column before the victim and
 -- always stores row 2. Even a target in an outside row is in range.
@@ -22,6 +22,11 @@ local function proto_tick(me: Object, _user: Object, t: number, _tier: number)
             return
         end
         local x = target.panel_x - me.facing
+        if not field.valid(x, 2) then
+            me.sprite:set_animation(1)
+            me.state.finish = t + 23
+            return
+        end
         me.state.tx = x
         local steps = math.max(math.abs(x - me.panel_x), if me.panel_y ~= 2 then 1 else 0)
         me.state.count = steps
@@ -49,7 +54,7 @@ local function proto_tick(me: Object, _user: Object, t: number, _tier: number)
         battle.play_sound(SLASH)
     elseif f == 5 then
         local x = me.panel_x + me.facing
-        scene.fx(me, CUT, x, me.panel_y)
+        scene.fx(me, CUT, x, me.panel_y, 0x10_0000)
         for row = 1, 3 do
             strike.panel(me, x, row, me.damage, 0, 2)
         end
@@ -78,6 +83,7 @@ local pillar = new.kind {
         local entry = if fire then 3 else 20
         if me.lifecycle == "init" then
             me.sprite:load(if fire then FIRE else AQUA)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(0)
             me.sprite:set_flip(1 - me.alliance)
             me.visible = true
@@ -108,6 +114,7 @@ local ball = new.kind {
         local fire = me.panel_y == 1
         if me.lifecycle == "init" then
             me.sprite:load(BALL)
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(0)
             me.sprite.palette = if fire then 1 else 0
@@ -168,9 +175,11 @@ local fin = new.kind {
         local primary = group.panel_y == me.panel_y
         if me.lifecycle == "init" then
             me.sprite:load(FIN)
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(if primary then 4 else 0)
-            me.visible = true
+            -- Act3D_SharkMan (0x0806A360..0x0806A44C): secondary fins stay hidden until launch at t=65.
+            me.visible = primary
             me:set_lifecycle("update")
             me.timer = 0
         end
@@ -185,6 +194,7 @@ local fin = new.kind {
             if me.timer == 5 and primary then
                 me.sprite:set_animation(0)
             elseif me.timer == 65 then
+                me.visible = true
                 me.sprite:set_animation(9)
                 battle.play_sound(DIVE)
             end

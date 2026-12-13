@@ -32,6 +32,7 @@ local ball = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(BODY)
+            me.sprite.shadow = "ground"
             me.sprite.palette = me.alliance * 4
             me.sprite:set_flip(me.alliance)
             me.sprite:set_animation(1)
@@ -61,7 +62,7 @@ local ball = new.kind {
             me.panel_x = x
             local trail = me.related2
             if trail and trail.active then
-                trail.pos = offset(me, 0, -1, -1)
+                trail.pos = me.pos
             end
         end
         me.sprite:step()
@@ -151,6 +152,7 @@ local partner = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(PROTO)
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(2)
             me.pos = offset(me, -10, -6, 0)
@@ -216,9 +218,12 @@ local heroes = scene.actor {
         elseif t == 362 then
             me.sprite:set_animation(3)
         elseif t == 367 then
-            local target = battle.player(1 - me.alliance)
-            if target and target.active then
-                strike.panel(me, target.panel_x, target.panel_y, me.damage, 0, 2)
+            for x = 1, 6 do
+                for y = 1, 3 do
+                    if scene.enemy_at(me, x, y) then
+                        strike.panel(me, x, y, me.damage, 0, 2)
+                    end
+                end
             end
         end
     end,

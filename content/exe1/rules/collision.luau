@@ -75,6 +75,12 @@ return {
         side1 = 0x2a800000,
         row_offset = 0x50,
     },
+    enemy_only = new.collision {
+        id = "enemy-only",
+        side0 = 0x15000000,
+        side1 = 0x2a000000,
+        row_offset = 0x90,
+    },
     ally_and_obstacle = new.collision {
         id = "ally-and-obstacle",
         side0 = 0x15800000,

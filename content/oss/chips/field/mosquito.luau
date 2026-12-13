@@ -24,6 +24,7 @@ return dim.sequence("field/mosquito", 144, function(me: Object, user: Object, t:
         me.sprite:load(BODY)
         me.sprite:set_flip(me.alliance)
         me.sprite.palette = 4 * me.alliance
+        me.sprite.shadow = "ground"
         me.sprite:set_animation(21)
         me.visible = true
         overlay(me, START)
@@ -33,9 +34,6 @@ return dim.sequence("field/mosquito", 144, function(me: Object, user: Object, t:
         return
     end
     me.sprite:step()
-    if t == 23 then
-        battle.play_sound(SUCK)
-    end
     if t < 27 then
         return
     end
@@ -48,6 +46,7 @@ return dim.sequence("field/mosquito", 144, function(me: Object, user: Object, t:
         end
         me.sprite:set_animation(22)
         overlay(me, FLY)
+        battle.play_sound(SUCK)
     end
     if elapsed < flight then
         me.pos = Vec3.new(user.pos.x + elapsed * me.facing * 0x0A_0000, user.pos.y, 0)
@@ -60,7 +59,7 @@ return dim.sequence("field/mosquito", 144, function(me: Object, user: Object, t:
             local target = battle.player(1 - me.alliance)
             if target and target.active and target.panel_x == x and target.panel_y == me.panel_y then
                 strike.panel(me, x, me.panel_y, me.damage, 0, 2)
-                user:heal(me.damage, false)
+                user:heal(me.damage, true)
             end
         end
     elseif elapsed == flight then

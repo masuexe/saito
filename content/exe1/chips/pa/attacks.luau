@@ -40,7 +40,7 @@ local stamp = cast("hvystamp", 160, function(me: Object, _user: Object, t: numbe
         scene.height(me, (66 - t) * 0x8_0000)
         local arm = me.related2
         if arm and arm.active then
-            arm.pos = Vec3.new(arm.pos.x, arm.pos.y, me.pos.z - 0x10000)
+            arm.pos = me.pos
         end
     elseif t == 66 then
         scene.height(me, 0)
@@ -59,11 +59,11 @@ local stamp = cast("hvystamp", 160, function(me: Object, _user: Object, t: numbe
 end)
 
 local FIST = asset.sprite("punch")
-local PUNCH = new.effect { id = "pa/punch", sprite = FIST, anim = 0, steps = 30 }
+local PUNCH = new.effect { id = "pa/punch", sprite = FIST, anim = 0, steps = 23 }
 local EXTEND = new.effect { id = "pa/extend", sprite = FIST, anim = 1, steps = 18 }
 local SWING = asset.sound("big-straight")
 
-local punch = cast("bgstrait", 96, function(me: Object, _user: Object, t: number, _tier: number)
+local punch = cast("bgstrait", 96, function(me: Object, user: Object, t: number, _tier: number)
     if t == 0 then
         me.sprite:set_animation(38)
         visuals.arm(me, PUNCH)
@@ -75,6 +75,7 @@ local punch = cast("bgstrait", 96, function(me: Object, _user: Object, t: number
         end
     elseif t == 31 then
         me.visible = false
+        dimming.show_user(user)
     end
     if t >= 10 and (t - 10) % 4 == 0 then
         local x = me.panel_x + (2 + (t - 10) // 4) * me.facing
@@ -88,7 +89,7 @@ local punch = cast("bgstrait", 96, function(me: Object, _user: Object, t: number
 end)
 
 local RAIN = asset.sprite("drain-rain")
-local CLOUD = new.effect { id = "pa/rain", sprite = RAIN, anim = 0, steps = 53 }
+local CLOUD = new.effect { id = "pa/rain", sprite = RAIN, anim = 0, steps = 46 }
 local BURST = asset.sound("burst")
 
 -- Atk5A uses the actor masks at AREE 0807B330 / AREJ 0807B08C.
@@ -99,6 +100,7 @@ local curtain = new.kind {
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(RAIN)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_flip(me.alliance)
             me.sprite:set_animation(1)
             me.visible = true
@@ -162,7 +164,7 @@ local LOWER = new.effect { id = "pa/lower", sprite = ARM, anim = 7, steps = 12 }
 local WIND = new.effect { id = "pa/wind", sprite = asset.sprite("vortex"), anim = 0, steps = 5 }
 local GUST = asset.sound("vortex")
 
-local storm = cast("storm", 192, function(me: Object, _user: Object, t: number, _tier: number)
+local storm = cast("storm", 192, function(me: Object, user: Object, t: number, _tier: number)
     if t == 0 then
         me.sprite:set_animation(31)
         visuals.arm(me, GATHER)
@@ -173,17 +175,21 @@ local storm = cast("storm", 192, function(me: Object, _user: Object, t: number, 
         me.sprite:set_animation(34)
         visuals.arm(me, LOWER)
     elseif t == 156 then
-        local target = battle.player(1 - me.alliance)
-        if target and target.active then
-            strike.panel(me, target.panel_x, target.panel_y, me.damage, 0, 2)
+        for x = 1, 6 do
+            for y = 1, 3 do
+                if scene.enemy_at(me, x, y) then
+                    strike.panel(me, x, y, me.damage, 0, 2)
+                end
+            end
         end
         me.visible = false
+        dimming.show_user(user)
     end
     if t >= 25 and t <= 144 then
         if (t - 24) % 2 == 0 then
             visuals.scatter(me, WIND)
         end
-        if (t - 24) % 20 == 0 then
+        if (t - 25) % 20 == 0 then
             battle.play_sound(GUST)
         end
     end

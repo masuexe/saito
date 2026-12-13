@@ -6,7 +6,7 @@ local strike = require("../../lib/strike")
 local effects = require("../../lib/effects")
 local TURRET, CURSOR = asset.sprite("turret"), asset.sprite("reticle")
 local GUN = asset.sprite("machine-gun")
-local WARP = new.effect { id = "field/appear", sprite = asset.sprite("warp-beam"), anim = 0, palette = 0, steps = 4 }
+local WARP = new.effect { id = "field/appear", sprite = asset.sprite("warp-beam"), anim = 3, palette = 0, steps = 4 }
 local HIT = new.effect { id = "field/shot", sprite = asset.sprite("lockon-hit"), anim = 0, palette = 0, steps = 14 }
 local LOCK, STEP, SHOT = asset.sound("lockon"), asset.sound("reticle"), asset.sound("machine-gun")
 local BOOM = asset.sound("hit-bomb")
@@ -63,10 +63,12 @@ local cursor = new.kind {
         local period = PERIOD[tower.state.tier]
         if me.lifecycle == "init" then
             me.sprite:load(CURSOR)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(1)
             me.visible = true
             me.panel_x, me.panel_y = tower.panel_x, tower.panel_y
             me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x04_0000)
             s.dx, s.dy = me.facing, 1
             me.timer = 20
             me:set_lifecycle("update")
@@ -75,6 +77,7 @@ local cursor = new.kind {
         if me.action == 8 then
             me.panel_x, me.panel_y = target.panel_x, target.panel_y
             me:set_coordinates_from_panel()
+            me.pos = Vec3.new(me.pos.x, me.pos.y, 0x04_0000)
             if me.sprite.steps == 8 then
                 me.sprite:set_animation(0)
             end
@@ -83,7 +86,7 @@ local cursor = new.kind {
         s.age += 1
         me.timer -= 1
         if me.action == 0 then
-            me.pos = Vec3.new(me.pos.x + me.facing * 0x02_0000, me.pos.y, 0)
+            me.pos = Vec3.new(me.pos.x + me.facing * 0x02_0000, me.pos.y, 0x04_0000)
             if me.timer ~= 0 then
                 return
             end
@@ -126,6 +129,7 @@ local gun = new.kind {
         end
         if me.lifecycle == "init" then
             me.sprite:load(GUN)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_flip(1 - tower.alliance)
             me.sprite:set_animation(0)
             me.visible = true
@@ -136,7 +140,7 @@ local gun = new.kind {
 }
 
 local function shoot(me: Object, s: State, sight: Object)
-    strike.panel(me, s.tx, s.ty, me.damage, 0, 0)
+    strike.panel(me, s.tx, s.ty, me.damage, 0, 2)
     strike.effect(s.tx, s.ty, HIT, me.alliance)
     battle.play_sound(SHOT)
     s.tx, s.ty = sight.panel_x, sight.panel_y
@@ -163,10 +167,12 @@ local turret = new.kind {
         end
         if me.lifecycle == "init" then
             me.sprite:load(TURRET)
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite.palette = s.tier - 1
             me.sprite:set_animation(0)
             me.visible = true
+            me.timer = 60
             me:set_lifecycle("update")
             battle.effect(Vec3.new(me.pos.x, me.pos.y, 0x08_0000), WARP, me.alliance)
             slot.arm(me, 10)
@@ -183,15 +189,24 @@ local turret = new.kind {
         me.collision:present()
         local sight = me.related1
         if me.action == 0 then
-            if not sight or not sight.active then
+            me.timer -= 1
+            if me.timer == 0 then
                 local o = battle.spawn(cursor, me.pos)
                 if o then
                     o.alliance, o.flip = me.alliance, me.flip
                     o.related1, me.related1 = me, o
                 end
-            elseif sight.action == 8 then
                 me:set_action(4)
+            end
+            return
+        elseif me.action == 4 then
+            if not sight or not sight.active then
+                me:set_action(0)
                 me.timer = 60
+            elseif sight.action == 8 then
+                me.sprite:set_animation(1)
+                me:set_action(8)
+                me.timer = 16
             end
             return
         end
@@ -206,11 +221,8 @@ local turret = new.kind {
         if me.action == 20 or not sight or not sight.active then
             me.sprite:set_animation(0)
             me:set_action(0)
+            me.timer = 60
             me:set_coordinates_from_panel()
-        elseif me.action == 4 then
-            me.sprite:set_animation(1)
-            me:set_action(8)
-            me.timer = 16
         elseif me.action == 8 then
             me:set_action(12)
             me.timer = 30

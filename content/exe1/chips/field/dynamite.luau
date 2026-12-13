@@ -31,6 +31,7 @@ local spark = new.kind {
         if me.lifecycle == "init" then
             me.visible = true
             me.sprite:load(FUSE)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(0)
             me.timer = 4
             me:set_lifecycle("update")
@@ -64,6 +65,7 @@ ray = new.kind {
             me.visible = true
             me:set_coordinates_from_panel()
             me.sprite:load(BLAST)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(0)
             me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
             me:set_lifecycle("update")
@@ -115,6 +117,7 @@ local dynamite = new.kind {
         local tier = me.state.tier
         if me.lifecycle == "init" then
             me.sprite:load(BODY)
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(3)
             me.sprite.palette = tier - 1

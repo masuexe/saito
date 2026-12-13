@@ -1520,7 +1520,7 @@ pub trait CoreApi {
     /// over the custom gauge or over the place `at` on the field, with
     /// `sound` on every 16th frame of a console's own frame counter; on
     /// `side`'s console only, or on both.
-    fn warn(&mut self, sound: u16, at: Option<Vec3>, side: Option<u8>);
+    fn warn(&mut self, sound: Option<u16>, at: Option<Vec3>, side: Option<u8>);
     /// `sub_801DC7C(dx, dy)`: `console`'s HUD (none: every console's)
     /// numbers `o`'s HP under it (output only), `dx`, `dy` pixels from where
     /// it projects `o`'s position; `damage`: the damage `o` took instead

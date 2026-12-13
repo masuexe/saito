@@ -18,23 +18,30 @@ local function mend(side: number)
     battle.play_sound(REPAIR)
 end
 
-local function controller(id: string, apply: (Object) -> (), hold: number?): (Object, DimmingChipSpec) -> Object?
+local function controller(id: string, apply: (Object) -> (), hold: number?, blink_user: boolean?): (Object, DimmingChipSpec) -> Object?
     local kind = new.kind {
         id = "support/" .. id,
         pool = "effect",
         update = dimming.phases {
             name = id,
             effect = function(me: Object)
+                local user = me.related1
                 if me.phase_init == 0 then
-                    local user = me.related1
                     if user and user.active and user.hp > 0 then
                         apply(user)
                     end
                     me.timer = hold or 60
                     me.phase_init = 4
                 end
+                if blink_user and user and user.active then
+                    -- Dim0F_Invis (0x0809922C): blink user every other frame during the 60f dimmed hold.
+                    user.visible = (me.timer % 2) == 1
+                end
                 me.timer -= 1
                 if me.timer == 0 then
+                    if blink_user and user and user.active then
+                        user.visible = true
+                    end
                     dimming.done(me)
                 end
             end,
@@ -48,7 +55,7 @@ end
 local function invis(id: string, ticks: number): (Object, DimmingChipSpec) -> Object?
     return controller(id, function(user: Object)
         stealth.invis(user, ticks)
-    end)
+    end, 60, true)
 end
 
 -- Dim1C invalidates the opponent's remaining picks. A running attack
@@ -70,15 +77,19 @@ local function interrupt(user: Object)
     target.chips_held = 0
     target:set_request("chip", false)
     battle.set_hud("chip_window", false, side)
-    battle.effect(target.pos, BREAK, side)
+    local pos = Vec3.new(target.pos.x, target.pos.y, target.pos.z + 0x11_0000)
+    local fx = battle.effect(pos, BREAK, 0)
+    if fx then
+        fx.run_while_dimmed = true
+    end
     battle.play_sound(INTERRUPT)
 end
 
 return {
     interupt = controller("interupt", interrupt, 90),
     ironbody = controller("ironbody", iron.apply),
-    dropdown = controller("dropdown", stealth.dropdown),
-    popup = controller("popup", stealth.popup),
+    dropdown = controller("dropdown", stealth.dropdown, 60, true),
+    popup = controller("popup", stealth.popup, 60, true),
     repair = controller("repair", function(user: Object)
         mend(user.alliance)
     end),

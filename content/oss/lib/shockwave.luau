@@ -45,16 +45,19 @@ kind = new.kind {
             me.visible = true
             battle.play_sound(SOUND)
             if s.guts then
-                hitbox.spawn(me, {
-                    panel_x = me.panel_x, panel_y = me.panel_y, z = 0,
-                    region = regions.single, element = 0, hit_effect = sparks.plain,
-                    target = collision.ally_and_obstacle, self_type = collision.attack,
-                    damage = me.damage, hit_mod = 2,
-                })
+                if bit32.btest(field.flags(me.panel_x, me.panel_y), if me.alliance == 0 then 0x0400_0000 else 0x0800_0000) then
+                    hitbox.spawn(me, {
+                        panel_x = me.panel_x, panel_y = me.panel_y, z = 0,
+                        region = regions.single, element = 0, hit_effect = sparks.plain,
+                        target = collision.enemy_only, self_type = collision.attack,
+                        damage = me.damage, hit_mod = 2,
+                    })
+                end
             elseif me:create_collision() then
-                me:setup_collision(collision.attack, collision.ally_and_obstacle, 0)
+                me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
                 me.collision:set_hit_effect(sparks.plain)
                 me.collision:present()
+                field.highlight(me.panel_x, me.panel_y)
             else
                 me:free()
                 return
@@ -72,6 +75,7 @@ kind = new.kind {
                 s.hit = true
             else
                 c:present()
+                field.highlight(me.panel_x, me.panel_y)
             end
         end
         if not s.guts and me.timer < s.delay and not field.solid(me.panel_x, me.panel_y) then

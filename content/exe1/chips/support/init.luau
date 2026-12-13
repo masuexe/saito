@@ -11,6 +11,9 @@ local barriers = require("../lib/barriers")
 local dimming_chips = require("@exelib/dimming")
 
 local ESCAPE_SOUND = asset.sound("escape-vanish")
+local MEGAMAN = asset.sprite("megaman")
+local WARP_OUT = new.effect { id = "support/escape-out", sprite = MEGAMAN, anim = 3, palette = 0, steps = 16 }
+local WARP_IN = new.effect { id = "support/escape-in", sprite = MEGAMAN, anim = 2, palette = 0, steps = 16 }
 local RECOVERIES = 5
 local RECOV_HOLD_TICKS = 60
 
@@ -61,14 +64,30 @@ local escape_controller = new.kind {
     update = dimming_chips.phases {
         name = "Escape",
         effect = function(me: Object)
+            local user = me.related1
             if me.phase_init == 0 then
+                if user and user.active then
+                    dimming.hide_user(user)
+                    local fx = battle.effect(user.pos, WARP_OUT, me.alliance, 4 * me.alliance)
+                    if fx then
+                        fx.run_while_dimmed = true
+                    end
+                end
                 battle.play_sound(ESCAPE_SOUND)
-                me.timer = 20
+                me.timer = 60
                 me.phase_init = 4
+                return
             end
             local t = me.timer - 1
             me.timer = t
-            if t < 0 then
+            if t == 0 then
+                if user and user.active then
+                    dimming.show_user(user)
+                    local fx = battle.effect(user.pos, WARP_IN, me.alliance, 4 * me.alliance)
+                    if fx then
+                        fx.run_while_dimmed = true
+                    end
+                end
                 dimming_chips.done(me)
             end
         end,

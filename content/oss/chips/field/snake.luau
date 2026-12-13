@@ -55,6 +55,7 @@ local function hatch(me: Object, s: State)
     me.sprite:set_flip(1 - me.alliance)
     me.sprite:set_animation(1)
     me.sprite.palette = s.tier - 1
+    me.sprite.shadow = "ground"
     me.element = ELEMENT[s.tier]
     me:setup_collision(collision.attack_object, collision.player_target, 2)
     me.collision:set_hit_effect(SPARK[s.tier])
@@ -81,7 +82,7 @@ local snake = new.kind {
             me.sprite:set_flip(1 - me.alliance)
             me.sprite:set_animation(0)
             me.sprite.palette = s.tier - 1
-            me.sprite.shadow = "ground"
+            me.sprite.shadow = "with_sprite"
             me.visible = true
             me.hp, me.max_hp = 30, 30
             me.pos = Vec3.new(me.pos.x, me.pos.y, 0xA0_0000)

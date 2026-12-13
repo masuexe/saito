@@ -69,8 +69,8 @@ local wave = new.kind {
         if me.lifecycle == "init" then
             me.sprite:load(if gaia then WAVE else TSUNAMI)
             me.sprite.palette = math.max(0, s.tier - 1)
-            me.sprite.shadow = "with_sprite"
-            me.sprite:set_flip(me.alliance)
+            me.sprite.shadow = if gaia then "ground" else "with_sprite"
+            me.sprite:set_flip(if gaia then me.alliance else 1 - me.alliance)
             me.visible = true
             me.timer = 0
             me:set_lifecycle("update")
@@ -108,7 +108,7 @@ local wave = new.kind {
                 me:free()
                 return
             end
-            me:setup_collision(collision.attack, collision.ally_and_obstacle, if gaia then 2 else 0)
+            me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
             me.collision.panel_x = me.panel_x
             me.collision:set_hit_effect(if gaia then sparks.plain elseif s.tier == 2 then sparks.fire else sparks.aqua)
         else
@@ -116,6 +116,9 @@ local wave = new.kind {
         end
         if not s.hit then
             me.collision:present()
+            if not gaia then
+                field.highlight(me.panel_x, me.panel_y)
+            end
         end
     end,
 }

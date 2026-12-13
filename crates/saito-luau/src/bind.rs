@@ -551,6 +551,7 @@ fn from_api(lua: &Lua, v: Value, ty: &FieldType) -> mlua::Result<LuaValue> {
         Value::Nil => LuaValue::Nil,
         Value::Bool(b) => LuaValue::Boolean(b),
         Value::Int(i) => match ty {
+            FieldType::Bool => LuaValue::Boolean(i != 0),
             // (An enum nothing has stated is nil: a player's setup's, which
             // no round starts with.)
             FieldType::Enum(names) => match names.get(i as usize) {
@@ -2383,7 +2384,10 @@ fn battle_lib(lua: &Lua) -> mlua::Result<mlua::Table> {
         with(|api, _| Ok(api.play_sound_for(side, id)))
     });
     lib_fn!(lua, t, "warn", |_, (id, at, side): (LuaValue, Option<mlua::UserDataRef<LVec3>>, Option<LuaValue>)| {
-        let id = sound_arg(id)?;
+        let id = match id {
+            LuaValue::Nil => None,
+            v => Some(sound_arg(v)?),
+        };
         let side = side.map(|s| u8_arg(s, "side")).transpose()?.map(|s| s & 1);
         with(|api, _| Ok(api.warn(id, at.map(|p| p.0), side)))
     });

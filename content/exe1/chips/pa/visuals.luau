@@ -10,8 +10,7 @@ function visuals.fx(me: Object, effect: Effect, pos: Vec3): Object?
 end
 
 function visuals.arm(me: Object, effect: Effect): Object?
-    local p = me.pos
-    return visuals.fx(me, effect, Vec3.new(p.x, p.y - 0x10000, p.z - 0x10000))
+    return visuals.fx(me, effect, me.pos)
 end
 
 -- The wind and the two heroes share the same one-draw scatter.

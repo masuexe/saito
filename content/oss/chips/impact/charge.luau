@@ -75,11 +75,12 @@ local pillar = new.kind {
             end
             me:set_coordinates_from_panel()
             me.sprite:load(FIRE)
+            me.sprite.shadow = "with_sprite"
             me.sprite:set_animation(0)
             me.sprite:set_flip(1 - me.alliance)
             me.visible = true
             me.element = 1
-            me:setup_collision(collision.attack, collision.ally_and_obstacle, 0)
+            me:setup_collision(collision.attack, collision.ally_and_obstacle, 2)
             me.collision:set_hit_effect(sparks.fire)
             me.timer = 0
             me:set_lifecycle("update")
@@ -106,6 +107,7 @@ local pillar = new.kind {
         end
         if not s.hit then
             me.collision:present()
+            field.highlight(me.panel_x, me.panel_y)
         end
     end,
 }

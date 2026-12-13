@@ -1032,15 +1032,16 @@ pub fn draw<'a>(
         }
     }
 
-    // Timed PAs with a separate countdown keep the hand window intact.
+    // Timed or finite-use PAs with a separate countdown keep the hand window intact.
     if !open && !hide_boxes && !b.is_dimmed() && !state.was_over && !result_started(b)
-        && let Some((chip, ticks)) = pa_countdown(b, local)
+        && let Some(countdown) = pa_countdown(b, local)
     {
         keep_to(seat, Anchor::TOP_LEFT, (&mut *layer, &mut *scratch), list, text);
         let pal = hud_hp_palette(hud, version, 0);
+        let chip = countdown.chip();
         let words = text.strings.chip_name(&b.content, chip);
         let name = name_glyphs(b, hud, words, chip, problems);
-        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), ticks);
+        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), countdown);
     }
 
     // The judge's numbers under its banner: the damage each side dealt,
@@ -1166,7 +1167,7 @@ pub fn draw<'a>(
     if let Some(r) = player {
         let o = b.objects.get(r);
         let hand = &b.hands[local as usize];
-        let pa = pa_chip(b, local);
+        let pa = pa_countdown(b, local).is_none().then(|| pa_chip(b, local)).flatten();
         if pa.is_some() && !b.paused && !b.is_dimmed() && !state.was_over {
             keep_to(seat, Anchor::BOTTOM_LEFT, (&mut *layer, &mut *scratch), list, text);
             draw_pa_meter(b, local, seat, layer);
@@ -1647,18 +1648,64 @@ fn name_glyphs(b: &Battle, hud: &Hud, name: &str, chip: ChipHandle, problems: &m
     glyphs
 }
 
-fn pa_countdown(b: &Battle, side: u8) -> Option<(ChipHandle, u16)> {
-    let FieldValue::Ref(Some((Registry::Chip, chip))) = b.stat(side, StatRole::PaCountdown)? else { return None };
-    let FieldValue::U16(ticks) = b.stat(side, StatRole::PaTicks)? else { return None };
-    (ticks > 0).then_some((ChipHandle(chip), ticks))
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PaCountdown {
+    Timed(ChipHandle, u16),
+    Uses(ChipHandle, u8),
 }
 
-fn draw_pa_countdown(seat: Seat, layer: &mut Layer, hud: &Hud, pal: &Palette, text: &mut TextSink, (words, name): (&str, &[u16]), ticks: u16) {
+impl PaCountdown {
+    fn chip(self) -> ChipHandle {
+        match self {
+            Self::Timed(chip, _) | Self::Uses(chip, _) => chip,
+        }
+    }
+}
+
+fn pa_countdown(b: &Battle, side: u8) -> Option<PaCountdown> {
+    let FieldValue::Ref(Some((Registry::Chip, chip))) = b.stat(side, StatRole::PaCountdown)? else { return None };
+    let chip = ChipHandle(chip);
+    if let Some(FieldValue::U8(uses)) = b.stat(side, StatRole::PaUses)
+        && uses > 0
+    {
+        return Some(PaCountdown::Uses(chip, uses));
+    }
+    let FieldValue::U16(ticks) = b.stat(side, StatRole::PaTicks)? else { return None };
+    (ticks > 0).then_some(PaCountdown::Timed(chip, ticks))
+}
+
+fn draw_pa_countdown(
+    seat: Seat,
+    layer: &mut Layer,
+    hud: &Hud,
+    pal: &Palette,
+    text: &mut TextSink,
+    (words, name): (&str, &[u16]),
+    countdown: PaCountdown,
+) {
     let cells = fonts::box_cells(text, words, name.len(), Role::FittedCell).max(8);
-    let x = seat.x(0, (cells as i32 + 6) * 8);
+    let mut digits = [0usize; 5];
+    let count = match countdown {
+        PaCountdown::Timed(_, ticks) => {
+            digits = pa_clock_glyphs(ticks);
+            5
+        }
+        PaCountdown::Uses(_, uses) => {
+            let n = usize::from(uses.min(99));
+            if n >= 10 {
+                digits[0] = DAMAGE_DIGIT + n / 10;
+                digits[1] = DAMAGE_DIGIT + n % 10;
+                2
+            } else {
+                digits[0] = DAMAGE_DIGIT + n;
+                1
+            }
+        }
+    };
+    let x = seat.x(0, (cells as i32 + 1 + count as i32) * 8);
     fonts::layer_text(text, Plane::Hud, layer, hud, words, name, cells, pal, (x, 32), (Role::FittedCell, Align::Left));
     let clock_x = x + (cells as i32 + 1) * 8;
-    for (i, glyph) in pa_clock_glyphs(ticks).into_iter().enumerate() {
+    for (i, &glyph) in digits[..count].iter().enumerate() {
         for half in 0..2 {
             let tile = hud.first_tile + (2 * glyph + half) as u16;
             let entry = MapEntry { tile, hflip: false, vflip: false, palette: 13 };
@@ -2451,7 +2498,9 @@ fn own_icon_parts<'a>(
     if chips.first().is_some_and(|&c| b.content.chip(c).traits.has(saito_battle::content::ChipTraits::NO_ICON_WHEN_NEXT)) {
         chips.remove(0);
     }
-    if let Some(chip) = pa_chip(b, side) {
+    if pa_countdown(b, side).is_none()
+        && let Some(chip) = pa_chip(b, side)
+    {
         chips.insert(0, chip);
     }
     let count = chips.len();
@@ -3173,11 +3222,19 @@ mod tests {
         for (at, x) in [(At::Left, 0), (At::Right, 128)] {
             let seat = Seat { side: u8::from(at == At::Right), at, shows: Shows::Own };
             let mut layer = Layer::new(1, 3);
-            draw_pa_countdown(seat, &mut layer, &h, &palette, &mut TextSink::original(), ("Z", &[1]), 299);
+            draw_pa_countdown(seat, &mut layer, &h, &palette, &mut TextSink::original(), ("Z", &[1]), PaCountdown::Timed(ChipHandle(0), 299));
             for y in [32, 40] {
                 let pixel = |column: usize| layer.pixels[y * crate::compose::WIDTH + x + column * 8];
                 assert_eq!(pixel(0), 1);
                 assert_eq!([9, 10, 11, 12, 13].map(pixel), [2, 6, 14, 11, 10]);
+            }
+            let mut uses_layer = Layer::new(1, 3);
+            draw_pa_countdown(seat, &mut uses_layer, &h, &palette, &mut TextSink::original(), ("B", &[1]), PaCountdown::Uses(ChipHandle(0), 6));
+            let ux = if at == At::Left { 0 } else { 160 };
+            for y in [32, 40] {
+                let pixel = |column: usize| uses_layer.pixels[y * crate::compose::WIDTH + ux + column * 8];
+                assert_eq!(pixel(0), 1);
+                assert_eq!(pixel(9), 8);
             }
         }
     }

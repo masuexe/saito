@@ -167,8 +167,8 @@ fn set_animation(b: &mut Battle, r: ObjectRef, anim: u8) {
 /// `sub_80EB088`.
 fn begin(b: &mut Battle, r: ObjectRef) {
     clear_flag1(b, r, f1::USING_ACTION);
-    // object_canMove (EXE4's, 0x0800AD2A: nor trapped by its panel)
-    if flag1(b, r) & (f1::IMMOBILIZED | f1::SLIDING | f1::MOVING) != 0 || b.trapped(r) {
+    // object_canMove (EXE4's, 0x0800AD2A: nor trapped by its panel; EXE1 Act00 0x08056B5C: IronBody 0x40 blocks move)
+    if flag1(b, r) & (f1::IMMOBILIZED | f1::SLIDING | f1::MOVING | f1::IRON_BODY) != 0 || b.trapped(r) {
         return leave(b, r);
     }
     ai_mut(b, r).attack.marker = 0;
