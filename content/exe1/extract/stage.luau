@@ -25,14 +25,12 @@ local BG_SCROLL_INSTALLER = stated({ 0x0800_1BB8, 0x0800_1BA8 })
 
 stage.SCROLLERS = stated({ 0x0800_1C4C, 0x0800_1C3C })
 stage.SCROLLER_STEPS = {
-    [0x00] = { 0, -8 },
-    [0x14] = { 16, 0 },
-    [0x28] = { 12, 8 },
-    [0x3C] = { 12, 12 },
-    [0x50] = { -16, 12 },
-    [0x64] = { -8, -8 },
-    [0x78] = { 0, -16 },
-    [0x88] = { 0, 0 },
+    [0x00] = { -8, -4 },
+    [0x20] = { 0, -4 },
+    [0x34] = { -8, 0 },
+    [0x48] = { 8, 0 },
+    [0x5C] = { -32, 0 },
+    [0x6C] = { 0, 0 },
 }
 
 function stage.panel_names(): { string }
@@ -166,6 +164,13 @@ local function parse_bg_handler(
             else
                 pc += 2
             end
+        elseif band(h, 0xF800) == 0xE000 then
+            -- Follow unconditional Thumb B (e.g. Waterworks Comp skipping the alternate frozen anim).
+            local imm = band(h, 0x7FF) * 2
+            if imm >= 0x800 then
+                imm -= 0x1000
+            end
+            pc = pc + 4 + imm
         elseif band(h, 0xFF00) == 0xBD00 or h == 0x4770 or h == 0x46F7 then
             break
         else

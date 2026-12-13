@@ -1719,12 +1719,16 @@ impl Places {
     }
 
     /// Like [`Places::of`], keeping only backgrounds whose source game is either `game` itself or
-    /// registered in `others` (locally available from the player's installed ROMs). Online netplay
-    /// parity is unaffected because `content.background_pool` itself remains unchanged.
+    /// registered in `others` (locally available from the player's installed ROMs), and collapsing
+    /// duplicate EXE1/OSS scenes when both titles are available locally. Online netplay parity is
+    /// unaffected because `content.background_pool` itself remains unchanged.
     pub fn available(content: &Content, game: &str, others: &saito_render::graphics::OtherBackgrounds) -> Places {
         let mut places = Places::of(content, game);
         places.backgrounds.retain(|b| {
-            pool_background(content, game, b).is_some_and(|(of, _)| of == game || others.game(of).is_some())
+            pool_background(content, game, b).is_some_and(|(of, name)| {
+                (of == game || others.game(of).is_some())
+                    && !crate::backgrounds::is_redundant_in_pool(content, game, others, of, name)
+            })
         });
         places
     }
@@ -3232,6 +3236,41 @@ mod tests {
         let with_exe1 = Places::available(&content, "exe6", &vol2_only);
         assert!(with_exe1.backgrounds.iter().any(|b| b.starts_with("exe1:")));
         assert!(with_exe1.backgrounds.iter().all(|b| !b.starts_with("exe2:")));
+    }
+
+    #[test]
+    fn available_places_deduplicates_exe1_and_oss_shared_backgrounds() {
+        let dummy = || saito_render::graphics::OtherGame::new(Box::new(|| Ok(Default::default())));
+
+        // 1. Playing EXE6 with BOTH EXE1 and OSS available: keep EXE1's 17 and only OSS-exclusive clock-comp.
+        let exe6 = saito_match::testing::exe6_content();
+        let mut both = saito_render::graphics::OtherBackgrounds::default();
+        for g in ["exe1", "oss", "exe6"] {
+            both.insert(g, dummy());
+        }
+        let exe6_both = Places::available(&exe6, "exe6", &both);
+        let exe1_in_exe6: Vec<&str> = exe6_both.backgrounds.iter().filter(|b| b.starts_with("exe1:")).map(String::as_str).collect();
+        let oss_in_exe6: Vec<&str> = exe6_both.backgrounds.iter().filter(|b| b.starts_with("oss:")).map(String::as_str).collect();
+        assert_eq!(exe1_in_exe6.len(), 17);
+        assert_eq!(oss_in_exe6, vec!["oss:clock-comp"]);
+
+        // 2. Playing EXE6 with ONLY OSS (no EXE1 ROM): keep all 18 OSS backgrounds.
+        let mut oss_only = saito_render::graphics::OtherBackgrounds::default();
+        for g in ["oss", "exe6"] {
+            oss_only.insert(g, dummy());
+        }
+        let exe6_oss_only = Places::available(&exe6, "exe6", &oss_only);
+        assert_eq!(exe6_oss_only.backgrounds.iter().filter(|b| b.starts_with("oss:")).count(), 18);
+        assert_eq!(exe6_oss_only.backgrounds.iter().filter(|b| b.starts_with("exe1:")).count(), 0);
+
+        // 3. Playing OSS with BOTH EXE1 and OSS available: keep OSS's own 18 (preserving OSS panel styles)
+        //    and hide all 17 duplicate EXE1 entries.
+        let oss = saito_match::testing::oss_content();
+        let oss_both = Places::available(&oss, "oss", &both);
+        assert_eq!(oss_both.backgrounds.iter().filter(|b| b.starts_with("exe1:")).count(), 0);
+        assert_eq!(oss_both.backgrounds.iter().filter(|b| !b.contains(':')).count(), 18);
+        assert!(oss_both.backgrounds.iter().any(|b| b == "clock-comp"));
+        assert!(oss_both.backgrounds.iter().any(|b| b == "www-comp"));
     }
 
     /// `CatalogDeck::of` builds library-ID-ordered chip catalogs across EXE1–EXE6, including
