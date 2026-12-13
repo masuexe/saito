@@ -200,15 +200,35 @@ pub fn chip_art_with_hd(graphics: &Graphics, c: &Content, chip: ChipHandle, hd: 
     chip_art(graphics, c, chip)
 }
 
+/// Whether the custom screen's element icon patch is drawn with the frame palette (palette 9,
+/// as in EXE1 and DS OSS) rather than `icon_palette` + `element_colors`.
+fn element_uses_frame_palette(a: &saito_assets::CustomScreen) -> bool {
+    let mut tile = a.window_patches.first_tile;
+    for p in &a.window_patches.patches {
+        let count = u16::from(p.width) * u16::from(p.height);
+        if a.layout.element >= tile && a.layout.element < tile.saturating_add(count) {
+            return p.palette == 9;
+        }
+        tile = tile.saturating_add(count);
+    }
+    false
+}
+
 /// The palette a chip family's element icon is drawn in: the icons' with
-/// the family's six colors from color 10, or the icon's own where the game's graphics
-/// draws it as a sprite. None: the game's graphics have no icon for the family.
+/// the family's six colors from color 10, the frame palette where the
+/// window draws element icons on palette 9 (EXE1 / DS OSS), or the icon's
+/// own where the game's graphics draws it as a sprite. None: the game's
+/// graphics have no icon for the family.
 fn element_palette(a: &saito_assets::CustomScreen, family: usize) -> Option<Palette> {
     match &a.element_sprite {
         Some(sprite) => Some(sprite.palette),
         None => {
+            let colors = a.element_colors.get(family)?;
+            if element_uses_frame_palette(a) {
+                return a.frame_palettes.first().copied();
+            }
             let mut palette = a.icon_palette;
-            palette[10..].copy_from_slice(a.element_colors.get(family)?);
+            palette[10..].copy_from_slice(colors);
             Some(palette)
         }
     }
@@ -520,5 +540,42 @@ mod tests {
         c.rules.as_mut().unwrap().effects.load_sets_part_palette = true;
         let shifted_img = sprite_frame(&bug_graphics, &c, sprite, 0, 1).expect("renders shifted palette");
         assert_eq!(shifted_img.rgba, [0, 0, 0xFF, 0xFF]);
+    }
+
+    #[test]
+    fn element_icon_uses_frame_palette_when_patch_is_palette_9() {
+        use saito_assets::{Bundle, CustomLayout, CustomScreen, MapPatch, PatchList};
+        use saito_battle::content::ChipFamily;
+
+        // EXE1/OSS draw element icons on palette 9 (frame_palettes[0]), whereas icon_palette
+        // holds unrelated chip-icon colors (e.g. slot 7 is blue in FRAME_PAL vs bright red in ICON_PAL).
+        let mut frame_pal = [0u16; 16];
+        frame_pal[7] = 0x7C00; // blue in BGR555
+        let mut icon_pal = [0u16; 16];
+        icon_pal[7] = 0x001F; // red in BGR555
+        let custom = CustomScreen {
+            layout: CustomLayout { element: 0x150, ..CustomLayout::default() },
+            window_patches: PatchList {
+                first_tile: 0x150,
+                patches: vec![MapPatch { x: 3, y: 10, width: 2, height: 2, palette: 9, by_column: false }],
+            },
+            frame_palettes: vec![frame_pal],
+            icon_palette: icon_pal,
+            elements: Tiles { pixels: vec![7u8; 4 * Tiles::TILE] },
+            element_colors: vec![[0u16; 6]],
+            ..CustomScreen::default()
+        };
+        let bundle = Bundle { custom, ..Bundle::default() };
+        let graphics = Graphics::of(&bundle);
+        let img = element_icon(&graphics, ChipFamily(0)).expect("renders palette-9 element icon");
+        assert_eq!(&img.rgba[..4], &[0, 0, 0xFF, 0xFF], "must sample frame_palettes[0], not icon_palette");
+
+        // Games drawing element icons on palette 11 keep using icon_palette + element_colors.
+        let mut pal11_custom = bundle.custom.clone();
+        pal11_custom.window_patches.patches[0].palette = 11;
+        let pal11_bundle = Bundle { custom: pal11_custom, ..Bundle::default() };
+        let pal11_graphics = Graphics::of(&pal11_bundle);
+        let pal11_img = element_icon(&pal11_graphics, ChipFamily(0)).expect("renders palette-11 element icon");
+        assert_eq!(&pal11_img.rgba[..4], &[0xFF, 0, 0, 0xFF], "palette-11 element icon keeps icon_palette");
     }
 }
