@@ -285,15 +285,16 @@ pub const VOL1_FILE: &str = "vol1.dat";
 /// and the compacted chip-only copy stowed on phones/browsers).
 pub const VOL2_FILE: &str = "vol2.dat";
 
-/// Games in Battle Network Legacy Collection Vol. 1 with HD chip artwork.
+/// Games shipped in Battle Network Legacy Collection Vol. 1 (`vol1.dat`).
 const VOL1_GAMES: [&str; 3] = ["exe1", "exe2", "exe3"];
-/// Games in Battle Network Legacy Collection Vol. 2 with HD chip artwork.
+/// Games shipped in Battle Network Legacy Collection Vol. 2 (`vol2.dat`).
 const VOL2_GAMES: [&str; 3] = ["exe4", "exe5", "exe6"];
 /// Upper bound (inclusive) on ROM chip IDs to scan when compacting `vol1.dat` / `vol2.dat`.
 const MAX_ROM_CHIP_ID: u16 = 512;
 
-/// Archive filename (`vol1.dat` or `vol2.dat`) that holds HD chip artwork for `game`.
-pub fn vol_file_for_game(game: &str) -> Option<&'static str> {
+/// Legacy Collection volume (`vol1.dat` or `vol2.dat`) that ships `game`'s own ROMs
+/// (`None` for standalone titles not included in the Legacy Collection, such as DS OSS).
+pub fn collection_vol_for_game(game: &str) -> Option<&'static str> {
     if VOL1_GAMES.contains(&game) {
         Some(VOL1_FILE)
     } else if VOL2_GAMES.contains(&game) {
@@ -303,17 +304,33 @@ pub fn vol_file_for_game(game: &str) -> Option<&'static str> {
     }
 }
 
-/// Known `000.png` ("NO DATA") CRC32 base hashes inside Legacy Collection `vol1.dat` and `vol2.dat`.
-fn base_hash(game: &str) -> Option<u32> {
+/// Archive filename (`vol1.dat` or `vol2.dat`) that holds HD chip artwork for `game`,
+/// including games whose ROM chip IDs reuse a Legacy Collection title's artwork (e.g. DS OSS
+/// sharing EXE1's `vol1.dat` chip artwork).
+pub fn vol_file_for_game(game: &str) -> Option<&'static str> {
+    art_table(game).map(|(vol, _)| vol)
+}
+
+const EXE3_BASE_HASH: u32 = 0xf188_d12f;
+
+/// Known `000.png` ("NO DATA") CRC32 base hashes inside Legacy Collection `vol1.dat` and `vol2.dat`,
+/// paired with the volume archive that holds them. OSS shares EXE1's ROM chip IDs for all 175
+/// Legacy Collection Vol. 1 chips; its DS-only chips occupy IDs absent from `vol1.dat` and fall
+/// back cleanly to DS pixel art.
+fn art_table(game: &str) -> Option<(&'static str, u32)> {
     match game {
-        "exe1" => Some(0xdf7e_f9a9),
-        "exe2" => Some(0xe6f3_c56c),
-        "exe3" => Some(0xf188_d12f),
-        "exe4" => Some(0x95e9_bce6),
-        "exe5" => Some(0x8292_a8a5),
-        "exe6" => Some(0xbb1f_9460),
+        "exe1" | "oss" => Some((VOL1_FILE, 0xdf7e_f9a9)),
+        "exe2" => Some((VOL1_FILE, 0xe6f3_c56c)),
+        "exe3" => Some((VOL1_FILE, EXE3_BASE_HASH)),
+        "exe4" => Some((VOL2_FILE, 0x95e9_bce6)),
+        "exe5" => Some((VOL2_FILE, 0x8292_a8a5)),
+        "exe6" => Some((VOL2_FILE, 0xbb1f_9460)),
         _ => None,
     }
+}
+
+fn base_hash(game: &str) -> Option<u32> {
+    art_table(game).map(|(_, hash)| hash)
 }
 
 /// Set of all chip artwork hashes for `games` (IDs `1..=512`).
@@ -528,12 +545,15 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
-/// Compute the `vol2.dat` entry hash for `game`'s ROM chip `rom_id`.
-pub(crate) fn chip_hash(game: &str, rom_id: u16) -> Option<u32> {
-    let base = base_hash(game)?;
+fn chip_hash_from_base(base: u32, rom_id: u16) -> u32 {
     let zero = crc32(b"000.png");
     let suffix = format!("{rom_id:03}.png");
-    Some(base ^ zero ^ crc32(suffix.as_bytes()))
+    base ^ zero ^ crc32(suffix.as_bytes())
+}
+
+/// Compute the `vol1.dat` / `vol2.dat` entry hash for `game`'s ROM chip `rom_id`.
+pub(crate) fn chip_hash(game: &str, rom_id: u16) -> Option<u32> {
+    Some(chip_hash_from_base(base_hash(game)?, rom_id))
 }
 
 /// Parse a `vol2.dat` table from `reader` into `hash -> (offset, size)`.
@@ -580,7 +600,22 @@ pub fn index_from_vol_dat(vol_dat: &Path, game: &str, chips: &BTreeMap<u16, Stri
     if entries.is_empty() {
         return None;
     }
-    Some(HdChipArtIndex { archive: vol_dat.to_path_buf(), entries, elements: BTreeMap::new() })
+    let mut elements = BTreeMap::new();
+    // DS OSS uses framed element icons ([·], framed Fire/Aqua/Elec/Wood) matching EXE3's
+    // vol1.dat bottom bar rather than EXE1's frameless '/' and element glyphs.
+    if collection_vol_for_game(game).is_none() {
+        for (fam, rom_id) in [(0u8, 7u16), (1, 14), (2, 35), (3, 36)] {
+            if let Some(&loc) = table.get(&chip_hash_from_base(EXE3_BASE_HASH, rom_id)) {
+                elements.insert(fam, loc);
+            }
+        }
+        if let Some(&null_loc) = table.get(&chip_hash_from_base(EXE3_BASE_HASH, 1)) {
+            for fam in 4u8..=15 {
+                elements.insert(fam, null_loc);
+            }
+        }
+    }
+    Some(HdChipArtIndex { archive: vol_dat.to_path_buf(), entries, elements })
 }
 
 /// Alias for [`index_from_vol_dat`] kept for existing Vol. 2 callers.
@@ -612,8 +647,44 @@ mod tests {
         assert_eq!(chip_hash("exe3", 0), Some(0xf188_d12f));
         assert_eq!(chip_hash("exe3", 1), Some(0xcce8_f89f));
         assert_eq!(vol_file_for_game("exe3"), Some(VOL1_FILE));
+        assert_eq!(vol_file_for_game("oss"), Some(VOL1_FILE));
+        assert_eq!(collection_vol_for_game("exe1"), Some(VOL1_FILE));
+        assert_eq!(collection_vol_for_game("oss"), None);
+        assert_eq!(chip_hash("oss", 1), chip_hash("exe1", 1));
         assert_eq!(vol_file_for_game("exe6"), Some(VOL2_FILE));
         assert_eq!(chip_hash("unknown", 1), None);
+    }
+
+    #[test]
+    fn oss_indexes_exe1_vol1_entries_and_skips_ds_only_chips() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vol1.dat");
+        let h_cannon = chip_hash("exe1", 1).unwrap();
+        let h_roll = chip_hash("exe1", 160).unwrap();
+        let h_e3_null = chip_hash("exe3", 1).unwrap();
+        let h_e3_fire = chip_hash("exe3", 7).unwrap();
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&4u32.to_le_bytes());
+        for (h, off, sz) in [(h_cannon, 100u32, 512u32), (h_roll, 700, 600), (h_e3_null, 1400, 300), (h_e3_fire, 1800, 350)] {
+            buf.extend_from_slice(&h.to_le_bytes());
+            buf.extend_from_slice(&off.to_le_bytes());
+            buf.extend_from_slice(&sz.to_le_bytes());
+        }
+        std::fs::write(&path, buf).unwrap();
+
+        let mut chips = BTreeMap::new();
+        chips.insert(1, "oss:cannon".to_string());
+        chips.insert(154, "oss:clockman".to_string());
+        chips.insert(160, "oss:roll".to_string());
+        chips.insert(200, "oss:ssrockman".to_string());
+        let idx = index_from_vol_dat(&path, "oss", &chips).expect("should index shared EXE1 chips");
+        assert_eq!(idx.entries.len(), 2);
+        assert_eq!(idx.entries.get("cannon"), Some(&(100, 512)));
+        assert_eq!(idx.entries.get("roll"), Some(&(700, 600)));
+        assert!(!idx.entries.contains_key("clockman"));
+        assert!(!idx.entries.contains_key("ssrockman"));
+        assert_eq!(idx.elements.get(&0), Some(&(1800, 350)), "OSS Fire uses EXE3 framed HD element icon");
+        assert_eq!(idx.elements.get(&12), Some(&(1400, 300)), "OSS Null uses EXE3 framed HD element icon");
     }
 
     #[test]

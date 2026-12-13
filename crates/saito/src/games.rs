@@ -697,7 +697,7 @@ impl Games {
             .list
             .iter()
             .filter(|e| matches!(e.state, State::NotLoaded | State::Loading(_) | State::Ready(_)))
-            .filter_map(|e| saito_extract::hd_art::vol_file_for_game(&e.id))
+            .filter_map(|e| saito_extract::hd_art::collection_vol_for_game(&e.id))
             .collect();
         let any_playable = count > 0 || !present_vols.is_empty();
         self.incomplete = missing_entries
@@ -705,7 +705,7 @@ impl Games {
             .filter(|(id, has_any_rom)| {
                 *has_any_rom
                     || !any_playable
-                    || saito_extract::hd_art::vol_file_for_game(id).is_some_and(|v| present_vols.contains(&v))
+                    || saito_extract::hd_art::collection_vol_for_game(id).is_some_and(|v| present_vols.contains(&v))
             })
             .map(|(id, _)| id)
             .collect();
@@ -1035,7 +1035,11 @@ impl Games {
         let content = entry.map(|e| e.content.clone());
         let pool = crate::contents::pool();
         let vol_file = saito_extract::hd_art::vol_file_for_game(id).unwrap_or(saito_extract::hd_art::VOL2_FILE);
-        let hd_art_fallback = Some(copies().join(vol_file));
+        let hd_art_fallback = self
+            .source
+            .as_ref()
+            .and_then(|s| s.vol_dat_for_game(id))
+            .or_else(|| Some(copies().join(vol_file)));
         game::Options { roms: self.roms_for(id), content, pool, hd_art_fallback, ..game::Options::default() }
     }
 
@@ -1786,5 +1790,34 @@ mod tests {
         assert_eq!(games.playable(), vec!["exe3".to_string(), "exe5".to_string()]);
         let Some(RomSource::Collection(merged)) = games.rom_source() else { panic!("expected merged Collection") };
         assert_eq!(merged.archives.len(), 2, "both Vol. 2 and Vol. 1 archives must remain merged");
+    }
+
+    /// Vol. 1 present without an OSS `.nds` image does not trigger `Notice::Incomplete`,
+    /// and `options("oss", None)` inherits the collection's `vol1.dat` as `hd_art_fallback`
+    /// even though `roms_for("oss")` isolates the standalone DS ROM.
+    #[test]
+    fn oss_uses_collection_vol1_hd_art_without_triggering_incomplete() {
+        use saito_extract::source::testing::{archive, fake_rom};
+        let content = saito_content::index::content();
+        let mut games = Games::of(Vec::new());
+        for id in ["exe1", "oss"] {
+            let recipe = games.recipe_of(id, &read(id).unwrap());
+            games.list.push(Entry { recipe, content: content.clone(), ..Entry::of(id, State::NoRoms) });
+        }
+
+        let vol1 = tempfile::tempdir().unwrap();
+        archive(
+            &vol1.path().join("exe/data/exe1.dat"),
+            &[("us.srl", &fake_rom("AREE", 0x100)), ("jp.srl", &fake_rom("AREJ", 0x100))],
+        );
+        let vol1_dat = vol1.path().join("launcher/data/vol1.dat");
+        std::fs::create_dir_all(vol1_dat.parent().unwrap()).unwrap();
+        std::fs::write(&vol1_dat, b"placeholder-vol1").unwrap();
+
+        let inst = Install::at(vol1.path()).unwrap();
+        assert!(games.import_source(RomSource::Collection(inst), vol1.path(), false));
+        assert_eq!(games.playable(), vec!["exe1".to_string()]);
+        assert_eq!(games.incomplete(), None, "absent OSS DS ROM must not mark Vol. 1 incomplete");
+        assert_eq!(games.options("oss", None).hd_art_fallback, Some(vol1_dat));
     }
 }
