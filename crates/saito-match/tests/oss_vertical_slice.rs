@@ -771,3 +771,526 @@ fn oss_earth_steel_and_rockcube_shatter_with_distinct_debris_palettes() {
     rc.objects.get_mut(cube).timer = 2;
     assert_eq!(capture_debris_palette(&mut rc, 10), Some(0));
 }
+
+/// Drive an OSS battle from start into Turn 15 active fighting.
+fn advance_oss_to_turn_15_fight(c: &Arc<Content>, sides: [Side; 2]) -> Battle {
+    let mut m = Match { sides, ..Match::empty(c, "oss").unwrap() };
+    m.rounds.truncate(1);
+    m.rounds[0].stage = Some(ids::stage(c, "oss", "comp").unwrap());
+    let mut b = Battle::new(m.round(c, 16), c.clone());
+    let ok = PlayerTick { choice: Some(ScreenChoice::Ok), ..Default::default() };
+    for t in 0..40_000 {
+        if b.round.turn == 15 && !b.paused {
+            for _ in 0..5 {
+                b.tick(
+                    &[PlayerTick::default(), PlayerTick::default()],
+                    TickEvents { link_closed: true, ..Default::default() },
+                );
+            }
+            return b;
+        }
+        let l_press = if t % 2 == 0 { keys::L } else { 0 };
+        let p0 = if b.custom.sides[0].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+            ok.clone()
+        } else {
+            PlayerTick { held: l_press, ..Default::default() }
+        };
+        let p1 = if b.custom.sides[1].screen.as_ref().is_some_and(|s| s.phase.chooses()) {
+            ok.clone()
+        } else {
+            PlayerTick { held: l_press, ..Default::default() }
+        };
+        b.tick(&[p0, p1], TickEvents { link_closed: true, ..Default::default() });
+        assert!(b.round_end().is_none(), "battle must not end before Turn 15");
+    }
+    panic!("failed to reach Turn 15 active fight");
+}
+
+#[test]
+fn oss_final_match_bypasses_turn_16_custom_resets_state_freezes_gauge_and_plays_banners_and_sfx() {
+    use saito_battle::collision::{f1, timer};
+    use saito_battle::content::BannerRole;
+    use saito_battle::rules::Fact;
+    use saito_content_api::Value;
+
+    let c = oss();
+    let builds = Builds::of(&c, "oss").unwrap();
+    let mut p0_build = deck(&c);
+    let mut p1_build = deck(&c);
+    builds.take_preset(&c, &mut p1_build, "character", "star").unwrap();
+    for s in [&mut p0_build, &mut p1_build] {
+        s.set_fact(&c, "buster_attack", &[Fact::Value(Value::Int(1))]).unwrap();
+        s.set_fact(&c, "buster_rapid", &[Fact::Value(Value::Int(1))]).unwrap();
+        s.set_fact(&c, "buster_charge", &[Fact::Value(Value::Int(1))]).unwrap();
+    }
+    let mut b = advance_oss_to_turn_15_fight(&c, [p0_build, p1_build]);
+
+    // Populate Turn 15 battle state that B6XJ OV0 0x0206CFA4 must reset on Turn 16:
+    // asymmetric HP, active Barrier/Aura, Invis, IronBody, Paralysis, Candle summon, RockCube, and chips in hand.
+    cast_oss_chip(&mut b, 0, "lifeaura", 200);
+    cast_oss_chip(&mut b, 0, "candle1", 200);
+    cast_oss_chip(&mut b, 0, "rockcube", 200);
+    cast_oss_chip(&mut b, 1, "ironbody", 200);
+    give(&mut b, 0, "cannon");
+    give(&mut b, 1, "sword");
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    b.objects.get_mut(p0).hp = 850;
+    b.objects.get_mut(p1).hp = 120;
+    let p1_cid = b.objects.get(p1).collision.unwrap();
+    b.collision.get_mut(p1_cid).f1 |= f1::PARALYZED;
+    b.collision.get_mut(p1_cid).status_timers[timer::PARALYZE] = 90;
+    // Steal a panel to confirm FINAL MATCH does NOT reset the field panels.
+    b.field.panel_mut(4, 2).unwrap().alliance = 0;
+
+    assert!(!visible_sprites(&b, "candle").is_empty(), "candle must be on field before Turn 16");
+    assert!(!visible_sprites(&b, "rock").is_empty(), "rockcube must be on field before Turn 16");
+    assert_ne!(b.collision.get(b.objects.get(p0).collision.unwrap()).barrier, 0, "aura must be up before Turn 16");
+
+    // Fill gauge on Turn 15 and press L to enter Turn 16.
+    b.gauge.value = saito_battle::hud::CustomGauge::FULL;
+    b.round.flags |= saito_battle::battle::battle_flags::GAUGE_FULL;
+
+    let max_banner = c.defs.roles().banner(BannerRole::MaxMode);
+    let start_banner = c.defs.roles().banner(BannerRole::TurnStart);
+    let mut saw_custom_screen_on_16 = false;
+    let mut saw_custom_open_sfx_on_16 = false;
+    let mut saw_effect_sfx = false;
+    let mut saw_logo_sfx = false;
+    let mut saw_heal_fx_while_paused = false;
+    let mut saw_max_banner = false;
+    let mut saw_start_banner_after_max = false;
+    let mut resumed_turn_16 = false;
+
+    for t in 0..800 {
+        let held = if t == 0 { keys::L } else { 0 };
+        b.tick(
+            &[PlayerTick { held, ..Default::default() }, PlayerTick::default()],
+            TickEvents { link_closed: true, ..Default::default() },
+        );
+        assert!(b.round_end().is_none(), "OSS Turn 16 must not end in a draw");
+        if b.round.turn == 16 {
+            if b.custom.sides.iter().any(|s| s.screen.is_some()) {
+                saw_custom_screen_on_16 = true;
+            }
+            if played(&b, "custom-open") {
+                saw_custom_open_sfx_on_16 = true;
+            }
+            if played(&b, "max-mode-effect") {
+                saw_effect_sfx = true;
+            }
+            if played(&b, "max-mode-logo") {
+                saw_logo_sfx = true;
+            }
+            if b.paused && visible_sprites(&b, "heal").len() >= 2 {
+                saw_heal_fx_while_paused = true;
+            }
+            if b.banner.active && b.banner.id == Some(max_banner) {
+                saw_max_banner = true;
+            }
+            if saw_max_banner && b.banner.active && b.banner.id == Some(start_banner) {
+                saw_start_banner_after_max = true;
+            }
+            if !b.paused && b.round.max_mode {
+                resumed_turn_16 = true;
+                break;
+            }
+        }
+    }
+
+    assert!(!saw_custom_screen_on_16, "OSS Turn 16 must bypass Custom Screen selection completely (OV0 0x0206723C)");
+    assert!(!saw_custom_open_sfx_on_16, "OSS Turn 16 bypass must not play custom-open SFX");
+    assert!(saw_effect_sfx, "OSS FINAL MATCH must play SFX 279 (max-mode-effect, OV0 0x0206CF40)");
+    assert!(saw_heal_fx_while_paused, "OSS FINAL MATCH must animate heal (00-f7) FX on both Navis while paused (OV0 0x0206CF50)");
+    assert!(saw_max_banner, "OSS FINAL MATCH must display Banner 0x0C (FINAL MATCH)");
+    assert!(saw_logo_sfx, "OSS FINAL MATCH must play SFX 280 (max-mode-logo, OV0 0x0206D02C)");
+    assert!(saw_start_banner_after_max, "OSS FINAL MATCH must display BATTLE START! after undimming (OV0 0x0206D082 -> 0x0206CB34)");
+    assert!(resumed_turn_16, "OSS FINAL MATCH must resume active fighting on Turn 16");
+
+    // Verify full 0x0206CFA4 state reset on both Navis.
+    for side in 0..2u8 {
+        let r = b.player(side).unwrap();
+        let o = b.objects.get(r);
+        assert_eq!((o.hp, o.max_hp), (400, 400), "side {side} HP/MaxHP must be reset to 400/400");
+        assert_eq!((b.stats[side as usize].hp, b.stats[side as usize].max_hp), (400, 400));
+        assert_eq!((b.stats[side as usize].attack, b.stats[side as usize].rapid, b.stats[side as usize].charge), (5, 5, 5));
+        assert!(b.hands[side as usize].ids[0].is_none(), "side {side} chip hand must be cleared");
+        assert!(!b.chip_hud[side as usize].icons && !b.chip_hud[side as usize].window, "side {side} chip HUD must be hidden");
+        let cid = o.collision.unwrap();
+        let col = b.collision.get(cid);
+        assert_eq!(col.barrier, 0, "side {side} barrier/aura must be cleared");
+        assert_eq!(col.f1 & (f1::IRON_BODY | f1::INVISIBLE | f1::FLASHING | f1::PARALYZED), 0, "side {side} buffs/statuses must be cleared");
+    }
+    assert!(visible_sprites(&b, "candle").is_empty(), "field summon (candle) must be despawned (OV0 0x0206EEC6)");
+    assert!(visible_sprites(&b, "rock").is_empty(), "4-slot obstacle (rockcube) must be despawned (OV0 0x02068EAC)");
+    assert_eq!(b.field.panel(4, 2).unwrap().alliance, 0, "field panels must NOT be reset on FINAL MATCH");
+
+    // Verify Custom Gauge is hidden and permanently frozen (never fills, Turn 17 never opens).
+    assert!(!b.gauge.enabled && b.gauge.value == 0 && b.hud_hidden.gauge, "Custom Gauge must be hidden and disabled in FINAL MATCH");
+    for t in 0..1_200 {
+        let held = if t % 2 == 0 { keys::L } else { 0 };
+        b.tick(
+            &[PlayerTick { held, ..Default::default() }, PlayerTick { held, ..Default::default() }],
+            TickEvents { link_closed: true, ..Default::default() },
+        );
+        assert_eq!(b.round.turn, 16, "Turn 17 must never open in OSS FINAL MATCH");
+        assert_eq!(b.gauge.value, 0, "Custom Gauge must remain frozen at 0 in FINAL MATCH");
+        assert!(!b.gauge.enabled && b.hud_hidden.gauge, "Custom Gauge must stay hidden in FINAL MATCH");
+    }
+}
+
+#[test]
+fn oss_final_match_buster_damage_rapid_and_mercy_threshold_for_exe_and_star() {
+    use saito_battle::collision::timer;
+    use saito_battle::rules::Fact;
+    use saito_content_api::Value;
+
+    let c = oss();
+    let builds = Builds::of(&c, "oss").unwrap();
+    let mut p0_build = deck(&c);
+    let mut p1_build = deck(&c);
+    builds.take_preset(&c, &mut p1_build, "character", "star").unwrap();
+    for s in [&mut p0_build, &mut p1_build] {
+        s.set_fact(&c, "buster_attack", &[Fact::Value(Value::Int(1))]).unwrap();
+        s.set_fact(&c, "buster_rapid", &[Fact::Value(Value::Int(1))]).unwrap();
+        s.set_fact(&c, "buster_charge", &[Fact::Value(Value::Int(1))]).unwrap();
+    }
+    let mut b = advance_oss_to_turn_15_fight(&c, [p0_build, p1_build]);
+    b.gauge.value = saito_battle::hud::CustomGauge::FULL;
+    b.round.flags |= saito_battle::battle::battle_flags::GAUGE_FULL;
+    for t in 0..600 {
+        let held = if t == 0 { keys::L } else { 0 };
+        b.tick(&[PlayerTick { held, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        if b.round.turn == 16 && !b.paused && b.round.max_mode {
+            break;
+        }
+    }
+    assert!(b.round.max_mode && !b.paused);
+
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    // 1. EXE1 uncharged buster (6 dmg < 10): deals 6 dmg, NO flinch, NO mercy flash (OV0 0x0206EB72).
+    let hp_before = b.objects.get(p1).hp;
+    fight_tick_on_side(&mut b, 0, keys::B);
+    let mut p1_flinched = false;
+    let mut p1_flash = 0u16;
+    for _ in 0..16 {
+        fight_tick_on_side(&mut b, 0, 0);
+        if b.objects.get(p1).anim == 5 {
+            p1_flinched = true;
+        }
+        if let Some(cid) = b.objects.get(p1).collision {
+            p1_flash = p1_flash.max(b.collision.get(cid).status_timers[timer::FLASH]);
+        }
+    }
+    assert_eq!(hp_before - b.objects.get(p1).hp, 6, "FINAL MATCH uncharged buster must deal 6 damage");
+    assert!(!p1_flinched, "uncharged buster must not flinch");
+    assert_eq!(p1_flash, 0, "OSS < 10 dmg hit must NOT grant mercy flash (OV0 0x0206EB72)");
+
+    // 2. Second uncharged buster right away must also connect (no mercy invincibility blocking rapid fire).
+    let hp_before2 = b.objects.get(p1).hp;
+    fight_tick_on_side(&mut b, 0, keys::B);
+    for _ in 0..16 {
+        fight_tick_on_side(&mut b, 0, 0);
+    }
+    assert_eq!(hp_before2 - b.objects.get(p1).hp, 6, "rapid-fire buster must keep hitting without 78f mercy lockout");
+
+    // 3. Shooting Star MegaMan auto-charged shot (charge=5 -> 26f, 6x = 36 dmg >= 10):
+    //    deals 36 dmg, suppresses flinch (charge==5), and grants 78f mercy flash (OV0 0x0206EB78).
+    for _ in 0..35 {
+        fight_tick_on_side(&mut b, 1, 0);
+    }
+    let p0_hp_before = b.objects.get(p0).hp;
+    fight_tick_on_side(&mut b, 1, keys::B);
+    let mut p0_flinched = false;
+    let mut p0_flash = 0u16;
+    for _ in 0..20 {
+        fight_tick_on_side(&mut b, 1, 0);
+        if b.objects.get(p0).anim == 5 {
+            p0_flinched = true;
+        }
+        if let Some(cid) = b.objects.get(p0).collision {
+            p0_flash = p0_flash.max(b.collision.get(cid).status_timers[timer::FLASH]);
+        }
+    }
+    assert_eq!(p0_hp_before - b.objects.get(p0).hp, 36, "FINAL MATCH SS MegaMan charge shot must deal 36 (6x6) damage");
+    assert!(!p0_flinched, "FINAL MATCH must suppress flinch on >= 10 damage hits");
+    assert_eq!(p0_flash, 77, "FINAL MATCH >= 10 damage hit must grant 78f mercy flash (77 after first tick)");
+}
+
+/// Helper: trigger Turn 16 FINAL MATCH from Turn 15 active fighting and advance until active fight resumes.
+fn enter_oss_final_match(b: &mut Battle) {
+    b.gauge.value = saito_battle::hud::CustomGauge::FULL;
+    b.round.flags |= saito_battle::battle::battle_flags::GAUGE_FULL;
+    for t in 0..800 {
+        let held = if t == 0 { keys::L } else { 0 };
+        b.tick(
+            &[PlayerTick { held, ..Default::default() }, PlayerTick::default()],
+            TickEvents { link_closed: true, ..Default::default() },
+        );
+        if b.round.turn == 16 && !b.paused && b.round.max_mode {
+            return;
+        }
+    }
+    panic!("failed to enter Turn 16 FINAL MATCH active fight");
+}
+
+#[test]
+fn oss_final_match_mid_ss_lock_warp_restores_home_and_clears_phantom_collision() {
+    use saito_battle::field::pflags;
+    use saito_battle::kinds::player::{NaviAction, navi_action};
+
+    let c = oss();
+    let builds = Builds::of(&c, "oss").unwrap();
+    let mut p0_build = deck(&c);
+    builds.take_preset(&c, &mut p0_build, "character", "star").unwrap();
+    let p1_build = deck(&c);
+    let mut b = advance_oss_to_turn_15_fight(&c, [p0_build, p1_build]);
+
+    let p0 = b.player(0).unwrap();
+    let home = b.objects.get(p0).panel;
+    give(&mut b, 0, "sword");
+
+    // Activate SS lock-on (X) and launch Sword (A) so Star MegaMan warps onto enemy column 4.
+    fight_tick_on_side(&mut b, 0, keys::X);
+    fight_tick_on_side(&mut b, 0, 0);
+    fight_tick_on_side(&mut b, 0, keys::A);
+    let mut warped_panel = None;
+    for _ in 0..12 {
+        fight_tick_on_side(&mut b, 0, 0);
+        let cur = b.objects.get(p0).panel;
+        if cur != home {
+            warped_panel = Some(cur);
+            break;
+        }
+    }
+    let dest = warped_panel.expect("Star MegaMan should warp onto an enemy panel during lock-on Sword");
+    assert_eq!(dest.x, 4, "expected lock-on Sword warp to column 4 in front of P2");
+
+    // Enter Turn 16 FINAL MATCH while Star MegaMan is mid-warp on the enemy column.
+    enter_oss_final_match(&mut b);
+
+    // Must snap cleanly back to home column (never column 0), cancel wrapper, and unreserve dest.
+    assert_eq!(b.objects.get(p0).panel, home, "Star MegaMan must return to home panel after FINAL MATCH reset");
+    assert_eq!(navi_action(&b, p0), NaviAction::Idle, "lock-on wrapper must be cancelled on FINAL MATCH");
+    assert_eq!(
+        b.field.panel(dest.x, dest.y).unwrap().flags & pflags::RESERVED,
+        0,
+        "vacated lock-on warp destination panel must not remain reserved"
+    );
+
+    // Step P0 up to row 1 so P0 is off row 2, then have P1 fire down row 2 through `dest`.
+    // If `dest` retained a phantom collision mask bit for P0, P1's shot would hit P0 remotely.
+    for _ in 0..12 {
+        fight_tick_on_side(&mut b, 0, keys::UP);
+        if b.objects.get(p0).panel.y == 1 {
+            break;
+        }
+    }
+    assert_eq!(b.objects.get(p0).panel, saito_battle::object::PanelPos { x: home.x, y: 1 });
+    let hp_before = b.objects.get(p0).hp;
+    fight_tick_on_side(&mut b, 1, keys::B);
+    for _ in 0..20 {
+        fight_tick_on_side(&mut b, 1, 0);
+    }
+    assert_eq!(
+        b.objects.get(p0).hp,
+        hp_before,
+        "vacated warp destination panel must not retain a phantom collision mask for P0"
+    );
+}
+
+#[test]
+fn oss_final_match_exits_active_flinch_reaction_with_controllable_star_megaman() {
+    use saito_battle::actor::status;
+    use saito_battle::collision::f1;
+    use saito_battle::kinds::player::{NaviAction, navi_action};
+
+    let c = oss();
+    let builds = Builds::of(&c, "oss").unwrap();
+    let p0_build = deck(&c);
+    let mut p1_build = deck(&c);
+    builds.take_preset(&c, &mut p1_build, "character", "star").unwrap();
+    let mut b = advance_oss_to_turn_15_fight(&c, [p0_build, p1_build]);
+
+    let p1 = b.player(1).unwrap();
+    give(&mut b, 0, "cannon");
+    fight_tick_on_side(&mut b, 0, keys::A);
+    let mut entered_flinch = false;
+    for _ in 0..40 {
+        fight_tick_on_side(&mut b, 0, 0);
+        if navi_action(&b, p1) == NaviAction::Flinch && b.objects.get(p1).phase_init == 4 {
+            entered_flinch = true;
+            break;
+        }
+    }
+    assert!(entered_flinch, "P2 Star MegaMan should enter an active Flinch reaction from Cannon");
+    let p1_cid = b.objects.get(p1).collision.unwrap();
+    assert_ne!(b.collision.get(p1_cid).f1 & f1::FLINCHING, 0);
+
+    // Enter Turn 16 FINAL MATCH right in the middle of P2's Flinch reaction.
+    enter_oss_final_match(&mut b);
+
+    assert_eq!(navi_action(&b, p1), NaviAction::Idle, "Flinch reaction must be exited on FINAL MATCH");
+    assert_eq!(b.collision.get(p1_cid).f1 & f1::FLINCHING, 0, "FLINCHING flag must be cleared on FINAL MATCH");
+    let p1_aid = b.objects.get(p1).actor.unwrap();
+    assert_ne!(
+        b.actors.get(p1_aid).status & status::CONTROLLABLE,
+        0,
+        "CONTROLLABLE must be restored after exiting Flinch on FINAL MATCH"
+    );
+
+    // Immediately press Y (Star MegaMan Guard Shield) on the first tick of FINAL MATCH.
+    fight_tick_on_side(&mut b, 1, keys::Y);
+    let mut raised_guard = false;
+    for _ in 0..10 {
+        if b.collision.get(p1_cid).f1 & f1::GUARD != 0 {
+            raised_guard = true;
+            break;
+        }
+        fight_tick_on_side(&mut b, 1, 0);
+    }
+    assert!(raised_guard, "Star MegaMan must be able to use Y Shield immediately after FINAL MATCH exits Flinch");
+}
+
+#[test]
+fn oss_final_match_cancels_pending_turn_15_dimming_chip_launch() {
+    use saito_battle::kinds::player::{EngineAction, NaviAction, navi_action};
+
+    let c = oss();
+    let mut b = advance_oss_to_turn_15_fight(&c, [deck(&c), deck(&c)]);
+
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    give(&mut b, 0, "bstrswrd");
+
+    // Fill gauge, press A on tick 0 so EngineAction::DimmingChip is scheduled on P0
+    // before dimming_chip::update runs on tick 1, then press L on tick 1 to enter FINAL MATCH.
+    b.gauge.value = saito_battle::hud::CustomGauge::FULL;
+    b.round.flags |= saito_battle::battle::battle_flags::GAUGE_FULL;
+    fight_tick_on_side(&mut b, 0, keys::A);
+    assert_eq!(
+        navi_action(&b, p0),
+        NaviAction::Engine(EngineAction::DimmingChip),
+        "bstrswrd should queue EngineAction::DimmingChip on the A press tick"
+    );
+
+    enter_oss_final_match(&mut b);
+
+    assert_eq!(navi_action(&b, p0), NaviAction::Idle, "pending DimmingChip must be cancelled on FINAL MATCH");
+    for _ in 0..20 {
+        fight_tick_on_side(&mut b, 0, 0);
+        assert!(!b.is_dimmed(), "cancelled Turn 15 bstrswrd must never dim or execute in FINAL MATCH");
+    }
+
+    // Confirm P0 still has normal MegaBuster (hits P1 across the field for 6 dmg), not BstrSwrd.
+    let hp_before = b.objects.get(p1).hp;
+    fight_tick_on_side(&mut b, 0, keys::B);
+    for _ in 0..16 {
+        fight_tick_on_side(&mut b, 0, 0);
+    }
+    assert_eq!(hp_before - b.objects.get(p1).hp, 6, "P0 must fire normal 6-dmg MegaBuster instead of BstrSwrd");
+}
+
+#[test]
+fn oss_final_match_mid_dash_clears_untouchable_and_restores_position() {
+    use saito_battle::collision::f1;
+    use saito_battle::kinds::player::{NaviAction, navi_action};
+
+    let c = oss();
+    let mut b = advance_oss_to_turn_15_fight(&c, [deck(&c), deck(&c)]);
+
+    let p0 = b.player(0).unwrap();
+    let p0_cid = b.objects.get(p0).collision.unwrap();
+    let home_pos = b.objects.get(p0).pos;
+    give(&mut b, 0, "dash");
+    fight_tick_on_side(&mut b, 0, keys::A);
+
+    let mut reached_dash_rush = false;
+    for _ in 0..45 {
+        fight_tick_on_side(&mut b, 0, 0);
+        if b.collision.get(p0_cid).f1 & f1::UNTOUCHABLE != 0 && b.objects.get(p0).pos.x != home_pos.x {
+            reached_dash_rush = true;
+            break;
+        }
+    }
+    assert!(reached_dash_rush, "P0 should become UNTOUCHABLE and visually displaced during Dash rush");
+
+    enter_oss_final_match(&mut b);
+
+    assert_eq!(navi_action(&b, p0), NaviAction::Idle, "Dash must be cancelled on FINAL MATCH");
+    assert_eq!(b.collision.get(p0_cid).f1 & f1::UNTOUCHABLE, 0, "UNTOUCHABLE must be cleared when Dash is cancelled");
+    assert_eq!(b.objects.get(p0).pos, home_pos, "displaced Dash sprite must snap back to panel center");
+
+    // Verify P0 can be hit normally by P1's MegaBuster in FINAL MATCH.
+    let hp_before = b.objects.get(p0).hp;
+    fight_tick_on_side(&mut b, 1, keys::B);
+    for _ in 0..16 {
+        fight_tick_on_side(&mut b, 1, 0);
+    }
+    assert_eq!(hp_before - b.objects.get(p0).hp, 6, "P0 must take normal 6-dmg hit after cancelled Dash");
+}
+
+#[test]
+fn oss_final_match_mid_knockback_slide_releases_panel_reservation() {
+    use saito_battle::collision::f1;
+    use saito_battle::field::pflags;
+
+    let c = oss();
+    let mut b = advance_oss_to_turn_15_fight(&c, [deck(&c), deck(&c)]);
+
+    let p0 = b.player(0).unwrap();
+    let p1 = b.player(1).unwrap();
+    let p1_cid = b.objects.get(p1).collision.unwrap();
+
+    // Steal column 4 and step P0 to (4, 2) so GutsPnch knocks P1 from (5, 2) toward (6, 2).
+    cast_oss_chip(&mut b, 0, "steal", 200);
+    for _ in 0..60 {
+        if b.objects.get(p0).panel.x == 4 {
+            break;
+        }
+        fight_tick_on_side(&mut b, 0, keys::RIGHT);
+    }
+    assert_eq!(b.objects.get(p0).panel, saito_battle::object::PanelPos { x: 4, y: 2 });
+    give(&mut b, 0, "gutspnch");
+    fight_tick_on_side(&mut b, 0, keys::A);
+
+    // Advance to the intermediate slide tick where P1's logical panel has already entered
+    // `future_panel` (6, 2) while `f1::SLIDING` is still active and the reservation is still held.
+    let mut caught_late_slide = false;
+    for _ in 0..40 {
+        fight_tick_on_side(&mut b, 0, 0);
+        let o = b.objects.get(p1);
+        if b.collision.get(p1_cid).f1 & f1::SLIDING != 0 && o.panel == o.future_panel && o.panel.x == 6 {
+            caught_late_slide = true;
+            break;
+        }
+    }
+    assert!(caught_late_slide, "P1 should reach the intermediate knockback slide tick with panel == future_panel (6, 2)");
+    assert_ne!(b.field.panel(6, 2).unwrap().flags & pflags::RESERVED, 0, "(6, 2) should be reserved during slide");
+
+    enter_oss_final_match(&mut b);
+
+    assert_eq!(b.collision.get(p1_cid).f1 & f1::SLIDING, 0, "SLIDING must be cleared on FINAL MATCH");
+    assert_eq!(
+        b.field.panel(6, 2).unwrap().flags & pflags::RESERVED,
+        0,
+        "interrupted knockback slide must release reservation on (6, 2)"
+    );
+
+    // Verify P1 can step off (6, 2) to (6, 1) and step back onto (6, 2).
+    for _ in 0..16 {
+        if b.objects.get(p1).panel.y == 1 {
+            break;
+        }
+        fight_tick_on_side(&mut b, 1, keys::UP);
+    }
+    assert_eq!(b.objects.get(p1).panel, saito_battle::object::PanelPos { x: 6, y: 1 });
+    for _ in 0..16 {
+        if b.objects.get(p1).panel.y == 2 {
+            break;
+        }
+        fight_tick_on_side(&mut b, 1, keys::DOWN);
+    }
+    assert_eq!(b.objects.get(p1).panel, saito_battle::object::PanelPos { x: 6, y: 2 }, "P1 must be able to re-enter (6, 2) after FINAL MATCH reset");
+}

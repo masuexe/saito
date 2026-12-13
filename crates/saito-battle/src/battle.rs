@@ -1724,6 +1724,36 @@ impl Battle {
     /// (`sub_8026A6C`).
     fn mode_custom(&mut self) {
         if self.round.init == 0 {
+            let flow = &self.game_rules().flow;
+            if self.setup.settings.effects & effects::LINK != 0
+                && !self.round.max_mode
+                && flow.max_mode_skips_custom
+                && flow.max_mode_turn.is_some_and(|t| self.round.turn + 1 == t)
+            {
+                let freezes = flow.max_mode_freezes_gauge;
+                self.gauge.value = 0;
+                self.clear_flags(battle_flags::GAUGE_FULL | battle_flags::CUSTOM_REQUESTED);
+                self.gauge.enabled = false;
+                if freezes {
+                    self.hud_hidden.gauge = true;
+                }
+                self.chip_hud = Default::default();
+                self.round.turn += 1;
+                self.hands = [
+                    crate::hand::ChipHand::empty(&self.content),
+                    crate::hand::ChipHand::empty(&self.content),
+                ];
+                for s in &mut self.custom.sides {
+                    s.screen = None;
+                    s.sent = None;
+                }
+                self.custom.ticks = 0;
+                self.custom.committed = false;
+                self.enter_mode(mode::FIGHTING);
+                self.round.init = 4;
+                self.fight = FightMachine { state: fight::MAX_MODE, ..Default::default() };
+                return;
+            }
             self.round.init = 1;
             self.open_custom_screens();
             return;
@@ -2194,10 +2224,15 @@ impl Battle {
         }
     }
 
-    /// EXE1 `BattleTurn16MaxMode` (`AREE 0x080061AC` / `AREJ 0x0800619C`):
-    /// darken screen -> spawn `Fx00[0x2C]` (`00-bc`) on both navis & set MAX MODE
-    /// flag `0x32` (forcing Attack/Rapid/Charge = 5 + no-flinch) -> wait 30 ticks
-    /// -> show Banner `0x0C` (`"MAX MODE"`) -> restore screen -> resume `fight::FIGHTING`.
+    /// EXE1 `BattleTurn16MaxMode` (`AREE 0x080061AC` / `AREJ 0x0800619C`) &
+    /// OSS `BattleMaxMode` (`B6XJ OV0 0x0206CF00..0x0206D084`):
+    /// darken screen -> optional activation SFX -> spawn `MaxMode` effect on
+    /// both navis (with `RUN_WHILE_PAUSED`) & set MAX MODE flag `0x32` (forcing
+    /// Attack/Rapid/Charge = 5 + no-flinch; in OSS also resetting HP/MaxHP to
+    /// 400, clearing hands/statuses/summons/obstacles, and hiding/freezing the
+    /// Custom Gauge) -> wait 30 ticks -> show `MaxMode` banner (+ optional cue)
+    /// -> restore screen -> optionally wait 30 ticks + `TurnStart` banner ->
+    /// resume `fight::FIGHTING`.
     fn fight_max_mode(&mut self) {
         match self.fight.sub {
             0 => {
@@ -2208,16 +2243,36 @@ impl Battle {
                 if self.fade.active() {
                     return;
                 }
+                self.sound(SoundRole::MaxModeEffect);
                 if let Some(look) = self.roles().try_effect(crate::content::EffectRole::MaxMode) {
                     for side in 0..2u8 {
                         if let Some(r) = self.player(side) {
                             let pos = self.objects.get(r).pos;
-                            crate::kinds::effect::spawn(self, pos, look, side, 0, 0);
+                            if let Some(fx) = crate::kinds::effect::spawn(self, pos, look, side, 0, 0) {
+                                // `AREJ 0x080061FA` / `B6XJ OV0 0x0206CF5A`: `strb #0x0D, [fx, #0]`
+                                // enables `RUN_WHILE_PAUSED` so the flash plays during the 30-tick hold.
+                                self.objects.get_mut(fx).flags |= crate::object::flags::RUN_WHILE_PAUSED;
+                            }
                         }
                     }
                 }
                 self.round.max_mode = true;
                 self.apply_max_mode_stats();
+                if let Some(hp) = self.game_rules().flow.max_mode_reset_hp {
+                    self.reset_players_for_max_mode(hp);
+                }
+                if self.game_rules().flow.max_mode_freezes_gauge {
+                    self.gauge.enabled = false;
+                    self.gauge.value = 0;
+                    self.clear_flags(battle_flags::GAUGE_FULL | battle_flags::CUSTOM_REQUESTED);
+                    self.hud_hidden.gauge = true;
+                    self.chip_hud = Default::default();
+                }
+                for side in 0..2u8 {
+                    if self.player_actor(side).is_some() {
+                        self.notify_side(side, RulesHook::MaxModeActivated);
+                    }
+                }
                 self.fight.timer = 0x1E;
                 self.fight.sub = 8;
             }
@@ -2227,6 +2282,7 @@ impl Battle {
                     if let Some(banner) = self.roles().try_banner(BannerRole::MaxMode) {
                         self.start_banner(banner);
                     }
+                    self.sound(SoundRole::MaxModeBanner);
                     self.fight.sub = 0x0C;
                 }
             }
@@ -2236,8 +2292,13 @@ impl Battle {
                     self.fight.sub = 0x10;
                 }
             }
-            _ => {
+            0x10 => {
                 if self.fade.active() {
+                    return;
+                }
+                if self.game_rules().flow.max_mode_start_banner {
+                    self.fight.timer = 0x1E;
+                    self.fight.sub = 0x14;
                     return;
                 }
                 self.window_navis = [None; 2];
@@ -2245,6 +2306,150 @@ impl Battle {
                     self.notify_side(side, RulesHook::FightStarted);
                 }
                 self.set_fight_state(fight::FIGHTING);
+            }
+            _ => {
+                self.fight.timer = self.fight.timer.saturating_sub(1);
+                if self.fight.timer == 0 {
+                    self.set_fight_state(fight::START_BANNER);
+                }
+            }
+        }
+    }
+
+    /// OSS `ResetPlayerMaxMode` (`B6XJ OV0 0x0206CFA4`): reset both navis' HP
+    /// and MaxHP to `hp` (400), clear chip hands & chip HUD, clear active
+    /// status effects/mercy flash, and cancel any active reaction or pending
+    /// chip/attack action cleanly back to controllable idle.
+    fn reset_players_for_max_mode(&mut self, hp: u16) {
+        use crate::actor::status;
+        use crate::collision::{f1, timer};
+        use crate::kinds::player::{
+            EngineAction, NaviAction, clear_statuses, idle_anim, navi_action, reset_attack_links, set_action,
+            snap_to_future_panel,
+        };
+        for side in 0..2u8 {
+            let s = side as usize;
+            self.hands[s] = crate::hand::ChipHand::empty(&self.content);
+            self.chip_hud[s] = Default::default();
+            self.stats[s].hp = hp;
+            self.stats[s].max_hp = hp;
+            if let Some(r) = self.player(side) {
+                let action = navi_action(self, r);
+                let keep_action = matches!(
+                    action,
+                    NaviAction::Entry
+                        | NaviAction::TakeControl
+                        | NaviAction::Deletion
+                        | NaviAction::Engine(
+                            EngineAction::Move
+                                | EngineAction::FormChange
+                                | EngineAction::NaviSwitch
+                                | EngineAction::SwitchKnockout
+                        )
+                );
+                {
+                    let o = self.objects.get_mut(r);
+                    o.hp = hp;
+                    o.max_hp = hp;
+                    o.pos.z = 0;
+                    o.set_visible(true);
+                }
+                clear_statuses(self, r);
+                if let Some(cid) = self.objects.get(r).collision {
+                    let c = self.collision.get_mut(cid);
+                    let mut clear_f1 = f1::INVISIBLE
+                        | f1::FLASHING
+                        | f1::INVULNERABLE
+                        | f1::UNTOUCHABLE
+                        | f1::SUBMERGED
+                        | f1::IRON_BODY
+                        | f1::PARALYZED
+                        | f1::CONFUSED
+                        | f1::BLIND
+                        | f1::IMMOBILIZED
+                        | f1::FROZEN
+                        | f1::BUBBLED
+                        | f1::VINE_BOUND
+                        | f1::FLINCHING
+                        | f1::USING_ACTION
+                        | f1::GUARD
+                        | f1::DRAG
+                        | f1::SLIDING;
+                    if action != NaviAction::Engine(EngineAction::Move) {
+                        clear_f1 |= f1::MOVING;
+                    }
+                    c.f1 &= !clear_f1;
+                    c.f2 &= !(0x300FE | 0x100);
+                    c.status_timers[timer::FLASH] = 0;
+                    c.status_timers[timer::INVULNERABLE] = 0;
+                    c.status_timers[timer::SUBMERGED] = 0;
+                    c.status_timers[timer::PARALYZE] = 0;
+                    c.status_timers[timer::CONFUSE] = 0;
+                    c.status_timers[timer::BLIND] = 0;
+                    c.status_timers[timer::IMMOBILIZE] = 0;
+                    c.status_timers[timer::FREEZE] = 0;
+                    c.status_timers[timer::BUBBLE] = 0;
+                }
+                if !keep_action {
+                    let (panel, fp, cid) = {
+                        let o = self.objects.get(r);
+                        (o.panel, o.future_panel, o.collision)
+                    };
+                    if crate::field::is_valid(fp.x, fp.y) {
+                        if panel != fp {
+                            if let Some(cid) = cid {
+                                self.remove_collision(cid);
+                            }
+                            snap_to_future_panel(self, r);
+                            if let Some(cid) = cid {
+                                self.present_collision(cid);
+                            }
+                        } else {
+                            // Release any lingering slide/move reservation (e.g. final intermediate
+                            // slide tick where `panel == future_panel`) and restore displaced
+                            // coordinates (e.g. mid-Dash `pos.x`) to the panel center.
+                            snap_to_future_panel(self, r);
+                        }
+                    }
+                    reset_attack_links(self, r);
+                    let idle = idle_anim(self, r);
+                    {
+                        let o = self.objects.get_mut(r);
+                        o.anim = idle;
+                        o.anim_loaded = 0xFF;
+                        o.related[0] = None;
+                        o.drag_step = crate::object::DragStep::Start;
+                        o.slide_type = 0;
+                        o.slide_tiles = 0;
+                        o.slide_timer = 0;
+                        o.slide_state = 0;
+                    }
+                    set_action(self, r, NaviAction::Idle);
+                }
+                if let Some(a) = self.objects.get(r).actor {
+                    let ad = self.actors.get_mut(a);
+                    ad.requests = 0;
+                    ad.charge_counter = 0;
+                    ad.charge_level = 0;
+                    ad.charge_source = 0;
+                    ad.charge_released = 0;
+                    ad.lockout = 0;
+                    ad.buffered_move = 0;
+                    ad.back_special_window = 0;
+                    ad.back_special_cooldown = 0;
+                    ad.rapid_presses = 0;
+                    ad.rapid_window = 0;
+                    ad.status &= !(status::CHIP_IN_PROGRESS
+                        | status::VANISHED
+                        | status::NO_CHARGE
+                        | status::TRAP_ARMED
+                        | status::HEAT_TRAP);
+                    if !keep_action {
+                        ad.attack = Default::default();
+                        ad.status &= !status::MOVE_DIRECTIONS;
+                        ad.status |= status::CONTROLLABLE;
+                    }
+                }
             }
         }
     }
@@ -2818,9 +3023,12 @@ impl Battle {
         self.banner.tick();
     }
 
-    /// `sub_801C470`.
+    /// `sub_801C470` (`B6XJ OV0 0x0206CC00`).
     fn fill_gauge(&mut self) {
         if self.paused || self.is_dimmed() || self.round.flags & battle_flags::GAUGE_FULL != 0 {
+            return;
+        }
+        if self.round.max_mode && self.game_rules().flow.max_mode_freezes_gauge {
             return;
         }
         let v = self.gauge.value.wrapping_add(self.gauge.rate);

@@ -137,11 +137,31 @@ pub struct FlowRules {
     #[serde(default = "default_true")]
     pub dimmed_updates_pad: bool,
     /// Optional 1-based custom screen turn at which a link battle activates
-    /// EXE1 `MAX MODE` (`AREE 0x080061AC` / `AREJ 0x0800619C`, turn 16): forces
-    /// both sides' Buster Attack/Rapid/Charge to index `5` (`Atk=6`, `Rapid=2f`,
-    /// `Charge=655/f` + no-flinch) and resumes active battle without a turn limit.
+    /// EXE1/OSS `MAX MODE` / `FINAL MATCH` (`AREE 0x080061AC`, `B6XJ OV0 0x0206CF00`,
+    /// turn 16): forces both sides' Buster Attack/Rapid/Charge to index `5` and
+    /// suppresses normal flinch.
     #[serde(default)]
     pub max_mode_turn: Option<u8>,
+    /// When true (`B6XJ OV0 0x0206723C`, `BattleIsMaxModeTurn`), reaching
+    /// `max_mode_turn` bypasses the Custom Screen selection completely and
+    /// transitions directly into `fight::MAX_MODE`.
+    #[serde(default)]
+    pub max_mode_skips_custom: bool,
+    /// When true (`B6XJ OV0 0x0206CB36`, `0x0206CC06`), once `max_mode` is
+    /// active the Custom Gauge stays hidden and frozen at 0 so no later
+    /// Custom Screen opens.
+    #[serde(default)]
+    pub max_mode_freezes_gauge: bool,
+    /// When set (`B6XJ OV0 0x0206CFA4`: `400`), activating `max_mode` resets
+    /// both players' HP and MaxHP to this value, clears chip hands/HUD, and
+    /// clears active status effects.
+    #[serde(default)]
+    pub max_mode_reset_hp: Option<u16>,
+    /// When true (`B6XJ OV0 0x0206D082` -> `0x0206CB34..0x0206CBB8`), after
+    /// `FINAL MATCH` undims, waits 30 ticks (`0x1E`) and shows `TurnStart`
+    /// (`BATTLE START!`) before resuming fighting.
+    #[serde(default)]
+    pub max_mode_start_banner: bool,
 }
 
 /// Low-HP alarm cadence (`FlowRules::low_hp_sound`).
@@ -1416,6 +1436,11 @@ pub enum HitModifierMode {
         table: Vec<HitModifierEntry>,
         #[serde(default)]
         read_pushes: bool,
+        /// Minimum final damage required for normal flinch and mercy-flash
+        /// (`B6XJ OV0 0x0206EB72..0x0206EB88`: `10`, so `< 10` dmg hits like
+        /// uncharged buster skip both flinch and 78f mercy flash). `0` disables.
+        #[serde(default)]
+        flinch_min_damage: u16,
     },
 }
 

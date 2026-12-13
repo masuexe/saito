@@ -1138,7 +1138,7 @@ return {
         assert!(!r.counter_hits);
         assert!(!r.hit_modifier.reads_pushes());
         match &r.hit_modifier {
-            crate::content::HitModifierMode::MaxIndexTable { table, read_pushes } => {
+            crate::content::HitModifierMode::MaxIndexTable { table, read_pushes, .. } => {
                 assert!(!read_pushes);
                 assert_eq!(table.len(), 3);
                 assert!(table[2].ignores_super_armor);

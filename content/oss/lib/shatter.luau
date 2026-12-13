@@ -26,7 +26,7 @@ local debris = new.kind {
     end,
 }
 
-return function(me: Object, ice: boolean?, palette: number?)
+return function(me: Object, ice: boolean?, palette: number?, run_while_paused: boolean?)
     for dir = -1, 1, 2 do
         local piece = battle.spawn(debris, me.pos)
         if piece then
@@ -34,6 +34,9 @@ return function(me: Object, ice: boolean?, palette: number?)
             piece.state.palette = palette or 0
             piece.anim = if dir == 1 then 2 else 3
             piece.vel = Vec3.px(dir * 2, 0, 3)
+            if run_while_paused then
+                piece.run_while_paused = true
+            end
         end
     end
     battle.play_sound(BREAK)

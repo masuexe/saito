@@ -449,6 +449,10 @@ definition_roles! {
         /// The Program Advance animation names a chip of the recipe, and the Program Advance.
         ProgramAdvancePart = "program_advance_part",
         ProgramAdvance = "program_advance",
+        /// OSS Turn-16 FINAL MATCH activation effect (`B6XJ OV0 0x0206CF40`: SFX `0x117` = 279).
+        MaxModeEffect = "max_mode_effect",
+        /// OSS Turn-16 FINAL MATCH banner cue (`B6XJ OV0 0x0206D02C`: SFX `0x118` = 280).
+        MaxModeBanner = "max_mode_banner",
         /// A battle is entered: the sound every battle's start plays in the
         /// original as the screen breaks into it, a random encounter's too
         /// (EXE6's `gameState_8005BC8`). No rule plays it: the app plays it
@@ -476,6 +480,8 @@ impl SoundRole {
                 | SoundRole::TimingGuard
                 | SoundRole::ObstacleThrow
                 | SoundRole::IceShatter
+                | SoundRole::MaxModeEffect
+                | SoundRole::MaxModeBanner
         )
     }
 }

@@ -187,4 +187,20 @@ return {
         end
     end),
     mine = shuffle_mine,
+    -- B6XJ OV0 0x02068EAC: despawn all 4-slot field objects (RockCube, IceCube, Mine) on FINAL MATCH.
+    clear_all = function()
+        for _, o in battle.objects_of(placed) do
+            if o.active then
+                if o.has_collision then
+                    o.collision:remove()
+                end
+                local s = o.state :: State
+                if s.tier == 0 then
+                    shatter(o, s.ice, nil, true)
+                else
+                    o:free()
+                end
+            end
+        end
+    end,
 }

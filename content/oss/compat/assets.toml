@@ -248,6 +248,8 @@ ss-step = 254
 ss-ready = 256
 ss-shield = 257
 ss-guard = 258
+max-mode-effect = 279
+max-mode-logo = 280
 
 [backgrounds]
 comp = 0

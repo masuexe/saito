@@ -2075,6 +2075,9 @@ export type RulesSpec = {
         custom_result: ((side: number) -> ())?,
         -- Both results are in and the fight resumes (`sub_8009338`).
         custom_closed: ((side: number) -> ())?,
+        -- Turn-16 MAX MODE / FINAL MATCH activated (`B6XJ OV0 0x0206CF7E`):
+        -- runs once per side after `round.max_mode` is set and stats/HP reset.
+        max_mode_activated: ((side: number) -> ())?,
         -- A tool asks whether a folder keeps the side's game's folder rules
         -- (not the simulation): the folder is `battle.checked_folder()`, and
         -- the answer each rule it breaks, a problem as `validate`'s (its
@@ -3247,6 +3250,8 @@ export type RolesSpec = {
         custom_scrap_done: Sound?,
         program_advance_part: Sound?,
         program_advance: Sound?,
+        max_mode_effect: Sound?,
+        max_mode_banner: Sound?,
         encounter: Sound?,
     }?,
     -- The music the rules start themselves: a link battle's (and a single

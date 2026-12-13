@@ -14,6 +14,10 @@ return {
     fight_cycles = { 10, 2 },
     final_turn = false,
     max_mode_turn = 16,
+    max_mode_skips_custom = true,
+    max_mode_freezes_gauge = true,
+    max_mode_reset_hp = 400,
+    max_mode_start_banner = true,
     banner_updates_inputs = false,
     dimmed_updates_pad = false,
 }

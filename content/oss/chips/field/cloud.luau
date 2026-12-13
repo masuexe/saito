@@ -96,6 +96,7 @@ local cloud = new.kind {
             local r = battle.spawn(rain_child, Vec3.new(me.pos.x, me.pos.y, CLOUD_Z - RAIN_Z_DROP))
             if r then
                 r.related1 = me
+                me.related1 = r
             end
             s.vy = SPEED[s.tier] * (if battle.rng() % 2 == 0 then -1 else 1)
             me:set_action(12)

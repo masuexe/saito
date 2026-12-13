@@ -70,7 +70,8 @@ local roles: RolesSpec = {
         cut_in_flash = effects.cut_in_flash,
         trap_mark = effects.trap_mark,
         burst = effects.burst,
-        max_mode = effects.max_mode,
+        -- B6XJ OV0 0x0206CF50: Fx00[0x0E] -> OV9 0x021CFE5C = sprite 0x00F7 (`heal`, anim 0).
+        max_mode = effects.heal,
     },
     sparks = {
         plain = sparks.plain,
@@ -130,6 +131,8 @@ local roles: RolesSpec = {
         custom_scrap_done = asset.sound("custom-ok"),
         program_advance_part = asset.sound("program-advance-part"),
         program_advance = asset.sound("program-advance"),
+        max_mode_effect = asset.sound("max-mode-effect"),
+        max_mode_banner = asset.sound("max-mode-logo"),
         encounter = asset.sound("encounter"),
     },
     music = {

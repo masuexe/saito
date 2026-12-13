@@ -12,6 +12,9 @@ local aura = new.kind {
         local state = api.state(me.alliance)
         if battle.over() or not target or not target.active or target.hp == 0 or state.drain_ticks == 0 then
             state.drain_ticks = 0
+            if state.drain_aura == me then
+                state.drain_aura = nil
+            end
             me:free()
             return
         end
@@ -32,6 +35,9 @@ local aura = new.kind {
         s.moved = moved
         state.drain_ticks = (state.drain_ticks :: number) - 1
         if state.drain_ticks == 0 then
+            if state.drain_aura == me then
+                state.drain_aura = nil
+            end
             me:free()
         end
     end,
@@ -52,6 +58,7 @@ return function(shot: Object)
         end
         o.alliance = target.alliance
         o.related1 = target
+        state.drain_aura = o
     end
     state.drain_ticks = 600
 end

@@ -1338,6 +1338,7 @@ mod tests {
             r.hit_modifier = crate::content::HitModifierMode::MaxIndexTable {
                 table: vec![Default::default(); 6],
                 read_pushes: false,
+                flinch_min_damage: 0,
             };
             r.push_reading.collision_pushes = Some(crate::content::CollisionPushBits { right: 0x0400, left: 0x0800, actor_right: 0x0008_0000, actor_left: 0x0000_0080, obstacles_only: false });
         }
