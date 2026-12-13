@@ -39,7 +39,8 @@ pub struct HudState {
     /// counts it from 0 around 0x40 while it waits, and every draw of the
     /// full gauge counts it on, around 0x70 (`sub_801CA28`, `sub_801C4E4`).
     /// The full gauge's stripes and its "L or R" go by it, from wherever
-    /// the last wait left it.
+    /// the last wait left it. EXE1/OSS have a separate gauge counter
+    /// (HUD +6), unaffected by waiting. Its 16-tick cycle also divides 0x70.
     frame: u8,
     /// The mugshot's mood and its change blink.
     mood: Option<Mood>,
@@ -537,7 +538,7 @@ impl HudState {
             self.form_face_shown = crate::custom::face(b, local as usize).is_some();
         }
         (self.was_over, self.gauge_was_on) = (self.is_over, self.gauge_is_on);
-        if let Some(n) = waiting_ticks(b, local) {
+        if let Some(n) = waiting_ticks(b, local).filter(|_| !exe1_hud(b)) {
             self.frame = (n & 0x3F) as u8;
         } else if gauge_shown(b, self, local) && b.gauge_for(local) >= FULL && !b.late_turns() {
             self.frame = if self.frame + 1 >= 0x70 { 0 } else { self.frame + 1 };
@@ -679,6 +680,11 @@ const GAUGE_COLUMNS: i32 = 18;
 /// Where the custom gauge is drawn, in pixels (x, y, width, height): its
 /// frame's tiles.
 pub const GAUGE_AREA: (i32, i32, i32, i32) = (GAUGE_COLUMN * 8, 0, GAUGE_COLUMNS * 8, 16);
+
+fn exe1_hud(b: &Battle) -> bool {
+    let game = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game);
+    matches!(game.map(|p| p.id.as_str()), Some("exe1" | "oss"))
+}
 
 /// While `local`'s player's result is sent and the opponent's isn't in:
 /// the ticks "Cstmzing..." has been up on its console (`sub_801E474` starts
@@ -879,10 +885,18 @@ pub fn draw<'a>(
         let g = b.gauge_for(local);
         let g0 = hud.gauge_first_tile;
         let cell = |tile: u16| MapEntry { tile, hflip: false, vflip: false, palette: 9 };
-        let full_frame = (state.frame & 8 != 0) as usize;
+        let (bar_frame, prompt_frame) = if g >= FULL && exe1_hud(b) {
+            // AREE 0x0801567C / AREJ 0x08015600 / B6XJ OV0 0x0206918C:
+            // one 16-cell row per phase, including the prompt's edges.
+            // Extraction expands the two bar tiles into [42, 42, 34, 34].
+            let row = usize::from((state.frame & 0x0F) >= 7);
+            (2 * row, row)
+        } else {
+            ((state.frame as usize / 7) & 3, usize::from(state.frame & 8 != 0))
+        };
         let l_or_r = (g >= FULL)
             .then(|| {
-                let found = hud.letters.words.l_or_r[full_frame].as_ref();
+                let found = hud.letters.words.l_or_r[prompt_frame].as_ref();
                 lettered_word(b, text, "gauge.l-or-r", found.map(|f| &f.letters), pal, Lettering::wide, problems).zip(found)
             })
             .flatten();
@@ -894,7 +908,7 @@ pub fn draw<'a>(
             let at = |i: usize| ((Hud::GAUGE_FILL_COLUMN + i) as f32 * 8.0, Hud::GAUGE_FILL_ROW as f32 * 8.0);
             let mut parts = Vec::new();
             if g >= FULL {
-                let look = &c.full[((state.frame as usize / 7) & 3) % c.full.len().max(1)];
+                let look = &c.full[bar_frame % c.full.len().max(1)];
                 for i in 0..Hud::GAUGE_FILL_CELLS {
                     let column = Hud::GAUGE_FILL_COLUMN + i;
                     if (Hud::GAUGE_L_OR_R_COLUMN..Hud::GAUGE_L_OR_R_COLUMN + 4).contains(&column) {
@@ -902,7 +916,7 @@ pub fn draw<'a>(
                     }
                     parts.push((crate::shapes::drawn(look, color, (false, false), Some((0.0, 8.0))), at(i)));
                 }
-                if let Some(d) = c.l_or_r.get(full_frame) {
+                if let Some(d) = c.l_or_r.get(prompt_frame) {
                     parts.push((crate::shapes::drawn(d, color, (false, false), None), ((Hud::GAUGE_L_OR_R_COLUMN as f32) * 8.0, Hud::GAUGE_FILL_ROW as f32 * 8.0)));
                 }
             } else {
@@ -926,7 +940,7 @@ pub fn draw<'a>(
             let fill = if smooth.nudged && g < FULL { g as u32 + GAUGE_UNITS_A_PIXEL } else { g as u32 };
             for i in 0..16u32 {
                 let tile = if g >= FULL {
-                    g0 + GAUGE_FULL + ((state.frame as u16 / 7) & 3)
+                    g0 + GAUGE_FULL + bar_frame as u16
                 } else if i < fill >> 10 {
                     g0 + GAUGE_FILLED
                 } else if i == fill >> 10 {
@@ -938,7 +952,7 @@ pub fn draw<'a>(
             }
         }
         if g >= FULL {
-            let first = g0 + GAUGE_L_OR_R + 4 * full_frame as u16;
+            let first = g0 + GAUGE_L_OR_R + 4 * prompt_frame as u16;
             // With the sharp HUD the cells with their letters taken off
             // (the gauge's own ground, or its drawing), and the words in the
             // lettering font in this frame's look.
@@ -1041,9 +1055,7 @@ pub fn draw<'a>(
         let chip = countdown.chip();
         let words = text.strings.chip_name(&b.content, chip);
         let name = name_glyphs(b, hud, words, chip, problems);
-        let game_id = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game).map(|p| p.id.as_str());
-        let exe1_layout = matches!(game_id, Some("exe1" | "oss"));
-        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), countdown, exe1_layout);
+        draw_pa_countdown(seat, layer, hud, pal, text, (words, &name), countdown, exe1_hud(b));
     }
 
     // The judge's numbers under its banner: the damage each side dealt,
@@ -3212,6 +3224,53 @@ mod tests {
 
     fn glyph_of(c: char) -> usize {
         2 * CHARS.find(c).unwrap()
+    }
+
+    #[test]
+    fn full_gauge_pairs_the_bar_with_the_correct_prompt_on_every_tick() {
+        use saito_content_api::{PackKind, PackManifest};
+
+        for game in ["exe1", "oss", "exe6"] {
+            let mut b = battle();
+            std::sync::Arc::make_mut(&mut b.content).scripts.packs = vec![PackManifest { id: game.into(), kind: PackKind::Game, depends: vec![] }];
+            b.gauge.enabled = true;
+            b.gauge.value = FULL;
+            let mut h = hud();
+            h.gauge_palette = std::array::from_fn(|i| i as u16);
+            // Color each bar frame and each prompt cell by its source tile.
+            h.gauge_tiles.pixels.resize(GAUGE_FULL as usize * Tiles::TILE, 0);
+            let bars = if game == "exe6" { [1, 2, 3, 4] } else { [1, 1, 2, 2] };
+            for color in bars.into_iter().chain(5..=12) {
+                h.gauge_tiles.pixels.extend([color; Tiles::TILE]);
+            }
+            let assets = Bundle { hud: h, ..Bundle::default() };
+            let graphics = crate::graphics::Graphics::of(&assets);
+            let seat = Seat::alone(0);
+            let view = crate::render::Renderer::view(&b);
+            let mut state = HudState::default();
+            let mut problems = Problems::default();
+            let mut text = TextSink::original();
+            let shared = shared_glyphs(&b, &assets, &graphics, &state, seat, &text, &mut problems);
+            let (mut layer, mut scratch) = (Layer::new(1, 3), Layer::new(1, 3));
+            // One complete HUD counter cycle plus the first tick after wrap.
+            for tick in 1..=113 {
+                state.tick(&b, 0);
+                layer.clear();
+                let mut list = SpriteList::default();
+                draw(&b, &assets, &graphics, &state, &shared, (seat, &view, None, 0), true, Smooth::default(), (&mut layer, &mut scratch), &mut list, &mut text, &mut problems);
+                let (bar, prompt) = if game == "exe6" {
+                    (1 + tick / 7 % 4, 5 + 4 * (tick / 8 % 2))
+                } else if tick % 16 < 7 {
+                    (1, 5)
+                } else {
+                    (2, 9)
+                };
+                for col in 7..23 {
+                    let expected = if (13..17).contains(&col) { prompt + (col - 13) as u16 } else { bar };
+                    assert_eq!(layer.pixels[8 * crate::compose::WIDTH + col * 8], expected, "{game} tick {tick} column {col}");
+                }
+            }
+        }
     }
 
     #[test]
