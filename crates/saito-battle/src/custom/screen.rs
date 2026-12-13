@@ -670,6 +670,9 @@ impl Screen {
     /// 0x0802044E, RIGHT goes on to OK, 0x0802041C.) The player's layer's
     /// cursor goes by it.
     pub fn target_from(&self, at: u8, key: ScreenKey, layout: &CustomScreenLayout) -> Option<u8> {
+        if at == OK_SLOT && key == ScreenKey::Down && layout.ok_down_requires_empty_selection() && !self.selection().is_empty() {
+            return None;
+        }
         let here = &self.slots[at as usize];
         let own = match key {
             ScreenKey::Up | ScreenKey::Down => here.vertical,

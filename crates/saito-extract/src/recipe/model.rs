@@ -685,6 +685,9 @@ fn custom_layout(v: &Value, path: &str) -> R<CustomLayout> {
         f.set("slot_blank", &mut l.slot_blank, int)?;
         f.set("detail_blank", &mut l.detail_blank, int)?;
         f.opt("empty_palette", &mut l.empty_palette, int)?;
+        f.set("hide_picked_code", &mut l.hide_picked_code, boolean)?;
+        f.opt("slot_cursor", &mut l.slot_cursor, cursor_place)?;
+        f.opt("cursor_frames", &mut l.cursor_frames, int)?;
         f.set("ok_cursor", &mut l.ok_cursor, cursor_place)?;
         f.set("regular", &mut l.regular, |v, p| pair(v, p, int, int))?;
         f.set("column_columns", &mut l.column_columns, |v, p| array(v, p, int))?;
@@ -718,7 +721,8 @@ fn button(v: &Value, path: &str) -> R<ButtonPictures> {
             "each" => Ok(ButtonSets::Each),
             "other" => Ok(ButtonSets::Other),
             "unavailable" => Ok(ButtonSets::Unavailable),
-            s => Err(format!("{p}: {s:?} is no button sets' kind (each, other, unavailable)")),
+            "with_picks" => Ok(ButtonSets::WithPicks),
+            s => Err(format!("{p}: {s:?} is no button sets' kind (each, other, unavailable, with_picks)")),
         })?;
         f.opt("hidden", &mut b.hidden, int)?;
         f.set("cursor", &mut b.cursor, cursor_place)?;
@@ -814,6 +818,7 @@ fn custom(v: &Value, path: &str) -> R<CustomScreen> {
         f.set("digits", &mut c.digits, tiles)?;
         f.set("slot_codes", &mut c.slot_codes, tiles)?;
         f.set("empty_icon", &mut c.empty_icon, tiles)?;
+        f.opt("empty_column_icon", &mut c.empty_column_icon, tiles)?;
         f.set("versioned", &mut c.versioned, |v, p| {
             record(v, p, |f, x: &mut Versioned<VersionPictures>| {
                 f.set("base_version", &mut x.base_version, string)?;

@@ -168,6 +168,8 @@ struct CustomScreenSection {
     slots: Vec<SlotSection>,
     #[serde(default)]
     add_mode: super::custom::AddMode,
+    #[serde(default)]
+    ok_down_requires_empty_selection: super::rules::RuleExtension<bool>,
     // (The neighbors' scans: a screen whose slots list their moves has
     // none.)
     #[serde(default)]
@@ -895,6 +897,7 @@ fn section(stated: &mut Stated, name: &str, spec: &Data, at: &str, r: &SpecReade
                 stated.custom_screen = Some(CustomScreenLayout {
                     slots: slots.try_into().unwrap_or_else(|_| unreachable!("seventeen slots")),
                     add_mode: s.add_mode,
+                    ok_down_requires_empty_selection: s.ok_down_requires_empty_selection,
                     first_choosing_tick_reads_keys: s.first_choosing_tick_reads_keys,
                     run_message_at_key: s.run_message_at_key,
                     invalid_picks: s.invalid_picks,

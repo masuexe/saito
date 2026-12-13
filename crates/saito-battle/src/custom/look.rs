@@ -144,7 +144,7 @@ pub struct WindowLook {
 /// The sprites a tick of the screen queued.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Shown {
-    /// The cursor (`sub_8028820`), in its first or second frame.
+    /// Cursor animation step. The graphics determine how many tiles it cycles through.
     pub cursor: Option<u8>,
     /// The form list window's cursor (EXE6's Cross window's, `sub_80289E4`),
     /// in its first or second frame.
@@ -499,7 +499,7 @@ impl WindowLook {
 
     /// `sub_8028820`: the cursor, in the frame the counter gives.
     pub fn draw_cursor(&mut self) {
-        self.drawn.cursor = Some(((self.frame >> 3) & 1) as u8);
+        self.drawn.cursor = Some((self.frame >> 3) as u8);
     }
 
     /// EXE4's 0x0801EECC: the chip window's element icon as a sprite.

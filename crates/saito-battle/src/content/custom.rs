@@ -130,6 +130,8 @@ pub struct CustomScreenLayout {
     pub slots: [SlotLayout; MAX_CUSTOM_SLOTS],
     /// How `ADD` expands hand capacity.
     pub add_mode: AddMode,
+    /// DOWN from OK stays on OK while there are picks (OSS, 0x020674C0).
+    pub(super) ok_down_requires_empty_selection: super::rules::RuleExtension<bool>,
     /// Where the next slot to the left is looked for: from the top row
     /// and OK, and from the bottom row and slot 11.
     pub left_scan_top: Vec<u8>,
@@ -464,6 +466,7 @@ impl Default for CustomScreenLayout {
         CustomScreenLayout {
             slots: std::array::from_fn(|_| slot.clone()),
             add_mode: AddMode::default(),
+            ok_down_requires_empty_selection: Default::default(),
             left_scan_top: Vec::new(),
             left_scan_bottom: Vec::new(),
             right_scan_top: Vec::new(),

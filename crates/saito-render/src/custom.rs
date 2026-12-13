@@ -563,14 +563,14 @@ struct ButtonLook<'a> {
 }
 
 impl<'a> ButtonLook<'a> {
-    /// The first tile of the set a slot in state `state` shows.
-    fn set(&self, state: usize) -> usize {
-        self.count
-            * match self.pack.sets {
-                ButtonSets::Each => state,
-                ButtonSets::Other => (state != 0) as usize,
-                ButtonSets::Unavailable => (state == 1) as usize,
-            }
+    /// The tile set a button shows for this slot state and selection.
+    fn set(&self, state: usize, has_picks: bool) -> usize {
+        match self.pack.sets {
+            ButtonSets::Each => state,
+            ButtonSets::Other => (state != 0) as usize,
+            ButtonSets::Unavailable => (state == 1) as usize,
+            ButtonSets::WithPicks => has_picks as usize,
+        }
     }
 
     /// Its picture in the chip window, in the `palette`th of its palettes
@@ -2041,7 +2041,8 @@ impl Window {
             match slot.kind {
                 SlotKind::Chip { .. } | SlotKind::Offered(_) => {
                     let Some(c) = v.screen.look.slot_chips[s] else { continue };
-                    if v.screen.look.slot_picked[s] {
+                    let picked = v.screen.look.slot_picked[s];
+                    if picked {
                         self.tiles.put(chip_at, &a.empty_icon);
                         self.empty_icon_at(s);
                     } else if let Some(icon) = v.icon(c, problems) {
@@ -2051,6 +2052,7 @@ impl Window {
                         // sub_8028214: the code's glyph; the special codes
                         // show blank.
                         match c.code.0 {
+                            _ if picked && self.layout.hide_picked_code => self.empty_slot_code(a, at + 4),
                             0x1B | 0x1C => self.tiles.fill(at + 4, 2, self.layout.slot_blank),
                             code => {
                                 self.tiles.put_part(at + 4, &a.slot_codes, 2 * code.min(EMPTY_SLOT_CODE) as usize, 2);
@@ -2082,7 +2084,7 @@ impl Window {
                         && let Some(look) = v.button_look(button)
                     {
                         let name = v.b.content.defs.button(button).name.clone();
-                        let set = look.set(state) / look.count.max(1);
+                        let set = look.set(state, !v.screen.selection().is_empty());
                         match look.pack.place {
                             // (At its own place: EXE4's UNITE button.)
                             Some(p) => {
@@ -2094,7 +2096,7 @@ impl Window {
                             // (The slots after it start past its tiles; the
                             // special slot is the last.)
                             None => {
-                                self.tiles.put_part(chip_at, &look.pack.tiles, look.set(state), look.count);
+                                self.tiles.put_part(chip_at, &look.pack.tiles, set * look.count, look.count);
                                 self.buttons_laid.push((chip_at, look.count, name, set));
                                 self.buttons.push((chip_at, look.count));
                                 if !self.three_row {
@@ -2108,8 +2110,7 @@ impl Window {
                     self.tiles.put(chip_at, &a.empty_icon);
                     self.empty_icon_at(s);
                     if !self.three_row {
-                        self.tiles.put_part(at + 4, &a.slot_codes, 2 * EMPTY_SLOT_CODE as usize, 2);
-                        self.blank_plates.push(at + 4);
+                        self.empty_slot_code(a, at + 4);
                         at += 6;
                     }
                 }
@@ -2170,6 +2171,11 @@ impl Window {
                 self.map[(y + dy) * COLUMNS + x + dx].palette = palette;
             }
         }
+    }
+
+    fn empty_slot_code(&mut self, a: &CustomScreen, at: u16) {
+        self.tiles.put_part(at, &a.slot_codes, 2 * EMPTY_SLOT_CODE as usize, 2);
+        self.blank_plates.push(at);
     }
 
     /// Slot `s`'s icon cells (the chip slots': `slots`' palettes'),
@@ -2338,16 +2344,18 @@ impl Window {
                 None if picks.get(i) == Some(&SPECIAL_SLOT) => offered_icon(v),
                 None => None,
             };
-            if icon.is_none() {
+            if icon.is_none() && a.empty_column_icon.is_none() {
                 self.empty_icons.push((self.layout.column_columns[0] as usize + 1, self.layout.column_row as usize + 2 * i));
             }
-            let (tiles, first) = icon.unwrap_or((&a.empty_icon, 0));
+            let (tiles, first) = icon.unwrap_or((a.empty_column_icon.as_ref().unwrap_or(&a.empty_icon), 0));
             self.tiles.put_part(at, tiles, first, 4);
             let filled = (i < picks.len() || v.screen.look.column_kept == Some(i as u8)) as u16;
             let tile = self.layout.column_cells + 2 * filled;
             let [left, right] = self.layout.column_columns.map(usize::from);
             let row = self.layout.column_row as usize + 2 * i;
-            for (x, hflip) in [(left, false), (right, true)] {
+            let mirror = a.column_cells.len() < 8;
+            let right_tile = if mirror { tile } else { tile + 4 };
+            for (x, tile, hflip) in [(left, tile, false), (right, right_tile, mirror)] {
                 self.map[row * COLUMNS + x] = MapEntry { tile, hflip, vflip: false, palette: 9 };
                 self.map[(row + 1) * COLUMNS + x] = MapEntry { tile: tile + 1, hflip, vflip: false, palette: 9 };
             }
@@ -3252,16 +3260,21 @@ fn form_list_cursor_parts<'a>(v: &View, a: &'a CustomScreen, frame: u8) -> Vec<S
         .collect()
 }
 
+fn chip_cursor(a: &CustomScreen, x: i32, y: i32) -> (i32, i32, CursorShape) {
+    let Some(p) = &a.layout.slot_cursor else { return (x, y, CHIP_CURSOR) };
+    let (dx, dy, shape) = cursor_at(p);
+    (x + dx, y + dy, shape)
+}
+
 /// Where the cursor is drawn on slot `slot`, and its shape: a chip's
 /// (the slot's cell, `true`), or OK's or a button's own.
 fn cursor_place(v: &View, a: &CustomScreen, slot: u8) -> (i32, i32, CursorShape, bool) {
     let s = v.screen;
     let three_row = v.b.content.rules().custom_screen.chip_rows() == 3;
     let chip = || {
-        let vs = visual_chip_slot(slot as usize) as i32;
-        let row_step = if three_row { 0x10 } else { 0x18 };
-        let (col, row) = (vs % 5, vs / 5);
-        (16 * col + 8, 0x68 + row_step * row, CHIP_CURSOR, true)
+        let (col, row) = slot_cell_in(slot as usize, three_row);
+        let (x, y, shape) = chip_cursor(a, 8 * col as i32, 8 * row as i32);
+        (x, y, shape, true)
     };
     match s.slots[slot as usize].kind {
         SlotKind::Chip { .. } | SlotKind::Offered(_) | SlotKind::Empty | SlotKind::Hidden => chip(),
@@ -3288,7 +3301,7 @@ fn cursor_place(v: &View, a: &CustomScreen, slot: u8) -> (i32, i32, CursorShape,
 fn pick_cursor_place(a: &CustomScreen, k: u8) -> (i32, i32, CursorShape) {
     let [left, _] = a.layout.column_columns.map(i32::from);
     let row = a.layout.column_row as i32;
-    (8 * (left + 1), 8 * (row + 2 * k as i32), CHIP_CURSOR)
+    chip_cursor(a, 8 * (left + 1), 8 * (row + 2 * k as i32))
 }
 
 fn cursor_parts<'a>(v: &View, a: &'a CustomScreen, frame: u8) -> Vec<SpritePart<'a>> {
@@ -3312,7 +3325,7 @@ fn cursor_parts<'a>(v: &View, a: &'a CustomScreen, frame: u8) -> Vec<SpritePart<
             width: 8,
             height: 8,
             tiles: &a.cursor,
-            first_tile: frame as usize & 1,
+            first_tile: (frame % a.layout.cursor_frames.unwrap_or(2).max(1)) as usize,
             hflip,
             vflip,
             palette,
