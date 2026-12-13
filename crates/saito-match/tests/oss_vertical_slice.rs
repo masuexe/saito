@@ -1294,3 +1294,112 @@ fn oss_final_match_mid_knockback_slide_releases_panel_reservation() {
     }
     assert_eq!(b.objects.get(p1).panel, saito_battle::object::PanelPos { x: 6, y: 2 }, "P1 must be able to re-enter (6, 2) after FINAL MATCH reset");
 }
+
+/// The same two-player input stream exercises both Gen-1 packs. OSS uses
+/// its B6XJ cut-in service, and EXE1 opts into that service for netplay.
+fn chain_battle(game: &str) -> Battle {
+    let c = chip_battle::load_content(game);
+    let mut b = chip_battle::ready_battle(&c, game);
+    for side in 0..2 {
+        let r = b.player(side).unwrap();
+        b.objects.get_mut(r).hp = 400;
+    }
+    b
+}
+
+fn chain_hand(b: &mut Battle, game: &str, side: usize, first: &str, next: &str) {
+    let c = b.content.clone();
+    chip_battle::inject_chip(b, &c, side, ids::chip(&c, game, first).unwrap());
+    let second = ids::chip(&c, game, next).unwrap();
+    b.hands[side].ids[1] = Some(second);
+    b.hands[side].damage[1] = c.chip(second).damage;
+}
+
+#[test]
+fn gen1_cut_in_uses_both_cards_eligibility_and_waits_eight_ticks() {
+    for game in ["exe1", "oss"] {
+        let base = chain_battle(game);
+        for side in 0..2 {
+            for (first, reply, press, accepted) in [
+                ("recov10", "recov30", 26, false),
+                ("recov10", "recov30", 27, true),
+                ("recov10", "roll", 74, true),
+                ("recov10", "recov30", 83, true),
+                ("recov10", "recov30", 84, false),
+                ("recov10", "cannon", 31, false),
+                ("recov10", "escape", 31, false),
+                ("escape", "recov30", 31, false),
+                ("recov10", "z-canon1", 31, false),
+                ("2xhero", "recov30", 31, false),
+            ] {
+                let mut b = base.clone();
+                chain_hand(&mut b, game, side, first, "recov50");
+                chain_hand(&mut b, game, 1 - side, reply, "recov80");
+                fight_tick_on_side(&mut b, side, keys::A);
+                for tick in 1..=press + 31 {
+                    // Hold through the opening boundary. Only a fresh press can interrupt.
+                    fight_tick_on_side(&mut b, 1 - side, if tick >= press { keys::A } else { 0 });
+                    if !accepted {
+                        assert!(visible_sprites(&b, "cut-in-flash").is_empty());
+                    }
+                    assert_eq!(
+                        b.hands[1 - side].cursor,
+                        u8::from(accepted && tick == press + 31),
+                        "{game} P{side} {first} vs {reply} press={press} tick={tick}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn gen1_cut_in_flashes_above_the_interrupted_navi_then_replaces_the_older_chip() {
+    for game in ["exe1", "oss"] {
+        let base = chain_battle(game);
+        for side in 0..2 {
+            let mut b = base.clone();
+            chain_hand(&mut b, game, side, "recov10", "recov50");
+            chain_hand(&mut b, game, 1 - side, "recov30", "recov80");
+            let players = [side, 1 - side].map(|s| b.player(s as u8).unwrap());
+            let hp = |battle: &Battle| players.map(|p| battle.objects.get(p).hp);
+            let mut heals = Vec::new();
+            let mut checkpoint = None;
+            for tick in 0..400 {
+                let before = hp(&b);
+                let who = if tick == 31 { 1 - side } else { side };
+                fight_tick_on_side(&mut b, who, if matches!(tick, 0 | 31 | 80) { keys::A } else { 0 });
+                let flash = visible_sprites(&b, "cut-in-flash");
+                let shown = (32..62).contains(&tick) || (81..111).contains(&tick);
+                assert_eq!(flash.len(), usize::from(shown), "{game} P{side} tick={tick}");
+                assert!(!played(&b, "chip-pick"));
+                assert_eq!(played(&b, if game == "oss" { "cut-in" } else { "dim-chime" }), matches!(tick, 32 | 81));
+                if let Some(&r) = flash.first() {
+                    let user = players[usize::from(tick >= 81)];
+                    let mut pos = b.objects.get(user).pos;
+                    pos.x += if b.objects.get(user).alliance == 0 { 16 << 16 } else { -16 << 16 };
+                    pos.z += 48 << 16;
+                    assert_eq!(b.objects.get(r).pos, pos);
+                    assert!(b.visible_to(r, 1));
+                }
+                if matches!(tick, 31 | 80) {
+                    assert!(!b.banner.shows_telop() && !b.remote_telop.shows_telop());
+                }
+                if tick == 45 {
+                    checkpoint = Some(b.save_state());
+                }
+                if hp(&b) != before {
+                    heals.push(hp(&b));
+                }
+            }
+            assert_eq!(heals, [[450, 400], [450, 430]], "{game} P{side}");
+            assert!(!b.is_dimmed());
+            let digest = b.digest();
+            b.load_state(&checkpoint.unwrap());
+            for tick in 46..400 {
+                fight_tick_on_side(&mut b, side, if tick == 80 { keys::A } else { 0 });
+            }
+            assert_eq!(b.digest(), digest);
+        }
+    }
+}

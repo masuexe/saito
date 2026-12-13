@@ -15,7 +15,9 @@ pub(super) fn update(b: &mut Battle, r: ObjectRef) {
         ai_mut(b, r).pad = Default::default();
         return;
     }
-    if b.paused {
+    // In B6XJ the dimming controller reads A directly, independently
+    // of the player's attack cooldown and object update order.
+    if b.paused || (b.is_dimmed() && b.game_rules().delayed_cut_in()) {
         return;
     }
     match b.game_rules().effects.charge {

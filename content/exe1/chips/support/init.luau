@@ -175,6 +175,7 @@ return {
         lockout = 16,
         slot_in_limit = 0,
         flags = { "dimming" },
+        traits = { "no_cut_in" },
         dimming = function(user: Object, spec: DimmingChipSpec): Object?
             return dimming_chips.spawn(escape_controller, user, spec, true)
         end,

@@ -1620,7 +1620,8 @@ fn exe1_recov_chips_dim_and_clamp_hp() {
             b.objects.get_mut(user).hp = hp;
             fight_tick(&mut b, keys::A);
             let mut healed_while_dimmed = false;
-            for _ in 0..160 {
+            // The OSS name and recovery hold finish at tick 165.
+            for _ in 0..165 {
                 fight_tick(&mut b, 0);
                 healed_while_dimmed |= b.is_dimmed() && b.objects.get(user).hp > hp;
             }

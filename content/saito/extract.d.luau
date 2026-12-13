@@ -437,6 +437,9 @@ export type Sound = {
     from: Rom,
     -- A main DS sound bank. Named IDs from ssar_from onward refer to SEQARC[0].
     sdat: string?,
+    -- Add one GBA effect at an unused song ID. Use the fallback's local player and,
+    -- when the optional source is absent, the fallback itself.
+    extra_m4a: { from: Rom?, song: number, fallback: number }?,
     -- Named music IDs from first up to ssar_from use sequence (id - first) in this archive.
     extra_sdat: { path: string, first: number }?,
     ssar_from: number?,
@@ -456,6 +459,8 @@ export type Recipe = {
     -- Legacy Collection's), in the order the recipe's places read an address by (a ROM's slot, from 1): the base
     -- version's US ROM, the other's, then their Japanese ones.
     roms: { string },
+    -- Available images only, after the required slots. Test each key for nil.
+    optional_roms: { string }?,
     -- The ROMs, every one of `roms` (`set.BR6E`), to the model.
     extract: (set: Set) -> Extracted,
 }

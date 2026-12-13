@@ -74,6 +74,7 @@ pub(crate) mod input;
 mod intake;
 mod reactions;
 mod status;
+pub(crate) use status::cut_in;
 pub(crate) use status::slide_state;
 
 pub(crate) use intake::strip_body_programs;

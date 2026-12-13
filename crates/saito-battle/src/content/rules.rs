@@ -431,6 +431,10 @@ pub struct EffectsRules {
     pub banner: BannerSteps,
     /// How a dimming chip's telop shares the HUD with the banners.
     pub telops: Telops,
+    /// The telop reads the opposing hand and waits for the cut-in flash
+    /// before handing over (B6XJ OV0 0x0206B0C8).
+    #[serde(default)]
+    delayed_cut_in: RuleExtension<bool>,
     /// Whether dimming-chip telops display attack power / `+bonus` / `×2`
     /// beside the chip name. `true` in EXE4–6 (`sub_801E792` / `0x0801650C`);
     /// `false` in EXE2 (`AE2E 0x0800DED2`) and EXE3 (`A6BE 0x08010732`),
@@ -2544,6 +2548,10 @@ impl Rules {
     /// X and Y are independent battle inputs in games that opt in.
     pub fn extra_buttons(&self) -> bool {
         self.effects.extra_buttons.0
+    }
+
+    pub fn delayed_cut_in(&self) -> bool {
+        self.effects.delayed_cut_in.0
     }
 
     pub(crate) fn iron_body_divisor(&self) -> u8 {

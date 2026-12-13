@@ -699,6 +699,14 @@ impl RomSource {
         for rom in &roms {
             set.insert(rom.read()?).map_err(|e| Error(format!("{}: {e}", rom.at)))?;
         }
+        if !recipe.optional_roms.is_empty() {
+            let optional = self.find(&recipe.optional_roms).unwrap_or_else(|(_, found)| found);
+            for rom in optional {
+                if let Err(e) = rom.read().and_then(|bytes| set.insert(bytes)) {
+                    log::warn!("skipping optional {}: {e}", rom.code);
+                }
+            }
+        }
         Ok(set)
     }
 }

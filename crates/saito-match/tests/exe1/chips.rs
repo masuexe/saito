@@ -455,16 +455,19 @@ fn cubes_share_four_slots_with_mines_and_retire_the_oldest_first() {
         assert_eq!(b.objects.get(ice[0]).panel.x, [3, 4][side]);
         assert_eq!(b.objects.get(ice[0]).hp, 100);
         let snap = b.save_state();
-        play_chip(&mut b, side, "rockcube", 150);
+        // Allow for the 16 extra ticks of the OSS chip name before sending the next input.
+        play_chip(&mut b, side, "rockcube", 166);
+        assert!(!b.is_dimmed());
         assert_eq!(physical(&b, "rock").len(), 3);
         assert_eq!(physical(&b, "ice-cube").len(), 1);
-        play_chip(&mut b, 1 - side, "mine1", 230);
+        play_chip(&mut b, 1 - side, "mine1", 246);
         assert!(physical(&b, "ice-cube").is_empty());
         assert_eq!(physical(&b, "rock").len(), 3);
         let hash = b.digest();
         b.load_state(&snap);
-        play_chip(&mut b, side, "rockcube", 150);
-        play_chip(&mut b, 1 - side, "mine1", 230);
+        play_chip(&mut b, side, "rockcube", 166);
+        assert!(!b.is_dimmed());
+        play_chip(&mut b, 1 - side, "mine1", 246);
         assert_eq!(b.digest(), hash);
     }
 }
@@ -498,7 +501,8 @@ fn mine_hides_and_fires_only_once_after_the_opponent_steps_on_it() {
                     }
                 }
             }
-            advance(&mut b, side, keys::A, 240);
+            advance(&mut b, side, keys::A, 256);
+            assert!(!b.is_dimmed());
             assert!(visible_sprites(&b, "mine").is_empty());
             assert_eq!(b.objects.get(victim).hp, 1000);
             advance(&mut b, 1 - side, keys::RIGHT, 100);

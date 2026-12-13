@@ -229,3 +229,34 @@ fn exe1_and_oss_backgrounds_crop_to_32x32_and_scroll_accurately() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires EXE1 and EXE2 ROMs"]
+fn exe1_cut_in_uses_the_installed_exe2_effect_or_the_standalone_fallback() {
+    let first = recipe("exe1");
+    let second = recipe("exe2");
+    let mut set = first.rom_set();
+    let source = roms();
+    for image in source.find(first.roms()).unwrap() {
+        set.insert(image.read().unwrap()).unwrap();
+    }
+    let standalone = first.extract(&set).unwrap();
+    let saito_extract::SoundBank::M4a(base) = &standalone.sound else { panic!() };
+    assert_eq!(base.songs[0x127], base.songs[0xe3]);
+    assert_eq!(standalone.graphics.sprite(1, 0x59).unwrap().animations[0].len(), 15);
+
+    let donor = second.extract(&source.read(&second).unwrap()).unwrap();
+    let mut marker = donor.graphics.sprite(0x14, 0x0a).unwrap().clone();
+    (marker.category, marker.index) = (1, 0x59);
+    let saito_extract::SoundBank::M4a(chimes) = donor.sound else { panic!() };
+    // Japanese only, then with the US cartridge also available.
+    for image in source.find(second.roms()).unwrap().into_iter().rev() {
+        set.insert(image.read().unwrap()).unwrap();
+        let imported = first.extract(&set).unwrap();
+        assert_eq!(imported.graphics.sprite(1, 0x59), Some(&marker));
+        let saito_extract::SoundBank::M4a(bank) = imported.sound else { panic!() };
+        assert_eq!(bank.songs[0xe3], base.songs[0xe3]);
+        assert_eq!(bank.songs[0x127].as_ref().unwrap().tracks, chimes.songs[0x127].as_ref().unwrap().tracks);
+        assert_ne!(bank.songs[0x127], bank.songs[0xe3]);
+    }
+}

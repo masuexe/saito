@@ -6,6 +6,7 @@
 
 local place = require("@exelib/extract/place")
 local lists = require("@exelib/extract/sprites")
+local cut_in = require("./cut_in")
 
 local sprites = {}
 
@@ -49,8 +50,19 @@ local function portraits(rom: Rom, names: AssetNames): { Sheet }
     return out
 end
 
-function sprites.sprites(rom: Rom, names: AssetNames): { Sheet }
+local function cut_in_sheet(donor: Rom?): Sheet
+    if not donor then
+        return cut_in()
+    end
+    -- AE2E and AE2J SpritePointersList, hit-marker 14-0a, animation 0.
+    local category = donor:u32(donor:u32(0x0800_21a0) + 0x14)
+    return assert(lists.sheet(donor, donor:u32(category + 4 * 0x0a), 1, 0x59))
+end
+
+function sprites.sprites(rom: Rom, names: AssetNames, donor: Rom?): { Sheet }
     local out = battle(rom, names)
+    local flash: Sheet = cut_in_sheet(donor)
+    table.insert(out, flash)
     for _, sheet in portraits(rom, names) do
         table.insert(out, sheet)
     end
