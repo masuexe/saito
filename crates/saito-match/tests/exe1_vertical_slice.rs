@@ -2897,3 +2897,15 @@ mod navis;
 
 #[path = "exe1/combos.rs"]
 mod combos;
+
+#[path = "support/gen1_field.rs"]
+mod gen1_field;
+
+const DRAIN_TICKS: [u16; 4] = [2, 4, 6, 8];
+
+fn field_battle(chip: &str, side: usize) -> Battle {
+    let c = exe1();
+    let mut b = chip_battle::ready_battle(&c, "exe1");
+    chip_battle::inject_chip(&mut b, &c, side, ids::chip(&c, "exe1", chip).unwrap());
+    b
+}

@@ -249,6 +249,16 @@ local rogue_wave = new.kind {
     end,
 }
 
+-- OV0 0206DA6C walks the living enemy actors, excluding attack objects
+-- such as stage blocks. In a duel only the opposing player can match.
+local function lock_target(me: Object): Object?
+    local enemy = battle.player(1 - me.alliance)
+    if enemy and enemy.active and enemy.hp > 0 and (enemy.panel_x - me.panel_x) * me.facing > 0 then
+        return enemy
+    end
+    return nil
+end
+
 -- DimSetup[56] (wait=60, hold=10) + Act115 (OV9 0x021CFBB4): skips warp if already at (tx, ty).
 local rogue = scene.actor {
     id = "navis/rogue", sprite = asset.sprite("rogue"), wait = 60, hold = 10, duration = 204,
@@ -256,18 +266,9 @@ local rogue = scene.actor {
         if t == 0 then
             me.sprite:set_animation(1)
             me.state.tx, me.state.ty = me.panel_x, me.panel_y
-            local found = false
-            for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
-                for y = 1, 3 do
-                    if scene.target_at(me, x, y) then
-                        me.state.tx, me.state.ty = x - me.facing, y
-                        found = true
-                        break
-                    end
-                end
-                if found then
-                    break
-                end
+            local target = lock_target(me)
+            if target then
+                me.state.tx, me.state.ty = target.panel_x - me.facing, target.panel_y
             end
         elseif t == 5 then
             me.sprite:set_animation(0)
@@ -323,11 +324,12 @@ end
 -- Atk5D (OV9 0x021B3E88): War-Rock / Omega-Xis companion hovering at z=+20px.
 local war_rock_act = new.kind {
     id = "navis/ss-war-rock",
-    pool = "effect",
+    -- Atk5D draws before the scene actor at equal ground depth.
+    pool = "attack",
     update = function(me: Object)
         if me.lifecycle == "init" then
             me.sprite:load(WAR_ROCK)
-            me.sprite.shadow = "with_sprite"
+            me.sprite.shadow = "ground"
             me.sprite:set_flip(me.alliance)
             me.sprite:set_animation(1)
             scene.height(me, 20 * 0x10000)
@@ -438,32 +440,35 @@ local star = scene.actor {
             end
         elseif t == 204 then
             me.state.tx, me.state.ty = me.panel_x, me.panel_y
-            local found = false
-            for x = me.panel_x + me.facing, if me.facing > 0 then 6 else 1, me.facing do
-                for _, y in { 2, 1, 3 } do
-                    if scene.target_at(me, x, y) then
-                        me.state.tx, me.state.ty = x - me.facing, y
-                        local r = scene.spawn(ss_reticle, me, x, y)
-                        if r then
-                            r.state.mode = 1
-                        end
-                        found = true
-                        break
-                    end
-                end
-                if found then
-                    break
+            local target = lock_target(me)
+            if target then
+                me.state.tx, me.state.ty = target.panel_x - me.facing, target.panel_y
+                local r = scene.spawn(ss_reticle, me, target.panel_x, target.panel_y)
+                if r then
+                    r.state.mode = 1
                 end
             end
-        elseif t == 244 then
-            battle.play_sound(STEP)
-            me.sprite:set_animation(3)
-        elseif t == 248 then
+        end
+        if t < 244 then
+            return
+        end
+        -- Act86 021CF59C skips both four-frame warps when already in
+        -- striking position or when the search found no opponent.
+        if t == 244 then
+            if me.panel_x == me.state.tx and me.panel_y == me.state.ty then
+                me.state.finish -= 8
+            else
+                battle.play_sound(STEP)
+                me.sprite:set_animation(3)
+            end
+        end
+        local f = t + (338 - me.state.finish)
+        if f == 248 then
             scene.place(me, me.state.tx, me.state.ty)
             me.sprite:set_animation(2)
-        elseif t == 252 then
+        elseif f == 252 then
             me.sprite:set_animation(39)
-        elseif t == 267 then
+        elseif f == 267 then
             battle.play_sound(CUT)
             me.sprite:set_animation(6)
             local p = me.pos
@@ -471,18 +476,18 @@ local star = scene.actor {
             if arm then
                 arm.run_while_dimmed = true
             end
-        elseif t == 273 then
+        elseif f == 273 then
             local p = me.pos
             local slash = battle.effect(Vec3.new(p.x + me.facing * 40 * 0x10000, p.y, p.z + 8 * 0x10000), SS_WIDE, me.alliance)
             if slash then
                 slash.run_while_dimmed = true
             end
             submit_ss(me)
-        elseif t == 289 then
-            me.sprite:set_animation(1)
-        elseif t == 319 then
+            -- 021CF6B4 releases only the sword. Hold the final swing
+            -- pose for 30 ticks until the exit animation.
+        elseif f == 319 then
             me.sprite:set_animation(3)
-        elseif t == 323 then
+        elseif f == 323 then
             me.visible = false
         end
     end,

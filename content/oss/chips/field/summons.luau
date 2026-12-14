@@ -21,7 +21,28 @@ local BOOM = asset.sound("hit-bomb")
 local COUNT = asset.sound("bomb-count")
 local ALARM = asset.sound("bomb-alarm")
 local SMALL = new.effect { id = "field/bomb-pop", sprite = asset.sprite("bomb-blast"), anim = 0, palette = 0, steps = 29 }
-local RELAY_SPARK = new.effect { id = "field/relay-spark", sprite = asset.sprite("remobit"), anim = 5, palette = 0, steps = 12 }
+-- Eff00[40] loops until the tower releases it (AREE 08077174,
+-- B6XJ 021AFB64). The effect owns the repeated 12-frame animation.
+local relay_signal = new.kind {
+    id = "field/relay-spark",
+    pool = "effect",
+    update = function(me: Object)
+        local tower = me.related1
+        if not tower or not tower.active or tower.related2 ~= me then
+            me:free()
+            return
+        end
+        if me.lifecycle == "init" then
+            me.sprite:load(SHEETS[RELAY])
+            me.sprite:set_flip(1 - tower.alliance)
+            me.sprite:set_animation(5)
+            me.sprite.shadow = "with_sprite"
+            me.visible = true
+            me:set_lifecycle("update")
+        end
+        me.sprite:step()
+    end,
+}
 
 local function explode(me: Object)
     wave(me, me.panel_x, me.damage)
@@ -61,21 +82,13 @@ local fumes = new.kind {
 
 local function poison(me: Object, t: number)
     local enemy = battle.player(1 - me.alliance)
-    if enemy and enemy.active and enemy.hp > 0 and t % 2 == 1 then
+    -- B6XJ 021B8090 signals poison on counter values 7 and 15.
+    if enemy and enemy.active and enemy.hp > 0 and t % 8 == 7 then
         enemy:subtract_hp(1)
     end
     if t % 16 == 0 then
-        local targets: { { x: number, y: number } } = {}
-        for x = 1, 6 do
-            for y = 1, 3 do
-                local p = field.panel(x, y)
-                if p and p.alliance ~= me.alliance and field.solid(x, y) then
-                    table.insert(targets, { x = x, y = y })
-                end
-            end
-        end
-        if #targets > 0 then
-            local pick = targets[1 + battle.rng_positive() % #targets]
+        local pick = panels.enemy_shuffle(me.alliance, false, nil)[1]
+        if pick then
             local cx, cy = field.center(pick.x, pick.y)
             battle.spawn(fumes, Vec3.new(cx, cy, 0))
         end
@@ -113,7 +126,10 @@ local function land(me: Object, s: State)
         battle.play_sound(LAND)
         battle.shake_camera(2, 30)
         if s.which == RELAY then
-            battle.effect(me.pos, RELAY_SPARK, 1 - me.alliance)
+            local signal = battle.spawn(relay_signal, me.pos)
+            if signal then
+                signal.related1, me.related2 = me, signal
+            end
             deploy(me, s.tier)
         end
     end
