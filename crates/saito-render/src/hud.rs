@@ -889,7 +889,8 @@ pub fn draw<'a>(
     }
 
     // OSS NetBattle remaining-turns strip (`B6XJ OV0 0x020682D8`): 8x1 tiles
-    // directly beneath the shifted HP box (`col = 1, row = 2`) while Custom Screen is open.
+    // directly beneath and left-aligned with the shifted HP box (`col = 1, row = 2`,
+    // matching `0x02069064` HP box at `col = 1, row = 0`) while Custom Screen is open.
     if open
         && !hide_boxes
         && !b.hud_hidden.hp_box
@@ -901,7 +902,7 @@ pub fn draw<'a>(
         let rem = max_turn.saturating_sub(b.round.turn);
         if rem > 0 {
             let pal = assets.custom.frame_palettes.first().unwrap_or(&hud.hp_palettes[0]);
-            let base_x = seat.x(shift + 8, 64);
+            let base_x = seat.x(shift, 64);
             let tens = (rem / 10) as usize;
             let ones = (rem % 10) as usize;
             for col in 0..8usize {
@@ -4581,5 +4582,77 @@ mod tests {
                 "emotion_enabled={emotion_enabled}: local ???? must NOT draw at x={other_x}"
             );
         }
+    }
+
+    #[test]
+    fn oss_remaining_turns_aligns_with_hp_box() {
+        let mut c = testing::build();
+        c.rules_mut().flow.max_mode_turn = Some(16);
+        let c = std::sync::Arc::new(c);
+        let mut setup = testing::round_setup(testing::LINK_BATTLE, testing::stats(1000));
+        setup.content = c.hash();
+        let mut b = Battle::new(setup, c);
+        let no_buttons = [saito_battle::input::PlayerTick::default(); 2];
+        for _ in 0..600 {
+            if b.round.mode == mode::CUSTOM && b.custom.sides[0].in_custom && crate::custom::hud_shift(&b, None, 0) > 0 {
+                break;
+            }
+            b.tick(&no_buttons, Default::default());
+        }
+        assert!(custom_open(&b, 0));
+        b.round.turn = 1; // 15 turns remaining
+
+        let mut h = hud();
+        h.hp_palettes[0] = [0, 0x7FFF, 0x1084, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        let mut custom = saito_assets::CustomScreen::default();
+        // Distinct non-zero nibble per tile (1..=15) so we can verify both alignment and digits.
+        let mut pixels = vec![0u8; 18 * Tiles::TILE];
+        for t in 0..18usize {
+            let color = ((t % 15) + 1) as u8;
+            pixels[t * Tiles::TILE..(t + 1) * Tiles::TILE].fill(color);
+        }
+        custom.remaining_turns = Tiles { pixels };
+        let mut frame_pal = [0u16; 16];
+        for (i, slot) in frame_pal.iter_mut().enumerate().skip(1) {
+            *slot = 0x0400 + i as u16;
+        }
+        custom.frame_palettes = vec![frame_pal];
+
+        let numbers = testing::asset_numbers(&b.content);
+        let assets = saito_assets::Bundle { hud: h, custom, ..saito_assets::Bundle::default() };
+        let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+        let state = HudState::default();
+        let seat = Seat::alone(0);
+        let mut layer = Layer::new(1, 3);
+        let mut scratch = Layer::new(1, 3);
+        let mut list = SpriteList::default();
+        let mut text = TextSink::original();
+        let mut problems = Problems::default();
+        let shared = shared_glyphs(&b, &assets, &graphics, &state, seat, &text, &mut problems);
+        let view = crate::render::Renderer::view(&b);
+        let shift = crate::custom::hud_shift_for(&b, None, 0, 0, &assets.custom, layer.height) as usize;
+        draw(
+            &b,
+            &assets,
+            &graphics,
+            &state,
+            &shared,
+            (seat, &view, None, 0),
+            false,
+            Smooth::default(),
+            (&mut layer, &mut scratch),
+            &mut list,
+            &mut text,
+            &mut problems,
+        );
+        let row = 16 * crate::compose::WIDTH;
+        // Tile 0 ("あ") aligns flush with the HP box left edge at `shift`.
+        assert_eq!(layer.pixels[row + shift], frame_pal[1]);
+        // Column 2 = tens digit '1' (tile 9 -> color 10), column 3 = ones digit '5' (tile 13 -> color 14).
+        assert_eq!(layer.pixels[row + shift + 16], frame_pal[10]);
+        assert_eq!(layer.pixels[row + shift + 24], frame_pal[14]);
+        // Column 7 (tile 7 -> color 8) ends at shift + 56..64; shift + 64 must remain clear.
+        assert_eq!(layer.pixels[row + shift + 56], frame_pal[8]);
+        assert_eq!(layer.pixels[row + shift + 64], 0x8000);
     }
 }
