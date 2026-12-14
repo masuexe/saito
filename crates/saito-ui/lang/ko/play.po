@@ -322,6 +322,17 @@ msgstr "드림오라 숫자 숨기기 (EXE4-5)"
 msgid "Dark buster arm (EXE5)"
 msgstr "다크 록맨 버스터 색상 동기화 (EXE5)"
 
+msgid "Deletion firework (EXE1 / OSS)"
+msgstr "플레이어 삭제 폭죽 (EXE1 / OSS)"
+
+msgctxt "deletion firework"
+msgid "Original"
+msgstr "원작"
+
+msgctxt "deletion firework"
+msgid "Classic"
+msgstr "클래식"
+
 msgid "HUD & Custom style (EXE3)"
 msgstr "HUD 및 커스텀 화면 스타일 (EXE3)"
 

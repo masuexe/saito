@@ -362,6 +362,8 @@ pub struct Enhancements {
     pub hide_aura_number: bool,
     /// Sync EXE5 Dark/Light MegaMan's buster arm palette with his body palette (Normal, Sol Cross, Bass Cross).
     pub sync_dark_buster_arm: bool,
+    /// Present EXE1/OSS player deletion orbs as Classic Mega Man straight-radial fireworks instead of the original ROM spiral.
+    pub classic_deletion_firework: bool,
     /// Use Legacy Collection Vol. 2 high-resolution chip artwork where available.
     pub hd_chip_art: bool,
     /// EXE3 HUD & Custom Screen theme policy (Auto from build, always White, or always Black).
@@ -376,9 +378,9 @@ pub struct Enhancements {
 
 impl Enhancements {
     /// The original's picture exactly.
-    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
+    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// Every enhancement.
-    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
+    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// The enhancements by name, as `FromStr` reads them.
     pub const NAMES: [&str; 4] = ["text", "hud", "motion", "fill"];
 
@@ -418,6 +420,7 @@ impl std::str::FromStr for Enhancements {
                 "reduce-flashes" | "reduce_flashes" => e.reduce_flashes = true,
                 "hide-aura-number" | "hide_aura_number" => e.hide_aura_number = true,
                 "sync-dark-buster-arm" | "sync_dark_buster_arm" => e.sync_dark_buster_arm = true,
+                "classic-deletion-firework" | "classic_deletion_firework" => e.classic_deletion_firework = true,
                 "hd-chip-art" | "hd_chip_art" => e.hd_chip_art = true,
                 "exe3-hud=auto" | "exe3_hud_style=auto" => e.exe3_hud_style = Exe3HudStyle::Auto,
                 "exe3-hud=white" | "exe3_hud_style=white" => e.exe3_hud_style = Exe3HudStyle::White,
@@ -1084,6 +1087,7 @@ impl Renderer {
             !draw,
             self.enhancements.hide_aura_number,
             self.enhancements.sync_dark_buster_arm,
+            self.enhancements.classic_deletion_firework,
         );
         let mut targets = Vec::new();
         let mut raw_column: Option<(u8, Rect)> = None;
@@ -1773,7 +1777,7 @@ mod tests {
             b.objects.sprite_mut(r).load(sprite_id);
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, hide, false);
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, hide, false, false);
             list.into_parts()
         };
 
@@ -1893,7 +1897,7 @@ mod tests {
             sp.anim = arm_anim;
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, false, sync);
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, false, sync, false);
             list.into_parts().into_iter().find(|p| p.x == 120 + 42).expect("buster-arm queued").palette
         };
 
@@ -1905,6 +1909,86 @@ mod tests {
         assert_eq!(run(&exe5, megaman_id, 0, 0, true), pal_arm_default, "normal MegaMan keeps original buster-arm palette");
         assert_eq!(run(&exe5, sol_id, 14, 2, true), pal_sol_dark, "dark Sol Cross MegaMan (anim 14) syncs buster-arm");
         assert_eq!(run(&exe6, megaman_id, 0, 2, true), pal_arm_default, "non-EXE5 games never rewrite buster-arm palette");
+    }
+
+    #[test]
+    fn classic_deletion_firework_parses_and_switches_between_spiral_and_straight_orbs() {
+        use saito_assets::{Bundle, SpriteFrame, SpriteSheet, Tiles};
+        use saito_content_api::{AssetKind, AssetNames, PackKind, PackManifest};
+
+        assert!(!Enhancements::NONE.classic_deletion_firework);
+        assert!(!Enhancements::ALL.classic_deletion_firework);
+        assert_eq!(
+            "classic-deletion-firework".parse::<Enhancements>(),
+            Ok(Enhancements { classic_deletion_firework: true, ..Enhancements::NONE })
+        );
+        assert_eq!(
+            "classic_deletion_firework".parse::<Enhancements>(),
+            Ok(Enhancements { classic_deletion_firework: true, ..Enhancements::NONE })
+        );
+
+        let clean_content = testing::content();
+        let mut c = (*clean_content).clone();
+        let mut entries: Vec<(AssetKind, String)> = c.assets.all().map(|(k, n)| (k, n.to_string())).collect();
+        entries.push((AssetKind::Sprite, "deletion-orb".to_string()));
+        c.assets = AssetNames::of(entries);
+        c.scripts.packs = vec![PackManifest { id: "oss".to_string(), kind: PackKind::Game, depends: Vec::new() }];
+        let tagged = Arc::new(c);
+        let orb_id = testing::sprite_named(&tagged, "deletion-orb");
+        let mut numbers = testing::asset_numbers(&clean_content);
+        numbers.sprites = tagged
+            .assets
+            .list(AssetKind::Sprite)
+            .iter()
+            .enumerate()
+            .map(|(i, name)| match name.as_str() {
+                "deletion-orb" => saito_content_api::SpriteNumber { category: 0x00, index: 0xEC },
+                _ => saito_content_api::SpriteNumber { category: 0x70, index: i as u8 },
+            })
+            .collect();
+        let orb_num = numbers.sprite(orb_id.0).unwrap();
+        let orb_kind = (0..clean_content.defs.kinds.len() as u16)
+            .map(saito_content_api::KindHandle)
+            .find(|&k| saito_content_api::keys::local(&clean_content.defs.kind(k).key) == "attachment")
+            .unwrap_or(saito_content_api::KindHandle(0));
+        let sheet = SpriteSheet {
+            category: orb_num.category,
+            index: orb_num.index,
+            tilesets: vec![Tiles { pixels: vec![1; Tiles::TILE] }],
+            palette_sets: vec![vec![[0x7FFF; 16]]],
+            part_lists: vec![vec![saito_assets::SpritePart { width: 8, height: 8, ..Default::default() }]],
+            animations: vec![vec![SpriteFrame::default()]],
+        };
+        let assets = Arc::new(Bundle { sprites: vec![sheet], ..Bundle::default() });
+        let graphics = crate::graphics::Graphics::of(&assets).with_numbers(&numbers);
+
+        let draw_orb = |sim_visible: bool, timer: u16, classic: bool| -> Option<i32> {
+            let mut s = testing::round_setup(testing::LINK_BATTLE, testing::megaman_on(&clean_content));
+            testing::on(&mut s, &clean_content);
+            let mut b = Battle::new(s, Arc::clone(&clean_content));
+            b.content = Arc::clone(&tagged);
+            let r = saito_battle::kinds::spawn(&mut b, orb_kind, saito_content_api::SpawnAt::AfterCurrent, Default::default(), [0; 4]).unwrap();
+            let o = b.objects.get_mut(r);
+            o.flags &= !saito_battle::object::flags::NO_SPRITE_UPDATE;
+            o.set_visible(sim_visible);
+            // Simulated spiral position drifted +20px in X; origin saved in vel=(0,0,0), action=0 (straight down).
+            o.pos = saito_battle::object::Vec3 { x: 20 << 16, y: 0, z: -(20 << 16) };
+            o.vel = saito_battle::object::Vec3 { x: 0, y: 0, z: 0 };
+            o.action = 0;
+            o.timer = timer;
+            let sp = b.objects.sprite_mut(r);
+            sp.load(orb_id);
+            sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
+            let mut list = SpriteList::default();
+            let mut problems = Problems::default();
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, false, false, classic);
+            list.into_parts().into_iter().next().map(|p| p.x)
+        };
+
+        assert_eq!(draw_orb(true, 11, false), Some(120 + 20), "original mode draws at simulated spiral position");
+        assert_eq!(draw_orb(false, 11, false), None, "original mode obeys simulated checkerboard visibility");
+        assert_eq!(draw_orb(false, 11, true), Some(120), "classic mode overrides alternating visibility and draws straight radial on odd ticks");
+        assert_eq!(draw_orb(true, 12, true), None, "classic mode hides all orbs synchronously on even ticks");
     }
 
     #[test]
@@ -2485,7 +2569,7 @@ mod tests {
         let collect_parts = |b: &Battle| {
             let mut list = objects::SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, false, false);
+            objects::queue_objects(b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, false, false, false);
             list.into_parts()
         };
 

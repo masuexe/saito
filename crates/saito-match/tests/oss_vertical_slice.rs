@@ -1697,3 +1697,101 @@ fn infinite_hp_mode_absorbs_lethal_damage_and_resets_combo_after_idle() {
     assert!(drain_flinch, "OSS step-drain must trigger flinch");
     assert!(drain_mercy, "OSS step-drain must trigger mercy flash");
 }
+
+#[test]
+fn oss_deletion_uses_0x73_sfx_distinct_obstacle_explosion_and_spiral_orbs() {
+    use saito_battle::content::SoundRole;
+
+    let c = oss();
+
+    // 1. Replacing an obstacle (Candle1) must spawn `deletion` (00-df), never `player-deletion` (00-f3).
+    let mut b_obs = chip_battle::ready_battle(&c, "oss");
+    let roles = b_obs.roles();
+    assert_eq!(c.assets.sounds[roles.sound(SoundRole::OwnHit).0 as usize], "damage", "OSS own_hit must map to damage (0x71 / 113)");
+    assert_eq!(c.assets.sounds[roles.sound(SoundRole::Deleted).0 as usize], "navi-deleted", "OSS player deleted role must map to navi-deleted (0x73 / 115)");
+    cast_oss_chip(&mut b_obs, 0, "candle1", 220);
+    give(&mut b_obs, 0, "candle1");
+    let mut saw_obj_explosion = false;
+    let mut saw_player_flash = false;
+    for t in 0..180 {
+        fight_tick_on_side(&mut b_obs, 0, if t == 0 { keys::A } else { 0 });
+        if !visible_sprites(&b_obs, "deletion").is_empty() {
+            saw_obj_explosion = true;
+        }
+        if !visible_sprites(&b_obs, "player-deletion").is_empty() {
+            saw_player_flash = true;
+        }
+    }
+    assert!(saw_obj_explosion, "replacing Candle1 must spawn object deletion sprite (00-df)");
+    assert!(!saw_player_flash, "obstacle removal must never spawn player-deletion flash (00-f3)");
+
+    // 2. Player KO plays navi-deleted (0x73), spawns player-deletion (00-f3), keeps anim 0,
+    //    and bursts 8 spiraling checkerboard deletion-orb (00-ec) objects.
+    let mut b = chip_battle::ready_battle(&c, "oss");
+    let p1 = b.player(1).unwrap();
+    b.objects.get_mut(p1).hp = 1;
+    let mut played_navi_deleted = false;
+    let mut played_virus_deleted = false;
+    let mut saw_ko_flash = false;
+    let mut saw_ko_obj_explosion = false;
+    let mut saw_all_8_directions = false;
+    let mut saw_even_4 = false;
+    let mut saw_odd_4 = false;
+    let mut saw_spiral_x_drift = false;
+    let mut ended = false;
+    for t in 0..260 {
+        let mut input = [PlayerTick::default(), PlayerTick::default()];
+        if t == 0 {
+            input[0].held = keys::B;
+        }
+        b.tick(&input, TickEvents { link_closed: true, ..Default::default() });
+        played_navi_deleted |= played(&b, "navi-deleted");
+        played_virus_deleted |= played(&b, "deleted");
+        saw_ko_flash |= !visible_sprites(&b, "player-deletion").is_empty();
+        saw_ko_obj_explosion |= !visible_sprites(&b, "deletion").is_empty();
+        let orbs: Vec<_> = b
+            .objects
+            .in_order()
+            .filter(|&r| b.objects.sprite(r).id.is_some_and(|i| c.assets.sprites[i.0 as usize] == "deletion-orb"))
+            .collect();
+        if orbs.len() == 8 {
+            let mut dirs: Vec<u8> = orbs.iter().map(|&r| b.objects.get(r).action).collect();
+            dirs.sort_unstable();
+            assert_eq!(dirs, vec![0, 1, 2, 3, 4, 5, 6, 7], "all 8 orb directions 0..7 must be preserved after init");
+            saw_all_8_directions = true;
+            let timer = b.objects.get(orbs[0]).timer;
+            if timer <= 20 {
+                let even_vis = orbs.iter().filter(|&&r| b.objects.get(r).action % 2 == 0 && b.visible_to(r, 0)).count();
+                let odd_vis = orbs.iter().filter(|&&r| b.objects.get(r).action % 2 == 1 && b.visible_to(r, 0)).count();
+                assert!(
+                    (even_vis == 4 && odd_vis == 0) || (even_vis == 0 && odd_vis == 4),
+                    "expected 4-vs-0 checkerboard visibility on tick {timer}, got even={even_vis}, odd={odd_vis}"
+                );
+                if even_vis == 4 {
+                    saw_even_4 = true;
+                } else {
+                    saw_odd_4 = true;
+                }
+            }
+            // Orb with action=0 starts at angle 0 (straight down: sin(0)=0); spiraling (+1/tick) moves X off origin.
+            if let Some(&o0) = orbs.iter().find(|&&r| b.objects.get(r).action == 0) {
+                let obj = b.objects.get(o0);
+                if obj.timer >= 5 && obj.pos.x != obj.vel.x {
+                    saw_spiral_x_drift = true;
+                }
+            }
+        }
+        if b.round_end().is_some() {
+            ended = true;
+            break;
+        }
+    }
+    assert!(played_navi_deleted, "OSS player KO must play navi-deleted (0x73 / 115)");
+    assert!(!played_virus_deleted, "OSS player KO must not play virus/obstacle deleted (0x70 / 112)");
+    assert!(saw_ko_flash, "OSS player KO must spawn player-deletion flash (00-f3)");
+    assert!(!saw_ko_obj_explosion, "OSS player KO must not spawn obstacle deletion explosion (00-df)");
+    assert!(saw_all_8_directions, "OSS player KO must spawn 8 orbs with distinct directions 0..7");
+    assert!(saw_even_4 && saw_odd_4, "OSS deletion orbs must alternate 4 even / 4 odd checkerboard visibility");
+    assert!(saw_spiral_x_drift, "OSS deletion orbs must spiral off their initial cardinal axis");
+    assert!(ended, "OSS player KO must complete cleanly into RoundEnd");
+}

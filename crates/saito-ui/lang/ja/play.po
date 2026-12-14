@@ -322,6 +322,17 @@ msgstr "ドリームオーラの数値非表示（EXE4-5）"
 msgid "Dark buster arm (EXE5)"
 msgstr "悪ロックマンのバスター配色同期（EXE5）"
 
+msgid "Deletion firework (EXE1 / OSS)"
+msgstr "デリート演出（EXE1 / OSS）"
+
+msgctxt "deletion firework"
+msgid "Original"
+msgstr "原作"
+
+msgctxt "deletion firework"
+msgid "Classic"
+msgstr "初代風"
+
 msgid "HUD & Custom style (EXE3)"
 msgstr "HUD・カスタム画面スタイル（EXE3）"
 

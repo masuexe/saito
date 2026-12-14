@@ -112,6 +112,8 @@ pub struct EnhancementsConfig {
     #[serde(default)]
     pub sync_dark_buster_arm: bool,
     #[serde(default)]
+    pub classic_deletion_firework: bool,
+    #[serde(default)]
     pub hd_chip_art: bool,
     #[serde(default)]
     pub exe3_hud_style: Exe3HudStyleConfig,

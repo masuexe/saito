@@ -6,7 +6,7 @@ use crate::builds::search::{Query, SearchOptions};
 pub const GROUP_COUNT: usize = 9;
 
 /// Total number of searchable row slots in `SettingsPage` (`0..ROW_COUNT`).
-pub const ROW_COUNT: usize = 62;
+pub const ROW_COUNT: usize = 63;
 
 /// Runtime visibility flags matching the conditional `if ...:` blocks in `settings.slint`.
 #[derive(Clone, Copy, Debug, Default)]
@@ -14,6 +14,7 @@ pub struct Availability {
     pub can_update: bool,
     pub custom_themes_allowed: bool,
     pub is_android: bool,
+    pub show_exe1_oss_settings: bool,
     pub show_exe3_settings: bool,
     pub show_oss: bool,
     pub is_phone_app: bool,
@@ -29,6 +30,7 @@ enum Cond {
     CanUpdate,
     CustomThemes,
     IsAndroid,
+    ShowExe1Oss,
     ShowExe3,
     ShowOss,
     PhoneApp,
@@ -45,6 +47,7 @@ impl Cond {
             Self::CanUpdate => a.can_update,
             Self::CustomThemes => a.custom_themes_allowed,
             Self::IsAndroid => a.is_android,
+            Self::ShowExe1Oss => a.show_exe1_oss_settings,
             Self::ShowExe3 => a.show_exe3_settings,
             Self::ShowOss => a.show_oss,
             Self::PhoneApp => a.is_phone_app,
@@ -154,6 +157,7 @@ const ROWS: [RowMeta; ROW_COUNT] = [
     // Appended slot (60) rendered in group 2 directly below `set.animated-backdrop` (`S-311`).
     RowMeta { group: 2, nav: "set.animated-backdrop-in-battle", top_room: 72.0, cond: Cond::Always, en: "Animated backdrop in battle keep playing pause", keywords: "界面外观 动态背景 对战动态背景 对战中不暂停 暂停 背景 视频 バトル中動的背景 배틀 중 동적 배경" },
     RowMeta { group: 7, nav: "set.oss-rom", top_room: 72.0, cond: Cond::ShowOss, en: "OSS Operate Shooting Star NDS ROM B6XJ", keywords: "游戏资源 流星洛克人 镜像 ロックマン エグゼ オペレート シューティングスター 록맨 에그제" },
+    RowMeta { group: 3, nav: "set.classic-deletion-firework", top_room: 72.0, cond: Cond::ShowExe1Oss, en: "Deletion firework EXE1 OSS spiral classic radial orbs", keywords: "玩家击破烟花 死亡烟花 烟花 特效 螺旋 元祖 直线 EXE1 OSS デリート演出 渦巻き 初代風 삭제 폭죽 나선 클래식" },
 ];
 
 /// Evaluated visibility & counts for the current settings search query.
@@ -250,6 +254,7 @@ mod tests {
             can_update: true,
             custom_themes_allowed: false,
             is_android: false,
+            show_exe1_oss_settings: true,
             show_exe3_settings: true,
             show_oss: true,
             is_phone_app: false,
@@ -301,6 +306,15 @@ mod tests {
         let res_android = evaluate("orientation", &android);
         assert!(res_android.row_visible[14]);
         assert_eq!(res_android.total, 1);
+
+        let mut no_exe1_oss = desktop;
+        no_exe1_oss.show_exe1_oss_settings = false;
+        let res_hidden = evaluate("firework", &no_exe1_oss);
+        assert!(!res_hidden.row_visible[62]);
+        assert_eq!(res_hidden.total, 0);
+        let res_shown = evaluate("firework", &desktop);
+        assert!(res_shown.row_visible[62]);
+        assert_eq!(res_shown.total, 1);
     }
 
     #[test]

@@ -637,6 +637,8 @@ pub struct Settings {
     pub hide_aura_number: bool,
     /// Sync EXE5 Dark/Light MegaMan's buster arm palette with his body palette (Normal, Sol Cross, Bass Cross).
     pub sync_dark_buster_arm: bool,
+    /// Present EXE1/OSS player deletion orbs as Classic Mega Man straight-radial fireworks instead of the original ROM spiral.
+    pub classic_deletion_firework: bool,
     /// EXE3 HUD & Custom Screen version policy (`auto` from build, always `white`, or always `black`).
     #[serde(skip_serializing_if = "Exe3HudStylePref::is_auto")]
     pub exe3_hud_style: Exe3HudStylePref,
@@ -824,6 +826,7 @@ impl Default for Settings {
             reduce_flashes: false,
             hide_aura_number: false,
             sync_dark_buster_arm: false,
+            classic_deletion_firework: false,
             exe3_hud_style: Exe3HudStylePref::Auto,
             opponent_hp_position: OpponentHpPositionPref::Original,
             opponent_name_display: OpponentNameDisplayPref::Original,
@@ -954,6 +957,7 @@ impl Settings {
             reduce_flashes: self.reduce_flashes,
             hide_aura_number: self.hide_aura_number,
             sync_dark_buster_arm: self.sync_dark_buster_arm,
+            classic_deletion_firework: self.classic_deletion_firework,
             hd_chip_art: self.hd_chip_art,
             exe3_hud_style: self.exe3_hud_style.to_render(),
             opponent_hp_position: self.opponent_hp_position.to_render(),
@@ -973,8 +977,8 @@ impl Settings {
     }
 
     pub fn set_enhancements(&mut self, e: saito_frontend::game::Enhancements) {
-        (self.sharp_text, self.sharp_hud, self.smooth_motion, self.fill_window, self.reduce_flashes, self.hide_aura_number, self.sync_dark_buster_arm, self.hd_chip_art) =
-            (e.text, e.hud, e.motion, e.fill, e.reduce_flashes, e.hide_aura_number, e.sync_dark_buster_arm, e.hd_chip_art);
+        (self.sharp_text, self.sharp_hud, self.smooth_motion, self.fill_window, self.reduce_flashes, self.hide_aura_number, self.sync_dark_buster_arm, self.classic_deletion_firework, self.hd_chip_art) =
+            (e.text, e.hud, e.motion, e.fill, e.reduce_flashes, e.hide_aura_number, e.sync_dark_buster_arm, e.classic_deletion_firework, e.hd_chip_art);
         self.exe3_hud_style = Exe3HudStylePref::from_render(e.exe3_hud_style);
         self.opponent_hp_position = OpponentHpPositionPref::from_render(e.opponent_hp_position);
         self.opponent_name_display = OpponentNameDisplayPref::from_render(e.opponent_name_display);
@@ -1355,6 +1359,7 @@ mod tests {
         assert_eq!(other.input_display, InputDisplayPref::Off, "default battle input display off");
         assert!(!other.hide_aura_number, "default LifeAura number visible");
         assert!(!other.sync_dark_buster_arm, "default EXE5 dark buster arm sync off");
+        assert!(!other.classic_deletion_firework, "default EXE1/OSS deletion firework is original spiral");
         assert_eq!(other.exe3_hud_style, Exe3HudStylePref::Auto, "default EXE3 HUD style is Auto");
         assert_eq!(other.opponent_hp_position, OpponentHpPositionPref::Original, "default opponent HP position is Original");
         assert_eq!(other.opponent_name_display, OpponentNameDisplayPref::Original, "default opponent name display is Original");
@@ -1364,6 +1369,7 @@ mod tests {
         let mut toggled = Settings {
             hide_aura_number: true,
             sync_dark_buster_arm: true,
+            classic_deletion_firework: true,
             exe3_hud_style: Exe3HudStylePref::Black,
             opponent_hp_position: OpponentHpPositionPref::Above,
             opponent_name_display: OpponentNameDisplayPref::PlayerId,
@@ -1373,6 +1379,7 @@ mod tests {
         };
         assert!(toggled.enhancements().hide_aura_number);
         assert!(toggled.enhancements().sync_dark_buster_arm);
+        assert!(toggled.enhancements().classic_deletion_firework);
         assert_eq!(toggled.enhancements().exe3_hud_style, saito_frontend::game::Exe3HudStyle::Black);
         assert_eq!(toggled.enhancements().opponent_hp_position, saito_frontend::game::OpponentHpPosition::Above);
         assert_eq!(toggled.enhancements().opponent_name_display, saito_frontend::game::OpponentNameDisplay::PlayerId);
@@ -1388,6 +1395,7 @@ mod tests {
         toggled.set_enhancements(saito_frontend::game::Enhancements::NONE);
         assert!(!toggled.hide_aura_number);
         assert!(!toggled.sync_dark_buster_arm);
+        assert!(!toggled.classic_deletion_firework);
         assert_eq!(toggled.exe3_hud_style, Exe3HudStylePref::Auto);
         assert_eq!(toggled.opponent_hp_position, OpponentHpPositionPref::Original);
         assert_eq!(toggled.opponent_name_display, OpponentNameDisplayPref::Original);

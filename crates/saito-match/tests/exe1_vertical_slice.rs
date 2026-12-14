@@ -2794,6 +2794,101 @@ fn exe1_metguard_needs_startup_and_blocks_without_counter_until_release_or_timeo
     }
 }
 
+#[test]
+fn exe1_deletion_uses_0x73_sfx_player_flash_and_spiral_orbs() {
+    use saito_battle::content::SoundRole;
+
+    let content = exe1();
+    let builds = Builds::of(&content, "exe1").unwrap();
+    let base = builds.new_build(&content, "").unwrap();
+    let idle = [PlayerTick::default(), PlayerTick::default()];
+
+    // 1. Replacing Candle1 spawns `deletion` (00-ce), never `player-deletion` (00-e2).
+    let mut b_obs = open_custom_screen(&content, &base, &base, 11);
+    confirm_into_fight(&mut b_obs, &[]);
+    let roles = b_obs.roles();
+    assert_eq!(content.assets.sounds[roles.sound(SoundRole::OwnHit).0 as usize], "damage", "EXE1 own_hit must map to damage (0x71)");
+    assert_eq!(content.assets.sounds[roles.sound(SoundRole::Deleted).0 as usize], "navi-deleted", "EXE1 player deleted role must map to navi-deleted (0x73)");
+    play_chip(&mut b_obs, 0, "candle1", 220);
+    chip_battle::inject_chip(&mut b_obs, &content, 0, ids::chip(&content, "exe1", "candle1").unwrap());
+    let mut saw_obj_explosion = false;
+    let mut saw_player_flash = false;
+    for t in 0..180 {
+        b_obs.tick(&[PlayerTick { held: if t == 0 { keys::A } else { 0 }, ..Default::default() }, PlayerTick::default()], TickEvents { link_closed: true, ..Default::default() });
+        saw_obj_explosion |= !visible_sprites(&b_obs, "deletion").is_empty();
+        saw_player_flash |= !visible_sprites(&b_obs, "player-deletion").is_empty();
+    }
+    assert!(saw_obj_explosion, "EXE1 Candle1 replacement must spawn object deletion sprite (00-ce)");
+    assert!(!saw_player_flash, "EXE1 obstacle removal must never spawn player-deletion flash (00-e2)");
+
+    // 2. Player KO plays navi-deleted (0x73), spawns player-deletion (00-e2), keeps anim 0,
+    //    and bursts 8 spiraling checkerboard deletion-orb (00-db) objects.
+    let mut b = open_custom_screen(&content, &base, &base, 7);
+    confirm_into_fight(&mut b, &[]);
+    let p1 = b.player(1).unwrap();
+    b.objects.get_mut(p1).hp = 1;
+    let mut played_navi_deleted = false;
+    let mut played_virus_deleted = false;
+    let mut saw_ko_flash = false;
+    let mut saw_ko_obj_explosion = false;
+    let mut saw_all_8_directions = false;
+    let mut saw_even_4 = false;
+    let mut saw_odd_4 = false;
+    let mut saw_spiral_x_drift = false;
+    let mut ended = false;
+    for t in 0..260 {
+        let input = if t == 0 { [PlayerTick { held: keys::B, ..Default::default() }, PlayerTick::default()] } else { idle };
+        b.tick(&input, TickEvents { link_closed: true, ..Default::default() });
+        played_navi_deleted |= played(&b, "navi-deleted");
+        played_virus_deleted |= played(&b, "deleted");
+        saw_ko_flash |= !visible_sprites(&b, "player-deletion").is_empty();
+        saw_ko_obj_explosion |= !visible_sprites(&b, "deletion").is_empty();
+        let orbs: Vec<_> = b
+            .objects
+            .in_order()
+            .filter(|&r| b.objects.sprite(r).id.is_some_and(|i| content.assets.sprites[i.0 as usize] == "deletion-orb"))
+            .collect();
+        if orbs.len() == 8 {
+            let mut dirs: Vec<u8> = orbs.iter().map(|&r| b.objects.get(r).action).collect();
+            dirs.sort_unstable();
+            assert_eq!(dirs, vec![0, 1, 2, 3, 4, 5, 6, 7], "all 8 orb directions 0..7 must be preserved after init");
+            saw_all_8_directions = true;
+            let timer = b.objects.get(orbs[0]).timer;
+            if timer <= 20 {
+                let even_vis = orbs.iter().filter(|&&r| b.objects.get(r).action % 2 == 0 && b.visible_to(r, 0)).count();
+                let odd_vis = orbs.iter().filter(|&&r| b.objects.get(r).action % 2 == 1 && b.visible_to(r, 0)).count();
+                assert!(
+                    (even_vis == 4 && odd_vis == 0) || (even_vis == 0 && odd_vis == 4),
+                    "expected 4-vs-0 checkerboard visibility on tick {timer}, got even={even_vis}, odd={odd_vis}"
+                );
+                if even_vis == 4 {
+                    saw_even_4 = true;
+                } else {
+                    saw_odd_4 = true;
+                }
+            }
+            if let Some(&o0) = orbs.iter().find(|&&r| b.objects.get(r).action == 0) {
+                let obj = b.objects.get(o0);
+                if obj.timer >= 5 && obj.pos.x != obj.vel.x {
+                    saw_spiral_x_drift = true;
+                }
+            }
+        }
+        if b.round_end().is_some() {
+            ended = true;
+            break;
+        }
+    }
+    assert!(played_navi_deleted, "EXE1 player KO must play navi-deleted (0x73)");
+    assert!(!played_virus_deleted, "EXE1 player KO must not play virus/obstacle deleted (0x70)");
+    assert!(saw_ko_flash, "EXE1 player KO must spawn player-deletion flash (00-e2)");
+    assert!(!saw_ko_obj_explosion, "EXE1 player KO must not spawn obstacle deletion explosion (00-ce)");
+    assert!(saw_all_8_directions, "EXE1 player KO must spawn 8 orbs with distinct directions 0..7");
+    assert!(saw_even_4 && saw_odd_4, "EXE1 deletion orbs must alternate 4 even / 4 odd checkerboard visibility");
+    assert!(saw_spiral_x_drift, "EXE1 deletion orbs must spiral off their initial cardinal axis");
+    assert!(ended, "EXE1 player KO must complete cleanly into RoundEnd");
+}
+
 #[path = "exe1/chips.rs"]
 mod chips;
 

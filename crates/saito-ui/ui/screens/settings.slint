@@ -126,6 +126,9 @@ export global SettingsView {
     in property <bool> reduce-flashes;
     in property <bool> hide-aura-number;
     in property <bool> sync-dark-buster-arm;
+    in property <bool> classic-deletion-firework;
+    // Whether EXE1/OSS-specific settings (Deletion firework) are shown.
+    in property <bool> show-exe1-oss-settings: true;
     // Whether EXE3-specific settings (HUD & Custom style) are shown.
     in property <bool> show-exe3-settings: true;
     // EXE3 HUD & Custom Screen style: 0 = Auto, 1 = White, 2 = Black.
@@ -1270,8 +1273,27 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if (SettingsView.show-exe3-settings && root.row-shown(26)) || root.row-shown(27) || root.row-shown(28): SubTitle {
+                if (SettingsView.show-exe3-settings && root.row-shown(26)) || root.row-shown(27) || root.row-shown(28) || (SettingsView.show-exe1-oss-settings && root.row-shown(62)): SubTitle {
                     text: @tr("Game-specific");
+                }
+
+                if SettingsView.show-exe1-oss-settings && root.row-shown(62): Rectangle {
+                    height: deletion-firework-row.height;
+                    deletion-firework-row := SettingLabel {
+                        label: @tr("Deletion firework (EXE1 / OSS)");
+                        note: @tr("Use the original ROM spiral burst or Classic Mega Man straight radial orbs when a player is deleted (visual only).");
+                        control-x: root.control-x;
+                        control-width: root.control-width;
+                    }
+
+                    Seg {
+                        x: root.control-x;
+                        y: 6px;
+                        nav: "set.classic-deletion-firework";
+                        first: I18n.upper(@tr("deletion firework" => "Original"));
+                        second: I18n.upper(@tr("deletion firework" => "Classic"));
+                        chosen: SettingsView.classic-deletion-firework ? 1 : 0;
+                    }
                 }
 
                 if SettingsView.show-exe3-settings && root.row-shown(26): Rectangle {
