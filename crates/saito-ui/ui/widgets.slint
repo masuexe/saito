@@ -403,6 +403,28 @@ export component Button inherits Rectangle {
         line: root.danger-fill ? #c57670 : root.secondary ? Theme.secondary : root.outlined && root.enabled && !root.hover-lit ? Theme.detail.with-alpha(0.55) : root.kind == ButtonKind.text ? transparent : !root.enabled ? Theme.dim : (root.kind == ButtonKind.main ? Theme.active-border : Theme.line);
     }
 
+    // Hairline cracks stay in the Delete button's top and right padding.
+    if root.danger-fill && root.enabled: Rectangle {
+        x: parent.width - self.width - 1px;
+        y: root.dip + 1px;
+        width: 20px;
+        height: 22px;
+        Path {
+            viewbox-width: 20;
+            viewbox-height: 22;
+            commands: "M15 0L13 3.5 14 6.5 11.5 10 12.5 13.5 10 21 M14 6.5L9 5 6.5 6 0 3 M14 6.5L20 3.5";
+            stroke: root.hover-lit ? #ffd6c9aa : #ffc6ba80;
+            stroke-width: 0.9px;
+        }
+        Path {
+            viewbox-width: 20;
+            viewbox-height: 22;
+            commands: "M9 5L7 1 M13 3.5L16.5 5.25 17 9 13 8 M17 9L20 12 M12.5 13.5L16 16 16.5 19";
+            stroke: root.hover-lit ? #ffd6c96b : #ffc6ba4d;
+            stroke-width: 0.7px;
+        }
+    }
+
     // (The sheen is kept off the cut corner, where it fades to nothing anyway.)
     Rectangle {
         x: 1px;
