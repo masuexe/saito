@@ -19,7 +19,7 @@ struct UiColorPresetChip {
 
 export component UiColorDialog inherits DialogFrame {
     property <[UiColorPresetChip]> presets: [
-        { swatch: Theme.cursor, name: @tr("Follow game") },
+        { swatch: SettingsView.ui-color-secondary ? #ffda79 : Theme.cursor, name: SettingsView.ui-color-secondary ? @tr("Default") : @tr("Follow game") },
         { swatch: #5af4ff, name: @tr("Cyber Cyan") },
         { swatch: #6ea8ff, name: @tr("Deep Blue") },
         { swatch: #45e0a0, name: @tr("Emerald") },
@@ -32,7 +32,7 @@ export component UiColorDialog inherits DialogFrame {
     ];
     property <bool> phone-portrait: Theme.phone && !Theme.sideways;
     property <bool> compact-layout: Theme.sideways;
-    property <length> row-gap: self.compact-layout ? 6px : 10px;
+    property <length> row-gap: self.compact-layout || self.phone-portrait ? 6px : 10px;
 
     // 1. Scope row (Global / Per-game + optional EXE2–EXE6 tabs).
     property <length> scope-y: 0px;
@@ -45,7 +45,8 @@ export component UiColorDialog inherits DialogFrame {
     property <length> tone-h: self.phone-portrait ? 76px : 40px;
 
     // 3. Built-in preset chips (2 rows × 5 cols on desktop/handheld, 4+3+3 on phone).
-    property <length> presets-y: self.tone-y + self.tone-h + self.row-gap;
+    property <length> role-y: self.tone-y + self.tone-h + self.row-gap;
+    property <length> presets-y: self.role-y + 36px + self.row-gap;
     property <int> preset-cols: self.phone-portrait ? 3 : 5;
     property <length> preset-h: self.compact-layout ? 28px : 30px;
     property <length> presets-h: self.phone-portrait ? self.preset-h * 4 + 15px : self.preset-h * 2 + 5px;
@@ -203,6 +204,24 @@ export component UiColorDialog inherits DialogFrame {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
+    }
+
+    role := Seg {
+        x: 0;
+        y: root.role-y;
+        nav: "ucolor.role";
+        first: I18n.upper(@tr("Primary"));
+        second: I18n.upper(@tr("Secondary"));
+        chosen: SettingsView.ui-color-secondary ? 1 : 0;
+    }
+    for swatch[i] in [Theme.cursor, Theme.secondary]: Rectangle {
+        x: role.width + 12px + i * 32px;
+        y: role.y + 6px;
+        width: 24px;
+        height: 24px;
+        background: swatch;
+        border-color: Theme.text;
+        border-width: i == role.chosen ? 2px : 0px;
     }
 
     // ---- 3. Built-in presets (Follow game + 9 colors) ------------------------------------------

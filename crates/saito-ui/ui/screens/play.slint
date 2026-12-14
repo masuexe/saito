@@ -1916,7 +1916,7 @@ export component PlayScreen inherits Page {
     property <[Hint]> hints-builds: [
         { key: "↑↓←→", pad: PadButton.move, text: @tr("Move") },
         { key: Shell.key-a, pad: Shell.pad-a, text: @tr("Choose") },
-        { key: "Del", pad: Shell.pad-delete, text: @tr("Delete") },
+        { key: root.deletable ? "Del" : "", pad: root.deletable ? Shell.pad-delete : PadButton.none, text: @tr("Delete") },
         { key: Shell.key-b, pad: Shell.pad-b, text: @tr("Back") },
         { key: Shell.key-l, key2: Shell.key-r, pad: PadButton.shoulders, text: @tr("Change game") },
     ];
@@ -1953,6 +1953,7 @@ export component PlayScreen inherits Page {
     property <length> row-y: Theme.phone ? 188px : root.message-y - 6px - 40px;
     property <length> sheet-height: max(540px, root.row-y - 16px);
     property <length> more-width: 40px;
+    property <bool> deletable: PlayView.has-chosen && !PlayView.chosen-external;
     property <bool> none: PlayView.total-builds == 0;
     property <bool> usable: PlayView.has-chosen && !root.none && PlayView.readable;
     title: PlayView.part == PlayPart.spectate ? I18n.upper(@tr("Spectate")) : PlayView.part == PlayPart.lobby ? I18n.upper(@tr("Lobby")) : I18n.upper(@tr("Play"));
@@ -1974,17 +1975,19 @@ export component PlayScreen inherits Page {
         // on a row opens its menu); on a phone the chosen one in a box, which opens them as a sheet.
         Arrive {
             order: 0;
-            property <length> top-x: Theme.sideways ? 12px : 0px;
-            property <length> top-y: Theme.sideways ? 12px : 0px;
-            property <length> top-w: Theme.phone ? root.body-width : root.list-width - (Theme.sideways ? 24px : 0px);
+            property <length> top-x: Theme.phone ? 0px : 12px;
+            property <length> top-y: Theme.sideways ? 12px : Theme.phone ? 0px : 6px;
+            property <length> top-w: Theme.phone ? root.body-width : root.list-width - 24px;
             property <bool> searching: !Theme.phone && !root.none && PlayView.search-open;
 
             PanelBack {
                 x: 0;
                 y: 0;
                 width: root.list-width;
-                height: root.body-height;
-                visible: Theme.sideways;
+                height: Theme.sideways ? root.body-height : root.sheet-height;
+                visible: !Theme.phone;
+                cut: Theme.sideways ? 12px : 0px;
+                quiet: !Theme.handheld;
                 accent: false;
             }
 
@@ -2007,10 +2010,11 @@ export component PlayScreen inherits Page {
                 width: self.natural-width;
                 compact: Theme.sideways;
                 tight: Theme.sideways;
-                kind: ButtonKind.ghost;
+                kind: Theme.handheld ? ButtonKind.ghost : ButtonKind.normal;
                 visible: !Theme.phone && !root.none && !parent.searching;
                 enabled: !Theme.phone && !root.none && !parent.searching;
                 nav: "search.open";
+                glyph: "M17 10A7 7 0 1 1 3 10A7 7 0 1 1 17 10M15 15L22 22";
                 text: I18n.upper(@tr("Search"));
             }
 
@@ -2041,14 +2045,15 @@ export component PlayScreen inherits Page {
             }
 
             list := ListView {
-                x: Theme.sideways ? 4px : 0px;
+                x: Theme.sideways ? 4px : 2px;
                 y: Theme.sideways ? 64px : 52px;
-                width: root.list-width - (Theme.sideways ? 8px : 0px);
+                width: root.list-width - (Theme.sideways ? 8px : 4px);
                 height: Theme.sideways ? root.body-height - self.y - 48px : root.sheet-height - self.y;
                 visible: !Theme.phone && PlayView.builds.length > 0;
                 nav: "builds";
                 count: Theme.phone ? 0 : PlayView.builds.length;
-                row-height: 52px;
+                gap: Theme.handheld ? 2px : 0px;
+                row-height: Theme.handheld ? 52px : clamp((root.sheet-height - self.y - 2px) / 10, 48px, 54px);
                 chosen: PlayView.chosen;
                 for slot in list.shown: BuildRow {
                     property <int> at: list.first + slot;
@@ -2060,6 +2065,7 @@ export component PlayScreen inherits Page {
                     nav: list.nav;
                     nav-index: self.at;
                     menu: true;
+                    selected: !Theme.handheld && self.at == PlayView.chosen;
                 }
             }
 
@@ -2104,8 +2110,8 @@ export component PlayScreen inherits Page {
                 y: parent.dock-y + (Theme.sideways ? 0px : 4px);
                 compact: true;
                 tight: true;
-                danger: true;
-                kind: ButtonKind.ghost;
+                danger: Theme.handheld;
+                kind: Theme.handheld ? ButtonKind.ghost : ButtonKind.normal;
                 visible: !Theme.phone && parent.has-folder;
                 enabled: !Theme.phone && parent.has-folder;
                 nav: "folder.clear";
@@ -2117,10 +2123,11 @@ export component PlayScreen inherits Page {
                 y: parent.dock-y + (Theme.sideways ? 0px : 4px);
                 compact: true;
                 tight: true;
-                kind: ButtonKind.ghost;
+                kind: Theme.handheld ? ButtonKind.ghost : ButtonKind.normal;
                 visible: !Theme.phone && parent.has-folder;
                 enabled: !Theme.phone && parent.has-folder;
                 nav: "folder.refresh";
+                glyph: "M3 11A9 9 0 0 1 19 6L21 9M21 3V9H15M21 13A9 9 0 0 1 5 18L3 15M3 21V15H9";
                 text: I18n.upper(@tr("Refresh"));
             }
 
@@ -2133,20 +2140,28 @@ export component PlayScreen inherits Page {
                 visible: !Theme.phone;
                 enabled: !Theme.phone;
                 nav: "folder.pick";
+                glyph: "M2 5H9L11 8H22V20H2ZM2 10H22";
                 kind: ButtonKind.normal;
                 text: parent.has-folder ? @tr("{} ({})", PlayView.saves-folder, PlayView.saves-folder-count) : I18n.upper(@tr("Import folder…"));
             }
 
-            Text {
+            if !Theme.handheld && PlayView.saves-folder != "": Rectangle {
                 x: 0px;
-                y: root.message-y;
+                y: root.message-y - 2px;
                 width: root.list-width;
+                height: 22px;
+                background: Theme.inset;
+            }
+            Text {
+                x: 6px;
+                y: root.message-y;
+                width: root.list-width - 12px;
                 height: 18px;
                 visible: !Theme.phone && !Theme.sideways && parent.has-folder;
                 text: PlayView.saves-folder-path;
-                color: Theme.dim;
+                color: Theme.text;
                 font-family: Theme.mono;
-                font-size: 11px;
+                font-size: 13px;
                 vertical-alignment: center;
                 overflow: elide;
             }
@@ -2182,6 +2197,7 @@ export component PlayScreen inherits Page {
             }
 
             BuildOverview {
+                play: true;
                 x: root.side-x;
                 y: 0;
                 // (On a phone it isn't shown, and is given the wide sheet's least width: its texts fit there.)
@@ -2225,6 +2241,7 @@ export component PlayScreen inherits Page {
                 tight: Theme.phone;
                 visible: !root.none;
                 nav: "edit";
+                glyph: "M3 21L5 15L17 3L21 7L9 19ZM14 6L18 10";
                 text: PlayView.chosen-external ? PlayView.copy-edit-word : I18n.upper(@tr("Edit"));
                 enabled: root.usable;
             }
@@ -2237,6 +2254,7 @@ export component PlayScreen inherits Page {
                 tight: Theme.phone;
                 visible: !root.none;
                 nav: "practice";
+                glyph: "M6 3L21 12L6 21Z";
                 text: PlayView.practice-word;
                 enabled: root.usable;
             }
@@ -2249,6 +2267,7 @@ export component PlayScreen inherits Page {
                 tight: Theme.phone;
                 visible: !root.none;
                 nav: "duplicate";
+                glyph: "M8 8H21V21H8ZM5 16H3V3H16V5";
                 text: PlayView.duplicate-word;
                 enabled: root.usable;
             }
@@ -2260,6 +2279,7 @@ export component PlayScreen inherits Page {
                 compact: true;
                 visible: !Theme.phone && !root.none;
                 nav: "export";
+                glyph: "M12 15V2M6 8L12 2L18 8M3 13V21H21V13";
                 text: PlayView.export-word;
                 enabled: !Theme.phone && root.usable;
             }
@@ -2270,8 +2290,10 @@ export component PlayScreen inherits Page {
                 width: self.natural-width;
                 compact: true;
                 danger: !PlayView.chosen-external;
+                fractured: !Theme.handheld && self.danger;
                 visible: !Theme.phone && !root.none;
                 nav: "delete";
+                glyph: PlayView.chosen-external ? "M2 5H9L11 8H22V20H2ZM2 10H22" : "M3 5H21M9 5V2H15V5M6 5L7 21H17L18 5M10 9V17M14 9V17";
                 text: PlayView.chosen-external ? PlayView.locate-word : PlayView.delete-word;
                 enabled: !Theme.phone && !root.none && PlayView.has-chosen && (!PlayView.chosen-external || !Theme.web);
             }
@@ -2299,8 +2321,10 @@ export component PlayScreen inherits Page {
                 y: root.host-y;
                 width: Theme.phone ? root.body-width : Theme.sideways ? root.side-width : max(148px, self.natural-width);
                 nav: "invite";
+                glyph: "M12 2V22M2 12H22";
                 text: I18n.upper(@tr("Host"));
                 kind: root.none ? ButtonKind.normal : ButtonKind.main;
+                secondary: !Theme.handheld && !root.none;
                 big: Theme.handheld;
             }
 
@@ -2309,6 +2333,7 @@ export component PlayScreen inherits Page {
                 y: Theme.phone ? host.y + host.height + 12px : Theme.sideways ? root.code-y : root.row-y;
                 width: Theme.phone ? root.body-width : Theme.sideways ? root.side-width : max(148px, self.natural-width);
                 nav: "rooms";
+                glyph: "M2 5H5M8 5H22M2 12H5M8 12H22M2 19H5M8 19H22";
                 text: I18n.upper(@tr("Room list"));
             }
 
@@ -2318,8 +2343,9 @@ export component PlayScreen inherits Page {
                 y: Theme.phone ? rooms-btn.y + rooms-btn.height + 12px : Theme.sideways ? root.foot-y : root.row-y;
                 width: Theme.phone ? root.body-width : self.natural-width;
                 nav: "direct";
+                glyph: "M10 6L13 3C18 -1 25 6 20 11L16 15M14 18L11 21C6 25 -1 18 4 13L8 9M8 16L16 8";
                 // (Less than HOST and ROOM LIST: the user, "direct connect should be deemphasized".)
-                kind: ButtonKind.text;
+                kind: Theme.handheld ? ButtonKind.text : ButtonKind.normal;
                 text: I18n.upper(@tr("Direct connect"));
             }
 

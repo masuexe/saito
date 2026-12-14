@@ -491,6 +491,7 @@ const UI_COLOR_GAMES: [&str; 5] = MODERN_GAMES;
 /// Live editing state while `UiColorDialog` is open (`S-302`, `S-303`).
 #[derive(Clone, Debug)]
 pub(crate) struct UiColorDialogState {
+    secondary: bool,
     gen_index: usize,
     hue: u16,
     sat: u8,
@@ -520,30 +521,44 @@ fn ui_color_active_game(shell: &Shell) -> Option<&str> {
     shell.game()
 }
 
+fn editing_secondary(shell: &Shell) -> bool {
+    shell.ui_color_dialog.as_ref().is_some_and(|st| st.secondary)
+}
+
 fn ui_color_target_spec(shell: &Shell) -> &str {
-    if shell.settings.ui_color_per_game {
-        let g = ui_color_active_game(shell).unwrap_or(DEFAULT_GAME);
-        shell.settings.ui_colors_by_game.get(g).map(|s| s.as_str()).unwrap_or("")
+    let s = &shell.settings;
+    let (global, games) = if editing_secondary(shell) {
+        (&s.ui_secondary_color, &s.ui_secondary_colors_by_game)
     } else {
-        &shell.settings.ui_color
+        (&s.ui_color, &s.ui_colors_by_game)
+    };
+    if s.ui_color_per_game {
+        games.get(ui_color_active_game(shell).unwrap_or(DEFAULT_GAME)).map(String::as_str).unwrap_or("")
+    } else {
+        global
     }
 }
 
 fn set_ui_color_target_spec(shell: &mut Shell, spec: String) {
-    if shell.settings.ui_color_per_game {
-        let g = ui_color_active_game(shell).unwrap_or(DEFAULT_GAME).to_string();
-        if spec.is_empty() {
-            shell.settings.ui_colors_by_game.remove(&g);
-        } else {
-            shell.settings.ui_colors_by_game.insert(g, spec);
-        }
+    let game = ui_color_active_game(shell).unwrap_or(DEFAULT_GAME).to_owned();
+    let secondary = editing_secondary(shell);
+    let s = &mut shell.settings;
+    let (global, games) = if secondary {
+        (&mut s.ui_secondary_color, &mut s.ui_secondary_colors_by_game)
     } else {
-        shell.settings.ui_color = spec;
+        (&mut s.ui_color, &mut s.ui_colors_by_game)
+    };
+    if !s.ui_color_per_game {
+        *global = spec;
+    } else if spec.is_empty() {
+        games.remove(&game);
+    } else {
+        games.insert(game, spec);
     }
 }
 
 fn ui_color_resolved_rgb(shell: &Shell, spec: &str, game: Option<&str>) -> (u8, u8, u8) {
-    let fallback = shell.looks.base_cursor_color(game);
+    let fallback = if editing_secondary(shell) { crate::look::default_secondary() } else { shell.looks.base_cursor_color(game) };
     let c = crate::themes::ui_color_swatch(spec, fallback);
     (c.red(), c.green(), c.blue())
 }
@@ -601,6 +616,7 @@ pub fn sync_ui_color_view(shell: &Shell) {
     view.set_ui_color_hue(hue as i32);
     view.set_ui_color_sat(sat as i32);
     view.set_ui_color_val(val as i32);
+    view.set_ui_color_secondary(editing_secondary(shell));
     view.set_ui_color_per_game(s.ui_color_per_game);
     view.set_ui_color_gen(gen_idx as i32);
     view.set_ui_color_tone(s.ui_surface_tone.as_index());
@@ -609,7 +625,8 @@ pub fn sync_ui_color_view(shell: &Shell) {
     let gens: Vec<UiGenColorItem> = UI_COLOR_GAMES
         .iter()
         .map(|&game_id| {
-            let g_spec = s.ui_colors_by_game.get(game_id).map(|v| v.as_str()).unwrap_or("");
+            let games = if editing_secondary(shell) { &s.ui_secondary_colors_by_game } else { &s.ui_colors_by_game };
+            let g_spec = games.get(game_id).map(|v| v.as_str()).unwrap_or("");
             let (gr, gg, gb) = ui_color_resolved_rgb(shell, g_spec, Some(game_id));
             UiGenColorItem {
                 game: game_id.to_ascii_uppercase().into(),
@@ -669,6 +686,7 @@ pub fn open_ui_color_dialog(shell: &mut Shell) {
         .and_then(|g| UI_COLOR_GAMES.iter().position(|&k| k == g))
         .unwrap_or(4);
     shell.ui_color_dialog = Some(UiColorDialogState {
+        secondary: false,
         gen_index,
         hue: 190,
         sat: 65,
@@ -719,6 +737,7 @@ fn apply_ui_dialog_hsv(shell: &mut Shell, save: bool) {
 
 pub(crate) fn activate_ui_color(shell: &mut Shell, id: &str, index: i32) {
     match id {
+        "ucolor.role" => choose_ui_color_dialog(shell, id, 0, i32::from(!editing_secondary(shell))),
         "ucolor.scope" => {
             shell.settings.ui_color_per_game = !shell.settings.ui_color_per_game;
             load_ui_dialog_hsv_from_current(shell);
@@ -801,8 +820,10 @@ pub(crate) fn activate_ui_color(shell: &mut Shell, id: &str, index: i32) {
         }
         "ucolor.reset" => {
             set_ui_color_target_spec(shell, String::new());
-            shell.settings.ui_surface_tone = UiSurfaceTone::Dark;
-            shell.settings.ui_surface_shift = 0;
+            if !editing_secondary(shell) {
+                shell.settings.ui_surface_tone = UiSurfaceTone::Dark;
+                shell.settings.ui_surface_shift = 0;
+            }
             load_ui_dialog_hsv_from_current(shell);
             if let Some(st) = shell.ui_color_dialog.as_mut() {
                 st.dirty = false;
@@ -823,6 +844,13 @@ pub(crate) fn choose_ui_color_dialog(shell: &mut Shell, id: &str, index: i32, ch
         return;
     }
     match id {
+        "ucolor.role" => {
+            if let Some(st) = shell.ui_color_dialog.as_mut() {
+                st.secondary = choice == 1;
+            }
+            load_ui_dialog_hsv_from_current(shell);
+            sync_ui_color_view(shell);
+        }
         "ucolor.scope" => {
             shell.settings.ui_color_per_game = choice == 1;
             load_ui_dialog_hsv_from_current(shell);
@@ -867,7 +895,7 @@ pub(crate) fn step_ui_color_dialog(shell: &mut Shell, id: &str, by: i32) {
         return;
     }
     match id {
-        "ucolor.scope" => choose_ui_color_dialog(shell, id, 0, i32::from(by > 0)),
+        "ucolor.role" | "ucolor.scope" => choose_ui_color_dialog(shell, id, 0, i32::from(by > 0)),
         "ucolor.tone" => choose_ui_color_dialog(shell, id, 0, i32::from(by > 0)),
         "ucolor.shift" => {
             let next = (shell.settings.ui_surface_shift as i32 + by * 2).clamp(UI_SURFACE_SHIFT_MIN as i32, UI_SURFACE_SHIFT_MAX as i32) as i8;
