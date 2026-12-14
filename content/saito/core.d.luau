@@ -658,6 +658,8 @@ declare extern type Object with
     -- zeroes (`sub_80143A6`).
     anger_ticks: number
     stun_ticks: number
+    -- Remaining sprite shake in games with panel_hit_shake.
+    hit_shake_ticks: number
     -- What a navi wears, the engine's overlays (a body overlay, a form overlay, an idle overlay): its Param3, how its
     -- sprite steps (a form overlay's as FormOverlayStepping says once every navi is in; a body overlay's paused or not
     -- but for "normal"; an idle overlay doesn't read it). Every object has the byte: the original sets it on whatever

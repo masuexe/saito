@@ -4,6 +4,7 @@
 return {
     extra_buttons = true,
     shake = "battle_rng",
+    panel_hit_shake = true,
     spark_steps_at_start = false,
     hit_marker_steps = { weakness = 18 },
     retype = "is_alone",

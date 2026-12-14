@@ -183,7 +183,7 @@ local shot: Kind
 shot = new.kind {
     id = "navis/bass-shot",
     pool = "attack",
-    state = { first = "bool" },
+    state = { first = "bool", hit = "bool" },
     update = function(me: Object)
         local owner = me.related1
         if not owner or not owner.active then
@@ -200,7 +200,9 @@ shot = new.kind {
             me:set_lifecycle("update")
             battle.play_sound(RAPID)
         end
-        if scene.target_at(me, me.panel_x, me.panel_y) then
+        if not me.state.hit and scene.target_at(me, me.panel_x, me.panel_y) then
+            me.state.hit = true
+            strike.shake(me, me.panel_x, me.panel_y)
             -- OSS Atk58 (OV9 0x021D1D4C): [0x08A0, 0x0850] marks opposing actors and obstacles.
             owner.state.hits = bit32.bor(owner.state.hits, bit32.lshift(1, (me.panel_y - 1) * 6 + (me.panel_x - 1)))
         end
@@ -248,7 +250,7 @@ local bass = scene.actor {
                 for y = 1, 3 do
                     for x = 1, 6 do
                         if bit32.btest(me.state.hits, bit32.lshift(1, (y - 1) * 6 + (x - 1))) then
-                            strike.panel(me, x, y, me.damage, 0, 2)
+                            strike.settle(me, x, y, me.damage, 0, 2)
                         end
                     end
                 end

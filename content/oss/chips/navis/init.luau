@@ -6,6 +6,7 @@ local merge = require("@exelib/merge")
 local dimming_chips = require("@exelib/dimming")
 local collision = require("../rules/collision")
 local hitbox = require("../lib/hitbox")
+local strike = require("../lib/strike")
 local sparks = require("../lib/sparks")
 local regions = require("@exelib/regions")
 
@@ -173,6 +174,7 @@ local roll_ctrl = new.kind {
                     local target = find_opponent(me.alliance)
                     local hit_x = me.panel_x + facing
                     if target and target.active and target.panel_x == hit_x and target.panel_y == me.panel_y then
+                        strike.shake(me, hit_x, me.panel_y)
                         local tx, ty = field.center(hit_x, me.panel_y)
                         local jx = ((st.slap_count // 8) % 3 - 1) * 4 * 0x1_0000
                         local jz = (15 + ((st.slap_count // 8) % 2) * 8) * 0x1_0000

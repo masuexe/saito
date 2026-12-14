@@ -60,6 +60,8 @@ pub struct Look {
     /// EXE5DS `0x02001878` (`sprite+0x16 |= 1`): drawn in screen space,
     /// ignoring battle camera slide and screen shakes (Sol Cross corner sun).
     pub screen_space: bool,
+    /// Whole pixels right and down after projection. Does not move the hitbox or HUD.
+    pub shake_offset: (i8, i8),
     /// `sprite_forceWhitePalette`: drawn solid white (a hit flash).
     pub white: bool,
     /// `sprite_setColorShader`: a palette tint (0 = none).
@@ -117,6 +119,7 @@ impl Default for Look {
             shadow: Shadow::Hidden,
             under_objects: false,
             screen_space: false,
+            shake_offset: (0, 0),
             white: false,
             color_shader: 0,
             alpha: None,

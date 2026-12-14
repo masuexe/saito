@@ -9,7 +9,20 @@ local sparks = require("./sparks")
 local elements = { sparks.plain, sparks.fire, sparks.aqua, sparks.elec, sparks.wood }
 local strike = {}
 
-function strike.panel(owner: Object, x: number, y: number, damage: number, element: number, modifier: number, kind: CollisionType?, spark: Spark?, status: Status?)
+-- B6XJ OV0 0x0206D9B0 checks the opposing actor's panel independently of
+-- HP loss. Multi-hit scenes call this per contact, then settle once.
+function strike.shake(owner: Object, x: number, y: number)
+    if not battle.dimmed() or owner.alliance > 1 then
+        return
+    end
+    local target = battle.player(1 - owner.alliance)
+    if target and target.active and target.panel_x == x and target.panel_y == y then
+        target.hit_shake_ticks = 40
+    end
+end
+
+-- OV0 0x0205F21E submits damage without starting a new shake.
+function strike.settle(owner: Object, x: number, y: number, damage: number, element: number, modifier: number, kind: CollisionType?, spark: Spark?, status: Status?)
     if not field.valid(x, y) then
         return
     end
@@ -27,6 +40,12 @@ function strike.panel(owner: Object, x: number, y: number, damage: number, eleme
     else
         hitbox.spawn(owner, spec)
     end
+end
+
+-- OV0 0x0205F208 combines the two operations for a direct hit.
+function strike.panel(owner: Object, x: number, y: number, damage: number, element: number, modifier: number, kind: CollisionType?, spark: Spark?, status: Status?)
+    strike.shake(owner, x, y)
+    strike.settle(owner, x, y, damage, element, modifier, kind, spark, status)
 end
 
 function strike.occupied(x: number, y: number): boolean
