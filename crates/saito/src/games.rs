@@ -192,17 +192,36 @@ impl ExtraGba {
     // A sandboxed picker's temporary path won't be readable at next launch.
     // Reuse only an identical private copy. Clearing a selection never deletes a file.
     fn keep(self, path: &Path, dir: &Path) -> Result<PathBuf, String> {
-        use std::io::Write;
-        let dest = dir.join(format!("{}.gba", self.game));
-        if saito_files::exists(&dest) {
-            self.validate(&dest)?;
-        } else {
-            let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
-            saito_files::create_dir_all(dir).map_err(|e| e.to_string())?;
-            saito_files::OpenOptions::new().write(true).create_new(true).open(&dest)
-                .and_then(|mut file| file.write_all(&bytes)).map_err(|e| e.to_string())?;
+        let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+        saito_files::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let stowed = saito_files::stowed(dir);
+        // Only publish a complete copy to settings. Skip occupied names, including interrupted
+        // writes and files that the web page has listed but hasn't read into memory.
+        let mut n = 0;
+        loop {
+            let name = if n == 0 { self.game.to_owned() } else { format!("{}-{n}", self.game) };
+            let dest = dir.join(format!("{name}.gba"));
+            if stowed.contains(&dest) || saito_files::exists(&dest) {
+                if self.validate(&dest).is_ok() {
+                    return Ok(dest);
+                }
+                n += 1;
+                continue;
+            }
+            #[cfg(target_arch = "wasm32")]
+            saito_files::stow(&dest, bytes).map_err(|e| e.to_string())?;
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                use std::io::Write;
+                let mut file = saito_files::OpenOptions::new().write(true).create_new(true).open(&dest).map_err(|e| e.to_string())?;
+                if let Err(why) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+                    drop(file);
+                    let _ = saito_files::remove_file(&dest);
+                    return Err(why.to_string());
+                }
+            }
+            return Ok(dest);
         }
-        Ok(dest)
     }
 }
 
@@ -315,6 +334,9 @@ impl Games {
                 None if !saito_dialogs::FOLDERS_READ_AGAIN => crate::errors::log("finding the Legacy Collection", &"no folder chosen, and no ROMs kept of one"),
                 None => crate::errors::log("finding the Legacy Collection", &"not found through Steam, nor in the folder chosen"),
             }
+            if self.source.is_none() {
+                self.load_extra_sound();
+            }
         } else {
             self.check_roms();
         }
@@ -389,6 +411,28 @@ impl Games {
 
     fn configure_extra_gba(&mut self, images: &BTreeMap<String, PathBuf>) {
         self.extra_gba = [EXE45, EXEGP].into_iter().filter_map(|title| {
+            #[cfg(target_arch = "wasm32")]
+            if let Some(path) = images.get(title.code)
+                && path.parent() == Some(copies().as_path())
+                && !saito_files::is_file(path)
+            {
+                // OPFS reads must never wait on the browser's main thread.
+                let path = path.clone();
+                if let Err(why) = saito_threads::spawn("restoring extra GBA", move || {
+                    if saito_files::fetch(std::slice::from_ref(&path)).is_err() || title.validate(&path).is_err() {
+                        return;
+                    }
+                    let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| {
+                        if app.shell.settings.extra_gba_roms.get(title.code) == Some(&path) {
+                            app.shell.games.replace_extra_gba(title, Some(path));
+                            app.shell.games.load_extra_sound();
+                        }
+                    }));
+                }) {
+                    crate::errors::log("restoring extra GBA", &why);
+                }
+                return None;
+            }
             let path = title.configured(images.get(title.code).map(PathBuf::as_path))?;
             Some((title.code, path))
         }).collect();
@@ -398,16 +442,17 @@ impl Games {
     pub(crate) fn test_extra_gba_source() -> Option<RomSource> {
         let mut games = Games::read_of(Vec::new());
         games.configure_extra_gba(&BTreeMap::new());
-        games.look()
+        games.look().or_else(|| games.media_source())
     }
 
     // Keep the general ROM source intact under the per-title choices. In
     // particular, SAITO_ROMS can supply a collection alongside either image.
-    fn with_extra_gba(&self, mut source: Option<RomSource>) -> Option<RomSource> {
+    fn with_extra_gba(&self, source: Option<RomSource>) -> Option<RomSource> {
+        let mut source = source?;
         for (&code, path) in &self.extra_gba {
-            source = Some(source.unwrap_or_else(|| RomSource::Files(Vec::new())).select_file(code, path));
+            source = source.select_file(code, path);
         }
-        source
+        Some(source)
     }
 
     pub(crate) fn extra_gba_file(&self, title: ExtraGba) -> Option<&Path> {
@@ -421,7 +466,7 @@ impl Games {
         let saved = if saito_dialogs::FOLDERS_READ_AGAIN {
             path.to_owned()
         } else {
-            title.keep(path, &crate::paths::data().join("roms"))?
+            title.keep(path, &copies())?
         };
         self.replace_extra_gba(title, Some(saved.clone()));
         self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
@@ -432,7 +477,7 @@ impl Games {
         self.replace_extra_gba(title, title.configured(None));
         self.extra_sound.remove(title.game);
         self.music_revision += 1;
-        if let Some(bank) = self.source.as_ref().and_then(|src| saito_extract::extract_extra_bgm_bank(src, title.game)) {
+        if let Some(bank) = self.media_source().and_then(|src| saito_extract::extract_extra_bgm_bank(&src, title.game)) {
             self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
         }
     }
@@ -445,7 +490,7 @@ impl Games {
         }
         if let Some(path) = path {
             self.extra_gba.insert(title.code, path);
-        } else if std::env::var_os(saito_extract::source::ROMS).is_some()
+        } else if self.source.is_some() && std::env::var_os(saito_extract::source::ROMS).is_some()
             && let Ok(base) = RomSource::from_env()
             && let Ok(roms) = base.find(&[title.code.to_string()])
             && let saito_extract::source::RomAt::File(file) = &roms[0].at
@@ -640,10 +685,16 @@ impl Games {
         self.extra_sound.insert(id.to_string(), bank);
     }
 
-    /// Spawn a background pass to extract optional audio-only sound banks (EXE1/EXE2) from `self.source`
+    fn media_source(&self) -> Option<RomSource> {
+        self.source.clone().or_else(|| {
+            (!self.extra_gba.is_empty()).then(|| RomSource::Files(self.extra_gba.values().cloned().collect()))
+        })
+    }
+
+    /// Spawn a background pass to extract optional audio-only sound banks
     /// whenever a new source is discovered. Missing ROMs are silently ignored.
     fn load_extra_sound(&mut self) {
-        let Some(source) = self.source.clone() else { return };
+        let Some(source) = self.media_source() else { return };
         if self.extra_sound_source.as_ref() == Some(&source) {
             return;
         }
@@ -1703,7 +1754,31 @@ mod tests {
         let path = dir.path().join("exe45.gba");
         std::fs::write(&path, b"user data").unwrap();
         assert!(EXE45.keep(&dir.path().join("picked.gba"), dir.path()).is_err());
+        if let Some(rom) = EXE45.configured(None) {
+            let saved = EXE45.keep(&rom, dir.path()).unwrap();
+            assert_ne!(saved, path);
+            EXE45.validate(&saved).unwrap();
+            assert_eq!(EXE45.keep(&rom, dir.path()).unwrap(), saved);
+        }
         assert_eq!(std::fs::read(path).unwrap(), b"user data");
+    }
+
+    #[test]
+    fn extra_gba_without_a_collection_keeps_nearby_discovery_available() {
+        let mut games = Games::of(Vec::new());
+        let recipe = games.recipe_of("exe6", &read("exe6").unwrap());
+        games.list.push(Entry { recipe, ..Entry::of("exe6", State::NoRoms) });
+        for title in [EXE45, EXEGP] {
+            games.replace_extra_gba(title, Some(format!("{}.gba", title.game).into()));
+            assert!(games.with_extra_gba(None).is_none());
+            assert!(games.rom_source().is_none());
+            assert!(games.without_roms());
+            assert!(games.media_source().is_some());
+        }
+        games.replace_extra_gba(EXE45, None);
+        games.replace_extra_gba(EXEGP, None);
+        assert!(games.without_roms());
+        assert!(games.media_source().is_none());
     }
 
     #[test]
