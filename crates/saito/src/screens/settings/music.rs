@@ -35,6 +35,8 @@ enum Filter {
     Exe2,
     Exe3,
     Exe4,
+    Exe45,
+    ExeGp,
     Exe5,
     Exe5Ds,
     Exe6,
@@ -42,26 +44,20 @@ enum Filter {
 }
 
 impl Filter {
-    const ALL: [Filter; 10] = [
+    const ALL: [Filter; 12] = [
         Filter::All,
         Filter::Favorites,
         Filter::Exe1,
         Filter::Exe2,
         Filter::Exe3,
         Filter::Exe4,
+        Filter::Exe45,
+        Filter::ExeGp,
         Filter::Exe5,
         Filter::Exe5Ds,
         Filter::Exe6,
         Filter::Oss,
     ];
-
-    fn as_index(self) -> usize {
-        Self::ALL.iter().position(|&f| f == self).unwrap_or(0)
-    }
-
-    fn from_index(index: i32) -> Self {
-        Self::ALL[index.rem_euclid(Self::ALL.len() as i32) as usize]
-    }
 
     fn matches(self, entry: &CatalogEntry, shell: &Shell) -> bool {
         match self {
@@ -70,6 +66,8 @@ impl Filter {
             Filter::Exe1 => entry.game == "exe1" && !entry.is_ds,
             Filter::Exe2 => entry.game == "exe2" && !entry.is_ds,
             Filter::Exe3 => entry.game == "exe3" && !entry.is_ds,
+            Filter::Exe45 => entry.game == "exe45",
+            Filter::ExeGp => entry.game == "exegp",
             Filter::Exe4 => entry.game == "exe4" && !entry.is_ds,
             Filter::Exe5 => entry.game == "exe5" && !entry.is_ds,
             Filter::Exe5Ds => entry.game == "exe5" && entry.is_ds,
@@ -83,6 +81,8 @@ impl Filter {
 pub struct MusicLibrary {
     open: bool,
     filter: Filter,
+    // Index the tabs actually displayed, including independently imported games.
+    filters: Vec<Filter>,
     chosen: usize,
     /// Which game's main-menu BGM slot is currently being viewed/edited (`S-144`).
     menu_target_game: String,
@@ -95,6 +95,10 @@ pub struct MusicLibrary {
 }
 
 impl MusicLibrary {
+    fn filter_index(&self) -> i32 {
+        self.filters.iter().position(|&f| f == self.filter).unwrap_or(0) as i32
+    }
+
     pub fn is_open(&self) -> bool {
         self.open
     }
@@ -135,7 +139,7 @@ impl MusicLibrary {
         if !self.entries.is_empty() {
             shell.nav.focus("music.list", self.chosen as i32);
         } else {
-            shell.nav.focus("music.tab", self.filter.as_index() as i32);
+            shell.nav.focus("music.tab", self.filter_index());
         }
     }
 
@@ -168,9 +172,12 @@ impl MusicLibrary {
         let tab_all = view.get_tab_all().to_string();
         let tab_fav = view.get_tab_favorites().to_string();
         let lang = shell.i18n.code;
-        let tabs: Vec<Tab> = Filter::ALL
-            .iter()
-            .filter(|&&f| f != Filter::Oss || shell.games.get(oss_compat::ROOT).is_some())
+        self.filters = Filter::ALL.into_iter().filter(|&f| match f {
+            Filter::Oss => shell.games.get(oss_compat::ROOT).is_some(),
+            Filter::Exe45 | Filter::ExeGp => count_for(f) > 0,
+            _ => true,
+        }).collect();
+        let tabs: Vec<Tab> = self.filters.iter()
             .map(|&f| {
                 let n = count_for(f);
                 let n_str = n.to_string();
@@ -180,6 +187,8 @@ impl MusicLibrary {
                     Filter::Exe1 => crate::lang::format_parens(&music::game_badge("exe1", false), &n_str, lang),
                     Filter::Exe2 => crate::lang::format_parens(&music::game_badge("exe2", false), &n_str, lang),
                     Filter::Exe3 => crate::lang::format_parens(&music::game_badge("exe3", false), &n_str, lang),
+                    Filter::Exe45 => crate::lang::format_parens(&music::game_badge("exe45", false), &n_str, lang),
+                    Filter::ExeGp => crate::lang::format_parens(&music::game_badge("exegp", false), &n_str, lang),
                     Filter::Exe4 => crate::lang::format_parens(&music::game_badge("exe4", false), &n_str, lang),
                     Filter::Exe5 => crate::lang::format_parens(&music::game_badge("exe5", false), &n_str, lang),
                     Filter::Exe5Ds => crate::lang::format_parens(&music::game_badge("exe5", true), &n_str, lang),
@@ -286,7 +295,7 @@ impl MusicLibrary {
         };
 
         view.set_tabs(ModelRc::new(VecModel::from(tabs)));
-        view.set_filter(self.filter.as_index() as i32);
+        view.set_filter(self.filter_index());
         view.set_rows(ModelRc::new(VecModel::from(rows)));
         view.set_chosen(if self.entries.is_empty() { -1 } else { self.chosen as i32 });
         view.set_total_count(all.len() as i32);
@@ -574,9 +583,10 @@ impl MusicLibrary {
 
     fn step_filter(&mut self, shell: &mut Shell, by: i32) {
         let all = music::catalog(&shell.games);
-        let cur = self.filter.as_index() as i32;
-        for step in 1..=Filter::ALL.len() as i32 {
-            let candidate = Filter::from_index(cur + by.signum() * step);
+        let cur = self.filter_index();
+        let count = self.filters.len() as i32;
+        for step in 1..=count {
+            let candidate = self.filters[(cur + by.signum() * step).rem_euclid(count) as usize];
             let enabled = matches!(candidate, Filter::All | Filter::Favorites)
                 || all.iter().any(|e| candidate.matches(e, shell));
             if enabled {
@@ -673,8 +683,9 @@ impl MusicLibrary {
     pub fn activate(&mut self, shell: &mut Shell, id: &str, index: i32) {
         match id {
             "music.tab" => {
-                let next = Filter::from_index(index);
-                self.set_filter(shell, next);
+                if let Some(&next) = self.filters.get(index as usize) {
+                    self.set_filter(shell, next);
+                }
             }
             "music.list" => {
                 if let Ok(idx) = usize::try_from(index) {

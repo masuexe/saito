@@ -19,6 +19,8 @@ pub fn track_title(game: &str, song: &str, lang: &str) -> Option<&'static str> {
         "exe3" => exe3_title(song, lang),
         "exe4" => exe4_title(song, lang),
         "exe5" => exe5_title(song, lang),
+        "exe45" => exe45_title(song, lang),
+        "exegp" => exegp_title(song, lang),
         "exe6" => exe6_title(song, lang),
         _ => None,
     }
@@ -334,6 +336,73 @@ fn ds_title(base: &str, lang: &str) -> Option<&'static str> {
         )),
         other => exe5_title(other, lang),
     }
+}
+
+fn exe45_title(song: &str, lang: &str) -> Option<&'static str> {
+    Some(match song {
+        "title-screen" => pick(lang, "Title Screen", "タイトル", "标题画面", "타이틀"),
+        "navi-select" => pick(lang, "Navi Select", "ナビセレクト", "领航员选择", "내비 선택"),
+        "internet" => pick(lang, "Internet", "インターネット", "互联网", "인터넷"),
+        "undernet" => pick(lang, "Undernet", "ウラインターネット", "里互联网", "언더넷"),
+        "chaos-area" => pick(lang, "Chaos Area", "カオスエリア", "混沌区域", "카오스 에어리어"),
+        "virus-battle" => pick(lang, "Virus Battle", "ウイルスバトル", "病毒战", "바이러스 배틀"),
+        "boss-battle" => pick(lang, "Boss Battle", "ボスバトル", "头目战", "보스 배틀"),
+        "tournament-battle" => pick(lang, "Tournament Battle", "トーナメントバトル", "锦标赛战斗", "토너먼트 배틀"),
+        "advancement" => pick(lang, "Next Round", "勝ち進め！", "晋级", "다음 라운드"),
+        "champion" => pick(lang, "Official Tournament Champion", "オフィシャルトーナメント優勝", "官方锦标赛冠军", "공식 토너먼트 우승"),
+        "instructions" => pick(lang, "How to Play", "遊び方", "玩法说明", "게임 설명"),
+        "metalman-game" => pick(lang, "MetalMan Challenge", "メタルマンのミニゲーム", "金属人的小游戏", "메탈맨 미니게임"),
+        "windman-game" => pick(lang, "WindMan Challenge", "ウインドマンのミニゲーム", "风力人的小游戏", "윈드맨 미니게임"),
+        "napalmman-game" => pick(lang, "NapalmMan Challenge", "ナパームマンのミニゲーム", "燃烧人的小游戏", "네이팜맨 미니게임"),
+        "iceman-game" => pick(lang, "IceMan Challenge", "アイスマンのミニゲーム", "冰冻人的小游戏", "아이스맨 미니게임"),
+        "math-drill" => pick(lang, "Math Drill", "計算ドリル", "计算练习", "계산 연습"),
+        "searchman-game" => pick(lang, "SearchMan Challenge", "サーチマンのミニゲーム", "搜索人的小游戏", "서치맨 미니게임"),
+        "credits" => pick(lang, "Staff Roll", "スタッフロール", "制作人员名单", "스태프 롤"),
+        "megaman-theme" => pick(lang, "MegaMan Theme", "ロックマンのテーマ", "洛克人的主题曲", "록맨의 테마"),
+        "roll-theme" => pick(lang, "Roll Theme", "ロールのテーマ", "萝露的主题曲", "롤의 테마"),
+        "gutsman-theme" => pick(lang, "GutsMan Theme", "ガッツマンのテーマ", "气力人的主题曲", "거츠맨의 테마"),
+        "numberman-theme" => pick(lang, "NumberMan Theme", "ナンバーマンのテーマ", "数字人的主题曲", "넘버맨의 테마"),
+        "fireman-theme" => pick(lang, "FireMan Theme", "ファイアマンのテーマ", "火焰人的主题曲", "파이어맨의 테마"),
+        "woodman-theme" => pick(lang, "WoodMan Theme", "ウッドマンのテーマ", "木头人的主题曲", "우드맨의 테마"),
+        "elecman-theme" => pick(lang, "ElecMan Theme", "エレキマンのテーマ", "电力人的主题曲", "일렉맨의 테마"),
+        "aquaman-theme" => pick(lang, "AquaMan Theme", "アクアマンのテーマ", "水人的主题曲", "아쿠아맨의 테마"),
+        "thunderman-theme" => pick(lang, "ThunderMan Theme", "サンダーマンのテーマ", "雷电人的主题曲", "썬더맨의 테마"),
+        "windman-theme" => pick(lang, "WindMan Theme", "ウインドマンのテーマ", "风力人的主题曲", "윈드맨의 테마"),
+        "searchman-theme" => pick(lang, "SearchMan Theme", "サーチマンのテーマ", "搜索人的主题曲", "서치맨의 테마"),
+        "metalman-theme" => pick(lang, "MetalMan Theme", "メタルマンのテーマ", "金属人的主题曲", "메탈맨의 테마"),
+        "junkman-theme" => pick(lang, "JunkMan Theme", "ジャンクマンのテーマ", "垃圾人的主题曲", "정크맨의 테마"),
+        "protoman-theme" => pick(lang, "ProtoMan Theme", "ブルースのテーマ", "布鲁斯的主题曲", "블루스의 테마"),
+        "starman-theme" => pick(lang, "StarMan Theme", "スターマンのテーマ", "星星人的主题曲", "스타맨의 테마"),
+        "napalmman-theme" => pick(lang, "NapalmMan Theme", "ナパームマンのテーマ", "燃烧人的主题曲", "네이팜맨의 테마"),
+        "iceman-theme" => pick(lang, "IceMan Theme", "アイスマンのテーマ", "冰冻人的主题曲", "아이스맨의 테마"),
+        "knightman-theme" => pick(lang, "KnightMan Theme", "ナイトマンのテーマ", "骑士人的主题曲", "나이트맨의 테마"),
+        "shadowman-theme" => pick(lang, "ShadowMan Theme", "シャドーマンのテーマ", "暗影人的主题曲", "섀도맨의 테마"),
+        "plantman-theme" => pick(lang, "PlantMan Theme", "プラントマンのテーマ", "植物人的主题曲", "플랜트맨의 테마"),
+        "bass-theme" => pick(lang, "Bass Theme", "フォルテのテーマ", "佛鲁迪的主题曲", "포르테의 테마"),
+        _ => return None,
+    })
+}
+
+fn exegp_title(song: &str, lang: &str) -> Option<&'static str> {
+    Some(match song {
+        "title-screen" => pick(lang, "Title Screen", "タイトル", "标题画面", "타이틀"),
+        "announcement" => pick(lang, "GP Announcement", "グランプリ開催", "大奖赛开幕", "그랑프리 개막"),
+        "tender-moments" => pick(lang, "Quiet Moments", "安らぎ", "宁静时光", "평온한 시간"),
+        "player-select" => pick(lang, "Player Select", "プレイヤーセレクト", "角色选择", "플레이어 선택"),
+        "story" => pick(lang, "NetBattler Story", "ネットバトラーの物語", "网络对战者的故事", "넷 배틀러 이야기"),
+        "chip-shop" => pick(lang, "Chip Shop", "チップショップ", "芯片商店", "칩 상점"),
+        "program-deck" => pick(lang, "Program Deck", "プログラムデッキ", "程序卡组", "프로그램 덱"),
+        "tournament-select" => pick(lang, "Tournament Select", "大会セレクト", "选择赛事", "대회 선택"),
+        "suspense" => pick(lang, "Suspense", "不穏な空気", "不安的气氛", "수상한 분위기"),
+        "pet" => pick(lang, "PET Settings", "PET設定", "PET 设置", "PET 설정"),
+        "navi-battle" => pick(lang, "Navi Battle", "ナビバトル", "领航员对战", "내비 배틀"),
+        "rival-battle" => pick(lang, "Rival Battle", "強敵とのバトル", "强敌对战", "강적 배틀"),
+        "final-battle" => pick(lang, "Final Battle", "ファイナルバトル", "决赛", "결승전"),
+        "victory" => pick(lang, "Victory", "勝利", "胜利", "승리"),
+        "celebration" => pick(lang, "Awards Ceremony", "表彰式", "颁奖典礼", "시상식"),
+        "credits" => pick(lang, "Staff Roll", "スタッフロール", "制作人员名单", "스태프 롤"),
+        _ => return None,
+    })
 }
 
 fn exe6_title(song: &str, lang: &str) -> Option<&'static str> {

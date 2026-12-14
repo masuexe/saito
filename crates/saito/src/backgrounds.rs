@@ -21,7 +21,7 @@ thread_local! {
 /// Read the backgrounds' names of `games` in `lang`, for [`name`]: from the content's locales alone, at start-up
 /// and when the language changes (`Shell::read_game_names`).
 ///
-/// Non-playable Legacy Collection Vol. 1 titles (`saito_extract::EXTRA_BG_GAMES`, e.g. `exe1`, `exe2`) receive
+/// Optional titles (`saito_extract::EXTRA_BG_GAMES`, e.g. `exe1`, `exe2`) receive
 /// built-in localized titles whenever no playable `content/<game>` pack already supplied names for that game.
 pub fn name_backgrounds<'a>(games: impl IntoIterator<Item = &'a str>, lang: &str) {
     let mut names = HashMap::new();
@@ -50,9 +50,25 @@ fn pick<'a>(lang: &str, en: &'a str, ja: &'a str, zh: &'a str, ko: &'a str) -> &
     }
 }
 
-/// Built-in localized display title for an optional non-playable game's background (`exe1` / `exe2`).
+/// Built-in localized display title for an optional non-playable game's background.
 fn extra_background_name(game: &str, key: &str, lang: &str) -> Option<&'static str> {
     match game {
+        "exe45" => Some(match key {
+            "internet-1" => pick(lang, "Internet I", "インターネットⅠ", "互联网Ⅰ", "인터넷 I"),
+            "internet-2" => pick(lang, "Internet II", "インターネットⅡ", "互联网Ⅱ", "인터넷 II"),
+            "internet-3" => pick(lang, "Internet III", "インターネットⅢ", "互联网Ⅲ", "인터넷 III"),
+            "undernet" => pick(lang, "Undernet", "ウラインターネット", "里互联网", "언더넷"),
+            "tournament-green" => pick(lang, "Tournament (Green)", "トーナメント・緑", "锦标赛（绿）", "토너먼트 (녹색)"),
+            "tournament-blue" => pick(lang, "Tournament (Blue)", "トーナメント・青", "锦标赛（蓝）", "토너먼트 (파랑)"),
+            "tournament-gold" => pick(lang, "Tournament (Gold)", "トーナメント・金", "锦标赛（金）", "토너먼트 (금색)"),
+            _ => return None,
+        }),
+        "exegp" => Some(match key {
+            "bears" => pick(lang, "Bears", "クマ", "小熊", "곰"),
+            "waves" => pick(lang, "Blue Waves", "青い波", "蓝色波纹", "푸른 물결"),
+            "battle-grid" => pick(lang, "Battle Grid", "バトルグリッド", "对战网格", "배틀 그리드"),
+            _ => return None,
+        }),
         "exe1" => Some(match key {
             "comp" => pick(lang, "Comp", "電脳", "电脑", "전뇌"),
             "school-comp" => pick(lang, "School Comp", "学校の電脳", "学校的电脑", "학교의 전뇌"),
@@ -234,6 +250,39 @@ mod tests {
         assert!(pools[0].contains(&"oss:clock-comp".to_string()));
         assert_eq!(pools[0].iter().filter(|key| key.starts_with("oss:")).count(), 18);
         assert_eq!(pools[0].len(), extra_count + 27 + 22 + 21 + 18, "every game's");
+    }
+
+    #[test]
+    fn extra_gba_backgrounds_render_in_another_game_when_available() {
+        use saito_render::stage::{Stage, StageClock};
+        let Some(source) = crate::games::Games::test_extra_gba_source() else { return };
+        let content = saito_match::testing::exe6_content();
+        let mut graphics = saito_frontend::testing::graphics(&content, 0x7fff);
+        let mut previews = std::collections::HashSet::new();
+        for game in ["exe45", "exegp"] {
+            if !saito_extract::has_extra_bg_rom(&source, game) {
+                continue;
+            }
+            let other = saito_frontend::game::others_extra(game, &source);
+            other.wait();
+            assert_eq!(other.failure(), None);
+            std::sync::Arc::get_mut(&mut graphics.others).unwrap().insert(game, other);
+            let assets = graphics.game_graphics();
+            let view = assets.view();
+            for spec in saito_extract::extra_backgrounds(game) {
+                let id = content.background_handle(game, spec.key).unwrap();
+                let preview = saito_render::still::background(&assets, &content, id, 240, 160).unwrap();
+                assert!(preview.iter().any(|&p| p != preview[0]), "{game}/{}", spec.key);
+                assert!(previews.insert(preview), "duplicate preview for {game}/{}", spec.key);
+                let bg = view.background(&content, id).unwrap();
+                let draw = |background| {
+                    let stage = Stage::new(&view, &content, Some(bg), StageClock { background, field: 0 }, false);
+                    stage.draw_background_wide((-80, 0), (400, 160), 0, |p| p)
+                };
+                let first = draw(0);
+                assert!([9, 22, 43].into_iter().any(|tick| draw(tick) != first), "{game}/{} frozen", spec.key);
+            }
+        }
     }
 
     #[test]

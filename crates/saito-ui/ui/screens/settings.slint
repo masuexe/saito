@@ -196,6 +196,12 @@ export global SettingsView {
     // Optional EXE5DS (.nds) ROM filename for DS-authentic SolCross, Danger HUD art & arranged battle music (empty = GBA fallback).
     in property <string> exe5ds-rom;
     in property <bool> oss-loaded;
+    out property <string> gba-loaded: @tr("Loaded");
+    out property <string> gba-unavailable: @tr("Unavailable");
+    in property <string> exe45-rom;
+    in property <bool> exe45-rom-clearable;
+    in property <string> exegp-rom;
+    in property <bool> exegp-rom-clearable;
     // Whether the configured EXE5DS ROM comes from saved settings (and can therefore be cleared from the UI, unlike $SAITO_EXE5DS_ROM).
     in property <bool> exe5ds-rom-clearable: false;
     // Play the dimming-sparkle SFX (0x10D) on EXE4 cut-ins, which are silent in the original GBA game (S-180).
@@ -362,6 +368,49 @@ component SettingLabel inherits Rectangle {
         if over {
             Audit.clipped(root.label);
         }
+    }
+}
+
+component RomSetting inherits Rectangle {
+    in property <string> label;
+    in property <string> note;
+    in property <bool> cut;
+    in property <string> nav;
+    in property <bool> clearable;
+    in property <length> control-x;
+    in property <length> control-width;
+    property <length> browse-w: min(max(Theme.phone ? 84px : 0px, browse.natural-width), root.control-width);
+    property <length> clear-w: min(max(Theme.phone ? 56px : 0px, clear-button.natural-width), root.control-width);
+    property <bool> stack-buttons: root.clearable && (self.browse-w + 8px + self.clear-w > root.control-width);
+    height: description.height;
+    description := SettingLabel {
+        label: root.label;
+        note: root.note;
+        cut: root.cut;
+        row-height: parent.stack-buttons ? 94px : 48px;
+        control-x: root.control-x;
+        control-width: root.control-width;
+    }
+
+    browse := Button {
+        x: root.control-x;
+        y: 4px;
+        tight: Theme.phone;
+        width: parent.browse-w;
+        nav: root.nav;
+        text: I18n.upper(@tr("Choose file"));
+    }
+
+    clear-button := Button {
+        visible: root.clearable;
+        enabled: root.clearable;
+        x: parent.stack-buttons ? root.control-x : browse.x + browse.width + 8px;
+        y: parent.stack-buttons ? 48px : 4px;
+        tight: Theme.phone;
+        width: parent.clear-w;
+        nav: root.clearable ? root.nav + "-clear" : "";
+        kind: ButtonKind.ghost;
+        text: I18n.upper(@tr("Clear"));
     }
 }
 
@@ -2012,7 +2061,7 @@ component SettingsPage inherits Page {
                     spacing: 4px;
                     alignment: start;
 
-                if root.row-shown(51) || ((Shell.oss-enabled || SettingsView.show-exe1-oss-settings) && root.row-shown(61)) || (!SettingsView.has-hd-art && root.row-shown(52)) || root.row-shown(53) || (SettingsView.can-send-nearby && root.row-shown(54)): SubTitle {
+                if root.row-shown(51) || root.row-shown(65) || root.row-shown(66) || ((Shell.oss-enabled || SettingsView.show-exe1-oss-settings) && root.row-shown(61)) || (!SettingsView.has-hd-art && root.row-shown(52)) || root.row-shown(53) || (SettingsView.can-send-nearby && root.row-shown(54)): SubTitle {
                     text: @tr("Game assets");
                 }
 
@@ -2053,6 +2102,26 @@ component SettingsPage inherits Page {
                     }
                 }
 
+                if root.row-shown(65): RomSetting {
+                    label: "EXE4.5 (.gba)";
+                    note: SettingsView.exe45-rom == "" ? @tr("Choose a Japanese {} ROM for music and battle backgrounds.", "BR4J") : SettingsView.exe45-rom;
+                    cut: SettingsView.exe45-rom != "";
+                    nav: "set.exe45-rom";
+                    clearable: SettingsView.exe45-rom-clearable;
+                    control-x: root.control-x;
+                    control-width: root.control-width;
+                }
+
+                if root.row-shown(66): RomSetting {
+                    label: "EXEGP (.gba)";
+                    note: SettingsView.exegp-rom == "" ? @tr("Choose a Japanese {} ROM for music and battle backgrounds.", "A89J") : SettingsView.exegp-rom;
+                    cut: SettingsView.exegp-rom != "";
+                    nav: "set.exegp-rom";
+                    clearable: SettingsView.exegp-rom-clearable;
+                    control-x: root.control-x;
+                    control-width: root.control-width;
+                }
+
                 if !SettingsView.has-hd-art && root.row-shown(52): Rectangle {
                     height: hd-art-import-row.height;
                     hd-art-import-row := SettingLabel {
@@ -2072,40 +2141,14 @@ component SettingsPage inherits Page {
                     }
                 }
 
-                if root.row-shown(53): Rectangle {
-                    property <length> browse-w: min(max(Theme.phone ? 84px : 0px, exe5ds-browse.natural-width), root.control-width);
-                    property <length> clear-w: min(max(Theme.phone ? 56px : 0px, exe5ds-clear.natural-width), root.control-width);
-                    property <bool> stack-exe5ds: SettingsView.exe5ds-rom-clearable && (self.browse-w + 8px + self.clear-w > root.control-width);
-                    height: exe5ds-rom-row.height;
-                    exe5ds-rom-row := SettingLabel {
-                        label: @tr("EXE5DS ROM");
-                        note: SettingsView.exe5ds-rom == "" ? @tr("Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)") : SettingsView.exe5ds-rom;
-                        cut: SettingsView.exe5ds-rom != "";
-                        row-height: parent.stack-exe5ds ? 94px : 48px;
-                        control-x: root.control-x;
-                        control-width: root.control-width;
-                    }
-
-                    exe5ds-browse := Button {
-                        x: root.control-x;
-                        y: 4px;
-                        tight: Theme.phone;
-                        width: parent.browse-w;
-                        nav: "set.exe5ds-rom";
-                        text: I18n.upper(@tr("Choose file"));
-                    }
-
-                    exe5ds-clear := Button {
-                        visible: SettingsView.exe5ds-rom-clearable;
-                        enabled: SettingsView.exe5ds-rom-clearable;
-                        x: parent.stack-exe5ds ? root.control-x : exe5ds-browse.x + exe5ds-browse.width + 8px;
-                        y: parent.stack-exe5ds ? 48px : 4px;
-                        tight: Theme.phone;
-                        width: parent.clear-w;
-                        nav: SettingsView.exe5ds-rom-clearable ? "set.exe5ds-rom-clear" : "";
-                        kind: ButtonKind.ghost;
-                        text: I18n.upper(@tr("Clear"));
-                    }
+                if root.row-shown(53): RomSetting {
+                    label: @tr("EXE5DS ROM");
+                    note: SettingsView.exe5ds-rom == "" ? @tr("Not set (using GBA fallback; choose a .nds ROM for authentic Sol Cross, Danger art & DS audio)") : SettingsView.exe5ds-rom;
+                    cut: SettingsView.exe5ds-rom != "";
+                    nav: "set.exe5ds-rom";
+                    clearable: SettingsView.exe5ds-rom-clearable;
+                    control-x: root.control-x;
+                    control-width: root.control-width;
                 }
 
                 if SettingsView.can-send-nearby && root.row-shown(54): Rectangle {

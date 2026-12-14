@@ -422,7 +422,11 @@ impl Shell {
         // until they have playable content packs with their own `locales/<lang>.toml`.
         for &(extra, _) in saito_extract::EXTRA_BG_GAMES {
             names.entry(extra.to_string()).or_insert_with(|| {
-                if lang == "en" {
+                if extra == "exe45" {
+                    "EXE4.5".to_string()
+                } else if extra == "exegp" {
+                    "EXEGP".to_string()
+                } else if lang == "en" {
                     extra.strip_prefix("exe").map_or_else(|| extra.to_ascii_uppercase(), |n| format!("BN{n}"))
                 } else {
                     extra.to_ascii_uppercase()
@@ -1567,7 +1571,7 @@ impl App {
         if crate::contents::oss_enabled() || crate::contents::exe1_enabled() {
             sources.extend(settings.oss_rom.iter().cloned());
         }
-        let games = Games::find(&sources, !still);
+        let games = Games::find(&sources, &settings.extra_gba_roms, !still);
         let custom_themes_allowed = if still { false } else { crate::geo::initial_allowed() };
         let initial_theme = if custom_themes_allowed { settings.ui_theme.as_str() } else { crate::themes::DEFAULT_THEME };
         let initial_backdrop = if still { None } else { games.backdrop_source() };

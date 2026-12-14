@@ -14,7 +14,7 @@ pub fn gfx_anims(rom: &Rom, list: u32, palette_buffer: u32) -> Vec<GfxAnim> {
         return out;
     }
     let mut a = list;
-    loop {
+    while rom.has(a, 4) {
         let p = rom.u32(a);
         if p & 0x8000_0000 != 0 || p == 0 || !rom.contains(p) {
             break;

@@ -28,7 +28,7 @@ use saito_battle::Content;
 use saito_battle::content::strings::Strings;
 use saito_content::locale;
 use saito_frontend::game::{self, ContentLoaded, Graphics, Loaded};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -154,6 +154,58 @@ impl Downloads {
     }
 }
 
+/// The two optional JP images have distinct file pickers and fallback paths.
+#[derive(Clone, Copy)]
+pub(crate) struct ExtraGba {
+    pub game: &'static str,
+    pub code: &'static str,
+    pub env: &'static str,
+    pub label: &'static str,
+    digest: &'static str,
+}
+
+pub(crate) const EXE45: ExtraGba = ExtraGba {
+    game: "exe45", code: "BR4J", env: "SAITO_EXE45_ROM", label: "EXE4.5 (BR4J)",
+    digest: "588a77da006fb0dca0c8addbcc316d7bd4b1c3a42db24750bcfe17b170ac5ef8",
+};
+pub(crate) const EXEGP: ExtraGba = ExtraGba {
+    game: "exegp", code: "A89J", env: "SAITO_EXEGP_ROM", label: "EXEGP (A89J)",
+    digest: "6c3ac853d06b0fa70d9ac5a0705841ddb4f0e06cd246894e60bcb1cf824ef025",
+};
+
+impl ExtraGba {
+    fn validate(self, path: &Path) -> Result<(), String> {
+        use sha2::{Digest, Sha256};
+        if saito_files::metadata(path).map_err(|e| e.to_string())?.len() != 8 * 1024 * 1024
+            || format!("{:x}", Sha256::digest(saito_files::read(path).map_err(|e| e.to_string())?)) != self.digest
+        {
+            return Err(format!("expected an original {} image", self.code));
+        }
+        Ok(())
+    }
+
+    fn configured(self, saved: Option<&Path>) -> Option<PathBuf> {
+        let path = saved.map(Path::to_owned).or_else(|| std::env::var_os(self.env).map(PathBuf::from))?;
+        self.validate(&path).ok().map(|()| path)
+    }
+
+    // A sandboxed picker's temporary path won't be readable at next launch.
+    // Reuse only an identical private copy. Clearing a selection never deletes a file.
+    fn keep(self, path: &Path, dir: &Path) -> Result<PathBuf, String> {
+        use std::io::Write;
+        let dest = dir.join(format!("{}.gba", self.game));
+        if saito_files::exists(&dest) {
+            self.validate(&dest)?;
+        } else {
+            let bytes = saito_files::read(path).map_err(|e| e.to_string())?;
+            saito_files::create_dir_all(dir).map_err(|e| e.to_string())?;
+            saito_files::OpenOptions::new().write(true).create_new(true).open(&dest)
+                .and_then(|mut file| file.write_all(&bytes)).map_err(|e| e.to_string())?;
+        }
+        Ok(dest)
+    }
+}
+
 /// The games there are, and how far each is loaded.
 pub struct Games {
     pub list: Vec<Entry>,
@@ -167,6 +219,7 @@ pub struct Games {
     /// The folders the settings name the Legacy Collection in, looked in again when a game's first content arrives
     /// with no ROMs found for it yet.
     chosen: Vec<PathBuf>,
+    extra_gba: BTreeMap<&'static str, PathBuf>,
     /// The games whose newer content arrived while they were loaded or loading: each is played from it once
     /// [`Games::apply_arrived`] says (at the main menu).
     arrived: Vec<String>,
@@ -200,11 +253,12 @@ impl Games {
     /// (the settings') or where Steam has it; in development, `$SAITO_ROMS`'s. With `own_data` (not the screenshot
     /// pass's, which leaves the player's data folder as it is), the packs folder of the app before it read its ROMs
     /// at each start is deleted, once.
-    pub fn find(chosen: &[PathBuf], own_data: bool) -> Games {
+    pub fn find(chosen: &[PathBuf], images: &BTreeMap<String, PathBuf>, own_data: bool) -> Games {
         if own_data {
             remove_packs();
         }
         let mut games = Games { chosen: chosen.to_vec(), ..Games::read_of(Vec::new()) };
+        games.configure_extra_gba(images);
         let ids = match crate::contents::games() {
             Ok(ids) => ids,
             Err(why) => {
@@ -280,6 +334,10 @@ impl Games {
     /// collection chosen before ([`Games::keep_copies`]) or sent by another device (`crate::nearby`); else the Legacy
     /// Collection in the folder chosen, else through Steam, else the copies another device sent.
     fn look(&self) -> Option<RomSource> {
+        self.with_extra_gba(self.base_source())
+    }
+
+    fn base_source(&self) -> Option<RomSource> {
         if std::env::var_os(saito_extract::source::ROMS).is_some() {
             return RomSource::from_env().map_err(|why| crate::errors::log("finding the ROMs", &why)).ok();
         }
@@ -329,6 +387,80 @@ impl Games {
         Self::with_images(Install::at(folder).map(RomSource::Collection), Self::ds_images(folder))
     }
 
+    fn configure_extra_gba(&mut self, images: &BTreeMap<String, PathBuf>) {
+        self.extra_gba = [EXE45, EXEGP].into_iter().filter_map(|title| {
+            let path = title.configured(images.get(title.code).map(PathBuf::as_path))?;
+            Some((title.code, path))
+        }).collect();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_extra_gba_source() -> Option<RomSource> {
+        let mut games = Games::read_of(Vec::new());
+        games.configure_extra_gba(&BTreeMap::new());
+        games.look()
+    }
+
+    // Keep the general ROM source intact under the per-title choices. In
+    // particular, SAITO_ROMS can supply a collection alongside either image.
+    fn with_extra_gba(&self, mut source: Option<RomSource>) -> Option<RomSource> {
+        for (&code, path) in &self.extra_gba {
+            source = Some(source.unwrap_or_else(|| RomSource::Files(Vec::new())).select_file(code, path));
+        }
+        source
+    }
+
+    pub(crate) fn extra_gba_file(&self, title: ExtraGba) -> Option<&Path> {
+        self.extra_gba.get(title.code).map(PathBuf::as_path)
+    }
+
+    pub(crate) fn choose_extra_gba(&mut self, title: ExtraGba, path: &Path) -> Result<PathBuf, String> {
+        title.validate(path)?;
+        let input = RomSource::Files(vec![path.to_owned()]);
+        let bank = saito_extract::extract_extra_bgm_bank(&input, title.game).ok_or("invalid GBA sound bank")?;
+        let saved = if saito_dialogs::FOLDERS_READ_AGAIN {
+            path.to_owned()
+        } else {
+            title.keep(path, &crate::paths::data().join("roms"))?
+        };
+        self.replace_extra_gba(title, Some(saved.clone()));
+        self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
+        Ok(saved)
+    }
+
+    pub(crate) fn clear_extra_gba(&mut self, title: ExtraGba) {
+        self.replace_extra_gba(title, title.configured(None));
+        self.extra_sound.remove(title.game);
+        self.music_revision += 1;
+        if let Some(bank) = self.source.as_ref().and_then(|src| saito_extract::extract_extra_bgm_bank(src, title.game)) {
+            self.set_extra_sound(vec![(title.game.to_owned(), Arc::new(bank))]);
+        }
+    }
+
+    fn replace_extra_gba(&mut self, title: ExtraGba, path: Option<PathBuf>) {
+        if let Some(old) = self.extra_gba.remove(title.code)
+            && let Some(RomSource::Files(files) | RomSource::WithFiles { files, .. }) = &mut self.source
+        {
+            files.retain(|p| p != &old);
+        }
+        if let Some(path) = path {
+            self.extra_gba.insert(title.code, path);
+        } else if std::env::var_os(saito_extract::source::ROMS).is_some()
+            && let Ok(base) = RomSource::from_env()
+            && let Ok(roms) = base.find(&[title.code.to_string()])
+            && let saito_extract::source::RomAt::File(file) = &roms[0].at
+        {
+            self.source = Self::with_images(self.source.take(), vec![file.clone()]);
+        }
+        let base = match self.source.take() {
+            Some(RomSource::Files(files)) if files.is_empty() => None,
+            Some(RomSource::WithFiles { base, files }) if files.is_empty() => Some(*base),
+            other => other,
+        };
+        self.source = self.with_extra_gba(base);
+        self.reload_all();
+    }
+
     /// Keep desktop images in place. For a temporary mobile/web selection
     /// use the existing per-game copy store. The selected file is read only.
     pub fn import_oss(&mut self, path: &Path) -> Result<(), String> {
@@ -355,7 +487,7 @@ impl Games {
             }
             RomSource::Copies(copies())
         };
-        self.source = Some(source);
+        self.source = self.with_extra_gba(Some(source));
         if let Some(entry) = self.list.iter_mut().find(|e| e.id == oss_compat::ROOT)
             && entry.recipe.is_some() && matches!(entry.state, State::Failed | State::Ready(_))
         {
@@ -516,6 +648,7 @@ impl Games {
             return;
         }
         self.extra_sound_source = Some(source.clone());
+        let selected = self.extra_gba.clone();
         let started = saito_threads::spawn("loading extra bgm", move || {
             let mut banks = Vec::new();
             for &(game, _) in saito_extract::EXTRA_BGM_GAMES {
@@ -528,7 +661,14 @@ impl Games {
             }
             let _ = slint::invoke_from_event_loop(move || {
                 crate::with_app(|app| {
+                    // An image can be cleared while the startup task is reading it.
+                    banks.retain(|(game, _)| {
+                        [EXE45, EXEGP].iter().all(|title| {
+                            game != title.game || selected.get(title.code) == app.shell.games.extra_gba.get(title.code)
+                        })
+                    });
                     app.shell.games.set_extra_sound(banks);
+                    crate::screens::settings::show_extra_gba(&app.shell);
                     app.shell.sync_menu_bgm();
                 });
             });
@@ -596,7 +736,7 @@ impl Games {
                 crate::errors::log("letting the Legacy Collection's archives go", &why);
             }
             let prev = self.source.clone();
-            self.source = Some(RomSource::Copies(copies()));
+            self.source = self.with_extra_gba(Some(RomSource::Copies(copies())));
             self.extra_sound_source = None;
             let unlocked = self.check_roms();
             let now_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
@@ -623,7 +763,7 @@ impl Games {
             None => incoming,
         };
         let grew_archives = archive_count(&merged) > prev_archives;
-        self.source = Some(merged);
+        self.source = self.with_extra_gba(Some(merged));
         let unlocked = self.check_roms();
         let now_art = (self.has_vol1_dat(), self.has_vol2_dat(), self.has_hd_cross_art());
         let gained_art = now_art != had_art;
@@ -690,7 +830,8 @@ impl Games {
             Some(previous) => previous.clone().merged(source),
             None => source,
         };
-        let before = std::mem::replace(&mut self.source, Some(combined));
+        let combined = self.with_extra_gba(Some(combined));
+        let before = std::mem::replace(&mut self.source, combined);
         let count = self.check_roms();
         if count == 0 {
             self.source = before;
@@ -803,6 +944,7 @@ impl Games {
             source: None,
             incomplete: Vec::new(),
             chosen: Vec::new(),
+            extra_gba: BTreeMap::new(),
             arrived: Vec::new(),
             downloads: Default::default(),
             catalog_asked: false,
@@ -1553,6 +1695,71 @@ mod tests {
         fn of(list: Vec<Entry>) -> Games {
             Games::read_of(Vec::new()).with(list)
         }
+    }
+
+    #[test]
+    fn extra_gba_private_copy_preserves_unrelated_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("exe45.gba");
+        std::fs::write(&path, b"user data").unwrap();
+        assert!(EXE45.keep(&dir.path().join("picked.gba"), dir.path()).is_err());
+        assert_eq!(std::fs::read(path).unwrap(), b"user data");
+    }
+
+    #[test]
+    fn extra_gba_selection_is_independent_and_rejects_wrong_games() {
+        let mut games = Games::of(vec![Entry::of("exe6", State::Loading(0.0))]);
+        let temporary = tempfile::tempdir().unwrap();
+        let bad = temporary.path().join("invalid.gba");
+        std::fs::write(&bad, b"BR4J").unwrap();
+        assert!(games.choose_extra_gba(EXE45, &bad).is_err());
+        assert!(games.rom_source().is_none());
+        games.configure_extra_gba(&BTreeMap::new());
+        let Some(source) = games.look() else { return };
+        for title in [EXE45, EXEGP] {
+            if let Some(path) = title.configured(None) {
+                assert_eq!(games.extra_gba_file(title), Some(path.as_path()));
+                let roms = source.find(&[title.code.into()]).unwrap();
+                assert_eq!(roms[0].at, saito_extract::source::RomAt::File(path));
+            }
+        }
+        let Ok(roms) = source.find(&["BR4J".into(), "A89J".into()]) else { return };
+        let mut settings = BTreeMap::new();
+        games.source = Some(source);
+        for (title, rom) in [EXE45, EXEGP].into_iter().zip(roms) {
+            let saito_extract::source::RomAt::File(path) = rom.at else { return };
+            let picked = title.keep(&path, temporary.path()).unwrap();
+            let saved = games.choose_extra_gba(title, &picked).unwrap();
+            assert_eq!(saved, picked);
+            settings.insert(title.code.to_string(), saved);
+        }
+        assert_eq!(games.extra_sound_count(), 2);
+        assert!(games.list[0].reload_pending);
+        assert_eq!(games.list.len(), 1);
+        let before = games.rom_source().cloned();
+        assert!(games.choose_extra_gba(EXEGP, &settings[EXE45.code]).is_err());
+        assert_eq!(games.rom_source(), before.as_ref());
+        let stored = crate::settings::Settings { extra_gba_roms: settings.clone(), ..Default::default() };
+        let restored: crate::settings::Settings = toml::from_str(&toml::to_string(&stored).unwrap()).unwrap();
+        let mut restarted = Games::of(vec![]);
+        restarted.configure_extra_gba(&restored.extra_gba_roms);
+        let source = restarted.look().unwrap();
+        for title in [EXE45, EXEGP] {
+            assert_eq!(restarted.extra_gba_file(title), Some(settings[title.code].as_path()));
+            assert!(saito_extract::has_extra_bg_rom(&source, title.game));
+            assert!(saito_extract::extract_extra_bgm_bank(&source, title.game).is_some());
+        }
+        games.clear_extra_gba(EXE45);
+        assert_eq!(games.extra_gba_file(EXE45), EXE45.configured(None).as_deref());
+        if let Some(path) = EXE45.configured(None) {
+            assert_eq!(games.rom_source().unwrap().find(&["BR4J".into()]).unwrap()[0].at, saito_extract::source::RomAt::File(path));
+            assert!(games.extra_sound(EXE45.game).is_some());
+        }
+        assert_eq!(games.extra_gba_file(EXEGP), Some(settings[EXEGP.code].as_path()));
+        assert!(games.extra_sound(EXEGP.game).is_some());
+        assert!(settings[EXE45.code].exists());
+        games.clear_extra_gba(EXEGP);
+        assert_eq!(games.extra_gba_file(EXEGP), EXEGP.configured(None).as_deref());
     }
 
     /// As the downloads go: the catalog's games the list hasn't are added, each to be downloaded (one whose
