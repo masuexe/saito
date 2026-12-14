@@ -541,6 +541,46 @@ fn synced_buster_arm_palette<'a>(
     owner_set.get(owner_palette_index).copied()
 }
 
+/// When `classic_deletion_firework` is enabled in EXE1 or OSS, present
+/// `deletion-orb` objects as Classic Mega Man straight-radial bursting orbs
+/// (synchronized 1-tick blink, fixed 8-way directions without spiraling) instead
+/// of the original ROM's spiraling checkerboard firework.
+///
+/// Purely presentation-only: simulation always runs the ROM-authentic spiral
+/// and stores spawn origin in `o.vel`, initial direction (`0..7`) in `o.action`,
+/// and 1-based tick count in `o.timer`.
+fn classic_deletion_orb_override(
+    b: &Battle,
+    o: &Object,
+    s: &saito_battle::object::sprite::Sprite,
+) -> Option<(bool, saito_battle::object::Vec3)> {
+    let id = s.id?;
+    if crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0) != Some("deletion-orb") {
+        return None;
+    }
+    if o.timer == 0 {
+        return None;
+    }
+    // Initial 8-way directions matching Eff[0x0D] angles 0x00, 0x20, ..., 0xE0
+    // (sin(angle) for X, -cos(angle) for Z) without the +1/tick spiral increment.
+    const SIN8: [i32; 8] = [0, 181, 256, 181, 0, -181, -256, -181];
+    const NEG_COS8: [i32; 8] = [-256, -181, 0, 181, 256, 181, 0, -181];
+    let dir = (o.action as usize) % 8;
+    let radius = i32::from(o.timer - 1) * 0x240;
+    let dx = ((SIN8[dir] * radius) >> 8) << 8;
+    let dz = ((NEG_COS8[dir] * radius) >> 8) << 8;
+    let pos = saito_battle::object::Vec3 {
+        x: o.vel.x.wrapping_add(dx),
+        y: o.vel.y,
+        z: o.vel.z.wrapping_add(dz),
+    };
+    let c_px = pos.x >> 16;
+    let c_py = (pos.y >> 16) - (pos.z >> 16);
+    let in_view = (-184..=184).contains(&c_px) && (-112..=112).contains(&c_py);
+    let visible = in_view && (o.timer % 2) == 1;
+    Some((visible, pos))
+}
+
 pub fn queue_objects<'a>(
     b: &Battle,
     graphics: &crate::graphics::Graphics<'a>,
@@ -551,6 +591,7 @@ pub fn queue_objects<'a>(
     lookups_only: bool,
     hide_aura_number: bool,
     sync_dark_buster_arm: bool,
+    classic_deletion_firework: bool,
 ) -> SpriteDrawn {
     let game_id = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game).map(|p| p.id.as_str());
     let allow_hide_aura_number = hide_aura_number && !matches!(game_id, Some("exe1" | "exe2" | "exe3" | "oss"));
@@ -561,6 +602,9 @@ pub fn queue_objects<'a>(
         for r in draw_order(b, pool) {
             let o = b.objects.get(r);
             let is_combatant = b.round.alive_actors.iter().flatten().any(|slot| *slot == Some(r));
+            let classic_orb = (!hologram_phase && classic_deletion_firework)
+                .then(|| classic_deletion_orb_override(b, o, b.objects.sprite(r)))
+                .flatten();
             // EXE4 tournament intro (`B4WE 0x0800FCFC` + `0x0800FD80`): during the
             // monochrome hologram phase (`intro_bits & 1 == 0`), only the combatant
             // Navis' frozen frame-0 silhouettes are shown — barriers, auras, shadows,
@@ -582,9 +626,11 @@ pub fn queue_objects<'a>(
                     });
                 // Objects whose sprite doesn't animate are culled to nothing
                 // (`sub_30061E8` gives them a one-point mask).
-                if (!suppress_pre_fight_invis && !viewers.iter().any(|&v| b.visible_to(r, v)))
-                    || o.flags & flags::NO_SPRITE_UPDATE != 0
-                {
+                let is_visible = match classic_orb {
+                    Some((vis, _)) => vis,
+                    None => suppress_pre_fight_invis || viewers.iter().any(|&v| b.visible_to(r, v)),
+                };
+                if !is_visible || o.flags & flags::NO_SPRITE_UPDATE != 0 {
                     continue;
                 }
             }
@@ -641,7 +687,7 @@ pub fn queue_objects<'a>(
             if nowhere {
                 continue;
             }
-            let pos = drawn_at(b, graphics, r);
+            let pos = classic_orb.map_or_else(|| drawn_at(b, graphics, r), |(_, pos)| pos);
             let proj_view = if look.screen_space { View { camera: (0, 0, 0), ..*view } } else { *view };
             let p = project((pos.x, pos.y, pos.z), &proj_view);
             let fine = project_fine((pos.x, pos.y, pos.z), &proj_view);

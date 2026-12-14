@@ -1,53 +1,87 @@
 --!strict
 -- OSS player navi deletion action (`roles.actions.deletion`, `B6XJ OV0 0x0206E120..0x0206E1BC`).
 
+local math_tbl = require("./math")
 local navi_status = require("@exelib/navi_status")
 
 local deletion = {}
 
-local DELETED_SOUND = asset.sound("deleted")
+local SINE = math_tbl.sine
+-- OV0 0x0206DF92 -> 0x0206E526: MegaMan deletion plays SFX 0x73 (115), not virus deletion 0x70 (112).
+local DELETED_SOUND = asset.sound("navi-deleted")
 local ORB_SPRITE = asset.sprite("deletion-orb")
+-- OV0 0x0206E156..0x0206E160: Eff00[0x15] (`00-f3`) with r4 = 0x000F_0015 (15-tick duration).
 local EXPLOSION = new.effect {
     id = "deletion-effect",
-    sprite = asset.sprite("deletion"),
+    sprite = asset.sprite("player-deletion"),
     anim = 0,
     palette = 0,
-    steps = 22,
+    steps = 15,
 }
 
--- 8 radial directions (`OV0 0x0206E18C..0x0206E19E`: angles 0..0xE000 step 0x2000).
--- Radius grows by `0x240` (2.25 px/f in 8.8 fixed point, `OV9 0x021A5068`) with 1f blink.
-local SIN8 = { 0, 181, 256, 181, 0, -181, -256, -181 }
-local COS8 = { 256, 181, 0, -181, -256, -181, 0, 181 }
+local CLASSIC_SIN8 = { 0, 181, 256, 181, 0, -181, -256, -181 }
+local CLASSIC_NEG_COS8 = { -256, -181, 0, 181, 256, 181, 0, -181 }
 
+-- Eff[0x0D] (`OV9 0x021A5018..0x021A50B0`):
+-- 8 orbs spawned at angles 0x00, 0x20, ..., 0xE0 (step 32 = 45 deg).
+-- Radius grows by `0x240` (2.25 px/f in 8.8 fixed point), angle increments by +1/tick
+-- (counter-clockwise spiral via PolarToXY `OV0 0x0205EDF8`), with alternating checkerboard
+-- blink between even/odd directions, hidden once IsSpriteInViewX(64) fails (`-184..183`).
+-- Spawn origin is kept in `me.vel`, initial direction (0..7) in `me.action`, and 1-based
+-- tick count in `me.timer` so the renderer can optionally present Classic straight-radial mode;
+-- the effect stays allocated (invisible in Original mode) until Classic's straight trajectory
+-- also leaves the viewport cull box so Classic orbs never pop out mid-screen.
 local burst_orb = new.kind {
     id = "deletion-orb",
     pool = "effect",
-    state = { dir = "u8", radius = "i32", ox = "i32", oy = "i32", oz = "i32", ticks = "u8" },
+    state = { angle = "u8", radius = "i32", spiral_done = "bool" },
     update = function(me: Object)
-        local s = me.state :: { dir: number, radius: number, ox: number, oy: number, oz: number, ticks: number }
+        local s = me.state :: { angle: number, radius: number, spiral_done: boolean }
         if me.lifecycle == "init" then
             me.sprite:load(ORB_SPRITE)
             me.sprite:set_animation(0)
             me.sprite.shadow = "with_sprite"
-            s.ox, s.oy, s.oz = me.pos.x, me.pos.y, me.pos.z
+            me.vel = me.pos
+            me.timer = 0
+            s.angle = (me.action % 8) * 32
             s.radius = 0
-            s.ticks = 0
-            me.visible = true
-            me:set_lifecycle("update")
+            s.spiral_done = false
+            -- Lifecycle-only transition preserves `me.action` (direction 0..7).
+            me.lifecycle = "update"
         end
-        s.ticks += 1
-        s.radius += 0x240
-        if s.ticks > 60 then
-            me:free()
-            return
-        end
-        local idx = (s.dir % 8) + 1
-        local dx = (COS8[idx] * s.radius)
-        local dz = (SIN8[idx] * s.radius)
-        me.pos = Vec3.new(s.ox + dx, s.oy, s.oz + dz)
-        me.visible = (s.ticks % 2) == 1
+        me.timer += 1
         me.sprite:step()
+        if not s.spiral_done then
+            local px = math.floor(me.pos.x / 65536)
+            if px < -184 or px > 183 then
+                s.spiral_done = true
+                me.visible = false
+            else
+                -- Match ROM Eff[0x0D] checkerboard blink (`lsr r1, #6` then `eor #2`):
+                -- odd directions visible on odd ticks, even directions visible on even ticks.
+                me.visible = ((me.timer + me.action) % 2) == 0
+                local sin_v = SINE[s.angle + 1]
+                local cos_v = SINE[s.angle + 65]
+                local dx = math.floor((sin_v * s.radius) / 256) * 256
+                local dz = math.floor((-cos_v * s.radius) / 256) * 256
+                me.pos = Vec3.new(me.vel.x + dx, me.vel.y, me.vel.z + dz)
+                s.radius += 0x240
+                s.angle = (s.angle + 1) % 256
+            end
+        else
+            me.visible = false
+        end
+        if s.spiral_done then
+            local dir = (me.action % 8) + 1
+            local c_radius = (me.timer - 1) * 0x240
+            local c_dx = math.floor((CLASSIC_SIN8[dir] * c_radius) / 256) * 256
+            local c_dz = math.floor((CLASSIC_NEG_COS8[dir] * c_radius) / 256) * 256
+            local c_px = math.floor((me.vel.x + c_dx) / 65536)
+            local c_py = math.floor(me.vel.y / 65536) - math.floor((me.vel.z + c_dz) / 65536)
+            if c_px < -184 or c_px > 184 or c_py < -112 or c_py > 112 or me.timer > 140 then
+                me:free()
+            end
+        end
     end,
 }
 
@@ -95,14 +129,13 @@ local function flash(me: Object)
     if t > 0 then
         return
     end
-    -- OV0 0x0206E17E..0x0206E1A2: hide navi, spawn 8 radial Eff[0x0D] orbs, wait 60 ticks.
+    -- OV0 0x0206E17E..0x0206E1A2: hide navi, spawn 8 spiraling Eff[0x0D] orbs, wait 60 ticks.
     me.visible = false
     for d = 0, 7 do
         local orb = battle.spawn(burst_orb, me.pos)
         if orb then
             orb.alliance = me.alliance
-            local os = orb.state :: { dir: number }
-            os.dir = d
+            orb:set_action(d)
         end
     end
     me.timer = 60

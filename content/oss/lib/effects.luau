@@ -10,7 +10,7 @@ local CANNON = asset.sprite("cannon")
 local MAX_MODE = asset.sprite("max-mode")
 
 return {
-    deletion = new.effect { id = "deletion", sprite = DELETION, anim = 0, palette = 0, steps = 20 },
+    deletion = new.effect { id = "deletion", sprite = DELETION, anim = 0, palette = 0, steps = 17 },
     heal = new.effect { id = "heal", sprite = HEAL, anim = 0, palette = 0, steps = 12 },
     small_puff = new.effect { id = "small-puff", sprite = PUFF, anim = 0, palette = 0, steps = 12 },
     cut_in_flash = new.effect { id = "cut-in-flash", sprite = asset.sprite("cut-in-flash"), anim = 0, palette = 0, steps = 30 },

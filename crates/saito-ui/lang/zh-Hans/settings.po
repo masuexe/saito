@@ -109,6 +109,20 @@ msgstr "恶洛克人手炮同步配色（EXE5）"
 msgid "Match EXE5 MegaMan's buster arm palette to his light/dark body (Normal, Sol Cross, and Bass Cross)."
 msgstr "在 EXE5 中使洛克人手炮颜色与本体善恶配色同步（含普通、太阳交错与佛鲁迪交错）。"
 
+msgid "Deletion firework (EXE1 / OSS)"
+msgstr "玩家击破烟花（EXE1 / OSS）"
+
+msgid "Use the original ROM spiral burst or Classic Mega Man straight radial orbs when a player is deleted (visual only)."
+msgstr "玩家被击破时使用原版螺旋烟花，或改为仿元祖洛克人风格的直线放射光球（仅视觉效果，不影响联机）。"
+
+msgctxt "deletion firework"
+msgid "Original"
+msgstr "原版"
+
+msgctxt "deletion firework"
+msgid "Classic"
+msgstr "元祖"
+
 msgid "HUD & Custom style (EXE3)"
 msgstr "HUD 与改装画面风格（EXE3）"
 

@@ -108,6 +108,20 @@ msgstr "悪ロックマンのバスター配色同期（EXE5）"
 msgid "Match EXE5 MegaMan's buster arm palette to his light/dark body (Normal, Sol Cross, and Bass Cross)."
 msgstr "EXE5のロックマンのバスター色を本体の善悪カラーに同期します（通常・ソルクロス・フォルテクロス対応）。"
 
+msgid "Deletion firework (EXE1 / OSS)"
+msgstr "デリート演出（EXE1 / OSS）"
+
+msgid "Use the original ROM spiral burst or Classic Mega Man straight radial orbs when a player is deleted (visual only)."
+msgstr "プレイヤーデリート時の光球を原作の渦巻き軌道にするか、初代ロックマン風の直線放射にするかを選びます（表示のみ）。"
+
+msgctxt "deletion firework"
+msgid "Original"
+msgstr "原作"
+
+msgctxt "deletion firework"
+msgid "Classic"
+msgstr "初代風"
+
 msgid "HUD & Custom style (EXE3)"
 msgstr "HUD・カスタム画面スタイル（EXE3）"
 

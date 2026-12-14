@@ -109,6 +109,20 @@ msgstr "다크 록맨 버스터 색상 동기화 (EXE5)"
 msgid "Match EXE5 MegaMan's buster arm palette to his light/dark body (Normal, Sol Cross, and Bass Cross)."
 msgstr "EXE5 록맨의 버스터 색상을 본체의 선악 색상과 맞춥니다 (일반, 솔 크로스, 포르테 크로스 지원)."
 
+msgid "Deletion firework (EXE1 / OSS)"
+msgstr "플레이어 삭제 폭죽 (EXE1 / OSS)"
+
+msgid "Use the original ROM spiral burst or Classic Mega Man straight radial orbs when a player is deleted (visual only)."
+msgstr "플레이어 삭제 시 원작의 나선 궤도 대신 클래식 록맨풍 직선 방사 광구 연출을 사용합니다(시각 효과 전용)."
+
+msgctxt "deletion firework"
+msgid "Original"
+msgstr "원작"
+
+msgctxt "deletion firework"
+msgid "Classic"
+msgstr "클래식"
+
 msgid "HUD & Custom style (EXE3)"
 msgstr "HUD 및 커스텀 화면 스타일 (EXE3)"
 

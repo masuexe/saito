@@ -1,21 +1,91 @@
 --!strict
--- EXE1 player navi deletion action (`roles.actions.deletion`).
+-- EXE1 player navi deletion action (`roles.actions.deletion`, `AREE 0x08056840..0x080568C4`).
 
-local anims = require("../lib/anims")
+local math_tbl = require("./math")
 local navi_status = require("@exelib/navi_status")
 
 local deletion = {}
 
-local DELETED_SOUND = asset.sound("deleted")
+local SINE = math_tbl.sine
+-- AREE 0x080566A0..0x080566A2: MegaMan deletion plays SFX 0x73 (115), not virus deletion 0x70 (112).
+local DELETED_SOUND = asset.sound("navi-deleted")
+local ORB_SPRITE = asset.sprite("deletion-orb")
+-- AREE 0x0805685E..0x08056868: Eff00[0x15] (`00-e2`) with r4 = 0x000F_0015 (15-tick duration).
 local EXPLOSION = new.effect {
     id = "deletion-effect",
-    sprite = asset.sprite("deletion"),
+    sprite = asset.sprite("player-deletion"),
     anim = 0,
     palette = 0,
-    steps = 22,
+    steps = 15,
 }
 
-local START, EXPLODE, WAIT, FADE = 0x0, 0x4, 0x8, 0xC
+local CLASSIC_SIN8 = { 0, 181, 256, 181, 0, -181, -256, -181 }
+local CLASSIC_NEG_COS8 = { -256, -181, 0, 181, 256, 181, 0, -181 }
+
+-- Eff[0x0D] (`AREE 0x0807CCA8..0x0807CD40`):
+-- 8 orbs spawned at angles 0x00, 0x20, ..., 0xE0 (step 32 = 45 deg).
+-- Radius grows by `0x240` (2.25 px/f in 8.8 fixed point), angle increments by +1/tick
+-- (counter-clockwise spiral via PolarToXY `AREE 0x08000D44`), with alternating checkerboard
+-- blink between even/odd directions, hidden once IsSpriteInViewX(64) fails (`-184..183`).
+-- Spawn origin is kept in `me.vel`, initial direction (0..7) in `me.action`, and 1-based
+-- tick count in `me.timer` so the renderer can optionally present Classic straight-radial mode;
+-- the effect stays allocated (invisible in Original mode) until Classic's straight trajectory
+-- also leaves the viewport cull box so Classic orbs never pop out mid-screen.
+local burst_orb = new.kind {
+    id = "deletion-orb",
+    pool = "effect",
+    state = { angle = "u8", radius = "i32", spiral_done = "bool" },
+    update = function(me: Object)
+        local s = me.state :: { angle: number, radius: number, spiral_done: boolean }
+        if me.lifecycle == "init" then
+            me.sprite:load(ORB_SPRITE)
+            me.sprite:set_animation(0)
+            me.sprite.shadow = "with_sprite"
+            me.vel = me.pos
+            me.timer = 0
+            s.angle = (me.action % 8) * 32
+            s.radius = 0
+            s.spiral_done = false
+            -- Lifecycle-only transition preserves `me.action` (direction 0..7).
+            me.lifecycle = "update"
+        end
+        me.timer += 1
+        me.sprite:step()
+        if not s.spiral_done then
+            local px = math.floor(me.pos.x / 65536)
+            if px < -184 or px > 183 then
+                s.spiral_done = true
+                me.visible = false
+            else
+                -- Match ROM Eff[0x0D] checkerboard blink (`lsr r1, #6` then `eor #2`):
+                -- odd directions visible on odd ticks, even directions visible on even ticks.
+                me.visible = ((me.timer + me.action) % 2) == 0
+                local sin_v = SINE[s.angle + 1]
+                local cos_v = SINE[s.angle + 65]
+                local dx = math.floor((sin_v * s.radius) / 256) * 256
+                local dz = math.floor((-cos_v * s.radius) / 256) * 256
+                me.pos = Vec3.new(me.vel.x + dx, me.vel.y, me.vel.z + dz)
+                s.radius += 0x240
+                s.angle = (s.angle + 1) % 256
+            end
+        else
+            me.visible = false
+        end
+        if s.spiral_done then
+            local dir = (me.action % 8) + 1
+            local c_radius = (me.timer - 1) * 0x240
+            local c_dx = math.floor((CLASSIC_SIN8[dir] * c_radius) / 256) * 256
+            local c_dz = math.floor((CLASSIC_NEG_COS8[dir] * c_radius) / 256) * 256
+            local c_px = math.floor((me.vel.x + c_dx) / 65536)
+            local c_py = math.floor(me.vel.y / 65536) - math.floor((me.vel.z + c_dz) / 65536)
+            if c_px < -184 or c_px > 184 or c_py < -112 or c_py > 112 or me.timer > 140 then
+                me:free()
+            end
+        end
+    end,
+}
+
+local START, EXPLODE, FLASH, WAIT_HIDDEN = 0x0, 0x4, 0x8, 0xC
 
 local function go(me: Object, phase: number)
     me.phase, me.phase_init = phase, 0
@@ -30,7 +100,8 @@ local function start(me: Object)
     me:set_status("submerged", false)
     navi_status.reset_charge(me)
     me.chip = nil
-    me.anim = anims.reaction(me)
+    -- AREE 0x08056850: static anim 0 during deletion.
+    me.anim = 0
     me:unreserve_panel(me.future_panel_x, me.future_panel_y)
     me.barrier_visual = nil
     me.collision.barrier = "none"
@@ -46,37 +117,44 @@ local function explode(me: Object)
     me.full_synchro_aura = nil
     battle.play_sound(DELETED_SOUND)
     battle.effect(me.pos, EXPLOSION)
-    me.timer = 21
-    go(me, WAIT)
+    -- AREE 0x0805686E: 22-tick white flash while Eff00[0x15] (`00-e2`) plays.
+    me.timer = 22
+    go(me, FLASH)
 end
 
-local function wait(me: Object)
+local function flash(me: Object)
+    me.sprite.white = true
     local t = me.timer - 1
     me.timer = t
-    if t == 0 then
-        go(me, FADE)
-    end
-end
-
-local function fade(me: Object)
-    local t = me.timer + 1
-    me.timer = t
-    local sprite = me.sprite
-    if t ~= 32 then
-        local half = bit32.rshift(t, 1)
-        sprite.mosaic = if half ~= 0 then half else nil
-        sprite.alpha = 16 - half
+    if t > 0 then
         return
     end
-    sprite.mosaic = nil
-    sprite.alpha = nil
+    -- AREE 0x08056886..0x080568AA: hide navi, spawn 8 spiraling Eff[0x0D] orbs, wait 60 ticks.
+    me.visible = false
+    for d = 0, 7 do
+        local orb = battle.spawn(burst_orb, me.pos)
+        if orb then
+            orb.alliance = me.alliance
+            orb:set_action(d)
+        end
+    end
+    me.timer = 60
+    go(me, WAIT_HIDDEN)
+end
+
+local function wait_hidden(me: Object)
+    me.visible = false
+    local t = me.timer - 1
+    me.timer = t
+    if t > 0 then
+        return
+    end
     local side = me.alliance
     local carry = battle.damage_carry(side)
     if carry.target == me then
         carry.target = nil
         battle.set_damage_carry(side, carry)
     end
-    me.visible = false
     me:set_lifecycle("destroy")
 end
 
@@ -85,16 +163,17 @@ deletion.effect = EXPLOSION
 deletion.action = new.action {
     id = "deletion",
     update = function(me: Object)
-        me.sprite.white = true
         local phase = me.phase
         if phase == START then
+            me.sprite.white = true
             start(me)
         elseif phase == EXPLODE then
+            me.sprite.white = true
             explode(me)
-        elseif phase == WAIT then
-            wait(me)
-        elseif phase == FADE then
-            fade(me)
+        elseif phase == FLASH then
+            flash(me)
+        elseif phase == WAIT_HIDDEN then
+            wait_hidden(me)
         else
             error(string.format("deletion phase %#x out of range", phase))
         end
