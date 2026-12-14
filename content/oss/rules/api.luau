@@ -6,6 +6,7 @@ local api = {}
 export type PaQueue = { chips: { Chip } }
 
 export type BattleSideState = {
+    steal_turns: number,
     gauge_speed: number,
     summon: Object?,
     stealth: number,
@@ -23,6 +24,7 @@ export type BattleSideState = {
 }
 
 api.STATE = {
+    steal_turns = "u8",
     gauge_speed = "u8",
     summon = "object",
     stealth = "u8",

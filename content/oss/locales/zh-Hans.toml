@@ -288,7 +288,7 @@ description = "恢复300点HP"
 [chips.steal]
 name = "区域窃取"
 long_name = "区域窃取"
-description = "永久夺取敌方最左一列"
+description = "夺取敌方最前一列，持续3回合"
 
 [chips.escape]
 name = "逃脱"
