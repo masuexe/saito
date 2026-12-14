@@ -154,6 +154,12 @@ impl Downloads {
     }
 }
 
+/// Display order shared by the practice pickers and the music library.
+pub(crate) fn media_order(game: &str) -> usize {
+    const GAMES: [&str; 9] = ["exe1", "exe2", "exe3", "exe4", "exe45", "exegp", "exe5", "exe6", "oss"];
+    GAMES.iter().position(|&id| id == game).unwrap_or(GAMES.len())
+}
+
 /// The two optional JP images have distinct file pickers and fallback paths.
 #[derive(Clone, Copy)]
 pub(crate) struct ExtraGba {
@@ -667,11 +673,6 @@ impl Games {
     /// Optional audio-only GBA sound bank (e.g. `"exe1"`, `"exe2"`) extracted from `RomSource`, if present.
     pub fn extra_sound(&self, id: &str) -> Option<&Arc<saito_audio::m4a::SoundBank>> {
         self.extra_sound.get(id)
-    }
-
-    /// Number of optional audio-only sound banks currently loaded (used to refresh the Music Library when ready).
-    pub fn extra_sound_count(&self) -> usize {
-        self.extra_sound.len()
     }
 
     /// Record audio-only sound banks extracted on a background thread.
@@ -1808,7 +1809,7 @@ mod tests {
             assert_eq!(saved, picked);
             settings.insert(title.code.to_string(), saved);
         }
-        assert_eq!(games.extra_sound_count(), 2);
+        assert_eq!(games.extra_sound.len(), 2);
         assert!(games.list[0].reload_pending);
         assert_eq!(games.list.len(), 1);
         let before = games.rom_source().cloned();
@@ -2214,6 +2215,72 @@ mod tests {
         assert!(matches!(games.list[1].state, State::NotLoaded));
     }
 
+    fn load_for_practice(games: &mut Games, id: &str) {
+        let content = crate::contents::dir(id).unwrap();
+        let recipe = games.recipe_of(id, &read(id).unwrap()).unwrap();
+        games.list.push(Entry { recipe: Some(recipe), content, ..Entry::of(id, State::NotLoaded) });
+        let loaded = game::load(id, &games.options(id, None)).unwrap_or_else(|e| panic!("{e}"));
+        games.step(id, Step::Done(Ok(Box::new((loaded, None)))));
+    }
+
+    #[test]
+    #[ignore = "requires EXE6 in SAITO_ROMS, SAITO_EXE45_ROM and SAITO_EXEGP_ROM"]
+    fn extra_gba_practice_uses_both_imports_with_exe6() {
+        use crate::music::{self, Music};
+        use saito_audio::{BankId, BattleAudio, SoundCue};
+
+        let mut games = Games::of(Vec::new());
+        games.configure_extra_gba(&BTreeMap::new());
+        games.source = games.look();
+        load_for_practice(&mut games, "exe6");
+        let ready = games.read("exe6").unwrap();
+        let backgrounds = crate::screens::practice::background_list(&ready, "exe6");
+        let graphics = ready.loaded.graphics.game_graphics();
+        for (game, count) in [("exe45", 7), ("exegp", 3)] {
+            let prefix = format!("{game}:");
+            assert_eq!(backgrounds.iter().filter(|b| b.starts_with(&prefix)).count(), count);
+            for spec in saito_extract::extra_backgrounds(game) {
+                let key = format!("{game}:{}", spec.key);
+                assert!(backgrounds.contains(&key), "{key}");
+                let id = ready.content().background_handle(game, spec.key).unwrap();
+                graphics.wait_backgrounds(ready.content(), [id]);
+                assert!(saito_render::still::background(&graphics, ready.content(), id, 120, 80).is_some(), "{key}");
+            }
+
+            // The library and practice menu may already be open when the bank arrives.
+            let bank = saito_extract::extract_extra_bgm_bank(games.source.as_ref().unwrap(), game).unwrap();
+            games.set_extra_sound(vec![(game.into(), Arc::new(bank))]);
+        }
+        let catalog = music::catalog(&games);
+        let defaults = music::offered_for_practice(&games, &[]);
+        assert!(catalog.iter().map(|t| media_order(&t.game)).is_sorted());
+        let favorites: Vec<_> = catalog.iter().filter(|t| matches!(t.game.as_str(), "exe45" | "exegp")).map(|t| t.key.clone()).collect();
+        let offered = music::offered_for_practice(&games, &favorites);
+        assert_eq!(music::available_favorites(&games, &favorites).len(), 54);
+        for (game, count) in [("exe45", 39), ("exegp", 16)] {
+            let entries: Vec<_> = catalog.iter().filter(|t| t.game == game).collect();
+            assert_eq!(entries.len(), count);
+            assert_eq!(entries.iter().filter(|t| t.is_battle_theme).count(), 3);
+            for entry in entries {
+                let picked = Music::Theme { game: game.into(), song: entry.song.clone() };
+                assert_eq!(defaults.contains(&picked), entry.is_battle_theme);
+                assert_eq!(offered.contains(&picked), entry.looping);
+                if entry.is_battle_theme {
+                    let (banks, songs) = music::sound(&games, &ready, &picked).unwrap();
+                    let mut audio = BattleAudio::with_banks(banks, songs);
+                    audio.handle(&[SoundCue::Music(ready.content().defs.roles().link_battle_music(true))]);
+                    let mut samples = Vec::new();
+                    for _ in 0..90 {
+                        audio.tick(&mut samples);
+                    }
+                    let expected = saito_extract::gba_bgm_track(game, &entry.song).unwrap().song_id;
+                    assert_eq!(audio.playing_music_of(BankId(1)), Some(expected), "{}", entry.key);
+                    assert!(samples.iter().flatten().any(|s| s.abs() > 0.001), "{}", entry.key);
+                }
+            }
+        }
+    }
+
     #[test]
     #[ignore = "requires SAITO_ROMS with OSS and EXE6, and SAITO_ENABLE_OSS"]
     fn oss_practice_draws_exe6_backgrounds_and_plays_their_music() {
@@ -2222,14 +2289,7 @@ mod tests {
 
         let mut games = Games::of(Vec::new());
         games.source = Some(RomSource::from_env().unwrap());
-        let load = |games: &mut Games, id: &str| {
-            let content = crate::contents::dir(id).unwrap();
-            let recipe = games.recipe_of(id, &read(id).unwrap()).unwrap();
-            games.list.push(Entry { recipe: Some(recipe), content, ..Entry::of(id, State::NotLoaded) });
-            let loaded = game::load(id, &games.options(id, None)).unwrap_or_else(|e| panic!("{e}"));
-            games.step(id, Step::Done(Ok(Box::new((loaded, None)))));
-        };
-        load(&mut games, "oss");
+        load_for_practice(&mut games, "oss");
         let oss = games.read("oss").unwrap();
         let backgrounds = crate::screens::practice::background_list(&oss, "oss");
         assert!(backgrounds.iter().any(|key| key == "exe6:graveyard"));
@@ -2247,7 +2307,7 @@ mod tests {
         audio.tick(&mut Vec::new());
         assert!(audio.playing_music_of(BankId(0)).is_some());
 
-        load(&mut games, "exe6");
+        load_for_practice(&mut games, "exe6");
         assert_ne!(games.music_revision, revision);
         let exe6 = games.read("exe6").unwrap();
         let check_song = |audio: &mut BattleAudio, song: &str| {

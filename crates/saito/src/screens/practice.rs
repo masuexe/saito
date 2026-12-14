@@ -1704,7 +1704,7 @@ impl Places {
             }
         }
         let mut backgrounds: Vec<String> = saito_match::ids::pool_backgrounds(content).into_iter().map(str::to_string).collect();
-        backgrounds.sort_by_cached_key(|b| pool_background(content, game, b).map(|(of, name)| (of.to_string(), natural(name))));
+        backgrounds.sort_by_cached_key(|b| pool_background(content, game, b).map(|(of, name)| (crate::games::media_order(of), natural(name))));
         Places { arenas, arena_weights, backgrounds }
     }
 
@@ -1944,6 +1944,8 @@ fn picks(listed: &[builds::shelf::Shelved]) -> Vec<Pick> {
 /// the visit ([`Practice::start_own`]); EXIT or Back goes back to the editor ([`go_back`]).
 #[derive(Default)]
 pub struct Practice {
+    /// The music picker keeps its row identities through asynchronous ROM loads.
+    music_choices: Vec<crate::music::Music>,
     /// `SAITO_PRACTICE` was answered.
     started: bool,
     /// Builds' editor is being opened from the menu (its EDIT), whose Back comes back: leaving for it
@@ -2061,7 +2063,7 @@ impl Practice {
                 let pictures: Vec<_> = session.panel_styles.iter().map(|s| s.picture.clone()).collect();
                 shell.pick_grid("menu.rows.option", index, names, session.panel_style, ModelRc::new(VecModel::from(pictures)));
             }
-            Some(PracticeOption::Music) => crate::music::open(shell, "menu.rows.option", index),
+            Some(PracticeOption::Music) => self.music_choices = crate::music::open(shell, "menu.rows.option", index),
             Some(PracticeOption::FavoriteCombo) => {
                 let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
                 if favs.is_empty() {
@@ -2179,7 +2181,11 @@ impl Practice {
         if option == Some(PracticeOption::Music) {
             match change {
                 Change::By(by) => crate::music::step(shell, by),
-                Change::To(at) => crate::music::choose(shell, at as i32),
+                Change::To(at) => {
+                    if let Some(music) = self.music_choices.get(at) {
+                        shell.set_battle_music(music);
+                    }
+                }
             }
             crate::music::retheme(shell);
             session.music = crate::music::shown(shell);

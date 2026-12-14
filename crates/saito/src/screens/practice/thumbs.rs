@@ -116,18 +116,17 @@ impl Thumbs {
         others: &saito_render::graphics::OtherBackgrounds,
         now: bool,
     ) {
-        if self.making.contains_key(game) {
-            return;
-        }
         let places = Places::available(content, game, others);
         let keys: Vec<BackgroundKey> = places.backgrounds.iter().map(|b| background_key(content, game, b)).collect();
-        let wanted: Vec<(usize, BackgroundKey)> = keys.iter().cloned().enumerate().filter(|(_, k)| !self.backgrounds.contains_key(k)).collect();
-        let arenas_done = self.arenas.get(game).is_some_and(|a| a.len() == places.arenas.len() && a.iter().all(Option::is_some));
-        let keys_unchanged = self.keys.get(game).is_some_and(|prev| prev == &keys);
-        self.keys.insert(game.to_string(), keys);
-        if arenas_done && wanted.is_empty() && keys_unchanged {
+        if self.keys.get(game) == Some(&keys) && self.making.contains_key(game) {
             return;
         }
+        // Importing or clearing a ROM can change the grid while a previous worker is still drawing.
+        // Drop its receiver so subsequent cells use the current list, even if all images are cached.
+        self.making.remove(game);
+        let wanted: Vec<(usize, BackgroundKey)> = keys.iter().cloned().enumerate().filter(|(_, k)| !self.backgrounds.contains_key(k)).collect();
+        let arenas_done = self.arenas.get(game).is_some_and(|a| a.len() == places.arenas.len() && a.iter().all(Option::is_some));
+        self.keys.insert(game.to_string(), keys);
         if !arenas_done {
             self.arenas.insert(game.to_string(), vec![None; places.arenas.len()]);
         }
@@ -345,6 +344,23 @@ fn crop(argb: &[u32], top: usize) -> Pixels {
 mod tests {
     use super::*;
     use saito_battle::content::Place;
+
+    #[test]
+    fn extra_gba_grid_replaces_in_flight_list_after_removal() {
+        let content = saito_match::testing::exe6_content();
+        let graphics = saito_frontend::testing::graphics(&content, 0x7fff);
+        let places = Places::available(&content, "exe6", &graphics.others);
+        let keys: Vec<_> = places.backgrounds.iter().map(|b| background_key(&content, "exe6", b)).collect();
+        let mut thumbs = Thumbs::default();
+        thumbs.arenas.insert("exe6".into(), vec![Some(Image::default()); places.arenas.len()]);
+        thumbs.backgrounds.extend(keys.iter().cloned().map(|key| (key, Image::default())));
+        thumbs.keys.insert("exe6".into(), vec![("exe45".into(), "removed".into())]);
+        let (sender, receiver) = std::sync::mpsc::channel();
+        thumbs.making.insert("exe6".into(), receiver);
+        thumbs.want("exe6", &content, &graphics, &graphics.others, false);
+        assert_eq!(thumbs.keys["exe6"], keys);
+        assert!(sender.send(Made::Done).is_err());
+    }
 
     /// An arena that places objects as its round starts has them in its picture, each on its panel (EXE6's cubes,
     /// ice and statues, EXE5's cubes and Guardians, EXE4's flags and gears, and the boulders of each), beside the

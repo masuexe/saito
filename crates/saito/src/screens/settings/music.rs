@@ -1,6 +1,6 @@
 //! Music library & favorites, Settings' Audio subscreen (`S-135`).
 //!
-//! Lists every BGM track across loaded games (EXE1, EXE2, EXE3, EXE4, EXE5, EXE5DS, EXE6, OSS), lets the player preview
+//! Lists BGM tracks from loaded games and optional ROMs, lets the player preview
 //! any track (including non-looping short jingles), star looping tracks for per-round battle
 //! rotation, and pin a custom main-menu BGM.
 
@@ -90,8 +90,8 @@ pub struct MusicLibrary {
     entries: Vec<CatalogEntry>,
     /// Last preview key seen on screen, so UI refreshes automatically when a short jingle finishes.
     last_preview: Option<String>,
-    /// Last count of optional audio-only sound banks (EXE1/EXE2) so the list refreshes once background extraction finishes.
-    last_extra_sound: usize,
+    /// Tracks both playable games and optional ROMs, including replacements.
+    music_revision: u64,
 }
 
 impl MusicLibrary {
@@ -205,16 +205,11 @@ impl MusicLibrary {
             self.filter = Filter::All;
         }
 
-        self.entries = all.iter().filter(|e| self.filter.matches(e, shell)).cloned().collect();
-        if self.entries.is_empty() {
-            self.chosen = 0;
-        } else {
-            self.chosen = self.chosen.min(self.entries.len() - 1);
-        }
+        let entries = all.iter().filter(|e| self.filter.matches(e, shell)).cloned().collect();
+        self.update_entries(entries, shell.games.music_revision);
 
         let preview_key = shell.sound.preview_key().map(str::to_string);
         self.last_preview = preview_key.clone();
-        self.last_extra_sound = shell.games.extra_sound_count();
         let target_games = Self::menu_target_games(shell);
         let target_game = self.resolved_menu_target(shell);
         let split_menu = shell.settings.split_menu_bgm;
@@ -356,6 +351,18 @@ impl MusicLibrary {
             view.set_selected_playing(false);
             view.set_selected_bound_bg(Default::default());
         }
+    }
+
+    fn update_entries(&mut self, entries: Vec<CatalogEntry>, revision: u64) {
+        if self.music_revision != revision {
+            self.music_revision = revision;
+            // Earlier albums can arrive while a track is selected or previewing.
+            if let Some(previous) = self.entries.get(self.chosen) {
+                self.chosen = entries.iter().position(|e| e.key == previous.key).unwrap_or(0);
+            }
+        }
+        self.chosen = self.chosen.min(entries.len().saturating_sub(1));
+        self.entries = entries;
     }
 
     fn toggle_play_at(&mut self, shell: &mut Shell, index: usize) {
@@ -836,10 +843,49 @@ impl MusicLibrary {
             return;
         }
         crate::screens::practice::poll_background_thumbs(shell);
-        if self.last_preview.as_deref() != shell.sound.preview_key()
-            || self.last_extra_sound != shell.games.extra_sound_count()
-        {
+        if self.music_revision != shell.games.music_revision {
+            let focus = shell.nav.focused().cloned();
+            let tab = focus.as_ref().filter(|k| k.id == "music.tab").and_then(|k| self.filters.get(k.index as usize)).copied();
+            self.show(shell);
+            if let Some(key) = focus {
+                match key.id.as_str() {
+                    "music.list" | "music.star" if !self.entries.is_empty() => shell.nav.focus(&key.id, self.chosen as i32),
+                    "music.tab" | "music.list" | "music.star" => {
+                        let index = tab.and_then(|old| self.filters.iter().position(|&f| f == old));
+                        shell.nav.focus("music.tab", index.map_or_else(|| self.filter_index(), |i| i as i32));
+                    }
+                    _ => {}
+                }
+            }
+        } else if self.last_preview.as_deref() != shell.sound.preview_key() {
             self.show(shell);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extra_gba_refresh_keeps_the_selected_track_when_albums_change() {
+        let track = |game: &str| CatalogEntry {
+            key: music::track_key(game, "title-screen"),
+            game: game.into(),
+            song: "title-screen".into(),
+            is_ds: false,
+            looping: game != "exegp",
+            is_battle_theme: false,
+        };
+        let mut library = MusicLibrary::default();
+        library.update_entries(vec![track("exe6")], 1);
+        library.update_entries(vec![track("exe45"), track("exe6")], 2);
+        assert_eq!(library.chosen, 1);
+        library.update_entries(vec![track("exe45"), track("exegp"), track("exe6")], 3);
+        assert_eq!(library.chosen, 2);
+        library.update_entries(vec![track("exegp"), track("exe6")], 4);
+        assert_eq!(library.entries[library.chosen].game, "exe6");
+        library.update_entries(vec![], 5);
+        assert_eq!(library.chosen, 0);
     }
 }

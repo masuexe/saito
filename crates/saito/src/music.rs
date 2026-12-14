@@ -54,9 +54,7 @@ pub enum Music {
     Theme { game: String, song: String },
 }
 
-/// What a list of the battle's music offers: the backgrounds' first, then any loaded audio-only Vol. 1
-/// games' battle themes (EXE1/EXE2), then the themes of each game whose parts are read (`Games::read`),
-/// the games in the app's order and each game's in its own. A game whose pack isn't there offers none.
+/// Follow background first, then each available game's battle themes in library order.
 pub fn offered(games: &Games) -> Vec<Music> {
     let mut out = vec![Music::Background];
     for &(game, _) in saito_extract::EXTRA_BGM_GAMES {
@@ -78,6 +76,10 @@ pub fn offered(games: &Games) -> Vec<Music> {
             out.push(Music::Theme { game: g.id.clone(), song: song.to_string() });
         }
     }
+    out.sort_by_key(|m| match m {
+        Music::Theme { game, .. } => Some(crate::games::media_order(game)),
+        Music::Background | Music::Favorites => None,
+    });
     out
 }
 
@@ -275,9 +277,7 @@ fn resolve_extra_theme(games: &Games, game: &str, song: &str) -> Option<saito_au
     looping.then_some(theme)
 }
 
-/// Complete BGM catalog across every loaded game (optional audio-only EXE1/EXE2 first when
-/// present, followed by loaded playable games in app order; EXE5 GBA tracks followed by
-/// EXE5DS tracks when an EXE5DS ROM is attached).
+/// Complete BGM catalog in tab order, preserving each game's own track order.
 pub fn catalog(games: &Games) -> Vec<CatalogEntry> {
     let mut out = Vec::new();
     for &(game, _) in saito_extract::EXTRA_BGM_GAMES {
@@ -313,6 +313,7 @@ pub fn catalog(games: &Games) -> Vec<CatalogEntry> {
             });
         }
     }
+    out.sort_by_key(|entry| crate::games::media_order(&entry.game));
     out
 }
 
@@ -472,13 +473,14 @@ pub fn shown(shell: &Shell) -> String {
     name_with_favorites(&offered[at], &own_words(shell), &fav_words(shell))
 }
 
-/// Open the select's list under its control `id`, `index` (the screen hears the choice as `choose`).
-pub fn open(shell: &mut Shell, id: &str, index: i32) {
+/// Return the exact choices shown, since other ROMs can finish loading while the picker is open.
+pub fn open(shell: &mut Shell, id: &str, index: i32) -> Vec<Music> {
     let (offered, at) = list(shell);
     let own = own_words(shell);
     let fav = fav_words(shell);
     let names = offered.iter().map(|m| name_with_favorites(m, &own, &fav)).collect();
     shell.pick(id, index, names, at);
+    offered
 }
 
 /// Step the pick through the list by `by`, around from its end.
@@ -486,14 +488,6 @@ pub fn step(shell: &mut Shell, by: i32) {
     let (offered, at) = list(shell);
     let next = (at as i32 + by).rem_euclid(offered.len() as i32) as usize;
     shell.set_battle_music(&offered[next]);
-}
-
-/// The list's choice `choice` is the pick.
-pub fn choose(shell: &mut Shell, choice: i32) {
-    let (offered, _) = list(shell);
-    if let Some(music) = offered.get(choice.max(0) as usize) {
-        shell.set_battle_music(music);
-    }
 }
 
 /// Play the pick in the battle the shell runs from now on, in place of the music it had (the user: "also you
