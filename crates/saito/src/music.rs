@@ -483,6 +483,26 @@ pub fn open(shell: &mut Shell, id: &str, index: i32) -> Vec<Music> {
     offered
 }
 
+/// The random row precedes these exact favorites in both Practice and the stage editor.
+pub fn open_favorites(shell: &mut Shell, id: &str, index: i32, random: String) -> Vec<(String, String)> {
+    let favorites = available_favorites(&shell.games, &shell.settings.favorite_music);
+    if favorites.is_empty() {
+        shell.sound.play(crate::sound::Cue::Refused);
+        return favorites;
+    }
+    let mut labels = vec![random];
+    for (game, song) in &favorites {
+        let track = track_full_name(game, song);
+        let key = track_key(game, song);
+        labels.push(match shell.settings.bound_background(&key).and_then(|c| c.split_once(':')) {
+            Some((g, n)) => format!("{track} · {}", crate::backgrounds::name(g, n)),
+            None => track,
+        });
+    }
+    shell.pick(id, index, labels, 0);
+    favorites
+}
+
 /// Step the pick through the list by `by`, around from its end.
 pub fn step(shell: &mut Shell, by: i32) {
     let (offered, at) = list(shell);

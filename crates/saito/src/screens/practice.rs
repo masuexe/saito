@@ -1406,6 +1406,7 @@ pub(crate) fn open_background_grid(shell: &mut Shell, id: &str, index: i32, game
 /// Open the background thumbnail grid picker with a custom label at index 0 (e.g. "None (Unbound)").
 pub(crate) fn open_background_grid_with_first(shell: &mut Shell, id: &str, index: i32, game: &str, at: usize, first_label: String) {
     let Some(ready) = shell.games.ready(game) else { return };
+    want_pictures(shell, game);
     let labels = Places::available(ready.content(), game, &ready.loaded.game.others).labels(ready.content())[BACKGROUND].clone();
     let names: Vec<String> = std::iter::once(first_label).chain(labels).collect();
     let pictures = shell.practice.thumbs.open(game, BACKGROUND, names.len());
@@ -1946,6 +1947,7 @@ fn picks(listed: &[builds::shelf::Shelved]) -> Vec<Pick> {
 pub struct Practice {
     /// The music picker keeps its row identities through asynchronous ROM loads.
     music_choices: Vec<crate::music::Music>,
+    favorite_choices: Vec<(String, String)>,
     /// `SAITO_PRACTICE` was answered.
     started: bool,
     /// Builds' editor is being opened from the menu (its EDIT), whose Back comes back: leaving for it
@@ -2065,23 +2067,8 @@ impl Practice {
             }
             Some(PracticeOption::Music) => self.music_choices = crate::music::open(shell, "menu.rows.option", index),
             Some(PracticeOption::FavoriteCombo) => {
-                let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
-                if favs.is_empty() {
-                    shell.sound.play(Cue::Refused);
-                    return;
-                }
-                let random_label = shell.ui().global::<PracticeView>().get_favorite_combo_random().to_string();
-                let mut labels = vec![random_label];
-                for (g, s) in &favs {
-                    let track = crate::music::track_full_name(g, s);
-                    let key = crate::music::track_key(g, s);
-                    let label = match shell.settings.bound_background(&key).and_then(|c| c.split_once(':')) {
-                        Some((bg_g, bg_n)) => format!("{track} · {}", crate::backgrounds::name(bg_g, bg_n)),
-                        None => track,
-                    };
-                    labels.push(label);
-                }
-                shell.pick("menu.rows.option", index, labels, 0);
+                let random = shell.ui().global::<PracticeView>().get_favorite_combo_random().to_string();
+                self.favorite_choices = crate::music::open_favorites(shell, "menu.rows.option", index, random);
             }
             Some(PracticeOption::CsProbFix) => open_cs_prob_dialog(shell),
             Some(PracticeOption::TournamentIntroColor) => crate::screens::settings::open_tournament_color_dialog(shell),
@@ -2130,7 +2117,10 @@ impl Practice {
         }
         // Favorite combo (`S-146`): apply a favorited track + its bound background combo directly.
         if option == Some(PracticeOption::FavoriteCombo) {
-            let favs = crate::music::available_favorites(&shell.games, &shell.settings.favorite_music);
+            let favs = match change {
+                Change::To(_) => std::mem::take(&mut self.favorite_choices),
+                Change::By(_) => crate::music::available_favorites(&shell.games, &shell.settings.favorite_music),
+            };
             if !favs.is_empty() {
                 let picked = match change {
                     Change::To(0) | Change::By(_) => {
