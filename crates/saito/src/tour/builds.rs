@@ -156,7 +156,7 @@ pub(super) fn overview(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn Fn
                 let view = ui.global::<PlayView>();
                 let mut sheet = view.get_sheet();
                 assert!(sheet.stats.row_count() >= 5, "missing build overview");
-                for (i, value) in ["1", "2", "5", "10"].iter().enumerate() {
+                for (i, value) in ["10", "2", "5", "10"].iter().enumerate() {
                     let mut stat = sheet.stats.row_data(i + 1).unwrap();
                     stat.value = (*value).into();
                     sheet.stats.set_row_data(i + 1, stat);
@@ -244,18 +244,15 @@ pub(super) fn overview(add: &mut dyn FnMut(u64, Step), shot: &dyn Fn(&mut dyn Fn
             assert!(shell.settings.ui_secondary_colors_by_game.is_empty());
             settings::choose_ui_color_dialog(shell, "ucolor.scope", 0, 0);
             assert_eq!(shell.settings.ui_secondary_color, "#254481");
-            settings::choose_ui_color_dialog(shell, "ucolor.tone", 0, 1);
-            settings::close_ui_color_dialog(shell);
-        }),
-    );
-    shot(add, "play-light", Pair::None);
-    add(
-        SETTLE,
-        Box::new(|_, app, _| {
-            let shell = &mut app.borrow_mut().shell;
-            settings::open_ui_color_dialog(shell);
-            settings::choose_ui_color_dialog(shell, "ucolor.tone", 0, 0);
-            settings::choose_ui_color_dialog(shell, "ucolor.role", 0, 1);
+            // A hidden tone selector must not be reachable through keyboard or direct actions.
+            if !crate::settings::UiSurfaceTone::LIGHT_ENABLED {
+                let saved = shell.settings.ui_surface_tone;
+                settings::choose_ui_color_dialog(shell, "ucolor.tone", 0, 1);
+                settings::activate_ui_color(shell, "ucolor.tone", 0);
+                settings::step_ui_color_dialog(shell, "ucolor.tone", 1);
+                assert_eq!(shell.settings.ui_surface_tone, saved);
+                assert!(!shell.settings.ui_color_config().light);
+            }
             settings::activate_ui_color(shell, "ucolor.reset", 0);
             settings::close_ui_color_dialog(shell);
         }),

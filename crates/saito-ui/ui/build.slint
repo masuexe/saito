@@ -1261,7 +1261,10 @@ export component BuildOverview inherits Rectangle {
     // stats' column's width on the wide sheet), a phone's as many as fit; rows 22 apart, and 4 after the last.
     property <int> form-fit: root.single ? max(1, floor((root.inner + 6px) / 38px)) : 6;
     property <int> form-rows: ceil(root.build.forms.length / root.form-fit);
-    property <length> forms-rows-height: root.form-rows == 0 ? 0px : root.form-rows * 22px + 4px;
+    // Balance the space between the Play header and Stats. Keep the full gap before a party row.
+    property <length> forms-inset: root.desktop ? 5px : 0px;
+    property <length> forms-rows-height: root.form-rows == 0 ? 0px
+        : root.form-rows * 22px + 4px + (root.build.party.length > 0 ? root.forms-inset : 0px);
     // The partners under the forms, and 4 after the last: then the forms and they take the room the forms took alone.
     property <length> forms-height: root.forms-rows-height + (root.build.party.length == 0 ? 0px : party.height + 4px);
     // The stats: on the narrow sheet two columns of four (the game's rules' own two to a row under them), on a
@@ -1409,7 +1412,7 @@ export component BuildOverview inherits Rectangle {
             // The forms: their faces, each with its version's mark under it.
             for form[i] in root.build.forms: Rectangle {
                 x: mod(i, root.form-fit) * 38px;
-                y: floor(i / root.form-fit) * 22px;
+                y: root.forms-inset + floor(i / root.form-fit) * 22px;
                 width: 32px;
                 height: 20px;
                 Image {
@@ -1511,7 +1514,8 @@ export component BuildOverview inherits Rectangle {
                 height: root.desktop ? root.stat-height : 16px;
                 overview: root.desktop;
                 hp: root.desktop && i == 0;
-                meter: root.desktop && i >= 1 && i <= 4;
+                // Only the three Buster stats have energy bars (Attack, Rapid, Charge).
+                meter: root.desktop && i >= 1 && i <= 3;
                 width: root.single ? root.inner : root.narrow ? root.inner / 2 - 8px : 240px;
                 narrow: root.narrow && !root.single;
                 label: stat.label != "" ? stat.label : root.narrow && !root.single ? root.narrow-labels[i] : root.stat-labels[i];

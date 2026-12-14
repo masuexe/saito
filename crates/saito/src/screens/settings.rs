@@ -619,6 +619,7 @@ pub fn sync_ui_color_view(shell: &Shell) {
     view.set_ui_color_secondary(editing_secondary(shell));
     view.set_ui_color_per_game(s.ui_color_per_game);
     view.set_ui_color_gen(gen_idx as i32);
+    view.set_ui_light_enabled(UiSurfaceTone::LIGHT_ENABLED);
     view.set_ui_color_tone(s.ui_surface_tone.as_index());
     view.set_ui_color_shift(s.ui_surface_shift.clamp(UI_SURFACE_SHIFT_MIN, UI_SURFACE_SHIFT_MAX) as i32);
 
@@ -666,7 +667,7 @@ pub fn sync_ui_color_view(shell: &Shell) {
         hex
     };
     let mut parts = vec![color_label];
-    if s.ui_surface_tone.is_light() {
+    if s.ui_surface_tone.light_active() {
         parts.push("Light".into());
     }
     if s.ui_surface_shift != 0 {
@@ -755,16 +756,7 @@ pub(crate) fn activate_ui_color(shell: &mut Shell, id: &str, index: i32) {
             shell.apply_ui_color_settings(preview_game.as_deref(), false);
             sync_ui_color_view(shell);
         }
-        "ucolor.tone" => {
-            shell.settings.ui_surface_tone = if shell.settings.ui_surface_tone.is_light() {
-                UiSurfaceTone::Dark
-            } else {
-                UiSurfaceTone::Light
-            };
-            let preview_game = ui_color_active_game(shell).map(str::to_string);
-            shell.apply_ui_color_settings(preview_game.as_deref(), true);
-            sync_ui_color_view(shell);
-        }
+        "ucolor.tone" => choose_ui_color_dialog(shell, id, 0, i32::from(!shell.settings.ui_surface_tone.is_light())),
         "ucolor.preset" => {
             if let Some(preset) = crate::themes::UI_COLOR_PRESETS.get(index.max(0) as usize) {
                 set_ui_color_target_spec(shell, preset.id.to_string());
@@ -821,7 +813,9 @@ pub(crate) fn activate_ui_color(shell: &mut Shell, id: &str, index: i32) {
         "ucolor.reset" => {
             set_ui_color_target_spec(shell, String::new());
             if !editing_secondary(shell) {
-                shell.settings.ui_surface_tone = UiSurfaceTone::Dark;
+                if UiSurfaceTone::LIGHT_ENABLED {
+                    shell.settings.ui_surface_tone = UiSurfaceTone::Dark;
+                }
                 shell.settings.ui_surface_shift = 0;
             }
             load_ui_dialog_hsv_from_current(shell);
@@ -858,7 +852,7 @@ pub(crate) fn choose_ui_color_dialog(shell: &mut Shell, id: &str, index: i32, ch
             shell.apply_ui_color_settings(preview_game.as_deref(), true);
             sync_ui_color_view(shell);
         }
-        "ucolor.tone" => {
+        "ucolor.tone" if UiSurfaceTone::LIGHT_ENABLED => {
             shell.settings.ui_surface_tone = UiSurfaceTone::from_index(choice);
             let preview_game = ui_color_active_game(shell).map(str::to_string);
             shell.apply_ui_color_settings(preview_game.as_deref(), true);
@@ -895,8 +889,7 @@ pub(crate) fn step_ui_color_dialog(shell: &mut Shell, id: &str, by: i32) {
         return;
     }
     match id {
-        "ucolor.role" | "ucolor.scope" => choose_ui_color_dialog(shell, id, 0, i32::from(by > 0)),
-        "ucolor.tone" => choose_ui_color_dialog(shell, id, 0, i32::from(by > 0)),
+        "ucolor.role" | "ucolor.scope" | "ucolor.tone" => choose_ui_color_dialog(shell, id, 0, i32::from(by > 0)),
         "ucolor.shift" => {
             let next = (shell.settings.ui_surface_shift as i32 + by * 2).clamp(UI_SURFACE_SHIFT_MIN as i32, UI_SURFACE_SHIFT_MAX as i32) as i8;
             shell.settings.ui_surface_shift = next;

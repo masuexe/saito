@@ -4,7 +4,7 @@
 
 import { Theme, Audit, Look, PatternKind, I18n } from "theme.slint";
 import { Nav, NavKind, Focusable } from "nav.slint";
-import { Cut, Fracture, Label, Note, Value, Mono, Bar, Button, ButtonKind, Stepper, Field, Chevron, ArrowLeft, ArrowRight, RowBack, RowTouch, ListView, ScrollPage, Pill, Reach } from "widgets.slint";
+import { Cut, Label, Note, Value, Mono, Bar, Button, ButtonKind, Stepper, Field, Chevron, ArrowLeft, ArrowRight, RowBack, RowTouch, ListView, ScrollPage, Pill, Reach } from "widgets.slint";
 import { Tween, Pulse, Shake } from "motion.slint";
 import { VersionTag } from "build.slint";
 
@@ -1571,14 +1571,14 @@ export component Header inherits Rectangle {
 // A key's cap. (With no text it is nothing, and takes no room: `visible` on a component's own root would copy
 // the component into every user.)
 component KeyCap inherits Rectangle {
-    in property <bool> fractured;
+    in property <bool> danger;
     in property <string> text;
     height: 22px;
-    width: root.text == "" ? 0px : max(22px, cap.preferred-width + 12px) + (root.fractured ? 11px : 0px);
+    width: root.text == "" ? 0px : max(22px, cap.preferred-width + 12px);
     Rectangle {
-        background: root.fractured ? #391d29 : root.text != "" ? Theme.raised : transparent;
+        background: root.danger ? #391d29 : root.text != "" ? Theme.raised : transparent;
         border-width: root.text == "" ? 0px : 1px;
-        border-color: root.fractured ? #c57670 : Theme.line;
+        border-color: root.danger ? #c57670 : Theme.line;
         border-radius: 2px;
     }
 
@@ -1587,16 +1587,13 @@ component KeyCap inherits Rectangle {
         y: parent.height - 2px;
         width: max(0px, parent.width - 2px);
         height: 1px;
-        background: root.fractured ? #c57670 : Theme.line;
-    }
-    if root.fractured: Fracture {
-        x: parent.width - self.width;
+        background: root.danger ? #c57670 : Theme.line;
     }
     cap := Text {
         x: 0;
-        width: parent.width - (root.fractured ? 11px : 0px);
+        width: parent.width;
         text: root.text;
-        color: root.fractured ? #ffdad1 : Theme.text;
+        color: root.danger ? #ffdad1 : Theme.text;
         font-family: Theme.mono;
         font-size: 11px;
         font-weight: 700;
@@ -1697,7 +1694,7 @@ export component HintView inherits Rectangle {
     }
 
     first := KeyCap {
-        fractured: Shell.screen == Screen.play && root.hint.key == "Del" && !Nav.pad && root.shown;
+        danger: Shell.screen == Screen.play && root.hint.key == "Del" && !Nav.pad && root.shown;
         x: root.glyph;
         text: !root.shown ? "" : (Nav.pad ? root.pad-cap : root.hint.key);
     }
@@ -1711,7 +1708,7 @@ export component HintView inherits Rectangle {
         x: second.x + second.width + (second.x + second.width > root.glyph ? 5px : 0px);
         width: self.preferred-width;
         text: root.shown ? root.hint.text : "";
-        color: first.fractured ? (Theme.text.red < 128 ? #791c24 : #ffb9b0) : Theme.muted;
+        color: first.danger ? (Theme.text.red < 128 ? #791c24 : #ffb9b0) : Theme.muted;
         font-family: Theme.body;
         font-size: 12px;
         vertical-alignment: center;

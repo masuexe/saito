@@ -309,6 +309,13 @@ pub enum UiSurfaceTone {
 }
 
 impl UiSurfaceTone {
+    // Keep the saved preference intact while the light palette is being refined.
+    pub(crate) const LIGHT_ENABLED: bool = false;
+
+    pub(crate) fn light_active(self) -> bool {
+        Self::LIGHT_ENABLED && self.is_light()
+    }
+
     pub fn is_dark(&self) -> bool {
         *self == Self::Dark
     }
@@ -899,7 +906,7 @@ impl Settings {
             by_game: self.ui_colors_by_game.clone(),
             secondary: self.ui_secondary_color.clone(),
             secondary_by_game: self.ui_secondary_colors_by_game.clone(),
-            light: self.ui_surface_tone.is_light(),
+            light: self.ui_surface_tone.light_active(),
             shift: self.ui_surface_shift.clamp(UI_SURFACE_SHIFT_MIN, UI_SURFACE_SHIFT_MAX),
         }
     }
@@ -1861,6 +1868,8 @@ mod tests {
         assert_eq!(decoded.ui_color_for_game(Some("exe6")), "#FF5C7A");
         assert_eq!(decoded.ui_color_for_game(Some("exe4")), "");
         assert_eq!(decoded.ui_surface_tone, UiSurfaceTone::Light);
+        assert_eq!(config.light, UiSurfaceTone::LIGHT_ENABLED);
+        assert_eq!(config.shift, 12);
         assert_eq!(decoded.ui_surface_shift, 12);
         assert_eq!(decoded.normalized_ui_color_slots()[0].as_deref(), Some("#5AF4FF"));
         assert_eq!(decoded.normalized_ui_color_slots()[1], None);
