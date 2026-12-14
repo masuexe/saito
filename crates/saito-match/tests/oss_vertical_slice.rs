@@ -695,6 +695,108 @@ fn cast_oss_chip(b: &mut Battle, side: usize, key: &str, frames: usize) {
 }
 
 #[test]
+fn oss_steal_hits_the_defender_but_preserves_the_back_column() {
+    let c = oss();
+    for (attacker, back) in [(0, 6), (1, 1)] {
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, 0, &[]);
+        let defender = 1 - attacker;
+        let target = b.player(defender as u8).unwrap();
+        // Both players' inputs are relative to their facing.
+        for _ in 0..20 {
+            fight_tick_on_side(&mut b, defender, keys::LEFT);
+        }
+        assert_eq!(b.objects.get(target).panel.x, back);
+
+        for _ in 0..2 {
+            cast_oss_chip(&mut b, attacker, "steal", 200);
+        }
+        let hp = b.objects.get(target).hp;
+        cast_oss_chip(&mut b, attacker, "steal", 200);
+        assert_eq!(hp - b.objects.get(target).hp, 10);
+        for x in 1..=6 {
+            let owner = if x == back { defender } else { attacker };
+            for y in 1..=3 {
+                assert_eq!(b.field.panel(x, y).unwrap().alliance, owner as u8, "side {attacker}, panel ({x}, {y})");
+            }
+        }
+    }
+}
+
+#[test]
+fn oss_steal_expires_on_the_third_turn_change_for_either_side() {
+    let c = oss();
+    for (side, x) in [(0, 4), (1, 3)] {
+        let mut b = setup(&c, [deck(&c), deck(&c)]);
+        confirm_picks(&mut b, 0, &[]);
+        cast_oss_chip(&mut b, side, "steal", 200);
+        for _ in 0..3600 {
+            fight_tick_on_side(&mut b, side, 0);
+        }
+        for turn in 1..=4 {
+            assert_eq!(b.round.turn, turn);
+            let owner = if turn < 4 { side } else { 1 - side };
+            for y in 1..=3 {
+                assert_eq!(b.field.panel(x, y).unwrap().alliance, owner as u8, "side {side}, turn {turn}");
+            }
+            if turn < 4 {
+                open_next_custom_turn(&mut b);
+                confirm_picks(&mut b, side, &[]);
+            }
+        }
+    }
+}
+
+#[test]
+fn oss_steal_refreshes_both_columns_and_retries_blocked_returns() {
+    let c = oss();
+    let mut b = setup(&c, [deck(&c), deck(&c)]);
+    confirm_picks(&mut b, 0, &[]);
+    let next_turn = |b: &mut Battle| {
+        open_next_custom_turn(b);
+        confirm_picks(b, 0, &[]);
+    };
+    let step = |b: &mut Battle, side, key| {
+        fight_tick_on_side(b, side, key);
+        for _ in 0..16 {
+            fight_tick_on_side(b, side, 0);
+        }
+    };
+    step(&mut b, 1, keys::LEFT);
+    cast_oss_chip(&mut b, 0, "steal", 200);
+    next_turn(&mut b);
+    next_turn(&mut b);
+    cast_oss_chip(&mut b, 0, "steal", 200);
+    next_turn(&mut b);
+    next_turn(&mut b);
+    for x in 4..=5 {
+        assert_eq!(b.field.panel(x, 2).unwrap().alliance, 0);
+    }
+    for _ in 0..3 {
+        step(&mut b, 0, keys::RIGHT);
+    }
+    assert_eq!(b.objects.get(b.player(0).unwrap()).panel.x, 5);
+    next_turn(&mut b);
+    for x in 4..=5 {
+        for y in 1..=3 {
+            assert_eq!(b.field.panel(x, y).unwrap().alliance, 0, "blocked column also protects the path home");
+        }
+    }
+    step(&mut b, 0, keys::LEFT);
+    assert_eq!(b.field.panel(5, 2).unwrap().alliance, 0);
+    next_turn(&mut b);
+    for y in 1..=3 {
+        assert_eq!(b.field.panel(5, y).unwrap().alliance, 1);
+        assert_eq!(b.field.panel(4, y).unwrap().alliance, 0);
+    }
+    step(&mut b, 0, keys::LEFT);
+    next_turn(&mut b);
+    for y in 1..=3 {
+        assert_eq!(b.field.panel(4, y).unwrap().alliance, 1);
+    }
+}
+
+#[test]
 fn oss_dimming_attacks_damage_obstacles_except_sharkman_magicman_and_bloodsuk() {
     // Waterworks-comp: P0 at (2,2), P1 at (5,2), 500 HP steel cubes at (3,2) and (4,2).
     for (chip, expected_rocks, expected_p1_hp) in [

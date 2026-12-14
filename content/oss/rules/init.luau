@@ -11,6 +11,7 @@ local folder = require("@self/folder")
 local fresh_stats = require("@self/fresh_stats")
 local legality = require("@self/legality")
 local barriers = require("./lib/barriers")
+local grab = require("./lib/grab")
 local iron = require("./lib/iron_body")
 local stealth = require("./lib/stealth")
 local pa = require("./lib/pa")
@@ -77,6 +78,9 @@ local oss_rules: Rules = {
         end,
         -- on entry to Custom, even if this player sends no chips.
         custom_requested = function(side: number)
+            if side == 0 then
+                grab.turn_end()
+            end
             lock.cancel(side)
             local navi = battle.player(side)
             if navi and navi.has_collision then
