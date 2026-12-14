@@ -1333,7 +1333,13 @@ impl Shell {
     pub fn choose_files(&self, kind: &str, extensions: &[&str], purpose: &'static str) {
         saito_dialogs::open_files(Filter { kind, extensions }, move |paths| {
             if !paths.is_empty() {
-                let _ = slint::invoke_from_event_loop(move || crate::with_app(|app| app.chosen(purpose, &paths)));
+                let _ = slint::invoke_from_event_loop(move || {
+                    crate::with_app(|app| app.chosen(purpose, &paths));
+                    if !saito_dialogs::FOLDERS_READ_AGAIN && matches!(purpose, "exe45-rom" | "exegp-rom") {
+                        let root = saito_files::folders::temporary().unwrap_or_else(|| "/".into()).join("picked");
+                        discard_extra_gba_picks(&root, &paths);
+                    }
+                });
             }
         });
     }
@@ -3351,9 +3357,36 @@ fn decide_system_back(battle_has_keys: bool, has_overlay: bool, versus: bool, lo
     }
 }
 
+/// Only the sandbox picker's own numbered lots contain disposable copies.
+fn discard_extra_gba_picks(root: &std::path::Path, paths: &[std::path::PathBuf]) {
+    for path in paths {
+        let Some(lot) = path.parent() else { continue };
+        if lot.parent() == Some(root) && lot.file_name().is_some_and(|n| n.to_string_lossy().parse::<u64>().is_ok()) {
+            let _ = saito_files::remove_file(path);
+            let _ = saito_files::remove_dir(lot);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extra_gba_picker_only_discards_temporary_copies() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("picked");
+        let lot = root.join("12");
+        std::fs::create_dir_all(&lot).unwrap();
+        let original = dir.path().join("game.gba");
+        let paths = [lot.join("a.gba"), lot.join("b.gba"), original.clone()];
+        for path in &paths {
+            std::fs::write(path, b"unchanged").unwrap();
+        }
+        discard_extra_gba_picks(&root, &paths);
+        assert!(!lot.exists());
+        assert_eq!(std::fs::read(original).unwrap(), b"unchanged");
+    }
 
     #[test]
     fn system_back_routing_matches_screen_and_overlay_state() {
