@@ -970,3 +970,17 @@ msgstr "Y · シールド / ナビ切替（左）"
 
 msgid "X · Lock on / Navi right"
 msgstr "X · ロックオン / ナビ切替（右）"
+
+msgid "Opponent colors (EXE1 / OSS)"
+msgstr "相手の色（EXE1 / OSS）"
+
+msgid "Use the original opponent colors or show both players in the same colors."
+msgstr "相手の色を原作どおりにするか、自分と同じ色にします。"
+
+msgctxt "opponent colors"
+msgid "Original"
+msgstr "原作"
+
+msgctxt "opponent colors"
+msgid "Same"
+msgstr "同じ色"

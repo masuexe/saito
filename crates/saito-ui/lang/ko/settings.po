@@ -969,3 +969,17 @@ msgstr "Y · 실드 / 내비 교체 (왼쪽)"
 
 msgid "X · Lock on / Navi right"
 msgstr "X · 록온 / 내비 교체 (오른쪽)"
+
+msgid "Opponent colors (EXE1 / OSS)"
+msgstr "상대 색상 (EXE1 / OSS)"
+
+msgid "Use the original opponent colors or show both players in the same colors."
+msgstr "상대 색상을 원작대로 표시하거나 자신과 같은 색으로 표시합니다."
+
+msgctxt "opponent colors"
+msgid "Original"
+msgstr "원작"
+
+msgctxt "opponent colors"
+msgid "Same"
+msgstr "같은 색"

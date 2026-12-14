@@ -364,6 +364,8 @@ pub struct Enhancements {
     pub sync_dark_buster_arm: bool,
     /// Present EXE1/OSS player deletion orbs as Classic Mega Man straight-radial fireworks instead of the original ROM spiral.
     pub classic_deletion_firework: bool,
+    /// Show both players in the local palette in EXE1 and OSS.
+    pub same_opponent_colors: bool,
     /// Use Legacy Collection Vol. 2 high-resolution chip artwork where available.
     pub hd_chip_art: bool,
     /// EXE3 HUD & Custom Screen theme policy (Auto from build, always White, or always Black).
@@ -378,9 +380,9 @@ pub struct Enhancements {
 
 impl Enhancements {
     /// The original's picture exactly.
-    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
+    pub const NONE: Enhancements = Enhancements { text: false, hud: false, motion: false, fill: false, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, same_opponent_colors: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// Every enhancement.
-    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
+    pub const ALL: Enhancements = Enhancements { text: true, hud: true, motion: true, fill: true, reduce_flashes: false, hide_aura_number: false, sync_dark_buster_arm: false, classic_deletion_firework: false, same_opponent_colors: false, hd_chip_art: false, exe3_hud_style: Exe3HudStyle::Auto, opponent_hp_position: OpponentHpPosition::Original, opponent_name_display: OpponentNameDisplay::Original, tournament_intro_color: TournamentIntroColor::GREEN };
     /// The enhancements by name, as `FromStr` reads them.
     pub const NAMES: [&str; 4] = ["text", "hud", "motion", "fill"];
 
@@ -421,6 +423,7 @@ impl std::str::FromStr for Enhancements {
                 "hide-aura-number" | "hide_aura_number" => e.hide_aura_number = true,
                 "sync-dark-buster-arm" | "sync_dark_buster_arm" => e.sync_dark_buster_arm = true,
                 "classic-deletion-firework" | "classic_deletion_firework" => e.classic_deletion_firework = true,
+                "same-opponent-colors" | "same_opponent_colors" => e.same_opponent_colors = true,
                 "hd-chip-art" | "hd_chip_art" => e.hd_chip_art = true,
                 "exe3-hud=auto" | "exe3_hud_style=auto" => e.exe3_hud_style = Exe3HudStyle::Auto,
                 "exe3-hud=white" | "exe3_hud_style=white" => e.exe3_hud_style = Exe3HudStyle::White,
@@ -1085,9 +1088,7 @@ impl Renderer {
             &mut list,
             &mut self.problems,
             !draw,
-            self.enhancements.hide_aura_number,
-            self.enhancements.sync_dark_buster_arm,
-            self.enhancements.classic_deletion_firework,
+            self.enhancements,
         );
         let mut targets = Vec::new();
         let mut raw_column: Option<(u8, Rect)> = None;
@@ -1777,7 +1778,7 @@ mod tests {
             b.objects.sprite_mut(r).load(sprite_id);
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, hide, false, false);
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, Enhancements { hide_aura_number: hide, ..Enhancements::NONE });
             list.into_parts()
         };
 
@@ -1897,7 +1898,7 @@ mod tests {
             sp.anim = arm_anim;
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, false, sync, false);
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, Enhancements { sync_dark_buster_arm: sync, ..Enhancements::NONE });
             list.into_parts().into_iter().find(|p| p.x == 120 + 42).expect("buster-arm queued").palette
         };
 
@@ -1981,7 +1982,7 @@ mod tests {
             sp.look.shadow = saito_battle::object::sprite::Shadow::WithSprite;
             let mut list = SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, false, false, classic);
+            objects::queue_objects(&b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, Enhancements { classic_deletion_firework: classic, ..Enhancements::NONE });
             list.into_parts().into_iter().next().map(|p| p.x)
         };
 
@@ -2569,7 +2570,7 @@ mod tests {
         let collect_parts = |b: &Battle| {
             let mut list = objects::SpriteList::default();
             let mut problems = Problems::default();
-            objects::queue_objects(b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, false, false, false);
+            objects::queue_objects(b, &graphics, &View::default(), &[0], &mut list, &mut problems, false, crate::Enhancements::NONE);
             list.into_parts()
         };
 

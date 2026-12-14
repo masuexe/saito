@@ -581,6 +581,20 @@ fn classic_deletion_orb_override(
     Some((visible, pos))
 }
 
+// EXE1 and OSS store two banks of four body palettes. Scripts can already
+// select a bank by alliance (e.g. IronBody). Rebase it for the viewing console
+// while retaining the status offset, including during chip animations.
+fn body_palette(index: usize, o: &saito_battle::object::Object, viewer: u8, same_colors: bool) -> usize {
+    // Escape passes the user's side as the warp effect's flip parameter.
+    // Generic effects keep their default alliance even for the right player.
+    let alliance = match &o.vars {
+        saito_battle::kinds::Vars::Effect(_) => o.params[1] & 1,
+        _ => o.alliance,
+    };
+    let opponent = !same_colors && alliance != viewer;
+    index % 4 + 4 * usize::from(opponent)
+}
+
 pub fn queue_objects<'a>(
     b: &Battle,
     graphics: &crate::graphics::Graphics<'a>,
@@ -589,12 +603,10 @@ pub fn queue_objects<'a>(
     list: &mut SpriteList<'a>,
     problems: &mut Problems,
     lookups_only: bool,
-    hide_aura_number: bool,
-    sync_dark_buster_arm: bool,
-    classic_deletion_firework: bool,
+    enhancements: crate::Enhancements,
 ) -> SpriteDrawn {
     let game_id = b.content.scripts.packs.iter().find(|p| p.kind == saito_content_api::PackKind::Game).map(|p| p.id.as_str());
-    let allow_hide_aura_number = hide_aura_number && !matches!(game_id, Some("exe1" | "exe2" | "exe3" | "oss"));
+    let allow_hide_aura_number = enhancements.hide_aura_number && !matches!(game_id, Some("exe1" | "exe2" | "exe3" | "oss"));
     let hologram_phase = b.tournament_intro.is_some_and(|t| t.green_hologram_sprites());
     let pre_fight_tourney = b.tournament_intro_enabled() && b.round.battle_time == 0;
     let mut draw = SpriteDraw::new(b.game_rules().effects.sprite_budget, b.round.mode_copy);
@@ -602,7 +614,7 @@ pub fn queue_objects<'a>(
         for r in draw_order(b, pool) {
             let o = b.objects.get(r);
             let is_combatant = b.round.alive_actors.iter().flatten().any(|slot| *slot == Some(r));
-            let classic_orb = (!hologram_phase && classic_deletion_firework)
+            let classic_orb = (!hologram_phase && enhancements.classic_deletion_firework)
                 .then(|| classic_deletion_orb_override(b, o, b.objects.sprite(r)))
                 .flatten();
             // EXE4 tournament intro (`B4WE 0x0800FCFC` + `0x0800FD80`): during the
@@ -669,7 +681,16 @@ pub fn queue_objects<'a>(
                     .map_or(0, |p| p.palette)
             });
             let palette_index = look.palette.wrapping_add(first_palette) as usize;
-            let synced_palette = (sync_dark_buster_arm && !look.white)
+            let palette_index = if matches!(game_id, Some("exe1" | "oss"))
+                && palette_index < 8
+                && set.len() >= 8
+                && matches!(crate::graphics::name(&b.content, saito_content_api::AssetKind::Sprite, id.0), Some("megaman" | "ssrockman"))
+            {
+                body_palette(palette_index, o, view.side(), enhancements.same_opponent_colors)
+            } else {
+                palette_index
+            };
+            let synced_palette = (enhancements.sync_dark_buster_arm && !look.white)
                 .then(|| synced_buster_arm_palette(b, graphics, view, o, s, id, game_id))
                 .flatten();
             // The frame's sprite draw, before any culling: a sprite it has
@@ -840,6 +861,33 @@ fn object_box(p: &Projected, group: &[(usize, i32, SpritePart, Fine)]) -> [i32; 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opponent_colors_follow_viewer_and_keep_status_offsets() {
+        for viewer in [0, 1] {
+            let local = saito_battle::object::Object { alliance: viewer, ..Default::default() };
+            let remote = saito_battle::object::Object { alliance: 1 - viewer, ..Default::default() };
+            for index in 0..8 {
+                assert_eq!(body_palette(index, &local, viewer, false), index % 4);
+                assert_eq!(body_palette(index, &remote, viewer, false), 4 + index % 4);
+                assert_eq!(body_palette(index, &remote, viewer, true), index % 4);
+            }
+        }
+    }
+
+    #[test]
+    fn right_player_escape_uses_flip_for_both_views() {
+        let warp = saito_battle::object::Object {
+            vars: saito_battle::kinds::Vars::Effect(Default::default()),
+            params: [0, 1, 0, 0],
+            ..Default::default()
+        };
+        for index in [0, 4] {
+            assert_eq!(body_palette(index, &warp, 0, false), 4);
+            assert_eq!(body_palette(index, &warp, 1, false), 0);
+            assert_eq!(body_palette(index, &warp, 0, true), 0);
+        }
+    }
 
     #[test]
     fn projection_matches_the_game() {

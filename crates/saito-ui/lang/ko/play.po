@@ -728,3 +728,14 @@ msgstr "켜기 (LC)"
 
 msgid "Balloon 999: {}"
 msgstr "벌룬 999: {}"
+
+msgid "Opponent colors (EXE1 / OSS)"
+msgstr "상대 색상 (EXE1 / OSS)"
+
+msgctxt "opponent colors"
+msgid "Original"
+msgstr "원작"
+
+msgctxt "opponent colors"
+msgid "Same"
+msgstr "같은 색"

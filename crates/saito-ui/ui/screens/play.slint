@@ -2763,7 +2763,7 @@ export component MatchMenu inherits MenuOverlay {
         property <length> label-height: Theme.phone ? 20px : 44px;
         // (The rows scroll where the panel is too short for them all, as the controls' do.)
         property <int> exe3-off: SettingsView.show-exe3-settings ? 1 : 0;
-        property <int> exe1-oss-off: SettingsView.show-exe1-oss-settings ? 1 : 0;
+        property <int> exe1-oss-off: SettingsView.show-exe1-oss-settings ? 2 : 0;
         ScrollPage {
             x: 0;
             y: 0;
@@ -2801,6 +2801,14 @@ export component MatchMenu inherits MenuOverlay {
                 width: settings-page.label-width;
                 height: settings-page.label-height;
                 text: @tr("Deletion firework (EXE1 / OSS)");
+            }
+
+            if SettingsView.show-exe1-oss-settings: Value {
+                x: 0;
+                y: (7 + settings-page.exe3-off) * settings-page.pitch;
+                width: settings-page.label-width;
+                height: settings-page.label-height;
+                text: @tr("Opponent colors (EXE1 / OSS)");
             }
 
             for label[i] in [@tr("Hide aura number (EXE4-5)"), @tr("Dark buster arm (EXE5)"), @tr("Tournament intro color"), @tr("Sharp text"), @tr("Sharp HUD"), @tr("Smooth motion"), @tr("Fill the window"), @tr("HD chip art"), @tr("Music"), @tr("Sound effects")]: Value {
@@ -2909,6 +2917,15 @@ export component MatchMenu inherits MenuOverlay {
                 first: I18n.upper(@tr("deletion firework" => "Original"));
                 second: I18n.upper(@tr("deletion firework" => "Classic"));
                 chosen: SettingsView.classic-deletion-firework ? 1 : 0;
+            }
+
+            if SettingsView.show-exe1-oss-settings: Seg {
+                x: settings-page.control-x;
+                y: (7 + settings-page.exe3-off) * settings-page.pitch + settings-page.below + 4px;
+                nav: "menu.set.same-opponent-colors";
+                first: I18n.upper(@tr("opponent colors" => "Original"));
+                second: I18n.upper(@tr("opponent colors" => "Same"));
+                chosen: SettingsView.same-opponent-colors ? 1 : 0;
             }
 
             Seg {
